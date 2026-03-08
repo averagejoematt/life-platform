@@ -7,14 +7,14 @@ set -euo pipefail
 
 REGION="us-west-2"
 ACCOUNT="205930651321"
-LAMBDA_ROLE="arn:aws:iam::${ACCOUNT}:role/lambda-life-platform-role"
+LAMBDA_ROLE="arn:aws:iam::${ACCOUNT}:role/lambda-weekly-digest-role"
 TABLE="life-platform"
 S3_BUCKET="matthew-life-platform"
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LAMBDA_DIR="${PROJECT_ROOT}/lambdas"
 
-echo "=== Life Platform v2.89.0 Deploy: IC-7 + IC-18 + P1 ==="
+echo "=== Life Platform v2.89.0 Deploy: IC-18 hypothesis-engine (steps 3-4 only) ==="
 echo "Project root: ${PROJECT_ROOT}"
 echo ""
 
@@ -22,7 +22,16 @@ echo ""
 # STEP 1: daily-brief Lambda (IC-7 in ai_calls.py)
 # ─────────────────────────────────────────────────────────────────────────────
 echo ">>> [1/4] Deploying daily-brief (IC-7 cross-pillar trade-offs)..."
-bash "${PROJECT_ROOT}/deploy/deploy_lambda.sh" daily-brief
+bash "${PROJECT_ROOT}/deploy/deploy_lambda.sh" daily-brief \
+    "${LAMBDA_DIR}/daily_brief_lambda.py" \
+    --extra-files \
+    "${LAMBDA_DIR}/ai_calls.py" \
+    "${LAMBDA_DIR}/html_builder.py" \
+    "${LAMBDA_DIR}/output_writers.py" \
+    "${LAMBDA_DIR}/board_loader.py" \
+    "${LAMBDA_DIR}/scoring_engine.py" \
+    "${LAMBDA_DIR}/character_engine.py" \
+    "${LAMBDA_DIR}/insight_writer.py"
 echo "    Waiting 10s..."
 sleep 10
 
