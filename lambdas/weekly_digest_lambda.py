@@ -1459,6 +1459,7 @@ def build_html(data, commentary, profile):
 </div>
 <div style="background:#f8f8fc;padding:16px 32px;border-top:1px solid #e8e8f0;">
 <p style="color:#999;font-size:11px;margin:0;">Life Platform v4.0 · Whoop · Eight Sleep · Withings · Strava · MacroFactor · Habitify · Notion · Apple Health · Todoist · AWS us-west-2</p>
+<p style="color:#bbb;font-size:9px;margin:6px 0 0;">⚕️ Personal health tracking only — not medical advice. Consult a qualified healthcare professional before making changes to your diet, exercise, or supplement regimen.</p>
 </div></div></body></html>"""
 
 

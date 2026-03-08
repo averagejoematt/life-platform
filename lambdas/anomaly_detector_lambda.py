@@ -469,6 +469,7 @@ def build_alert_html(flagged, hypothesis, date_str):
       <p style="color:#9ca3af;font-size:10px;margin:0;text-align:center;">
         Life Platform - Anomaly Detector v2.1.0 - Adaptive thresholds (CV-based) - 2+ source rule - Travel aware
       </p>
+      <p style="color:#b0b0b0;font-size:8px;margin:4px 0 0;text-align:center;">&#9874;&#65039; Personal health tracking only &mdash; not medical advice. Consult a qualified healthcare professional before making changes to your health regimen.</p>
     </div>
   </div>
 </body>
