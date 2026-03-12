@@ -1,86 +1,114 @@
-# Handover — v3.7.0: MCP Crash Fix + Tool Consolidation
+# Handover — v3.7.3 (2026-03-11)
 
-**Date:** 2026-03-11 (late evening session)
-**Version:** v3.7.0
-**Previous:** HANDOVER_20260311_v369.md
-
----
-
-## What Happened
-
-MCP Lambda (`life-platform-mcp`) was in a crash loop. Root cause: `from mcp.tools_longevity import *` in `registry.py` — the file was never created. Fixing that revealed 3 more stacked bugs (broken imports in tools_memory, tools_decisions, tools_hypotheses; plus an unimplemented function reference for defense_patterns).
-
-## What We Did
-
-### 1. Fixed 4 Crash Bugs
-- Removed `tools_longevity` import (module never existed)
-- Shimmed `tools_memory.py` imports (`_get_table`/`_get_user_id` → `mcp.config`)
-- Shimmed `tools_decisions.py` imports (same pattern)
-- Shimmed `tools_hypotheses.py` import (`mcp.db` → `mcp.config.table`)
-- Removed `get_defense_patterns` registration (function never written)
-
-### 2. Consolidated 148 → 115 Tools
-Full Technical Board review conducted. Removed:
-- 4 never-implemented tools (longevity × 3, defense_patterns × 1)
-- 13 domain-specific correlation tools (`get_cross_source_correlation` covers all)
-- 8 Claude-derivable tools (daily_summary + reasoning)
-- 6 low-usage/aspirational tools
-- 1 labs tool (Claude derives from lab data)
-- 2 BoD admin tools (→ admin scripts)
-
-### 3. Built Registry Integrity Test
-`tests/test_mcp_registry.py` — 7 checks (R1-R7), all offline, 0.33s:
-- R1: imports resolve to real files
-- R2: every `"fn"` value exists as a defined function
-- R3: schema structure valid
-- R4: no duplicate tool names
-- R5: tool count in expected range (100-130)
-- R6: registry.py syntax valid
-- R7: all tools_*.py modules parseable
-
-Wired into `deploy/deploy_mcp_consolidation.sh` — deploy aborts if lint fails.
-
-### 4. MCP Server Status: OPERATIONAL
-- Lambda initializes cleanly (772ms init, no errors)
-- Smoke test auth-rejected (expected — no Bearer token in raw invoke)
-- Real MCP calls from claude.ai work (auth handled by connector)
-
-## Files Changed
-- `mcp/registry.py` — 3150 → ~2400 lines
-- `mcp/tools_memory.py` — fixed import
-- `mcp/tools_decisions.py` — fixed import
-- `mcp/tools_hypotheses.py` — fixed import
-- `tests/test_mcp_registry.py` — NEW
-- `deploy/deploy_mcp_consolidation.sh` — NEW (with lint gate)
-- `docs/CHANGELOG.md` — v3.7.0 entry
-
-## Artifacts in docs/reviews/
-- `mcp_architecture_review_2026-03-11.md` — full board review with consolidation rationale
-
-## Session Rule Added
-**NEVER register a tool in TOOLS dict without the implementing function existing in the same commit.** If implementing later, use a stub returning `{"error": "not_yet_implemented"}`.
-
-## What's Left for Next Session
-
-### Immediate Priorities (Board Consensus)
-1. **Pre-compute composite scores to DDB** — extend `daily-metrics-compute` to write `SOURCE#composite_scores` partition. Replaces ~5 individual query-time tools with one reader. (4-5 hours)
-2. **Pre-compute weekly correlation matrix** — new `SOURCE#weekly_correlations` partition. Replaces the 13 removed correlation tools with pre-computed data. (3-4 hours)
-3. **CI/CD pipeline (MAINT-4)** — deploy GitHub Actions with registry lint + wiring coverage tests
-
-### Existing Priorities (Unchanged)
-- CDK reconcile: LifePlatformIngestion + LifePlatformOperational stacks
-- Verify GitHub `production` Environment approval gate
-- Google Calendar integration (highest-value non-gated feature)
-
-### Medium-Term
-- MCP canary Lambda (hourly health check)
-- SIMP-1 usage audit at ~2026-04-08 (data-driven tool cut from EMF data)
-- Biological age / metabolic health score as pre-computed Lambda (not MCP tools)
+## Session Summary
+Completed TB7-11 through TB7-17 (all 7 tasks from the CI hardening batch).
+Also fixed a silent duplicate sick-day check block in `daily_metrics_compute_lambda.py`.
 
 ---
 
-## Git Commit
+## What Was Done
 
+### TB7-11 — Layer version consistency CI check
+Added "Verify layer version consistency" step to `.github/workflows/ci-cd.yml` Plan job.
+Fetches latest `life-platform-shared-utils` layer ARN, iterates all consumers in
+`ci/lambda_map.json`, fails CI if any Lambda is on a stale version.
+
+### TB7-12 — Stateful resource assertion
+Added "Assert stateful resources exist" step to CI Plan job. Verifies DynamoDB table
+`life-platform`, S3 bucket `matthew-life-platform`, SNS topic
+`arn:aws:sns:us-west-2:205930651321:life-platform-alerts`, and KMS key
+`alias/life-platform-dynamodb` all exist before any CDK deploy proceeds.
+
+### TB7-13 — digest_utils.py in lambda_map.json
+Added `lambdas/digest_utils.py` to `shared_layer.modules` and `skip_deploy.files` in
+`ci/lambda_map.json`. It's a shared layer module, not a standalone Lambda — previously
+missing from the layer manifest.
+
+### TB7-14 — TTL policy in SCHEMA.md
+Added `## TTL Policy` section to `docs/SCHEMA.md`. Documents: only `CACHE#matthew`
+partition has TTL (26h, field `ttl`, value `int(time.time()) + 93600`). All other
+partitions retain indefinitely. Explains background deletion timing and how to add TTL
+to new partitions.
+
+### TB7-15 — AI cost soft alarm
+Created `deploy/create_ai_cost_alarm.sh`. Creates CloudWatch `EstimatedCharges` alarm
+in `us-east-1` (billing metrics region only), threshold $5/month (period 86400s),
+SNS to `life-platform-alerts`. Requires "Receive Billing Alerts" enabled in AWS Console
+→ Billing → Preferences (one-time manual step — script includes reminder note).
+
+**To run:**
 ```bash
-git add -A && git commit -m "v3.7.0: MCP crash fix + consolidation 148→115 tools + registry integrity test" && git push
+bash deploy/create_ai_cost_alarm.sh
 ```
+
+### TB7-16 — Fingerprint idempotency docstrings
+Added detailed docstrings to `get_source_fingerprints()` and `fingerprints_changed()`
+in `lambdas/daily_metrics_compute_lambda.py` explaining the data-aware idempotency
+pattern and ISO string comparison safety.
+
+### TB7-17 — DLQ alarm period verifier
+Created `deploy/verify_dlq_alarm_periods.sh`. Scans all CloudWatch alarms for
+DLQ-related metrics (`ApproximateNumberOfMessagesNotVisible` or names containing
+"dlq"/"dead"), fails if any alarm has `Period > 3600` seconds (1 hour). Outputs
+per-alarm table with period, evaluation count, total window, and current state.
+
+**To run:**
+```bash
+bash deploy/verify_dlq_alarm_periods.sh
+```
+
+### Bug fix — Duplicate sick-day block in daily_metrics_compute_lambda.py
+The Lambda handler had the entire sick-day try/except/if block duplicated verbatim
+(first copy used f-string logger, second used %-format). The duplicate was silent —
+both blocks ran, second one overwrote nothing harmful but was ~2600 bytes of dead code.
+Fixed: second occurrence removed. File is now 863 lines, syntax verified clean.
+
+---
+
+## Current State
+
+- **Version:** v3.7.3
+- **TB7 board:** All tasks complete (TB7-1 through TB7-17, noting TB7-10 N/A)
+- **api-keys secret:** Permanent delete scheduled 2026-03-17 (grep sweep TB7-4 still needed to confirm no references remain)
+- **Partner email:** Live at awsdev@mattsusername.com; `PARTNER_EMAIL` env var still needs to be set to her real address
+- **GitHub `production` Environment:** TB7-1 — still needs verification in GitHub Settings
+
+---
+
+## Immediate Next Priorities
+
+1. **TB7-4 — api-keys grep sweep** (⚠️ delete deadline 2026-03-17)
+   ```bash
+   grep -rn "api-keys" lambdas/ mcp/ deploy/ --include="*.py" --include="*.sh" --include="*.json"
+   ```
+   Confirm no code still reads from `life-platform/api-keys`. Then permanently delete.
+
+2. **TB7-1 — GitHub `production` Environment approval gate**
+   Verify GitHub Settings → Environments → `production` is configured with required reviewers.
+
+3. **TB7-2 — Partner email** (already marked complete but env var still needed)
+   Set `PARTNER_EMAIL` env var on the Partner email Lambda to her real address.
+
+4. **Google Calendar integration** — highest-priority remaining data gap (6–8h estimated)
+
+5. **OBS-1 completion** — structured logger rollout to remaining Lambdas
+
+---
+
+## Pending Deploy Actions
+
+- `deploy/create_ai_cost_alarm.sh` — run once to create the $5/month AI cost alarm (TB7-15)
+- `deploy/verify_dlq_alarm_periods.sh` — run to verify DLQ alarm periods ≤ 1h (TB7-17)
+- No Lambda deploys needed for this session (only CI config, docs, and code quality changes)
+
+---
+
+## Key Files Changed This Session
+- `.github/workflows/ci-cd.yml` — TB7-11 + TB7-12 CI steps added
+- `ci/lambda_map.json` — TB7-13 digest_utils.py in shared layer
+- `docs/SCHEMA.md` — TB7-14 TTL policy section
+- `deploy/create_ai_cost_alarm.sh` — new (TB7-15)
+- `deploy/verify_dlq_alarm_periods.sh` — new (TB7-17)
+- `lambdas/daily_metrics_compute_lambda.py` — TB7-16 docstrings + bug fix
+- `docs/CHANGELOG.md` — v3.7.3 entry
+- `docs/PROJECT_PLAN.md` — version bumped to v3.7.3
