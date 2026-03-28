@@ -34,7 +34,7 @@ profile = {
     # ── Current Stats ─────────────────────────────────────────────────────────
     "current_weight_lbs":    Decimal("302"),   # Update as journey progresses
     "goal_weight_lbs":       Decimal("185"),
-    "journey_start_date":    "2026-02-22",
+    "journey_start_date":    "2026-04-01",
     "journey_start_weight_lbs": Decimal("302"),
 
     # ── Weight Loss Phases (Board-approved, Matthew's aggressive targets) ─────

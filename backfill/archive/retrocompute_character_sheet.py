@@ -53,7 +53,7 @@ table = dynamodb.Table("life-platform")
 # ── Config ──
 BUCKET = "matthew-life-platform"
 CONFIG_KEY = "config/character_sheet.json"
-DEFAULT_START = "2026-02-22"  # Journey start / Character Sheet baseline
+DEFAULT_START = "2026-04-01"  # Journey start / Character Sheet baseline
 USER_PREFIX = "USER#matthew#SOURCE#"
 THROTTLE_DELAY = 0.05  # seconds between writes
 PILLAR_ORDER = ["sleep", "movement", "nutrition", "metabolic", "mind", "relationships", "consistency"]
