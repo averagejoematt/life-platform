@@ -1,106 +1,134 @@
-# HANDOVER — 2026-05-31 (Saturday — Day 2)
+# HANDOVER — 2026-05-31 (Saturday evening — Hevy routine title convention)
 
-**Previous handover:** `handovers/archive/HANDOVER_2026-05-29_Evening.md`.
-**This session covers:** Saturday morning restart-pipeline (baseline lock) → Stage0 hard-gate fixes → v2 site IA consolidation (5 stages) → WAF removal closure → security/cleanup tasks (#106 #108 #109 #110).
-**HEAD on push:** `main` at `8679f9b` (LIVE on production). Tags: `site-v1` at `00fb531` (pre-consolidation), `site-v2` at `8679f9b` (consolidation landing).
+**Previous handover:** `handovers/HANDOVER_LATEST.md` (Saturday morning — site v2 consolidation).
+**This session covers:** Hevy routine write-loop title convention (ADR-067) + WHY-note + phases + re-entry kindness. Code only — no deploy.
+**HEAD on push:** see "Commits this session" below; the last commit ships on `main`. **Layer v69 not yet published.**
 
 ---
 
-## State of the world at handover
+## State at handover
 
 | Surface | Status |
 |---|---|
-| **Genesis** | 2026-05-30, **baseline 304.3 lbs locked** (real Saturday weigh-in, no longer provisional). |
-| **Shared layer** | v63 (bumped from v62 by today's restart pipeline). |
-| **Budget tier** (SSM `/life-platform/budget-tier`) | 0. Auto-flipped from 1 after WAF deletion saved ~$8/mo. |
-| **Remediation mode** (SSM `/life-platform/remediation-mode`) | `auto`. |
-| **WAF** | **DELETED.** Subscribe rate-limit ported into the Lambda + verified live (65-POST smoke: 60×200, 5×429). |
-| **email-subscriber** | us-east-1, on the `x-forwarded-for`-aware build. Production-deployed via CI through the `github-actions-deploy-role` OIDC route (us-east-1 widening landed). |
-| **`life-platform/subscriber-token-secret`** | New 256-bit dedicated HMAC secret in Secrets Manager. Subscriber tokens migrated off the Anthropic API key (#106). 24h dual-validation window will expire on its own; remove the legacy fallback after 2026-06-01. |
-| **Public site IA** | v2 consolidation **LIVE** at averagejoematt.com. ~13-spine nav. All v1 URLs still resolve or 301. |
-| **CI** | Healthy. Six blockers cleared this weekend; full deploy path works end-to-end. |
+| Hevy write-loop (chat path) | Live since 7439b94 + fixes. `manage_hevy_routine` action=commit pushed routine `75e4268c-...` to your Hevy account during smoke. |
+| Hevy write-loop (cron) | Deployed but **DISABLED** at two layers: EventBridge rule `hevy-routine-cron-weekly` State=DISABLED + SSM `/life-platform/hevy/cron_enabled=false`. |
+| Add-load autoreg | OFF: SSM `/life-platform/hevy/autoreg_add_load_enabled=false`. Subtract-only by default. |
+| Shared layer | **AWS: v68. Source: v69.** Layer rebuild + cdk deploy chain pending — run the steps in RUNBOOK §"Hevy Routine Title Convention — Deploy Steps". |
+| Hevy duplicates | Two `Upper — 2026-06-01` routines exist (`025c262c-...` orphan from a 4xx that Hevy created anyway, `75e4268c-...` is the tracked one). Orphan-recovery shipped in 7a91fb4 prevents repeats. Delete the orphan from the Hevy app when convenient. |
+| Phase config | `Foundation` starting 2026-05-31. Phases: Foundation → Build → Forge → Sustain. |
 
 ---
 
-## What I built today
+## What ADR-067 actually does
 
-### A. Saturday morning — baseline lock
+**Title becomes:** `<Phase> - <Type> - <N> - <Y>` — e.g. `Foundation - Upper - 3 - 47`.
 
-`python3 deploy/restart_pipeline.py --genesis 2026-05-30 --override-weight-lbs 304.3 --apply` — replaces the provisional 304.62 lbs from Friday's weigh-in with the real 304.3 from this morning. Layer v62 → v63. All 5 stacks redeployed cleanly. 27/27 pages verified.
+- **Phase** from `config/training_phases.json`. Manually advanced (no auto transitions).
+- **Type** = `ir.archetype` title-cased (Upper / Lower / Full / Aerobic / Mobility).
+- **N** = pushed routines of this archetype in current phase + 1. Resets at phase boundary.
+- **Y** = total *performed* Hevy workouts to date + 1. Honest, self-correcting per spec.
 
-### B. Stage 0 hard-gate fixes (from prior session brief)
+**Re-entry variant:** `Welcome back · <Type>`. No counters surface in the title. Y/N still flow through the IR; they're suppressed here to honor Coach Maya / Dr. Reeves's no-guilt-debt principle.
 
-Three independent surgical fixes shipped behind one commit per brief intent. All live on production after Saturday morning's `sync_site_to_s3.sh`:
-
-- **Fix #1 — vice-keyword privacy leak.** `BLOCKED_KW = ['porn','marijuana',…]` array was shipping in plaintext to `site/{mind,habits,stack}/index.html`. The suppression mechanism literally published the blocked terms in view-source. Moved authoritative filter server-side via `_is_blocked_vice()` in `handle_vice_streaks` + `handle_habit_registry` + `handle_mind_overview`. Client `BLOCKED_KW` arrays removed; `isBlocked()` retained as a no-op for filter call sites.
-- **Fix #2 — Matthew Walker attribution.** `/benchmarks/` Why-We-Sleep epigraph had been corrupted to "Matthew, PhD" — hand-written typo (no systematic scrub function exists). Fixed to "Matthew Walker, PhD".
-- **Fix #3 — stale Brandt analysis.** `/api/ai_analysis?expert=explorer` was serving 2026-05-25 content claiming "55 days in" against the new 2026-05-30 genesis. Tombstoned 9 stale `EXPERT#*` records immediately + added `restart_intelligence_wipe.py` partition + freshness guard in `handle_ai_analysis` (refuses to serve narrative whose `days_in_experiment > current day_n`).
-
-### C. v2 site IA consolidation — 5 stages
-
-Per the v2 brief, executed Plan B (branch-only, no live preview prefix — Priya's time-box):
-
-| Stage | Result |
-|---|---|
-| **0** Versioning floor | Tag `site-v1` + branch `redesign/v2-consolidation` + `deploy/V2_ROLLBACK.md`. |
-| **1** Observatory hub | New `/observatory/` folds 8 dispatches as cards; sub-pages live + reachable; nav collapsed 8 → 1 entry. |
-| **2** How It Works absorbs explainers | `/platform/` gains `#the-ai` `#ai-board` `#coaching-team` sections. Originals archived to `site/archive/v1/` via `git mv`. Routes redirect to anchors. Methodology stays standalone (Brandt/Lena hard-gate). |
-| **3** Dedupe + footer | Supplement trio (`/stack/` + `/supplements/protocol/`) → `/supplements/`. Weekly trio (`/weekly/` + `/recap/`) → `/chronicle/`. Public footer pruned of internal tooling. |
-| **4** Nav rebuild + verification | Top nav rebuilt to brief-spec 8-spine (Story · Pulse · Observatory · Score · Practice · Chronicle · How It Works · Subscribe). 49-route crawl: 36 full pages + 13 redirects + **0 missing**. |
-
-Promotion clean: merged to `main`, pushed, `sync_site_to_s3.sh` ran, CloudFront invalidation `I2D4G3UKIY7TFO4JFEW7WZSU13` propagated, 9/9 redirects PASS, 8/8 dispatches HTTP 200, 9/9 spine pages HTTP 200.
-
-### D. WAF removal saga, finally closed
-
-The Friday session left the WAF deleted but rate-limit not actually firing (CloudFront edge IP varies per request → never accumulated). Today: fixed to use `x-forwarded-for[0]`; verified live via 65-POST smoke; 60×200 then 5×429 as expected. WAF stays gone, ~$8/mo saved.
-
-### E. #106 #108 #109 #110 — small but real cleanups
-
-- **#106 subscriber-token migration.** New `life-platform/subscriber-token-secret` in Secrets Manager. Both site_api_social + site_api_ai migrated off the `sha256("subscriber-token-v1:" + anthropic_api_key)` derivation. Dual-validation in the validator for the 24h migration window. CDK deployed for IAM grant.
-- **#108 vote/follow x-forwarded-for.** Same bug shape as the subscribe fix; ported via shared `_extract_client_ip(event)` helper. 6 sites in `site_api_social.py`.
-- **#109 late-arrival recompute** Option B — added a second daily-metrics-compute schedule at 5 PM PT so workouts logged mid-morning surface same-day on averagejoematt.com without waiting on tomorrow's run. Plus Hevy schema normalizer (#110) so MCP read tools handle the per-workout shape (which was previously invisible to `get_workout_frequency` + 4 other strength readers).
+**WHY-note** (one short line) replaces the multi-line rationale dump in Hevy's notes:
+- re_entry → "Easing back in after a gap. Take it gently today."
+- floor → "Floor session — minimum effective dose for a low-energy day."
+- red recovery → "Recovery red. Deloading today; protect joints."
+- portfolio guard active → "Aerobic base low. Holding strength flat to protect Zone 2."
+- yellow → "Readiness yellow. Holding steady."
+- green → "Readiness green. Programmed against weekly volume targets."
 
 ---
 
-## What still needs to happen
+## **Decision you need to make: N per-phase vs all-time-per-type**
 
-### Operator actions (agent can't do)
-- **AWS Support case 177921309700709** — concurrency raise 10 → 100. When approved, `bash deploy/stage_reserved_concurrency.sh`.
-- **PAT rotation** — calendar item ~2026-08-27 (90d from creation).
-- **24h subscriber-token migration window cleanup** — after 2026-06-01, the legacy fallback in `_validate_subscriber_token` can be removed.
+The spec defaulted to **per-phase N** (resets when phase advances). The alternative is **all-time-per-type** (Push #47 forever).
 
-### Pending engineering tasks (each its own future session)
-- **#98** — WR-47 Phase 2 Pause Mode. Multi-session by design. TD-11 P2 dependency cleared.
-- **#102** — Intelligence-page tabbed UI build (5 lazy-loaded panels). API plumbing live.
-- **#90** — Sentinel-stub dead-code removal across 18 Lambdas. Cosmetic; safe to defer.
+| Option | Title example | Pros | Cons |
+|---|---|---|---|
+| **Per-phase (shipped)** | `Foundation - Push - 3 - 47` | Clear "where in the phase" signal; phase boundary is a natural reset. | Same-named Push routines repeat across phases (Foundation-Push-3, Build-Push-3, ...). |
+| All-time-per-type | `Foundation - Push - 124 - 47` | Big-arc tally is visible in the title; never repeats. | Y already does the big-arc tally; N becomes redundant. Phase context less prominent. |
 
----
+To flip to all-time-per-type: drop the `phase_start` filter in `routine_title.count_phase_archetype_routines` (single line — query the whole ROUTINE_INDEX partition by archetype). One-line ADR-067 amendment to capture the decision.
 
-## Commits this session (oldest → newest)
-
-| SHA | Subject |
-|---|---|
-| (Friday recap — see prior handover) | sprint #2–#9, restart pipeline first run, WAF deletion, ai_calls signatures |
-| `0d92fc4` | fix(stage0): vice-keyword privacy + Matthew Walker attribution + Brandt freshness |
-| `00fb531` | fix(ci): two stragglers from Stage0 Fix 1 — replace blocked_set with _is_blocked_vice |
-| `c13b875` | docs(post-mortem): canary flag for subscribe smoke tests |
-| `5295fa9` | docs(v2): Stage 0 — versioning floor + Plan B rollback runbook |
-| `ed18e20` | v2 Stage 1: Observatory hub — 8 dispatches → 1 nav entry |
-| `3619ea4` | v2 Stage 2: How It Works absorbs The AI + AI Board + Coaching Team |
-| `d704988` | v2 Stage 3: supplement + weekly dedupe + footer cleanup |
-| `8b434df` | v2 Stage 4: top nav rebuilt to 8-spine + final verification crawl |
-| `8679f9b` | merge: v2 site consolidation: 44 → 13 destinations (LIVE on prod) |
+**My recommendation:** keep per-phase. The whole point of phases is to demarcate program eras; N=3 in Foundation and N=3 in Build are different programmatic moments. Y already does the big arc.
 
 ---
 
-## Operational notes worth remembering
+## Commits this session
 
-- **`sync_site_to_s3.sh` builds content-hashed assets** (e.g. `base.fd801610.css`). Static HTML deploys without `--delete`; orphan cleanup is a separate tombstone step.
-- **CloudFront invalidations cost-trivial** (the platform issued one this session); ~30s propagation.
-- **The Hevy partition has two schemas in the wild** — `normalize_hevy_items()` in `mcp/strength_helpers.py` is now the canonical reader. New code MUST use it (do not iterate `item.data.workouts` directly).
-- **`/api/subscribe` always sends a real SES confirmation** unless the body has `"source": "canary"`. Use the canary flag for any smoke testing — see comment block at top of `deploy/finish_waf_removal.sh`.
-- **Don't push directly to main from the classifier.** It blocks chained pushes; split tag-push from branch-push and use one command at a time.
+- `<sha-from-final-commit>` — ADR-067 title convention + WHY-note + phase counters + re-entry naming. Layer v68→v69 (source only; not published).
 
 ---
 
-**Verified live:** 2026-05-31, averagejoematt.com.
+## Deploy steps (exact commands for you to run)
+
+Full step-by-step in `docs/RUNBOOK.md` §"Hevy Routine Title Convention — Deploy Steps". Summary:
+
+```bash
+# 1. Sync new phase config to S3
+aws s3 cp config/training_phases.json s3://matthew-life-platform/config/ --region us-west-2
+
+# 2. Build layer locally
+bash deploy/build_layer.sh
+
+# 3. Publish v69 + propagate
+cd cdk
+npx cdk deploy LifePlatformCore --require-approval never
+npx cdk deploy LifePlatformMcp LifePlatformOperational LifePlatformIngestion \
+               LifePlatformEmail LifePlatformCompute \
+               --require-approval never --concurrency 3
+cd ..
+
+# 4. Force MCP cold start (so the warm container reloads training_phases.json from S3)
+#    See RUNBOOK for the env-var-preserving update-function-configuration snippet.
+
+# 5. From claude.ai: re-commit an existing routine to see the new title in Hevy.
+#    manage_hevy_routine action=list -> pick a routine_id -> action=commit
+```
+
+---
+
+## Open items for the next session
+
+1. **Decide N convention** (per-phase vs all-time-per-type) — see above.
+2. **Delete the duplicate `Upper — 2026-06-01` (`025c262c-...`)** from the Hevy app. Hevy has no DELETE API. (Don't worry about repeats — orphan-recovery in 7a91fb4 catches the create-then-validate quirk.)
+3. **First real Hevy workout in the Foundation phase** will set Y baseline. Y is computed at commit time from the live DDB count; right now `count_total_performed_workouts()` will return however many Hevy workouts you have in the `SOURCE#hevy` partition.
+4. **Phase advancement workflow** is documented but untested live. First time you flip Foundation→Build, double-check the title formats.
+
+---
+
+## Out of scope this session (explicitly not built)
+
+Spec was crystal clear: do NOT build Character-Sheet training pillar, PR-celebration logic, streak art, chronicle/Elena chapter hooks, cron changes, autoreg changes. None of these were touched.
+
+### Worth considering for a future session (no work done)
+
+- **PR celebration in the WHY-note** — e.g. "First Push since Build started. Tag this one." Would require querying recent performed workouts of the same archetype and detecting a top-set delta. Out of scope; tagged here so it's captured.
+- **Chronicle pulling phase markers** — Elena could thread the Foundation→Build transition into a Wednesday chapter. Out of scope; flagged.
+
+---
+
+## Files touched
+
+```
+config/training_phases.json                            (new)
+lambdas/routine_title.py                               (new)
+lambdas/hevy_compiler.py                               (title_context + why_note kwargs)
+lambdas/operational/hevy_routine_cron_lambda.py        (build + pass title_context, why_note)
+mcp/tools_hevy_routine.py                              (build + pass title_context, why_note in commit)
+deploy/build_layer.sh                                  (added routine_title.py to MODULES)
+ci/lambda_map.json                                     (added routine_title.py to shared_layer.modules)
+cdk/stacks/constants.py                                (SHARED_LAYER_VERSION 68 -> 69)
+tests/test_routine_title.py                            (new — 11 tests)
+tests/test_hevy_compiler.py                            (3 new tests for title_context path)
+tests/test_adherence_calc.py                           (fix stale catalog IDs unrelated to this work)
+docs/DECISIONS.md                                      (ADR-067)
+docs/CHANGELOG.md                                      (entry)
+docs/MCP_TOOL_CATALOG.md                               (manage_hevy_routine description)
+docs/RUNBOOK.md                                        (deploy steps section)
+handovers/HANDOVER_2026-05-31_HevyTitles.md            (this doc)
+handovers/HANDOVER_LATEST.md                           (re-pointed)
+```
+
+**1,384 offline tests passing** (1 pre-existing failure in test_adherence_calc fixed as a drive-by; was using old catalog IDs replaced in 989cbdf).
