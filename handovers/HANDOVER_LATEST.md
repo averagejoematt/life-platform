@@ -1,102 +1,48 @@
-# HANDOVER — 2026-05-31 (Saturday night — Custom routine authoring, ADR-069)
+# HANDOVER — 2026-06-01 (Vacation fund tracker + site-api deploy lesson)
 
-**Previous handover:** `handovers/HANDOVER_2026-05-31_PerExerciseNotes.md` (per-exercise notes + final reset).
-**This session covers:** ADR-069 — a `draft_custom` action so a hand-designed session can be pushed to Hevy from chat, plus a resolve-by-title fallback and three new catalog movements.
-**HEAD on push:** `73f0daf` on branch **`adr-069-custom-hevy-routine`** (NOT yet merged to `main`). **Layer v70 published; MCP live on v70 with ADR-069 code; catalog synced to S3.**
-
-> ⚠️ **Production runs ADR-069 but `main` does not yet.** The work is committed + pushed on `adr-069-custom-hevy-routine` only. Open/merge the PR to bring `main` in sync with production:
-> https://github.com/averagejoematt/life-platform/pull/new/adr-069-custom-hevy-routine
+**Previous handover:** `handovers/HANDOVER_LATEST.md` (ADR-069 custom routine authoring + Hevy template index + auto-create + rate-limit fix).
+**This session covers:** a vacation-fund tracker ($1 per workout mile since experiment start), shipped across MCP + website + daily brief, plus a production incident + recovery on the site-api deploy.
+**State:** merged to `main` (PR #6, merge `48577af`); deployed + verified live. Layer **v70 → v71**, fleet uniform on v71.
 
 ---
 
-## State at handover
+## What shipped
 
-| Surface | Status |
+Every mile of workout distance since `EXPERIMENT_START_DATE` (2026-06-01) = $1 toward a vacation fund.
+
+| Piece | Where |
 |---|---|
-| Hevy write-loop (chat path) | **LIVE on v70 with ADR-069.** `manage_hevy_routine` now has 10 actions (added `draft_custom`). |
-| `draft_custom` | **LIVE + smoke-verified in prod.** Authors an IR from an explicit exercise/set/weight list; flows through the existing `dry_run → commit` chain. |
-| Hevy write-loop (cron) | DISABLED — EventBridge rule + SSM `/life-platform/hevy/cron_enabled=false`. Unchanged. |
-| Add-load autoreg | OFF — SSM `/life-platform/hevy/autoreg_add_load_enabled=false`. Unchanged. |
-| Shared layer | **AWS v70 — fleet uniform.** Initially only MCP was repointed (surgical), then all 62 layer-using functions were reconciled to v70 via config-only `update-function-configuration --layers` (matches the committed `SHARED_LAYER_VERSION = 70`). `test_i2_lambda_layer_version_current` green. |
-| Movement catalog | **S3 synced — 26 movements** (+barbell_bench_press, db_shoulder_press, reverse_pec_deck, +cardio: cycling, rowing_machine, treadmill, elliptical, air_bike). |
-| Hevy template index | **`config/hevy_template_index.json` synced to S3 — 789 templates** (430 built-in + 359 account custom). `draft_custom` resolves ANY Hevy exercise by exact title (`tmpl:<id>`), with a live-lookup self-heal. Circuits = shared `superset_id`. |
-| Auto-create missing | **`draft_custom create_missing` defaults true.** A human title Hevy lacks is created (`POST /v1/exercise_templates` → `{"exercise":{title,muscle_group,exercise_type,equipment_category}}`, reconcile id by title) and reported under `created_exercises`; the draft never gets stuck. Never creates from a bare `movement_key`. `"Landmine Snatch"` (`8e9304f9-ca3d-4874-b55f-f20570c8799e`) created during contract verification. |
-| EXPERIMENT_START_DATE | 2026-06-01 — unchanged from prior session. |
-| Branch / main | **In sync.** ADR-069 + amendment merged (PRs #1, #2). |
+| Shared compute | `lambdas/vacation_fund.py` (NEW, **layer** module) — `compute_vacation_fund(start?, end?)`. Strava daily `total_distance_miles` (base) + **opt-in additive** Hevy (`exercises[].sets[].distance_m`/1609.34) + MacroFactor (`distance_miles` or `distance_yards`/1760). Per-sport + per-source breakdown, pace, warnings. Read-only (boto3 queries + S3 config). |
+| Config | `config/vacation_fund.json` (S3 `config/`): `rate_per_mile` (1.0), `start_date` (null→genesis), `included_sport_types` ("all"), `extra_sources` (["hevy","macrofactor_export"]), `manual_adjustment_usd` (0). |
+| Chat | `mcp/tools_vacation.py` → `get_vacation_fund` MCP tool (registered in `mcp/registry.py`; count 139→140, bound bumped to 141). |
+| Website | `lambdas/web/site_api_lambda.py` → `/api/vacation_fund` (read-only, 15m cache). |
+| Daily brief | `lambdas/emails/daily_brief_lambda.py` computes the fund (try/except, non-fatal) + passes `vacation_fund=` to `html_builder.build_html`, which renders a 🏝️ banner. |
+
+**Design choices (user-confirmed):** additive across Strava+Hevy+MacroFactor (he logs some cardio only in Hevy/MF; overlap accepted, shown per-source, correctable via `manual_adjustment_usd`); **Garmin NOT counted** (auto-syncs into Strava → double-count); all activity types; from genesis. Layer change: `vacation_fund.py` added to `deploy/build_layer.sh` + `ci/lambda_map.json` (LV4 enforces these match); `html_builder.py` also edited (both layer).
+
+**Verified live:** MCP `get_vacation_fund` → $7 (7 Hevy miles, day 1); `/api/vacation_fund` 200 via CloudFront; daily-brief healthcheck 200. Full suite 1443 passed (7 new tests).
 
 ---
 
-## What ADR-069 actually does
+## ⚠️ Production incident + lesson: site-api is a MULTI-MODULE package
 
-**Problem:** the only authoring action, `draft`, runs the deterministic volume-landmark programmer and never accepted an exercise list. A hand-designed session (e.g. 22-set push day ramping to 185 bench) could not be pushed from chat at all — the browser and manual routes both failed in practice.
+Deploying `life-platform-site-api` with `deploy/deploy_lambda.sh life-platform-site-api lambdas/web/site_api_lambda.py` (single-file) **broke prod** → `Runtime.ImportModuleError: No module named 'web.site_api_common'`. The handler `web.site_api_lambda.lambda_handler` imports many siblings (`web/site_api_common.py`, `site_api_vitals.py`, `site_api_data.py`, `site_api_intelligence.py`, `site_api_social.py`, `site_api_observatory.py`, `site_api_coach.py`). Single-file deploy dropped them.
 
-**`draft_custom` action** (`mcp/tools_hevy_routine.py`): takes an explicit `exercises` list and builds a normal `RoutineSpec` IR with `source_action="draft_custom"`. Because it stops at the same IR, `dry_run` / `commit` work unchanged — **one write path preserved** (ADR-066 §1 intact).
-- Each exercise: `movement_key` **or** human `title`/`name` (matched to catalog titles), `sets[{weight_lbs|weight_kg, reps|rep_range_start/end, type, count}]`, `rest_seconds`, `superset_id` (same int = superset/tri-set), per-exercise `notes`.
-- `weight_lbs` → kg conversion (×0.45359237, 4dp). `count:N` repeats a set N times.
-- **Loads are taken verbatim — the platform does not compute them.** ADR-068's "LLM never computes" governs the *deterministic* path only; `draft_custom` is the user authoring their own session.
-- No silent caps: returns a `warnings[]` advisory if `total_sets` exceeds `session_set_ceiling` rather than truncating.
+- **`rollback_lambda.sh` did NOT help** — the saved `previous.zip` was also incomplete (site-api is normally **CDK**-deployed; deploy_lambda.sh's rollback artifact was stale/single-file).
+- **Fix that worked:** rebuild the full package and `update-function-code`:
+  ```bash
+  rm -rf /tmp/siteapi && mkdir -p /tmp/siteapi/web && cp lambdas/web/*.py /tmp/siteapi/web/
+  (cd /tmp/siteapi && zip -r /tmp/siteapi.zip web/ -x '*__pycache__*' '*.pyc')
+  aws lambda update-function-code --function-name life-platform-site-api --zip-file fileb:///tmp/siteapi.zip --region us-west-2
+  ```
+- **Rule:** deploy site-api (and other multi-module web/* handlers) with the **full `web/` package** or via CDK — never `deploy_lambda.sh` single-file. The `deploy` skill's `life-platform-site-api → site_api_lambda.py` mapping is misleading for this; needs `--extra-files` of all web/ siblings or a full-package build. **TODO: fix the deploy skill / add a guard.**
 
-**Resolve-by-title fallback** (`_make_resolver()`): tries `hevy_template_cache.resolve_movement`, then falls back to `reconcile_custom` which searches the **live Hevy template list by exact title** and caches the real id. New catalog movements therefore ship their exact Hevy *title* and **no** `hevy_template_id_hint` — a hand-transcribed id could silently mis-map; a title miss instead fails **loudly** (`MovementUnmappable`). Used by both `dry_run` and `commit`.
-
-**Catalog +3 movements** (`config/movement_catalog.json`): `barbell_bench_press` ("Bench Press (Barbell)"), `db_shoulder_press` ("Shoulder Press (Dumbbell)"), `reverse_pec_deck` ("Rear Delt Reverse Fly (Machine)") — title-only.
-
-**WHY-note** (`lambdas/routine_title.py:format_why_note`): new `source_action == "draft_custom"` branch surfaces the user's own first note line instead of a generator-flavored rationale.
-
-**Naming convention unchanged:** at `commit`, custom routines still render the ADR-067 title `<Phase> - <Type> - <N> - <Y>` with N/Y auto-incrementing — provided the caller passes `archetype` (e.g. `"push"`); default is `"custom"`. Verified: a push session with 2 prior Push routines + 7 performed workouts → `Foundation - Push - 3 - 8`.
+`daily-brief` single-file deploy was fine — it imports only **layer** modules (html_builder, ai_calls, output_writers, constants, phase_filter), no siblings.
 
 ---
 
-## Surgical deploy (why MCP is on v70 and everything else is on v69)
-
-`routine_title.py` is a **layer** module, so the WHY-note change needs a layer rebuild. Rather than `cdk deploy --all` (which would push unrelated stack drift — the I19 integration test already shows site-api is stale vs source), the layer was published directly and **only** the MCP function repointed:
-
-1. `bash deploy/build_layer.sh` (verified it produces exactly the live v69 module set — no drops).
-2. `aws lambda publish-layer-version … life-platform-shared-utils` → **v70**.
-3. `cdk/stacks/constants.py:SHARED_LAYER_VERSION` 69 → 70.
-4. `aws lambda update-function-configuration --function-name life-platform-mcp --layers …:70`.
-5. MCP code redeploy (special build: `zip mcp_server.py mcp_bridge.py` + `zip -r mcp/`).
-6. `aws s3 cp config/movement_catalog.json s3://matthew-life-platform/config/`.
-
-**Safe because** `routine_title.py` is consumed only by `life-platform-mcp` and the parked/disabled `hevy-routine-cron`; the change is additive/backward-compatible. A future `cdk deploy --all` will move all functions to v70 harmlessly and is the way to reconcile the split.
-
-**Backup:** previous S3 catalog saved to `/tmp/movement_catalog_prev.json` during deploy (18-movement version) — already superseded; no action needed.
-
----
-
-## Verification (done)
-
-- Offline: full suite **1424 passed** (4 new ADR-069 tests). 2 pre-existing failures are live-AWS integration tests (I17 character-sheet recency, I19 site-api `started_date` staleness) — unrelated to this change.
-- Import smoke on v70: EventBridge invoke → cache warmer `COMPLETE`, function `Active`.
-- **End-to-end in prod:** `draft_custom` (barbell_bench_press + cable_chest_fly) → `dry_run` resolved `barbell_bench_press` **by title against the live Hevy API → `79D0BB3A`**, `count:2` expanded to 2 sets. Smoke draft archived (never pushed to Hevy).
-
----
-
-## Open items / follow-ups
-
-1. ~~Merge the PR~~ — DONE (PRs #1, #2 merged to `main`).
-2. ~~Move the fleet to v70~~ — DONE (all 62 layer-using functions reconciled via config-only repoint; I2 green).
-3. **Separate, deliberate: `cdk deploy --all`** remains the canonical reconciler for *other* deployed-vs-source drift — notably the site-api `EXPERIMENT_START_DATE` staleness that `test_i19_site_api_journey_contract` flags. NOT bundled with the layer bump on purpose; review before running.
-4. **Title accuracy for hand-added movements.** If a movement's exact Hevy title differs from the catalog string, the first `dry_run` fails loudly (`MovementUnmappable`) with close-title suggestions — fix the `title` and re-sync, no code redeploy. (With the full template index, almost anything resolves by title already.)
-5. **Rebuild `hevy_template_index.json`** by re-pulling `list_templates` whenever you add many new custom exercises in Hevy (the live-lookup self-heal covers one-offs in the meantime).
-6. **The real "Push — Day 1" (2026-06-01)** WAS committed to Hevy this session (`24869bbd-2c2e-4b84-89a5-28f922faf6c1`); the cycling finisher was added manually in-app — leave it (re-committing would clobber it / trip the conflict guard).
-
-## Rate-limit follow-up — FIXED (2026-06-01)
-
-`mcp/handler.py:_check_write_rate_limit` was a module-level lifetime counter (the docstring's "resets every invocation" was false), so it accumulated across the warm container's whole life and only cleared on a cold start — the cause of intermittent chat `RATE_LIMIT` errors. A true per-invocation reset would also be wrong (one invocation = one tool call → never exceeds 1). Replaced with a **rolling time window**: ≤20 calls per write tool per 60s per container — trips runaway loops, never blocks human-paced flows, self-heals as the window slides. Deployed (MCP code only); verified live (12 sequential calls, 0 RATE_LIMIT). 4 tests in `tests/test_mcp_rate_limit.py`. The env-var-bump cold-start trick is no longer needed.
-
----
-
-## Files touched (commit `73f0daf`)
-
-```
-mcp/tools_hevy_routine.py        (draft_custom action + _make_resolver resolve-by-title)
-mcp/registry.py                  (schema: draft_custom + exercises/archetype/title/notes params)
-lambdas/routine_title.py         (format_why_note custom branch)   [LAYER module → v70]
-config/movement_catalog.json     (+3 movements; synced to S3)
-cdk/stacks/constants.py          (SHARED_LAYER_VERSION 69 -> 70)
-tests/test_tools_hevy_routine.py (4 new tests)
-docs/DECISIONS.md                (ADR-069)
-CLAUDE.md                        (ADR range, layer version note)
-handovers/HANDOVER_2026-05-31_CustomRoutineAuthoring.md  (this doc)
-handovers/HANDOVER_LATEST.md     (re-pointed)
-```
+## Notes / follow-ups
+- Fleet repointed to **v71** (63 functions, config-only) → `test_i2` green. (Required user approval — the broad fleet repoint trips the safety classifier coming out of plan mode.)
+- Strava had 0 miles on genesis day; the $7 came from a Hevy-logged cycle. As Strava data accrues, cross-check `per_source.strava` vs `get_weekly_summary` to gauge Hevy/MF overlap; use `manual_adjustment_usd` to correct or to fold in the girlfriend's contribution.
+- Optional future: same-day Strava↔Hevy distance-match dedup (not built; additive by design).
+- Plan file: `/Users/matthewwalker/.claude/plans/generic-swimming-dragon.md`.
