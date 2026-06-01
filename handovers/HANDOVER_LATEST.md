@@ -1,8 +1,8 @@
-# HANDOVER — 2026-05-31 (Saturday evening — Hevy routine title convention)
+# HANDOVER — 2026-05-31 (Saturday late evening — Per-exercise notes + final reset)
 
-**Previous handover:** `handovers/HANDOVER_LATEST.md` (Saturday morning — site v2 consolidation).
-**This session covers:** Hevy routine write-loop title convention (ADR-067) + WHY-note + phases + re-entry kindness. Code only — no deploy.
-**HEAD on push:** see "Commits this session" below; the last commit ships on `main`. **Layer v69 not yet published.**
+**Previous handover:** `handovers/HANDOVER_2026-05-31_HevyTitles.md` (title convention).
+**This session covers:** Two coupled commits — (A) final experiment reset to 2026-06-01 + ADR-067 amendment flipping N to all-time-since-experiment, (B) ADR-068 per-exercise notes with anti-hallucination guard.
+**HEAD on push:** `094e8c6` (Commit A) → `<sha>` (Commit B). **Layer SOURCE v70; AWS still v68.** All deploys pending.
 
 ---
 
@@ -10,125 +10,150 @@
 
 | Surface | Status |
 |---|---|
-| Hevy write-loop (chat path) | Live since 7439b94 + fixes. `manage_hevy_routine` action=commit pushed routine `75e4268c-...` to your Hevy account during smoke. |
-| Hevy write-loop (cron) | Deployed but **DISABLED** at two layers: EventBridge rule `hevy-routine-cron-weekly` State=DISABLED + SSM `/life-platform/hevy/cron_enabled=false`. |
-| Add-load autoreg | OFF: SSM `/life-platform/hevy/autoreg_add_load_enabled=false`. Subtract-only by default. |
-| Shared layer | **AWS: v68. Source: v69.** Layer rebuild + cdk deploy chain pending — run the steps in RUNBOOK §"Hevy Routine Title Convention — Deploy Steps". |
-| Hevy duplicates | Two `Upper — 2026-06-01` routines exist (`025c262c-...` orphan from a 4xx that Hevy created anyway, `75e4268c-...` is the tracked one). Orphan-recovery shipped in 7a91fb4 prevents repeats. Delete the orphan from the Hevy app when convenient. |
-| Phase config | `Foundation` starting 2026-05-31. Phases: Foundation → Build → Forge → Sustain. |
+| Hevy write-loop (chat path) | Code-current on v70. Live on v68 (ADR-067 first version). |
+| Hevy write-loop (cron) | DISABLED — EventBridge rule + SSM `/life-platform/hevy/cron_enabled=false`. Unchanged. |
+| Add-load autoreg | OFF: SSM `/life-platform/hevy/autoreg_add_load_enabled=false`. Unchanged. |
+| Shared layer | **AWS: v68. Source: v70.** Two ADRs since the AWS state — title convention (v69 source) + amendment/per-exercise notes (v70 source). |
+| EXPERIMENT_START_DATE | Source: **2026-06-01** (Sunday). DDB / Lambda live env: still 2026-05-30 — flipped by `restart_pipeline`. |
+| Phase config | `current=Foundation`, `current_started=2026-06-01`. Phase is now decorative only — does NOT bound N. |
+| Per-exercise notes mode | `training_week.json:exercise_notes_mode="one_best_line"` (default). `show_both` / `off` available. |
 
 ---
 
-## What ADR-067 actually does
+## What ADR-068 actually does
 
-**Title becomes:** `<Phase> - <Type> - <N> - <Y>` — e.g. `Foundation - Upper - 3 - 47`.
+**Per-exercise note** (default mode `one_best_line`): one short factual line per exercise, set at generation time, attached to the `notes` field of each Hevy `exercises[]` entry.
 
-- **Phase** from `config/training_phases.json`. Manually advanced (no auto transitions).
-- **Type** = `ir.archetype` title-cased (Upper / Lower / Full / Aerobic / Mobility).
-- **N** = pushed routines of this archetype in current phase + 1. Resets at phase boundary.
-- **Y** = total *performed* Hevy workouts to date + 1. Honest, self-correcting per spec.
+Format: `Last: 60kg 8/8/7 (24 May)`
+- Top-set weight from the last performed session (kg, rounded to nearest 0.5)
+- Per-set reps preserved as `8/8/7` so drop-off is visible
+- Friendly short date (`24 May`)
 
-**Re-entry variant:** `Welcome back · <Type>`. No counters surface in the title. Y/N still flow through the IR; they're suppressed here to honor Coach Maya / Dr. Reeves's no-guilt-debt principle.
+**Cutoffs:**
+- 0 prior sessions of this movement → empty note (no fluff)
+- 1+ prior sessions → factual cue
+- Progression cues out-of-scope here
 
-**WHY-note** (one short line) replaces the multi-line rationale dump in Hevy's notes:
-- re_entry → "Easing back in after a gap. Take it gently today."
-- floor → "Floor session — minimum effective dose for a low-energy day."
-- red recovery → "Recovery red. Deloading today; protect joints."
-- portfolio guard active → "Aerobic base low. Holding strength flat to protect Zone 2."
-- yellow → "Readiness yellow. Holding steady."
-- green → "Readiness green. Programmed against weekly volume targets."
+**Anti-hallucination guard (acceptance gate):**
+1. **Structural:** no LLM in the rendering path. Pure Python from facts dict computed from DDB `SOURCE#hevy` records. No model = no invented numbers.
+2. **Test:** `test_anti_hallucination_render_quotes_only_source_numbers` extracts every numeric token from a rendered cue and asserts each one traces back to source facts (weight, reps, date day). `test_anti_hallucination_pick_note_does_not_inject_numbers` enforces the same on the combiner output.
+
+**Cue sources** (`pick_note` picks between):
+- `history_cue` — always computed from real records
+- `ai_comment` — wired in, currently always `None`. Reserved for a future coach-layer output. When that exists, `one_best_line` prefers AI; `show_both` shows both; the same anti-hallucination test will run against AI output.
+
+**Data + perf:** ONE batched DDB Query per generation (`SOURCE#hevy`, `sk >= DATE#<today-180>`, paginated). 8-exercise routine = 1 DDB call, not 8. Index keyed by Hevy template_id, per-exercise lookup is O(1) dict access.
+
+**Strict separation from prescribed load:** notes are advisory text on a separate Hevy field. They never feed back into the generator's budget math. `autoreg_add_load_enabled=false` invariant is preserved end-to-end (the existing subtract-only test in `test_routine_generator` still passes).
 
 ---
 
-## **Decision you need to make: N per-phase vs all-time-per-type**
+## What ADR-067 amendment + reset actually does
 
-The spec defaulted to **per-phase N** (resets when phase advances). The alternative is **all-time-per-type** (Push #47 forever).
+**Reset:** `EXPERIMENT_START_DATE = "2026-06-01"` (Sunday). Source updated in:
+- `config/user_goals.json` (timeline.start_date + end_date)
+- `lambdas/constants.py` (EXPERIMENT_START_DATE + DOW)
+- `config/training_phases.json` (current_started)
 
-| Option | Title example | Pros | Cons |
-|---|---|---|---|
-| **Per-phase (shipped)** | `Foundation - Push - 3 - 47` | Clear "where in the phase" signal; phase boundary is a natural reset. | Same-named Push routines repeat across phases (Foundation-Push-3, Build-Push-3, ...). |
-| All-time-per-type | `Foundation - Push - 124 - 47` | Big-arc tally is visible in the title; never repeats. | Y already does the big-arc tally; N becomes redundant. Phase context less prominent. |
+Withings baseline stays at 304.3 lbs (locked from the 2026-05-30 anchoring). The restart_pipeline will preserve it via `--override-weight-lbs 304.3`.
 
-To flip to all-time-per-type: drop the `phase_start` filter in `routine_title.count_phase_archetype_routines` (single line — query the whole ROUTINE_INDEX partition by archetype). One-line ADR-067 amendment to capture the decision.
+**N convention flipped:**
+- Old: N counts pushed routines of this archetype within current phase + 1 (resets at phase boundary).
+- New: N counts pushed routines of this archetype since `EXPERIMENT_START_DATE` + 1. Phase becomes a decorative narrative marker.
 
-**My recommendation:** keep per-phase. The whole point of phases is to demarcate program eras; N=3 in Foundation and N=3 in Build are different programmatic moments. Y already does the big arc.
+**Y also rebased:** counts performed Hevy workouts since `EXPERIMENT_START_DATE` + 1. Pre-experiment Hevy history stays in DDB but is excluded from these counters so the title reflects *this experiment's* journey, not lifetime.
 
 ---
 
 ## Commits this session
 
-- `<sha-from-final-commit>` — ADR-067 title convention + WHY-note + phase counters + re-entry naming. Layer v68→v69 (source only; not published).
+- `094e8c6` — ADR-067 amendment + final experiment reset → 2026-06-01.
+- `<sha for Commit B>` — ADR-068 per-exercise notes (added in same session, separate commit per spec).
+
+Both push together at handover end.
 
 ---
 
-## Deploy steps (exact commands for you to run)
+## Deploy steps (exact terminal commands for you to run)
 
-Full step-by-step in `docs/RUNBOOK.md` §"Hevy Routine Title Convention — Deploy Steps". Summary:
+Full step-by-step in:
+- `docs/RUNBOOK.md` §"Final Experiment Reset → 2026-06-01"
+- `docs/RUNBOOK.md` §"Per-Exercise Notes — Deploy Steps"
+
+### One-shot (covers both ADRs)
 
 ```bash
-# 1. Sync new phase config to S3
+# 1. Restart pipeline does most of the work (constants regen, layer publish,
+#    cdk deploys, DDB phase-tag, intelligence wipe, character rebuild, site sync).
+python3 deploy/restart_pipeline.py \
+  --genesis 2026-06-01 \
+  --override-weight-lbs 304.3 \
+  --apply
+
+# 2. Make sure the new configs are in S3 (restart-pipeline may not sync these new ones).
 aws s3 cp config/training_phases.json s3://matthew-life-platform/config/ --region us-west-2
+aws s3 cp config/training_week.json s3://matthew-life-platform/config/ --region us-west-2
 
-# 2. Build layer locally
-bash deploy/build_layer.sh
+# 3. Verify all 36 layer-using Lambdas are on v70.
+aws lambda list-functions --output json --region us-west-2 --no-paginate | \
+  python3 -c "import json,sys; d=json.load(sys.stdin); vs={}; \
+    [vs.setdefault(l['Arn'].rsplit(':',1)[-1], []).append(f['FunctionName']) \
+     for f in d['Functions'] for l in (f.get('Layers') or []) if 'shared-utils' in l['Arn']]; \
+    [print(f'v{v}: {len(fns)}') for v,fns in sorted(vs.items())]"
+# Expect: v70: 36
 
-# 3. Publish v69 + propagate
-cd cdk
-npx cdk deploy LifePlatformCore --require-approval never
-npx cdk deploy LifePlatformMcp LifePlatformOperational LifePlatformIngestion \
-               LifePlatformEmail LifePlatformCompute \
-               --require-approval never --concurrency 3
-cd ..
+# 4. Force MCP cold start (preserves env vars).
+CUR=$(aws lambda get-function-configuration --function-name life-platform-mcp \
+        --query 'Environment.Variables' --output json --region us-west-2)
+ENV_PAYLOAD=$(python3 -c "
+import json
+env = json.loads('''$CUR''')
+env['DEPLOY_VERSION'] = '2.74.6'
+print(json.dumps({'Variables': env}))")
+aws lambda update-function-configuration --function-name life-platform-mcp \
+  --environment "$ENV_PAYLOAD" --region us-west-2 --query LastModified --output text
 
-# 4. Force MCP cold start (so the warm container reloads training_phases.json from S3)
-#    See RUNBOOK for the env-var-preserving update-function-configuration snippet.
-
-# 5. From claude.ai: re-commit an existing routine to see the new title in Hevy.
-#    manage_hevy_routine action=list -> pick a routine_id -> action=commit
+# 5. Smoke from claude.ai:
+#      manage_hevy_routine action=draft target_date=2026-06-01
+#      manage_hevy_routine action=dry_run routine_id=<id>
+#    Inspect wire_body.routine.exercises[*].notes — populated lifts get cues,
+#    lifts with no SOURCE#hevy history get empty notes.
 ```
 
 ---
 
-## Open items for the next session
+## Open items / follow-ups (not built)
 
-1. **Decide N convention** (per-phase vs all-time-per-type) — see above.
-2. **Delete the duplicate `Upper — 2026-06-01` (`025c262c-...`)** from the Hevy app. Hevy has no DELETE API. (Don't worry about repeats — orphan-recovery in 7a91fb4 catches the create-then-validate quirk.)
-3. **First real Hevy workout in the Foundation phase** will set Y baseline. Y is computed at commit time from the live DDB count; right now `count_total_performed_workouts()` will return however many Hevy workouts you have in the `SOURCE#hevy` partition.
-4. **Phase advancement workflow** is documented but untested live. First time you flip Foundation→Build, double-check the title formats.
-
----
-
-## Out of scope this session (explicitly not built)
-
-Spec was crystal clear: do NOT build Character-Sheet training pillar, PR-celebration logic, streak art, chronicle/Elena chapter hooks, cron changes, autoreg changes. None of these were touched.
-
-### Worth considering for a future session (no work done)
-
-- **PR celebration in the WHY-note** — e.g. "First Push since Build started. Tag this one." Would require querying recent performed workouts of the same archetype and detecting a top-set delta. Out of scope; tagged here so it's captured.
-- **Chronicle pulling phase markers** — Elena could thread the Foundation→Build transition into a Wednesday chapter. Out of scope; flagged.
+1. **AI-trainer comment emitter.** The `pick_note` hook is wired but `ai_comment` is always `None`. To enable: have the coach layer produce one short coaching line per (movement_key, generation_context) at routine-generation time, pass it through `_build_exercise_note`. The anti-hallucination test will then enforce that the AI may only phrase numbers already in `history_facts`.
+2. **Progression cues.** Currently absent. Should ship gated on `autoreg_add_load_enabled=true` AND the N≥30 readiness validation passing — until then they could mislead even as advisory text.
+3. **Pre-experiment Hevy history bridge.** Legacy daily-aggregate records (no `source_workout_id`) are excluded from `load_recent_history`. This is intentional for ADR-068 ("this experiment's history") but means lifts not yet logged under the per-workout schema will render empty notes for a while. Cleans up naturally as new workouts roll in.
+4. **Decide whether `exercise_notes_mode = "show_both"` ships when AI comments exist.** Currently the default is `one_best_line`. The flag is easy to flip.
+5. **First post-reset workout will set the baseline for Y.** Until then Y=1 for every drafted routine.
 
 ---
 
 ## Files touched
 
 ```
-config/training_phases.json                            (new)
-lambdas/routine_title.py                               (new)
-lambdas/hevy_compiler.py                               (title_context + why_note kwargs)
-lambdas/operational/hevy_routine_cron_lambda.py        (build + pass title_context, why_note)
-mcp/tools_hevy_routine.py                              (build + pass title_context, why_note in commit)
-deploy/build_layer.sh                                  (added routine_title.py to MODULES)
-ci/lambda_map.json                                     (added routine_title.py to shared_layer.modules)
-cdk/stacks/constants.py                                (SHARED_LAYER_VERSION 68 -> 69)
-tests/test_routine_title.py                            (new — 11 tests)
-tests/test_hevy_compiler.py                            (3 new tests for title_context path)
-tests/test_adherence_calc.py                           (fix stale catalog IDs unrelated to this work)
-docs/DECISIONS.md                                      (ADR-067)
-docs/CHANGELOG.md                                      (entry)
+lambdas/exercise_history.py                            (new — history loader + renderer + picker)
+lambdas/routine_generator.py                           (history index loaded + notes wired into ExerciseBlock)
+lambdas/routine_title.py                               (ADR-067 amendment: counters since experiment start)
+lambdas/constants.py                                   (EXPERIMENT_START_DATE -> 2026-06-01)
+config/user_goals.json                                 (timeline.start_date)
+config/training_phases.json                            (current_started)
+config/training_week.json                              (exercise_notes_mode, lookback_days)
+deploy/build_layer.sh                                  (added exercise_history.py)
+ci/lambda_map.json                                     (added exercise_history.py to shared_layer.modules)
+cdk/stacks/constants.py                                (SHARED_LAYER_VERSION 69 -> 70)
+tests/test_exercise_history.py                         (new — 14 tests incl. anti-hallucination guard)
+tests/test_routine_title.py                            (rewrites for new semantics)
+tests/test_routine_generator.py                        (2 new — notes-from-history end-to-end, off-mode)
+docs/DECISIONS.md                                      (ADR-067 amendment + ADR-068)
+docs/CHANGELOG.md                                      (entries for both)
 docs/MCP_TOOL_CATALOG.md                               (manage_hevy_routine description)
-docs/RUNBOOK.md                                        (deploy steps section)
-handovers/HANDOVER_2026-05-31_HevyTitles.md            (this doc)
+docs/RUNBOOK.md                                        (Final Reset + Per-Exercise Notes deploy sections)
+handovers/HANDOVER_2026-05-31_PerExerciseNotes.md      (this doc)
 handovers/HANDOVER_LATEST.md                           (re-pointed)
 ```
 
-**1,384 offline tests passing** (1 pre-existing failure in test_adherence_calc fixed as a drive-by; was using old catalog IDs replaced in 989cbdf).
+**1,400 offline tests passing** (1384 pre-session + 16 net new from this session).
