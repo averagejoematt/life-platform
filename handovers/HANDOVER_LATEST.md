@@ -1,66 +1,80 @@
-# HANDOVER — 2026-06-09 (ER-01 infra-liveness + PG-14 data figure; PG-07 gate-blocked)
+# HANDOVER — 2026-06-13 (Stabilization: CI-green restore · ingestion-triage deploy · future-genesis 500 sweep · build_html split · Whoop re-auth · DLQ drain)
 
-> A multi-item session. Three things landed and one was correctly deferred:
-> **ER-02** (upstream contract tests — earlier this session), **ER-01** (infra-liveness
-> heartbeat), and **PG-14 Tier-A** (the "data figure" on `/evidence/results/`). **PG-07
-> was NOT built** — its gate isn't met.
+> A long multi-item stabilization session. **Nine PRs (#90–#98) merged to `main`**
+> (tip `c256750`), and the full CI/CD pipeline is **verified green end-to-end**
+> (run `27481953668` = `success` — Lint, Tests, Deploy, I1–I9, Smoke, Visual+AI QA).
+> Several fixes were **deployed + verified live**; two layer-resident changes are
+> **merged but intentionally NOT deployed** (see Deploy Ledger).
 >
-> **✅ ER-01 + PG-14 are DEPLOYED + verified live** (layer v77 published, ingestion/
-> operational/monitoring stacks deployed, site synced). **ER-02 is tests-only (no deploy).**
-> All changes are still **uncommitted** in the working tree — commit/push is Matthew's.
-> `main` was clean at session start.
+> **The headline:** `main` CI was RED at session start (an F821 + the lint gate),
+> and the inbox was full of "Run failed: CI/CD - main" emails. Root-caused to a
+> mix of (a) my own F821, (b) a **future-genesis 500 class** (cycle-4 genesis is
+> `2026-06-14`, staged in the future → `DATE#genesis > DATE#today` ValidationExceptions),
+> and (c) a 55-message DLQ backlog from the Whoop token outage. All three resolved.
 
-**Earlier-same-session handover:** `handovers/HANDOVER_2026-06-09_ER02_Contracts.md` (ER-02 contract tests — full detail). **Prior:** `handovers/HANDOVER_2026-06-09_BlindSpotSweep.md`.
-
----
-
-## 1. ER-01 — Infra-liveness heartbeat ✅ (ADR-085) — DEPLOYED + verified live
-
-Closes the headline external-review finding: a source died silently for 44 days and nothing screamed. Behavioral freshness ("is the newest `DATE#` recent?") can't tell "user didn't log" from "ingestion erroring for weeks." ER-01 adds the **separate** infra-liveness signal.
-
-- **New layer module `lambdas/ingest_health.py`** — pure, offline-tested decision core: `classify_error` (auth/throttle/transport/parse), `update_outcome` (streak math), `evaluate_source_health` (failure-streak arm ≥3 + attempt-staleness arm ~26h), `emf_metric_line`.
-- **`ingestion_framework.py`** records a `USER#system / INGEST_HEALTH#{source}` sentinel + EMF at every terminal path (best-effort, never breaks ingestion). The auth-breaker-suppressed path records a continued failure → a source erroring every run alerts **with zero new data**.
-- **`pipeline_health_check` `check_ingest_liveness` mode** (extension, not a new Lambda) — daily 17:10 UTC rule; emits `LifePlatform/IngestLiveness UnhealthySourceCount` + a distinct-subject digest alert.
-- **`ingest-liveness-unhealthy` alarm** in `monitoring_stack` (separate from `slo-source-freshness`; 16 → 17). `freshness_checker` left behavioral-only by design.
-- **`tests/test_ingest_health.py`** — 31 offline tests (4 error classes, streak buffer, both alert arms, both acceptance scenarios). All green.
-- **Layer bumped 76 → 77**; `ingest_health.py` added to `build_layer.sh` + `ci/lambda_map.json`. No IAM change (pipeline-health-check role + ingestion roles already cover it).
-
-**Deployed 2026-06-09** (the sequence — see "Deploy gotchas" below): `build_layer.sh` (builds the dir only) → `cd cdk && npx cdk deploy LifePlatformCore` (**this publishes layer v77**) → `npx cdk deploy LifePlatformIngestion LifePlatformOperational LifePlatformMonitoring`. **Live smoke passed:** `pipeline-health-check {"check_ingest_liveness": true}` → `unhealthy_count: 0`; sentinels populating; **garmin showed 2 consecutive `throttle` failures and stayed `ok` (under the 3-streak buffer) — the noise-suppression working in production.** No false alarms.
-
-## 2. PG-14 — the "data figure" (Tier-A) ✅ — DEPLOYED live on /evidence/results/
-
-The "AI me dropping weight" idea, built as its honest form (ADR-078 Wedge-B, productionized from `spikes/pg14_ai_me/`). A faceless, monochrome SVG silhouette whose girth is a **direct function of the real `/api/journey` weight** — no photo, no face, nothing generated/guessed.
-
-- **`site/assets/js/evidence.js`** — `dataFigure(j)` + `dfBody`/`dfSmooth` (ported morph); `renderResults` prepends it; interactivity bound via the `WIRE.results` post-render hook (scrub, milestone buttons, play). `prefers-reduced-motion` respected.
-- **`site/assets/css/evidence.css`** — `.df-*` styles; fill = `var(--ink)` so it adapts to light/dark; accent `var(--ember)`.
-- **One contained instance** on `/evidence/results/` (the spec's first-choice home; results already used `/api/journey`). Disclaimer "representative figure, not a photo" baked in. Tier B (photoreal) + Tier C (video) remain deferred.
-- **Verified:** `node --check` clean; morph path-gen tested 185→311.62 (valid closed paths, no `NaN`).
-
-**Deployed 2026-06-09:** `bash deploy/sync_site_to_s3.sh` → `evidence.679d90c4.js`/`evidence.2cab809c.css` live; CloudFront `E3S424OXQZ8NBE` invalidated. **Remaining:** final browser visual QA (`python3 tests/visual_qa.py --screenshot --ai-qa` or `/qa`) once the invalidation propagates — eyeball the figure on `/evidence/results/`.
-
-## 3. PG-07 — predict-the-week loop ❌ NOT built (gate not met)
-
-PG-07's gate is **"D-05 prediction loop producing real verdicts (~2026-06-17)."** D-05 currently produces **100% inconclusive (theatrical)** verdicts pre-maturity — so PG-07's "reveal" would have only theatrical output to reveal against, which violates the platform's correlative-honesty standard. **Correctly deferred** until ~2026-06-17, when D-05 should yield real confirmed/refuted verdicts. Building it now would ship dishonest output. Revisit after the D-05 check passes.
+**Prior:** `handovers/HANDOVER_2026-06-09_ER02_Contracts.md`.
 
 ---
 
-## Deploy gotchas (learned the hard way this session — bake into the runbook)
-- **`build_layer.sh` only BUILDS `cdk/layer-build/python/` — it does NOT publish to AWS.** The layer version is published by **`cdk deploy LifePlatformCore`** (the `LayerVersion` construct in `core_stack.py`). Deploying the layer-*consuming* stacks (Ingestion/Operational) before Core fails with "Layer version …:77 does not exist."
-- **Run `cdk` from inside `cdk/`** — `core_stack` uses `Code.from_asset("layer-build")`, a path relative to the cwd. From the repo root it looks for `<root>/layer-build` and errors `CannotFindAsset`.
-- **Correct sequence:** `bash deploy/build_layer.sh` → `cd cdk` → `npx cdk deploy LifePlatformCore` (publishes the layer) → verify `aws lambda list-layer-versions … → 77` → `npx cdk deploy LifePlatformIngestion LifePlatformOperational LifePlatformMonitoring`.
+## 0. Deploy Ledger — what is LIVE vs merged-only
 
-## Operator follow-ups (in order)
-1. **Commit** — the working tree has three logically-separable changesets (ER-02, ER-01, PG-14) + the deployed-status doc updates. Suggest three commits/PRs, or one if you prefer. **The deploys are already live; committing now makes git match prod.**
-2. **PG-14 final QA:** run visual QA on `/evidence/results/` once the CloudFront invalidation propagates (~30s) — confirm the figure renders, scrubs, and morphs, light + dark.
-3. **ER-02 (optional, your terminal):** `python3 deploy/refresh_upstream_fixtures.py --date <recent-day>` to replace bootstrapped fixtures with real scrubbed captures.
+| Change | PR | Deployed? |
+|--------|----|-----------|
+| Ingestion triage F3/F4 (MCP tools) | #91 | ✅ `life-platform-mcp` — live-invoke verified (`pre_genesis`, no 500) |
+| Ingestion triage F1 (food-delivery freshness 90→14d) | #91 | ✅ `life-platform-freshness-checker` — `deploy_and_verify` passed |
+| `/api/habits` future-genesis 500 fix (`_experiment_date` clamp) | #97 | ✅ `life-platform-site-api` (full `web/` pkg) — `/api/habits` 200 via CloudFront |
+| `/api/journey_timeline` 500 fix (`_clamp_today`) | #98 | ✅ `life-platform-site-api` — 200 verified |
+| Whoop refresh token | — | ✅ re-authorized live; gap-backfill ran (data through today) |
+| DLQ drain (55 stale Whoop msgs) | — | ✅ purged → depth 0 (I9 green) |
+| `build_html` section split | #94 / #18 | ❌ merged only — `html_builder.py` is a **layer** module; no behavior change; rides next governed layer deploy |
+| `/api/vacation_fund` guard | #98 | ❌ merged only — `vacation_fund.py` is a **layer** module; **self-heals at genesis (00:00 → 2026-06-14)**; needs a governed layer deploy |
+| Whoop re-auth redirect default `:3000` | #96 | n/a (dev helper script, no deploy) |
 
-## Verify quickly
-- `python3 -m pytest tests/test_ingest_health.py tests/test_upstream_contracts.py -q` → 50 passed.
-- `python3 -m pytest tests/ -q --ignore=tests/test_integration_aws.py` → all green (lv6 now passes — layer v77 is published).
-- `node --check site/assets/js/evidence.js` → clean.
-- Live: `aws lambda invoke --function-name pipeline-health-check --payload '{"check_ingest_liveness": true}' …` → `unhealthy_count` shape with per-source verdicts.
+**No drift:** deployed layer = `v83`, `cdk/stacks/constants.py SHARED_LAYER_VERSION = 83`. I2 green.
 
-## Notes
-- **No `PROJECT_PLAN.md`** exists; `docs/BACKLOG.md` is the active roadmap and was updated (ER 8→6 done, PG-14 done, PG-07 flagged gate-blocked, totals adjusted).
-- **`sync_doc_metadata.py` not applied** — its only diffs were date-stamp bumps to 2026-06-10 (no count changed); skipped to avoid stamping tomorrow's date.
-- Next ER item per the spec sequencing: **ER-03 Layer 1** (deterministic AI-output faithfulness guards, offline/gating).
+---
+
+## 1. CI-red recovery (#92, then #90/#91 brought current)
+`main` was red on an **F821 `_error` undefined** in `site_api_vitals.py` (my own time-scrubber bug) + the **now-enforced black/ruff lint gate** shadowing it. #92 fixed the import + reformatted 10 black-dirty files + 3 ruff I001 + 2 justified `noqa` (S105/S602 false-positives in `deploy/`). #90 and #91 were branched pre-gate, so they'd have re-reddened main — both rebased onto green main and re-verified before merge.
+
+## 2. Ingestion triage F1–F4 (#91) — DEPLOYED + verified
+- **F3** `get_weight_loss_progress`: honor explicit `start_date`; future-window guard → `pre_genesis` instead of `ValidationException`.
+- **F4** `get_body_composition_trend`: honest "DEXA-only, needs ≥2 scans" message + window guard.
+- **F1** `food_delivery`: staleness guard in dashboard view + `freshness_checker` threshold 90→14d (was masking a dead feed for months).
+- **F2** macrofactor: common-cause check — verdict was **independent manual-CSV-feed abandonment, NOT systemic** → **Monarch build gate CLEARED** (still deferred on token + board).
+- RCA: `docs/rca/RCA_2026-06-13_ingestion_triage.md`. Regression tests: `tests/test_health_window_guards.py`.
+
+## 3. Whoop restored (#90 helper, #96 default) — LIVE
+Refresh-token rotation had broken ingestion (400s every run). `deploy/setup_whoop_auth.py` (#90) walks the OAuth re-auth; ran it live → secret updated, `/recovery` verified, gap-backfill triggered (data flowing through today). The app's registered redirect is **`http://localhost:3000/callback`** (port 3000, not 8080) — #96 fixed the script default so the next re-auth works flag-free. See `memory/project_whoop_reauth.md`.
+
+## 4. Email golden nets (#93, #95) — tests only
+- #93: golden render harnesses for `weekly_digest` + `monthly_digest` (fed via the real `ex_*` extractors on a frozen dataset, so the pinned shape can't drift).
+- #95: a second **"everything-on"** daily-brief golden + a **`"section unavailable" not in html`** invariant (no section may silently fall back to its error placeholder). Closes the gap that the single quiet-day golden left uncovered.
+
+## 5. `build_html` decomposition (#18 / #94) — merged, NOT deployed
+`html_builder.build_html` (~1,534 lines) → a **72-line orchestrator** + 7 `_brief_*` section helpers. Behavior-preserving by construction (verbatim section moves; write-only `html` accumulator → local `out`); verified byte-identical via the golden **plus a 10-scenario equivalence harness**. **Layer module → not live until the next layer deploy** (no behavior change, no urgency).
+
+## 6. Future-genesis 500 sweep (#97 + #98) — web side DEPLOYED
+Cycle-4 genesis `2026-06-14` is in the future, so any `Key('sk').between(DATE#genesis, DATE#today)` query 500s (`lower > upper`).
+- #97: clamp `_experiment_date` to today (fixes `/api/habits` + every `_experiment_date`-derived caller). Helper-based, no-op once genesis ≤ today.
+- #98: audited **every** direct `.between()` in `web/`. Two used genesis directly: `handle_journey_timeline` (clamped via new `_clamp_today`) and `vacation_fund._query_range` (added the `start>end → []` guard `_query_source` already had). Everything else is `today-N` (safe), `_query_source` (guarded), or `_experiment_date` (fixed).
+- Tests: `tests/test_experiment_date_window.py`.
+- **All self-heal at genesis tonight regardless** — these are the durable guards for every future reset.
+
+## 7. DLQ drain — purged
+`test_i9_dlq_empty` was failing on **55 messages** = stale Whoop scheduled-event failures from the token-outage window (confirmed by peeking bodies: `aws.events` / `WhoopIngestionSchedule`). Superseded by the re-auth + backfill → `aws sqs purge-queue` → depth 0. I9 + the `dlq-depth-warning` / `ingestion-dlq-messages` alarms clear.
+
+---
+
+## Pending / next session
+1. **Governed layer deploy** (ships #94 `build_html` + #98 `vacation_fund` guard). `/api/vacation_fund` **self-heals at midnight** so there's no urgency. ⚠️ A `cdk deploy --all` is a **full 8-stack / 79-function reconcile** (see Gotcha #1) — do it deliberately, through the production-approval gate, not as a casual one-off.
+2. **Cycle-4 genesis = 2026-06-14** — the experiment routine starts; expect the future-genesis stragglers to self-heal and Day-1 data to begin accruing.
+3. **#16 ghost counterfactuals** — held until ~2026-06-28 (needs ~2 weeks of cycle-4 correlation history; honest within-sample-contrast only, never a projected ghost line — ADR-086).
+4. **Monarch financial integration** — gate cleared (triage proved failures were independent), still blocked on the Monarch API token + board sign-off.
+
+## Gotchas learned this session
+1. **CI ships CODE only, never the layer.** `update-function-code` per function; the shared layer is CDK-managed. So a layer change needs a manual `cdk deploy` — and because CI's code-deploys drift every function's asset hash vs CDK, a `cdk deploy --all` redeploys **all 79 functions across 8 stacks** (verified via `cdk diff --all`), effectively a full reconcile. Plan layer deploys accordingly.
+2. **Check the OVERALL run conclusion, not just Lint+Tests.** The "Run failed" emails came from post-deploy jobs (I9 DLQ, Visual+AI QA) that only run on **code-deploying** merges; test-only merges skip Deploy and look green. Lint+Test green ≠ run green.
+3. **`gh pr merge` does NOT fast-forward local `main`.** Branch from `origin/main` (or `git merge --ff-only origin/main` after fetch), else you re-introduce already-fixed bugs (this cost a CI cycle on #93).
+4. **`cdk diff`/`cdk synth` write to STDERR** — capture with `2>&1`, not `2>/dev/null`.
+5. **Whoop redirect URI = `http://localhost:3000/callback`** (registered on the dev app, client `0902cf1d…`). The redirect page 404s/refuses — that's expected; copy the `?code=` URL from the address bar. Codes expire ~30–60s.
