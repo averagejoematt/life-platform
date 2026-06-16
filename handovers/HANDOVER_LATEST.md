@@ -1,58 +1,55 @@
-# HANDOVER — 2026-06-15 (PM) · Elite-review fix sprint (6 PRs from the verified backlog)
+# HANDOVER — 2026-06-16 (AM) · Cockpit circadian tile + cost investigation / governor fix
 
-> Afternoon arc, continuing the morning's deep elite review (89 findings,
-> `docs/reviews/ELITE_REVIEW_2026-06-15.md`). **Six PRs merged (#129–#134)**, each
-> re-verified against full code before any edit — the discipline kept paying:
-> **5 findings were dropped or bounded** because they softened on inspection.
-> **2 deploys are still pending** (see §0).
+> Short session after the 2026-06-15 fix-sprint. Shipped the cockpit "tonight's
+> forecast" tile (#136, live), then a cost investigation triggered by an AWS
+> ">$75 forecast" email. **Headline: the platform is NOT actually over budget**
+> — the cost-governor was crying wolf and had auto-paused website AI. Fix +
+> trim opened as **#137 + #138 (both OPEN, deploys pending — §0).**
 
-**Prior:** `handovers/HANDOVER_2026-06-15_WearablesReliability_PrivacyPurge_EliteReview.md` (the morning: wearables reliability, privacy purge + git-history rewrite, the 558-agent review, fix batch #124–#127).
+**Prior:** `handovers/HANDOVER_2026-06-15_EliteReviewFixSprint.md` (six PRs #129–#134 from the elite review).
 
 ---
 
 ## 0. Deploy ledger — ⚠️ TWO PENDING
 | PR | Change | Deploy | Status |
 |----|--------|--------|--------|
-| #129 | Surface circadian + sleep_reconciliation (API + Evidence→Sleep panels) | site-api + `sync_site_to_s3.sh` | ✅ deployed + live-verified (`/api/circadian`, `/api/sleep_reconciliation` return real data) |
-| #130 | Public-write hardening (vote `catalog_id` validation, checkin date-dedup, finding idempotency) | site-api | ✅ deployed + live-verified (bogus vote → 404) |
-| #131 | Fleet-wide ingestion auth-liveness metric + alarm | `cdk deploy LifePlatformIngestion LifePlatformMonitoring` | ✅ deployed; alarm `ingest-auth-unhealthy-24h` live + OK |
-| #132 | AI-endpoint hardening (history-replay gating + scrub) | site-api-ai (single-file) | ✅ deployed clean |
-| **#133** | **Circadian DST fix** + HRV comment | **`circadian-compliance`** (+ comment-only `daily-insight-compute`) | ⏳ **MERGED, DEPLOY PENDING** |
-| **#134** | **nudge + submit_finding → DDB rate limits** | **`life-platform-site-api`** (full `web/` package) | ⏳ **MERGED, DEPLOY PENDING** |
+| #136 | Cockpit `/now/` "tonight's forecast" circadian tile | site (`sync_site_to_s3.sh`) | ✅ merged + deployed + live-verified |
+| **#137** | **cost-governor: project AI from trailing 7-day window (not lumpy MTD avg)** | **`deploy_and_verify.sh life-platform-cost-governor`** | ⏳ **OPEN/merged? — DEPLOY PENDING** |
+| **#138** | cost-governor poll cadence 4h→8h (CE self-cost) | **`cd cdk && npx cdk deploy LifePlatformOperational`** | ⏳ **OPEN — DEPLOY PENDING** |
 
-**Run the two pending deploys:**
 ```bash
-bash deploy/deploy_and_verify.sh circadian-compliance lambdas/compute/circadian_compliance_lambda.py
-# site-api is multi-module — FULL web/ package, never single-file:
-rm -rf /tmp/siteapi && mkdir -p /tmp/siteapi/web && cp lambdas/web/*.py /tmp/siteapi/web/
-(cd /tmp/siteapi && zip -qr /tmp/siteapi.zip web/ -x '*__pycache__*' '*.pyc')
-aws lambda update-function-code --function-name life-platform-site-api --zip-file fileb:///tmp/siteapi.zip --region us-west-2
+# #137 — the real fix (un-pauses website AI)
+bash deploy/deploy_and_verify.sh life-platform-cost-governor lambdas/operational/cost_governor_lambda.py
+# #138 — CE cadence
+cd cdk && npx cdk deploy LifePlatformOperational
+# Optional: immediately clear the phantom tier-2 pause (governor will keep it at 0 once #137 is live)
+aws ssm put-parameter --name /life-platform/budget-tier --value 0 --type String --overwrite
 ```
 
 ---
 
-## 1. What shipped (the 6 PRs)
-1. **#129 — surfacing.** `circadian_compliance` + `sleep_reconciler` write DDB daily but were never exposed. Added read-only `/api/circadian` (predictive 0–100 score + 4-anchor breakdown + prescription) and `/api/sleep_reconciliation` (Whoop+Eight+Apple merged, `source_map` provenance); `evidence.js renderSleep` now async, appends both panels. `tests/test_compute_surfacing.py`.
-2. **#130 — public-write hardening.** `challenge_vote` validates `catalog_id` against the real *public* catalog (fail-closed 503 if catalog can't load) — was minting arbitrary `VOTES#…` rows; `challenge_checkin` idempotent per-date write (no more double-count); `submit_finding` content-based id (retry-idempotent). `tests/test_public_write_hardening.py`.
-3. **#131 — ingestion auth-liveness.** `auth_breaker.py` emits `LifePlatform/OAuth IngestAuthHealthy` (0 on mark/short-circuit, 1 on clear) — closes the silent-death gap for the standalone-breaker sources (**notion, dropbox-poll**) that returned a healthy-looking 200 "skip". Alarm `ingest-auth-unhealthy-24h` (dimensionless Min<1, urgent). **No IAM/layer change** (bundled per-lambda; roles already have PutMetricData). `tests/test_auth_breaker_metrics.py`.
-4. **#132 — AI-endpoint hardening.** Replayed history `a` (untrusted) is now safety-gated **and** scrubbed; `_scrub_blocked_terms` strips zero-width chars + whole-answer-drop fail-safe for long obfuscated terms. `tests/test_ai_scrub_hardening.py`.
-5. **#133 — circadian DST.** `_parse_time_to_hour` used a hardcoded UTC-8; it's PDT (UTC-7) ~8 months/yr, so wake/meal hours were an hour off, skewing the score #129 now surfaces. Now DST-aware `ZoneInfo`. `tests/test_circadian_tz.py`.
-6. **#134 — rate limits.** `nudge` + `submit_finding` moved off cold-start-resettable in-memory stores to the shared DDB `rate_limiter` (in-memory = fail-open fallback). No IAM change (site_api role already writes `RATE#*`). `tests/test_nudge_finding_rate_limit.py`.
+## 1. Cost investigation — the answer
+**AWS forecast >$75 was mostly transient volume, not a structural blowout.** True steady-state run-rate ≈ **$60/mo** (under the $75 ceiling). Inflated this month by early-June one-time AI (cycle-4 reset + podcast generation) + a heavy dev day; regresses next month.
 
-## 2. Verification discipline — what was DROPPED/BOUNDED (the value of re-checking)
-- **EventBridge-target-DLQ "silent loss"** — *dropped*: compute lambdas already pass a function-level DLQ + have the Errors alarm; #126's raises are already caught.
-- **weekly-correlation "not exposed"** — *dropped*: already served via `/api/correlations`.
-- **ACWR zone string-parse** — *dropped*: inside a non-fatal try/except, log-only. Not a defect.
-- **SIMP-2 framework breaker** — *bounded out of #131*: already records health on trip via ER-01 `_record_ingest_health`; only the standalone path was blind.
-- **Short-term scrub obfuscation (thc/weed/porn)** — *documented residual in #132*: separator-tolerant matching over-scrubs legit text ("we edited"→"weed"); the realistic trigger is injection, closed upstream by the history gating.
+**Where the money goes** (Cost Explorer settled, half-month → ~/mo): Bedrock Haiku ~$22 + Sonnet ~$9 = **AI ~$29/mo steady** (trailing-7d token truth; the CE-settled $41 was early-month-skewed); CloudWatch ~$9 (50 alarms = $5 + metrics + logs); Secrets ~$7.6 (**almost all = 18 secrets × $0.40 storage**); CE API ~$4.6; tax ~$7; misc ~$3. Lambda ≈ $0.
 
-## 3. Remaining backlog (low-stakes — not worth a PR right now)
-The high/medium-value verified findings are shipped. What's left: the documented short-term scrub residual, minor doc drifts, and the **durable per-category nudge *counts* schema** (a feature, not a fix — the rate limit is done; counts are still in-memory by design). ER-04 tool-prune still deferred ~6 months.
+**The real defect (the user-facing symptom):** the cost-governor projected **$115/mo** and escalated to **tier 2 → paused `/api/ask` + `/api/board_ask`** on a phantom. Root cause: `ai_daily = MTD-AI-total / active-days`, skewed high by lumpy early-month one-time AI (its own `_decide_tier` docstring names this failure mode). Why tier 2 not 3: `_decide_tier` caps projected-tier at `actual_mtd_tier + 1`.
 
-## 4. Working-style note (new)
-Matt: **don't offer a stopping point every turn** — default to continuing; only stop for irreversible (merge/deploy/force-push) or a genuine fork. Saved to memory `feedback_default_keep_going`. (Verification-before-coding pauses are still real; the "your call" sign-off is the tic.)
+## 2. What shipped
+- **#136 — cockpit circadian tile.** `renderSleep`-style async fetch of `/api/circadian` rendered as a "tonight's forecast" strip after the boardline (score/100 + meter, category, prescription, weakest anchor). Fail-quiet (hidden if endpoint errors / `available:false`); present-tense only (hidden in week/journey scope + time-travel). Live-verified on `/now/`.
+- **#137 — governor recalibration (real fix).** AI run-rate now from a **trailing 7-day window** (`_ai_cost(now-7d, now)/trailing_days`), clamped to month_start. Extracted pure `_project_month_end()` helper + 3 unit tests. **Safe by construction:** only reduces false escalation; the actual-mtd cap + EARLY_MONTH_DAYS guard + tier-3 hard-stop are untouched. Once deployed → projection ~$60 → tier de-escalates → website AI un-pauses.
+- **#138 — CE cadence 4h→8h.** Halves the governor's own ~$4.6/mo Cost Explorer polling. No enforcement loss.
+
+## 3. Verification discipline (dropped 3 plan items on inspection)
+- **Tier 3 (cut AI frequency/quality): dropped** — data proved spend isn't high; would've degraded the product for a non-problem.
+- **Alarm prune: dropped** — the 6 `ingest-consecutive-failures` alarms are NOT redundant with `ingest-auth-unhealthy` (#131): they catch **hard failures** (counter increments) vs **graceful-skip silent deaths**. Complementary; removing them would reopen the Whoop-49-failure gap to save $0.60/mo.
+- **Prompt-caching re-enable: off the table** — D-01 (cross-region Bedrock defeats it; `us.` prefix mandatory).
+
+## 4. Still available, NOT pursued (Matt's call, not urgent — under budget)
+- **Secrets consolidation (~$2–3/mo):** bundle rarely-rotated secrets (18→~10) per the `ingestion-keys` pattern. Real lever but can break ingestion auth if rushed — deserves its own carefully-verified PR. Only worth it for margin.
+- **Tier-2 AI model-tiering** (weekly/monthly/partner Sonnet→Haiku, ~$2–4/mo): also unnecessary while under budget.
 
 ## 5. Verified
-All 6 PRs merged; full suite 1852 passed across the sprint. #129/#130 live-verified (real endpoint data; bogus vote→404); #131 alarm live+OK; #132/#133/#134 unit-verified. **#133 + #134 deploys pending (§0).**
+#136 live on `/now/` (tile markup + renderCircadian in deployed JS; `/api/circadian` returns real data). #137/#138 unit-verified + `cdk synth` passes; full suite **1860 passed**. Budget tier still **2** until #137 deploys (then expect de-escalation to 0). Plan file: `~/.claude/plans/lively-swimming-rocket.md` (cost plan).
 
-**Verified:** 2026-06-15 (PM).
+**Verified:** 2026-06-16 (AM).
