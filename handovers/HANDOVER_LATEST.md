@@ -1,43 +1,42 @@
-# HANDOVER — 2026-06-17 (PM) · Temporal-frame honesty · cost double-count · Episode 0 + podcast QA automation
+# HANDOVER — 2026-06-18 (PM) · Episode 0 voice-bleed RCA · CDN-path bug · git reconciliation
 
-> Long session. Everything here is **already deployed live** (deployed from the working
-> tree as we went). **PR #150** brings `main` in sync — it's the single open PR and is
-> **MERGEABLE**. #146 and #149 were closed (superseded by #150's black fix).
+> Short session after the morning site-overhaul handover. Fixed the Episode 0 "Eli ends as
+> Elena Voss" bug for real, found + fixed a CloudFront invalidation-path bug, and reconciled
+> all post-#150 live work onto `main` as a clean PR. **Next: Matt's QA walkthrough.**
 
 ---
 
-## 0. Deploy state — all live
-| Area | Deployed | Notes |
-|---|---|---|
-| Temporal-frame APIs (`/api/vitals`,`/api/sleep_reconciliation`,`/api/circadian`) | ✅ `LifePlatformOperational` | additive `frame`/`night_of` |
-| Cockpit + Evidence + charts (temporal regroup) | ✅ `sync_site_to_s3.sh` | live on `/now/`, `/evidence/` |
-| Reserved concurrency (i15) | ✅ `LifePlatformIngestion`+`Operational` | quota raised to 100; `test_i15` now passes |
-| Cost governor double-count fix | ✅ `deploy_and_verify life-platform-cost-governor` | projected $119→$73, tier 3→1 |
-| Episode 0 + QA loop | ✅ `LifePlatformEmail` (×several) + bible → S3 `config/` | Episode 0 LIVE on `/story/panel` |
+## 0. Git / PR state — READ FIRST
+- **PR #151** (`chore/reconcile-live-state-after-150-2026-06-18`, head `74b5b530`, 1 commit, 57 files) — the **net delta of all work that went live after #150**, captured cleanly off `origin/main`. Everything in it is already deployed; merging is hygiene. **Merge once CI is green.**
+- **PR-less branch `chore/coaching-docs-2026-06-18`** (head `d09fc6a4`, off `main`) — Matt's 5 coaching docs (`docs/coaching/…`), authored in a parallel claude.ai session. They originally landed *on the reconcile branch by accident*; split out so #151 stays pure. **Matt to decide:** open a PR for it, or keep iterating in claude.ai.
+- After #151 merges, the old **`feat/temporal-frame-honesty-2026-06-17`** branch (25 commits, all now on main via #150 squash + #151) is redundant — safe to delete.
+- ⚠️ **Pre-commit hook quirk:** `sync_doc_metadata.py` keeps bumping doc "Last updated" dates to **2026-06-19** (a day ahead) and leaves them unstaged in the working tree after each commit. Cosmetic; discarded each time. Worth a look at the hook's date source sometime.
 
-**Only undeployed bit:** the final QA-gate calibration (commit on #150) ships with the *next* `LifePlatformEmail` deploy — not urgent, the live Episode 0 already meets it.
+## 1. Episode 0 "Eli ends as Elena Voss" — actually fixed now
+The morning handover claimed the live cut already had the deterministic Elena sign-off. **It did not.** Timeline (all 2026-06-18 UTC):
+- `01:48` dry-run draft written · `01:55` lambda deployed · `02:02` `wk0.wav` voiced · **`02:30` the sign-off fix (`fd5d69ed`) was committed.**
+- So the live audio was voiced **28 min before the fix existed** → transcript ended `Eli → Elena(natural "I'm Elena Voss. Come back.")`, and Gemini's voice-bleed put Eli's voice on Elena's closing line. Exactly Matt's complaint.
 
-## 1. Temporal-frame honesty (the original ask)
-Sleep/recovery/HRV are wake-date-keyed ("last night → sets up today"); activity is same-day. Data layer was already correct; presentation under-told it. Fixed across all surfaces:
-- **B** APIs: `frame`+`night_of` (additive). **A** Cockpit: past→present→future regroup (last-night readiness strip / today pillars / tonight's forecast) + relabeled deltas. **C** Evidence: last-night-vs-today framing + dated chart captions. **D** Story: chronicle prompt anchored to night-of.
+**Fix applied this session:**
+1. **Deployed `LifePlatformEmail`** (CDK) so the lambda actually carries `fd5d69ed` (+ `54459f6a` auto-invalidate). The deploy added the `cloudfront:CreateInvalidation` grant to `CoachPanelPodcastRole`.
+2. **Re-voiced Episode 0** via `aws lambda invoke … --payload '{"intro": true}'`. The QA loop ran (rejected a couple drafts for monologue-length / weak friction), then stripped the natural tail and appended the deterministic `INTRO_SIGNOFF` as a **new Elena turn** → close is now `…Eli → Elena → Elena(sign-off)`, so any bleed is Elena→Elena. **Verified live transcript ends correctly.**
 
-## 2. Cost — the real tier-3 root cause (the big find)
-`#144` (non-AI trailing projection) merged but the governor **still** false-tripped tier 3. RCA live: it **double-counted Bedrock** — `_non_ai_daily_series` excluded a service literally named `"Amazon Bedrock"`, but Bedrock bills as `"Claude Haiku 4.5 (Amazon Bedrock Edition)"` etc., so the filter matched nothing → Bedrock landed in BOTH the CE "non-AI" total AND the token estimate. Real spend **~$43 MTD** (CE by-service: Haiku $14.50 + Sonnet $10.11 + CW $5.68 + Secrets $4.33 + tax/CE), but it saw $68 → projected $119 → hard cutoff. **Fix:** group by SERVICE, drop any name containing "bedrock". Verified: projected $73, tier 1. **True steady-state ≈ $60/mo; AI ≈ $25/mo and is 100% product Bedrock calls — Claude Code dev is on the Max license, off-bill.** Tier should ease toward 0 as June's reset-inflated trailing-AI ages out.
+## 2. CloudFront invalidation path bug (`_invalidate_cdn`)
+After re-voicing, Matt still saw the old cut on every browser incl. incognito. Root cause was **not** browser cache:
+- `_invalidate_cdn` invalidated `f"/{PREFIX}/*"` = **`/generated/panelcast/*`** (the S3 **key** prefix). But CloudFront invalidations match the **viewer path**, and the public URL is **`/panelcast/*`** (the `generated/` prefix is stripped at the edge by S3GeneratedOrigin). So it cleared a path nobody requests; `/panelcast/wk0.wav` stayed cached (24h `max-age`).
+- **Code fix** (`lambdas/emails/coach_panel_podcast_lambda.py`, in #151): derive `public_path = "/" + PREFIX.split("/",1)[1]` → invalidate `/panelcast/*`. Affects every future Friday auto-publish. **Ships on the next `LifePlatformEmail` deploy** (not yet deployed — low urgency).
+- **Manual unblock:** `aws cloudfront create-invalidation --distribution-id E3S424OXQZ8NBE --paths "/panelcast/*"` — run, cleared the edge.
 
-## 3. Episode 0 — accuracy + craft
-The wrong biography (grief / "moved to a city where he knew no one" / parent's illness — none true) was **hand-authored into `config/podcast_series_bible.json`** and the arc *mandated* a high→fall→trauma structure (the jarring ~1:50 cut). Rewrote `characters.matthew` (technical, curious, good at food/fitness, derails on disruption), the `episode0_arc` (Eli enters after the hook; setup via dialogue), the cold open, Eli owning the over-optimization risk, the series open-question close. Added durable **BIOGRAPHY** + **FLOW** guardrails. New: synchronized **transcript + chapters** on `/story/panel` (`wk0.transcript.json`).
+## 3. Concurrent-invocation race (lesson for next re-voice)
+The `aws lambda invoke` CLI hit its **60 s read timeout** and **retried 3×** → 3 concurrent Episode-0 generations. The **last write won** (`20:37:02`), producing a **5:46** cut (346 s), not the 4:29 cut briefly observed at 20:34:41. All final artifacts (`wk0.wav` / `.transcript.json` / `.transcript.txt` / `episodes.json`) are internally consistent at `20:37:02`, 27 turns, correct ending — no corruption, just a longer cut than first reported.
+- **Coincidence that confused QA:** the new *correct* cut (5:46) is nearly identical in length to the old *buggy* cut (5:47) — so judging by the duration timer looked "unchanged." **Verify by listening to the ending, not the timer.**
+- **Next time:** invoke with `--cli-read-timeout 0` (or `--invocation-type Event`) so the CLI doesn't retry and spawn concurrent runs.
 
-## 4. Automated podcast QA (so future episodes self-enforce)
-`coach_panel_podcast_lambda.py`: `_craft_check` (deterministic — consecutive-speaker ≤3, monologue >130w, **turn-0 hook exempt** ≤180w) + `_qa_review` (Haiku judge, **fail-open**; rubric: hook / friction / Eli-owns-risk / no-jump / closes-on-bet / **accuracy vs ground-truth**) + **re-roll loop** (`PANEL_QA_MAX_ATTEMPTS=3`, keep cleanest). Weekly path gets a craft re-roll before its editor/safety/HOLD flow. **Proven + calibrated live**: it caught real issues, and exposed two of its own bugs we then fixed — the judge thought "Dr. Eli Marsh" was invented (only had Matt's bio → now names Elena/Eli as established personas) and host/guest confusion. Thresholds calibrated (hook exempt; 4+ is the floor-hog, not 3).
+## 4. Open / next
+- **Matt's QA walkthrough** (the main thing) → log findings into `~/.claude/plans/lively-swimming-rocket.md`, batch fixes. Confirm footer/`/version.json` SHA first.
+- **Board-page "large intro font"** — still flagged, needs visual pinpoint during QA.
+- **Merge PR #151** when CI green; then delete the old `feat/temporal-frame-honesty-2026-06-17` branch.
+- **Coaching-docs branch** awaits Matt's call (PR vs continue in claude.ai).
+- **CDN-path fix** lands on next `LifePlatformEmail` deploy (future episodes self-correct).
 
-## 5. Gotchas learned
-- **Regen is slow now** (3× re-roll + Gemini): invoke with `--invocation-type Event` (async) — the AWS CLI's 60s read-timeout kills a sync invoke mid-run (the lambda's 900s timeout is fine; it completes server-side).
-- Coach-panel reads budget tier via a **5-min cache** — after an SSM tier override, wait ~5 min or hit a cold container.
-- `cdk deploy` must run from `cdk/` (relative `layer-build` asset path) and with `--require-approval never` (else it prepares a no-execute changeset).
-
-## 6. Follow-ups
-- **Merge #150** (single open, mergeable) → `main` reflects live.
-- Next `LifePlatformEmail` deploy picks up the QA-gate calibration (optional; live Ep0 already meets it).
-- Budget tier should self-ease to 0 over ~a week; if it doesn't, re-check the trailing-AI window.
-
-**Verified:** 2026-06-17 PM. Full suite **1896 passed**, 1 pre-existing live-AWS failure (`test_i9_dlq_empty`, DLQ state).
+**Verified:** 2026-06-18 (PM). Episode 0 live cut ends Elena→Elena (confirmed via transcript + correct CloudFront object). PR #151 = clean reconcile, CI pending.
