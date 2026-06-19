@@ -1,42 +1,99 @@
-# HANDOVER — 2026-06-18 (PM) · Episode 0 voice-bleed RCA · CDN-path bug · git reconciliation
+# HANDOVER — 2026-06-19 (PM) · Inbox triage → noise reduction + podcast root cause
 
-> Short session after the morning site-overhaul handover. Fixed the Episode 0 "Eli ends as
-> Elena Voss" bug for real, found + fixed a CloudFront invalidation-path bug, and reconciled
-> all post-#150 live work onto `main` as a clean PR. **Next: Matt's QA walkthrough.**
+> Companion to `HANDOVER_2026-06-19_ReadinessDateIntegrity.md` (AM session, separate work).
+> Goal: kill recurring day-to-day platform email noise; make it self-healing/background.
 
 ---
 
-## 0. Git / PR state — READ FIRST
-- **PR #151** (`chore/reconcile-live-state-after-150-2026-06-18`, head `74b5b530`, 1 commit, 57 files) — the **net delta of all work that went live after #150**, captured cleanly off `origin/main`. Everything in it is already deployed; merging is hygiene. **Merge once CI is green.**
-- **PR-less branch `chore/coaching-docs-2026-06-18`** (head `d09fc6a4`, off `main`) — Matt's 5 coaching docs (`docs/coaching/…`), authored in a parallel claude.ai session. They originally landed *on the reconcile branch by accident*; split out so #151 stays pure. **Matt to decide:** open a PR for it, or keep iterating in claude.ai.
-- After #151 merges, the old **`feat/temporal-frame-honesty-2026-06-17`** branch (25 commits, all now on main via #150 squash + #151) is redundant — safe to delete.
-- ⚠️ **Pre-commit hook quirk:** `sync_doc_metadata.py` keeps bumping doc "Last updated" dates to **2026-06-19** (a day ahead) and leaves them unstaged in the working tree after each commit. Cosmetic; discarded each time. Worth a look at the hook's date source sometime.
+## Deploy state — what's LIVE
+| Change | State | How |
+|---|---|---|
+| #1 ai-expert-analyzer timeout 120→600s | ✅ LIVE | `aws lambda update-function-configuration` (matches committed CDK #150 that was never deployed) |
+| #1 DLQ purge (2 stale ai-expert msgs) | ✅ LIVE | drained `life-platform-ingestion-dlq` → depth 0 |
+| #2 remove urgent `ingest-consecutive-failures-garmin` | ✅ LIVE | `cdk deploy LifePlatformMonitoring` (alarm deleted) |
+| #3 `panelcast-no-episode-7d` URGENT→DIGEST | ✅ LIVE | same deploy |
+| (bonus) `garmin-auth-unhealthy-24h` URGENT→DIGEST | ✅ LIVE | same deploy — #147 intent that was never deployed |
+| (bonus) `ai-daily-spend-high` alarm created | ✅ LIVE | same deploy — #142 alarm that was never deployed |
+| Budget gate: chronicle survives tier 1 (pause at ≥2) | ✅ LIVE | `deploy/deploy_lambda.sh wednesday-chronicle` (call-site `current_tier()>=2`) |
+| #4 `deploy/check_lambda_config_drift.py` + wired into `post_cdk_reconcile_smoke.sh` | ✅ in repo | no deploy (CI/manual tool) |
 
-## 1. Episode 0 "Eli ends as Elena Voss" — actually fixed now
-The morning handover claimed the live cut already had the deterministic Elena sign-off. **It did not.** Timeline (all 2026-06-18 UTC):
-- `01:48` dry-run draft written · `01:55` lambda deployed · `02:02` `wk0.wav` voiced · **`02:30` the sign-off fix (`fd5d69ed`) was committed.**
-- So the live audio was voiced **28 min before the fix existed** → transcript ended `Eli → Elena(natural "I'm Elena Voss. Come back.")`, and Gemini's voice-bleed put Eli's voice on Elena's closing line. Exactly Matt's complaint.
+**Uncommitted (this + AM session):** `lambdas/budget_guard.py`, `lambdas/emails/wednesday_chronicle_lambda.py`,
+`cdk/stacks/monitoring_stack.py`, `deploy/check_lambda_config_drift.py`, `deploy/post_cdk_reconcile_smoke.sh`,
++ the AM readiness files. **Open a sync PR** when ready.
 
-**Fix applied this session:**
-1. **Deployed `LifePlatformEmail`** (CDK) so the lambda actually carries `fd5d69ed` (+ `54459f6a` auto-invalidate). The deploy added the `cloudfront:CreateInvalidation` grant to `CoachPanelPodcastRole`.
-2. **Re-voiced Episode 0** via `aws lambda invoke … --payload '{"intro": true}'`. The QA loop ran (rejected a couple drafts for monologue-length / weak friction), then stripped the natural tail and appended the deterministic `INTRO_SIGNOFF` as a **new Elena turn** → close is now `…Eli → Elena → Elena(sign-off)`, so any bleed is Elena→Elena. **Verified live transcript ends correctly.**
+## The triage (what the inbox noise actually was)
+1. **Daily "DLQ permanent failure" email (#1 — THE big one):** `ai-expert-analyzer` hit its 120s timeout on
+   EVERY run (`Status: timeout`, 115/256MB — time-bound on Bedrock, not memory), exhausted retries → ingestion
+   DLQ → one email/day. **The fix existed in CDK (`timeout_seconds=600`, #150) but `cdk deploy` was never run.**
+   Bumped live to 600 + purged DLQ. Dead now.
+2. **Garmin alarms (#2):** 3 alarms, one accepted-dead root cause (datacenter-IP 429, server-side refresh can't
+   recover). 2 already digest-routed; the 3rd (`ingest-consecutive-failures-garmin`) paged URGENT and was a
+   duplicate → removed from the urgent loop (garmin excluded; covered by digest-routed auth alarm).
+3. **`panelcast-no-episode-7d` (#3):** correct that the show is silent (root cause below) → rerouted to digest
+   (a deliberate HOLD trips it identically to a real outage, so it's never an actionable page).
+4. **CI "Run failed" / budget-tier 0→3 emails:** already-resolved (black gate #146/#150; cost double-count fix).
+   Today's CI is green; tier is a legit 1 (June spend ~$71/mo projected, reset-inflated).
+5. **AWS Budgets/Free-Tier/CloudShell:** external housekeeping, not bugs.
 
-## 2. CloudFront invalidation path bug (`_invalidate_cdn`)
-After re-voicing, Matt still saw the old cut on every browser incl. incognito. Root cause was **not** browser cache:
-- `_invalidate_cdn` invalidated `f"/{PREFIX}/*"` = **`/generated/panelcast/*`** (the S3 **key** prefix). But CloudFront invalidations match the **viewer path**, and the public URL is **`/panelcast/*`** (the `generated/` prefix is stripped at the edge by S3GeneratedOrigin). So it cleared a path nobody requests; `/panelcast/wk0.wav` stayed cached (24h `max-age`).
-- **Code fix** (`lambdas/emails/coach_panel_podcast_lambda.py`, in #151): derive `public_path = "/" + PREFIX.split("/",1)[1]` → invalidate `/panelcast/*`. Affects every future Friday auto-publish. **Ships on the next `LifePlatformEmail` deploy** (not yet deployed — low urgency).
-- **Manual unblock:** `aws cloudfront create-invalidation --distribution-id E3S424OXQZ8NBE --paths "/panelcast/*"` — run, cleared the edge.
+## Podcast root cause (the headline find)
+You expected a Friday episode; it's been silent. Chain, fully traced:
+- The Friday **Panel podcast**'s ONLY input is the **Wednesday weekly chronicle** (`site/chronicle/posts.json`,
+  `week>0`, dated ≥ genesis). Panel dry-run returned `"no current-cycle weekly chronicle yet"`.
+- `posts.json` has **nothing post-genesis** (newest weekly = week 5, 2026-05-03, pre-reset).
+- `wednesday-chronicle` 06-17 log: **"Budget tier active — Wednesday chronicle paused this week"**. It gated on
+  `budget_guard.allow("chronicle")`, cutoff **1** → paused at the mildest budget state. At 15:00 on 06-17 the
+  tier was still the **phantom tier-3** (the cost double-count fix landed 18:19 that evening). Chronicle only
+  runs Wednesdays → no retry until 06-24 → Panel starved → alarm fires (correctly).
+- **So the blocker was the budget gate, not thin data and not the chronicle dependency.** Decoupling the podcast
+  wouldn't have helped: coach reads (its fallback material) are ALSO paused at tier 1.
 
-## 3. Concurrent-invocation race (lesson for next re-voice)
-The `aws lambda invoke` CLI hit its **60 s read timeout** and **retried 3×** → 3 concurrent Episode-0 generations. The **last write won** (`20:37:02`), producing a **5:46** cut (346 s), not the 4:29 cut briefly observed at 20:34:41. All final artifacts (`wk0.wav` / `.transcript.json` / `.transcript.txt` / `episodes.json`) are internally consistent at `20:37:02`, 27 turns, correct ending — no corruption, just a longer cut than first reported.
-- **Coincidence that confused QA:** the new *correct* cut (5:46) is nearly identical in length to the old *buggy* cut (5:47) — so judging by the duration timer looked "unchanged." **Verify by listening to the ending, not the timer.**
-- **Next time:** invoke with `--cli-read-timeout 0` (or `--invocation-type Event`) so the CLI doesn't retry and spawn concurrent runs.
+**Fix (durable, "B"):** weekly flagship content (chronicle + podcast, ~$1/wk Bedrock) now survives tier 1 and
+only pauses at tier ≥ 2, in lockstep with the Panel's own `SKIP_TIER=2`.
+- `budget_guard.py`: `_FEATURE_CUTOFF["chronicle"]` 1→2 (registry intent; takes effect for `allow("chronicle")`
+  on the next layer deploy — it's a shared-layer module).
+- `wednesday_chronicle_lambda.py`: call site changed from `allow("chronicle")` to `current_tier() >= 2` so the
+  fix shipped as a **one-function deploy with no layer rebuild** (and without dragging in the deliberately-
+  deferred precompute sleep-30→25 change). `allow("chronicle")` is called ONLY here, so no other consumer is
+  affected by the temporarily-stale v85 layer cutoff. Revert to `allow("chronicle")` at the next layer bump.
 
-## 4. Open / next
-- **Matt's QA walkthrough** (the main thing) → log findings into `~/.claude/plans/lively-swimming-rocket.md`, batch fixes. Confirm footer/`/version.json` SHA first.
-- **Board-page "large intro font"** — still flagged, needs visual pinpoint during QA.
-- **Merge PR #151** when CI green; then delete the old `feat/temporal-frame-honesty-2026-06-17` branch.
-- **Coaching-docs branch** awaits Matt's call (PR vs continue in claude.ai).
-- **CDN-path fix** lands on next `LifePlatformEmail` deploy (future episodes self-correct).
+**Next natural episode:** chronicle Wed **2026-06-24** → Panel Fri **2026-06-26** (assuming tier < 2). No
+manual revival was done (you chose B/durable over A/revive-today). To force one this weekend: reset tier→0,
+invoke `wednesday-chronicle`, then `coach-panel-podcast` — but 5 days into a fresh cycle is editorially thin.
 
-**Verified:** 2026-06-18 (PM). Episode 0 live cut ends Elena→Elena (confirmed via transcript + correct CloudFront object). PR #151 = clean reconcile, CI pending.
+## #4 — the systemic gap (why this kept happening)
+The #1 noise wasn't a bug — it was a **merged-but-undeployed CDK change that no automated path applies**, failing
+silently and emailing daily. `post_cdk_reconcile_smoke.sh` checked *handler* drift but not timeout/memory. New
+`deploy/check_lambda_config_drift.py` AST-parses `create_platform_lambda(...)` (timeout/memory, incl. the 120/256
+defaults) and compares to live; exits non-zero on drift; wired into `post_cdk_reconcile_smoke.sh`. It already
+caught a 2nd drift: **`email-subscriber` CDK 15s vs live 30s** (benign — live has more headroom; reconcile or
+bump CDK to 30 at leisure). **Follow-up:** wire it into the nightly qa-smoke so drift is caught without a deploy.
+
+## Garmin alarms DELETED (2026-06-19, user call) + Strava surfaced
+User: "delete garmin alarms — known brittle, don't want to focus on it, hope to stabilize the API later."
+- Removed `garmin-auth-unhealthy-24h` + `garmin-token-expiring-7d` from `monitoring_stack.py` → `cdk deploy
+  LifePlatformMonitoring` (both DELETE_COMPLETE). `ingest-consecutive-failures-garmin` already gone (earlier).
+- Excluded garmin from the fleet `UnhealthySourceCount` via `BEST_EFFORT_SOURCES = {"garmin"}` in
+  `pipeline_health_check_lambda.py` (still evaluated + logged, just not counted/alerted) so it can't keep
+  `ingest-liveness-unhealthy` red or mask a real death. Deployed `pipeline-health-check`.
+- **Left intact:** `life-platform-garmin-data-ingestion-errors` (generic Lambda-error alarm — catches code/IAM
+  bugs, not API brittleness; not firing). Delete later if you want it gone too.
+- ⚠️ **Layer gotcha:** `pipeline-health-check` had **no shared layer attached** (latent — worked on warm
+  containers; my deploy forced a cold start that exposed it: `ingest_health module unavailable`). Re-attached
+  `life-platform-shared-utils:85` via `update-function-configuration`. Now healthy. (NOT a deploy_lambda.sh bug —
+  wednesday-chronicle/mcp kept their layers; the layer was already missing on this one.)
+- 🟠 **Strava surfaced (the de-noise immediately earned its keep):** with garmin excluded, the count went 2→1 —
+  `strava: no ingestion attempt in 113h`. The Strava **Lambda runs fine** (last run today 16:30 UTC) but isn't
+  writing the liveness *attempt* sentinel — almost certainly the known **402-paywall graceful-degrade path**
+  (#124) returning early before `record_attempt`. So `ingest-liveness-unhealthy` is now red on **Strava alone**.
+  NOT touched — it's a separate known-degraded source; decide: (a) add strava to BEST_EFFORT_SOURCES, or
+  (b) fix the 402 path to still record the attempt. **Top follow-up.**
+
+## Residual alarm state (all digest-routed or self-clearing)
+- `ingest-liveness-unhealthy` — now red on **Strava only** (see above); digest-routed.
+- `ingestion-error-ai-expert-analyzer` — leftover from the pre-fix 120s timeouts; clears after the next
+  successful 600s run (14:00 UTC daily).
+- `life-platform-dlq-depth-warning` + `-ingestion-dlq-messages` — DLQ purged to 0; clear on next metric eval.
+- `panelcast-no-episode-7d` — digest-routed; clears when 06-26 episode publishes.
+- Garmin alarms: **gone.**
+
+**Verified:** 2026-06-19 PM. Drift check clean except benign email-subscriber; black clean; 21 budget/panel tests pass.
