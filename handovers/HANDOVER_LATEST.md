@@ -1,99 +1,59 @@
-# HANDOVER — 2026-06-19 (PM) · Inbox triage → noise reduction + podcast root cause
+# HANDOVER — 2026-06-19 (EOD) · BENCH-1 built+deployed · Hevy folders · coaching calibration · session close
 
-> Companion to `HANDOVER_2026-06-19_ReadinessDateIntegrity.md` (AM session, separate work).
-> Goal: kill recurring day-to-day platform email noise; make it self-healing/background.
+> Long multi-stream session. **Everything below is MERGED to `main`**; BENCH-1 is also
+> **deployed live**. Earlier parts of the day have their own dated handovers:
+> `HANDOVER_2026-06-19_ReadinessDateIntegrity.md` (AM) and
+> `HANDOVER_2026-06-19_InboxTriage_NoiseReduction.md` (midday). This one covers the rest +
+> closes the session.
 
 ---
 
-## Deploy state — what's LIVE
-| Change | State | How |
+## PRs merged this session (#152 → #158)
+| PR | What | Deployed? |
 |---|---|---|
-| #1 ai-expert-analyzer timeout 120→600s | ✅ LIVE | `aws lambda update-function-configuration` (matches committed CDK #150 that was never deployed) |
-| #1 DLQ purge (2 stale ai-expert msgs) | ✅ LIVE | drained `life-platform-ingestion-dlq` → depth 0 |
-| #2 remove urgent `ingest-consecutive-failures-garmin` | ✅ LIVE | `cdk deploy LifePlatformMonitoring` (alarm deleted) |
-| #3 `panelcast-no-episode-7d` URGENT→DIGEST | ✅ LIVE | same deploy |
-| (bonus) `garmin-auth-unhealthy-24h` URGENT→DIGEST | ✅ LIVE | same deploy — #147 intent that was never deployed |
-| (bonus) `ai-daily-spend-high` alarm created | ✅ LIVE | same deploy — #142 alarm that was never deployed |
-| Budget gate: chronicle survives tier 1 (pause at ≥2) | ✅ LIVE | `deploy/deploy_lambda.sh wednesday-chronicle` (call-site `current_tier()>=2`) |
-| #4 `deploy/check_lambda_config_drift.py` + wired into `post_cdk_reconcile_smoke.sh` | ✅ in repo | no deploy (CI/manual tool) |
+| #152 | Readiness date-integrity + recurring-email-noise reduction (+ first coaching commit) | ✅ live (incl. precompute sleep 30→25, see ⚠️) |
+| #153 | **BENCH-1** cut benchmarking & regain firewall (ADR-089) | ✅ deployed (see below) |
+| #154 | Hevy: file committed routines into per-type folders (Push/Pull/Legs/Engine) | merged; MCP redeploy carried it live |
+| #155 | doc-header reconciliation (INFRASTRUCTURE/RUNBOOK/SLOs → 81/134) | docs only |
+| #156 | coaching calibration: data/continuity sessions, night-before planning, all-source pull + ruck | docs only |
+| #157 | fix(benchmark): pace label at curve edge + robust regression rate | ✅ via MCP redeploy |
+| #158 | fix(benchmark): pace rate reads withings cross-phase | ✅ via MCP redeploy |
 
-**Uncommitted (this + AM session):** `lambdas/budget_guard.py`, `lambdas/emails/wednesday_chronicle_lambda.py`,
-`cdk/stacks/monitoring_stack.py`, `deploy/check_lambda_config_drift.py`, `deploy/post_cdk_reconcile_smoke.sh`,
-+ the AM readiness files. **Open a sync PR** when ready.
+No open PRs. Working tree clean except 3 untracked `docs/*MEAL_GROUPING*` files (Matt's, untouched).
 
-## The triage (what the inbox noise actually was)
-1. **Daily "DLQ permanent failure" email (#1 — THE big one):** `ai-expert-analyzer` hit its 120s timeout on
-   EVERY run (`Status: timeout`, 115/256MB — time-bound on Bedrock, not memory), exhausted retries → ingestion
-   DLQ → one email/day. **The fix existed in CDK (`timeout_seconds=600`, #150) but `cdk deploy` was never run.**
-   Bumped live to 600 + purged DLQ. Dead now.
-2. **Garmin alarms (#2):** 3 alarms, one accepted-dead root cause (datacenter-IP 429, server-side refresh can't
-   recover). 2 already digest-routed; the 3rd (`ingest-consecutive-failures-garmin`) paged URGENT and was a
-   duplicate → removed from the urgent loop (garmin excluded; covered by digest-routed auth alarm).
-3. **`panelcast-no-episode-7d` (#3):** correct that the show is silent (root cause below) → rerouted to digest
-   (a deliberate HOLD trips it identically to a real outage, so it's never an actionable page).
-4. **CI "Run failed" / budget-tier 0→3 emails:** already-resolved (black gate #146/#150; cost double-count fix).
-   Today's CI is green; tier is a legit 1 (June spend ~$71/mo projected, reset-inflated).
-5. **AWS Budgets/Free-Tier/CloudShell:** external housekeeping, not bugs.
+## BENCH-1 — cut benchmarking & regain firewall (ADR-089), DEPLOYED
+Operationalizes `PROVEN_BLUEPRINT.md` (16 loss episodes, 0 ever held; regain ≈ 0.79× loss; walking collapses post-trough). PRIVATE — never surfaces to Elena Voss / any public surface.
 
-## Podcast root cause (the headline find)
-You expected a Friday episode; it's been silent. Chain, fully traced:
-- The Friday **Panel podcast**'s ONLY input is the **Wednesday weekly chronicle** (`site/chronicle/posts.json`,
-  `week>0`, dated ≥ genesis). Panel dry-run returned `"no current-cycle weekly chronicle yet"`.
-- `posts.json` has **nothing post-genesis** (newest weekly = week 5, 2026-05-03, pre-reset).
-- `wednesday-chronicle` 06-17 log: **"Budget tier active — Wednesday chronicle paused this week"**. It gated on
-  `budget_guard.allow("chronicle")`, cutoff **1** → paused at the mildest budget state. At 15:00 on 06-17 the
-  tier was still the **phantom tier-3** (the cost double-count fix landed 18:19 that evening). Chronicle only
-  runs Wednesdays → no retry until 06-24 → Panel starved → alarm fires (correctly).
-- **So the blocker was the budget gate, not thin data and not the chronicle dependency.** Decoupling the podcast
-  wouldn't have helped: coach reads (its fallback material) are ALSO paused at tier 1.
+**What shipped + deployed:**
+- **`episode-detect` Lambda** (`lambdas/compute/episode_detect_lambda.py`) — weekly Sun 17:00 UTC (rule **ENABLED**) + manual. Pure-Python turning-point/episode/outcome/covariate pass over **full** withings/strava/hevy history (reads pre-genesis — bypasses the ADR-058 phase filter). Writes two cross-phase computed sources: `weight_episodes` + `training_reference` (keyed like `computed_metrics`, no `phase` attr → survive resets). Live timeout 120s, Active.
+- **Backfill done** — invoked once: **29 episodes (15 loss / 14 regain / 0 held)** in DDB. (CSV test gave 16/15; DDB has slightly less history — `0 held` holds either way.)
+- **`get_benchmark` MCP tool** (`mcp/tools_benchmark.py`, view-dispatched: `pace`/`episodes`/`maintenance`) — MCP package redeployed (full `mcp/` zip; `deploy_lambda.sh` rejects `life-platform-mcp`).
+- **Smoke (live, final):** `get_benchmark(view="pace")` → `pace_vs_proven: behind`, `current_rate -1.21 lb/wk` (n=16, real cross-phase regression), `proven_rate@weight 2.2`, `walk_gap 11.59` (0.5 vs 12.09/wk), `run_gate_ok False`. Matches the work order's acceptance smoke exactly.
 
-**Fix (durable, "B"):** weekly flagship content (chronicle + podcast, ~$1/wk Bedrock) now survives tier 1 and
-only pauses at tier ≥ 2, in lockstep with the Panel's own `SKIP_TIER=2`.
-- `budget_guard.py`: `_FEATURE_CUTOFF["chronicle"]` 1→2 (registry intent; takes effect for `allow("chronicle")`
-  on the next layer deploy — it's a shared-layer module).
-- `wednesday_chronicle_lambda.py`: call site changed from `allow("chronicle")` to `current_tier() >= 2` so the
-  fix shipped as a **one-function deploy with no layer rebuild** (and without dragging in the deliberately-
-  deferred precompute sleep-30→25 change). `allow("chronicle")` is called ONLY here, so no other consumer is
-  affected by the temporarily-stale v85 layer cutoff. Revert to `allow("chronicle")` at the next layer bump.
+**Algorithm note (carried in ADR-089):** the work order's pasted `turning_points` ZigZag had a `direction=0` bug (records 0 pivots — verified). Replaced with the standard ZigZag; reproduces the validated values exactly (16/15, 2.96/2.41 lb/wk, reference cut 116.4 lb / 33.6 wk). A datadrops-gated test pins this locally; `datadrops/` is gitignored so it skips in CI.
 
-**Next natural episode:** chronicle Wed **2026-06-24** → Panel Fri **2026-06-26** (assuming tier < 2). No
-manual revival was done (you chose B/durable over A/revive-today). To force one this weekend: reset tier→0,
-invoke `wednesday-chronicle`, then `coach-panel-podcast` — but 5 days into a fresh cycle is editorially thin.
+**Two pace fixes after the first live smoke (#157, #158):**
+1. `_proven_rate_at` clamps the lookup into the curve's weight range — a current weight just above the curve's rounded max (305.44 > 305.4) was returning None → "unknown".
+2. `_current_weight_and_rate` uses a least-squares regression over a 28d window AND reads withings **cross-phase** (`include_pilot=True`) — the phase filter had left only ~5 post-genesis days of water-weight normalization (the bogus 12.75 lb/wk); weight-rate is physiological, not experiment-scoped.
 
-## #4 — the systemic gap (why this kept happening)
-The #1 noise wasn't a bug — it was a **merged-but-undeployed CDK change that no automated path applies**, failing
-silently and emailing daily. `post_cdk_reconcile_smoke.sh` checked *handler* drift but not timeout/memory. New
-`deploy/check_lambda_config_drift.py` AST-parses `create_platform_lambda(...)` (timeout/memory, incl. the 120/256
-defaults) and compares to live; exits non-zero on drift; wired into `post_cdk_reconcile_smoke.sh`. It already
-caught a 2nd drift: **`email-subscriber` CDK 15s vs live 30s** (benign — live has more headroom; reconcile or
-bump CDK to 30 at leisure). **Follow-up:** wire it into the nightly qa-smoke so drift is caught without a deploy.
+**Board guardrails (enforced + tested):** no predictor (`n_held=0`, descriptive only, `confidence`+`n` everywhere); forward-framing (a test asserts the `maintenance` signal has no failure-count string; `pace` asserts `run_gate_ok=False` above 240); weekly-not-nightly (Viktor); PRIVATE.
 
-## Garmin alarms DELETED (2026-06-19, user call) + Strava surfaced
-User: "delete garmin alarms — known brittle, don't want to focus on it, hope to stabilize the API later."
-- Removed `garmin-auth-unhealthy-24h` + `garmin-token-expiring-7d` from `monitoring_stack.py` → `cdk deploy
-  LifePlatformMonitoring` (both DELETE_COMPLETE). `ingest-consecutive-failures-garmin` already gone (earlier).
-- Excluded garmin from the fleet `UnhealthySourceCount` via `BEST_EFFORT_SOURCES = {"garmin"}` in
-  `pipeline_health_check_lambda.py` (still evaluated + logged, just not counted/alerted) so it can't keep
-  `ingest-liveness-unhealthy` red or mask a real death. Deployed `pipeline-health-check`.
-- **Left intact:** `life-platform-garmin-data-ingestion-errors` (generic Lambda-error alarm — catches code/IAM
-  bugs, not API brittleness; not firing). Delete later if you want it gone too.
-- ⚠️ **Layer gotcha:** `pipeline-health-check` had **no shared layer attached** (latent — worked on warm
-  containers; my deploy forced a cold start that exposed it: `ingest_health module unavailable`). Re-attached
-  `life-platform-shared-utils:85` via `update-function-configuration`. Now healthy. (NOT a deploy_lambda.sh bug —
-  wednesday-chronicle/mcp kept their layers; the layer was already missing on this one.)
-- 🟠 **Strava surfaced (the de-noise immediately earned its keep):** with garmin excluded, the count went 2→1 —
-  `strava: no ingestion attempt in 113h`. The Strava **Lambda runs fine** (last run today 16:30 UTC) but isn't
-  writing the liveness *attempt* sentinel — almost certainly the known **402-paywall graceful-degrade path**
-  (#124) returning early before `record_attempt`. So `ingest-liveness-unhealthy` is now red on **Strava alone**.
-  NOT touched — it's a separate known-degraded source; decide: (a) add strava to BEST_EFFORT_SOURCES, or
-  (b) fix the 402 path to still record the attempt. **Top follow-up.**
+## ⚠️ Deploy side effect to know
+`cdk deploy LifePlatformCompute` (to create `episode-detect`) reconciled the **whole compute stack** — a merged-but-undeployed backlog: the **precompute sleep 30→25** readiness change (we'd parked it "until after QA"), ai-expert-analyzer 120→600s, AICostMetrics IAM (#142), etc. All merged/CI'd code, no deletions. Net: the **readiness colour shift is now LIVE**. The page-by-page website QA we never got to is still worth doing.
 
-## Residual alarm state (all digest-routed or self-clearing)
-- `ingest-liveness-unhealthy` — now red on **Strava only** (see above); digest-routed.
-- `ingestion-error-ai-expert-analyzer` — leftover from the pre-fix 120s timeouts; clears after the next
-  successful 600s run (14:00 UTC daily).
-- `life-platform-dlq-depth-warning` + `-ingestion-dlq-messages` — DLQ purged to 0; clear on next metric eval.
-- `panelcast-no-episode-7d` — digest-routed; clears when 06-26 episode publishes.
-- Garmin alarms: **gone.**
+## Hevy per-type folders (#154)
+`commit()` now files a committed routine into its per-type Hevy folder (Push/Pull/Legs/Engine) via a find-or-create helper (`folder_id` is create-only in Hevy); `dry_run` previews `target_folder`. Fixes home-page routine bloat. Live via the MCP redeploy.
 
-**Verified:** 2026-06-19 PM. Drift check clean except benign email-subscriber; black clean; 21 budget/panel tests pass.
+## Coaching calibration (#156, docs only — PRIVATE)
+§4a additions to `TRAINING_CALIBRATION.md` + `TRAINING_PROGRAM.md`: continuity-over-calendar (resume PPL/cardio sequence from what was actually trained, not the weekday); night-before-at-5am is the normal path (plan confidently without a live recovery gate; never label a session with a non-live recovery tier); mandatory all-source pre-flight (Hevy + Strava + Whoop, never Hevy alone); ruck edge case (a Strava `Walk` may be a weighted ruck → offer/honor the `log_ruck` overlay). Program grid reframed as a default rhythm, not a Mon–Fri schedule.
+
+## Docs / state
+- `sync_doc_metadata.py` reports **all docs in sync** (Tools **134**, Lambdas **81**, layer **v85**).
+- ADR-089 in `DECISIONS.md`; `weight_episodes` + `training_reference` documented in `SCHEMA.md`; `get_benchmark` in `MCP_TOOL_CATALOG.md`; CHANGELOG + COST_TRACKER updated; CLAUDE.md verified line + tool count refreshed.
+
+## Open follow-ups (next session)
+- **Page-by-page website QA** (the original plan we got pulled off — now extra-relevant since the precompute readiness shift is live).
+- **Garmin/Strava liveness:** Garmin alarms deleted earlier (known-dead); `ingest-liveness-unhealthy` now red on **Strava** alone (its 402-paywall path doesn't record a liveness attempt). Decide: mark Strava best-effort, or fix the 402 path to record the attempt.
+- Matt's untracked `docs/*MEAL_GROUPING*` spec/review/prompt — his to commit when ready.
+
+**Verified:** 2026-06-19 EOD. All BENCH/benchmark/registry tests green; black clean; live smokes pass. No open PRs; main clean.
