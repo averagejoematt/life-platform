@@ -1,59 +1,48 @@
-# HANDOVER — 2026-06-19 (EOD) · BENCH-1 built+deployed · Hevy folders · coaching calibration · session close
+# HANDOVER — 2026-06-19 · Derived meal layer (meal grouping) — Phase 0–1 shipped + backfilled
 
-> Long multi-stream session. **Everything below is MERGED to `main`**; BENCH-1 is also
-> **deployed live**. Earlier parts of the day have their own dated handovers:
-> `HANDOVER_2026-06-19_ReadinessDateIntegrity.md` (AM) and
-> `HANDOVER_2026-06-19_InboxTriage_NoiseReduction.md` (midday). This one covers the rest +
-> closes the session.
+> Built + deployed live this session. Layer **v86**; MCP + freshness redeployed; the
+> `macrofactor_meals` projection is backfilled (780 items / 114 days). All Session-1/2/2.5
+> code committed this session. Phase 2 (LLM namer) is deferred. Spec:
+> `docs/SPEC_MEAL_GROUPING_2026-06-19.md` · review: `docs/reviews/REVIEW_MEAL_GROUPING_2026-06-19.md` · ADR-090.
 
 ---
 
-## PRs merged this session (#152 → #158)
-| PR | What | Deployed? |
-|---|---|---|
-| #152 | Readiness date-integrity + recurring-email-noise reduction (+ first coaching commit) | ✅ live (incl. precompute sleep 30→25, see ⚠️) |
-| #153 | **BENCH-1** cut benchmarking & regain firewall (ADR-089) | ✅ deployed (see below) |
-| #154 | Hevy: file committed routines into per-type folders (Push/Pull/Legs/Engine) | merged; MCP redeploy carried it live |
-| #155 | doc-header reconciliation (INFRASTRUCTURE/RUNBOOK/SLOs → 81/134) | docs only |
-| #156 | coaching calibration: data/continuity sessions, night-before planning, all-source pull + ruck | docs only |
-| #157 | fix(benchmark): pace label at curve edge + robust regression rate | ✅ via MCP redeploy |
-| #158 | fix(benchmark): pace rate reads withings cross-phase | ✅ via MCP redeploy |
+## What shipped
 
-No open PRs. Working tree clean except 3 untracked `docs/*MEAL_GROUPING*` files (Matt's, untouched).
+A **derived meal layer** over the raw MacroFactor food log — best-effort grouping of food
+entries into the meals they were eaten as ("Turkey Tacos", "Yogurt & Oats Bowl"), as a
+recomputable projection. Raw is never mutated.
 
-## BENCH-1 — cut benchmarking & regain firewall (ADR-089), DEPLOYED
-Operationalizes `PROVEN_BLUEPRINT.md` (16 loss episodes, 0 ever held; regain ≈ 0.79× loss; walking collapses post-trough). PRIVATE — never surfaces to Elena Voss / any public surface.
+**Phase 0 (verify-before-build):**
+- **No meal bucket in the export** — confirmed 3 ways (ingestion code, raw CSV header, stored DDB item). Timestamp + content inference is the primary (only) segmenter; no simplification available.
+- **114-day history scan** (2025-11-24 → 2026-06-18, throwaway in gitignored `scratch/`): real same-timestamp collision rate ≈ **4%** (5/114 days), not the 4-day sample's ~25% — the anchor-SET rule is what kept it low. Seed templates + canonical vocab were data-derived from this scan, not the 4-day guess (Turkey Tacos is only ~2× over 114 days → seeded as the one `seed_manual` exception).
 
-**What shipped + deployed:**
-- **`episode-detect` Lambda** (`lambdas/compute/episode_detect_lambda.py`) — weekly Sun 17:00 UTC (rule **ENABLED**) + manual. Pure-Python turning-point/episode/outcome/covariate pass over **full** withings/strava/hevy history (reads pre-genesis — bypasses the ADR-058 phase filter). Writes two cross-phase computed sources: `weight_episodes` + `training_reference` (keyed like `computed_metrics`, no `phase` attr → survive resets). Live timeout 120s, Active.
-- **Backfill done** — invoked once: **29 episodes (15 loss / 14 regain / 0 held)** in DDB. (CSV test gave 16/15; DDB has slightly less history — `0 held` holds either way.)
-- **`get_benchmark` MCP tool** (`mcp/tools_benchmark.py`, view-dispatched: `pace`/`episodes`/`maintenance`) — MCP package redeployed (full `mcp/` zip; `deploy_lambda.sh` rejects `life-platform-mcp`).
-- **Smoke (live, final):** `get_benchmark(view="pace")` → `pace_vs_proven: behind`, `current_rate -1.21 lb/wk` (n=16, real cross-phase regression), `proven_rate@weight 2.2`, `walk_gap 11.59` (0.5 vs 12.09/wk), `run_gate_ok False`. Matches the work order's acceptance smoke exactly.
+**Phase 1 (deterministic grouper → projection → tool):**
+- `lambdas/meal_grouper.py` (pure, layer): normalize → `GAP_MIN=15` gap-segment (reuses the `get_glucose_meal_response` algorithm) → anchor-SET content-split (chicken+salmon = one core; orphan protein → `side`) → template match with **coverage-based confidence** → snack/beverage peel → conservation assert. `CONF_MIN=0.7`; below it → `uncategorized`.
+- `config/food_vocabulary.json` (121 raw → 85 tokens, roles), `lambdas/meal_templates_seed.py` (10 templates), `lambdas/meal_projection.py` (idempotent upsert, prunes stale ordinals, writes only the meals partition).
+- `deploy/backfill_meals.py` — resumable, dry-run-default, per-day conservation halt.
+- `manage_meals` MCP tool (#135): `get_day` · `most_eaten` (keys on template/signature, snacks by token, n-floored) · `regroup_day` · `list_templates`.
+- MacroFactor **format-drift guard**: `freshness_checker_lambda` re-enables `macrofactor` (format-aware) + `MacroFactorFormatDrift` metric; `macrofactor_format_drift` in `get_freshness_status`.
 
-**Algorithm note (carried in ADR-089):** the work order's pasted `turning_points` ZigZag had a `direction=0` bug (records 0 pivots — verified). Replaced with the standard ZigZag; reproduces the validated values exactly (16/15, 2.96/2.41 lb/wk, reference cut 116.4 lb / 33.6 wk). A datadrops-gated test pins this locally; `datadrops/` is gitignored so it skips in CI.
+**Review refinements folded in (Session 1.5):** coverage-based confidence (the 06-16 tuna lunch + bare grilled-chicken correctly fall to `uncategorized`); snack/beverage/treat/supplement tokens peel out of meal clusters unless a listed modifier; kept the specific "Chicken, Rice & Broccoli Plate" name.
 
-**Two pace fixes after the first live smoke (#157, #158):**
-1. `_proven_rate_at` clamps the lookup into the curve's weight range — a current weight just above the curve's rounded max (305.44 > 305.4) was returning None → "unknown".
-2. `_current_weight_and_rate` uses a least-squares regression over a 28d window AND reads withings **cross-phase** (`include_pilot=True`) — the phase filter had left only ~5 post-genesis days of water-weight normalization (the bogus 12.75 lb/wk); weight-rate is physiological, not experiment-scoped.
+## Security (ADR-090 / Yael) — the one real find
 
-**Board guardrails (enforced + tested):** no predictor (`n_held=0`, descriptive only, `confidence`+`n` everywhere); forward-framing (a test asserts the `maintenance` signal has no failure-count string; `pace` asserts `run_gate_ok=False` above 240); weekly-not-nightly (Viktor); PRIVATE.
+`regroup_day` needs `DeleteItem` to prune stale ordinals. First cut granted it **table-wide**
+on the LLM-facing MCP role — on a single-table store that's delete-any-source (raw health
+data included). Fixed: a dedicated `DynamoDBMealPrune` statement scoped via
+`dynamodb:LeadingKeys = USER#matthew#SOURCE#macrofactor_meals`, never table-wide. `cdk diff`
+confirmed it renders as exactly that. The no-write-to-raw test is code; this condition is the
+IAM boundary.
 
-## ⚠️ Deploy side effect to know
-`cdk deploy LifePlatformCompute` (to create `episode-detect`) reconciled the **whole compute stack** — a merged-but-undeployed backlog: the **precompute sleep 30→25** readiness change (we'd parked it "until after QA"), ai-expert-analyzer 120→600s, AICostMetrics IAM (#142), etc. All merged/CI'd code, no deletions. Net: the **readiness colour shift is now LIVE**. The page-by-page website QA we never got to is still worth doing.
+## Deploy (A→E, all done)
+- **A** layer v86 (`cdk deploy LifePlatformCore`). **B** `cdk deploy LifePlatformMcp` ×2 — first carried code + scoped IAM but the layer stayed v85 (constants bump was missed; `cdk diff` showed no Layers change); second (after `SHARED_LAYER_VERSION=86`) attached v86. **C** `deploy_lambda.sh life-platform-freshness-checker lambdas/emails/freshness_checker_lambda.py`. **D** backfill `--apply` (780 items, 0 halts). **E** verified: MCP on `:86`, 780 items, `2026-06-18` reads 2 meals + 2 snacks + 1 uncategorized.
+- **Gotcha captured** (now in RUNBOOK §Meal Grouping): a layer-module change needs the constants bump + `cdk deploy LifePlatformMcp`, not a code-only push — the tell is `cdk diff` showing no Layers change.
 
-## Hevy per-type folders (#154)
-`commit()` now files a committed routine into its per-type Hevy folder (Push/Pull/Legs/Engine) via a find-or-create helper (`folder_id` is create-only in Hevy); `dry_run` previews `target_folder`. Fixes home-page routine bloat. Live via the MCP redeploy.
+## Open follow-ups
+- **The ~4% `uncategorized` tail is the 2–3 week tuning queue** — distinct restaurant dishes (`marry_me_chicken`, `mongolian_beef`, `chicken_pad_thai`, `chicken_shawarma`, `breakfast_sausage`) are correct Phase-2 LLM territory; the **pollo-asado / fajita chicken plates** and `eggs+tuna` are the "widen a template or tune `CONF_MIN`" candidates. Use `manage_meals get_day` on real days, correct, and let real misses seed Phase 2.
+- **Phase 2** (deferred): Haiku namer (signature cache → promote-to-template → $0; Batch-API backfill; spend cap → fail-safe to `uncategorized`) + a `correct_meal` action. Spec note: the namer must receive the full cluster **ordered by caloric contribution** (so the tuna lunch names "Tuna Lunch", not "Scrambled Eggs").
+- **Pre-existing IAM gap (surfaced, not fixed):** `delete_platform_memory` + `clear_sick_day` call `table.delete_item` but the MCP role never carried `DeleteItem` before ADR-090 → those deletes are latently `AccessDenied`. Each needs its own partition-scoped `LeadingKeys` statement.
+- **Phase 3** (public meal view + level-up loop) — separate spec, gated on the level-up loop per the Product board.
 
-## Coaching calibration (#156, docs only — PRIVATE)
-§4a additions to `TRAINING_CALIBRATION.md` + `TRAINING_PROGRAM.md`: continuity-over-calendar (resume PPL/cardio sequence from what was actually trained, not the weekday); night-before-at-5am is the normal path (plan confidently without a live recovery gate; never label a session with a non-live recovery tier); mandatory all-source pre-flight (Hevy + Strava + Whoop, never Hevy alone); ruck edge case (a Strava `Walk` may be a weighted ruck → offer/honor the `log_ruck` overlay). Program grid reframed as a default rhythm, not a Mon–Fri schedule.
-
-## Docs / state
-- `sync_doc_metadata.py` reports **all docs in sync** (Tools **134**, Lambdas **81**, layer **v85**).
-- ADR-089 in `DECISIONS.md`; `weight_episodes` + `training_reference` documented in `SCHEMA.md`; `get_benchmark` in `MCP_TOOL_CATALOG.md`; CHANGELOG + COST_TRACKER updated; CLAUDE.md verified line + tool count refreshed.
-
-## Open follow-ups (next session)
-- **Page-by-page website QA** (the original plan we got pulled off — now extra-relevant since the precompute readiness shift is live).
-- **Garmin/Strava liveness:** Garmin alarms deleted earlier (known-dead); `ingest-liveness-unhealthy` now red on **Strava** alone (its 402-paywall path doesn't record a liveness attempt). Decide: mark Strava best-effort, or fix the 402 path to record the attempt.
-- Matt's untracked `docs/*MEAL_GROUPING*` spec/review/prompt — his to commit when ready.
-
-**Verified:** 2026-06-19 EOD. All BENCH/benchmark/registry tests green; black clean; live smokes pass. No open PRs; main clean.
+**Verified:** 2026-06-19. Offline suite for the feature green (`test_meal_grouper` 13, `test_meal_projection` 5, `test_mcp_registry` 7, `test_wiring_coverage` 72); black + flake8 clean; live backfill reconciled all 114 days; MCP on layer v86; `manage_meals` registered (tool #135).
