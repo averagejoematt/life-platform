@@ -23,8 +23,7 @@ OUT = Path("site/story")
 # key, label, one-line description (for the per-section <meta>/<title>)
 SECTIONS = [
     ("chronicle", "Chronicle", "The weekly chronicle, written by Elena Voss."),
-    ("lab-notes", "AI lab notes", "What the AI saw each week, and how it actually felt — the Third Wall, archived."),
-    ("coaches", "The Coaches", "The AI team reading the data — each coach's stance, report card, and voice."),
+    # "The Coaches" + "AI lab notes" moved to their own door /coaching/ (2026-06-20).
     ("panel", "Podcast", "A weekly two-host show — Elena and a rotating coach review the week."),
     ("journal", "In my own words", "The daily journal, first-person."),
     ("timeline", "Timeline", "Level-ups and milestones — the journey so far."),
@@ -63,6 +62,7 @@ SHELL = """<!DOCTYPE html>
     <nav class="doors" aria-label="Doors">
       <a href="/now/">the cockpit</a>
       <a href="/story/" aria-current="page">the story</a>
+      <a href="/coaching/">the coaching</a>
       <a href="/evidence/">the evidence</a>
       <button class="theme-toggle" type="button" aria-label="Toggle light and dark"><span class="theme-dot" aria-hidden="true"></span></button>
     </nav>
@@ -82,7 +82,9 @@ SHELL = """<!DOCTYPE html>
   <footer class="site-foot">
     <nav class="site-foot-cols" aria-label="Site map">
       <div class="sf-col"><p class="sf-h label">The Story</p>
-        <a href="/story/chronicle/">Chronicle</a><a href="/story/lab-notes/">AI lab notes</a><a href="/story/coaches/">The Coaches</a><a href="/story/panel/">Podcast</a><a href="/story/journal/">In my own words</a><a href="/story/timeline/">Timeline</a><a href="/story/about/">About</a></div>
+        <a href="/story/chronicle/">Chronicle</a><a href="/story/panel/">Podcast</a><a href="/story/journal/">In my own words</a><a href="/story/timeline/">Timeline</a><a href="/story/about/">About</a></div>
+      <div class="sf-col"><p class="sf-h label">The Coaching</p>
+        <a href="/coaching/">The Team</a><a href="/coaching/lab-notes/">AI lab notes</a></div>
       <div class="sf-col"><p class="sf-h label">The Evidence</p>
         <a href="/evidence/">All topics</a><a href="/evidence/board/">The board</a><a href="/evidence/labs/">Labs</a><a href="/evidence/training/">Training</a><a href="/evidence/nutrition/">Nutrition</a></div>
       <div class="sf-col"><p class="sf-h label">The Cockpit</p>
