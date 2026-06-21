@@ -1,128 +1,95 @@
-# Handover — 2026-06-21 (Chronicle truthfulness + Podcast quality pipeline)
+# Handover — 2026-06-21 (Strava walk-ingestion bug + DI-2 silent-gap detection)
 
-A long single-thread session driven by Matt's review of the Story door and the new weekly
-podcast. Two workstreams: (1) make the chronicle tell the truth about the timeline + privacy,
-(2) rebuild the podcast to a "would a real human believe this" bar with a QA gate that can
-eventually run hands-off. **PRs #166–#182 merged + deployed; `origin/main` reconciled.**
-
----
-
-## 1. Chronicle — now coherent + honest end-to-end
-
-The public chronicle reads as one arc:
-
-| | Title | Date | State |
-|---|---|---|---|
-| **Prologue · Part I** | The Body Votes First | June 7 (pre-genesis) | live |
-| **Prologue · Part II** | The Empty Journal | June 11 (pre-genesis) | live |
-| **Week 1** | The Week That Decided to Begin | June 20 | live |
-
-- **Re-dated origin chapters → Prologue.** They were labelled "Week 1/Week 2" and their bodies
-  narrated "the platform went live this week / 302→301 / Week 1 data" — stale recycled content that
-  contradicted the June-14 genesis (314.52). Rewrote both as genuine pre-genesis backstory (Elena's
-  run-up portrait, "before the machine turned on"), **preserving ~95% of the prose Matt liked** (the
-  lag, the one perfect day, the empty journal, the watch in the drawer). Only the timeline framing
-  changed.
-- **Genesis-anchored week numbering** (`lambdas/emails/wednesday_chronicle_lambda.py`): week_num is
-  the date math from genesis, NOT the installment count. Pre-genesis lead-ins are Prologue and never
-  inflate the experiment week. Fixed the **"nine pounds in three weeks"** error (it was one week; the
-  prior continuation-numbering counted the 2 prologue chapters as experiment weeks).
-  `publish_to_journal` labels by date-vs-genesis ("Prologue · Part N" / "Week N"); **URLs stay
-  sequential** (`/journal/posts/week-NN/`) so links don't break. `posts.json` gained a `label` field.
-- **Vice/substance privacy guard (ABSOLUTE)** in both chronicle prompts — never name marijuana/porn
-  even from journal data or when tied to grief; non-specific only or omit. (A regenerated draft had
-  named marijuana explicitly → deleted out-of-band, guard added, regenerated clean.)
-- **Nutrition-logging integrity** + **cold-reader grade-context** prompt rules (low cals = a real
-  deliberate deficit, never "not logging"; ground or cut the platform grade for a new reader).
-- **Layne Norton (a real person) → fictional Dr. Marcus Webb** everywhere it leaked: S3 board config
-  (section_header + prose), both `web/` board-ask lambdas (`site_api_lambda` + `site_api_ai_lambda`),
-  the measurements MCP tool, and the chronicle interview-routing prompt. Live draft + S3 config fixed.
-
-### ⚠️ Chronicle follow-ups
-- **`_FALLBACK_ELENA_PROMPT`** (only fires if the S3 board config fails to load) still carries the
-  legacy real surnames Attia/Huberman/Walker/Norton — an all-or-nothing fictionalization cleanup,
-  tracked but not done. The active config-driven path is clean.
-- DDB chronicle source records were tangled (the public artifacts were hand-built + decoupled from
-  DDB at Feb-22/May-04). Synced DDB records at `DATE#2026-06-07` / `2026-06-11` (phase=experiment,
-  published, prologue) + retired the stale Feb-22 duplicate. **Verify the next Wednesday-chronicle
-  publish rebuilds `posts.json` from DDB with the prologue still labelled correctly.**
+Second thread of 2026-06-21 (the chronicle/podcast session is archived at
+`HANDOVER_2026-06-21_ChroniclePodcast.md`). Driven by Matt: "Strava Walk activities are
+silently missing from the platform." Investigated → root-caused → fixed → backfilled →
+then built + deployed the monitoring that would have caught it. **PRs #180 + #184 merged
++ deployed + live-verified. `origin/main` @ `b519257d`.**
 
 ---
 
-## 2. Podcast (panelcast) — refit to the read-aloud Turing bar
+## 1. The bug — evening-PT walks silently dropped (PR #180, fixed + backfilled)
 
-**Matt's bar:** the *transcript* must pass for a real, human-made podcast (read aloud, no AI tells) —
-real hook, dry humour, something learned, recommendable. Voices aside, the writing is the test.
+**Symptom.** Strava had 6 walks Jun 14–20; the platform had only 2 (Jun 14 + Jun 20).
+`get_freshness_status` showed Strava GREEN the whole time.
 
-Bugs he found in the first Episode 1 (all fixed): wrong-gender voice (Marcus Webb sounded female),
-it said "week 2", a hallucinated "5 AM protein shake", no guest introduction, didn't feel like a
-conversation.
+**Root cause (NOT enrichment, NOT scope — verified against the live Strava API).**
+`strava_lambda.fetch_day` fetched a **same-day UTC** window `[date 00:00Z, date+1 00:00Z)`
+but keyed records by the activity's **local** date (`start_date_local`). At the day
+boundary those clocks disagree: an evening-PT walk (≥17:00 PT) has a UTC start on the
+*next* calendar day, so it fell just past the end of its own local day's window AND was
+rejected by the `start_date_local[:10] != date_str` filter on the next day's window. It
+fell through the crack both ways — silently (no exception, no log), and freshness stayed
+green because midday Hevy `WeightTraining` kept the high-water mark advancing. This was a
+long-standing latent bug; it only surfaced now because these particular walks were evening
+walks. The model reproduced the DDB contents activity-for-activity (incl. why Jun 15 had no
+record at all and Jun 16–19 held only their midday lifts).
 
-- **A — Voice.** `_gemini_voice()` derives from the persona registry (`config/personas.json`
-  `tts_voice`) — single source of truth, gender-correct. Killed the scrambled hardcoded table.
-  Guard: `tests/test_panelcast_voice_gender.py`.
-- **B — Grounding.** Script uses ONLY real coach-reads + week data; never invents scenes/times/sensory
-  color. Chronicle is background, never quoted/lifted.
-- **C — Intro + continuity + conversational.** Always introduce a guest the audience hasn't met
-  (name + what they work on); carry the bet/thread; Turing-bar "no AI tells" directive; body-weight
-  banned numeric AND spelled-out.
-- **D — Read-aloud QA gate + self-correcting revision loop.** `_WEEKLY_RUBRIC` (Turing-pass, guest
-  intro, no dangling thread, real hook, genuine friction, grounded, no body weight, humour) →
-  `_qa_gate`. On fail, `_revise_weekly_script()` feeds the judge's exact failures back to the writer
-  and re-judges, **≤2 revisions**, then HOLD. *This loop turned a HOLD into a publishable episode and
-  is the path to hands-off.*
-- **Sensitivity gate** now `_is_current_crisis()` AI-adjudicates a regex hit: a genuine current-week
-  crisis (HOLD, fail-closed) vs. backstory grief reference (proceed). It had been auto-holding strong
-  weeks that merely referenced his mother's death.
-- **Editor judge** retries once then **fails OPEN** on unparseable JSON (infra hiccup ≠ content
-  verdict) — it had been hard-HOLDing every episode.
-- **ER-03 digit-matching removed from the weekly gate** — it silently dropped turns whose numbers were
-  spoken in words ("eight thousand"), leaving holes (an unanswered question). Grounding is the LLM
-  judge's job now; safety hits still hard-HOLD.
-- **`_published_posts()` reads the live `generated/journal/posts.json`** (was the dead
-  `site/chronicle/posts.json`) — fixed the week-drift that made the panelcast think it was "week 2".
+**The 4 dropped IDs** (all evening, UTC date ≠ local date): `18936960658` (Jun 15 2.5mi),
+`18951911155` (Jun 16 3.0mi), `18951831100` (Jun 16 0mi GPS-drop), `18978915387`
+(Jun 18 2.86mi).
 
-**Live:** Episode 0 (intro, Eli Marsh) + **Episode 1 — "Week 1 — Monday was a 49…"** (4:28, Elena +
-Dr. Sarah Chen) at `/panelcast/wk1.wav`. Verified: proper guest intro, grounded, no body weight, no
-vice, gender-correct voices.
+**Fix (PR #180).** Bracket the UTC fetch window by **±1 day** so it's a strict superset of
+every instant that can map to `date_str` in any timezone; the existing `start_date_local`
+filter then assigns each activity to exactly one local date — no gap, no double-count,
+timezone-agnostic (correct even when traveling). No schema/read-path/framework change. The
+per-activity HR enrichment stays gated by the filter so it isn't multiplied. + 2 regression
+tests in `tests/test_ingestion_transforms.py`.
 
-### ⚠️ Podcast follow-ups / open
-- **Human-in-the-loop (E) is still on** by Matt's call: review the next 2–3 weekly episodes; if each
-  clears the QA gate AND matches his ear with no edits, graduate to autonomous. The Friday cron
-  generates + HOLD-on-fail; Matt should still listen before each goes wide.
-- **Matt to listen to Episode 1** and say if it matches the bar — his ear is the final calibration on
-  the QA judge's rubric.
-- Orphan `s3://…/generated/panelcast/wk2.wav` (a relabel leftover) can't be deleted (S3 policy blocks
-  DeleteObject on `generated/*`) — unreferenced, harmless.
+**Backfill.** After deploy, `aws lambda invoke ... {"date_override":"<d>"}` for Jun 15–19
+(the hourly gap-filler treats a date with *any* record as "present", so partial Jun 16–19
+records would never self-heal). Result: **5 distinct walks** now in-platform Jun 14–20. The
+"6th" (the Jun 16 0mi GPS-drop, `18951831100`) is **intentionally** collapsed by the
+ingestion `_dedup` into the real 3.0mi walk 17s away — by design, not a drop.
 
----
+## 2. Why nobody noticed → DI-2 detection suite (PR #184, deployed + live)
 
-## 3. Service worker — JSON feeds were going stale
+**Key finding:** *every* freshness/health check reads **only DynamoDB** (`freshness_checker`,
+`get_freshness_status` MCP tool, `qa_smoke`, ingest-liveness) → all see only the high-water
+mark, blind to a gap behind it. Two complementary detectors added (**ADR-092**):
 
-`site/sw.js` cached everything except `/api/*` + navigations **cache-first**, so `posts.json` /
-`episodes.json` went stale and a new chronicle/podcast stayed hidden until the SW VERSION rolled.
-Now any `.json` path is **fresh-first** (#178). Version rolled `db1d3dbd → 88b99f29`. This is why
-"the chronicle showed 2 not 3" — pure cache; the data was always correct.
+- **(A) Strava source-of-truth reconciliation** — daily `{"reconcile": true}` path *inside the
+  existing strava lambda* (no new secret-access surface). Pulls a trailing 14d activity set
+  from the Strava API, diffs vs the store (dedup-aware — same `strava_id` OR within 120s, so
+  the GPS-drop twin isn't a false gap). → `LifePlatform/IngestReconciliation::MissingActivityCount{Source=strava}`
+  → digest alarm `ingest-reconciliation-strava`. EventBridge `cron(20 17 * * ? *)` (10:20 PT).
+  Reconcile failures return 200 (don't trip `ingestion-error-strava`); rotated refresh_token
+  persisted. **This is the only thing that catches a deterministic silent drop** — a
+  trailing-refresh would NOT have (the activity was never returned by any fetch).
+- **(B) Interior-gap detection** — `freshness_checker` scans each **daily** source's trailing
+  14d and flags dates missing *inside* the present span. `DAILY_SOURCES = {whoop, apple_health,
+  eightsleep, habitify}`; sparse sources excluded so rest days don't false-fire. →
+  `LifePlatform/Freshness::InteriorGapCount` (suppressed on sick days) → digest alarm
+  `freshness-interior-gap`.
 
----
+Pure-function cores are unit-tested: `tests/test_ingestion_transforms.py` (reconcile diff:
+flags a drop, clean when present, no false-positive on GPS-drop twin) +
+`tests/test_freshness_interior_gaps.py` (7 cases — interior flagged; trailing/leading/contiguous/
+<2-date/out-of-window NOT flagged).
 
-## State / housekeeping
-- **PRs merged this session:** #166 feed-untangle · #167 QA-coverage · #168 lede · #169 June-budget ·
-  #170 panelcast-decouple · #171 reset-lead-ins · #172 chronicle-continuation · #173 chronicle-prompt
-  + Norton · #174 vice-guard · #175 genesis-weeks · #176 sensitivity-adjudication + voiced-guards ·
-  #177 panelcast-chronicle-source · #178 SW-fresh-first · #179 voice + Turing-prompt · #181 QA-gate +
-  re-roll + always-introduce · #182 reconcile (editor-robust + weekly-gate-keep-turns + revision loop).
-  All deployed; `origin/main` aligned. (#180 was an unrelated Strava window fix that landed on main.)
-- **Deploys live:** `LifePlatformEmail` (chronicle + panelcast), `LifePlatformWeb` (site-api Norton),
-  `LifePlatformMcp` (measurements Norton), site sync (SW + prologue pages + posts.json).
-- **Docs:** auto-synced via the pre-commit hook (Tools 135, Lambdas 81). Memory: new
-  `project_panelcast_quality_bar`; updated `marijuana-and-porn-content-must-never-be-public` (added the
-  AI-generator leak path).
-- **Untracked local one-offs (records, not committed):** `deploy/_prologue_rewrite.py`,
-  `deploy/_publish_week1.py`.
+## 3. Deploy + live verification (all done)
 
-## Suggested next session
-1. Matt listens to Episode 1 → tune `_WEEKLY_RUBRIC` / the writer prompt if his ear disagrees.
-2. Watch the next 1–2 Friday episodes through the QA gate; decide on podcast autonomy.
-3. Fictionalize the `_FALLBACK_ELENA_PROMPT` real names (low priority — fallback only).
-4. Confirm the next Wednesday-chronicle publish rebuilds `posts.json` with the prologue labels intact.
+- `deploy_lambda.sh strava-data-ingestion` + `deploy_lambda.sh life-platform-freshness-checker`
+  (both with rollback artifacts).
+- `cdk deploy LifePlatformMonitoring LifePlatformIngestion --require-approval never` — created
+  the `StravaReconciliation` rule + its Lambda-invoke permission + both alarms. ⚠️ **The
+  ingestion stack uses one shared `Code.from_asset("../lambdas")` bundle**, so this re-uploaded
+  the current-`main` bundle to ALL ingestion functions (same handler code — a benign
+  reconciliation; inherent to how the stack deploys, same caveat as the prior compute-stack note).
+- **Live-verified:** reconcile invoke → `api 14 / stored 13 / missing 0`; freshness invoke →
+  200, interior scan ran clean; both CloudWatch metrics emitting **0.0** datapoints; both alarms
+  present + **OK**.
+
+## 4. State + follow-ups
+
+- `origin/main` @ `b519257d`; local `main` in sync. The earlier panelcast divergence resolved
+  itself — those 2 commits live safely on `reconcile/panelcast-quality` (local + origin), ready
+  to PR when Matt wants.
+- Docs synced: **51 alarms** (was 49; `sync_doc_metadata.py` alarm_count bumped), ADR-092 added,
+  this handover. Tools 135 / Lambdas 81 / layer unchanged (no new lambda or tool — DI-2 added an
+  EventBridge rule + 2 alarms + reconcile/scan code paths).
+- **Open follow-up (not done):** `get_freshness_status` MCP tool is still high-water-mark only —
+  it would still report a mid-window hole as green. Reconciliation for other activity sources
+  (Whoop/Garmin) generalizes but is a separate opt-in. Both noted in ADR-092 "Out of scope".
+- Untracked local files (not mine, left alone): `deploy/_prologue_rewrite.py`,
+  `deploy/_publish_week1.py`, the `docs/SPEC_*` + `docs/specs/*` Hevy/recovery spec drafts.
