@@ -1,26 +1,20 @@
-# Handover — 2026-06-23 (Training evidence page redesign — P0→P2)
+# Handover — 2026-06-23 (Sleep evidence page redesign — P0→P2 + correlation board)
 
-Second page through the design-review → Claude-Code pipeline (after Nutrition). Spec: `docs/SPEC_TRAINING_PAGE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_TRAINING_PAGE_v1.md` (from `docs/design-review/fitness.md` run through the claude.ai expert panel). Rebuilt `/evidence/training/` on the twin spine: **"building the engine — and managing the load so a heavy body absorbs the work instead of breaking."** 20 commits, one per P-item (+1 fix).
+Third page through the design-review → Claude-Code pipeline (Nutrition, Training, now Sleep). Spec: `docs/SPEC_SLEEP_PAGE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_SLEEP_PAGE_v1.md`. Spine: **flip retrospective → prospective** — the circadian forecast LEADS, last night demotes to evidence. 23 commits, one per P-item.
 
-**Status: built + locally verified; NOT deployed (deploy is Matthew's).** PR **#? (`training-page-redesign` → `main`)** — clean off `origin/main` (no cherry-pick; branched after #193 merged). Local renders verified desktop + mobile-390px + light.
+**Status: built + locally verified (dark + mobile-390px + the new LIGHT capture). NOT deployed (deploy is a STOP-AND-ASK).** Branch `sleep-page-redesign` is stacked on `training-page-redesign` (which is on `origin/main` + the live-but-unmerged training work) — the sleep chart-kit additions sit on top of training's, so it must NOT be branched off origin/main (would revert training's charts.js). PR is stacked (base = training-page-redesign).
 
 ## What shipped
-- **Phase 0 (P0.1–P0.10):** Lift Index (load-trend sparklines, NO 1RM "goal met"; tiles <3 sessions = "fills in") · session-volume ramp hero (signed-off load caution) · RHR decline hero (RHR-down = ember-positive inversion) · Zone-2 vs 150 cross-source (Hevy bike/elliptical now folded into Z2, server) · HR-of-the-engine (cardio HR; lifting HR honest gap) · walking-as-engine + ember steps heatmap · modality composition (ember ramp, mobility out of cardio) · Push/Pull/Legs balance · daily strain bar (replaced naked avg-strain) · signatures + declutter.
-- **Phase 1 (P1.1–P1.6):** RPE per set (autoregulation — 99 populated sets verified) · session sRPE (internal load) · **per-muscle volume vs MEV/MAV/MRV** (blocker #186 verified fixed; compact classifier ported into site-api) · **anatomical body-map** (built per explicit sign-off, overriding the skip rec — stylized front+back, ember-intensity by volume) · HR-strap + rucking honest empty states.
-- **Phase 2 (P2.1–P2.3):** strain-vs-recovery overlay (no Pearson, refuses <4) · ACWR placeholder (unlocks ~4 weeks) · present-vs-PROVEN_BLUEPRINT (**private, server-gated, flag OFF**).
+- **Phase 0 (P0.1–P0.9):** forecast hero (0→100 gauge + 4 anchors + lever, two-voice, at-risk MUTED not red) · demote composite score, lead with its inputs · dual-device dumbbell ("agreement, not truth") · regularity + social-jet-lag (empty until a weekend) · stage composition (refuses <4) · environment temp-vs-deep (normalized, observation-only) · autonomic downshift state · declutter physiology · signatures (gauge + trend spine + two-voice).
+- **Phase 1 (P1.1–P1.5):** recovery readout ("what sleep defends in a deficit", cross-link) · last-meal cross-link (reuse nutrition eating window) · how-rested / caffeine+alcohol (privacy-tiered) / light-exposure honest empty states.
+- **Phase 2 (P2.1–P2.9):** the SELF-POLICING correlation board — new `/api/sleep_correlations` endpoint (compact Pearson + day-lag replica, site-api can't import mcp/), every card n + overlap-weeks + confidence, direction-only <2 weeks (no Pearson/chip), "likely noise" flags, A1–B3 cards, C1 sleep-vs-weight coefficient HARD-WITHHELD, + forecast self-grading placeholder.
+
+## Honesty rails / gates
+- C1 sleep-vs-weight coefficient is withheld server-side (`withhold=True`); SURFACING it is a STOP-AND-ASK (false-positive risk in the water-weight phase) — do not un-withhold without sign-off.
+- caffeine/alcohol behavioural inputs: not captured (empty state); any public render is a STOP-AND-ASK (privacy).
+- The board's gate (`_CORR_MIN_COEF_DAYS = 14`) is the feature — don't lower it.
 
 ## Architecture
-- **API:** `lambdas/web/site_api_observatory.py::handle_training_overview` — added `muscle_volume` (compact in-package port of `mcp/strength_helpers.classify_exercise` + landmarks, since site-api can't import mcp/) and folded Hevy bike/elliptical minutes into Z2. `handle_strength_benchmarks` now emits per-lift `history` (Lift Index). New flag `TRAINING_BLUEPRINT_PUBLIC` (default OFF). **No DDB schema change.**
-- **Front-end:** `site/assets/js/evidence.js::renderTraining` (now `parts`-style concatenation). New chart-kit fns in `charts.js`: `targetSpine`, `heatStrip`, `stackedDayColumns`, `landmarkBars`; `dualLineChart` gained `showGap`; `lineChart` `spine` reused. `muscleBodyMap`/`liftIndex`/RPE helpers are training-local. Styles in `tokens.css`.
-
-## Privacy / flags
-`TRAINING_BLUEPRINT_PUBLIC` on `life-platform-site-api` — leave unset permanently (ADR-089, blueprint never public). Gated at the server (off → `training_reference` never queried). See [[project_nutrition_privacy_flags]] for the sibling nutrition flags.
-
-## Follow-ups
-- The `_MUSCLE_MAP`/`_LANDMARKS` in site_api_observatory.py are a port of mcp/strength_helpers — keep in sync if the MCP classifier changes.
-- Body-map is stylized/blocky (on-brand with the data-figure); fine but could be refined later if Matthew wants more anatomical detail.
-- Deploy: `bash deploy/deploy_site_api.sh /api/training_overview` + `bash deploy/sync_site_to_s3.sh` (Matthew runs). Then live-capture the canonical `evidence-training{,-mobile,-light}.png`.
-- Local render harness: `/tmp/training_render.py` (route-mocks the 5 endpoints). See [[reference_local_render_qa]].
-
-## Honesty rails honored
-engine-not-PRs (Lift Index trend, never "goal met") · RHR-down ember-positive · ONE hue / ember-intensity ramps, no second colour, no red · no 0-min HR-zone bars on lifts · Z2 counts Hevy cardio · Lift-Index tiles need 3+ sessions · no correlation chip / ACWR until the window.
+- **API:** `lambdas/web/site_api_data.py` — `handle_sleep_correlations` (+ `_corr_card`/`_whoop_daily`/`_shift_date`/`_f` helpers); route registered in `site_api_lambda.py`. No DDB schema change.
+- **Front-end:** `renderSleep` restructured to parts[], forecast-first. New chart-kit fn `dumbbell`; `stackedDayColumns` gained `minPoints`; `dualLineChart` gained `showGap`; reused `targetSpine`/`correlationChip`. `circadianForecast`/`sleepCorrelationBoard` are sleep-local.
+- Local harness `/tmp/sleep_render.py` (route-mocks the 4 endpoints). Deploy: `bash deploy/deploy_site_api.sh /api/sleep_correlations` + `bash deploy/sync_site_to_s3.sh` once approved.
