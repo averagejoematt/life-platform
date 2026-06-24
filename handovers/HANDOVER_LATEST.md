@@ -1,25 +1,36 @@
-# Handover — 2026-06-23 (Doors / cross-site IA redesign)
+# Handover — 2026-06-23 (redesign marathon — 7 redesigns + 3 backlog items shipped)
 
-Cross-site IA/editorial pass over the five doors (Home `/`, Cockpit `/now/`, Story `/story/`, Coaching `/coaching/`, Evidence `/evidence/`). Spec: `docs/SPEC_DOORS_EXPERIENCE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_DOORS_v1.md`. 11 P-item commits. **Front-end only — no server change.** 5-door model + me-first LOCKED (untouched).
+A very long session. Everything below is **merged to `main` + deployed + live-verified**. `main` @ `88c4c959`, tree clean.
 
-**Status: built + DEPLOYED + live-verified + MERGED.** PR **#206** (`doors-experience-redesign` → `main`, squash-merged `f2a5990c`). Live: all doors "Day 10 · Week 2" from one source, zero console errors.
+## Shipped this session
+| # | What | PR |
+|---|---|---|
+| 1 | **Physical page** redesign — weight cockpit + composition arc + transparent PhenoAge (Option-A privacy: chronological age computed but never returned) | #201 |
+| 2 | **RQA-04** — readiness score + component breakdown on the Cockpit (`snapshot.readiness`) | #202 |
+| 3 | **RQA-05** — deficit-sustainability five-channel panel (`/api/deficit_sustainability`, MCP port) | #203 |
+| 4 | **WQA-06** — coach disagreements surfaced (fixed `_team_tensions` field map; head-to-head + integrator's call) | #204 |
+| 5 | **Vitals page** redesign — glance-first, three altitudes; introduced the reserved `--alert` RED (state-only) | #205 |
+| 6 | **Doors / cross-site IA** — one genesis source of truth, artifact de-dup (one-home-plus-teaser), per-door uplevels | #206 |
+| 7 | **Mind page** redesign — **Phase 0 only** (capture deferred); fixed a live vice-name privacy leak | #207 |
 
-## What shipped
-- **P0.1** one genesis source of truth — `genesisCount()` in `coach_popover.js`; `story.js` duplicate math removed.
-- **P1.1–P1.3** de-dup to one-home-plus-teaser — Home teases chronicle (→Story) + Third Wall (→Coaching); lab notes routed to Coaching. Home `story.js` is the only Home script; Story uses `dispatches.js`, Coaching `coaching.js` (separate — safe to edit Home alone).
-- **P2.1** Home hero proof-paired (live delta + genesis), waveform leads the arc. **P2.2** Cockpit "sum of seven pillars" link + Month/Journey quieted (`scope-deep`). **P2.3** Story promotes "In my own words" + timeline cards. **P2.4** Coaching anticipation copy + readable disagreement cards (positions + integrator's call, reusing the WQA-06 `_team_tensions` fields position_a/position_b/resolution). **P2.5** door descriptors (hover title) across 55 nav files.
-- **P3.1** Third-Wall reply slot = first-class held space (`voice-pending`, dashed-ember). **Reply mechanic NOT wired** (STOP-AND-ASK + no-fabricated-reply). **P3.2** track records auto-activate as predictions resolve.
+That's six of the planned Evidence pages done (Nutrition/Training/Sleep/Habits earlier + Physical/Vitals/Mind this session) plus the Vitals/Mind newcomers, the Doors IA capstone, and three reverse-/forward-QA backlog items.
 
-## Files
-`coach_popover.js` (genesisCount), `story.js` (Home teasers + hero proof), `coaching.js` (anticipation + readable tensions + reply slot), `index.html` (hero proof + beat reorder + wall/dispatches teasers), `now/index.html` (decomp link + quiet scopes), `story/index.html` (voice/timeline cards), `story.css` + `cockpit.css`, + 55 nav files (descriptors). No DDB/API change.
+## Mind page — current state (the live one)
+`/evidence/mind/` is **Phase 0**: unnamed cumulative-first restraint (zero red, resets as restarts), the inviting absence (dignified empty mood/journal + a held one-tap affordance), the Third Wall (machine's read + Matthew's held last word), the decomposed Mind pillar. All in `evidence.js::renderMind` (now async) + `tokens.css` (`mr-*`, `mi-*`, `mp-*`, `mw-*`). **No server change.**
 
-## Gates honored
-5 doors intact (no add/cut/merge); me-first intact (hero copy unchanged, no conversion rework); signatures intact (tick spine, two-voice, constellation, honest waveform); ember; dark+light. STOP-AND-ASK respected: no door-count change, no me-first rebalance, reply mechanic NOT built. Never `--delete` on S3 (used `sync_site_to_s3.sh` safe sync).
+**Phase 1 (the friction-killer capture) is DEFERRED by Matthew** — it's an explicit STOP-AND-ASK (confirm the invitation-not-obligation UX first) and needs a write path (site-api is near-read-only). Tracked MIND-01..05 in `docs/BACKLOG.md`. The proposed UX (for when it resumes): 1-tap mood = ~5 faces/dots, NO streak counter / no nag; weekly reflection = one gentle rotating question; temptation = one judgment-free tap; meditation auto-sourced. **Never coerce mood logging; relapse logging must feel safe or it won't happen.**
 
-## Earlier this session
-Physical (#201), RQA-04 (#202), RQA-05 (#203), WQA-06 (#204), Vitals (#205) — all live. See their handovers + CHANGELOG.
+## Hard rules locked in (carry forward)
+- **Mind page: ZERO red** (the site-wide reserved-`--alert` red from the Vitals page is explicitly EXCLUDED on Mind). Vices NEVER named publicly (private unnamed streaks). Relapse = muted reset, no shame.
+- **Vitals page introduced `--alert` red** — state-alerts only (run-down/out-of-range), NEVER direction. First and only page using red so far.
+- **PhenoAge (Physical): Option A** — chronological age never exposed; residual inversion via public markers flagged PHY-01.
+- Deploys this session were authorized in-session ("do it all"/"keep going"); the standing boundary is Matthew runs prod deploys unless he says otherwise ([[feedback_prod_deploy_authorization]]). Never `--delete` on S3.
 
-## Next: Mind page redesign (queued)
-Specs: `docs/specs/CLAUDE_CODE_PROMPT_MIND_PAGE_v1.md` + `docs/SPEC_MIND_PAGE_REDESIGN_2026-06-21.md`. THE most sensitive page. HARD RULES: vices/substances NEVER named publicly (private unnamed streaks); relapse = muted RESET, NO red (site-wide red rule EXCLUDED here), no shame; lead with cumulative restraint/resilience not a fragile streak; mood/journal logging is an INVITATION not obligation; non-clinical tone; inviting empty states; Mind pillar decomposes; Third Wall restores Matthew's last word. STOP-AND-ASK: ANY red; the mood/journal/temptation capture mechanics (confirm invitation-not-obligation UX first); the Third-Wall reply mechanic; any deploy. No light screenshot yet — create one.
+## Backlog follow-ups added (`docs/BACKLOG.md`)
+PHY-01..06 (Physical) · VIT-01..06 (Vitals capture/correlations) · DOORS-01 (Third-Wall reply mechanic — shared) · MIND-01..05 (capture, deferred). Plus the standing EVR-01..06 (Habits) and the RQA/WQA series. **DOORS-01 = MIND-04**: one reply mechanic serves the held Third-Wall slot on Home/Coaching/Mind — gated, needs the reply UX + write path, must never fabricate a first-person reply.
 
-See [[project_build_fingerprint]], [[reference_local_render_qa]], [[feedback_sensitive_content]], [[feedback_prod_deploy_authorization]].
+## Next natural steps (when Matthew's ready)
+- Confirm the Mind capture UX → build MIND-01 (1-tap mood) first; it unlocks MIND-05 (mood-vs-recovery) in ~2 weeks.
+- The remaining design-review panel `docs/design-review/body-composition.md`… (Physical already covered it) — the page-redesign series is essentially complete; what's left is the deferred captures + the windowed watches (EVR-06 keystone ~Jun 28, VIT-06/MIND-05 correlations at ≥2wk).
+
+See the per-PR handovers (`HANDOVER_2026-06-23_*.md`) for each page's detail. Memories: [[project_phenoage_privacy]], [[feedback_sensitive_content]], [[project_build_fingerprint]], [[reference_local_render_qa]].
