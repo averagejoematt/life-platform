@@ -1,33 +1,25 @@
-# Handover — 2026-06-23 (Vitals page redesign — glance-first, three altitudes)
+# Handover — 2026-06-23 (Doors / cross-site IA redesign)
 
-Sixth Evidence page through the design-review → Claude-Code pipeline (Nutrition → Training → Sleep → Habits → Physical → **Vitals**). Spec: `docs/SPEC_VITALS_PAGE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_VITALS_PAGE_v1.md`. Reframed `/evidence/vitals/` (the landing page) into a glance-first instrument panel, three altitudes. 7 P-item commits.
+Cross-site IA/editorial pass over the five doors (Home `/`, Cockpit `/now/`, Story `/story/`, Coaching `/coaching/`, Evidence `/evidence/`). Spec: `docs/SPEC_DOORS_EXPERIENCE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_DOORS_v1.md`. 11 P-item commits. **Front-end only — no server change.** 5-door model + me-first LOCKED (untouched).
 
-**Status: built + locally verified + DEPLOYED + live-verified + MERGED.** PR **#205** (`vitals-page-redesign` → `main`, squash-merged `c3a42093`). **Front-end only — no server change.** Live: 10 sections, status RECOVERED, zero console errors.
+**Status: built + DEPLOYED + live-verified + MERGED.** PR **#206** (`doors-experience-redesign` → `main`, squash-merged `f2a5990c`). Live: all doors "Day 10 · Week 2" from one source, zero console errors.
 
 ## What shipped
-- **Altitude 1 (P0.1–P0.4):** status word synthesised from 4 component rings (anti-black-box) · now/7d/30d ladder (30d "fills in") · earned glyphs (light ember only on real signal; habits X-of-N fallback) · thin-data stamp + dashed ring tracks.
-- **Altitude 2 (P1.1–P1.3):** two-voice autonomic narrative · autonomic hero (RHR inverted + HRV one frame) · readiness decomposed into driver bars.
-- **Altitude 3 (P2.1–P2.5):** autonomic 2×2 (no arrows) · small-multiples grid (replaced the 8 equal charts) · background-vitals honest empty · hub links.
-- **Phase 3 (P3.1–P3.6):** honest capture cards; cross-metric correlations WITHHELD until ≥2wk.
+- **P0.1** one genesis source of truth — `genesisCount()` in `coach_popover.js`; `story.js` duplicate math removed.
+- **P1.1–P1.3** de-dup to one-home-plus-teaser — Home teases chronicle (→Story) + Third Wall (→Coaching); lab notes routed to Coaching. Home `story.js` is the only Home script; Story uses `dispatches.js`, Coaching `coaching.js` (separate — safe to edit Home alone).
+- **P2.1** Home hero proof-paired (live delta + genesis), waveform leads the arc. **P2.2** Cockpit "sum of seven pillars" link + Month/Journey quieted (`scope-deep`). **P2.3** Story promotes "In my own words" + timeline cards. **P2.4** Coaching anticipation copy + readable disagreement cards (positions + integrator's call, reusing the WQA-06 `_team_tensions` fields position_a/position_b/resolution). **P2.5** door descriptors (hover title) across 55 nav files.
+- **P3.1** Third-Wall reply slot = first-class held space (`voice-pending`, dashed-ember). **Reply mechanic NOT wired** (STOP-AND-ASK + no-fabricated-reply). **P3.2** track records auto-activate as predictions resolve.
 
-## Reserved RED (new, scoped)
-This page introduces `--alert` (#B14A33, restrained oxblood) in `tokens.css` — the FIRST page to use red. **Scoped strictly to a genuine STATE alert** (run-down / out-of-range), NEVER to encode a falling direction. RHR-down / HRV-up / weight-down all stay ember-positive. On a recovered day it renders zero times (verified). The spec notes red may later propagate to sleep/nutrition at-risk states — NOT applied there yet.
+## Files
+`coach_popover.js` (genesisCount), `story.js` (Home teasers + hero proof), `coaching.js` (anticipation + readable tensions + reply slot), `index.html` (hero proof + beat reorder + wall/dispatches teasers), `now/index.html` (decomp link + quiet scopes), `story/index.html` (voice/timeline cards), `story.css` + `cockpit.css`, + 55 nav files (descriptors). No DDB/API change.
 
-## Architecture (front-end only)
-- `site/assets/js/charts.js`: new exports `ring`, `autonomicHero` (RHR inverted + HRV, normalised, both-up = recovery), `autonomicQuadrant` (recovery×strain 2×2, no arrows).
-- `site/assets/js/evidence.js::renderPulse`: fully rebuilt (parts array; fetches `/api/pulse` + `/api/pulse_history` + `/api/habits`). Helpers: `_vitalsComponents`, `vitalsStatusRead`, `vitalsLadder`, `vitalsGlyphs`, `vitalsNarrative`, `vitalsReadinessDecomposed`, `vitalsSmallMultiples`, `vitalsBackgroundStrip`, `vitalsHubLinks`, `vitalsCaptureBacklog`. The old 8 equal charts are gone.
-- `site/assets/css/tokens.css`: `--alert`/`--alert-wash`/`--alert-line` tokens + `vs-*`, `vr-*`, `vl-*`, `vg-*`, `ah-*`, `aq-*`, `sm-*`, `vh-*` blocks.
-- Data: status decomposed from `pulse.glyphs.recovery` (recovery_pct/hrv_ms/rhr_bpm) + `pulse.glyphs.sleep`; baselines + hero + 2×2 + small-multiples from `pulse_history`; habits today from `/api/habits` history `t0_done`/`t0_total`. No DDB/endpoint change.
+## Gates honored
+5 doors intact (no add/cut/merge); me-first intact (hero copy unchanged, no conversion rework); signatures intact (tick spine, two-voice, constellation, honest waveform); ember; dark+light. STOP-AND-ASK respected: no door-count change, no me-first rebalance, reply mechanic NOT built. Never `--delete` on S3 (used `sync_site_to_s3.sh` safe sync).
 
-## Honesty / gates honored
-- Glance-first, ~2s readable; status decomposed (rings ARE the components), never a lone grade.
-- Red reserved (state-alert only); thin-data stamp + "fills in"; temporal last-night/same-day labels; charts refuse <4 pts.
-- STOP-AND-ASK: no cross-metric correlation before ≥2 weeks (P3.6 withheld at day 10); deploy authorized in-session. Red NOT expanded beyond the reserved state-alert.
+## Earlier this session
+Physical (#201), RQA-04 (#202), RQA-05 (#203), WQA-06 (#204), Vitals (#205) — all live. See their handovers + CHANGELOG.
 
-## Prior shipped this session
-RQA-04 (readiness on Cockpit, #202), RQA-05 (deficit-sustainability panel, #203), WQA-06 (coach disagreements, #204), Physical page (#201). See those handovers + CHANGELOG.
+## Next: Mind page redesign (queued)
+Specs: `docs/specs/CLAUDE_CODE_PROMPT_MIND_PAGE_v1.md` + `docs/SPEC_MIND_PAGE_REDESIGN_2026-06-21.md`. THE most sensitive page. HARD RULES: vices/substances NEVER named publicly (private unnamed streaks); relapse = muted RESET, NO red (site-wide red rule EXCLUDED here), no shame; lead with cumulative restraint/resilience not a fragile streak; mood/journal logging is an INVITATION not obligation; non-clinical tone; inviting empty states; Mind pillar decomposes; Third Wall restores Matthew's last word. STOP-AND-ASK: ANY red; the mood/journal/temptation capture mechanics (confirm invitation-not-obligation UX first); the Third-Wall reply mechanic; any deploy. No light screenshot yet — create one.
 
-## Next: Doors / IA redesign (queued)
-Specs: `docs/specs/CLAUDE_CODE_PROMPT_DOORS_v1.md` + `docs/SPEC_DOORS_EXPERIENCE_REDESIGN_2026-06-21.md`. Cross-site IA review (5-door model + me-first LOCKED). P0 = a real bug: the Day-N/Week stamp disagrees across doors (Home says Week 1 on Day 8; correct is Week 2) → build ONE genesis source of truth every door consumes. Then de-dupe artifacts (P1), per-door uplevels (P2), the moat (P3, incl. the Third-Wall reply mechanic = STOP-AND-ASK). NEVER `--delete` on S3 sync; never run deploy via MCP.
-
-See [[project_build_fingerprint]], [[reference_local_render_qa]], [[feedback_prod_deploy_authorization]].
+See [[project_build_fingerprint]], [[reference_local_render_qa]], [[feedback_sensitive_content]], [[feedback_prod_deploy_authorization]].
