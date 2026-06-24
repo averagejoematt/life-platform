@@ -1,35 +1,33 @@
-# Handover — 2026-06-23 (Physical page redesign — weight cockpit + composition arc + PhenoAge)
+# Handover — 2026-06-23 (Vitals page redesign — glance-first, three altitudes)
 
-Fifth Evidence page through the design-review → Claude-Code pipeline (Nutrition → Training → Sleep → Habits → **Physical**). Spec: `docs/SPEC_PHYSICAL_PAGE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_PHYSICAL_PAGE_v1.md`. Reframed `/evidence/physical/` on the spine **"weight is the metronome; composition is the arc."** 21 commits, one per P-item.
+Sixth Evidence page through the design-review → Claude-Code pipeline (Nutrition → Training → Sleep → Habits → Physical → **Vitals**). Spec: `docs/SPEC_VITALS_PAGE_REDESIGN_2026-06-21.md` + `docs/specs/CLAUDE_CODE_PROMPT_VITALS_PAGE_v1.md`. Reframed `/evidence/vitals/` (the landing page) into a glance-first instrument panel, three altitudes. 7 P-item commits.
 
-**Status: built + locally verified + DEPLOYED + live-verified + MERGED.** PR **#201** (`physical-page-redesign` → `main`, squash-merged `9773214c`, branch deleted). Build fingerprint `89c294fb` == HEAD live; live page renders all 13 sections with real (thin, ~9-day) data, zero console errors. Page renamed "Body composition" → **"Weight & composition"**.
+**Status: built + locally verified + DEPLOYED + live-verified + MERGED.** PR **#205** (`vitals-page-redesign` → `main`, squash-merged `c3a42093`). **Front-end only — no server change.** Live: 10 sections, status RECOVERED, zero console errors.
 
 ## What shipped
-- **Phase 0 — Tier 1 weight cockpit (P0.1–P0.7):** trend-weight hero (dual-layer raw dots + ember smoothed trend; **goal 185 = annotation NOT axis anchor**, HARD RULE 4; genesis marked; two-voice) · silhouette scrubber **linked to the trend marker in lockstep** (reused `dataFigure`; refactored wiring into `wireDataFigure(onWeight)`; below-axis goal pinned+muted via `moveTrendMarker`) · HappyScale stat cluster (high/latest/low · yesterday Δ · % complete) replacing DEXA % · **milestone ladder** (vertical measuring-rule, 315→185, rungs click ember when crossed, days-between annotated, live now-edge) · rate tempo strip (7d/30d/90d/since-genesis ember-intensity slope-gauges; 7d "early=water") · **projection cone** (widening fast/mid/slow band, rung date-markers, stated bet flagged early=water + gradeable) · BMI de-emphasized.
-- **Phase 1 — Tier 2 composition arc (P1.1–P1.6):** next-DEXA countdown (cut-aware ~10wk-post-genesis, honest not-booked) · DEXA baseline as one dated lean-vs-fat stacked bar (pre-cut, snapshot-not-trend) · visceral fat callout + directional risk gauge (ember-intensity, never red, thresholds caveated) · lean/ALMI longevity (demoted, sarcopenia-floor) · **transparent Levine PhenoAge** · full-scan expander (dated) with **+3.9 T-score suppressed+flagged as artifact**.
-- **Phase 2 (P2.1–P2.5):** capture-backlog grid of honest gated states — every STOP-AND-ASK gate honored by NOT building the gated thing.
+- **Altitude 1 (P0.1–P0.4):** status word synthesised from 4 component rings (anti-black-box) · now/7d/30d ladder (30d "fills in") · earned glyphs (light ember only on real signal; habits X-of-N fallback) · thin-data stamp + dashed ring tracks.
+- **Altitude 2 (P1.1–P1.3):** two-voice autonomic narrative · autonomic hero (RHR inverted + HRV one frame) · readiness decomposed into driver bars.
+- **Altitude 3 (P2.1–P2.5):** autonomic 2×2 (no arrows) · small-multiples grid (replaced the 8 equal charts) · background-vitals honest empty · hub links.
+- **Phase 3 (P3.1–P3.6):** honest capture cards; cross-metric correlations WITHHELD until ≥2wk.
 
-## PhenoAge — privacy (Option A, owner-decided this session)
-- **New `/api/phenoage`** (`site_api_data.py::handle_phenoage` + `_compute_phenoage`). Levine 2018 formula over the 9 markers + chronological age. **Chronological age is used ONLY to compute (from profile `date_of_birth`) and is NEVER returned — no chronological number, no chrono−pheno gap.** Verified live: zero chronological-leak terms in the payload. Live phenotypic age = **28**.
-- **Lymphocyte % derived** (option 2a) from absolute lymphocytes ÷ WBC, labeled "derived" in the UI.
-- All 9 markers shown (younger/older/neutral vs healthy reference; ember=younger); per-draw stamp (`latest_draw_date` 2026-04-03); mandated caveats (population-level not diagnostic; blood-based Phenotypic Age NOT the DNAm clock; per-draw; CRP-volatile). Replaces the DEXA `score_360.biological_age` black box (no longer rendered).
-- ⚠️ **Residual (PHY-01, flagged to owner):** the 9 markers are public on the labs page, so a determined reader applying the Levine formula could approximate chronological age from the precise published phenotypic number. Option A removes the *obvious* leak; harder banding (round PhenoAge to nearest 5 / direction-only drivers) is available if Matt wants zero-deducibility. Low urgency.
+## Reserved RED (new, scoped)
+This page introduces `--alert` (#B14A33, restrained oxblood) in `tokens.css` — the FIRST page to use red. **Scoped strictly to a genuine STATE alert** (run-down / out-of-range), NEVER to encode a falling direction. RHR-down / HRV-up / weight-down all stay ember-positive. On a recovered day it renders zero times (verified). The spec notes red may later propagate to sleep/nutrition at-risk states — NOT applied there yet.
 
-## Architecture
-- **API:** `lambdas/web/site_api_data.py` — new `handle_phenoage` + `_compute_phenoage` (+ `_PHENOAGE_COEF`/`_PHENOAGE_LABELS`). `lambdas/web/site_api_vitals.py::handle_journey` — added `height_inches` (profile, authoritative — DEXA-derived height disagrees ~1.5 in) for the de-emphasized BMI. Route wired in `site_api_lambda.py` (`/api/phenoage`). **No DDB schema change.**
-- **Front-end:** `site/assets/js/evidence.js::renderPhysical` fully rebuilt (parts array, async, fetches weight_progress + journey + phenoage). New helpers: `physicalTrendHero`, `physicalStatCluster`, `physicalMilestoneLadder`, `physicalRateTempo` (+ `_slopePerDay`), `physicalDexaCountdown`, `physicalDexaBaseline`, `physicalVisceralCallout`, `physicalLeanLongevity`, `physicalPhenoAge`, `physicalFullScanExpander`, `physicalCaptureBacklog`. `WIRE.physical` added; `results:` silhouette wiring refactored to the shared `wireDataFigure`. New `charts.js` exports `weightTrendChart` + `projectionCone`. Styles (`wt-*`, `ml-*`, `rt-*`, `pc-*`, `dx-*`, `vf-*`, `pa-*`, `fs-*`, `cap-*`) in `tokens.css`. Page title/blurb via `scripts/v4_build_evidence.py` (rebuilt all 38 shells).
+## Architecture (front-end only)
+- `site/assets/js/charts.js`: new exports `ring`, `autonomicHero` (RHR inverted + HRV, normalised, both-up = recovery), `autonomicQuadrant` (recovery×strain 2×2, no arrows).
+- `site/assets/js/evidence.js::renderPulse`: fully rebuilt (parts array; fetches `/api/pulse` + `/api/pulse_history` + `/api/habits`). Helpers: `_vitalsComponents`, `vitalsStatusRead`, `vitalsLadder`, `vitalsGlyphs`, `vitalsNarrative`, `vitalsReadinessDecomposed`, `vitalsSmallMultiples`, `vitalsBackgroundStrip`, `vitalsHubLinks`, `vitalsCaptureBacklog`. The old 8 equal charts are gone.
+- `site/assets/css/tokens.css`: `--alert`/`--alert-wash`/`--alert-line` tokens + `vs-*`, `vr-*`, `vl-*`, `vg-*`, `ah-*`, `aq-*`, `sm-*`, `vh-*` blocks.
+- Data: status decomposed from `pulse.glyphs.recovery` (recovery_pct/hrv_ms/rhr_bpm) + `pulse.glyphs.sleep`; baselines + hero + 2×2 + small-multiples from `pulse_history`; habits today from `/api/habits` history `t0_done`/`t0_total`. No DDB/endpoint change.
 
 ## Honesty / gates honored
-- Goal never anchors the weight axis; genesis marked; early rate framed as water; <4-point charts refuse.
-- ONE DEXA is a point — every composition figure dated 2026-03-30 + pre-cut-labeled; NO composition velocity/`changes_vs_baseline`-as-progress (P2.4 gated on scan two + LSC).
-- +3.9 T-score suppressed; DEXA Body Score + black-box bio-age replaced by transparent PhenoAge.
-- Ember positive on weight-down / fat-down / younger-bio-age; **no red** anywhere.
-- STOP-AND-ASK gates: progress photos NOT publicly rendered (private-by-default); composition velocity NOT built (one scan); WHOOP Age NOT built (unofficial source). Deploy was authorized in-session ("keep going, do it all").
+- Glance-first, ~2s readable; status decomposed (rings ARE the components), never a lone grade.
+- Red reserved (state-alert only); thin-data stamp + "fills in"; temporal last-night/same-day labels; charts refuse <4 pts.
+- STOP-AND-ASK: no cross-metric correlation before ≥2 weeks (P3.6 withheld at day 10); deploy authorized in-session. Red NOT expanded beyond the reserved state-alert.
 
-## Follow-ups (PHY-series in `docs/BACKLOG.md`)
-PHY-01 PhenoAge inversion residual (owner decision) · PHY-02 schedule scan two · PHY-03 tape capture · PHY-04 progress-photo opt-in · PHY-05 composition velocity (gated) · PHY-06 complementary ages (vascular/VO₂max; WHOOP Age fragile).
+## Prior shipped this session
+RQA-04 (readiness on Cockpit, #202), RQA-05 (deficit-sustainability panel, #203), WQA-06 (coach disagreements, #204), Physical page (#201). See those handovers + CHANGELOG.
 
-## Verification
-Local harness `/tmp/physical_render.py` (route-mocks physical_overview + weight_progress + journey + phenoage). `_compute_phenoage` unit-tested standalone (~10 yr younger than chronological across candidate ages). Live capture confirmed real-data render. 63 web/site-api tests pass; black clean. Build fingerprint == HEAD live.
+## Next: Doors / IA redesign (queued)
+Specs: `docs/specs/CLAUDE_CODE_PROMPT_DOORS_v1.md` + `docs/SPEC_DOORS_EXPERIENCE_REDESIGN_2026-06-21.md`. Cross-site IA review (5-door model + me-first LOCKED). P0 = a real bug: the Day-N/Week stamp disagrees across doors (Home says Week 1 on Day 8; correct is Week 2) → build ONE genesis source of truth every door consumes. Then de-dupe artifacts (P1), per-door uplevels (P2), the moat (P3, incl. the Third-Wall reply mechanic = STOP-AND-ASK). NEVER `--delete` on S3 sync; never run deploy via MCP.
 
-See [[project_build_fingerprint]], [[reference_local_render_qa]], [[feedback_prod_deploy_authorization]] (deploy authorized in-session).
+See [[project_build_fingerprint]], [[reference_local_render_qa]], [[feedback_prod_deploy_authorization]].
