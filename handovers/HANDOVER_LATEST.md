@@ -1,36 +1,55 @@
-# Handover — 2026-06-23 (redesign marathon — 7 redesigns + 3 backlog items shipped)
+# Handover — 2026-06-24 (inbox-noise triage → CI-health excavation + Strava/alarm fixes)
 
-A very long session. Everything below is **merged to `main` + deployed + live-verified**. `main` @ `88c4c959`, tree clean.
+Started as "reduce platform inbox noise — bugs vs one-offs?" Turned into peeling a **chain of masked CI gates**. `main` @ `317aa865`. **Lint + Unit Tests are green; one deploy is PENDING Matthew (the only thing left).**
 
-## Shipped this session
-| # | What | PR |
+## TL;DR
+- The "Run failed: CI/CD" email stream was **one red gate masking three more**. CI's Lint job runs gates *sequentially* (flake8 → black → ruff → mypy → py_compile) and the `Unit Tests` job `needs` Lint — so a single unformatted file stopped everything before ruff/mypy/tests ever ran. Fixing each layer exposed the next.
+- **6 PRs merged** (4 CI-health + 2 real platform fixes). **CI Lint + Unit Tests both green**, verified live.
+- **⚠️ One deploy left (yours):** merging the Strava fix surfaced a *pre-existing* layer-v89 rollout that stalled Jun 22. `cdk deploy --all` finishes everything. Diff verified safe (no IAM changes).
+
+## Merged this session
+| PR | What | Layer of the mask |
 |---|---|---|
-| 1 | **Physical page** redesign — weight cockpit + composition arc + transparent PhenoAge (Option-A privacy: chronological age computed but never returned) | #201 |
-| 2 | **RQA-04** — readiness score + component breakdown on the Cockpit (`snapshot.readiness`) | #202 |
-| 3 | **RQA-05** — deficit-sustainability five-channel panel (`/api/deficit_sustainability`, MCP port) | #203 |
-| 4 | **WQA-06** — coach disagreements surfaced (fixed `_team_tensions` field map; head-to-head + integrator's call) | #204 |
-| 5 | **Vitals page** redesign — glance-first, three altitudes; introduced the reserved `--alert` RED (state-only) | #205 |
-| 6 | **Doors / cross-site IA** — one genesis source of truth, artifact de-dup (one-home-plus-teaser), per-door uplevels | #206 |
-| 7 | **Mind page** redesign — **Phase 0 only** (capture deferred); fixed a live vice-name privacy leak | #207 |
+| **#208** | Removed 2 dead one-off scripts (`deploy/_publish_week1.py`, `_prologue_rewrite.py`) that failed **black** — accidental commits in #186, the entire "Run failed" email source | 1 (black) |
+| **#211** | 9 latent **test** failures unmasked once Unit Tests could run: cost_governor (7 — test not aware of the June-2026 tier headroom #169, auto-reverts Jul 1 → autouse fixture pins normal thresholds), coach_panel_podcast sensitivity (1 — refit #166-182 made the gate AI-adjudicate; test expected pre-refit auto-hold AND called live Bedrock → rewrote to new contract, mocked), hevy_common (1 — `BUCKET` binds `$S3_BUCKET` at import time; other modules set `test-bucket` → order-dependent → pinned) | 2 (Unit Tests) |
+| **#212** | 14 **ruff** violations: 12 I001 import-sort (`ruff --fix`, sys.path/`# noqa: E402` guards preserved), F841 dead var, S324 sha1 → `usedforsecurity=False` (grouping signature, not security) | 3 (ruff) |
+| **#213** | 2 hevy `dry_run` tests hit `routine_title.build_title_context` → DynamoDB → **`NoCredentialsError` in CI** (passed locally on ambient creds). Stubbed `build_title_context`. Found by running the suite with creds blanked | 4 (full suite) |
+| **#209** | **Strava late-sync drop** (real data bug). `refresh_trailing_days=3` on the ingestion config | — |
+| **#210** | **ai-tokens alarm** recalibrated 33333 → 150000 (steady-state ~59k/day; not a cost issue) | — |
 
-That's six of the planned Evidence pages done (Nutrition/Training/Sleep/Habits earlier + Physical/Vitals/Mind this session) plus the Vitals/Mind newcomers, the Doors IA capstone, and three reverse-/forward-QA backlog items.
+**Verification:** full suite with **credentials blanked** (true CI condition): `2045 passed, 0 failed`. Live CI on `main`: Lint **success** + Unit Tests **success** (run 28125725760). black/ruff/mypy(11-module set)/py_compile all clean locally.
 
-## Mind page — current state (the live one)
-`/evidence/mind/` is **Phase 0**: unnamed cumulative-first restraint (zero red, resets as restarts), the inviting absence (dignified empty mood/journal + a held one-tap affordance), the Third Wall (machine's read + Matthew's held last word), the decomposed Mind pillar. All in `evidence.js::renderMind` (now async) + `tokens.css` (`mr-*`, `mi-*`, `mp-*`, `mw-*`). **No server change.**
+## The two real platform bugs (the inbox signal worth keeping)
+- **#209 — Strava afternoon walks dropped.** The ADR-092 reconciler caught it (`ingest-reconciliation-strava`, grew 0→2→5 Jun 21-24): 5 afternoon walks in the Strava API never reached DDB; every *stored* activity those days was a morning workout. **Root cause:** gap detection (`ingestion_framework._find_missing_dates`) is **presence-based** — once a date has any record it's never re-fetched (`refresh_today` only re-pulls today). Walks that **sync late** (after their local day rolled) land on an already-present date and are stranded. Distinct from the #180 tz-window fix. **Fix:** `refresh_trailing_days=N` re-fetches the last N days regardless of presence; `transform()` rebuilds the day from all API activities, so a re-fetch merges late arrivals — and **auto-heals the existing 5 gaps on the next run.** Strava set to 3.
+- **#210 — ai-tokens-platform-daily-total fires daily.** Threshold 33333 sits below real autonomous baseline (~59k output tokens/day: brief + 8 coaches + panelcast loop + compute). Not a cost problem — $75 budget guard + `ai-daily-spend-high` $ alarm intact. Bumped to 150000 (clears the ~121k content-heavy peaks).
 
-**Phase 1 (the friction-killer capture) is DEFERRED by Matthew** — it's an explicit STOP-AND-ASK (confirm the invitation-not-obligation UX first) and needs a write path (site-api is near-read-only). Tracked MIND-01..05 in `docs/BACKLOG.md`. The proposed UX (for when it resumes): 1-tap mood = ~5 faces/dots, NO streak counter / no nag; weekly reflection = one gentle rotating question; temptation = one judgment-free tap; meditation auto-sourced. **Never coerce mood logging; relapse logging must feel safe or it won't happen.**
+## ⚠️ THE ONE THING LEFT — deploy (Matthew's boundary)
+Merging #209 triggered a CI run that went green on Lint+Test then **failed at `Plan deployments`** on a *pre-existing* check: **`15 consumer(s) not on layer v89`**.
 
-## Hard rules locked in (carry forward)
-- **Mind page: ZERO red** (the site-wide reserved-`--alert` red from the Vitals page is explicitly EXCLUDED on Mind). Vices NEVER named publicly (private unnamed streaks). Relapse = muted reset, no shame.
-- **Vitals page introduced `--alert` red** — state-alerts only (run-down/out-of-range), NEVER direction. First and only page using red so far.
-- **PhenoAge (Physical): Option A** — chronological age never exposed; residual inversion via public markers flagged PHY-01.
-- Deploys this session were authorized in-session ("do it all"/"keep going"); the standing boundary is Matthew runs prod deploys unless he says otherwise ([[feedback_prod_deploy_authorization]]). Never `--delete` on S3.
+**Root cause:** layer **v89 was published Jun 22** (hevy-commit-hardening: `hevy_compiler` set-type map + note sanitize) and `constants.py` bumped to 89, but the **15 consumer Lambdas (email + compute) were never redeployed to attach it** — they're on v87/v88. The `Plan` layer-consistency gate (also masked behind the red Lint until now) catches it. Two consequences: it **blocks #209's auto-deploy**, and it's now **the new "Run failed: CI/CD" email source** (every lambdas/ push: Lint+Test green → Plan red).
 
-## Backlog follow-ups added (`docs/BACKLOG.md`)
-PHY-01..06 (Physical) · VIT-01..06 (Vitals capture/correlations) · DOORS-01 (Third-Wall reply mechanic — shared) · MIND-01..05 (capture, deferred). Plus the standing EVR-01..06 (Habits) and the RQA/WQA series. **DOORS-01 = MIND-04**: one reply mechanic serves the held Third-Wall slot on Home/Coaching/Mind — gated, needs the reply UX + write path, must never fabricate a first-person reply.
+**The fix (one command, his to run):**
+```bash
+cd cdk && JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION=1 npx cdk deploy --all
+```
+`cdk diff` verified the blast radius (all 5 changed stacks):
+- **Monitoring:** one property — `Threshold 33333 → 150000` (#210).
+- **Ingestion:** Strava code (#209) + layer →v89.
+- **Compute / Email / Operational:** the 15 consumers, layer **v87/v88 → v89**, no code change.
+- **NO IAM / policy / role / security changes anywhere.** Clean, low-risk.
 
-## Next natural steps (when Matthew's ready)
-- Confirm the Mind capture UX → build MIND-01 (1-tap mood) first; it unlocks MIND-05 (mood-vs-recovery) in ~2 weeks.
-- The remaining design-review panel `docs/design-review/body-composition.md`… (Physical already covered it) — the page-redesign series is essentially complete; what's left is the deferred captures + the windowed watches (EVR-06 keystone ~Jun 28, VIT-06/MIND-05 correlations at ≥2wk).
+Ignore the CI hint to run `build_layer.sh` — **v89 already exists in AWS**; consumers just need re-attaching, which `cdk deploy` does (rebuilding would needlessly create v90). Targeted alternative: `cdk deploy LifePlatformIngestion LifePlatformCompute LifePlatformEmail LifePlatformOperational LifePlatformMonitoring`.
 
-See the per-PR handovers (`HANDOVER_2026-06-23_*.md`) for each page's detail. Memories: [[project_phenoage_privacy]], [[feedback_sensitive_content]], [[project_build_fingerprint]], [[reference_local_render_qa]].
+**After the deploy, verify:** (1) the 15 consumers on v89 → `Plan` gate passes → CI/CD fully green (email stream stops for good); (2) `ingest-reconciliation-strava` clears + the 5 walks backfill on the next Strava run (hourly 12-23 UTC, reconcile cron 17:20 UTC); (3) `ai-tokens-platform-daily-total` clears.
+
+## Inbox verdict (the original ask)
+- CI failures (×7+) → real, fixed. ✅ (and the *new* Plan-failure email clears on deploy)
+- `ingest-reconciliation-strava` → **real data bug** (#209) — don't suppress, it was working; clears on deploy.
+- `ai-tokens` alarm → mis-tuned (#210); clears on deploy.
+- AWS Budget / Dependabot / Remediation 0-0-0 / newsletters / Venmo / court filing → expected or non-platform; ignore.
+
+## New memory
+`reference_ci_masking_and_creds.md` — the Lint gates are sequential (a red one masks the rest + skips Unit Tests); verify CI-green by running the suite with **creds blanked** (catches the boto3-without-mock tests that pass locally, fail in CI on `NoCredentialsError`). Indexed in MEMORY.md.
+
+## State
+`main` @ `317aa865`, tree clean. PRs #208/#209/#210/#211/#212/#213 merged. Layer v89 published; **fleet rollout pending the deploy above.** CLAUDE.md layer ref updated v85→v89.
