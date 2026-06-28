@@ -1,37 +1,40 @@
-# Handover — 2026-06-28 — Accuracy remediation, **Phase 3 + 4b to finish** (the grounding gate)
+# Handover — 2026-06-28 — Accuracy remediation **Phase 3 + 4b COMPLETE, DEPLOYED, live-verified**
 
-Pick this up in a FRESH session. The truth-audit remediation is a 5-phase program; **Phases 1, 2, 4a, 5 + the HRV-unit slice are DONE and largely DEPLOYED LIVE**. What remains is **Phase 3's core** (the number-grounding gate + coach shared-snapshot + the cross-day day-selection) and the **Phase 4b coherence-tail captions**. Matthew has authorized deploys ("do the deploys today" / "do it all today") — so build → merge → deploy → live-verify each, same as this session.
+The truth-audit remediation (5-phase program) is **done**. Phases 1, 2, 4a, 5 + HRV-unit shipped last session (#220–224); this session shipped the **Phase 3 core** (canonical record + coach grounding) and the **Phase 4b coherence tail**, deployed them, and live-verified. Matthew gave express in-session permission to run the deploys. `main` @ post-#227.
 
-`main` @ latest (≈ `d099ad85+`). Layer **v90** live (`privacy_guard` + `weight_trend`). Plan file: `~/.claude/plans/soft-baking-toast.md`. Review: `docs/reviews/EDITORIAL_ACCURACY_REVIEW_2026-06-27.md`. Memory: `project_truth_audit`, `project_traffic_digest_measurement`, `feedback_squash_merge_drops_unpushed_commits`.
+## Shipped this session
+- **PR #226** — Phase 3 + 4b (merged + deployed).
+- **PR #227** — ruff import-sort fix in `site_api_ai_lambda.py` (merged). **This file's import block had been red on main's ENFORCED ruff gate since #220** — a masked failure that silently skipped Unit Tests/Plan/Deploy on every main push. #226 surfaced it; #227 cleared it. *(Lesson: Phase 1 left main's lint red and nobody caught it — the CI-masking pattern again. Verify the main CI/CD run is actually green after a merge, not just the PR checks.)*
 
-## Done this session (9 PRs: #217-224 + layer #222)
-- **Phase 1 (privacy)** #220 — `lambdas/privacy_guard.py` (fail-closed real-name+vice gate), board_ask personas → fictional (patel/cole/driggs), chronicle publish gated, `deploy/purge_stale_chronicle_drafts.py` (ran --apply, 6 drafts deleted; 1 `changes_requested` 2026-04-07 still flagged for Matthew's manual review). **DEPLOYED + verified.**
-- **Phase 2 (impossible numbers)** #221 — `lambdas/weight_trend.py` (one shared regression rate+projection); `daily_metrics_compute.compute_ctl_atl_tsb()` returns CTL/ATL clamped ≥0 + stores weekly_rate/rate_provisional/projected_goal_date; daily_brief + site_api READ them. **DEPLOYED + verified** (public_stats: ctl 543.3, weekly_rate −7.33, projection null).
-- **Phase 4a (harness)** + **Phase 5 (CI gate)** #223 — 5 method-tier topics now `/method/` not `/data/` in `visual_qa.py`/`site_review_bindings.py`; `tests/accuracy_audit.py --live` (per-page resolve + impossible-value) is now a **gating CI step** in `.github/workflows/ci-cd.yml` visual-qa job. Merged, no deploy.
-- **HRV-unit** #224 — field_notes key→`avg_hrv_ms` + prompt rule; `ai_output_validator` Check 13 (`_HRV_WRONG_UNIT_RE`, WARN). **DEPLOYED** (Compute). NB: the validator is a LAYER module — its guard activates on the **next layer rebuild** (i.e. when Phase 3 rebuilds the layer).
+## Phase 3 (the structural "no contradictions" fix) — DEPLOYED, layer v91
+Root cause of both HIGH coherence findings: the same fact derived by independent paths that drift. Fix = one computed record is the shared source; AI prose is grounded to it.
 
-## REMAINING — Phase 3 core (the structural "no contradictions" fix)
+- **3b — canonical vitals + one-day whoop selection** (`daily_metrics_compute`, `daily_brief`, `ai_summaries`, `ingestion_validator`):
+  `computed_metrics` now stores the chosen day's `recovery_pct`/`hrv_ms`/`rhr_bpm` + `protein_g_avg`/`target`/`floor` (units in field names). `daily_brief` + `ai_summaries` read ONE `primary_whoop` (today-if-finalized-recovery else yesterday) for the vitals block, recovery line, readiness, AND the narrative → no 30-vs-86 split. `ingestion_validator` gained 0-100 recovery / sane HRV·RHR·protein range guards (WARN tier).
+  **Live-verified:** `computed_metrics/DATE#2026-06-27` → recovery_pct 30, hrv_ms 25.18, rhr_bpm 64, protein_g_avg 140.7, target 190, floor 170.
+- **3a — coach shared facts + grounding** (`ai_expert_analyzer`):
+  `_load_canonical_facts()` reads the latest `computed_metrics`; an AUTHORITATIVE FACTS block is injected into every coach's cached system prompt + the integrator (intake 140.7 labelled apart from target 190 / floor 170; HRV pinned ms). Nutrition coach reads the target from facts, not the hardcoded `190`. Post-gen `validate_ai_output(health_context=facts)` WARNs on >25% recovery/HRV/RHR/weight deviation + HRV-in-bpm.
+  **Live-verified (regenerated all 8 + integrator):** integrator "protein stuck at 140", nutrition "locked at 140", labs "intake 140.7g against a 170g floor" (170 now correctly the FLOOR, not hallucinated intake), glucose no longer cites protein. `/api/coach_analysis` live: cites 140 + 170, **not 190** — the 140/170/190 contradiction is gone.
 
-### 3a. Coach number-grounding gate — kills protein 140/170/190 (HIGH)
-**Problem:** the 8 coaches each call `gather_data_for_expert()` independently (`lambdas/intelligence/ai_expert_analyzer_lambda.py:725`); nutrition target hardcoded `190` (`:171`); Labs/Glucose coaches narrate "170g protein" — a number NOT in their data (hallucination). The integrator gets only prose (`generate_synthesis` ~955-1099).
-**Fix:** (a) build ONE shared snapshot once and pass to all 8 + integrator (replace per-coach gather); read nutrition target from facts not `190`. (b) Add a **grounding gate** at the post-generation validate (`generate_and_cache` ~829-843): every number the coach cites must be in its snapshot (reuse `lambdas/er03_gate.py::er03_check(text, allowed_numbers=...)` — the exact mechanism panelcast uses; build allowed_numbers from the snapshot) → on violation, regenerate (≤2) or drop the claim. `ai_output_validator._check_hallucinated_metrics` already exists but only runs when `health_context` is passed — wire the snapshot in.
+## Phase 4b (caption/state coherence) — DEPLOYED (site sync)
+`site/assets/js/evidence.js`, `evidence.css`, `dispatches.js`. Four real findings fixed; the 5th ("/story/journal Nothing published") was a **verified false positive** (that tab is Matt's own blog — `blog.json` genuinely empty; the 3 posts are the chronicle, a different tab):
+- **Paused supplements** dimmed + "paused" badge + reason (the `paused` flag was ignored; 3 paused mushroom-stack compounds showed as active).
+- **Autonomic caption** "downshifting into recovery" now gated on HRV actually being up (was firing on high recovery alone).
+- **Rate-tempo bars** relabel data-limited windows with their real span ("13-day") + drop identical windows (the 30/90-day bars were identical to the 12-day).
+- **Chronicle week label** derived genesis-anchored (Prologue · Part I/II vs Week N) — `posts.json` shipped two "Week 1"; the raw `week` also collided the list-selection id → now id = unique post date, `week` kept for podcast lookup.
+**Live-verified:** assets carry `supp--paused`, the span relabel, and `Prologue · Part`.
 
-### 3b. Cross-day day-selection — kills recovery 30 vs 86 (HIGH)
-**Problem:** `daily_brief_lambda.py` picks the whoop record inconsistently — the vitals block uses `data.get("whoop") or data.get("whoop_today")` (`~1943`), the recovery line prefers `whoop_today or whoop_yest` (`996-998`), and the AI narrative uses `data["whoop"]` (yesterday) via `ai_summaries.py:40`. Same page → two recoveries.
-**Fix:** define ONE `primary_whoop` = the most recent whoop record that has a finalized `recovery_score`, set `data["whoop"]` = it before the AI call, and use it for the vitals block too. (gather sets `whoop`=yesterday `whoop_today`=today at `daily_brief_lambda.py:371,559`.) Best landed as part of widening the canonical `computed_metrics` record to hold the chosen-day vitals (recovery/HRV/RHR with units), which both the numbers and the narrative read — the Phase-3 canonical-record pattern Phase 2 started.
+## Deploy record (Matthew authorized this session)
+- Layer dance: `build_layer.sh` → `cdk deploy LifePlatformCore` published **layer v91** → redeployed `LifePlatformCompute LifePlatformEmail LifePlatformOperational` + `LifePlatformIngestion LifePlatformMcp`. **Fleet uniform: 70/70 consumers on v91** (the Plan layer-consistency gate needs uniformity — same lesson as the 2026-06-24 v89 stall; redeploying only Compute/Email/Operational leaves ingestion/MCP behind).
+- `sync_site_to_s3.sh` for Phase 4b. CF invalidated.
+- **`accuracy_audit.py --live`: 0 HIGH, all pages resolve, no impossible values.**
 
-### 3c. (Strongest, optional) widen the canonical record
-Phase 2 already made `daily_metrics_compute` the single computer of ctl/atl/weekly_rate/projection (stored in `computed_metrics`, read by daily_brief + site_api). Extend it to also hold the chosen-day vitals + protein avg+target **with units in the field names** (`hrv_ms`, `protein_g`), and migrate the coach snapshot + chronicle + field_notes to read it. Backfill the cycle. This is what makes 3a/3b structural rather than local.
+## Privacy cleanup
+Deleted leaking at-rest chronicle records (not live — feed verified clean): `DATE#2026-04-07` (the one Matthew flagged) **and** `DATE#2026-03-10` (its Layne-Norton-fabricated-quote twin, tombstoned cycle-3; Matthew OK'd). **Left** `DATE#2026-03-03` + `DATE#2026-06-11` — "the Goggins cycle" is a willpower *metaphor*, not a fabricated quote (privacy_guard fail-closes on the bare surname; legitimate reference, nothing live). The deeper rescan checked more content fields than `purge_stale_chronicle_drafts.py` does — consider widening that script's `_CONTENT_FIELDS` + handling `status != "draft"` tombstoned records.
 
-## REMAINING — Phase 4b coherence captions (MEDIUM, mostly site/build/prompt)
-From the review's medium tier: captions that contradict their own chart (evidence.js autonomic "both lines rising = recovery" on a low-recovery day, `site/assets/js/evidence.js` ~1822); identical "30-day/90-day" rate bars when only ~13 days exist (label honestly); `/story/journal/` "Nothing published" while the feed has posts (`dispatches.js`); paused supplements shown active; chronicle week-numbering (two "week 1"). Each re-checked against its data; re-run `/accuracy-review` after.
+## Deliberately skipped (note)
+- **Did NOT re-invoke `daily-brief`** (it re-sends Matthew's email; the 11am brief already went out, day-selection is unit-tested + the canonical record is verified). Next 11am brief validates the primary_whoop fix naturally.
+- **Did NOT run the full 50-agent `/accuracy-review full`** — verified the specific 15 findings directly + `accuracy_audit --live` 0 HIGH. Run `/accuracy-review full` if you want the exhaustive milestone re-attestation.
 
-## Deploy mechanics (learned this session — reuse exactly)
-- **Layer dance** (if you touch any layer module — er03_gate, ai_output_validator, weight_trend, privacy_guard, OR add a new one): `bash deploy/build_layer.sh` → bump `cdk/stacks/constants.py:SHARED_LAYER_VERSION` (90→91) → `cd cdk && npx cdk deploy LifePlatformCore` (publishes v91) → redeploy consumers `LifePlatformCompute LifePlatformEmail LifePlatformOperational`. New layer modules MUST also be added to `deploy/build_layer.sh` MODULES **and** `ci/lambda_map.json` shared_layer.modules (the `test_lv4` gate). Verify consumers attach the new version (`aws lambda get-function-configuration ... Layers`).
-- **Non-layer lambda change** (e.g. ai_expert_analyzer, daily_brief code, field_notes): just `cdk deploy` its stack (ai_expert_analyzer + field_notes = `LifePlatformCompute`; daily_brief + chronicle = `LifePlatformEmail`; site-api + site-api-ai = `LifePlatformOperational`). cdk re-bundles the shared `Code.from_asset("../lambdas")` (benign).
-- **Verify**: `python3 tests/accuracy_audit.py --live` (0 HIGH); regenerate public_stats by invoking `daily-metrics-compute` then `daily-brief` (the latter re-sends Matthew's brief email — fine); for coaches, invoke `ai-expert-analyzer` then `curl /api/coaches` / `/api/coach_team`. Re-run the full truth-audit workflow (`/accuracy-review full`) at the end → all 15 verified findings should clear.
-- `worktree-v5-coherence-redesign` worktree; `gh pr merge` errors "main already used by worktree" are cosmetic (merge succeeds). Full suite creds-blanked must stay green; the doc-sync pre-commit hook auto-stamps counts.
-
-## Residual notes
-- board_ask persona KEY "norton" remains (its NAME is fictional Webb; the key is a JSON property, low risk) — rename to "webb" if doing a board_ask pass.
-- CTL/ATL magnitude is kJ-scale (543/1316) — NOT front-end-rendered (training page uses /api/training_overview), so the clamp≥0 is sufficient; don't chase normalization.
+## State
+`main` post-#227. New `tests/test_phase3_grounding.py`. CLAUDE.md layer ref should read **v91**. The build-fingerprint on the live site is `f7369057` (deployed from the worktree, content-identical to merged `3927e1a5`) — cosmetic. Memory updated: `project_truth_audit` (remediation COMPLETE).
