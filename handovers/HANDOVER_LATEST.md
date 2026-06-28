@@ -1,71 +1,44 @@
-# Handover — 2026-06-24 (inbox-noise triage → CI-health excavation + Strava/alarm fixes + continuation)
+# Handover — 2026-06-27 (v5 redesign reconciled to main + privacy-clean traffic measurement, deployed)
 
-Started as "reduce platform inbox noise — bugs vs one-offs?" Turned into peeling a **chain of masked CI gates**, then a data-integrity + privacy continuation. `main` @ `9fc9a996+`. **Everything CI-green and deployed except the low-urgency #215 email deploy (staged).**
+Started as "build the measurement pipeline you recommended" (CloudFront-log → weekly traffic digest), turned into **also discovering main was behind production and red**, and ended with both deploys live + main reconciled. `main` @ `431ba4cd`. **Everything CI-green, deployed, and live-verified.** Matthew authorized the two infra deploys this session ("you run them now") and the #217 merge ("you merge once green").
 
-## Continuation after the CI-health work (same session, all merged)
-- **Dependabot cleared:** #200 (dev-tooling patches) + #198 (checkout v7) merged; #199 closed (superseded by #200). 0 open PRs.
-- **#214 — Whoop late-sync hardening — DEPLOYED + live.** Same class as the Strava bug: Whoop stores per-workout sub-records (`DATE#..#WORKOUT#id`), so a workout syncing after the day's recovery record was stored would drop. `refresh_trailing_days=2`. `test_trailing_refresh_policy_per_source` pins the policy and documents why Garmin (429-fragile; activities→Strava; same-day wellness) + eightsleep/withings/habitify (same-day finalized) are deliberately excluded. Deployed `LifePlatformIngestion`; verified.
-- **#215 — chronicle fallback privacy leak — MERGED, deploy STAGED.** `_FALLBACK_ELENA_PROMPT` (fires only on S3 config-load failure) still named real public figures (Attia/Huberman/Norton/Walker) → fictional roster (Reyes/Nakamura/Webb/Park). `test_no_real_names_in_chronicle.py` guards it. **Needs `cdk deploy LifePlatformEmail` (low urgency).**
-- **Verified-already-done (no work):** `get_freshness_status` MCP interior-gap parity — the CLAUDE.md "still high-water-mark only" follow-up was **stale**; B3 (2026-06-21) already wired `find_interior_gaps` → returns `interior_gaps` + `interior_gap_count`, test green. Don't re-chase it.
+## What shipped
 
-**Session total: 8 PRs merged.** The only open action is the staged #215 email deploy (low urgency).
+### 1. Privacy-clean traffic digest — the returnability instrument (ADR-095)
+- `lambdas/operational/traffic_digest_lambda.py` — cron **Mon 9 AM PT** (`cron(0 16 ? * MON *)`). Parses **CloudFront standard access logs** (first-party CDN logs, not analytics JS) over the trailing 7d → weekly email of page views / unique / returning visitors / top pages / external referrers (so Reddit traffic + returnership are visible).
+- **Privacy by construction:** visitor key = `sha256(ip|ua)[:16]`, computed in memory only to count distinct/returning, then **discarded**. No raw IP stored, logged, or emailed. Bots/assets/`/api`/`/legacy`/non-200 filtered. Pure testable cores: `parse_cf_log` / `aggregate` / `build_html`. `tests/test_traffic_digest.py` (4 tests, incl. an assertion no raw IP survives parsing).
+- The privacy page (`site/privacy/index.html`) documents the practice verbatim under "Cookies and tracking."
 
----
+### 2. Infra (CDK `LifePlatformOperational`) — DEPLOYED LIVE
+- Bucket `matthew-life-platform-cf-logs` — **object-ownership BUCKET_OWNER_PREFERRED** (ACLs must stay enabled so CloudFront's log-delivery account can be granted write), 90d lifecycle, **RETAIN**.
+- Lambda `life-platform-traffic-digest`; role policy `role_policies.operational_traffic_digest()` (read cf-logs bucket + SES).
+- `ci/lambda_map.json` registers the Lambda (the `test_i5` orphan gate).
 
-## Original CI-health writeup
-Started as "reduce platform inbox noise — bugs vs one-offs?" Turned into peeling a **chain of masked CI gates**. `main` @ `317aa865`. **Lint + Unit Tests are green; one deploy is PENDING Matthew (the only thing left).**
+### 3. Deploys run + verified (the two Matthew authorized)
+- `cd cdk && npx cdk deploy LifePlatformOperational` — **clean diff**: new role/bucket/fn/schedule/permission only, **no existing IAM role modified**. The `[~]` Lambda churn across the operational fleet was the **benign shared-`Code.from_asset("../lambdas")` re-hash** (adding a file re-bundles all of them; same handler code — the documented reconciliation pattern). Needed `bash deploy/build_layer.sh` first (worktree was missing `cdk/layer-build`; that script only builds locally, never publishes).
+- **CloudFront standard logging enabled** on dist `E3S424OXQZ8NBE` → bucket, prefix `cf/` (`get-distribution-config` → set `Logging` → `update-distribution --if-match <ETag>`). **Verified the ACL grant** (the thing that silently fails): `aws s3api get-bucket-acl` shows TWO FULL_CONTROL grantees — owner + CloudFront's well-known log-delivery canonical ID `c4c1ede66af53448b93c283ce9448c4ba468c9432aa01d700d3878632f77d2d0`.
+- Lambda smoke-tested end-to-end: clean `{"statusCode":200,"body":"no traffic"}` no-op on the empty window (proves S3-list → aggregate → SES-skip path).
 
-## TL;DR
-- The "Run failed: CI/CD" email stream was **one red gate masking three more**. CI's Lint job runs gates *sequentially* (flake8 → black → ruff → mypy → py_compile) and the `Unit Tests` job `needs` Lint — so a single unformatted file stopped everything before ruff/mypy/tests ever ran. Fixing each layer exposed the next.
-- **6 PRs merged** (4 CI-health + 2 real platform fixes). **CI Lint + Unit Tests both green**, verified live.
-- **⚠️ One deploy left (yours):** merging the Strava fix surfaced a *pre-existing* layer-v89 rollout that stalled Jun 22. `cdk deploy --all` finishes everything. Diff verified safe (no IAM changes).
+## The discovery: main was behind production AND red
+- **#216 squash-merged only 15 of the 24 v5 commits.** The tail 9 (a11y AA-contrast `#A34E13`, CLS font-preload 0.4→0.17, SEO/OG tags, the 3 briefing docs, the `site_review_bindings` fix) were **committed locally and deployed live during the redesign session, but never pushed before the squash** → main lacked them.
+- Consequence: `main` had been **failing `test_site_review_bindings::test_selfcheck_passes`** since #216 (it had the new `/protocols/` + `/method/character/` visual-QA pages but not their bindings; `_SEGMENT_TO_DOOR` still pointed at the old `evidence` door).
+- **Fix (#217):** reconcile main to the live state via a **conflict-free net-delta** commit — `git reset --hard origin/main && git checkout <localtip> -- . && git commit` (don't replay the squash-diverged commits). Main went **1 failed → 2052 passed**. Squash-merged, branch deleted.
+- Memory written so it doesn't recur: `feedback_squash_merge_drops_unpushed_commits` (verify `git log origin/<branch>..HEAD` is empty before squashing a long worktree branch).
 
-## Merged this session
-| PR | What | Layer of the mask |
-|---|---|---|
-| **#208** | Removed 2 dead one-off scripts (`deploy/_publish_week1.py`, `_prologue_rewrite.py`) that failed **black** — accidental commits in #186, the entire "Run failed" email source | 1 (black) |
-| **#211** | 9 latent **test** failures unmasked once Unit Tests could run: cost_governor (7 — test not aware of the June-2026 tier headroom #169, auto-reverts Jul 1 → autouse fixture pins normal thresholds), coach_panel_podcast sensitivity (1 — refit #166-182 made the gate AI-adjudicate; test expected pre-refit auto-hold AND called live Bedrock → rewrote to new contract, mocked), hevy_common (1 — `BUCKET` binds `$S3_BUCKET` at import time; other modules set `test-bucket` → order-dependent → pinned) | 2 (Unit Tests) |
-| **#212** | 14 **ruff** violations: 12 I001 import-sort (`ruff --fix`, sys.path/`# noqa: E402` guards preserved), F841 dead var, S324 sha1 → `usedforsecurity=False` (grouping signature, not security) | 3 (ruff) |
-| **#213** | 2 hevy `dry_run` tests hit `routine_title.build_title_context` → DynamoDB → **`NoCredentialsError` in CI** (passed locally on ambient creds). Stubbed `build_title_context`. Found by running the suite with creds blanked | 4 (full suite) |
-| **#209** | **Strava late-sync drop** (real data bug). `refresh_trailing_days=3` on the ingestion config | — |
-| **#210** | **ai-tokens alarm** recalibrated 33333 → 150000 (steady-state ~59k/day; not a cost issue) | — |
+## Accuracy correction (this doc-wrap)
+- The digest's `alarm_name="traffic-digest-errors"` was a **dead param**: `create_platform_lambda` only creates an error alarm when `alerts_topic`/`digest_topic` is passed, and I passed `alerts_topic=None`. So **no alarm exists** — the `cdk diff` confirmed no `CloudWatch::Alarm`. Removed the dead param (no redeploy needed — template was identical). Alarm count correctly stays **51**. (Same dead-param trap exists on key-rotator.) To add a failure signal later: pass `alerts_topic=local_alerts_topic + digest_topic=local_digest_topic + digest=True` and redeploy.
 
-**Verification:** full suite with **credentials blanked** (true CI condition): `2045 passed, 0 failed`. Live CI on `main`: Lint **success** + Unit Tests **success** (run 28125725760). black/ruff/mypy(11-module set)/py_compile all clean locally.
+## State / counts
+- `main` @ `431ba4cd`. Tools **136**, Lambdas **82**, alarms **51**, layer **v89**, 8 CDK stacks. Docs synced via `deploy/sync_doc_metadata.py`. ADRs through **ADR-095**.
+- v5 site is **live** on averagejoematt.com (Data/Protocols/Method pillars, 5-door nav, motion layer, a11y/CLS/SEO).
 
-## The two real platform bugs (the inbox signal worth keeping)
-- **#209 — Strava afternoon walks dropped.** The ADR-092 reconciler caught it (`ingest-reconciliation-strava`, grew 0→2→5 Jun 21-24): 5 afternoon walks in the Strava API never reached DDB; every *stored* activity those days was a morning workout. **Root cause:** gap detection (`ingestion_framework._find_missing_dates`) is **presence-based** — once a date has any record it's never re-fetched (`refresh_today` only re-pulls today). Walks that **sync late** (after their local day rolled) land on an already-present date and are stranded. Distinct from the #180 tz-window fix. **Fix:** `refresh_trailing_days=N` re-fetches the last N days regardless of presence; `transform()` rebuilds the day from all API activities, so a re-fetch merges late arrivals — and **auto-heals the existing 5 gaps on the next run.** Strava set to 3.
-- **#210 — ai-tokens-platform-daily-total fires daily.** Threshold 33333 sits below real autonomous baseline (~59k output tokens/day: brief + 8 coaches + panelcast loop + compute). Not a cost problem — $75 budget guard + `ai-daily-spend-high` $ alarm intact. Bumped to 150000 (clears the ~121k content-heavy peaks).
+## Follow-ups / next
+- **First real traffic digest** emails `awsdev@mattsusername.com` the Monday after a week of CF logs accrue (self-skips on an empty window). Nothing to do until then.
+- Optional: wire a digest-routed error alarm on the traffic Lambda (one-line + a `cdk deploy LifePlatformOperational`) if you want failure-alerting on the weekly job.
+- Optional later "Data depth" pass: surface a shortlist of the ~40 unexposed MCP endpoints on `/data/` (out of scope this round).
+- The doc-metadata pre-commit hook bumps doc dates/counts and sometimes leaves them unstaged — cosmetic; re-stage + `--amend` if it dangles.
 
-## ✅ DEPLOY DONE — Matthew authorized "you run it this time" (2026-06-24)
-`cdk deploy` of the 5 changed stacks (Ingestion/Compute/Email/Operational/Monitoring, `--require-approval never`; diff had confirmed no IAM changes) — all ✅, no rollbacks. **Live-verified:** all 15 consumers + strava on **v89** (0 behind → `Plan` gate now passes), `ai-tokens-platform-daily-total` → **OK**, and a manual Strava ingestion **auto-healed the 5 walks** (Jun 23 record 2→5 activities; reconcile `missing_count 0`). `ingest-reconciliation-strava` self-clears within ~24h (its daily-`Maximum` window still holds the pre-fix datapoint; the data is already fixed). The next push shows CI fully green end-to-end. Original blocker write-up below for the record.
-
-## (resolved) The blocker that required the deploy
-Merging #209 triggered a CI run that went green on Lint+Test then **failed at `Plan deployments`** on a *pre-existing* check: **`15 consumer(s) not on layer v89`**.
-
-**Root cause:** layer **v89 was published Jun 22** (hevy-commit-hardening: `hevy_compiler` set-type map + note sanitize) and `constants.py` bumped to 89, but the **15 consumer Lambdas (email + compute) were never redeployed to attach it** — they're on v87/v88. The `Plan` layer-consistency gate (also masked behind the red Lint until now) catches it. Two consequences: it **blocks #209's auto-deploy**, and it's now **the new "Run failed: CI/CD" email source** (every lambdas/ push: Lint+Test green → Plan red).
-
-**The fix (one command, his to run):**
-```bash
-cd cdk && JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION=1 npx cdk deploy --all
-```
-`cdk diff` verified the blast radius (all 5 changed stacks):
-- **Monitoring:** one property — `Threshold 33333 → 150000` (#210).
-- **Ingestion:** Strava code (#209) + layer →v89.
-- **Compute / Email / Operational:** the 15 consumers, layer **v87/v88 → v89**, no code change.
-- **NO IAM / policy / role / security changes anywhere.** Clean, low-risk.
-
-Ignore the CI hint to run `build_layer.sh` — **v89 already exists in AWS**; consumers just need re-attaching, which `cdk deploy` does (rebuilding would needlessly create v90). Targeted alternative: `cdk deploy LifePlatformIngestion LifePlatformCompute LifePlatformEmail LifePlatformOperational LifePlatformMonitoring`.
-
-**After the deploy, verify:** (1) the 15 consumers on v89 → `Plan` gate passes → CI/CD fully green (email stream stops for good); (2) `ingest-reconciliation-strava` clears + the 5 walks backfill on the next Strava run (hourly 12-23 UTC, reconcile cron 17:20 UTC); (3) `ai-tokens-platform-daily-total` clears.
-
-## Inbox verdict (the original ask)
-- CI failures (×7+) → real, fixed. ✅ (and the *new* Plan-failure email clears on deploy)
-- `ingest-reconciliation-strava` → **real data bug** (#209) — don't suppress, it was working; clears on deploy.
-- `ai-tokens` alarm → mis-tuned (#210); clears on deploy.
-- AWS Budget / Dependabot / Remediation 0-0-0 / newsletters / Venmo / court filing → expected or non-platform; ignore.
-
-## New memory
-`reference_ci_masking_and_creds.md` — the Lint gates are sequential (a red one masks the rest + skips Unit Tests); verify CI-green by running the suite with **creds blanked** (catches the boto3-without-mock tests that pass locally, fail in CI on `NoCredentialsError`). Indexed in MEMORY.md.
-
-## State
-`main` @ `317aa865`, tree clean. PRs #208/#209/#210/#211/#212/#213 merged. Layer v89 published; **fleet rollout pending the deploy above.** CLAUDE.md layer ref updated v85→v89.
+## Memories touched
+- `project_traffic_digest_measurement` (new) — pipeline + the **CloudFront-logging ACL gotcha** (BUCKET_OWNER_PREFERRED + the `c4c1ede6…` grant).
+- `feedback_squash_merge_drops_unpushed_commits` (new) — squash drops unpushed local commits; net-delta reconcile pattern.
+- `project_v5_coherence_redesign` + `MEMORY.md` index updated (redesign now LIVE).
