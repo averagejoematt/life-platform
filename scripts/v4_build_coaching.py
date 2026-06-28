@@ -27,6 +27,11 @@ SECTIONS = [
         "AI lab notes",
         "What the AI saw each week, and how it actually felt — the Third Wall, the AI's read against Matthew's response.",
     ),
+    (
+        "qa",
+        "Reader Q&A",
+        "Questions readers asked the AI board — and the board's answers. Ask one from the coaching page.",
+    ),
 ]
 
 SHELL = """<!DOCTYPE html>
