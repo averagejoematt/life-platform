@@ -1,44 +1,37 @@
-# Handover — 2026-06-27 (v5 redesign reconciled to main + privacy-clean traffic measurement, deployed)
+# Handover — 2026-06-28 — Accuracy remediation, **Phase 3 + 4b to finish** (the grounding gate)
 
-Started as "build the measurement pipeline you recommended" (CloudFront-log → weekly traffic digest), turned into **also discovering main was behind production and red**, and ended with both deploys live + main reconciled. `main` @ `431ba4cd`. **Everything CI-green, deployed, and live-verified.** Matthew authorized the two infra deploys this session ("you run them now") and the #217 merge ("you merge once green").
+Pick this up in a FRESH session. The truth-audit remediation is a 5-phase program; **Phases 1, 2, 4a, 5 + the HRV-unit slice are DONE and largely DEPLOYED LIVE**. What remains is **Phase 3's core** (the number-grounding gate + coach shared-snapshot + the cross-day day-selection) and the **Phase 4b coherence-tail captions**. Matthew has authorized deploys ("do the deploys today" / "do it all today") — so build → merge → deploy → live-verify each, same as this session.
 
-## What shipped
+`main` @ latest (≈ `d099ad85+`). Layer **v90** live (`privacy_guard` + `weight_trend`). Plan file: `~/.claude/plans/soft-baking-toast.md`. Review: `docs/reviews/EDITORIAL_ACCURACY_REVIEW_2026-06-27.md`. Memory: `project_truth_audit`, `project_traffic_digest_measurement`, `feedback_squash_merge_drops_unpushed_commits`.
 
-### 1. Privacy-clean traffic digest — the returnability instrument (ADR-095)
-- `lambdas/operational/traffic_digest_lambda.py` — cron **Mon 9 AM PT** (`cron(0 16 ? * MON *)`). Parses **CloudFront standard access logs** (first-party CDN logs, not analytics JS) over the trailing 7d → weekly email of page views / unique / returning visitors / top pages / external referrers (so Reddit traffic + returnership are visible).
-- **Privacy by construction:** visitor key = `sha256(ip|ua)[:16]`, computed in memory only to count distinct/returning, then **discarded**. No raw IP stored, logged, or emailed. Bots/assets/`/api`/`/legacy`/non-200 filtered. Pure testable cores: `parse_cf_log` / `aggregate` / `build_html`. `tests/test_traffic_digest.py` (4 tests, incl. an assertion no raw IP survives parsing).
-- The privacy page (`site/privacy/index.html`) documents the practice verbatim under "Cookies and tracking."
+## Done this session (9 PRs: #217-224 + layer #222)
+- **Phase 1 (privacy)** #220 — `lambdas/privacy_guard.py` (fail-closed real-name+vice gate), board_ask personas → fictional (patel/cole/driggs), chronicle publish gated, `deploy/purge_stale_chronicle_drafts.py` (ran --apply, 6 drafts deleted; 1 `changes_requested` 2026-04-07 still flagged for Matthew's manual review). **DEPLOYED + verified.**
+- **Phase 2 (impossible numbers)** #221 — `lambdas/weight_trend.py` (one shared regression rate+projection); `daily_metrics_compute.compute_ctl_atl_tsb()` returns CTL/ATL clamped ≥0 + stores weekly_rate/rate_provisional/projected_goal_date; daily_brief + site_api READ them. **DEPLOYED + verified** (public_stats: ctl 543.3, weekly_rate −7.33, projection null).
+- **Phase 4a (harness)** + **Phase 5 (CI gate)** #223 — 5 method-tier topics now `/method/` not `/data/` in `visual_qa.py`/`site_review_bindings.py`; `tests/accuracy_audit.py --live` (per-page resolve + impossible-value) is now a **gating CI step** in `.github/workflows/ci-cd.yml` visual-qa job. Merged, no deploy.
+- **HRV-unit** #224 — field_notes key→`avg_hrv_ms` + prompt rule; `ai_output_validator` Check 13 (`_HRV_WRONG_UNIT_RE`, WARN). **DEPLOYED** (Compute). NB: the validator is a LAYER module — its guard activates on the **next layer rebuild** (i.e. when Phase 3 rebuilds the layer).
 
-### 2. Infra (CDK `LifePlatformOperational`) — DEPLOYED LIVE
-- Bucket `matthew-life-platform-cf-logs` — **object-ownership BUCKET_OWNER_PREFERRED** (ACLs must stay enabled so CloudFront's log-delivery account can be granted write), 90d lifecycle, **RETAIN**.
-- Lambda `life-platform-traffic-digest`; role policy `role_policies.operational_traffic_digest()` (read cf-logs bucket + SES).
-- `ci/lambda_map.json` registers the Lambda (the `test_i5` orphan gate).
+## REMAINING — Phase 3 core (the structural "no contradictions" fix)
 
-### 3. Deploys run + verified (the two Matthew authorized)
-- `cd cdk && npx cdk deploy LifePlatformOperational` — **clean diff**: new role/bucket/fn/schedule/permission only, **no existing IAM role modified**. The `[~]` Lambda churn across the operational fleet was the **benign shared-`Code.from_asset("../lambdas")` re-hash** (adding a file re-bundles all of them; same handler code — the documented reconciliation pattern). Needed `bash deploy/build_layer.sh` first (worktree was missing `cdk/layer-build`; that script only builds locally, never publishes).
-- **CloudFront standard logging enabled** on dist `E3S424OXQZ8NBE` → bucket, prefix `cf/` (`get-distribution-config` → set `Logging` → `update-distribution --if-match <ETag>`). **Verified the ACL grant** (the thing that silently fails): `aws s3api get-bucket-acl` shows TWO FULL_CONTROL grantees — owner + CloudFront's well-known log-delivery canonical ID `c4c1ede66af53448b93c283ce9448c4ba468c9432aa01d700d3878632f77d2d0`.
-- Lambda smoke-tested end-to-end: clean `{"statusCode":200,"body":"no traffic"}` no-op on the empty window (proves S3-list → aggregate → SES-skip path).
+### 3a. Coach number-grounding gate — kills protein 140/170/190 (HIGH)
+**Problem:** the 8 coaches each call `gather_data_for_expert()` independently (`lambdas/intelligence/ai_expert_analyzer_lambda.py:725`); nutrition target hardcoded `190` (`:171`); Labs/Glucose coaches narrate "170g protein" — a number NOT in their data (hallucination). The integrator gets only prose (`generate_synthesis` ~955-1099).
+**Fix:** (a) build ONE shared snapshot once and pass to all 8 + integrator (replace per-coach gather); read nutrition target from facts not `190`. (b) Add a **grounding gate** at the post-generation validate (`generate_and_cache` ~829-843): every number the coach cites must be in its snapshot (reuse `lambdas/er03_gate.py::er03_check(text, allowed_numbers=...)` — the exact mechanism panelcast uses; build allowed_numbers from the snapshot) → on violation, regenerate (≤2) or drop the claim. `ai_output_validator._check_hallucinated_metrics` already exists but only runs when `health_context` is passed — wire the snapshot in.
 
-## The discovery: main was behind production AND red
-- **#216 squash-merged only 15 of the 24 v5 commits.** The tail 9 (a11y AA-contrast `#A34E13`, CLS font-preload 0.4→0.17, SEO/OG tags, the 3 briefing docs, the `site_review_bindings` fix) were **committed locally and deployed live during the redesign session, but never pushed before the squash** → main lacked them.
-- Consequence: `main` had been **failing `test_site_review_bindings::test_selfcheck_passes`** since #216 (it had the new `/protocols/` + `/method/character/` visual-QA pages but not their bindings; `_SEGMENT_TO_DOOR` still pointed at the old `evidence` door).
-- **Fix (#217):** reconcile main to the live state via a **conflict-free net-delta** commit — `git reset --hard origin/main && git checkout <localtip> -- . && git commit` (don't replay the squash-diverged commits). Main went **1 failed → 2052 passed**. Squash-merged, branch deleted.
-- Memory written so it doesn't recur: `feedback_squash_merge_drops_unpushed_commits` (verify `git log origin/<branch>..HEAD` is empty before squashing a long worktree branch).
+### 3b. Cross-day day-selection — kills recovery 30 vs 86 (HIGH)
+**Problem:** `daily_brief_lambda.py` picks the whoop record inconsistently — the vitals block uses `data.get("whoop") or data.get("whoop_today")` (`~1943`), the recovery line prefers `whoop_today or whoop_yest` (`996-998`), and the AI narrative uses `data["whoop"]` (yesterday) via `ai_summaries.py:40`. Same page → two recoveries.
+**Fix:** define ONE `primary_whoop` = the most recent whoop record that has a finalized `recovery_score`, set `data["whoop"]` = it before the AI call, and use it for the vitals block too. (gather sets `whoop`=yesterday `whoop_today`=today at `daily_brief_lambda.py:371,559`.) Best landed as part of widening the canonical `computed_metrics` record to hold the chosen-day vitals (recovery/HRV/RHR with units), which both the numbers and the narrative read — the Phase-3 canonical-record pattern Phase 2 started.
 
-## Accuracy correction (this doc-wrap)
-- The digest's `alarm_name="traffic-digest-errors"` was a **dead param**: `create_platform_lambda` only creates an error alarm when `alerts_topic`/`digest_topic` is passed, and I passed `alerts_topic=None`. So **no alarm exists** — the `cdk diff` confirmed no `CloudWatch::Alarm`. Removed the dead param (no redeploy needed — template was identical). Alarm count correctly stays **51**. (Same dead-param trap exists on key-rotator.) To add a failure signal later: pass `alerts_topic=local_alerts_topic + digest_topic=local_digest_topic + digest=True` and redeploy.
+### 3c. (Strongest, optional) widen the canonical record
+Phase 2 already made `daily_metrics_compute` the single computer of ctl/atl/weekly_rate/projection (stored in `computed_metrics`, read by daily_brief + site_api). Extend it to also hold the chosen-day vitals + protein avg+target **with units in the field names** (`hrv_ms`, `protein_g`), and migrate the coach snapshot + chronicle + field_notes to read it. Backfill the cycle. This is what makes 3a/3b structural rather than local.
 
-## State / counts
-- `main` @ `431ba4cd`. Tools **136**, Lambdas **82**, alarms **51**, layer **v89**, 8 CDK stacks. Docs synced via `deploy/sync_doc_metadata.py`. ADRs through **ADR-095**.
-- v5 site is **live** on averagejoematt.com (Data/Protocols/Method pillars, 5-door nav, motion layer, a11y/CLS/SEO).
+## REMAINING — Phase 4b coherence captions (MEDIUM, mostly site/build/prompt)
+From the review's medium tier: captions that contradict their own chart (evidence.js autonomic "both lines rising = recovery" on a low-recovery day, `site/assets/js/evidence.js` ~1822); identical "30-day/90-day" rate bars when only ~13 days exist (label honestly); `/story/journal/` "Nothing published" while the feed has posts (`dispatches.js`); paused supplements shown active; chronicle week-numbering (two "week 1"). Each re-checked against its data; re-run `/accuracy-review` after.
 
-## Follow-ups / next
-- **First real traffic digest** emails `awsdev@mattsusername.com` the Monday after a week of CF logs accrue (self-skips on an empty window). Nothing to do until then.
-- Optional: wire a digest-routed error alarm on the traffic Lambda (one-line + a `cdk deploy LifePlatformOperational`) if you want failure-alerting on the weekly job.
-- Optional later "Data depth" pass: surface a shortlist of the ~40 unexposed MCP endpoints on `/data/` (out of scope this round).
-- The doc-metadata pre-commit hook bumps doc dates/counts and sometimes leaves them unstaged — cosmetic; re-stage + `--amend` if it dangles.
+## Deploy mechanics (learned this session — reuse exactly)
+- **Layer dance** (if you touch any layer module — er03_gate, ai_output_validator, weight_trend, privacy_guard, OR add a new one): `bash deploy/build_layer.sh` → bump `cdk/stacks/constants.py:SHARED_LAYER_VERSION` (90→91) → `cd cdk && npx cdk deploy LifePlatformCore` (publishes v91) → redeploy consumers `LifePlatformCompute LifePlatformEmail LifePlatformOperational`. New layer modules MUST also be added to `deploy/build_layer.sh` MODULES **and** `ci/lambda_map.json` shared_layer.modules (the `test_lv4` gate). Verify consumers attach the new version (`aws lambda get-function-configuration ... Layers`).
+- **Non-layer lambda change** (e.g. ai_expert_analyzer, daily_brief code, field_notes): just `cdk deploy` its stack (ai_expert_analyzer + field_notes = `LifePlatformCompute`; daily_brief + chronicle = `LifePlatformEmail`; site-api + site-api-ai = `LifePlatformOperational`). cdk re-bundles the shared `Code.from_asset("../lambdas")` (benign).
+- **Verify**: `python3 tests/accuracy_audit.py --live` (0 HIGH); regenerate public_stats by invoking `daily-metrics-compute` then `daily-brief` (the latter re-sends Matthew's brief email — fine); for coaches, invoke `ai-expert-analyzer` then `curl /api/coaches` / `/api/coach_team`. Re-run the full truth-audit workflow (`/accuracy-review full`) at the end → all 15 verified findings should clear.
+- `worktree-v5-coherence-redesign` worktree; `gh pr merge` errors "main already used by worktree" are cosmetic (merge succeeds). Full suite creds-blanked must stay green; the doc-sync pre-commit hook auto-stamps counts.
 
-## Memories touched
-- `project_traffic_digest_measurement` (new) — pipeline + the **CloudFront-logging ACL gotcha** (BUCKET_OWNER_PREFERRED + the `c4c1ede6…` grant).
-- `feedback_squash_merge_drops_unpushed_commits` (new) — squash drops unpushed local commits; net-delta reconcile pattern.
-- `project_v5_coherence_redesign` + `MEMORY.md` index updated (redesign now LIVE).
+## Residual notes
+- board_ask persona KEY "norton" remains (its NAME is fictional Webb; the key is a JSON property, low risk) — rename to "webb" if doing a board_ask pass.
+- CTL/ATL magnitude is kJ-scale (543/1316) — NOT front-end-rendered (training page uses /api/training_overview), so the clamp≥0 is sufficient; don't chase normalization.
