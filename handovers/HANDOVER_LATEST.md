@@ -1,28 +1,88 @@
-# Handover — 2026-07-04 (session 3) The Data-Source Health Review
+# HANDOVER — the journal Phase 1 cluster: #502/#503/#504 shipped end-to-end — 2026-07-04
 
-**The owner-requested per-source integration review is COMPLETE and awaiting Matthew's read.** Deliverables (this PR, branch `review/data-source-health`):
+**The data-source review's highest-value quick batch is merged, deployed, and live-verified.**
+The journal enrichment pipeline — dead end-to-end since the notion ingester started
+clobbering it — is repaired at every layer: the store is re-enriched, re-ingestion can't
+wipe it again, the three dead consumers read real field names, and the privacy leak is
+closed before journaling resumes. PRs **#510** (the cluster), **#512** (layer v98 pin),
+**#513** (CI de-flake). Issues #502/#503/#504 auto-closed.
 
-- `docs/reviews/DATA_SOURCE_HEALTH_REVIEW_2026-07.md` — 15 sources × 8 dimensions, per-source scorecards, posture table, 7 executive themes, the journal free-text extraction roadmap (3 phases), and the Stage-0 reconciliation record.
-- `docs/reviews/DATA_SOURCE_HEALTH_REVIEW_2026-07_findings.json` — the machine-readable appendix (same schema family as the 2026-07 platform review).
+---
 
-**Funnel: 71 raw → 5 cross-lane duplicates merged → 66 distinct → all 66 adversarially confirmed (7 adjusted), 0 dropped; 4 sub-claims refuted and recorded.** Method: Stage-0 live evidence baseline (freshness API, alarm history, per-partition latest-SK, sentinels, EventBridge states, MCP EMF) → 5 per-source lanes + 3 cross-cutting lenses, probe-required findings → independent adversarial verifier per lane re-opened every citation and re-ran every probe (live numbers reproduced to the decimal).
+## What shipped (PR #510)
 
-## Headlines (what Matthew should read first)
+**#502 — J-1 (P1), the clobber + the heal:**
+- `notion_lambda.write_entries` calls `preserve_enrichment()` before each full-item
+  `put_item`: `enriched_*`/`defense_*` attributes are grafted from the existing item
+  (`setdefault` — fresh ingest attributes win, enrichment survives).
+- Enricher skip logic is edit-aware: `notion_last_edited > enriched_at` → re-enrich
+  (both Haiku passes); unparseable timestamps fall back to the old skip-if-enriched.
+- Weekly safety net: the daily 2-day window widens to 30 days on Sundays.
 
-- **Two P1s:** X-1 — Hevy ingestion failure is invisible end-to-end (errors return a 500 *body* from a successful invocation; the liveness alarm watches a metric Hevy never emits, treat-missing NOT_BREACHING — it can never fire). J-1 — **the entire journal enrichment layer's output has been wiped**: Notion re-ingestion full-item `put_item` clobbers all 23 `enriched_*` fields; 0/50 records enriched; every consumer (coaches, hypothesis engine, /data/mind) reads None. The backfill fix costs cents.
-- **Both live alarms at review time are instrument misfires:** the Strava reconciliation ALARM is a UTC/local window-edge false positive (the "missing" walk is stored — C-1); the freshness ALARM's residual driver is Todoist's 62h-max-healthy-age vs 48h threshold (E-3). The June red was pre-#392 misclassification and #392 demonstrably fixed it (metric dropped 4→1 within hours of the deploy).
-- **A dozen dead writer↔reader couplings** (theme 2): TDEE chain (B-1), brief/digest strength wired to a partition dead since March (B-2), character body-fat fields that never existed (B-3), unified-sleep merge rules reading nonexistent fields (A-2), journal trajectory tool that can never output (J-3), mind coach double-dead (J-4).
-- **Honesty recorded, not surfaced** (theme 4): TSB is 100% Hevy-proxy with `confidence: hevy_fallback` stored and consumed by nothing while a coach prompt says "TSB −87" (M-3, C-5/C-6); the site labels an 8-day-old weight "today" (M-5).
-- **Two "S3-triggered" ingesters have no trigger:** measurements (B-4 — the next tape-measure upload silently does nothing) and the apple_health XML path (D-5 — which is lucky, since it's also a latent clobber).
-- **Privacy-forward:** J-8 — `/api/journal_analysis` will publicly serve per-day journal one-line summaries the moment journaling resumes (phaseless cache records pass the phase filter). Decide before Phase 2 of the roadmap.
+**#503 — J-3/J-4, the dead consumers:**
+- `tools_journal` trajectory reads `enriched_mood/energy/stress/ownership` (the
+  `*_score` variants never existed). **Bonus find:** the dead fields were masking a
+  latent crash — `_linear_regression` takes a points list, not `(xs, ys)`; the tool
+  would have raised TypeError the moment data existed. Fixed here; the identical bug
+  in `tools_training.py:1786,1915` (`get_exercise_efficiency_trend`) is filed as **#511**.
+- `wednesday_chronicle` reads `enriched_avoidance_flags` (plural, list-joined) +
+  `enriched_ownership`.
+- `ai_context._build_mind_data` (layer module) aggregates `data["journal_entries"]`
+  (the brief already fetches it) — the old `journal_analysis` key had zero assignments
+  anywhere in the codebase. Dr. Reeves gets mood/energy/stress means, latest sentiment,
+  themes/avoidance/growth unions.
+- `tests/test_journal_signal_wiring.py` (9 tests) pins the writer→reader contract.
 
-## Session 2 — GREEN-LIT + FILED (same day)
+**#504 — J-8, the leak:**
+- `one_line_summary` dropped from the public `/api/journal_analysis` payload (grep
+  confirmed zero front-end consumers); `journal_analyzer` stamps `phase` on cache writes.
 
-Matthew green-lit; the batch is live: **7 epics #459–#465 + 43 stories #466–#508** (21 Now / 11 Next / 11 Later; all 66 findings mapped; every body privacy-passed and score-lined). Manifest: `docs/reviews/DSR_BACKLOG_MANIFEST_2026-07.json`. Filed by the **new reusable filer `scripts/file_backlog_from_manifest.py`** (idempotent: re-runs skip existing keys; three passes — epics, stories-with-epic-links, epic task-lists) — the automation link the #337–#423 batch lacked. Seed the next fix session from `gh issue list --label area:data --milestone Now --state open`; the journal Phase-1 cluster (#502 backfill/clobber-proof, #503 dead consumers, #504 one-liner leak) is the best first batch — small, high-value, and unblocks the roadmap.
+## Deploy (all live 2026-07-04 ~08:00 UTC)
 
-## Notes for the fixer
+Layer dance per CONVENTIONS §1: built layer → Core deploy published **v98** →
+`SHARED_LAYER_VERSION=98` pinned (PR #512) → Ingestion/Compute/Email/Mcp/Operational
+stacks deployed from detached origin/main → site-api via `deploy_site_api.sh`
+(full `web/`). Asset-staging check done: deployed zips grep'd for each fix marker
+(notion, enrichment, analyzer, MCP, chronicle) — all present; daily-brief +
+wednesday-chronicle confirmed on layer v98.
 
-- `source_state.py` (C-3) and any registry change ship in the **shared layer** — CONVENTIONS §1 sequence.
-- E-1's poisoned Todoist snapshot fields (since ≥05-10) are point-in-time and unrecoverable — annotate the range, don't try to backfill.
-- The review ran read-only from worktree `.claude/worktrees/ds-health-review` @ `40cbbc4a`; no code, config, or deploy was touched. Stage-0 baseline + lane reports + verdicts live in the session scratchpad (`…/scratchpad/dsr/`) if the findings need re-tracing.
-- CLAUDE.md drift the review itself hit (fold into any doc-truth batch): "Todoist at 2x daily" (actual 1×, TD-12), the `raw/{source}/{datatype}/…` S3 convention (matches nothing — X-9), ADR-057's "WAF protects HAE" (false — D-7).
+## Live verification (all ACs)
+
+- **Backfill:** `{"full_sync": true, "force": true}` → 50 found / 47 enriched / 3
+  skipped (sub-20-char stubs) / 0 errors. A second no-force pass enriched 12 more
+  entries that only surfaced via the ingester's own full-sync (the windowed ingester
+  had never fetched them) → **final: 62 journal items, 59 enriched, 43 defense-enriched**.
+- **Clobber-proof proven end-to-end:** invoked `notion-journal-ingestion`
+  `{"full_sync": true}` — 41 entries rewritten via `put_item`, enrichment count
+  unchanged (47→47). The exact operation that caused J-1 is now harmless.
+- **J-8 probe:** seeded a `journal_analysis` cache record with a sentinel
+  `one_line_summary` + `phase=experiment`, invoked site-api → 200, record served
+  through the phase filter, sentinel absent. Probe record deleted.
+- **Hypothesis engine:** reads `enriched_mood/energy/stress/social_quality`
+  (`hypothesis_engine_lambda.py:332-338`) — populated now; columns fill on its next
+  daily run (no manual invoke needed).
+
+## Gotchas for the next session
+
+- **CI's layer-consistency check races a local layer rollout.** The #510 main run
+  failed "Plan deployments" because it observed layer v98 published while the consumer
+  stacks were mid-deploy (15 consumers still on v97 at that instant). Self-heals on
+  the next push; don't chase it.
+- **`test_presence_endpoint` flake (fixed, #513):** `"64" not in raw` matched
+  `_meta.generated_at` microseconds. Pattern to avoid: substring leak-checks over a
+  payload containing a timestamp.
+- **Stale `cdk/layer-build/` breaks local pytest collection** — two tests prepend it
+  to sys.path, so an old built copy of `ingestion_framework.py` shadows `lambdas/`.
+  `bash deploy/build_layer.sh` refreshes it (build-only, safe).
+
+## Open / next
+
+- **#511** — the tools_training `_linear_regression` arity crash (filed this session,
+  S effort, pattern + test shape in PR #510).
+- Journal Phase 1 remainder from the review roadmap (not in this cluster's ACs):
+  J-2 (analyzer's dead Anthropic scaffolding + pointless secret fetch), J-6 (schema
+  rework: merge defense pass, drop dead fields), X-7 (raw S3 archive for notion),
+  E-6 (`last_edited_time` in the Notion query) → epic #464 has the ranked stories.
+- 21 Now-milestone stories remain on `gh issue list --label area:data --milestone Now`.
+- 6 pre-existing local test failures on main (coaches_api ×4, hevy_compiler_isolation,
+  integration_aws i16) — env/live-data dependent, green in CI; untouched here.
