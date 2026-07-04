@@ -1,109 +1,173 @@
-# HANDOVER — the rigor chain: ADR-105 → stats_core → hypothesis engine v2 — 2026-07-04 (session 10)
+# HANDOVER — the fable Later pay-down: all 7 model:fable stories — 2026-07-04 (session 11)
 
-The full epic-#525 opening sequence is **MERGED + DEPLOYED + LIVE-VERIFIED** in one
-session: **ADR-105** (PR #567, docs), **#529 stats_core** (PR #568, layer **v105**),
-**#530 hypothesis engine v2** (PR #570 — supersedes #569, see gotcha 1). Issues
-#554/#529/#530 auto-closed. The last fable **Next** story is done; remaining open
-fable stories are all **Later**: #550/#547/#541/#540/#539/#506/#498.
+Matthew asked to "pay down our issues list based on open items tagged with fable mode"
+and authorized merges + deploys in-session. **All seven `model:fable` Later stories are
+MERGED + DEPLOYED + LIVE-VERIFIED**: #541 → #539 → #506 → #498 → #550 → #540 → #547
+(PRs #572–#574, #596–#604). Layer went **v105 → v109** across the session. Every issue
+auto-closed. The fable Later shelf is empty.
 
 ---
 
-## What shipped
+## What shipped (in ship order)
 
-### ADR-105 — the rigor bar (PR #567)
-Four standing rules recorded once so E-A PRs cite instead of re-litigate:
-(1) every user-facing statistical claim carries uncertainty + n or "descriptive
-only"; (2) every forecast enters the calibration ledger and is graded; (3) an LLM
-verdict about data is always preceded by a deterministic computation it narrates;
-(4) new thresholds derive from personal variance or document why not. Plus the
-ADR-103 ledger row: stats/forecast machinery = **load-bearing**.
+### #541 Forecast engine (PRs #572, #573)
+- `stats_core.ewma_fit/ewma_forecast` — deterministic grid-fit alpha, SES residual
+  intervals that widen with horizon; **0.80 joined the supported confidence set**
+  (the "did the 80% interval cover 80%?" question is answerable in weeks).
+- New `forecast-engine` lambda (16:50 UTC, pre-brief lane): h=1/h=7 expectations for
+  recovery/sleep/weight, FROZEN at issue (`SOURCE#forecast`, EXPERIMENT_SCOPED, model
+  `ewma-v1`); matured forecasts auto-grade into the **CROSS_PHASE `SOURCE#calibration`
+  ledger** (`record_type=forecast_resolution`, `covered`/`abs_error`); running
+  interval-coverage stat is `null` until something grades — never invented.
+- Coaches: a MODEL EXPECTATIONS block rides the authoritative-facts block in
+  `_run_coach_v2_pipeline` — forecast numbers are in the prompt, so ADR-104-allowed
+  **by construction**; framing "the model expects", never causal.
+- `/api/forecast` + cockpit "the model expects" panel (expected-vs-actual + coverage).
+- #573 followed the first live run: intervals now **clamp to physical bounds**
+  (a 106.1% recovery ceiling is an artifact, not an expectation).
+- Live: 6 forecasts/day issuing; first resolutions land 2026-07-05.
 
-### #529 — stats_core (PR #568, layer v105)
-- **`lambdas/stats_core.py`** (shared layer, stdlib-only, pure): one `pearson_r`,
-  one erf-based `pearson_p_value` (accepts **fractional n**), AR(1)/Bartlett
-  `effective_sample_size` (Pyper-Peterman for pairs; clamped to [2, n] — only ever
-  corrects toward conservatism), seeded moving-block-bootstrap CIs (paired /
-  single-series / `bootstrap_mean_diff_ci`), Fisher-z CI, `cohens_d`, `bh_fdr`.
-- **Migrations, duplicates deleted**: weekly-correlation (p on n_eff, per-pair
-  `n_eff` + `ci95_low/high`), tools_training cross-source correlation (~50 inline
-  lines → 5, output gains `effective_n`), mcp/helpers.pearson_r (delegates,
-  min-3/round-3 contract kept), digest_utils.compute_confidence (`n_eff` param).
-- 35 tests incl. the acceptance fixture: AR(1)-driven pairs — raw-n p significant,
-  corrected p >1.5× weaker.
+### #539 N-of-1 experiment engine (PR #574, layer v107)
+- New shared-layer `experiment_design.py`: design validation (baseline 7–56d, washout
+  0–14d, criterion over a 17-metric registry), window derivation, paired analysis
+  (`stats_core.bootstrap_mean_diff_ci` + Cohen's d), verdict = supported only when the
+  CI excludes zero in the predicted direction AND clears the frozen `min_effect`.
+- `create_experiment` accepts `design`, validates at creation (**invalid
+  pre-registration is rejected outright**), freezes it with `pre_registered_at`; no
+  writer mutates it. `end_experiment` runs the analysis automatically (fail-soft —
+  honest state is `analysis=None`, never a guess).
+- `/api/experiments` serves design/stamp/analysis; the experiments page renders
+  "pre-registered DATE · criterion · effect [95% CI, n/n] → verdict".
+- Live drill (read-only, real data): honest inconclusive on a whoop-sparse window —
+  n_baseline=1 correctly refused analysis.
 
-### #530 — hypothesis engine v2 (PR #570)
-- **Creation = pre-registration**: generation must emit a machine-checkable
-  `test_spec` `{condition_metric, condition_op (>=|<=|median_split),
-  condition_threshold, outcome_metric, direction, min_effect, lag_days}` from the
-  `build_data_narrative` vocabulary (listed in the prompt; `SPEC_METRICS` must stay
-  in sync with the narrative builder). `validate_test_spec` gates storage; the spec
-  is frozen at write (`pre_registered_at`, `engine_version: 2`).
-- **Check = pure Python** (`evaluate_test_spec`): arm split per frozen spec
-  (lag-paired), effect size + block-bootstrap 95% CI + d via stats_core.
-  supported = CI excludes 0 predicted-side AND ≥ min_effect; contradicted =
-  CI excludes 0 wrong-side → refuted; confirmed = supported + full window
-  observed; window expiry undecided → archived `expired_undecided`.
-- **The Haiku data-verdict is deleted** (`validate_check_verdict`,
-  `load_active_experiments`, the per-hypothesis weekly calls). Haiku only narrates
-  resolutions, fail-soft to the deterministic evidence sentence. Net AI-cost cut.
-- **Calibration ledger**: every resolution → `SOURCE#calibration /
-  CALIB#<date>#<id>` (stated_confidence vs outcome + final stats + frozen spec).
-  Registered **CROSS_PHASE** in phase_taxonomy — the scoreboard measures the
-  platform, not a cycle; it must survive resets.
-- **Surfaces**: HYPOTHESIS# records carry effect/ci95/n/deterministic_verdict;
-  MCP `get_hypotheses` + `/api/hypotheses` serve spec + stats + pre_registered_at;
-  evidence.js cards render "frozen test" + "measured" lines + "pre-registered
-  <date>"; digest context cites measured effect + CI on confirmed lines.
-- Engine pulls 30 days now (checks need the full window); generation still sees 14.
+### #506 Journal Phase 2 (PRs #596, #597)
+- `journal_analyzer` rebuilt: **the per-entry Haiku call is DELETED** — per-day rows
+  derive deterministically from pass-1 enrichment (`model=deterministic-v2`);
+  `one_line_summary` dropped at the writer (J-8 resolved at the source).
+- New registries in `SOURCE#journal_analysis`: `ENTITY_REGISTRY#current`,
+  `BEHAVIOR_REGISTRY#current` (with the habitify name-join, #422's free-text side),
+  `HYPO_CANDIDATE#{slug}` (verbatim quotes as provenance; cause/effect mapped into
+  SPEC_METRICS; unmappable = honest `needs_instrumentation`).
+- Hypothesis engine seeds generation from testable candidates (quote provenance in
+  the prompt). Coach preamble gains a one-line journal-signals block (honest-when-
+  sparse). `/data/mind` + `/api/*` stay aggregate-only — quotes never leave DDB.
+- #597: **the live enrichment lists are plain strings** (`["Britt"]`), not the v2 dict
+  sketch — builders accept both vintages. Live: 100 entities, 100 behaviors, 50
+  candidates (2 testable / 48 needs-instrumentation) from 36 entries.
 
-### Live verification (all on prod, 2026-07-04)
-- Layer **v105** published + verified; Compute/Mcp/Email/Ingestion/Operational all
-  redeployed; site-api via `deploy_site_api.sh` (200); site synced (evidence.js).
-- **hypothesis-engine invoked live**: 200 — 3 new v2 hypotheses stored with frozen
-  specs, **2 rejected by the spec gate** (the stricter contract working), 5 legacy
-  v1 pendings correctly skipped (never LLM-checked again), 0 resolutions yet.
-  `/api/hypotheses` serves `test_spec` + `pre_registered_at` live.
-- **weekly-correlation force-recomputed**: per-pair n_eff + ci95 live. The
-  headline: `habit_pct_vs_day_grade` r=0.88 n=20 → **n_eff 7.1**, still
-  FDR-significant (p_fdr=0.002); `tier0_streak_vs_day_grade` n=20 → n_eff 17.1,
-  **no longer significant**. 1/23 pairs FDR-significant — the honest count.
-- Main CI green through Deploy + I1/I2/I5 + smoke (run 28718898507).
+### #498 Registry-derived enumerations (PRs #598, part of #599; layer v109)
+- `source_registry` gains the facets: `active_api`, `best_effort`, `expected_days`,
+  `qa_tier`, `method`/`metrics`/`posture` (the review's verdicts), `raw_layout`
+  (X-9's three-generation raw-S3 reality documented per source — **no mass-move**),
+  `partition`, `freshness`. Weather/supplements/dropbox join as **facet-only** entries
+  (`freshness: False` keeps every existing freshness surface byte-identical — pinned).
+- Derivations: pipeline_health_check (ACTIVE_API/BEST_EFFORT), qa_smoke tiers (the
+  phantom `journal` partition check became `notion`), data_reconciliation source rows,
+  `mcp/config.SOURCES` (gains hevy/measurements/food_delivery → MCP get_sources now 23).
+- `data_export.ALL_SOURCES` derives from **phase_taxonomy** (the partition census):
+  exports gained 14 silently-missing partitions (forecast, calibration,
+  engagement_state, travel, mood, …); journal_analysis (cache) + composite_scores
+  (removed) correctly dropped; platform_memory + google_calendar kept via extras.
+- `site/data/data_sources.json` is **GENERATED** (`scripts/v4_build_data_sources.py`,
+  wired into sync_site_to_s3.sh) — hevy finally listed, posture field ships.
+- `tests/test_source_enumeration_drift.py` is the linter: consumer lists must be
+  registry projections; the CDK alarm tuple pinned by extraction; the JSON by regen.
+- CLAUDE.md's raw-path claim corrected.
 
-## Gotchas (this session's tuition)
+### #550 Scenario explorer (PRs #599, #600, #601)
+- New `scenario-explorer` lambda (12:10 UTC nightly): for 8 curated levers, the
+  distribution of **what FOLLOWED** similar days (next-day recovery/sleep/HRV/mood/
+  energy) vs other days — block-bootstrap diff CIs, **AR(1) effective-n gate hides
+  thin cells at the source**. Day-rows reuse the hypothesis engine's
+  `build_data_narrative` (one assembly, ADR-105). Zero AI.
+- `/api/scenarios` + `/method/scenarios/` page: lever chips, inline-SVG distribution
+  bands, n + n_eff on every cell, anti-causal framing in payload AND copy.
+- Live and honest: 32 usable days this cycle → 2 cells shown, 38 hidden as thin.
+- Also in #599: **the ops-layer fix** (see gotcha 2).
 
-1. **`gh pr merge --delete-branch` on a stacked base CLOSES the child PR** — and a
-   closed PR whose base branch is gone can be neither retargeted nor reopened
-   (GraphQL refuses both). Recovery: rebase the child onto main
-   (`git rebase --onto origin/main <old-base-sha>`), open a FRESH PR (#569→#570).
-   Next time: retarget the child to main BEFORE merging the base, or don't stack.
-2. **Full CI gates do NOT run at PR level** in this repo — PRs only get "Dependabot
-   Validate". The local FAKE-creds full-suite run (CONVENTIONS §4) is the real
-   pre-merge gate; main's push-triggered CI is the confirmation, not the test.
-3. **New layer modules need a `ci/lambda_map.json` entry as `lambdas/<name>.py`**
-   (repo-relative) — LV4 fails on a missing entry, LV3 fails on a bare filename.
-4. **`test_hevy_compiler_isolation` reds locally** from stale `.claude/worktrees/`
-   copies (not in git — CI-clean). Ignore or clean the worktrees.
-5. **Weekly-correlation's nested-map Decimal conversion only handles top-level
-   values** — new per-pair fields must be FLAT keys (`ci95_low`, not
-   `ci95: {low…}`) or boto3 rejects the floats.
-6. `aws dynamodb query` piped through `--query`/JMESPath on nested maps is
-   miserable — use boto3 in a heredoc for DDB verification.
+### #540 Real inter-coach dialogue (PR #602)
+- New `inter-coach-dialogue` lambda (Sun 18:00 UTC): **deterministic selector** over
+  the ensemble's ACTIVE# topics (cycle_count + strongest influence-graph edge, 4-week
+  airing cooldown, stable tie-breaks); two gated in-voice Haiku turns (coach B answers
+  coach A's SPECIFIC recorded claim; A gets one rejoinder to what B actually said);
+  ADR-104 grounding gate per turn; **≤4 Haiku calls/week hard**; tier≥1 self-pauses;
+  ≤1 dispute/ISO-week enforced in-lambda.
+- Threads persist at `ENSEMBLE#dispute / THREAD#{week}#{slug}` (EXPERIMENT_SCOPED);
+  the ACTIVE# topic gets `last_aired_week` + `dispute_ref`; both coaches'
+  state-updaters record it (`output_type=inter_coach_dispute`).
+- `/api/coach_team` gains `dispute`; the coaching page renders "the dispute" as turns.
+- **Live**: first dispute aired 2026-W27 — Dr. Webb (nutrition) vs Dr. Reyes
+  (physical) on caloric adequacy; the rejoinder genuinely concedes a point.
+
+### #547 Podcast v2 (PRs #603, #604)
+- Two-pass engine (`lambdas/emails/podcast_script_v2.py`, split for the size gate,
+  deps-injected): **Elena writes her half first** (voice + host state + show memory),
+  then the guest coach answers Elena's ACTUAL lines in their own voice spec. Exactly
+  2 writer calls; output contract identical to v1 → **every downstream gate (per-line
+  ER-03, safety, QA + revisions, HOLD, human-in-loop) untouched**; any v2 failure
+  falls back to v1.
+- `SHOW#memory` ledger (panelcast partition): callbacks + guest history from real
+  records; ≥1 callback prompted when material exists. Dispute segments cite the real
+  record (#540 threads + live ACTIVE# topics) — invented banter has no fuel path.
+- Live dry-run: week-3 episode → **would PUBLISH, 17 clean turns** through the whole
+  v2 chain.
+
+---
+
+## Gotchas learned (the expensive ones)
+
+1. **Single-file hot deploys strip sibling modules.** `deploy_lambda.sh` (and CI's
+   deploy stage) package ONLY the handler file. Three classes bit us in one session:
+   (a) qa-smoke/data-reconciliation/data-export had NO shared layer, so the #498
+   `source_registry`/`phase_taxonomy` imports died after CI's hot deploy → all three
+   now carry the shared layer, and **phase_taxonomy joined the layer (v109)**;
+   (b) scenario-explorer imports its compute sibling → flagged `cdk_only` in
+   lambda_map; (c) coach-panel-podcast imports podcast_script_v2 → flagged `cdk_only`.
+   Reflex: **a lambda that imports a non-layer sibling must be `cdk_only`.**
+2. **Package-aware sibling imports** — twice in one session: a handler that runs as
+   `compute.x_lambda` / `emails.x_lambda` cannot `import sibling` flat; use
+   `try: from <pkg> import sibling / except ImportError: import sibling` (the flat
+   branch keeps the test harness working).
+3. **The CDK asset-staging glitch struck the MCP stack**: the S3 asset object under
+   the content hash was an incomplete zip (46 files, no `reading/`), while the local
+   staged dir was complete — so `cdk deploy` forever said "no changes" and never
+   re-uploaded. Fix: **delete the S3 asset object**
+   (`cdk-hnb659fds-assets…/<hash>.zip`), redeploy (re-uploads), then
+   `aws lambda update-function-code --s3-bucket … --s3-key <same key>` because CFN
+   sees no template change and won't refresh the function itself. Verify by
+   downloading `Code.Location` and listing the zip.
+4. **CI's layer-consistency Plan check races a manual fleet deploy** — publish the
+   layer + re-attach consumers promptly after merge; the next CI run goes green.
+5. **`gh pr merge` right after a force-push returns "not mergeable"** — GitHub is
+   still computing mergeability; re-check `mergeStateStatus` and retry.
+6. **DLQ during fleet redeploys**: a scheduled event can land while its function is
+   updating → 1 message in the ingestion DLQ → I9 red. Transient class; drain it
+   (receive+delete) once the fleet settles.
+
+## Pre-existing local failures (NOT this session's)
+- `tests/test_coaches_api.py` (4) + `tests/test_integration_aws.py` (subset) fail on
+  a clean HEAD locally (env-dependent); green in CI.
+- `tests/test_hevy_compiler_isolation.py` fails locally because **stale worktrees
+  live under `.claude/worktrees/`** (ds-health-review, honesty-pair,
+  v5-coherence-redesign) and the scan walks into them. They look finished — Matthew
+  should confirm + `git worktree remove` them.
 
 ## Watch
-- **Sunday 07-06, hypothesis engine cron**: first scheduled v2 run — expect v1
-  legacy skips in the logs, no resolutions before ~07-11 (7-day check floor).
-  First calibration rows land when something resolves (~2-3 weeks).
-- **Sunday 07-06 weekly-correlation cron**: FDR-significant count will sit lower
-  than historical weeks — that's the effective-n correction, not a regression.
-  (`tsb_vs_recovery` also still straddles the #490 kJ→TSS discontinuity ~2 wks.)
-- Wed 07-09 chronicle (session-9 watch: grounded hints + Elena's promises due).
-- `slo-source-freshness` 7-day window from 07-04.
+- **Sun 07-06**: first scheduled runs — hypothesis engine v2 now seeded with journal
+  candidates; inter-coach-dialogue will SKIP (2026-W27 already aired via the drill);
+  weekly panelcast uses the v2 two-pass engine (human-in-loop HOLD flow unchanged).
+- **Mon 07-07 07:00 UTC**: data-reconciliation first run on derived source rows.
+- **From 07-05**: forecast resolutions start writing `forecast_resolution` rows into
+  the calibration ledger; the cockpit coverage line switches on once n≥1.
+- `/api/journal_analysis` shows an honest empty (no journal entries since 05-25) —
+  expected, not a regression.
+- Build dispatch (#380) for this batch NOT yet distilled — one public beat covering
+  the forecast engine + scenario explorer + the dispute would be the natural pick.
 
 ## Next
-- **#535** (rank 7, Next): uncertainty everywhere it's claimed — weight-projection
-  CIs, SE-based drift, corrected correlation *tools* (tools_correlation's HARMFUL
-  labels at n=5 still have no correction — deliberately left for #535).
-- **#538 calibration scoreboard** consumes the new ledger once rows exist.
-- Fable Later flagships: #541 forecast engine (builds directly on stats_core +
-  the calibration ledger), #540 inter-coach dialogue, #506 journal Phase 2,
-  #539 N-of-1 engine, #547 podcast v2, #550 scenario explorer, #498 registry enums.
+- #535 uncertainty-everywhere (tools_correlation's n=5 HARMFUL labels deliberately
+  left for it), #538 calibration scoreboard (ledger rows now accruing from TWO
+  engines — hypotheses AND forecasts), #543 personal thresholds, #545 voice-fidelity
+  harness. The uplevel roadmap (#575–#595, filed by the concurrent session) is
+  untouched.
