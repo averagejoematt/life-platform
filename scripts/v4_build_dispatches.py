@@ -27,6 +27,8 @@ SECTIONS = [
     ("panel", "Podcast", "A weekly two-host show — Elena and a rotating coach review the week."),
     ("journal", "In my own words", "The daily journal, first-person."),
     ("timeline", "Timeline", "Level-ups and milestones — the journey so far."),
+    # #380: engineering exhaust, distilled — merged + deployed work only.
+    ("build", "Build log", "Engineering dispatches — what shipped, the gotcha, the honest miss."),
     ("about", "About", "The experiment, in context."),
 ]
 
@@ -78,7 +80,7 @@ SHELL = """<!DOCTYPE html>
       <a href="/coaching/" title="The AI team &amp; their arguments — stances, track records, disagreements"><svg class="ico ico-door" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/icons.svg#i-door-coaching"></use></svg>the coaching</a>
       <a href="/protocols/" title="The levers — supplements, experiments, challenges, discoveries"><svg class="ico ico-door" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/icons.svg#i-door-protocols"></use></svg>the protocols</a>
       <a href="/story/" aria-current="page" title="The writing &amp; the why — chronicle, journal, timeline, about"><svg class="ico ico-door" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/icons/icons.svg#i-door-story"></use></svg>the story</a>
-      <button class="theme-toggle" type="button" aria-label="Toggle light and dark"><span class="theme-dot" aria-hidden="true"></span></button>
+      <a href="/subscribe/" class="nav-follow" aria-label="Follow the experiment">follow</a><button class="theme-toggle" type="button" aria-label="Toggle light and dark"><span class="theme-dot" aria-hidden="true"></span></button>
     </nav>
   </header>
   <main id="dx" class="dx-main">
