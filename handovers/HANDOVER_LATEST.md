@@ -1,77 +1,83 @@
-# HANDOVER — Matthew's three picks + the R21 merge train — 2026-07-06
+# HANDOVER — Opus backlog batch → layer v118 (3 issues merged + deployed) — 2026-07-06
 
-> One instruction: **"yes do it all."** All three held decisions were made in-session,
-> all five fable-batch PRs merged, layer v117 published + attached fleet-wide, the first
-> pre-registered experiment registered LIVE through the real MCP endpoint, and the build
-> beat published. Single-threaded on `main`. Main CI **green** (after one stale-race re-run).
+> Two instructions: **"do all the appropriate open opus issues"** then **"I approve you
+> to do all merges and deploys this session."** Shipped 3 of the milestone-prioritized
+> opus issues end-to-end (code → PR → merge → deploy → live-verify), scoped-and-deferred
+> #730, left the Attended/gated/large-feature opus issues for focused sessions. Single-
+> threaded on `main`. **Main CI green.**
 
-## The three decisions (all Matthew's, recorded on the issues)
+## What shipped (all merged + deployed + LIVE-verified)
 
-1. **Finish line (#732) = Option A** — *185 lbs held for 90 consecutive days, or the
-   experiment failed.* **"Sixteen attempts" confirmed by Matthew** (repo-unverifiable;
-   his word is the source). Live on `/` via PR #764.
-2. **First experiment (#728) = Option B** — Matthew overrode the A (sleep-window)
-   recommendation mid-train: **daily zone-2 floor (≥30 min) → recovery_score**,
-   min_effect +5, baseline 14d / washout 3d / 28 days, stopping rule = full 28 days,
-   abort only on ACWR > 1.3 × 3 consecutive days (recorded).
-3. **Fulfillment channel (#745) = A primary + C floor**, posture confirmed as proposed —
-   ADR-124 flipped **Accepted** (commit `d144881c` on the PR branch before merge).
-   B (passive proxies) rejected as primary. The C one-tap two-scalar story filed as
-   **#769** (epic #718, Next, model:sonnet).
+| Issue | ADR | What | Merge |
+|-------|-----|------|-------|
+| **#737** | ADR-125 | budget-guard re-banded by **audience**: internal/dev AI (ensemble, coherence_semantic [was unlisted→defaulted tier-3, a real inversion], chronicle_editor) pauses tier 1; reader narrative (coach_narrative **1→2**, state_of_matthew 1→2, chronicle) tier 2; irreducible reader (website_ai, daily_brief_ai) tier 3 | PR #770 `d6f3420f` |
+| **#738** | ADR-126 | hash-and-reuse coach generation briefs — new layer module `generation_cache.py` fingerprints the semantic brief (`system_prompt`+`user_message`, `_`-prefixed+timestamp keys stripped, Decimal→float), reuses the last gate-passed output on an exact match, skips Sonnet+gates. Honesty invariant: any semantic change (incl. `gap_days` ticking) busts the hash. Metric `GenerationSkippedUnchanged` | PR #771 `f4122316` |
+| **#733** | — | per-post **share affordance** in `dispatches.js` (`dx-share-btn` → native share / clipboard copy of the crawlable permalink). ~80% of #733 was already done (RSS permalinks, subscribe CTA) | PR #772 `dd8d51a5` |
 
-## Merge train (order held: #765 → #763; #764 after the pick)
+## Deploy (authorized: "all merges and deploys")
 
-`8953a6a3` #765 prereg mechanism · `e4bde673` #763 /method/ trust doc · `81fe3065` #764
-protagonist fold · `d3b80cf4` #762 ADR-124 (Accepted content; squash title still says
-"Proposed" — the ADR text is the truth) · `97a3f614` #766 org-chart essay draft.
-Then: `7493f495` layer v117 bump · `060bbcf3` docs-sync test_count · `d7071748` + `6455ed62`
-rss/feed · `73893ab2` the build beat.
+- **Layer v117 → v118** (`budget_guard.py` re-band + new `generation_cache.py`):
+  `build_layer.sh` → `deploy/cdk_deploy.sh LifePlatformCore` (published v118) → verified
+  118 live → `deploy/cdk_deploy.sh LifePlatformCompute LifePlatformEmail LifePlatformMcp
+  LifePlatformWeb` → `deploy/deploy_site_api.sh` (auto-attaches; 117→118). Spot-verified
+  daily-brief / coach-narrative-orchestrator / coach-memoir / life-platform-mcp /
+  life-platform-site-api all on **118**.
+- **Ingestion + Operational stay on v115 DELIBERATELY** (HAE gate — unchanged; reconcile
+  WITH Matthew). **Consequence:** `coherence_sentinel` (Operational) still runs the old
+  `budget_guard`, so the new `coherence_semantic` tier-1 pause is NOT active there yet —
+  benign (fail-open), lands when the held stack is deployed.
+- **`life-platform-site-api-ai` is on v115** (pre-existing — the last session left it
+  there too). #737 left `website_ai`'s cutoff at tier 3 **unchanged**, so its behavior is
+  not affected; no functional need to redeploy it.
+- **Site synced** (`sync_site_to_s3.sh`): share button live, sitemap post URLs live,
+  chronicle noscript dated list live. version.json == `e85198c9`.
 
-## Deploy (authorized: "do it all")
+## The deploy-verify catch (a real miss I'd mis-assessed)
 
-- **Layer v117** (`experiment_design.stopping_rule` + prereg artifact): build →
-  `cdk deploy LifePlatformCore` → verified 117 live → **LifePlatformMcp + LifePlatformWeb**
-  (MCP IAM prereg grant + CF `/experiments/prereg/*` behavior) → **LifePlatformCompute +
-  LifePlatformEmail** (the 16 tracked consumers). **16/16 + mcp on v117.**
-- **site-api**: `deploy/deploy_site_api.sh /api/experiments` — the script now
-  **auto-attaches the layer itself** ("was: 116 → 117"); the manual-re-attach memory is
-  softened (script handles it; watch for it on other paths).
-- **MCP code ships via `cdk deploy LifePlatformMcp`** — no manual zip (the stack bundles
-  mcp/ + stages reading/; confirmed again this session).
-- Site synced twice (fold/method/evidence_discovery, then the beat). `/version.json`
-  fresh on each sync.
-- **The 29 Ingestion/Operational functions stay on v115 DELIBERATELY** (unchanged —
-  still gated on Matthew for the HAE-staged Ingestion stack; reconcile WITH him).
+#733's "posts in sitemap" AC was **NOT actually live**: `v4_build_sitemap.py` had the
+machinery but was **never wired into the deploy** (`sync_site_to_s3.sh` ran only
+`v4_build_rss.py`), so `site/sitemap.xml` had silently drifted post-less and the live
+sitemap carried only the hubs. Fixed (`e85198c9`): ran the builder (4 `/journal/posts/
+week-N/` URLs + a dated `<noscript>` list injected into `/story/chronicle/`) and **wired
+`v4_build_sitemap.py` into `sync_site_to_s3.sh`** (fail-soft, like the rss build) so both
+stay fresh. This also delivered the **chronicle half of #730** as a bonus.
 
-## The experiment is LIVE (the session's flagship proof)
+## Three post-merge CI reds (all fixed, main green)
 
-`create_experiment` driven through the deployed MCP FunctionURL (lp_-HMAC bearer) →
-**`daily-zone-2-floor-30-min_2026-07-06`**, `pre_registered_at 2026-07-06T04:18:55`,
-start **2026-07-06** (registered before day 1 — real before-the-results proof).
-Frozen artifact live via CloudFront:
-`https://averagejoematt.com/experiments/prereg/daily-zone-2-floor-30-min_2026-07-06.json`
-`/api/experiments` carries the design + prereg URL; card renders "frozen artifact ↗".
+Lint gates are sequential — a red one masks the rest — so these came one at a time:
+1. **ruff isort I001** on the new test — I ran `black`+`flake8` but **not `ruff`**
+   (`reference_ci_masking_and_creds`: run FULL ruff before merge). `82796751`.
+2. **LV4 `test_layer_version_consistency`** — a new layer module must be registered in
+   **`ci/lambda_map.json` `shared_layer.modules`** too, not just `build_layer.sh`. `00bcfbbf`.
+3. **`test_coach_memoir_lambda`** tier-1 pause test — `coach_narrative` cutoff moved 1→2,
+   same class as the `state_of_matthew` fix already in the PR. `39acd3b3`.
 
-## Gotchas this session
+## Gotchas confirmed
 
-- **CI layer-check raced the deploy:** the v117 constant push fired Plan at 04:11, the
-  Compute/Email attach landed ~04:15 → 16 stale ❌ on a correct in-flight deploy. Fix =
-  `gh run rerun --failed` → green. A gate that reds on correct in-flight work trains
-  people to ignore it (worth a story if it recurs).
-- **`cdk diff` prints to stderr** — `2>/dev/null` eats the whole diff; filter with `2>&1`.
-- **Pre-commit doc-sync mutates files it doesn't stage** (`site_api_common.py`
-  test_count) — check `git status` after every commit or the next deploy ships a dirty tree.
+- **Merge order** #770→#771 conflicted at the `DECISIONS.md` EOF (both append an ADR block)
+  — resolved to ADR-125 then ADR-126; #771→#772 conflicted on the doc-sync `test_count`.
+- **Pre-commit doc-sync** leaves `lambdas/web/site_api_common.py` dirty after commits —
+  `git add` + `--amend` each time (recurred ~4× this session).
+- **New layer module checklist:** `build_layer.sh` **AND** `ci/lambda_map.json` **AND**
+  (if a coach/AI consumer) it rides the layer bump + consumer redeploy.
 
-## Issue state
+## Not done (by design)
 
-#728 #732 #745 CLOSED (decision records on each) · #731 auto-closed · **#740 OPEN** —
-draft merged, awaits **Matthew's edit pass** · **#769 NEW** (C one-tap path) ·
-#748 still hard-gated on ≥4 lived weeks (clock starts when fulfillment data flows).
+- **#730 static-render proof surfaces** — SCOPED + deferred, full plan posted as an issue
+  comment. Scorecard half needs a daily generation Lambda (like OG images) writing HTML
+  into `generated/` + a CloudFront route + template rework + deploy (**attended**). The
+  chronicle-list half is now effectively live (see the deploy-verify catch above).
+- The rest of the opus backlog untouched: **Attended** (#755 DR restore, #750 site-CI
+  deploy, #687 OIDC tighten), **gated** (#746), **large independent features** (#734 audio,
+  #409 batch-inference, #422, #421, #742, #753, #395, #749, #475) — each a focused session.
 
 ## Next
 
-- **#727** liveness heartbeat (E1 remainder) · Session B epic #716 (#730/#733) ·
-  budget pair #738/#737 · #740 edit pass (Matthew) · #769 one-tap path ·
-  reconcile the 29 v115 functions WITH Matthew (HAE gate).
-- Zone-2 experiment: day 1 is 2026-07-06 — the Whoop stream grades it passively;
-  nothing to operate.
+- Deploy the held **Operational** stack to v118 when the HAE reconciliation happens, to
+  land `coherence_semantic`'s tier-1 pause.
+- The `GenerationSkippedUnchanged` metric will show #738's reuse rate over the coming days
+  (activates on each coach generation cycle; fail-soft, self-healing cache partition
+  `USER#matthew#SOURCE#coach_gen_cache`).
+- **Optional session-close ritual not done:** a public build beat for `/story/build/`
+  (#380) — merged+deployed work qualifies; left for Matthew's call (outward-facing content).
+- Untracked `docs/reviews/R21_BACKLOG.md` left alone (pre-existing).
