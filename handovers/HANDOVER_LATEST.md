@@ -1,105 +1,99 @@
-# HANDOVER — #415 Whoop reconciliation + #417 routine branch model — 2026-07-05
+# HANDOVER — #583 chart contract + #412 training-truth + main-CI health — 2026-07-06
 
-> Two epic-#348 ("Deepen the N=1 instrument") *Later* stories, shipped start→finish in
-> one session. Matthew authorized edit/merge/deploy in-session. Built by **two
-> worktree-isolated background agents in parallel** — the correct call, because a
-> concurrent **#412 `feat/412-training-truth`** session shared the primary tree. The
-> isolation is exactly what prevented a repeat of the #590/#408 squash-stomp.
+> Matthew authorized all edits/merges/deploys up front ("close out as much as we can
+> efficiently without sacrificing quality"). A **concurrent session was live the whole
+> time** (it shipped #415/#417); I isolated every change in a dedicated worktree off the
+> latest origin/main — clean 3-way merges, zero shared-tree stomping. Matthew closed the
+> other session near my wrap.
 
-## What shipped
+## What shipped (all merged + deployed + verified)
 
-### #415 — Whoop source-of-truth reconciliation (PR #710, TR-07) — NO layer bump
-Generalized the shipped Strava DI-2 provider-diff pattern to Whoop.
-- `whoop_lambda._reconcile` — invoked `{"reconcile": true}`; new EventBridge rule
-  `WhoopReconciliation` `cron(20 18 * * ? *)` (18:20 UTC fixed). Pulls trailing-14d
-  sleeps+workouts from the Whoop v2 API (paginates past the 25-record page via
-  `next_token`), diffs vs the store. **Read-only** (reports, never heals),
-  **dedup-aware** (±120s workout-twin tolerance + day-collapse), **fails open**
-  (any error → 200 no-op, skips the metric).
-- Emits `LifePlatform/IngestReconciliation::MissingActivityCount{Source=whoop}` —
-  same metric as Strava, distinguished by dimension. Alarmed by
-  `ingest-reconciliation-whoop` (digest, GTE 1) + `-heartbeat` (absence, 2d).
-- Opt-in via new `provider_reconcile` facet in `source_registry.py`
-  (`provider_reconcile_source_ids()`). No new IAM (reuses the ingestion role's
-  DDB-Query + PutMetricData + secret grants).
-- **ADR-123: Garmin deliberately NOT reconciled** — paused (ADR-074, datacenter-IP
-  429 block) + rate-capped 4x/day + best_effort; a reconciler would burn the
-  request budget and false-alarm on the accepted-degraded state.
-- **Deployed:** `LifePlatformIngestion` + `LifePlatformMonitoring`.
-- **The reconciler caught a real gap on its FIRST live run** — `sleeps 14, workouts
-  12, missing 1`: a Whoop workout (`7a62677b-20d1-4efa-a20f-caea2588abe3`,
-  2026-07-05) the API held but the store missed. That's precisely the silent-drop
-  class the story targets. Read-only, so the next ingestion trailing-refresh should
-  heal it — worth a glance if it persists.
+### 1. #583 — Chart interaction contract v2, batch 2 (cells + radials), 24/24
+PR #709, main `9f9f2f30`. **Static-site only** (no layer/CDK/site-api). Completes the
+`data-cpts` interaction contract — nothing on the site is dead to the touch.
+- **`motion.js`**: `makeReadout()` + `wireGrammar()` factor the ONE focus-dot/tooltip +
+  pointer/tap-linger/keyboard/Escape grammar. Batch-1's 1-D axis path is behavior-preserved.
+- **Strategy 1 — radial/scatter** (`data-cpts` + `data-cpts-hit="xy"`, 2-D Euclidean nearest):
+  `ring`, `pillarRing` (new `pillarRingCpts` geometry helper on the caller-owned `.ch-ringsvg`),
+  `radarChart` (per-vertex), `autonomicQuadrant` (per-dot, replacing the native `<title>`).
+  `--pillar-*` identity hues preserved.
+- **Strategy 2 — reflowing DOM cells** (`data-cells`, nearest cell-CENTRE in live screen
+  space, 2-D keyboard walk): `heatStrip`, `mealWindowRibbon`, `habitsEffortMap`; each cell `data-l`.
+- `tokens.css`: `.vr-c` got `pointer-events:none` so the ring's center label never shadows its
+  own readout.
+- **Verified**: a Playwright harness rendered all 8 renderers + 2 batch-1 regression guards
+  (lineChart x-axis, dumbbell y-axis) → pointer + keyboard both surface the tip, Escape
+  dismisses, 0 console errors, both themes. Then LIVE on prod `/data/{character,vitals,habits,
+  nutrition}/` (10 interactive elements, real data). Smoke 67/67. Deploy: `sync_site_to_s3.sh`.
 
-### #417 — first-class routine branches + overnight re-stamp (PR #711, TR-04/05) — LAYER v114→115
-- `routine_ir.RoutineBranch` dataclass + `RoutineSpec.branches`; Decimal-safe
-  deserialize reconstructs nested branch exercises.
-- `hevy_compiler.render_branches_note()` / `_compose_notes()` — render the branch
-  menu into the pushed routine's notes (Hevy holds ONE exercise list, so the menu
-  lives in notes; the recommended branch is starred). Returns `""` for a branchless
-  routine → **byte-identical push** (backward compat).
-- `routine_generator.emit_branch_model()` — folds the generated ideal/floor/re-entry
-  variants into ONE branch-carrying primary (`ideal` = recommended); never drops a
-  variant (self-selection preserved).
-- `hevy_routine_cron_lambda` now pushes that single primary instead of "push ideal,
-  drop floor"; siblings still persisted for the record.
-- New `hevy-restamp` lambda (`lambdas/operational/`) — re-orders + re-flags
-  `recommended` by recovery band. **Never adds/removes a branch** (asserts
-  `len(reordered) == original_count`), **fails open**, **SHIPS DISABLED** at both the
-  rule (`enabled=False`, `cron(45 12 * * ? *)`) and SSM
-  `/life-platform/hevy/restamp_enabled` (=`false`). Least-privilege `rp.hevy_restamp()`.
-  `ci/lambda_map.json` registers it `cdk_only`.
-- **Layer sequence (done):** `build_layer.sh` → `cdk deploy LifePlatformCore`
-  (published **v115**, verified live) → `LifePlatformOperational` +
-  `LifePlatformMcp`. Only those two stacks deserialize routines — the rest of the
-  fleet stays safely on v114 (an old-layer `deserialize()` would crash on a
-  `branches` field, so this scoping is load-bearing, not cosmetic).
-- **Verified live:** hevy-restamp + hevy-routine-cron on layer 115; restamp rule
-  DISABLED; SSM kill-switch `false`; MCP boots 401 (healthy); restamp smoke =
-  `{"status":"noop","reason":"restamp_enabled=false"}`.
+### 2. #412 — Training-truth: pushed-vs-performed deviation loop
+PR #712 (core) + PR #714 (fix), main `4ab48797`. **No layer bump.** Wired the already-tested
+`adherence_calc.calculate_adherence` into Hevy ingestion.
+- `adherence_calc.derive_adherence(raw_workout)` → match → compute → honest status, embedded in
+  the workout DDB record BEFORE `write_normalized` (same idempotent put, self-heals on re-ingest),
+  surfaced via `mcp/tools_hevy._slim_workout` → `get_workout_detail`.
+- Match: exact-first via `hevy_routine_id` (id-map, immune to the UTC-date bug); Pacific-day
+  fallback (`routine_repo.list_by_date_range`, new `pacific_time.pacific_date_of`); multi-sibling
+  → template-id overlap; tie/zero → `ambiguous`; no plan → `ad_hoc`. ad_hoc/ambiguous omit all
+  pct fields (ADR-104, no fabricated number).
+- Movement→template resolution (`_ir_movement_to_template`, three tiers): **(0) `tmpl:<id>` keys
+  carry the id in the suffix** (routines program some exercises by raw template — ADR-069 index),
+  **(1) catalog hint**, **(2) resolved template cache** `config/hevy_template_cache.json` for the
+  3 ADR-069 title-resolved movements (no hint on purpose — do NOT add hints).
+- **IAM**: hevy backfill + webhook roles got `s3:GetObject` on `config/movement_catalog.json` +
+  `config/hevy_template_cache.json`. Deploy: `cdk deploy LifePlatformIngestion LifePlatformMcp`
+  (the #412 deploy also completed the concurrent session's pending ingestion layer 114→115 migration).
+- **THE LESSON — drive the real flow, not just tests.** Unit tests (16) were green + deploy
+  healthy, but re-ingesting the real 2026-06-25 workout showed **overall_pct=47.8% when he did
+  the WHOLE workout** — 4 `tmpl:<id>` movements were mis-counted missing. The tier-0 fix (#714)
+  restored it to **100.0** with the one un-planned stretch honestly listed as `extra`. Forced the
+  real-data check by rewinding the `USER#system / INGESTION_STATE#hevy` `since_iso` cursor to
+  before the workout, invoking `hevy-backfill` (idempotent upsert re-embeds adherence); the cursor
+  auto-advances to now on success (verified back to normal at close).
 
-## Gotchas worth carrying
+### 3. Main-CI health — restored the gate to GREEN (first time since the pre-#408 era)
+Main-push CI had been red at the **Lint gate**, which masks the Test gates. Fixed in two small
+test/lint-only PRs (no deploy):
+- **PR #759** (`610f787b`): `ruff --fix` the I001 import-sort in `lambdas/web/site_api_lambda.py`
+  (concurrent session's code) + updated the stale `test_home_fold` assertion (my own #590
+  constellation-v2 caption rewrite changed "not a broken one" → "a young experiment starts low,
+  not broken").
+- **PR #760** (`c67c5602`): greening Lint UNMASKED a latent Test-lane failure — 4 portrait/card
+  tests (`test_portrait_raster`, `test_og_coach_cards`, `test_coach_episode_cover`,
+  `test_render_portraits_parity`) imported PIL-dependent modules at module scope without a guard,
+  so they failed at COLLECTION (CI test lanes install pytest+boto3 only — no Pillow, by design).
+  Added `pytest.importorskip("PIL")` before the PIL import in each (the established
+  `test_card_engine` convention). Verified: PIL-blocked → full suite collects 3714 tests, 0 errors.
+- **Confirmed GREEN**: main CI run on `c67c5602` — Lint + Deploy-critical + Unit Tests all success
+  (Deploy job waits for production approval, as designed).
 
-- **Layer wiring is via the ARN string, not the Core object.** Every consumer stack
-  attaches the layer through `SHARED_LAYER_ARN` (`from_layer_version_arn`), built from
-  `SHARED_LAYER_VERSION` in `constants.py`. So Core auto-publishing a new version on
-  content change is NOT enough — you MUST bump `SHARED_LAYER_VERSION` (114→115) or
-  consumers keep pointing at the old version. The agent didn't bump it; I did.
-- **The branched-routine backward-compat trap.** New `deserialize()` handles a
-  `branches` field; the OLD one crashes (`TypeError: unexpected keyword 'branches'`).
-  So every lambda that deserializes a routine must be on v115 BEFORE the cron writes
-  its first branched routine. Reader set mapped to exactly operational + mcp
-  (`adherence_calc` only uses `RoutineSpec` as a type; nothing in web/compute/emails
-  deserializes routines) — that's why the scoped 2-stack redeploy is correct.
-- **Doc-metadata conflicts on rebase.** Both stories touched the `sync_doc_metadata.py`
-  auto-synced files (ARCHITECTURE.md, site_api_common.py counts, etc.). Resolved #415
-  by taking one side + re-running the sync; resolved #417's rebase the same way, then
-  re-ran `--apply` to land the true counts (adrs→109, lambdas→94, test_count→2353).
+## Worktree discipline (the win this session)
+Every change was built in a throwaway worktree off the latest `origin/main`
+(`git worktree add … -b <branch> origin/main` → edit → PR → merge → `worktree remove`), because
+a concurrent session was actively merging into the shared tree and touching overlapping files
+(`role_policies.py`). Stash-pop across the base change was clean each time. **No #590/#408-style
+squash-stomp.** See [[feedback-concurrent-session-worktree]].
 
 ## State at close
+- `main` == origin (`c67c5602` after the PIL-guard merge). Worktrees pruned to 2 (main +
+  pre-existing `docs/uplevel-handover`); the two stale `.claude/worktrees/agent-*` copies remain
+  (they belong to background-agent runs; prune before a full-suite-on-main if they trip
+  `test_hevy_compiler_isolation`).
+- Layer v115 (bumped by the concurrent #417 session). #412 needed no layer bump.
+- Issues CLOSED: #583, #412 (+ its #714 fix). Main CI green.
 
-- `main` == origin (`543beef6`); both issues CLOSED; layer **v115** live.
-- Worktrees: the two agent worktrees removed; remaining are the concurrent **#412**
-  session's worktree (`life-platform-worktrees/412`, not mine) + `uplevel-handover`.
-- Build-log beat published (#380) via its own PR + site sync.
-- **⚠️ Concurrent #412 session shares this tree.** The CLAUDE.md status block is
-  single-writer "replace-don't-stack" — #412's close may replace it.
-- GitHub Pages still enabled+public (carried, unactioned).
+## Carried forward (from the #415/#417 close — still Matthew's calls)
+- **Re-stamp (#417) SHIPS DISABLED** — 2 decisions before enabling: (1) TIMING (rule 12:45 UTC vs
+  Whoop recovery refresh 17:30 UTC → would re-stamp on stale recovery); (2) BRANCH PUSH FORMAT
+  (base+menu-in-notes vs push the recommended branch's own exercises). Flip SSM
+  `/life-platform/hevy/restamp_enabled` + the rule `enabled` after deciding.
+- **Watch `ingest-reconciliation-whoop`** — #415's first live run caught a real dropped Whoop
+  workout (`7a62677b…`, 2026-07-05); trailing-refresh should heal it — confirm it did.
+- **GitHub Pages still enabled + public** (carried many sessions, unactioned).
 
-## Next / awaiting Matthew
-
-1. **Enable the re-stamp (2 decisions first, it's disabled so no rush):**
-   - **Timing:** rule is 12:45 UTC but Whoop recovery only refreshes 17:30 UTC — as
-     scheduled it re-stamps on stale recovery. Move the recovery pull earlier OR the
-     re-stamp later, then flip SSM `restamp_enabled=true` + enable the rule.
-   - **Branch push format:** currently base exercises + menu-in-notes; alternative is
-     to push the recommended branch's OWN `exercises` as the set/rep list (one-line
-     compiler change — but only one branch's content can reach Hevy).
-   - Note: no "harder" branch is generated today (add-load gated off), so a
-     green-recovery morning resolves to "as-written".
-2. Watch `ingest-reconciliation-whoop` — if the missing-workout finding persists past
-   the next ingestion cycle, the trailing-refresh isn't healing it and it's a real
-   drop to investigate.
-3. Unrelated carry-overs: #409 batch-price content AI (layer, attended), #395 MCP
-   prune (attended), #687 OIDC.
+## Next session
+- **#409** batch-price content AI (LAYER bump, attended) · **#395** MCP prune (attended/destructive)
+  · **#687** OIDC trust-tighten (watched live CI, risky IAM).
+- Backlog data stories on epic #348: **#475** Hevy edit/delete lifecycle (adjacent to #412 — do
+  aware), #421 vitals depth, #422 habit causality. #552 State-of-Matthew brief (site-ux, cross-stack).
+- Optional: distill ONE build-in-public beat for #583/#412 per `docs/content/BUILD_DISPATCH_CHECKLIST.md`.
