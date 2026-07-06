@@ -1,90 +1,29 @@
-# HANDOVER — #725 code-stamp prediction metadata + layer-drift reconcile — 2026-07-06
+# HANDOVER — the fable batch: all 6 model:fable R21 stories in one session — 2026-07-06
 
-> Matthew authorized **all deploys and merges** for this session ("do it" / "I authorize you
-> to do all deploys and merges"). Single-threaded on `main` (no concurrent session, no worktree
-> needed). Started from a question about the home constellation, pivoted into the R21 backlog's
-> #1 move, shipped it end-to-end, and greened main.
+> Directed session: Matthew asked for "all issues in backlog marked model:fable, completed
+> efficiently without sacrificing quality." **No deploy/merge authorization was given this
+> session — NOTHING is merged or deployed.** Five PRs are open and CI-green; three
+> decisions are batched for Matthew (below). Single-threaded on `main`; branches per story.
 
-## What shipped (merged + deployed + REAL-DATA-verified)
+## What was built (5 open PRs, 0 merged)
 
-### #725 — code-stamp prediction metadata (epic #715, R21's single highest-leverage move)
-PR **#761** → main `6b4457de`; layer-bump chore → main `79b3b4aa`. Layer **v116**.
+| Story | PR | State | What it is |
+|---|---|---|---|
+| #745 channel decision | **#762** | ready (Refs) | **ADR-124 (Proposed)** in DECISIONS.md — 3 capture channels graded friction/honesty/privacy; recommends A (StateOfMind→HAE, build≈0) + C floor (two-scalar evening ritual); B rejected as primary. **Bad-week publication posture proposed BEFORE data flows** (aggregate always publishes; labels never; dark = honest absence; no retro-deletion). |
+| #731 /method/ trust doc | **#763** | ready (**Fixes #731**) | The static trust contract — ten sections of `.prose` HTML rendered before the evidence.js explorer (new `.trust-doc` in tokens.css): number-gate (+ the published 11/112 baseline), blocking quality gate, code-stamped predictions, pre-registration w/ stopping rules, falsification conditions, no-cherry-picking, **the #725 incident disclosed in full**, N=1 limits, never-published list, the $75 ceiling. Playwright-verified JS-off (6.2k chars static), JS-on explorer intact, 390px overflow 0. **Merge with/after #765** — its pre-registration section describes #728's mechanism. |
+| #732 protagonist fold | **#764** | **HOLD** (Refs) | `.hero-who` + `.hero-finish` static in the hero: Matthew named, the sixteen-attempts arc, 315→185 stakes, and the provisional finish line ("185 lbs held 90 consecutive days — or this experiment failed", linking /method/survival/). **Two Matthew confirmations before merge:** finish-line option (A maintenance / B date / C two-stage) and the "sixteen" count (R21-sourced, NOT verifiable in repo — fallback phrasing ready). |
+| #728 pre-registration | **#765** | ready (Refs) | The mechanism: `stopping_rule` REQUIRED in `experiment_design.validate_design` (**layer module → v117 bump on deploy**); `create_experiment` freezes a public timestamped artifact to `generated/experiments/prereg/{id}.json` (fail-soft + honest warning); CF behavior `/experiments/prereg/*`→S3GeneratedOrigin (no clash with the exact-path `/experiments/` redirect); `mcp_server()` PutObject on that prefix only; `/api/experiments` passes `pre_registration_url`; card renders "frozen artifact ↗" + stopping rule. Tests: 4 new + stopping-rule cases; sweep 106 green; synth clean, **both changes verified in synthesized templates**. 3 candidate designs commented on the issue (A = fixed sleep window 23:00–07:00, `sleep_duration_hours` higher ≥0.5h, 14d baseline/2d washout/21d, full-run stopping rule — recommended; passive, survives quiet logging weeks). |
+| #740 org-chart essay | **#766** | ready (Refs) | `docs/content/ESSAY_ORG_CHART_OF_ONE.md` — full draft + talk outline + ranked venue shortlist (own site → HN → AI Engineer CFP → podcasts → LeadDev). Failures ARE the spine (#408 squash-stomp, #725 constitution violation, 47.8% green-tests-lied, lead-list rule). Receipt index appended; 2 `[CONFIRM]` flags (the "~50 stories/3d" self-report). NB: the "case-insensitive macOS" worktree framing was NOT verifiable in-repo; the essay uses the documented squash-inheritance mechanism. |
+| #748 fulfillment story | — | **blocked** | Commented gate status: needs the #745 decision, then ≥4 flowing weeks incl. ≥1 rough patch. Earliest start ≈ pick + 4–5 weeks. |
 
-**The defect (R21):** `intelligence_common.extract_thread_from_narrative` asked the LLM to emit
-`prediction_id` + `target_date` verbatim (`:1537`). The live ledger held 2024/2025-dated,
-duplicate, past-target predictions — **88 pending, 0 ever graded** — an ADR-106 ("only code
-ships") violation at the exact point the platform's central claim depends on. The writer
-(`ai-expert-analyzer`, cron 6am PT daily) was actively minting fresh corrupt records.
-
-**The fix — `intelligence_common.stamp_thread_predictions()`:**
-- Strips `prediction_id`/`target_date` from the LLM JSON schema + an explicit prompt rule. Model
-  writes claim text / confidence / optional metric / optional natural timeframe only.
-- Code stamps `prediction_id = pred_{today}_{semantic-slug}` (same slug regex as the canonical
-  `coach_state_updater.py` COACH# path) + a **strictly-future** `target_date = today + window`
-  (timeframe→days, default 14) → no metric-bearing record is ungradeable-by-construction.
-- **Carry-forward dedup:** an open prior claim with the same `semantic_key` is updated in place
-  (original id + fixed deadline preserved, `reaffirmed_on` stamped) instead of minting a fresh
-  `pred_2025…` duplicate daily — the behavior behind the 88 inflation.
-- Dropped the dated "I'll have more to say around {target_date}" promise from ORIENTATION_VOICE
-  (`:187`) — an untracked date-claim; its code-derived plumbing removed.
-- Tests: `tests/test_prediction_metadata_stamp_725.py` (9 cases). Full related sweep (85) green.
-
-**THE VERIFICATION (the #412 "drive the real flow" lesson, applied):** unit tests + a healthy
-deploy were NOT taken as proof. Invoked `ai-expert-analyzer` live on v116 with
-`{"expert":"training"}` → the fresh `coach_thread#training#2026-07-06` record came out
-**`pred_20260706_matthew_s_system_will_fracture_when_exte`, target_date `2026-07-20`,
-`semantic_key` set** — vs the pre-fix garbage still visible in older entries
-(`pred_20240621_nervous_system_fracture`, `pred_20250000_*`, null/past target dates,
-`semantic_key=None`). The `{"expert":X}` payload runs one expert (~1 Bedrock call, cents).
-
-### Layer-drift reconcile (the actual main-CI red — NOT #724)
-`Plan deployments → Verify layer version consistency` was failing: **v115 was published
-2026-07-06 (PR #711/#417) but never attached — all 15 consumers stranded on v114.** Shipping
-#725 (a layer module) needed a fresh layer anyway → `build_layer.sh` → `cdk deploy
-LifePlatformCore` (publish v116) → `cdk deploy LifePlatformCompute LifePlatformEmail` (attach).
-**16/16 consumers now on v116.** Added `ai-expert-analyzer` (a REAL layer consumer that was
-**missing** from `ci/lambda_map.json` — hence not tracked by the drift check) → now 16 in the map.
-
-### #724 closed
-Its ruff import-sort red was already fixed by #759. Closed with a note pointing at the real
-(drift) cause so the CI-health thread isn't misled.
-
-### Main CI is GREEN
-Run `79b3b4aa`: Lint ✓ · Unit ✓ · Deploy-critical ✓ · **Plan (layer check) ✓**. Deploy is
-skipped pending Matthew's prod approval (by design) — but the targeted layer+consumer deploy
-already went out directly via CLI, so #725 is LIVE now.
-
-## Side investigation (Matthew's opening question) — home constellation "no lines"
-The `/` hero constellation showed circles, no edges. **Verdict: design is right, code is healthy,
-it was transient.** The #590 design DOES specify co-movement edges (ember solid = rise/fall
-together, dashed = trade-off, width=|r|, opacity=significance). `/api/pillar_coupling` returns
-**15 real edges right now** (`honest_null:false`, n=54–60). `story.js` `drawConstellation`
-renders them correctly (NODES keys match API pillar keys). The screenshot's all-dashed circles =
-`.node.quiet` (uncoupled) style → drawConstellation got zero edges at that moment (transient
-fetch hiccup / pre-threshold data). A reload shows the 15 lines. **Latent item (not filed):** a
-transient `/api/pillar_coupling` fetch-fail renders identically to honest "no couplings yet" — a
-small ADR-104 honesty gap worth a guard (distinguish fetch-fail from genuine empty).
+## The batched ask (Matthew — one numbered list)
+1. **#732 finish line:** A (185 held 90d — drafted/recommended) / B (target+date) / C (two-stage)? And confirm **"sixteen"** or take the count-free phrasing.
+2. **#728 first experiment:** A sleep-window (recommended) / B zone-2→recovery / C protein (not recommended first)? One `create_experiment` call registers it live post-deploy.
+3. **#745 channel:** A / A+C (recommended) / other — and confirm the bad-week posture in ADR-124 (it flips Proposed→Accepted).
+4. **Merges + deploys** (all held): merge order #765 → #763 (+#764 after decision 1; #762/#766 anytime). Deploy: layer v117 rebuild→publish→attach (CONVENTIONS §1; `rm -rf cdk.out` first), `cdk deploy LifePlatformWeb LifePlatformMcp`, MCP zip (stage `lambdas/reading/`!), `deploy_site_api.sh`, `sync_site_to_s3.sh`.
 
 ## State at close
-- `main` == origin (`79b3b4aa`); layer **v116**; 16/16 consumers current; main CI green.
-- Untracked `docs/reviews/R21_BACKLOG.md` present (someone else's review record — left alone).
-- Worktrees: `main` + `docs/uplevel-handover` (unchanged).
-- Uncommitted `.claude/settings.local.json` (session tool-permission churn — not committed).
-
-## Next (Session A remainder → Session B)
-- **#726 — void the legacy prediction partition** (epic #715; depends on #725, now met). Sharper
-  than the issue assumed: there are TWO prediction stores, and the newer `COACH#/PREDICTION#`
-  one (written by `coach_state_updater.py:1137`, read by evaluator/site/track-record) is
-  **already code-stamped correctly**. So #726 = tombstone the legacy `coach_thread#` corrupt
-  predictions (cycle-stamp per ADR-077, don't delete), repoint MCP `get_predictions` → `COACH#`,
-  assert MCP + `site_api_coach.py` read one store. **This mutates prod prediction data — confirm
-  before writing tombstones.** Note the odd legacy key: pk=`USER#matthew`, source in the SK.
-- Then **Session B = epic #716** proof-visible-to-the-skim: **#730** static-render the proof
-  surfaces (scorecard/chronicle/key numbers into served HTML), **#733** permalink unification
-  (one URL scheme, posts in sitemap, RSS→permalinks, subscribe CTA). Both `model:opus`, Now.
-- Budget pair (Next): **#738** hash-and-reuse unchanged generation briefs (biggest recurring
-  saving), **#737** re-order budget tiers (dev AI pauses before reader-facing).
-- Hygiene surfaced: audit `ci/lambda_map.json` for OTHER missing layer consumers (a #342 item).
-
-Refs: [[r21-prediction-integrity]] (memory), `docs/reviews/R21_BACKLOG.md` (review record),
-`docs/CONVENTIONS.md` §1 (layer sequence).
+- `main` == origin (untouched); branches `feat/745…/731…/732…/728…/740…` pushed; PRs #762–#766 open, checks green (render+accuracy gate passed on the site PRs; full pipeline runs post-merge).
+- Pre-existing `stash@{0} "On main: session-local"` (settings churn + feed/rss regen) — not this session's, left alone. Untracked `docs/reviews/R21_BACKLOG.md` still present, left alone.
+- No build dispatch distilled (#380 rule: merged work only — nothing merged).
+- Next session: execute whatever subset of the ask Matthew approves; then #726 (void legacy prediction partition — mutates prod data, confirm first) and Session B epic #716 (#730 static proof render / #733 permalinks) remain the R21 spine.
