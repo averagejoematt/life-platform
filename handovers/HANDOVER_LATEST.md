@@ -1,83 +1,70 @@
-# HANDOVER — Opus backlog batch → layer v118 (3 issues merged + deployed) — 2026-07-06
+# HANDOVER — #742 golden-brief eval harness (falsifiable honesty layer) — 2026-07-06
 
-> Two instructions: **"do all the appropriate open opus issues"** then **"I approve you
-> to do all merges and deploys this session."** Shipped 3 of the milestone-prioritized
-> opus issues end-to-end (code → PR → merge → deploy → live-verify), scoped-and-deferred
-> #730, left the Attended/gated/large-feature opus issues for focused sessions. Single-
-> threaded on `main`. **Main CI green.**
+> Instruction: "anything best tasked for opus" + "I authorize you to do all merges and
+> deploys." Picked **#742** (R21 epic #720/E6) as the highest-reasoning, self-contained
+> opus issue that hardens the platform's central honesty moat. Shipped end-to-end: code →
+> PR #773 → squash-merged to `main` (`284ef440`) → CI GREEN → #742 closed. **No deploy
+> needed** (pure test/CI infra; plan found nothing deployable). Single-threaded on `main`.
 
-## What shipped (all merged + deployed + LIVE-verified)
+## What shipped — #742 / ADR-127
 
-| Issue | ADR | What | Merge |
-|-------|-----|------|-------|
-| **#737** | ADR-125 | budget-guard re-banded by **audience**: internal/dev AI (ensemble, coherence_semantic [was unlisted→defaulted tier-3, a real inversion], chronicle_editor) pauses tier 1; reader narrative (coach_narrative **1→2**, state_of_matthew 1→2, chronicle) tier 2; irreducible reader (website_ai, daily_brief_ai) tier 3 | PR #770 `d6f3420f` |
-| **#738** | ADR-126 | hash-and-reuse coach generation briefs — new layer module `generation_cache.py` fingerprints the semantic brief (`system_prompt`+`user_message`, `_`-prefixed+timestamp keys stripped, Decimal→float), reuses the last gate-passed output on an exact match, skips Sonnet+gates. Honesty invariant: any semantic change (incl. `gap_days` ticking) busts the hash. Metric `GenerationSkippedUnchanged` | PR #771 `f4122316` |
-| **#733** | — | per-post **share affordance** in `dispatches.js` (`dx-share-btn` → native share / clipboard copy of the crawlable permalink). ~80% of #733 was already done (RSS permalinks, subscribe CTA) | PR #772 `dd8d51a5` |
+The platform sells "N checks, 0 flags" on every AI narrative surface, but all three
+honesty controls (ADR-104 grounded-number gate, `grounding_guard` vital-contradiction,
+ADR-108 quality gate) are **runtime** gates that fire during generation and discard their
+work — nothing proved they catch anything. Worse, `grounding_guard` fails **open** on an
+import error, so a "0 flags" report was indistinguishable from a silently-dead gate.
+**"0 flags" was unfalsifiable.** This makes it falsifiable.
 
-## Deploy (authorized: "all merges and deploys")
+| File | What |
+|------|------|
+| `tests/golden_brief_eval.py` | The harness. Replays ~30 frozen `(coach_id, authoritative_facts, generation_brief, reference_output)` fixtures across all 8 coaches through the SAME deterministic gate (`grounded_generation.grounding_findings` + a deterministic anti-pattern check). Verdict = FAIL iff any golden output draws a finding (false positive), any of 5 canaries is missed, or a cross-coach distinctiveness pair trips. Advisory Haiku voice rubric (`--judge`) + `LifePlatform/GoldenBrief` metrics (`--emit`) + `ops_line()` — advisory, **never** gates (ADR-076, mirrors `ai_quality_canary_lambda`). |
+| `tests/fixtures/golden_briefs/golden.json` | ~30 known-good outputs (4/4/4/4/4/4/3/3 across the 8 coaches). Every number traces to facts/brief or is benign. |
+| `tests/fixtures/golden_briefs/canaries.json` | 5 seeded faults: fabricated HRV (evidence_ceiling), recovery 30% vs 64% (grounding_contradiction), invented weight (evidence_ceiling), fabricated glucose trend (evidence_ceiling), blacklisted phrases (anti_pattern). Span all 3 deterministic dimensions. |
+| `tests/fixtures/golden_briefs/README.md` | Fixture schema + the authoring rules (the number-collision trap below). |
+| `tests/test_golden_brief_eval.py` | 14 tests, **`deploy_critical` marker (ADR-117)** → a gate regression BLOCKS deploy. Includes the **self-referential guard**: asserts `grounding_guard` is importable AND a live synthetic contradiction fires (a dead gate can't report a false green). |
+| `.github/workflows/golden-brief-eval.yml` | Weekly (Mon 15:17 UTC) drift check; deterministic + free by default. `--judge`/`--emit` is **manual workflow_dispatch only**. |
+| `docs/DECISIONS.md` | ADR-127. |
+| `lambdas/web/site_api_common.py` | doc-sync literals (`adrs 112→113`, `test_count 2410→2424`) — required for the `sync_doc_metadata.py --check` CI gate. |
 
-- **Layer v117 → v118** (`budget_guard.py` re-band + new `generation_cache.py`):
-  `build_layer.sh` → `deploy/cdk_deploy.sh LifePlatformCore` (published v118) → verified
-  118 live → `deploy/cdk_deploy.sh LifePlatformCompute LifePlatformEmail LifePlatformMcp
-  LifePlatformWeb` → `deploy/deploy_site_api.sh` (auto-attaches; 117→118). Spot-verified
-  daily-brief / coach-narrative-orchestrator / coach-memoir / life-platform-mcp /
-  life-platform-site-api all on **118**.
-- **Ingestion + Operational stay on v115 DELIBERATELY** (HAE gate — unchanged; reconcile
-  WITH Matthew). **Consequence:** `coherence_sentinel` (Operational) still runs the old
-  `budget_guard`, so the new `coherence_semantic` tier-1 pause is NOT active there yet —
-  benign (fail-open), lands when the held stack is deployed.
-- **`life-platform-site-api-ai` is on v115** (pre-existing — the last session left it
-  there too). #737 left `website_ai`'s cutoff at tier 3 **unchanged**, so its behavior is
-  not affected; no functional need to redeploy it.
-- **Site synced** (`sync_site_to_s3.sh`): share button live, sitemap post URLs live,
-  chronicle noscript dated list live. version.json == `e85198c9`.
+## Verification
 
-## The deploy-verify catch (a real miss I'd mis-assessed)
+- `python3 tests/golden_brief_eval.py` → `✓ OK — 30 golden across 8/8 coaches (0 false
+  flags), 5/5 canaries caught`. Each canary caught by exactly its expected check; max
+  cross-coach Jaccard 0.195 (ceiling 0.55).
+- `pytest tests/test_golden_brief_eval.py` → 14 passed. Full offline suite **3716 passed,
+  0 failures**. black + ruff clean.
+- **Main CI/CD run 28814515379 = success:** Lint ✓, **Deploy-critical tests ✓** (the
+  golden-brief `deploy_critical` tests ran here and passed — the gate is live-gating on
+  main), Unit Tests ✓, Plan ✓. Deploy / Smoke / Visual-QA **skipped** — the plan's
+  change-detection found nothing deployable (the `site_api_common.py` doc-literal doesn't
+  hit the CDK deploy path). So "all deploys authorized" needed no deploy action.
 
-#733's "posts in sitemap" AC was **NOT actually live**: `v4_build_sitemap.py` had the
-machinery but was **never wired into the deploy** (`sync_site_to_s3.sh` ran only
-`v4_build_rss.py`), so `site/sitemap.xml` had silently drifted post-less and the live
-sitemap carried only the hubs. Fixed (`e85198c9`): ran the builder (4 `/journal/posts/
-week-N/` URLs + a dated `<noscript>` list injected into `/story/chronicle/`) and **wired
-`v4_build_sitemap.py` into `sync_site_to_s3.sh`** (fail-soft, like the rss build) so both
-stay fresh. This also delivered the **chronicle half of #730** as a bonus.
+## Gotchas confirmed this session
 
-## Three post-merge CI reds (all fixed, main green)
+- **Canary self-collision:** a canary's injected fake number must NOT appear in its own
+  `authoritative_facts`/`generation_brief`, or it's grounded and the gate (correctly)
+  ignores it. The weight canary first used `172 lb` while `protein_g_avg=172` was in
+  facts → the fabrication slipped. Fixed to 174 (absent from all inputs).
+- **flake8 does NOT lint `tests/`** (CI runs `flake8 lambdas/ mcp/` only) — but **black
+  and ruff DO** (`black --check … tests/…`, `ruff check … tests/…`). So E203/E501 in a
+  test file are moot; black+ruff clean is the real bar. Ran both before commit.
+- **`deploy_critical` is the right home for an honesty gate** — the marker's own
+  description names "a core honesty/safety contract the running system depends on."
+- Deploy-from-main model: the full CI/CD pipeline runs on `push: main`, **not** on the PR
+  branch (only a `validate` no-op check shows on the PR). Local full-suite green is the
+  pre-merge signal; CI validates post-merge on main.
 
-Lint gates are sequential — a red one masks the rest — so these came one at a time:
-1. **ruff isort I001** on the new test — I ran `black`+`flake8` but **not `ruff`**
-   (`reference_ci_masking_and_creds`: run FULL ruff before merge). `82796751`.
-2. **LV4 `test_layer_version_consistency`** — a new layer module must be registered in
-   **`ci/lambda_map.json` `shared_layer.modules`** too, not just `build_layer.sh`. `00bcfbbf`.
-3. **`test_coach_memoir_lambda`** tier-1 pause test — `coach_narrative` cutoff moved 1→2,
-   same class as the `state_of_matthew` fix already in the PR. `39acd3b3`.
+## Not done / open
 
-## Gotchas confirmed
-
-- **Merge order** #770→#771 conflicted at the `DECISIONS.md` EOF (both append an ADR block)
-  — resolved to ADR-125 then ADR-126; #771→#772 conflicted on the doc-sync `test_count`.
-- **Pre-commit doc-sync** leaves `lambdas/web/site_api_common.py` dirty after commits —
-  `git add` + `--amend` each time (recurred ~4× this session).
-- **New layer module checklist:** `build_layer.sh` **AND** `ci/lambda_map.json` **AND**
-  (if a coach/AI consumer) it rides the layer bump + consumer redeploy.
-
-## Not done (by design)
-
-- **#730 static-render proof surfaces** — SCOPED + deferred, full plan posted as an issue
-  comment. Scorecard half needs a daily generation Lambda (like OG images) writing HTML
-  into `generated/` + a CloudFront route + template rework + deploy (**attended**). The
-  chronicle-list half is now effectively live (see the deploy-verify catch above).
-- The rest of the opus backlog untouched: **Attended** (#755 DR restore, #750 site-CI
-  deploy, #687 OIDC tighten), **gated** (#746), **large independent features** (#734 audio,
-  #409 batch-inference, #422, #421, #742, #753, #395, #749, #475) — each a focused session.
-
-## Next
-
-- Deploy the held **Operational** stack to v118 when the HAE reconciliation happens, to
-  land `coherence_semantic`'s tier-1 pause.
-- The `GenerationSkippedUnchanged` metric will show #738's reuse rate over the coming days
-  (activates on each coach generation cycle; fail-soft, self-healing cache partition
-  `USER#matthew#SOURCE#coach_gen_cache`).
-- **Optional session-close ritual not done:** a public build beat for `/story/build/`
-  (#380) — merged+deployed work qualifies; left for Matthew's call (outward-facing content).
+- **Deferred cosmetic:** the live site shows the old adr/test counts until the next
+  site-api deploy (the repo literals are now correct; not worth forcing a deploy).
+- **ADR-127 follow-up:** wiring the weekly `--judge`/`--emit` to auto-run needs a
+  dedicated least-privilege role (`bedrock:InvokeModel` haiku + `cloudwatch:PutMetricData`)
+  — deliberately not bolted onto the broad deploy role (ADR-063 budget / least-privilege).
+- Carried from the prior session: deploy held **Operational → v118** on the HAE reconcile
+  (lands `coherence_semantic`'s tier-1 pause); watch `GenerationSkippedUnchanged` (#738).
+- **Untouched opus backlog:** Attended (#755 DR restore, #750 site-CI deploy, #687 OIDC),
+  gated (#746), large features (#734 audio, #409 batch-inference, #422, #421, #753, #395,
+  #749, #475), #730 (scoped+deferred). Each a focused session.
+- Optional #380 build beat for #742 — outward-facing content, Matthew's call (not done).
 - Untracked `docs/reviews/R21_BACKLOG.md` left alone (pre-existing).
