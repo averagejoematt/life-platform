@@ -1,72 +1,77 @@
-# HANDOVER — the fable batch + authorized carry-overs (#726 + the #725 beat) — 2026-07-06
+# HANDOVER — Matthew's three picks + the R21 merge train — 2026-07-06
 
-> TWO halves. **First half** (fable batch): "all model:fable issues, efficiently without
-> sacrificing quality" — no deploy/merge authorization, so 5 PRs opened and held (below).
-> **Second half**: Matthew said "take care of that" for the two carry-overs — **#726 shipped,
-> merged, deployed, prod-migrated, LIVE-verified** and the **#725 build beat is published**.
-> Single-threaded on `main`; branches per story.
+> One instruction: **"yes do it all."** All three held decisions were made in-session,
+> all five fable-batch PRs merged, layer v117 published + attached fleet-wide, the first
+> pre-registered experiment registered LIVE through the real MCP endpoint, and the build
+> beat published. Single-threaded on `main`. Main CI **green** (after one stale-race re-run).
 
-## SECOND HALF — shipped under explicit authorization
+## The three decisions (all Matthew's, recorded on the issues)
 
-### #726 — one prediction store (PR #767 → main `7474cf90`, deployed + migrated + live-verified)
-- `get_predictions` repointed: legacy `SOURCE#coach_thread#` embedded arrays → canonical
-  `COACH#{coach}_coach/PREDICTION#` (the store the evaluator grades and `/api/predictions`
-  serves); track-record-style id normalization; registry docstring corrected; status enum
-  +inconclusive/expired. Tests `tests/test_predictions_one_store_726.py` (7) incl. AST-level
-  one-store assertions on BOTH readers.
-- **Prod migration executed:** `deploy/void_legacy_predictions_726.py --apply` → **712 corrupt
-  embedded predictions voided across 345 thread records** (705 pending; hallucinated
-  `pred_2024/2025` IDs, past/null targets — the FULL corruption; R21's "88" was just the old
-  tool's visible slice). ADR-077 tombstone: `predictions_voided_726` + voided_at/by/`cycle=4`;
-  clean #725-stamped records untouched (spot-checked `training#2026-07-06`); idempotent
-  (re-run: 0 new / 345 already).
-- **Live verification (the real flow):** drove the deployed MCP FunctionURL with the
-  `lp_`-prefixed HMAC bearer (`mcp/handler.py:388` — the `lp_` prefix is the gotcha) →
-  `get_predictions` returned **357 canonical records (302 pending / 55 inconclusive — the
-  evaluator IS grading)**, all code-stamped 2026 IDs. Deploy: `cdk deploy LifePlatformMcp`
-  (diff was exactly code-hash + layer 115→116; the raw-zip path is NOT needed — the stack
-  bundles mcp/ + stages reading/).
+1. **Finish line (#732) = Option A** — *185 lbs held for 90 consecutive days, or the
+   experiment failed.* **"Sixteen attempts" confirmed by Matthew** (repo-unverifiable;
+   his word is the source). Live on `/` via PR #764.
+2. **First experiment (#728) = Option B** — Matthew overrode the A (sleep-window)
+   recommendation mid-train: **daily zone-2 floor (≥30 min) → recovery_score**,
+   min_effect +5, baseline 14d / washout 3d / 28 days, stopping rule = full 28 days,
+   abort only on ACWR > 1.3 × 3 consecutive days (recorded).
+3. **Fulfillment channel (#745) = A primary + C floor**, posture confirmed as proposed —
+   ADR-124 flipped **Accepted** (commit `d144881c` on the PR branch before merge).
+   B (passive proxies) rejected as primary. The C one-tap two-scalar story filed as
+   **#769** (epic #718, Next, model:sonnet).
 
-### #725 build beat — published (PR #768 → main `2f634e03`, site synced, verified live)
-"The AI no longer writes its own report card" on `/story/build/` — shipped/gotcha/honest-miss
-per the #380 checklist, content-policy scan PASS, `/version.json == 2f634e03`.
+## Merge train (order held: #765 → #763; #764 after the pick)
 
-### Layer-truth discovered while deploying (the "16/16 on v116" was wrong)
-The live sweep found **three tiers**: (1) `life-platform-mcp` + `life-platform-site-api` were
-still on **v115** (the two special-path consumers the drift check can't see) — **both fixed**
-(MCP via the #726 stack deploy; site-api via manual re-attach per the standing runbook memory);
-(2) `life-platform-freshness-checker` v115 — caught by the post-deploy I1/I2/I5 integration
-check (redded the run), **fixed + job re-run**; (3) **29 functions across the Ingestion +
-Operational stacks remain on v115** — functionally harmless (v116 only changed
-`intelligence_common`, which none of them import) and **deliberately NOT fixed**: the clean fix
-is a stack deploy, but `LifePlatformIngestion` carries the staged HAE change that is
-**explicitly gated on Matthew's call** (session-17 memory). → Next session: the
-`ci/lambda_map.json` consumer audit (#342-adjacent), then reconcile the 29 with Matthew.
+`8953a6a3` #765 prereg mechanism · `e4bde673` #763 /method/ trust doc · `81fe3065` #764
+protagonist fold · `d3b80cf4` #762 ADR-124 (Accepted content; squash title still says
+"Proposed" — the ADR text is the truth) · `97a3f614` #766 org-chart essay draft.
+Then: `7493f495` layer v117 bump · `060bbcf3` docs-sync test_count · `d7071748` + `6455ed62`
+rss/feed · `73893ab2` the build beat.
 
----
+## Deploy (authorized: "do it all")
 
-## FIRST HALF — the fable batch (5 PRs open, held on the batched ask)
+- **Layer v117** (`experiment_design.stopping_rule` + prereg artifact): build →
+  `cdk deploy LifePlatformCore` → verified 117 live → **LifePlatformMcp + LifePlatformWeb**
+  (MCP IAM prereg grant + CF `/experiments/prereg/*` behavior) → **LifePlatformCompute +
+  LifePlatformEmail** (the 16 tracked consumers). **16/16 + mcp on v117.**
+- **site-api**: `deploy/deploy_site_api.sh /api/experiments` — the script now
+  **auto-attaches the layer itself** ("was: 116 → 117"); the manual-re-attach memory is
+  softened (script handles it; watch for it on other paths).
+- **MCP code ships via `cdk deploy LifePlatformMcp`** — no manual zip (the stack bundles
+  mcp/ + stages reading/; confirmed again this session).
+- Site synced twice (fold/method/evidence_discovery, then the beat). `/version.json`
+  fresh on each sync.
+- **The 29 Ingestion/Operational functions stay on v115 DELIBERATELY** (unchanged —
+  still gated on Matthew for the HAE-staged Ingestion stack; reconcile WITH him).
 
-## What was built (5 open PRs, 0 merged)
+## The experiment is LIVE (the session's flagship proof)
 
-| Story | PR | State | What it is |
-|---|---|---|---|
-| #745 channel decision | **#762** | ready (Refs) | **ADR-124 (Proposed)** in DECISIONS.md — 3 capture channels graded friction/honesty/privacy; recommends A (StateOfMind→HAE, build≈0) + C floor (two-scalar evening ritual); B rejected as primary. **Bad-week publication posture proposed BEFORE data flows** (aggregate always publishes; labels never; dark = honest absence; no retro-deletion). |
-| #731 /method/ trust doc | **#763** | ready (**Fixes #731**) | The static trust contract — ten sections of `.prose` HTML rendered before the evidence.js explorer (new `.trust-doc` in tokens.css): number-gate (+ the published 11/112 baseline), blocking quality gate, code-stamped predictions, pre-registration w/ stopping rules, falsification conditions, no-cherry-picking, **the #725 incident disclosed in full**, N=1 limits, never-published list, the $75 ceiling. Playwright-verified JS-off (6.2k chars static), JS-on explorer intact, 390px overflow 0. **Merge with/after #765** — its pre-registration section describes #728's mechanism. |
-| #732 protagonist fold | **#764** | **HOLD** (Refs) | `.hero-who` + `.hero-finish` static in the hero: Matthew named, the sixteen-attempts arc, 315→185 stakes, and the provisional finish line ("185 lbs held 90 consecutive days — or this experiment failed", linking /method/survival/). **Two Matthew confirmations before merge:** finish-line option (A maintenance / B date / C two-stage) and the "sixteen" count (R21-sourced, NOT verifiable in repo — fallback phrasing ready). |
-| #728 pre-registration | **#765** | ready (Refs) | The mechanism: `stopping_rule` REQUIRED in `experiment_design.validate_design` (**layer module → v117 bump on deploy**); `create_experiment` freezes a public timestamped artifact to `generated/experiments/prereg/{id}.json` (fail-soft + honest warning); CF behavior `/experiments/prereg/*`→S3GeneratedOrigin (no clash with the exact-path `/experiments/` redirect); `mcp_server()` PutObject on that prefix only; `/api/experiments` passes `pre_registration_url`; card renders "frozen artifact ↗" + stopping rule. Tests: 4 new + stopping-rule cases; sweep 106 green; synth clean, **both changes verified in synthesized templates**. 3 candidate designs commented on the issue (A = fixed sleep window 23:00–07:00, `sleep_duration_hours` higher ≥0.5h, 14d baseline/2d washout/21d, full-run stopping rule — recommended; passive, survives quiet logging weeks). |
-| #740 org-chart essay | **#766** | ready (Refs) | `docs/content/ESSAY_ORG_CHART_OF_ONE.md` — full draft + talk outline + ranked venue shortlist (own site → HN → AI Engineer CFP → podcasts → LeadDev). Failures ARE the spine (#408 squash-stomp, #725 constitution violation, 47.8% green-tests-lied, lead-list rule). Receipt index appended; 2 `[CONFIRM]` flags (the "~50 stories/3d" self-report). NB: the "case-insensitive macOS" worktree framing was NOT verifiable in-repo; the essay uses the documented squash-inheritance mechanism. |
-| #748 fulfillment story | — | **blocked** | Commented gate status: needs the #745 decision, then ≥4 flowing weeks incl. ≥1 rough patch. Earliest start ≈ pick + 4–5 weeks. |
+`create_experiment` driven through the deployed MCP FunctionURL (lp_-HMAC bearer) →
+**`daily-zone-2-floor-30-min_2026-07-06`**, `pre_registered_at 2026-07-06T04:18:55`,
+start **2026-07-06** (registered before day 1 — real before-the-results proof).
+Frozen artifact live via CloudFront:
+`https://averagejoematt.com/experiments/prereg/daily-zone-2-floor-30-min_2026-07-06.json`
+`/api/experiments` carries the design + prereg URL; card renders "frozen artifact ↗".
 
-## The batched ask (Matthew — one numbered list)
-1. **#732 finish line:** A (185 held 90d — drafted/recommended) / B (target+date) / C (two-stage)? And confirm **"sixteen"** or take the count-free phrasing.
-2. **#728 first experiment:** A sleep-window (recommended) / B zone-2→recovery / C protein (not recommended first)? One `create_experiment` call registers it live post-deploy.
-3. **#745 channel:** A / A+C (recommended) / other — and confirm the bad-week posture in ADR-124 (it flips Proposed→Accepted).
-4. **Merges + deploys** (all held): merge order #765 → #763 (+#764 after decision 1; #762/#766 anytime). Deploy: layer v117 rebuild→publish→attach (CONVENTIONS §1; `rm -rf cdk.out` first), `cdk deploy LifePlatformWeb LifePlatformMcp`, MCP zip (stage `lambdas/reading/`!), `deploy_site_api.sh`, `sync_site_to_s3.sh`.
+## Gotchas this session
 
-## State at close
-- `main` == origin == **live** (`/version.json` = `2f634e03`); #726 + the beat merged; PRs #762–#766 still open, checks green, held on the ask above.
-- Layer: constants v116; **53 functions on v116** (incl. mcp, site-api, freshness-checker — all reconciled this session); **29 Ingestion/Operational functions on v115, deliberately left** (see second-half notes — LifePlatformIngestion deploy is gated on Matthew's staged-HAE call).
-- Legacy prediction partition: **voided (712/345, cycle-stamped)**; canonical store serving 357 records via MCP + site. #726 CLOSED by the merge; **E1 remainder = #727** (liveness heartbeat).
-- Pre-existing `stash@{0} "On main: session-local"` + untracked `docs/reviews/R21_BACKLOG.md` — left alone.
-- Next session: whatever subset of the ask Matthew approves (merge order #765→#763; #764 after the finish-line pick) · #727 · Session B epic #716 (#730 static proof render / #733 permalinks) · the `ci/lambda_map.json` consumer audit + the 29-straggler reconcile.
+- **CI layer-check raced the deploy:** the v117 constant push fired Plan at 04:11, the
+  Compute/Email attach landed ~04:15 → 16 stale ❌ on a correct in-flight deploy. Fix =
+  `gh run rerun --failed` → green. A gate that reds on correct in-flight work trains
+  people to ignore it (worth a story if it recurs).
+- **`cdk diff` prints to stderr** — `2>/dev/null` eats the whole diff; filter with `2>&1`.
+- **Pre-commit doc-sync mutates files it doesn't stage** (`site_api_common.py`
+  test_count) — check `git status` after every commit or the next deploy ships a dirty tree.
+
+## Issue state
+
+#728 #732 #745 CLOSED (decision records on each) · #731 auto-closed · **#740 OPEN** —
+draft merged, awaits **Matthew's edit pass** · **#769 NEW** (C one-tap path) ·
+#748 still hard-gated on ≥4 lived weeks (clock starts when fulfillment data flows).
+
+## Next
+
+- **#727** liveness heartbeat (E1 remainder) · Session B epic #716 (#730/#733) ·
+  budget pair #738/#737 · #740 edit pass (Matthew) · #769 one-tap path ·
+  reconcile the 29 v115 functions WITH Matthew (HAE gate).
+- Zone-2 experiment: day 1 is 2026-07-06 — the Whoop stream grades it passively;
+  nothing to operate.
