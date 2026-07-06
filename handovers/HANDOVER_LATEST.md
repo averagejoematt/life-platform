@@ -1,99 +1,90 @@
-# HANDOVER — #583 chart contract + #412 training-truth + main-CI health — 2026-07-06
+# HANDOVER — #725 code-stamp prediction metadata + layer-drift reconcile — 2026-07-06
 
-> Matthew authorized all edits/merges/deploys up front ("close out as much as we can
-> efficiently without sacrificing quality"). A **concurrent session was live the whole
-> time** (it shipped #415/#417); I isolated every change in a dedicated worktree off the
-> latest origin/main — clean 3-way merges, zero shared-tree stomping. Matthew closed the
-> other session near my wrap.
+> Matthew authorized **all deploys and merges** for this session ("do it" / "I authorize you
+> to do all deploys and merges"). Single-threaded on `main` (no concurrent session, no worktree
+> needed). Started from a question about the home constellation, pivoted into the R21 backlog's
+> #1 move, shipped it end-to-end, and greened main.
 
-## What shipped (all merged + deployed + verified)
+## What shipped (merged + deployed + REAL-DATA-verified)
 
-### 1. #583 — Chart interaction contract v2, batch 2 (cells + radials), 24/24
-PR #709, main `9f9f2f30`. **Static-site only** (no layer/CDK/site-api). Completes the
-`data-cpts` interaction contract — nothing on the site is dead to the touch.
-- **`motion.js`**: `makeReadout()` + `wireGrammar()` factor the ONE focus-dot/tooltip +
-  pointer/tap-linger/keyboard/Escape grammar. Batch-1's 1-D axis path is behavior-preserved.
-- **Strategy 1 — radial/scatter** (`data-cpts` + `data-cpts-hit="xy"`, 2-D Euclidean nearest):
-  `ring`, `pillarRing` (new `pillarRingCpts` geometry helper on the caller-owned `.ch-ringsvg`),
-  `radarChart` (per-vertex), `autonomicQuadrant` (per-dot, replacing the native `<title>`).
-  `--pillar-*` identity hues preserved.
-- **Strategy 2 — reflowing DOM cells** (`data-cells`, nearest cell-CENTRE in live screen
-  space, 2-D keyboard walk): `heatStrip`, `mealWindowRibbon`, `habitsEffortMap`; each cell `data-l`.
-- `tokens.css`: `.vr-c` got `pointer-events:none` so the ring's center label never shadows its
-  own readout.
-- **Verified**: a Playwright harness rendered all 8 renderers + 2 batch-1 regression guards
-  (lineChart x-axis, dumbbell y-axis) → pointer + keyboard both surface the tip, Escape
-  dismisses, 0 console errors, both themes. Then LIVE on prod `/data/{character,vitals,habits,
-  nutrition}/` (10 interactive elements, real data). Smoke 67/67. Deploy: `sync_site_to_s3.sh`.
+### #725 — code-stamp prediction metadata (epic #715, R21's single highest-leverage move)
+PR **#761** → main `6b4457de`; layer-bump chore → main `79b3b4aa`. Layer **v116**.
 
-### 2. #412 — Training-truth: pushed-vs-performed deviation loop
-PR #712 (core) + PR #714 (fix), main `4ab48797`. **No layer bump.** Wired the already-tested
-`adherence_calc.calculate_adherence` into Hevy ingestion.
-- `adherence_calc.derive_adherence(raw_workout)` → match → compute → honest status, embedded in
-  the workout DDB record BEFORE `write_normalized` (same idempotent put, self-heals on re-ingest),
-  surfaced via `mcp/tools_hevy._slim_workout` → `get_workout_detail`.
-- Match: exact-first via `hevy_routine_id` (id-map, immune to the UTC-date bug); Pacific-day
-  fallback (`routine_repo.list_by_date_range`, new `pacific_time.pacific_date_of`); multi-sibling
-  → template-id overlap; tie/zero → `ambiguous`; no plan → `ad_hoc`. ad_hoc/ambiguous omit all
-  pct fields (ADR-104, no fabricated number).
-- Movement→template resolution (`_ir_movement_to_template`, three tiers): **(0) `tmpl:<id>` keys
-  carry the id in the suffix** (routines program some exercises by raw template — ADR-069 index),
-  **(1) catalog hint**, **(2) resolved template cache** `config/hevy_template_cache.json` for the
-  3 ADR-069 title-resolved movements (no hint on purpose — do NOT add hints).
-- **IAM**: hevy backfill + webhook roles got `s3:GetObject` on `config/movement_catalog.json` +
-  `config/hevy_template_cache.json`. Deploy: `cdk deploy LifePlatformIngestion LifePlatformMcp`
-  (the #412 deploy also completed the concurrent session's pending ingestion layer 114→115 migration).
-- **THE LESSON — drive the real flow, not just tests.** Unit tests (16) were green + deploy
-  healthy, but re-ingesting the real 2026-06-25 workout showed **overall_pct=47.8% when he did
-  the WHOLE workout** — 4 `tmpl:<id>` movements were mis-counted missing. The tier-0 fix (#714)
-  restored it to **100.0** with the one un-planned stretch honestly listed as `extra`. Forced the
-  real-data check by rewinding the `USER#system / INGESTION_STATE#hevy` `since_iso` cursor to
-  before the workout, invoking `hevy-backfill` (idempotent upsert re-embeds adherence); the cursor
-  auto-advances to now on success (verified back to normal at close).
+**The defect (R21):** `intelligence_common.extract_thread_from_narrative` asked the LLM to emit
+`prediction_id` + `target_date` verbatim (`:1537`). The live ledger held 2024/2025-dated,
+duplicate, past-target predictions — **88 pending, 0 ever graded** — an ADR-106 ("only code
+ships") violation at the exact point the platform's central claim depends on. The writer
+(`ai-expert-analyzer`, cron 6am PT daily) was actively minting fresh corrupt records.
 
-### 3. Main-CI health — restored the gate to GREEN (first time since the pre-#408 era)
-Main-push CI had been red at the **Lint gate**, which masks the Test gates. Fixed in two small
-test/lint-only PRs (no deploy):
-- **PR #759** (`610f787b`): `ruff --fix` the I001 import-sort in `lambdas/web/site_api_lambda.py`
-  (concurrent session's code) + updated the stale `test_home_fold` assertion (my own #590
-  constellation-v2 caption rewrite changed "not a broken one" → "a young experiment starts low,
-  not broken").
-- **PR #760** (`c67c5602`): greening Lint UNMASKED a latent Test-lane failure — 4 portrait/card
-  tests (`test_portrait_raster`, `test_og_coach_cards`, `test_coach_episode_cover`,
-  `test_render_portraits_parity`) imported PIL-dependent modules at module scope without a guard,
-  so they failed at COLLECTION (CI test lanes install pytest+boto3 only — no Pillow, by design).
-  Added `pytest.importorskip("PIL")` before the PIL import in each (the established
-  `test_card_engine` convention). Verified: PIL-blocked → full suite collects 3714 tests, 0 errors.
-- **Confirmed GREEN**: main CI run on `c67c5602` — Lint + Deploy-critical + Unit Tests all success
-  (Deploy job waits for production approval, as designed).
+**The fix — `intelligence_common.stamp_thread_predictions()`:**
+- Strips `prediction_id`/`target_date` from the LLM JSON schema + an explicit prompt rule. Model
+  writes claim text / confidence / optional metric / optional natural timeframe only.
+- Code stamps `prediction_id = pred_{today}_{semantic-slug}` (same slug regex as the canonical
+  `coach_state_updater.py` COACH# path) + a **strictly-future** `target_date = today + window`
+  (timeframe→days, default 14) → no metric-bearing record is ungradeable-by-construction.
+- **Carry-forward dedup:** an open prior claim with the same `semantic_key` is updated in place
+  (original id + fixed deadline preserved, `reaffirmed_on` stamped) instead of minting a fresh
+  `pred_2025…` duplicate daily — the behavior behind the 88 inflation.
+- Dropped the dated "I'll have more to say around {target_date}" promise from ORIENTATION_VOICE
+  (`:187`) — an untracked date-claim; its code-derived plumbing removed.
+- Tests: `tests/test_prediction_metadata_stamp_725.py` (9 cases). Full related sweep (85) green.
 
-## Worktree discipline (the win this session)
-Every change was built in a throwaway worktree off the latest `origin/main`
-(`git worktree add … -b <branch> origin/main` → edit → PR → merge → `worktree remove`), because
-a concurrent session was actively merging into the shared tree and touching overlapping files
-(`role_policies.py`). Stash-pop across the base change was clean each time. **No #590/#408-style
-squash-stomp.** See [[feedback-concurrent-session-worktree]].
+**THE VERIFICATION (the #412 "drive the real flow" lesson, applied):** unit tests + a healthy
+deploy were NOT taken as proof. Invoked `ai-expert-analyzer` live on v116 with
+`{"expert":"training"}` → the fresh `coach_thread#training#2026-07-06` record came out
+**`pred_20260706_matthew_s_system_will_fracture_when_exte`, target_date `2026-07-20`,
+`semantic_key` set** — vs the pre-fix garbage still visible in older entries
+(`pred_20240621_nervous_system_fracture`, `pred_20250000_*`, null/past target dates,
+`semantic_key=None`). The `{"expert":X}` payload runs one expert (~1 Bedrock call, cents).
+
+### Layer-drift reconcile (the actual main-CI red — NOT #724)
+`Plan deployments → Verify layer version consistency` was failing: **v115 was published
+2026-07-06 (PR #711/#417) but never attached — all 15 consumers stranded on v114.** Shipping
+#725 (a layer module) needed a fresh layer anyway → `build_layer.sh` → `cdk deploy
+LifePlatformCore` (publish v116) → `cdk deploy LifePlatformCompute LifePlatformEmail` (attach).
+**16/16 consumers now on v116.** Added `ai-expert-analyzer` (a REAL layer consumer that was
+**missing** from `ci/lambda_map.json` — hence not tracked by the drift check) → now 16 in the map.
+
+### #724 closed
+Its ruff import-sort red was already fixed by #759. Closed with a note pointing at the real
+(drift) cause so the CI-health thread isn't misled.
+
+### Main CI is GREEN
+Run `79b3b4aa`: Lint ✓ · Unit ✓ · Deploy-critical ✓ · **Plan (layer check) ✓**. Deploy is
+skipped pending Matthew's prod approval (by design) — but the targeted layer+consumer deploy
+already went out directly via CLI, so #725 is LIVE now.
+
+## Side investigation (Matthew's opening question) — home constellation "no lines"
+The `/` hero constellation showed circles, no edges. **Verdict: design is right, code is healthy,
+it was transient.** The #590 design DOES specify co-movement edges (ember solid = rise/fall
+together, dashed = trade-off, width=|r|, opacity=significance). `/api/pillar_coupling` returns
+**15 real edges right now** (`honest_null:false`, n=54–60). `story.js` `drawConstellation`
+renders them correctly (NODES keys match API pillar keys). The screenshot's all-dashed circles =
+`.node.quiet` (uncoupled) style → drawConstellation got zero edges at that moment (transient
+fetch hiccup / pre-threshold data). A reload shows the 15 lines. **Latent item (not filed):** a
+transient `/api/pillar_coupling` fetch-fail renders identically to honest "no couplings yet" — a
+small ADR-104 honesty gap worth a guard (distinguish fetch-fail from genuine empty).
 
 ## State at close
-- `main` == origin (`c67c5602` after the PIL-guard merge). Worktrees pruned to 2 (main +
-  pre-existing `docs/uplevel-handover`); the two stale `.claude/worktrees/agent-*` copies remain
-  (they belong to background-agent runs; prune before a full-suite-on-main if they trip
-  `test_hevy_compiler_isolation`).
-- Layer v115 (bumped by the concurrent #417 session). #412 needed no layer bump.
-- Issues CLOSED: #583, #412 (+ its #714 fix). Main CI green.
+- `main` == origin (`79b3b4aa`); layer **v116**; 16/16 consumers current; main CI green.
+- Untracked `docs/reviews/R21_BACKLOG.md` present (someone else's review record — left alone).
+- Worktrees: `main` + `docs/uplevel-handover` (unchanged).
+- Uncommitted `.claude/settings.local.json` (session tool-permission churn — not committed).
 
-## Carried forward (from the #415/#417 close — still Matthew's calls)
-- **Re-stamp (#417) SHIPS DISABLED** — 2 decisions before enabling: (1) TIMING (rule 12:45 UTC vs
-  Whoop recovery refresh 17:30 UTC → would re-stamp on stale recovery); (2) BRANCH PUSH FORMAT
-  (base+menu-in-notes vs push the recommended branch's own exercises). Flip SSM
-  `/life-platform/hevy/restamp_enabled` + the rule `enabled` after deciding.
-- **Watch `ingest-reconciliation-whoop`** — #415's first live run caught a real dropped Whoop
-  workout (`7a62677b…`, 2026-07-05); trailing-refresh should heal it — confirm it did.
-- **GitHub Pages still enabled + public** (carried many sessions, unactioned).
+## Next (Session A remainder → Session B)
+- **#726 — void the legacy prediction partition** (epic #715; depends on #725, now met). Sharper
+  than the issue assumed: there are TWO prediction stores, and the newer `COACH#/PREDICTION#`
+  one (written by `coach_state_updater.py:1137`, read by evaluator/site/track-record) is
+  **already code-stamped correctly**. So #726 = tombstone the legacy `coach_thread#` corrupt
+  predictions (cycle-stamp per ADR-077, don't delete), repoint MCP `get_predictions` → `COACH#`,
+  assert MCP + `site_api_coach.py` read one store. **This mutates prod prediction data — confirm
+  before writing tombstones.** Note the odd legacy key: pk=`USER#matthew`, source in the SK.
+- Then **Session B = epic #716** proof-visible-to-the-skim: **#730** static-render the proof
+  surfaces (scorecard/chronicle/key numbers into served HTML), **#733** permalink unification
+  (one URL scheme, posts in sitemap, RSS→permalinks, subscribe CTA). Both `model:opus`, Now.
+- Budget pair (Next): **#738** hash-and-reuse unchanged generation briefs (biggest recurring
+  saving), **#737** re-order budget tiers (dev AI pauses before reader-facing).
+- Hygiene surfaced: audit `ci/lambda_map.json` for OTHER missing layer consumers (a #342 item).
 
-## Next session
-- **#409** batch-price content AI (LAYER bump, attended) · **#395** MCP prune (attended/destructive)
-  · **#687** OIDC trust-tighten (watched live CI, risky IAM).
-- Backlog data stories on epic #348: **#475** Hevy edit/delete lifecycle (adjacent to #412 — do
-  aware), #421 vitals depth, #422 habit causality. #552 State-of-Matthew brief (site-ux, cross-stack).
-- Optional: distill ONE build-in-public beat for #583/#412 per `docs/content/BUILD_DISPATCH_CHECKLIST.md`.
+Refs: [[r21-prediction-integrity]] (memory), `docs/reviews/R21_BACKLOG.md` (review record),
+`docs/CONVENTIONS.md` §1 (layer sequence).
