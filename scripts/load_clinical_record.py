@@ -15,6 +15,16 @@ USAGE
 INPUT SHAPE -> SORT KEYS  (pk `USER#matthew#SOURCE#clinical`)
     events[]               -> EVENT#<date>#<slug>   (the entry's own `sk` when it is well-formed)
     medications[]          -> MED#<slug>            (likewise)
+                              OPTIONAL temporal fields on a medication entry (#6407; every one may be
+                              left out, and nothing is ever inferred for an entry that leaves them out):
+                                "start_date" / "end_date"   YYYY-MM-DD, the EFFECTIVE dates
+                                "date_precision"            "exact" | "approximate" | "unknown"
+                                "dose_changes"              [{"effective_date", "dose", "date_precision"}]
+                                "provenance"                where the information came from
+                                "changes_hr_baseline"       true if it bears on heart-rate numbers
+                                "recorded_at"               when the platform learned it (set for you on the
+                                                            first load and kept on every later one)
+                                "end_recorded_at"           when the end date was learned, if later
     ecg_recordings[]       -> ECG#<YYYY-MM-DDTHH:MM:SS>#<device-slug>
     labs_<anything>{}      -> LABS#<collection_date>
     patient_history_<YYYY_MM_DD>{} -> HISTORY#<YYYY-MM-DD>
@@ -54,6 +64,9 @@ SOURCE = "clinical"
 PK = f"USER#{USER_ID}#SOURCE#{SOURCE}"
 RAW_PREFIX = f"raw/{USER_ID}/{SOURCE}"
 SCHEMA_VERSION = 1
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lambdas"))
+from health import medication_record  # noqa: E402 — the temporal fields of a medication entry (#6407)
 
 _EVENT_SK = re.compile(r"^EVENT#\d{4}-\d{2}-\d{2}#[a-z0-9_-]+$")
 _MED_SK = re.compile(r"^MED#[a-z0-9_-]+$")
@@ -114,14 +127,33 @@ def _appt_sk(a: dict) -> str:
     return f"APPT#{date}#{slugify(a.get('kind') or a.get('title') or 'appointment')}"
 
 
-def build_items(record: dict, now: Optional[str] = None) -> list:
-    """The DynamoDB items for one record file, in a stable order. Pure."""
+def _med_item(m: dict, existing: Optional[dict], now: str) -> dict:
+    """A medication item with its temporal fields checked and `recorded_at` fixed at first sight (#6407): the
+    effective dates are the entry's own and are never invented; `recorded_at` is when the platform learned of the
+    record and survives every reload, where `updated_at` moves with each one."""
+    sk = _med_sk(m)
+    problems = medication_record.validate(m)
+    if problems:
+        raise ValueError(f"{sk}: " + "; ".join(problems))
+    prior = (existing or {}).get(sk)
+    body = dict(m)
+    body["recorded_at"] = medication_record.recorded_at(m, prior, now)
+    if m.get("end_date") and not m.get("end_recorded_at"):
+        # the end date is new to the store on this load unless the stored row already had the same one
+        same = prior is not None and str(prior.get("end_date") or "") == str(m["end_date"])
+        body["end_recorded_at"] = str(prior.get("end_recorded_at") or prior.get("updated_at") or now) if same else now
+    return _stamp(sk, body, now)
+
+
+def build_items(record: dict, now: Optional[str] = None, existing: Optional[dict] = None) -> list:
+    """The DynamoDB items for one record file, in a stable order. Pure. `existing` maps a medication sort key to
+    its stored row (read by `main` before a write), so `recorded_at` is carried over instead of reset."""
     now = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     items = []
     for e in record.get("events") or []:
         items.append(_stamp(_event_sk(e), e, now))
     for m in record.get("medications") or []:
-        items.append(_stamp(_med_sk(m), m, now))
+        items.append(_med_item(m, existing, now))
     for r in record.get("ecg_recordings") or []:
         items.append(_stamp(_ecg_sk(r), r, now))
     for a in record.get("appointments") or []:
@@ -257,6 +289,21 @@ def apply(items: list, plan: list) -> int:
     return 0
 
 
+def stored_medications() -> dict:
+    """`{sort key: row}` for the stored MED# rows (one Query; read-only)."""
+    import boto3
+    from boto3.dynamodb.conditions import Key
+
+    table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE_NAME)
+    out, kwargs = {}, {"KeyConditionExpression": Key("pk").eq(PK) & Key("sk").begins_with("MED#")}
+    while True:
+        resp = table.query(**kwargs)
+        out.update({str(r["sk"]): r for r in resp.get("Items", [])})
+        if "LastEvaluatedKey" not in resp:
+            return out
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
 def main(argv: Optional[list] = None) -> int:
     ap = argparse.ArgumentParser(description="Load the owner clinical record (dry run unless --apply).")
     ap.add_argument("path", help="the clinical record JSON (kept outside the repo)")
@@ -265,7 +312,8 @@ def main(argv: Optional[list] = None) -> int:
     args = ap.parse_args(argv)
     with open(os.path.expanduser(args.path), encoding="utf-8") as fh:
         record = json.load(fh)
-    items = build_items(record)
+    # #6407: before a write, the stored medication rows are read so each keeps the instant it was first recorded
+    items = build_items(record, existing=stored_medications() if args.apply else None)
     plan = plan_uploads(record, items, os.path.expanduser(args.docs_dir))
     for line in describe(items, plan):
         print(line)
