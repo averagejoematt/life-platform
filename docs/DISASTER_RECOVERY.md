@@ -177,6 +177,7 @@ function only starts it. Code: `lambdas/operational/recovery_posture.py`.
 | Retention | Twelve monthly exports approved (owner, 2026-11-29). The rule is 400 days, which keeps at most 13: twelve complete months plus the one about to expire. `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`) |
 | Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.012 per export, ~$0.14/year**. Storage at 13 copies of at most the table size (gzip is smaller) = **~$0.035/month at steady state**. The recovery key is **$1.00/month**; each annual rotation keeps the old key material at $1/month more, to a ceiling of $3/month from the third year. About $1.05/month in the first year |
 | Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
+| One a month | A run that finds an export already started in the current Pacific month (completed, or under a day old) starts nothing and returns `skipped`. DynamoDB's own idempotency token lasts 8 hours, so this rule, read from the bucket, is what stops a hand run and the schedule both producing one. `{"export_type": "table_snapshot", "force": true}` overrides it after a failure |
 | Existing backups | Unchanged: PITR, deletion protection, bucket versioning, the `raw/` replica and the backup stack are not touched. The export REQUIRES PITR (alarm: `life-platform-canary-pitr-disabled`) |
 
 **Why a dedicated key** (owner: "The recovery export should ideally survive loss of the source table's encryption key while retaining appropriate encryption and access controls.")
@@ -197,8 +198,50 @@ TABLE_ARN=arn:aws:dynamodb:us-west-2:205930651321:table/life-platform
 aws dynamodb list-exports --table-arn "$TABLE_ARN" --region us-west-2
 aws dynamodb describe-export --export-arn <ExportArn> --region us-west-2 \
     --query 'ExportDescription.{status:ExportStatus,items:ItemCount,time:ExportTime,bytes:BilledSizeBytes,sse:S3SseAlgorithm,key:S3SseKmsKeyId,manifest:ExportManifest}'
-# Reconcile: ItemCount against the live count (the live figure is refreshed about every six hours)
+# Reasonableness check, not a reconciliation: ItemCount should be within a few hundred of the live count
+# (the table's count is approximate and refreshed about every six hours)
 aws dynamodb describe-table --table-name life-platform --region us-west-2 --query 'Table.ItemCount'
+```
+
+**Check that an export reads back** (cheap; run after the first export and whenever in doubt). Import it into a throwaway table with keys only, compare the import count with the export's, then compare a sample of old rows with the live table and delete the throwaway table. The import is step 3 below with `"TableName":"life-platform-restore-test"`, no GSIs and no `SSESpecification`; cost is $0.15 per GB of uncompressed source, a few cents at this size. The sample check prints counts and partition names only:
+
+```bash
+python3 - <<'PY'
+import boto3, datetime
+from collections import Counter
+R, L = "life-platform-restore-test", "life-platform"
+ddb = boto3.resource("dynamodb", region_name="us-west-2")
+cutoff = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+src = lambda pk: pk.split("#SOURCE#")[-1].split("#")[0] if "#SOURCE#" in pk else pk.split("#")[0]
+picked, per, kw = [], Counter(), {}
+for _ in range(40):  # at most 40 pages of 200 keys
+    page = ddb.Table(R).scan(Limit=200, **kw)
+    for it in page["Items"]:
+        sk = str(it["sk"])
+        if sk.startswith("DATE#") and sk[5:15] <= cutoff and per[src(it["pk"])] < 5 and len(picked) < 25:
+            per[src(it["pk"])] += 1
+            picked.append(it)
+    if len(picked) >= 25 or "LastEvaluatedKey" not in page:
+        break
+    kw = {"ExclusiveStartKey": page["LastEvaluatedKey"]}
+same = diff = missing = 0
+differing = Counter()
+for it in picked:
+    live = ddb.Table(L).get_item(Key={"pk": it["pk"], "sk": it["sk"]}, ConsistentRead=True).get("Item")
+    if live is None:
+        missing += 1
+    elif live == it:
+        same += 1
+    else:
+        diff += 1
+        differing[src(it["pk"])] += 1
+print(f"compared {len(picked)}, identical {same}, differing {diff}, missing {missing}")
+print("sampled partitions:", dict(per))
+print("differing partitions:", dict(differing))
+PY
+# EXPECT: compared 25, identical 25, differing 0, missing 0.
+# A few differing rows can be legitimate late edits; a missing row, or widespread differences, is a STOP.
+aws dynamodb delete-table --table-name life-platform-restore-test --region us-west-2
 ```
 
 **Restore (never into the live table — ImportTable only creates a NEW table). Not yet drilled.**
@@ -237,6 +280,8 @@ aws dynamodb import-table --region us-west-2 \
 aws dynamodb describe-import --import-arn <ImportArn> --region us-west-2 \
     --query 'ImportTableDescription.{status:ImportStatus,imported:ImportedItemCount,processed:ProcessedItemCount,errors:ErrorCount}'
 #    ImportStatus COMPLETED, ErrorCount 0, ImportedItemCount == the export's ItemCount.
+#    (Import against export is exact: both count the same files. Export against the LIVE table is only a
+#    reasonableness check.)
 #    Then read a few known items (Scenario 1, step 3) from life-platform-restored.
 
 # 5. Re-apply what an import does not carry: PITR, deletion protection, TTL on attribute `ttl`.

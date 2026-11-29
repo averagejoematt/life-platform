@@ -20,6 +20,7 @@ import ast
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -163,8 +164,17 @@ class _FakeS3:
         return {"Contents": [{"Key": k} for k in hits], "KeyCount": len(hits)}
 
 
-def _start(ddb, s3=None):
-    return rp.start_table_snapshot(ddb, s3 or _FakeS3(), table_arn=TABLE_ARN, bucket="example-bucket", kms_key_arn=KEY_ARN, month="2026-01")
+NOW = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)  # a fixed instant: nothing here reads the clock
+
+
+def _id(when: datetime, tag: str) -> str:
+    return f"0{int(when.timestamp() * 1000)}-{tag}"
+
+
+def _start(ddb, s3=None, month="2026-01", now=NOW, force=False):
+    return rp.start_table_snapshot(
+        ddb, s3 or _FakeS3(), table_arn=TABLE_ARN, bucket="example-bucket", kms_key_arn=KEY_ARN, month=month, now=now, force=force
+    )
 
 
 def test_export_call_is_full_kms_encrypted_importable_and_idempotent_per_month():
@@ -181,7 +191,7 @@ def test_export_call_is_full_kms_encrypted_importable_and_idempotent_per_month()
             "ClientToken": "life-platform-table-snapshot-2026-01",
         }
     ], "no ExportType/IncrementalExportSpecification: a FULL export, one token per month"
-    assert out["export_arn"] == NEW_ARN and out["previous_export"] is None
+    assert out["export_arn"] == NEW_ARN and out["previous_export"] is None and out["skipped"] is False
 
 
 def test_an_incomplete_previous_export_raises_after_the_new_one_is_started():
@@ -199,6 +209,48 @@ def test_an_incomplete_previous_export_raises_after_the_new_one_is_started():
     # An older failure followed by a completed export is quiet, and this run's own folder is never judged.
     recovered = _FakeS3([f"{ROOT_PREFIX}01600000000000-bad/data/a.json.gz", done + "manifest-summary.json", mine])
     assert _start(_FakeDdb(), recovered)["previous_export"] == {"export_id": "01700000000000-old", "completed": True}
+
+
+def test_one_export_a_month_however_the_runs_are_spaced():
+    """DynamoDB's ClientToken lasts 8 hours; the month rule is ours, read from the bucket."""
+    done = lambda i: [f"{ROOT_PREFIX}{i}/manifest-summary.json", f"{ROOT_PREFIX}{i}/data/a.json.gz"]  # noqa: E731
+    running = lambda i: [f"{ROOT_PREFIX}{i}/_started"]  # noqa: E731
+
+    # A completed export from 12 days ago, same Pacific month: the scheduled or a second manual run starts nothing.
+    jan8 = _id(datetime(2026, 1, 8, 11, 0, tzinfo=timezone.utc), "jan")
+    ddb = _FakeDdb()
+    out = _start(ddb, _FakeS3(done(jan8)))
+    assert out == {"skipped": True, "reason": "already exported for 2026-01", "export_id": jan8, "month": "2026-01"}
+    assert ddb.export_calls == []
+
+    # An export started an hour ago and still running also counts (two invocations minutes apart).
+    hour_ago = _id(NOW - timedelta(hours=1), "run")
+    ddb = _FakeDdb()
+    assert _start(ddb, _FakeS3(running(hour_ago)))["skipped"] is True and ddb.export_calls == []
+
+    # A hand-run export on 30 November does NOT block December's scheduled run two days later...
+    nov30 = _id(datetime(2025, 11, 30, 20, 0, tzinfo=timezone.utc), "nov")
+    dec1 = datetime(2025, 12, 1, 11, 0, tzinfo=timezone.utc)  # 03:00 Pacific
+    ddb = _FakeDdb()
+    assert _start(ddb, _FakeS3(done(nov30)), month="2025-12", now=dec1)["skipped"] is False and len(ddb.export_calls) == 1
+    # ...and the month is the PACIFIC month: 2026-02-01 05:00Z is still 31 January in Seattle.
+    late_jan = _id(datetime(2026, 2, 1, 5, 0, tzinfo=timezone.utc), "pt")
+    ddb = _FakeDdb()
+    assert _start(ddb, _FakeS3(done(late_jan)), month="2026-02", now=datetime(2026, 2, 1, 11, 0, tzinfo=timezone.utc))["skipped"] is False
+
+    # A FAILED export from earlier in the month (no manifest, older than the grace) does not block the re-run;
+    # the re-run starts, then complains about the failure.
+    failed = _id(NOW - timedelta(days=3), "bad")
+    ddb = _FakeDdb()
+    with pytest.raises(RuntimeError, match="TABLE-SNAPSHOT-PREVIOUS-INCOMPLETE"):
+        _start(ddb, _FakeS3([f"{ROOT_PREFIX}{failed}/data/a.json.gz"]))
+    assert len(ddb.export_calls) == 1
+
+    # `force` is the deliberate override, and an id in an unexpected shape never blocks an export.
+    ddb = _FakeDdb()
+    assert _start(ddb, _FakeS3(done(jan8)), force=True)["skipped"] is False and len(ddb.export_calls) == 1
+    ddb = _FakeDdb()
+    assert _start(ddb, _FakeS3(done("not-an-export-id")))["skipped"] is False
 
 
 def test_pitr_check_fails_closed():

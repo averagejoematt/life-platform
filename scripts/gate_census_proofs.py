@@ -4139,7 +4139,7 @@ GUARD_PROOFS["structural::test_v4_redirects_function.py"] = {
 
 STRUCTURAL_HAND_PROOFS["structural::test_journal_silence_public_surfaces_5131.py"] = {
     "gate_name": "test_journal_silence_public_surfaces_5131.py",
-    "command": "python3 -m pytest tests/test_journal_silence_public_surfaces_5131.py -q   # baseline 9 passed",
+    "command": "python3 -m pytest tests/test_journal_silence_public_surfaces_5131.py -q   # baseline 10 passed",
     "mutation": (
         "Three, each applied by a scratch script and restored before the next: (a) lambdas/web/site_api_lambda.py's "
         "`return guard_api_response(result, logger)` reverted to `return result`; (b) the public_body() wrap removed from "
@@ -4605,7 +4605,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_note_requests_5573.py"] = {
 # cache warmer — run only on the warmer, and a scheduled event must name one of the MCP stack's schedules.
 GUARD_PROOFS["guard::mcp/invoke_gate.py"] = {
     "gate_name": "mcp/invoke_gate.py",
-    "command": "python3 -m pytest tests/test_mcp_invoke_gate_5540.py -q -p no:cacheprovider   # baseline 9 passed",
+    "command": "python3 -m pytest tests/test_mcp_invoke_gate_5540.py -q -p no:cacheprovider   # baseline 10 passed",
     "mutation": (
         "Four plants, ONE AT A TIME (md5 a39ebf6acf761e31f4287dc88f0d3f68 before and after): M1 is_warmer returns True "
         "for any function; M2 the scheduled-event `resources` check disarmed (`if False and kind == SCHEDULED ...`); M3 "
@@ -4948,7 +4948,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_panel_owner_hold_6112.py"] = {
 # the incident command is refused before its first aws call.
 STRUCTURAL_HAND_PROOFS["structural::test_prod_write_guard_6116.py"] = {
     "gate_name": "test_prod_write_guard_6116.py",
-    "command": "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 9 passed",
+    "command": "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 10 passed",
     "mutation": (
         "Four plants in the real tracked tree, ONE AT A TIME, each restored from a byte copy: M1 the `source …/lib/"
         "prod_write_guard.sh` line removed from deploy/www_preview_sync.sh; M2 `return 1` as the first line of "
@@ -5528,9 +5528,9 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
 # sweep is the evidence that nothing in the repo relied on the gap).
 STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
     "gate_name": "test_backup_recoverability_6352.py",
-    "command": "python3 -m pytest tests/test_backup_recoverability_6352.py -q -p no:cacheprovider   # baseline 9 passed",
+    "command": "python3 -m pytest tests/test_backup_recoverability_6352.py -q -p no:cacheprovider   # baseline 10 passed",
     "mutation": (
-        "Nine mutations of REAL committed files, one at a time, each reverted from a scratch copy: M1 's3:DeleteObjectVersion' "
+        "Ten mutations of REAL committed files, one at a time, each reverted from a scratch copy: M1 's3:DeleteObjectVersion' "
         "removed from deploy/bucket_policy.json's ProtectDataFromDeployScripts Action list; M2 a new scripts/ module planted "
         "whose one function calls s3.delete_object(Bucket=..., Key='raw/x', VersionId='v'); M3 the ddb-export-expire-400d "
         "rule's Expiration changed from 400 to 4000 days in deploy/s3_lifecycle.json; M4 BRIEF_SENT_LOG_TERMS in "
@@ -5539,7 +5539,8 @@ STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
         "deploy/bucket_policy.json; M6 's3:PutObjectAcl' added back to the export role's S3 statement in "
         "cdk/stacks/role_policies_operational.py; M7 'kms:PutKeyPolicy' added to the recovery key's Deny in "
         "cdk/stacks/recovery_export_key.py (the lock-out shape); M8 that key's removal policy changed to DESTROY; M9 the "
-        "export's EXPORT_KMS_KEY_ARN pointed back at the table key in cdk/stacks/operational_stack.py."
+        "export's EXPORT_KMS_KEY_ARN pointed back at the table key in cdk/stacks/operational_stack.py; M10 the "
+        "one-export-a-month check in lambdas/operational/recovery_posture.py disabled (`if not force:` -> `if False:`)."
     ),
     "observed": (
         "2026-11-29, #6352 lane. BASELINE 9 passed (8 before the key test was added, for M1-M6). M1 1 failed (test_delete_deny_covers_versions_for_the_same_principals_"
@@ -5547,8 +5548,9 @@ STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
         "line). M3 1 failed (test_export_prefix_agrees_across_code_role_and_lifecycle_and_is_neither_public_nor_replicated). "
         "M4 1 failed (test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal). M5 1 failed (the M1 test). M6 1 "
         "failed (the M3 test). M7 and M8 1 failed each (test_recovery_key_is_retained_rotated_and_guarded_like_the_bucket). "
-        "M9 1 failed (test_schedule_row_handler_branch_and_canary_wiring). REVERTED 9 passed (the baseline is 9 since "
-        "the key test was added)."
+        "M9 1 failed (test_schedule_row_handler_branch_and_canary_wiring). M10 1 failed "
+        "(test_one_export_a_month_however_the_runs_are_spaced). REVERTED 10 passed (the baseline grew 8 -> 9 -> 10 as "
+        "the key test and the month test were added)."
     ),
     "scope": (
         "The committed bucket policy, lifecycle and replication JSON; the export call's arguments and the previous-export and "

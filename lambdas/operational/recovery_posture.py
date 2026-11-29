@@ -12,6 +12,8 @@
    The export itself runs inside DynamoDB after the call returns, so a failed export raises nothing here. The NEXT
    run therefore looks in the bucket for the newest earlier export's completion manifest and raises without one,
    which reaches the function's error alarm.
+   ONE EXPORT A MONTH: a run that finds an export already started in the current Pacific month (completed, or under
+   a day old) starts nothing and returns `skipped`. `{"force": true}` on the event overrides it.
 
 Retention is the bucket's lifecycle rule on the prefix (deploy/s3_lifecycle.json), not this module.
 Restore procedure, coverage and limits: docs/DISASTER_RECOVERY.md "Monthly table export".
@@ -19,6 +21,12 @@ Restore procedure, coverage and limits: docs/DISASTER_RECOVERY.md "Monthly table
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+PACIFIC = ZoneInfo("America/Los_Angeles")
+#: How long an export with no completion manifest is still treated as running. Exports of this table take minutes.
+IN_PROGRESS_GRACE = timedelta(hours=24)
 EXPORT_PREFIX = "backups/ddb-export"
 EXPORT_FORMAT = "DYNAMODB_JSON"  # the format ImportTable reads back
 EXPORT_EVENT_TYPE = "table_snapshot"
@@ -36,27 +44,69 @@ def pitr_enabled(ddb_client, table_name: str) -> tuple[bool, str]:
     return True, f"point-in-time recovery ENABLED on {table_name}"
 
 
+def _export_ids(s3_client, bucket: str) -> list[str]:
+    """Every export id under the prefix, oldest first. An export id leads with its start time in epoch
+    milliseconds (`01700000000000-1a2b3c4d`), so ids sort chronologically."""
+    root = f"{EXPORT_PREFIX}/AWSDynamoDB/"
+    listing = s3_client.list_objects_v2(Bucket=bucket, Prefix=root, Delimiter="/")
+    return sorted(i for i in (p["Prefix"][len(root) :].strip("/") for p in listing.get("CommonPrefixes") or []) if i)
+
+
+def _completed(s3_client, bucket: str, export_id: str) -> bool:
+    """DynamoDB writes `manifest-summary.json` only when an export completes."""
+    key = f"{EXPORT_PREFIX}/AWSDynamoDB/{export_id}/manifest-summary.json"
+    summary = s3_client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=1)
+    return bool(summary.get("KeyCount") or summary.get("Contents"))
+
+
+def _started_at(export_id: str) -> datetime | None:
+    """When an export started, read from its id; None when the id is not in the expected shape."""
+    head = export_id.split("-", 1)[0]
+    if not head.isdigit():
+        return None
+    try:
+        return datetime.fromtimestamp(int(head) / 1000, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def existing_export_for_month(s3_client, bucket: str, month: str, now: datetime) -> str | None:
+    """The id of an export that already covers Pacific month `month` (YYYY-MM), or None.
+
+    DynamoDB's own idempotency token lasts 8 hours, so it cannot stop a hand-run export being followed by the
+    scheduled one, nor two runs in a month. This can: an export that STARTED in `month` counts when it completed,
+    or when it is younger than IN_PROGRESS_GRACE and may still be running. A failed export older than that does
+    not count, so the month can be re-run. Read from the bucket, like the completion check: no extra permission."""
+    for export_id in reversed(_export_ids(s3_client, bucket)):
+        started = _started_at(export_id)
+        if started is None or started.astimezone(PACIFIC).strftime("%Y-%m") != month:
+            continue
+        if _completed(s3_client, bucket, export_id) or now - started < IN_PROGRESS_GRACE:
+            return export_id
+    return None
+
+
 def _newest_earlier_export(s3_client, bucket: str, started_arn: str) -> tuple[str, bool] | None:
     """(export id, completed?) for the newest export under the prefix other than the one just started, or None.
-
-    Read from the bucket, not from DynamoDB's export list: the question is whether the backup OBJECTS exist. An export
-    id leads with its start time in epoch milliseconds, so ids sort chronologically; DynamoDB writes
-    `manifest-summary.json` only when an export completes, so its absence a month later is a failed export."""
-    root = f"{EXPORT_PREFIX}/AWSDynamoDB/"
+    Read from the bucket, not from DynamoDB's export list: the question is whether the backup OBJECTS exist."""
     started_id = started_arn.rsplit("/", 1)[-1]
-    listing = s3_client.list_objects_v2(Bucket=bucket, Prefix=root, Delimiter="/")
-    ids = sorted(p["Prefix"][len(root) :].strip("/") for p in listing.get("CommonPrefixes") or [])
-    earlier = [i for i in ids if i and i != started_id]
+    earlier = [i for i in _export_ids(s3_client, bucket) if i != started_id]
     if not earlier:
         return None
-    newest = earlier[-1]
-    summary = s3_client.list_objects_v2(Bucket=bucket, Prefix=f"{root}{newest}/manifest-summary.json", MaxKeys=1)
-    return newest, bool(summary.get("KeyCount") or summary.get("Contents"))
+    return earlier[-1], _completed(s3_client, bucket, earlier[-1])
 
 
-def start_table_snapshot(ddb_client, s3_client, *, table_arn: str, bucket: str, kms_key_arn: str, month: str) -> dict:
-    """Start this month's full export, then check the newest earlier one. `month` (YYYY-MM) is the idempotency token:
-    a retried invocation inside DynamoDB's idempotency window returns the same export, not a second copy."""
+def start_table_snapshot(
+    ddb_client, s3_client, *, table_arn: str, bucket: str, kms_key_arn: str, month: str, now: datetime, force: bool = False
+) -> dict:
+    """Start this month's full export unless one already covers it, then check the newest earlier one.
+
+    `month` is the Pacific month (YYYY-MM). One export per month: a second call in the same month returns
+    `{"skipped": True}` without starting anything, unless `force` (a deliberate re-run after a failure)."""
+    if not force:
+        existing = existing_export_for_month(s3_client, bucket, month, now)
+        if existing:
+            return {"skipped": True, "reason": f"already exported for {month}", "export_id": existing, "month": month}
     resp = ddb_client.export_table_to_point_in_time(
         TableArn=table_arn,
         S3Bucket=bucket,
@@ -67,6 +117,7 @@ def start_table_snapshot(ddb_client, s3_client, *, table_arn: str, bucket: str, 
         ClientToken=f"life-platform-table-snapshot-{month}",
     )["ExportDescription"]
     started = {
+        "skipped": False,
         "export_arn": resp["ExportArn"],
         "export_status": resp.get("ExportStatus"),
         "s3_prefix": f"s3://{bucket}/{EXPORT_PREFIX}/",

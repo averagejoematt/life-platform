@@ -16,6 +16,7 @@ Event: {"export_type": "full"} or {} for full export
 Also supports:
   {"export_type": "source", "source": "whoop"} — single source export
   {"export_type": "table_snapshot"} — start the monthly whole-table export (operational/recovery_posture.py)
+      One a month: a second call in the same Pacific month is skipped unless {"force": true} is also sent.
 
 Output: s3://matthew-life-platform/exports/YYYY-MM-DD/ (dump) · backups/ddb-export/ (table snapshot)
 
@@ -28,6 +29,7 @@ Environment variables:
 import json
 import logging
 import os
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import boto3
@@ -168,8 +170,10 @@ def lambda_handler(event, context):
                 bucket=S3_BUCKET,
                 kms_key_arn=os.environ["EXPORT_KMS_KEY_ARN"],
                 month=str(export_date)[:7],
+                now=datetime.now(timezone.utc),
+                force=bool(event.get("force")),
             )
-            logger.info(f"Table snapshot started: {json.dumps(started)}")
+            logger.info(f"Table snapshot {'skipped' if started.get('skipped') else 'started'}: {json.dumps(started)}")
             return {"statusCode": 200, "body": json.dumps(started)}
 
         logger.info(f"Starting {export_type} export for {export_date}")
