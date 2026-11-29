@@ -96,6 +96,14 @@ def _newest_earlier_export(s3_client, bucket: str, started_arn: str) -> tuple[st
     return earlier[-1], _completed(s3_client, bucket, earlier[-1])
 
 
+def client_token(month: str, forced_at: datetime | None = None) -> str:
+    """The idempotency token: one per Pacific month, so identical calls collapse into one export. A forced run
+    (`forced_at`) gets a token of its own, to the second — otherwise a re-run inside the 8-hour window would be
+    handed back the failed export it is meant to replace."""
+    base = f"life-platform-table-snapshot-{month}"
+    return f"{base}-force-{forced_at.strftime('%Y%m%dT%H%M%SZ')}" if forced_at else base
+
+
 def start_table_snapshot(
     ddb_client, s3_client, *, table_arn: str, bucket: str, kms_key_arn: str, month: str, now: datetime, force: bool = False
 ) -> dict:
@@ -107,15 +115,26 @@ def start_table_snapshot(
         existing = existing_export_for_month(s3_client, bucket, month, now)
         if existing:
             return {"skipped": True, "reason": f"already exported for {month}", "export_id": existing, "month": month}
-    resp = ddb_client.export_table_to_point_in_time(
-        TableArn=table_arn,
-        S3Bucket=bucket,
-        S3Prefix=EXPORT_PREFIX,
-        S3SseAlgorithm="KMS",
-        S3SseKmsKeyId=kms_key_arn,
-        ExportFormat=EXPORT_FORMAT,
-        ClientToken=f"life-platform-table-snapshot-{month}",
-    )["ExportDescription"]
+    # Two invocations seconds apart (a hand run overlapping the schedule, a Scheduler or Lambda retry) can both pass
+    # the bucket check above before either export is visible there. DynamoDB's own idempotency closes that window:
+    # the token is the month and every other parameter is constant, so within its 8 hours the second caller is
+    # handed the FIRST caller's export. Should DynamoDB instead judge the two requests different, it answers
+    # ExportConflictException, which means the same thing here: this month's export has already been requested.
+    # A forced run is a deliberate second export, so it carries its own token.
+    try:
+        resp = ddb_client.export_table_to_point_in_time(
+            TableArn=table_arn,
+            S3Bucket=bucket,
+            S3Prefix=EXPORT_PREFIX,
+            S3SseAlgorithm="KMS",
+            S3SseKmsKeyId=kms_key_arn,
+            ExportFormat=EXPORT_FORMAT,
+            ClientToken=client_token(month, now if force else None),
+        )["ExportDescription"]
+    except Exception as e:  # noqa: BLE001 — only the one named code is handled; everything else re-raises
+        if (getattr(e, "response", None) or {}).get("Error", {}).get("Code") != "ExportConflictException":
+            raise
+        return {"skipped": True, "reason": f"export for {month} already requested (ExportConflictException)", "month": month}
     started = {
         "skipped": False,
         "export_arn": resp["ExportArn"],

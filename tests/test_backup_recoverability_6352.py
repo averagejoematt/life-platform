@@ -253,6 +253,47 @@ def test_one_export_a_month_however_the_runs_are_spaced():
     assert _start(ddb, _FakeS3(done("not-an-export-id")))["skipped"] is False
 
 
+def test_concurrent_invocations_collapse_into_one_export():
+    """The bucket check has a window: two invocations seconds apart both see no export. DynamoDB's idempotency
+    closes it only if the token is the same and nothing else in the request varies."""
+
+    def call(now):
+        ddb = _FakeDdb()
+        _start(ddb, _FakeS3(), now=now)
+        return ddb.export_calls[0]
+
+    first, second = call(NOW), call(NOW + timedelta(seconds=7))
+    assert first == second, "two calls in one month must be byte-identical requests, or the token is not idempotent"
+    assert first["ClientToken"] == rp.client_token("2026-01") == "life-platform-table-snapshot-2026-01"
+    assert "ExportTime" not in first, "a caller-supplied ExportTime would differ between the two calls"
+
+    # A forced run is a deliberate SECOND export: a token of its own, or it would be handed the failed one back.
+    ddb = _FakeDdb()
+    _start(ddb, _FakeS3(), force=True)
+    forced = ddb.export_calls[0]["ClientToken"]
+    assert forced == "life-platform-table-snapshot-2026-01-force-20260120T120000Z" and forced != first["ClientToken"]
+
+    # If DynamoDB judges the second request different, it says ExportConflictException: already requested, not an error.
+    class _Conflict(Exception):
+        response = {"Error": {"Code": "ExportConflictException"}}
+
+    class _Denied(Exception):
+        response = {"Error": {"Code": "AccessDeniedException"}}
+
+    class _Raising(_FakeDdb):
+        def __init__(self, exc):
+            super().__init__()
+            self.exc = exc
+
+        def export_table_to_point_in_time(self, **kwargs):
+            raise self.exc
+
+    out = _start(_Raising(_Conflict()))
+    assert out["skipped"] is True and "already requested" in out["reason"]
+    with pytest.raises(_Denied):  # every other failure stays loud
+        _start(_Raising(_Denied()))
+
+
 def test_pitr_check_fails_closed():
     assert rp.pitr_enabled(_FakeDdb(), "t")[0] is True
     assert rp.pitr_enabled(_FakeDdb(pitr="DISABLED"), "t")[0] is False
