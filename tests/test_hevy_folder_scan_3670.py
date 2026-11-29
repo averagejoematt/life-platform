@@ -238,8 +238,9 @@ def test_update_branch_never_puts_folder_id_on_the_wire_even_when_the_ir_holds_o
 
 
 def test_archive_renames_and_does_not_send_a_folder_move():
-    """The archive path resolves an Archive folder id and stores it locally, but the
-    PUT still carries no folder_id — the rename is the only thing that lands."""
+    """The archive path resolves an Archive folder id and REPORTS it, but the PUT carries
+    no folder_id — the rename is the only thing that lands (and #6387: the folder is never
+    stored as if the routine had moved; the rename starts from the title Hevy shows)."""
     ir = _committed_ir("r-archive", None)
     captured: dict = {}
 
@@ -254,6 +255,7 @@ def test_archive_renames_and_does_not_send_a_folder_move():
         patch.object(wc, "list_folders", side_effect=_pages(_folders("Push", "Archive", start_id=10))),
         patch.object(wc, "create_folder") as create_mock,
         patch.object(wc, "update_routine_with_guard", side_effect=fake_update),
+        patch.object(wc, "get_routine", return_value={"routine": [{"id": "r-archive", "title": "Foundation - Push - 3 - 7"}]}),
     ):
         result = t.tool_manage_hevy_routine({"action": "archive", "routine_id": "r-archive"})
 
@@ -262,3 +264,5 @@ def test_archive_renames_and_does_not_send_a_folder_move():
     create_mock.assert_not_called()
     assert "folder_id" not in captured["body"]["routine"]
     assert captured["body"]["routine"]["title"].startswith("[archived ")
+    assert captured["body"]["routine"]["title"].endswith("] Foundation - Push - 3 - 7")
+    assert ir.hevy_folder_id != 11, "#6387: the Archive folder is reported, never recorded — nothing moved"
