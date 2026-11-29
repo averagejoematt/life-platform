@@ -284,7 +284,7 @@ def test_a_failed_send_releases_the_claim_for_the_next_morning():
 
 
 # ── 5. the morning job: the ADR-170 owner-email path carries it, behind its switch ─────────────
-def test_the_alert_digest_runs_the_followup_only_when_switched_on(monkeypatch):
+def test_the_alert_digest_runs_the_followup_in_the_lambda_and_honours_the_kill_switch(monkeypatch):
     from unittest.mock import MagicMock, patch
 
     monkeypatch.setenv("DIGEST_QUEUE_URL", "https://sqs.fake/queue")
@@ -299,7 +299,15 @@ def test_the_alert_digest_runs_the_followup_only_when_switched_on(monkeypatch):
     calls = []
     monkeypatch.setattr(adl, "_run_form_followups", lambda dry_run: calls.append(dry_run) or {"sent": 1})
     monkeypatch.delenv(adl.FORM_FOLLOWUP_SWITCH, raising=False)
-    assert "form_followups" not in adl.lambda_handler({}, None) and not calls
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    assert "form_followups" not in adl.lambda_handler({}, None) and not calls  # off outside the Lambda runtime
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "life-platform-alert-digest")
+    adl.lambda_handler({}, None)
+    assert calls == [False]  # on by default in the deployed function
+    monkeypatch.setenv(adl.FORM_FOLLOWUP_SWITCH, "off")
+    adl.lambda_handler({}, None)
+    assert calls == [False]  # the kill switch
+    calls.clear()
     monkeypatch.setenv(adl.FORM_FOLLOWUP_SWITCH, "on")
     out = adl.lambda_handler({}, None)
     assert out["form_followups"] == {"sent": 1} and calls == [False]

@@ -302,9 +302,16 @@ def _format_owner_email(items, grouped, standing):
 
 
 # #5573 R3 (owner, 2026-11-29: "Email per note, next morning") — the ADR-170 amendment: this path also mails each Hevy
-# form note once, the morning after (`training.form_followup`). Off unless the CDK-set switch is "on", so the code is
-# inert until the role's request-row + allowlist grants are deployed with it.
+# form note once, the morning after (`training.form_followup`). ON in the deployed Lambda (the runtime sets
+# AWS_LAMBDA_FUNCTION_NAME) and OFF anywhere else unless the switch says "on" — so a test or a laptop import never
+# reaches DynamoDB. Setting FORM_FOLLOWUP_EMAIL=off on the function is the kill switch; no CDK env is needed to turn it
+# on, which keeps the stack delta IAM-only (the #2834 additive gate admits it).
 FORM_FOLLOWUP_SWITCH = "FORM_FOLLOWUP_EMAIL"
+
+
+def _form_followup_on() -> bool:
+    default = "on" if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else "off"
+    return os.environ.get(FORM_FOLLOWUP_SWITCH, default).lower() == "on"
 
 
 def _run_form_followups(dry_run: bool) -> dict:
@@ -317,7 +324,7 @@ def _run_form_followups(dry_run: bool) -> dict:
 
 def _form_followups(dry_run: bool) -> dict | None:
     """The form follow-ups, fail-soft: a failure here is logged and reported, and the alarm digest still runs."""
-    if os.environ.get(FORM_FOLLOWUP_SWITCH, "").lower() != "on":
+    if not _form_followup_on():
         return None
     try:
         out = _run_form_followups(dry_run)
@@ -330,11 +337,15 @@ def _form_followups(dry_run: bool) -> dict | None:
 
 def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
     dry_run = is_dry_run(event)
-    form = _form_followups(dry_run)
-    out = _digest(event, dry_run)
-    if form is not None:
-        out["form_followups"] = form
-    return out
+    try:
+        form = _form_followups(dry_run)  # fail-soft on its own: the alarm digest below always runs
+        out = _digest(event, dry_run)
+        if form is not None:
+            out["form_followups"] = form
+        return out
+    except Exception as e:
+        logger.error("alert_digest_failed: %s", e)
+        raise
 
 
 def _digest(event: dict, dry_run: bool) -> dict:
