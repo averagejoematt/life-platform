@@ -43,7 +43,7 @@ from __future__ import annotations
 from typing import Any
 
 ISSUE = "#6372/#6373"
-RULING = "owner ruling R2, 2026-11-29 (#6014): the load is based on the movement's last 2–3 exposures; evidence-based double progression"
+RULING = "owner ruling R2, 2026-11-29 (#6014): the load is based on the movement's most recent sessions; evidence-based double progression"
 
 E1RM_MAX_REPS = 12
 """R2 rule 4 — the largest rep count an e1RM is computed from. Population-derived (ADR-105 rule 4): rep-based 1RM prediction
@@ -149,23 +149,6 @@ def exposures(
         if len(out) >= limit:
             break
     return out
-
-
-def from_live(row: dict[str, Any]) -> dict[str, Any]:
-    """A live-model exposure (`live_load.history`: {date, sets: [{kg, reps, rpe}]}) in this module's exposure shape."""
-    sets = row.get("sets") or []
-    top = max(float(st["kg"]) for st in sets)
-    at_top = [st for st in sets if float(st["kg"]) >= top - LOAD_TOLERANCE_KG]
-    rpes = [_f(st.get("rpe")) for st in at_top]
-    return {
-        "date": str(row.get("date") or "")[:10],
-        "top_kg": top,
-        "reps": [int(st["reps"]) for st in at_top],
-        "rpes": rpes,
-        "last_rpe": _f(sets[-1].get("rpe")),
-        "top_rpe": rpes[0],
-        "e1rm_kg": e1rm_kg(top, int(at_top[0]["reps"]), rpes[0]),
-    }
 
 
 def latest_performed(template_id: str | None, history_index: dict[str, list], as_of: str | None) -> dict[str, Any] | None:

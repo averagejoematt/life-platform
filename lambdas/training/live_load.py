@@ -316,9 +316,6 @@ def decide(
         back = next(_top(r)["kg"] for r in rows if not _same_load(_top(r)["kg"], last))
         why = f"under {rep_lo} reps at the new load"
         return {"kg": min(back, _floor_step(rows, rep_lo, equipment)), "mode": "down", "why": why, "clause": f"Lighter today: {why}."}
-    r2 = _r2_step_down(rows, equipment)
-    if r2 is not None:
-        return r2
     if layoff_days is not None and layoff_days >= int(cfg.value("long_layoff_days")):  # rule 5: the dose scales with the gap
         pct = float(cfg.value("long_layoff_pct"))
         return {
@@ -376,31 +373,6 @@ def decide(
     # fix round 12: every held lift says what moves it (the one load rule, on the lift's own note)
     which = "top set" if top_set else "all sets"  # `top_set`: a top set + back-offs — the top set alone earns the step
     return {"kg": last, "mode": "hold", "why": "reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
-
-
-R2_DOWN_WORDS = {2: "two hard sessions running at this load", 5: "strength falling three hard sessions running"}
-
-
-def _r2_step_down(rows: list[dict[str, Any]], equipment: str | None) -> dict[str, Any] | None:
-    """#6372 (owner ruling R2, rules 2 and 5): two grinding sessions running at one load, fewer reps at that load, or a falling
-    e1RM over three sessions at RPE 9+ steps down 5–10 % (`recent_load.decide`) — the evidence the load is too heavy NOW. Never
-    blocked by a hold (a hold stops a step up, never a step down). Rule 3's guard stands: when the logged RPE carries no
-    information (`effort_unknown`: none logged, or >= 9.5 on every set) an RPE-read reason moves nothing, and a lift already
-    stepped down `step_downs_per_window` times is the below-floor rule's to hold and flag."""
-    from training import recent_load as rl
-
-    d = rl.decide([rl.from_live(r) for r in rows[: rl.RECENT_EXPOSURES]])
-    if d is None or d["mode"] != rl.MODE_DOWN or steps_down(rows) >= int(cfg.value("step_downs_per_window")):
-        return None
-    reps_only = "reps falling" in d["why"]
-    if not reps_only and effort_unknown(rows):
-        return None
-    last = _top(rows[0])["kg"]
-    kg = _floor_to_implement(last * (1 - float(cfg.value("step_down_pct")) / 100.0), equipment)
-    if kg >= last - 1e-6:
-        return None
-    why = "reps falling at this load" if reps_only else R2_DOWN_WORDS[int(d["rule"])]
-    return {"kg": kg, "mode": "down", "why": why, "clause": f"Lighter today: {why}.", "r2": d}
 
 
 def _high_rep_wait(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:

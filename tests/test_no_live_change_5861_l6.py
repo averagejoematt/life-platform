@@ -32,17 +32,20 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
-    "a_large_deficit_experienced": "e828efca824b15b4",
+    "a_large_deficit_experienced": "849f875e19ca220c",
     "b_shoulder_flag_low_recovery": "50970ff1f7245821",
-    "c_equipment_limited": "e828efca824b15b4",
-    "d_stalled_anchor_adherence_dip": "87644a161b4901de",
+    "c_equipment_limited": "849f875e19ca220c",
+    "d_stalled_anchor_adherence_dip": "355906729d1890df",
     "e_short_week": "42372f68d3525bc1",
-    "f_high_fatigue_poor_sleep": "c4d8502303612cda",
+    "f_high_fatigue_poor_sleep": "43c0edebff2f8264",
 }
 """Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agree because today's path ignores the
 equipment profile: the gap the live session fit closes. #6014 (coaching decision 2026-11-15, owner-vetoable) moved every pin
 ON PURPOSE: the heavy-upper row is pinned to the one-arm dumbbell row (`SESSION_TEMPLATES['upper_heavy']['anchor_keys']`),
-so the rollback path serves it too. With that pin removed the previous pins (482036aa60a4ad1e, ...) come back exactly."""
+so the rollback path serves it too. With that pin removed the previous pins (482036aa60a4ad1e, ...) come back exactly.
+#6372/#6373 (owner ruling R2, 2026-11-29) moved (a), (c), (d) and (f) ON PURPOSE: the engine's v0.3 floor — which the rollback
+path serves — is now never above the movement's last performed load for the slot (`recent_load.apply`). With that one step
+replaced by a no-op, the previous pins (e828efca824b15b4, 87644a161b4901de, c4d8502303612cda) come back exactly."""
 
 
 def test_the_proposed_drafts_serve_exactly_what_the_base_tree_served():

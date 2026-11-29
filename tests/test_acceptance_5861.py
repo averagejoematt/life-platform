@@ -665,9 +665,16 @@ def test_c4_volume_comes_down_when_recovery_worsens_compounds_first_and_loads_ne
     lo_kept = _lift_sets(f, "low", lib, cat) / _lift_sets(a, "low", lib, cat)
     assert hi_cut < lo_kept, (hi_cut, lo_kept)
     assert not [s["cardio"].get("kind") for s in f["sessions"] if s["cardio"].get("kind") in lp.HARD_KINDS]
-    # control 1: the load guard off -> the regressing compounds step UP again (the red team's squat)
-    off = _week_of("f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: []})
+    # control 1: the load guard off -> the regressing compounds step UP again (the red team's squat). #6372 (owner ruling R2):
+    # the engine's own floor no longer rises past the last performed load either, so the control takes R2's cap off too
+    from training import recent_load
+
+    off = _week_of(
+        "f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: [], (recent_load, "apply"): lambda *a, **k: None}
+    )
     assert rising_loads(off)
+    guard_only_off = _week_of("f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: []})
+    assert rising_loads(guard_only_off) == []  # R2 alone holds them: nothing above the last performed top set
     # control 2: the deload shape replaced by the old accessory trim -> anchors keep 3 sets, isolation is what goes
     old = _week_of("f_high_fatigue_poor_sleep", {(lp, "deload_shape"): lambda ex, confirmed=False: fm.trim_accessory_sets(ex, 6)})
     assert any(n > 2 for n in _anchor_sets(old["week"]).values())

@@ -338,30 +338,6 @@ def test_negative_control_a_set_already_below_the_target_is_left_untouched():
     assert _apply(straight, 190) == [190.0, 190.0, 190.0]  # straight sets are all top sets
 
 
-def _live(date: str, *sets: tuple[float, int, float | None]) -> dict:
-    return {"date": date, "role": "upper_volume", "sets": [{"kg": lb * LB, "reps": r, "rpe": rpe} for lb, r, rpe in sets]}
-
-
-def test_live_two_grinds_at_one_load_step_down_and_say_so():
-    """R2 rule 2 on the live model, which read reps only: 90 x 10 @ 9/9/10, then 90 x 10/10/6/7 @ 8.5/9/10/10 -> 85, even on a
-    hold day (a hold stops a step up, never a step down). The clause is a standard reason line."""
-    from training import hevy_note_grammar as g
-
-    rows = [
-        _live("2026-11-23", (90, 10, 8.5), (90, 10, 9), (90, 6, 10), (90, 7, 10)),
-        _live("2026-11-16", (90, 10, 9), (90, 10, 9), (90, 10, 10)),
-    ]
-    d = live_load.decide(rows, 8, 12, "dumbbell", hold="recovery first", target_rpe=9)
-    assert d["mode"] == "down" and round(d["kg"] / LB) == 85, d
-    assert g.REASON_RE.match(d["clause"]) and "e1RM" not in d["clause"], d["clause"]
-
-
-def test_live_control_an_rpe_10_habit_never_steps_down_on_effort():
-    """Rule 3's guard (#5861 fix round 9): RPE >= 9.5 on every set carries no information — no RPE-read step-down."""
-    rows = [_live("2026-11-23", *[(90, 10, 10)] * 3), _live("2026-11-16", *[(90, 10, 10)] * 3)]
-    assert live_load.decide(rows, 8, 12, "dumbbell", target_rpe=9)["mode"] != "down"
-
-
 def test_composed_notes_lint_clean_on_the_r2_engine_draft():
     """The notes the generator composes over R2 loads pass the standard's linter (`hevy_note_lint`)."""
     from training import hevy_note_lint, lift_note
