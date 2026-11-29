@@ -27,7 +27,7 @@ THE NOTE (≤ 4 lines; `HEVY_NOTE_STANDARD.md` §3.7)
     put every other minute at his steady level with its talk words, and carry the escape on its own line, checked as rep 1
     ends: full sentences the reps one level up, can't talk the reps one level down — still over his steady level, never the
     recovery level.
-  * Levels come from HIS log (`steady_level`: the median of his last single-level rides), never from the top of a ramp:
+  * Levels come from HIS log (`steady_level`: the median of his last steady rides, #6391), never from the top of a ramp:
     easy = steady, tempo = steady + 1, intervals = steady before / between / after and steady + 2 hard (owner ruling
     2026-11-08; the escape one level either way), hills climb from steady. A treadmill hill starts no steeper than his steepest logged grade.
   * `After:` (owner protocol 2026-10-27): the watch's cardio workout and Hevy's watch workout cannot run together, so a
@@ -420,12 +420,17 @@ def performed_shape(note_text: str | None, total_min: int | None = None, machine
 
 # ── the levels, from his log ─────────────────────────────────────────────────────────
 def steady_level(facts: dict[str, Any] | None) -> int | None:
-    """His logged steady level: the median (low) of the levels of his last `STEADY_RIDES` single-level rides
-    (`cardio_progression.cardio_facts` `series` — a clock-shaped ride and a prescribed hard ride are never in it, so the
-    top of a ramp can never become "the" level, #5399). None when no single-level ride is on record."""
-    series = [r for r in (facts or {}).get("series") or [] if isinstance(r.get("level"), int) and not isinstance(r.get("level"), bool)]
-    series.sort(key=lambda r: str(r.get("date")))
-    recent = [int(r["level"]) for r in series[-STEADY_RIDES:]]
+    """His logged steady level: the median (low) of the levels of his last `STEADY_RIDES` steady rides — the single-level
+    rides (`cardio_progression.cardio_facts` `series` — a clock-shaped ride and a prescribed hard ride are never in it, so
+    the top of a ramp can never become "the" level, #5399) plus (#6391) the DOMINANT level of a multi-level ride that had
+    one ("mostly level 12 with some 15" -> 12). A ramp or an interval ride has no dominant level and adds nothing. None
+    when no steady ride is on record."""
+    f = facts or {}
+    rides = [(str(r.get("date")), r.get("level")) for r in f.get("series") or []]
+    rides += [(str(r.get("date")), r.get("dominant_level")) for r in f.get("multi_level") or []]
+    rides = [(d, lv) for d, lv in rides if isinstance(lv, int) and not isinstance(lv, bool)]
+    rides.sort(key=lambda r: r[0])
+    recent = [int(lv) for _, lv in rides[-STEADY_RIDES:]]
     return int(statistics.median_low(recent)) if recent else None
 
 
@@ -450,7 +455,8 @@ def _base_level(facts: dict[str, Any] | None) -> tuple[int | None, str]:
     level of the routine he performed, `cardio_progression.prescribed_level_of`, #5076); failing that (#5428 — the last
     ride was clock-shaped, or carried no level), his logged steady level (`steady_level`), so the 10-25 ramp's 8 and 18
     are both ignored and the next easy ride is his usual 11; failing that, the top of the span his own calibration note
-    called easy; failing that (#5374), the lowest level of his last (clock-shaped) ride — never its top level."""
+    called easy; failing that (#5374), the lowest level of his last (clock-shaped) ride — never its top level; for a
+    multi-level prose ride (#6391) its dominant level when it had one, else its floor — never its peak."""
     f = facts or {}
     if f.get("last_level") is not None:
         if f.get("last_level_status") == "prescribed_level":
@@ -459,14 +465,17 @@ def _base_level(facts: dict[str, Any] | None) -> tuple[int | None, str]:
         return int(f["last_level"]), "last ride's level"
     steady = steady_level(f)
     if steady is not None:
-        return steady, f"his logged steady level (median of his last {STEADY_RIDES} single-level rides)"
+        return steady, f"his logged steady level (median of his last {STEADY_RIDES} steady rides)"
     for c in f.get("calibration") or []:
         anchor = (c.get("anchors") or [{}])[0]
         if str(anchor.get("verdict") or "").lower() == "easy" and anchor.get("level_high") is not None:
             return int(anchor["level_high"]), "his calibration note's easy span"
     shaped = f.get("last_shape") or {}
+    if shaped.get("dominant_level") is not None:
+        return int(shaped["dominant_level"]), "the dominant level of his last (multi-level) ride"
     if shaped.get("base_level") is not None:
-        return int(shaped["base_level"]), "the lowest level of his last (clock-shaped) ride"
+        kind = "multi-level" if shaped.get("form") else "clock-shaped"
+        return int(shaped["base_level"]), f"the lowest level of his last ({kind}) ride"
     return None, "no level on the record"
 
 
