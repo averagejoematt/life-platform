@@ -106,6 +106,7 @@ def test_archive_calls_update_not_delete():
             "training.hevy_write_client.update_routine_with_guard",
             return_value={"routine": {"id": "abc12345", "updated_at": "2026-05-31T12:00:00Z"}},
         ) as upd,
+        patch("training.hevy_write_client.get_routine", return_value={"routine": {"id": "abc12345", "title": "Upper"}}),
     ):
         result = t.tool_manage_hevy_routine({"action": "archive", "routine_id": "r-1"})
     upd.assert_called_once()
@@ -148,7 +149,8 @@ def test_commit_handles_orphan_created():
         result = t.tool_manage_hevy_routine({"action": "commit", "routine_id": "r-orphan"})
     assert "HEVY_ORPHAN_CREATED" in str(result)
     assert captured["last"].hevy_routine_id == "orphan-id"
-    upsert_mock.assert_called_once_with("r-orphan", "orphan-id")
+    upsert_mock.assert_called_once()
+    assert upsert_mock.call_args.args[:2] == ("r-orphan", "orphan-id")  # #6381: + the commit's push time, which orders the map
 
 
 def test_draft_custom_requires_exercises():
