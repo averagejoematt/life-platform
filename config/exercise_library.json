@@ -1,6 +1,6 @@
 {
  "_README": "The owner's exercise library (#5769). APPROVED (owner, 2026-11-14) — the live drafting path reads it; rollback is `status` back to `proposed` (the shadow path). Public half only: no bodyweight, no loads, no note text — the N=1 half (best set per bodyweight band, coded note signals, gate threshold values) is the owner-private overlay s3://matthew-life-platform/config/coaching/exercise_library.private.json, joined at selection time by lambdas/training/exercise_library.py (fail-closed). Built by deploy/build_exercise_library.py from the full Hevy history + deploy/exercise_library_curation.py. Doc: docs/coaching/EXERCISE_LIBRARY.md.",
- "version": "0.4.1",
+ "version": "0.4.2",
  "status": "approved",
  "change_log": [
   {
@@ -105,6 +105,13 @@
    "by": "#6014 (owner ruling 2026-11-15, A and C; the library stays approved)",
    "what": "Equipment the owner confirmed present at home_gym is owner_confirmed and served: the seated row, shoulder press, hip thrust, hack squat, pullover and triceps machines, the chest-supported T-bar row, the 45-degree back extension and decline benches, the ab wheel, the Smith machine and the captain's chair (ruling A). The standing calf raise machine is unchanged (ruling B: owner unsure). The recent-inferred window never starts before the day he began training at home_gym (`HOME_GYM_SINCE`, May 2026, ruling C): a log from an earlier gym is no evidence a machine is here (no state moves on today's history). 20 movements become available; fallback lists recompute under the one equivalence rule (79 movements), since an available movement can now be a fallback. No tier, gate, rating or setting changes. The `_README` states the header's own status (it still said PROPOSED after the owner's approval; text only).",
    "rule": "data and one window rule, by owner ruling; status stays approved (approved_on unchanged)"
+  },
+  {
+   "version": "0.4.2",
+   "date": "2026-11-29",
+   "by": "#6379 under the inventory rule of owner rulings 2026-11-11 and 2026-11-14 (a note about the gym overrides the logs): his own Hevy notes 2026-11-09 and 2026-11-16; owner-confirmable, the library stays approved",
+   "what": "The pec deck is `unknown` at home_gym (owner-confirmable): it was served three weeks running and never performed, and his notes say he is still looking for one. Both movements that need it (Butterfly (Pec Deck), Chest Fly (Machine)) stop being served until he confirms it; fallback lists recompute under the one equivalence rule. No tier, gate, rating or setting changes.",
+   "rule": "one evidence state, from his own notes; status stays approved (approved_on unchanged)"
   }
  ],
  "_provenance": {
@@ -383,16 +390,16 @@
    "not_loggable": 0,
    "movements_by_availability_evidence": {
     "owner_confirmed": 17,
-    "recent_inferred": 563,
+    "recent_inferred": 561,
     "historical_only": 31,
-    "unknown": 14,
+    "unknown": 16,
     "confirmed_unavailable": 1
    },
    "equipment_by_availability_evidence": {
     "owner_confirmed": 12,
-    "recent_inferred": 38,
+    "recent_inferred": 37,
     "historical_only": 6,
-    "unknown": 13,
+    "unknown": 14,
     "confirmed_unavailable": 1
    }
   },
@@ -1130,9 +1137,10 @@
    },
    "pec_deck": {
     "home_gym": {
-     "state": "available",
-     "evidence": "recent_inferred",
-     "source": "heuristic: used by a movement logged in the last 12 months of the Hevy history"
+     "state": "unknown",
+     "evidence": "unknown",
+     "source": "owner Hevy notes 2026-11-09 and 2026-11-16 (#6379): pec deck not yet found at home_gym — unconfirmed, never assumed or served until he confirms it",
+     "owner_confirmable": true
     }
    },
    "pendulum_squat_machine": {
@@ -9056,11 +9064,11 @@
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "chest_fly_machine",
+     "movement_id": "x_crossovers",
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "butterfly_pec_deck",
+     "movement_id": "cable_low_to_high_crossovers",
      "reason": "same_stimulus"
     }
    ],
@@ -12635,11 +12643,11 @@
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "chest_fly_machine",
+     "movement_id": "x_crossovers",
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "butterfly_pec_deck",
+     "movement_id": "cable_low_to_high_crossovers",
      "reason": "same_stimulus"
     }
    ],
@@ -15201,11 +15209,11 @@
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "chest_fly_machine",
+     "movement_id": "x_crossovers",
      "reason": "same_stimulus"
     },
     {
-     "movement_id": "butterfly_pec_deck",
+     "movement_id": "cable_low_to_high_crossovers",
      "reason": "same_stimulus"
     }
    ],
@@ -16937,8 +16945,8 @@
    "not_for_you_now": null,
    "availability": {
     "home_gym": {
-     "state": "available",
-     "evidence": "recent_inferred",
+     "state": "unknown",
+     "evidence": "unknown",
      "source": "the worst of its equipment: pec_deck"
     }
    },
@@ -30393,8 +30401,8 @@
    "not_for_you_now": null,
    "availability": {
     "home_gym": {
-     "state": "available",
-     "evidence": "recent_inferred",
+     "state": "unknown",
+     "evidence": "unknown",
      "source": "the worst of its equipment: pec_deck"
     }
    },
@@ -58614,15 +58622,15 @@
    },
    "fallbacks": [
     {
-     "movement_id": "chest_fly_machine",
-     "reason": "same_stimulus"
-    },
-    {
-     "movement_id": "butterfly_pec_deck",
-     "reason": "same_stimulus"
-    },
-    {
      "movement_id": "chest_fly_band",
+     "reason": "same_stimulus"
+    },
+    {
+     "movement_id": "cable_fly_crossovers",
+     "reason": "same_stimulus"
+    },
+    {
+     "movement_id": "incline_chest_fly_dumbbell",
      "reason": "same_stimulus"
     }
    ],

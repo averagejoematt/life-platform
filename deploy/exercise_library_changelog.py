@@ -153,4 +153,15 @@ BUILDER_CHANGE_LOG = [
         "states the header's own status (it still said PROPOSED after the owner's approval; text only).",
         "rule": "data and one window rule, by owner ruling; status stays approved (approved_on unchanged)",
     },
+    {
+        "version": "0.4.2",
+        "date": "2026-11-29",
+        "by": "#6379 under the inventory rule of owner rulings 2026-11-11 and 2026-11-14 (a note about the gym overrides the logs): "
+        "his own Hevy notes 2026-11-09 and 2026-11-16; owner-confirmable, the library stays approved",
+        "what": "The pec deck is `unknown` at home_gym (owner-confirmable): it was served three weeks running and never performed, "
+        "and his notes say he is still looking for one. Both movements that need it (Butterfly (Pec Deck), Chest Fly (Machine)) "
+        "stop being served until he confirms it; fallback lists recompute under the one equivalence rule. No tier, gate, rating "
+        "or setting changes.",
+        "rule": "one evidence state, from his own notes; status stays approved (approved_on unchanged)",
+    },
 ]
