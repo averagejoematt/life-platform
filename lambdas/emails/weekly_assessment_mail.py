@@ -4,10 +4,12 @@ OWNER-PRIVATE. One recipient, the owner. Nothing public is built here and nothin
 `content/` may read the row this writes (`tests/test_weekly_assessment_6395.py`).
 
 THE MAIL, top to bottom
-  header       week and dates; the ONE deterministic objective line; "Needs you" only when something
-               does; "Not assessed this week" only when a reporting domain could not be assessed.
-  body         the assessment (`intelligence.weekly_assessment`), as written and checked — or the
-               rule-based weekly, labelled plainly as the rule-based version with the reason.
+  header       week and dates; the ONE deterministic objective line; "Needs you" only when something does.
+  the rules    the rule-based weekly's lines (new this week, still open, sources in conflict, not
+               assessed): always present, computed by fixed rules from the week's package.
+  the reading  the assessment (`intelligence.weekly_assessment`), as written and checked: what the rules
+               cannot say. When the model version is not available the mail stops after the rules and
+               says plainly that it is the rule-based version, with the reason.
   tail         Reconsider and Confidence (model version), then one line saying what wrote it.
 No coach sections, no coach names, no per-domain blocks. Length follows content: nothing is cut, and
 the word count is recorded.
@@ -72,7 +74,10 @@ def as_of_for(now: datetime) -> datetime:
 
 def _label(result: Mapping[str, Any]) -> str:
     if result["mode"] == wa.MODE_MODEL:
-        return f"Written by a model ({result.get('model')}) from this week's evidence package and passed by fixed checks. {result.get('words')} words."
+        return (
+            f"The paragraphs above were written by a model ({result.get('model')}) from this week's evidence package and passed by fixed checks; "
+            f"{result.get('words')} words. The listed lines before them are computed by fixed rules."
+        )
     why = wa.FALLBACK_REASONS.get(str(result.get("fallback_reason")), "the model's assessment was not available")
     return f"This is the rule-based version: {why}. Every line is computed by fixed rules from this week's evidence package; no model wrote it."
 
@@ -91,11 +96,10 @@ def build(result: Mapping[str, Any], package: Mapping[str, Any], *, needs_you: S
         blocks = [(title, list(lines)) for title, lines in result["fallback"].items() if title != "Objective"]
         tail: list[str] = []
     else:
-        na = wa.not_assessed_line(package)
-        if na:
-            header.append(na)
         a = result["assessment"]
-        blocks = [(None, [" ".join(s["text"] for s in para)]) for para in a["paragraphs"]]
+        # what the rules found, then the reading of it: the model is told he has these lines above its text
+        blocks = [(title, list(lines)) for title, lines in result["fallback"].items() if title != "Objective"]
+        blocks += [(None, [" ".join(s["text"] for s in para)]) for para in a["paragraphs"]]
         tail = [f"Reconsider: {a['reconsider']}", f"Confidence: {a['confidence']['level']} — {a['confidence']['reason']}"]
     label = _label(result)
 

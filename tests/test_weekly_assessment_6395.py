@@ -257,7 +257,7 @@ def _mutants() -> dict:
         "regain_statistic": plus(seg("Earlier episodes were followed by a regain.", "interpretation", ["H.loss_episodes"])),
         "band_figure": plus(seg("The plan's band is 1 to 2 lb a week.", "fact", ["T.weight_rate"])),
         "persona": plus(seg("Your sleep coach would call that steady.", "interpretation", ["D.sleep"])),
-        "banned_term": plus(seg("The slope is steady.", "interpretation", ["T.weight_rate"])),
+        "calorie_target_stated": plus(seg(f"Intake sat under the {q['context']['C.goal']['kcal_target']:.0f} target.", "fact", ["C.goal"])),
         "medical_claim": plus(seg("This looks like overtraining syndrome.", "interpretation", ["D.sleep"])),
         "history_not_to_be_restated": (restated, good_assessment(q)),
         "structure": plus(seg("Sleep:", "fact", ["D.sleep"])),
@@ -364,12 +364,37 @@ def test_the_false_refusals_of_the_first_real_run_stay_fixed():
     assert "regain_statistic" in codes(q, near), "the looser words are still refused beside the history item"
     rounded = json.loads(json.dumps(ok))
     rounded["paragraphs"][-1][1]["text"] = f"Steps averaged about {round(steps, -2):.0f}."
-    assert "number_not_in_package" in codes(q, rounded), "a re-rounded number passed"
+    assert wa.check(q, rounded) == [], "a figure within rounding of the value it cites was refused"
+    rounded["paragraphs"][-1][1]["text"] = f"Steps averaged about {round(steps, -2) + 300:.0f}."
+    assert "number_not_in_package" in codes(q, rounded), "a figure that is not a rounding of any cited value passed"
+    plain = json.loads(json.dumps(ok))
+    plain["paragraphs"][-1][0]["text"] = "The slope of the logging gap is of no interest here."
+    plain["paragraphs"][-1][0]["cites"] = ["D.sleep"]
+    plain["paragraphs"][-1][0]["type"] = "interpretation"
+    assert wa.check(q, plain) == [], "the public reader-rules word list bound a private note"
+    # second real run: a limit said in words without the flag, a clause recalling last week, a screen word never named
+    worded = json.loads(json.dumps(ok))
+    worded["paragraphs"][-1] = [
+        seg("Last week's weekly asked whether the pace would hold.", "fact", []),
+        seg("Lifting is excluded from judgement, so it says nothing either way.", "interpretation", ["D.training"]),
+    ]
+    assert wa.check(q, worded) == []
+    worded["paragraphs"][-1][1]["text"] = f"Lifting cannot be judged, though {vol:.0f} lb points to progress."
+    assert "cites_excluded" in codes(q, worded), "a limit phrase waived an item whose number is quoted as evidence"
+    named = json.loads(json.dumps(ok))
+    named["paragraphs"][-1][0] = seg("The raw cardiac numbers were flat.", "interpretation", ["D.sleep"])
+    details = [f["detail"] for f in wa.check(q, named) if f["code"] == "medical_claim"]
+    assert details and "'cardiac'" in details[0], "the retry is not told which word the screen refused"
+    prompt = wa.user_message(q)
+    target = q["context"]["C.goal"]["kcal_target"]
+    assert f"kcal_target={target:g}" not in prompt and "kcal_target=withheld" in prompt and "is over target." in prompt
+    crowded = {**json.loads(json.dumps(ok)), "focus": ["one", "two", "three"]}
+    assert "structure" in codes(q, crowded)
     # continuity: the prompt says where the history stood when it was last stated, so the model need not guess
     said = tuple({**m, "level": "6:5", "last_said": (T.LAST - dt.timedelta(days=7)).isoformat()} for m in ep.said_now(q))
     moved = quiet_package(said)
     assert moved["history"]["H.loss_episodes"]["communicate"] is True
-    assert "When it was last stated, 5 of 6 earlier episodes were still running." in wa.user_message(moved, said)
+    assert "do not compare its counts with an earlier week" in wa.user_message(moved, said)
     assert list(wa.fallback_lines(moved, said)["History"]) == [moved["history"]["H.loss_episodes"]["question"]]
 
 
@@ -391,6 +416,9 @@ def test_one_call_when_the_checks_pass_and_the_claims_list_is_the_prose():
     body = invoke.bodies[0]["body"]
     assert body["messages"][0]["content"].startswith("EVIDENCE schema=") and "Opus" not in body["system"]
     assert "13 of 13" not in body["system"] and "regain" not in (body["system"] + body["messages"][0]["content"]).lower()
+    shown = body["messages"][0]["content"].split("ALREADY SHOWN TO THE OWNER ABOVE THIS ASSESSMENT")[1]
+    assert wa.fallback_text(out["fallback"]) in shown, "the model is not given the rule-based weekly it must not repeat"
+    assert str(int(pkg["context"]["C.goal"]["kcal_target"])) not in body["system"] and "ONE or TWO things" in body["system"]
 
 
 def test_a_refused_assessment_gets_one_retry_with_the_reasons_and_then_the_rule_based_weekly():
@@ -494,13 +522,25 @@ def test_the_mail_is_a_short_header_and_the_assessment_with_no_coach_and_no_doma
     assert lines[0].startswith("Week 11 · ") and "lb lost since week 1" in lines[1] and lines[2] == ""
     assert "Needs you" not in mail["text"] and "Not assessed" not in mail["text"]
     assert "Reconsider: " + wa.NOTHING_TO_RECONSIDER in mail["text"] and "Confidence: medium — " in mail["text"]
-    labels = [ln for ln in lines if ln.endswith(":") or ln.isupper() or ln.startswith(("•", "#", "-"))]
-    assert labels == [], f"the model version carries sections or bullets: {labels}"
+    # the rule-based lines come first (the model is told he has them above its text); the reading is plain paragraphs
+    rules_end = max(i for i, ln in enumerate(lines) if ln.startswith("•"))
+    reading = lines[rules_end + 1 : next(i for i, ln in enumerate(lines) if ln.startswith("Reconsider: "))]
+    assert "\n".join(ln for ln in reading if ln) == wa.prose(out["assessment"]).replace("\n\n", "\n")
+    assert [ln for ln in lines[:rules_end] if ln.endswith(":")] == ["New this week:", "History:"]
+    labels = [ln for ln in reading if ln.endswith(":") or ln.isupper() or ln.startswith(("•", "#", "-"))]
+    assert labels == [], f"the model's reading carries sections or bullets: {labels}"
     lowered = (mail["text"] + mail["html"] + mail["subject"]).lower()
     for word in ("coach", "sleep:", "nutrition:", "training:", "the coaches", "board"):
         assert word not in lowered
     assert "claude-opus-4-6" in lines[-1] and "fixed checks" in lines[-1] and mail["subject"] == "Week 11: your weekly assessment"
-    assert set(out["assessment"]) == {"paragraphs", "conclusion", "nothing_material", "reconsider", "confidence"}  # no per-domain key
+    assert set(out["assessment"]) == {
+        "focus",
+        "paragraphs",
+        "conclusion",
+        "nothing_material",
+        "reconsider",
+        "confidence",
+    }  # no per-domain key
     with_needs = wam.build(out, pkg, needs_you=["Approve the draft."])
     assert "Needs you: Approve the draft." in with_needs["text"] and with_needs["subject"].endswith("; 1 thing needs you")
     assert wam.needs_you_from_advice({"readable": True, "open_decision": None}) == [] == wam.needs_you_from_advice(None)

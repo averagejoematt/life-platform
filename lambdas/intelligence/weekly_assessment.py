@@ -42,11 +42,12 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 from intelligence import evidence_claim_check, evidence_render
 from intelligence.evidence_package import HISTORY_ID, SCOPE_WEEK, STANDING_PREFIXES, EvidenceState, content_hash, items_of
 
-SCHEMA = "weekly_assessment/1"
+SCHEMA = "weekly_assessment/2"
 ROUTE = "weekly_assessment"
 MAX_CALLS = 2
 MAX_TOKENS = 3000
-SOFT_WORDS = 400
+SOFT_WORDS = 300  # the upper end of the prompt's 150-300 guideline; recorded against, never enforced
+MAX_FOCUS = 2
 MIN_ASSESSED_DOMAINS = 3
 #: Seconds one call may need. Measured 2026-11-29 on six real calls: 19.3–22.8 s for a first call, 7.2–10.7 s for a
 #: retry; this is twice the slowest. A call is not started with less than this (plus the reserve) left.
@@ -97,7 +98,7 @@ CODES: tuple[str, ...] = (
     "regain_statistic",
     "band_figure",
     "persona",
-    "banned_term",
+    "calorie_target_stated",
     "medical_claim",
 )
 
@@ -130,7 +131,7 @@ _TREATMENT = re.compile(
     r"\b(dos(?:e|es|age)|mg|prescri\w+|doctor|physician|should|stop|start taking|increase|reduce|switch|side effects?)\b", re.I
 )
 _LIMIT = re.compile(
-    r"\b(cannot|can't|could not|impossible|not possible|no way to|without|not enough|too few|insufficient|not interpret\w*|not comparable|no conclusion|not assessed|"
+    r"\b(cannot|can't|can not|could not|exclud\w*|unavailable|impossible|no comparison|not yet|too early|unassess\w*|unreadable|not possible|no way to|without|not enough|too few|insufficient|not interpret\w*|not comparable|no conclusion|not assessed|"
     r"unknown|not known|does not support|do not support|unable|missing|incomplete|not judged|not be (?:read|compared|interpreted))\b",
     re.I,
 )
@@ -141,6 +142,8 @@ _HEDGE = re.compile(
 _NOTHING_MATERIAL = re.compile(r"\b(nothing (?:material|meaningful|notable|of note)|no (?:material|meaningful) change)\b", re.I)
 _UP = re.compile(r"\b(rose|risen|rising|rise|up|increas\w+|climb\w+|jump\w+|higher|more|larger|greater|gain\w*)\b", re.I)
 _DOWN = re.compile(r"\b(fell|fallen|falling|fall|down|decreas\w+|declin\w+|drop\w+|lower|less|smaller|fewer|los[st]\w*)\b", re.I)
+#: A statement that only recalls what an earlier weekly said (and states no number) has no item to cite.
+_CONTINUITY = re.compile(r"\b(last week's|last weekly|previous weekly|earlier weekly|the week-\d+ (?:weekly|assessment))\b", re.I)
 _ROSE = re.compile(r"\b(rose|risen|rising|increased|climbed|jumped|went up)\b", re.I)
 _FELL = re.compile(r"\b(fell|fallen|falling|decreased|declined|dropped|went down)\b", re.I)
 _NUMBER = re.compile(r"(?<![\w.])[-+−]?\d[\d,]*(?:\.\d+)?")
@@ -165,41 +168,43 @@ DOMAIN_WORDS: dict[str, str] = {
     "D.habits": "habits",
 }
 
-SYSTEM = """You write one private weekly assessment for one person from a deterministic evidence package about his own health data. He already has an app for each source and does not need any of them summarised. He wants ONE integrated reading of the whole: strategic reflection, not a report of the week and not a commentary per domain.
+SYSTEM = """You write the interpretive part of one private weekly note for one person, from a deterministic evidence package about his own health data. Directly above your text he has ALREADY been shown the rule-based weekly, given to you below under ALREADY SHOWN: his progress, what crossed a fixed threshold, where sources disagree and what could not be assessed. He also has an app for each source. Repeating any of that is worth nothing to him. An accurate summary of what he already knows is a failure.
 
-Answer only what the evidence can bear:
-- Is the overall approach working, and is progress consistent with his objective?
-- What holds ACROSS domains (nutrition, weight, training, activity, sleep, recovery, behaviour) that no single source shows? Where do sources conflict?
-- How does the current trajectory compare with earlier periods (the trend blocks; the history item when it is present)?
-- Is there an emerging risk, an opportunity or a diminishing return? Is the current approach sustainable? Is there an alternative explanation for what looks like a finding? Is anything worth reconsidering?
+Your job is the judgement fixed rules cannot make. Work in this order.
+
+STEP 1, DECIDE. Looking across all domains together, what are the ONE or TWO things that matter this week for whether his approach is working, whether it is sustainable, or whether something should change? "Nothing warrants a change this week" is a legitimate and often correct answer; if that is your answer, say so in two or three sentences, say what you looked at that could have changed it, and stop. Put the decision in "focus": zero, one or two short labels.
+STEP 2, for each focus and nothing else: the evidence it rests on; the most plausible alternative explanation; what would have to be true for your reading to be wrong, or what would change it next week.
+STEP 3, STOP. No tour of the domains. No statement about a domain that is not part of a focus. No restating of a number the rule-based weekly already shows unless your point needs it. No closing summary: the "reconsider" line is the close.
 
 Binding rules:
-1. The package is authoritative. Interpret, prioritise and connect; never calculate. Do not add, subtract, average, convert or re-round. Every number you write must be a number of an item you cite for that same statement, written as the package writes it (you may drop decimals). Write a date as a month and a day in words and digits (Mar 3), citing the item that carries it, never with dashes.
-2. A relationship (an R. item) is an association over his own days. Never write that one thing caused, drove, led to or produced another. A relationship whose status is weak_uncorrected is not a finding: mention it only while saying so. Where the package gives a relationship no direction, state none.
-3. Insufficient evidence is not a positive conclusion, and an inability to assess is never reassurance. If a domain is listed under NOT ASSESSED as insufficient or excluded, you may say that it could not be assessed and why; you may not use it as evidence. Missing data is never evidence of what he did.
-4. A recorded event (a C.event item) is a fact of the record. If one is present, say what it means for what can and cannot be compared, cite it, and draw no medical conclusion and offer no reassurance from it.
-5. The history item, when present, is descriptive and predicts nothing. Use it to ask a useful question about sustainability, once. Never mention what followed earlier episodes. If the package says it is not citable, do not allude to it.
-6. No diagnosis, no treatment or medication advice, no symptom warnings, no encouragement or praise, no personas. Never state the plan band's figures. Do not use these words, although the package does: {banned}. Write 'rate' for slope, '20 weigh-ins' for n=20, 'week-to-week spread' for standard deviation.
-7. Lead with the single most important conclusion. If nothing warrants a change, say so plainly and briefly. One valuable insight in a short assessment is better than a long one: about {soft} words is a guideline, not a target and not a limit. Do not pad, and do not walk through the domains one by one.
-8. What was said in the previous weekly is listed for continuity: build on it, say if it changed, do not rediscover it.
-9. Plain second-person prose in paragraphs. No headings, bullets or sign-off.
-10. Fixed checks read what you return and refuse it on any breach of these rules. They also refuse, wherever it appears: the words medication, dose, diagnosis, deficiency, disorder, syndrome, hormone, inflammation, "lean mass", "lean tissue" or "muscle loss" (write "fat-free mass", as the package does); any named disease or lab test; and "risk", "threshold" or "cut-off" in a sentence that also puts a number after below, under, above or over. Report what was measured and what it means for his choices; do not explain the body. The one exception: a recorded medication-change event may be named as "the recorded medication change".
+1. The package is authoritative. Interpret, prioritise and connect; never calculate. Every number you write must be a number of an item you cite for that same statement, as the package writes it (decimals may be dropped). Use few numbers.
+2. MEASUREMENT BEFORE BEHAVIOUR. Before you explain a change by what he did, rule out how it was measured: a source in its first weeks or a device newly worn (the watch-day counts and the usable-day counts show this), food days that are missing or partial, a heart-rate regime window or a baseline still forming, a block built on one or two days. If an artefact could explain it, say that first and say what would tell the two apart.
+3. CALIBRATED VERBS. Write only what the package shows. One value is not a trend; two blocks are not a trajectory; "accelerating", "widening", "falling", "the highest", "the most", "consistently" each need the package to show exactly that across the blocks you cite. Do not build a story (a deficit that is "widening", a body that is "under strain") that no item states. Prefer "is", "was", "may", "cannot be told from this" to anything stronger than the evidence.
+4. A relationship (an R. item) is an association over his own days: never write that one thing caused, drove, led to or produced another. A relationship whose status is weak_uncorrected is not a finding. If the package holds a stored correlation and a pre-registered test of the same question that disagree, say both or use neither.
+5. Insufficient evidence is not a positive conclusion, and an inability to assess is never reassurance. A domain listed under NOT ASSESSED, and any item whose line is marked insufficient, excluded_from_interpretation or weak_uncorrected, may be mentioned only to say that it could not be assessed (set "limit", and use the words "cannot" or "could not"); never quote its number and never use it as evidence. Where a heart-rate baseline is forming, say that no comparison can be made yet. Missing data is never evidence of what he did.
+6. A recorded event (a C.event item) is a fact of the record. Every one in the package must be cited once, with what it means for what can and cannot be compared; no medical conclusion and no reassurance.
+7. The history item, when citable, is descriptive and predicts nothing. Use it only if it sharpens a question about sustainability, in one statement. Never mention what followed earlier episodes.
+8. Do not state the calorie target as a figure (say "under target", "at target"). Never state the plan band's figures.
+9. No diagnosis, no treatment or medication advice, no symptom warnings, no encouragement, no praise, no personas. Fixed checks refuse, wherever they appear: the words medication, dose, diagnosis, deficiency, disorder, syndrome, hormone, inflammation, cardiac, "lean mass", "lean tissue", "muscle loss" (write "fat-free mass", as the package does); any named disease or lab test; and "risk", "threshold" or "cut-off" in a sentence that also puts a number after below, under, above or over. Report what was measured and what it means for his choices; do not explain the body. The one exception: a recorded medication event may be named as "the recorded medication change".
+10. Continuity: what the previous weekly concluded is listed. Say in one clause whether it still stands, has changed, or is closed; do not rediscover it and do not repeat its reconsider line unless it is still the most important thing.
+11. Length follows content: usually 150 to 300 words, never padded. Plain second-person prose in one to three paragraphs. No headings, bullets or sign-off.
 
 Return ONLY a JSON object, no preamble:
-{{"paragraphs": [[{{"text": "...", "type": "fact", "cites": ["T.weight_rate"]}}, ...], ...],
+{{"focus": ["<short label>", ...],
+ "paragraphs": [[{{"text": "...", "type": "interpretation", "cites": ["T.weight_rate"]}}, ...], ...],
  "conclusion": "working" | "reconsider" | "cannot_conclude",
  "nothing_material": false,
  "reconsider": "<one line: the one thing worth reconsidering and what would make that wrong>" | "{nothing}",
  "confidence": {{"level": "high" | "medium" | "low", "reason": "<one clause naming what limits it>"}}}}
 
-Each paragraph is a list of statements; a statement is one or two sentences making ONE claim. The statements, read in order, ARE the assessment: nothing else is shown to him. Each statement has:
+Each paragraph is a list of statements; a statement is one or two sentences making ONE claim. The statements, read in order, ARE the assessment: nothing else of yours is shown to him. Each statement has:
 - "text": the prose.
 - "type": "fact" (restates the package), "interpretation" (your reading of it) or "question" (asks, asserts nothing).
 - "cites": the ids of the items the statement rests on. A fact or an interpretation needs at least one.
-- "direction": only when the statement cites a relationship that has a direction: {{"R.x": "positive" | "negative"}} — positive means the two move together.
+- "direction": only when the statement cites a relationship that has a direction: {{"R.x": "positive" | "negative"}} (positive means the two move together).
 - "comparison": only when the statement says a domain moved against its own earlier weeks: {{"D.x": "up" | "down" | "flat"}}, as the item's diff shows.
 - "hedged": true when the statement says a cited relationship is weak or not established.
-- "limit": true when the statement says a cited item could NOT be assessed, compared or interpreted.
+- "limit": true when the statement says a cited item could NOT be assessed, compared or interpreted. The words must say so.
 "nothing_material" is true only if the assessment says nothing material changed this week."""
 
 
@@ -214,14 +219,8 @@ def model() -> str:
     return model_for("weekly_assessment")  # ROUTE, as the literal the route census reads
 
 
-def _banned_terms() -> str:
-    from coach.reader_checks import READER_BANNED_TERMS  # noqa: PLC0415
-
-    return ", ".join(word for _p, word, _plain in READER_BANNED_TERMS)
-
-
 def system_prompt() -> str:
-    return SYSTEM.format(banned=_banned_terms(), soft=SOFT_WORDS, nothing=NOTHING_TO_RECONSIDER)
+    return SYSTEM.format(nothing=NOTHING_TO_RECONSIDER)
 
 
 # ── memory: what the previous weekly said ────────────────────────────────────────────────────────
@@ -243,8 +242,33 @@ def history_said(memory: Sequence[Mapping[str, Any]]) -> bool:
     return any(str(m.get("id")) == HISTORY_ID for m in memory or ())
 
 
+_TARGET_FIGURE = re.compile(r"kcal_target=\d+(?:\.\d+)?")
+#: Logged intake within this share of the target reads "at target".
+TARGET_TOLERANCE = 0.03
+
+
+def target_line(package: Mapping[str, Any]) -> str:
+    """Where logged intake stands against the calorie target, without the figure (owner ruling pending: the Sunday
+    email does not print the target, so the model is not handed it)."""
+    intake = (package.get("streaks") or {}).get("S.intake_14d") or {}
+    target, mean = intake.get("kcal_target"), intake.get("kcal_mean")
+    if not target or mean is None or intake.get("confidence") == "insufficient":
+        return "CALORIE TARGET (figure withheld): where the 14-day logged intake stands against it cannot be said."
+    where = "at" if abs(mean - target) <= TARGET_TOLERANCE * target else "under" if mean < target else "over"
+    return f"CALORIE TARGET (figure withheld; never state one): the 14-day logged mean (S.intake_14d) is {where} target."
+
+
 def user_message(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]] = (), previous: Optional[Mapping[str, Any]] = None) -> str:
-    parts = [evidence_render.render(package, SCOPE_WEEK), ""]
+    shown = fallback_lines(package, memory)
+    parts = [
+        _TARGET_FIGURE.sub("kcal_target=withheld", evidence_render.render(package, SCOPE_WEEK)),
+        "",
+        target_line(package),
+        "",
+        "ALREADY SHOWN TO THE OWNER ABOVE THIS ASSESSMENT (the rule-based weekly; do not repeat it, interpret it):",
+        fallback_text(shown),
+        "",
+    ]
     standing = sorted(standing_ids(package, memory))
     if previous:
         parts.append(
@@ -253,15 +277,11 @@ def user_message(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]]
         )
     parts.append("ALREADY RAISED IN AN EARLIER WEEKLY AND UNCHANGED IN KIND: " + (", ".join(standing) or "nothing"))
     if history_said(memory) and evidence_render.HISTORY_ITEM in evidence_render.citable_ids(package):
-        was = next((str(m.get("level", "")) for m in memory if str(m.get("id")) == HISTORY_ID), "")
-        then = (
-            f" When it was last stated, {was.split(':')[1]} of {was.split(':')[0]} earlier episodes were still running."
-            if was.count(":") == 1
-            else ""
-        )
+        # Two real runs in a row wrote the change in the count wrong in words ("one fewer" for two): the model is no
+        # longer asked to compare. The new position is printed by the rules above its text.
         parts.append(
-            "THE HISTORY ITEM was stated in an earlier weekly. It is citable again only because its position changed: "
-            f"say only what changed, in one statement, or leave it out.{then} State no other comparison with an earlier weekly."
+            "THE HISTORY ITEM was stated in an earlier weekly and its new position is already shown above. Do not restate it "
+            "and do not compare its counts with an earlier week. Cite it only if it sharpens a question about sustainability."
         )
     parts.append("")
     parts.append("Write the assessment now.")
@@ -306,6 +326,7 @@ def parse(text: Any) -> Optional[dict]:
     raw_conf = doc.get("confidence")
     conf: dict = raw_conf if isinstance(raw_conf, dict) else {}
     return {
+        "focus": [" ".join(str(x).split()) for x in doc.get("focus") or () if str(x).strip()] if isinstance(doc.get("focus"), list) else [],
         "paragraphs": paragraphs,
         "conclusion": str(doc.get("conclusion") or "").strip().lower(),
         "nothing_material": doc.get("nothing_material") is True,
@@ -331,27 +352,34 @@ def _numbers(text: str) -> list[str]:
     return [m.group().replace(",", "").replace("−", "-").lstrip("+") for m in _NUMBER.finditer(cleaned)]
 
 
-def _pool(obj: Any) -> list[float]:
-    """Every number an item carries, wherever it sits (values and the digits inside its strings)."""
+def _pool(obj: Any, values_only: bool = False) -> list[float]:
+    """Every number an item carries, wherever it sits (values and the digits inside its strings). `values_only`
+    leaves the strings out: the item's measured values, without the digits of its window and its dates."""
     if isinstance(obj, bool) or obj is None:
         return []
     if isinstance(obj, (int, float)):
         return [abs(float(obj))]
     if isinstance(obj, str):
-        return [abs(float(n)) for n in _numbers(obj)]
+        return [] if values_only else [abs(float(n)) for n in _numbers(obj)]
     if isinstance(obj, Mapping):
-        return [n for v in obj.values() for n in _pool(v)]
+        return [n for v in obj.values() for n in _pool(v, values_only)]
     if isinstance(obj, (list, tuple)):
-        return [n for v in obj for n in _pool(v)]
+        return [n for v in obj for n in _pool(v, values_only)]
     return []
 
 
 def _in_pool(stated: str, pool: Sequence[float]) -> bool:
     """A stated number is an item's number when some number of the item rounds OR truncates to it at the precision
     it was stated at (the prompt allows dropping decimals), by magnitude: prose may write a loss as a positive figure.
-    Rounding to tens or hundreds ("about 93,500") is a re-rounding and does not match."""
+    A whole number written with trailing zeros and at least two figures kept ("41,200") matches a cited value it is
+    the rounding of. A private note is not refused for rounding a figure it cites; a figure from nowhere still is."""
     want = abs(float(stated))
     step = 10.0 ** -(len(stated.split(".")[1]) if "." in stated else 0)
+    digits = stated.lstrip("-").split(".")[0]
+    zeros = len(digits) - len(digits.rstrip("0"))
+    if "." not in stated and zeros and len(digits) - zeros >= 2:  # "41200": three figures kept, so +/- 50 of a cited value
+        step = 10.0**zeros
+        return any(abs(p - want) <= 0.5 * step + 1e-9 for p in pool)
     return any(abs(p - want) <= 0.5 * step + 1e-9 or 0 <= p - want < step for p in pool)
 
 
@@ -422,6 +450,15 @@ def _medical(seg: Mapping[str, Any], items: Mapping[str, Any]) -> list[str]:
     return classes
 
 
+def _medical_words(text: str, cls: str) -> str:
+    """The words of `text` the screen's class matched, quoted for the retry (a second real run failed twice on one
+    word it was never shown). Empty when the class has no single pattern."""
+    from content import brief_rec_screen  # noqa: PLC0415
+
+    hits = [m.group() for name, rx in brief_rec_screen.CLAIM_CLASSES if name == cls for m in rx.finditer(text)]
+    return f" (the words {', '.join(repr(h) for h in sorted(set(hits)))}; remove or rephrase them)" if hits else ""
+
+
 def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -> list[dict]:
     """Every reason this assessment may not be sent ([] = it may). Deterministic, fail-closed, no model.
 
@@ -436,7 +473,7 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
     `unassessed_domain_not_stated` (a "working" conclusion over a domain that could not be assessed),
     `confidence_too_high`, `baseline_forming_not_stated` (a heart-rate baseline is forming after a regime change and
     no statement says no comparison can be made yet), `event_not_acknowledged`, `event_reassurance`, `regain_statistic`,
-    `band_figure`, `persona`, `banned_term`, `medical_claim`, `reconsider_missing`,
+    `band_figure`, `persona`, `calorie_target_stated`, `medical_claim`, `reconsider_missing`,
     `confidence_missing`.
 
     WHAT IT CANNOT SEE (stated, not hidden): a statement that cites the right items, uses their numbers
@@ -492,8 +529,10 @@ def _claim_failures(ctx: _Ctx, segs: Sequence[Mapping[str, Any]], says_nothing: 
             value_only = ctx.items.get(cid, {}).get("judged") is False and ctx.items.get(cid, {}).get("state") is None
             if value_only and seg["type"] == "fact" and cid not in seg["comparison"]:
                 continue  # stating the value of a value-only domain is a fact; interpreting it is not allowed
-            if seg["limit"] and _LIMIT.search(seg["text"]) and cid not in seg["direction"] and cid not in seg["comparison"]:
-                continue  # the statement SAYS the item could not be assessed: that is the honest use of it
+            own = _pool(ctx.items.get(cid), values_only=True)  # the item's measured values, not the digits of its dates
+            quoted = any(_in_pool(n, own) for n in _numbers(seg["text"]) if abs(float(n)) not in ctx.frame)
+            if _LIMIT.search(seg["text"]) and not quoted and cid not in seg["direction"] and cid not in seg["comparison"]:
+                continue  # the statement SAYS the item could not be assessed and quotes none of its numbers: the honest use
         if code == "unknown_id" and evidence_render.HISTORY_ITEM in detail:
             code, detail = "history_not_to_be_restated", "the history item has been stated already and is not citable this week"
         ctx.fail(i, code, detail)
@@ -512,7 +551,7 @@ def _statement_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
             )
     if seg["type"] not in TYPES:
         fail(i, "structure", f"type {seg['type']!r} is not one of {TYPES}")
-    if seg["type"] != "question" and not seg["cites"]:
+    if seg["type"] != "question" and not seg["cites"] and not (_CONTINUITY.search(text) and not _numbers(text)):
         fail(i, "uncited_statement", "a fact or an interpretation cites at least one item")
     if "\n" in text or text.lstrip().startswith(("#", "-", "•", "*")) or text.rstrip().endswith(":"):
         fail(i, "structure", "a statement is prose: no heading, bullet or label")
@@ -532,7 +571,7 @@ def _statement_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
     if any(c.startswith("C.event.") for c in seg["cites"]) and _REASSURE.search(text):
         fail(i, "event_reassurance", "a recorded event is acknowledged without reassurance or a medical conclusion")
     for cls in _medical(seg, ctx.items):
-        fail(i, "medical_claim", f"the medical-claim screen found: {cls}")
+        fail(i, "medical_claim", f"the medical-claim screen found: {cls}{_medical_words(text, cls)}")
 
 
 def _direction_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
@@ -568,20 +607,21 @@ def _direction_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
 
 
 def _whole_failures(ctx: _Ctx, assessment: Mapping[str, Any], segs: Sequence[Mapping[str, Any]], says_nothing: bool) -> None:
-    """The assessment as a whole: banned terms, recorded events, the conclusion, confidence and the two tail lines."""
-    from coach.reader_checks import banned_term  # noqa: PLC0415
-
+    """The assessment as a whole: the calorie target, the focus, recorded events, the conclusion, confidence and the two tail lines."""
     fail, package = ctx.fail, ctx.package
     conf = assessment.get("confidence") or {}
     whole = prose(assessment) + " " + assessment.get("reconsider", "") + " " + conf.get("reason", "")
-    for finding in banned_term(whole):
-        fail(None, "banned_term", str(finding.get("detail") or finding.get("excerpt") or "a banned reader term"))
+    target = ((package.get("context") or {}).get("C.goal") or {}).get("kcal_target")
+    if target and any(abs(float(n)) == float(target) for n in _numbers(whole)):
+        fail(None, "calorie_target_stated", "the calorie target is not stated as a figure (say under, at or over target)")
+    if len(assessment.get("focus") or ()) > MAX_FOCUS:
+        fail(None, "structure", f"focus holds at most {MAX_FOCUS} things; the assessment is about those and nothing else")
     cited = {c for s in segs for c in s["cites"]}
     for eid in interpretive_events(package):
         if eid not in cited:
             fail(None, "event_not_acknowledged", f"{eid} is a recorded event of this period and no statement cites it")
     forming = forming_baselines(package)
-    if forming and not any(s["limit"] and set(s["cites"]) & set(forming) for s in segs):
+    if forming and not any(_LIMIT.search(s["text"]) and set(s["cites"]) & set(forming) for s in segs):
         fail(
             None,
             "baseline_forming_not_stated",
@@ -592,7 +632,7 @@ def _whole_failures(ctx: _Ctx, assessment: Mapping[str, Any], segs: Sequence[Map
     if conclusion not in CONCLUSIONS:
         fail(None, "structure", f"conclusion {conclusion!r} is not one of {CONCLUSIONS}")
     if conclusion == "working" or says_nothing:
-        limited = {c for s in segs if s["limit"] for c in s["cites"]}
+        limited = {c for s in segs if _LIMIT.search(s["text"]) for c in s["cites"]}
         for dom in blocked:
             if dom["domain"] not in limited:
                 fail(
