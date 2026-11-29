@@ -46,7 +46,7 @@ from ai import model_routing  # noqa: E402
 from common import outbound_trial as ot  # noqa: E402
 from emails import sunday_what_changed as swc, weekly_assessment_mail as wam, weekly_what_changed_send as wws  # noqa: E402
 from intelligence import evidence_package as ep, evidence_render as er, weekly_assessment as wa  # noqa: E402
-from test_evidence_render_6395 import T, everything_package  # noqa: E402
+from test_evidence_render_6395 import T, everything_package, everything_rows  # noqa: E402
 
 COMMITTED_DARK = dict(ot.DARK)  # captured at import, before any fixture touches it
 PT = T.PT
@@ -187,6 +187,9 @@ def _mutants() -> dict:
             limit=True,
         )
     ]
+    forming = T.build(everything_rows()[0], T.ONSET + dt.timedelta(days=24), "week", markers=everything_rows()[1])
+    assert wa.forming_baselines(forming) == ["D.hrv", "D.recovery", "D.rhr"] and "new baseline forming" in er.render(forming)
+    forming_events = [seg("Recorded events stand over this week.", "fact", wa.interpretive_events(forming))]
     out = {
         "unknown_id": plus(seg("Glucose held.", "fact", ["D.glucose"])),
         # THE SEMANTIC CASE: the number is in the package (it is sleep's), and it is cited to the weight item
@@ -228,6 +231,14 @@ def _mutants() -> dict:
         "confidence_too_high": (
             food,
             {**working_on_thin, "conclusion": "cannot_conclude", "confidence": {"level": "high", "reason": "all present"}},
+        ),
+        "baseline_forming_not_stated": (
+            forming,
+            {
+                **good_assessment(q),
+                "paragraphs": [forming_events + [seg("Weight is down.", "fact", ["D.weight"])]],
+                "conclusion": "reconsider",
+            },
         ),
         "event_not_acknowledged": (
             event,
@@ -295,7 +306,7 @@ def test_the_honest_uses_of_a_limited_item_pass():
     assert wa.check(food, limited) == []
     # a recorded medication change may be NAMED (a fact of the record); advice about it may not
     events = wa.interpretive_events(event)
-    assert any("medication_change" in e for e in events) and len(events) == 4
+    assert any("medication_" in e for e in events) and len(events) == 4
     named = {
         **limited,
         "paragraphs": [
@@ -455,7 +466,7 @@ def test_the_rule_based_weekly_carries_its_five_kinds_of_line():
     f = wa.fallback_lines(pkg)
     assert list(f)[:2] == ["Objective", "New this week"] and {"Sources in conflict", "Not assessed", "History"} <= set(f)
     assert "lb lost since week 1" in f["Objective"][0] and "faster than the plan's band" in f["Objective"][0]
-    assert any("medication change" in ln for ln in f["New this week"]) and any(
+    assert any("medication start" in ln for ln in f["New this week"]) and any(
         "The sources disagree" in ln for ln in f["Sources in conflict"]
     )
     assert any(ln.startswith("Recovery: ") and "heart-rate regime change" in ln for ln in f["Not assessed"])

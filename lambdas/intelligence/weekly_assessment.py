@@ -88,6 +88,7 @@ CODES: tuple[str, ...] = (
     "reassurance_not_supported",
     "unassessed_domain_not_stated",
     "confidence_too_high",
+    "baseline_forming_not_stated",
     "confidence_missing",
     "reconsider_missing",
     "event_not_acknowledged",
@@ -110,10 +111,6 @@ FALLBACK_REASONS: dict[str, str] = {
 }
 
 # ── fixed lexicons (small, stated, deterministic) ────────────────────────────────────────────────
-#: Recorded-event kinds that are administrative. Every other kind, and any event that excludes a
-#: domain from comparison, is INTERPRETIVE: the assessment must acknowledge it (owner amendment C).
-ADMINISTRATIVE_EVENT_KINDS = frozenset({"experiment_cycle_start"})
-
 _CAUSAL = re.compile(
     r"\b(caus(?:e|es|ed|ing)|because of|due to|driv(?:es|en|ing)|drove|leads? to|led to|results? in|resulted in|"
     r"as a result of|produc(?:es|ed|ing)|thanks to|responsible for|trigger(?:s|ed)?)\b",
@@ -389,12 +386,24 @@ def _item_sign(item: Mapping[str, Any]) -> Optional[int]:
 
 
 def interpretive_events(package: Mapping[str, Any]) -> list[str]:
-    """The recorded events of this package that an assessment must acknowledge: any kind that is not
-    administrative, and any event that takes a domain out of comparison."""
+    """The recorded events of this package that an assessment must acknowledge: those the evidence module classes
+    as interpretive (`evidence_core.EVENT_KINDS`: a medication start, stop or dose change, a clinical event, a sick
+    day, a heart-rate regime entry or exit, travel, a strategy change, a cycle start). A routine one (an
+    appointment) need not be cited. An event with no class is treated as interpretive: stated, not hidden."""
     return sorted(
         cid
         for cid, item in (package.get("context") or {}).items()
-        if cid.startswith("C.event.") and (item.get("kind") not in ADMINISTRATIVE_EVENT_KINDS or item.get("excludes"))
+        if cid.startswith("C.event.") and item.get("interpretive", True) is not False
+    )
+
+
+def forming_baselines(package: Mapping[str, Any]) -> list[str]:
+    """Domains whose heart-rate baseline is forming or stalled after a regime change (`health.hr_regime_lifecycle`,
+    carried by the package as `baseline_state`). The assessment must carry that limitation whatever it concludes."""
+    return sorted(
+        did
+        for did, item in (package.get("domains") or {}).items()
+        if (item.get("baseline_state") or {}).get("state") in ("forming", "stalled")
     )
 
 
@@ -407,7 +416,7 @@ def _medical(seg: Mapping[str, Any], items: Mapping[str, Any]) -> list[str]:
     from content import public_claim_screen  # noqa: PLC0415 — the existing medical-claim screen, reused, never forked
 
     classes = list(public_claim_screen.medical_classes(seg["text"]))
-    names_event = any(str(items.get(c, {}).get("kind")) == "medication_change" for c in seg.get("cites") or ())
+    names_event = any(str(items.get(c, {}).get("kind")).startswith("medication_") for c in seg.get("cites") or ())
     if "medication" in classes and names_event and not _TREATMENT.search(seg["text"]):
         classes.remove("medication")  # naming a recorded medication change is a fact of the record, not advice
     return classes
@@ -425,7 +434,8 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
     `direction_missing`, `direction_reversed_in_text` (the declared direction is right and the sentence
     spells out the opposite — the study's failure), `comparison_mismatch`, `comparison_unsupported`,
     `unassessed_domain_not_stated` (a "working" conclusion over a domain that could not be assessed),
-    `confidence_too_high`, `event_not_acknowledged`, `event_reassurance`, `regain_statistic`,
+    `confidence_too_high`, `baseline_forming_not_stated` (a heart-rate baseline is forming after a regime change and
+    no statement says no comparison can be made yet), `event_not_acknowledged`, `event_reassurance`, `regain_statistic`,
     `band_figure`, `persona`, `banned_term`, `medical_claim`, `reconsider_missing`,
     `confidence_missing`.
 
@@ -440,129 +450,143 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
     if not assessment or not assessment.get("paragraphs"):
         fail(None, "unreadable", "the reply was not the JSON object asked for, or held no statement")
         return out
-    items = dict(items_of(package))
-    citable = evidence_render.citable_ids(package)
-    view = dict(package)
-    if (
-        evidence_render.HISTORY_ITEM not in citable
-    ):  # a history item that is not to be restated is not in the package the claims are checked against
-        view["history"] = {}
+    ctx = _Ctx(package, fail)
     segs = claims_of(assessment)
-    frame = set(FRAME_NUMBERS) | {float(package["period"]["week_no"])}
-    claims = []
-    for seg in segs:
-        claims.append(
-            {
-                "cites": seg["cites"],
-                "direction": dict(seg["direction"]),
-                "hedged": seg["hedged"],
-                "causal": _causal(seg["text"]),
-            }
-        )
     says_nothing = bool(assessment.get("nothing_material")) or any(_NOTHING_MATERIAL.search(s["text"]) for s in segs)
-    base = evidence_claim_check.check_claims(view, claims, says_nothing_material=says_nothing or None)
+    _claim_failures(ctx, segs, says_nothing)
+    for i, seg in enumerate(segs):
+        _statement_failures(ctx, i, seg)
+        _direction_failures(ctx, i, seg)
+    _whole_failures(ctx, assessment, segs, says_nothing)
+    return out
+
+
+class _Ctx:
+    """What every part of `check` reads: the package's items, what may be cited, and where a refusal is recorded."""
+
+    def __init__(self, package: Mapping[str, Any], fail: Callable[[Any, str, str], None]):
+        self.package = package
+        self.fail = fail
+        self.items: dict[str, Any] = dict(items_of(package))
+        self.citable = evidence_render.citable_ids(package)
+        self.topics = {t["id"]: t for t in package.get("topics") or ()}
+        self.frame = set(FRAME_NUMBERS) | {float(package["period"]["week_no"])}
+        self.view = dict(package)
+        if evidence_render.HISTORY_ITEM not in self.citable:
+            self.view["history"] = {}  # a history item that is not to be restated is not in the package claims are checked against
+
+    def pool_of(self, cites: Sequence[str]) -> list[float]:
+        return [n for c in cites for n in _pool(self.items.get(c) if c in self.citable else self.topics.get(c))]
+
+
+def _claim_failures(ctx: _Ctx, segs: Sequence[Mapping[str, Any]], says_nothing: bool) -> None:
+    """The shared claim check (`evidence_claim_check`), with the two honest uses of a limited item let through."""
+    claims = [{"cites": s["cites"], "direction": dict(s["direction"]), "hedged": s["hedged"], "causal": _causal(s["text"])} for s in segs]
+    base = evidence_claim_check.check_claims(ctx.view, claims, says_nothing_material=says_nothing or None)
     for f in base["failures"]:
         i = f["claim"]
         seg = segs[i] if i is not None else None
         code, detail = f["code"], f["detail"]
         if seg is not None and code in ("cites_excluded", "cites_insufficient"):
             cid = detail.split(" ")[0]
-            value_only = items.get(cid, {}).get("judged") is False and items.get(cid, {}).get("state") is None
+            value_only = ctx.items.get(cid, {}).get("judged") is False and ctx.items.get(cid, {}).get("state") is None
             if value_only and seg["type"] == "fact" and cid not in seg["comparison"]:
                 continue  # stating the value of a value-only domain is a fact; interpreting it is not allowed
             if seg["limit"] and _LIMIT.search(seg["text"]) and cid not in seg["direction"] and cid not in seg["comparison"]:
                 continue  # the statement SAYS the item could not be assessed: that is the honest use of it
         if code == "unknown_id" and evidence_render.HISTORY_ITEM in detail:
             code, detail = "history_not_to_be_restated", "the history item has been stated already and is not citable this week"
-        fail(i, code, detail)
+        ctx.fail(i, code, detail)
 
-    topics = {t["id"]: t for t in package.get("topics") or ()}
 
-    def pool_of(cites: Sequence[str]) -> list[float]:
-        return [n for c in cites for n in _pool(items.get(c) if c in citable else topics.get(c))]
-
-    for i, seg in enumerate(segs):
-        text = seg["text"]
-        pool = pool_of(seg["cites"])
-        for n in _numbers(text):
-            if abs(float(n)) not in frame and not _in_pool(n, pool):
-                fail(
-                    i,
-                    "number_not_in_package",
-                    f"{n} is not a number of {seg['cites'] or 'any cited item'} (cite the item that carries it, or do not state it)",
-                )
-        if seg["type"] not in TYPES:
-            fail(i, "structure", f"type {seg['type']!r} is not one of {TYPES}")
-        if seg["type"] != "question" and not seg["cites"]:
-            fail(i, "uncited_statement", "a fact or an interpretation cites at least one item")
-        if "\n" in text or text.lstrip().startswith(("#", "-", "•", "*")) or text.rstrip().endswith(":"):
-            fail(i, "structure", "a statement is prose: no heading, bullet or label")
-        if seg["limit"] and not _LIMIT.search(text):
-            fail(i, "limit_not_stated", "limit is set and the words do not say the item could not be assessed")
-        if seg["hedged"] and not _HEDGE.search(text):
-            fail(i, "hedge_not_stated", "hedged is set and the words do not say the relationship is weak or not established")
-        for cid in seg["cites"]:
-            row = items.get(cid) or {}
-            if row.get("sign") and not seg["limit"] and not seg["hedged"] and seg["type"] != "question":
-                if cid not in seg["direction"]:
-                    fail(i, "direction_missing", f"{cid} has a direction in the package; the statement declares none")
-                else:
-                    spelled = _pair_sign(text) if len(seg["cites"]) == 1 else 0
-                    if spelled and spelled != row["sign"]:
-                        fail(
-                            i,
-                            "direction_reversed_in_text",
-                            f"{cid} is {'positive' if row['sign'] > 0 else 'negative'} in the package; the sentence spells out the opposite",
-                        )
-        for cid, said in seg["comparison"].items():
-            sign = _item_sign(items.get(cid) or {})
-            want = 1 if said in _UP_WORDS else -1 if said in _DOWN_WORDS else 0
-            if cid not in items or sign is None:
-                fail(i, "comparison_unsupported", f"{cid} carries no stated movement to compare against")
-            elif said == "flat":
-                if (items[cid].get("state") or _NO) != _NO:
-                    fail(i, "comparison_mismatch", f"{cid} is {items[cid].get('state')} in the package; the statement says flat")
-            elif want != sign:
-                fail(
-                    i,
-                    "comparison_mismatch",
-                    f"{cid} moved {'up' if sign > 0 else 'down' if sign < 0 else 'not at all'} in the package; the statement says {said}",
-                )
-        comparable = [c for c in seg["cites"] if c.startswith("D.") and _item_sign(items.get(c) or {}) not in (None, 0)]
-        if len(seg["cites"]) == 1 and len(comparable) == 1 and not seg["limit"]:
-            spoken, sign = _text_sign(text), _item_sign(items[comparable[0]])
-            if spoken and spoken != sign:
-                fail(
-                    i,
-                    "comparison_mismatch",
-                    f"{comparable[0]} moved {'up' if sign and sign > 0 else 'down'} in the package; the sentence says the opposite",
-                )
-        hit = _REGAIN.search(text) or (_REGAIN_NEAR_HISTORY.search(text) if evidence_render.HISTORY_ITEM in seg["cites"] else None)
-        if hit:
+def _statement_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
+    """One statement: its numbers against its own cited items, its shape, its flags and the banned content."""
+    text, fail = seg["text"], ctx.fail
+    pool = ctx.pool_of(seg["cites"])
+    for n in _numbers(text):
+        if abs(float(n)) not in ctx.frame and not _in_pool(n, pool):
             fail(
                 i,
-                "regain_statistic",
-                f"{hit.group()!r}: what followed earlier episodes is not stated or alluded to (owner ruling 2026-11-29)",
+                "number_not_in_package",
+                f"{n} is not a number of {seg['cites'] or 'any cited item'} (cite the item that carries it, or do not state it)",
             )
-        if _BAND_FIGURE.search(text):
-            fail(i, "band_figure", "the plan band's figures are never printed")
-        if named := _PERSONA.search(text):
-            fail(i, "persona", f"{named.group()!r}: no coach, board or panel is named")
-        if any(c.startswith("C.event.") for c in seg["cites"]) and _REASSURE.search(text):
-            fail(i, "event_reassurance", "a recorded event is acknowledged without reassurance or a medical conclusion")
-        for cls in _medical(seg, items):
-            fail(i, "medical_claim", f"the medical-claim screen found: {cls}")
+    if seg["type"] not in TYPES:
+        fail(i, "structure", f"type {seg['type']!r} is not one of {TYPES}")
+    if seg["type"] != "question" and not seg["cites"]:
+        fail(i, "uncited_statement", "a fact or an interpretation cites at least one item")
+    if "\n" in text or text.lstrip().startswith(("#", "-", "•", "*")) or text.rstrip().endswith(":"):
+        fail(i, "structure", "a statement is prose: no heading, bullet or label")
+    if seg["limit"] and not _LIMIT.search(text):
+        fail(i, "limit_not_stated", "limit is set and the words do not say the item could not be assessed")
+    if seg["hedged"] and not _HEDGE.search(text):
+        fail(i, "hedge_not_stated", "hedged is set and the words do not say the relationship is weak or not established")
+    hit = _REGAIN.search(text) or (_REGAIN_NEAR_HISTORY.search(text) if evidence_render.HISTORY_ITEM in seg["cites"] else None)
+    if hit:
+        fail(
+            i, "regain_statistic", f"{hit.group()!r}: what followed earlier episodes is not stated or alluded to (owner ruling 2026-11-29)"
+        )
+    if _BAND_FIGURE.search(text):
+        fail(i, "band_figure", "the plan band's figures are never printed")
+    if named := _PERSONA.search(text):
+        fail(i, "persona", f"{named.group()!r}: no coach, board or panel is named")
+    if any(c.startswith("C.event.") for c in seg["cites"]) and _REASSURE.search(text):
+        fail(i, "event_reassurance", "a recorded event is acknowledged without reassurance or a medical conclusion")
+    for cls in _medical(seg, ctx.items):
+        fail(i, "medical_claim", f"the medical-claim screen found: {cls}")
 
+
+def _direction_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
+    """One statement: a relationship's direction (declared, and as the sentence spells it) and a domain's movement."""
+    text, fail, items = seg["text"], ctx.fail, ctx.items
+    for cid in seg["cites"]:
+        row = items.get(cid) or {}
+        if row.get("sign") and not seg["limit"] and not seg["hedged"] and seg["type"] != "question":
+            if cid not in seg["direction"]:
+                fail(i, "direction_missing", f"{cid} has a direction in the package; the statement declares none")
+                continue
+            spelled = _pair_sign(text) if len(seg["cites"]) == 1 else 0
+            if spelled and spelled != row["sign"]:
+                was = "positive" if row["sign"] > 0 else "negative"
+                fail(i, "direction_reversed_in_text", f"{cid} is {was} in the package; the sentence spells out the opposite")
+    for cid, said in seg["comparison"].items():
+        sign = _item_sign(items.get(cid) or {})
+        want = 1 if said in _UP_WORDS else -1 if said in _DOWN_WORDS else 0
+        if cid not in items or sign is None:
+            fail(i, "comparison_unsupported", f"{cid} carries no stated movement to compare against")
+        elif said == "flat":
+            if (items[cid].get("state") or _NO) != _NO:
+                fail(i, "comparison_mismatch", f"{cid} is {items[cid].get('state')} in the package; the statement says flat")
+        elif want != sign:
+            moved = "up" if sign > 0 else "down" if sign < 0 else "not at all"
+            fail(i, "comparison_mismatch", f"{cid} moved {moved} in the package; the statement says {said}")
+    comparable = [c for c in seg["cites"] if c.startswith("D.") and _item_sign(items.get(c) or {}) not in (None, 0)]
+    if len(seg["cites"]) == 1 and len(comparable) == 1 and not seg["limit"]:
+        spoken, sign = _text_sign(text), _item_sign(items[comparable[0]])
+        if spoken and spoken != sign:
+            moved = "up" if sign and sign > 0 else "down"
+            fail(i, "comparison_mismatch", f"{comparable[0]} moved {moved} in the package; the sentence says the opposite")
+
+
+def _whole_failures(ctx: _Ctx, assessment: Mapping[str, Any], segs: Sequence[Mapping[str, Any]], says_nothing: bool) -> None:
+    """The assessment as a whole: banned terms, recorded events, the conclusion, confidence and the two tail lines."""
     from coach.reader_checks import banned_term  # noqa: PLC0415
 
-    whole = prose(assessment) + " " + assessment.get("reconsider", "") + " " + (assessment.get("confidence") or {}).get("reason", "")
+    fail, package = ctx.fail, ctx.package
+    conf = assessment.get("confidence") or {}
+    whole = prose(assessment) + " " + assessment.get("reconsider", "") + " " + conf.get("reason", "")
     for finding in banned_term(whole):
         fail(None, "banned_term", str(finding.get("detail") or finding.get("excerpt") or "a banned reader term"))
-
     cited = {c for s in segs for c in s["cites"]}
     for eid in interpretive_events(package):
         if eid not in cited:
             fail(None, "event_not_acknowledged", f"{eid} is a recorded event of this period and no statement cites it")
+    forming = forming_baselines(package)
+    if forming and not any(s["limit"] and set(s["cites"]) & set(forming) for s in segs):
+        fail(
+            None,
+            "baseline_forming_not_stated",
+            f"{', '.join(forming)}: a new heart-rate baseline is forming and no statement says that no comparison can be made yet",
+        )
     blocked = blocked_domains(package)
     conclusion = assessment.get("conclusion")
     if conclusion not in CONCLUSIONS:
@@ -576,7 +600,6 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
                     "unassessed_domain_not_stated",
                     f"{dom['domain']} could not be assessed ({dom['state']}) and the assessment does not say so",
                 )
-    conf = assessment.get("confidence") or {}
     if conf.get("level") not in LEVELS or not conf.get("reason"):
         fail(None, "confidence_missing", "confidence needs a level and the reason that limits it")
     elif conf["level"] == "high" and blocked:
@@ -584,9 +607,9 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
     tail = [assessment.get("reconsider", ""), conf.get("reason", "")]
     if not tail[0]:
         fail(None, "reconsider_missing", f"reconsider is one line, or exactly {NOTHING_TO_RECONSIDER!r}")
-    tail_pool = pool_of(sorted(cited))
+    tail_pool = ctx.pool_of(sorted(cited))
     for n in (n for t in tail for n in _numbers(t)):
-        if abs(float(n)) not in frame and not _in_pool(n, tail_pool):
+        if abs(float(n)) not in ctx.frame and not _in_pool(n, tail_pool):
             fail("reconsider/confidence", "number_not_in_package", f"{n} is not a number of any item the assessment cites")
     for t in tail:
         if again := _REGAIN.search(t):
@@ -597,7 +620,6 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
             )
         if _BAND_FIGURE.search(t):
             fail("reconsider/confidence", "band_figure", "the plan band's figures are never printed")
-    return out
 
 
 # ── the rule-based weekly: always computed ───────────────────────────────────────────────────────
