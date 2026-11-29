@@ -955,7 +955,7 @@ def gha_paused_gate_annotation(gate, status, env=None, stream=None):
     """
     env = os.environ if env is None else env
     state = (status or {}).get("status")
-    if state not in ("skipped_by_budget", SKIPPED_BY_READER_SURFACE):
+    if state not in ("skipped_by_budget", *_REPORTED_SKIPS):
         return ""
     if not env.get("GITHUB_ACTIONS"):
         return ""
@@ -966,6 +966,13 @@ def gha_paused_gate_annotation(gate, status, env=None, stream=None):
         line = (
             f"::warning title={gate} SKIPPED-BY-READER-SURFACE::"
             f"{gate} did NOT run — skipped by the reader-surface gate (#4589/#4652): {status.get('reason')}. "
+            f"This check is not evidence about this deploy."
+        )
+    elif state == SKIPPED_NOT_RUN:
+        # #6348: a skip that is NOT the reader-surface gate's (the #6340 cadence) names no gate.
+        line = (
+            f"::warning title={gate} SKIPPED::"
+            f"{gate} did NOT run — deliberately skipped: {status.get('reason')}. "
             f"This check is not evidence about this deploy."
         )
     else:
@@ -986,22 +993,39 @@ def gha_paused_gate_annotation(gate, status, env=None, stream=None):
 # summary, a ::warning annotation and report.json. A status of None means "never asked for";
 # this status means "asked for, deliberately not run, and NOT a pass".
 SKIPPED_BY_READER_SURFACE = "skipped_by_reader_surface"
+# #6348: since #6340 the deploy workflows hand the same two arguments a CADENCE reason ("AI vision
+# is weekly + on demand …"), which is not the reader-surface gate's verdict. Reporting it under that
+# gate's name said a gate had looked at the diff when none had. A reason that is not the gate's own
+# verdict line is recorded and labelled neutrally; the words that matter — "not run, not a pass" —
+# and the three surfaces they appear on are the same for both.
+SKIPPED_NOT_RUN = "skipped"
+_REPORTED_SKIPS = (SKIPPED_BY_READER_SURFACE, SKIPPED_NOT_RUN)
+_SKIP_LABELS = {SKIPPED_BY_READER_SURFACE: "SKIPPED-BY-READER-SURFACE", SKIPPED_NOT_RUN: "SKIPPED"}
+#: scripts/reader_surface.py names itself in every verdict line and in the SKIP reason it writes to
+#: $GITHUB_OUTPUT (tests/test_ai_check_skip_is_not_a_pass_4652.py holds the gate's real output to this).
+READER_SURFACE_GATE_MARK = "reader-surface gate"
 
 
 def reader_surface_skip_status(reason):
-    """The status dict for a gate the reader-surface gate skipped, or None when `reason` is unset."""
+    """The status dict for a deliberately skipped judge, or None when `reason` is unset.
+
+    `skipped_by_reader_surface` only when the reason is the reader-surface gate's own verdict; any
+    other reason (the #6340 cadence) is the neutral `skipped`."""
     if reason is None:
         return None
-    return {"status": SKIPPED_BY_READER_SURFACE, "reason": str(reason).strip() or "no reason was passed"}
+    text = str(reason).strip() or "no reason was passed"
+    kind = SKIPPED_BY_READER_SURFACE if READER_SURFACE_GATE_MARK in text.lower() else SKIPPED_NOT_RUN
+    return {"status": kind, "reason": text}
 
 
 def reader_surface_skip_line(gate, status, markdown=False):
-    """The one line a skipped gate prints — '' unless `status` is a reader-surface skip."""
-    if (status or {}).get("status") != SKIPPED_BY_READER_SURFACE:
+    """The one line a skipped gate prints — '' unless `status` is a reported skip (either kind)."""
+    label = _SKIP_LABELS.get((status or {}).get("status"))
+    if not label:
         return ""
     if markdown:
-        return f"⏸ **{gate}: SKIPPED-BY-READER-SURFACE** — not run, not a pass. {status.get('reason')}\n"
-    return f"{gate}: SKIPPED-BY-READER-SURFACE — not run, not a pass ({status.get('reason')})"
+        return f"⏸ **{gate}: {label}** — not run, not a pass. {status.get('reason')}\n"
+    return f"{gate}: {label} — not run, not a pass ({status.get('reason')})"
 
 
 def _write_step_summary(path, passed, failed, warns, results, reader_truth_status=None, ai_vision_status=None, today_pt=None):
@@ -1031,7 +1055,7 @@ def _write_step_summary(path, passed, failed, warns, results, reader_truth_statu
     # summary — never silently absent, never indistinguishable from a clean run.
     if ai_vision_status and ai_vision_status.get("status") == "skipped_by_budget":
         lines.append(f"⏸ **AI-vision QA: SKIPPED-BY-BUDGET** (tier {ai_vision_status['tier']}) — not run, not a pass.\n")
-    # #4652: the reader-surface gate's skips, in the same place and the same words.
+    # #4652: the reader-surface gate's skips (and, #6348, a cadence skip), in the same place and the same words.
     for gate, st in (("AI-vision QA", ai_vision_status), ("Reader-truth QA", reader_truth_status)):
         if reader_surface_skip_line(gate, st):
             lines.append(reader_surface_skip_line(gate, st, markdown=True))
@@ -1972,7 +1996,7 @@ def run_sweep(
     # ran over every page in `pages`/PAGES regardless, so tiering the AI layer
     # never reduces deterministic coverage. None (weekly full-surface run) skips
     # the filter and assesses every captured page, same as before #1428.
-    # #4652: None unless the reader-surface gate skipped this judge (never when it was asked to run).
+    # #4652: None unless this judge was deliberately skipped — by the reader-surface gate or the cadence (never when it was asked to run).
     ai_vision_status = None if ai_qa else reader_surface_skip_status(ai_qa_skipped)
     if ai_qa:
         try:
