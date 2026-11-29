@@ -857,12 +857,8 @@ _PENDING_PERMISSIONS_APPLY: dict[str, str] = {
     # S3 object access narrowed to deploys/ site/ config/ www-previous/ and the iam-additive-gate ledger) was
     # applied with `bash deploy/setup_github_oidc.sh` (owner-approved); post-apply
     # `deploy/verify_oidc_iam.py --strict` reported CLEAN across all 17 targets. Removed here per the same #2824 rule.
-    "github-actions-remediation-role": (
-        "2026-11-29 (#6223): owner-approved QaArchiveScreenshotWrite, s3:PutObject on "
-        "generated/qa_archive/screenshots/* for fresh-eyes.yml's private screenshot archive. Applied after merge with "
-        "`aws iam put-role-policy --role-name github-actions-remediation-role --policy-name remediation-permissions "
-        "--policy-document file://infra/iam/github-actions-remediation-role.permissions.json`; delete this entry then."
-    ),
+    # 2026-11-29: the #6223 remediation-role entry (QaArchiveScreenshotWrite) was applied with the permissions-only
+    # put-role-policy after #6344 merged; `deploy/verify_oidc_iam.py --strict` reported CLEAN (17/17). Removed here.
 }
 
 
