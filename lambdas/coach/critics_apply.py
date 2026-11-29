@@ -277,6 +277,8 @@ def _apply_one(ir: Any, m: "re.Match[str]", to: Any) -> tuple[bool, str | None]:
         if n > current:
             # #4161: MAX_ADDED_SETS = 0 is structural — a set_count ABOVE the draft is an addition, refused by name
             return False, f"refused: no critic adds sets (set_count {current} -> {n}; MAX_ADDED_SETS={MAX_ADDED_SETS}, #4161)"
+        if current == n:
+            return False, f"already {n} working set(s): nothing to cut"  # never reported applied when nothing moved
         while working_set_count(ex.sets) > n:
             last = max(i for i, st in enumerate(ex.sets) if not is_warmup(st))
             ex.sets.pop(last)
