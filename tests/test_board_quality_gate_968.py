@@ -243,7 +243,6 @@ CORRECTED_TEXT = "Recovery looks steady from where I sit — hold the routine."
 def _wire(ai, monkeypatch, table):
     monkeypatch.setattr(ai, "table", table)
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     monkeypatch.setattr(ai, "_ddb_rate_check", lambda *a, **k: (True, 4, 0))
     monkeypatch.setattr(ai, "_RATE_LIMITER_READY", True)
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda: {"recovery_pct": 48.0})

@@ -62,6 +62,7 @@ from common import narrative_allowlist as NA, narrative_provenance as NP, predic
 
 from web import (
     call_publication,  # owner ruling 2026-11-05: a non-eligible call's rows never reach a handler
+    committed_public_text,  # #6134: a byte-exact committed catalog sentence is public by provenance
     publication_snapshot,  # #6111: the complete withheld graded record, beside this request's reads
 )
 
@@ -410,8 +411,8 @@ def is_tainted(text: Any, *, free_text: bool = True) -> bool:
     if not isinstance(text, str):
         return False
     snap_exact, snap_shingles = publication_snapshot.complete()
-    if (not _TAINT_EXACT and not snap_exact) or NA.is_approved_text(text):
-        return False
+    if (not _TAINT_EXACT and not snap_exact) or NA.is_approved_text(text) or committed_public_text.is_committed_public(text):
+        return False  # #6134: a byte-exact committed public catalog sentence is public by provenance, not withheld text
     words = _norm_words(text)
     if len(words) < EXACT_MIN_WORDS:
         return False

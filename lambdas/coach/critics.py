@@ -1044,9 +1044,13 @@ def veto_reason(ir: Any) -> str | None:
     An owner-overridden veto (#4076) does not refuse; every other veto still does."""
     rec = ((getattr(ir, "inputs_snapshot", None) or {}).get("critics")) or {}
     vetoes = standing_vetoes(rec.get("verdicts", []))
+    # the draft-vs-plan check (`mcp.plan_conformance`): a one-member superset is refused like a veto — no owner override,
+    # because it is a malformed routine, not a judgement
+    conformance = rec.get("plan_conformance") or {}
+    lone = f"plan_conformance: {conformance.get('reason')}" if conformance.get("failed") else None
     if not vetoes:
-        return None
-    return "; ".join(f"{v['critic']}: {v.get('reason')}" for v in vetoes)
+        return lone
+    return "; ".join([f"{v['critic']}: {v.get('reason')}" for v in vetoes] + ([lone] if lone else []))
 
 
 _SHORT = {

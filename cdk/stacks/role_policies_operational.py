@@ -252,6 +252,27 @@ def operational_alert_digest() -> list[iam.PolicyStatement]:
             actions=["ses:SendEmail", "sesv2:SendEmail"],
             resources=[SES_IDENTITY, SES_CONFIG_SET_ARN],
         ),
+        # #5573 R3 (owner, 2026-11-29: "Email per note, next morning", the ADR-170 amendment): the form follow-up reads the
+        # Hevy-note request rows and stamps each one mailed/answered. ONE partition (LeadingKeys), Query + UpdateItem only —
+        # no PutItem, no other partition.
+        iam.PolicyStatement(
+            sid="FormFollowupRequestRows",
+            actions=["dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["USER#matthew#SOURCE#training_constraints"]}},
+        ),
+        # ...and the channel allowlist its video links come from: that one object, nothing else under config/.
+        iam.PolicyStatement(
+            sid="FormFollowupAllowlistRead",
+            actions=["s3:GetObject"],
+            resources=[f"{BUCKET_ARN}/config/form_video_channel_allowlist.json"],
+        ),
+        # the table and the bucket are CMK-encrypted; an UpdateItem on a CMK table needs GenerateDataKey too
+        iam.PolicyStatement(
+            sid="FormFollowupKMS",
+            actions=["kms:Decrypt", "kms:GenerateDataKey"],
+            resources=[KMS_KEY_ARN],
+        ),
     ]
 
 
@@ -1139,9 +1160,9 @@ def operational_email_subscriber() -> list[iam.PolicyStatement]:
             sid="IpHashSalt",  # #3620 (security ROW4): the confirmed-subscriber record's ip_hash and the
             # subscribe rate limiter's dedup key both routed through unsalted sha256(ip). The
             # subscriber-record field is optional (common.client_ip.salted_ip_hash fail-closed
-            # omits it, never writes an unsalted digest); the rate limiter fails OPEN on a
-            # missing salt, matching its own pre-existing "accept over lock out" posture.
-            # Without this grant both paths take their documented degraded branch, never an
+            # omits it, never writes an unsalted digest); the rate limiter fails CLOSED on a
+            # missing salt since #6353 (no bucket key means no limit, so the signup is
+            # refused with a 503). Without this grant every signup is refused, never an
             # unsalted write.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/ip-hash-salt")],

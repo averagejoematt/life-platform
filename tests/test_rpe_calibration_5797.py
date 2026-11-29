@@ -174,9 +174,9 @@ def test_a_full_note_defers_the_set_rather_than_overrun_the_budget():
 # ── the pair, the join, the report ───────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_pair_reads_the_last_set_as_prediction_and_reps_to_the_first_slow_rep():
+def test_the_pair_reads_the_marked_set_as_prediction_and_reps_to_the_first_slow_rep():
     p = _p(rir_at_first_slow_rep=2)
-    mark = {"target_reps": 12, "exposure": 3}
+    mark = {"target_reps": 12, "exposure": 3, "set": 2}  # #6389: the marked (2nd working) set, not simply the last
     sets = [{"weight_kg": 50.0, "reps": 12, "rpe": 8.0}, {"weight_kg": 50.0, "reps": 13, "rpe": 8.0}]
     got = rpe_calibration.pair(mark, sets, p)
     # predicted RIR 10 - 8 = 2; actual 13 + 2 - 12 = 3; error +1 (more in reserve than he predicted)
@@ -186,7 +186,7 @@ def test_the_pair_reads_the_last_set_as_prediction_and_reps_to_the_first_slow_re
 
 def test_the_history_join_is_by_hevy_routine_id_and_template():
     rows = [
-        {"pk": "x", "hevy_routine_id": "H1", "rpe_calibration": [{"template_id": "PULLDOWN", "target_reps": 12, "exposure": 3}]},
+        {"pk": "x", "hevy_routine_id": "H1", "rpe_calibration": [{"template_id": "PULLDOWN", "target_reps": 12, "exposure": 3, "set": 1}]},
         {"hevy_routine_id": "", "rpe_calibration": [{"template_id": "PULLDOWN", "target_reps": 12}]},  # never pushed
     ]
     marks = rpe_calibration.marks_from_index_rows(rows)

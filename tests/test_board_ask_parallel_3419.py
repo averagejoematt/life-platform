@@ -50,7 +50,6 @@ def _wire_stubs(ai, monkeypatch, invoke_stub, writes=None):
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
     monkeypatch.setattr(ai, "_RATE_LIMITER_READY", True)
     monkeypatch.setattr(ai, "_ddb_rate_check", lambda *a, **k: (True, 5, 0))
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     monkeypatch.setattr(ai, "_ask_question_safe", lambda q: (True, ""))
     monkeypatch.setattr(ai._req, "hazard_gate", lambda *a, **k: None)
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda: {})

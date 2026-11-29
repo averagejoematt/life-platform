@@ -394,6 +394,7 @@ def achieved_hold(
     best: dict[str, Any] | None = None
     sessions = (history_index or {}).get(template_id) or []
     calibration = _calibration_basis(sessions)
+    by_date: dict[str, dict[str, Any]] = {}  # #6369: each read session's own best hold, top load and last-set RPE
     for s in sessions:
         d = str(s.get("date") or "")
         if (as_of and d >= as_of) or (d < since if since else anchor_discount(d, p)[1]["applies"]):
@@ -401,6 +402,14 @@ def achieved_hold(
         lbs = nearest_bodyweight(d, weight_index, tol)
         if lbs is None or (band_key(lbs) != band and not any_band):
             continue
+        work = [st for st in s.get("sets") or [] if float(st.get("weight_kg") or 0) > 0]
+        if work:
+            last_rpe = work[-1].get("rpe")
+            by_date[d] = {
+                "top_kg": max(float(st.get("weight_kg") or 0) for st in work),
+                "last_rpe": float(last_rpe) if last_rpe is not None else None,
+                "best": None,
+            }
         cal_index = (s.get("calibration") or {}).get("set_index")
         for i, st in enumerate(s.get("sets") or []):
             w, r = float(st.get("weight_kg") or 0), int(st.get("reps") or 0)
@@ -419,21 +428,60 @@ def achieved_hold(
                 e1 = rpe_adjusted_e1rm_kg(w, r, float(rpe) - calibration["rir_offset"])
                 held = min(rep_ceiling_kg(e1, target, ceiling), w)
                 basis = "rpe_adjusted_calibrated" if calibration["adjusts"] else "rpe_adjusted"
+            cand = {
+                "weight_kg": w,
+                "reps": r,
+                "rpe": float(rpe) if rpe is not None else None,
+                "date": d,
+                "bodyweight_lb": round(float(lbs), 1),
+                "band": band_key(lbs),
+                "held_kg": held,
+                "rpe_basis": basis,
+                "e1rm_rpe_adjusted": round(e1, 3) if e1 is not None else None,
+                "target_reps": target,
+                "rpe_ceiling": ceiling,
+                "rpe_calibration": calibration,
+            }
+            mine = by_date.get(d)
+            if mine is not None and (mine["best"] is None or held > mine["best"]["held_kg"]):
+                mine["best"] = cand
             if best is None or (held, d) > (best["held_kg"], best["date"]):
-                best = {
-                    "weight_kg": w,
-                    "reps": r,
-                    "rpe": float(rpe) if rpe is not None else None,
-                    "date": d,
-                    "bodyweight_lb": round(float(lbs), 1),
-                    "band": band_key(lbs),
-                    "held_kg": held,
-                    "rpe_basis": basis,
-                    "e1rm_rpe_adjusted": round(e1, 3) if e1 is not None else None,
-                    "target_reps": target,
-                    "rpe_ceiling": ceiling,
-                    "rpe_calibration": calibration,
-                }
+                best = cand
+    return _latest_grind(best, by_date)
+
+
+GRIND_LAST_SET_RPE = 9.5
+"""#6369 (owner, 2026-11-29): a session whose last working set ran at RPE >= 9.5 was a grind. platform-proposed threshold: the
+half-point under failure, where the load rule (`hevy_note_grammar.load_rule_line`) never steps a load up."""
+
+
+def stepped_down_label(a: dict[str, Any]) -> str:
+    """#6369: the floor's rationale words for a hold read from a lighter latest grind (`_latest_grind`)."""
+    down = a.get("stepped_down_from") or {}
+    return (
+        f"held from the {a.get('date')} performance — lighter than {down.get('date')} and its last set at "
+        f"RPE {a.get('grind_last_set_rpe'):g}, so the heavier load waits for the load rule (#6369)"
+    )
+
+
+def _latest_grind(best: dict[str, Any] | None, by_date: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """#6369: the hold never reaches back past a harder, lighter latest session. When the LATEST session read moved a lower top
+    load than the best's and its last working set was a grind (RPE >= `GRIND_LAST_SET_RPE`), the hold is that session's own:
+    he stepped down and it was still hard, so the cycle's best is not today's start (2026-11-29: 95 x 8 @ 8.5 on 11-15, then
+    90 x 8 @ 9 / 9 / 10 on 11-22 — the draft prescribed 95 x 3). The load rule decides any step up from there."""
+    if best is None or not by_date:
+        return best
+    latest_day = max(by_date)
+    latest = by_date[latest_day]
+    if (
+        latest_day > best["date"]
+        and latest["best"] is not None
+        and latest["top_kg"] < float(best["weight_kg"]) - 1e-9
+        and latest["last_rpe"] is not None
+        and latest["last_rpe"] >= GRIND_LAST_SET_RPE
+    ):
+        stepped = {k: best[k] for k in ("weight_kg", "reps", "rpe", "date", "held_kg")}
+        return {**latest["best"], "stepped_down_from": stepped, "grind_last_set_rpe": latest["last_rpe"]}
     return best
 
 

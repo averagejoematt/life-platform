@@ -12,6 +12,8 @@ What is pinned here:
      run, not a pass", on all four surfaces the sweep owns: stdout, the job summary, a
      `::warning` annotation and report.json. Driven through `run_sweep` itself with the
      browser stubbed, so it is the real reporting path and not a helper in isolation.
+     #6348: a skip whose reason is NOT the gate's verdict (the #6340 cadence) is reported on
+     the same four surfaces in the same words under the neutral label SKIPPED — it names no gate.
   2. THE WIRING — every place a workflow drops a judge on the gate's SKIP hands the reason
      to the sweep; no bare deterministic-only invocation is left behind a SKIP.
   3. THE REGISTRY CANNOT DRIFT — every workflow that runs a judge either consults the gate
@@ -135,6 +137,7 @@ def test_the_negative_control_a_run_with_no_skip_says_nothing_about_one(swept):
     _ok, report, out, summary = swept()
     assert report["ai_vision_status"] is None and report["reader_truth_status"] is None
     assert "SKIPPED-BY-READER-SURFACE" not in out and "SKIPPED-BY-READER-SURFACE" not in summary
+    assert "not run, not a pass" not in out and "not run, not a pass" not in summary  # #6348: nor under the neutral label
 
 
 def test_the_old_silent_shape_is_distinguishable_from_the_recorded_skip():
@@ -142,12 +145,64 @@ def test_the_old_silent_shape_is_distinguishable_from_the_recorded_skip():
     assert visual_qa.reader_surface_skip_status(None) is None
     recorded = visual_qa.reader_surface_skip_status(REASON)
     assert recorded is not None and recorded["status"] == visual_qa.SKIPPED_BY_READER_SURFACE
-    # An empty reason still records the skip — it can never collapse back into None.
-    assert visual_qa.reader_surface_skip_status("")["status"] == visual_qa.SKIPPED_BY_READER_SURFACE
+    # An empty reason still records the skip — it can never collapse back into None. With no reason
+    # there is no evidence the reader-surface gate decided it, so it takes the neutral kind (#6348).
+    assert visual_qa.reader_surface_skip_status("")["status"] == visual_qa.SKIPPED_NOT_RUN
     # Outside CI the annotation is quiet (no noise on a laptop); the stdout line is not.
     assert visual_qa.gha_paused_gate_annotation("AI-vision QA", recorded, env={}) == ""
     assert visual_qa.reader_surface_skip_line("AI-vision QA", recorded)
     assert visual_qa.reader_surface_skip_line("AI-vision QA", {"status": "ok"}) == ""
+
+
+def _cadence_reasons_the_workflows_pass():
+    """Every cadence reason a deploy workflow hands the sweep, read off the PARSED steps: the AI_QA_OFF
+    env value, or the literal quoted after --ai-qa-skipped in the script the runner executes."""
+    import yaml
+
+    found = {}
+    for rel in _DEPLOY_WORKFLOWS:
+        for job in yaml.safe_load(_read(rel))["jobs"].values():
+            for st in job.get("steps", []):
+                run = st.get("run") or ""
+                if "--ai-qa-skipped" not in run:
+                    continue
+                if (st.get("env") or {}).get("AI_QA_OFF"):
+                    found[rel] = st["env"]["AI_QA_OFF"]
+                for literal in re.findall(r'--ai-qa-skipped "([^"$]+)"', run):
+                    found[rel] = literal
+    return found
+
+
+def test_a_cadence_skip_is_not_reported_under_the_reader_surface_gates_name(swept):
+    """#6348: since #6340 every push hands the sweep a CADENCE reason. No gate read that diff, so the
+    report must not name one — and it must still say, on every surface, that the judge did not run."""
+    reasons = _cadence_reasons_the_workflows_pass()
+    assert sorted(reasons) == sorted(_DEPLOY_WORKFLOWS), f"a deploy workflow's cadence reason was not found: {sorted(reasons)}"
+    for rel, reason in reasons.items():
+        assert visual_qa.reader_surface_skip_status(reason)["status"] == visual_qa.SKIPPED_NOT_RUN, f"{rel}: {reason!r}"
+        ok, report, out, summary = swept(ai_qa_skipped=reason)
+        assert report["ai_vision_status"] == {"status": "skipped", "reason": reason} and report["ai_vision_status"]["status"] != "ok"
+        assert f"AI-vision QA: SKIPPED — not run, not a pass ({reason})" in out.splitlines(), rel
+        ann = [ln for ln in out.splitlines() if ln.startswith("::warning title=AI-vision QA SKIPPED::")]
+        assert len(ann) == 1 and "did NOT run" in ann[0] and "not evidence about this deploy" in ann[0] and reason in ann[0], out
+        assert "**AI-vision QA: SKIPPED** — not run, not a pass." in summary and reason in summary
+        for surface in (out, summary):
+            assert "READER-SURFACE" not in surface and "reader-surface gate" not in surface, f"{rel}: names a gate that did not decide this"
+        assert ok is True
+
+
+def test_the_reader_surface_gates_own_skip_keeps_its_name():
+    """The kind is read off the reason, so the gate's REAL output must carry the mark the sweep looks for —
+    in both shapes it reaches the sweep: the `reason=` output (ci-cd.yml) and the whole verdict line
+    (visual-qa.yml). HEAD..HEAD is an empty diff, the one input that makes the real gate say SKIP."""
+    run, reason = rs.decide("HEAD", "HEAD")
+    assert run is False and reason.startswith("SKIP")
+    for handed in (reason, f"reader-surface gate (#4589): {reason}", REASON):
+        st = visual_qa.reader_surface_skip_status(handed)
+        assert st["status"] == visual_qa.SKIPPED_BY_READER_SURFACE, handed
+        assert "SKIPPED-BY-READER-SURFACE — not run, not a pass" in visual_qa.reader_surface_skip_line("AI-vision QA", st)
+        ann = visual_qa.gha_paused_gate_annotation("AI-vision QA", st, env={"GITHUB_ACTIONS": "true"})
+        assert ann.startswith("::warning title=AI-vision QA SKIPPED-BY-READER-SURFACE::")
 
 
 def test_the_cli_carries_the_skip_to_the_sweep_and_refuses_run_plus_skipped():
