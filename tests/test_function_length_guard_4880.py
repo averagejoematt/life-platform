@@ -119,7 +119,6 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/content/output_writers.py::write_dashboard_json": 175,
     "lambdas/emails/chronicle_data.py::build_data_packet": 372,
     "lambdas/emails/chronicle_data.py::gather_chronicle_data": 167,
-    "lambdas/emails/chronicle_email_sender_lambda.py::_build_subscriber_email": 157,
     "lambdas/emails/chronicle_render.py::publish_to_journal": 332,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_intro": 155,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_weekly": 212,

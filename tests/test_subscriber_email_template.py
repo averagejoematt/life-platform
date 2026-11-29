@@ -36,8 +36,10 @@ def test_build_subscriber_email_basic():
     assert "Continue reading" in html
     assert "Protein target hit" in html  # worked
     assert "Late workout" in html  # didn't work
-    assert "Sleep architecture" in html  # board quote
-    assert "Lisa Park" in html  # board member
+    # #6171: a stored quote is never printed under a persona's name
+    assert "Sleep architecture" not in html
+    assert "Lisa Park" not in html
+    assert "The Board Speaks" not in html
     assert "Sleep Observatory" in html  # observatory
     assert "Unsubscribe" in html  # CAN-SPAM
 
@@ -95,3 +97,29 @@ def test_bug_fix_subscriber_email_variable():
     subject, html = _build_subscriber_email(installment, subscriber)
     assert "action=unsubscribe&t=" in html  # signed token link (conftest supplies UNSUB_TOKEN_SECRET)
     assert "bugtest%40example.com" not in html and "bugtest@example.com" not in html  # no plaintext email in any URL
+
+
+def test_a_fixed_sentence_is_never_attributed_to_the_rotating_board_member():
+    """#6171 (ADR-104): the chronicle email used to print one stored sentence under whichever
+    board member the week number rotated to. Across a full rotation, with the old quote field
+    set, no week's email carries the sentence or any board persona's name."""
+    import json
+
+    from chronicle_email_sender_lambda import _build_subscriber_email
+    from coach import persona_registry
+
+    sentence = "Sleep architecture matters more than duration."
+    names = {p.get("name") for p in persona_registry.personas().values() if p.get("name")}
+    assert names, "the registry must load for the name check to mean anything"
+    for week, member_id in enumerate(sorted(persona_registry.personas()), start=1):
+        installment = {
+            "title": "Rotation",
+            "week_number": week,
+            "date": "2026-04-02",
+            "content_html": "<p>Body.</p>",
+            "weekly_signal_data": json.dumps({"weight_lbs": 290, "featured_member_id": member_id}),
+            "weekly_signal_board_quote": sentence,
+        }
+        _, html = _build_subscriber_email(installment, {"email": "test@example.com"})
+        assert sentence not in html, (week, member_id)
+        assert not [n for n in names if n in html], (week, member_id)
