@@ -75,7 +75,7 @@ from typing import Any
 
 from common.pacific_time import pacific_date_of, pacific_weekday, parse_iso_utc
 
-WALKING_VOLUME_VERSION = "walking-volume@1.4.0"  # 1.1.0 (#4068): time de-dup; 1.2.0 (#5369): the watch backstop; 1.3.0: walk-signal completeness gaps; 1.3.1 (#5669): WHOOP walks Pacific-dated, an unread signal source said; 1.4.0 (#5669): owner walk corrections
+WALKING_VOLUME_VERSION = "walking-volume@1.5.0"  # 1.1.0 (#4068): time de-dup; 1.2.0 (#5369): the watch backstop; 1.3.0: walk-signal completeness gaps; 1.3.1 (#5669): WHOOP walks Pacific-dated, an unread signal source said; 1.4.0 (#5669): owner walk corrections; 1.5.0: a manual Strava re-post of a recorded walk, clock shifted whole hours, is dropped
 
 # ── what counts ──────────────────────────────────────────────────────────────────────
 # Strava activity `type`/`sport_type` (lower-cased) → the modality it counts as.
@@ -191,12 +191,67 @@ def strava_sessions(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
                     "modality": modality,
                     "label": a.get("name") or label,
                     "device": a.get("device_name"),
+                    "manual": is_manual(a),
                     "seconds": _float(a.get("moving_time_seconds") or a.get("moving_time")),
                     "start": start,
                     "end": (start + timedelta(seconds=elapsed)) if (start is not None and elapsed > 0) else None,
                 }
             )
     return counted, skipped
+
+
+def is_manual(activity: dict[str, Any]) -> bool:
+    """Strava's `manual` flag (a hand-entered or app-posted activity with no recording behind it), as stored ("true"/True)."""
+    return str(activity.get("manual")).strip().lower() == "true"
+
+
+# THE RE-POST RULE. A manual Strava activity with no device whose start is an exact, nonzero whole number of hours (to the
+# second) from a RECORDED activity of the same modality is that recording re-posted with its clock shifted — not a second
+# walk. Live record (2026-10-06, 11-13, 11-14, 11-28): every manual device-less `Walk` starts exactly +9 h 00 m 00 s after a
+# watch walk (17:29:02Z -> 02:29:02Z next UTC day on 11-28), no HR, no polyline, about twice the recorded distance; the watch
+# logged no walking in the shifted window. The shift puts the copy outside the original's interval, so the time de-dup
+# (`_claim_in_time`) can never see it: 11-28's copy added 3.9 h to the week. A hand-typed entry carries :00 seconds; matching
+# seconds at a whole-hour offset by chance is a 1-in-3600 coincidence per pair, and the window bounds it further.
+REPOST_MAX_SHIFT_HOURS = 14
+
+
+def _shifted_hours(a: datetime, b: datetime) -> int | None:
+    d = (a - b).total_seconds()
+    if d == 0 or abs(d) > REPOST_MAX_SHIFT_HOURS * 3600 or d != int(d) or int(d) % 3600:
+        return None
+    return int(d) // 3600
+
+
+def _drop_reposts(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(kept, removed[]) — the re-post rule above over one source's records (Strava's)."""
+    recorded = [r for r in records if not r.get("manual") and r.get("start") is not None]
+    kept: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    for r in records:
+        orig = None
+        if r.get("manual") and not r.get("device") and r.get("start") is not None:
+            orig = next(
+                (o for o in recorded if o.get("modality") == r.get("modality") and _shifted_hours(r["start"], o["start"]) is not None),
+                None,
+            )
+        if orig is None:
+            kept.append(r)
+            continue
+        shift = _shifted_hours(r["start"], orig["start"])
+        removed.append(
+            {
+                "date": r["date"],
+                "weekday": pacific_weekday(r["date"]),
+                "label": r["label"],
+                "device": None,
+                "hours_removed": _hours(r["seconds"]),
+                "why": (
+                    f"a manual Strava copy of the recorded {orig.get('label')} ({orig.get('device') or 'device'}, "
+                    f"{orig['start'].isoformat()}), its clock shifted {shift:+d} h — the same walk, counted once"
+                ),
+            }
+        )
+    return kept, removed
 
 
 def _parse_utc(v: Any) -> datetime | None:
@@ -349,6 +404,8 @@ def _claim_in_time(
     kept: list[dict[str, Any]] = []
     removed: list[dict[str, Any]] = []
     untimed = 0
+    if source == "strava":  # a manual re-post of a recorded walk sits hours away from it: no interval can claim it
+        records, removed = _drop_reposts(records)
     for c in sorted(records, key=lambda c: -c["seconds"]):
         start, end = c.get("start"), c.get("end")
         if start is None or end is None:

@@ -146,6 +146,7 @@ def _strava_rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "date": day,
                     "source": "strava",
                     "device": a.get("device_name"),
+                    "manual": walking_volume.is_manual(a),  # the re-post rule (`walking_volume._drop_reposts`)
                     "modality": "walk" if counted == "walking" else "cycling",
                     "label": (a.get("sport_type") or a.get("type") or "").strip(),
                     "seconds": walking_volume._float(a.get("moving_time_seconds") or a.get("moving_time")),

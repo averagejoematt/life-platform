@@ -251,6 +251,17 @@ def _gate_safe(own: dict[str, str]) -> dict[str, str]:
     return own
 
 
+def _without_session_block(note: str | None) -> str:
+    """The author's note with the session block taken off (`session_block.split`, and any loose session line): a chat author
+    who copies the engine draft's exercise-1 note copies its block too, and the block is the engine's to place — its day
+    label (`Shoulders + arms`, the session line's first ` · ` segment) read as a clean cue and came back under the block."""
+    from training import session_block
+
+    own = session_block.split(note)[1]
+    labels = set(session_block.DAY_LABELS.values()) | {session_block.DEFAULT_DAY}
+    return "\n".join(ln for ln in own.split("\n") if not session_block.SESSION_LINE_RE.match(ln.strip()) and ln.strip() not in labels)
+
+
 def compose_custom_notes(
     ir: Any, catalog: dict[str, Any], index: dict[str, list] | None, step_rows: list[dict[str, Any]] | None
 ) -> dict[str, Any]:
@@ -265,7 +276,7 @@ def compose_custom_notes(
 
         lifts = [b for b in ir.exercises or [] if not lift_note._skip(b)]
         before = {id(b): str(b.notes or "") for b in lifts}
-        authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(b.notes)) for b in lifts}
+        authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(_without_session_block(b.notes))) for b in lifts}
         record = lift_note.compose_blocks(
             list(ir.exercises or []),
             catalog,

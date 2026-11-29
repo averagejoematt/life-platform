@@ -228,7 +228,7 @@ def test_the_weekly_layer_says_an_unread_signal_source():
     assert any("could not read habitify" in h for h in layer["honesty"])
     assert not any("could not read" in h for h in control["honesty"])
     assert layer["total_is_floor"] == control["total_is_floor"]  # an unread signal is said, never a floor by itself
-    assert layer["version"] == "walking-volume@1.4.0"
+    assert layer["version"] == "walking-volume@1.5.0"
 
 
 # ── the writers: a tombstone keeps what it supersedes ─────────────────────────────────

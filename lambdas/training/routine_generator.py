@@ -404,6 +404,8 @@ def floor_rule_label(floor: dict[str, Any]) -> str:
     """Which rule set this floor's load, in a few words (#5008 C3) — the correction line used to say
     only "(the floor)" even when the prescription HELD an achieved load. Reads the floor's own
     record; it derives no number and changes none."""
+    from training import load_ramp as load_ramp_mod
+
     r = (floor or {}).get("ramp") or {}
     basis = (floor or {}).get("basis") or {}
     date = basis.get("date")
@@ -414,6 +416,8 @@ def floor_rule_label(floor: dict[str, Any]) -> str:
         return f"held from the {a.get('date') or date} performance (a load moved in the last 14 days is never undercut, #5428)"
     if hold.get("applies"):
         a = hold.get("achieved") or {}
+        if a.get("stepped_down_from"):  # #6369
+            return load_ramp_mod.stepped_down_label(a)
         return f"held from the {a.get('date') or date} performance (the achieved load is never undercut)"
     if r:
         week = r.get("week")
