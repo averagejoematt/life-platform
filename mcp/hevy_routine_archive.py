@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from common.pacific_time import pacific_today
+from common import pacific_time
 
 from mcp.utils import mcp_error
 
@@ -64,7 +64,8 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         return mcp_error(
             f"Could not read Hevy routine {ir.hevy_routine_id} to rename it ({type(e).__name__}: {e})", error_code="HEVY_RETRYABLE"
         )
-    ir.title = archived_title(str(live.get("title") or ""), ir.title or ir.archetype, pacific_today())
+    # read through the module at call time: the archive day is a clock read (#4848), and a name bound at import ignores a frozen clock
+    ir.title = archived_title(str(live.get("title") or ""), ir.title or ir.archetype, pacific_time.pacific_today())
     try:
         body = to_update_body(ir, make_resolver())
     except (MovementUnmappable, CatalogUnmappable) as e:

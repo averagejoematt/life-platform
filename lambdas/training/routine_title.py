@@ -183,13 +183,14 @@ def _load_routine_index(start_date: str) -> list[dict[str, Any]]:
     nearest preceding pushed routine."""
     pk = f"USER#{USER_ID}#SOURCE#routine_index"
     items: list[dict[str, Any]] = []
-    kwargs: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(pk) & Key("sk").gte(f"DATE#{start_date}")}
+    page: dict[str, Any] = {}
     while True:  # #6371: every page — a counter that reads the first page only miscounts as quietly as one that skips rows
-        resp = _table().query(**kwargs)
+        # the key condition stays a literal keyword of the call: the platform model's AST sweep reads the partition there (#2845)
+        resp = _table().query(KeyConditionExpression=Key("pk").eq(pk) & Key("sk").gte(f"DATE#{start_date}"), **page)
         items.extend(resp.get("Items", []))
         if not resp.get("LastEvaluatedKey"):
             break
-        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
     rows = [it for it in items if (it.get("variant") or "") not in _NON_COUNTING_VARIANTS]
     return sorted(rows, key=lambda r: str(r.get("target_date") or ""))
 

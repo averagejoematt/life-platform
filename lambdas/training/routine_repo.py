@@ -239,13 +239,18 @@ def index_rows(start_date: str, end_date: str, cap: int) -> tuple[list[dict], bo
     from boto3.dynamodb.conditions import Key
 
     rows: list[dict] = []
-    kwargs: dict = {"KeyConditionExpression": Key("pk").eq(INDEX_PK) & Key("sk").between(f"DATE#{start_date}", f"DATE#{end_date}#￿")}
+    page: dict = {}
     while len(rows) <= cap:
-        resp = _table.query(**kwargs, Limit=cap + 1 - len(rows))
+        # the key condition stays a literal keyword of the call: the platform model's AST sweep reads the partition there (#2845)
+        resp = _table.query(
+            KeyConditionExpression=Key("pk").eq(INDEX_PK) & Key("sk").between(f"DATE#{start_date}", f"DATE#{end_date}#￿"),
+            Limit=cap + 1 - len(rows),
+            **page,
+        )
         rows.extend(resp.get("Items", []))
         if not resp.get("LastEvaluatedKey"):
             break
-        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
     return rows[:cap], len(rows) > cap
 
 
