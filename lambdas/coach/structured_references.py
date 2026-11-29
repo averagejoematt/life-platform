@@ -7,21 +7,28 @@ THE TARGET VALUE (``target_value``). One function turns a window of readings int
 the filing code uses it over past windows to build each reference, and the resolver uses it over the target window.
 One definition on both sides, so a reference and an outcome are always the same kind of number.
 
-THE REFERENCES. Each answers the same question the forecaster answers:
+THE REFERENCES. Each answers the same question the forecaster answers. Which ones apply to a question is the
+registry's ``applicable_references``; ``references`` computes exactly those and nothing else:
 
   * ``nothing_changes`` — the latest value of the target, with a spread taken from how much the target has moved over
     the same lead in the trailing ``HISTORY_DAYS``: the sample is ``latest + (value at t+lead - value at t)``;
+  * ``last_change_repeats`` — the same statistic, under its accurate name for a weekly-CHANGE target: the latest
+    week-on-week change happens again (the trend continues at its last pace);
+  * ``zero_change`` — for a weekly-change target: the level does not move. Centred on zero, with the spread of the
+    past changes about their own median;
   * ``trailing_history`` — the target's own recent values: the last 28 days for a daily target, the last 56 days of
     rolling 7-day windows for a weekly one;
   * ``ewma_v1`` — the platform's forecast engine (``stats_core.ewma_forecast``, the function ``forecast-engine``
-    issues with), at the question's lead. Defined for a daily level only: the engine has no weekly-aggregate forecast.
+    issues with), at the question's lead. It forecasts a day's level; it does not apply to a weekly aggregate.
 
 A quantile answer is the 10th, 50th and 90th percentile of a reference's sample (the engine's 80% interval and
-point). A probability answer is the share of the sample at or above the threshold, smoothed as ``(k+1)/(n+2)`` (the
-engine: a normal distribution at its own interval width), then kept inside the allowed probability range.
+point). A probability answer is the share of the sample at or above the threshold, smoothed as ``(k+1)/(n+2)``, then
+kept inside the allowed probability range.
 
-A reference with fewer than ``MIN_SAMPLE`` values is absent (None) — never guessed. Heart-rate-derived metrics read
-no day on or before the active HR regime marker (``health.hr_regime``): numbers across it do not compare.
+A reference with fewer than ``MIN_SAMPLE`` values is absent (None) — never guessed — and the round then does not ask
+the question at all (``structured_round.build_questions``): a filed row always holds every applicable reference, so no
+comparison is ever made over a subset chosen by which references happened to exist. Heart-rate-derived metrics read no
+day on or before the active HR regime marker (``health.hr_regime``): numbers across it do not compare.
 """
 
 from __future__ import annotations
@@ -198,10 +205,27 @@ def ewma_v1(q: Mapping, readings: Mapping, data_through: str, terms: Mapping) ->
     return {"q10": round(qs[0], 4), "q50": round(qs[1], 4), "q90": round(qs[2], 4), "n": fc["n"], "model": ENGINE_MODEL_ID}
 
 
-_BUILDERS = {REG.NOTHING_CHANGES: nothing_changes, REG.HISTORY: trailing_history, REG.EWMA: ewma_v1}
+def zero_change(q: Mapping, readings: Mapping, data_through: str, terms: Mapping) -> Optional[dict]:
+    if q["target"]["kind"] != REG.WEEKLY_CHANGE:
+        return None  # "the level does not move" is a statement about a change
+    past = list(_past_values(q, readings, data_through, HISTORY_DAYS, None).values())
+    if len(past) < MIN_SAMPLE:
+        return None
+    centre = percentile(past, 0.5)
+    return _sample_answer(q, [v - centre for v in past], terms.get("threshold"))
+
+
+_BUILDERS = {
+    REG.NOTHING_CHANGES: nothing_changes,
+    REG.LAST_CHANGE_REPEATS: nothing_changes,  # the same statistic, named for what it means on a change target
+    REG.ZERO_CHANGE: zero_change,
+    REG.HISTORY: trailing_history,
+    REG.EWMA: ewma_v1,
+}
 
 
 def references(q: Mapping, readings: Mapping, data_through: str, terms: Mapping) -> dict:
-    """Every reference's answer to ``q`` (None where it has none), from the metric's usable readings."""
+    """The answer of each reference that APPLIES to ``q`` (None where it could not be computed), from the metric's
+    usable readings. A reference the registry does not list for the question is not in the result at all."""
     series = usable(readings, q["metric"], data_through)
-    return {name: build(q, series, data_through, terms) for name, build in _BUILDERS.items()}
+    return {name: _BUILDERS[name](q, series, data_through, terms) for name in q["applicable_references"]}

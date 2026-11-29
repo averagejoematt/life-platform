@@ -270,6 +270,12 @@ _FEATURE_CUTOFF = {
     # flourishing projection). A paused run skips the model, keeps every entry
     # un-enriched for the next sweep (the Sunday 30-day pass self-heals), and reports
     # `paused_by_budget` in its summary.
+    # structured_forecast (#6408, owner decision 2026-11-29): the weekly structured prediction round — ONE call a
+    # week, with its own monthly allowance enforced by the producer (structured_prediction_policy.MONTHLY_ALLOWANCE_USD,
+    # $0.75). A pre-registered weekly experiment cannot pause with the coach narratives at tier 2 without losing
+    # rounds it can never file later, so it runs until the platform's hard stop; a round the stop or the allowance
+    # refuses is recorded as missed.
+    "structured_forecast": 3,
     "journal_enrichment": 3,
     # social_enrichment: the same extraction over inbound social posts (#1671).
     "social_enrichment": 3,

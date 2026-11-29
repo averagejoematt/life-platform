@@ -7,7 +7,11 @@
     positive means the forecaster lost less. A ratio inside one question family, so no unit is ever pooled with another;
   * uncertainty: a block bootstrap BY ROUND. Every answer in a round comes from one model call over one evidence
     snapshot, so answers inside a round are not independent of each other; the round is the unit that is resampled.
-    ``block_rounds=2`` resamples adjacent pairs of rounds, for the case where neighbouring rounds are correlated too.
+    That successive rounds are independent of each other is an ASSUMPTION, not a finding (they share evidence and
+    the metrics are autocorrelated). ``block_rounds=2`` resamples adjacent pairs of rounds as a SENSITIVITY check on
+    that assumption; it does not measure an effective sample size, and neither interval is a significance test;
+  * a result is scored inside one segment (``segment_of``: method, registry, prompt and model version) and never
+    across two, and never includes a shakedown row (``scored_rows``).
 
 The bootstrap is seeded: the same pairs give the same interval on every run.
 """
@@ -24,6 +28,8 @@ PROB_MIN, PROB_MAX = 0.02, 0.98
 BOOTSTRAP_RESAMPLES = 10000
 BOOTSTRAP_SEED = 6408
 CI_LEVEL = 0.95
+#: A reference mean loss at or below this is treated as zero: the skill ratio is undefined, and is reported so.
+ZERO_LOSS = 1e-9
 
 
 def pinball(level: float, quantile: float, actual: float) -> float:
@@ -57,7 +63,7 @@ def skill(forecaster_losses: Sequence[float], reference_losses: Sequence[float])
     if not forecaster_losses or len(forecaster_losses) != len(reference_losses):
         return None
     ref = sum(reference_losses) / len(reference_losses)
-    if ref <= 0:
+    if not ref > ZERO_LOSS:  # zero, vanishing or not a number: undefined — never infinite, never a favourable figure
         return None
     return 1.0 - (sum(forecaster_losses) / len(forecaster_losses)) / ref
 
@@ -115,7 +121,7 @@ def block_bootstrap_skill(
                 for f_loss, r_loss in by_round[rid]:
                     f_sum += f_loss
                     r_sum += r_loss
-        if r_sum > 0:
+        if r_sum > ZERO_LOSS:
             stats.append(1.0 - f_sum / r_sum)
     if not stats:
         return None
@@ -132,25 +138,70 @@ def block_bootstrap_skill(
     }
 
 
-# ── the evidence level a result may be reported at (the wording itself is the page's; this is the rule) ──────────
-#: The evidence size is counted in ROUNDS, never in answers: a round's answers share one model call and one snapshot.
-MIN_ROUNDS_FOR_SKILL = 12
-TOO_EARLY, NO_DETECTABLE_DIFFERENCE, BETTER, WORSE = "too_early", "no_detectable_difference", "better", "worse"
+# ── which rows may be scored together, and what a result may be called ───────────────────────────
+SEGMENT_FIELDS = ("method_version", "registry_version", "prompt_version", "model_id")
 
 
-def evidence_level(one_round: Optional[dict], two_round: Optional[dict], other_reference_skills: Sequence[Optional[float]] = ()) -> str:
-    """Which statement a family's result permits. A direction is stated only when there are at least
-    ``MIN_ROUNDS_FOR_SKILL`` scored rounds (the count of answers is not evidence size and is not tested) AND the 95% interval
-    against the DESIGNATED reference excludes zero under BOTH block lengths, on the same side. "Better" also needs the
-    point skill against each other reference (``other_reference_skills``) to be zero or above: beating the designated
-    reference while losing to another one is not added value. Reaching the round count is a checkpoint, not a result:
-    an interval that includes zero reads as no detectable difference however many rounds have run."""
-    if not one_round or one_round["rounds"] < MIN_ROUNDS_FOR_SKILL:
+def segment_of(row: Mapping) -> tuple:
+    """The stratum a row belongs to: method, registry, prompt and model. A change of any of them mid-experiment is a
+    different forecaster or a different question list, so it starts a new segment; segments are never pooled."""
+    model = row.get("model")
+    model_id = model.get("id") if isinstance(model, Mapping) else None
+    return (str(row.get("method_version")), str(row.get("registry_version")), str(row.get("prompt_version")), str(model_id))
+
+
+def scored_rows(rows: Iterable[Mapping]) -> list:
+    """The rows a result may be built from: resolved, with a score, and not filed as a shakedown. A row whose
+    ``shakedown`` flag is anything but exactly False is left out (fail closed)."""
+    out = []
+    for r in rows or []:
+        res = r.get("resolution") if isinstance(r, Mapping) else None
+        if r.get("status") == "resolved" and r.get("shakedown") is False and isinstance(res, Mapping) and res.get("score"):
+            out.append(r)
+    return out
+
+
+def scored_rounds(rows: Iterable[Mapping]) -> int:
+    """How many rounds the scored rows come from — the size of the evidence. Shakedown rounds are not among them."""
+    return len({r.get("round_id") for r in scored_rows(rows)})
+
+
+def family_pairs(rows: Iterable[Mapping], family: str, reference: Optional[str] = None) -> list:
+    """``(round_id, forecaster_loss, reference_loss)`` for one family of ONE segment against one reference (each row's
+    own designated reference by default). Raises ``ValueError`` when the rows span more than one segment, and when any
+    scored row of the family has no score for the reference: a comparison over only the rows where a reference
+    happened to exist would be a selected sample, so there is none."""
+    rows = [r for r in scored_rows(rows) if r.get("family") == family]
+    if len({segment_of(r) for r in rows}) > 1:
+        raise ValueError("rows of more than one model, prompt, registry or method version: score each segment on its own")
+    pairs = []
+    for r in rows:
+        name = reference or r.get("designated_reference")
+        ref = (r["resolution"].get("reference_scores") or {}).get(name)
+        key = "brier" if "brier" in r["resolution"]["score"] else "pinball"
+        if not isinstance(ref, Mapping) or key not in ref:
+            raise ValueError(f"{r.get('question_id')} in round {r.get('round_id')} has no {name} score: no comparison")
+        pairs.append((r["round_id"], float(r["resolution"]["score"][key]), float(ref[key])))
+    return pairs
+
+
+#: The first report is made at this many SCORED ROUNDS. The count of answers is not the size of the evidence.
+MIN_ROUNDS_FOR_REPORT = 12
+TOO_EARLY, EXPLORATORY, UNDEFINED = "too_early", "exploratory", "undefined"
+
+
+def evidence_level(one_round: Optional[dict], rounds: Optional[int] = None) -> str:
+    """What a family's result may be called. There are three answers and none of them is a verdict:
+
+    * ``too_early`` — fewer than ``MIN_ROUNDS_FOR_REPORT`` scored rounds: counts and coverage only;
+    * ``undefined`` — the skill cannot be computed (the reference's loss was zero): reported as undefined;
+    * ``exploratory`` — the measured difference and its interval may be shown, described as exploratory.
+
+    Nothing here returns "better", "worse", "equivalent" or "no difference". With one subject, two primary families
+    and a result looked at again at 26 and 52 rounds, an interval is a description of what was measured under a
+    stated assumption (rounds resampled as independent blocks), not a test. ``rounds`` is the number of scored
+    rounds when there is no bootstrap result to read it from."""
+    n = one_round["rounds"] if one_round else (rounds or 0)
+    if n < MIN_ROUNDS_FOR_REPORT:
         return TOO_EARLY
-    if not two_round:
-        return NO_DETECTABLE_DIFFERENCE
-    if one_round["lo"] > 0 and two_round["lo"] > 0:
-        return BETTER if all(s is not None and s >= 0 for s in other_reference_skills) else NO_DETECTABLE_DIFFERENCE
-    if one_round["hi"] < 0 and two_round["hi"] < 0:
-        return WORSE
-    return NO_DETECTABLE_DIFFERENCE
+    return EXPLORATORY if one_round else UNDEFINED

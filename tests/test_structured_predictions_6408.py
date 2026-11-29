@@ -54,7 +54,8 @@ from common import public_brief_policy as BPOL, stats_core, structured_predictio
 
 ROUND = "2027-01-04"  # a Monday, after the HR regime marker's re-baselining window
 SUNDAY = "2027-01-03"
-REGISTRY_PIN = "5d23ef26a226fc5776f0da0cb72559a707a6dbfe55c48096d08684cd265f7edf"
+REGISTRY_PIN = "6b730b5b44ff8d9e085fe99de4d936b8baba05507092ecfb7244a339d2f31ecb"
+BLINDED = {"weight_lbs.w1.change.q", "total_protein_g.w1.mean.p", "total_volume_kg.w1.lifting_days.p"}
 GOLDEN = os.path.join(_REPO, "tests", "fixtures", "structured_predictions_6408", "v1_evaluations_golden.json")
 
 
@@ -97,7 +98,7 @@ def _reply_from(asked, which=None):
     """A model reply that repeats each question's designated reference (or the named one)."""
     answers = []
     for a in asked:
-        ref = a["references"][which or a["q"]["designated_reference"]] or a["references"][a["q"]["designated_reference"]]
+        ref = a["references"].get(which) or a["references"][a["q"]["designated_reference"]]
         if "probability" in ref:
             answers.append({"id": a["q"]["id"], "probability": ref["probability"]})
         else:
@@ -178,6 +179,12 @@ def _complete_food_days(monkeypatch):
     monkeypatch.setattr(RES, "nutrition_ready", lambda: True)
 
 
+def phase_taxonomy_module():
+    from experiment import phase_taxonomy
+
+    return phase_taxonomy
+
+
 def _live(monkeypatch):
     monkeypatch.setattr(POL, "ROUND_LIVE", True)
     return {"switch": lambda: True, "classified": lambda: True, "allow": lambda _f: True}
@@ -228,40 +235,131 @@ def test_the_bootstrap_resamples_rounds_not_questions_and_is_seeded():
     assert SC.block_bootstrap_skill(same[:7], block_rounds=2, resamples=10) is None
 
 
-def test_reaching_the_round_count_is_not_a_result():
+def test_twelve_rounds_permits_exploratory_wording_and_nothing_stronger():
     def r(lo, hi, rounds=12, n=84):
         return {"skill": (lo + hi) / 2, "lo": lo, "hi": hi, "rounds": rounds, "n": n}
 
-    assert SC.evidence_level(r(0.1, 0.3, rounds=11), r(0.1, 0.3, rounds=11)) == SC.TOO_EARLY
-    assert SC.evidence_level(r(0.1, 0.3, rounds=11, n=5000), r(0.1, 0.3, rounds=11, n=5000)) == SC.TOO_EARLY  # answers are not rounds
-    assert SC.evidence_level(r(-0.05, 0.2), r(-0.1, 0.25)) == SC.NO_DETECTABLE_DIFFERENCE
-    assert SC.evidence_level(r(0.02, 0.2), r(-0.01, 0.25)) == SC.NO_DETECTABLE_DIFFERENCE  # the wider interval governs
-    assert SC.evidence_level(r(0.02, 0.2), r(0.01, 0.25)) == SC.BETTER
-    assert SC.evidence_level(r(0.02, 0.2), r(0.01, 0.25), [0.03, 0.0]) == SC.BETTER
-    assert SC.evidence_level(r(0.02, 0.2), r(0.01, 0.25), [0.03, -0.01]) == SC.NO_DETECTABLE_DIFFERENCE  # loses to another reference
-    assert SC.evidence_level(r(-0.3, -0.02), r(-0.35, -0.01)) == SC.WORSE
-    assert SC.evidence_level(None, None) == SC.TOO_EARLY and SC.evidence_level(r(0.02, 0.2), None) == SC.NO_DETECTABLE_DIFFERENCE
+    assert SC.evidence_level(r(0.1, 0.3, rounds=11, n=5000)) == SC.TOO_EARLY  # answers are not rounds
+    for lo, hi in ((0.1, 0.3), (-0.3, -0.1), (-0.05, 0.2), (0.0, 0.0)):  # whatever was measured, the label is the same
+        assert SC.evidence_level(r(lo, hi)) == SC.EXPLORATORY
+        assert SC.evidence_level(r(lo, hi, rounds=52)) == SC.EXPLORATORY
+    assert SC.evidence_level(None, rounds=12) == SC.UNDEFINED and SC.evidence_level(None, rounds=3) == SC.TOO_EARLY
+    assert SC.evidence_level(None) == SC.TOO_EARLY
+    assert {SC.TOO_EARLY, SC.EXPLORATORY, SC.UNDEFINED} == {"too_early", "exploratory", "undefined"}
+    assert not any(hasattr(SC, name) for name in ("BETTER", "WORSE", "NO_DETECTABLE_DIFFERENCE", "EQUIVALENT"))
+
+
+def test_an_undefined_skill_is_reported_as_undefined_never_as_a_number():
+    assert SC.skill([0.0, 0.0], [0.0, 0.0]) is None  # the reference was exactly right: no ratio
+    assert SC.skill([0.5], [1e-12]) is None and SC.skill([0.0], [1e-12]) is None  # vanishing loss: not a huge figure either way
+    assert SC.skill([1.0], [float("nan")]) is None
+    assert SC.skill([1e-6], [2e-6]) == pytest.approx(0.5)  # small but real losses still give their ratio
+    zero = [(f"r{r:02d}", 0.2, 0.0) for r in range(12)]
+    assert SC.block_bootstrap_skill(zero, resamples=50) is None
+    assert SC.evidence_level(SC.block_bootstrap_skill(zero, resamples=50), rounds=12) == SC.UNDEFINED
+    # one round with a real reference loss, eleven with none: resamples whose reference loss is zero are skipped,
+    # and every figure that comes back is finite
+    mixed = [("r00", 0.5, 1.0)] + [(f"r{r:02d}", 0.2, 0.0) for r in range(1, 12)]
+    got = SC.block_bootstrap_skill(mixed, resamples=400)
+    assert all(math.isfinite(got[k]) for k in ("skill", "lo", "hi")) and got["resamples"] < 400
+
+
+def test_rounds_with_unequal_numbers_of_questions_are_still_resampled_whole():
+    pairs = [(f"r{r:02d}", 0.9, 1.0) for r in range(12) for _ in range(19 if r % 3 else 4)]  # voids thin some rounds
+    one, two = SC.block_bootstrap_skill(pairs, resamples=500), SC.block_bootstrap_skill(pairs, block_rounds=2, resamples=500)
+    assert (one["rounds"], one["n"]) == (12, 8 * 19 + 4 * 4) and one["skill"] == pytest.approx(0.1)
+    assert one["lo"] == pytest.approx(0.1) and one["hi"] == pytest.approx(0.1)  # every round agrees, so no spread to report
+    assert two["block_rounds"] == 2 and two["rounds"] == 12  # the sensitivity run reports the same 12 rounds, not "6"
+    assert "effective" not in " ".join(two) and "independent" not in " ".join(two)
+
+
+def _resolved(
+    round_id, family, f_loss, r_loss, *, model="m1", prompt="2.0.0", registry="2.1", shakedown=False, ref="trailing_history", key="pinball"
+):
+    return {
+        "status": "resolved",
+        "shakedown": shakedown,
+        "round_id": round_id,
+        "question_id": f"{family}.q",
+        "family": family,
+        "designated_reference": ref,
+        "method_version": "2.0",
+        "registry_version": registry,
+        "prompt_version": prompt,
+        "model": {"id": model},
+        "resolution": {"score": {key: f_loss}, "reference_scores": {ref: {key: r_loss}}},
+    }
+
+
+def test_results_are_segmented_by_version_and_never_include_a_shakedown():
+    rows = [_resolved(f"r{i}", "sleep_daily", 0.8, 1.0) for i in range(3)]
+    assert SC.family_pairs(rows, "sleep_daily") == [(f"r{i}", 0.8, 1.0) for i in range(3)]
+    for change in ({"model": "m2"}, {"prompt": "2.0.1"}, {"registry": "2.2"}):  # a mid-experiment change starts a segment
+        mixed = rows + [_resolved("r9", "sleep_daily", 0.1, 1.0, **change)]
+        assert len({SC.segment_of(r) for r in mixed}) == 2
+        with pytest.raises(ValueError, match="more than one"):
+            SC.family_pairs(mixed, "sleep_daily")
+        assert SC.family_pairs([r for r in mixed if SC.segment_of(r) == SC.segment_of(rows[0])], "sleep_daily") == SC.family_pairs(
+            rows, "sleep_daily"
+        )
+    # a shakedown round: resolved and scored on its own row, in no result and in no count of rounds
+    shake = [_resolved("r7", "sleep_daily", 0.0, 1.0, shakedown=True), {**_resolved("r8", "sleep_daily", 0.0, 1.0), "shakedown": None}]
+    assert SC.scored_rows(rows + shake) == rows and SC.scored_rounds(rows + shake) == 3
+    assert SC.family_pairs(rows + shake, "sleep_daily") == SC.family_pairs(rows, "sleep_daily")
+    assert SC.scored_rows([{**rows[0], "status": "void"}, {**rows[0], "status": "open"}, {**rows[0], "resolution": {}}]) == []
+
+
+def test_no_skill_is_computed_against_a_reference_a_row_does_not_have():
+    rows = [_resolved(f"r{i}", "recovery_weekly_mean", 0.8, 1.0) for i in range(3)]
+    with pytest.raises(ValueError, match="no ewma_v1 score"):  # the engine does not apply to a weekly mean: no comparison
+        SC.family_pairs(rows, "recovery_weekly_mean", "ewma_v1")
+    partial = rows + [
+        {**_resolved("r3", "recovery_weekly_mean", 0.1, 1.0), "resolution": {"score": {"pinball": 0.1}, "reference_scores": {}}}
+    ]
+    with pytest.raises(ValueError):  # never a comparison over only the rows where the reference happened to exist
+        SC.family_pairs(partial, "recovery_weekly_mean")
+    # and the producer never files such a row: every applicable reference, or the question is not asked
+    asked, _ = RND.build_questions(ROUND, SERIES)
+    assert all(set(a["references"]) == set(a["q"]["applicable_references"]) and all(a["references"].values()) for a in asked)
+    short = {
+        m: ({d: v for d, v in sr.items() if d >= _day(SUNDAY, -12)} if m == "sleep_duration_hours" else sr) for m, sr in SERIES.items()
+    }
+    _, not_asked = RND.build_questions(ROUND, short)
+    assert not_asked["sleep_duration_hours.d7.q"].startswith("reference_unavailable:")  # a non-designated one is enough
 
 
 # ── the registry ──────────────────────────────────────────────────────────────────────────────────
 def test_the_registry_is_fixed_data():
     ids = [q["id"] for q in REG.QUESTIONS]
-    assert len(ids) == len(set(ids)) == 21
+    assert len(ids) == len(set(ids)) == 19
     eligible = set(BPOL.eligible_metrics())
     for q in REG.QUESTIONS:
         assert q["metric"] in eligible and q["metric"] in RND.EVIDENCE_METRICS, q["id"]
         assert BPOL.metric_sources(q["metric"]) == [q["source"]], q["id"]
-        assert q["answer"] in (REG.QUANTILES, REG.PROBABILITY) and q["designated_reference"] in REG.REFERENCES
+        assert q["answer"] in (REG.QUANTILES, REG.PROBABILITY) and set(q["applicable_references"]) <= set(REG.REFERENCES)
+        assert q["designated_reference"] in q["applicable_references"] and len(q["applicable_references"]) >= 2
+        assert (REG.EWMA in q["applicable_references"]) is (q["target"]["kind"] == REG.DAILY_LEVEL), q["id"]
+        assert q["target_day_convention"], q["id"]
         assert q["contamination"] in (POL.INDIRECT, POL.DIRECT), "no row is classed none: he can read an unsealed forecast"
-        assert q["blinded"] is (q["contamination"] == POL.DIRECT), q["id"]  # direct means blinded, and only direct
+        assert q["blinded"] or q["contamination"] != POL.DIRECT, q["id"]  # every direct question is blinded
         assert (q["answer"] == REG.PROBABILITY) is bool(q["threshold_rule"]), q["id"]
         assert q["resolution_rule"] and q["void_rule"] and 1 <= q["settle_days"] <= q["grace_days"]
         assert q["target"]["first_day"] >= 1, "no target on or before the round day"
         if q["designated_reference"] == REG.EWMA:
             assert q["target"]["kind"] == REG.DAILY_LEVEL, "the engine forecasts a day's level only"
     assert {q["family"] for q in REG.QUESTIONS if q["primary"]} == set(REG.PRIMARY_FAMILIES)
+    assert {q["id"] for q in REG.QUESTIONS if q["blinded"]} == BLINDED
+    assert not [q["id"] for q in REG.QUESTIONS if q["id"].endswith(".d1.p")], "the next-day probabilities were removed (owner 2026-11-29)"
+    weight = REG.BY_ID["weight_lbs.w1.change.q"]  # the reference is named for what it is, and "weight does not move" is frozen too
+    assert (
+        weight["applicable_references"] == [REG.LAST_CHANGE_REPEATS, REG.HISTORY, REG.ZERO_CHANGE]
+        and weight["designated_reference"] == REG.LAST_CHANGE_REPEATS
+    )
+    assert REG.NOTHING_CHANGES not in weight["applicable_references"]
+    assert "wakes" in REG.BY_ID["sleep_duration_hours.d1.q"]["target_day_convention"]
+    assert REG.BY_ID["total_volume_kg.w1.lifting_days.p"]["availability"] == REG.SOURCE_REPORTING
     # the pin: an edit to any question changes this hash and must come with a new REGISTRY_VERSION
-    assert (REG.REGISTRY_VERSION, REG.registry_sha256()) == ("2.0", REGISTRY_PIN)
+    assert (REG.REGISTRY_VERSION, REG.registry_sha256()) == ("2.1", REGISTRY_PIN)
 
 
 # ── targets, thresholds, references ───────────────────────────────────────────────────────────────
@@ -280,15 +378,14 @@ def test_one_target_definition_serves_filing_and_resolution():
 
 def test_references_are_built_from_readings_before_the_round_day_only():
     asked, not_asked = RND.build_questions(ROUND, SERIES)
-    assert not not_asked and len(asked) == 21
+    assert not not_asked and len(asked) == 19
     future = {m: {**s, ROUND: 9e6, _day(ROUND, 1): 9e6} for m, s in SERIES.items()}  # readings on and after the round day
     again, _ = RND.build_questions(ROUND, future)
     assert [(a["terms"], a["references"]) for a in again] == [(a["terms"], a["references"]) for a in asked]
     for a in asked:
         q = a["q"]
-        assert a["references"][q["designated_reference"]], q["id"]
-        assert (a["references"][REG.EWMA] is not None) is (q["target"]["kind"] == REG.DAILY_LEVEL), q["id"]
-        for ref in filter(None, a["references"].values()):
+        assert list(a["references"]) == q["applicable_references"] and all(a["references"].values()), q["id"]
+        for ref in a["references"].values():
             if q["answer"] == REG.PROBABILITY:
                 assert SC.PROB_MIN <= ref["probability"] <= SC.PROB_MAX
             else:
@@ -306,14 +403,24 @@ def test_each_reference_is_the_statistic_it_is_named_for():
     assert d1[REG.NOTHING_CHANGES]["q50"] == pytest.approx(sleep[SUNDAY] + REF.percentile(moves, 0.5), abs=1e-4)
     fc = stats_core.ewma_forecast([sleep[_day(SUNDAY, -i)] for i in range(59, -1, -1)], horizon=2, confidence=0.80)
     assert d1[REG.EWMA]["q50"] == pytest.approx(fc["point"], abs=1e-4) and d1[REG.EWMA]["model"] == "ewma-v1"
-    # a probability's threshold is the trailing median, frozen; its history reference is the smoothed share at or above it
-    p = by_id["sleep_duration_hours.d1.p"]
-    assert p["terms"]["threshold"] == round(REF.percentile(last28, 0.5), 2)
-    hits = sum(1 for v in last28 if v >= p["terms"]["threshold"])
-    assert p["references"][REG.HISTORY]["probability"] == pytest.approx((hits + 1) / 30, abs=1e-4)
     # the weight question freezes the prior week's mean and asks for the change from it
     w = by_id["weight_lbs.w1.change.q"]
-    assert w["terms"]["baseline"] == pytest.approx(sum(SERIES["weight_lbs"][_day(SUNDAY, -i)] for i in range(7)) / 7, abs=1e-3)
+    weight = SERIES["weight_lbs"]
+    assert w["terms"]["baseline"] == pytest.approx(sum(weight[_day(SUNDAY, -i)] for i in range(7)) / 7, abs=1e-3)
+
+    def change(end):  # the week ending `end` against the week ending 8 days before it
+        return sum(weight[_day(end, -i)] for i in range(7)) / 7 - sum(weight[_day(end, -8 - i)] for i in range(7)) / 7
+
+    refs = w["references"]
+    assert refs[REG.LAST_CHANGE_REPEATS]["latest"] == pytest.approx(change(SUNDAY), abs=1e-3), "the last change, repeated"
+    past = [change(_day(SUNDAY, -i)) for i in range(56)]
+    centre = REF.percentile(past, 0.5)
+    assert refs[REG.ZERO_CHANGE]["q50"] == pytest.approx(0.0, abs=1e-4), "weight does not move: centred on zero"
+    assert refs[REG.ZERO_CHANGE]["q90"] - refs[REG.ZERO_CHANGE]["q10"] == pytest.approx(
+        REF.percentile(past, 0.9) - REF.percentile(past, 0.1), abs=1e-3
+    ), "with the spread of the past changes"
+    assert abs(refs[REG.LAST_CHANGE_REPEATS]["q50"] - 0.0) > 1.0 and centre < -1.0  # a falling series: the two references disagree
+    assert REF.zero_change(REG.BY_ID["sleep_duration_hours.d1.q"], sleep, SUNDAY, {}) is None  # it applies to a change only
     assert by_id["total_protein_g.w1.mean.p"]["terms"] == {
         "line": None,
         "threshold": round(REF.percentile([SERIES["total_protein_g"][_day(SUNDAY, -i)] for i in range(28)], 0.5)),
@@ -334,7 +441,7 @@ def test_heart_rate_metrics_never_read_across_the_regime_marker():
     # too few usable days: the reference is absent and the question is not asked — never a guess from mixed regimes
     early = _day(marker, 9)
     asked, not_asked = RND.build_questions(early, {m: _series(60.0, 10.0, through=_day(early, -1)) for m in SERIES})
-    assert not_asked["recovery_score.d1.q"] in ("designated_reference_unavailable", "frozen_term_unavailable")
+    assert not_asked["recovery_score.d1.q"].startswith("reference_unavailable:") and REG.EWMA in not_asked["recovery_score.d1.q"]
     assert "sleep_duration_hours.d1.q" in {a["q"]["id"] for a in asked}
 
 
@@ -366,13 +473,13 @@ def test_a_round_whose_inputs_are_not_publishable_makes_no_model_call(monkeypatc
 # ── validation, the model call, the rows ──────────────────────────────────────────────────────────
 def test_a_valid_reply_becomes_frozen_rows():
     prep, out = _dry_round()
-    assert (out["status"], out["asked"], out["calls"]) == ("dry_run", 21, 1)
+    assert (out["status"], out["asked"], out["calls"]) == ("dry_run", 19, 1)
     rnd = out["round"]
-    assert rnd["sk"] == f"ROUND#{ROUND}" and rnd["registry_sha256"] == REG.registry_sha256() and len(rnd["questions"]) == 21
+    assert rnd["sk"] == f"ROUND#{ROUND}" and rnd["registry_sha256"] == REG.registry_sha256() and len(rnd["questions"]) == 19
     assert rnd["evidence_sha256"] == RND.canonical_sha256(rnd["evidence"]) == RND.canonical_sha256(prep["items"])
     for row in rnd["questions"]:
         assert row["pk"] == POL.PARTITION_PK and row["sk"] == f"ROUND#{ROUND}#Q#{row['question_id']}"
-        assert (row["method_version"], row["registry_version"], row["status"]) == ("2.0", "2.0", "open")
+        assert (row["method_version"], row["registry_version"], row["status"]) == ("2.0", "2.1", "open")
         assert (
             row["model"]["name"] == RND.MODEL
             and row["prompt_version"] == RND.PROMPT_VERSION
@@ -382,11 +489,12 @@ def test_a_valid_reply_becomes_frozen_rows():
         assert row["data_through"] == SUNDAY and row["target"]["window_start"] > ROUND
         assert row["resolves_from"] > row["target"]["window_end"] and row["void_from"] >= row["resolves_from"]
         assert row["references"][row["designated_reference"]] and row["resolution_rule"] and row["void_rule"]
+        assert list(row["references"]) == REG.BY_ID[row["question_id"]]["applicable_references"] and all(row["references"].values())
+        assert row["shakedown"] is False and "scored" not in row
         frozen = {k: v for k, v in row.items() if k not in ("pk", "sk", "row_sha256", "status")}
         assert row["row_sha256"] == RND.canonical_sha256(frozen)
     assert rnd["round_sha256"] == RND.canonical_sha256(sorted(r["row_sha256"] for r in rnd["questions"]))
-    blinded = {r["question_id"] for r in rnd["questions"] if r["blinded"]}
-    assert blinded == {"total_protein_g.w1.mean.p", "total_volume_kg.w1.lifting_days.p"}
+    assert {r["question_id"] for r in rnd["questions"] if r["blinded"]} == BLINDED and rnd["shakedown"] is False
     assert all(a["q"]["id"] in prep["user"] for a in prep["asked"]) and "nothing_changes" in prep["user"]
 
 
@@ -440,7 +548,12 @@ def test_it_ships_off_and_nothing_schedules_it():
     assert RND.run(table, today=ROUND, invoke=invoke, readings=readings) == {"status": "off", "reason": "committed_switch_off"}
     assert RES.resolve_due(table, ROUND) == {"status": "off"}
     assert table.calls == [] and invoke.calls == []
-    assert RND.partition_classified() is False, "the class lands with the SCHEMA.md row, before the first round"
+    from experiment import phase_taxonomy
+
+    # owner decision 2026-11-29: CROSS_PHASE — a restart alone never voids, tags or hides a filed method 2 prediction
+    assert phase_taxonomy.classify(POL.PARTITION_PK, f"ROUND#{ROUND}") == phase_taxonomy.CROSS_PHASE
+    assert phase_taxonomy.never_touch(phase_taxonomy.CROSS_PHASE) and not phase_taxonomy.is_wipeable(phase_taxonomy.CROSS_PHASE)
+    assert not phase_taxonomy.should_phase_stamp(POL.PARTITION_PK, f"ROUND#{ROUND}#Q#x") and RND.partition_classified() is True
     for rel in ("config/schedules.json", "cdk/stacks/compute_stack.py", "cdk/stacks/email_stack.py", "cdk/stacks/role_policies_compute.py"):
         path = os.path.join(_REPO, rel)
         if os.path.exists(path):
@@ -458,8 +571,9 @@ def test_every_lock_must_open_before_a_round_is_filed(monkeypatch):
     assert run(switch=lambda: False) == {"status": "off", "reason": "runtime_switch_off"}
     assert run(classified=lambda: False) == {"status": "off", "reason": "partition_unclassified"}
     assert run(today=_day(ROUND, 1)) == {"status": "refused", "reason": "not_the_round_day"}
-    assert run(allow=lambda _f: False) == {"status": "paused", "feature": RND.BUDGET_FEATURE}
     assert table.calls == [] and invoke.calls == []
+    monkeypatch.setattr(phase_taxonomy_module(), "classify", lambda pk, sk="", **kw: "experiment_scoped")
+    assert RND.partition_classified() is False  # any class but CROSS_PHASE and nothing can be filed
     assert RND.runtime_switch_on(lambda Name: {"Parameter": {"Value": " on "}}) is True
     assert RND.runtime_switch_on(lambda Name: {"Parameter": {"Value": "ON"}}) is False
     assert RND.runtime_switch_on(lambda Name: (_ for _ in ()).throw(RuntimeError("no parameter"))) is False
@@ -471,10 +585,10 @@ def test_a_filed_round_is_never_answered_twice_and_no_row_is_overwritten(monkeyp
     asked = RND.prepare(ROUND, readings)["asked"]
     table, invoke = Table(), Invoke(_reply_from(asked))
     out = RND.run(table, today=ROUND, invoke=invoke, readings=readings, **live)
-    assert (out["status"], out["rows_written"], len(invoke.calls)) == ("filed", 21, 1)
+    assert (out["status"], out["rows_written"], len(invoke.calls)) == ("filed", 19, 1)
     assert "round" not in out and "answers" not in json.dumps(out)  # a live run returns counts, never an answer
     puts = [c for c in table.calls if c[0] == "put"]
-    assert len(puts) == 22 and puts[0][1] == f"ROUND#{ROUND}" and all(c[2] == "attribute_not_exists(sk)" for c in puts)
+    assert len(puts) == 20 and puts[0][1] == f"ROUND#{ROUND}" and all(c[2] == "attribute_not_exists(sk)" for c in puts)
     before = copy.deepcopy(table.items)
     other = Invoke(_reply_from(asked, which=REG.NOTHING_CHANGES))  # a different answer set
     again = RND.run(table, today=ROUND, invoke=other, readings=readings, **live)
@@ -502,14 +616,17 @@ def test_a_row_resolves_on_its_own_frozen_rule_and_scores_the_references_on_the_
         "pinball": round(SC.pinball_mean(row["answer"], 7.4), 6),
         "covered": SC.covered(row["answer"], 7.4),
     }
-    assert set(got["resolution"]["reference_scores"]) == set(REG.REFERENCES)
+    assert set(got["resolution"]["reference_scores"]) == {REG.NOTHING_CHANGES, REG.HISTORY, REG.EWMA}  # its applicable set
     assert got["resolution"]["reference_scores"][REG.HISTORY]["pinball"] == round(SC.pinball_mean(row["references"][REG.HISTORY], 7.4), 6)
-    prob = _row("recovery_score.d1.p")
-    hit = RES.resolve_row(prob, {prob["target"]["window_end"]: prob["threshold"]}, prob["resolves_from"])["resolution"]
+    prob = _row("total_protein_g.w1.mean.p")
+    at_line = {_day(prob["target"]["window_end"], -i): prob["threshold"] for i in range(4)}
+    hit = RES.resolve_row(prob, at_line, prob["resolves_from"])["resolution"]
     assert hit["happened"] is True and hit["score"] == {"brier": round(SC.brier(prob["answer"]["probability"], True), 6)}
     weight = _row("weight_lbs.w1.change.q")
     week = {_day(weight["target"]["window_end"], -i): weight["target"]["baseline"] - 2.0 for i in range(7)}
-    assert RES.resolve_row(weight, week, weight["resolves_from"])["resolution"]["value"] == -2.0  # from the FROZEN baseline
+    solved = RES.resolve_row(weight, week, weight["resolves_from"])["resolution"]
+    assert solved["value"] == -2.0  # from the FROZEN baseline
+    assert set(solved["reference_scores"]) == {REG.LAST_CHANGE_REPEATS, REG.HISTORY, REG.ZERO_CHANGE}
     # the registry is not consulted at resolution: a row keeps the rule it was filed with
     row["target"]["min_days"], row["question_id"] = 1, "no_longer_in_the_registry"
     assert RES.resolve_row(row, {target: 7.4}, row["resolves_from"])["status"] == "resolved"
@@ -527,9 +644,38 @@ def test_missing_readings_void_the_forecaster_and_the_references_alike():
         "resolution": {"void_reason": "missing_readings", "resolved_on": row["void_from"], "resolver_version": "2.0"},
     }
     assert "score" not in void["resolution"] and "reference_scores" not in void["resolution"]
-    lifting = _row("total_volume_kg.w1.lifting_days.p")  # no session all week is a count of zero, not a void
-    zero = RES.resolve_row(lifting, {}, lifting["resolves_from"])
+
+
+def test_an_empty_lifting_week_is_a_zero_only_when_the_source_was_reporting():
+    """An empty window is what a rest week AND an import outage both look like. The row resolves to zero only when the
+    source's ingestion recorded a success after the window closed; otherwise it waits, and then it is void."""
+    lifting = _row("total_volume_kg.w1.lifting_days.p")
+    assert lifting["availability"] == REG.SOURCE_REPORTING and lifting["source"] == "hevy"
+    zero = RES.resolve_row(lifting, {}, lifting["resolves_from"], True)
     assert zero["status"] == "resolved" and zero["resolution"]["value"] == 0.0 and zero["resolution"]["happened"] is False
+    for unknown in (False, None):  # demonstrably not reporting, or the health record could not be read
+        assert RES.resolve_row(lifting, {}, lifting["resolves_from"], unknown) is None  # waits: never a zero
+        void = RES.resolve_row(lifting, {}, lifting["void_from"], unknown)
+        assert void["status"] == "void" and void["resolution"]["void_reason"] == "source_unavailable" and "score" not in void["resolution"]
+    three = {_day(lifting["target"]["window_end"], -i): 9000.0 for i in (0, 2, 4)}
+    assert RES.resolve_row(lifting, three, lifting["void_from"], False)["status"] == "void"  # even logged days do not stand in
+    assert RES.resolve_row(lifting, three, lifting["resolves_from"], True)["resolution"]["value"] == 3.0
+    # the default check reads the ingestion health sentinel: a success AFTER the window's last day, nothing less
+    end = lifting["target"]["window_end"]
+
+    class Health:
+        def __init__(self, stamp):
+            self.stamp = stamp
+
+        def get_item(self, Key=None, **_kw):
+            assert Key == {"pk": "USER#system", "sk": "INGEST_HEALTH#hevy"}
+            return {"Item": {"last_success_ts": self.stamp}} if self.stamp else {}
+
+    assert RES.source_reporting(Health(_day(end, 1) + "T19:00:00+00:00"), "hevy", end) is True
+    assert RES.source_reporting(Health(end + "T23:59:00+00:00"), "hevy", end) is False  # a success ON the last day has not seen it all
+    assert RES.source_reporting(Health(_day(end, -3) + "T19:00:00+00:00"), "hevy", end) is False
+    assert RES.source_reporting(Health(None), "hevy", end) is False and RES.source_reporting(object(), "hevy", end) is None
+    assert not [r["question_id"] for r in _dry_round()[1]["round"]["questions"] if r.get("availability") and r["source"] != "hevy"]
 
 
 def test_a_resolved_row_is_never_written_again(monkeypatch):
@@ -539,15 +685,16 @@ def test_a_resolved_row_is_never_written_again(monkeypatch):
     later = dict(SERIES)
     later["sleep_duration_hours"] = {**SERIES["sleep_duration_hours"], **{_day(ROUND, k): 7.0 + 0.1 * k for k in range(1, 8)}}
     after = lambda m, s, e: sorted((d, v) for d, v in later.get(m, {}).items() if s <= d <= e)  # noqa: E731
-    stats = RES.resolve_due(table, _day(ROUND, 2), after)
-    assert (stats["status"], stats["open"], stats["resolved"], stats["void"]) == ("ok", 21, 2, 0)  # d1.q and d1.p
+    reporting = lambda _t, _s, _e: True  # noqa: E731
+    stats = RES.resolve_due(table, _day(ROUND, 2), after, reporting)
+    assert (stats["status"], stats["open"], stats["resolved"], stats["void"], stats["structured_resolved"]) == ("ok", 19, 1, 0, 1)
     key = (POL.PARTITION_PK, f"ROUND#{ROUND}#Q#sleep_duration_hours.d1.q")
     settled = copy.deepcopy(table.items[key])
     assert settled["status"] == "resolved" and float(settled["resolution"]["value"]) == pytest.approx(7.1)
     assert RES.write_resolution(table, settled, {"status": "void", "resolution": {"void_reason": "x"}}) is False
     assert table.items[key] == settled
-    final = RES.resolve_due(table, _day(ROUND, 20), after)  # every window closed, most readings never arrived
-    assert final["open"] == 19 and final["resolved"] + final["void"] == 19 and table.items[key] == settled
+    final = RES.resolve_due(table, _day(ROUND, 20), after, reporting)  # every window closed, most readings never arrived
+    assert final["open"] == 18 and final["resolved"] + final["void"] == 18 and table.items[key] == settled
     assert {r["status"] for (_pk, sk), r in table.items.items() if POL.is_question_sk(sk)} == {"resolved", "void"}
     # an erratum is appended beside the row; the row keeps what it said
     assert RES.file_erratum(table, settled, "synthetic source fault", 7.3, "2027-01-20T00:00:00+00:00") is True
@@ -584,7 +731,7 @@ def test_nutrition_questions_wait_for_the_shared_day_state_rule(monkeypatch):
         return
     assert RND.nutrition_ready() is False
     prep = RND.prepare(ROUND, readings)
-    assert prep["not_asked"] == {protein: "nutrition_day_state_unavailable"} and len(prep["asked"]) == 20
+    assert prep["not_asked"] == {protein: "nutrition_day_state_unavailable"} and len(prep["asked"]) == 18
     assert not set(RND.NUTRITION_METRICS) & {i["metric"] for i in prep["items"]} and "total_protein_g" not in prep["user"]
 
 
@@ -618,20 +765,101 @@ def _sealed_and_open():
     return rows, sealed, next(copy.deepcopy(r) for r in rows["questions"] if not r["blinded"])
 
 
-def test_a_blinded_rows_hash_is_a_salted_commitment():
+def test_a_blinded_answer_is_committed_with_a_random_nonce():
     rows, sealed, plain = _sealed_and_open()
-    assert "commitment_nonce" not in plain and len(sealed["commitment_nonce"]) == 32
-    a = RND.prepare(ROUND, readings)["asked"]
-    blinded = next(x for x in a if x["q"]["blinded"])
+    assert "commitment_nonce" not in plain and "commitment" not in plain
+    asked = RND.prepare(ROUND, readings)["asked"]
+    blinded = next(x for x in asked if x["q"]["blinded"])
     common = {"filed_at": "2027-01-04T17:00:00+00:00"}
     one = RND.question_row(ROUND, blinded, {"probability": 0.6}, common, nonce=lambda: "a" * 32)
     two = RND.question_row(ROUND, blinded, {"probability": 0.6}, common, nonce=lambda: "b" * 32)
-    assert one["row_sha256"] != two["row_sha256"], "the same answer under another nonce must not hash alike"
-    frozen = {k: v for k, v in one.items() if k not in ("pk", "sk", "row_sha256", "status")}
-    assert one["row_sha256"] == RND.canonical_sha256(frozen), "the published nonce lets anyone check the commitment"
-    assert "commitment_nonce" not in POL.owner_view(one) and POL.owner_view(one)["row_sha256"] == one["row_sha256"]
+    assert one["commitment"]["sha256"] != two["commitment"]["sha256"], "the same answer under another nonce must not hash alike"
+    assert one["row_sha256"] != two["row_sha256"] and one["commitment"]["scheme"] == POL.COMMITMENT_SCHEME
+    # the nonce: 128 bits from the operating system's generator, fresh for every row
+    import secrets as _secrets
+
+    drawn = []
+    real = _secrets.token_hex
+    try:
+        _secrets.token_hex = lambda n=None: drawn.append(n) or real(n)
+        nonces = {RND.question_row(ROUND, blinded, {"probability": 0.6}, common)["commitment_nonce"] for _ in range(50)}
+    finally:
+        _secrets.token_hex = real
+    assert drawn == [16] * 50 and POL.NONCE_BYTES == 16 and len(nonces) == 50
+    assert all(len(n) == 32 and int(n, 16) >= 0 for n in nonces)
+    assert "commitment_nonce" not in POL.owner_view(one) and POL.owner_view(one)["commitment"] == one["commitment"]
     seen_round = POL.owner_view(rows)  # the round row's embedded copies are sealed the same way
-    assert all("answer" not in q for q in seen_round["questions"] if q["blinded"]) and SENTINEL != 0
+    assert all("answer" not in q and "commitment_nonce" not in q for q in seen_round["questions"] if q["blinded"])
+
+
+def test_the_commitment_is_verifiable_from_the_public_payload_alone():
+    """An independent check: recompute the commitment with nothing but ``hashlib`` and ``json`` from the fields the
+    PUBLIC view releases at resolution, after the row has been through DynamoDB's number type and a JSON round trip."""
+    import hashlib
+    from decimal import Decimal
+
+    from common.numeric import decimals_to_float, floats_to_decimal
+
+    def independent(public):
+        def canon(v):
+            if isinstance(v, bool) or v is None or isinstance(v, str):
+                return v
+            if isinstance(v, (int, float, Decimal)):
+                return f"{float(v):.4f}"
+            if isinstance(v, dict):
+                return {str(k): canon(x) for k, x in v.items()}
+            return [canon(x) for x in v]
+
+        payload = {
+            k: public[f]
+            for k, f in (
+                ("round_id", "round_id"),
+                ("question_id", "question_id"),
+                ("answer", "answer"),
+                ("references", "references"),
+                ("nonce", "commitment_nonce"),
+            )
+        }
+        return hashlib.sha256(json.dumps(canon(payload), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    for qid in sorted(BLINDED):
+        filed = _row(qid)
+        sealed_view = POL.public_view(filed, live=True)
+        published_at_filing = sealed_view["commitment"]["sha256"]
+        assert not {"answer", "references", "commitment_nonce", "row_sha256"} & set(sealed_view)
+        stored = decimals_to_float(floats_to_decimal({**filed, "status": POL.RESOLVED, "resolution": {"value": 1.0}}))
+        released = json.loads(json.dumps(POL.public_view(stored, live=True)))  # what a reader downloads
+        assert independent(released) == published_at_filing == released["commitment"]["sha256"], qid
+        assert POL.verify_commitment(released) is True
+        as_ints = json.loads(json.dumps(released).replace(".0,", ",").replace(".0}", "}"))  # 3.0 served as 3: still verifies
+        assert independent(as_ints) == published_at_filing
+        tampered = {**released, "answer": {k: v + 0.01 for k, v in released["answer"].items()}}
+        assert POL.verify_commitment(tampered) is False and independent(tampered) != published_at_filing
+        assert POL.verify_commitment({**released, "commitment_nonce": "0" * 32}) is False
+        assert POL.verify_commitment(sealed_view) is False  # nothing to verify with while sealed
+
+
+def test_sealing_fails_closed_on_missing_malformed_or_unknown_state():
+    blinded, plain = _row("weight_lbs.w1.change.q"), _row("recovery_score.d1.q")
+    assert POL.is_sealed(blinded) and not POL.is_sealed(plain)
+    assert not POL.is_sealed({**blinded, "status": POL.RESOLVED}) and not POL.is_sealed({**blinded, "status": POL.VOID})
+    for status in (None, "", "OPEN", "Resolved", "resolved ", "confirmed", "pending", "expired", 1, True, ["resolved"], {"s": "resolved"}):
+        row = {**blinded, "status": status}
+        assert POL.is_sealed(row), status
+        assert "answer" not in POL.owner_view(row) and "answer" not in POL.public_view(row, live=True), status
+    no_status = {k: v for k, v in blinded.items() if k != "status"}  # a projected read that omits the status
+    no_flag = {k: v for k, v in blinded.items() if k != "blinded"}  # ... or the blinded flag
+    neither = {k: v for k, v in blinded.items() if k not in ("status", "blinded")}
+    for row in (no_status, no_flag, neither, {"answer": blinded["answer"]}, {**blinded, "blinded": "false"}, {**blinded, "blinded": 0}):
+        assert POL.is_sealed(row)
+        assert not set(POL.BLINDED_FIELDS) & set(POL.owner_view(row))
+        seen = POL.public_view({**row, "sk": blinded["sk"]}, live=True)
+        assert not {"answer", "references", "commitment_nonce", "resolution"} & set(seen)
+    assert POL.is_sealed(None) and POL.is_sealed("row")
+    # an unblinded row whose projection lost its flag is sealed too: it costs a reader nothing true, and leaks nothing
+    assert POL.is_sealed({k: v for k, v in plain.items() if k != "blinded"})
+    # a sealed row that somehow carries a resolution does not show it
+    assert "resolution" not in POL.owner_view({**blinded, "status": "open", "resolution": {"value": 1}})
 
 
 def test_the_public_view_is_an_allowlist_and_is_off():
@@ -639,15 +867,15 @@ def test_the_public_view_is_an_allowlist_and_is_off():
     assert POL.PUBLIC_LIVE is False
     assert POL.public_view(sealed) is None and POL.public_view(plain) is None and POL.public_view(rows) is None
     seen = POL.public_view(sealed, live=True)
-    assert set(seen) <= set(POL.PUBLIC_SEALED_FIELDS) and seen["row_sha256"] == sealed["row_sha256"]
+    assert set(seen) <= set(POL.PUBLIC_SEALED_FIELDS) and seen["commitment"] == sealed["commitment"]
     assert not {"answer", "references", "commitment_nonce", "target", "pk", "sk"} & set(seen) and str(SENTINEL) not in json.dumps(seen)
-    assert not {"answer", "references", "commitment_nonce"} & set(POL.PUBLIC_SEALED_FIELDS)
+    assert not {"answer", "references", "commitment_nonce", "resolution", "row_sha256"} & set(POL.PUBLIC_SEALED_FIELDS)
     shown = POL.public_view(plain, live=True)
     assert shown["answer"] == plain["answer"] and set(shown) <= set(POL.PUBLIC_QUESTION_FIELDS), "filed in the open: pre-registered"
     opened = POL.public_view({**sealed, "status": POL.RESOLVED, "resolution": {"value": 1.0}}, live=True)
     assert opened["answer"] == {"probability": SENTINEL} and opened["commitment_nonce"] == sealed["commitment_nonce"]
     rnd = POL.public_view(rows, live=True)
-    assert "evidence" not in rnd and "usage" not in rnd and len(rnd["questions"]) == 21
+    assert "evidence" not in rnd and "usage" not in rnd and len(rnd["questions"]) == 19
     assert all("answer" not in q for q in rnd["questions"] if q["blinded"]) and any("answer" in q for q in rnd["questions"])
     assert POL.public_view({"pk": POL.PARTITION_PK, "sk": "SOMETHING#else", "answer": 1}, live=True) is None
     assert POL.public_view({**plain, "private_note": "x"}, live=True).get("private_note") is None  # an unlisted field never leaves
@@ -703,7 +931,7 @@ def test_no_row_of_the_partition_leaves_through_the_site_apis_read_door(monkeypa
     assert [r for r in out if r.get("blinded") and r.get("question_id")][0].keys() <= set(POL.PUBLIC_SEALED_FIELDS)
     assert "commitment_nonce" not in json.dumps(gated.scan()["Items"], default=str)
     got = gated.get_item(Key={"pk": sealed["pk"], "sk": sealed["sk"]})["Item"]
-    assert "answer" not in got and got["row_sha256"] == sealed["row_sha256"]
+    assert "answer" not in got and got["commitment"] == sealed["commitment"]
 
 
 def test_a_sealed_row_never_appears_in_the_built_public_ledger(monkeypatch):
@@ -730,6 +958,7 @@ def test_a_sealed_row_never_appears_in_the_built_public_ledger(monkeypatch):
 OTHER_NAMERS = {
     "scripts/structured_round_shakedown.py": "the rehearsal: read-only source reads, refuses an open round, writes outside the repo",
     "scripts/gate_census_proofs.py": "this gate's own mutation record (text only)",
+    "scripts/ai_budget_ledger.py": "the feature's AI budget ledger row (text only)",
 }
 
 
@@ -757,6 +986,255 @@ def test_nothing_that_builds_or_publishes_names_the_partition():
         "lambdas/operational/data_export_lambda.py",
     ):
         assert not any(n in open(os.path.join(_REPO, rel), encoding="utf-8").read() for n in needles), rel
+
+
+# ── the budget feature, the allowance and a missed round (owner decision 2026-11-29) ──────────────
+def test_the_round_has_its_own_budget_feature_and_allowance():
+    from ai import budget_guard, model_routing
+
+    assert RND.BUDGET_FEATURE == POL.BUDGET_FEATURE == "structured_forecast" and POL.MONTHLY_ALLOWANCE_USD == 0.75
+    cutoff = budget_guard._FEATURE_CUTOFF
+    assert cutoff["structured_forecast"] == 3 > cutoff["coach_narrative"], "it does not pause with the narratives at tier 2"
+    assert model_routing.ROUTES["coach_narrative.structured_forecast"].feature == "structured_forecast"
+    assert RND.MODEL == model_routing.TIER_MODELS[model_routing.NARRATIVE]
+
+
+def test_a_round_the_budget_refuses_is_recorded_as_missed_and_never_filed_later(monkeypatch):
+    live = _live(monkeypatch)
+    good = Invoke(_reply_from(RND.prepare(ROUND, readings)["asked"]))
+    table = Table()
+    out = RND.run(table, today=ROUND, invoke=good, readings=readings, **{**live, "allow": lambda _f: False})
+    assert out == {"status": "missed", "reason": "budget_hard_stop", "round_id": ROUND} and good.calls == []
+    row = table.items[(POL.PARTITION_PK, f"ROUND#{ROUND}")]
+    assert (row["status"], row["reason"]) == ("missed", "budget_hard_stop") and "questions" not in row
+    again = RND.run(table, today=ROUND, invoke=good, readings=readings, **live)  # the budget is back the same day
+    assert again["status"] == "exists" and good.calls == [] and table.items[(POL.PARTITION_PK, f"ROUND#{ROUND}")] == row
+    # the allowance: the cost recorded on this month's own round rows, plus a reserve for the round about to run
+    spent = Table()
+    for i, cost in enumerate((0.30, 0.30, 0.06)):
+        day = _day(ROUND, 7 * i)
+        spent.items[(POL.PARTITION_PK, f"ROUND#{day}")] = {"pk": POL.PARTITION_PK, "sk": f"ROUND#{day}", "usage": {"cost_usd": cost}}
+        spent.items[(POL.PARTITION_PK, f"ROUND#{day}#Q#x")] = {"pk": POL.PARTITION_PK, "sk": f"ROUND#{day}#Q#x", "usage": {"cost_usd": 9.0}}
+    spent.items[(POL.PARTITION_PK, "ROUND#2026-12-28")] = {"pk": POL.PARTITION_PK, "sk": "ROUND#2026-12-28", "usage": {"cost_usd": 5.0}}
+    assert RND.month_spend(spent, ROUND) == pytest.approx(0.66)  # January's round rows only: not December's, not question rows
+    assert RND.allowance_spent(spent, ROUND) is True and RND.allowance_spent(Table(), ROUND) is False
+    assert 0.66 + RND.ROUND_RESERVE_USD > POL.MONTHLY_ALLOWANCE_USD > 0.60 + RND.ROUND_RESERVE_USD
+    late = _day(ROUND, 21)  # the fourth Monday of that January
+    out = RND.run(spent, today=late, invoke=good, readings=readings, **live)
+    assert out == {"status": "missed", "reason": "monthly_allowance", "round_id": late} and good.calls == []
+    assert spent.items[(POL.PARTITION_PK, f"ROUND#{late}")]["status"] == "missed"
+
+    class Unreadable(Table):
+        def query(self, **kw):
+            raise RuntimeError("throttled")
+
+    assert RND.allowance_spent(Unreadable(), ROUND) is True  # a spend that cannot be read refuses the round
+
+
+# ── shakedown rounds: designated at filing, in no scored result ───────────────────────────────────
+def test_a_shakedown_round_is_designated_at_filing_and_never_scored(monkeypatch):
+    live = _live(monkeypatch)
+    asked = RND.prepare(ROUND, readings)["asked"]
+    table = Table()
+    out = RND.run(table, today=ROUND, shakedown=True, invoke=Invoke(_reply_from(asked)), readings=readings, **live)
+    assert out["status"] == "filed"
+    round_row = table.items[(POL.PARTITION_PK, f"ROUND#{ROUND}")]
+    rows = [r for (_pk, sk), r in table.items.items() if POL.is_question_sk(sk)]
+    assert round_row["shakedown"] is True and len(rows) == 19 and all(r["shakedown"] is True for r in rows)
+    for r in rows:  # inside the hashed content: flipping it afterwards breaks the row's own hash
+        frozen = {k: v for k, v in r.items() if k not in ("pk", "sk", "row_sha256", "status")}
+        assert RND.canonical_sha256(json.loads(json.dumps(frozen, default=float))) == r["row_sha256"]
+        assert RND.canonical_sha256({**json.loads(json.dumps(frozen, default=float)), "shakedown": False}) != r["row_sha256"]
+    later = {**SERIES, "sleep_duration_hours": {**SERIES["sleep_duration_hours"], **{_day(ROUND, k): 7.0 for k in range(1, 8)}}}
+    after = lambda m, s, e: sorted((d, v) for d, v in later.get(m, {}).items() if s <= d <= e)  # noqa: E731
+    RES.resolve_due(table, _day(ROUND, 12), after, lambda _t, _s, _e: True)
+    resolved = [json.loads(json.dumps(r, default=float)) for (_pk, sk), r in table.items.items() if POL.is_question_sk(sk)]
+    assert sum(1 for r in resolved if r["status"] == "resolved") >= 8 and all(r["shakedown"] is True for r in resolved)
+    assert SC.scored_rows(resolved) == [] and SC.scored_rounds(resolved) == 0  # resolved, and in no result and no round count
+    assert "shakedown" not in open(os.path.join(_REPO, "lambdas", "coach", "structured_resolver.py")).read().split('"""', 2)[2]
+    assert POL.public_view(round_row, live=True)["shakedown"] is True  # and a reader is told which rounds they were
+
+
+# ── nutrition: complete food days only, in all three uses ─────────────────────────────────────────
+BASES = {
+    "complete_confirmed": "complete",
+    "complete_unconfirmed": "complete",
+    "partial_confirmed": "partial",
+    "partial_inferred": "partial",
+}
+
+
+def _food_table(monkeypatch, week_bases):
+    """A stand-in for PR #6406's shared rule (``day_state`` over a row's basis) and a food log whose incomplete days
+    carry absurd protein figures, so any use that let one through would show."""
+    from coach import metric_trailing_series as MTS
+    from common import food_log_state as FLS
+    from health import nutrition_logging as NL
+
+    rows = {}
+    for i in range(1, 41):  # the 40 days before the round day
+        basis = (
+            ("partial_inferred", "partial_confirmed", "missing_no_row")[i % 3]
+            if i % 5 == 0
+            else ("complete_confirmed", "complete_unconfirmed")[i % 2]
+        )
+        rows[_day(ROUND, -i)] = basis
+    rows.update({_day(ROUND, k): b for k, b in zip(range(1, 8), week_bases)})
+
+    def source_items(_table, _user, source, start, end):
+        assert source == "macrofactor"
+        out = []
+        for d, basis in sorted(rows.items()):
+            if start <= d <= end and basis != "missing_no_row":
+                grams = 180.0 + (int(d[-2:]) % 7) if BASES[basis] == "complete" else (9999.0 if basis == "partial_inferred" else 1.0)
+                out.append({"sk": f"DATE#{d}", "total_protein_g": grams, "_basis": basis})
+        return out
+
+    seen = {}
+
+    def day_state(rec, day=None, last_arrival_day=None):
+        seen["arrival"] = last_arrival_day
+        return BASES.get((rec or {}).get("_basis"), "missing")
+
+    monkeypatch.setattr(MTS, "source_items", source_items)
+    monkeypatch.setattr(NL, "day_state", day_state, raising=False)
+    monkeypatch.setattr(NL, "DAY_COMPLETE", "complete", raising=False)
+    monkeypatch.setattr(NL, "min_complete_days", lambda n=7: n // 2 + 1, raising=False)
+    monkeypatch.setattr(FLS, "read_freshness", lambda _t, _p: {"last_arrival_day": _day(ROUND, 9)})
+    return rows, seen
+
+
+def test_partial_food_days_confirmed_or_inferred_reach_no_threshold_reference_or_resolution(monkeypatch):
+    week = [
+        "complete_confirmed",
+        "partial_inferred",
+        "complete_unconfirmed",
+        "partial_confirmed",
+        "missing_no_row",
+        "complete_confirmed",
+        "complete_confirmed",
+    ]
+    rows, seen = _food_table(monkeypatch, week)
+    read = RND.default_readings(object())
+    got = dict(read("total_protein_g", _day(ROUND, -40), _day(ROUND, 7)))
+    assert seen["arrival"] == _day(ROUND, 9), "the newest export's arrival day is passed to the shared rule"
+    assert (
+        set(got) == {d for d, b in rows.items() if BASES.get(b) == "complete"} and 180.0 <= min(got.values()) and max(got.values()) <= 186.0
+    )
+    protein = "total_protein_g.w1.mean.p"
+
+    def both(metric, start, end):  # every other series from the synthetic store, the food log through the real reader
+        return read(metric, start, end) if metric in RND.NUTRITION_METRICS else readings(metric, start, end)
+
+    asked = {a["q"]["id"]: a for a in RND.prepare(ROUND, both)["asked"]}[protein]
+    complete_28 = [v for d, v in got.items() if _day(ROUND, -28) <= d <= _day(ROUND, -1)]
+    # 1. the threshold: the median of the COMPLETE days among the 28 before the round day
+    assert asked["terms"]["threshold"] == round(REF.percentile(complete_28, 0.5)) and 180 <= asked["terms"]["threshold"] <= 186
+    # 2. the references: built from weekly means of complete days only — no 9999 and no 1 can be inside them
+    for name in (REG.NOTHING_CHANGES, REG.HISTORY):
+        assert 0.02 <= asked["references"][name]["probability"] <= 0.98 and asked["references"][name]["n"] >= REF.MIN_SAMPLE
+    series = REF.usable({d: v for d, v in got.items() if d < ROUND}, "total_protein_g", SUNDAY)
+    means = [REF.target_value(series, _day(SUNDAY, -i), REG.BY_ID[protein]["target"]) for i in range(56)]
+    assert all(m is None or 180.0 <= m <= 186.0 for m in means) and sum(m is not None for m in means) >= REF.MIN_SAMPLE
+    # 3. the resolution: four complete days of the seven; the two partial days and the missing one are not intake
+    row = next(r for r in _dry_round()[1]["round"]["questions"] if r["question_id"] == protein)
+    window = dict(read("total_protein_g", row["target"]["window_start"], row["target"]["window_end"]))
+    assert len(window) == 4 and max(window.values()) <= 186.0
+    solved = RES.resolve_row(row, window, row["resolves_from"])["resolution"]
+    assert 180.0 <= solved["value"] <= 186.0 and set(solved["reference_scores"]) == {REG.NOTHING_CHANGES, REG.HISTORY}
+    # one more partial day and the week is void for the forecaster and the references alike
+    rows2, _ = _food_table(
+        monkeypatch,
+        [
+            "complete_confirmed",
+            "partial_inferred",
+            "partial_inferred",
+            "partial_confirmed",
+            "missing_no_row",
+            "complete_confirmed",
+            "complete_confirmed",
+        ],
+    )
+    thin = dict(RND.default_readings(object())("total_protein_g", row["target"]["window_start"], row["target"]["window_end"]))
+    assert len(thin) == 3 and RES.resolve_row(row, thin, row["void_from"])["status"] == "void"
+
+
+def test_without_the_shared_rule_the_food_reader_returns_nothing(monkeypatch):
+    from health import nutrition_logging as NL
+
+    monkeypatch.undo()
+    if hasattr(NL, "day_state"):
+        pytest.skip("PR #6406 is merged: the shared rule exists")
+    assert RND.complete_food_days(object(), "total_protein_g", _day(ROUND, -28), SUNDAY) is None
+    assert RND.default_readings(object())("total_protein_g", _day(ROUND, -28), SUNDAY) is None
+
+
+# ── the public read the presentation will use (unrouted, off) ─────────────────────────────────────
+def test_a_sealed_row_never_leaves_through_the_method_2_public_read(monkeypatch):
+    """End to end on the read path the method 2 presentation will use: a full round in the table, three questions
+    sealed, read through the Site API's door AND through a raw table handed over by mistake."""
+    from web import narrative_publication as NPG, site_api_structured as PUB
+
+    live = _live(monkeypatch)
+    asked = RND.prepare(ROUND, readings)["asked"]
+    reply = _reply_from(asked)
+    for a in reply["answers"]:
+        if a["id"] in BLINDED:
+            a.update({"probability": SENTINEL} if "probability" in a else {"q10": -4.242, "q50": -4.0, "q90": -3.0})
+    table = Table()
+    assert RND.run(table, today=ROUND, invoke=Invoke(reply), readings=readings, **live)["status"] == "filed"
+    reads = len(table.calls)
+    assert PUB.public_record(table) == {"state": "off"} and len(table.calls) == reads  # off: it reads nothing
+    monkeypatch.setattr(POL, "PUBLIC_LIVE", True)
+    nonces = [r["commitment_nonce"] for r in table.items.values() if r.get("commitment_nonce")]
+    assert len(nonces) == 3  # the three sealed question rows (the round row holds the same three in its frozen copies)
+    for handle in (NPG.wrap(table), table):
+        out = PUB.public_record(handle)
+        body = json.dumps(out, default=float)
+        assert out["state"] == "ok" and len(out["rounds"]) == 1 and len(out["questions"]) == 19
+        sealed = [q for q in out["questions"] if q["question_id"] in BLINDED]
+        assert len(sealed) == 3 and all(set(q) <= set(POL.PUBLIC_SEALED_FIELDS) and q["commitment"]["sha256"] for q in sealed)
+        assert all("answer" in q for q in out["questions"] if q["question_id"] not in BLINDED)  # filed in the open
+        for needle in (str(SENTINEL), "4.242", *nonces, "commitment_nonce", '"evidence"', "ROUND#", "USER#"):
+            assert needle not in body, needle
+        assert all("answer" not in q for r in out["rounds"] for q in r["questions"] if q["question_id"] in BLINDED)
+    # at resolution the answer, the references and the nonce are released, and the commitment checks out
+    key = (POL.PARTITION_PK, f"ROUND#{ROUND}#Q#weight_lbs.w1.change.q")
+    table.items[key].update(status=POL.RESOLVED, resolution={"value": -2.0, "resolved_on": _day(ROUND, 9)})
+    opened = next(q for q in PUB.public_record(NPG.wrap(table))["questions"] if q["question_id"] == "weight_lbs.w1.change.q")
+    assert float(opened["answer"]["q10"]) == pytest.approx(-4.242) and POL.verify_commitment(json.loads(json.dumps(opened, default=float)))
+    still = [q for q in PUB.public_record(NPG.wrap(table))["questions"] if q["question_id"] in BLINDED and "answer" not in q]
+    assert len(still) == 2
+
+
+def test_a_public_reader_of_the_partition_must_go_through_the_gate():
+    """Fails the build the moment a module under lambdas/web/ names the partition or its policy without using the
+    allowlisted view — and the one that exists is in no route table."""
+    readers = []
+    for root, _dirs, files in os.walk(os.path.join(_REPO, "lambdas", "web")):
+        for name in files:
+            if name.endswith(".py"):
+                text = open(os.path.join(root, name), encoding="utf-8").read()
+                if POL.SOURCE_NAME in text or "structured_prediction_policy" in text:
+                    readers.append(name)
+                    assert "public_view(" in text or "public_response(" in text, f"{name} reads method 2 rows outside the gate"
+    assert sorted(readers) == ["narrative_publication.py", "site_api_structured.py"]
+    routes = open(os.path.join(_REPO, "lambdas", "web", "site_api_lambda.py"), encoding="utf-8").read()
+    assert "site_api_structured" not in routes and "public_record" not in routes
+
+
+# ── the existing grading-stalled gauge, prepared for cut-over ─────────────────────────────────────
+def test_a_method_2_resolution_resets_the_existing_grading_stalled_gauge(monkeypatch):
+    stamped, emitted = [], []
+    monkeypatch.setattr(ev, "_write_last_decided_date", lambda day: stamped.append(day))
+    monkeypatch.setattr(ev, "_read_last_decided_date", lambda: "2027-01-01")
+    monkeypatch.setattr(ev, "_cw", type("CW", (), {"put_metric_data": lambda self, **k: emitted.append(k)})())
+    quiet = ev.emit_grading_liveness({"status": "off"}, 0, "2027-01-20")  # the method is off: exactly as before
+    assert quiet["days_since_last_decided"] == 19 and quiet["decided_count"] == 0 and stamped == []
+    live = ev.emit_grading_liveness({"structured_resolved": 2, "status": "ok", "resolved": 2}, 0, "2027-01-20")
+    assert live["days_since_last_decided"] == 0 and stamped == ["2027-01-20"]
+    assert live["decided_count"] == 0, "DecidedCount stays the method 1 count"
+    assert RES.resolve_due(Table(), ROUND).get("structured_resolved", 0) == 0
 
 
 # ── the version boundary: method 1 is untouched ───────────────────────────────────────────────────
@@ -915,6 +1393,10 @@ PARTITION_READERS = {
     "lambdas/coach/coach_prediction_evaluator.py": "calls the resolver; reads no row itself and returns counts only",
     "lambdas/web/narrative_publication.py": "the Site API's one read door: every row of the partition leaves as public_view",
     "mcp/tools_data.py": "get_latest reads ANY named source with no DATE# prefix: its rows of this partition pass owner_rows",
+    "lambdas/web/site_api_structured.py": "the public read the presentation will use: unrouted, off, every row through public_view",
+    "lambdas/coach/structured_references.py": "the references: pure, reads no row (names the producer in its notes)",
+    "lambdas/ai/budget_guard.py": "the feature's budget band (a comment names the policy module); reads no row",
+    "lambdas/experiment/phase_taxonomy.py": "the partition's class (CROSS_PHASE); reads no row",
 }
 #: The owner-facing surfaces that show OPEN predictions today (all read ``COACH#<id>`` / ``PREDICTION#`` or the two
 #: sibling ledgers). None may come to read the method 2 partition except through ``owner_rows``.

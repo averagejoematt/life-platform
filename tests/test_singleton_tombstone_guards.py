@@ -949,11 +949,17 @@ _GENERATION_PACKAGES = ("intelligence", "coach")
 
 _GENERATION_GET_ITEM_EXEMPT: dict = {
     (
+        "coach/structured_resolver.py",
+        "ingest_health_sk(source)",
+    ): "#6408 the ER-01 INGEST_HEALTH sentinel under USER#system (system state: the phase machinery ignores the "
+    "partition and nothing tombstones it) — read to tell a week with no logged lifting session from an import outage; "
+    "it feeds no generation",
+    (
         "coach/structured_round.py",
         "POL.round_sk(today)",
     ): "#6408 the structured round's create-only IDEMPOTENCE check (round row exists -> no second model call, only the "
-    "repair of its own question rows). The partition is to be classified CROSS_PHASE before the first round (a restart "
-    "must not void a filed prediction), and a visibility filter here could only let a round be answered twice",
+    "repair of its own question rows). The partition is CROSS_PHASE (a restart never voids a filed prediction, owner "
+    "decision 2026-11-29), so nothing tombstones it, and a visibility filter here could only let a round be answered twice",
     (
         "coach/recommendation_writer_lambda.py",
         "rr.head_sk(rid)",

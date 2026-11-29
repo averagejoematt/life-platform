@@ -30,7 +30,6 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_REPO, "lambdas"))
 
 from coach import structured_references as REF, structured_resolver as RES, structured_round as RND  # noqa: E402
-from common import structured_prediction_policy as POL  # noqa: E402
 
 LAST_WINDOW_SETTLE_DAYS = 10  # the round's last target day is +7; the slowest question voids 7 days after its window
 
@@ -43,6 +42,9 @@ class ReadOnlyTable:
 
     def query(self, **kwargs):
         return self._table.query(**kwargs)
+
+    def get_item(self, **kwargs):
+        return self._table.get_item(**kwargs)
 
     def __getattr__(self, name):
         raise RuntimeError(f"shakedown: table.{name} is not available (read-only)")
@@ -62,11 +64,12 @@ def refuse(round_day: str, out_path: str, today: str) -> str:
     return "--out is inside the repository: the output holds stored readings and the repository is public" if inside else ""
 
 
-def resolve_in_memory(rows: list, readings, today: str) -> list:
+def resolve_in_memory(rows: list, readings, today: str, table=None) -> list:
     out = []
     for row in rows:
         got = readings(row["metric"], row["target"]["window_start"], row["target"]["window_end"])
-        update = RES.resolve_row(row, None if got is None else {str(d)[:10]: float(v) for d, v in got}, today)
+        ok = RES.source_reporting(table, row["source"], row["target"]["window_end"]) if row.get("availability") else True
+        update = RES.resolve_row(row, None if got is None else {str(d)[:10]: float(v) for d, v in got}, today, ok)
         out.append({**row, **(update or {})})
     return out
 
@@ -104,15 +107,13 @@ def main(argv=None) -> int:
 
     import boto3
     from ai import bedrock_client
-    from coach import metric_trailing_series as MTS
 
     table = ReadOnlyTable(boto3.resource("dynamodb", region_name="us-west-2").Table(os.environ.get("TABLE_NAME", "life-platform")))
 
-    def readings(metric, start, end):
-        return MTS.window_readings(table, POL.USER_ID, metric, start, end)
+    readings = RND.default_readings(table)  # complete food days for the food log; the grader's own read for the rest
 
-    result = RND.run(table, today=args.round, persist=False, scored=False, invoke=bedrock_client.invoke, readings=readings)
-    rows = resolve_in_memory((result.get("round") or {}).get("questions") or [], readings, today)
+    result = RND.run(table, today=args.round, persist=False, shakedown=True, invoke=bedrock_client.invoke, readings=readings)
+    rows = resolve_in_memory((result.get("round") or {}).get("questions") or [], readings, today, table)
     payload = {"rehearsal": True, "not_evidence": "answers made after the outcomes existed", "result": result, "resolved_rows": rows}
     payload["summary"] = summary(rows)
     with open(args.out, "w", encoding="utf-8") as fh:

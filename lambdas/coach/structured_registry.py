@@ -1,24 +1,50 @@
-"""structured_registry.py — the fixed question list of the structured prediction method (registry 2.0, #6408).
+"""structured_registry.py — the fixed question list of the structured prediction method (registry 2.1, #6408).
 
 Data, not logic: every question the weekly round asks, with its target, answer type, resolution rule, void rule,
-contamination class, whether the owner is blinded until it resolves, and the ONE reference its skill is reported
-against (chosen here, before any answer exists — never after the outcomes are known).
-
-CONTAMINATION (owner amendment 2026-11-29). No question is classed ``none``: the owner can read every unsealed
-forecast, and a forecast he has read can change what he does, which moves recovery as surely as sleep or weight. A
-question is ``indirect`` when his choices move the outcome through his body, and ``direct`` when the outcome IS a
-choice (what he logs eating, whether he lifts). Direct questions are blinded; the class ``none`` stays defined for a
-target he could neither see a forecast of nor act on, and no registry row uses it.
-
-NUTRITION (owner amendment 2026-11-29). A nutrition question reads COMPLETE food days only, by the shared day-state
-rule (``health.nutrition_logging``: complete / partial / missing), and needs ``min_complete_days(7)`` of them — below
-that the week is void for the forecaster and every reference alike. ``completeness`` names the rule on the question;
-``coach.structured_round.nutrition_ready`` refuses to ask it until that rule is importable.
+contamination class, whether it is blinded until it resolves, the reference forecasts that APPLY to it, and the ONE
+reference its skill is reported against. All of it is chosen here, before any answer exists. The designated reference
+is never changed after the first round is filed and never picked for being the one the forecaster beats: a change is a
+new registry version, for later rounds only.
 
 THE ROUND. Filed on a Monday (the round day, ``R``) from readings through Sunday (``R-1``). Every target lies after
 the round day: day ``k`` of the grid is ``R+k`` (Tuesday to the following Monday) and the weekly window is ``R+1`` to
 ``R+7``. The round day itself is neither evidence nor a target: its readings exist by the time the round is filed, so
 it cannot be a prospective question, and a part-logged day is not evidence.
+
+WHICH CALENDAR DAY A WHOOP TARGET MEANS. A stored Whoop day row holds the main sleep that STARTED inside that UTC day
+and the recovery scored when that sleep ended (``ingestion.whoop_lambda``: each day is fetched as the window
+``[day 00:00Z, next day 00:00Z)`` and filed under that label). The UTC day begins at 16:00 or 17:00 Pacific, so for a
+night's sleep the row's day is the day he WAKES: "Tuesday" is the sleep of Monday night into Tuesday morning and the
+recovery read on waking Tuesday. Checked against the stored rows on 2026-11-29: of 70 day rows, the row's day was the
+Pacific day of waking in 70 and the UTC day the sleep started in 70; it was the Pacific day the sleep started in 8. A
+main sleep that began before 16:00 Pacific would file under the day it began.
+
+REFERENCES (``applicable_references``). A question is scored against the references that exist for its kind of
+target, and only those — a reference that does not apply is not on the row at all, and no skill is ever computed
+against an absent one:
+
+  * a daily level: ``nothing_changes``, ``trailing_history`` and ``ewma_v1`` (the platform's forecast engine);
+  * a weekly mean or count: ``nothing_changes`` and ``trailing_history`` — the engine forecasts a day's level, not a
+    weekly aggregate, so it does not apply;
+  * the weekly change in weight: ``last_change_repeats`` (the previous week's change happens again),
+    ``trailing_history`` and ``zero_change`` (weight does not move). "Nothing changes" is ambiguous for a change — it
+    could mean the trend continues or the weight stays put — so each meaning is frozen under its own name.
+
+A question is asked in a round only when EVERY one of its applicable references can be computed (otherwise it is
+not asked that round, with the reason recorded), so a filed row always carries its complete set.
+
+CONTAMINATION. No question is classed ``none``: the owner can read every unsealed forecast, and a forecast he has
+read can change what he does. ``indirect``: his choices move the outcome through his body. ``direct``: the outcome IS
+a choice. BLINDED questions (answer sealed from him and from the public until resolution): the two direct ones, and
+the weekly weight change (owner decision 2026-11-29: a week's intake is his to choose).
+
+NUTRITION. A nutrition question reads COMPLETE food days only, by the shared day-state rule
+(``health.nutrition_logging.day_state``: complete, confirmed or unconfirmed; never a partial day, confirmed or
+inferred; never a missing one), and needs ``min_complete_days(7)`` of them.
+
+SOURCE AVAILABILITY. The lifting question counts days with a logged session, and a week with none is a count of zero —
+but only when the source was demonstrably reporting. No row can mean "he did not train" or "the import was down";
+``availability`` names the check that tells them apart (``coach.structured_resolver.source_reporting``).
 
 CHANGING THIS FILE. A filed row carries ``registry_version`` and is never re-read against a later registry. Any edit
 to a question changes ``registry_sha256()``; the pinned hash in ``tests/test_structured_predictions_6408.py`` then
@@ -33,7 +59,7 @@ from typing import Optional
 
 from common.structured_prediction_policy import DIRECT, INDIRECT
 
-REGISTRY_VERSION = "2.0"
+REGISTRY_VERSION = "2.1"
 
 QUANTILES = "quantiles"
 PROBABILITY = "probability"
@@ -44,28 +70,32 @@ WEEKLY_MEAN = "weekly_mean"  # the mean of the window's readings
 WEEKLY_CHANGE = "weekly_change"  # the window's mean minus the mean of the 7 days before the round day
 WEEKLY_COUNT = "weekly_count"  # how many of the window's days have a reading at all
 
-# The three reference forecasts.
-NOTHING_CHANGES = "nothing_changes"
-HISTORY = "trailing_history"
-EWMA = "ewma_v1"
-REFERENCES = (NOTHING_CHANGES, HISTORY, EWMA)
+# The reference forecasts.
+NOTHING_CHANGES = "nothing_changes"  # the target's latest value persists
+HISTORY = "trailing_history"  # the target's own recent values
+EWMA = "ewma_v1"  # the platform's forecast engine (a day's level only)
+LAST_CHANGE_REPEATS = "last_change_repeats"  # weekly change only: the previous week's change happens again
+ZERO_CHANGE = "zero_change"  # weekly change only: the level does not move
+REFERENCES = (NOTHING_CHANGES, HISTORY, EWMA, LAST_CHANGE_REPEATS, ZERO_CHANGE)
 
 NUTRITION_DAY_STATE = "nutrition_day_state"  # health.nutrition_logging's complete / partial / missing rule
+SOURCE_REPORTING = "source_reporting"  # the source's ingestion is recorded as succeeding after the window closed
 
 GRID_DAYS = 7
 WINDOW_DAYS = 7
 
+_WAKE_DAY = (
+    "The target day is the Whoop day row's own day: the main sleep that began inside that UTC day, which for a night's "
+    "sleep is the day he wakes (Tuesday = Monday night into Tuesday morning), and the recovery scored on waking."
+)
 # metric -> (source, unit, decimal places, lower bound, upper bound) for an answer about the metric's level.
 _LEVELS = {
     "recovery_score": ("whoop", "%", 0, 0.0, 100.0),
     "sleep_duration_hours": ("whoop", "hours", 2, 0.0, 16.0),
 }
 
-_DAILY_RESOLUTION = "Resolved on the reading for the target day, read from the source on the first daily run after that day."
-_DAILY_VOID = "Void if the source has no reading for the target day 3 days after it."
 
-
-def _grid(metric: str, family: str, contamination: str, designated: str) -> list:
+def _grid(metric: str, family: str, designated: str) -> list:
     source, unit, places, lo, hi = _LEVELS[metric]
     return [
         {
@@ -79,46 +109,23 @@ def _grid(metric: str, family: str, contamination: str, designated: str) -> list
             "bounds": [lo, hi],
             "horizon": f"d{k}",
             "target": {"kind": DAILY_LEVEL, "first_day": k, "last_day": k, "min_days": 1},
+            "target_day_convention": _WAKE_DAY,
             "answer": QUANTILES,
             "threshold_rule": None,
-            "resolution_rule": _DAILY_RESOLUTION,
-            "void_rule": _DAILY_VOID,
+            "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+            "void_rule": "Void if the source has no reading for the target day 3 days after it.",
             "settle_days": 1,
             "grace_days": 3,
-            "contamination": contamination,
+            "contamination": INDIRECT,
             "blinded": False,
+            "applicable_references": [NOTHING_CHANGES, HISTORY, EWMA],
             "designated_reference": designated,
         }
         for k in range(1, GRID_DAYS + 1)
     ]
 
 
-def _next_day_probability(metric: str, designated: str, contamination: str) -> dict:
-    source, unit, places, lo, hi = _LEVELS[metric]
-    return {
-        "id": f"{metric}.d1.p",
-        "family": "next_day_probability",
-        "primary": False,
-        "metric": metric,
-        "source": source,
-        "unit": unit,
-        "places": places,
-        "bounds": [lo, hi],
-        "horizon": "d1",
-        "target": {"kind": DAILY_LEVEL, "first_day": 1, "last_day": 1, "min_days": 1},
-        "answer": PROBABILITY,
-        "threshold_rule": {"kind": "trailing_median", "days": 28, "min_readings": 14},
-        "resolution_rule": "Happened if the reading for the target day is at or above the threshold frozen at filing.",
-        "void_rule": _DAILY_VOID,
-        "settle_days": 1,
-        "grace_days": 3,
-        "contamination": contamination,
-        "blinded": False,
-        "designated_reference": designated,
-    }
-
-
-def _weekly_mean(metric: str, family: str, contamination: str) -> dict:
+def _weekly_mean(metric: str, family: str) -> dict:
     source, unit, places, lo, hi = _LEVELS[metric]
     return {
         "id": f"{metric}.w1.mean.q",
@@ -131,26 +138,26 @@ def _weekly_mean(metric: str, family: str, contamination: str) -> dict:
         "bounds": [lo, hi],
         "horizon": "w1",
         "target": {"kind": WEEKLY_MEAN, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 5},
+        "target_day_convention": _WAKE_DAY + " The week is the 7 day rows after the round day.",
         "answer": QUANTILES,
         "threshold_rule": None,
         "resolution_rule": "Resolved on the mean of the readings for the 7 target days, 2 days after the window ends.",
         "void_rule": "Void if fewer than 5 of the 7 target days have a reading 3 days after the window ends.",
         "settle_days": 2,
         "grace_days": 3,
-        "contamination": contamination,
+        "contamination": INDIRECT,
         "blinded": False,
+        "applicable_references": [NOTHING_CHANGES, HISTORY],
         "designated_reference": HISTORY,
     }
 
 
 QUESTIONS: tuple = tuple(
-    _grid("recovery_score", "recovery_daily", INDIRECT, EWMA)
-    + _grid("sleep_duration_hours", "sleep_daily", INDIRECT, HISTORY)
+    _grid("recovery_score", "recovery_daily", EWMA)
+    + _grid("sleep_duration_hours", "sleep_daily", HISTORY)
     + [
-        _next_day_probability("recovery_score", EWMA, INDIRECT),
-        _next_day_probability("sleep_duration_hours", HISTORY, INDIRECT),
-        _weekly_mean("recovery_score", "recovery_weekly_mean", INDIRECT),
-        _weekly_mean("sleep_duration_hours", "sleep_weekly_mean", INDIRECT),
+        _weekly_mean("recovery_score", "recovery_weekly_mean"),
+        _weekly_mean("sleep_duration_hours", "sleep_weekly_mean"),
         {
             "id": "weight_lbs.w1.change.q",
             "family": "weight_weekly_change",
@@ -162,6 +169,7 @@ QUESTIONS: tuple = tuple(
             "bounds": [-15.0, 15.0],
             "horizon": "w1",
             "target": {"kind": WEEKLY_CHANGE, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 4},
+            "target_day_convention": "A weigh-in is read from the Withings day row of that date. The week is the 7 day rows after the round day.",
             "answer": QUANTILES,
             "threshold_rule": None,
             "resolution_rule": (
@@ -172,8 +180,9 @@ QUESTIONS: tuple = tuple(
             "settle_days": 2,
             "grace_days": 3,
             "contamination": INDIRECT,
-            "blinded": False,
-            "designated_reference": NOTHING_CHANGES,
+            "blinded": True,
+            "applicable_references": [LAST_CHANGE_REPEATS, HISTORY, ZERO_CHANGE],
+            "designated_reference": LAST_CHANGE_REPEATS,
         },
         {
             "id": "total_protein_g.w1.mean.p",
@@ -186,6 +195,7 @@ QUESTIONS: tuple = tuple(
             "bounds": [0.0, 600.0],
             "horizon": "w1",
             "target": {"kind": WEEKLY_MEAN, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 4},
+            "target_day_convention": "A food day is the MacroFactor diary row of that date. The week is the 7 day rows after the round day.",
             "completeness": NUTRITION_DAY_STATE,
             "answer": PROBABILITY,
             "threshold_rule": {"kind": "trailing_median", "days": 28, "min_readings": 14},
@@ -199,6 +209,7 @@ QUESTIONS: tuple = tuple(
             "grace_days": 7,
             "contamination": DIRECT,
             "blinded": True,
+            "applicable_references": [NOTHING_CHANGES, HISTORY],
             "designated_reference": HISTORY,
         },
         {
@@ -212,24 +223,32 @@ QUESTIONS: tuple = tuple(
             "bounds": [0.0, 7.0],
             "horizon": "w1",
             "target": {"kind": WEEKLY_COUNT, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 0},
+            "target_day_convention": "A session is read from the Hevy day row of that date. The week is the 7 day rows after the round day.",
+            "availability": SOURCE_REPORTING,
             "answer": PROBABILITY,
             "threshold_rule": {"kind": "median_of_previous_windows", "windows": 4, "minimum": 1},
             "resolution_rule": (
                 "Happened if the number of the 7 target days with a logged lifting session is at or above the count "
-                "frozen at filing (the median of the 4 weeks before the round day), read 2 days after the window ends."
+                "frozen at filing (the median of the 4 weeks before the round day), read 2 days after the window ends. A "
+                "week with no logged session counts as zero ONLY when the source's import is recorded as succeeding "
+                "after the window closed."
             ),
-            "void_rule": "A week with no logged session is a count of zero, not a void. Void only by a recorded erratum.",
+            "void_rule": (
+                "Void if, 3 days after the window ends, the source's import has no recorded success after the window "
+                "closed: an import outage is not evidence that no training happened."
+            ),
             "settle_days": 2,
             "grace_days": 3,
             "contamination": DIRECT,
             "blinded": True,
+            "applicable_references": [NOTHING_CHANGES, HISTORY],
             "designated_reference": HISTORY,
         },
     ]
 )
 
 BY_ID: dict = {q["id"]: q for q in QUESTIONS}
-#: The families whose skill is the headline. Everything else is reported beside them as secondary.
+#: The families whose skill is reported first. Everything else is reported beside them as secondary.
 PRIMARY_FAMILIES = ("recovery_daily", "sleep_daily")
 
 

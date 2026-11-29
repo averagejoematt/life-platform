@@ -475,6 +475,10 @@ SOURCE_CLASS: dict[str, str] = {
     "public_forecast": EXPERIMENT_SCOPED,  # #6156: the platform's forecast rule — deterministic number calls from
     # public series (coach/public_forecast.py), sk PREDICTION#pred_<cycle>_forecast_<rule> + RUN#<cycle>, graded by the
     # same evaluator as diary_claims. EXPERIMENT_SCOPED for the same reason: a forecast is about THIS run's calendar.
+    "structured_predictions": CROSS_PHASE,  # #6408 (owner decision 2026-11-29): structured predictions, method 2
+    # (coach/structured_round.py) — sk ROUND#<round day>, ROUND#<round day>#Q#<question id>, and appended #ERRATUM#<ts>
+    # rows. CROSS_PHASE: a filed prediction is a pre-registration, so a restart alone never voids, tags or hides it;
+    # only its own resolution, void and erratum mechanisms (coach/structured_resolver.py) touch a filed row.
     "ai_analysis": EXPERIMENT_SCOPED,
     "decisions": EXPERIMENT_SCOPED,
     "rewards": EXPERIMENT_SCOPED,

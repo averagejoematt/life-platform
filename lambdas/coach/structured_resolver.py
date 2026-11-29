@@ -8,6 +8,12 @@ window, the minimum readings, the frozen line / threshold / baseline, the first 
 and the day it becomes void (``void_from``). The registry is NOT consulted, so a later registry cannot re-read an
 earlier round.
 
+SOURCE AVAILABILITY. A row filed with ``availability: source_reporting`` (the lifting-days count) has no reading
+that means "nothing happened": an empty window is what a rest week AND an import outage both look like. Such a row
+resolves only when ``source_reporting`` says the source's ingestion recorded a success AFTER the window closed (the
+ER-01 ``INGEST_HEALTH`` sentinel; the import re-reads recent sessions on every run, so a success after the window has
+seen it). Otherwise it waits, and at ``void_from`` it is void with reason ``source_unavailable`` — never a zero.
+
 OUTCOMES. ``resolved`` — the target value could be computed on or after ``resolves_from``: the forecaster's score and
 every frozen reference's score on the same value are written together. ``void`` — on or after ``void_from`` the value
 still cannot be computed (missing readings): no score for the forecaster and none for any reference. Otherwise the
@@ -17,7 +23,7 @@ IMMUTABLE AFTER RESOLUTION. The write is conditional on the row still being ``op
 written again. A data or code fault is recorded as an appended ERRATUM row (``file_erratum``, create-only) that names
 the fault and the corrected value; the original row keeps what it said.
 
-A row filed with ``scored: false`` (a shakedown round) is resolved the same way and never enters a score.
+A row filed with ``shakedown: true`` is resolved the same way and never enters a score (``structured_scoring``).
 """
 
 from __future__ import annotations
@@ -30,12 +36,13 @@ from common import structured_prediction_policy as POL
 from common.numeric import decimals_to_float, floats_to_decimal
 
 from coach import structured_references as REF, structured_scoring as SC
-from coach.structured_round import nutrition_ready
+from coach.structured_round import default_readings, nutrition_ready
 
 logger = logging.getLogger(__name__)
 
 RESOLVER_VERSION = "2.0"
 VOID_MISSING = "missing_readings"
+VOID_SOURCE = "source_unavailable"
 
 
 def score(answer: Mapping, answer_type: str, value: float, threshold: Optional[float]) -> dict:
@@ -45,9 +52,27 @@ def score(answer: Mapping, answer_type: str, value: float, threshold: Optional[f
     return {"pinball": round(SC.pinball_mean(answer, value), 6), "covered": SC.covered(answer, value)}
 
 
-def resolve_row(row: Mapping, readings: Optional[Mapping], today: str) -> Optional[dict]:
+def source_reporting(table: Any, source: str, window_end: str) -> Optional[bool]:
+    """True when ``source``'s ingestion recorded a success after ``window_end`` (UTC day of ``last_success_ts`` later
+    than the window's last day); False when its sentinel shows none; None when the sentinel cannot be read."""
+    try:
+        from ingestion.ingest_health import SYSTEM_PK, ingest_health_sk
+
+        item = table.get_item(Key={"pk": SYSTEM_PK, "sk": ingest_health_sk(source)}).get("Item") or {}
+        return str(item.get("last_success_ts") or "")[:10] > window_end
+    except Exception as e:  # noqa: BLE001
+        logger.info("[structured_resolver] ingest health unreadable for %s: %s", source, type(e).__name__)
+        return None
+
+
+def _void(reason: str, today: str) -> dict:
+    return {"status": POL.VOID, "resolution": {"void_reason": reason, "resolved_on": today, "resolver_version": RESOLVER_VERSION}}
+
+
+def resolve_row(row: Mapping, readings: Optional[Mapping], today: str, reporting: Optional[bool] = True) -> Optional[dict]:
     """What to write on ``row`` today, or None to leave it open. ``readings``: ``{day: value}`` for the row's metric
-    over its target window (None when the read failed: the row waits, it is never voided on a read error). Pure."""
+    over its target window (None when the read failed: the row waits, it is never voided on a read error).
+    ``reporting``: for a row that needs it, whether its source was demonstrably reporting after the window. Pure."""
     if row.get("status") != POL.OPEN or today < str(row.get("resolves_from") or "9999"):
         return None
     if readings is None:
@@ -55,11 +80,13 @@ def resolve_row(row: Mapping, readings: Optional[Mapping], today: str) -> Option
     if row.get("completeness") and not nutrition_ready():
         return None  # the complete-day rule is not in place: the row waits, it is never resolved on partial days
     target = row["target"]
+    if row.get("availability") and reporting is not True:  # no demonstrated reporting: wait, then void — never a zero
+        return None if today < str(row.get("void_from") or "9999") else _void(VOID_SOURCE, today)
     value = REF.target_value(readings, target["window_end"], target, line=target.get("line"), baseline=target.get("baseline"))
     if value is None:
         if today < str(row.get("void_from") or "9999"):
             return None
-        return {"status": POL.VOID, "resolution": {"void_reason": VOID_MISSING, "resolved_on": today, "resolver_version": RESOLVER_VERSION}}
+        return _void(VOID_MISSING, today)
     threshold = row.get("threshold")
     resolution = {
         "value": round(value, 4),
@@ -135,7 +162,7 @@ def open_rows(table: Any) -> list:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
-def resolve_due(table: Any, today: str, readings: Optional[Callable] = None) -> dict:
+def resolve_due(table: Any, today: str, readings: Optional[Callable] = None, reporting: Callable = source_reporting) -> dict:
     """The daily pass: ``{"status", "open", "resolved", "void", "waiting"}``. Off (no read at all) while the committed
     switch is off. ``readings(metric, start, end)`` -> ``[(day, value)]`` or None; the grader's own source reads by
     default. Never raises."""
@@ -144,18 +171,18 @@ def resolve_due(table: Any, today: str, readings: Optional[Callable] = None) -> 
     stats = {"status": "ok", "open": 0, "resolved": 0, "void": 0, "waiting": 0}
     try:
         if readings is None:
-            from coach import metric_trailing_series as MTS
-
-            readings = lambda m, s, e: MTS.window_readings(table, POL.USER_ID, m, s, e)  # noqa: E731
+            readings = default_readings(table)
         rows = open_rows(table)
         stats["open"] = len(rows)
         for row in rows:
             got = readings(row["metric"], row["target"]["window_start"], row["target"]["window_end"])
-            update = resolve_row(row, None if got is None else {str(d)[:10]: float(v) for d, v in got}, today)
+            ok = reporting(table, row["source"], row["target"]["window_end"]) if row.get("availability") else True
+            update = resolve_row(row, None if got is None else {str(d)[:10]: float(v) for d, v in got}, today, ok)
             if update is None or not write_resolution(table, row, update):
                 stats["waiting"] += 1
                 continue
             stats[update["status"]] += 1
+        stats["structured_resolved"] = stats["resolved"]  # read by the evaluator's grading-stalled gauge (#6408)
     except Exception as e:  # noqa: BLE001 — this pass never sinks the method 1 evaluation it runs beside
         logger.warning("[structured_resolver] pass failed: %s", e, exc_info=True)
         stats["status"] = "error"

@@ -30,8 +30,9 @@ row), and the producer refuses to write into an unclassified partition.
 WHEN A PREDICTION BECOMES PUBLIC (proposed; the owner's final approval is still needed, and ``PUBLIC_LIVE`` is off).
   * a question that is not blinded: at filing — question, answer, references, rules and hashes. Being readable before
     the outcome is what makes it pre-registered;
-  * a blinded question: at filing only its commitment (``row_sha256``, salted by a nonce kept on the row), the question
-    and its dates; the answer, the references and the nonce at resolution or void, when anyone can check the hash.
+  * a blinded question: at filing only its commitment (``commitment.sha256``, salted by a random nonce kept on the
+    row), the question and its dates; the answer, the references and the nonce at resolution or void, when anyone can
+    recompute the commitment from that public payload alone (``verify_commitment``).
 ``public_view`` is that rule as an explicit allowlist of fields — a row is never served by removing fields from it.
 While ``PUBLIC_LIVE`` is False it returns None for every row. The Site API's one read door
 (``web.narrative_publication.PublicationTable``) passes every row of this partition through it.
@@ -45,6 +46,9 @@ holds the reader set.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from decimal import Decimal
 from typing import Any, Mapping
 
 #: The committed switch. Turning it on is the owner's act (one reviewed line) after he has approved the final
@@ -68,13 +72,23 @@ OPEN = "open"
 RESOLVED = "resolved"
 VOID = "void"
 STATUSES = (OPEN, RESOLVED, VOID)
+#: The only states in which a blinded answer may be released. Anything else — open, absent, malformed, a state a
+#: later change invents — is sealed.
+TERMINAL_STATUSES = (RESOLVED, VOID)
+
+#: The round's own budget feature (``ai.budget_guard``): it stops only at the platform's hard stop (tier 3), not with
+#: the coach narratives at tier 2. Owner decision 2026-11-29.
+BUDGET_FEATURE = "structured_forecast"
+#: The month's allowance for the forecaster's model calls, in USD (owner decision 2026-11-29). The producer adds up
+#: the cost recorded on the month's own round rows and refuses a round that could exceed it.
+MONTHLY_ALLOWANCE_USD = 0.75
 
 #: Behavioural-contamination classes: how far the owner's own choices decide the outcome.
 NONE, INDIRECT, DIRECT = "none", "indirect", "direct"
 CONTAMINATION_LEVELS = (NONE, INDIRECT, DIRECT)
 
 #: What ``owner_view`` removes from an open blinded row.
-BLINDED_FIELDS = ("answer", "references", "commitment_nonce")
+BLINDED_FIELDS = ("answer", "references", "commitment_nonce", "resolution")
 BLINDED_NOTE = "hidden from the owner until this question resolves"
 
 
@@ -103,10 +117,12 @@ PUBLIC_SEALED_FIELDS = (
     "contamination",
     "blinded",
     "filed_at",
-    "row_sha256",
+    "commitment",
+    "shakedown",
     "status",
 )
 PUBLIC_QUESTION_FIELDS = PUBLIC_SEALED_FIELDS + (
+    "row_sha256",
     "target",
     "answer",
     "references",
@@ -117,7 +133,6 @@ PUBLIC_QUESTION_FIELDS = PUBLIC_SEALED_FIELDS + (
     "prompt_version",
     "prompt_sha256",
     "regime_id",
-    "scored",
     "resolution",
     "resolved_at",
 )
@@ -134,9 +149,8 @@ PUBLIC_ROUND_FIELDS = (
     "model",
     "prompt_version",
     "prompt_sha256",
-    "scored",
+    "shakedown",
     "not_asked",
-    "round_sha256",
 )
 PUBLIC_ERRATUM_FIELDS = ("method_version", "round_id", "question_id", "fault", "corrected_value", "original_status", "filed_at")
 
@@ -146,8 +160,49 @@ def is_partition(pk: Any) -> bool:
 
 
 def is_sealed(row: Any) -> bool:
-    """A blinded question that has not resolved: its answer may reach neither the owner nor the public."""
-    return isinstance(row, Mapping) and bool(row.get("blinded")) and row.get("status") == OPEN
+    """True unless the row is PROVABLY releasable. Fail closed: an answer is released only when the row says
+    ``blinded`` is exactly False, or its status is one of ``TERMINAL_STATUSES``. A row with no ``blinded`` flag or no
+    status (a projected read), a malformed status, or a status this code does not know is sealed."""
+    if not isinstance(row, Mapping):
+        return True
+    return not (row.get("blinded") is False or row.get("status") in TERMINAL_STATUSES)
+
+
+# ── the commitment of a blinded answer ───────────────────────────────────────────────────────────
+COMMITMENT_SCHEME = "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+NONCE_BYTES = 16  # 128 bits from the operating system's CSPRNG (``secrets``), hex-encoded
+
+
+def _canonical(value: Any) -> Any:
+    """Numbers as fixed 4-decimal strings, so the same answer hashes alike as a float, an int, a DynamoDB Decimal or
+    a number re-read from served JSON."""
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return f"{float(value):.4f}"
+    if isinstance(value, Mapping):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    return str(value)
+
+
+def commitment_sha256(round_id: Any, question_id: Any, answer: Any, references: Any, nonce: Any) -> str:
+    """The commitment published for a blinded answer at filing. Anyone holding the five inputs — all of them in the
+    row's public view once it resolves — can recompute it."""
+    payload = {"round_id": round_id, "question_id": question_id, "answer": answer, "references": references, "nonce": nonce}
+    return hashlib.sha256(json.dumps(_canonical(payload), sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def verify_commitment(public_row: Any) -> bool:
+    """True when a released row's answer, references and nonce reproduce the commitment it showed while sealed. Uses
+    only fields of the PUBLIC view."""
+    if not isinstance(public_row, Mapping) or not isinstance(public_row.get("commitment"), Mapping):
+        return False
+    need = ("round_id", "question_id", "answer", "references", "commitment_nonce")
+    if any(public_row.get(k) in (None, "") for k in need):
+        return False
+    return public_row["commitment"].get("sha256") == commitment_sha256(*(public_row[k] for k in need))
 
 
 def _pick(row: Mapping, fields: tuple) -> dict:
@@ -236,14 +291,16 @@ def is_method_2(row: Any) -> bool:
 
 
 def owner_view(row: Any) -> Any:
-    """The row as the owner may see it. An open blinded row loses its answer, the references' answers and the nonce of
-    its commitment; everything else (and every resolved or void row) is returned unchanged. A round row's embedded
-    copy of its questions gets the same treatment. Never mutates its input."""
+    """The row as the owner may see it. A sealed row (``is_sealed``: fail closed) loses its answer, the references'
+    answers, the nonce of its commitment and any resolution; a row that is provably releasable is returned unchanged.
+    A round row's embedded copies of its questions are sealed the same way, and — because those copies keep the
+    status they were filed with — a blinded copy there stays sealed; the question row itself carries the release.
+    Never mutates its input."""
     if not isinstance(row, Mapping):
         return row
     if isinstance(row.get("questions"), list):
         return {**row, "questions": [owner_view(q) for q in row["questions"]]}
-    if not row.get("blinded") or row.get("status") != OPEN:
+    if not is_sealed(row):
         return dict(row)
     out = {k: v for k, v in row.items() if k not in BLINDED_FIELDS}
     out["hidden"] = BLINDED_NOTE

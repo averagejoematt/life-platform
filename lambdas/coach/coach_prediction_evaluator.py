@@ -1408,7 +1408,10 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
     """
     decided_count = int(stats.get("confirmed", 0)) + int(stats.get("refuted", 0))
 
-    if decided_count > 0:
+    # #6408 (owner decision 2026-11-29): a method 2 RESOLUTION also resets the grading-stalled gauge, so the one
+    # existing alarm keeps watching "is anything being decided" after cut-over. DecidedCount stays method 1 only.
+    # Inert until the method is live: structured_resolved is 0 while structured_prediction_policy.ROUND_LIVE is off.
+    if decided_count > 0 or int(stats.get("structured_resolved", 0) or 0) > 0:
         _write_last_decided_date(today_str)
         days_since = 0
     else:
@@ -1559,7 +1562,7 @@ def lambda_handler(event: dict, context) -> dict:
         # datapoint). gradable_count is the evaluable predictions found this run.
         liveness = {}
         try:
-            liveness = emit_grading_liveness(stats, len(predictions), today_str, ungradeable_count=len(ungradeable))
+            liveness = emit_grading_liveness({**stats, **structured_stats}, len(predictions), today_str, ungradeable_count=len(ungradeable))
         except Exception as e:
             logger.error("Grading-liveness emit failed (non-fatal): %s", e)
         # #5518: the pre-registration dead-man — a failed scan emits nothing, and the alarm hears the silence.

@@ -9,13 +9,16 @@ THE ORDER, per run (``run``):
   1. the switches — committed, then runtime, then "is the partition classified" (a dry run skips all three and
      writes nothing);
   2. the day — a live round is filed only on the round weekday, for today (no backfill, ever);
-  3. budget — ``budget_guard.allow`` before any read or call;
+  3. budget — the round's own feature (``structured_forecast``: it stops only at the platform's hard stop) and its
+     monthly allowance (``MONTHLY_ALLOWANCE_USD``, summed from the cost recorded on the month's own round rows),
+     before any read or call. A refusal is recorded as a MISSED round;
   4. an existing round is never refiled: no model call is made, and any question row missing from a filed round is
      restored from the round row's own frozen copy;
   5. the evidence — public-eligible series only (``public_eligible_evidence``), with a provenance record that must
      be publishable before the model is called;
-  6. per question: the frozen terms and the references; a question whose designated reference cannot be computed is
-     not asked this round (counted, with the reason);
+  6. per question: the frozen terms and every reference that applies to it; a question for which ANY applicable
+     reference cannot be computed is not asked this round (counted, with the reason), so a filed row always carries
+     its complete reference set;
   7. ONE model call; if the reply does not validate, one more with the findings; if that fails the round is recorded
      as not filed and is not tried again (no answering until the answers look right);
   8. the write — the round row first (create-only: it is the claim and the complete frozen record), then one row per
@@ -28,10 +31,20 @@ whole reply: a round that kept only its valid answers would be a population sele
 THE MODEL SEES THE REFERENCES. The experiment asks whether the model adds anything to them, so each question shows
 them and the row records that it did (``references_shown``).
 
-SEALED ANSWERS. A blinded question's row carries a random ``commitment_nonce`` inside the content its ``row_sha256``
-covers. The hash is then a commitment: it can be shown at filing (to the owner, and on a public page) without giving
-the answer away, which a bare hash of a two-decimal probability would, and the nonce published at resolution lets
-anyone check the answer was fixed when it was filed.
+SEALED ANSWERS. A blinded question's row carries a random ``commitment_nonce`` (128 bits from ``secrets``) and a
+``commitment`` — ``structured_prediction_policy.commitment_sha256`` over the round, the question, the answer, the
+references and the nonce. The commitment can be shown at filing without giving the answer away, which a bare hash of a
+two-decimal probability would; the nonce, published with the answer at resolution, lets anyone recompute it.
+
+A MISSED ROUND is a round day with no filed round. It is recorded on the day (a ``ROUND#<day>`` row with status
+``missed`` and its reason) when the cause is known before the model is called — the budget stop or the allowance —
+and as ``not_filed`` when the model answered invalidly twice. A round day with no row at all (the run never
+started, or failed in transport) is counted as missed by its absence. No missed round is ever filed later.
+
+SHAKEDOWN. ``run(..., shakedown=True)`` files a round whose row and every question row carry ``shakedown: true``
+inside their hashed content. The designation is fixed at filing and cannot be assigned afterwards; a shakedown row is
+resolved like any other and enters no scored result and no count of scored rounds
+(``structured_scoring.scored_rows``).
 
 NUTRITION. A question or evidence series read from the food log needs the shared day-state rule
 (``health.nutrition_logging``, PR #6406): complete days only. ``nutrition_ready`` is False until that rule is
@@ -65,7 +78,7 @@ logger = logging.getLogger(__name__)
 PRODUCER = "coach.structured_round"
 ROUTE = "coach_narrative.structured_forecast"
 MODEL = model_for("coach_narrative.structured_forecast")  # the literal the route census reads
-BUDGET_FEATURE = "coach_narrative"
+BUDGET_FEATURE = POL.BUDGET_FEATURE
 PROMPT_VERSION = "2.0.0"
 MAX_TOKENS = 2000
 FORECASTER_ID = "generalist"
@@ -212,17 +225,15 @@ def question_text(q: Mapping, round_day: str, terms: Mapping) -> str:
 
 def _reference_text(refs: Mapping) -> str:
     parts = []
-    for name in REG.REFERENCES:
-        r = refs.get(name)
-        if not r:
-            continue
+    for name, r in refs.items():
         parts.append(f"{name} p={r['probability']:g}" if "probability" in r else f"{name} {r['q10']:g}/{r['q50']:g}/{r['q90']:g}")
     return "; ".join(parts)
 
 
 def build_questions(round_day: str, readings_by_metric: Mapping, registry: tuple = REG.QUESTIONS) -> tuple:
-    """``(asked, not_asked)``: for each registry question, its frozen terms and references — or the reason it cannot
-    be asked this round (no readings, a term that cannot be computed, or no designated reference)."""
+    """``(asked, not_asked)``: for each registry question, its frozen terms and applicable references — or the reason
+    it cannot be asked this round (no readings, a term that cannot be computed, or an applicable reference that
+    cannot be computed)."""
     data_through = REF.day(round_day, -1)
     asked, not_asked = [], {}
     food_ok = nutrition_ready()
@@ -240,8 +251,9 @@ def build_questions(round_day: str, readings_by_metric: Mapping, registry: tuple
             not_asked[q["id"]] = "frozen_term_unavailable"
             continue
         refs = REF.references(q, series, data_through, terms)
-        if not refs.get(q["designated_reference"]):
-            not_asked[q["id"]] = "designated_reference_unavailable"
+        absent = [name for name in q["applicable_references"] if not refs.get(name)]
+        if absent:  # all or none: a row never carries a partial reference set
+            not_asked[q["id"]] = "reference_unavailable:" + ",".join(absent)
             continue
         asked.append({"q": q, "terms": terms, "references": refs, "text": question_text(q, round_day, terms)})
     return asked, not_asked
@@ -345,7 +357,9 @@ def cost_of(usages: list) -> dict:
 
 
 # ── 8. the rows ──────────────────────────────────────────────────────────────────────────────────
-def question_row(round_day: str, a: Mapping, answer: Mapping, common: Mapping, nonce: Callable = lambda: secrets.token_hex(16)) -> dict:
+def question_row(
+    round_day: str, a: Mapping, answer: Mapping, common: Mapping, nonce: Callable = lambda: secrets.token_hex(POL.NONCE_BYTES)
+) -> dict:
     q, t = a["q"], a["q"]["target"]
     window_end = REF.day(round_day, t["last_day"])
     regime_id, _floor = REF.regime_of(q["metric"], REF.day(round_day, -1))
@@ -383,11 +397,16 @@ def question_row(round_day: str, a: Mapping, answer: Mapping, common: Mapping, n
         "contamination": q["contamination"],
         "blinded": q["blinded"],
         "completeness": q.get("completeness"),
+        "availability": q.get("availability"),
         "regime_id": regime_id,
         **common,
     }
-    if q["blinded"]:  # inside the hashed content: row_sha256 is then a commitment, safe to show while sealed
+    if q["blinded"]:
         frozen["commitment_nonce"] = nonce()
+        frozen["commitment"] = {
+            "sha256": POL.commitment_sha256(round_day, q["id"], frozen["answer"], frozen["references"], frozen["commitment_nonce"]),
+            "scheme": POL.COMMITMENT_SCHEME,
+        }
     return {
         "pk": POL.PARTITION_PK,
         "sk": POL.question_sk(round_day, q["id"]),
@@ -411,7 +430,7 @@ def build_round(round_day: str, items: list, asked: list, not_asked: dict, answe
         "model": meta["model"],
         "prompt_version": PROMPT_VERSION,
         "prompt_sha256": prompt_sha256(),
-        "scored": bool(meta.get("scored", True)),
+        "shakedown": bool(meta.get("shakedown", False)),
     }
     rows = [question_row(round_day, a, answers[a["q"]["id"]], common) for a in asked]
     return {
@@ -434,13 +453,14 @@ def build_round(round_day: str, items: list, asked: list, not_asked: dict, answe
     }
 
 
-def not_filed_row(round_day: str, reason: str, findings: list, meta: Mapping) -> dict:
-    """A round the model was asked and did not validly answer: recorded once, never tried again."""
+def not_filed_row(round_day: str, reason: str, findings: list, meta: Mapping, status: str = "not_filed") -> dict:
+    """A round day with no filed round, recorded once and never tried again: ``not_filed`` (the model was asked and did
+    not validly answer) or ``missed`` (refused before the model was called: the budget stop or the allowance)."""
     return {
         "pk": POL.PARTITION_PK,
         "sk": POL.round_sk(round_day),
         "record": "round",
-        "status": "not_filed",
+        "status": status,
         "reason": reason,
         "findings": [str(f)[:200] for f in findings[:30]],
         "method_version": POL.METHOD_VERSION,
@@ -468,6 +488,76 @@ def restore_missing_rows(table: Any, round_row: Mapping) -> int:
     return sum(1 for r in round_row.get("questions") or [] if put_new(table, dict(r)))
 
 
+# ── 3. the allowance, and the default readings ───────────────────────────────────────────────────
+#: Held back for the round about to run: two calls (the answer and one correction) at the measured cost of one.
+ROUND_RESERVE_USD = 0.10
+
+
+def month_spend(table: Any, today: str) -> float:
+    """The model cost recorded on this calendar month's round rows (filed, not filed or shakedown alike)."""
+    kwargs = {
+        "KeyConditionExpression": "pk = :pk AND begins_with(sk, :p)",
+        "ExpressionAttributeValues": {":pk": POL.PARTITION_PK, ":p": POL.round_sk(today[:7])},
+    }
+    total = 0.0
+    while True:
+        resp = table.query(**kwargs)
+        total += sum(float((i.get("usage") or {}).get("cost_usd") or 0) for i in resp.get("Items", []) if POL.is_round_sk(i.get("sk")))
+        if "LastEvaluatedKey" not in resp:
+            return total
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
+def allowance_spent(table: Any, today: str) -> bool:
+    """True when this round could take the month past ``MONTHLY_ALLOWANCE_USD``. An unreadable spend refuses the
+    round (fail closed): the allowance is a ceiling, not a hope."""
+    try:
+        return month_spend(table, today) + ROUND_RESERVE_USD > POL.MONTHLY_ALLOWANCE_USD
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[structured_round] month spend unreadable (%s) — round refused", type(e).__name__)
+        return True
+
+
+def complete_food_days(table: Any, metric: str, start: str, end: str) -> Optional[list]:
+    """``[(day, value)]`` for a food-log metric over COMPLETE food days only — the read behind every use of a
+    nutrition question: its threshold, its references and its resolution. A day counts when the shared rule
+    (``health.nutrition_logging.day_state``, with the newest export's arrival day from ``common.food_log_state``) says
+    ``complete`` (confirmed or unconfirmed); a partial day, confirmed OR inferred, and a missing day are no reading.
+    None on a read error or before that rule exists (PR #6406)."""
+    try:
+        from common import food_log_state as FLS
+        from health import nutrition_logging as NL
+
+        from coach import metric_trailing_series as MTS
+
+        day_state, complete = getattr(NL, "day_state"), getattr(NL, "DAY_COMPLETE")
+        prefix = f"USER#{POL.USER_ID}#SOURCE#"
+        last_arrival = (FLS.read_freshness(table, prefix) or {}).get("last_arrival_day")
+        out = []
+        for rec in MTS.source_items(table, POL.USER_ID, "macrofactor", start, end):
+            day = str(rec.get("sk", "")).replace("DATE#", "")[:10]
+            if day_state(rec, day, last_arrival) != complete or rec.get(metric) is None:
+                continue
+            out.append((day, float(rec[metric])))
+        return sorted(out)
+    except Exception as e:  # noqa: BLE001 — the rule is absent or the read failed: no reading, never a guess
+        logger.info("[structured_round] complete food days unavailable for %s: %s", metric, type(e).__name__)
+        return None
+
+
+def default_readings(table: Any) -> Callable:
+    """The production reader: the grader's own series read for every metric, and ``complete_food_days`` for a
+    food-log metric."""
+    from coach import metric_trailing_series as MTS
+
+    def read(metric: str, start: str, end: str) -> Optional[list]:
+        if metric in NUTRITION_METRICS:
+            return complete_food_days(table, metric, start, end)
+        return MTS.window_readings(table, POL.USER_ID, metric, start, end)
+
+    return read
+
+
 # ── 1. the switches ──────────────────────────────────────────────────────────────────────────────
 def runtime_switch_on(get_parameter: Optional[Callable] = None) -> bool:
     """True only when SSM ``SWITCH_PARAM`` reads ``on``. Absent, unreadable or anything else is OFF."""
@@ -484,13 +574,13 @@ def runtime_switch_on(get_parameter: Optional[Callable] = None) -> bool:
 
 
 def partition_classified() -> bool:
-    """True when ``phase_taxonomy`` classifies the partition. It does not yet: the class lands with the partition's
-    ``docs/SCHEMA.md`` row, before the first round, and until then nothing can be filed."""
+    """True when ``phase_taxonomy`` classifies the partition CROSS_PHASE (owner decision 2026-11-29: a restart alone
+    never voids a filed prediction; only resolution, void and erratum touch one). Any other class, or none, and
+    nothing can be filed."""
     try:
         from experiment import phase_taxonomy
 
-        phase_taxonomy.classify(POL.PARTITION_PK, POL.round_sk("2027-01-04"))
-        return True
+        return phase_taxonomy.classify(POL.PARTITION_PK, POL.round_sk("2027-01-04")) == phase_taxonomy.CROSS_PHASE
     except Exception:  # noqa: BLE001 — unclassified (KeyError) or unreadable: not writable
         return False
 
@@ -535,7 +625,7 @@ def run(
     *,
     today: str,
     persist: bool = True,
-    scored: bool = True,
+    shakedown: bool = False,
     invoke: Optional[Callable] = None,
     readings: Optional[Callable] = None,
     allow: Optional[Callable] = None,
@@ -553,19 +643,19 @@ def run(
                 return {"status": "off", "reason": "partition_unclassified"}
             if datetime.strptime(today, "%Y-%m-%d").weekday() != ROUND_WEEKDAY:
                 return {"status": "refused", "reason": "not_the_round_day"}
+            have = table.get_item(Key={"pk": POL.PARTITION_PK, "sk": POL.round_sk(today)}).get("Item")
+            if have:  # a round day is decided once: no second model call, only the repair of a filed round's own rows
+                return {"status": "exists", "round_id": today, "restored": restore_missing_rows(table, have)}
             if allow is None:
                 from ai import budget_guard
 
                 allow = budget_guard.allow
-            if not allow(BUDGET_FEATURE):
-                return {"status": "paused", "feature": BUDGET_FEATURE}
-            have = table.get_item(Key={"pk": POL.PARTITION_PK, "sk": POL.round_sk(today)}).get("Item")
-            if have:  # a round is answered once: no second model call, only the repair of its own rows
-                return {"status": "exists", "round_id": today, "restored": restore_missing_rows(table, have)}
+            why = "budget_hard_stop" if not allow(BUDGET_FEATURE) else "monthly_allowance" if allowance_spent(table, today) else ""
+            if why:  # a missed round: recorded on the day, never filed later
+                put_new(table, not_filed_row(today, why, [], {"filed_at": datetime.now(timezone.utc).isoformat(), "model": {}}, "missed"))
+                return {"status": "missed", "reason": why, "round_id": today}
         if readings is None:
-            from coach import metric_trailing_series as MTS
-
-            readings = lambda m, s, e: MTS.window_readings(table, POL.USER_ID, m, s, e)  # noqa: E731
+            readings = default_readings(table)
         if invoke is None:
             from ai import bedrock_client
 
@@ -580,7 +670,7 @@ def run(
             "filed_at": datetime.now(timezone.utc).isoformat(),
             "model": model_identity(got["reported"]),
             "cost": cost_of(got["usages"]),
-            "scored": scored,
+            "shakedown": shakedown,
         }
         if got["answers"] is None:
             if persist:
