@@ -757,6 +757,15 @@ laptop deploy scripts re-dispatch the deferred deploy once the API lands; a defe
 than 8 h reds the resume run. Break-glass: dispatch with `api_readiness=skip`. Logic and
 tests: `deploy/www_api_readiness.py`, `tests/test_www_api_readiness.py`.
 
+**A failed deploy is terminal for the resume loop (#6348).** The resume dispatches a deferred
+deploy **once**. If that run fails, nothing re-dispatches it: the resume run names the failed
+run, its failed job, its URL and the retry command (a warning and its step summary) and stays
+green, because the failed deploy run is the red. The loop moves again on a new deferral, a push
+that deploys, or the one deliberate retry — `gh workflow run web-deploy-resume.yml --ref main
+-f retry_failed=true` (laptop: `python3 deploy/www_api_readiness.py resume --retry-failed`).
+Before this, a failed dispatch was not decisive and the same failure was re-dispatched 22 times
+in 15 hours (2026-11-26).
+
 **The legacy `site/**` deploy carries the same gate (2026-11-12 follow-up).** `site-deploy.yml`
 (`/coaching/` and every kept shell) reads the same live Site API, so it runs the same
 `www_api_readiness.py check` in an `api-readiness` job; not ready → its own `deferred` job

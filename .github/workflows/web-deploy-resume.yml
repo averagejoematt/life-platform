@@ -6,6 +6,12 @@
 # each TARGET (deploy/www_api_readiness.py) whose newest decisive run is a deferral, once the API is ready,
 # it dispatches ONE deploy of that workflow.
 #
+# A FAILED deploy is terminal for this loop (issue 6348; 22 re-dispatches of one failure on 2026-11-26): it is
+# reported (run, failed job, URL, retry command — a warning + the step summary; the step stays green, the
+# failed deploy run is the red) and never re-dispatched. The one retry is deliberate: dispatch this workflow
+# with retry_failed=true. After a dispatch the step waits until the new run is listed, so the next run
+# queued in this concurrency group cannot dispatch a duplicate.
+#
 #   workflow_run  every CI/CD completion on main — the fleet deploy is the usual way the API lands
 #   schedule      the backstop: a laptop deploy whose own `resume` call failed, a cdk deploy, or a race
 #                 with an in-flight run; also the dead-man — a deferral streak older than STALE_DEFERRAL_HOURS reds it
@@ -26,6 +32,8 @@ on:
   schedule:
     - cron: '41 * * * *'
   workflow_dispatch:
+    inputs:
+      retry_failed: {description: 'Retry ONCE each site deploy whose newest decisive run FAILED (never automatic; the Site API must be ready)', required: false, type: boolean, default: false}
 
 permissions:
   contents: read
@@ -57,4 +65,5 @@ jobs:
       - name: Dispatch each deferred deploy if the Site API is now ready
         env:
           GH_TOKEN: ${{ github.token }}
+          WWW_RESUME_RETRY_FAILED: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_failed }}
         run: python3 deploy/www_api_readiness.py resume

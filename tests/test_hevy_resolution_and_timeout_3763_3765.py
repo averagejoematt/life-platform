@@ -236,7 +236,7 @@ class _FakeCw:
 
 
 def _fake_training(monkeypatch, rebuild_fn):
-    """Swap the three `training.*` submodules `rebuild_template_index` imports.
+    """Swap the `training.*` submodules `rebuild_template_index` imports.
 
     It uses `from training import hevy_template_index as idx`, which reads ATTRIBUTES off
     the already-imported `training` package — patching `sys.modules` keys leaves the real
@@ -255,7 +255,8 @@ def _fake_training(monkeypatch, rebuild_fn):
         types.SimpleNamespace(_write_s3_json=lambda *_a: None, _read_s3_json=lambda *_a: None),
         raising=False,
     )
-    monkeypatch.setattr(training, "hevy_write_client", types.SimpleNamespace(list_templates=lambda *_a, **_k: {}), raising=False)
+    # #6350: the lister is the READ-key page fetch in hevy_common, not the write client's.
+    monkeypatch.setattr(training.hevy_common, "fetch_exercise_templates_page", lambda *_a, **_k: {}, raising=True)
 
 
 def _fake_cloudwatch(monkeypatch, cw):
