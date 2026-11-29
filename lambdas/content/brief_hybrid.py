@@ -44,7 +44,10 @@ SWITCH_OFF = "off"
 SWITCH_HYBRID = "hybrid"  # render the hybrid block above the current brief, and record the send
 SWITCH_MEASURE = "measure"  # current render, unchanged; record the send only (the comparison arm)
 SWITCH_COMPACT = "compact"  # #6240: the compact brief REPLACES the whole email (content.brief_compact); explicit only
-SWITCH_VALUES = (SWITCH_OFF, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_COMPACT)
+# #6394: the compact brief with what needs the owner (content.brief_needs_you). A separate exact word, so `compact`
+# stays byte for byte what it is and the cut-over is the owner's own switch write.
+SWITCH_NEEDS_YOU = "compact_needs_you"
+SWITCH_VALUES = (SWITCH_OFF, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_COMPACT, SWITCH_NEEDS_YOU)
 LINKED_VARIANTS = (SWITCH_HYBRID, SWITCH_COMPACT)  # the formats that show recommendations, so carry the response link
 
 NOTHING_NEW = "Nothing new needs you today."
