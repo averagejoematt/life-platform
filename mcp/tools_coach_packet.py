@@ -368,6 +368,7 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
     value = {
         "window": {"start": start, "end": target_date},
         "days_logged": (res.get("period") or {}).get("days_with_data"),
+        "complete_days": (res.get("period") or {}).get("complete_days"),  # #6401: what the averages below cover
         "calories_kcal": {"average": avgs.get("calories_kcal"), "vs_target": cmp_.get("calories_kcal")},
         "protein_g": {"average": avgs.get("protein_g"), "vs_target": cmp_.get("protein_g")},
         "protein_floor_g": owner_redlines.REDLINES["protein_floor_g"]["value"],
@@ -380,6 +381,7 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
                 "weekday": pacific_weekday(r.get("date")),  # #5274
                 "calories_kcal": r.get("calories_kcal"),
                 "protein_g": r.get("protein_g"),
+                "log_state": r.get("log_state"),  # #6401: complete | partial | missing — only complete is a day's intake
             }
             for r in res["daily_breakdown"]
         ],

@@ -9,6 +9,7 @@ from common import (
     stats_core,  # #3549: the ONE sanctioned interval for a served proportion (ADR-105)
 )
 from common.digest_utils import filter_day_rows
+from health.nutrition_logging import complete_logs  # #6401: THE complete / partial / missing food-day definition
 
 from web.site_api_common import (
     EXPERIMENT_BASELINE_WEIGHT_LBS,
@@ -623,8 +624,8 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 notable = "No sleep data in the window yet"
 
         elif domain == "nutrition":
-            items = _query_source("macrofactor", start_date, end_date, include_pilot=ip)
-            prev_items = _query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else []
+            items = complete_logs(_query_source("macrofactor", start_date, end_date, include_pilot=ip))  # #6401: complete days only
+            prev_items = complete_logs(_query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else [])
 
             cals = [
                 float(i.get("total_calories_kcal") or i.get("calories") or 0)

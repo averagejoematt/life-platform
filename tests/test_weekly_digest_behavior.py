@@ -820,25 +820,25 @@ class TestExMacrofactor:
         assert wd.ex_macrofactor({}, profile_row()) is None
 
     def test_averages_and_hit_rates_come_from_the_profile_targets(self):
-        m = as_range(
-            "macrofactor",
-            {
-                "2026-08-02": {
-                    "total_calories_kcal": Decimal("1500"),
-                    "total_protein_g": Decimal("200"),
-                    "total_fat_g": Decimal("50"),
-                    "total_carbs_g": Decimal("120"),
-                    "total_fiber_g": Decimal("30"),
-                },
-                "2026-08-03": {
-                    "total_calories_kcal": Decimal("2200"),
-                    "total_protein_g": Decimal("100"),
-                    "total_fat_g": Decimal("70"),
-                    "total_carbs_g": Decimal("180"),
-                    "total_fiber_g": Decimal("20"),
-                },
+        # #6401: a weekly mean needs 4 complete days, so each of the two synthetic days appears twice (same shares).
+        low, high = "2026-08-02", "2026-08-03"
+        pair = {
+            low: {
+                "total_calories_kcal": Decimal("1500"),
+                "total_protein_g": Decimal("200"),
+                "total_fat_g": Decimal("50"),
+                "total_carbs_g": Decimal("120"),
+                "total_fiber_g": Decimal("30"),
             },
-        )
+            high: {
+                "total_calories_kcal": Decimal("2200"),
+                "total_protein_g": Decimal("100"),
+                "total_fat_g": Decimal("70"),
+                "total_carbs_g": Decimal("180"),
+                "total_fiber_g": Decimal("20"),
+            },
+        }
+        m = as_range("macrofactor", {**pair, "2026-08-04": dict(pair[low]), "2026-08-05": dict(pair[high])})
         out = wd.ex_macrofactor(m, profile_row())
         # calories (1500 + 2200)/2 = 1850.0 ; protein (200 + 100)/2 = 150.0
         assert out["calories_avg"] == 1850.0
@@ -849,7 +849,7 @@ class TestExMacrofactor:
         assert out["calorie_hit_rate"] == 50
         # protein hit = p >= 190 → 200 yes, 100 no → 1/2 = 50%
         assert out["protein_hit_rate"] == 50
-        assert out["days_logged"] == 2
+        assert out["days_logged"] == out["complete_days"] == 4
 
     def test_a_day_with_no_totals_leaves_the_hit_rates_absent_not_zero(self):
         m = as_range("macrofactor", {"2026-08-02": {"food_log": []}})
@@ -866,15 +866,21 @@ class TestExMacrofactor:
         MISSES, which is inventing data, not withholding it. The defect (a bare "100%"
         with a full green bar off one logged day) is real; the honest repair is to state
         the n, which is what the renderer now prints beside the bar."""
-        m = as_range("macrofactor", {"2026-08-02": {"total_calories_kcal": Decimal("1500"), "total_protein_g": Decimal("200")}})
+        day = {"total_calories_kcal": Decimal("1500"), "total_protein_g": Decimal("200")}
+        # #6401: one complete day is under the weekly minimum — no rate and no mean is stated from it at all
+        lone = wd.ex_macrofactor(as_range("macrofactor", {"2026-08-02": dict(day)}), profile_row())
+        assert lone["averages_withheld"] is True and lone["complete_days"] == 1
+        assert lone["protein_hit_rate"] is None and lone["calories_avg"] is None
+        # at the minimum (4 complete days) the rate is stated, with the sample it was computed over
+        m = as_range("macrofactor", {f"2026-08-0{d}": dict(day) for d in range(2, 6)})
         out = wd.ex_macrofactor(m, profile_row())
         assert out["protein_hit_rate"] == 100
-        assert out["protein_hit_n"] == 1
-        assert out["calorie_hit_n"] == 1
+        assert out["protein_hit_n"] == 4
+        assert out["calorie_hit_n"] == 4
         html = wd.build_html(digest_data(this={"macrofactor": out}), BOARD_TEXT, profile_row())
         # The reader never sees a bare 100% — the sample size is on the row.
         assert "Protein Hit Rate" in html
-        assert "n=1 of 1 logged" in html
+        assert "n=4 of 4 complete days" in html
 
 
 class TestNutritionAbsenceLine:

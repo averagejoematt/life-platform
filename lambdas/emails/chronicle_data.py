@@ -23,7 +23,11 @@ from common.digest_utils import d2f, safe_float
 from common.pacific_time import pacific_now  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from content import chapter_reads  # #6199 G1: a withdrawn/unlisted/tombstoned/draft chapter is never writer input
 from experiment.phase_filter import singleton_visible
-from health import character_privacy, day_grade_public  # owner rulings 2026-11-03/06: the chronicle is public — private-source pillars held
+from health import (  # owner rulings 2026-11-03/06: the chronicle is public — private-source pillars held
+    character_privacy,
+    day_grade_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.calorie_target import target_phrase  # #5095: the ONE calorie target
 from privacy import diary_consent  # #1483 (ADR-142 tier 2): the conversation-allude projection + prompt block
 
@@ -563,6 +567,11 @@ def build_data_packet(data):
         rec = data["macrofactor"][d]
         cal = safe_float(rec, "total_calories_kcal")
         prot = safe_float(rec, "total_protein_g")
+        if nutrition_logging.is_incomplete(rec):
+            # #6401: the log's state, never part of a day as the day's intake
+            if nutrition_logging.is_partial_export(rec):
+                packet.append(f"{d}: food log partly imported (not a day's intake; no figure stated)")
+            continue
         if cal:
             # #2177: protein absent (ADR-104: absence, not zero) must not crash
             # a day that DID log calories — degrade that one clause honestly.

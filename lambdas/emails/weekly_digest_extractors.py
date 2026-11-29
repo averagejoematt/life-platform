@@ -27,6 +27,7 @@ from common.digest_utils import (
 )
 from common.inferred_fields import resolved_value  # #6286: self-report-first mood/energy/stress
 from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 from training import session_count  # #5387: THE session count; its zone2_total reads THE Zone 2 computation
@@ -260,9 +261,16 @@ def ex_strava(recs_dict, profile, hevy=None):
 
 
 def ex_macrofactor(recs_dict, profile):
-    recs = list(recs_dict.values()) if recs_dict else []
-    if not recs:
+    """One week's food block. #6401: every average and hit rate is over COMPLETE days only
+    (`nutrition_logging.day_state`) — a partly imported or summary-only row is not a day's intake — and is withheld
+    (None, `averages_withheld`) under `nutrition_logging.MIN_COMPLETE_DAYS_OF_7` complete days. `days_logged` stays
+    the stored-row count; `complete_days` is what the figures cover."""
+    all_recs = list(recs_dict.values()) if recs_dict else []
+    if not all_recs:
         return None
+    window = nutrition_logging.window_record(all_recs, window_days=7)
+    withheld = not window["enough"]
+    recs = [] if withheld else nutrition_logging.complete_logs(all_recs)
     cal_target = target_kcal()
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
     cals = [float(r["total_calories_kcal"]) for r in recs if "total_calories_kcal" in r]
@@ -276,7 +284,11 @@ def ex_macrofactor(recs_dict, profile):
         "fat_avg_g": avg(fats),
         "carbs_avg_g": avg(carbs),
         "fiber_avg_g": avg(fibers),
-        "days_logged": len(recs),
+        "days_logged": len(all_recs),
+        "complete_days": window["complete_days"],
+        "partial_days": window["partial_days"],
+        "averages_withheld": withheld,
+        "min_complete_days": nutrition_logging.MIN_COMPLETE_DAYS_OF_7,
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
         "calorie_hit_rate": round(sum(1 for c in cals if c <= cal_target * 1.10) / len(cals) * 100) if (cals and cal_target) else None,
         # ADR-105 (#2221): each hit rate's own denominator, so the renderer can state it.
@@ -288,6 +300,16 @@ def ex_macrofactor(recs_dict, profile):
         "protein_target": prot_target,
         "calorie_target": cal_target,
     }
+
+
+def complete_days_rows(m, row) -> str:
+    """The digest's count rows under the food figures (#6401): how many COMPLETE days they cover, any partly
+    imported day named and not counted, and — under the minimum — that the averages are withheld."""
+    complete, partial = m.get("complete_days", m.get("days_logged", 0)), m.get("partial_days") or 0
+    out = row("Complete Days", f"{complete} of 7" + (f" ({partial} partly imported, not counted)" if partial else ""))
+    if m.get("averages_withheld"):
+        out += row("Averages", f"withheld: fewer than {m.get('min_complete_days')} complete days")
+    return out
 
 
 def ex_hevy_workouts(recs):

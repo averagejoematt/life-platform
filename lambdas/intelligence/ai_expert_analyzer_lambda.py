@@ -46,6 +46,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from common.macrofactor_fields import intake_window, latest_sk_ceiling  # #5431: intake reads bounded at the Pacific today
 from common.metric_truth import STEPS, resolve_by_date  # #4630: the ONE steps resolver
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 # #1993: labs fact extraction against the real draw-record schema (SCHEMA.md).
 from intelligence import (
@@ -323,9 +324,12 @@ def gather_data_for_expert(expert_key):
             }
         # ADR-104 (#2221): `is not None`, not truthiness — a row that EXISTS with no macro fields is absence (a null
         # average, never "0 kcal across N tracked days"); a logged 0 (the fast `zero_calorie_days` counts) stays in.
-        cal_vals = [float(i["total_calories_kcal"]) for i in items if i.get("total_calories_kcal") is not None]
-        pro_vals = [float(i["total_protein_g"]) for i in items if i.get("total_protein_g") is not None]
-        fiber_vals = [float(i["total_fiber_g"]) for i in items if i.get("total_fiber_g") is not None]
+        # #6401: averages and adherence are over COMPLETE days (`nutrition_logging.day_state`); a partly imported or
+        # summary-only row is not a day's intake.
+        whole = nutrition_logging.complete_logs(items)
+        cal_vals = [float(i["total_calories_kcal"]) for i in whole if i.get("total_calories_kcal") is not None]
+        pro_vals = [float(i["total_protein_g"]) for i in whole if i.get("total_protein_g") is not None]
+        fiber_vals = [float(i["total_fiber_g"]) for i in whole if i.get("total_fiber_g") is not None]
         avg_cal = round(sum(cal_vals) / len(cal_vals)) if cal_vals else None
         avg_pro = round(sum(pro_vals) / len(pro_vals), 1) if pro_vals else None
         avg_fiber = round(sum(fiber_vals) / len(fiber_vals), 1) if fiber_vals else None
@@ -333,7 +337,7 @@ def gather_data_for_expert(expert_key):
         # and canonical_facts carry — not the profile row, not a stored copy of it.
         protein_target = PLAN_DAILY_PROTEIN_MIN_G
         adherence = round(sum(1 for v in pro_vals if _pf.met_floor(v, protein_target)) / len(pro_vals) * 100) if pro_vals else None
-        zero_cal_days = sum(1 for i in items if i.get("total_calories_kcal") is not None and float(i.get("total_calories_kcal", 0)) == 0)
+        zero_cal_days = sum(1 for i in whole if i.get("total_calories_kcal") is not None and float(i.get("total_calories_kcal", 0)) == 0)
         # #914 anti-dilution: recency alongside the whole-window averages.
         _f_since, _f_14 = _recency_stats(_item_dates(items), today)
         # #4185 box 1: ONE logging record. The served derivation (paginated, tombstones dropped) owns

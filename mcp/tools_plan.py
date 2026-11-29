@@ -578,8 +578,14 @@ def _protein_days_7d(end_date: str) -> tuple[int | None, int | None]:
     if res and "daily_breakdown" not in res and "daily_rows" not in res:
         # #4072: a non-empty return with neither key is a shape change, not an empty week.
         raise InputShapeError(f"get_nutrition summary carried neither daily_breakdown nor daily_rows (keys: {sorted(res)[:12]})")
+    # #6401: a partly imported or summary-only day is unmeasured, never a day under the floor — only a COMPLETE
+    # day's protein is read (`log_state`, health.nutrition_logging.day_state; a row without it is read as before).
     missed, measured = owner_redlines.protein_days_missed(
-        [r.get("protein_g") for r in (res.get("daily_breakdown") or res.get("daily_rows") or [])]
+        [
+            r.get("protein_g")
+            for r in (res.get("daily_breakdown") or res.get("daily_rows") or [])
+            if r.get("log_state", "complete") == "complete"
+        ]
     )
     return (missed, measured) if measured else (None, None)  # #4161: THE count, shared with the nutrition critics
 

@@ -1,0 +1,319 @@
+"""#6401 — ONE definition of a complete, a partially imported and a missing nutrition day.
+
+The definition is `health.nutrition_logging.day_state`. These tests pin:
+
+  * each state and its boundary cases (pure, over one stored row);
+  * THE DISAGREEMENT the issue was filed on, on synthetic values: for one week of rows the Sunday what-changed
+    extractor said "food logged on 7 of 7 days" and stated a weekly mean that averaged a two-entry export-day row in as
+    a day, while the Saturday Nutrition Review's rule called that row partial. Both now read one rule and one count;
+  * the minimum: under `MIN_COMPLETE_DAYS_OF_7` complete days the Sunday email states no weekly mean and compares
+    nothing; the Saturday review keeps its owner-ruled wording (a mean with its complete-day count beside it);
+  * the readers that grade ONE day (`intake_day`) and the coach's one window filter.
+
+Every value below is synthetic (round numbers); no row is a real reading.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
+
+from coach import coach_input_facts  # noqa: E402
+from emails import (  # noqa: E402
+    nutrition_week,
+    sunday_what_changed,
+    weekly_digest_extractors as wde,  # noqa: E402
+)
+from health import nutrition_logging as nl  # noqa: E402
+
+# ── synthetic rows ────────────────────────────────────────────────────────────────────────────────────────────────
+
+WEEK = [f"2026-11-{d:02d}" for d in range(22, 29)]  # Sun 22 .. Sat 28
+EXPORT_DAY = "2026-11-28"
+#: 20:54Z on the export day is 12:54 Pacific — the import landed on the export's own day.
+IMPORTED = "2026-11-28T20:54:39Z"
+
+
+def diary(day, kcal=2000.0, protein=150.0, entries=9, imported=IMPORTED, **extra):
+    """A MacroFactor diary row as `ingestion.macrofactor_lambda.build_day_items` stores one (synthetic totals)."""
+    row = {
+        "pk": "USER#matthew#SOURCE#macrofactor",
+        "sk": f"DATE#{day}",
+        "date": day,
+        "source": "macrofactor",
+        "entries_count": entries,
+        "food_log": [{"food_name": f"synthetic item {i}", "time": "09:00"} for i in range(entries)],
+        "total_calories_kcal": kcal,
+        "total_protein_g": protein,
+        "ingested_at": imported,
+    }
+    row.update(extra)
+    return row
+
+
+def stub(day):
+    """A summary-only row: the vendor's per-day summary with no diary behind it (#5552)."""
+    return {
+        "sk": f"DATE#{day}",
+        "date": day,
+        "source": "macrofactor",
+        "_format": "daily_summary",
+        "entries_count": 0,
+        "food_log": [],
+        "total_calories_kcal": 80.0,
+        "total_protein_g": 15.0,
+        "ingested_at": "2026-12-05T05:00:00Z",
+    }
+
+
+def the_week():
+    """The issue's week: six whole days and the export's own day, which holds a breakfast (two entries)."""
+    rows = {d: diary(d) for d in WEEK[:-1]}
+    rows[EXPORT_DAY] = diary(
+        EXPORT_DAY, kcal=150.0, protein=10.0, entries=2, partial_at_export=True, export_created_at="2026-11-28T11:46:44"
+    )
+    return rows
+
+
+# ── the three states ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_diary_row_imported_after_its_day_ended_is_complete():
+    assert nl.day_state(diary("2026-11-24")) == nl.DAY_COMPLETE
+
+
+def test_the_row_of_the_exports_own_day_is_partial_by_the_writers_flag():
+    row = diary("2026-11-28", entries=2, kcal=150.0, partial_at_export=True, imported="2026-11-30T05:00:00Z")
+    assert nl.day_state(row) == nl.DAY_PARTIAL  # the flag stands even when the file was uploaded days later
+
+
+def test_a_diary_row_imported_on_its_own_pacific_day_is_partial_without_the_flag():
+    """The rows written before the flag existed: imported the same Pacific day, so the file cannot have covered the
+    day's end."""
+    assert nl.day_state(diary("2026-06-24", imported="2026-06-24T23:10:00Z")) == nl.DAY_PARTIAL
+
+
+def test_the_import_day_is_read_on_the_pacific_clock_not_utc():
+    # 03:30Z on the 25th is the evening of the 24th in Pacific: still the row's own day -> partial
+    assert nl.day_state(diary("2026-06-24", imported="2026-06-25T03:30:00Z")) == nl.DAY_PARTIAL
+    # 09:00Z on the 25th is 01:00 or 02:00 Pacific on the 25th: the day had ended -> complete
+    assert nl.day_state(diary("2026-06-24", imported="2026-06-25T09:00:00Z")) == nl.DAY_COMPLETE
+
+
+@pytest.mark.parametrize("rec", [None, {}, "not a row"])
+def test_no_row_is_missing(rec):
+    assert nl.day_state(rec) == nl.DAY_MISSING
+
+
+def test_a_summary_only_row_is_missing_whatever_totals_it_carries():
+    assert nl.day_state(stub("2026-08-20")) == nl.DAY_MISSING
+
+
+def test_an_emptied_day_is_missing():
+    row = {"sk": "DATE#2026-11-10", "entries_count": 0, "food_log": [], "tombstone": True, "tombstoned_at": "2026-11-12T05:00:00Z"}
+    assert nl.day_state(row) == nl.DAY_MISSING
+
+
+def test_a_row_that_carries_no_total_and_no_entries_is_missing():
+    """A projection merged onto a day (`summary_projected_*` only) is not a food log."""
+    assert nl.day_state({"sk": "DATE#2026-11-30", "summary_projected_target_calories_kcal": 2100.0}) == nl.DAY_MISSING
+
+
+def test_a_real_low_day_and_a_short_diary_stay_complete():
+    """LIMIT, stated in the module: neither a calorie floor nor an entry floor is part of the rule, because a real
+    low day and a real three-entry diary both occur. The rule does not guess from the size of the day."""
+    assert nl.day_state(diary("2026-11-19", kcal=1100.0, protein=90.0, entries=3)) == nl.DAY_COMPLETE
+
+
+def test_a_legacy_row_with_no_entry_count_is_not_judged():
+    assert nl.day_state({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.DAY_COMPLETE
+
+
+def test_another_sources_row_written_on_its_own_day_is_never_called_partial():
+    """`is_incomplete` is read by generic series code (the grader, the coach engine) over every source."""
+    whoop = {"sk": "DATE#2026-11-24", "source": "whoop", "recovery_score": 61.0, "ingested_at": "2026-11-24T15:00:00Z"}
+    assert not nl.is_incomplete(whoop)
+    counted = {"sk": "DATE#2026-11-24", "source": "habitify", "entries_count": 4, "ingested_at": "2026-11-24T15:00:00Z"}
+    assert not nl.is_incomplete(counted)
+
+
+def test_a_known_arrival_makes_an_unreached_day_partial_and_an_unknown_one_claims_nothing():
+    row = diary("2026-11-27", imported="")  # no readable stamp on the row itself
+    assert nl.day_state(row, "2026-11-27", "2026-11-27") == nl.DAY_PARTIAL  # the newest export landed on the day itself
+    assert nl.day_state(row, "2026-11-27", "2026-11-28") == nl.DAY_COMPLETE
+    assert nl.day_state(row, "2026-11-27", None) == nl.DAY_COMPLETE
+
+
+def test_the_existing_predicates_are_the_same_rule():
+    """`complete_logs` (the public routes' filter since #5607/#5954) is exactly the rows `day_state` calls complete."""
+    rows = list(the_week().values()) + [stub("2026-11-29"), diary("2026-06-24", imported="2026-06-24T23:10:00Z")]
+    assert nl.complete_logs(rows) == [r for r in rows if nl.day_state(r) == nl.DAY_COMPLETE]
+    assert nl.intake_day(rows[0]) is rows[0]
+    assert nl.intake_day(the_week()[EXPORT_DAY]) is None and nl.intake_day(stub("2026-11-29")) is None and nl.intake_day(None) is None
+
+
+def test_the_saturday_reviews_three_words_are_the_shared_states():
+    rows = the_week()
+    assert nutrition_week.day_completeness("2026-11-24", rows["2026-11-24"], None) == "complete"
+    assert nutrition_week.day_completeness(EXPORT_DAY, rows[EXPORT_DAY], None) == "partial"
+    assert nutrition_week.day_completeness("2026-11-29", stub("2026-11-29"), None) == "no_entries"  # the review's word for missing
+
+
+def test_the_window_record_counts_each_state_once():
+    rows = list(the_week().values())
+    rec = nl.window_record(rows, WEEK)
+    assert (rec["complete_days"], rec["partial_days"], rec["missing_days"], rec["window_days"]) == (6, 1, 0, 7)
+    assert rec["enough"] is True
+    sparse = nl.window_record(rows[:2] + [rows[-1]], WEEK)
+    assert (sparse["complete_days"], sparse["partial_days"], sparse["missing_days"]) == (2, 1, 4)
+    assert sparse["enough"] is False
+
+
+def test_the_minimum_is_a_majority_of_the_window():
+    assert nl.MIN_COMPLETE_DAYS_OF_7 == nl.min_complete_days(7) == 4
+    assert (nl.min_complete_days(14), nl.min_complete_days(30)) == (8, 16)
+
+
+# ── THE DISAGREEMENT (fails on main: the extractor counted 7 of 7 and averaged the breakfast in) ──────────────────
+
+
+def _saturday_summary(rows):
+    days = [
+        {
+            "date": d,
+            "total_calories": r.get("total_calories_kcal"),
+            "total_protein_g": r.get("total_protein_g"),
+            "completeness": nutrition_week.day_completeness(d, r, None),
+        }
+        for d, r in sorted(rows.items())
+    ]
+    return nutrition_week.compute_weekly_summary(days)
+
+
+def test_the_sunday_extractor_and_the_saturday_review_count_the_same_week_the_same_way():
+    rows = the_week()
+    sunday = wde.ex_macrofactor(rows, {})
+    saturday = _saturday_summary(rows)
+
+    # one count of complete days, and it is six — the export's own day is not a day of intake
+    assert sunday["complete_days"] == saturday["complete_days"] == 6
+    assert sunday["partial_days"] == 1
+    # one mean, over the six whole days (2000), never (6 x 2000 + 150) / 7
+    assert sunday["calories_avg"] == saturday["avg_calories"] == 2000.0
+    assert sunday["protein_avg_g"] == saturday["avg_protein_g"] == 150.0
+    # the hit rates state the same sample
+    assert sunday["calorie_hit_n"] == sunday["protein_hit_n"] == 6
+
+    note = sunday_what_changed.food_log_note({"macrofactor": sunday})
+    assert note.startswith("Complete days of food data: 6 of 7.")
+    assert "1 more was partly imported and is not counted" in note
+    assert "7 of 7" not in note
+
+
+def test_before_the_export_arrives_neither_email_states_an_intake():
+    """Saturday morning's state of the same week: the only stored row is last Saturday's export-day breakfast."""
+    rows = {"2026-11-21": diary("2026-11-21", kcal=120.0, protein=12.0, entries=1, partial_at_export=True, imported="2026-11-21T20:54:39Z")}
+    sunday, saturday = wde.ex_macrofactor(rows, {}), _saturday_summary(rows)
+    assert sunday["complete_days"] == saturday["complete_days"] == 0
+    assert sunday["calories_avg"] is None and saturday["avg_calories"] is None
+    assert sunday["calorie_hit_rate"] is None and sunday["protein_hit_rate"] is None
+
+
+# ── the minimum: a mean of one to three days is not the week's intake ─────────────────────────────────────────────
+
+
+def test_under_the_minimum_the_sunday_email_withholds_the_mean_and_both_say_how_many_days_they_have():
+    rows = {d: diary(d) for d in WEEK[:3]}
+    sunday, saturday = wde.ex_macrofactor(rows, {}), _saturday_summary(rows)
+    assert sunday["complete_days"] == saturday["complete_days"] == 3
+    assert sunday["averages_withheld"] is True
+    assert sunday["calories_avg"] is None
+    assert sunday["protein_hit_rate"] is None and sunday["calorie_hit_rate"] is None
+
+    cmp_ = sunday_what_changed.compare({"macrofactor": sunday}, {"macrofactor": wde.ex_macrofactor(the_week(), {})})
+    food = [ln for ln in cmp_["unknown"] if ln.startswith("Food logged")]
+    assert food == [
+        "Food logged (daily mean, complete days): not stated this week "
+        "(3 complete days of food data, under the 4 a weekly mean needs) (last week 2,000 kcal)"
+    ]
+    assert not any("Food logged" in ln or "Protein logged" in ln for ln in cmp_["changed"] + cmp_["unchanged"])
+
+    # the Saturday review is the one reader that still states a mean under the minimum — always with its count
+    subject = nutrition_week.review_subject({"this_end": "2026-11-28"}, saturday)
+    assert subject == "Nutrition Review - 2026-11-28 - 2000 kcal - 150g protein (3 complete days)"
+
+
+def test_at_the_minimum_the_mean_is_stated_with_its_count():
+    rows = {d: diary(d) for d in WEEK[:4]}
+    sunday, saturday = wde.ex_macrofactor(rows, {}), _saturday_summary(rows)
+    assert sunday["averages_withheld"] is False
+    assert sunday["calories_avg"] == saturday["avg_calories"] == 2000.0
+    assert nutrition_week.review_subject({"this_end": "2026-11-28"}, saturday).endswith("(4 complete days)")
+
+
+def test_a_week_is_not_compared_with_a_week_that_had_too_few_complete_days():
+    this = {"macrofactor": wde.ex_macrofactor(the_week(), {})}
+    prior = {"macrofactor": wde.ex_macrofactor({d: diary(d, kcal=1000.0) for d in WEEK[:2]}, {})}
+    cmp_ = sunday_what_changed.compare(this, prior)
+    assert not any("Food logged" in ln for ln in cmp_["changed"] + cmp_["unchanged"])
+    assert any(ln.startswith("Food logged") and "no comparison" in ln and "2 complete days" in ln for ln in cmp_["unknown"])
+
+
+# ── the coach's window and the one-day readers ────────────────────────────────────────────────────────────────────
+
+
+def test_the_coach_inputs_one_filter_drops_the_partial_day_as_well_as_the_stub():
+    rows = list(the_week().values()) + [stub("2026-11-29")]
+    kept = coach_input_facts.logged_rows(rows)
+    assert [r["date"] for r in kept] == WEEK[:-1]
+    record = coach_input_facts.nutrition_record(rows, "2026-11-29")
+    assert record["days_logged"] == 6 and record["latest_log_date"] == "2026-11-27"
+    assert record["protein_avg_g"] == 150.0 and record["protein_avg_days"] == 6
+
+
+def test_the_character_sheet_scores_a_partial_day_as_a_missing_day():
+    from health import character_engine
+
+    config = {"pillars": {"nutrition": {"components": {"calorie_adherence": {"weight": 1.0}, "protein_total": {"weight": 1.0}}}}}
+    partial = the_week()[EXPORT_DAY]
+    _, on_partial = character_engine.compute_nutrition_raw({"date": EXPORT_DAY, "macrofactor": partial}, config)
+    _, on_missing = character_engine.compute_nutrition_raw({"date": EXPORT_DAY, "macrofactor": None}, config)
+    assert on_partial == on_missing
+
+
+# ── the training coach's inputs (MCP) ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_an_mcp_view_period_carries_the_complete_day_count_beside_its_row_count():
+    rows = [{"date": d, "log_state": nl.day_state(r)} for d, r in sorted(the_week().items())]
+    period = nl.period_fields(rows, WEEK[0], WEEK[-1])
+    assert period["days_with_data"] == 7 and period["complete_days"] == 6
+    assert period["partial_days"] == [EXPORT_DAY]
+    assert period["averages_below_minimum"] is False
+    assert nl.period_fields(rows[:2] + rows[-1:], WEEK[0], WEEK[-1])["averages_below_minimum"] is True
+
+
+def test_the_protein_gate_reads_a_partly_imported_day_as_unmeasured_never_as_a_day_under_the_floor(monkeypatch):
+    """`plan_next_session`'s protein count: before #6401 the export day's breakfast (10 g) was a day below the floor."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for name, value in (
+        ("S3_BUCKET", "test-bucket"),
+        ("TABLE_NAME", "test-table"),
+        ("USER_ID", "matthew"),
+        ("AWS_DEFAULT_REGION", "us-west-2"),
+    ):
+        os.environ.setdefault(name, value)  # mcp.core binds these at import; the reads below are patched
+    from training import owner_redlines
+
+    from mcp import tools_nutrition, tools_plan
+
+    floor = owner_redlines.REDLINES["protein_floor_g"]["value"]
+    breakdown = [{"date": d, "protein_g": floor + 5, "log_state": "complete"} for d in WEEK[:-1]]
+    breakdown.append({"date": EXPORT_DAY, "protein_g": 10.0, "log_state": "partial"})
+    monkeypatch.setattr(tools_nutrition, "tool_get_nutrition", lambda args: {"daily_breakdown": breakdown})
+    monkeypatch.setattr(tools_plan, "pacific_today", lambda: "2026-11-29")
+    assert tools_plan._protein_days_7d("2026-11-29") == (0, 6)

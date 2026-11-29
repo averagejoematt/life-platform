@@ -161,9 +161,9 @@ def logged_rows(rows) -> list:
     (`grading_quality.is_zero_entry_day` — entries_count 0, no food_log, a pre-filled ~80 kcal / ~15 g).
     THE one filter every coach input and the served-fact gate read the window through (#5603, #5613), so
     the grader (#5552), the engine and the fact-checker all read a stub day as missing."""
-    from coach.grading_quality import is_zero_entry_day
-
-    return [r for r in rows or () if not is_zero_entry_day(r)]
+    # #6401: and every partly imported row (`nutrition_logging.is_partial_export`) — the shared definition of a
+    # complete food day (`nutrition_logging.day_state`), so a breakfast-only export day is never a coach's "low day".
+    return _nl.complete_logs(rows)
 
 
 def logged_protein_series(rows) -> list:

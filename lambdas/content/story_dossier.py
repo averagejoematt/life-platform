@@ -47,7 +47,11 @@ from common import (  # owner ruling 2026-11-06: one publication decision, the A
 )
 from common.constants import EXPERIMENT_START_DATE as GENESIS  # noqa: E402 — one genesis (ADR-058)
 from common.metric_truth import resolve_steps, steps_sources  # #4630: the ONE steps resolver
-from health import character_privacy, day_grade_public  # owner rulings 2026-11-05/06: the chronicle reads the public variants
+from health import (  # owner rulings 2026-11-05/06: the chronicle reads the public variants
+    character_privacy,
+    day_grade_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 
 USER = "matthew"
@@ -425,7 +429,7 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
     per: List[Dict[str, Any]] = []
     for d in _dates(wk["start"], wk["end"]):
         r = days.get(d)
-        if not r:
+        if not r or nutrition_logging.is_incomplete(r):  # #6401: a partly imported or summary-only day is not a day's intake
             continue
         per.append(
             {
@@ -450,6 +454,8 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
             "genesis baseline, history only); protein and fiber: config/user_goals.json (the sealed plan)",
         },
         "per_day": per,
+        # #6401: the days below are COMPLETE food-log days; a partly imported day is named here and never counted
+        "partly_imported_days_not_counted": [d for d in _dates(wk["start"], wk["end"]) if nutrition_logging.is_partial_export(days.get(d))],
         "days_logged": len(per),
         "days_protein_at_or_over_floor": sum(1 for p in per if prot_t and met_floor(p["protein_g"], prot_t)),
         "days_calories_at_or_under_target": sum(1 for p in per if kcal_t and (p["kcal"] or 1e9) <= kcal_t),

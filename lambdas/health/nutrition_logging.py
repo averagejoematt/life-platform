@@ -11,6 +11,9 @@ the served record held a row for every day 09-20 → 09-25 (`days_logged 20`,
 `lag_days 0`, `stalled false`) — a self-perpetuating premise with no served fact in the
 prompt to contradict it.
 
+#6401: it is also THE definition of a complete, a partially imported and a missing nutrition day (`day_state`,
+below) — the one rule every reader of food days uses.
+
 Pure: no AWS, no clock. The caller supplies the rows (a macrofactor DATE# window) and
 the Pacific "today"; the window rule is `window_start` below.
 """
@@ -20,6 +23,9 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
+
+from common import food_log_state
+from common.pacific_time import pacific_date_of
 
 # The site's own window: `site_api_common._experiment_date(30)` — the INCLUSIVE start of
 # a 30-day window ending today, floored at genesis (#2338 convention). `window_start`
@@ -182,12 +188,38 @@ def is_stub(rec) -> bool:
 #: file was made, so the row holds only what was eaten by then. Written by `ingestion.macrofactor_lambda`
 #: (`PARTIAL_AT_EXPORT_FIELD`); a later export that covers the day replaces the row and drops the flag.
 PARTIAL_AT_EXPORT_FIELD = "partial_at_export"
+FOOD_SOURCE = "macrofactor"
+#: The UTC stamp of the import that last wrote a diary row (`ingestion.macrofactor_lambda.build_day_items`).
+INGESTED_AT_FIELD = "ingested_at"
+
+
+def imported_before_day_end(rec) -> bool:
+    """A diary row whose last import landed on its own Pacific day (#6401): the file cannot have covered the day's
+    end. (The writer stores no row for a day after the import, so "on its own day" is the only way a row can be
+    written before its day is over; a stamp dated before the day is not a real import and claims nothing.) This is the `partial_at_export` fact read from the row's own stamp, for rows the flag does not
+    mark — every diary row written before #5519 (no `export_created_at`), and an export whose filename carried no
+    creation stamp. A row with no readable stamp claims nothing.
+
+    Judged on a MacroFactor DIARY row only (`entries_count` present, `source` macrofactor or unstated): every other
+    source's row is routinely written on its own day and that says nothing about it."""
+    if not isinstance(rec, dict) or "entries_count" not in rec or is_stub(rec):
+        return False
+    if str(rec.get("source") or FOOD_SOURCE) != FOOD_SOURCE:
+        return False
+    day = row_date(rec)
+    stamp = rec.get(INGESTED_AT_FIELD)
+    if not stamp or _day(day) is None:
+        return False
+    landed = pacific_date_of(str(stamp))
+    return landed == day
 
 
 def is_partial_export(rec) -> bool:
-    """A diary row exported while its day was still being logged (#5954): it holds part of a day, never a day's
-    intake. On 2026-11-13 one such row (one entry, a breakfast's worth) was served as the latest complete day."""
-    return isinstance(rec, dict) and bool(rec.get(PARTIAL_AT_EXPORT_FIELD))
+    """A diary row imported while its day was still being logged (#5954, #6401): it holds part of a day, never a
+    day's intake. Either the writer said so (`partial_at_export`: the export was created on the row's own day) or
+    the row's own import stamp does (`imported_before_day_end`). On 2026-11-13 one such row (one entry, a
+    breakfast's worth) was served as the latest complete day."""
+    return isinstance(rec, dict) and (bool(rec.get(PARTIAL_AT_EXPORT_FIELD)) or imported_before_day_end(rec))
 
 
 def is_incomplete(rec) -> bool:
@@ -209,3 +241,134 @@ def partial_days(items) -> list:
 def incomplete_days(items) -> list:
     """The days whose row is not a whole day's log — stubs and partial exports — in row order (#5954)."""
     return [row_date(i) for i in items or () if is_incomplete(i)]
+
+
+# ── #6401: THE definition of a complete, a partially imported and a missing nutrition day ────────────────────────
+#
+# One definition, read by every consumer that averages, counts or grades food days. Before #6401 the Saturday
+# Nutrition Review classified a day three ways (`emails.nutrition_week.day_completeness`, #6245), the public routes
+# dropped stubs and flagged partial exports (`complete_logs`, #5607/#5954), most coach inputs dropped stubs only, and
+# the Sunday what-changed extractor, the monthly letter and the brief's one-day read counted every stored row. For
+# the week 2026-11-22..28 that put "food logged on 7 of 7 days" and a weekly mean (one of the seven rows was a
+# two-entry export-day row) beside a review that, a day earlier and before the export arrived, had found no
+# complete day.
+#
+# EVIDENCE (the stored `macrofactor` partition, read 2026-11-29: 235 day rows, 2025-11-24 .. 2026-11-28):
+#   * 208 diary rows (`entries_count` > 0) with no partial mark; over the newest 65 days they carry 3 to 17 entries
+#     and their calories run from roughly 0.55x to 1.4x the period median — a real low day and a real short diary
+#     (3 entries) both occur, so NEITHER a calorie floor NOR an entry-count floor separates a partial import from a
+#     day he ate little, and none is used;
+#   * 2 diary rows carry `partial_at_export` (the export was created on the row's own day, before noon): 1 and 2
+#     entries, under a tenth of the median — the breakfast of a day still being lived;
+#   * 3 diary rows written before #5519 carry no flag but were imported on their own Pacific day
+#     (`imported_before_day_end`) — the same event, unmarked;
+#   * 25 summary-only rows (`entries_count` 0, `_format: daily_summary`): the vendor's per-day summary with no
+#     diary behind it, which on an unlogged day is the app's pre-filled default (#5552);
+#   * a day with no row at all: the export covering it has not been uploaded yet (an export is taken every three to
+#     seven days, so the newest days of any week are routinely absent), or it has and the day was not logged.
+#   A re-export that covers a day replaces its row (PutItem) and drops the partial mark, so a partial day becomes
+#   complete by itself the next time he exports. Nothing stored is rewritten by this definition.
+#
+# LIMITS (stated, not hidden):
+#   * A day he genuinely logged in part (skipped logging dinner) and exported the next morning is COMPLETE here: the
+#     row cannot say what was eaten but not logged. Every reader keeps saying "logged", never "eaten".
+#   * A day exported late in its own evening, after the last meal, is PARTIAL here until the next export replaces
+#     it. Completeness is under-claimed on purpose: the cost is a day that waits for the next export.
+#   * A summary-only row is MISSING even where the vendor's summary total is a real day's intake: the platform
+#     cannot tell that total from the pre-filled default, so it is not read as intake (#5552, #5607).
+#   * A row with no `entries_count` and no import stamp (a hand-built or legacy row) is not judged: it is COMPLETE
+#     when it carries a calorie or protein total, as it always was.
+
+DAY_COMPLETE = "complete"
+#: A diary row that holds part of its day: imported while the day was still being logged (`is_partial_export`), or
+#: — when the caller knows the newest export's arrival day — no export has landed since the day ended (#6245).
+DAY_PARTIAL = "partial"
+#: No intake is known for the day: no row, a summary-only or emptied row (`is_stub`), or a row carrying no total.
+DAY_MISSING = "missing"
+DAY_STATES = (DAY_COMPLETE, DAY_PARTIAL, DAY_MISSING)
+
+#: The days of a week that must be COMPLETE before a weekly mean, hit rate or week-on-week move is stated: a
+#: majority of the week. Below it the unobserved days outnumber the observed ones, and with single complete days
+#: spread from 0.55x to 1.4x the median (EVIDENCE) the mean of three days moves by more than the Sunday email's own
+#: 100 kcal "changed" threshold on which days happened to be exported. The count is carried beside every figure
+#: that IS stated, so a reader can still discount five days against seven.
+MIN_COMPLETE_DAYS_OF_7 = 4
+
+
+def min_complete_days(window_days: int = 7) -> int:
+    """The complete days a `window_days` window needs before an average over it is stated: a majority of the
+    window (7 -> `MIN_COMPLETE_DAYS_OF_7`, 14 -> 8, 30 -> 16)."""
+    return max(1, int(window_days) // 2 + 1)
+
+
+def _has_intake_total(rec: dict) -> bool:
+    """Any stored day total (`total_*`, or the legacy short `calories` / `protein_g`). A projection merged onto a day
+    carries `summary_projected_*` only and is not one."""
+    return any(_num(v) is not None for k, v in rec.items() if str(k).startswith("total_") or k in ("calories", "protein_g"))
+
+
+def day_state(rec, day: Any = None, last_arrival_day: Any = None) -> str:
+    """`DAY_COMPLETE`, `DAY_PARTIAL` or `DAY_MISSING` for one day's stored MacroFactor row (None = no row).
+
+    Pure over the row. `day` and `last_arrival_day` (the Pacific day the newest export landed,
+    `common.food_log_state`) are optional: with both, a diary row no export has reached since its day ended is
+    PARTIAL (#6245); without them the row's own marks decide and an unknown arrival claims nothing.
+    """
+    if not isinstance(rec, dict) or not rec or rec.get("tombstone") or is_stub(rec):
+        return DAY_MISSING
+    if not _has_intake_total(rec) and not rec.get("food_log"):
+        return DAY_MISSING
+    if is_partial_export(rec):
+        return DAY_PARTIAL
+    if last_arrival_day:
+        if food_log_state.arrival(day or row_date(rec), last_arrival_day) == food_log_state.NOT_ARRIVED:
+            return DAY_PARTIAL
+    return DAY_COMPLETE
+
+
+def intake_day(rec):
+    """The row when it is a COMPLETE day's food log, else None — the read for every consumer that scores, grades or
+    quotes ONE day's intake (the brief's "yesterday", the day grade, the character sheet). A partial or missing day
+    is absent data to such a reader, never a low day."""
+    return rec if day_state(rec) == DAY_COMPLETE else None
+
+
+def window_record(
+    rows: Iterable[dict], days: Optional[Iterable[str]] = None, last_arrival_day: Any = None, window_days: Optional[int] = None
+) -> dict:
+    """`{complete_days, partial_days, missing_days, window_days, enough, states}` for a window of food days.
+
+    `rows` are the window's stored rows; `days` the calendar days the window covers. Without `days` only the rows'
+    own days are classified (a day with no row cannot then be counted missing) and the caller states the window's
+    length as `window_days`. `enough` is `complete_days >= min_complete_days(window_days)`.
+    """
+    by_day = {row_date(r): r for r in rows or () if isinstance(r, dict)}
+    span = sorted(set(days)) if days is not None else sorted(by_day)
+    states = {d: day_state(by_day.get(d), d, last_arrival_day) for d in span}
+    count = {s: sum(1 for v in states.values() if v == s) for s in DAY_STATES}
+    length = int(window_days) if window_days else (len(span) if days is not None else 7)
+    return {
+        "complete_days": count[DAY_COMPLETE],
+        "partial_days": count[DAY_PARTIAL],
+        "missing_days": count[DAY_MISSING],
+        "window_days": length,
+        "enough": count[DAY_COMPLETE] >= min_complete_days(length),
+        "states": states,
+    }
+
+
+def period_fields(daily_rows: Iterable[dict], start_date: Any, end_date: Any) -> dict:
+    """The `period` bookkeeping an MCP nutrition view returns beside its averages (#6401): the row count as it always
+    was (`days_with_data`), the COMPLETE days the averages cover, the partly imported days by date, and whether the
+    complete days are under the window's minimum. `daily_rows` carry `date` and `log_state` (`day_state`)."""
+    rows = list(daily_rows or ())
+    whole = [r for r in rows if r.get("log_state") == DAY_COMPLETE]
+    start, end = _day(start_date), _day(end_date)
+    span = (end - start).days + 1 if start and end and end >= start else 7
+    return {
+        "days_with_data": len(rows),
+        "complete_days": len(whole),
+        "partial_days": [r.get("date") for r in rows if r.get("log_state") == DAY_PARTIAL],
+        "averages_basis": "complete days only (health.nutrition_logging.day_state); partial and missing rows are listed, not averaged",
+        "averages_below_minimum": len(whole) < min_complete_days(span),
+    }

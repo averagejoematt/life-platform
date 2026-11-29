@@ -115,6 +115,15 @@ def is_zero_entry_day(rec: Any) -> bool:
     return n <= 0 and not rec.get("food_log")
 
 
+def is_no_reading_day(rec: Any) -> bool:
+    """A food day that yields NO reading for the grader (#6401): a zero-entry day (above) or a partly imported one.
+    The rule is ``health.nutrition_logging.is_incomplete`` — the one complete-day definition; a row of any other
+    source is never judged by it."""
+    from health.nutrition_logging import is_incomplete  # noqa: PLC0415 — health imports this module lazily too
+
+    return is_incomplete(rec)
+
+
 def _row_day(rec: dict) -> str:
     return str(rec.get("date") or str(rec.get("sk") or "").replace("DATE#", ""))[:10]
 

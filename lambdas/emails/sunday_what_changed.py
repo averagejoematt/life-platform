@@ -13,7 +13,10 @@ RULES THE RENDER KEEPS
   * advice status comes ONLY from ``emails.advice_status`` (what he recorded); nothing is inferred from sensor,
     training or food data, and an empty record reads "not recorded";
   * no calorie target is stated: the owner has that question open (ruling 2026-11-22 section 10), so the food line
-    reports what was logged and nothing about a target.
+    reports what was logged and nothing about a target;
+  * food means cover COMPLETE days only (#6401, ``health.nutrition_logging.day_state`` — the extractor applies it):
+    a week under the stated minimum of complete days has no mean, says how many complete days it has, and is never
+    compared; the count line says "complete days" because that is what it counts.
 
 PURE: no table, no clock, no AWS. ``build(data, advice)`` returns ``{"subject", "text", "html"}``.
 """
@@ -57,8 +60,8 @@ METRICS: tuple = (
     ("sleep", "Sleep (mean)", _g("sleep", "duration_avg_hrs"), " h", 1, 0.3, "Whoop"),
     ("lifting", "Lifting sessions", _workouts, "", 0, 1.0, "Hevy"),
     ("steps", "Steps (daily mean)", _g("apple", "steps_avg"), "", 0, 1000.0, "Apple Health"),
-    ("calories", "Food logged (daily mean)", _g("macrofactor", "calories_avg"), " kcal", 0, 100.0, "MacroFactor"),
-    ("protein", "Protein logged (daily mean)", _g("macrofactor", "protein_avg_g"), " g", 0, 10.0, "MacroFactor"),
+    ("calories", "Food logged (daily mean, complete days)", _g("macrofactor", "calories_avg"), " kcal", 0, 100.0, "MacroFactor"),
+    ("protein", "Protein logged (daily mean, complete days)", _g("macrofactor", "protein_avg_g"), " g", 0, 10.0, "MacroFactor"),
     ("habits", "Essential habits (daily mean)", _g("habitify", "mvp_avg_pct"), "%", 0, 5.0, "Habitify"),
 )
 
@@ -80,6 +83,19 @@ def _delta(cur: float, prev: float, unit: str, dec: int) -> str:
     return f"{sign}{mag}{unit}"
 
 
+#: The food metrics: their mean is over complete days and is withheld under the extractor's stated minimum (#6401).
+FOOD_KEYS = ("calories", "protein")
+
+
+def _food_withheld(week: dict) -> Optional[str]:
+    """Why a week's food mean is withheld, in words, or None when it is not (#6401)."""
+    mf = (week or {}).get("macrofactor")
+    if not isinstance(mf, dict) or not mf.get("averages_withheld"):
+        return None
+    n = int(mf.get("complete_days") or 0)
+    return f"{n} complete day{'s' if n != 1 else ''} of food data, under the {mf.get('min_complete_days')} a weekly mean needs"
+
+
 def compare(this: dict, prior: dict) -> dict:
     """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last."""
     changed: list[str] = []
@@ -87,6 +103,17 @@ def compare(this: dict, prior: dict) -> dict:
     unknown: list[str] = []
     for key, label, get, unit, dec, threshold, source in METRICS:
         cur, prev = get(this or {}), get(prior or {})
+        held_now = _food_withheld(this) if key in FOOD_KEYS else None
+        held_before = _food_withheld(prior) if key in FOOD_KEYS else None
+        if held_now:
+            # too few complete days this week: no mean is stated and nothing is compared
+            unknown.append(
+                f"{label}: not stated this week ({held_now})" + ("" if prev is None else f" (last week {_fmt(prev, unit, dec)})")
+            )
+            continue
+        if cur is not None and held_before:
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)} this week; last week had {held_before}, so there is no comparison")
+            continue
         if cur is None:
             unknown.append(f"{label}: no {source} reading this week" + ("" if prev is None else f" (last week {_fmt(prev, unit, dec)})"))
             continue
@@ -99,14 +126,21 @@ def compare(this: dict, prior: dict) -> dict:
 
 
 def food_log_note(this: dict) -> Optional[str]:
-    """How many days carry a food log — the honest limit on every food number above."""
+    """How many days carry a COMPLETE food log — the honest limit on every food number above."""
     mf = (this or {}).get("macrofactor")
     if not isinstance(mf, dict):
         return None
-    n = mf.get("days_logged")
+    n = mf.get("complete_days", mf.get("days_logged"))
     if n is None:
         return None
-    return f"Food was logged on {int(n)} of 7 days. Whether everything eaten was logged is not known."
+    partial = int(mf.get("partial_days") or 0)
+    # #6401: the count is COMPLETE days; a partly imported day is named as the log's state, never as a day of intake
+    tail = (
+        f" {partial} more {'was' if partial == 1 else 'were'} partly imported and {'is' if partial == 1 else 'are'} not counted."
+        if partial
+        else ""
+    )
+    return f"Complete days of food data: {int(n)} of 7.{tail} Whether everything eaten was logged is not known."
 
 
 _STATE_WORDS = {

@@ -96,11 +96,11 @@ def _default_rows(start: str, end: str) -> list[dict[str, Any]]:
 def floor_day_counts(rows: Sequence[Mapping[str, Any]], window: Mapping[str, str]) -> dict[str, dict[str, Any]]:
     """`{fat|fibre: {missed, measured}}` over the window's MacroFactor day rows, each day graded by
     `macro_floors.evaluate_day`. `missed` is None when no day was measured (unknown, never 0 — ADR-104)."""
-    from health import macro_floors
+    from health import macro_floors, nutrition_logging
 
     out = {m: {"missed": 0, "measured": 0} for m in FLOOR_MACROS}
     seen: set[str] = set()
-    for row in rows:
+    for row in nutrition_logging.complete_logs(rows):  # #6401: a partial or stub day is unmeasured, never a missed floor
         day = str(row.get("date") or "")[:10]
         if not (window["start"] <= day <= window["end"]) or day in seen:
             continue

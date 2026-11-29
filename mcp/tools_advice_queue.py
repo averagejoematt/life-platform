@@ -37,6 +37,7 @@ from coach.persona_registry import OPERATIONAL_COACH_IDS, RETIRED_COACH_IDS, sho
 from common import activity_publication as AP
 from common.pacific_time import pacific_today, parse_day_key
 from content import owner_words
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 from mcp.config import USER_ID, USER_PREFIX, table as _table_ref
 from mcp.core import _apply_phase_filter, decimal_to_float, query_source
@@ -252,6 +253,7 @@ def _context(start: str, end: str) -> dict:
                     "calories": round(float(d.get("total_calories_kcal") or 0)),
                     "protein_g": round(float(d.get("total_protein_g") or 0)),
                     "entries": d.get("entries_count"),
+                    "log_state": nutrition_logging.day_state(d),  # #6401: complete | partial | missing — only complete is a day's intake
                 }
             )
     except Exception:  # noqa: BLE001

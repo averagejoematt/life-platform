@@ -33,6 +33,7 @@ from decimal import Decimal
 
 import boto3
 from experiment.phase_filter import with_phase_filter  # ADR-058
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 # ── Structured logger ────────────────────────────────────────────────────────
 try:
@@ -283,6 +284,8 @@ def _extract_metric_series(records, metric):
     """
     series = []
     for rec in records:
+        if nutrition_logging.is_incomplete(rec):
+            continue  # #6401: a summary-only or partly imported food day is no reading (a row of any other source is never judged)
         val = _safe_float(rec, metric)
         if val is not None:
             # Extract date from sk (DATE#YYYY-MM-DD) or from 'date' field

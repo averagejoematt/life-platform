@@ -36,6 +36,7 @@ METRIC_NAMESPACE = "LifePlatform/FieldNotes"
 METRIC_NAME = "FieldNotesOutcome"
 METRIC_DIMENSION = {"Job": "field_notes_generate"}
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 AI_MODEL = model_for("field_notes")
 
@@ -149,7 +150,8 @@ def gather_week_data(start_date, end_date):
         }
 
     # Nutrition (MacroFactor)
-    nutrition = _query_day_records("macrofactor", start_date, end_date)
+    # #6401: COMPLETE days only (`nutrition_logging.day_state`); `days_tracked` is the count the averages cover
+    nutrition = nutrition_logging.complete_logs(_query_day_records("macrofactor", start_date, end_date))
     if nutrition:
         cals = [float(i["total_calories_kcal"]) for i in nutrition if i.get("total_calories_kcal")]
         protein = [float(i["total_protein_g"]) for i in nutrition if i.get("total_protein_g")]

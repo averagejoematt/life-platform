@@ -1522,7 +1522,7 @@ def test_write_buddy_json_single_amber_signal_yields_a_yellow_beacon(_frozen_pac
     assert buddy["beacon"] == "yellow"
     assert buddy["beacon_label"] == "Might be a quiet stretch"
     # Protein absent from every entry -> the snapshot drops the protein clause.
-    assert buddy["food_snapshot"] == "Averaging about 2,000 calories per day this week."
+    assert buddy["food_snapshot"] == ""  # #6401: three complete days are under the four a weekly mean needs
 
 
 def test_write_buddy_json_ignores_sub_threshold_food_and_weight_rows(_frozen_pacific):

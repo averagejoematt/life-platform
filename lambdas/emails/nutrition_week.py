@@ -11,28 +11,27 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from common import food_log_state
 from common.constants import PLAN_DAILY_PROTEIN_MIN_G
 from health import calorie_target, nutrient_intake, nutrition_logging
 
 # #6245: whether a day's row is a whole day's food log. Owner ruling 2026-11-23: a partly imported or not-yet-arrived
-# day is never averaged in as a full day's intake.
-DAY_COMPLETE = "complete"
-#: Part of a day: the row was exported while its day was still being logged (`partial_at_export`, #5954), or no export
+# day is never averaged in as a full day's intake. #6401: the rule itself is `health.nutrition_logging.day_state` — the
+# one definition every reader of food days uses; this module only names its states for the review.
+DAY_COMPLETE = nutrition_logging.DAY_COMPLETE
+#: Part of a day: the row was imported while its day was still being logged (`partial_at_export`, #5954), or no export
 #: has landed since the day ended (`food_log_state.arrival` == not_arrived, the Morning Brief's own determination).
-DAY_PARTIAL = "partial"
-#: A summary-only row with no diary entries (#5607): a missing day, never intake.
+DAY_PARTIAL = nutrition_logging.DAY_PARTIAL
+#: A summary-only row with no diary entries (#5607): a missing day, never intake. The review's own word for the shared
+#: `DAY_MISSING` state of a row that is present (a day with NO row never reaches this module's day list).
 DAY_NO_ENTRIES = "no_entries"
 
 
 def day_completeness(date_str, rec, last_arrival_day):
-    """`complete`, `partial` or `no_entries` for one MacroFactor row (#6245). An unknown arrival (no stamp, failed
-    read) claims nothing: the row's own flags decide."""
-    if nutrition_logging.is_stub(rec):
-        return DAY_NO_ENTRIES
-    if nutrition_logging.is_partial_export(rec) or food_log_state.arrival(date_str, last_arrival_day) == food_log_state.NOT_ARRIVED:
-        return DAY_PARTIAL
-    return DAY_COMPLETE
+    """`complete`, `partial` or `no_entries` for one MacroFactor row (#6245) — `nutrition_logging.day_state` (#6401),
+    with the shared `missing` state spelled `no_entries`. An unknown arrival (no stamp, failed read) claims nothing:
+    the row's own marks decide."""
+    state = nutrition_logging.day_state(rec, date_str, last_arrival_day)
+    return DAY_NO_ENTRIES if state == nutrition_logging.DAY_MISSING else state
 
 
 def last_arrival_of(data):
@@ -77,7 +76,11 @@ def review_subject(dates, summary):
 def compute_weekly_summary(days):
     """The week's averages — over COMPLETE days only (#6245): a partly imported, not-yet-arrived or entry-less day
     is not a day's intake. `days_logged` stays the row count; `complete_days` is what every average covers. A day
-    with no `completeness` key (a caller that predates #6245) counts as complete, as it always did."""
+    with no `completeness` key (a caller that predates #6245) counts as complete, as it always did.
+
+    #6401: this review states a mean from any complete day WITH its count beside it (the subject and the week line both
+    print "(n complete days)", owner ruling 2026-11-23) — it does not apply `nutrition_logging.MIN_COMPLETE_DAYS_OF_7`,
+    the minimum the Sunday email and the digests withhold under. Whether it should is the owner's call (PR for #6401)."""
     if not days:
         return {}
     n = len(days)

@@ -190,6 +190,7 @@ def nutrition_last_log_absence(today):
 # ══════════════════════════════════════════════════════════════════════════════
 
 from emails.weekly_digest_extractors import (  # noqa: E402
+    complete_days_rows,
     compute_4week_trends,
     compute_banister,
     compute_sleep_debt,
@@ -1373,7 +1374,7 @@ def build_html(data, commentary, profile):
             n = m.get(n_key)
             if n is None:
                 return ""
-            return f' <span style="font-size:11px;color:#888;">(n={n} of {m.get("days_logged", 0)} logged)</span>'
+            return f' <span style="font-size:11px;color:#888;">(n={n} of {m.get("complete_days", m.get("days_logged", 0))} complete days)</span>'
 
         nu_rows += row("Calorie Hit Rate", hit_bar(m.get("calorie_hit_rate")) + _hit_n("calorie_hit_n"))
         nu_rows += row(
@@ -1388,7 +1389,7 @@ def build_html(data, commentary, profile):
             nu_rows += row("Avg Carbs", fmt(m["carbs_avg_g"], "g"))
         if m.get("fiber_avg_g"):
             nu_rows += row("Avg Fiber", fmt(m["fiber_avg_g"], "g"))
-        nu_rows += row("Days Logged", str(m.get("days_logged", 0)))
+        nu_rows += complete_days_rows(m, row)  # #6401: the count is COMPLETE days
     else:
         # #2387 (ADR-104): the unlogged week is stated in ONE line (dates from the source's own records), never elided
         _ab = data.get("nutrition_absence") or {}

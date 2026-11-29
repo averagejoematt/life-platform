@@ -66,7 +66,10 @@ from common.metric_truth import resolve_steps, steps_sources  # #4630 / ADR-163:
 from common.pacific_time import pacific_day_n
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 from experiment.phase_filter import with_phase_filter
-from health import day_grade_public  # owner ruling 2026-11-05: the card's grade is the public variant
+from health import (
+    day_grade_public,  # owner ruling 2026-11-05: the card's grade is the public variant
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 
 logger = logging.getLogger(__name__)
 
@@ -482,7 +485,7 @@ def day_facts(table, date: str, *, experiment_start: str | None = None) -> DayFa
         facts.walk_miles = walk_miles(strava.get("activities") or [])
         facts.longest_outdoor_walk_mi = longest_outdoor_walk_mi(strava.get("activities") or [], hevy_rows)
 
-    mf = _get_day(table, "macrofactor", date)
+    mf = nutrition_logging.intake_day(_get_day(table, "macrofactor", date))  # #6401: a partial or stub day is absent
     if mf is None:
         facts.absent.append("macrofactor")
     else:

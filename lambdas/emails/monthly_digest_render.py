@@ -299,7 +299,10 @@ def build_html(data, goals, commentary, windows):
         nu_rows += row("Calorie Target Hit", fmt(m_c.get("calorie_hit_rate"), "%", dec=0))
         nu_rows += row("Avg Protein", fmt(m_c.get("protein_avg_g"), "g"), delta(m_c.get("protein_avg_g"), m_p.get("protein_avg_g"), "g"))
         nu_rows += row("Protein Target Hit", fmt(m_c.get("protein_hit_rate"), "%", dec=0))
-        nu_rows += row("Days Logged", str(m_c.get("days_logged", 0)))
+        # #6401: the figures above cover COMPLETE days; under the stated minimum they are withheld, never guessed
+        nu_rows += row("Complete Days", str(m_c.get("complete_days", m_c.get("days_logged", 0))))
+        if m_c.get("averages_withheld"):
+            nu_rows += row("Averages", f"withheld: fewer than {m_c.get('min_complete_days')} complete days")
     else:
         nu_rows = '<tr><td colspan="2" style="padding:12px;color:#999;font-size:13px;font-style:italic;">MacroFactor pending — export CSV from app</td></tr>'
     nutrition_section = section("Nutrition — 30 Days", "🥗", tbl(nu_rows))
