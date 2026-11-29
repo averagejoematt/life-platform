@@ -4139,7 +4139,7 @@ GUARD_PROOFS["structural::test_v4_redirects_function.py"] = {
 
 STRUCTURAL_HAND_PROOFS["structural::test_journal_silence_public_surfaces_5131.py"] = {
     "gate_name": "test_journal_silence_public_surfaces_5131.py",
-    "command": "python3 -m pytest tests/test_journal_silence_public_surfaces_5131.py -q   # baseline 11 passed",
+    "command": "python3 -m pytest tests/test_journal_silence_public_surfaces_5131.py -q   # baseline 9 passed",
     "mutation": (
         "Three, each applied by a scratch script and restored before the next: (a) lambdas/web/site_api_lambda.py's "
         "`return guard_api_response(result, logger)` reverted to `return result`; (b) the public_body() wrap removed from "
@@ -4605,7 +4605,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_note_requests_5573.py"] = {
 # cache warmer — run only on the warmer, and a scheduled event must name one of the MCP stack's schedules.
 GUARD_PROOFS["guard::mcp/invoke_gate.py"] = {
     "gate_name": "mcp/invoke_gate.py",
-    "command": "python3 -m pytest tests/test_mcp_invoke_gate_5540.py -q -p no:cacheprovider   # baseline 11 passed",
+    "command": "python3 -m pytest tests/test_mcp_invoke_gate_5540.py -q -p no:cacheprovider   # baseline 9 passed",
     "mutation": (
         "Four plants, ONE AT A TIME (md5 a39ebf6acf761e31f4287dc88f0d3f68 before and after): M1 is_warmer returns True "
         "for any function; M2 the scheduled-event `resources` check disarmed (`if False and kind == SCHEDULED ...`); M3 "
@@ -4948,7 +4948,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_panel_owner_hold_6112.py"] = {
 # the incident command is refused before its first aws call.
 STRUCTURAL_HAND_PROOFS["structural::test_prod_write_guard_6116.py"] = {
     "gate_name": "test_prod_write_guard_6116.py",
-    "command": "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 11 passed",
+    "command": "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 9 passed",
     "mutation": (
         "Four plants in the real tracked tree, ONE AT A TIME, each restored from a byte copy: M1 the `source …/lib/"
         "prod_write_guard.sh` line removed from deploy/www_preview_sync.sh; M2 `return 1` as the first line of "
@@ -5521,6 +5521,29 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
         "pages — the web gate builds and the post-deploy route checks read those."
     ),
     "proved_on": "2026-11-27",
+}
+
+# #6407 — the stored loss-episode regain / outcome / confidence fields restate the segmentation (owner ruling
+# 2026-11-29): no reader names the regain fields outside the writer and health.weight_episode_fields, and the one
+# reader (get_benchmark view=episodes) shows rows through for_display with the qualifier.
+STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
+    "gate_name": "test_weight_episode_fields_6407.py",
+    "command": "python3 -m pytest tests/test_weight_episode_fields_6407.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Two plants in the REAL mcp/tools_benchmark.py, ONE AT A TIME, each restored from a pre-mutation copy: M1 a "
+        'function appended that reads `row["regain_180d_lb"]` directly; M2 the episodes view hands out the stored rows '
+        '(`"episodes": episodes`) instead of `for_display(e)`.'
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 5 passed. M1 1 failed (test_only_the_writer_and_the_display_rule_name_the_"
+        "regain_fields). M2 1 failed (test_the_episodes_view_presents_no_unqualified_outcome). REVERTED 5 passed."
+    ),
+    "scope": (
+        "Python under lambdas/ and mcp/ that names the stored regain field or its correctly named alias, and the "
+        "get_benchmark episodes view's output. NOT SEEN: a reader that copies whole stored rows without naming a field "
+        "(a generic row dumper), front-end code, and prose that restates the old statistic from memory."
+    ),
+    "proved_on": "2026-11-29",
 }
 
 # #6352 — backup recoverability: a structural gate since it walks lambdas/, mcp/, deploy/, scripts/ and setup/ for a
