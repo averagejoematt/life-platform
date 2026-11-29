@@ -266,7 +266,10 @@ def _draft_custom(exercises, target_date="2026-10-25", archetype="upper", compos
 
 def test_the_chat_draft_notes_are_composed_to_the_standard():
     ir, out = _draft_custom(CHAT_10_25)
-    notes = {b.movement_key: b.notes for b in ir.exercises}
+    from training import cardio_note
+
+    # #6380: the chat draft also carries the engine's cardio block (its own note standard, test_draft_custom_cardio_block_6380)
+    notes = {b.movement_key: b.notes for b in ir.exercises if not cardio_note.machine_for(b.movement_key)}
     lift = {k: n.split("\n\n")[-1] for k, n in notes.items()}  # exercise 1's own note, under the session block
     assert lift == {
         # no PREVIOUS on file for the press template: the author's load stands, his coach's own cue is kept as the cue
@@ -280,7 +283,11 @@ def test_the_chat_draft_notes_are_composed_to_the_standard():
         "triceps_rope_pushdown": "RPE 8–9, last set RPE 9–10",
     }
     head = notes["db_shoulder_press"].split("\n")[:2]  # exercise 1 opens with the one session block (lane A)
-    assert head == ["Shoulders + arms · RPE 8–9 on big lifts", session_block.LOW_ENERGY_LINE], head
+    # its low-energy line follows the cardio the session now carries (#6380's placed block; lint L3)
+    from training import hevy_note_grammar
+
+    low = hevy_note_grammar.low_energy_line(session_block.cardio_kinds_of(ir.exercises))
+    assert head == ["Shoulders + arms · RPE 8–9 on big lifts", low], head
     assert banned_hits(_wire_notes(ir)) == []
     # the authored text is not lost: it is on the stored record, and the response says each rewrite
     assert ir.inputs_snapshot["lift_notes"]["db_lateral_raise"]["detail"].startswith("3 sets of 8-15")

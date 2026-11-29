@@ -5394,7 +5394,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_journal_public_boundary_6333.py"] = {
 # never reads the method 2 partition; an open blinded row reaches the owner only through owner_view.
 STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
     "gate_name": "test_structured_predictions_6408.py",
-    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 49 passed",
+    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 52 passed, 1 skipped",
     "mutation": (
         "Thirty-four plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a line "
         "naming the method 2 partition appended to mcp/tools_coach_intelligence.py; M2 ROUND_LIVE = True; M3 the partition "
@@ -5421,7 +5421,13 @@ STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
         "M15 1, M16 3, M17 1, M18 2, M19 1, M20 1, M21 1, M22 1, M23 1, M24 1, M25 2, M26 1, M27 2, M28 1, M29 1, M30 2, "
         "M31 1, M32 1, M33 1, M34 1. Every plant redded the suite. REVERTED 49 passed. Earlier passes the same day: "
         "eleven plants (ten redded; one SURVIVED, a redundant `d <= as_of` filter in structured_references.usable, "
-        "recorded and still redundant), then twenty (all redded)."
+        "recorded and still redundant), then twenty (all redded). Second pass the same day, after the owner's three "
+        "observations (the file then 52 passed, 1 skipped): M35 the create-only round claim before the model call "
+        "disabled in structured_round.run -> 1 failed (the interleaved second run called the model); M36 "
+        "structured_resolver.source_reporting compares the UTC date of last_success_ts again -> 1 failed (03:00 UTC is "
+        "the window's last Pacific evening); M37 structured_scoring.resample_rounds no longer truncates the final block "
+        "-> 1 failed (an odd sample resampled one round too many); M38 the stampless-row probe removed from "
+        "structured_round.nutrition_ready -> 1 failed. Each restored; REVERTED 52 passed, 1 skipped."
     ),
     "scope": (
         "The method 2 modules under lambdas/coach/structured_*.py, lambdas/common/structured_prediction_policy.py and "
@@ -5429,8 +5435,8 @@ STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
         "mcp/tools_data.get_latest, and the set of files under lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, "
         ".github/, cdk/ and config/ that name the partition. NOT SEEN: a reader that builds the partition key from "
         "runtime values without naming the source (only get_latest is known to), the two owner-only whole-table exports "
-        "(not gated, by the owner's decision), the real nutrition day-state rule (PR #6406 is not on this base: a "
-        "stand-in is used here), and the live table (nothing is filed while the switch is off)."
+        "(not gated, by the owner's decision), the real nutrition complete-day rule (PR #6406 is not on this base: a "
+        "stand-in complete_logs is used here; once it is, the readiness test asserts the real rule excludes a stampless row), and the live table (nothing is filed while the switch is off)."
     ),
     "proved_on": "2026-11-29",
 }
@@ -5567,4 +5573,27 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
         "pages — the web gate builds and the post-deploy route checks read those."
     ),
     "proved_on": "2026-11-27",
+}
+
+# #6407 — the stored loss-episode regain / outcome / confidence fields restate the segmentation (owner ruling
+# 2026-11-29): no reader names the regain fields outside the writer and health.weight_episode_fields, and the one
+# reader (get_benchmark view=episodes) shows rows through for_display with the qualifier.
+STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
+    "gate_name": "test_weight_episode_fields_6407.py",
+    "command": "python3 -m pytest tests/test_weight_episode_fields_6407.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Two plants in the REAL mcp/tools_benchmark.py, ONE AT A TIME, each restored from a pre-mutation copy: M1 a "
+        'function appended that reads `row["regain_180d_lb"]` directly; M2 the episodes view hands out the stored rows '
+        '(`"episodes": episodes`) instead of `for_display(e)`.'
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 5 passed. M1 1 failed (test_only_the_writer_and_the_display_rule_name_the_"
+        "regain_fields). M2 1 failed (test_the_episodes_view_presents_no_unqualified_outcome). REVERTED 5 passed."
+    ),
+    "scope": (
+        "Python under lambdas/ and mcp/ that names the stored regain field or its correctly named alias, and the "
+        "get_benchmark episodes view's output. NOT SEEN: a reader that copies whole stored rows without naming a field "
+        "(a generic row dumper), front-end code, and prose that restates the old statistic from memory."
+    ),
+    "proved_on": "2026-11-29",
 }
