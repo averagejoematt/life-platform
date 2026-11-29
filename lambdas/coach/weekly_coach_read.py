@@ -171,14 +171,9 @@ def user_message(speaking: list, week_label: str) -> str:
 
 def parse(text: str) -> list:
     """The model's JSON -> a list of ``{coach_id, paragraph, ask}`` dicts. Anything unreadable is ``[]``."""
-    raw = str(text or "").strip()
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
-        return []
-    try:
-        doc = json.loads(raw[start : end + 1])
-    except ValueError:
-        return []
+    from ai.structured_json import parse_json_span  # the one door for model JSON (#4276)
+
+    doc = parse_json_span(text, "{")
     out = []
     for c in doc.get("contributions") or [] if isinstance(doc, dict) else []:
         if isinstance(c, dict):
