@@ -289,7 +289,7 @@ jobs:
       # than a second copy. `continue-on-error: true` — it never gates this run, and
       # is ADVISORY until the 2026-10-10 floor-ratchet date named in #4182's M4 (the
       # floor ratchet itself is not built yet). Writes qa-screenshots/comprehension.json,
-      # which rides the EXISTING "Upload screenshots + report" step below — same
+      # which rides the EXISTING "Archive screenshots + report privately" step below — same
       # directory, no second upload step needed. The step itself fails ONLY when that
       # artifact could not be written at all (comprehension_qa.main()'s own contract) —
       # a judge that produced no output must never look like a clean skip.
@@ -298,13 +298,24 @@ jobs:
         continue-on-error: true
         run: python3 qa/comprehension_qa.py
 
-      - name: Upload screenshots + report
+      # #6223 (owner ruling 2026-11-23): the sweep's screenshots + report.json no longer ride a
+      # GitHub artifact. This repo is public, so an artifact was a public copy of rendered pages
+      # that outlived any later removal from the site. The whole directory is copied instead to
+      # the private archive prefix the step above already writes (anonymous S3 403, CDN 404;
+      # 90-day `qa-archive-expire-90d` lifecycle) — the same diagnosis-role grant, no new IAM.
+      # A copy failure WARNs and never reds the sweep (every branch ends in an echo). Retrieve with
+      #   aws s3 cp --recursive s3://matthew-life-platform/generated/qa_archive/screenshots/<date>/run-<run_id>/ .
+      - name: Archive screenshots + report privately (#6223)
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: visual-qa-standalone-screenshots
-          path: qa-screenshots/
-          retention-days: 14
+        run: |
+          if [ -d qa-screenshots ]; then
+            DEST="s3://matthew-life-platform/generated/qa_archive/screenshots/$(date -u +%F)/run-${GITHUB_RUN_ID}/"
+            aws s3 cp qa-screenshots/ "$DEST" --recursive --no-progress --only-show-errors \
+              && echo "qa_archive: sweep directory archived privately at ${DEST}" \
+              || echo "::warning::private archive of qa-screenshots/ failed (advisory)"
+          else
+            echo "::warning::no qa-screenshots/ directory — nothing to archive"
+          fi
 
       # #1447 — a red here is advisory (gates nothing), so make it a tracked
       # work item: file/update ONE deduped auto-filed issue on failure, and
@@ -321,6 +332,7 @@ jobs:
             The daily live-site sweep (Playwright deterministic + reader-truth,
             plus the Sunday/manual full-surface AI-vision pass and the accuracy
             gate) failed against https://averagejoematt.com. Screenshots + report
-            are attached to the run as the visual-qa-standalone-screenshots
-            artifact. This run gates nothing and rolls back nothing — investigate
-            and fix forward.
+            are in the private archive at
+            generated/qa_archive/screenshots/<date>/run-<run_id>/ (no public
+            artifact, #6223). This run gates nothing and rolls back nothing —
+            investigate and fix forward.

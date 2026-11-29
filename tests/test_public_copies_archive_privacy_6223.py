@@ -63,3 +63,18 @@ def test_must_fail_an_archive_built_before_the_newest_method_change():
 def test_the_guard_and_the_route_walk_read_one_token_list():
     policy = set(C._withheld_tokens())
     assert policy and policy <= set(RW.tokens())
+
+
+def test_the_standalone_visual_sweep_archives_privately_and_uploads_no_public_artifact():
+    """#6223 (owner ruling 2026-11-23): this repo is public, so a run artifact is a public copy of rendered pages that
+    outlives a later removal. The standalone sweep copies qa-screenshots/ to the private archive prefix instead (the
+    same diagnosis-role grant the #1441 step uses) and has no upload-artifact step at all."""
+    import yaml
+
+    with open(os.path.join(ROOT, ".github", "workflows", "visual-qa.yml"), encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh)
+    steps = [s for job in doc["jobs"].values() for s in job.get("steps") or []]
+    assert not [s for s in steps if "upload-artifact" in str(s.get("uses") or "")], "visual-qa.yml regained a public artifact upload"
+    archive = [s for s in steps if "qa-screenshots/" in str(s.get("run") or "") and "aws s3 cp" in str(s.get("run") or "")]
+    assert archive, "the private archive copy of qa-screenshots/ is gone"
+    assert all("s3://matthew-life-platform/generated/qa_archive/screenshots/" in s["run"] for s in archive)
