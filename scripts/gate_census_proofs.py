@@ -5363,6 +5363,39 @@ STRUCTURAL_HAND_PROOFS["structural::test_editorial_release_6258.py"] = {
     "proved_on": "2026-11-25",
 }
 
+# #6395 — the one weekly page and its one coach generation, built dark (owner ruling 2026-11-29, gate 3 batch 2): a
+# coach with no changed measure produces no prose, the 400-word ceiling is a budget, both switches ship dark, every
+# screen withholds, and nothing public reads the private row.
+STRUCTURAL_HAND_PROOFS["structural::test_weekly_page_6395.py"] = {
+    "gate_name": "test_weekly_page_6395.py",
+    "command": "python3 -m pytest tests/test_weekly_page_6395.py -q -p no:cacheprovider   # baseline 17 passed",
+    "mutation": (
+        "Six plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 "
+        "lambdas/coach/weekly_coach_read.py apply_screens' refusal of a coach that was not asked to speak disabled "
+        "(`if False and (cid not in asked or cid in seen)`); M2 lambdas/emails/weekly_page.py's budget loop disabled "
+        "(`while False and words(text) > MAX_WORDS ...`); M3 lambdas/common/outbound_trial.py `WEEKLY_PAGE: True`; M4 the "
+        "medical-claim line removed from weekly_coach_read.screen; M5 a new lambdas/web/zz_plant_6395.py containing "
+        '`PK = "COACH#weekly_read"`; M6 lambdas/emails/weekly_what_changed_send.py coach_read\'s dark check replaced by '
+        "`if False:`."
+    ),
+    "observed": (
+        "2026-11-29, #6395 lane. BASELINE 17 passed. M1 1 failed (test_a_coach_with_no_change_produces_no_prose_even_when_"
+        "the_model_writes_some). M2 1 failed (test_the_page_never_passes_400_words_and_never_cuts_a_paragraph). M3 2 failed "
+        "(test_both_switches_ship_dark_..., the byte-for-byte golden). M4 1 failed (test_each_screen_withholds_the_paragraph_"
+        "it_exists_for). M5 1 failed (test_nothing_public_reads_the_weekly_page_or_its_coach_row). M6 1 failed "
+        "(test_the_coach_read_door_is_dark_before_any_read_or_call). REVERTED 17 passed."
+    ),
+    "scope": (
+        "The page renderer, the generation module's plan / screens / row, the two built-dark switches, the Sunday sender's "
+        "branch and the weekly-digest handler's door, over synthetic weeks with a fake model, judge and table. The golden "
+        "digests pin emails.sunday_what_changed.build and emails.nutrition_review_compact.build on one synthetic week. "
+        "The public sweep reads lambdas/web, mcp, www/src and site (*.html, *.js). NOT SEEN: a real model's output (the "
+        "offline examples on #6395 are that evidence), the live N-06 judge's verdict on a 60-word paragraph, the Saturday "
+        "handler's full send (its own suite holds that), and a public reader that builds the key at runtime."
+    ),
+    "proved_on": "2026-11-29",
+}
+
 # #6333 — the journal / public boundary (owner ruling 2026-11-29, strict separation): a model-written line reaches
 # public_stats.json or pulse.json only with an eligible narrative_provenance record; every publisher goes through
 # content.public_claim_screen.screen_public_lines and none asserts a record it lacks.

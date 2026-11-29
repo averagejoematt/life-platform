@@ -1689,6 +1689,8 @@ def record_email_send(table, lambda_name, period_key):
 
 
 def lambda_handler(event, context):
+    if weekly_what_changed_send.is_coach_read(event):  # #6395: the weekly coach generation's door (dark; no schedule row)
+        return weekly_what_changed_send.coach_read(event, gather=gather_all, table=table, log=logger.info)
     dry_run = is_dry_run(event)
     # DIL-025/#3113 replay guard, before the gather AND the Haiku call. Keyed on
     # the ISO WEEK, not a date: `gather_all` derives its window from the wall

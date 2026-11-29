@@ -37,6 +37,46 @@ def build(data: dict, *, table: Any, user_id: str) -> dict:
     return sunday_what_changed.build(data, advice, week_number=week_number(dates["this_end"]))
 
 
+def build_page(data: dict, *, table: Any, user_id: str) -> dict:
+    """The weekly page (#6395) from the same data dict: the same advice read, plus the stored coach read (no send)."""
+    from coach import weekly_coach_read
+
+    from emails import weekly_page
+
+    dates = data["dates"]
+    advice = advice_status.read(table, user_id, dates["this_start"], dates["this_end"], dates["prior_start"], dates["prior_end"])
+    coach = weekly_coach_read.read(table, dates["this_end"])
+    return weekly_page.build(data, advice, coach, week_number=week_number(dates["this_end"]))
+
+
+COACH_READ_MODE = "weekly_coach_read"
+
+
+def is_coach_read(event: Any) -> bool:
+    """Whether this invocation asks for the weekly coach generation (#6395) instead of the Sunday send."""
+    return isinstance(event, dict) and event.get("mode") == COACH_READ_MODE
+
+
+def coach_read(event: dict, *, gather: Callable[[], Any], table: Any, log: Callable[[str], Any]) -> dict:
+    """The ``{"mode": "weekly_coach_read"}`` door: ONE weekly coach generation, stored for the weekly page.
+
+    Dark until ``outbound_trial.DARK[WEEKLY_COACH_READ]`` is exactly True: before that it logs one line and returns
+    without a read or a model call. No schedule row invokes it; ``dry_run`` runs it without writing the row.
+    """
+    if not outbound_trial.is_live(outbound_trial.WEEKLY_COACH_READ):
+        log("[#6395] weekly coach read is built dark (outbound_trial.DARK): no read, no model call, nothing stored")
+        return {"statusCode": 200, "body": "Weekly coach read is dark — nothing generated."}
+    from coach import weekly_coach_read
+
+    result = gather()
+    if result is None or result[0] is None:
+        return {"statusCode": 500, "body": "Failed to gather data"}
+    out = weekly_coach_read.run(result[0], table=table, persist=not event.get("dry_run"))
+    out.pop("row", None)  # the row holds the coaches' words; the response and the log carry counts only
+    log(f"[#6395] weekly coach read: {out}")
+    return {"statusCode": 200 if out.get("status") != "error" else 500, "body": f"Weekly coach read: {out.get('status')}"}
+
+
 def send(
     dry_run: bool,
     period_key: str,
@@ -56,7 +96,8 @@ def send(
     result = gather()
     if result is None or result[0] is None:
         return {"statusCode": 500, "body": "Failed to gather data"}
-    email = build(result[0], table=table, user_id=user_id)
+    page = outbound_trial.is_live(outbound_trial.WEEKLY_PAGE)  # #6395: built dark; off = the email below, unchanged
+    email = (build_page if page else build)(result[0], table=table, user_id=user_id)
     guarded_send_email(
         ses,
         dry_run,
@@ -72,7 +113,7 @@ def send(
             }
         },
         ConfigurationSetName="life-platform-emails",
-        EmailTags=[{"Name": "message_type", "Value": "weekly_what_changed"}],
+        EmailTags=[{"Name": "message_type", "Value": "weekly_page" if page else "weekly_what_changed"}],
     )
     if not dry_run:
         record(table, ledger_name, period_key)

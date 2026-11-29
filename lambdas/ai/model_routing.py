@@ -153,6 +153,8 @@ ROUTES: dict[str, Route] = {
     "coach_narrative.moves_cast": Route(feature="coach_narrative", env="AI_MODEL_HAIKU"),
     "coach_narrative.moves_line": Route(feature="coach_narrative", tier=_N, env="AI_MODEL"),
     "coach_narrative.memoir": Route(feature="coach_narrative", tier=_N, env="AI_MODEL"),
+    # #6395: the ONE weekly coach generation (coach/weekly_coach_read.py) — narrative tier, built dark.
+    "coach_narrative.weekly_read": Route(feature="coach_narrative", tier=_N, env="AI_MODEL"),
     "coach_vision": Route(feature="coach_vision"),  # #3759: coach/coach_vision.py, the VISION tier
     "coherence_semantic": Route(feature="coherence_semantic", env="AI_MODEL_HAIKU"),
     "conversation_enrichment": Route(feature="conversation_enrichment", env="MODEL"),

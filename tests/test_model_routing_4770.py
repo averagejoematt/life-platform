@@ -69,6 +69,7 @@ _BEFORE_4770 = {
     "coach_narrative.moves_cast": _H45,
     "coach_narrative.moves_line": _S46,
     "coach_narrative.memoir": _S46,
+    "coach_narrative.weekly_read": _S46,  # #6395: a NEW route for a new caller, built dark — no model moved
     "coach_vision": _H45,  # #3759: a NEW route on the VISION tier (its caller is new too — no model moved)
     "coherence_semantic": _H45,
     "conversation_enrichment": _H45,

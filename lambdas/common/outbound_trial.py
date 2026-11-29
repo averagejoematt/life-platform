@@ -120,6 +120,23 @@ TRIAL: dict[str, bool] = {
     TELEGRAM_CALIBRATION_DEADMAN_TEXT_HELD: True,
 }
 
+# ── built dark (#6395): the opposite fail-safe ────────────────────────────────────────────────
+#: The Sunday slot sends the one weekly page (``emails.weekly_page``) in place of the "what changed" email.
+WEEKLY_PAGE = "weekly_page"
+#: The one weekly coach generation (``coach.weekly_coach_read``) may call a model and store its row.
+WEEKLY_COACH_READ = "weekly_coach_read"
+
+#: Things that are BUILT and NOT LIVE. Fixed here, like ``ITEMS``; never mixed into ``ITEMS``/``TRIAL``, whose
+#: fail-safe is the reverse (there a missing line keeps mail suppressed; here a missing line keeps a new send dark).
+DARK_ITEMS: tuple[str, ...] = (WEEKLY_PAGE, WEEKLY_COACH_READ)
+
+#: OFF = dark (the committed state). Cut-over of ONE item: that line → exactly ``True``, in a reviewed PR, after the
+#: owner has approved the offline examples. Rollback: back to ``False``. Nothing else reads these.
+DARK: dict[str, bool] = {
+    WEEKLY_PAGE: False,
+    WEEKLY_COACH_READ: False,
+}
+
 #: Plain-language description per item — the status page note and the suppression log both use it.
 DESCRIPTIONS: dict[str, str] = {
     SUNDAY_WHAT_CHANGED: "replaced by the Sunday 'what changed and what matters' email",
@@ -156,6 +173,16 @@ def is_on(item: str) -> bool:
     if item not in ITEMS:
         raise KeyError(f"unknown outbound-trial item {item!r}; known: {sorted(ITEMS)}")
     return TRIAL.get(item, True) is not False
+
+
+def is_live(item: str) -> bool:
+    """Whether a built-dark ``item`` has been cut over. Live ONLY when its line is exactly ``True``: a missing line,
+    ``None``, ``1``, ``"true"`` or any other value reads dark, so a typo or a dropped line can never start a send.
+
+    An unknown item raises, as in ``is_on``."""
+    if item not in DARK_ITEMS:
+        raise KeyError(f"unknown built-dark item {item!r}; known: {sorted(DARK_ITEMS)}")
+    return DARK.get(item, False) is True
 
 
 def status_page_note(sender_id: str) -> Optional[str]:
