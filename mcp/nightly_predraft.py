@@ -909,7 +909,10 @@ def predraft_for(target_date: str) -> dict[str, Any]:
     )
     if not summary.get("model_ran"):
         how += " The critics' MODEL did not run (see model_paused_reason) — the deterministic layer only; say so."
-    if summary.get("veto"):
+    if ((rec.get("plan_conformance") or {}) if isinstance(rec, dict) else {}).get("failed"):
+        # a malformed routine (a one-member superset), not a critic's judgement: no override clears it (#6366)
+        how += " The routine is malformed (plan conformance FAILED) — redraft; a veto_override cannot clear it."
+    elif summary.get("veto"):
         how += " A veto stands: redraft or re-run stage 2 with veto_override before any commit."
     return {**base, "status": "ready", "critics": summary, "how_to_use": how}
 
