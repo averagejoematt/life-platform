@@ -422,3 +422,16 @@ def test_the_signup_role_reaches_only_the_subscriber_list_and_denies_the_rest():
     deny = stack[stack.index("subscriber_onboarding_fn.role.add_to_principal_policy(") :][:1200]
     assert "iam.Effect.DENY" in deny and '"dynamodb:*"' in deny and "/index/*" in deny
     assert '"ForAnyValue:StringNotLike": {"dynamodb:LeadingKeys": list(SUBSCRIBER_ONBOARDING_PARTITIONS)}' in deny
+
+
+def test_the_food_delivery_role_writes_and_batch_deletes_only_its_own_partition():
+    """#5513 (b): an unconditioned BatchWriteItem is a delete of any item in any partition. The food-delivery role's
+    every DynamoDB action is scoped to its one partition, and the handler names no other."""
+    src = _read(os.path.join(_LAMBDAS, "ingestion", "food_delivery_lambda.py"))
+    pks = set(re.findall(r'"(USER#[^"]+)"', src))
+    assert pks == {"USER#matthew#SOURCE#food_delivery"}, pks
+    assert _read_partitions("FOOD_DELIVERY_PARTITIONS") == ("USER#matthew#SOURCE#food_delivery",)
+    full = _role_src("def food_delivery_ingestion(")
+    start = full.index("def food_delivery_ingestion(")
+    body = full[start : full.index("\ndef ", start + 1)]
+    assert '"dynamodb:BatchWriteItem"' in body and "conditions=_leading_keys(FOOD_DELIVERY_PARTITIONS)" in body
