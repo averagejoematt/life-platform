@@ -254,12 +254,11 @@ def incomplete_days(items) -> list:
 # complete day.
 #
 # EVIDENCE (the stored `macrofactor` partition, read 2026-11-29: 235 day rows, 2025-11-24 .. 2026-11-28):
-#   * 208 diary rows (`entries_count` > 0) with no partial mark; over the newest 65 days they carry 3 to 17 entries
-#     and their calories run from roughly 0.55x to 1.4x the period median — a real low day and a real short diary
-#     (3 entries) both occur, so NEITHER a calorie floor NOR an entry-count floor separates a partial import from a
-#     day he ate little, and none is used;
-#   * 2 diary rows carry `partial_at_export` (the export was created on the row's own day, before noon): 1 and 2
-#     entries, under a tenth of the median — the breakfast of a day still being lived;
+#   * 208 diary rows (`entries_count` > 0) with no partial mark. Among the newest 65 days, whole days include short
+#     diaries (a handful of entries) and days well under the usual total, so NEITHER a calorie floor NOR an
+#     entry-count floor separates a partial import from a day he ate little, and none is used;
+#   * 2 diary rows carry `partial_at_export` (the export was created on the row's own day, before noon): one or two
+#     entries each — the breakfast of a day still being lived;
 #   * 3 diary rows written before #5519 carry no flag but were imported on their own Pacific day
 #     (`imported_before_day_end`) — the same event, unmarked;
 #   * 25 summary-only rows (`entries_count` 0, `_format: daily_summary`): the vendor's per-day summary with no
@@ -288,10 +287,10 @@ DAY_MISSING = "missing"
 DAY_STATES = (DAY_COMPLETE, DAY_PARTIAL, DAY_MISSING)
 
 #: The days of a week that must be COMPLETE before a weekly mean, hit rate or week-on-week move is stated: a
-#: majority of the week. Below it the unobserved days outnumber the observed ones, and with single complete days
-#: spread from 0.55x to 1.4x the median (EVIDENCE) the mean of three days moves by more than the Sunday email's own
-#: 100 kcal "changed" threshold on which days happened to be exported. The count is carried beside every figure
-#: that IS stated, so a reader can still discount five days against seven.
+#: majority of the week. Below it the unobserved days outnumber the observed ones, and whole days differ enough from
+#: one another (EVIDENCE) that the mean of one to three of them says more about WHICH days were exported than about
+#: the week. The value is a judgement, not a derivation: no minimum makes a seven-day mean precise. The count is
+#: carried beside every figure that IS stated, so a reader can still discount five days against seven.
 MIN_COMPLETE_DAYS_OF_7 = 4
 
 
