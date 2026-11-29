@@ -139,6 +139,11 @@ def _table(last_export_landed: str) -> FakeDdbTable:
     return FakeDdbTable(query_hook=hook)
 
 
+from common import narrative_provenance as _NP  # noqa: E402
+
+_PUBLIC_REC = _NP.stamp([next(f for f, c in _NP.SOURCE_FAMILIES.items() if c == _NP.PUBLIC)], producer="test_6224")
+
+
 def _write(hero, excerpt, landed):
     s3 = _S3()
     ok = site_writer.write_public_stats(
@@ -152,6 +157,7 @@ def _write(hero, excerpt, landed):
         elena_hero_line=hero,
         elena_hero_line_as_of=DATA_DAY,
         brief_data_day=DATA_DAY,
+        ai_line_provenance=_PUBLIC_REC,  # #6333: an eligible record, so these tests reach the claim rules
     )
     assert ok
     return json.loads(s3.puts[site_writer.PUBLIC_STATS_KEY])
@@ -183,7 +189,14 @@ def test_must_fail_control_the_writer(monkeypatch):
 def test_the_pulse_narrative_falls_back_when_the_excerpt_is_withheld():
     s3 = _S3()
     assert site_writer.write_pulse_json(
-        s3, vitals={}, journey={}, training={}, brief_excerpt=GENOMIC, table_client=_table("2026-03-12"), brief_data_day=DATA_DAY
+        s3,
+        vitals={},
+        journey={},
+        training={},
+        brief_excerpt=GENOMIC,
+        table_client=_table("2026-03-12"),
+        brief_data_day=DATA_DAY,
+        ai_line_provenance=_PUBLIC_REC,
     )
     narrative = json.loads(s3.puts[site_writer.PULSE_KEY])["pulse"]["narrative"]
     assert narrative and "genetic" not in narrative.lower()

@@ -49,6 +49,7 @@ ladder), `test_daily_brief_grounding_and_hold.py` (AI grounding + #966 holds),
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -2380,7 +2381,8 @@ class TestAiOutputOrdering:
         monkeypatch.setattr(brief, "validate_daily_brief_outputs", scrub)
         brief.lambda_handler({}, None)
         hero = handler_env["public_stats"].calls[0][1]["elena_hero_line"]
-        assert "12 hours" not in hero, f"un-validated model text reached the public homepage: {hero!r}"
+        # #6333: stronger than "validated": no TL;DR text reaches the public homepage at all (journal-derived context)
+        assert hero is None, f"model text reached the public homepage: {hero!r}"
 
     def test_a_journal_coach_stub_is_not_filed_into_the_insight_ledger_as_real_coaching(self, handler_env, monkeypatch):
         from ai import ai_calls
@@ -2863,3 +2865,52 @@ class _ListLogger:
 
     def warning(self, msg, *args):
         self.sink.append(msg)
+
+
+class TestJournalPublicBoundary6333:
+    """#6333 (owner ruling 2026-11-29, strict separation): journal-derived signals still reach the PRIVATE TL;DR, and
+    no public field (public_stats.json, pulse.json) is built from it. Synthetic values only; no real journal text."""
+
+    SENTINEL = "zzsentinel-journal-theme-6333"
+
+    def test_journal_signals_reach_the_private_tldr_and_no_public_field(self, handler_env, monkeypatch):
+        monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 0)
+        from ai import ai_calls
+
+        S = self.SENTINEL
+        for name in [n for n in dir(ai_calls) if n.startswith("call_") and n.endswith("_v2")]:
+            monkeypatch.setattr(ai_calls, name, lambda *a, **k: "")
+        monkeypatch.setattr(ai_calls, "call_board_of_directors", lambda *a, **k: "")
+        monkeypatch.setattr(ai_calls, "call_training_nutrition_coach", lambda *a, **k: {})
+        monkeypatch.setattr(ai_calls, "call_journal_coach", lambda *a, **k: "")
+        seen = {}
+
+        def tldr(*a, **k):
+            seen["system"] = k.get("shared_system") or ""
+            return {"tldr": f"Steady day; {S} came up again.", "guidance": [f"Sit with {S} tonight."]}
+
+        monkeypatch.setattr(ai_calls, "call_tldr_and_guidance", tldr)
+        entry = row(
+            "notion",
+            f"DATE#{YESTERDAY}#journal#evening",
+            template="evening",
+            text="synthetic entry",
+            mood=Decimal("2"),
+            stress=Decimal("9"),
+            enriched_themes=[S],
+        )
+        r = computed_row()
+        for item in (entry, r):
+            handler_env["table"].store[(item["pk"], item["sk"])] = item
+
+        brief.lambda_handler({}, None)
+
+        assert S in seen.get("system", ""), "the private TL;DR no longer sees the journal signal (private brief degraded)"
+        assert S in json.dumps(handler_env["html"].calls, default=str), "the private email lost its TL;DR"
+        assert handler_env["public_stats"].calls and handler_env["pulse"].calls
+        public = json.dumps([handler_env["public_stats"].calls, handler_env["pulse"].calls], default=str)
+        assert S not in public, "a journal-derived word reached a public writer"
+        kw = handler_env["public_stats"].calls[0][1]
+        assert kw["elena_hero_line"] is None and kw["brief_excerpt"] is None
+        assert "platform" not in (kw.get("group_narratives") or {})
+        assert handler_env["pulse"].calls[0][1].get("brief_excerpt") is None
