@@ -691,6 +691,26 @@ def stated_short(lines: Any, muscle: str) -> bool:
     )
 
 
+def _commitment_allows(r: dict[str, Any], rows: list[dict[str, Any]], sets_off: int) -> bool:
+    """Owner ruling 2026-11-29 ("keep the rear-delt slot"): the surplus step never takes a side/rear-delt set the charter's week
+    commitment needs (`volume_priorities.sets_per_wk.side_rear_delts`, the band `week_commitments.side_rear_delt_band` blocks
+    commit on). Removing the upper-volume face pull for MAV left the week under 14 and the commit gate refused the engine's
+    own draft every upper-volume day. Shoulders may then sit a set over MAV, and the week says so. Fail-open on an unread band."""
+    from training import volume_floors
+
+    members = set(volume_floors.FLOOR_MOVEMENTS.get("side_rear_delts") or ())
+    if str(r.get("key")) not in members:
+        return True
+    try:
+        from training.training_charter import charter_value
+
+        low = int((charter_value("volume_priorities.sets_per_wk.side_rear_delts") or [0])[0])
+    except Exception:  # noqa: BLE001
+        return True
+    week = sum(int(x["sets"]) for x in rows if str(x.get("key")) in members)
+    return week - int(sets_off) >= low
+
+
 def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: set[str], lines: list[str]) -> Any:
     """Surplus over the cap gives first: non-priority isolation, largest slot first, never under 2; a slot already at 2 goes whole
     when every muscle and head it trains stays at its aim (ruling 9: never force total shoulder volume)."""
@@ -699,11 +719,11 @@ def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: 
     def run() -> None:
         for m, t in tg.items():
             while _count(rows)[m] > t["cap"] and m not in prio:
-                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg)]
+                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg) and _commitment_allows(r, rows, 1)]
                 if give:
                     max(give, key=lambda r: (r["sets"], rows.index(r)))["sets"] -= 1
                     continue
-                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg)]
+                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg) and _commitment_allows(r, rows, r["sets"])]
                 if not whole:
                     break
                 gone = whole[-1]
