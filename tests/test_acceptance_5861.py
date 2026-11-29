@@ -757,7 +757,11 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
         w = weeks[name]
         problems = landmark_problems(w["m"])
         # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
-        problems = [p for p in problems if not ("below MEV" in p and sw.stated_short(w["week"], p.split(" ")[0]))]
+        problems = [
+            p
+            for p in problems
+            if not ("below MEV" in p and sw.said_short(w["week"], p.split(" ")[0], w["world"]["lib"], w["world"]["catalog"]["movements"]))
+        ]
         # fix round 14 (owner rule, B9): a normal week meets at most ONE movement new to him per muscle. When the week's only
         # ab movement is new to him, the abs may sit under MEV rather than meet a second new movement — said here, by name
         logged = {str(x.get("template_id") or "").upper() for wk in w["world"]["record"] for x in wk["exercises"]}
@@ -812,7 +816,9 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
         assert lm["shoulders"]["sets"] < full["shoulders"]["sets"] and not [m for m, v in lm.items() if v["verdict"] == "over MRV"], name
     bad = copy.deepcopy(weeks["a_large_deficit_experienced"]["m"])  # control: a week with the lateral raises tripled
     bad["landmarks"]["shoulders"] = dict(bad["landmarks"]["shoulders"], sets=40, verdict="over MRV")
-    assert landmark_problems(bad) == ["shoulders over MRV"]
+    # owner ruling R1 (2026-11-29): the base week may carry a SAID shortfall (calves) — the control asserts what it adds
+    base = set(landmark_problems(weeks["a_large_deficit_experienced"]["m"]))
+    assert set(landmark_problems(bad)) - base == {"shoulders over MRV"}
 
 
 def test_d1b_a_recovery_trim_takes_sets_where_the_week_has_most_surplus():

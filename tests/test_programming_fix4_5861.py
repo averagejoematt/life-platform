@@ -335,7 +335,11 @@ def test_the_week_plan_holds_the_priority_muscles_and_fills_the_quadriceps_when_
     plan = lvol.week_plan(CAT0, copy.deepcopy(LIB0), 5)
     # fix round 11: the aim is above MEV; owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
     assert plan["counts"]["quadriceps"] >= plan["targets"]["quadriceps"]["aim"] or lvol.stated_short(plan["lines"], "quadriceps")
-    with patch.object(lvol, "targets", lambda lib, m: {"quadriceps": {"floor": 14.0, "aim": 14.0, "cap": 16.0}}):
+    with (  # owner ruling R1: a fill is placed from FREE minutes and weekly sets only — give the control the room
+        patch.object(lvol, "targets", lambda lib, m: {"quadriceps": {"floor": 14.0, "aim": 14.0, "cap": 16.0}}),
+        patch.object(lvol, "free_minutes", lambda *a, **k: 999.0),
+        patch.object(lvol, "_redline_sets", lambda: 999),
+    ):
         high = lvol.week_plan(CAT0, copy.deepcopy(LIB0), 5)
     fills = [r for r in high["rows"] if r.get("fill") == "quadriceps"]
     assert fills and fills[0]["key"] in lvol.FILL["quadriceps"] and fills[0]["role"].startswith("lower")  # control

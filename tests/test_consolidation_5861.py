@@ -316,7 +316,8 @@ def test_short_and_normal_weeks_meet_their_floors():
     seen = {"logged": frozenset(str(x.get("template_id") or "").upper() for wk in rec for x in wk["exercises"])}
     seen["in_block"] = in_block_variant.performed_in_block(rec, cat, w["world"]["profile"]["as_of"])  # what the draft reads
     plan = live_volume.week_plan(cat, w["world"]["lib"], 4, **seen)
-    assert plan["under"] == []
+    # owner ruling R1 (2026-11-29, #6365): a floor no programmed morning has room for is SAID on the plan, never forced
+    assert all(live_volume.stated_short(plan["lines"], u["muscle"]) for u in plan["under"]), plan["under"]
     with patch.dict(live_settings.HEURISTICS["slot_max_sets"], {"value": 2}):  # control: no slot may grow -> a floor unmet
         assert live_volume.week_plan(cat, w["world"]["lib"], 4, **seen)["under"]
 

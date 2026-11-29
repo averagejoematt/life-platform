@@ -1101,3 +1101,20 @@ def stated_short(week: dict[str, Any], muscle: str) -> bool:
     from training import live_volume
 
     return live_volume.stated_short(week_lines(week), muscle)
+
+
+def said_short(week: dict[str, Any], muscle: str, lib: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """Owner ruling R1: `stated_short`, or a morning's 75-minute fit line that names a DROPPED movement training `muscle`
+    (`time (live): … <key> dropped …`) — the day-level way a shortfall is said."""
+    import re
+
+    from training import live_volume
+
+    if stated_short(week, muscle):
+        return True
+    for ln in week_lines(week):
+        if ln.startswith("time (live)"):
+            for key in re.findall(r"(\w+) dropped", ln):
+                if live_volume.landmark_muscle(key, catalog, lib) == muscle:
+                    return True
+    return False
