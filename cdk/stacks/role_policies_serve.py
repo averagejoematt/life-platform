@@ -101,6 +101,10 @@ PROGRESS_VIEWER_READ_PARTITIONS = (
 )
 
 
+#: #5543: the signup role's one partition (the subscriber list).
+SUBSCRIBER_ONBOARDING_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
+
+
 def _leading_keys(partitions: tuple) -> dict:
     """The one condition shape every scoped DynamoDB statement in this module uses."""
     return {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": list(partitions)}}
@@ -901,8 +905,16 @@ def pipeline_health_check() -> list[iam.PolicyStatement]:
 def subscriber_onboarding() -> list[iam.PolicyStatement]:
     """Subscriber onboarding: DDB read, SES send, Secrets Manager read, S3 dispatch cards."""
     return [
+        # #5543 (owner approval 2026-11-29): the onboarding Lambda's whole import closure names ONE partition, the
+        # subscriber list, and makes two calls on it — the confirmed-subscriber Query and the onboarding_sent
+        # UpdateItem (web/subscriber_onboarding_lambda.py). the never-called read-one and write-new actions are dropped. The
+        # explicit deny of every other partition is added beside the role in email_stack.py (it needs iam.Effect,
+        # which the policy-enumeration test stubs do not model).
         iam.PolicyStatement(
-            sid="DynamoDB", actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"], resources=[TABLE_ARN]
+            sid="DynamoDBSubscribers",
+            actions=["dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(SUBSCRIBER_ONBOARDING_PARTITIONS),
         ),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
         iam.PolicyStatement(

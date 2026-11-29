@@ -36,6 +36,7 @@ from constructs import Construct
 from stacks import role_policies as rp
 from stacks.constants import ACCT, CF_DIST_ID, LAMEENC_LAYER_ARN, REGION, TABLE_NAME
 from stacks.lambda_helpers import add_table_schedule, create_platform_lambda, table_schedule
+from stacks.role_policies_serve import SUBSCRIBER_ONBOARDING_PARTITIONS  # #5543: the signup role's one partition
 
 # ── #3568: the reader-facing From addresses, read at synth time from the ONE
 # registry (lambdas/common/email_identity.py) rather than hand-typed here.
@@ -693,7 +694,7 @@ class EmailStack(Stack):
         wednesday_chronicle.add_environment("APPROVE_LAMBDA_URL", approve_url_obj.url)
 
         # ── Subscriber Onboarding — daily (Day 2 bridge email for new subscribers)
-        create_platform_lambda(
+        subscriber_onboarding_fn = create_platform_lambda(
             self,
             "SubscriberOnboarding",
             function_name="subscriber-onboarding",
@@ -706,4 +707,19 @@ class EmailStack(Stack):
             environment={**_email_env, "EMAIL_SENDER": TRANSACTIONAL_SENDER},
             custom_policies=rp.subscriber_onboarding(),
             **shared,
+        )
+        # #5543 (owner approval 2026-11-29): an explicit deny of every partition outside the subscriber list, on the
+        # table and its indexes — whatever a future allow statement on this role grants. Beside the role rather than
+        # in rp.subscriber_onboarding() because the policy-enumeration test stubs do not model iam.Effect.
+        subscriber_onboarding_fn.role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DenyOtherPartitions",
+                effect=iam.Effect.DENY,
+                actions=["dynamodb:*"],
+                resources=[
+                    f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}",
+                    f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}/index/*",
+                ],
+                conditions={"ForAnyValue:StringNotLike": {"dynamodb:LeadingKeys": list(SUBSCRIBER_ONBOARDING_PARTITIONS)}},
+            )
         )

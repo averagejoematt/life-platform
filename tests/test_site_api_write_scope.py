@@ -398,3 +398,27 @@ def test_the_read_allowlists_keep_out_the_partitions_no_route_serves():
     reached = _reached_partitions("web.site_api_lambda")
     mutated = [p for p in _read_partitions("SITE_API_READ_PARTITIONS") if p != "COACH#*"]
     assert any(k.startswith("COACH#") for k in _uncovered(reached, mutated)), "dropping COACH#* went unnoticed — the reach check is blind"
+
+
+def test_the_signup_role_reaches_only_the_subscriber_list_and_denies_the_rest():
+    """#5543 (owner approval 2026-11-29): the subscriber_onboarding role's DynamoDB grant is the onboarding Lambda's
+    exact reach — one partition, a Query and an UpdateItem — and an explicit deny refuses every other partition."""
+    reached = _reached_partitions("web.subscriber_onboarding_lambda")
+    granted = _read_partitions("SUBSCRIBER_ONBOARDING_PARTITIONS")
+    assert reached, "the closure walk went blind"
+    assert not _uncovered(reached, granted), f"signup Lambda reaches {sorted(reached)} — not all in SUBSCRIBER_ONBOARDING_PARTITIONS"
+    src = _read(os.path.join(_WEB, "subscriber_onboarding_lambda.py"))
+    calls = re.findall(r"\btable\.(query|get_item|put_item|update_item|delete_item|scan|batch_\w+)\(", src)
+    assert sorted(calls) == ["query", "update_item"], (
+        f"subscriber_onboarding_lambda.py DynamoDB calls are {calls}, baseline [query, update_item] — re-derive the "
+        "signup role's actions (cdk/stacks/role_policies_serve.py::subscriber_onboarding, LifePlatformEmail)"
+    )
+    full = _role_src("def subscriber_onboarding(")
+    start = full.index("def subscriber_onboarding(")
+    role = full[start : full.index("\ndef ", start + 1)]
+    assert '"dynamodb:Query", "dynamodb:UpdateItem"' in role and "_leading_keys(SUBSCRIBER_ONBOARDING_PARTITIONS)" in role
+    assert "GetItem" not in role and "PutItem" not in role, "the signup role regained an action its Lambda never calls"
+    stack = _read(os.path.join(_REPO, "cdk", "stacks", "email_stack.py"))
+    deny = stack[stack.index("subscriber_onboarding_fn.role.add_to_principal_policy(") :][:1200]
+    assert "iam.Effect.DENY" in deny and '"dynamodb:*"' in deny and "/index/*" in deny
+    assert '"ForAnyValue:StringNotLike": {"dynamodb:LeadingKeys": list(SUBSCRIBER_ONBOARDING_PARTITIONS)}' in deny
