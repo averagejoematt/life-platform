@@ -338,6 +338,10 @@ def for_live_draft(
     slack = live_volume.floor_slack(plan, str(rx.get("session_role") or "")) if ctx is not None else {}
     lines += live_volume.fit_sets(out, set_cap, catalog, lib, slack)
     _refit(out)
+    from training import session_shape
+
+    for sid in session_shape.unpair_orphans(out["exposures"]):  # a pass above took one member of a pair: the other runs alone
+        lines.append(f"unpaired (live): superset {sid} lost its partner — the remaining exercise runs alone with its own rest")
     if ctx is not None:
         from training import live_rulings
 

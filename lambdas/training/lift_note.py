@@ -542,6 +542,14 @@ def fit_fallback(lines: list[str], cue: str, names: list[str] | None, room: int)
     return cue, ""
 
 
+def catalog_entry(key: str, catalog_movements: dict[str, Any] | None) -> dict[str, Any]:
+    """The catalog entry for `key`; a `tmpl:<id>` key resolves through the entries' `hevy_template_id_hint` (the linter's
+    rule, `hevy_note_lint.entry_for`, so the composer and the linter grade the same movement)."""
+    from training.hevy_note_lint import entry_for
+
+    return entry_for(key, catalog_movements) or {}
+
+
 def compose_blocks(
     blocks: list[Any],
     catalog_movements: dict[str, Any],
@@ -593,7 +601,10 @@ def compose_blocks(
         if _skip(block):
             continue
         key = str(block.movement_key)
-        entry = (catalog_movements or {}).get(key) or {}
+        # a `tmpl:<id>` block (draft_custom resolved a title through the Hevy index — an unreviewed catalog entry such as the
+        # Farmers Walk is skipped by the reviewed-only title match) is the catalog movement whose template id it is, as the
+        # linter reads it (`hevy_note_lint.entry_for`): without it the carry lost its family and got a lift note lint L3 refuses
+        entry = catalog_entry(key, catalog_movements)
         tid = entry.get("hevy_template_id_hint") or (key[len("tmpl:") :] if key.startswith("tmpl:") else None)
         previous = previous_load(history_index, tid, target_date)
         if previous is not None:

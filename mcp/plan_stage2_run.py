@@ -131,6 +131,18 @@ def packet_builder(block, reference, evidence, protein_missed, protein_measured,
     return build
 
 
+def _conformance(block: dict[str, Any], draft_exercises: list[dict[str, Any]], ir: Any) -> dict[str, Any]:
+    """`mcp.plan_conformance.check` over stage 1's session, the coach's draft as critiqued and the routine after the changes."""
+    from training.routine_generator import _load_json
+
+    from mcp import plan_conformance
+
+    catalog = (_load_json("movement_catalog.json") or {}).get("movements") or {}
+    return plan_conformance.check(
+        (block or {}).get("session"), draft_exercises, list(getattr(ir, "exercises", None) or []), catalog, plan_conformance.draft_lines(ir)
+    )
+
+
 class _Run:
     """One stage-2 run's fixed inputs: the routine, the coach's draft as critiqued, the packets, the floors."""
 
@@ -187,7 +199,8 @@ class _Run:
         rc = critics.recheck(ir, self.build, overridden=overridden)
         precheck = _validate_ir_for_hevy(ir)
         rc["hevy_precheck_errors"] = precheck["errors"]
-        rc["passed"] = bool(rc["passed"] and not precheck["errors"])
+        conformance = _conformance(block, self.draft_exercises, ir)  # the draft diffed against stage 1's served session
+        rc["passed"] = bool(rc["passed"] and not precheck["errors"] and not conformance["failed"])
         return {
             "engine": critics.CRITICS_VERSION,
             "ran_at": ran_at,
@@ -197,7 +210,8 @@ class _Run:
             "verdicts": verdicts,
             "changes": changes,
             "recheck": rc,
-            "veto": bool(critics.standing_vetoes(verdicts)),
+            "veto": bool(critics.standing_vetoes(verdicts)) or conformance["failed"],
+            "plan_conformance": conformance,  # a one-member superset FAILS (commit refuses); a missing / extra slot is flagged
             "owner_overrides": override_records,  # #4076: every override asked for, applied or not, his words verbatim
             "packet_numbers": {cid: p["numbers"] for cid, p in self.packets.items()},
             # #4387: the per-activity rows the joints critic argued from, on the stored record (the live-proof read)
@@ -249,6 +263,11 @@ def _narrate(run: _Run, block: dict[str, Any], dry_run: bool) -> tuple[dict[str,
 
 
 def _next_line(record: dict[str, Any], overridden: set[str]) -> str:
+    conformance = record.get("plan_conformance") or {}
+    if conformance.get("failed"):
+        from mcp import plan_conformance
+
+        return f"REFUSED — {plan_conformance.summary_line(conformance)}. Redraft (manage_hevy_routine draft); commit will refuse this one."
     if record["veto"]:
         return (
             "VETO — redraft (manage_hevy_routine draft), then run stage 2 again; commit will refuse until no veto "
