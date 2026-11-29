@@ -74,6 +74,26 @@ def assessment_email(*, table: Any, user_id: str, context: Any, log: Callable[[s
         return None
 
 
+def shadow(*, table: Any, user_id: str, context: Any, log: Callable[[str], Any]) -> str:
+    """The shadow trial's step (#6395, owner approval 2026-11-29): AFTER the Sunday email is sent and recorded, build
+    the week's rule-based weekly and one model reading and STORE them; send nothing. OFF unless the owner's switch row
+    says shadow and today is one of its six Sundays. Whatever happens in here, the caller returns success: the email
+    went, the ledger says so, and a failure in here is a log line and a row."""
+    try:
+        import time
+
+        from common.pacific_time import pacific_now
+
+        from emails import weekly_assessment_mail
+
+        left = context.get_remaining_time_in_millis() / 1000.0 if hasattr(context, "get_remaining_time_in_millis") else None
+        deadline = None if left is None else time.monotonic() + left
+        return weekly_assessment_mail.shadow_run(table=table, user_id=user_id, now=pacific_now(), deadline=deadline, log=log)
+    except Exception as e:  # noqa: BLE001 — belt and braces: nothing in the shadow step may reach the sender's result
+        log(f"[#6395] shadow step failed and was swallowed ({type(e).__name__}: {e})")
+        return f"failed: {type(e).__name__}"
+
+
 def _assessment_window() -> tuple:
     from datetime import timedelta
 
@@ -147,4 +167,6 @@ def send(
                 log(f"[#6395] weekly assessment row not written ({type(e).__name__}: {e})")
     outbound_trial.sent(outbound_trial.SUNDAY_WHAT_CHANGED, "weekly-digest", log=log, dry_run=bool(dry_run), subject=email["subject"])
     log("DRY_RUN, not sent." if dry_run else f"Sent (what changed): {email['subject']}")
+    if not dry_run and not live:
+        shadow(table=table, user_id=user_id, context=context, log=log)  # after the send and its ledger row; never raises
     return {"statusCode": 200, "body": "What-changed email generated (DRY_RUN, not sent)." if dry_run else "What-changed email sent."}

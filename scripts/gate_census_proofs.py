@@ -5551,22 +5551,27 @@ STRUCTURAL_HAND_PROOFS["structural::test_weekly_assessment_6395.py"] = {
     "gate_name": "test_weekly_assessment_6395.py",
     "command": (
         "python3 -m pytest tests/test_weekly_assessment_6395.py tests/test_evidence_render_6395.py -q -p no:cacheprovider"
-        "   # baseline 22 passed"
+        "   # baseline 26 passed"
     ),
     "mutation": (
-        "Ten changes in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a constant naming the "
+        "Fifteen changes in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a constant naming the "
         "row's partition appended to lambdas/web/site_api_data.py. M2 the spelled-out-direction check set to 0 in "
         "intelligence/weekly_assessment.py. M3 outbound_trial.is_live reading a missing line as live. M4 the call loop allowed a "
         "third call. M5 the send path's `live` forced True. M6 evidence_render.citable_ids keeping a history item that is not to "
         "be restated. M7 a statement's numbers matched against the whole package instead of its cited items. M8 the row written "
         "inside `prepare`, before the send. M9 the rendering's conflicts section emptied. M10 the insufficient/excluded-item "
-        "refusal skipped."
+        "refusal skipped. The shadow trial: M11 the one-row-a-week test skipped. M12 the Sunday-only test skipped. M13 the "
+        "six-Sunday end removed. M14 the shadow step moved ahead of the ledger write. M15 the shadow step's catch narrowed so "
+        "a failure propagates."
     ),
     "observed": (
         "2026-11-29, #6395 lane. BASELINE 22 passed. M1 1 failed (the public sweep names lambdas/web/site_api_data.py). M2 2 "
         "failed (the reversed sentence passes; the retry test sees no refusal). M3 1 failed. M4 2 failed (three calls made). M5 1 "
         "failed (the golden Sunday digests). M6 3 failed. M7 1 failed (a number of another item passes). M8 1 failed (a row before "
-        "any send). M9 1 failed (the seven-category test names conflicts). M10 2 failed. REVERTED 22 passed, tree clean."
+        "any send). M9 1 failed (the seven-category test names conflicts). M10 2 failed. REVERTED 22 passed, tree clean. "
+        "RE-RUN the same day on the final tree with the shadow trial added: BASELINE 26 passed; M1-M10 each red again (1 to 3 "
+        "failed); M11 1 failed (a second run generated again), M12 1 failed, M13 1 failed (a seventh Sunday was active), M14 "
+        "2 failed (the step ran before the ledger row), M15 2 failed (the handler raised). REVERTED 26 passed."
     ),
     "scope": (
         "The deterministic checks on synthetic packages, the two-call bound, each fallback trigger, the dark switch, the "

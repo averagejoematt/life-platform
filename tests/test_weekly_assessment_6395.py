@@ -85,6 +85,7 @@ def good_assessment(pkg: dict) -> dict:
     sleep = pkg["domains"]["D.sleep"]
     hist = pkg["history"]["H.loss_episodes"]
     return {
+        "focus": ["pace"],
         "paragraphs": [
             [
                 seg(f"The approach is working: you are {goal['lost_lb']} lb down.", "interpretation", ["C.goal"]),
@@ -257,7 +258,6 @@ def _mutants() -> dict:
         "regain_statistic": plus(seg("Earlier episodes were followed by a regain.", "interpretation", ["H.loss_episodes"])),
         "band_figure": plus(seg("The plan's band is 1 to 2 lb a week.", "fact", ["T.weight_rate"])),
         "persona": plus(seg("Your sleep coach would call that steady.", "interpretation", ["D.sleep"])),
-        "calorie_target_stated": plus(seg(f"Intake sat under the {q['context']['C.goal']['kcal_target']:.0f} target.", "fact", ["C.goal"])),
         "medical_claim": plus(seg("This looks like overtraining syndrome.", "interpretation", ["D.sleep"])),
         "history_not_to_be_restated": (restated, good_assessment(q)),
         "structure": plus(seg("Sleep:", "fact", ["D.sleep"])),
@@ -385,9 +385,24 @@ def test_the_false_refusals_of_the_first_real_run_stay_fixed():
     named["paragraphs"][-1][0] = seg("The raw cardiac numbers were flat.", "interpretation", ["D.sleep"])
     details = [f["detail"] for f in wa.check(q, named) if f["code"] == "medical_claim"]
     assert details and "'cardiac'" in details[0], "the retry is not told which word the screen refused"
+    # owner ruling 2026-11-29: the model sees the calorie target, with where it comes from and what it is compared with
     prompt = wa.user_message(q)
     target = q["context"]["C.goal"]["kcal_target"]
-    assert f"kcal_target={target:g}" not in prompt and "kcal_target=withheld" in prompt and "is over target." in prompt
+    line = next(ln for ln in prompt.splitlines() if ln.startswith("CALORIE TARGET"))
+    assert f"{target:g} kcal a day" in line and "the stored titration record" in line and "7 complete, 0 partial, 0 missing" in line
+    assert "rests on 14 complete days" in line and "withheld" not in prompt
+    stated = json.loads(json.dumps(ok))
+    stated["paragraphs"][-1][0] = seg(f"Intake sat over the {target:g} kcal target on complete days.", "fact", ["C.goal"])
+    assert wa.check(q, stated) == [], "the target figure, cited to the item that carries it, was refused"
+    # the marked seam: deterministic goal-relationship facts are rendered the day a package carries them
+    assert wa.goal_relationship_lines(q) == []
+    seamed = {
+        **q,
+        wa.GOAL_RELATIONSHIPS_SECTION: {
+            "G.protein_share": {"what": "synthetic share", "n": 1, "window": "w", "confidence": "low", "share_pct": 41}
+        },
+    }
+    assert "G.protein_share" in wa.user_message(seamed) and "do not recompute" in wa.user_message(seamed)
     crowded = {**json.loads(json.dumps(ok)), "focus": ["one", "two", "three"]}
     assert "structure" in codes(q, crowded)
     # continuity: the prompt says where the history stood when it was last stated, so the model need not guess
@@ -561,13 +576,27 @@ def test_a_long_assessment_is_sent_whole_and_its_length_recorded():
 
 # ── history and memory ──────────────────────────────────────────────────────────────────────────
 class FakeTable:
+    """Rows by sort key. Reads the boto3 key condition itself (pk equals, sk equals or between) and honours a
+    create-only put, so the shadow trial's one-row-a-week rule is exercised for real."""
+
     def __init__(self, rows=()):
-        self.rows, self.puts = list(rows), []
+        self.rows, self.puts, self.queries = list(rows), [], 0
 
-    def query(self, **_kw):
-        return {"Items": sorted(self.rows, key=lambda r: r["sk"], reverse=True)[:1]}
+    def query(self, KeyConditionExpression=None, ScanIndexForward=True, Limit=None, **_kw):
+        self.queries += 1
+        pk_cond, sk_cond = KeyConditionExpression._values
+        want_pk, sk_values = pk_cond._values[1], list(sk_cond._values[1:])
+        rows = [r for r in self.rows if r["pk"] == want_pk]
+        if type(sk_cond).__name__ == "Equals":
+            rows = [r for r in rows if r["sk"] == sk_values[0]]
+        else:
+            rows = [r for r in rows if sk_values[0] <= r["sk"] <= sk_values[1]]
+        rows = sorted(rows, key=lambda r: r["sk"], reverse=not ScanIndexForward)
+        return {"Items": rows[:Limit] if Limit else rows}
 
-    def put_item(self, Item=None, **_kw):
+    def put_item(self, Item=None, ConditionExpression=None, **_kw):
+        if ConditionExpression and any(r["pk"] == Item["pk"] and r["sk"] == Item["sk"] for r in self.rows):
+            raise RuntimeError("ConditionalCheckFailedException")
         self.puts.append(Item)
         self.rows.append(Item)
 
@@ -810,3 +839,189 @@ def test_the_public_sweep_can_fail(tmp_path):
     (tmp_path / "lambdas" / "web").mkdir(parents=True)
     (tmp_path / "lambdas" / "web" / "site_api_fake.py").write_text("PK = 'USER#x#SOURCE#email_log#weekly_assessment'\n", encoding="utf-8")
     assert _public_readers(tmp_path) == ["lambdas/web/site_api_fake.py: weekly_assessment"]
+
+
+# ── a week with no focus; the shadow trial ──────────────────────────────────────────────────────
+def test_a_week_with_no_focus_sends_the_rule_based_weekly_alone_and_is_not_a_failure():
+    pkg = quiet_package()
+    nothing = {**good_assessment(pkg), "focus": [], "paragraphs": [], "reconsider": wa.NOTHING_TO_RECONSIDER}
+    invoke = FakeInvoke(json.dumps(nothing))
+    out = run(pkg, invoke)
+    assert (out["mode"], out["fallback_reason"], out["calls"], len(invoke.bodies)) == (
+        wa.MODE_NO_FOCUS,
+        None,
+        1,
+        1,
+    ), "no focus was retried or failed"
+    assert out["assessment"] is None and out["attempts"][0]["failures"] == [] and out["attempts"][0]["no_focus"]["conclusion"] == "working"
+    mail = wam.build(out, pkg)
+    assert "(rule-based version)" not in mail["subject"] and "did not pass" not in mail["text"] and "Reconsider:" not in mail["text"]
+    assert "found nothing this week that the lines do not already say" in mail["text"] and "New this week:" in mail["text"]
+    # a reading returned WITH an empty focus is not sent either: he gets the lines alone
+    chatty = {**good_assessment(pkg), "focus": []}
+    assert run(pkg, FakeInvoke(json.dumps(chatty)))["mode"] == wa.MODE_NO_FOCUS
+    assert "history:loss_episodes" in {m["id"] for m in wam.said_after(pkg, out, [])}, "the rule lines printed the history; it is said"
+
+
+SUNDAY = T.as_of_for(T.LAST - dt.timedelta(days=8))  # a Sunday morning with a later Sunday still inside the synthetic record
+
+
+def _switch(started, value="shadow"):
+    return {"pk": wam.pk("matthew"), "sk": wam.SWITCH_SK, "value": value, "started": started.isoformat()}
+
+
+def _shadow(table, now, text, deadline=None, log=None, run_kw=None):
+    rows = related_rows()
+    return wam.shadow_run(
+        table=table,
+        user_id="matthew",
+        now=now,
+        deadline=deadline,
+        log=log or (lambda _m: None),
+        reader=lambda as_of, _table, user_id=None, said_before=(): T.inputs_for(rows, said=tuple(said_before)),
+        run=lambda pkg, **kw: wa.run(
+            pkg, invoke=text if isinstance(text, FakeInvoke) else FakeInvoke(text(pkg)), allow=lambda _f: True, **{**kw, **(run_kw or {})}
+        ),
+    )
+
+
+def test_the_shadow_trial_is_off_by_default_bounded_to_six_sundays_and_one_row_a_week():
+    good = lambda pkg: as_model_text(good_assessment(pkg))  # noqa: E731
+    today = SUNDAY.astimezone(PT).date()
+    assert today.weekday() == 6
+    # OFF: no switch row, any other value, no start date, an unreadable table
+    for rows in ([], [_switch(today, value="on")], [{**_switch(today), "started": "soon"}]):
+        table = FakeTable(rows)
+        assert _shadow(table, SUNDAY, good).startswith("off: ") and table.puts == []
+    assert wam.shadow_state(object(), "matthew", today)["active"] is False
+    # the window: six Sundays from the stored start date, then OFF with nobody touching it
+    table = FakeTable([_switch(today)])
+    active = [wam.shadow_state(table, "matthew", today + dt.timedelta(weeks=k))["active"] for k in range(-1, 8)]
+    assert active == [False, True, True, True, True, True, True, False, False] and wam.SHADOW_SUNDAYS == 6
+    assert wam.shadow_state(table, "matthew", today)["ends"] == (today + dt.timedelta(weeks=6)).isoformat()
+    # a manual run on a weekday inside the window generates nothing
+    monday = SUNDAY + dt.timedelta(days=1)
+    assert _shadow(table, monday, good).startswith("off: not a Sunday") and table.puts == []
+    # the Sunday run: one row, everything on it, nothing sent (this module has no sender at all)
+    calls = FakeInvoke(as_model_text(good_assessment(quiet_package())))
+    counted = lambda pkg: as_model_text(good_assessment(pkg))  # noqa: E731
+    assert _shadow(table, SUNDAY, counted) == "stored: model" and len(table.puts) == 1
+    row = table.puts[0]
+    assert (
+        row["sk"] == f"WEEK#{(today - dt.timedelta(days=1)).isoformat()}"
+        and row["shadow"] is True
+        and "said" not in row
+        and row["shadow_said"]
+    )
+    for key in (
+        "evidence_snapshot",
+        "content_hash",
+        "package_schema",
+        "render_version",
+        "prompt_version",
+        "rule_based_text",
+        "model_text",
+        "claims",
+        "attempts",
+        "mail_text",
+        "ttl",
+    ):
+        assert row.get(key), f"the shadow row has no {key}"
+    assert (
+        (row["prompt_version"], row["schema"]) == (wa.PROMPT_VERSION, wa.SCHEMA)
+        and row["input_tokens"] == 3000
+        and float(row["cost_usd"]) > 0
+    )
+    attempts = json.loads(row["attempts"])
+    assert attempts[0]["failures"] == [] and "seconds" in attempts[0] and len(json.loads(row["claims"])) == 5
+    assert "New this week" in row["rule_based_text"] and "approach is working" in row["model_text"]
+    assert 119 * 86400 < int(row["ttl"]) - time.time() < 121 * 86400 and wam.SHADOW_RETENTION_DAYS == 120
+    # a retry, a redrive or a second manual run the same Sunday: nothing, and NO model call
+    assert _shadow(table, SUNDAY, calls) == "skipped: this week already has its row" and len(table.puts) == 1 and calls.bodies == []
+    # the next Sunday follows on: the shadow memory is read, and it is never "said"
+    nxt = SUNDAY + dt.timedelta(days=7)
+    seen = {}
+
+    def second(pkg):
+        seen["pkg"] = pkg
+        return json.dumps({**good_assessment(pkg), "focus": [], "paragraphs": []})
+
+    assert _shadow(table, nxt, second) == f"stored: {wa.MODE_NO_FOCUS}" and len(table.puts) == 2
+    assert seen["pkg"]["history"]["H.loss_episodes"]["communicate"] is False, "the shadow weeks do not follow each other"
+    assert wam.read_previous(table, "matthew", "9999-01-01")["sk"].startswith("WEEK#"), "the switch row was read as a weekly"
+
+
+def test_a_shadow_failure_or_a_short_deadline_never_reaches_the_email(monkeypatch):
+    today = SUNDAY.astimezone(PT).date()
+    lines = []
+    # an exception anywhere in the shadow step is swallowed, logged and left on the row
+    table = FakeTable([_switch(today)])
+    out = _shadow(table, SUNDAY, lambda _pkg: "x", log=lines.append, run_kw=None)
+    assert out.startswith("stored: ")  # unreadable output is a refusal, not a failure: the rule-based text is stored
+    assert table.puts[0]["mode"] == wa.MODE_RULES and table.puts[0]["fallback_reason"] == "checks_failed"
+    table = FakeTable([_switch(today)])
+    boom = wam.shadow_run(
+        table=table,
+        user_id="matthew",
+        now=SUNDAY,
+        deadline=None,
+        log=lines.append,
+        reader=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("table down")),
+    )
+    assert boom == "failed: RuntimeError" and table.puts[0]["mode"] == "shadow_failed" and "table down" in table.puts[0]["error"]
+    assert any("swallowed" in ln and "unaffected" in ln for ln in lines)
+    # the time budget: with too little of the invocation left, no call is started; the rule-based text is still stored
+    table = FakeTable([_switch(today)])
+    slow = FakeInvoke("never used")
+    now = [500.0]
+    out = _shadow(table, SUNDAY, slow, deadline=500.0 + wa.CALL_SECONDS, run_kw={"clock": lambda: now[0]})
+    assert (
+        out == "stored: rule_based" and slow.bodies == [] and table.puts[0]["fallback_reason"] == "no_time" and table.puts[0]["calls"] == 0
+    )
+    assert wa.CALL_SECONDS + wa.RESERVE_SECONDS == 60.0
+
+    # the send path: bytes, tag and result are the Sunday email's own, with shadow off, on, and failing
+    order = []
+    monkeypatch.setattr(wam, "shadow_run", lambda **k: order.append("shadow") or "stored: model")
+    msg = _send(monkeypatch, recorded=order)
+    body = msg["Content"]["Simple"]["Body"]
+    assert _sha(body["Text"]["Data"]) == GOLDEN_SUNDAY["text"] and _sha(body["Html"]["Data"]) == GOLDEN_SUNDAY["html"]
+    assert msg["EmailTags"] == [{"Name": "message_type", "Value": "weekly_what_changed"}]
+    assert order == ["ledger", "shadow"], "the shadow step started before the send was recorded"
+    order.clear()
+    monkeypatch.setattr(wam, "shadow_run", lambda **k: (_ for _ in ()).throw(MemoryError("anything")))
+    msg = _send(monkeypatch, recorded=order)  # _send asserts statusCode 200 and exactly one send
+    assert _sha(msg["Content"]["Simple"]["Body"]["Text"]["Data"]) == GOLDEN_SUNDAY["text"] and order == ["ledger"]
+    order.clear()
+    monkeypatch.setattr(wam, "shadow_run", lambda **k: order.append("shadow"))
+    _send(monkeypatch, dry_run=True, recorded=order)
+    assert order == [], "a dry run started the shadow step"
+
+
+def test_a_crash_after_the_send_cannot_send_the_sunday_email_twice(monkeypatch):
+    """The function is invoked asynchronously on a schedule, so an invocation that errors is retried by Lambda. The
+    send is recorded in the email ledger BEFORE the shadow step starts, so even a hard crash inside it (which the
+    step's own guards exist to prevent) meets the replay guard on the retry and sends nothing."""
+    from emails import weekly_digest_lambda as wd
+
+    sent, ledger = _Sent(), []
+    real_shadow = wws.shadow
+    monkeypatch.setitem(ot.TRIAL, ot.SUNDAY_WHAT_CHANGED, True)  # the committed state; the suite's baseline turns it off
+    monkeypatch.setattr(wws, "guarded_send_email", sent)
+    monkeypatch.setattr(wws.advice_status, "read", lambda *a, **k: dict(ADVICE))
+    monkeypatch.setattr(wd, "gather_all", lambda: (DATA, {}))
+    monkeypatch.setattr(wd, "record_email_send", lambda *a: ledger.append(a[-1]))
+    monkeypatch.setattr(wd.send_ledger, "should_skip_replay", lambda *a, **k: bool(ledger))
+    monkeypatch.setattr(wws, "shadow", lambda **k: (_ for _ in ()).throw(RuntimeError("a crash the guards did not catch")))
+    with pytest.raises(RuntimeError):
+        wd.lambda_handler({}, None)  # the first invocation: the email goes, the ledger is written, then the crash
+    assert len(sent) == 1 and len(ledger) == 1
+    retry = wd.lambda_handler({}, None)  # Lambda's async retry of the same event
+    assert retry["statusCode"] == 200 and "already sent" in retry["body"] and len(sent) == 1, "the retry sent the email again"
+    # and with the step as written (it swallows), the first invocation itself returns success
+    ledger.clear()
+    sent.clear()
+    monkeypatch.setattr(wws, "shadow", real_shadow)
+    monkeypatch.setattr(wam, "shadow_run", lambda **k: (_ for _ in ()).throw(RuntimeError("inside the step")))
+    ok = wd.lambda_handler({}, None)
+    assert ok == {"statusCode": 200, "body": "What-changed email sent."} and len(sent) == 1 and len(ledger) == 1

@@ -56,6 +56,11 @@ CALL_SECONDS = 45.0
 RESERVE_SECONDS = 15.0
 
 MODE_MODEL, MODE_RULES = "model", "rule_based"
+#: The model was asked and declared no focus: the rule-based weekly goes out alone. Not a failure and not a fallback
+#: (owner ruling 2026-11-29: "do not require an AI commentary to exist every week").
+MODE_NO_FOCUS = "rule_based_no_focus"
+#: The version of the prompt (SYSTEM and the shape of the user message). Stored with every generated row.
+PROMPT_VERSION = "weekly_prompt/3"
 NOTHING_TO_RECONSIDER = "nothing to reconsider this week"
 TYPES = ("fact", "interpretation", "question")
 CONCLUSIONS = ("working", "reconsider", "cannot_conclude")
@@ -98,7 +103,6 @@ CODES: tuple[str, ...] = (
     "regain_statistic",
     "band_figure",
     "persona",
-    "calorie_target_stated",
     "medical_claim",
 )
 
@@ -172,7 +176,7 @@ SYSTEM = """You write the interpretive part of one private weekly note for one p
 
 Your job is the judgement fixed rules cannot make. Work in this order.
 
-STEP 1, DECIDE. Looking across all domains together, what are the ONE or TWO things that matter this week for whether his approach is working, whether it is sustainable, or whether something should change? "Nothing warrants a change this week" is a legitimate and often correct answer; if that is your answer, say so in two or three sentences, say what you looked at that could have changed it, and stop. Put the decision in "focus": zero, one or two short labels.
+STEP 1, DECIDE. Looking across all domains together, what are the ONE or TWO things that matter this week for whether his approach is working, whether it is sustainable, or whether something should change? Put the decision in "focus": zero, one or two short labels. If the rule-based weekly already says everything worth saying this week, return "focus": [] and "paragraphs": []: it is then sent alone, and that is a good outcome, not a failure. Do not write a reading for the sake of having one.
 STEP 2, for each focus and nothing else: the evidence it rests on; the most plausible alternative explanation; what would have to be true for your reading to be wrong, or what would change it next week.
 STEP 3, STOP. No tour of the domains. No statement about a domain that is not part of a focus. No restating of a number the rule-based weekly already shows unless your point needs it. No closing summary: the "reconsider" line is the close.
 
@@ -184,7 +188,7 @@ Binding rules:
 5. Insufficient evidence is not a positive conclusion, and an inability to assess is never reassurance. A domain listed under NOT ASSESSED, and any item whose line is marked insufficient, excluded_from_interpretation or weak_uncorrected, may be mentioned only to say that it could not be assessed (set "limit", and use the words "cannot" or "could not"); never quote its number and never use it as evidence. Where a heart-rate baseline is forming, say that no comparison can be made yet. Missing data is never evidence of what he did.
 6. A recorded event (a C.event item) is a fact of the record. Every one in the package must be cited once, with what it means for what can and cannot be compared; no medical conclusion and no reassurance.
 7. The history item, when citable, is descriptive and predicts nothing. Use it only if it sharpens a question about sustainability, in one statement. Never mention what followed earlier episodes.
-8. Do not state the calorie target as a figure (say "under target", "at target"). Never state the plan band's figures.
+8. The calorie target may be stated where it bears on your point, together with how complete the intake it is compared with is (the CALORIE TARGET line gives its source and its limits). Never state the plan band's figures. If you need a relationship between two of his numbers (a share, a difference, a ratio), use one the package states; if the package does not state it, say in words that it matters and leave the figure out.
 9. No diagnosis, no treatment or medication advice, no symptom warnings, no encouragement, no praise, no personas. Fixed checks refuse, wherever they appear: the words medication, dose, diagnosis, deficiency, disorder, syndrome, hormone, inflammation, cardiac, "lean mass", "lean tissue", "muscle loss" (write "fat-free mass", as the package does); any named disease or lab test; and "risk", "threshold" or "cut-off" in a sentence that also puts a number after below, under, above or over. Report what was measured and what it means for his choices; do not explain the body. The one exception: a recorded medication event may be named as "the recorded medication change".
 10. Continuity: what the previous weekly concluded is listed. Say in one clause whether it still stands, has changed, or is closed; do not rediscover it and do not repeat its reconsider line unless it is still the most important thing.
 11. Length follows content: usually 150 to 300 words, never padded. Plain second-person prose in one to three paragraphs. No headings, bullets or sign-off.
@@ -242,26 +246,60 @@ def history_said(memory: Sequence[Mapping[str, Any]]) -> bool:
     return any(str(m.get("id")) == HISTORY_ID for m in memory or ())
 
 
-_TARGET_FIGURE = re.compile(r"kcal_target=\d+(?:\.\d+)?")
-#: Logged intake within this share of the target reads "at target".
-TARGET_TOLERANCE = 0.03
-
-
 def target_line(package: Mapping[str, Any]) -> str:
-    """Where logged intake stands against the calorie target, without the figure (owner ruling pending: the Sunday
-    email does not print the target, so the model is not handed it)."""
+    """The calorie target with its provenance and the completeness of what it is compared with (owner ruling
+    2026-11-29: the model sees the figure where it is relevant and reliable, with where it comes from).
+
+    SEAM (evidence lane): the package carries the figure and its source, and a `nutrition_strategy_change` event when
+    the target was stepped inside the period; it does not yet carry the date the figure in force took effect. When it
+    does, that date is printed here in place of the sentence that says it is not carried."""
+    goal = (package.get("context") or {}).get("C.goal") or {}
     intake = (package.get("streaks") or {}).get("S.intake_14d") or {}
-    target, mean = intake.get("kcal_target"), intake.get("kcal_mean")
-    if not target or mean is None or intake.get("confidence") == "insufficient":
-        return "CALORIE TARGET (figure withheld): where the 14-day logged intake stands against it cannot be said."
-    where = "at" if abs(mean - target) <= TARGET_TOLERANCE * target else "under" if mean < target else "over"
-    return f"CALORIE TARGET (figure withheld; never state one): the 14-day logged mean (S.intake_14d) is {where} target."
+    week = (package.get("domains") or {}).get("D.nutrition") or {}
+    target = goal.get("kcal_target")
+    if not target:
+        return "CALORIE TARGET: none is on record at this as-of instant."
+    stepped = sorted(
+        str(item.get("date"))
+        for cid, item in (package.get("context") or {}).items()
+        if cid.startswith("C.event.") and item.get("kind") == "nutrition_strategy_change"
+    )
+    days = week.get("food_days") or {}
+    return (
+        f"CALORIE TARGET (cite C.goal): {target:g} kcal a day. Source: the stored titration record, as in force at the as-of instant. "
+        + (
+            f"It was stepped on {', '.join(stepped)} (a recorded event above). "
+            if stepped
+            else "The date it took effect is not carried in this package. "
+        )
+        + f"What it can be compared with: this week's food days are {days.get('complete', 0)} complete, {days.get('partial', 0)} partial, "
+        f"{days.get('missing', 0)} missing (D.nutrition is {week.get('state')}); the 14-day mean rests on {intake.get('n')} complete days "
+        f"(S.intake_14d, confidence {intake.get('confidence')}). A comparison with the target is only as good as those counts."
+    )
+
+
+#: SEAM (evidence lane, owner ruling 2026-11-29: "calculate them deterministically and provide the resulting facts").
+#: The week package is to gain deterministic goal-relationship facts (the share of calories the protein floor is at
+#: the current intake and at target; the deficit the target implies against each expenditure estimate). When a package
+#: carries this section its items are rendered under their own heading, and they become citable the moment
+#: `evidence_package.items_of` lists them. Until then a figure the model computes itself is refused, as now.
+GOAL_RELATIONSHIPS_SECTION = "goal_relationships"
+
+
+def goal_relationship_lines(package: Mapping[str, Any]) -> list[str]:
+    facts = package.get(GOAL_RELATIONSHIPS_SECTION) or {}
+    if not isinstance(facts, Mapping) or not facts:
+        return []
+    return ["GOAL RELATIONSHIPS (computed by rule; interpret them, do not recompute them)"] + [
+        "  " + evidence_render.item_line(str(k), v) for k, v in facts.items() if isinstance(v, Mapping)
+    ]
 
 
 def user_message(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]] = (), previous: Optional[Mapping[str, Any]] = None) -> str:
     shown = fallback_lines(package, memory)
     parts = [
-        _TARGET_FIGURE.sub("kcal_target=withheld", evidence_render.render(package, SCOPE_WEEK)),
+        evidence_render.render(package, SCOPE_WEEK),
+        *goal_relationship_lines(package),
         "",
         target_line(package),
         "",
@@ -289,11 +327,14 @@ def user_message(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]]
 
 
 # ── parsing ──────────────────────────────────────────────────────────────────────────────────────
-def parse(text: Any) -> Optional[dict]:
-    """The model's JSON as a normalised assessment, or None when it cannot be read."""
+def parse(text: Any, allow_empty: bool = False) -> Optional[dict]:
+    """The model's JSON as a normalised assessment, or None when it cannot be read. `allow_empty` keeps a reply
+    with no statement (the caller reads its `focus`); `check` refuses one either way."""
     from ai.structured_json import parse_json_span  # noqa: PLC0415 — the one door for model JSON (#4276)
 
     doc = parse_json_span(text, "{")
+    if isinstance(doc, dict) and allow_empty and doc.get("paragraphs") is None and doc.get("focus") == []:
+        doc = {**doc, "paragraphs": []}
     if not isinstance(doc, dict) or not isinstance(doc.get("paragraphs"), list):
         return None
     paragraphs: list[list[dict]] = []
@@ -473,7 +514,7 @@ def check(package: Mapping[str, Any], assessment: Optional[Mapping[str, Any]]) -
     `unassessed_domain_not_stated` (a "working" conclusion over a domain that could not be assessed),
     `confidence_too_high`, `baseline_forming_not_stated` (a heart-rate baseline is forming after a regime change and
     no statement says no comparison can be made yet), `event_not_acknowledged`, `event_reassurance`, `regain_statistic`,
-    `band_figure`, `persona`, `calorie_target_stated`, `medical_claim`, `reconsider_missing`,
+    `band_figure`, `persona`, `medical_claim`, `reconsider_missing`,
     `confidence_missing`.
 
     WHAT IT CANNOT SEE (stated, not hidden): a statement that cites the right items, uses their numbers
@@ -607,13 +648,9 @@ def _direction_failures(ctx: _Ctx, i: int, seg: Mapping[str, Any]) -> None:
 
 
 def _whole_failures(ctx: _Ctx, assessment: Mapping[str, Any], segs: Sequence[Mapping[str, Any]], says_nothing: bool) -> None:
-    """The assessment as a whole: the calorie target, the focus, recorded events, the conclusion, confidence and the two tail lines."""
+    """The assessment as a whole: the focus, recorded events, the conclusion, confidence and the two tail lines."""
     fail, package = ctx.fail, ctx.package
     conf = assessment.get("confidence") or {}
-    whole = prose(assessment) + " " + assessment.get("reconsider", "") + " " + conf.get("reason", "")
-    target = ((package.get("context") or {}).get("C.goal") or {}).get("kcal_target")
-    if target and any(abs(float(n)) == float(target) for n in _numbers(whole)):
-        fail(None, "calorie_target_stated", "the calorie target is not stated as a figure (say under, at or over target)")
     if len(assessment.get("focus") or ()) > MAX_FOCUS:
         fail(None, "structure", f"focus holds at most {MAX_FOCUS} things; the assessment is about those and nothing else")
     cited = {c for s in segs for c in s["cites"]}
@@ -725,17 +762,6 @@ def objective_line(package: Mapping[str, Any]) -> str:
     else:
         parts.append("The four-week rate could not be computed (too few weigh-ins).")
     return " ".join(parts)
-
-
-def not_assessed_line(package: Mapping[str, Any]) -> Optional[str]:
-    blocked = blocked_domains(package)
-    if not blocked:
-        return None
-    return (
-        "Not assessed this week: "
-        + "; ".join(f"{DOMAIN_WORDS.get(n['domain'], n['domain'])} ({_plain(n['reason'])})" for n in blocked)
-        + "."
-    )
 
 
 def fallback_lines(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]] = ()) -> dict:
@@ -853,6 +879,7 @@ def run(
         "schema": SCHEMA,
         "package_schema": package.get("schema"),
         "render_version": evidence_render.RENDER_VERSION,
+        "prompt_version": PROMPT_VERSION,
         "content_hash": content_hash(package),
         "mode": MODE_RULES,
         "fallback_reason": None,
@@ -911,7 +938,26 @@ def run(
         result["output_tokens"] += int(usage.get("output_tokens", 0) or 0)
         result["cost_usd"] = round(result["cost_usd"] + _cost(usage, name), 6)
         raw = _text_of(resp)
-        assessment = parse(raw)
+        assessment = parse(raw, allow_empty=True)
+        if assessment is not None and not assessment["focus"]:
+            # no focus declared: the rule-based weekly stands alone; nothing of the model's is sent, so nothing is checked
+            result["attempts"].append(
+                {
+                    "attempt": attempt,
+                    "seconds": round(clock() - started, 1),
+                    "input_tokens": int(usage.get("input_tokens", 0) or 0),
+                    "output_tokens": int(usage.get("output_tokens", 0) or 0),
+                    "stop_reason": resp.get("stop_reason"),
+                    "failures": [],
+                    "words": 0,
+                    "refused": None,
+                    "no_focus": {k: assessment[k] for k in ("conclusion", "reconsider", "confidence")},
+                }
+            )
+            result.update(mode=MODE_NO_FOCUS, fallback_reason=None, assessment=None, words=words(fallback_text(sections)))
+            return result
+        if assessment is not None and not assessment["paragraphs"]:
+            assessment = None
         failures = check(package, assessment)
         result["attempts"].append(
             {
