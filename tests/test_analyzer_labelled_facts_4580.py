@@ -138,7 +138,6 @@ def model(monkeypatch):
     def _install(*replies):
         m = FakeModel(*replies)
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", m)
-        monkeypatch.setattr(az, "_get_api_key", lambda: "sk-test")
         return m
 
     return _install
@@ -170,14 +169,14 @@ def test_gate_prose_arms_the_labelled_start_weight(table, monkeypatch):
         return []
 
     monkeypatch.setattr(az._gg, "grounding_findings", _spy)
-    assert az._gate_prose("probe", CLEAN, "PROMPT", "sk-test") == CLEAN
+    assert az._gate_prose("probe", CLEAN, "PROMPT") == CLEAN
     assert seen.get("baseline_lbs") == az.EXPERIMENT_BASELINE_WEIGHT_LBS
 
 
 def test_gate_prose_holds_a_wrong_session_count(table, model, monkeypatch):
     monkeypatch.setattr(lf, "labelled_facts", lambda *_a, **_k: {"sessions_30d": 39})
     model("He logged 54 training sessions in thirty days.")  # the one rewrite repeats it
-    assert az._gate_prose("probe", "He logged 54 training sessions in thirty days.", "PROMPT 54", "sk-test") == ""
+    assert az._gate_prose("probe", "He logged 54 training sessions in thirty days.", "PROMPT 54") == ""
 
 
 def test_a_cycle_reference_in_public_summary_holds_and_keeps_the_prior(table, model):

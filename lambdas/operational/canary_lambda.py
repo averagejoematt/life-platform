@@ -103,12 +103,11 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ["S3_BUCKET"]
 MCP_SECRET = os.environ.get("MCP_SECRET_NAME", "life-platform/mcp-api-key")
 
-# Reentry sweep (2026-05-03): Anthropic API canary — catches the "API access
-# turned off" failure mode (key disabled for billing) that hit at 9:10 AM PT
-# on 2026-05-03, surfacing only when the daily brief came back Grade F at 10 AM.
+# Reentry sweep (2026-05-03): the inference canary — catches the "AI access
+# turned off" failure mode that hit at 9:10 AM PT on 2026-05-03, surfacing only
+# when the daily brief came back Grade F at 10 AM. Since ADR-062 it probes Bedrock
+# with the role's own IAM auth (check_anthropic below); it reads no API key (#6351).
 # Tiny call (Haiku, max_tokens=1) ≈ $0.0001/run × 6 runs/day = $0.0006/day.
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
-ANTHROPIC_API_BASE = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 ANTHROPIC_CANARY_MODEL = model_for("bedrock_canary")

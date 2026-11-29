@@ -35,31 +35,12 @@ FN_HELD_PK = f"{USER_PREFIX}field_notes_held"
 METRIC_NAMESPACE = "LifePlatform/FieldNotes"
 METRIC_NAME = "FieldNotesOutcome"
 METRIC_DIMENSION = {"Job": "field_notes_generate"}
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/ai-keys")
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL = model_for("field_notes")
 
 dynamodb = boto3.resource("dynamodb", region_name="us-west-2")
 table = dynamodb.Table(TABLE_NAME)
-
-_api_key_cache = None
-
-
-def _get_api_key():
-    global _api_key_cache
-    if _api_key_cache:
-        return _api_key_cache
-    sm = boto3.client("secretsmanager", region_name="us-west-2")
-    resp = sm.get_secret_value(SecretId=AI_SECRET_NAME)
-    secret = resp["SecretString"]
-    try:
-        parsed = json.loads(secret)
-        _api_key_cache = parsed.get("anthropic_api_key", secret)
-    except (json.JSONDecodeError, TypeError):
-        _api_key_cache = secret
-    return _api_key_cache
-
 
 from common import digest_utils  # #3442: the shared day-row predicate (DAY_SK_RE)
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
@@ -376,12 +357,12 @@ NOTES_SCHEMA = {
 }
 
 
-def _call_notes_model(prompt, api_key):
+def _call_notes_model(prompt):
     """One model call → parsed field-notes JSON (shared by first pass + regen).
 
     #4276: constrained to NOTES_SCHEMA and parsed in the one door (ai.structured_json);
-    a reply that is not a JSON object raises, as json.loads did. `api_key` is unused
-    (Bedrock is IAM-authed, ADR-062) and kept for the callers' signature."""
+    a reply that is not a JSON object raises, as json.loads did. Bedrock is
+    IAM-authed (ADR-062): there is no key to fetch or pass (#6351)."""
     from ai.structured_json import call_json, decode_error
 
     # Phase 3.4 (2026-05-16): retry via retry_utils → bedrock_client.invoke_with_retry, the one policy (#4279).
@@ -651,8 +632,7 @@ def generate_field_notes(iso_week):
     prior_notes = get_prior_notes(iso_week)
     prompt = build_prompt(iso_week, data, prior_notes)
 
-    api_key = _get_api_key()
-    analysis = _call_notes_model(prompt, api_key)
+    analysis = _call_notes_model(prompt)
 
     # #2426 (was SS-10): the field note is the public Third Wall — a fabricated
     # number/date, a stale-cycle framing, or a canonical-facts contradiction must
@@ -669,7 +649,7 @@ def generate_field_notes(iso_week):
         logger.info(f"[grounding] {len(findings)} finding(s) in {iso_week}: {detail} — one corrective rewrite")
         fix_prompt = rewrite_prompt(prompt, findings)
         try:
-            retry = _call_notes_model(fix_prompt, api_key)
+            retry = _call_notes_model(fix_prompt)
             retry_findings = _note_grounding_findings(retry, prompt, week=(start, end))
             if len(retry_findings) < len(findings):
                 logger.info(f"[grounding] rewrite kept ({len(findings)} → {len(retry_findings)})")

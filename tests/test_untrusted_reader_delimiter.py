@@ -97,7 +97,6 @@ def _FakeTable(query_items=None):
 def _wire(ai, monkeypatch, table, bedrock_text="Steady progress. Keep the routine consistent."):
     monkeypatch.setattr(ai, "table", table)
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     monkeypatch.setattr(ai, "_ddb_rate_check", lambda *a, **k: (True, 4, 0))
     monkeypatch.setattr(ai, "_ask_rate_check", lambda *a, **k: (True, 4))
     monkeypatch.setattr(ai, "_RATE_LIMITER_READY", True)
