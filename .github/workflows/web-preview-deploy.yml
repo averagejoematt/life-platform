@@ -53,6 +53,7 @@ on:
         default: enforce
         type: choice
         options: [enforce, skip]
+      ai_qa: {description: '#6340: run the AI-vision judge (tier-1 doors) in the root visual-QA job — a push or schedule reports it SKIPPED', required: false, type: boolean, default: false}
 
 permissions:
   contents: read
@@ -209,10 +210,9 @@ jobs:
           python: 'false'
           aws-role: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-actions-diagnosis-role
           aws-region: ${{ env.AWS_REGION }}
-      # The same sweep and dial as site-deploy.yml: deterministic over the full registered surface,
-      # AI-vision on the tier-1 doors (#1428). The v9 pages are in the registry once the switch is on.
+      # As site-deploy.yml: the deterministic sweep on every run; AI-vision (tier-1, #1428) only on an ai_qa=true dispatch, else a REPORTED skip (#6340, #4652).
       - name: Run visual + AI-vision QA sweep
-        run: python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1
+        run: if [ "${{ github.event.inputs.ai_qa }}" = "true" ]; then python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1; else python3 qa/visual_qa.py --screenshot --ai-qa-skipped "AI vision is weekly + on demand since #6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"; fi
       - name: Classify the failing surface (rollback scope check)
         id: verdict
         if: always()

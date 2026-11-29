@@ -4387,7 +4387,8 @@ ATTEMPTED_UNPROVEN_EXTRACTED: dict[str, str] = {
 # #5534 — the v9 root deploy's live visual sweep (gate_census.py sits at its 1000-line ceiling, so the record lives here).
 ATTEMPTED_UNPROVEN_EXTRACTED["ci::web-preview-deploy.yml::visual-qa::4"] = (
     "#5534 the v9 ROOT deploy's visual + AI-vision sweep — NOT PROVED from a lane. The step is site-deploy.yml's own sweep "
-    "(`python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1`, the same unproven step there, sealed 2026-09-05) "
+    "(`python3 qa/visual_qa.py --screenshot`, the same unproven step there, sealed 2026-09-05; since #6340 `--ai-qa "
+    "--ai-qa-max-tier 1` only on an ai_qa=true dispatch, a reported `--ai-qa-skipped` otherwise) "
     "re-pointed at the live site after a root sync; it needs the live root, Playwright against averagejoematt.com and the "
     "diagnosis role for Bedrock, none of which a lane has, and the job itself is skipped until www/owned_paths.json says "
     "live_at_root. What IS proved offline: the sweep's page set — qa/qa_manifest.py derives the v9 rows from the committed "

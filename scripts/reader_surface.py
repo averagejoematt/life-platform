@@ -10,6 +10,11 @@ so a diff that only touched an ingestion Lambda, a CDK alarm or a docs file paid
 to re-judge pages that diff could not have moved. The owner ruled (platform plan,
 2026-10-03, decision 4): the two AI checks run only when reader pages change.
 
+Since #6340 (owner ruling 2026-11-29) the deploy workflows no longer ask for the vision
+judge at all on a push or schedule: it runs weekly (visual-qa.yml's Sunday full pass) and
+when an operator dispatches a deploy workflow with `ai_qa=true`. This gate still decides
+ci-cd.yml's asked-for run and both of visual-qa.yml's scheduled judges.
+
 WHAT "THE READER SURFACE" IS — DERIVED, NOT A HAND LIST
 -------------------------------------------------------
 A screenshot taken minutes after a deploy can only differ because of code or data that
@@ -92,17 +97,24 @@ FUNCTION_URLS_NO_SWEPT_PAGE = {
     "telegram_webhook_fn": "called by Telegram's servers, not fronted by CloudFront, renders no page",
 }
 
-# #4652 — the judge-running workflows this gate does NOT decide, each with why. site-deploy.yml
-# fires only on its own `paths:` filter, whose first entry is the site tree itself, and the
-# replay over 2026-09-05..10-04 found 111 of its 114 pushes changed a reader surface — so it
-# runs the vision judge on every fire, and a site change can never be skipped by this gate.
-# The same test holds that: a workflow passing --ai-qa / --reader-truth is in WIRING_PATHS
-# (it consults this script) or here, and site-deploy.yml's filter still names SITE_PREFIX.
+# #4652 — the judge-running workflows this gate does NOT decide, each with why. The same test
+# (tests/test_ai_check_skip_is_not_a_pass_4652.py) holds that a workflow passing --ai-qa /
+# --reader-truth is in WIRING_PATHS (it consults this script) or here, and that site-deploy.yml's
+# filter still names SITE_PREFIX.
+# #6340 (owner ruling 2026-11-29): neither workflow runs the vision judge on a push or a schedule
+# any more — the per-deploy pass recorded no catch of its own (the 2026-08-27 catch was the prose
+# judge). Each runs it only when an operator dispatches with `ai_qa=true`, and otherwise hands the
+# sweep `--ai-qa-skipped "<reason>"`, so the non-run is reported, never a silent pass. An explicit
+# ask is not a diff question, which is why this gate still does not decide them. ci-cd.yml's copy
+# is behind the same input AND this gate (WIRING_PATHS); the weekly full pass is visual-qa.yml.
 UNGATED_JUDGE_WORKFLOWS = {
-    ".github/workflows/site-deploy.yml": "path-triggered on site/** — always runs the vision judge",
+    ".github/workflows/site-deploy.yml": (
+        "#6340: runs the vision judge only on an operator's ai_qa=true dispatch (an explicit ask, not a diff question); "
+        "every push reports it skipped via --ai-qa-skipped"
+    ),
     ".github/workflows/web-preview-deploy.yml": (
-        "#5534: the v9 ROOT deploy's visual sweep is site-deploy.yml's twin — it runs only after a root sync (www/** push once "
-        "live_at_root is on) and always judges the live site; its result feeds the v9 rollback, so a skip could never read as green"
+        "#6340: the v9 ROOT deploy's visual sweep is site-deploy.yml's twin (#5534) — the vision judge only on an operator's "
+        "ai_qa=true dispatch; every push and scheduled rebuild reports it skipped via --ai-qa-skipped"
     ),
 }
 

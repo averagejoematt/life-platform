@@ -88,6 +88,7 @@ on:
         default: none
         type: choice
         options: [none, api]
+      ai_qa: {description: '#6340: run the AI-vision judge (tier-1 doors) in the visual-QA job — a push reports it SKIPPED', required: false, type: boolean, default: false}
       api_readiness:
         description: 'enforce (default) · skip = break-glass: deploy against whatever Site API is live (deploy/www_api_readiness.py)'
         required: false
@@ -364,11 +365,9 @@ jobs:
   # scripts, and the same pinned Playwright via the one install composite
   # .github/actions/playwright-browser (#4254), so a red here means the same
   # thing as a red there.
-  # #1428: --ai-qa-max-tier 1 restricts the AI-vision layer to the 6 tier-1
-  # doors at deploy time (the deterministic sweep stays full surface); the
-  # full AI-vision pass runs weekly on visual-qa.yml instead. #3251 (C1,
-  # 2026-08-30): --reader-truth no longer runs here at all — the prose judge's
-  # only CI home is the daily standalone (visual-qa.yml).
+  # #6340 (owner ruling 2026-11-29): the deterministic sweep runs full surface on
+  # every deploy; the AI-vision layer runs only on an `ai_qa=true` dispatch
+  # (tier-1 doors, #1428) and weekly on visual-qa.yml — a push reports it SKIPPED.
   # ════════════════════════════════════════════════════════════════
   visual-qa:
     name: Visual + AI-vision QA
@@ -417,13 +416,14 @@ jobs:
           # 20:43Z rollback is the counter-case that must keep failing: there every
           # signal HAD converged, so the sweep runs and reds exactly as it did live.
           VISUAL_QA_EXPECT_BUILD: ${{ github.sha }}
+          AI_QA: ${{ github.event.inputs.ai_qa }}   # #6340: empty on a push; #4652: the non-run is REPORTED by the sweep
+          AI_QA_OFF: "AI vision is weekly + on demand since #6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"
         run: |
-          # #1428: AI-vision restricted to tier-1 (the 6 flagship doors) at deploy
-          # time; the deterministic sweep runs the full surface.
-          # #3251 (owner decision 2026-08-29, option C1): --reader-truth REMOVED from
-          # the per-deploy copies (see ci-cd.yml's twin comment for the full basis);
-          # the prose judge lives in the daily standalone (visual-qa.yml), non-gating.
-          python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1
+          if [ "${AI_QA}" = "true" ]; then
+            python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1
+          else
+            python3 qa/visual_qa.py --screenshot --ai-qa-skipped "${AI_QA_OFF}"
+          fi
 
       - name: Accuracy gate (per-page resolves + no impossible numbers)
         id: accuracy
