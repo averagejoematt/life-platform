@@ -401,9 +401,8 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
             (live_volume.lib_entry(x["key"], cat, lib), x["working_sets"], None, x["key"], cat) for x in _lifts(week)
         )
 
-    assert served(w["week"])["chest"] >= tg["chest"]["aim"] and served(w["week"])["quadriceps"] >= tg["quadriceps"]["aim"], served(
-        w["week"]
-    )
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    assert all(served(w["week"])[m] >= tg[m]["aim"] or sw.stated_short(w["week"], m) for m in ("chest", "quadriceps")), served(w["week"])
     assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))  # the added quadriceps sets are a low-fatigue isolation
     assert not hasattr(live_volume, "ARMS") and not hasattr(live_volume, "_aim")
 

@@ -1,0 +1,39 @@
+{
+ "_README": "The ONLY source of video links in the form follow-up email (#5573, owner ruling R3 2026-11-29: 'Links come only from a channel allowlist seeded on the dev day for the owner to strike from; there is no open web search'). Read by lambdas/training/form_followup.py (the S3 twin in the Lambda, this file locally). Each entry is a YouTube CHANNEL page; the email links that channel's own search for the exercise name (https://www.youtube.com/@<handle>/search?query=<exercise>) and never a video it has not been given. Order is the order the email uses (it shows the first three). To strike a channel, delete its entry; to approve the list, set status to 'approved' with the date. A change is a reviewed PR, never a runtime edit.",
+ "version": "1.0.0",
+ "status": "approved",
+ "proposed_on": "2026-11-29",
+ "approved_by_owner": "2026-11-29 — Keep all six (attended, the Hevy dev day; recorded on #6014)",
+ "channels": [
+  {
+   "name": "Jeff Nippard",
+   "url": "https://www.youtube.com/@JeffNippard",
+   "why": "evidence-based hypertrophy coaching; per-exercise technique videos for machines, cables and free weights"
+  },
+  {
+   "name": "Renaissance Periodization",
+   "url": "https://www.youtube.com/@RenaissancePeriodization",
+   "why": "hypertrophy-focused technique videos for most gym exercises, with the target muscle and common faults named"
+  },
+  {
+   "name": "Squat University",
+   "url": "https://www.youtube.com/@SquatUniversity",
+   "why": "movement quality and technique for lower-body and barbell lifts"
+  },
+  {
+   "name": "Stronger By Science",
+   "url": "https://www.youtube.com/@StrongerByScience",
+   "why": "evidence-based strength and hypertrophy coaching"
+  },
+  {
+   "name": "Barbell Medicine",
+   "url": "https://www.youtube.com/@BarbellMedicine",
+   "why": "barbell technique and evidence-based training"
+  },
+  {
+   "name": "Alan Thrall (Untamed Strength)",
+   "url": "https://www.youtube.com/@AlanThrall",
+   "why": "barbell and gym technique tutorials"
+  }
+ ]
+}
