@@ -4,8 +4,10 @@ No moto (repo convention). Two fakes, each at the WIRE, not at the function the 
 
   * `PagedTable` — `reading_fakes.FakeTable` (a real Key-condition engine) that also pages like DynamoDB: a Query stops
     at `Limit` (and at an optional `page_size`, the 1 MB cut) and hands back `LastEvaluatedKey`; `ExclusiveStartKey`
-    resumes after it. `FakeDdb(table).meta.client.transact_write_items` takes the low-level (TypeSerializer) shape the
-    real client takes and is atomic: every condition is evaluated before any item is written.
+    resumes after it. `FakeDdb(table).meta.client.transact_write_items` takes PLAIN Python values — the shape the
+    RESOURCE's client (`_ddb.meta.client`) takes, since boto3 serializes on it — and REFUSES a pre-serialized
+    `{"S": …}` value, which the real client would wrap again into a map DynamoDB rejects (live 2026-11-29). Atomic: every
+    condition is evaluated before any item is written.
   * `FakeHevy` — an in-memory Hevy behind `urlopen_with_retry`: real `urllib.request.Request` objects in, the response
     shapes the Hevy API returns out (POST/PUT `{"routine": [ {...} ]}`, GET-by-id `{"routine": {...}}`, the paged
     `{"page", "page_count", "routines"}` listing, `pageSize` capped at 10). Every write moves `updated_at`. Ids are
@@ -19,7 +21,7 @@ import json
 import urllib.error
 import urllib.parse
 
-from boto3.dynamodb.types import TypeDeserializer
+_TYPE_KEYS = frozenset({"S", "N", "B", "BOOL", "NULL", "M", "L", "SS", "NS", "BS"})
 
 from tests.reading_fakes import ConditionalCheckFailedException, FakeTable, _eval_condition
 
@@ -63,14 +65,16 @@ class FakeTxClient:
         self.transactions: list[list[dict]] = []
 
     def transact_write_items(self, TransactItems):
-        deser = TypeDeserializer()
         staged = []
         for op in TransactItems:
             put = op["Put"]
-            item = {k: deser.deserialize(v) for k, v in put["Item"].items()}
+            item = dict(put["Item"])
             cond = put.get("ConditionExpression")
+            for v in list(item.values()) + list((put.get("ExpressionAttributeValues") or {}).values()):
+                if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in _TYPE_KEYS:
+                    raise ValueError(f"pre-serialized value {v!r} on the resource client: it would be double-wrapped as a map")
             if cond:
-                values = {k: deser.deserialize(v) for k, v in (put.get("ExpressionAttributeValues") or {}).items()}
+                values = dict(put.get("ExpressionAttributeValues") or {})
                 if not _eval_condition(cond, self.table.store.get((item["pk"], item["sk"])), values):
                     raise TransactionCanceledException(f"ConditionalCheckFailed on {item['sk']}")
             staged.append(item)

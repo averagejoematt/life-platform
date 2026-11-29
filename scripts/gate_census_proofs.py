@@ -5522,3 +5522,26 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
     ),
     "proved_on": "2026-11-27",
 }
+
+# #6407 — the stored loss-episode regain / outcome / confidence fields restate the segmentation (owner ruling
+# 2026-11-29): no reader names the regain fields outside the writer and health.weight_episode_fields, and the one
+# reader (get_benchmark view=episodes) shows rows through for_display with the qualifier.
+STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
+    "gate_name": "test_weight_episode_fields_6407.py",
+    "command": "python3 -m pytest tests/test_weight_episode_fields_6407.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Two plants in the REAL mcp/tools_benchmark.py, ONE AT A TIME, each restored from a pre-mutation copy: M1 a "
+        'function appended that reads `row["regain_180d_lb"]` directly; M2 the episodes view hands out the stored rows '
+        '(`"episodes": episodes`) instead of `for_display(e)`.'
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 5 passed. M1 1 failed (test_only_the_writer_and_the_display_rule_name_the_"
+        "regain_fields). M2 1 failed (test_the_episodes_view_presents_no_unqualified_outcome). REVERTED 5 passed."
+    ),
+    "scope": (
+        "Python under lambdas/ and mcp/ that names the stored regain field or its correctly named alias, and the "
+        "get_benchmark episodes view's output. NOT SEEN: a reader that copies whole stored rows without naming a field "
+        "(a generic row dumper), front-end code, and prose that restates the old statistic from memory."
+    ),
+    "proved_on": "2026-11-29",
+}
