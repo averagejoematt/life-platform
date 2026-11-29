@@ -457,14 +457,15 @@ def _novel_again_flag(ex: dict[str, Any], dk: str, ds: int | None, stale: dict[s
         reason = f"{ex['label']}: last performed {ds} days ago — novel-again pattern, tendons lag muscle"
     loaded = ex.get("top_weight_lbs") is not None
     if loaded and (ex.get("n_working_sets") or 0) > cap:
-        warmups = (ex.get("n_sets") or 0) - (ex.get("n_working_sets") or 0)
         return _flag(
             dk,
             "change",
             f"{reason}: {ex['n_working_sets']} -> {cap} working sets (load stays the entry ramp's, never cut here)",
             provenance="owner-history",
             field=f"exercises[{ex['idx']}].set_count",
-            to=warmups + cap,
+            # WORKING sets — the count `critics_apply` reads (#5428). `warmups + cap` (a TOTAL) was read as working sets, so a
+            # 3-working + 1-W fly "capped" to 3 changed nothing and was reported applied (2026-11-30 draft; the 11-08 reverse fly)
+            to=cap,
             governed=True,
         )
     tail = f"; working sets already <= {cap}" if loaded else "; unloaded"
