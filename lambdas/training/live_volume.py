@@ -34,7 +34,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from training import live_settings as cfg
+from training import gym_stations, live_settings as cfg
 
 ISSUE = "#5861"
 HEADS = ("front_delts", "side_delts", "rear_delts")
@@ -987,7 +987,7 @@ def _pair_anchors(exposures: list[dict[str, Any]]) -> list[str]:
         free = [e for e in exposures if e.get("kind") == "anchor" and not e.get("superset_id")]
         a = next((e for e in free if e.get("pattern") == a_pat), None)
         b = next((e for e in free if e.get("pattern") == b_pat), None)
-        if a is None or b is None:
+        if a is None or b is None or gym_stations.mark_clash(a, b):  # #6392: two fixed gym stations are never paired (unpair only)
             continue
         sid += 1
         exposures.remove(b)

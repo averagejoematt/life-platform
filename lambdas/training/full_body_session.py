@@ -25,6 +25,7 @@ import functools
 from typing import Any
 
 from training import (
+    gym_stations,
     in_block_variant,
     lift_note,
     live_load,
@@ -35,6 +36,7 @@ from training import (
     routine_generator as _rg,
     rpe_calibration,
     selection_engine,
+    session_shape,
     session_time,
     variant_rotation,
     warmup_sets,
@@ -245,6 +247,7 @@ def _fit_session_shape(
     survives is flagged, never cut from the anchors."""
     shape = program_structure.enforce_session_shape(blocks, load_catalog.get("movements") or {})
     rationale += [f"session shape: {a}" for a in shape["actions"]]
+    rationale += gym_stations.station_lines(rx["exposures"])  # #6392: every pair the gym station rule unpaired, said once
     t = rx.get("time_trim") or {}
     if t.get("dropped_accessories"):
         rationale.append(
@@ -327,10 +330,14 @@ def _prescription(
         accessory_variants=rotation["variants"],
         measured_minutes=session_time.role_median_minutes(block_workouts, day_entry["session_role"]),  # #5799
     )
+    # #6392: the charter's slot pairs as the rotation serves them — a pair needing two fixed gym stations unpairs BEFORE the live
+    # pass (its time fit then counts the real rests), and again after it (a live swap can move a member onto a second station)
+    session_shape.unpair_station_clashes(rx["exposures"], catalog=movements, record=rx.get("supersets"))
     # #5861 L3/L6: LIVE only — equipment and pain on every exposure, then the fatigue model; in shadow it returns rx itself
     # #5861 FIX5: the served day's week plan (`live_sequence`, carried on the entry) and the session set cap, read under live only
     set_cap = (week_cfg or {}).get("session_set_ceiling")
     rx = live_session.for_live_draft(rx, rotation, inputs, block_workouts, movements, week=day_entry.get("live_week"), set_cap=set_cap)
+    session_shape.unpair_station_clashes(rx["exposures"], catalog=movements, record=rx.get("supersets"))
     return in_block, rotation, rx
 
 
