@@ -541,7 +541,14 @@ def _history(K: _Known) -> dict:
             "What would make this one sustainable past the point where earlier ones stopped?"
         ),
     )
-    item["signature"] = f"{len(eps)}:{longer}"
+    # The signature is what `communicate` is judged on. It moves only when the number of stored episodes changes or
+    # this cycle passes a MILESTONE against them (it outlasts the median earlier episode, then the longest). The
+    # count of episodes still running drifts down most weeks; it is stated in the item and is NOT in the signature,
+    # or the history would be restated every week.
+    median_w, longest_w = statistics.median(weeks), max(weeks)
+    milestone = "past_longest" if week_now > longest_w else "past_median" if week_now > median_w else "within_median"
+    item["milestone"] = milestone
+    item["signature"] = f"{len(eps)}:{milestone}"
     return {"H.loss_episodes": item}
 
 

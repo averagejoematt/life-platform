@@ -571,8 +571,27 @@ def test_the_history_item_is_descriptive_asks_a_question_and_is_suppressed_once_
     )
     stale = tuple({**m, "last_said": (LAST - dt.timedelta(days=ep.HISTORY_RESTATE_DAYS)).isoformat()} for m in memory)
     assert build(rows, LAST, "week", said=stale)["history"]["H.loss_episodes"]["communicate"] is True
-    moved = tuple({**m, "level": "6:4"} for m in memory)  # the position changed: one fewer episode was still running
+    moved = tuple({**m, "level": "5:within_median"} for m in memory)  # an episode was added to the stored set
     assert build(rows, LAST, "week", said=moved)["history"]["H.loss_episodes"]["communicate"] is True
+    assert h["milestone"] == "within_median" and h["signature"] == "6:within_median"
+
+
+def test_the_history_is_stated_once_while_the_weekly_count_drifts_and_again_at_a_milestone():
+    rows = make_rows(days=90)
+    for r, weeks in zip(rows["weight_episodes"], (8.5, 9.5, 10.5, 11.5, 20, 30)):  # median 11 weeks, longest 30
+        r["duration_wk"] = weeks
+    memory: tuple = ()
+    seen = []
+    for week in (8, 9, 10, 11, 12, 13):
+        pkg = build(rows, START + dt.timedelta(days=7 * (week - 1)), "week", said=memory)
+        h = pkg["history"]["H.loss_episodes"]
+        assert h["this_cycle_week"] == week
+        seen.append((h["earlier_episodes_still_running_at_this_week"], h["milestone"], h["communicate"]))
+        memory = tuple(ep.merge_said(memory, ep.said_now(pkg)))
+    assert [s[0] for s in seen] == [6, 5, 4, 3, 2, 2]  # the count changes week after week ...
+    assert [s[2] for s in seen[:4]] == [True, False, False, False]  # ... and the history is stated once
+    assert seen[4] == (2, "past_median", True)  # outlasting the median earlier episode reopens it, once
+    assert seen[5] == (2, "past_median", False)
     assert build(rows, LAST)["history"] == {}  # a day package carries none
 
 
