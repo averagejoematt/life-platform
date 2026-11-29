@@ -161,7 +161,8 @@ BUILDER_CHANGE_LOG = [
         "what": "The pec deck is `unknown` at home_gym (owner-confirmable): it was served three weeks running and never performed, "
         "and his notes say he is still looking for one. Both movements that need it (Butterfly (Pec Deck), Chest Fly (Machine)) "
         "stop being served until he confirms it; fallback lists recompute under the one equivalence rule. No tier, gate, rating "
-        "or setting changes.",
+        "or setting changes. The three Pallof press rows drop `target_synced_from: shoulders`: the movement catalog now carries the "
+        "library's own target for them (#6384), so there is no Hevy label left to sync from; no target moves.",
         "rule": "one evidence state, from his own notes; status stays approved (approved_on unchanged)",
     },
 ]
