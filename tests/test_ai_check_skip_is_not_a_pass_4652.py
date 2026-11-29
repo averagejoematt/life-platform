@@ -201,7 +201,18 @@ def test_every_gate_skip_in_a_workflow_hands_its_reason_to_the_sweep():
         assert len(calls) >= 2, f"{rel}: expected a judge call and a reported-skip call, found {calls}"
         silent = [c for c in calls if "--ai-qa-skipped " not in c and "--ai-qa --ai-qa-max-tier 1" not in c]
         assert not silent, f"{rel}: a sweep call neither runs the AI judge nor reports its skip: {silent}"
-        assert _CADENCE_REASON in _read(rel), f"{rel}: the cadence skip no longer carries its reason (#6340)"
+        # Read the reason off the PARSED step (run + env), not the file text: on 2026-11-29 the text held the
+        # whole reason while YAML had cut the script at ` #6340` and the runner executed half a quote.
+        import yaml
+
+        doc = yaml.safe_load(_read(rel))
+        steps = [st for job in doc["jobs"].values() for st in job.get("steps", []) if "--ai-qa-skipped" in (st.get("run") or "")]
+        assert steps, f"{rel}: no parsed step reports the cadence skip"
+        for st in steps:
+            seen = (st.get("run") or "") + " " + " ".join(str(v) for v in (st.get("env") or {}).values())
+            assert (
+                "AI vision is weekly + on demand since" in seen and "dispatch with ai_qa=true to run it" in seen
+            ), f"{rel}: the cadence skip the runner executes no longer carries its whole reason (#6340)"
 
     vq = _read(".github/workflows/visual-qa.yml")
     # Each SKIP arm clears the flag AND records why, in the same arm.
@@ -354,3 +365,38 @@ def test_the_subscriber_lambda_the_guard_found_now_runs_the_judges():
     """The member the Function-URL guard caught on its first run: /subscribe/confirm/ renders its answer."""
     hits = rs.classify(["lambdas/web/email_subscriber_lambda.py"])
     assert hits == [("lambdas/web/email_subscriber_lambda.py", "request-time API")]
+
+
+def test_every_sweep_script_survives_yaml_and_parses_as_shell_6340():
+    """The script the RUNNER executes is the YAML-parsed scalar, not the text in the file.
+
+    2026-11-29: an unquoted one-line `run:` carried ` #6340` inside its skip reason; YAML ended the
+    scalar there, the shell died on an unterminated quote (exit 2), the v9 visual-QA job failed and
+    the root was rolled back. Every text-level pin in this file was green. So: parse each deploy
+    workflow as YAML, and require every step that runs the sweep to be valid shell that still
+    carries either the judge or a complete skip reason.
+    """
+    import re
+    import subprocess
+
+    import yaml
+
+    seen = 0
+    for name in ("ci-cd.yml", "site-deploy.yml", "web-preview-deploy.yml", "visual-qa.yml"):
+        doc = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", name)).read())
+        for job_name, job in doc["jobs"].items():
+            for step in job.get("steps", []):
+                script = step.get("run") or ""
+                if "qa/visual_qa.py" not in script:
+                    continue
+                seen += 1
+                shell = re.sub(r"\$\{\{.*?\}\}", "X", script)
+                proc = subprocess.run(["bash", "-n"], input=shell, text=True, capture_output=True)
+                assert proc.returncode == 0, f"{name}:{job_name}: the parsed run script is not valid shell: {proc.stderr.strip()}"
+                for line in script.splitlines():
+                    if "--ai-qa-skipped" in line:
+                        reason = line.split("--ai-qa-skipped", 1)[1].strip()
+                        assert (
+                            reason.count('"') % 2 == 0 and len(reason) > 8
+                        ), f"{name}:{job_name}: the skip reason was truncated by YAML: {reason!r}"
+    assert seen >= 4, f"expected a sweep step in each workflow, found {seen}"
