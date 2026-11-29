@@ -32,8 +32,9 @@ from __future__ import annotations
 
 import html as _html
 import re
-from datetime import date
 from typing import Any, Iterable, Optional
+
+from common.pacific_time import parse_day_key
 
 from emails import sunday_what_changed as swc
 
@@ -74,9 +75,8 @@ def words(text: Any) -> int:
 
 
 def _day(iso: Any) -> str:
-    try:
-        d = date.fromisoformat(str(iso)[:10])
-    except ValueError:
+    d = parse_day_key(str(iso or "")[:10])  # THE calendar-day parse (#3741)
+    if d is None:
         return str(iso or "?")
     return f"{d.strftime('%b')} {d.day}"
 
