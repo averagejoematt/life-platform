@@ -205,6 +205,15 @@ RULINGS: tuple[Ruling, ...] = (
         "Landed 2026-09-20 (PR #3957) without a ruling — the serial pass of every PR red on it until this line.",
     ),
     Ruling(
+        "config/form_video_channel_allowlist.json",
+        HAND_OWNED,
+        "#5573 (owner ruling R3, 2026-11-29): the channel allowlist the form follow-up email takes its video links from — "
+        "YouTube channel pages only, seeded as a PROPOSED list for the owner to strike from. Hand-authored; read by "
+        "lambdas/training/form_followup.py (the S3 twin in the alert-digest Lambda, the repo file locally). No writer "
+        "anywhere; a change is a reviewed PR. Public content, so the twin upload is harmless and REQUIRED (the Lambda "
+        "has no other copy).",
+    ),
+    Ruling(
         "config/evidence_source_allowlist.json",
         HAND_OWNED,
         "#5778: the allow-listed source set for the exercise library's per-block evidence review (channels, study designs "

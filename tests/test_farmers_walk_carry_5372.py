@@ -135,7 +135,8 @@ def test_a_timed_cardio_block_is_not_a_carry():
 def test_the_stored_total_volume_excludes_the_carry():
     row = _stored()
     raiser = [e for e in row["exercises"] if e["name"].startswith("Lateral")][0]
-    assert row["total_volume_kg"] == round(sum(s["weight_kg"] * s["reps"] for s in raiser["sets"]), 2)  # the raise only, 10 kg x (12+11+10)
+    # the raise only — a per-hand dumbbell load, so both hands count (#6383): 10 kg x (12+11+10) x 2
+    assert row["total_volume_kg"] == round(sum(s["weight_kg"] * s["reps"] * 2 for s in raiser["sets"]), 2)
 
 
 def test_get_workout_detail_reports_the_carry_line_and_keeps_the_sets_with_their_distance():

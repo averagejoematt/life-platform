@@ -257,7 +257,8 @@ def _trend_topics(K: _Known, T: Mapping[str, Any], S: Mapping[str, Any]) -> list
         i14 = S["S.intake_14d"]
         if i14["n"] >= 5 and i14["protein_mean_g"] and K.protein_floor and i14["protein_mean_g"] < K.protein_floor:
             sig.append("protein under the charter floor on complete days")
-        if i14["n"] >= 5 and i14["kcal_mean"] and K.kcal_target and i14["kcal_mean"] < 0.85 * K.kcal_target:
+        k_t = i14["kcal_mean_in_target_period"]
+        if i14["n_in_target_period"] >= 5 and k_t and K.kcal_target and k_t < 0.85 * K.kcal_target:
             sig.append("logged calories more than 15% under target on complete days")
         if (T["T.lean_share"].get("lean_share_pct") or 0) >= 30:
             sig.append("bioimpedance assigns 30% or more of the loss to fat-free mass")

@@ -138,8 +138,10 @@ def make_rows(days: int = DAYS, seed: int = 7) -> dict:
     return rows
 
 
-def inputs_for(rows: dict, markers: tuple = (), said: tuple = ()) -> ep.EvidenceInputs:
-    return ep.EvidenceInputs(rows=rows, experiment_start=START.isoformat(), goal_weight_lbs=200, hr_markers=markers, said_before=said)
+def inputs_for(rows: dict, markers: tuple = (), said: tuple = (), **extra) -> ep.EvidenceInputs:
+    return ep.EvidenceInputs(
+        rows=rows, experiment_start=START.isoformat(), goal_weight_lbs=200, hr_markers=markers, said_before=said, **extra
+    )
 
 
 def build(rows: dict, data_day: dt.date, scope: str = "day", **kw) -> dict:
@@ -424,6 +426,18 @@ def test_a_live_build_lists_only_the_stores_that_keep_no_arrival_time(rows):
     assert build(live, LAST)["as_of_limitations"] == [] and build(live, LAST)["as_of_discipline"]["dropped"] == {}
 
 
+# ── steps come through the one resolver ───────────────────────────────────────────────────────────
+def test_the_step_count_is_the_resolvers_and_names_the_source_that_answered(rows):
+    apple = row_for(rows, "apple_health", LAST)["steps"]
+    before = build(rows, LAST)["domains"]["D.steps"]
+    assert before["v"] == round(apple) and before["sources"] == ["apple_health"] and before["privacy"] == "public"
+    row_for(rows, "whoop", LAST)["step_count"] = 12345  # the registry's truth source has a count for the day
+    after = build(rows, LAST)["domains"]["D.steps"]
+    assert after["v"] == 12345 and after["sources"] == ["apple_health", "whoop"]
+    assert set(er.WINDOWED) >= {"whoop", "apple_health", "garmin"} and not set(er.WINDOWED) & set(er.WHOLE)
+    assert set(er.WINDOWED) | set(er.WHOLE) == set(ep.SOURCES)
+
+
 # ── minimum n ────────────────────────────────────────────────────────────────────────────────────
 def test_no_relationship_is_emitted_below_the_minimum_n():
     short = make_rows(days=20)
@@ -646,14 +660,39 @@ def test_the_calorie_target_is_a_figure_with_its_source_period_and_what_it_is_co
     g = build(goal_rows(), LAST, "week")["goals"]
     t = g["G.calorie_target"]
     assert t["kcal_target"] == 2000 and t["provenance"] == "the weekly titration record WEEK#2031-03-03"
-    assert t["applies_from"] == START.isoformat() and t["applies_through"] == LAST.isoformat()
+    # decided the day before the week it is for: the week key is its effective date, and the decision date is kept
+    assert (t["decided_on"], t["effective_from"]) == (START.isoformat(), "2031-03-03")
+    assert t["applies_from"] == "2031-03-03" and t["applies_through"] == LAST.isoformat()
     assert t["complete_food_days_compared"] == 7 and t["comparison_reliable"] is True and "limitation" not in t
-    assert t["food_days"] == {"complete": 7, "partial": 0, "missing": 0}
+    assert t["food_days"] == {"complete": 7, "partial": 0, "missing": 0} and "next_target" not in t
     assert build(goal_rows(), LAST)["goals"] == {}  # week scope only
     stepped = goal_rows()
     stepped["nutrition_titration"].append({"sk": "WEEK#2031-05-05", "kcal": 1900, "decided_on": "2031-05-02", "inputs": {}})
     s = build(stepped, LAST, "week")["goals"]["G.calorie_target"]
-    assert (s["kcal_target"], s["applies_from"], s["provenance"]) == (1900, "2031-05-02", "the weekly titration record WEEK#2031-05-05")
+    assert (s["kcal_target"], s["decided_on"], s["effective_from"], s["provenance"]) == (
+        1900,
+        "2031-05-02",
+        "2031-05-05",
+        "the weekly titration record WEEK#2031-05-05",
+    )
+    ahead = goal_rows()  # decided by the data day for the NEXT week: not yet the target in force
+    ahead["nutrition_titration"].append({"sk": "WEEK#2031-05-12", "kcal": 1900, "decided_on": LAST.isoformat(), "inputs": {}})
+    a = build(ahead, LAST, "week")["goals"]["G.calorie_target"]
+    assert a["kcal_target"] == 2000 and a["next_target"] == {"kcal": 1900, "decided_on": LAST.isoformat(), "effective_from": "2031-05-12"}
+
+
+def test_intake_is_judged_against_a_target_only_over_the_days_it_was_in_effect():
+    rows = goal_rows(kcal=2300.0)
+    for r in rows["macrofactor"]:  # the first three days of the week ran well under; the new target took effect after them
+        if LAST - dt.timedelta(days=6) <= dt.date.fromisoformat(r["sk"][5:]) <= LAST - dt.timedelta(days=4):
+            r["total_calories_kcal"] = 1500.0
+    eff = (LAST - dt.timedelta(days=3)).isoformat()
+    rows["nutrition_titration"].append({"sk": "TARGET#synthetic", "kcal": 2300, "decided_on": eff, "inputs": {}})
+    g = build(rows, LAST, "week")["goals"]
+    t, iv = g["G.calorie_target"], g["G.intake_vs_target"]
+    assert (t["decided_on"], t["effective_from"], t["effective_period_in_week"]) == (eff, eff, f"{eff}..{LAST.isoformat()}")
+    assert t["complete_food_days_compared"] == 4 and t["comparison_reliable"] is True
+    assert (iv["relation"], iv["mean_intake_kcal"], iv["n"], iv["window"]) == ("at", 2300, 4, f"{eff}..{LAST.isoformat()}")
 
 
 def test_each_goal_relationship_is_computed_once_and_stated():
@@ -670,14 +709,19 @@ def test_each_goal_relationship_is_computed_once_and_stated():
     assert (share["protein_floor_g"], share["kcal_per_g_protein"], share["protein_floor_kcal"]) == (150, 4.0, 600)
     assert share["share_of_target_pct"] == 30 and share["share_of_mean_intake_pct"] == 26 and share["mean_intake_kcal"] == 2300
     joint = g["G.floor_and_target"]
-    assert (
-        joint["protein_share_needed_pct"] == 30
-        and joint["assumed_max_protein_share_pct"] == 35.0
-        and joint["jointly_satisfiable_under_assumption"] is True
-    )
+    assert (joint["protein_floor_kcal"], joint["floor_share_of_target_pct"], joint["floor_share_of_mean_intake_pct"]) == (600, 30, 26)
+    assert joint["fits_within_target"] is True and joint["advisory_reference_pct"] == core.PROTEIN_SHARE_ADVISORY_REFERENCE_PCT == 35.0
+    assert joint["at_target_vs_advisory_reference"] == "at or below the advisory reference of 35%"
+    # above the advisory reference is a comparison, never infeasibility and never a health statement
     hard = build(goal_rows(floor=200.0), LAST, "week")["goals"]["G.floor_and_target"]
-    assert hard["protein_share_needed_pct"] == 40 and hard["jointly_satisfiable_under_assumption"] is False
-    assert hard["kcal_target_that_would_meet_the_floor_at_that_share"] == 2286
+    assert hard["floor_share_of_target_pct"] == 40 and hard["fits_within_target"] is True
+    assert hard["at_target_vs_advisory_reference"] == "above the advisory reference of 35%"
+    words = json.dumps(hard).lower()
+    assert not [w for w in ("cannot", "satisf", "would_meet", "risk", "unsafe", "kidney", "medical") if w in words]
+    over = build(goal_rows(floor=600.0), LAST, "week")["goals"]["G.floor_and_target"]
+    assert over["floor_share_of_target_pct"] == 120 and over["fits_within_target"] is False  # the floor alone exceeds the target
+    moved = ep.build_package(inputs_for(goal_rows(floor=200.0), protein_share_advisory_pct=45.0), "week", as_of_for(LAST))
+    assert moved["goals"]["G.floor_and_target"]["at_target_vs_advisory_reference"] == "at or below the advisory reference of 45%"
     for item in g.values():
         assert item["state"] == "no_meaningful_change" and item["privacy"] == "owner_only" and item["window"] and item["confidence"]
 
@@ -698,7 +742,7 @@ def test_a_goal_fact_without_its_inputs_is_insufficient_with_the_reason():
     g = build(thin, LAST, "week")["goals"]
     assert (
         g["G.intake_vs_target"]["state"] == "insufficient_evidence"
-        and "3 complete food day(s) of 7; minimum 4" in g["G.intake_vs_target"]["why"]
+        and "3 complete food day(s) of 7 in the target's effective period" in g["G.intake_vs_target"]["why"]
     )
     assert "mean_intake_kcal" not in g["G.intake_vs_target"]
     assert g["G.calorie_target"]["comparison_reliable"] is False and "not evidence of what was eaten" in g["G.calorie_target"]["limitation"]

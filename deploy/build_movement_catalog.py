@@ -92,6 +92,7 @@ from training.muscle_volume import HEVY_MUSCLE_GROUP  # noqa: E402
 from training.template_muscle_overrides import is_retired_template  # noqa: E402
 
 CATALOG_PATH = os.path.join(REPO_ROOT, "config", "movement_catalog.json")
+LIBRARY_PATH = os.path.join(REPO_ROOT, "config", "exercise_library.json")
 ALIASES_PATH = os.path.join(REPO_ROOT, "config", "hevy_template_aliases.json")
 TABLE_NAME = "life-platform"
 HEVY_PK = "USER#matthew#SOURCE#hevy"
@@ -164,6 +165,67 @@ CATALOG_COMMENT = (
     "training/movement_catalog.generator_eligible (reviewed OR a default_rep_range, under the skill ceiling — no frequency "
     "gate). `coach_added` entries are never-trained exercises added on purpose (see training/movement_catalog.py)."
 )
+
+
+#: #6384 — the movements whose `primary_muscle` is the EXERCISE LIBRARY's reviewed target (`config/exercise_library.json`
+#: `movements[key].target.primary`, through `LIBRARY_TARGET_TO_PLANNER`), not Hevy's own muscle label. Hevy's label is wrong
+#: for each (the reason beside it); the library already carries the reviewed answer, so the override names WHICH entries
+#: read it and never restates a muscle — the library stays the one source, and a rebuild keeps the correction.
+LIBRARY_TARGET_MUSCLE: dict[str, str] = {
+    "cable_pallof_press": "Hevy files it under shoulders; a Pallof press is anti-rotation trunk work (library audit #5861)",
+    "pallof_press": "the same movement as cable_pallof_press (library duplicate_of), the same Hevy mislabel",
+    "linear_leg_press": "a custom template Hevy files under `other`; a leg press trains the quadriceps",
+    "farmers_walk": "Hevy files it under full_body; the library rules a carry is graded against no single muscle",
+}
+#: NOT overridden, on purpose: `kettlebell_deadlift` (#6384 names it; the library says glutes). Its `other` is the #5774 kettlebell
+#: slot's design — the slot never moves a weekly muscle count and is never the hinge anchor (its curated note) — and crediting
+#: glutes files it under the hinge family, which refuses the served week's rotation (`test_library_guarantees_5780` g4). Changing
+#: that is a programming ruling, not a label fix.
+
+#: The library's target vocabulary -> the catalog's planner key (`config/training_landmarks.json` muscles, plus `other`).
+#: A library target the planner has no row for maps to the planner muscle that carries it, or `other` when none does.
+LIBRARY_TARGET_TO_PLANNER: dict[str, str] = {
+    **{m: m for m in ("chest", "back", "shoulders", "biceps", "triceps", "quadriceps", "hamstrings", "glutes", "calves", "abs")},
+    "forearms": "forearms",
+    "front_delts": "shoulders",
+    "side_delts": "shoulders",
+    "rear_delts": "shoulders",
+    "traps": "back",  # HEVY_MUSCLE_GROUP's own traps row credits Back
+    "hip_abductors": "glutes",  # the `abductors` row
+    "full_body": "other",
+    "cardio": "cardio",
+}
+
+
+def load_library_targets(path: str = LIBRARY_PATH) -> dict[str, str]:
+    """{library movement key: target.primary} from the committed exercise library."""
+    with open(path, encoding="utf-8") as f:
+        movements = json.load(f).get("movements") or {}
+    return {k: str((v.get("target") or {}).get("primary") or "") for k, v in movements.items()}
+
+
+def _volume_label(planner: str) -> str | None:
+    """The `muscle_volume.MUSCLES` label HEVY_MUSCLE_GROUP pairs with a planner key (its first row), None when none does."""
+    return next((label for label, key in HEVY_MUSCLE_GROUP.values() if key == planner and label), None)
+
+
+def apply_library_muscles(movements: dict[str, dict[str, Any]], targets: dict[str, str]) -> None:
+    """#6384, in place: each `LIBRARY_TARGET_MUSCLE` entry takes its primary muscle (and the matching `volume_muscle`) from
+    the library's target, and records the source. Raises when a named entry has no library target or an unmapped one —
+    an override that silently did nothing would be the defect again."""
+    for key in LIBRARY_TARGET_MUSCLE:
+        if key not in movements:
+            continue
+        target = targets.get(key)
+        if target not in LIBRARY_TARGET_TO_PLANNER:
+            raise SystemExit(f"#6384: {key} has no mappable exercise-library target ({target!r})")
+        planner = LIBRARY_TARGET_TO_PLANNER[target]
+        movements[key] |= {
+            "primary_muscle": planner,
+            "volume_muscle": _volume_label(planner),
+            "primary_muscle_source": f"exercise_library.target:{target} (#6384)",
+        }
+        movements[key]["anchor_family"] = anchor_family(movements[key])
 
 
 # ── inputs ──────────────────────────────────────────────────────────────────────
@@ -370,8 +432,11 @@ def with_coach_additions(current: dict[str, Any], additions: dict[str, dict[str,
     return {**current, "movements": movements}
 
 
-def build_catalog(current: dict[str, Any], history: dict[str, Any], metadata: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Pure + deterministic. The current catalog + history summary + template metadata -> the new catalog."""
+def build_catalog(
+    current: dict[str, Any], history: dict[str, Any], metadata: dict[str, dict[str, Any]], library_targets: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Pure + deterministic. The current catalog + history summary + template metadata -> the new catalog. `library_targets`
+    (#6384, `load_library_targets()` when None) supplies the reviewed muscle for every `LIBRARY_TARGET_MUSCLE` entry."""
     title_to_tid: dict[str, str] = {}
     for tid, m in sorted(metadata.items()):
         t = str(m.get("title") or "").strip().lower()
@@ -431,6 +496,7 @@ def build_catalog(current: dict[str, Any], history: dict[str, Any], metadata: di
 
     ordered = dict(sorted(generated.items(), key=lambda kv: (-kv[1]["sessions"], kv[0])))
     movements = kept | ordered
+    apply_library_muscles(movements, load_library_targets() if library_targets is None else library_targets)  # #6384
     for entry in movements.values():  # #5373: the owner's logging conventions — absent fields only, so a written value wins
         for field, value in derive_conventions(entry).items():
             entry.setdefault(field, value)
@@ -466,7 +532,8 @@ def build_catalog(current: dict[str, Any], history: dict[str, Any], metadata: di
             "raised above their equipment tier by title (#5054, BODYWEIGHT_SKILL_TIER_*).",
             "joint_friendly_score_unreviewed": UNREVIEWED_JOINT_FRIENDLY_SCORE,
             "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); "
-            "volume_muscle is column 0 (muscle_volume.MUSCLES).",
+            "volume_muscle is column 0 (muscle_volume.MUSCLES). Exception (#6384): each LIBRARY_TARGET_MUSCLE entry takes "
+            "the exercise library's reviewed target instead (primary_muscle_source names it).",
             "generator_eligibility": "training/movement_catalog.generator_eligible: skill_tier <= ceiling AND (reviewed OR a "
             "default_rep_range) AND not plyometric, bar the charter's lower-leg prep carve-out while the prep is on (#5090). "
             "No frequency gate (owner ruling C, #4108).",
