@@ -230,7 +230,7 @@ def _decision_fields(view: dn.View, package: Mapping[str, Any]) -> dict:
         "score": int(mat["score"]),
         "score_topics": sorted(mat["points"]),
         "model_eligible": bool(mat["trigger"]["model_eligible"]),
-        "shadow_eligible": bool(mat["trigger"].get("shadow_eligible")),
+        "shadow_eligible": dn.shadow_eligible(package),
         "repeats_suppressed": int(view.repeats_suppressed),
     }
 

@@ -59,7 +59,7 @@ def test_all_seven_categories_survive_the_rendering_of_a_package_that_holds_all_
         assert (
             f"kind={e['kind']}" in line and f"date={e['date']}" in line and f"interpretive={'yes' if e['interpretive'] else 'no'}" in line
         )
-        assert all(d in line for d in e["excludes"])
+        assert all(d in line for d in e["excludes"]) and f"recorded={'yes' if e['recorded'] else 'no'}" in line
     assert "context:" in text and "material_contextual_event" in text
     # 2. relevant historical context
     assert "- H.loss_episodes" in text and f"n={history['n']}" in text and "not_a_prediction" in text
@@ -104,12 +104,7 @@ def test_the_day_rendering_keeps_analogues_food_state_and_every_unassessed_domai
         assert f"- NOT ASSESSED {n['domain']} ({n['state']}): {n['reason']}" in text
     for key, val in package["materiality"]["trigger"].items():
         assert f"{key}={'yes' if val else 'no'}" in text
-    assert "shadow_eligible=yes" in text and "new_interpretive_event=yes" in text
-    plain = ev.onset_fixture(ev.make_rows())
-    trig = ev.build(plain[0], ev.ONSET, markers=plain[1])["materiality"]["trigger"]
-    assert (
-        trig["shadow_eligible"] is True and trig["model_eligible"] is False
-    ), "an interpretive event is trial-eligible below the model score"
+    assert "model_eligible=" in text and "send_note=yes" in text
 
 
 def test_both_versions_lead_every_rendering_and_the_rendering_is_smaller_and_deterministic():
@@ -124,19 +119,14 @@ def test_both_versions_lead_every_rendering_and_the_rendering_is_smaller_and_det
         er.render(package, "day")
 
 
-def test_only_events_that_can_change_how_the_data_is_read_are_interpretive():
+def test_the_shadow_trial_takes_an_interpretive_event_below_the_model_score_and_never_a_routine_one():
+    from intelligence import daily_note as dn
+
     rows, marker = ev.onset_fixture(ev.make_rows())
-    rows["travel"].append(
-        {"sk": "TRIP#synthetic", "start_date": ev.ONSET.isoformat(), "end_date": ev.ONSET.isoformat(), "created_at": ev._iso(ev.ONSET, 1)}
-    )
-    ctx = ev.build(rows, ev.ONSET, markers=marker)["context"]
-    kinds = {v["kind"]: v["interpretive"] for k, v in ctx.items() if k.startswith("C.event.")}
-    assert kinds == {"sick_day": True, "clinical_event": True, "medication_change": True, "hr_regime_change": True, "travel": False}
-    assert ep.is_interpretive_event("experiment_cycle_start", "none") is False
-    # a trip alone opens a note (it is recorded context) and is not eligible for the shadow evaluation by itself
-    quiet = ev.make_rows()
-    quiet["travel"].append(
-        {"sk": "TRIP#synthetic", "start_date": ev.LAST.isoformat(), "end_date": ev.LAST.isoformat(), "created_at": ev._iso(ev.LAST, 1)}
-    )
-    trig = ev.build(quiet, ev.LAST)["materiality"]["trigger"]
-    assert trig["send_note"] is True and trig["new_interpretive_event"] is False and trig["shadow_eligible"] is False
+    onset = ev.build(rows, ev.ONSET, markers=marker)
+    assert onset["materiality"]["trigger"]["model_eligible"] is False and dn.shadow_eligible(onset) is True
+    assert dn.shadow_eligible(ev.build(ev.make_rows(), ev.LAST)) is False
+    # the class of every kind comes from the evidence module's one table; a routine kind raises no topic at all
+    assert ep.EVENT_KINDS["appointment"]["interpretive"] is False and ep.EVENT_KINDS["medication_start"]["interpretive"] is True
+    assert {c["kind"] for k, c in onset["context"].items() if k.startswith("C.event.")} <= set(ep.EVENT_KINDS)
+    assert set(dn._EVENT_WORDS) == set(ep.EVENT_KINDS), "every classed kind has plain words, and no kind is worded that is not classed"

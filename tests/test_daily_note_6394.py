@@ -90,7 +90,7 @@ def test_the_onset_day_sends_a_note_that_acknowledges_the_event_and_never_reassu
     view, text, html = _note(package)
     assert view.decision == dn.Decision(True, "contextual_event", ("contextual_event",)) and view.lead_kind == "event"
     day_words = ev.ONSET.strftime("%A, %B ") + str(ev.ONSET.day)
-    assert f"Recorded for {day_words}: a heart-rate regime change, a clinical event and a medication record with a start date." in text
+    assert f"Recorded for {day_words}: a heart-rate regime change, a clinical event and a medication start." in text
     assert "recovery, HRV and resting heart rate are not compared with your baseline for now, and nothing is concluded from them." in text
     assert dn.ACK_CLOSE in text
     assert "Not assessed today: recovery, HRV and resting heart rate (not compared, as above)." in text
@@ -120,6 +120,19 @@ def test_the_days_after_the_onset_are_silent_under_their_own_reason_class_never_
     when = ev.ONSET.strftime("%B ") + str(ev.ONSET.day)
     assert f"(not compared this week because of a heart-rate regime change recorded {when})" in text
     assert dn.ADMIN_ASSESSED not in text and not dn.REASSURANCE_RE.search(text) and dn.check(view, text, html, after) == []
+
+
+def test_after_the_window_a_forming_baseline_is_said_as_forming_with_its_count_and_never_compared():
+    rows, marker = ev.onset_fixture(ev.make_rows(days=80))
+    rows["sick_days"].clear()
+    soon = ev.build(rows, ev.ONSET + dt.timedelta(days=20), markers=marker)
+    state = soon["domains"]["D.recovery"]["baseline_state"]
+    assert soon["verdict"]["state"] == "insufficient_evidence" and state["n"] < state["needed"]
+    assert dn.build(package=soon, site_url=SITE).decision == dn.Decision(False, "insufficient_evidence")
+    send_day = soon["period"]["send_day"]
+    view, text, html = _note(soon, items=[dn.chapter_item([{"week": 7, "day": send_day}], send_day)])
+    want = f"recovery, HRV and resting heart rate (a new baseline is forming: {state['n']} of {state['needed']} mornings, so no comparison yet)"
+    assert want in text and dn.ADMIN_ASSESSED not in text and dn.check(view, text, html, soon) == []
 
 
 def test_a_quiet_day_is_suppressed_as_no_meaningful_change():

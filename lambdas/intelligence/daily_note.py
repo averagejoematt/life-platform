@@ -103,14 +103,23 @@ _DOMAIN_WORDS = {
     "D.nutrition": "food",
 }
 _DOMAIN_ORDER = tuple(_DOMAIN_WORDS)
+# Plain words for each event kind in `evidence_core.EVENT_KINDS` (the ONE place a kind is classed interpretive or
+# routine). The kind and the date are all a note ever states: never a reason, a title, a name or a dose.
 _EVENT_WORDS = {
     "sick_day": "a sick day",
     "travel": "a trip",
     "clinical_event": "a clinical event",
-    "medication_change": "a medication record with a start date",
+    "medication_start": "a medication start",
+    "medication_stop": "a medication stop",
+    "medication_dose_change": "a medication dose change",
+    "hr_regime_change": "a heart-rate regime change",
+    "hr_regime_exit": "the end of a heart-rate regime",
+    "nutrition_strategy_change": "a change of the calorie target",
+    "training_strategy_change": "a change of training plan",
+    "appointment": "an appointment",
     "experiment_cycle_start": "the start of an experiment cycle",
 }
-_HR_EVENT_WORDS = "a heart-rate regime change"
+_HR_EVENT_WORDS = _EVENT_WORDS["hr_regime_change"]
 _CONDITION_WORDS = {
     "high_steps": "high-step days",
     "low_steps": "low-step days",
@@ -497,8 +506,14 @@ def not_assessed_line(package: Mapping[str, Any], acknowledged: bool = False) ->
             )
         else:
             parts.append(names + " (not compared this week because of recorded context)")
-    if insufficient:
-        parts.append(_join([_DOMAIN_WORDS[d] for d in _DOMAIN_ORDER if d in insufficient]) + " (not enough data to say)")
+    forming = [d for d in insufficient if (dom.get(d) or {}).get("baseline_state")]
+    if forming:  # a new baseline after a heart-rate regime: the package's own count, never a comparison
+        st = dom[forming[0]]["baseline_state"]
+        names = _join([_DOMAIN_WORDS[d] for d in _DOMAIN_ORDER if d in forming])
+        parts.append(f"{names} (a new baseline is forming: {st.get('n')} of {st.get('needed')} mornings, so no comparison yet)")
+    rest = [d for d in insufficient if d not in forming]
+    if rest:
+        parts.append(_join([_DOMAIN_WORDS[d] for d in _DOMAIN_ORDER if d in rest]) + " (not enough data to say)")
     return (NOT_ASSESSED_WORDS + "; ".join(parts) + ".") if parts else ""
 
 
@@ -510,6 +525,16 @@ class Decision:
     send: bool
     reason_class: str  # one of SEND_CLASSES or SUPPRESS_CLASSES
     reasons: tuple = ()  # every send class that held (empty when suppressed)
+
+
+def shadow_eligible(package: Mapping[str, Any]) -> bool:
+    """Is this day eligible for the offline shadow evaluation of a model-written daily (owner, 2026-11-29)? Yes at
+    the package's model threshold (score >= 3), and yes when the package holds a NEW material contextual event,
+    whatever the score: the package raises that topic only for an event `evidence_core.EVENT_KINDS` classes as
+    interpretive and recorded, so a routine event (an appointment) and a needs-you item never qualify on their own.
+    Eligibility is not a model call: the deterministic note acknowledges every such event either way."""
+    new_event = any(t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value for t in package["topics"])
+    return bool(package["materiality"]["trigger"]["model_eligible"] or new_event)
 
 
 def decide(

@@ -6,7 +6,8 @@ list of each item, the boilerplate rule strings, relationships that could not be
 each item on one line. It must NOT remove anything that does change one. Seven categories are preserved by
 contract and held by `tests/test_evidence_render_6394.py` on a fixture that contains all of them:
 
-  1. material contextual events        every context event: kind, date, through, what it excludes, interpretive
+  1. material contextual events        every context event: kind, date, through, what it excludes, and its class
+                                       (interpretive, recorded) from `evidence_core.EVENT_KINDS`
   2. relevant historical context       analogues ("what followed the last times"), the loss-episode history, stored
                                        hypotheses and correlations, supported and weak relationships
   3. data completeness                 food-day states, the complete-day counts, every `as_of_limitations` entry
