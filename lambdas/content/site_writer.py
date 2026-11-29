@@ -302,6 +302,7 @@ def write_public_stats(
     elena_hero_line_as_of: str = None,
     character: dict = None,
     brief_data_day: str = None,
+    ai_line_provenance: dict = None,
 ) -> bool:
     """
     Write public_stats.json to S3 from daily-brief-lambda data.
@@ -349,6 +350,9 @@ def write_public_stats(
                       Populated from character_sheet_compute output.
         brief_data_day: the day the brief's AI lines describe (#6224) — the food-arrival rule's
                       day; defaults to elena_hero_line_as_of (the daily brief's own data day).
+        ai_line_provenance: the ``common.narrative_provenance`` record of what the model-written lines
+                      (elena_hero_line, brief_excerpt, group_narratives.platform) were generated from.
+                      #6333: without an eligible record they are not published (fail closed).
 
     #6224: the brief's AI lines (elena_hero_line, brief_excerpt, group_narratives) pass
     ``screen_public_lines`` before they are written — a line with an unsupported medical claim, or
@@ -365,6 +369,7 @@ def write_public_stats(
             group_narratives,
             data_day=brief_data_day or elena_hero_line_as_of,
             last_arrival_day=last_food_arrival_day(table_client, user_id),
+            provenance=ai_line_provenance,
         )
         if not elena_hero_line:
             elena_hero_line_as_of = None  # the stamp dates the line; no line, no stamp
@@ -726,6 +731,7 @@ def write_pulse_json(
     table_client=None,
     user_id: str = "matthew",
     brief_data_day: str = None,
+    ai_line_provenance: dict = None,
 ) -> bool:
     """PULSE-A2/A3: Write pulse.json to S3 + DynamoDB for /api/pulse.
 
@@ -734,7 +740,12 @@ def write_pulse_json(
     ``brief_data_day`` a food-log claim cannot be checked against its export, so it is withheld (fail closed)."""
     try:
         _, brief_excerpt, _ = screen_public_lines(
-            None, brief_excerpt, None, data_day=brief_data_day, last_arrival_day=last_food_arrival_day(table_client, user_id)
+            None,
+            brief_excerpt,
+            None,
+            data_day=brief_data_day,
+            last_arrival_day=last_food_arrival_day(table_client, user_id),
+            provenance=ai_line_provenance,  # #6333: no eligible record, no model-written narrative
         )
         pulse = _compute_pulse(
             vitals=vitals,

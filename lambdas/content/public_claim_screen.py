@@ -19,6 +19,14 @@ points at the claim ("that's not a number on a scale…"). That matches both pre
 recommendation, and the narrative publication gate empties a whole value. The words are never rewritten and the
 stored row is never touched; the owner's own tools keep reading it.
 
+THE SOURCE RULE (#6333, owner ruling 2026-11-29, strict separation). Before any claim rule runs, a line must show
+what it was MADE FROM: ``provenance`` is a ``common.narrative_provenance`` record, and only one ``eligibility`` passes
+(known, and naming no private family) may be published. No record means withheld, fail closed. The daily brief's TL;DR
+is generated from a context that carries the journal's mood, energy, stress and themes, so its words are never
+public, whatever they say; the claim rules above judge words and cannot see sources. This is not an instruction to
+the model and not an output scrub: the decision is made on the inputs. The public files keep their deterministic,
+allowlisted lines (the group narratives' number lines, pulse's metric fallback), which are not model-written.
+
 No clock. The one read (``last_food_arrival_day``) goes through the caller's table handle; everything else is pure.
 """
 
@@ -28,7 +36,7 @@ import logging
 import re
 from typing import Any, Optional
 
-from common import food_log_state
+from common import food_log_state, narrative_provenance as NP
 
 from content import brief_rec_screen
 
@@ -93,12 +101,33 @@ def last_food_arrival_day(table_client: Any, user_id: str = "matthew") -> Option
     return str(day) if day else None
 
 
+#: The model-written key of ``group_narratives`` (the brief excerpt's first 160 characters); every other key is a
+#: deterministic number line built in code from public fields.
+AI_NARRATIVE_KEYS = ("platform",)
+
+
 def screen_public_lines(
-    elena_hero_line: Any, brief_excerpt: Any, group_narratives: Any, *, data_day: Any = None, last_arrival_day: Any = None
+    elena_hero_line: Any,
+    brief_excerpt: Any,
+    group_narratives: Any,
+    *,
+    data_day: Any = None,
+    last_arrival_day: Any = None,
+    provenance: Any = None,
 ):
     """(elena_hero_line, brief_excerpt, group_narratives) — the daily brief's AI lines as public_stats.json and pulse.json
     carry them — with every unit this module withholds set to None (a withheld ``group_narratives`` entry is dropped).
-    Each field is one unit. The log carries the field name and a rule count only — never the words or their classes."""
+    Each field is one unit. The log carries the field name and a rule count only — never the words or their classes.
+    #6333: the model-written units are withheld outright unless ``provenance`` passes ``narrative_provenance``
+    eligibility (the source rule in the module docstring); the deterministic narratives are untouched by it."""
+    if not NP.is_publishable(provenance):
+        if any(isinstance(t, str) and t.strip() for t in (elena_hero_line, brief_excerpt)) or (
+            isinstance(group_narratives, dict) and any(group_narratives.get(k) for k in AI_NARRATIVE_KEYS)
+        ):
+            logger.warning("[public_claim_screen] model-written public lines withheld: reason=%s", NP.eligibility(provenance)[1])
+        elena_hero_line, brief_excerpt = None, None
+        if isinstance(group_narratives, dict):
+            group_narratives = {k: v for k, v in group_narratives.items() if k not in AI_NARRATIVE_KEYS}
 
     def one(name: str, text: Any) -> Any:
         if not isinstance(text, str) or not text.strip():

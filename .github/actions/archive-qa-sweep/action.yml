@@ -1,0 +1,27 @@
+# Private archive of a QA sweep's screenshots + report (#6223, owner rulings 2026-11-23 and 2026-11-29).
+#
+# This repo is PUBLIC: a run artifact is a public copy of rendered pages that outlives a later removal from the
+# site. A QA job that ran under the diagnosis role (it holds the scoped put on the private prefix) copies its sweep
+# directory to s3://matthew-life-platform/generated/qa_archive/screenshots/<UTC date>/run-<run id>-<label>/
+# instead (anonymous S3 403, CDN 404, 90-day `qa-archive-expire-90d` lifecycle). deploy/archive_qa_sweep.sh does
+# the copy and exits 0 on every path: a diagnostics side-channel never changes a job's verdict (the #1331 class).
+# The calling job must have checked out the repo and configured the diagnosis role's credentials.
+
+name: Archive a QA sweep privately
+description: Copy a QA sweep directory to the private qa_archive prefix (never a public run artifact).
+inputs:
+  dir:
+    description: The sweep directory to archive.
+    default: qa-screenshots
+  label:
+    description: A short name for the calling workflow, appended to the run id in the archive path.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SWEEP_DIR: ${{ inputs.dir }}
+        SWEEP_LABEL: ${{ inputs.label }}
+        RUN_ID: ${{ github.run_id }}
+      run: bash deploy/archive_qa_sweep.sh "$SWEEP_DIR" "${RUN_ID}-${SWEEP_LABEL}"

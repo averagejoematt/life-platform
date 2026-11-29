@@ -193,7 +193,8 @@ approving (title, excerpt, date, slug/url). He reviews line by line. Any change 
 asks for produces a fresh *full* paste for re-approval — the text that lands in the PR
 must be byte-for-byte the text he approved. No post-approval tightening, no silent
 typo fixes; a typo fix is a new approval round. **If he does not approve (or goes
-quiet, or says "not this one"): save the draft privately to Notion instead (step 4's
+quiet, or says "not this one"): save the draft to his Notion journal instead — never public,
+though his coaches can read it like any journal page (his standing choice; #6333) (step 4's
 write path — pick a fitting template per step 1, note in the body that it's an
 unpublished essay draft) and STOP. No approval → no PR, nothing public, ever.**
 
