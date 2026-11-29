@@ -10,9 +10,24 @@ earlier round.
 
 SOURCE AVAILABILITY. A row filed with ``availability: source_reporting`` (the lifting-days count) has no reading
 that means "nothing happened": an empty window is what a rest week AND an import outage both look like. Such a row
-resolves only when ``source_reporting`` says the source's ingestion recorded a success AFTER the window closed (the
-ER-01 ``INGEST_HEALTH`` sentinel; the import re-reads recent sessions on every run, so a success after the window has
-seen it). Otherwise it waits, and at ``void_from`` it is void with reason ``source_unavailable`` — never a zero.
+resolves only when ``source_reporting`` shows the window is covered; otherwise it waits, and at ``void_from`` it is
+void with reason ``source_unavailable`` — never a zero.
+
+WHY A SUCCESS AFTER THE WINDOW COVERS IT (owner observation (b), 2026-11-29). Hevy is not re-read by a lookback: the
+hourly ``ingestion.hevy_backfill_lambda`` walks the vendor's change feed (``/v1/workouts/events?since=<cursor>``) and
+saves ``since = poll start`` ONLY after a complete, untruncated walk with no cursor-blocking error; a failed or
+truncated walk keeps the old cursor so the next run re-walks the same span. Every workout saved before a run's
+poll started is therefore in the store once a run that started later records success — the ER-01 ``INGEST_HEALTH``
+sentinel's ``last_success_ts``, stamped only on such a run (``_record_health``: any event error or a truncation is
+a FAILED run). Two things weaken that, and both leave the window UNPROVEN (the row waits, then is void):
+  * the day. A Hevy day row is the workout's PACIFIC start date (``training.hevy_common``), so the success must fall
+    on a Pacific day after the window's last day — a UTC date would accept a success in the window's last evening;
+  * a quarantined event (``INGESTION_QUARANTINE#hevy#WORKOUT#<id>`` under ``USER#system``, #4643): one event that
+    failed three runs running stops holding the cursor, so a later success no longer proves it was stored. The
+    record names no date, so ANY live quarantine leaves every open window unproven until it clears (the record is
+    deleted when the event is ingested cleanly).
+What it cannot cover, stated: a session he logs in the app after the resolution read (``resolves_from``, two days
+after the window) was not in the store when the row resolved; the resolution reads what was logged by then.
 
 OUTCOMES. ``resolved`` — the target value could be computed on or after ``resolves_from``: the forecaster's score and
 every frozen reference's score on the same value are written together. ``void`` — on or after ``void_from`` the value
@@ -52,14 +67,32 @@ def score(answer: Mapping, answer_type: str, value: float, threshold: Optional[f
     return {"pinball": round(SC.pinball_mean(answer, value), 6), "covered": SC.covered(answer, value)}
 
 
+#: Where the Hevy poller records an event that stopped holding its cursor (``hevy_backfill_lambda``, #4643).
+QUARANTINE_PK = "USER#system"
+
+
+def _quarantine_prefix(source: str) -> str:
+    return f"INGESTION_QUARANTINE#{source}#WORKOUT#"
+
+
 def source_reporting(table: Any, source: str, window_end: str) -> Optional[bool]:
-    """True when ``source``'s ingestion recorded a success after ``window_end`` (UTC day of ``last_success_ts`` later
-    than the window's last day); False when its sentinel shows none; None when the sentinel cannot be read."""
+    """True when ``source``'s ingestion recorded a success on a PACIFIC day after ``window_end`` and holds no live
+    quarantined event; False when it shows neither proof; None when either record cannot be read (the row waits)."""
     try:
+        from common.pacific_time import pacific_date_of
         from ingestion.ingest_health import SYSTEM_PK, ingest_health_sk
 
         item = table.get_item(Key={"pk": SYSTEM_PK, "sk": ingest_health_sk(source)}).get("Item") or {}
-        return str(item.get("last_success_ts") or "")[:10] > window_end
+        stamp = str(item.get("last_success_ts") or "")
+        if not stamp or str(pacific_date_of(stamp) or "") <= window_end:
+            return False
+        resp = table.query(
+            KeyConditionExpression="pk = :pk AND begins_with(sk, :p)",
+            ExpressionAttributeValues={":pk": QUARANTINE_PK, ":p": _quarantine_prefix(source)},
+        )
+        if any(q.get("quarantined") for q in resp.get("Items", [])):
+            return False
+        return None if "LastEvaluatedKey" in resp else True  # an unread page could hold one: unproven, the row waits
     except Exception as e:  # noqa: BLE001
         logger.info("[structured_resolver] ingest health unreadable for %s: %s", source, type(e).__name__)
         return None

@@ -85,6 +85,18 @@ def _percentile(sorted_vals: Sequence[float], q: float) -> float:
     return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
 
 
+def resample_rounds(rounds: list, block_rounds: int, rng: random.Random) -> list:
+    """One moving-block resample of ``rounds`` (ordered): blocks of ``block_rounds`` consecutive rounds drawn with
+    replacement until the resample holds EXACTLY ``len(rounds)`` rounds — the last block drawn is truncated when it
+    would overrun (owner observation (c), 2026-11-29), so an odd-sized sample under two-round blocks keeps its round
+    count instead of gaining one."""
+    blocks = [rounds[i : i + block_rounds] for i in range(len(rounds) - block_rounds + 1)]
+    out: list = []
+    while len(out) < len(rounds):
+        out += blocks[rng.randrange(len(blocks))][: len(rounds) - len(out)]
+    return out
+
+
 def block_bootstrap_skill(
     pairs: Iterable[tuple],
     *,
@@ -98,7 +110,7 @@ def block_bootstrap_skill(
     ``pairs``: ``(round_id, forecaster_loss, reference_loss)`` for every resolved question of ONE family. Rounds are
     ordered by id; blocks of ``block_rounds`` consecutive rounds are resampled with replacement (a moving block, so
     with ``block_rounds=2`` rounds 1-2, 2-3, 3-4 ... are the blocks) until the resample holds as many rounds as the
-    data. Returns ``{"skill", "lo", "hi", "rounds", "n", "block_rounds", "resamples"}``; None with no pairs, with fewer
+    data — exactly as many: the final block is truncated when necessary (``resample_rounds``). Returns ``{"skill", "lo", "hi", "rounds", "n", "block_rounds", "resamples"}``; None with no pairs, with fewer
     rounds than one block, or when the reference's mean loss is zero."""
     by_round: dict = {}
     for round_id, f_loss, r_loss in pairs:
@@ -110,17 +122,14 @@ def block_bootstrap_skill(
     point = skill([f for f, _r in flat], [r for _f, r in flat])
     if point is None:
         return None
-    blocks = [rounds[i : i + block_rounds] for i in range(len(rounds) - block_rounds + 1)]
-    need = -(-len(rounds) // block_rounds)  # blocks per resample, rounded up
     rng = random.Random(seed)
     stats = []
     for _ in range(resamples):
         f_sum = r_sum = 0.0
-        for _b in range(need):
-            for rid in blocks[rng.randrange(len(blocks))]:
-                for f_loss, r_loss in by_round[rid]:
-                    f_sum += f_loss
-                    r_sum += r_loss
+        for rid in resample_rounds(rounds, block_rounds, rng):
+            for f_loss, r_loss in by_round[rid]:
+                f_sum += f_loss
+                r_sum += r_loss
         if r_sum > ZERO_LOSS:
             stats.append(1.0 - f_sum / r_sum)
     if not stats:

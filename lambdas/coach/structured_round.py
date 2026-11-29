@@ -13,7 +13,10 @@ THE ORDER, per run (``run``):
      monthly allowance (``MONTHLY_ALLOWANCE_USD``, summed from the cost recorded on the month's own round rows),
      before any read or call. A refusal is recorded as a MISSED round;
   4. an existing round is never refiled: no model call is made, and any question row missing from a filed round is
-     restored from the round row's own frozen copy;
+     restored from the round row's own frozen copy. Just before the model call the run writes a create-only claim
+     (``claim_round``, ``CLAIM#ROUND#<day>``); a second run of the same day that finds it stops without a call. The
+     read in this step is the cheap pre-check; the claim closes the window between that read and the filing write,
+     so near-simultaneous runs (an async retry, a manual invoke beside the schedule) make at most one set of calls;
   5. the evidence — public-eligible series only (``public_eligible_evidence``), with a provenance record that must
      be publishable before the model is called;
   6. per question: the frozen terms and every reference that applies to it; a question for which ANY applicable
@@ -46,9 +49,11 @@ inside their hashed content. The designation is fixed at filing and cannot be as
 resolved like any other and enters no scored result and no count of scored rounds
 (``structured_scoring.scored_rows``).
 
-NUTRITION. A question or evidence series read from the food log needs the shared day-state rule
-(``health.nutrition_logging``, PR #6406): complete days only. ``nutrition_ready`` is False until that rule is
-importable, and until then no nutrition series is shown and no nutrition question is asked.
+NUTRITION. A question or evidence series read from the food log needs the shared day rule
+(``health.nutrition_logging.complete_logs``, PR #6406): complete days only, judged from each row alone; a row with no
+import stamp is completeness unknown and not complete (owner decision 2026-11-29). ``nutrition_ready`` is False
+until that rule is importable and classifies a stampless row that way; until then no nutrition series is shown and
+no nutrition question is asked.
 
 THE EVIDENCE SEAM (#6407). ``public_eligible_evidence`` is the ONE place the forecaster's inputs come from. Today it
 reads the public-brief's eligible metric series directly. When the owner-private evidence generator of #6407 lands
@@ -123,16 +128,23 @@ _UNITS = {
 NUTRITION_METRICS = frozenset({"total_calories_kcal", "total_protein_g"})
 
 
+#: A diary row with entries and a total but NO import stamp and no writer flag: completeness unknown. Owner decision
+#: 2026-11-29: it is not a complete day. Synthetic; used only to ask the shared rule how it classifies such a row.
+_STAMPLESS_PROBE = {"sk": "DATE#2000-01-03", "date": "2000-01-03", "entries_count": 5, "total_protein_g": 100.0, "food_log": [{}]}
+
+
 def nutrition_ready() -> bool:
-    """True when the shared nutrition day-state rule of PR #6406 is importable AND agrees with the registry's frozen
-    minimum. Until that PR merges this is False: its ``min_complete_days`` does not exist yet, and the shared series
-    read (``metric_trailing_series.window_readings``) still returns partly imported days as readings."""
+    """True when the shared nutrition day rule of PR #6406 is importable, agrees with the registry's frozen minimum,
+    AND does not count a stampless diary row as complete (owner decision 2026-11-29: completeness unknown is not
+    complete). Until that PR merges this is False: ``min_complete_days`` and ``complete_logs`` do not exist yet. A
+    shared rule that still counted the stampless row would also leave it False — fail closed, no nutrition question."""
     try:
         from health import nutrition_logging as NL
 
         need = {q["target"]["min_days"] for q in REG.QUESTIONS if q.get("completeness") == REG.NUTRITION_DAY_STATE}
         minimum = getattr(NL, "min_complete_days")  # absent before PR #6406: AttributeError, so not ready
-        return callable(getattr(NL, "day_state", None)) and need <= {minimum(REG.WINDOW_DAYS)}
+        complete_logs = getattr(NL, "complete_logs")
+        return need <= {minimum(REG.WINDOW_DAYS)} and list(complete_logs([dict(_STAMPLESS_PROBE)])) == []
     except Exception:  # noqa: BLE001 — absent or changed: not ready
         return False
 
@@ -483,6 +495,22 @@ def put_new(table: Any, item: dict) -> bool:
         return False
 
 
+def claim_round(table: Any, round_day: str, at_iso: str) -> bool:
+    """Create-only: True for the ONE run that may call the model for ``round_day``. False when another run holds the
+    claim — or when the write failed, which also stops this run (fail closed: no claim, no call)."""
+    return put_new(
+        table,
+        {
+            "pk": POL.PARTITION_PK,
+            "sk": POL.claim_sk(round_day),
+            "record": "claim",
+            "round_id": round_day,
+            "claimed_at": at_iso,
+            "method_version": POL.METHOD_VERSION,
+        },
+    )
+
+
 def restore_missing_rows(table: Any, round_row: Mapping) -> int:
     """Re-create (create-only) any question row a filed round's own frozen copy holds and the partition lacks."""
     return sum(1 for r in round_row.get("questions") or [] if put_new(table, dict(r)))
@@ -520,26 +548,19 @@ def allowance_spent(table: Any, today: str) -> bool:
 
 def complete_food_days(table: Any, metric: str, start: str, end: str) -> Optional[list]:
     """``[(day, value)]`` for a food-log metric over COMPLETE food days only — the read behind every use of a
-    nutrition question: its threshold, its references and its resolution. A day counts when the shared rule
-    (``health.nutrition_logging.day_state``, with the newest export's arrival day from ``common.food_log_state``) says
-    ``complete`` (confirmed or unconfirmed); a partial day, confirmed OR inferred, and a missing day are no reading.
-    None on a read error or before that rule exists (PR #6406)."""
+    nutrition question: its threshold, its references and its resolution. A thin call: the shared rule
+    (``health.nutrition_logging.complete_logs``, PR #6406) decides from each row alone; a partial day, a missing day
+    and a row whose completeness is unknown (no import stamp) are no reading. None on a read error or before the rule
+    is in place (``nutrition_ready``)."""
     try:
-        from common import food_log_state as FLS
         from health import nutrition_logging as NL
 
         from coach import metric_trailing_series as MTS
 
-        day_state, complete = getattr(NL, "day_state"), getattr(NL, "DAY_COMPLETE")
-        prefix = f"USER#{POL.USER_ID}#SOURCE#"
-        last_arrival = (FLS.read_freshness(table, prefix) or {}).get("last_arrival_day")
-        out = []
-        for rec in MTS.source_items(table, POL.USER_ID, "macrofactor", start, end):
-            day = str(rec.get("sk", "")).replace("DATE#", "")[:10]
-            if day_state(rec, day, last_arrival) != complete or rec.get(metric) is None:
-                continue
-            out.append((day, float(rec[metric])))
-        return sorted(out)
+        if not nutrition_ready():
+            return None
+        rows = NL.complete_logs(MTS.source_items(table, POL.USER_ID, "macrofactor", start, end))
+        return sorted((NL.row_date(r)[:10], float(r[metric])) for r in rows if r.get(metric) is not None)
     except Exception as e:  # noqa: BLE001 — the rule is absent or the read failed: no reading, never a guess
         logger.info("[structured_round] complete food days unavailable for %s: %s", metric, type(e).__name__)
         return None
@@ -665,6 +686,8 @@ def run(
             return {"status": "refused", "reason": "inputs_not_publishable"}
         if not prep["asked"]:
             return {"status": "held", "reason": "no_question_askable", "not_asked": prep["not_asked"]}
+        if persist and not claim_round(table, today, datetime.now(timezone.utc).isoformat()):
+            return {"status": "exists", "round_id": today, "reason": "round_claimed", "restored": 0}
         got = answer(prep, invoke)
         meta: dict = {
             "filed_at": datetime.now(timezone.utc).isoformat(),

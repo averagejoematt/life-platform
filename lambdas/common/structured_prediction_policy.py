@@ -10,6 +10,11 @@ WHERE THE ROWS LIVE. A partition of their own, with a sort-key family of their o
   ``USER#matthew#SOURCE#structured_predictions`` / ``ROUND#<round day>``                      the round (evidence, hash, model)
   ``USER#matthew#SOURCE#structured_predictions`` / ``ROUND#<round day>#Q#<question id>``      one answer per question
   ``USER#matthew#SOURCE#structured_predictions`` / ``ROUND#<round day>#Q#<id>#ERRATUM#<ts>``  a data or code fault, appended
+  ``USER#matthew#SOURCE#structured_predictions`` / ``CLAIM#ROUND#<round day>``                 the run that may call the model
+
+The claim row is written create-only by the run that is about to call the model, so two near-simultaneous runs of
+one round day (an async retry, a manual invoke beside the schedule) cannot both pay for an answer: the second finds
+the claim and stops. It is not a ``ROUND#`` key, so no round count, spend sum or public read ever sees it.
 
 Never a ``COACH#<id>`` partition and never a ``PREDICTION#`` sort key. That is how the two records stay apart by
 construction: every method 1 reader (the coach record, the calibration producers, the ledger routes, the MCP ledger
@@ -67,6 +72,7 @@ PARTITION_PK = f"USER#{USER_ID}#SOURCE#{SOURCE_NAME}"
 ROUND_SK_PREFIX = "ROUND#"
 QUESTION_TAG = "#Q#"
 ERRATUM_TAG = "#ERRATUM#"
+CLAIM_SK_PREFIX = "CLAIM#"
 
 OPEN = "open"
 RESOLVED = "resolved"
@@ -259,6 +265,11 @@ def public_response(resp: Any, live: Any = None, every_row: bool = False) -> Any
 
 def round_sk(round_day: str) -> str:
     return f"{ROUND_SK_PREFIX}{round_day}"
+
+
+def claim_sk(round_day: str) -> str:
+    """The create-only marker of the one run allowed to call the model for ``round_day``."""
+    return f"{CLAIM_SK_PREFIX}{round_sk(round_day)}"
 
 
 def question_sk(round_day: str, question_id: str) -> str:

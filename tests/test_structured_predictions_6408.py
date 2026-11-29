@@ -235,6 +235,25 @@ def test_the_bootstrap_resamples_rounds_not_questions_and_is_seeded():
     assert SC.block_bootstrap_skill(same[:7], block_rounds=2, resamples=10) is None
 
 
+def test_the_two_round_block_bootstrap_keeps_an_odd_sample_at_its_own_round_count():
+    """Owner observation (c), 2026-11-29: with two-round blocks an odd number of rounds used to resample one round too
+    many (ceil(n/2) whole blocks). The final block is truncated, so every resample holds exactly n rounds."""
+    import random
+
+    for n in (3, 5, 13):
+        rounds = [f"r{r:02d}" for r in range(n)]
+        rng = random.Random(7)
+        for _ in range(200):
+            got = SC.resample_rounds(rounds, 2, rng)
+            assert len(got) == n and set(got) <= set(rounds)
+    even = [f"r{r:02d}" for r in range(12)]
+    assert all(len(SC.resample_rounds(even, 2, random.Random(s))) == 12 for s in range(20))
+    odd = [(f"r{r:02d}", 0.0, 1.0) for r in range(13)]
+    two = SC.block_bootstrap_skill(odd, block_rounds=2, resamples=200)
+    assert (two["rounds"], two["n"], two["block_rounds"], two["lo"], two["hi"]) == (13, 13, 2, 1.0, 1.0)
+    assert SC.block_bootstrap_skill(odd, resamples=50) == SC.block_bootstrap_skill(odd, block_rounds=1, resamples=50)
+
+
 def test_twelve_rounds_permits_exploratory_wording_and_nothing_stronger():
     def r(lo, hi, rounds=12, n=84):
         return {"skill": (lo + hi) / 2, "lo": lo, "hi": hi, "rounds": rounds, "n": n}
@@ -588,7 +607,8 @@ def test_a_filed_round_is_never_answered_twice_and_no_row_is_overwritten(monkeyp
     assert (out["status"], out["rows_written"], len(invoke.calls)) == ("filed", 19, 1)
     assert "round" not in out and "answers" not in json.dumps(out)  # a live run returns counts, never an answer
     puts = [c for c in table.calls if c[0] == "put"]
-    assert len(puts) == 20 and puts[0][1] == f"ROUND#{ROUND}" and all(c[2] == "attribute_not_exists(sk)" for c in puts)
+    assert len(puts) == 21 and [c[1] for c in puts[:2]] == [f"CLAIM#ROUND#{ROUND}", f"ROUND#{ROUND}"]
+    assert all(c[2] == "attribute_not_exists(sk)" for c in puts)
     before = copy.deepcopy(table.items)
     other = Invoke(_reply_from(asked, which=REG.NOTHING_CHANGES))  # a different answer set
     again = RND.run(table, today=ROUND, invoke=other, readings=readings, **live)
@@ -599,6 +619,46 @@ def test_a_filed_round_is_never_answered_twice_and_no_row_is_overwritten(monkeyp
     assert RND.run(table, today=ROUND, invoke=other, readings=readings, **live)["restored"] == 1
     assert table.items == before and other.calls == []
     assert RND.put_new(table, {**before[lost], "answer": {"q10": 1, "q50": 2, "q90": 3}}) is False and table.items == before
+
+
+def test_two_near_simultaneous_runs_of_one_round_day_make_one_set_of_model_calls(monkeypatch):
+    """Owner observation (a), 2026-11-29: the get_item pre-check alone leaves a window between that read and the
+    filing write. A create-only claim written just before the model call closes it: a run that finds the claim stops
+    with no call. Simulated by interleaving: run B starts while run A is inside its model call."""
+    live = _live(monkeypatch)
+    asked = RND.prepare(ROUND, readings)["asked"]
+    table = Table()
+    second: dict = {}
+    b_invoke = Invoke(_reply_from(asked, which=REG.NOTHING_CHANGES))
+
+    class Interleaved(Invoke):
+        def __call__(self, body, **kw):
+            if not second:  # B runs to completion while A waits on the model: B passed the pre-check (no round row yet)
+                second.update(RND.run(table, today=ROUND, invoke=b_invoke, readings=readings, **live))
+            return super().__call__(body, **kw)
+
+    a_invoke = Interleaved(_reply_from(asked))
+    first = RND.run(table, today=ROUND, invoke=a_invoke, readings=readings, **live)
+    assert first["status"] == "filed" and len(a_invoke.calls) == 1
+    assert second == {"status": "exists", "round_id": ROUND, "reason": "round_claimed", "restored": 0} and b_invoke.calls == []
+    claim = table.items[(POL.PARTITION_PK, POL.claim_sk(ROUND))]
+    assert claim["record"] == "claim" and not POL.is_round_sk(claim["sk"]) and not POL.is_question_sk(claim["sk"])
+    assert POL.public_view(claim, live=True) is None  # never a public row
+    assert RND.month_spend(table, ROUND) == pytest.approx(float(table.items[(POL.PARTITION_PK, f"ROUND#{ROUND}")]["usage"]["cost_usd"]))
+
+    class Unwritable(Table):  # the claim cannot be written (transport): no claim, no call
+        def put_item(self, Item=None, ConditionExpression=None, **_kw):
+            if Item["sk"].startswith(POL.CLAIM_SK_PREFIX):
+                raise RuntimeError("synthetic transport fault")
+            return super().put_item(Item=Item, ConditionExpression=ConditionExpression)
+
+    c_invoke = Invoke(_reply_from(asked))
+    assert RND.run(Unwritable(), today=ROUND, invoke=c_invoke, readings=readings, **live)["reason"] == "round_claimed"
+    assert c_invoke.calls == []
+    # a dry run (the rehearsal) writes nothing, the claim included
+    dry = Table()
+    assert RND.run(dry, today=ROUND, persist=False, invoke=Invoke(_reply_from(asked)), readings=readings)["status"] == "dry_run"
+    assert not [c for c in dry.calls if c[0] == "put"]
 
 
 # ── the resolver ──────────────────────────────────────────────────────────────────────────────────
@@ -664,18 +724,53 @@ def test_an_empty_lifting_week_is_a_zero_only_when_the_source_was_reporting():
     end = lifting["target"]["window_end"]
 
     class Health:
-        def __init__(self, stamp):
-            self.stamp = stamp
+        def __init__(self, stamp, quarantine=()):
+            self.stamp, self.quarantine = stamp, list(quarantine)
 
         def get_item(self, Key=None, **_kw):
             assert Key == {"pk": "USER#system", "sk": "INGEST_HEALTH#hevy"}
             return {"Item": {"last_success_ts": self.stamp}} if self.stamp else {}
 
+        def query(self, KeyConditionExpression=None, ExpressionAttributeValues=None, **_kw):
+            assert ExpressionAttributeValues == {":pk": "USER#system", ":p": "INGESTION_QUARANTINE#hevy#WORKOUT#"}
+            return {"Items": self.quarantine}
+
     assert RES.source_reporting(Health(_day(end, 1) + "T19:00:00+00:00"), "hevy", end) is True
     assert RES.source_reporting(Health(end + "T23:59:00+00:00"), "hevy", end) is False  # a success ON the last day has not seen it all
+    # the day rows are PACIFIC days: 03:00 UTC the next day is the window's last evening in Seattle — not after it
+    assert RES.source_reporting(Health(_day(end, 1) + "T03:00:00+00:00"), "hevy", end) is False
+    assert RES.source_reporting(Health(_day(end, 1) + "T09:00:00+00:00"), "hevy", end) is True  # 01:00 Pacific, the next day
     assert RES.source_reporting(Health(_day(end, -3) + "T19:00:00+00:00"), "hevy", end) is False
     assert RES.source_reporting(Health(None), "hevy", end) is False and RES.source_reporting(object(), "hevy", end) is None
+    # a quarantined event stopped holding the cursor: a later success no longer proves it was stored — unproven
+    after = _day(end, 2) + "T19:00:00+00:00"
+    assert RES.source_reporting(Health(after, [{"workout_id": "w-synthetic", "quarantined": True}]), "hevy", end) is False
+    assert RES.source_reporting(Health(after, [{"workout_id": "w-synthetic", "quarantined": False, "fail_count": 1}]), "hevy", end) is True
+
+    class Paged(Health):
+        def query(self, **_kw):
+            return {"Items": [], "LastEvaluatedKey": {"sk": "x"}}
+
+    assert RES.source_reporting(Paged(after), "hevy", end) is None  # an unread page could hold a quarantine: the row waits
     assert not [r["question_id"] for r in _dry_round()[1]["round"]["questions"] if r.get("availability") and r["source"] != "hevy"]
+
+
+def test_the_hevy_coverage_proof_rests_on_the_poller_as_it_is_written():
+    """Owner observation (b), 2026-11-29: the lifting-days proof is the poller's cursor rule, not a lookback. Pinned
+    here so a change to the poller that broke the proof reds this test: the cursor advances only on a complete walk,
+    success is recorded only on a walk with no error and no truncation, a quarantined event is recorded where the
+    resolver looks, and a day row is the workout's Pacific day."""
+    poller = open(os.path.join(_REPO, "lambdas", "ingestion", "hevy_backfill_lambda.py"), encoding="utf-8").read()
+    assert "if blocking_errors == 0 and not truncated:\n            save_since(poll_started_at)" in poller
+    assert (
+        'if errors:\n        _record_health(attempted=True, succeeded=False, exc="parse")\n    elif truncated:\n'
+        '        _record_health(attempted=True, succeeded=False, exc="transport")\n    else:\n'
+        "        _record_health(attempted=True, succeeded=True, exc=None)"
+    ) in poller
+    assert 'QUARANTINE_PK = "USER#system"' in poller and 'QUARANTINE_SK_PREFIX = f"INGESTION_QUARANTINE#{SOURCE}#WORKOUT#"' in poller
+    assert RES.QUARANTINE_PK == "USER#system" and RES._quarantine_prefix("hevy") == "INGESTION_QUARANTINE#hevy#WORKOUT#"
+    common = open(os.path.join(_REPO, "lambdas", "training", "hevy_common.py"), encoding="utf-8").read()
+    assert 'return start_dt.astimezone(PACIFIC).strftime("%Y-%m-%d")' in common
 
 
 def test_a_resolved_row_is_never_written_again(monkeypatch):
@@ -727,6 +822,7 @@ def test_nutrition_questions_wait_for_the_shared_day_state_rule(monkeypatch):
     assert (q["completeness"], q["target"]["kind"], q["target"]["min_days"]) == (REG.NUTRITION_DAY_STATE, REG.WEEKLY_MEAN, 4)
     assert {x["id"] for x in REG.QUESTIONS if x["metric"] in RND.NUTRITION_METRICS} == {protein}
     if hasattr(NL, "min_complete_days"):  # once PR #6406 is merged: the registry's frozen minimum IS the shared rule's
+        assert NL.complete_logs([dict(RND._STAMPLESS_PROBE)]) == [], "owner decision 2026-11-29: a stampless row is not complete"
         assert RND.nutrition_ready() is True and NL.min_complete_days(7) == q["target"]["min_days"]
         return
     assert RND.nutrition_ready() is False
@@ -1058,28 +1154,30 @@ def test_a_shakedown_round_is_designated_at_filing_and_never_scored(monkeypatch)
 
 
 # ── nutrition: complete food days only, in all three uses ─────────────────────────────────────────
+#: The state the shared rule gives a row of each kind. ``unknown``: a diary row with no import stamp — completeness
+#: unknown, NOT complete (owner decision 2026-11-29).
 BASES = {
     "complete_confirmed": "complete",
-    "complete_unconfirmed": "complete",
     "partial_confirmed": "partial",
     "partial_inferred": "partial",
+    "unknown": "unknown",
 }
+#: An incomplete day carries an absurd protein figure, so any use that let one through would show.
+ABSURD = {"partial_inferred": 9999.0, "partial_confirmed": 1.0, "unknown": 5555.0}
 
 
 def _food_table(monkeypatch, week_bases):
-    """A stand-in for PR #6406's shared rule (``day_state`` over a row's basis) and a food log whose incomplete days
-    carry absurd protein figures, so any use that let one through would show."""
+    """A stand-in for PR #6406's shared read (``complete_logs``: the rows that are a whole day's log, judged from each
+    row alone) and a food log whose incomplete and unknown days carry absurd protein figures."""
     from coach import metric_trailing_series as MTS
-    from common import food_log_state as FLS
     from health import nutrition_logging as NL
 
     rows = {}
     for i in range(1, 41):  # the 40 days before the round day
-        basis = (
-            ("partial_inferred", "partial_confirmed", "missing_no_row")[i % 3]
-            if i % 5 == 0
-            else ("complete_confirmed", "complete_unconfirmed")[i % 2]
-        )
+        if i % 5 == 0:
+            basis = ("partial_inferred", "partial_confirmed", "missing_no_row")[i % 3]
+        else:
+            basis = "unknown" if i % 7 == 3 else "complete_confirmed"
         rows[_day(ROUND, -i)] = basis
     rows.update({_day(ROUND, k): b for k, b in zip(range(1, 8), week_bases)})
 
@@ -1088,41 +1186,39 @@ def _food_table(monkeypatch, week_bases):
         out = []
         for d, basis in sorted(rows.items()):
             if start <= d <= end and basis != "missing_no_row":
-                grams = 180.0 + (int(d[-2:]) % 7) if BASES[basis] == "complete" else (9999.0 if basis == "partial_inferred" else 1.0)
+                grams = 180.0 + (int(d[-2:]) % 7) if BASES[basis] == "complete" else ABSURD[basis]
                 out.append({"sk": f"DATE#{d}", "total_protein_g": grams, "_basis": basis})
         return out
 
-    seen = {}
+    seen = {"calls": 0}
 
-    def day_state(rec, day=None, last_arrival_day=None):
-        seen["arrival"] = last_arrival_day
-        return BASES.get((rec or {}).get("_basis"), "missing")
+    def complete_logs(items):
+        seen["calls"] += 1
+        return [r for r in items or () if BASES.get((r or {}).get("_basis")) == "complete"]
 
     monkeypatch.setattr(MTS, "source_items", source_items)
-    monkeypatch.setattr(NL, "day_state", day_state, raising=False)
-    monkeypatch.setattr(NL, "DAY_COMPLETE", "complete", raising=False)
+    monkeypatch.setattr(NL, "complete_logs", complete_logs, raising=False)
     monkeypatch.setattr(NL, "min_complete_days", lambda n=7: n // 2 + 1, raising=False)
-    monkeypatch.setattr(FLS, "read_freshness", lambda _t, _p: {"last_arrival_day": _day(ROUND, 9)})
     return rows, seen
 
 
-def test_partial_food_days_confirmed_or_inferred_reach_no_threshold_reference_or_resolution(monkeypatch):
+def test_partial_and_unknown_food_days_reach_no_threshold_reference_or_resolution(monkeypatch):
     week = [
         "complete_confirmed",
         "partial_inferred",
-        "complete_unconfirmed",
+        "unknown",
         "partial_confirmed",
-        "missing_no_row",
+        "complete_confirmed",
         "complete_confirmed",
         "complete_confirmed",
     ]
     rows, seen = _food_table(monkeypatch, week)
     read = RND.default_readings(object())
     got = dict(read("total_protein_g", _day(ROUND, -40), _day(ROUND, 7)))
-    assert seen["arrival"] == _day(ROUND, 9), "the newest export's arrival day is passed to the shared rule"
-    assert (
-        set(got) == {d for d, b in rows.items() if BASES.get(b) == "complete"} and 180.0 <= min(got.values()) and max(got.values()) <= 186.0
-    )
+    assert seen["calls"] >= 1, "the food reader is a call of the shared read, not a rule of its own"
+    assert set(got) == {d for d, b in rows.items() if BASES.get(b) == "complete"}
+    assert 180.0 <= min(got.values()) and max(got.values()) <= 186.0
+    assert not {d for d, b in rows.items() if b == "unknown"} & set(got), "a stampless row is never a complete day"
     protein = "total_protein_g.w1.mean.p"
 
     def both(metric, start, end):  # every other series from the synthetic store, the food log through the real reader
@@ -1132,40 +1228,43 @@ def test_partial_food_days_confirmed_or_inferred_reach_no_threshold_reference_or
     complete_28 = [v for d, v in got.items() if _day(ROUND, -28) <= d <= _day(ROUND, -1)]
     # 1. the threshold: the median of the COMPLETE days among the 28 before the round day
     assert asked["terms"]["threshold"] == round(REF.percentile(complete_28, 0.5)) and 180 <= asked["terms"]["threshold"] <= 186
-    # 2. the references: built from weekly means of complete days only — no 9999 and no 1 can be inside them
+    # 2. the references: built from weekly means of complete days only — no 9999, 5555 or 1 can be inside them
     for name in (REG.NOTHING_CHANGES, REG.HISTORY):
         assert 0.02 <= asked["references"][name]["probability"] <= 0.98 and asked["references"][name]["n"] >= REF.MIN_SAMPLE
     series = REF.usable({d: v for d, v in got.items() if d < ROUND}, "total_protein_g", SUNDAY)
     means = [REF.target_value(series, _day(SUNDAY, -i), REG.BY_ID[protein]["target"]) for i in range(56)]
     assert all(m is None or 180.0 <= m <= 186.0 for m in means) and sum(m is not None for m in means) >= REF.MIN_SAMPLE
-    # 3. the resolution: four complete days of the seven; the two partial days and the missing one are not intake
+    # 3. the resolution: four complete days of the seven; the partial days and the unknown one are not intake
     row = next(r for r in _dry_round()[1]["round"]["questions"] if r["question_id"] == protein)
     window = dict(read("total_protein_g", row["target"]["window_start"], row["target"]["window_end"]))
     assert len(window) == 4 and max(window.values()) <= 186.0
     solved = RES.resolve_row(row, window, row["resolves_from"])["resolution"]
     assert 180.0 <= solved["value"] <= 186.0 and set(solved["reference_scores"]) == {REG.NOTHING_CHANGES, REG.HISTORY}
-    # one more partial day and the week is void for the forecaster and the references alike
-    rows2, _ = _food_table(
-        monkeypatch,
-        [
-            "complete_confirmed",
-            "partial_inferred",
-            "partial_inferred",
-            "partial_confirmed",
-            "missing_no_row",
-            "complete_confirmed",
-            "complete_confirmed",
-        ],
-    )
+    # one complete day that turns out stampless (unknown) and the week is void for the forecaster and the references
+    _food_table(monkeypatch, ["complete_confirmed", "partial_inferred", "unknown", "partial_confirmed", "unknown"] + week[5:])
     thin = dict(RND.default_readings(object())("total_protein_g", row["target"]["window_start"], row["target"]["window_end"]))
     assert len(thin) == 3 and RES.resolve_row(row, thin, row["void_from"])["status"] == "void"
+
+
+def test_a_shared_rule_that_counts_a_stampless_row_keeps_every_nutrition_question_off(monkeypatch):
+    """Owner decision 2026-11-29: a food row with no import stamp is completeness unknown, not complete. If the shared
+    rule on main still counted it, the protein question is not asked and the food reader returns nothing."""
+    from health import nutrition_logging as NL
+
+    monkeypatch.undo()  # the real readiness check, without the fixture's stand-in
+    monkeypatch.setattr(NL, "min_complete_days", lambda n=7: n // 2 + 1, raising=False)
+    monkeypatch.setattr(NL, "complete_logs", lambda items: list(items or ()), raising=False)  # counts the stampless row
+    assert RND.nutrition_ready() is False
+    assert RND.complete_food_days(object(), "total_protein_g", _day(ROUND, -28), SUNDAY) is None
+    monkeypatch.setattr(NL, "complete_logs", lambda items: [r for r in items or () if r.get("ingested_at")], raising=False)
+    assert RND.nutrition_ready() is True  # a stampless row excluded: the rule the registry was approved against
 
 
 def test_without_the_shared_rule_the_food_reader_returns_nothing(monkeypatch):
     from health import nutrition_logging as NL
 
     monkeypatch.undo()
-    if hasattr(NL, "day_state"):
+    if hasattr(NL, "complete_logs"):
         pytest.skip("PR #6406 is merged: the shared rule exists")
     assert RND.complete_food_days(object(), "total_protein_g", _day(ROUND, -28), SUNDAY) is None
     assert RND.default_readings(object())("total_protein_g", _day(ROUND, -28), SUNDAY) is None
