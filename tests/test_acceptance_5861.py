@@ -100,8 +100,13 @@ def _lifts(week: dict) -> list[dict]:
 
 
 def _all(s: dict) -> list[str]:
-    """A session's rationale plus its live debug lines (fix round 9: the rationale keeps the 3-5 lines that change what he does)."""
-    return list(s.get("rationale") or []) + list(s.get("live_fit") or [])
+    """A session's rationale plus its live debug lines (fix round 9: the rationale keeps the 3-5 lines that change what he does).
+
+    #6384: the rationale's change lines are COPIED from the live lines (`live_session.summary`), so one event can sit in both —
+    an `added (live) ... free minutes` fill is copied verbatim. Counted twice, it made `filled` expect one exercise more than the
+    plan serves; first surfaced when the Pallof press joined the core pool and the lower_volume rotation landed on a machine the
+    equipment-limited profile lacks (skipped, then filled in free minutes). One line is one event: identical lines count once."""
+    return list(dict.fromkeys(list(s.get("rationale") or []) + list(s.get("live_fit") or [])))
 
 
 def _week_of(name: str, patches: dict) -> dict:
