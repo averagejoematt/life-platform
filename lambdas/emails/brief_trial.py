@@ -92,7 +92,7 @@ class Trial:
     fallback: bool = False  # #6240: the compact render failed and the short failure notice is what goes out
     fallback_reason: str | None = None
     suppressed: bool = False  # #6394 exception note: a quiet day. No email is sent; the SEND# row is still written
-    suppress_reason: str | None = None  # the reason class (intelligence.daily_note.SUPPRESS_CLASSES)
+    suppress_reason: str | None = None  # the reason class (intelligence.daily_note.SILENCE_REASONS)
 
 
 # ── reads ────────────────────────────────────────────────────────────────────────────────────────

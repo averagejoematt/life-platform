@@ -13,7 +13,7 @@ THE DECISION RULE (fixed; `decide`)
        days, or
     3. a needs-you item is DUE today (below), or
     4. a device-recorded heart-rhythm record is dated the data day (the compact brief's verified alert, kept).
-  Otherwise SUPPRESS, and say which kind of silence it is (`SUPPRESS_CLASSES`):
+  Otherwise SUPPRESS, and say which kind of silence it is (`SILENCE_REASONS`):
     no_meaningful_change           everything that normally reports was assessed and inside its range
     insufficient_evidence          something that normally reports could not be assessed (too little data)
     excluded_from_interpretation   something that normally reports is not compared because of recorded context
@@ -73,8 +73,8 @@ NEEDS_CEILING = 3  # owner, 2026-11-29: no more than three
 REPEAT_DAYS = ep.RESTATE_DAYS  # a sentence already sent, word for word, is not sent again inside this window
 LINK_WORDS = "The public day record for "  # the one link says what it is (no private page exists)
 
-SEND_CLASSES = ("contextual_event", "significant_change", "verified_alert", "needs_you")
-SUPPRESS_CLASSES = ("no_meaningful_change", "insufficient_evidence", "excluded_from_interpretation", "no_new_information")
+SEND_REASONS = ("contextual_event", "significant_change", "verified_alert", "needs_you")
+SILENCE_REASONS = ("no_meaningful_change", "insufficient_evidence", "excluded_from_interpretation", "no_new_information")
 
 CLASS_ORDER = ("chapter_draft", "pending_writes", "habits_to_settle", "food_export")
 ESCALATION_AGES = {
@@ -523,7 +523,7 @@ def not_assessed_line(package: Mapping[str, Any], acknowledged: bool = False) ->
 @dataclass(frozen=True)
 class Decision:
     send: bool
-    reason_class: str  # one of SEND_CLASSES or SUPPRESS_CLASSES
+    reason_class: str  # one of SEND_REASONS or SILENCE_REASONS
     reasons: tuple = ()  # every send class that held (empty when suppressed)
 
 
@@ -555,7 +555,7 @@ def decide(
     if n_material:
         return Decision(False, "no_new_information")
     state = str(package["verdict"]["state"])
-    return Decision(False, state if state in SUPPRESS_CLASSES else "no_new_information")
+    return Decision(False, state if state in SILENCE_REASONS else "no_new_information")
 
 
 @dataclass

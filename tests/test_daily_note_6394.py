@@ -259,7 +259,7 @@ def test_the_decision_rule_names_every_class_and_a_material_verdict_is_never_sup
     assert dn.decide(quiet, [], 0, [], []) == dn.Decision(False, "no_meaningful_change")
     assert dn.decide(busy, [], len(fresh), [], []) == dn.Decision(False, "no_new_information")
     assert {dn.decide(p, [], 0, [], []).reason_class for p in (quiet, _insufficient())} == {"no_meaningful_change", "insufficient_evidence"}
-    assert set(dn.SUPPRESS_CLASSES) & set(dn.SEND_CLASSES) == set()
+    assert set(dn.SILENCE_REASONS) & set(dn.SEND_REASONS) == set()
     # the note threshold is the package's own: nothing here re-scores a day
     assert all(t2["points"] >= ep.TRIGGER_NOTE_MIN_SCORE for t2 in fresh)
     # an alert-only note says why it exists and concludes nothing
