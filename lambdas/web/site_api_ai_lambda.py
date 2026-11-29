@@ -13,7 +13,7 @@ Endpoints:
                         session_token continues a thread with the SAME coach,
                         replaying the server-stored prior turns as context.
 
-IAM: Read DynamoDB + S3 config + Secrets Manager (site-api-ai-key). Writes are
+IAM: Read DynamoDB + S3 config + Bedrock invoke (IAM-authed, ADR-062 — no API key). Writes are
 scoped by LeadingKeys to RATE#* (rate-limit counters), COACH#* (#531: the
 board_ask episodic write-back — a coach's public answers enter its own memory),
 and BOARDSESS#* (#546: opaque-token, TTL≤1h, no-PII board follow-up sessions).
@@ -94,8 +94,6 @@ USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
 DDB_REGION = os.environ.get("DYNAMODB_REGION", "us-west-2")
 S3_REGION = os.environ.get("S3_REGION", "us-west-2")
 
-# R17-04: Separate Anthropic key for site-api — injected via CDK env var
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/site-api-ai-key")
 # R17-11: env-overridable model string — avoids silent deprecation failures
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
@@ -197,9 +195,6 @@ try:
 except ImportError:
     _RATE_LIMITER_READY = False
 
-# ── Anthropic API key cache ────────────────────────────────
-_anthropic_key_cache = None
-
 # ── Subscriber token secret cache ──────────────────────────
 _token_secret_cache = None
 
@@ -253,21 +248,6 @@ def _ai_paused_response():
     except Exception:
         pass
     return None
-
-
-def _get_anthropic_key():
-    """Fetch Anthropic API key from Secrets Manager (cached after first call)."""
-    global _anthropic_key_cache
-    if _anthropic_key_cache:
-        return _anthropic_key_cache
-    try:
-        sm = boto3.client("secretsmanager", region_name="us-west-2")
-        resp = sm.get_secret_value(SecretId=AI_SECRET_NAME)
-        _anthropic_key_cache = resp["SecretString"]
-        return _anthropic_key_cache
-    except Exception as e:
-        logger.error(f"[ask] Failed to fetch API key from {AI_SECRET_NAME}: {e}")
-        return None
 
 
 _SUBSCRIBER_TOKEN_SECRET_NAME = os.environ.get("SUBSCRIBER_TOKEN_SECRET_NAME", "life-platform/subscriber-token-secret")
@@ -958,10 +938,6 @@ def _handle_ask(event: dict) -> dict:
                 "body": json.dumps({"error": f"Rate limit exceeded. {limit_msg} questions per hour.", "remaining": 0}),
             }
 
-        api_key = _get_anthropic_key()
-        if not api_key:
-            return _error(503, "AI service configuration error")
-
         ctx = _ask_fetch_context()
         ctx["archive_block"], _retrieval = _ask_retrieve(question, table=table)  # #2348: question-selected, fail-soft to ""
         system_prompt = _ask_build_prompt(ctx)
@@ -1376,10 +1352,6 @@ def _handle_board_ask(event: dict) -> dict:
                 "body": json.dumps({"error": "Rate limit reached — a panel costs one request per coach. Try again in an hour."}),
             }
 
-    api_key = _get_anthropic_key()
-    if not api_key:
-        return {"statusCode": 503, "headers": CORS_HEADERS, "body": json.dumps({"error": "AI service unavailable"})}
-
     # P5.2 (2026-05-17): cache the per-persona system prompt as ephemeral so
     # repeat questions to the same persona within 5 min hit the prompt cache
     # (90% discount on the system block). Each persona stays a distinct cache
@@ -1505,10 +1477,6 @@ def _handle_board_followup(body: dict, ip_hash: "str | None") -> dict:
                 }
             ),
         }
-
-    api_key = _get_anthropic_key()
-    if not api_key:
-        return {"statusCode": 503, "headers": CORS_HEADERS, "body": json.dumps({"error": "AI service unavailable"})}
 
     # Fresh grounding context (the facts may have moved since the thread opened).
     _brief_ctx = _ask_fetch_context()

@@ -727,7 +727,7 @@ class TestExtractThreadIsGuarded:
         import common.retry_utils as retry_utils
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", fake_call)
-        out = ic.extract_thread_from_narrative("sleep", narrative, "fake-key")
+        out = ic.extract_thread_from_narrative("sleep", narrative)
         assert (
             "133" not in out["position_summary"]
         ), "the re-parse published a number the narrative never contained — a condensation is not licensed to introduce data (#2390)"
@@ -756,7 +756,7 @@ class TestExtractThreadIsGuarded:
         import common.retry_utils as retry_utils
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", fake_call)
-        out = ic.extract_thread_from_narrative("sleep", narrative, "fake-key")
+        out = ic.extract_thread_from_narrative("sleep", narrative)
         assert out["position_summary"] == faithful
 
 

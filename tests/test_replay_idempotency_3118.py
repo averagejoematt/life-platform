@@ -98,7 +98,6 @@ def board(monkeypatch):
         "ttl": int(time.time()) + 3000,
     }
     monkeypatch.setattr(ai, "table", table)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "test-key")
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda *a, **k: {})
     monkeypatch.setattr(ai, "_write_board_interaction", lambda *a, **k: None)
     # #3560 moved the budget pause and the shared board_ask token INTO

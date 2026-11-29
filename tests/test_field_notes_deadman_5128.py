@@ -36,7 +36,6 @@ def wired(monkeypatch):
 
     t = FakeDdbTable(rows=[], seed_store=False)
     monkeypatch.setattr(fnl, "table", t)
-    monkeypatch.setattr(fnl, "_get_api_key", lambda: "k")
     monkeypatch.setattr(fnl, "gather_week_data", lambda s, e: {})
     monkeypatch.setattr(fnl, "get_prior_notes", lambda w: [])
     monkeypatch.setattr(fnl, "build_prompt", lambda w, d, p: _PROMPT)
@@ -52,7 +51,7 @@ def _metric(capsys):
 
 
 def test_held_edition_writes_marker_and_emits_zero(wired, monkeypatch, capsys):
-    monkeypatch.setattr(fnl, "_call_notes_model", lambda p, k: BAD)
+    monkeypatch.setattr(fnl, "_call_notes_model", lambda p: BAD)
     resp = fnl.lambda_handler({"manual_week": "2026-W42"}, None)
     assert json.loads(resp["body"])["status"] == "held"
     marker = [p for p in wired.puts if p["pk"] == fnl.FN_HELD_PK]
@@ -68,7 +67,7 @@ def test_held_edition_writes_marker_and_emits_zero(wired, monkeypatch, capsys):
 
 
 def test_written_edition_emits_one_and_no_marker(wired, monkeypatch, capsys):
-    monkeypatch.setattr(fnl, "_call_notes_model", lambda p, k: GOOD)
+    monkeypatch.setattr(fnl, "_call_notes_model", lambda p: GOOD)
     resp = fnl.lambda_handler({"manual_week": "2026-W42"}, None)
     assert json.loads(resp["body"])["status"] == "ok"
     assert [p for p in wired.puts if p["pk"] == fnl.FN_HELD_PK] == []
@@ -76,7 +75,7 @@ def test_written_edition_emits_one_and_no_marker(wired, monkeypatch, capsys):
 
 
 def test_crash_writes_marker_and_emits_zero(wired, monkeypatch, capsys):
-    def boom(p, k):
+    def boom(p):
         raise RuntimeError("bedrock down")
 
     monkeypatch.setattr(fnl, "_call_notes_model", boom)
@@ -99,7 +98,7 @@ def test_alarm_declared_in_compute_stack_matches_the_emitter():
 
 
 def test_successful_run_resolves_an_existing_marker_conditionally(wired, monkeypatch, capsys):
-    monkeypatch.setattr(fnl, "_call_notes_model", lambda p, k: GOOD)
+    monkeypatch.setattr(fnl, "_call_notes_model", lambda p: GOOD)
     fnl.lambda_handler({"manual_week": "2026-W42"}, None)
     ups = [u for u in wired.updates if u["Key"]["pk"] == fnl.FN_HELD_PK]
     assert len(ups) == 1 and ups[0]["ConditionExpression"] == "attribute_exists(pk)"

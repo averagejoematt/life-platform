@@ -296,10 +296,6 @@ BOARD_RATE_LIMIT = 5  # per IP per hour
 # ── Ask the Platform (AI Q&A) ─────────────────────────────────────
 
 
-# R17-04: Separate Anthropic key for site-api — injected via CDK env var
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/site-api-ai-key")
-
-
 # ── ARCH-03: Achievements endpoint ──────────────────────────
 
 # ── ARCH-02: Snapshot endpoint ──────────────────────────────
