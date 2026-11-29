@@ -1001,12 +1001,41 @@ def edition_record(*, _g):
     return out
 
 
+def _voice_fidelity_disclosure(board: dict) -> str:
+    """#5521: the method note, with the roster size and chance figure read from the scoreboard the harness computed
+    (voice_fidelity_core.score_run: chance = 100 / candidate_pool_size). It used to hard-code an eight-coach roster and its
+    chance figure while the same payload served a smaller pool and a higher chance. Chance is 1-in-k for a blind guess among k coaches with
+    samples balanced across them. The tally also holds judgments made against an earlier, larger roster, where chance
+    was lower, so the served figure is an upper bound on chance: it makes "distinct" harder to reach, never easier.
+    With no pool size served, the chance sentence is left out rather than guessed."""
+    k = board.get("candidate_pool_size")
+    chance = board.get("chance_accuracy_pct")
+    roster = f"the {int(k)} coaches on the current roster" if k else "the coaches on the current roster"
+    text = (
+        "Self-measured: a 3-judge Haiku panel reads a blinded sample of each coach's own real "
+        f"recent output and guesses which of {roster} wrote it — no attribution shown. "
+        "Accuracy is scored deterministically against ground truth, never an LLM's opinion of "
+        '"does this sound right." '
+    )
+    if k and chance is not None:
+        text += (
+            f"Chance accuracy with {int(k)} coaches is {chance:g}% (one in {int(k)}); earlier runs judged against a larger "
+            "roster, where chance was lower, so this is an upper bound. A coach scoring near chance is confusable with "
+            "the rest of the team, not genuinely distinct. "
+        )
+    return text + (
+        "The tally accumulates across every cycle and is never reset at a restart — a "
+        "cross-phase measurement of whether the coaches sound distinct, not a claim about the "
+        "live cycle."
+    )
+
+
 def handle_voice_fidelity(event, *, _g):
     """GET /api/voice_fidelity — the blind voice-fidelity scoreboard (#545).
 
     Monthly, a 3-judge Haiku panel reads a blinded sample of each coach's own real
     recent output (board answers, brief narratives — no synthetic foils) and guesses
-    which of the 8 operational coaches wrote it. voice_fidelity_harness.py does the
+    which coach on the current roster wrote it. voice_fidelity_harness.py does the
     actual sampling + panel + deterministic scoring (voice_fidelity_core.score_run);
     this endpoint only serves the pre-computed, cumulative scoreboard it persists at
     VOICEFIDELITY#scoreboard/latest — the same "measure the platform's own honesty
@@ -1035,16 +1064,7 @@ def handle_voice_fidelity(event, *, _g):
                 "verdict": board.get("verdict", "insufficient_data"),
                 "run_month": board.get("run_month"),
                 "updated_at": board.get("updated_at"),
-                "disclosure": (
-                    "Self-measured: a 3-judge Haiku panel reads a blinded sample of each coach's own real "
-                    "recent output and guesses which of the 8 coaches wrote it — no attribution shown. "
-                    "Accuracy is scored deterministically against ground truth, never an LLM's opinion of "
-                    '"does this sound right." Chance accuracy at an 8-coach roster is 12.5% — a coach '
-                    "scoring near chance is confusable with the rest of the team, not genuinely distinct. "
-                    "The tally accumulates across every cycle and is never reset at a restart — a "
-                    "cross-phase measurement of whether the coaches sound distinct, not a claim about the "
-                    "live cycle."
-                ),
+                "disclosure": _voice_fidelity_disclosure(board),
             },
             cache_seconds=3600,
         )
