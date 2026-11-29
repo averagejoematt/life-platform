@@ -273,3 +273,106 @@ def test_the_generated_routine_says_the_unpair_on_its_rationale_and_the_wire_car
     rec = ir.inputs_snapshot["session_prescription"]["supersets"]
     assert [p["movements"] for p in rec["pairs"]] == [["db_curl", "cable_tricep_pushdown"]]
     assert [p["movements"] for p in rec["unpaired"]] == [["db_lateral_raise", "reverse_pec_deck"]]
+
+
+# ── same station first (owner ruling 2026-11-29 on #6392: "Same station first, then trim") ───────────────────────────────
+def _cand(key: str, tier: str = "A", n1: int = 0, novel: bool = False, exposures: int = 5) -> dict:
+    entry = LIB["movements"].get(key) or {}
+    return {
+        "movement_id": key,
+        "catalog_key": key,
+        "title": CATALOG[key]["title"],
+        "tier": tier,
+        "n1": {"score": n1},
+        "novel": novel,
+        "exposures": exposures,
+        "equipment": list(entry.get("equipment") or []),
+    }
+
+
+def _week_picks(lateral: dict, rear: dict, *, rotation: dict | None = None) -> list[dict]:
+    rot = {"rotation": rotation} if rotation else {}
+    return [
+        {"slot_id": "upper_heavy.db_lateral_raise", "role": "upper_heavy", "incumbent": "db_lateral_raise", "pick": lateral | rot},
+        {"slot_id": "upper_heavy.reverse_pec_deck", "role": "upper_heavy", "incumbent": "reverse_pec_deck", "pick": rear | rot},
+    ]
+
+
+def _env(recent: set | None) -> dict:
+    tids = None if recent is None else {str(CATALOG[k]["hevy_template_id_hint"]).upper() for k in recent}
+    return {"lib": LIB, "catalog": CATALOG, "policy": {"recent_tids": tids, "position": {}, "rows": None}}
+
+
+def _full(lateral_pool: list[dict]) -> dict:
+    return {"upper_heavy.db_lateral_raise": lateral_pool, "upper_heavy.reverse_pec_deck": [_cand("chest_supported_reverse_fly_dumbbell")]}
+
+
+def test_same_station_first_swaps_in_a_tie_that_keeps_the_pair_on_one_station_and_says_so():
+    """The 11-29 pair (machine lateral raise + the bench reverse fly): the dumbbell lateral raise is an equal tie in the slot's
+    pool, performed lately, and travels to the bench — it serves, and the selection line names the ruling."""
+    from training import selection_live, station_first
+
+    picked = _week_picks(_cand("lateral_raise_machine"), _cand("chest_supported_reverse_fly_dumbbell"))
+    full = _full([_cand("lateral_raise_machine"), _cand("db_lateral_raise")])
+    rows = station_first.prefer(picked, full, _env({"db_lateral_raise"}))
+    pick = picked[0]["pick"]
+    assert pick["catalog_key"] == "db_lateral_raise" and pick["station_first"]["replaced"] == "lateral_raise_machine", pick
+    assert [r["state"] for r in rows] == ["same_station"] and picked[1]["pick"]["catalog_key"] == "chest_supported_reverse_fly_dumbbell"
+    assert gs.clash("db_lateral_raise", "chest_supported_reverse_fly_dumbbell", LIB, CATALOG) is None
+    assert "same station first" in selection_live.line_suffix(pick) and "#6392" in selection_live.line_suffix(pick)
+
+
+def test_same_station_first_is_only_a_tie_break():
+    """Never a worse tier or N=1 fit, never a movement new to him (or not performed lately), never one another slot serves this
+    week, never a held pick (the live cadence), an owner pin or a charter pin; with no such tie today's pick stands, said."""
+    from training import station_first
+
+    cases = {
+        "lower tier": ([_cand("db_lateral_raise", tier="B")], {"db_lateral_raise"}, None, {}),
+        "worse fit": ([_cand("db_lateral_raise", n1=-1)], {"db_lateral_raise"}, None, {}),
+        "new to him": ([_cand("db_lateral_raise", exposures=0)], {"db_lateral_raise"}, None, {}),
+        # a change from what the slot served last phase, not performed lately: the week's novelty — never spent by the preference
+        "not lately": ([_cand("db_lateral_raise")], set(), {"action": "rotate", "previous": "lateral_raise_machine"}, {}),
+        "record unread": ([_cand("db_lateral_raise")], None, None, {}),
+        "held (cadence)": ([_cand("db_lateral_raise")], {"db_lateral_raise"}, {"action": "hold", "previous": "x"}, {}),
+        "owner pin": ([_cand("db_lateral_raise")], {"db_lateral_raise"}, None, {"owner_pin": {"state": "held"}}),
+        "charter pin": ([_cand("db_lateral_raise")], {"db_lateral_raise"}, None, {"pinned": True}),
+    }
+    for name, (pool, recent, rotation, extra) in cases.items():
+        picked = _week_picks(_cand("lateral_raise_machine"), _cand("chest_supported_reverse_fly_dumbbell"), rotation=rotation)
+        for p in picked:
+            p.update(extra)
+        rows = station_first.prefer(picked, _full([_cand("lateral_raise_machine")] + pool), _env(recent))
+        assert [p["pick"]["catalog_key"] for p in picked] == ["lateral_raise_machine", "chest_supported_reverse_fly_dumbbell"], name
+        assert [r["state"] for r in rows] == ["no_same_station_candidate"], (name, rows)
+    taken = _week_picks(_cand("lateral_raise_machine"), _cand("chest_supported_reverse_fly_dumbbell"))
+    taken.append(
+        {"slot_id": "shoulders_arms.db_lateral_raise", "role": "shoulders_arms", "incumbent": "x", "pick": _cand("db_lateral_raise")}
+    )
+    station_first.prefer(taken, _full([_cand("db_lateral_raise")]), _env({"db_lateral_raise"}))
+    assert taken[0]["pick"]["catalog_key"] == "lateral_raise_machine"  # the week's no-repeats rule holds
+
+
+def test_same_station_first_leaves_a_one_station_pair_alone():
+    from training import station_first
+
+    picked = _week_picks(_cand("db_lateral_raise"), _cand("chest_supported_reverse_fly_dumbbell"))
+    before = copy.deepcopy(picked)
+    assert station_first.prefer(picked, _full([_cand("lateral_raise_machine")]), _env({"lateral_raise_machine"})) == []
+    assert picked == before
+
+
+def test_then_trim_names_what_the_fit_took_after_a_split():
+    """The live fixture week (the 5861 profile A): the upper-heavy pairs span two stations with every pick held, so they unpair
+    and the 75-minute fit trims in its normal order — named on that morning's rationale, inside the ceiling (ruling A4)."""
+    sys.path.insert(0, str(_REPO / "scripts"))
+    import sample_weeks_5861 as sw
+
+    prof = sw.load_profiles()["a_large_deficit_experienced"]
+    world = sw.build_world(prof, "approved")
+    week = sw.generate_week(prof, "approved", world)
+    uh = next(s for s in week["sessions"] if s["role"] == "upper_heavy")
+    assert any(ln.startswith("unpaired: ") for ln in uh["rationale"]), uh["rationale"]
+    trim = [ln for ln in uh["rationale"] if ln.startswith("then trim (")]
+    assert trim and "75-min cap" in trim[0] and "#6392" in trim[0], trim
+    assert float(uh["lifting_minutes"]) <= 75.0

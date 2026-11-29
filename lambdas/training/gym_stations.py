@@ -20,6 +20,10 @@ without his approval) — and say it on the rationale with `clash`'s line: `sess
 draft's post-pass over the charter's slot pairs as served (`full_body_session._prescription`), and the live full-body
 anchor pairs (`live_volume._pair_anchors`, via `mark_clash`). The charter's pairs stay by slot upstream, so the rotation's
 week arithmetic (`variant_rotation.volume_check`) is unchanged; the time an unpaired pair costs is the draft's time fit's.
+
+Owner ruling 2026-11-29 on #6392, "same station first, then trim" (`RULING`): FIRST the live selection prefers, as a tie-break,
+a pair-slot pick that keeps the pair on one station (`station_first.prefer`); THEN a pair still on two stations unpairs and the
+75-minute fit trims in its normal order, the trim named on the rationale (`full_body_session._fit_session_shape`).
 """
 
 from __future__ import annotations
@@ -50,6 +54,7 @@ Owner-endorsed classes (2026-11-29, #6392): dumbbells, kettlebells, bands, bodyw
 hand-held kit (a plate, a ball, an ab wheel)."""
 
 ISSUE = "#6392"
+RULING = "same station first, then trim — owner ruling 2026-11-29, #6392"
 _INDEX: dict[str, Any] = {}  # the catalog -> library join last used (`held` keeps both objects alive, so the ids stay theirs)
 
 

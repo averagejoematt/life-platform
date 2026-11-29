@@ -262,6 +262,9 @@ def _fit_session_shape(
     # ceiling, accessories first; then the live fit's and the fatigue model's lines. Shadow: nothing changes, `shape` returns.
     live_session.annotate_blocks(blocks, rx)
     shape = live_session.fit_routine(blocks, rx, int(caps["session_minutes"]), load_catalog.get("movements") or {}, rationale, shape)
+    if gym_stations.station_lines(rx["exposures"]):  # #6392 "then trim": what the 75-minute fit took once a superset split is NAMED
+        lines = (rx.get(live_session.MARK) or {}).get("lines") or []
+        rationale += [f"then trim ({gym_stations.RULING}): {ln[len('time (live): '):]}" for ln in lines if ln.startswith("time (live): ")]
     rationale += live_session.rationale_lines(rx)
     return shape
 
