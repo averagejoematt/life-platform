@@ -22,9 +22,9 @@ Restore procedure, coverage and limits: docs/DISASTER_RECOVERY.md "Monthly table
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
-PACIFIC = ZoneInfo("America/Los_Angeles")
+from common.pacific_time import PACIFIC  # #1964: the one Pacific frame
+
 #: How long an export with no completion manifest is still treated as running. Exports of this table take minutes.
 IN_PROGRESS_GRACE = timedelta(hours=24)
 EXPORT_PREFIX = "backups/ddb-export"
