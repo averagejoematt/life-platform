@@ -30,6 +30,7 @@ from aws_cdk import (
 
 from stacks import (
     role_policies as rp,
+    role_policies_operational as rpo,  # #5513: the delete-user-data partition lists the Deny below reads
     role_policies_permanence as rpp,  # #1400 — sibling module; role_policies.py is at its size ceiling
 )
 from stacks.constants import PILLOW_LAYER_ARN, TABLE_NAME  # CONF-01 / #936: one source for the table name (DR cutover)
@@ -564,6 +565,21 @@ class OperationalStack(Stack):
             alerts_topic=local_alerts_topic,
             digest_topic=local_digest_topic,
             digest=True,
+        )
+        # #5513: the write grant reaches USER#*; this Deny takes the protected owner, admin and system partitions back
+        # out, except the subscriber list and the deletion log this role legitimately writes. It lives here, not in
+        # rp.operational_delete_user_data(), because the policy-enumeration test stubs do not model iam.Effect.
+        delete_user_data_fn.role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DenyProtectedPartitionWrites",
+                effect=iam.Effect.DENY,
+                actions=rpo.DELETE_USER_DATA_WRITE_ACTIONS + ["dynamodb:UpdateItem"],
+                resources=[f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}"],
+                conditions={
+                    "ForAnyValue:StringLike": {"dynamodb:LeadingKeys": list(rpo.DELETE_USER_DATA_PROTECTED_PARTITIONS)},
+                    "ForAnyValue:StringNotEquals": {"dynamodb:LeadingKeys": list(rpo.DELETE_USER_DATA_OWNED_PROTECTED_PARTITIONS)},
+                },
+            )
         )
 
         # #1350: weekly subscriber-email retention sweep. Enacts the SIGNED policy in
