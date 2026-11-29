@@ -7,7 +7,8 @@ note on the same exercise is called out and flagged for the next coach session.
 
 Fixtures: his form notes since 11-09, verbatim (Hevy exercise notes, read 2026-11-29). The 11-20 and 11-25 notes raised
 no request — the misses this file pins. The negative control stays the issue's own ("felt off on rep 6").
-Clock: every "today"/"now" is passed in (#4848). Nothing here reaches AWS: the table and SES are fakes.
+Clock: every "today"/"now" is passed in, and `frozen_clock` pins the defaults to the constants (#4848, #2376). Nothing
+here reaches AWS: the table and SES are fakes.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import os
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
+
+import pytest
 
 for _k, _v in (("TABLE_NAME", "life-platform-test"), ("USER_ID", "matthew"), ("S3_BUCKET", "test-bucket"), ("AWS_REGION", "us-west-2")):
     os.environ.setdefault(_k, _v)
@@ -62,6 +65,17 @@ FORM_NOTES = [
 MISSES = {"2026-11-20", "2026-11-25"}
 NOW = "2026-11-29T18:00:00Z"
 TODAY = "2026-11-29"
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock(monkeypatch):
+    """#4848 / #2376: every call here passes its day and instant, and any path that would default one reads THESE
+    constants instead of the wall clock — the Pacific day, and the UTC instant both request modules stamp with."""
+    from common import pacific_time
+
+    monkeypatch.setattr(pacific_time, "pacific_today", lambda *a, **k: TODAY)
+    monkeypatch.setattr(nr, "_now_z", lambda: NOW)
+    monkeypatch.setattr(ff, "_now_z", lambda: NOW)
 
 
 # ── 1. the detector misses ───────────────────────────────────────────────────────────────────
