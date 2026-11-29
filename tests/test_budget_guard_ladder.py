@@ -70,6 +70,10 @@ _OPERATOR_TRUTH = ("reader_truth_qa", "visual_ai_qa", "charter_judge_gate")  # #
 # band 1 would pause it on most days of a month (tier >= 1 is the default at current burn), which
 # is a product call, so it is a deliberate edit here and in budget_guard, never a drift.
 _INGEST_PATH = ("journal_enrichment", "social_enrichment", "broadcast_sensitivity", "training_notes")
+# #6408 (owner decision 2026-11-29): the weekly structured prediction round, at the hard stop BY DECLARATION. A round
+# that pauses with the narratives at tier 2 is a round that can never be filed later, so it runs until Bedrock stops
+# for everything; its own $0.75 monthly allowance is enforced by the producer (structured_round.allowance_spent).
+_PREREGISTERED_ROUND = ("structured_forecast",)
 
 
 def _at_tier(monkeypatch, tier):
@@ -145,8 +149,10 @@ def test_all_gated_features_are_classified():
     """No feature may drift back into the default (cutoff 3) bucket unclassified —
     the coherence_semantic bug (internal QA silently outliving readers) recurs
     exactly that way."""
-    classified = set(_INTERNAL + _READER_NARRATIVE + _IRREDUCIBLE_READER + _OPERATOR_TRUTH + _INGEST_PATH)
+    classified = set(_INTERNAL + _READER_NARRATIVE + _IRREDUCIBLE_READER + _OPERATOR_TRUTH + _INGEST_PATH + _PREREGISTERED_ROUND)
     assert set(budget_guard._FEATURE_CUTOFF) == classified
+    for f in _PREREGISTERED_ROUND:
+        assert budget_guard._FEATURE_CUTOFF[f] == budget_guard._HARD_STOP_TIER, f"{f}: re-banding it is an owner decision (#6408)"
 
 
 def test_ingest_path_callers_sit_at_the_hard_stop_by_declaration():

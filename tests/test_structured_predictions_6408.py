@@ -50,7 +50,7 @@ from coach import (  # noqa: E402
 )
 from common import public_brief_policy as BPOL, stats_core, structured_prediction_policy as POL  # noqa: E402
 
-# premerge-gate: 6408: walks lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, .github/, cdk/, config/ and model/ for any reader of the method 2 partition outside the sanctioned set, and for any schedule of the round — a new reader that skips owner_view or public_view, a builder or publisher that names the partition, or a schedule row, must red before merge
+# premerge-gate: 6408: walks lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, .github/, cdk/ and config/ for any reader of the method 2 partition outside the sanctioned set, and for any schedule of the round — a new reader that skips owner_view or public_view, a builder or publisher that names the partition, or a schedule row, must red before merge
 
 ROUND = "2027-01-04"  # a Monday, after the HR regime marker's re-baselining window
 SUNDAY = "2027-01-03"
@@ -967,9 +967,11 @@ def test_nothing_that_builds_or_publishes_names_the_partition():
     function, the deploy scripts, the QA harness and the workflows: none names the partition or its modules."""
     needles = (POL.SOURCE_NAME, "structured_prediction_policy", "structured_round", "structured_resolver", "structured_registry")
     found = set()
-    for top in ("scripts", "deploy", "qa", "www", "site", ".github", "cdk", "config", "model"):
+    # model/ is not walked: model/platform_model.json is a generated inventory that lists every module by name
+    for top in ("scripts", "deploy", "qa", "www", "site", ".github", "cdk", "config"):
         for root, dirs, files in os.walk(os.path.join(_REPO, top)):
-            dirs[:] = [d for d in dirs if d not in ("node_modules", "dist", ".astro", "cdk.out", "__pycache__", "fonts")]
+            # _bundle_staging: a git-ignored local copy of lambdas/ that the bundle-boot check stages; lambdas/ is swept above
+            dirs[:] = [d for d in dirs if d not in ("node_modules", "dist", ".astro", "cdk.out", "__pycache__", "fonts", "_bundle_staging")]
             for name in files:
                 if name.endswith((".py", ".mjs", ".js", ".ts", ".astro", ".json", ".yml", ".yaml", ".sh", ".html", ".xml")):
                     path = os.path.join(root, name)
@@ -1345,9 +1347,9 @@ def test_the_method_1_scan_never_reads_the_method_2_partition(monkeypatch):
 
 def test_the_version_is_a_read_time_label_for_method_1_and_a_stamp_for_method_2():
     for v1 in _v1_predictions():
-        assert "method_version" not in v1 and POL.method_version_of(v1) == "1" and not POL.is_method_2(v1)
+        assert "method_version" not in v1 and POL.method_version_of(v1) == "1"
     row = _row("recovery_score.d1.q")
-    assert POL.method_version_of(row) == "2.0" and POL.is_method_2(row)
+    assert POL.method_version_of(row) == "2.0"
     assert POL.method_version_of(None) == "1" and POL.method_version_of({"method_version": ""}) == "1"
 
 

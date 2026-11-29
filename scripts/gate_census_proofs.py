@@ -5427,7 +5427,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
         "The method 2 modules under lambdas/coach/structured_*.py, lambdas/common/structured_prediction_policy.py and "
         "lambdas/web/site_api_structured.py, the evaluator's hand-off and gauge, the Site API's read door, "
         "mcp/tools_data.get_latest, and the set of files under lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, "
-        ".github/, cdk/, config/ and model/ that name the partition. NOT SEEN: a reader that builds the partition key from "
+        ".github/, cdk/ and config/ that name the partition. NOT SEEN: a reader that builds the partition key from "
         "runtime values without naming the source (only get_latest is known to), the two owner-only whole-table exports "
         "(not gated, by the owner's decision), the real nutrition day-state rule (PR #6406 is not on this base: a "
         "stand-in is used here), and the live table (nothing is filed while the switch is off)."

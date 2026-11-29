@@ -286,10 +286,6 @@ def method_version_of(row: Any) -> str:
     return str(v) if v not in (None, "") else LEGACY_METHOD_VERSION
 
 
-def is_method_2(row: Any) -> bool:
-    return method_version_of(row) != LEGACY_METHOD_VERSION
-
-
 def owner_view(row: Any) -> Any:
     """The row as the owner may see it. A sealed row (``is_sealed``: fail closed) loses its answer, the references'
     answers, the nonce of its commitment and any resolution; a row that is provably releasable is returned unchanged.

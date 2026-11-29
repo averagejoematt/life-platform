@@ -167,10 +167,6 @@ _cw = boto3.client("cloudwatch", region_name=_REGION)  # #727: grading-liveness 
 LIVENESS_NAMESPACE = "LifePlatform/Predictions"
 _LAST_DECIDED_PK = "EVALUATOR#coach_prediction"
 _LAST_DECIDED_SK = "STATE#last_decided"
-# Emitted when the marker has never been written (grading has produced nothing in
-# this experiment cycle). Any value >= the 14-day alarm threshold works; 999 reads
-# unambiguously as "never" in a dashboard without pretending to be a real day count.
-_NEVER_DECIDED_DAYS = 999
 
 
 # =============================================================================
@@ -182,10 +178,22 @@ from common.numeric import decimals_to_float as _decimal_to_float  # noqa: E402,
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 
 from coach.evaluator_helpers import (  # noqa: E402,F401  (#6408: moved verbatim; still read off this module by name)
-    _safe_float,
+    _NEVER_DECIDED_DAYS,
+    _days_since,
     _scalar_to_decimal,
     _slugify,
 )
+
+
+def _safe_float(item, field, default=None):
+    """Safely extract a numeric value from a DynamoDB item."""
+    if item and field in item:
+        try:
+            return float(item[field])
+        except (TypeError, ValueError):
+            return default
+    return default
+
 
 # =============================================================================
 # DATA FETCHING
@@ -1370,18 +1378,6 @@ def _write_last_decided_date(today_str):
         )
     except Exception as e:
         logger.warning("[liveness] write last-decided marker failed (non-fatal): %s", e)
-
-
-def _days_since(today_str, prior_str):
-    """Whole days between two YYYY-MM-DD strings (>= 0), or the never sentinel if
-    prior is missing/unparseable."""
-    if not prior_str:
-        return _NEVER_DECIDED_DAYS
-    try:
-        d = (datetime.strptime(today_str, "%Y-%m-%d") - datetime.strptime(prior_str, "%Y-%m-%d")).days
-        return max(0, d)
-    except (ValueError, TypeError):
-        return _NEVER_DECIDED_DAYS
 
 
 def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0):

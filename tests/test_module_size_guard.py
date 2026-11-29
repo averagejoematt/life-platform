@@ -360,11 +360,12 @@ BASELINE = {
     # inside the fifth-of-what-you-extracted earned-headroom allowance (#2610).
     "lambdas/intelligence/intelligence_common.py": 1355,
     "lambdas/coach/coach_history_summarizer.py": 1264,
-    # #6408: 1181 -> 1170. The structured-prediction hand-off cost 7 lines in a FULL file; three pure helpers
-    # (_scalar_to_decimal, _safe_float, _slugify: 29 lines out, a 4-line re-import and one unused import back) moved
-    # verbatim to coach/evaluator_helpers.py. Net 1188 -> 1166; 4 lines banked (a fifth of the 22 net, #2610), the
-    # rest handed back. Before: #3553, 1218 -> 1181, the commitment ledger extracted to coach/commitment_grading.py.
-    "lambdas/coach/coach_prediction_evaluator.py": 1170,
+    # #6408: 1181 -> 1168. The structured-prediction hand-off and the grading-stalled term cost 7 lines in a FULL
+    # file; three pure helpers and one constant (_scalar_to_decimal, _slugify, _days_since, _NEVER_DECIDED_DAYS) moved
+    # verbatim to coach/evaluator_helpers.py and are re-imported by name. Net 1188 -> 1164; 4 lines banked (a fifth
+    # of the net, #2610), the rest handed back. _safe_float stayed: _get_ewma_trend's registered fingerprint covers it.
+    # Before: #3553, 1218 -> 1181, the commitment ledger extracted to coach/commitment_grading.py.
+    "lambdas/coach/coach_prediction_evaluator.py": 1168,
     # 2026-08-13 (#2610): 1623 → 1382. This file was at 1623/1623 — zero headroom — and
     # adding an alarm is the most routine change it ever takes, so it was the next
     # role_policies.py. Both CloudWatch DASHBOARDS (311 lines, pure composition, not one
