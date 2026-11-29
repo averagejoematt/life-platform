@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Mapping, Optional
 
 from common import stats_core
-from health import tdee as tdee_core, weight_trend
+from health import hr_regime_lifecycle, tdee as tdee_core, weight_trend
 
 from intelligence.evidence_core import (
     _EXCL,
@@ -705,8 +705,16 @@ def _domains_day(K: _Known) -> tuple[dict, list[dict]]:
             if name == "kcal":
                 p = K.base("prot", D, v["prot"].get(D))
                 item["protein_g"] = {"v": p["v"], "med28": p["med28"], "n": p["n28"]}
+            forming = K.hr_baseline_state(name, anchor)
+            if forming and forming["state"] != hr_regime_lifecycle.BASELINE_RELIABLE:
+                item["baseline_state"] = {k: forming[k] for k in ("state", "n", "needed", "regime_entry", "regime_exit")}
             if b["z"] is None or b["med28"] is None:
-                state, reason = _INSUFF, f"baseline has {b['n28']} values; minimum {MIN_BASE_N}"
+                state = _INSUFF
+                reason = (
+                    forming["wording"]
+                    if forming and "wording" in forming and forming["state"] != hr_regime_lifecycle.BASELINE_RELIABLE
+                    else f"baseline has {b['n28']} values; minimum {MIN_BASE_N}"
+                )
             elif abs(b["z"]) >= Z_DEVIATION and abs(value - b["med28"]) >= ABS_FLOOR.get(name, 0.0):
                 state, points = _SIG, POINTS_DEVIATION_STRONG if abs(b["z"]) >= Z_STRONG and name != "kcal" else POINTS_DEVIATION
                 text = f"{label} {b['v']} against a 28-day median of {b['med28']} (n={b['n28']}, robust z {b['z']:+.1f})"
@@ -787,7 +795,11 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
             )
             item["confidence"] = "insufficient"
         elif len(prior) < MIN_PRIOR_WEEKS:
+            forming = K.hr_baseline_state(name, D + timedelta(days=1))
             state, reason = _INSUFF, f"{len(prior)} earlier usable week(s); minimum {MIN_PRIOR_WEEKS}"
+            if forming and forming["state"] in (hr_regime_lifecycle.BASELINE_FORMING, hr_regime_lifecycle.BASELINE_STALLED):
+                reason = f"{forming['wording']} ({len(prior)} earlier usable week(s); minimum {MIN_PRIOR_WEEKS})"
+                item["baseline_state"] = {k: forming[k] for k in ("state", "n", "needed", "regime_entry", "regime_exit")}
             item["confidence"] = "insufficient"
         else:
             vals = [b[0] for b in prior]

@@ -15,7 +15,7 @@ from enum import Enum
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from common.pacific_time import PACIFIC, parse_day_key, parse_iso_utc
-from health import hr_regime, nutrition_logging
+from health import hr_regime, hr_regime_lifecycle, medication_record, nutrition_logging
 from privacy import field_tiers
 
 SCHEMA = "evidence_package/1"
@@ -160,7 +160,7 @@ ARRIVAL: dict[str, tuple[tuple[str, ...], Optional[str]]] = {
     "anomalies": (("updated_at",), None),
     "sick_days": (("logged_at",), None),
     "travel": (("created_at", "logged_at", "updated_at"), None),
-    "clinical": (("updated_at",), None),
+    "clinical": (("recorded_at", "updated_at"), None),  # a medication row keeps the instant it was first recorded
     "nutrition_titration": (("decided_on",), None),
     "weight_episodes": (("computed_at",), "day_closed"),
     "weekly_correlations": (("computed_at",), None),
@@ -229,6 +229,44 @@ DOMAINS: tuple[tuple[str, str, str, str, bool, bool], ...] = (
 )
 #: Carried with a value and a baseline and NOT judged: the study set no deviation rule for them.
 UNJUDGED_DOMAINS: tuple[tuple[str, str, str], ...] = (("D.training", "vol", "lifting"), ("D.habits", "habit", "habit completion"))
+
+
+# ── contextual event classes: interpretive or routine, in ONE table ─────────────────────────────────
+# `interpretive` — the event bears on how the period's numbers should be read. `recorded` — a store holds
+# it (False = derived here from recorded events, like the end of a regime). An event is MATERIAL (a
+# topic, and `CONTEXT_EVENT_POINTS`) only when it is both. A routine event is carried as context and
+# never makes a period material. `emitted` False = the class is part of the shared vocabulary and no
+# store read by this module holds it yet. An unknown kind reads as interpretive: it is stated, not hidden.
+EVENT_KINDS: dict[str, dict[str, Any]] = {
+    "medication_start": {"interpretive": True, "recorded": True, "emitted": True, "why": "a medication change"},
+    "medication_stop": {"interpretive": True, "recorded": True, "emitted": True, "why": "a medication change"},
+    "medication_dose_change": {"interpretive": True, "recorded": True, "emitted": True, "why": "a medication change"},
+    "clinical_event": {"interpretive": True, "recorded": True, "emitted": True, "why": "a significant recorded health event"},
+    "sick_day": {"interpretive": True, "recorded": True, "emitted": True, "why": "a significant recorded health event"},
+    "hr_regime_change": {
+        "interpretive": True,
+        "recorded": True,
+        "emitted": True,
+        "why": "heart-rate baselines stop applying (regime entry)",
+    },
+    "hr_regime_exit": {"interpretive": True, "recorded": False, "emitted": True, "why": "heart-rate baselines start again (regime exit)"},
+    "travel": {"interpretive": True, "recorded": True, "emitted": True, "why": "baselines do not apply while travelling"},
+    "experiment_cycle_start": {"interpretive": True, "recorded": True, "emitted": True, "why": "every baseline restarts with the cycle"},
+    "nutrition_strategy_change": {"interpretive": True, "recorded": True, "emitted": True, "why": "the calorie target was stepped"},
+    "training_strategy_change": {"interpretive": True, "recorded": True, "emitted": False, "why": "a material change of training plan"},
+    "appointment": {"interpretive": False, "recorded": True, "emitted": True, "why": "administrative: a logged appointment"},
+}
+
+
+def event_class(kind: str) -> dict[str, Any]:
+    """The class of an event kind: `{interpretive, recorded, ...}`. Unknown kinds are interpretive and recorded."""
+    return EVENT_KINDS.get(
+        kind, {"interpretive": True, "recorded": True, "emitted": True, "why": "unclassified: stated rather than hidden"}
+    )
+
+
+#: Sources whose items can never be public-eligible, whatever tier the registry gives them.
+NEVER_PUBLIC_SOURCES = frozenset({"clinical"})
 
 
 @dataclass(frozen=True)
@@ -369,13 +407,23 @@ class _Known:
         self.protein_floor: Optional[float] = None
         self._band: tuple[Optional[float], Optional[float]] = (None, None)
         self._load()
+        # medication changes that are dated AND were recorded by as_of; the rest is undated context
+        self.med_rows = [r for r in self.rows["clinical"] if str(r.get("sk", "")).startswith("MED#")]
+        self.med_changes = [
+            c
+            for r in self.med_rows
+            for c in medication_record.changes(r)
+            if medication_record.known_at(c, as_of) and c["effective_date"] <= self.M.isoformat()
+        ]
+        # the heart-rate regimes: entry, extension, cap and exit are `health.hr_regime_lifecycle`'s rules
+        hr_events = [{"date": c["effective_date"], "kind": c["kind"]} for c in self.med_changes if c["changes_hr_baseline"]]
+        self.regimes = hr_regime_lifecycle.regimes(self.M.isoformat(), self.markers, hr_events)
         self.events = _context_events(self)
         # days on which a metric is not interpreted, and days a baseline may not average
         every = {d for e in self.events if e["affects"] == "all" for d in e["days"]}
         hr_days = {d for e in self.events if e["affects"] == "hr" for d in e["days"]}
         af = {d for d in (parse_day_key(x) for x in hr_regime.af_days(self.rows["eightsleep"], self.rows["withings"])) if d is not None}
-        latest = hr_regime.latest_marker(self.M.isoformat(), self.markers)
-        self.regime_floor: Optional[date] = parse_day_key(hr_regime.window_end(latest)) if latest else None
+        self.regime_floor: Optional[date] = parse_day_key(self.regimes[-1]["exit"]) if self.regimes else None
         self.no_interp = {name: (every | hr_days if hr else every) for name, (_s, _f, hr) in METRICS.items()}
         self.no_base = {name: (every | hr_days | af if hr else every) for name, (_s, _f, hr) in METRICS.items()}
 
@@ -508,14 +556,14 @@ class _Known:
     # ── baselines ──
     def window(self, name: str, ref: date, n_days: int) -> list[float]:
         """Values in the `n_days` before `ref` (ref excluded), this experiment cycle only, minus the
-        days a baseline may not average; a heart-rate-derived metric is also cut at the newest regime
-        marker (`hr_regime.baseline_window`), so two regimes are never averaged. The marker's own
-        re-baselining window is not baseline either (stricter than `hr_regime.baseline_values`, which
-        counts it): a new baseline is `insufficient_evidence` until it holds `MIN_BASE_N` mornings."""
+        days a baseline may not average; a heart-rate-derived metric also starts no earlier than the day
+        after the newest regime's exit (`hr_regime_lifecycle.baseline_floor`), so two regimes are never averaged
+        and the regime's own days are not baseline. The new baseline is `insufficient_evidence` until it
+        holds `hr_regime_lifecycle.REGIME_MIN_BASELINE_N` observations (`hr_baseline_state`)."""
         lo = max(ref - timedelta(days=n_days), self.start)
         if METRICS[name][2]:
-            eff, _ = hr_regime.baseline_window(lo.isoformat(), ref.isoformat(), self.markers)
-            lo = max(lo, parse_day_key(eff) or lo)
+            floor = parse_day_key(hr_regime_lifecycle.baseline_floor(ref.isoformat(), self.regimes) or "")
+            lo = max(lo, floor) if floor else lo
         skip = self.no_base[name]
         return [x for d, x in self.v[name].items() if lo <= d < ref and d not in skip]
 
@@ -535,6 +583,15 @@ class _Known:
         out["z"] = _r(z, 1)
         return out
 
+    def hr_baseline_state(self, name: str, ref: date) -> Optional[dict]:
+        """`hr_regime_lifecycle.baseline_state` for a heart-rate-derived metric evaluated on `ref`: in a regime, a new
+        baseline forming (n of N), stalled, or reliable. None for other metrics and when no regime exists."""
+        if not METRICS[name][2] or not hr_regime_lifecycle.last_regime(ref.isoformat(), self.regimes):
+            return None
+        floor = parse_day_key(hr_regime_lifecycle.baseline_floor(ref.isoformat(), self.regimes) or "") or self.start
+        n = sum(1 for d in self.v[name] if max(floor, self.start) <= d < ref and d not in self.no_base[name])
+        return hr_regime_lifecycle.baseline_state(ref.isoformat(), n, self.regimes)
+
     def usable(self, name: str, day: date) -> bool:
         """May `name` on `day` enter a relationship or an analogue outcome? Never on an excluded day;
         a heart-rate-derived metric only after the newest regime marker's re-baselining window."""
@@ -545,25 +602,30 @@ class _Known:
 
 # ── contextual events: the existing stores, nothing new ──────────────────────────────────────────
 def _context_events(K: _Known) -> list[dict]:
-    """Every recorded contextual event readable at as_of, oldest first.
+    """Every contextual event readable at as_of, oldest first, each with its class (`EVENT_KINDS`).
 
-    Stores read: `sick_days` (one row a day), `travel` (TRIP# rows with a start and an end),
-    `clinical` EVENT# rows (a dated clinical event) and MED# rows that carry a start date (a
-    medication change), `health.hr_regime.HR_REGIME_MARKERS` (a dated heart-rate regime change; a code
-    registry with no arrival stamp, so always `as_of_uncertain`), and the experiment-cycle start.
+    Stores read: `sick_days` (one row a day), `travel` (TRIP# rows), `clinical` EVENT# rows (a dated
+    clinical event), APPT# rows (routine) and MED# rows through `health.medication_record` (a start, a
+    stop or a dose change — only when it has an effective date and was RECORDED by as_of),
+    `nutrition_titration` (a week whose calorie target was stepped), the heart-rate regimes of
+    `health.hr_regime_lifecycle` (entry, and the derived exit), and the experiment-cycle start.
     `affects` is `all` (no domain is interpreted on those days), `hr` (heart-rate-derived metrics are
-    not, through the marker's re-baselining window) or `none`. Free text from the stores (a sick-day
-    reason, an event title, a medication name) is NOT copied: the kind and the date are."""
+    not, from the regime's entry through its exit) or `none`. Free text from the stores (a sick-day
+    reason, an event title, a medication name or dose) is NOT copied: the kind and the date are."""
     out: list[dict] = []
+    seen: dict[str, int] = {}
 
-    def add(eid: str, kind: str, day: Optional[date], through: Optional[date], affects: str, sources: tuple, uncertain: bool) -> None:
+    def add(kind: str, day: Optional[date], through: Optional[date], affects: str, sources: tuple, uncertain: bool, **extra: Any) -> None:
         if day is None or day > K.M:
             return
         end = min(through or day, K.M)
         days = [day + timedelta(days=i) for i in range((end - day).days + 1)]
+        key = f"C.event.{kind}.{day}"
+        seen[key] = seen.get(key, 0) + 1
+        cls = event_class(kind)
         out.append(
             {
-                "id": eid,
+                "id": key if seen[key] == 1 else f"{key}.{seen[key]}",
                 "kind": kind,
                 "date": day.isoformat(),
                 "through": end.isoformat(),
@@ -571,41 +633,51 @@ def _context_events(K: _Known) -> list[dict]:
                 "days": days,
                 "sources": sources,
                 "uncertain": uncertain,
+                "interpretive": bool(cls["interpretive"]),
+                "recorded": bool(cls["recorded"]),
+                **extra,
             }
         )
 
     for r in K.rows["sick_days"]:
         if not r.get("cleared_at"):
-            d = _row_day(r)
-            add(f"C.event.sick_day.{d}", "sick_day", d, None, "all", ("sick_days",), bool(r.get("_aou")))
+            add("sick_day", _row_day(r), None, "all", ("sick_days",), bool(r.get("_aou")))
     for r in K.rows["travel"]:
         if str(r.get("sk", "")).startswith("TRIP#"):
             s, e = parse_day_key(str(r.get("start_date") or "")[:10]), parse_day_key(str(r.get("end_date") or "")[:10])
-            add(f"C.event.travel.{s}", "travel", s, e or K.M, "all", ("travel",), bool(r.get("_aou")))
-    seen: dict[str, int] = {}
+            add("travel", s, e or K.M, "all", ("travel",), bool(r.get("_aou")))
     for r in K.rows["clinical"]:
         sk = str(r.get("sk", ""))
         if sk.startswith("EVENT#"):
-            kind, d = "clinical_event", parse_day_key(str(r.get("date") or sk.split("#")[1])[:10])
-        elif sk.startswith("MED#") and (r.get("start_date") or r.get("date")):
-            kind, d = "medication_change", parse_day_key(str(r.get("start_date") or r.get("date"))[:10])
-        else:
-            continue
-        key = f"C.event.{kind}.{d}"
-        seen[key] = seen.get(key, 0) + 1
-        add(f"{key}.{seen[key]}", kind, d, None, "none", ("clinical",), bool(r.get("_aou")))
-    for m in K.markers:
-        d = parse_day_key(str(m.get("date"))[:10])
-        add(
-            f"C.event.hr_regime.{d}",
-            str(m.get("kind") or "hr_regime_change"),
-            d,
-            parse_day_key(hr_regime.window_end(m)),
-            "hr",
-            ("hr_regime",),
-            True,
-        )
-    add(f"C.event.cycle_start.{K.start}", "experiment_cycle_start", K.start, None, "none", ("experiment",), True)
+            add(
+                "clinical_event",
+                parse_day_key(str(r.get("date") or sk.split("#")[1])[:10]),
+                None,
+                "none",
+                ("clinical",),
+                bool(r.get("_aou")),
+            )
+        elif sk.startswith("APPT#"):
+            add("appointment", parse_day_key(str(r.get("date") or sk.split("#")[1])[:10]), None, "none", ("clinical",), bool(r.get("_aou")))
+    for c in sorted(K.med_changes, key=lambda c: (c["effective_date"], c["kind"])):
+        add(c["kind"], parse_day_key(c["effective_date"]), None, "none", ("clinical",), False, date_precision=c["date_precision"])
+    for r in K.rows["nutrition_titration"]:
+        if _num(r.get("step_kcal")):
+            add(
+                "nutrition_strategy_change",
+                parse_day_key(str(r.get("decided_on") or "")[:10]),
+                None,
+                "none",
+                ("nutrition_titration",),
+                bool(r.get("_aou")),
+            )
+    for reg in K.regimes:
+        entry, leave = parse_day_key(reg["entry"]), parse_day_key(reg["exit"])
+        info = {"entry": reg["entry"], "exit": reg["exit"], "events": len(reg["events"]), "capped": bool(reg["capped"])}
+        add("hr_regime_change", entry, leave, "hr", ("hr_regime",), True, regime=info)
+        if leave is not None:
+            add("hr_regime_exit", leave + timedelta(days=1), None, "none", ("hr_regime",), True)
+    add("experiment_cycle_start", K.start, None, "none", ("experiment",), True)
     return sorted(out, key=lambda e: (e["date"], e["id"]))
 
 
