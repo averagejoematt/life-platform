@@ -359,6 +359,26 @@ SURFACES = {
             ),
         },
     ),
+    # #6395: the ONE weekly coach generation (COACH#weekly_read / WEEK#), read only by the owner's weekly page.
+    # Each coach's facts are the page's own lines; `screen` refuses any number token not in THAT coach's facts
+    # (exact) on top of these three classes.
+    "lambdas/coach/weekly_coach_read.py::_grounding_findings": _entry(
+        ("numbers", "dates", "freshness"),
+        {
+            "behavioral": (
+                "not armed: the read is about a seven-day window, and every fact it is given is a weekly mean or a weekly "
+                "count. The #1699 gate grades a claim that he did something TODAY against today's logs; this surface has "
+                "no today, and the one presence fact it carries (days with a food log, of seven) is a figure the exact "
+                "number check already holds. Arming it would need a per-day availability map for the week, which the "
+                "weekly gather does not build."
+            ),
+            "night": (
+                "not armed: the sleep, recovery, HRV and resting-heart-rate figures here are WEEKLY MEANS (this week "
+                "against last), not one night's vital, so there is no night to scope a figure to; the exact number check "
+                "refuses any figure that is not one of those means."
+            ),
+        },
+    ),
     # #2430: the quarterly in-voice memoir (generated/coach_memoirs.json). Its gate was
     # real but partial — fabricated_numbers + the cites_a_miss bar — and invisible here,
     # so the two classes a QUARTER-long retrospective most obviously carries were nobody's
@@ -861,6 +881,15 @@ SURFACE_FACETS = {
         "Fail-closed: `run` regenerates once when `check()` returns reasons and, if any survive, returns `held` before "
         "the write — nothing is stored, and the door falls back to its existing chain. A quality-gate regeneration must "
         "re-pass the same check or it is discarded.",
+    ),
+    "lambdas/coach/weekly_coach_read.py::_grounding_findings": _facet(
+        INTERNAL,
+        FAIL_CLOSED,
+        "apply_screens@reasons",
+        "The weekly coach read goes to ONE reader, the owner, on his Sunday page (built dark, #6395); nothing under "
+        "lambdas/web or mcp reads COACH#weekly_read (tests/test_weekly_page_6395.py sweeps for it). Held to the public bar "
+        "anyway: `apply_screens` moves a paragraph with any reason to `withheld` and continues, so the words are never "
+        "stored; there is no regeneration, and the page names the withheld domain.",
     ),
     "lambdas/coach/public_brief.py::_grounding_findings": _facet(
         PUBLIC,

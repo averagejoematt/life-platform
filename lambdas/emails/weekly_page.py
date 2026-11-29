@@ -215,9 +215,10 @@ def build(
     dropped: list = []
     sections = _sections(rows, needs, note, coach_read, dropped)
     text = _text(header, sections, footer)
-    order = _coach_order(coach_read["contributions"]) if coach_read else []
+    contribs: list = list(coach_read["contributions"]) if coach_read else []
+    order = _coach_order(contribs)
     while words(text) > MAX_WORDS and len(dropped) < len(order):  # the budget: whole paragraphs, never a cut sentence
-        dropped.append(coach_read["contributions"][order[len(dropped)]]["coach_id"])
+        dropped.append(contribs[order[len(dropped)]]["coach_id"])
         sections = _sections(rows, needs, note, coach_read, dropped)
         text = _text(header, sections, footer)
 
