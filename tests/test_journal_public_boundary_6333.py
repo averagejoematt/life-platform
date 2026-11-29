@@ -160,3 +160,48 @@ def test_the_daily_brief_hands_the_writers_no_provenance():
     regression that re-derived a public line from it would be withheld at the chokepoint."""
     src = open(os.path.join(ROOT, "lambdas/emails/daily_brief_lambda.py"), encoding="utf-8").read()
     assert "ai_line_provenance" not in src
+
+
+def _untrusted_provenance_sites(tree, rel):
+    """Every `ai_line_provenance=` keyword in `tree` whose value is not a code-authored record: a direct
+    `<...>.stamp([...literal family names...], producer="...")` call. Anything else (a variable, a parsed model
+    reply, a list built from data) is a provenance the code did not decide, so it is refused."""
+    bad = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        for kw in node.keywords:
+            if kw.arg != "ai_line_provenance":
+                continue
+            v = kw.value
+            ok = (
+                isinstance(v, ast.Call)
+                and getattr(v.func, "attr", getattr(v.func, "id", "")) == "stamp"
+                and v.args
+                and isinstance(v.args[0], (ast.List, ast.Tuple))
+                and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in v.args[0].elts)
+            )
+            if not ok:
+                bad.append(f"{rel}:{node.lineno}")
+    return bad
+
+
+def test_a_public_line_provenance_is_authored_by_code_never_asserted_by_the_model():
+    """Owner ruling 2026-11-29: public-safe provenance must come from trusted code and authorized source metadata,
+    not from the text's own generator. Every caller that hands the writers an `ai_line_provenance` must build it
+    with narrative_provenance.stamp over family names written literally in code (today there are none)."""
+    bad = []
+    for base, _dirs, files in os.walk(os.path.join(ROOT, "lambdas")):
+        for f in files:
+            if f.endswith(".py"):
+                path = os.path.join(base, f)
+                bad += _untrusted_provenance_sites(ast.parse(open(path, encoding="utf-8").read()), os.path.relpath(path, ROOT))
+    assert not bad, f"an ai_line_provenance not stamped from literal families in code: {bad}"
+    # must-fail controls: a record taken from a model reply, or families built from data, are refused
+    for src in (
+        "write_public_stats(s3, ai_line_provenance=reply['provenance'])",
+        "write_public_stats(s3, ai_line_provenance=NP.stamp(families_from_model, producer='x'))",
+        "write_pulse_json(s3, ai_line_provenance={'v': 1, 'families': ['whoop']})",
+    ):
+        assert _untrusted_provenance_sites(ast.parse(src), "plant"), src
+    assert not _untrusted_provenance_sites(ast.parse("write_public_stats(s3, ai_line_provenance=NP.stamp(['whoop'], producer='x'))"), "ok")
