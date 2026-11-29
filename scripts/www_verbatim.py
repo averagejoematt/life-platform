@@ -27,8 +27,11 @@ import html as _html
 import json
 import os
 import re
+import sys
 
-ISO_DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
+from content.public_text_rules import ISO_DATE  # noqa: E402 — #6177: one rule for the gate and the corrections proposal
+
 PUBLISHED_BODY = re.compile(r"<div data-published-body[^>]*>[\s\S]*?</div>\s*(?=</article>)", re.IGNORECASE)
 VERBATIM = re.compile(r"<(q|blockquote)\b([^>]*?\bdata-verbatim=\"coach\"[^>]*)>([\s\S]*?)</\1\s*>", re.IGNORECASE)
 ANY_VERBATIM_TAG = re.compile(r"<([a-z][a-z0-9-]*)\b[^>]*\bdata-verbatim(?:=\"([^\"]*)\")?[^>]*>", re.IGNORECASE)
@@ -96,6 +99,9 @@ def verbatim_strings(snapshot_dir: str) -> set[str]:
     for p in load("predictions.json"):
         if p.get("claim_withheld"):
             held.add(p.get("id"))
+            # owner ruling 2026-11-15 (#6079): words published only beside their note, quoted on the call's own page
+            if p.get("claim_withheld") == "with_note" and p.get("claim_with_note"):
+                out.add(_norm(p["claim_with_note"]))
         elif p.get("claim"):
             out.add(_norm(p["claim"]))
     for d in load("disagreements.json"):

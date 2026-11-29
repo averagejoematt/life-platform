@@ -68,6 +68,137 @@ export function chapterPublished(c, opts = {}) {
   return ISO_DAY_RE.test(through || "") ? `${lead("Data through")} ${dayInWords(through)}` : null;
 }
 
+// ── One chapter, one name (#6081) ─────────────────────────────────────────────────────────────────────────────────
+// Every page that names a chapter — the front page, /story/, the chapter page, /story/so-far/, /story/moments/ and the
+// journey's chapter ticks — reads its number, its days and its publication from chapterMeta, the rule the chapter page
+// already kept: the number is the program `week` zero-padded (the prologue is "Prologue", `00` in a numeral slot); the
+// days are the covered days when served, else the program week said as "program week"; the publication is
+// `published_at` (chapterPublished), never the data date called "Published". A program-week range is printed only with
+// those two words in front of it.
+
+const SPELLED = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+
+/**
+ * Weeks elapsed, said ONE way on every page (#6122). A week in progress is never counted as a week done: Day 72 is
+ * "10 full weeks and 2 days of week 11", not "11 weeks". An ordinal ("Week 11") names the week a day falls in; a count
+ * says the full weeks and, when one is under way, the days of it. Program weeks run from the experiment's first day
+ * (Day 1–7 is week 1), the same arithmetic the exporter used. `dayN` is the edition's day number (never the clock).
+ * Null unless dayN is a whole number of at least 1.
+ */
+export function weekOfDay(dayN) {
+  return Number.isInteger(dayN) && dayN >= 1 ? Math.floor((dayN - 1) / 7) + 1 : null;
+}
+
+export function weeksElapsed(dayN) {
+  if (!Number.isInteger(dayN) || dayN < 1) return null;
+  const full = Math.floor(dayN / 7);
+  const rest = dayN % 7;
+  const weeks = (n) => `${n === 1 ? "One" : n} full ${n === 1 ? "week" : "weeks"}`;
+  const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+  const week = weekOfDay(dayN);
+  const words = rest === 0 ? weeks(full) : full === 0 ? `${days(rest)} of week 1` : `${weeks(full)} and ${days(rest)} of week ${week}`;
+  return { full, rest, week, words };
+}
+
+/** A chapter as every page names it: {week, number, name, prologue, window, windowShort, programWeek, published, weekNote, tick}.
+ * `number` "10" (`00` for the prologue, "—" without a week); `name` "Chapter 10" / "Prologue"; `window` "Days 60–66 · 4 to 10
+ * November" or "program week 11 to 17 October" (null for the prologue, which has neither); `published` "Published 13
+ * November 2026" (or "Data through …"); `weekNote` the one line saying "Week N" is the program week when the chapter
+ * covers other days; `tick` {date, n} for a numbered tick on a weight line — the window's last day. null for no chapter. */
+export function chapterMeta(c) {
+  if (!c) return null;
+  const week = Number.isInteger(c.week) ? c.week : null;
+  const prologue = week === 0;
+  // the editorial release (owner, reviews 11 and 14, 2026-11-24): chapters are numbered date-first, 1, 2, 3 … in the
+  // order of the days they cover (`chapter_no`, applyChapterNumbers); a week with no published chapter has no chapter
+  // number. The program week stays the historical identifier ("Week 10"). An object without `chapter_no` (a test's
+  // lone chapter) keeps the program week.
+  const seq = Number.isInteger(c.chapter_no) ? c.chapter_no : null;
+  const unnumbered = "chapter_no" in c && seq == null && !prologue;
+  const number = week == null || unnumbered ? "—" : String(prologue ? 0 : (seq ?? week)).padStart(2, "0");
+  const name = prologue ? "Prologue" : week == null || unnumbered ? String(c.week_label || "") : `Chapter ${number}`;
+  const isPub = c.status === "published";
+  const covers = isPub ? chapterCovers(c) : null;
+  const coversShort = isPub ? chapterCovers(c, { short: true }) : null;
+  const programWeek = rangeInWords(c.week_start, c.week_end);
+  const programShort = rangeInWords(c.week_start, c.week_end, { short: true });
+  const window = covers || (programWeek ? `program week ${programWeek}` : null);
+  const windowShort = coversShort || (programShort ? `program week ${programShort}` : null);
+  const differs = covers && programWeek && (c.covers_start !== c.week_start || c.covers_end !== c.week_end);
+  // #6161: a plain sentence, shown at the foot of the chapter (never before its prose); none for the prologue
+  const weekNote = differs && week >= 1 ? `This chapter covers ${covers.replace(/^Day/, "day").replace(" · ", ", ")}; program week ${week} ran ${programWeek}.` : null;
+  const win = chapterWindow(c);
+  const tick = isPub && week >= 1 && win ? { date: win[1], n: String(seq ?? week) } : null;
+  return { week, number, name, prologue, window, windowShort, programWeek, published: chapterPublished(c), weekNote, tick };
+}
+
+/** The date-first chapter numbers (owner, reviews 11 and 14): every published chapter after the prologue, in the order of
+ *  the days it covers (its data date when no covered days are served), gets `chapter_no` 1, 2, 3 …; every other numbered
+ *  week gets `chapter_no: null` (no chapter number). In place; returns the chapters. Historical ids, weeks and URLs are
+ *  untouched. */
+export function applyChapterNumbers(chapters) {
+  const key = (c) => c.covers_start || c.date || "";
+  const pub = (chapters || []).filter((c) => c && c.status === "published" && Number.isInteger(c.week) && c.week >= 1).sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.week - b.week));
+  for (const c of chapters || []) if (c && Number.isInteger(c.week) && c.week >= 1) c.chapter_no = null;
+  pub.forEach((c, i) => (c.chapter_no = i + 1));
+  return chapters;
+}
+
+/** How many chapters are published, said the same way on every page: "7 chapters and a prologue" ({spell:true}: "seven
+ * chapters and a prologue"; {capital:true} capitalises). `n` counts the numbered chapters only; the prologue is never one. */
+export function chapterCount(chapters, opts = {}) {
+  const pub = (chapters || []).filter((c) => c && c.status === "published");
+  const n = pub.filter((c) => Number.isInteger(c.week) && c.week >= 1).length;
+  const prologue = pub.some((c) => c.week === 0);
+  return { n, prologue, words: countWords(n, prologue, opts) };
+}
+
+/** The count phrase from its two parts (a page that counts its own rows says it the same way). */
+export function countWords(n, prologue, opts = {}) {
+  const num_ = opts.spell && SPELLED[n] ? SPELLED[n] : String(n);
+  const core = `${num_} ${n === 1 ? "chapter" : "chapters"}${prologue ? " and a prologue" : ""}`;
+  return opts.capital ? core[0].toUpperCase() + core.slice(1) : core;
+}
+
+/** The weeks between two published chapters, in the words /story/ shows for them (its status tags: skipped, held,
+ * retired, pending): "Week 7 was skipped; weeks 8 and 9 are held; week 11 was retired." `chapters` is the whole chapter list; a week with no chapter
+ * object "has no chapter". null when there is no week between. Never a title, an excerpt or a reason. */
+export function gapWords(chapters, fromWeek, toWeek) {
+  if (!Number.isInteger(fromWeek) || !Number.isInteger(toWeek) || toWeek < fromWeek) return null;
+  const byWeek = new Map((chapters || []).filter((c) => c && Number.isInteger(c.week)).map((c) => [c.week, c.status]));
+  const groups = [];
+  for (let w = fromWeek; w <= toWeek; w++) {
+    const st = byWeek.get(w) || "none";
+    const last = groups[groups.length - 1];
+    if (last && last.st === st) last.weeks.push(w);
+    else groups.push({ st, weeks: [w] });
+  }
+  const said = groups.map(({ st, weeks }) => {
+    const one = weeks.length === 1;
+    const which = one ? `week ${weeks[0]}` : weeks.length === 2 ? `weeks ${weeks[0]} and ${weeks[1]}` : `weeks ${weeks[0]} to ${weeks[weeks.length - 1]}`;
+    const verb =
+      st === "none"
+        ? one ? "has no chapter" : "have no chapter"
+        : st === "skipped" || st === "retired"
+          ? `${one ? "was" : "were"} ${st}`
+          : `${one ? "is" : "are"} ${st}`;
+    return `${which} ${verb}`;
+  });
+  const text = said.join("; ");
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+/** The next chapter, from ONE source: the edition's draft date (`next.chapter.data.date`), numbered by the chapter
+ * object whose program week holds that day — the row /story/ lists as pending. {number, date} — number null when no
+ * unpublished week holds the day (the date is then said alone). null with no draft date. */
+export function nextChapter(chapters, draftDate) {
+  if (!ISO_DAY_RE.test(draftDate || "")) return null;
+  const c = (chapters || []).find((x) => x && x.status !== "published" && Number.isInteger(x.week) && x.week >= 1 && ISO_DAY_RE.test(x.week_start || "") && ISO_DAY_RE.test(x.week_end || "") && x.week_start <= draftDate && draftDate <= x.week_end);
+  // date-first numbering (owner, review 14): a chapter gets its number when it is published, so the next one is not
+  // numbered in advance (its program week is not its chapter number)
+  return { number: c && !("chapter_no" in c) ? String(c.week).padStart(2, "0") : null, date: draftDate };
+}
+
 /** A number with a fixed number of decimals and en-GB grouping; null -> "—". */
 export function num(v, decimals = 0) {
   if (v == null || Number.isNaN(Number(v))) return "—";
@@ -174,6 +305,14 @@ export function glossText(text) {
   return n ? `${n === 1 ? "The date quoted is" : "The dates quoted are"} ${glossList(text)}.` : "";
 }
 
+/** A grader's frozen test in words a reader can follow (#6161): "within ±12.49 out of 100 of 65 out of 100" reads "within
+ * 12.5 points of 65 (out of 100)"; "1 days" reads "1 day". Every other test is returned as served. */
+export function readableTest(how) {
+  return String(how || "")
+    .replace(/\b1 days\b/, "1 day")
+    .replace(/within ±([\d.]+) out of 100 of ([\d.]+) out of 100/g, (_, tol, at) => `within ${num(Number(tol), Number.isInteger(Number(tol)) ? 0 : 1)} points of ${at} (out of 100)`);
+}
+
 /**
  * A call whose words are withheld, in a compact mention (2026-11-14): its frozen test as the grader states it — already
  * public on the call's own page — instead of repeating the ledger's one sentence ("The words of this call are not
@@ -181,10 +320,72 @@ export function glossText(text) {
  * 2026-11-06). Null when the test is not served, so the caller falls back to the sentence. ISO dates become words.
  */
 export function heldCallWords(p, max = 90) {
-  const how = p && p.grading && typeof p.grading.how === "string" ? p.grading.how.trim() : "";
+  const how = gradingHow(p);
   if (!how) return null;
-  const t = how.replace(/\b1 days\b/, "1 day").replace(/\d{4}-\d{2}-\d{2}/g, (iso) => dayInWords(iso, { short: true }) || iso);
+  const t = readableTest(how).replace(/\d{4}-\d{2}-\d{2}/g, (iso) => dayInWords(iso, { short: true }) || iso);
   // An observation is never graded, so it has no test: its line reads as itself ("…: an observation, not graded").
   const observation = p.status === "observation" || p.kind === "observation" || /observation, not graded/.test(t);
-  return observation ? clip(t, max) : `the test: ${clip(t, max)}`;
+  // #6224: a graded yes-or-no bet has no numeric test to quote either; its line names what it is.
+  return observation || betWithoutTest(p) ? clip(t, max) : `the test: ${clip(t, max)}`;
+}
+
+const GRADED = new Set(["confirmed", "refuted"]);
+const NOT_GRADED_FALLBACK = /:?\s*an observation, not graded\s*$/;
+
+/** #6224: a call that HAS a grade but whose served grading line is the export's no-spec fallback ("an observation, not
+ *  graded" — a disagreement-docket bet carries no numeric evaluation spec, so the export cannot describe one). */
+function betWithoutTest(p) {
+  const how = p && p.grading && typeof p.grading.how === "string" ? p.grading.how.trim() : "";
+  return !!p && GRADED.has(p.status) && NOT_GRADED_FALLBACK.test(how);
+}
+
+/**
+ * How a call was graded, in words that never contradict its grade (#6224, public review 2026-11-23). The ledger export
+ * describes a call with no numeric spec as "an observation, not graded"; for a call that WAS graded right or wrong (a
+ * yes-or-no bet) that put "not graded" beside "wrong" on the chapter pages and the call's own page. Such a call reads as
+ * what it is; every other served line is returned unchanged. "" when nothing is served.
+ */
+export function gradingHow(p) {
+  const how = p && p.grading && typeof p.grading.how === "string" ? p.grading.how.trim() : "";
+  if (!how || !betWithoutTest(p)) return how;
+  const lead = how.replace(NOT_GRADED_FALLBACK, "").trim();
+  const what = p.kind === "yes_no" ? "a yes-or-no bet, graded right or wrong on its question" : "graded on a test this page does not state";
+  return lead ? `${lead}: ${what}` : what;
+}
+
+/**
+ * A call's grade history when its grade has CHANGED (#6224): the first grade and its day, and the grade it was changed
+ * to and the day that was recorded. Read from the corrections the ledger serves (the original grade is always kept);
+ * null when the call was graded once and never changed — then the grade shown is the only grade it ever had.
+ */
+export function gradeHistory(p) {
+  const changed = ((p && p.corrections) || []).filter((c) => c && c.original_status && c.corrected_status && c.original_status !== c.corrected_status);
+  if (!changed.length) return null;
+  const first = changed[0];
+  const last = changed[changed.length - 1];
+  return {
+    first: first.original_status,
+    firstOn: first.original_outcome_date ? String(first.original_outcome_date).slice(0, 10) : null,
+    now: last.corrected_status,
+    changedOn: last.corrected_at ? String(last.corrected_at).slice(0, 10) : null,
+  };
+}
+
+/**
+ * The time line a graded-call card carries beside a chapter (#6224): a chapter describes grades as they stood when it was
+ * written, the card shows the grade as it stands today. When the grade changed after the chapter was first published, the
+ * card says both, each with its date — a current grade is never presented as one the chapter's author could have known.
+ * `publishedOn` is the chapter's first publication day; `asOf` the build's record day. null when the grade never changed.
+ */
+export function gradeTimeLine(p, publishedOn, asOf) {
+  const h = gradeHistory(p);
+  if (!h) return null;
+  const firstWord = callOutcome(h.first);
+  const nowWord = callOutcome(h.now);
+  const firstOn = h.firstOn ? ` on ${dayInWords(h.firstOn)}` : "";
+  const before = publishedOn && h.changedOn && h.changedOn > publishedOn;
+  const stood = before ? `, the grade that stood when this chapter was first published on ${dayInWords(publishedOn)}` : "";
+  const again = h.changedOn ? `Graded again on ${dayInWords(h.changedOn)}: ${nowWord}` : `Graded again later: ${nowWord}`;
+  const today = asOf ? `, as it stands today (${dayInWords(asOf)})` : "";
+  return `First graded ${firstWord}${firstOn}${stood}. ${again}${today}.`;
 }

@@ -2,10 +2,10 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
-Last updated: 2026-11-15 (v8.6.0 — 92 MCP tools, 96-module package, 107 Lambdas, 20 data sources)
+Last updated: 2026-11-27 (v8.6.0 — 98 MCP tools, 103-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
-- Lambda functions defined (CDK): 107 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
+- Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
 - Shared layer: **RETIRED** (#781/ADR-131) — shared modules ship in every bundle. Invariant check: `aws lambda list-functions --region us-west-2 --query "Functions[?Layers[?contains(Arn, 'life-platform-shared-utils')]].FunctionName"` → must be empty
 - Account concurrency limit: **100** (raised from 10 via Support case 177921309700709 — verified live 2026-07-10 via `aws lambda get-account-settings`; see `docs/RESERVED_CONCURRENCY.md` for the reservation strategy)
 - Alarms currently firing: point-in-time — check `aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].AlarmName' --output table --region us-west-2`
@@ -476,7 +476,8 @@ All secrets are stored in AWS Secrets Manager under `life-platform/` prefix. See
 | `life-platform/mcp-api-key` | life-platform-mcp, canary, qa-smoke, key-rotator | HMAC bearer; 90-day auto-rotation |
 | `life-platform/todoist` | life-platform-mcp (write tools) | Dedicated; bundle still used by ingestion |
 | `life-platform/habitify` | habitify-data-ingestion | API key |
-| `life-platform/ingestion-keys` | todoist-data-ingestion, notion-journal-ingestion, dropbox-poll, health-auto-export-webhook | Bundle: Notion + Dropbox + Todoist + Habitify + HAE webhook key |
+| `life-platform/ingestion-keys` | todoist-data-ingestion, notion-journal-ingestion, dropbox-poll, health-auto-export-webhook (cutover fallback, #5513) | Bundle: Notion + Dropbox + Todoist + Habitify + HAE webhook key |
+| `life-platform/hae-webhook` | health-auto-export-webhook | The webhook's own bearer token (#5513 c), read first |
 | `life-platform/notion` (live, idle) | none read by ingestion — the bundle is authoritative | Retire-candidate; owner decision (`docs/SECRETS_MAP.md`) |
 | `life-platform/dropbox`, `life-platform/anthropic-api-key` | — | Deleted (windows closed 2026-05) |
 
@@ -654,6 +655,407 @@ or the site-api-ai Lambda's IAM policy. Full reasoning + design tradeoffs are in
 script's module docstring.
 
 ---
+
+## Reader calls — the kill switch (#6114)
+
+The reader-call door (`/api/reader_call`, a reader's own call beside a coach's open call) is open only when BOTH the
+committed `lambdas/web/reader_call_rules.py` `READER_CALL_LIVE` is `True` AND SSM `/life-platform/reader-call` reads
+exactly `on`. Anything else — the parameter missing, unreadable, empty or any other value — shuts it (fail closed).
+
+```bash
+# Shut the door now, without a deploy (takes effect within 60 s — the Lambda's cache):
+aws ssm put-parameter --name /life-platform/reader-call --value off --type String --overwrite
+# Re-open it:
+aws ssm put-parameter --name /life-platform/reader-call --value on --type String --overwrite
+```
+
+Shut, the route answers before it parses, meters, reads or writes: a GET gets `{"available": false}` (200, so no page
+logs an error), a POST 404 "Reader calls are not available."; call pages hide the control and the ledger index's
+"Make your own call" block reads as empty. Nothing already recorded is touched. Watch: the `reader-call-accepted-spike` alarm
+(digest, >= 60 accepted reader calls in one hour); refusals by reason in Logs Insights on the site-api log group:
+`fields Reason | filter ReaderCallEvent = "refused" | stats count(*) by Reason`.
+
+## The Morning Brief hybrid-format trial — its one switch (#6175)
+
+Owner ruling 2026-11-22 §2 (two weeks). One DynamoDB item, no deploy to flip, no IAM on the brief side:
+
+```bash
+# Turn the trial on (the hybrid block above the full current brief + one private SEND# row per send):
+aws dynamodb put-item --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"hybrid"}}'
+# Comparison arm (today's brief byte for byte, plus the SEND# measurement row):
+aws dynamodb put-item --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"measure"}}'
+# ROLLBACK — today's brief, byte for byte, from the next send (absent, "off" or any other value = off):
+aws dynamodb put-item --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"off"}}'
+# Read the trial (variant, word counts, NEW/REPEAT counts, answers):
+aws dynamodb query --table-name life-platform --key-condition-expression "pk = :p AND begins_with(sk, :s)" \
+  --expression-attribute-values '{":p":{"S":"USER#matthew#SOURCE#brief_trial"},":s":{"S":"SEND#"}}'
+```
+
+Same send time, schedule, recipient and sender. The answer door (`/api/brief_response`) needs the site-api role's
+`USER#matthew#SOURCE#brief_trial` LeadingKey (`cdk/stacks/role_policies_serve.py`, `LifePlatformServe`) — without it a
+POST answers 503 and records nothing; the brief itself is unaffected.
+
+### The compact brief (#6240, owner rulings 2026-11-23) — same switch, owner-approved write only
+
+`compact` REPLACES the whole email (html + a plain-text part + the subject): ≤ 250 words outside verified critical
+alerts, ≤ 3 metrics, ≤ 2 recommendations (ceilings, not quotas), one link to the public `/data/day/<data day>/`.
+Only the exact word selects it; an absent, unreadable or malformed switch stays off (today's brief, byte for byte).
+Deploy order before activating: site-api (the additive `food_log` on `/api/nutrition_overview`), then the
+daily-brief Lambda, then the www rebuild (the day page then says "Pending" for an export that has not arrived).
+
+```bash
+# ACTIVATE (owner approval required — the only write):
+aws dynamodb put-item --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"compact"}}'
+# ROLLBACK, no deploy, from the next send: "hybrid" (the trial format) or "off" (today's brief) — the commands above.
+# Read the compact sends (words, metrics, recs, held recommendations, trend state, fallback):
+aws dynamodb query --table-name life-platform --key-condition-expression "pk = :p AND begins_with(sk, :s)" \
+  --expression-attribute-values '{":p":{"S":"USER#matthew#SOURCE#brief_trial"},":s":{"S":"SEND#"}}'
+```
+
+Safeguards (#6248): a model-written recommendation in a high-stakes claim class (clearance, disease, diagnosis,
+medication, genomic, physiological threshold, lab, body mechanism) is held — its text is kept on the private SEND#
+row (`held_recs`), the log carries counts and class names only. A multi-week state (the 4-week weight rate against
+the plan band, the anomaly detector's sustained physiological flags, or an unreadable/provisional input) is named in
+the lead in one qualified line; the full sentence appears when it opens, changes, and weekly, a short pointer
+otherwise. Nothing changes a target.
+
+Failure: a compact render failure or a HARD budget violation sends a short failure notice ("Not prepared today"),
+never the legacy report, keeping the verified alerts. The SEND# row carries `fallback: true` + `fallback_reason`;
+the log carries `MORNING-BRIEF-COMPACT-FALLBACK`; the Lambda raises after every write, so
+`life-platform-daily-brief-errors` / `slo-daily-brief-delivery` record it, and the DIL-025 replay guard refuses the
+async retry (no second email).
+
+## The public forecast stream — its two switches (#6156)
+
+The rules-based platform forecast (`lambdas/coach/public_forecast.py`) files ONE number call a week in the pilot (weight;
+`public_forecast_policy.FORECASTS_PER_CYCLE = 1`) from public series, on `coach-history-summarizer`'s Monday
+`public_brief` run. It is graded head-to-head against a guess that nothing changes (`SCORING_RULE`
+`closer_than_nothing_changes` v1, frozen at filing; `scripts/public_forecast_backtest.py` is the evidence for it). It files only when BOTH the committed
+`lambdas/common/public_forecast_policy.py` `STREAM_LIVE` is `True` AND SSM `/life-platform/public-forecast` reads exactly
+`on` (absent, unreadable or anything else = off). While `STREAM_LIVE` is `False` every forecast row is PRIVATE
+(`prediction_publication`, reason `public_forecast_dark`). Both ship off; the parameter does not exist yet.
+
+```bash
+# Preview what it would file now (live public data over HTTPS, writes nothing, no AWS client):
+python3 scripts/public_forecast_dry_run.py
+# Turn it on (owner): merge a one-line STREAM_LIVE = True, deploy the coach-history-summarizer code (deploy_fleet / CI),
+# `bash deploy/cdk_deploy.sh LifePlatformCompute` for the SSM read grant, then:
+aws ssm put-parameter --name /life-platform/public-forecast --value on --type String
+# Stop new filings without a deploy (filed rows are kept and still graded):
+aws ssm put-parameter --name /life-platform/public-forecast --value off --type String --overwrite
+```
+
+Readers call it through the SAME door and kill switch as a coach's call (`/api/reader_call`, `forecast:<prediction id>`;
+SSM `/life-platform/reader-call` = `off` shuts both); the forecast page is `/system/forecasts/<id>/`, built only when
+`/api/platform_forecasts` serves a forecast (it serves none while `STREAM_LIVE` is off).
+
+Dead-man: `public_forecast:cycle_liveness` in qa-smoke (quiet while `STREAM_LIVE` is off; FAIL when a live cycle has no
+`RUN#` stamp after Monday 10:00 PT; WARN when the runtime switch is off or a rule was held for thin/stale inputs).
+
+## Second editions of a chapter (#6193)
+
+Dark behind ONE committed switch, `lambdas/content/chapter_editions.py::LIVE` (ships `False`). Off, `/api/chapters` never
+reads the edition rows and serves no `editions` field, the exporter writes no `chapter_editions.json`, and the site is
+unchanged. Records can be proposed and approved while it is off; nothing renders.
+
+The owner's steps, in order (the MCP door is `manage_chapter_corrections`; `chapter_id` is the PAGE address `week-NN`,
+not the program week):
+
+1. `action=propose_edition`, `chapter_id`, `edition` (2-9), `text` (the full chapter, markdown), `first_published`
+   (the original YYYY-MM-DD), optional `carries` (approved correction ids the edition makes). The text must open with
+   its title line and its summary line (below); a title line that is not the chapter's published title — read off the
+   chapter's own public page — is refused (an edition never retitles a chapter). The gates run first; the reply carries
+   the stored text's `sha256` — it must equal the hash he approved.
+2. Render it on the real site, locally, before anything is public (reads the public site only; writes no record):
+   ```bash
+   python3 scripts/chronicle_edition_preview.py --chapter week-NN --text-file <private>.md [--archival-file <private>.md [--archival-as-of YYYY-MM-DD]] --out <private dir>
+   ```
+   Screenshots at 390 px and 1280 px; `www/dist` is then a preview build — never deploy it.
+3. Keep the first edition privately (owner-attended S3 + DynamoDB write):
+   ```bash
+   python3 scripts/chronicle_edition_backup.py --chapter week-NN --row-sk DATE#YYYY-MM-DD          # dry run: reads only
+   python3 scripts/chronicle_edition_backup.py --chapter week-NN --row-sk DATE#YYYY-MM-DD --apply  # write-once copy + pointer + restore rehearsal
+   python3 scripts/chronicle_edition_backup.py --chapter week-NN --verify-restore                 # re-run the rehearsal, read-only
+   python3 scripts/chronicle_edition_backup.py --chapter week-NN --verify-restore --apply         # record it, if --apply above did not
+   ```
+   A row written before `draft_journal_post_key` existed (the prologue, Weeks 1-4) has its journal page derived from the
+   page id, `generated/journal/posts/<week-NN>/index.html`, accepted only when that object exists and its `<title>` is
+   the row's title. The dry run already rebuilds the row in memory from its captured DynamoDB JSON. **The restore
+   rehearsal** reads every backup object back, matches each to the sha256 the pointer recorded, rebuilds the row item and
+   proves it re-serialises to the captured bytes, prints the exact restore commands (never runs them), and records
+   `…#01#restore`; `approve_edition` refuses, and the public view withholds, any edition of a chapter without it.
+4. `action=approve_edition`, `chapter_id`, `edition`, `approved=true`, `sha256` (the approved hash; refused unless it is
+   the stored text's) — only after he approved THIS text.
+5. Optional, per chapter: `action=propose_archival` (`archival_id`, a privacy-safe rendering of the first edition —
+   never the raw original; `as_of` YYYY-MM-DD when the text it renders is a later rewrite, so the page says "as it stood
+   on <day>, before the <day> edition" and never "first edition"), then `action=approve_archival` (`approved=true`,
+   `sha256`). Without it there is no first-edition page — and an edition whose text points at
+   `/story/<week-NN>/first-edition/` is HELD (API and build) until an archival rendering of that chapter is served: ship
+   the two together, or remove the pointer (a prose change, his ruling). The archival page is labelled historical and
+   superseded, prints its body as the chapter page does, carries the persona disclosure beside a legacy editor's note,
+   and shows the chapter's approved corrections above the text in the platform's signed voice.
+6. `action=list_editions` shows what would render and why not.
+7. After the deploy, prove the deployed prose is the approved bytes (read-only):
+   ```bash
+   python3 scripts/chronicle_edition_verify.py --chapter week-NN --sha256 <approved> [--archival-sha256 <approved>]
+   ```
+   Permitted presentation (never inside a sentence): evidence figures and call cards between paragraphs, the dated record
+   note, a dek printed once in the header, a signature line's class, the title line as the page heading and the summary
+   line as the header summary — `content.chapter_editions.PERMITTED_PRESENTATION`. A withdrawn edition is reported as
+   withdrawn.
+8. Point the chapter's legacy address at it (owner ruling 2026-11-22, final edition rehearsal §4; owner-attended S3 write
+   under `generated/` + a CloudFront invalidation), only once step 7 passes:
+   ```bash
+   curl -s https://averagejoematt.com/rss.xml > <private>/rss_before.xml                     # the feed baseline
+   python3 scripts/legacy_chapter_redirects.py --chapter week-NN                             # dry run: the plan, reads only
+   python3 scripts/legacy_chapter_redirects.py --chapter week-NN --apply                     # attended
+   python3 scripts/verify_legacy_chapter_redirects.py --chapter week-NN --feed-baseline <private>/rss_before.xml \
+       [--terms <off-repo terms file>] [--rollback]                                           # read-only
+   ```
+   The writer refuses a chapter without its step-3 backup pointer and restore rehearsal, or whose pointer names another
+   journal page than the chapter's own `url_legacy` (two records must agree on the page — a page id is not a week
+   number). It replaces `generated/journal/posts/<page>/index.html` with a redirect document (S3
+   `WebsiteRedirectLocation` = `/story/<id>/`, canonical + refresh to the same, noindex, no edition text), sets the
+   chapter's `posts.json` excerpt and its share kit (`/moments/share-kits/<page>/kit.json`) to the edition's summary
+   (the kit's `canonical_url` to the chapter) after a write-once copy of each under `backups/legacy-chapter-addresses/`,
+   reads every write back and invalidates the touched paths. The feed's item `<link>` moves to `/story/<id>/` at the
+   next site deploy; its `<guid>` (the bare legacy URL, `isPermaLink="true"`), title, pubDate and the item count never
+   do. `scripts/check_public_copies.py` rule G reds while a served edition's legacy page, manifest excerpt, share kit
+   or (once rebuilt after the redirect) archived page still carries the first edition. A withdrawn edition: rerun the
+   writer — the excerpt and kit go back to the earliest private copy, the legacy page keeps redirecting to the canonical
+   chapter (the governed page whichever edition it serves). Rollback per object: copy its prior version
+   (`aws s3api list-object-versions`) or the printed private copy back over it, then invalidate the path.
+
+**The presentation transformation (owner rulings 2026-11-22, rehearsal §2).** An edition's approved text is, exactly:
+
+```
+"<title>"            ← line 1: the chapter's published title in straight quotation marks
+                     ← one blank line
+*<summary>*          ← one italic line, single-spaced, no other asterisks
+                     ← one blank line
+<body>               ← everything else, unchanged
+```
+
+`content.chapter_editions.presentation(text)` splits it into `title`, `summary`, `body`; `compose_text(title, summary,
+body)` is its exact inverse, and a text not in this form is refused at proposal (so every stored edition rebuilds
+byte-for-byte). The SHA-256 approval stays on the WHOLE text. When served: the title is the page heading (h1), the
+summary is the chapter's summary everywhere one is shown (header, `/story/` row, Moments card — cited as "<title>,
+<ordinal> edition, revised <day>" — description and og metadata, the feed item's description; never its title,
+guid or pubDate, and no new item — the item's link moves to the chapter, step 8), and the body is the article; neither the title line nor the summary is repeated in
+the body. The one rule for which summary a surface shows is `www/src/lib/chapter_truth.js::applyChapterSummaries`
+(edition summary → #6177 replacement when `CHAPTER_TRUTH_LIVE` → the served summary); `scripts/v4_build_rss.py` applies
+the same order. `chronicle_edition_verify.py` rebuilds the text from the DEPLOYED heading, header summary and the served
+body, checks its SHA-256 against the approved hash, and checks the page's body prose block for block.
+
+**The archival page's words (owner ruling 2026-11-22, final chronicle publication §5).** The label is "Historical edition —
+privacy-safe rendering"; the note is "This page preserves the historical edition with limited removals for privacy or
+source verification. The original version is retained privately.", followed by the recorded dates (first edition and
+first publication, or the day an `as_of` text stood, and the edition that superseded it). Both are fixed platform words
+(`content.chapter_editions.ARCHIVAL_LABEL` / `archival_note`); nothing on the page says what was removed or how much.
+
+**Withholding a replaced correction's text (#6193).** When a SUPERSEDED correction's own statement restates material
+the policy withholds, on his explicit word: `action=withhold_correction_text`, `chapter_id`, `correction_id`,
+`approved=true`. It appends `CHAPTER_CORRECTION#<id>#<correction>#text-withheld`; the correction record is never edited
+or deleted. From the next Site API read and site build the replaced correction shows only its signature, its date and
+"A correction dated <day> was replaced by the correction above." Refused for a correction that is not superseded. A new
+correction's proposal is refused if its text restates a withheld call or coach output (fail closed).
+
+**A correction beside its passage (rehearsal §4).** On his word, `action=propose_anchor` (`chapter_id`, `correction_id`
+of an APPROVED correction, `passage` = the exact opening words of the passage in the chapter's archival rendering), then
+`action=approve_anchor` (`approved=true`; refused unless the correction is approved and an archival rendering carries
+the passage exactly once). The archival page prints that correction, in the platform's signed block, directly after the
+paragraph that carries the passage, with "This correction concerns the passage above, beginning “…”"; corrections with
+no anchor stay above the text. The correction record and the live corrections API are unchanged.
+
+**Withheld coach outputs (#6193).** The edition gate also refuses a text that is, or carries a six-word run of, a coach
+output row (`COACH#…`/`OUTPUT#…`) the narrative-provenance policy withholds (`lambdas/web/withheld_outputs.py`; read whole,
+cached 15 min, fail closed). The Site API's wire scrub is unchanged.
+
+**Rehearse the whole release first (rehearsal §9).** Read-only; one table, PASS or BLOCKED with the reason per check
+(gates, title, hash, backup + restore path, build holds, verify, summary surfaces, feed items, archive, withdrawal):
+```bash
+python3 scripts/chronicle_edition_rehearsal.py --manifest <private>/editions.json --out <private dir>
+```
+The manifest lists `{chapter, row_sk, text_file, sha256 (the stored text's), carries, archival_file?, archival_as_of?}`.
+`www/dist` is then a rehearsal build — never deploy it.
+
+**Withdrawing one edition (rehearsal §6, B7).** The global switch stays; it is no longer the only rollback. Only on his
+explicit word: `action=withdraw_edition`, `chapter_id`, `edition`, `approved=true` (or `withdraw_archival`, `archival_id`)
+appends a dated `…#NN#withdrawn` record. From the next Site API read and site build that chapter serves its first edition
+(or a later approved edition), its archival page goes with it if it pointed there, other chapters are untouched, and an
+earlier edition is never revived. A re-approval is a new edition number. `/api/chapters` lists `edition_withdrawals`
+(chapter, kind, number, day — never the note).
+
+An edition that fails a check at build time is HELD on its own (its page keeps the first edition; the build log names
+it); other editions publish. When the body of an edition carries his approved own-words line word for word, the page
+does not also place it beside the chapter.
+
+Turn on: merge `LIVE = True`, deploy the Site API (`bash deploy/deploy_site_api.sh`, or the CI path on merge), let the
+site deploy rebuild. Rollback: merge `LIVE = False`, deploy the Site API, rebuild — the canonical page serves the first
+edition again (its row was never changed); the archival page leaves the root on the next sync.
+
+What it does NOT change: the journal page `/journal/posts/<id>/` (still the first edition — restricted material there is
+`scripts/chronicle_revision_apply.py`'s job), the feed (no new item, date or guid), any delivery marker or subscriber mail,
+or any `www-previous/` rollback tree.
+
+## The coach-context pilot and the recommendation record (#6158)
+
+**Live on merge (Part A):** the owner-only recommendation record (`USER#matthew#SOURCE#coach_recommendations`,
+`lambdas/coach/recommendation_record.py`) and its one door, the MCP tool `manage_coach_recommendation`. Nothing reads it
+on a live coaching path until the switch below is on; nothing ever writes it but that tool.
+
+**Dark (Part B):** `lambdas/coach/coach_context_pilot.py` — the coach's context in the owner's priority order (his recorded
+decisions and platform memory first, today's planned session, the recommendations on record with his answers, the chat
+thread and notes with repeated themes left out, his corrections, what the coach can and cannot remember), and the lead's
+one due follow-up. It is gated by ONE committed switch, `coach_context_pilot.LIVE` (ships `False`). Off, the Telegram worker
+and `get_coach_session_packet` behave exactly as before.
+
+```bash
+# Preview the pilot context for one coach on one day — reads only, writes and sends nothing (the private harness's call):
+python3 -c "import sys; sys.path[:0]=['lambdas']; from coach import coach_context_pilot as c, telegram_worker_lambda as w; \
+a=w._assemble('eli_marsh','headcoach'); print(c.build_turn_context(w._table(),'eli_marsh','2026-11-23',memory=a['memory'],thread=a['thread'])['memory'])"
+# Turn it on (owner, after the blind re-evaluation): merge `LIVE = True`, then deploy the worker and the MCP server
+#   bash deploy/deploy_fleet.sh          # telegram-coach-worker + life-platform-mcp (or the CI deploy on merge)
+# Roll back: merge `LIVE = False` and deploy the same two functions. The record and its rows are untouched either way.
+```
+
+## Chronicle: two default-off switches (#6178)
+
+Both ship OFF; neither publishes anything. The owner's approve click stays the only way a chronicle publishes.
+
+| Switch | Where | Off (default) | On (`on`) |
+|---|---|---|---|
+| `CHRONICLE_LEGACY_ELIGIBLE` | the `wednesday-chronicle` Lambda's environment | a legacy-writer (fallback) draft is always held (`LEGACY_NOTE` blocks the approve click) | the draft runs the Story Desk's full post gate (`story_pipeline.legacy_gate_findings`: source, privacy, figures, staged encounters, quote, callback, craft, repeat, the fact read) plus the season-title check, and becomes approvable when no non-craft finding remains; a check that cannot run holds it and is named |
+| `CHAPTERS_RETIRED_STATE` | the `life-platform-site-api` Lambda's environment | a chronicle row with `status = retired` is served by `/api/chapters` as `held` | it is served as `retired`, and `counts.retired` appears |
+
+Rollback for either: remove the variable (a Lambda configuration change through CDK, then deploy). A legacy draft drafted
+while the switch was on keeps its stored audit; refuse it with Request Changes if it should not be approvable.
+
+Retiring a week is the owner's decision and a DynamoDB write the owner approves: set the row's `status` to `retired`
+(keep every other attribute). From then on, both approve-link actions return 409 and nothing changes. The stale sweep
+never selects the row, and the publish audit refuses it. The Story page shows the retired line only once
+`CHAPTERS_RETIRED_STATE=on`.
+
+## The coach-context pilot and the recommendation record (#6158)
+
+**Live on merge (Part A):** the owner-only recommendation record (`USER#matthew#SOURCE#coach_recommendations`,
+`lambdas/coach/recommendation_record.py`) and its one door, the MCP tool `manage_coach_recommendation`. Nothing reads it
+on a live coaching path until the switch below is on; nothing ever writes it but that tool.
+
+**Dark (Part B):** `lambdas/coach/coach_context_pilot.py` — the coach's context in the owner's priority order (his recorded
+decisions and platform memory first, today's planned session, the recommendations on record with his answers, the chat
+thread and notes with repeated themes left out, his corrections, what the coach can and cannot remember), and the lead's
+one due follow-up. It is gated by ONE committed switch, `coach_context_pilot.LIVE` (ships `False`). Off, the Telegram worker
+and `get_coach_session_packet` behave exactly as before.
+
+```bash
+# Preview the pilot context for one coach on one day — reads only, writes and sends nothing (the private harness's call):
+python3 -c "import sys; sys.path[:0]=['lambdas']; from coach import coach_context_pilot as c, telegram_worker_lambda as w; \
+a=w._assemble('eli_marsh','headcoach'); print(c.build_turn_context(w._table(),'eli_marsh','2026-11-23',memory=a['memory'],thread=a['thread'])['memory'])"
+# Turn it on (owner, after the blind re-evaluation): merge `LIVE = True`, then deploy the worker and the MCP server
+#   bash deploy/deploy_fleet.sh          # telegram-coach-worker + life-platform-mcp (or the CI deploy on merge)
+# Roll back: merge `LIVE = False` and deploy the same two functions. The record and its rows are untouched either way.
+```
+
+## The research findings store (#6208)
+
+**Live on merge:** the owner-only research findings store (`USER#matthew#SOURCE#research_findings`,
+`lambdas/research/findings.py`) and its one door, the MCP tool `manage_research_finding`. No schedule, no ingestion, no
+coach prompt, page or email reads it. The Lambda makes no network call: each source is verified on the laptop first.
+
+```bash
+# 1. Verify a source (read-only GETs to PubMed / Crossref, or to an allow-listed guideline host) and copy what it prints:
+python3 scripts/research_finding_verify.py --pmid <PMID> --title "<title as read>" --authors "<Surname AB>" --year <YYYY> \
+  --design meta_analysis --review-depth abstract_only --claim "<the finding's question>" \
+  --supported-by abstract_read --supports-note "<what in it supports the finding>"
+python3 scripts/research_finding_verify.py --guideline-url https://www.nice.org.uk/guidance/<id> --title "<title>" \
+  --design clinical_guideline --review-depth full_text --claim "..." --supported-by full_text_read --supports-note "..."
+# Paste the printed object UNEDITED: its verification.stamp covers id, title and fetch time, and an edited title is
+# refused. The stamp proves the object came unedited from the script, not that the Lambda verified anything (it has no
+# network). Low subject overlap between --claim and the title (+abstract) prints an ADVISORY warning and is recorded as
+# verification.subject_overlap.low; the object is always emitted. A review prompt with a known high false-alarm rate on
+# titles alone, not a refusal and not a check that the paper supports the claim.
+# 2. In a Claude session: manage_research_finding action=record ... sources=[<the printed objects>]
+# 3. The dead-man is a count the owner reads, not an alarm: manage_research_finding action=list status=stale
+```
+
+The rules it enforces (each refused with the reason): an unverified or off-list source; `strong` evidence on abstracts
+only; a second finding while one with the same `dedupe_key` is live (the refusal names it and its coach); a risk tier below
+what the finding touches, or tier >= 3 touching an intake target, electrolytes, supplements or medication without
+`clinical_review_required`; a tier-5 finding moved to `approved_for_experiment` (that belongs to the treating clinician);
+rejected / declined / superseded without a reason; a move outside `research.findings.TRANSITIONS` (closed states are
+terminal); a correction that lowers risk (raise the tier, add a touch or switch clinical review on — never the reverse:
+a lower-risk reading is a new finding). An approved observational measurement goes `observation_planned` (only for an
+observation-only, tier <= 2 finding, after his `decide` with `authorizes=observation`) -> `observation_recorded` ->
+evaluated only after his `decide` with `authorizes=verdict` carrying the verdict; nothing computes a verdict. A finding
+in an observation state stays observation-only (touches exactly ["observation"], tier <= 2): a correction adding risk is
+refused. An evaluation EQUALS its verdict (the experiment's copied result recorded after it started, or his). A tier-5
+finding is held for the clinician in every state (`clinician_hold`) and is never evaluated here: its exits are declined,
+rejected or superseded. A `decide` says whose words
+it stores (`words_are`) and where they came from (`provenance`).
+
+**IAM note:** the MCP role already has table-wide Get/Query/Put/Update with no leading-key condition, so this tool's
+restriction to its partition is enforced in code (conditional puts, no update or delete), not by IAM. History is append-only: the head row is never rewritten, a correction is
+an event. Adding a guideline host is a reviewed PR to `config/evidence_source_allowlist.json` AND to
+`research.findings.GUIDELINE_HOSTS` (the test holds them equal).
+
+## Owner outbound consolidation — the switchboard (#6176, standing since #6243)
+
+The owner's outbound-mail consolidation (trial ruling 2026-11-22 §9; made permanent 2026-11-23, #6243) is ONE
+committed module, `lambdas/common/outbound_trial.py`. Each item is one line in its `TRIAL` dict and ships `True`
+(consolidated). There is no end date, and nothing in the module reads a clock, SSM or the environment.
+
+**Fail-safe:** an item reads OFF (its old send returns) only when its line is exactly `False`. A dropped line, `None`,
+`0`, `""`, `"false"` or an empty `TRIAL` all read consolidated.
+
+**Rollback, one item:** set that item's line to `False` in a PR, merge, then `bash deploy/deploy_fleet.sh` (and
+`bash deploy/deploy_site_api.sh` for the status page wording). The other items stay consolidated.
+
+| Item | On | Rollback |
+|---|---|---|
+| `sunday_what_changed` | the Sunday weekly-digest slot sends "what changed and what matters"; Monday Compass is held (the Weekly Report prints stored owner notes — only this exact rollback brings it back) | set to `False` |
+| `plate_into_nutrition_review` | Friday Plate held; its most-logged-foods section rides Saturday's Nutrition Review | set to `False` |
+| `review_pack_not_emailed` | the AI Review Pack is built and logged (`[ai-review-pack] pack_record`), not emailed | set to `False` |
+| `story_questions_paused` | Monday story questions + Tuesday owner-words question held before generation (#6174) | set to `False` |
+| `evening_one_channel` | Telegram 20:00 prompt held (EVAL# still stamped); the nudge drops items unlogged 14+ days | set to `False` |
+| `ops_dlq_summary` | the DLQ SES summary is held when its SNS escalation went out | set to `False` |
+| `ops_canary_alarmed` | a canary failure a declared alarm already carries is not also emailed | set to `False` |
+| `ops_monday_pack` | the Monday ops pack is logged (`[traffic-digest] ops_pack_record`), not emailed | set to `False` |
+
+QA smoke (#6243): every failing run, deploy-health included, is one line in the daily digest (`qa-smoke: deploy-health
+failures` / `qa-smoke: content-truth failures`); it emails only if the digest publish fails. The CI rollback reads the
+response body and the `qa-smoke-failures` alarm reads the EMF FailCount, so neither depends on the email.
+
+Every held send logs ONE `[outbound-trial] {"event": "suppressed", ...}` line in its own log group, so a held send
+is never a silent failure. Volume before and after: `python3 scripts/owner_outbound_volume.py --weeks 2` (read-only;
+log groups keep 30 days, so run it within 30 days of the window).
+
+## Nutrition consistency — the target-neutral switchboard (#6195)
+
+Owner ruling 2026-11-22 (remaster-2 §11): labels, windows, as-of dates, partial-export exclusions and explanatory copy
+only — no calorie target, deficit cut-off, protein line, rate band, titration rule, clinical stop line or training
+prescription changes (`tests/test_nutrition_consistency_6195.py` resolves them all with every item on and off). ONE
+committed module, `lambdas/common/nutrition_consistency.py`; each item is one line in `SWITCHES` and ships `False`
+(today's output, pinned byte-for-byte against origin/main by the same test). Turn an item on, or roll one back alone,
+by flipping its line in a PR; then the fleet deploy and the site-api deploy (CONVENTIONS: from main, by the driver);
+the MCP description needs the MCP deploy; the day pages change at the next snapshot build. The site JavaScript needs
+no deploy either way: it renders the new fields only when the API sends them.
+
+| Item | Group | On | Rollback |
+|---|---|---|---|
+| `public_verdict_not_clearance` | labelling | /api/deficit_sustainability's no-strain verdict says what held, what drifted, its dates and that it is not a clearance; adds `as_of`, `based_on`, `not_based_on`, `honesty` | set to `False` |
+| `maintenance_labelled` | labelling | maintenance carries `tdee_as_of`; the page names its source and date; the calorie chart says "estimated maintenance", not "goal" | set to `False` |
+| `rate_line_wording` | labelling | the loss-rate line drops "defensible early at this size" | set to `False` |
+| `mcp_sustainability_wording` | labelling | MCP get_deficit_sustainability's all-holding line is not a clearance; description re-routed | set to `False` |
+| `owner_target_layers` | labelling | brief, Board intro, Nutrition Review and Weekly Plate prompts name rest/lifting minimums and the base | set to `False` |
+| `brief_tile_layers` | labelling | the Morning Brief calorie tile label shows the served band (grading unchanged) | set to `False` |
+| `overshoot_option_layers` | labelling | the critics' overshoot option says what the step moves on each layer | set to `False` |
+| `partial_export_excluded` | computed | a partial export is not a day eaten in the public five-channel mean, the MCP mean and the critics' series | set to `False` |
+| `day_page_maintenance_dated` | computed | day pages print maintenance only from its as-of date (needs `maintenance_labelled`) | flip to `False`, rebuild |
+| `day_page_partial_labelled` | computed | a partial-export day page is labelled and not graded against the protein floor | flip to `False`, rebuild |
+| `bod_intro_charter_rate` | computed | the Board intro states the charter's rate band, not `PROFILE#v1` phases | set to `False` |
+
+Activate the labelling group first; read the before/after numbers before the computed group.
 
 ## Common Issues
 
@@ -1487,7 +1889,7 @@ nonzero aborts the run and prints what already ran; `--continue-on-error` is the
 14. With `--sync-site` (opt-in, #1092): `bash deploy/sync_site_to_s3.sh` — the full-site
     content-hashed sync + rss.xml regen (deliberately NOT default: heavy + interactive;
     without the flag it stays a printed next command)
-15. `restart_verify_rendered.py --old-genesis <outgoing>` — hard gate over the 113-URL v4 surface (apply mode only)
+15. `restart_verify_rendered.py --old-genesis <outgoing>` — hard gate over the 118-URL v4 surface (apply mode only)
 16. `restart_verify_semantic.py` — **the #1093 semantic hard gate** (apply mode only): deterministic
     assertions on what the live site SAYS pre-start (`pre_start` flags on snapshot/journey, zeroed
     character, no current-cycle findings on /api/discoveries, coach_team dispute null-or-current-cycle,
@@ -1705,6 +2107,8 @@ Triage agent runs ~10:35 PT on Mon/Wed/Fri (cron `35 17 * * 1,3,5` — after the
 aws ssm get-parameter --name /life-platform/remediation-mode --region us-west-2 \
   --query Parameter.Value --output text
 ```
+
+**Ruled state: `off`** (owner rulings 2026-10-11 on #4651 and 2026-11-24). Setting `shadow` needs a separate, explicit owner approval — do not run the `shadow` form below without one.
 
 **Switch mode (panic-off, or back to shadow):**
 ```bash

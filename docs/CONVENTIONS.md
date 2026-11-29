@@ -1794,6 +1794,17 @@ unit test is entitled to make. The `sourceIp` half of the same lesson is guarded
 set-wise by an AST walk, so the next handler that derives its own identity fails on
 the day it lands instead of a month later.
 
+**Two recurrences on one day (2026-11-23), both on our OWN wire.** (1) A route reading
+DynamoDB was tested with plain numbers; the table returns `Decimal`, and `json.dumps` of
+the first live row made `/api/platform_forecasts` answer 500 for ~2.5 h (#6239; the
+class's open tracker is #5524, no Decimal-coercion gate). (2) The edition verifier's
+rehearsal ran on the exporter's null-tolerant snapshot, not the live response; the first
+live run crashed on a week whose served `url` is null (#6236 now runs the rehearsal on
+the live response and pins the live shape). So: **a handler that serialises DynamoDB
+items is tested with `Decimal` values, and a rehearsal runs the instrument on the same
+response the real run will read** — a fixture shaped by the producer's own exporter is
+the author's assumption, not the wire.
+
 ---
 
 ## 10. Filing discipline — file into the class, not the symptom (2026-08-23)
@@ -1843,8 +1854,14 @@ touches (`docs/`, `CLAUDE.md`, `.claude/README.md`, and — **on `main` only, #3
 `lambdas/web/platform_counts.py`; off main the hook restores the counter to HEAD and stages
 only the docs). If you run the script by hand outside a commit
 (or add a new doc to its `RULES` table that falls outside that stage glob), fold
-the changes into the commit yourself (`git add … && git commit --amend --no-edit
---no-verify`) or `test_platform_stats_truth.py` reds CI.
+the changes into the commit yourself (`git add … && LP_AGENT_COMMIT=1 git commit --amend --no-edit` —
+hooks intact, the sweep left out so it does not run a second time) or `test_platform_stats_truth.py` reds CI.
+
+**No routine hook bypass (owner ruling 2026-11-14).** Nothing in this repository commits with a hook-skipping flag:
+`deploy/agent_commit.sh` commits through the hooks and asks the pre-commit hook, by name (`LP_AGENT_COMMIT=1`), to
+leave out only its doc-sync sweep. `scripts/check_no_verify_sites.py` holds the set of execution sites at zero. A
+genuine emergency bypass is the owner's call each time: the four hook-bypass affordances stay in the `ask` list, and
+the commit message must say why.
 
 **On a branch, none of that applies — the counters are not yours to carry (#3101).**
 `deploy/agent_commit.sh` refuses `lambdas/web/platform_counts.py` outright (no

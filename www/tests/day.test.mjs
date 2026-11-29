@@ -128,6 +128,14 @@ test("the engine: absent is 'absent', never 50", () => {
   assert.equal(mind.low, true);
 });
 
+test("#6224: a pillar not scored in public says so, with no number and no bar", () => {
+  const e = { level: 15, composite: 43.1, delta: 0.6, pillars: [{ name: "mind", score: null, not_instrumented: true, not_scored: true }] };
+  const [mind] = engineRows(e);
+  assert.equal(mind.value, "not scored in public");
+  assert.equal(mind.width, 0);
+  assert.equal(mind.low, false);
+});
+
 test("the nearest graded day before, and every unavailable state has its own sentence", () => {
   const days = [{ calls_settled: [{}] }, { calls_settled: [] }, { calls_settled: [] }];
   assert.equal(nearestGraded(days, 2), days[0]);
@@ -137,4 +145,11 @@ test("the nearest graded day before, and every unavailable state has its own sen
   for (const [b, s] of [["workout", "older than the served window"], ["night", "none recorded"], ["night", "not served"], ["food", "older than the served window"]]) {
     assert.ok(!unservedText(b, s, "X").startsWith("Not readable"), `${b}/${s}`);
   }
+});
+
+test("#6240: a food day whose export has not arrived is pending data, never a missed log", () => {
+  const t = unservedText("food", "pending", "Sunday 22 November");
+  assert.match(t, /has not arrived yet/);
+  assert.match(t, /not a missed day/);
+  assert.doesNotMatch(t, /Nothing was logged|not logged|skipped|missed (a|the) log/i);
 });

@@ -16,6 +16,10 @@ import { notRoomPage, roomIntegration } from "./src/lib/room.js";
 import { labIntegration, notLabPage } from "./src/lib/lab.js";
 // The Human Story, built dark (HS1): routes injected only when WEB_STORY=1 (src/lib/story_dark.js). Off = no route at all.
 import { notStoryPage, storyIntegration } from "./src/lib/story_dark.js";
+// "Your call beside the coaches" (#6088), built dark: the island is injected only when WEB_READERCALL=1 (src/lib/readercall.js).
+import { readerCallIntegration } from "./src/lib/readercall.js";
+// #6193: an archival first-edition page is noindex and canonical to its chapter, so it is never in the sitemap.
+import { notArchivalPage } from "./src/lib/chapter_editions.js";
 
 const base = process.env.WEB_BASE || "/";
 const noindex = process.env.WEB_NOINDEX === "1";
@@ -49,6 +53,12 @@ export default defineConfig({
     },
   },
   integrations: noindex
-    ? [roomIntegration(), labIntegration(), storyIntegration()]
-    : [roomIntegration(), labIntegration(), storyIntegration(), sitemap({ filter: (url) => notRoomPage(url) && notLabPage(url) && notStoryPage(url) })],
+    ? [roomIntegration(), labIntegration(), storyIntegration(), readerCallIntegration()]
+    : [
+        roomIntegration(),
+        labIntegration(),
+        storyIntegration(),
+        readerCallIntegration(),
+        sitemap({ filter: (url) => notRoomPage(url) && notLabPage(url) && notStoryPage(url) && notArchivalPage(url) }),
+      ],
 });

@@ -7,7 +7,7 @@
    "via": "chronicle-approve"
   },
   "as_of": "2026-10-31",
-  "body_html": "<p>Sample chapter body, for layout only. The published chronicle text moves here in Phase 1.</p><h2>What Lisa got wrong</h2><p>Two weeks later the evaluator looked at the window and graded it.</p>",
+  "body_html": "<p class=\"signature\"><em>Editor's note, October 2026 — Margaret Calloway: a sample editor's note, for layout only.</em></p><p>Sample chapter body, for layout only. The published chronicle text moves here in Phase 1.</p><h2>What Lisa got wrong</h2><p>Two weeks later the evaluator looked at the window and graded it.</p>",
   "covers_end": "2026-10-12",
   "covers_start": "2026-10-06",
   "data_through": "2026-10-13",
@@ -34,6 +34,7 @@
   "id": "week-06",
   "method_ids": [],
   "published_at": "2026-10-17",
+  "published_via": "approval",
   "read_minutes": 8,
   "sample": true,
   "source": [
@@ -67,6 +68,7 @@
   "id": "week-07",
   "method_ids": [],
   "published_at": null,
+  "published_via": null,
   "read_minutes": null,
   "sample": true,
   "source": [
@@ -106,6 +108,7 @@
   "id": "week-08",
   "method_ids": [],
   "published_at": null,
+  "published_via": null,
   "read_minutes": null,
   "sample": true,
   "source": [
@@ -139,6 +142,7 @@
   "id": "week-10",
   "method_ids": [],
   "published_at": null,
+  "published_via": null,
   "read_minutes": 1,
   "sample": true,
   "source": [
@@ -172,6 +176,7 @@
   "id": "program-week-09",
   "method_ids": [],
   "published_at": null,
+  "published_via": null,
   "read_minutes": null,
   "sample": true,
   "source": [

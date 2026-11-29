@@ -421,6 +421,82 @@ def headline(record: dict | None) -> str:
     return f"{k} of {n} {calls} right ({round(k / n * 100):.0f}%){tail}"
 
 
+# ── #6172: what a coach is TOLD about its own record ────────────────────────────────────
+# The chat facts (``coach_team_texture.terminal_prediction_lines``) and the daily brief
+# (``coach_narrative_orchestrator._graded_record``) each derived a coach's record on their
+# own: the chat path over phase-filtered PREDICTION# rows with none of the rules above (no
+# one-resolution-per-prediction, no genesis test, no classification-review exclusion), the
+# brief over a rolling 60 days of LEARNING# rows with no window label. On 2026-11-21 the
+# sleep coach was told one count in chat and a different count in the brief, beside a third
+# on its public page. Both prompt surfaces now read ``self_report`` here — the SAME
+# ``record_from_rows`` / ``headline`` the public pages and the MCP headline print — behind
+# the switch below, because what a coach is told changes live coaching text.
+
+#: ON by owner ruling 2026-11-22 (it began dark: owner Phase 2 rule 12). True puts ``self_record_line``
+#: into the chat facts and the brief; False restores both prompt texts byte-identical to before #6172.
+#: ROLLBACK: set False, then ``bash deploy/deploy_fleet.sh``. The broader coach-context
+#: pilot switch is separate and stays False.
+SELF_RECORD_UNIFIED = True
+
+
+def self_headline(record: dict | None) -> str:
+    """``headline`` for a coach's OWN prompt: right AND wrong stated as counts, never only "K of N".
+
+    "16 of 34 checked calls" let a coach answer with a bare fraction and a percentage; a miss has to be
+    named as a miss. Same numbers as ``headline`` (K = confirmed, N = confirmed + refuted — a pending,
+    inconclusive, expired or under-review call is in neither, so M = N - K is exactly the refuted count).
+    Below ``PERCENT_FLOOR`` no percentage is printed (ADR-104/105).
+    """
+    if record is None or not int(record.get("n") or 0):
+        return headline(record)
+    n = int(record["n"])
+    k = int(record.get("confirmed") or 0)
+    calls = "checked call" if n == 1 else "checked calls"
+    through = day_words(record.get("through"))
+    tail = f" through {through}" if through else ""
+    pct = f" ({round(k / n * 100):.0f}%)" if n >= PERCENT_FLOOR else ""
+    return f"{k} right and {n - k} wrong of {n} {calls}{pct}{tail}"
+
+
+def self_record_line(record: dict | None, under_review: int = 0) -> str:
+    """The one sentence a coach is told about its own record — ``headline`` labelled as this cycle's,
+    with the under-review disclosure beside it (owner ruling 2026-11-03), never inside it."""
+    if record is None:
+        return "Your record this cycle could not be read just now — claim no record either way."
+    text = f"Your record this cycle (the prediction ledger, the same count your public page prints): {self_headline(record)}."
+    if under_review:
+        verb = "is" if under_review == 1 else "are"
+        calls = "graded call" if under_review == 1 else "graded calls"
+        text += f" {under_review} further {calls} {verb} under classification review and counted neither way."
+    return text
+
+
+def self_report_from_rows(rows: Iterable[Any], *, genesis: str | None, as_of: str | None = None) -> dict:
+    """``{record, decided, under_review, line}`` over a coach's UNFILTERED PREDICTION# rows (pure)."""
+    rows = list(rows or [])
+    record = record_from_rows(rows, genesis=genesis, as_of=as_of)
+    n_review = len(under_review_rows(rows, genesis=genesis))
+    return {
+        "record": record,
+        "decided": decided_rows(rows, genesis=genesis),
+        "under_review": n_review,
+        "line": self_record_line(record, n_review),
+    }
+
+
+def self_report(table: Any, coach_id: str, *, genesis: str | None, as_of: str | None = None) -> dict:
+    """``self_report_from_rows`` over ONE read of the coach's partition; a failed read is absence
+    (``record`` None, the "could not be read" line), never a zero record."""
+    try:
+        if not coach_id or table is None:
+            raise ValueError("no coach or no table")
+        rows = _query_rows(table, coach_id)
+    except Exception as exc:  # noqa: BLE001 — absence is the honest degradation, logged
+        logger.warning("[coach_record] self_report %s: %s", coach_id, exc)
+        return {"record": None, "decided": [], "under_review": 0, "line": self_record_line(None)}
+    return self_report_from_rows(rows, genesis=genesis, as_of=as_of)
+
+
 def _query_rows(table: Any, coach_id: str) -> list:
     kwargs: dict = {
         "KeyConditionExpression": Key("pk").eq(f"COACH#{coach_id}") & Key("sk").begins_with("PREDICTION#"),

@@ -1785,7 +1785,15 @@ GUARD_PROOFS.update(
                 "diff --stat` clean): OK, exit 0. The offline suite pins the identical shapes deterministically — "
                 "TestMustFailCases::test_an_entry_escalated_to_allow_fails_by_name and "
                 "::test_zero_execution_sites_fails — 21 tests total in tests/test_no_verify_set_guard_3642.py, "
-                "all passing."
+                "all passing. RE-PROVEN 2026-11-14 after the owner ruled routine hook bypassing out and the rule "
+                "inverted (the registered EXECUTION population is now ZERO; deploy/agent_commit.sh commits through "
+                "the hooks). M2' in the real tracked file: the live commit line changed back to "
+                '`git commit --no-verify -m "${MSG}" || refuse 1` — ARMED: exit 1, `EXECUTION site '
+                "deploy/agent_commit.sh:<line> runs a hook-skipping commit — none is registered since 2026-11-14`; "
+                "REVERTED from a byte copy: `OK — 19 site(s), all registered.`, exit 0. M1 (the settings escalation) "
+                "is unchanged and stays pinned offline by ::test_an_entry_escalated_to_allow_fails_by_name; the old "
+                "M2 shape (the line going away) is now the registered state, pinned by "
+                "::test_zero_execution_sites_is_the_registered_state; 22 tests."
             ),
             "scope": (
                 "A verdict on the CLASSIFIER (grep population + structural .claude/settings.json parse), not on "
@@ -2060,6 +2068,35 @@ STRUCTURAL_HAND_PROOFS.update(
                 "live sweeps after a root sync, CloudFront."
             ),
             "proved_on": "2026-11-01",
+        },
+        # Owner ruling 2026-11-14: no public output is a function of the owner's age. The Levine phenotypic age served by
+        # /api/phenoage was the age to ~1.1 years (formula public and linear in age, the nine markers public).
+        "structural::test_age_inversion.py": {
+            "gate_name": "test_age_inversion.py",
+            "command": "python3 -m pytest tests/test_age_inversion.py -q -p no:randomly   # baseline 16 passed (14 when proven; two TDEE tests added with the reference-age estimate)",
+            "mutation": (
+                "Three plants in the real tracked tree, ONE AT A TIME, each restored from a byte copy: M1 the public handler "
+                "(lambdas/web/site_api_biomarkers.py::phenoage) reads the profile's birth date again and serves "
+                "`round(_compute_phenoage(vals, age))` under `phenoage` (the pre-ruling shape); M2 a function reading "
+                '`profile.get("date_of_birth")` appended to lambdas/web/site_api_physical.py (a public module off the allow-list); '
+                "M3 scripts/publish_snapshot_journey.py::phenoage writes a `years` figure into journey.json's phenoage object."
+            ),
+            "observed": (
+                "2026-11-14, this lane. BASELINE 14 passed. M1: 4 failed (the handler reads no profile and no clock; the response is "
+                "the same bytes whatever the birth date; the snapshot refuses a figure of his own; no other public path reads the "
+                "birth date). M2: 1 failed (test_no_other_public_path_reads_the_birth_date). M3: 1 failed (the snapshot test). "
+                "REVERTED 14 passed each time. The instrument's own controls are in-test on synthetic ages: the old shape scores a "
+                "window under 1.3 y, a five-year band 5–6 y narrowing with a second draw, a younger/older flag a one-sided bound."
+            ),
+            "scope": (
+                "The handler through a fake S3 client and injected globals that raise on any access, the publication snapshot's "
+                "producer and contract, and an AST sweep of lambdas/web, lambdas/coach, lambdas/content and lambdas/emails for a "
+                "`date_of_birth` key read (allow-list EMPTY since the public Mifflin estimate moved to a reference age). Synthetic markers and ages only. NOT SEEN: the "
+                "live response (qa/age_inversion_lib.py --live is the anonymous live attack; deploy/pii_surface_guard.py reds "
+                "on a served phenotypic-age figure, offline over the committed shape snapshots and live over the payloads), any "
+                "age-derived output computed outside those four packages, and what readers captured before the ruling."
+            ),
+            "proved_on": "2026-11-14",
         },
         # #4880: the function-length ratchet (D3) — the module-size guard's shape, one level down.
         "structural::test_function_length_guard_4880.py": {
@@ -3194,6 +3231,35 @@ REGISTRY_PROOFS.update(
                 "a mixed-verb route (GET+POST) is not POST-only and is not held here."
             ),
             "proved_on": "2026-09-26",
+        }
+    }
+)
+
+
+# ── #6272: /api/brief_response's auth-gated exemption in the capture plan ─────────────────
+#
+# The token-only brief door had its auth-gated row in the committed ledger alone, so build_plan()
+# still planned a live capture and the daily PII sweep went red on its by-design HTML 404. The
+# entry arrives with two tests: the live arm skips the door (and still reds a seeded leak and an
+# undeclared 404), and every auth-gated ledger row must equal a planner row.
+REGISTRY_PROOFS.update(
+    {
+        "registry::deploy/capture_api_schemas.py::AUTH_GATED_EXEMPT::/api/brief_response": {
+            "gate_name": "AUTH_GATED_EXEMPT[/api/brief_response]",
+            "command": "python3 -m pytest tests/test_public_surface_pii_guard.py -q -p no:cacheprovider -k 'auth_gated or token_only'",
+            "mutation": (
+                "The `/api/brief_response` entry deleted from AUTH_GATED_EXEMPT in the REAL tracked file "
+                "(deploy/capture_api_schemas.py), restored from a pre-mutation copy afterwards."
+            ),
+            "observed": (
+                "MUTATED: 2 failed — AssertionError: a token-only door must never be probed; and the ledger/planner set "
+                "assertion ({'/api/brief_response': ...} == {}). REVERTED: 31 passed, 2 skipped (the whole file). Watched 2026-11-29."
+            ),
+            "scope": (
+                "Holds the auth-gated rows of tests/api_schemas/_exemptions.json equal to the planner's; the door's refusal "
+                "itself (404 without a token) is held by the QA API sweep (qa_manifest), not here."
+            ),
+            "proved_on": "2026-11-29",
         }
     }
 )
@@ -4682,4 +4748,723 @@ STRUCTURAL_HAND_PROOFS["structural::test_anchor_cue_sheets_5817.py"] = {
         "predraft with a bench, squat, deadlift or one-arm DB row is the issue's live proof)."
     ),
     "proved_on": "2026-11-11",
+}
+
+STRUCTURAL_HAND_PROOFS["structural::test_rate_policy_5861.py"] = {
+    "gate_name": "test_rate_policy_5861.py",
+    "command": "python3 -m pytest tests/test_rate_policy_5861.py -q -p no:warnings   # baseline 11 passed",
+    "mutation": (
+        "M1 the strength signal never slows (`slow = False`); M2 adherence never slows (state 'ok' when a reason exists); "
+        "M3 an observed rate below the band lifts the band one rung; M4 a `time.time()` stamp in the proposal; M5 the "
+        "strength threshold restated as `5.0` instead of read from owner_redlines; M6 a `# from health import rate_policy` "
+        "line appended to lambdas/health/calorie_target.py (the no-live-reader sweep)."
+    ),
+    "observed": (
+        "2026-11-12, this lane. BASELINE 11 passed. M1: 4 failed. M2: 1 failed. M3: 2 failed (the below-band control and the "
+        "full signal grid). M4: 1 failed (test_deterministic). M5: 1 failed (test_strength_threshold_is_the_tripwires_own). "
+        "M6: 1 failed (test_no_live_path_reads_the_proposal). REVERTED 11 passed."
+    ),
+    "scope": (
+        "Repo-side only, synthetic profiles: the pure proposal and the import sweep of lambdas/ + mcp/. NOT SEEN: any live "
+        "output — nothing reads the proposal until the owner rules to wire it at health.titration.band_for."
+    ),
+    "proved_on": "2026-11-12",
+}
+
+
+STRUCTURAL_HAND_PROOFS["structural::test_putmetricdata_namespace_condition_5545.py"] = {
+    "gate_name": "test_putmetricdata_namespace_condition_5545.py",
+    "command": "python3 -m pytest tests/test_putmetricdata_namespace_condition_5545.py -q -p no:warnings   # baseline 17 passed (#5906)",
+    "mutation": (
+        "M1 `_put_metric_data_statement` drops its `cloudwatch:namespace` condition (rule 1); M2 a hand-spelled "
+        "`cloudwatch:PutMetricData` PolicyStatement in role_policies_operational.py (rule 2); M3 the whoop role loses "
+        "LifePlatform/IngestReconciliation its _reconcile emits (rule 3, coverage); M4 daily-brief gains LifePlatform/Budget "
+        "no code it reaches emits (rule 4, justification). #5906 (rule 5, grantless roles): M5 weather-data-ingestion "
+        "loses its CloudWatchMetrics grant; M6 the life-platform-site-api CALLED_BUT_UNREACHABLE row is renamed away; "
+        "M7 daily-metrics-compute loses its SharedModuleMetrics grant."
+    ),
+    "observed": (
+        "2026-11-15, #5545 lane. BASELINE 11 passed. M1: 3 failed. M2: 1 failed. M3: 1 failed. M4: 1 failed. "
+        "REVERTED 11 passed. "
+        "2026-11-16, #5906 lane. BASELINE 17 passed. M5: 1 failed (weather-data-ingestion: [DynamoDB, OAuth]). M6: 1 failed "
+        "(life-platform-site-api: [Compute]). M7: 1 failed (daily-metrics-compute: [Compute]). REVERTED 17 passed."
+    ),
+    "scope": (
+        "Repo-side only: the CDK role builders and the static import closure of each handler in the one bundle. NOT SEEN: "
+        "the deployed roles until the owner runs the six OWNER-REQUIRED stacks (tests/test_role_family_write_scope.py's "
+        "live leg reads them after deploy)."
+    ),
+    "proved_on": "2026-11-15",
+}
+
+STRUCTURAL_HAND_PROOFS["structural::test_core_alias_6090.py"] = {
+    "gate_name": "test_core_alias_6090.py",
+    "command": (
+        "CONTENT_FILTER_JSON=<the real channel object plus a private_identifiers list, in-process only> "
+        "python3 -m pytest tests/test_core_alias_6090.py -q -p no:warnings   # baseline 12 passed (armed); unarmed 11 passed 1 skipped"
+    ),
+    "mutation": (
+        "Two plants in the real tracked tree, ONE AT A TIME, each restored from a byte copy: M1 config/training_charter.json "
+        "restored to origin/main (the core id that spells a private habit, before the neutral alias); M2 "
+        "tests/test_core_habits_5124.py restored to origin/main (its fixtures carried the same id)."
+    ),
+    "observed": "2026-11-16, #6090 lane. BASELINE 12 passed (armed). M1: 1 failed, 11 passed. M2: 1 failed, 11 passed. REVERTED 12 passed.",
+    "scope": (
+        "Every git-tracked text file against the off-repo private_identifiers list of the content-filter channel. NOT SEEN: "
+        "a run with no channel source carrying the list (the test skips visibly), so CI is armed only once the owner adds "
+        "the list to the CONTENT_FILTER_JSON secret; git history (no rewrite, owner ruling 2026-11-16)."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6083 — the public-copies guard, as its v9 deploy step (both targets, after the sync).
+CI_PROOFS["ci::web-preview-deploy.yml::public-copies::2"] = {
+    "gate_name": "public-copies / Check every public copy of the site (read-only; a violation is reported, never repaired here)",
+    "command": (
+        "python3 scripts/check_public_copies.py --check   # exit 1 on any violation; fixtures: "
+        "python3 -m pytest tests/test_check_public_copies_6083.py -q   # baseline 17 passed"
+    ),
+    "mutation": (
+        "LIVE: the step's own command, read-only, against production as it stood (no plant — the estate carried real "
+        "violations). FIXTURES, five plants in the real tracked scripts/check_public_copies.py, ONE AT A TIME, each restored "
+        "from a byte copy (md5 d23e2f80… before and after; M4's re-run against ef8cfa17…, before black): M1 the orphan test `o['LastModified'] < marker - SYNC_WINDOW` → "
+        "`False`; M2 withheld_words' words test → `False`; M3 the stale-preview lag test → `False`; M4 derived_issues' "
+        "`if not found:` → `if False:` (re-run after the test was tightened to name the branch); M5 archive_admission's "
+        "refusal → `if False:`."
+    ),
+    "observed": (
+        "2026-11-16. LIVE `--check` exit 1: three rule-A orphans at the root (pages under the /story/*/ route family the "
+        "newest root build did not write). LIVE `--remediation` exit 1: the same three, the archive built before the newest "
+        "root build (rule B), and — with site/next/** excluded from admission — 642 archive members the registry now "
+        "refuses (rule A). FIXTURES: M1 3 failed / 14 passed; M2 1 failed / 16; M3 1 failed / 16; M4 1 failed / 16; M5 1 "
+        "failed / 16. RESTORED 17 passed, including the clean estate (no violation) and the red→green orphan mutation."
+    ),
+    "scope": (
+        "Every document a reader can fetch under site/ (the v9 root, the preview, the legacy pages, the retired "
+        "/_v9_previous/) and the downloaded /archive/latest.tar.gz (web/ and api/), against a fresh live snapshot: orphans "
+        "(rule A), stale copies (B), the build scan's publication members + the age-inversion attack + archived words the "
+        "live route withholds (C), sitemap/feed URLs (D), and undeclared locations. NOT SEEN: image content (share cards, "
+        "covers); a record dropped whole from a live route (only a record served WITHOUT words is compared); objects under "
+        "generated/ other than the archive (Lambda artefacts, classified not-a-copy in PUBLIC_RESOURCES)."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6083 — the guard module itself (its CI step is ci::web-preview-deploy.yml::public-copies::2 above; the same plants).
+GUARD_PROOFS["guard::scripts/check_public_copies.py"] = {
+    "gate_name": "scripts/check_public_copies.py",
+    "command": "python3 -m pytest tests/test_check_public_copies_6083.py -q -p no:warnings   # baseline 17 passed",
+    "mutation": (
+        "Five plants in the real tracked file, ONE AT A TIME, each restored from a byte copy (md5 identical before and "
+        "after): M1 the orphan test → False; M2 the withheld-words test → False; M3 the stale-preview lag test → False; "
+        "M4 derived_issues' `if not found:` → `if False:`; M5 archive_admission's refusal → `if False:`. Plus the two "
+        "inventory pins, both directions: `generated/covers/*` dropped from PUBLIC_RESOURCES, and a `/extra` origin added "
+        "to ORIGIN_PATHS — each 1 failed."
+    ),
+    "observed": (
+        "2026-11-16, this lane. M1 3 failed / 14 passed; M2-M5 1 failed / 16 passed each; the two pins 1 failed each. "
+        "RESTORED 17 passed. LIVE read-only `--check` against production: exit 1 on three real rule-A orphans."
+    ),
+    "scope": (
+        "See ci::web-preview-deploy.yml::public-copies::2. Fixtures are synthetic; the live run is read-only. #6148 added "
+        "rule E (a retired legacy chronicle installment larger than the stub, served, archived or committed): M6 every "
+        "rule-E size test `> limit:` → `> limit and False:` in the real tracked file, restored from a byte copy (md5 "
+        "2f262a63… before and after) — tests/test_retired_legacy_installments_6148.py + tests/test_check_public_copies_6083.py "
+        "4 failed / 23 passed; restored 27 passed (6083 file now 18). M7 filler appended to the committed "
+        "site/legacy/chronicle/posts/week-04/index.html — the repo test 2 failed / 5 passed; restored 7 passed. #6193 added "
+        "rule G (a chapter serving an edition whose legacy page, posts.json excerpt, share kit or archived page still "
+        "carries the first edition): LIVE read-only `--check` with a copied live snapshot whose chapter_editions.json "
+        "names week-12 as served — exit 1, four rule-G violations (page, posts.json, kit, archive); the unmodified snapshot "
+        "exit 0. FIXTURES: rule G's page test → `if False:` 2 failed / 22 passed; the guard's copy_issues call fed an "
+        "empty plan 1 failed / 23 passed; restored 24 passed (tests/test_legacy_chapter_addresses_6193.py). #6223 "
+        "(2026-11-23) taught rule C's words comparison one declared exception — VOLATILE_FIELDS, a field of an "
+        "OPERATIONAL_ROUTES route served as JSON null (the /api/status component comment) — after it failed every root "
+        "build of the day on status sentences that had simply cleared. Five plants in the real tracked file, ONE AT A "
+        "TIME, restored from a byte copy (md5 c4793532… before and after), tests/test_check_public_copies_6083.py: the "
+        "exemption → `if False:` 1 failed / 23 passed (the cleared comment reds again); the `live is None and` test "
+        'dropped 1 failed / 23 (a string the gate emptied to "" would pass); volatile_fields\' OPERATIONAL_ROUTES '
+        "check dropped 1 failed / 23 (a planted /api/ledger_export entry is honoured); the field-shape match → "
+        "`volatile` alone 1 failed / 23 (the whole route excused); the words test → False 4 failed / 20. Restored 24 "
+        "passed. LIVE read-only `--check` after the change: see the PR."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6112 — the owner hold on a Panel week: qa-smoke's delivered/held/missing verdict, the publishers' fail-closed refusal
+# and the set-level sweep that no Panel publisher bypasses it.
+STRUCTURAL_HAND_PROOFS["structural::test_panel_owner_hold_6112.py"] = {
+    "gate_name": "test_panel_owner_hold_6112.py",
+    "command": "python3 -m pytest tests/test_panel_owner_hold_6112.py -q -p no:warnings   # baseline 53 passed",
+    "mutation": (
+        "Seven plants, ONE AT A TIME, each restored from a byte copy: M1 story_season_qa's `if wk in owner:` → `if False:` "
+        "(a valid owner hold ignored); M2 owner_holds' `if problems:` → `if False:` (a malformed held line accepted); M3 "
+        "_publish_episode_audio's refusal → `pass`; M4 _published_skip's owner-hold check → `None`; M5 a new untracked "
+        "scripts/ file that writes week 10's audio under the Panel's public prefix (an unregistered publisher); M6 owner_held_weeks' "
+        "HoldStateUnreadable → `return {}` (fail open); M7 panelcast_retire.index_doc's held list → `[]`."
+    ),
+    "observed": (
+        "2026-11-16, #6112 lane. BASELINE 53 passed. M1 5 failed; M2 5 failed; M3 4 failed; M4 9 failed; M5 1 failed; "
+        "M6 4 failed; M7 1 failed. REVERTED 53 passed."
+    ),
+    "scope": (
+        "The Panel's publish chokepoints (_publish_episode_audio, _write_indexes), the weekly run's pre-generation skip, "
+        "season_promote's owner_hold_gate, the qa-smoke episode verdict, and every first-party file under lambdas/ "
+        "scripts/ deploy/ mcp/ that writes near the Panel's public prefix. NOT SEEN: a writer that builds the "
+        "Panel's key from parts the sweep's tokens do not name; an out-of-repo writer (the AWS console, a "
+        "hand-run `aws s3 cp`)."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6116 — a test run cannot perform a real production write: the set of writing deploy scripts carries the guard, and
+# the incident command is refused before its first aws call.
+STRUCTURAL_HAND_PROOFS["structural::test_prod_write_guard_6116.py"] = {
+    "gate_name": "test_prod_write_guard_6116.py",
+    "command": "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 9 passed",
+    "mutation": (
+        "Four plants in the real tracked tree, ONE AT A TIME, each restored from a byte copy: M1 the `source …/lib/"
+        "prod_write_guard.sh` line removed from deploy/www_preview_sync.sh; M2 `return 1` as the first line of "
+        "lp_pwg_test_context in deploy/lib/prod_write_guard.sh (the guard never arms); M3 the install_prod_write_guard "
+        "lines removed from deploy/restart_pipeline.py; M4 the `_patch_botocore(reason)` call removed from "
+        "deploy/lib/prod_write_guard.py. Plus the in-file must-fail control test_the_set_scan_is_not_blind (seven planted "
+        "unguarded writers named, five clean files not)."
+    ),
+    "observed": (
+        "2026-11-16, #6116 lane. BASELINE 9 passed. M1: 2 failed (the set test names www_preview_sync.sh; the incident "
+        "control sees the stub called), 7 passed. M2: 2 failed (incident control; the session shim test), 7 passed. M3: 1 "
+        "failed (the set test), 8 passed. M4: 1 failed (the Python twin test), 8 passed. REVERTED 9 passed."
+    ),
+    "scope": (
+        "Every git-tracked deploy/**/*.sh and deploy/**/*.py whose text performs an AWS write (shell: `aws <svc> <verb>` "
+        "with a non-read verb, an s3 cp/sync whose destination is not provably local, `cdk deploy`; Python: a boto3 write "
+        "method, an aws/cdk argv, an aws command-line string). NOT SEEN: deploy/archive/ (excluded by name); scripts/ and "
+        "qa/ writers (43, owner-run; covered only by the conftest session layer); an `aws` invoked by absolute path; a "
+        "write built from a computed verb string."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6116 — the two guard modules themselves (their set + incident controls are structural::test_prod_write_guard_6116.py).
+GUARD_PROOFS["guard::deploy/lib/prod_write_guard.sh"] = {
+    "gate_name": "deploy/lib/prod_write_guard.sh",
+    "command": (
+        "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 9 passed; the incident "
+        "control runs the REAL deploy/www_preview_sync.sh --target root --restore-previous against a recording stub aws"
+    ),
+    "mutation": (
+        "In the real tracked file, restored from a byte copy (cmp identical): M2 `return 1` as the first line of "
+        "lp_pwg_test_context — the guard never arms under a test runner."
+    ),
+    "observed": (
+        "2026-11-16, #6116 lane. BASELINE 9 passed. M2 RED: 2 failed, 7 passed — the restore reached the stub in the "
+        "careless, markers-stripped and env -i environments (calls recorded, exit 0), and the session's `aws` shim passed "
+        "an `s3 rm` through to the stub. REVERTED 9 passed. During development the same control caught a refusal inside "
+        "`$(aws … || true)` being read as 'nothing to restore' (exit 0) — fixed by signalling the main shell."
+    ),
+    "scope": (
+        "Every `aws` and every mutating `cdk`/`npx cdk` call from a script that sources it, and from any child resolving "
+        "them by name through PATH (the deploy/lib/prod_write_guard_bin shims). Inert outside a test runner (proved by "
+        "test_outside_a_test_runner_the_guard_changes_nothing). NOT SEEN: an absolute-path aws; a host without `ps` (the "
+        "ancestry signal; the two env signals remain)."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+GUARD_PROOFS["guard::deploy/lib/prod_write_guard.py"] = {
+    "gate_name": "deploy/lib/prod_write_guard.py",
+    "command": (
+        "python3 -m pytest tests/test_prod_write_guard_6116.py -q -p no:cacheprovider   # baseline 9 passed; the twin test "
+        "runs a subprocess that installs the guard and calls s3 PutObject (boto3 imported lazily, then at module level)"
+    ),
+    "mutation": (
+        "Two, ONE AT A TIME, each restored from a byte copy: M4 the `_guard_botocore(reason)` call removed from "
+        "install_prod_write_guard; M5 `return None` after the in-process check (the twin never arms)."
+    ),
+    "observed": (
+        "2026-11-16, #6116 lane. BASELINE 9 passed. M4 RED: 1 failed, 8 passed (the PutObject reached the network). M5 RED: "
+        "1 failed, 8 passed. REVERTED 9 passed."
+    ),
+    "scope": (
+        "Every non-read botocore operation in a Python deploy entry point whose __main__ block installs it (the set is "
+        "held by structural::test_prod_write_guard_6116.py), plus `aws`/`npx cdk deploy` via subprocess through the PATH "
+        "shims. NOT SEEN: the pytest process itself (deliberately inert there — conftest's hermetic credentials govern); a "
+        "botocore client class other than BaseClient."
+    ),
+    "proved_on": "2026-11-16",
+}
+
+# #6155 — one Elena: no prompt states the owner's age or job title, no narrator prompt states a relationship detail or a
+# real person, the legacy writer's team is the operational roster, the old Elena contradictions cannot return, and the
+# story bible points only at objects that exist.
+STRUCTURAL_HAND_PROOFS["structural::test_elena_canon_6155.py"] = {
+    "gate_name": "test_elena_canon_6155.py",
+    "command": "python3 -m pytest tests/test_elena_canon_6155.py -q -p no:warnings   # baseline 17 passed",
+    "mutation": (
+        "Five plants, ONE AT A TIME, each restored with `git checkout --`: M1 hypothesis_engine_lambda's 'Adult male' "
+        "context line → '36-year-old male' (a literal age in a prompt); M2 a 'Don't break the fourth wall about being an AI' "
+        "bullet added back to chronicle_prompt.LEGACY_PROMPT_TEMPLATE; M3 two board-only persona ids appended to "
+        "chronicle_prompt.operational_team's roster loop (a real person and an off-roster coach as interviewees); M4 a "
+        "STORY_BIBLE.md pointer renamed to a file that does not exist; M5 (behaviour twin, "
+        "tests/test_wednesday_chronicle_behavior.py) chronicle_store.publish_holds' legacy audit replaced by `craft = []`."
+    ),
+    "observed": (
+        "2026-11-21, #6155 lane. BASELINE 17 passed. M1 1 failed (the lambdas/+mcp/ sweep); M2 1 failed; M3 2 failed "
+        "(roster subset + real-name check); M4 1 failed; M5 1 failed (the legacy draft published immediately). "
+        "REVERTED 17 passed."
+    ),
+    "scope": (
+        "Every string literal in every .py under lambdas/ and mcp/ (age, job-title class); the rendered narrator prompts "
+        "(canon, desk writer + Panel script, legacy writer + fallback, recap, Episode 0's host line) for relationship "
+        "details, real names (privacy_guard's list) and the resolved contradictions; the legacy team against "
+        "persona_registry.OPERATIONAL_COACH_IDS; docs/content/STORY_BIBLE.md's path pointers. NOT SEEN: an age or title "
+        "assembled at runtime from parts; prompt text read from S3 config (the board and bible objects themselves); "
+        "a real person outside privacy_guard's list."
+    ),
+    "proved_on": "2026-11-21",
+}
+
+# #6158 — the recommendation record and the coach-context pilot (owner ruling 2026-11-22 §1, §11): one writer, the
+# publication boundary, the admission rule, owner-only answers, the dark switch, the de-duplication cap, and the
+# correction close that never closes on age.
+STRUCTURAL_HAND_PROOFS["structural::test_recommendation_record_6158.py"] = {
+    "gate_name": "test_recommendation_record_6158.py",
+    "command": "python3 -m pytest tests/test_recommendation_record_6158.py -q -p no:warnings   # baseline 53 passed",
+    "mutation": (
+        "Six plants, ONE AT A TIME, each restored from a copy: M1 coach_context_pilot.LIVE = True; M2 "
+        "`from coach import recommendation_record` appended to lambdas/web/site_api_status.py; M3 MAX_PER_THEME 2 -> 7; "
+        "M4 coach_corrections.close_correction's checkable-evidence check disabled; M5 recommendation_record.fold's "
+        "recorded_by == owner condition removed; M6 the admission rule's directive check disabled. Follow-up (round-3 context fixes, notes never edited): N1 a dated note line dropped in build_turn_context; N2 the thread cap keeping the OLDEST repeats; N3 the data-honesty line reworded; N4 the notes-order line removed."
+    ),
+    "observed": (
+        "2026-11-22, #6158 lane. BASELINE 49 passed. M1 2 failed (switch ships off; dark worker turn); M2 2 failed "
+        "(publication boundary closure + the naming allowlist); M3 1 failed (dominant theme); M4 3 failed (age alone "
+        "cannot close, x3); M5 1 failed (only owner events count); M6 3 failed (encouragement / no-directive refused). "
+        "REVERTED 49 passed. 2026-11-22 follow-up lane (issue-6158-context-fixes): BASELINE 53 passed; N1-N4 each 1 failed; REVERTED 53 passed. M3 retired with the notes de-duplication it mutated (the thread cap is covered by N2)."
+    ),
+    "scope": (
+        "Every tracked .py outside tests/ for record constructors and modules naming the record; the static import graph "
+        "(module-level and lazy) of lambdas/web, lambdas/content and lambdas/emails, with the Telegram worker's one lazy "
+        "edge cut and proven never loaded at import; the admission rule, fold, close/reopen and the pilot context on "
+        "fixtures. NOT SEEN: a dynamic import by string; a public reader that queries the partition by a pk it builds "
+        "without naming the source."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+# #6208 — the research findings store (owner rulings 2026-11-22, epic #6206): verified sources only, strong evidence
+# needs a full text, a live dedupe key blocks a second finding, a tier-5 finding never reaches approved_for_experiment,
+# simulated rows stay out of the default list, a personal result never moves evidence_strength, one writer and no
+# public or coach reader.
+STRUCTURAL_HAND_PROOFS["structural::test_research_findings_6208.py"] = {
+    "gate_name": "test_research_findings_6208.py",
+    "command": "python3 -m pytest tests/test_research_findings_6208.py -q -p no:randomly -p no:warnings   # baseline 148 passed",
+    "mutation": (
+        "Seven plants, ONE AT A TIME, each restored from a copy: M1 research.findings.check_rules' strong-needs-full_text "
+        "condition made False; M2 refuse_live_duplicate's match made False; M3 the tier-5 approved_for_experiment refusal "
+        "made False; M4 list_view's simulated exclusion made False; M5 validate_source's resolved_title/verified_on check "
+        "made False; M6 the personal_result evidence_strength refusal made False; M7 `from research import findings` "
+        "appended to lambdas/web/site_api_status.py. Audit addition: M8 the verification stamp recomputation dropped; M9 "
+        "the verifier's subject-overlap tripwire made False (after the coordinator's correction the overlap check is ADVISORY: M9 "
+        "is now its low-overlap warning made False); M10 publishable()'s retrospective branch made False; M11 "
+        "claim_supported_by's requirement made False. Review follow-up: M12 the lifecycle TRANSITIONS check made False; M13 "
+        "the correction tighten-only check removed; M14 fold applying stored rows without replaying them; M15 the verifier's "
+        "redirect refusal made False; M16 the observation_planned guard made False; M17 the tier-5 link_experiment refusal "
+        "made False; M18 the risk tripwire's refusal made False. Finish line: M19 the observation invariant on correction off; "
+        "M20 the tier-5 evaluation refusal off; M21 clinician_hold back to experiment states only; M22 evaluation-equals-verdict "
+        "off; M23 results/decisions from before the current state counted; M24 duplicate touches allowed."
+    ),
+    "observed": (
+        "2026-11-22, #6208 lane. BASELINE 73 passed. M1 2 failed (strong refused on abstracts; the correction path); M2 1 "
+        "failed (live dedupe named); M3 1 failed (tier 5 to the clinician); M4 1 failed (simulated out of every default "
+        "list); M5 2 failed (unverified source, x2); M6 2 failed (tool + pure builder); M7 2 failed (naming allowlist + "
+        "the public/coach import closure). REVERTED 73 passed. Re-run after the audit addition: BASELINE 88 passed; M1-M7 "
+        "as before; M8 2 failed (edited title refused; verifier stamp); M9 1 failed (unrelated paper refused; re-run on the advisory version, the warning disabled: 1 failed, 88 passed, "
+        "the advisory test; BASELINE 89 passed); M10 2 failed "
+        "(publishable pure + via his decision); M11 2 failed (support asserted by a reader). REVERTED 88 passed. Review follow-up (2026-11-22): BASELINE 134 passed; M12 6 "
+        "failed (the probe's transition bypasses); M13 2 failed (tighten-only, the tier-5 -> tier-1 walk); M14 1 failed (forged "
+        "rows skipped); M15 1 failed (redirect off the list); M16 5 failed (observation guards); M17 1 failed (tier 5 never "
+        "reaches an experiment); M18 18 failed (the wider tripwire). REVERTED 134 passed. Finish line (2026-11-23): BASELINE "
+        "148 passed; M19 2 failed; M20 1 failed; M21 2 failed; M22 3 failed; M23 2 failed; M24 1 failed. REVERTED 148 passed. "
+        "(M5/M8/M11 now plant in lambdas/research/finding_sources.py, where validate_source moved.)"
+    ),
+    "scope": (
+        "Every tracked .py outside tests/ for finding constructors and runtime modules naming the store; the static import "
+        "graph (module-level and lazy) of lambdas/web, content, emails, coach, ai, intelligence and compute; the six rules, "
+        "the fold and the list view on fixtures through the real tool; the laptop verifier with stubbed resolvers. NOT "
+        "SEEN: a dynamic import by string; a reader that queries the partition by a pk it builds without naming the source."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+# #6216 — two guards that covered the listed sources, not the set: every story_checks.all_findings caller passes
+# owner_lines (the fallback writer's gate skipped the attribution check), and no prompt source under lambdas/ or scripts/
+# states the narrator with a retired phrase (the identity renders from content/elena_canon.py).
+STRUCTURAL_HAND_PROOFS["structural::test_narrator_gate_and_identity_sets_6216.py"] = {
+    "gate_name": "test_narrator_gate_and_identity_sets_6216.py",
+    "command": "python3 -m pytest tests/test_narrator_gate_and_identity_sets_6216.py tests/test_story_checks_regressions_6199.py -q -p no:warnings   # baseline 19 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each restored from a copy: M1 story_pipeline's fallback call passes owner_lines=None; "
+        "M3 elena_state_updater's system prompt restated as 'Elena Voss, a veteran reporter who'; M4 attribution_findings "
+        "clears an attribution whenever ANY owner line exists; M5 attribution_findings returns [] for owner_lines=None "
+        "(silence instead of the distinguishable finding)."
+    ),
+    "observed": "2026-11-22, #6216 lane. BASELINE 19 passed. M1 3 failed; M3 1 failed; M4 1 failed; M5 2 failed. REVERTED 19 passed.",
+    "scope": (
+        "Every .py under lambdas/, mcp/ and scripts/ parsed for all_findings call sites (a literal owner_lines=None counts as "
+        "missing; **kwargs passes); every non-docstring string or f-string under lambdas/ and scripts/ that states who Elena is "
+        "must render the canon (elena_canon names inside the f-string) or sit on a reasoned allowlist that still discloses AI "
+        "and asserts no human career; three human-career phrases denied. NOT SEEN: a prompt built from a file read at run "
+        "time; an identity stated without the name 'Elena'; config/ and the S3 board config (test_elena_config_twins_6196)."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+# #6178 — the narrator named on every byline: the chapter page, the home card and the story index read one definition
+# (www/src/lib/narrator.js), the RSS channel and the subscribe page carry it verbatim, the owner's first-person lines
+# stay byte-identical, and no rendered byline under www/src still says "the platform's narrator".
+STRUCTURAL_HAND_PROOFS["structural::test_narrator_byline_6178.py"] = {
+    "gate_name": "test_narrator_byline_6178.py",
+    "command": "python3 -m pytest tests/test_narrator_byline_6178.py -q -p no:warnings   # baseline 5 passed",
+    "mutation": (
+        "Three plants, ONE AT A TIME, each restored from a copy: M1 www/src/pages/story/[id].astro's {CHAPTER_BYLINE} "
+        "span put back to the old 'Written by the platform's narrator…' sentence; M2 one word of the owner's approved "
+        "home-card sentence changed ('The figures' → 'All the figures'); M3 site/subscribe/index.html's disclosure put "
+        "back to 'Elena Voss, the site's AI journalist'."
+    ),
+    "observed": "2026-11-21, #6178 lane. BASELINE 5 passed. M1 2 failed; M2 1 failed; M3 1 failed. REVERTED 5 passed.",
+    "scope": (
+        "www/src/**/*.astro|js|ts (the unnamed-narrator sweep, comments excluded); the three v9 byline call sites; "
+        "scripts/v4_build_rss.py DESC (imported) and the committed site/rss.xml + site/feed.xml; site/subscribe/index.html. "
+        "NOT SEEN: the built dist (the Python suite cannot run astro build; www/tests/week_states_6178.test.mjs pins the "
+        "strings); legacy /legacy/ pages; the podcast feed's own channel text."
+    ),
+    "proved_on": "2026-11-21",
+}
+
+# #6176 — the owner's outbound trial: only the owner-facing senders read the switchboard (no subscriber sender, Morning
+# Brief or chronicle preview), and each held send is a recognised state. #6243 — the consolidation is STANDING: every
+# item ON, no end date, every fail-safe resolves to consolidated, rollback is per item; plus the urgent-escalation set.
+STRUCTURAL_HAND_PROOFS["structural::test_outbound_trial_6176.py"] = {
+    "gate_name": "test_outbound_trial_6176.py",
+    "command": "python3 -m pytest tests/test_outbound_trial_6176.py -q -p no:cacheprovider   # baseline 57 passed",
+    "mutation": (
+        "#6176 (2026-11-21), ONE AT A TIME, each restored from a scratch copy: M1 monday_compass_lambda's trial gate → "
+        "`if False:`; M2 story_season_qa's pause branch → `if False:`; M3 `from common import outbound_trial` appended to "
+        "lambdas/compute/weekly_signal_lambda.py; M4 evening_nudge_lambda's quiet-rule gate → `if False:`; M5 "
+        "outbound_trial.TRIAL[OPS_MONDAY_PACK] shipped flipped. #6243 (2026-11-23), run with "
+        "tests/test_qa_smoke_partition.py + tests/test_evening_ritual_nudge_links.py: M6 is_on → "
+        "`return bool(TRIAL.get(item, False))` (the old fail-open direction); M7 a 2026-12-07 pacific_today() lapse "
+        "re-added inside is_on; M8 TRIAL[SUNDAY_WHAT_CHANGED] committed False; M9 evening_checkin passes `day` to is_on."
+    ),
+    "observed": (
+        "2026-11-21: BASELINE 34 passed; M1-M5 each 1-2 failed; REVERTED 34 passed. 2026-11-23 (#6243 lane, the three "
+        "files together, BASELINE 81 passed): M6 9 failed; M7 3 failed; M8 10 failed; M9 2 failed; REVERTED 81 passed."
+    ),
+    "scope": (
+        "Every .py under lambdas/ that imports common.outbound_trial (AST) and every outbound_trial.is_on(...) call site "
+        "(AST: one known item constant, nothing else), the committed TRIAL values, the fail-safe reads (dropped line, "
+        "non-False values, empty switchboard, later days), per-item rollback, the Weekly Report's slot under each of "
+        "those, the ADR-143 paged set and ADR-170 owner actions, and each gated sender's on/off path through fakes. NOT "
+        "SEEN: a sender that reads the switchboard by another import spelling (importlib, a re-export); the deployed "
+        "fleet's code version."
+    ),
+    "proved_on": "2026-11-23",
+}
+
+# #6177 — dated public chapter corrections: the platform signs (never a persona), nothing is public before the owner's
+# recorded approval, supersession keeps the replaced record, and no source writes a new persona-signed note.
+STRUCTURAL_HAND_PROOFS["structural::test_chapter_corrections_6177.py"] = {
+    "gate_name": "test_chapter_corrections_6177.py",
+    "command": "python3 -m pytest tests/test_chapter_corrections_6177.py -q -p no:warnings   # baseline 18 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each restored with `git checkout --`: M1 margaret_editor_pass.splice_editors_note's "
+        "block signed '— Margaret Calloway:' again; M2 chapter_corrections.validate's 'no approval recorded' check deleted; "
+        "M3 chapter_corrections.signature() signs with LEGACY_SIGNER instead of PLATFORM_SIGNATURE; M4 the MCP tool's "
+        "'already approved' pre-check replaced by `if False:`."
+    ),
+    "observed": (
+        "2026-11-22, #6177 lane. BASELINE 18 passed. M1 2 failed (the lambdas/mcp/deploy/scripts sweep + the legacy-writer "
+        "check); M2 1 failed; M3 8 failed; M4 18 passed — SURVIVED by design: the conditional update "
+        "(size(approvals) = 0) still refuses the second approval, so behaviour is unchanged; the pre-check is a friendlier "
+        "message, not the guard. REVERTED 18 passed."
+    ),
+    "scope": (
+        "The record's rules (content/chapter_corrections.py), the MCP writer against a fake table, the /api/chapters field "
+        "builder, the snapshot module and the feed builder; every .py under lambdas/, mcp/, deploy/, scripts/ (archive "
+        "excluded) for a persona-signed note literal. NOT SEEN: a persona name assembled at runtime from parts; the "
+        "built pages (held by check_www_build's corrections mutation and www/tests/chapter_corrections.test.mjs)."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+# #6195 — the target-neutral nutrition consistency switchboard: every item ships OFF, OFF renders every touched surface
+# byte-for-byte as origin/main did, no switch moves a target value, and the retired clearance wording is gone.
+STRUCTURAL_HAND_PROOFS["structural::test_nutrition_consistency_6195.py"] = {
+    "gate_name": "test_nutrition_consistency_6195.py",
+    "command": "python3 -m pytest tests/test_nutrition_consistency_6195.py -q -p no:cacheprovider   # baseline 28 passed",
+    "mutation": (
+        "Six plants, ONE AT A TIME, each restored from a scratch copy: M1 the OFF public verdict literal loses a comma; "
+        "M2 nutrition_consistency.SWITCHES[PUBLIC_VERDICT_NOT_CLEARANCE] shipped True; M3 nutrition_critics._energy sets "
+        "step_kcal 200 when OVERSHOOT_OPTION_LAYERS is on; M4 config/challenges_catalog.json says 'At a 1500 kcal deficit' "
+        "again; M5 `from common import nutrition_consistency` added to lambdas/health/protein_floor.py; M6 "
+        "html_builder._cal_tile_label ignores its switch."
+    ),
+    "observed": (
+        "2026-11-22, #6195 lane. BASELINE 28 passed. M1 1 failed (OFF golden); M2 1 failed (every item ships off); M3 1 "
+        "failed (no target moves); M4 1 failed (config wording sweep); M5 1 failed (reader set); M6 2 failed (OFF golden + "
+        "ownership). REVERTED 28 passed."
+    ),
+    "scope": (
+        "Every surface the switchboard reaches, rendered from synthetic fixtures and compared with a golden written by the "
+        "same harness from origin/main; resolved calorie/protein/rate/titration/redline values with all items on vs off; "
+        "public site-API modules, site JS and config JSON for the retired wording; every .py under lambdas/, mcp/, scripts/ "
+        "that names the switchboard. NOT SEEN: live data, the deployed flag state, the Astro-built day pages (www/tests "
+        "day_food_6195.test.mjs holds the row text)."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+STRUCTURAL_HAND_PROOFS["structural::test_chapter_reads_withdrawn_6199.py"] = {
+    "gate_name": "test_chapter_reads_withdrawn_6199.py",
+    "command": "python3 -m pytest tests/test_chapter_reads_withdrawn_6199.py -q -p no:warnings   # baseline 13 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each restored with `git checkout --` (M3 by deleting the planted file): M1 "
+        "chronicle_recap._published_installments' chapter_reads.writer_may_read call reverted to the pre-#6199 "
+        "status/unlisted check; M2 whole_life_context.fetch_full_installment_archive reads resp Items unfiltered; M3 a new "
+        "module lambdas/emails/zz_new_reader_6199_mutation.py that returns a chapter row's text field with no predicate; "
+        "M4 panelcast_desk.season_ledger returns the raw ledger instead of story_ledger.public_view(...); M5 (after #6193 landed) "
+        "site_api_chapters.editions_field calls chapter_editions.public_view without private_calls=; M6 the MCP edition gate "
+        "passes chapter_editions.PRIVATE_CALLS_NOT_WIRED (both re-run on the final injected-callable shape)."
+    ),
+    "observed": (
+        "2026-11-22, #6199 lane. BASELINE 12 passed (M1-M4), 13 after the edition section (M5-M6). M1 2 failed (the set sweep + the recap reader); M2 2 failed (the "
+        "set sweep + the archive reader); M3 1 failed (the set sweep names the new module); M4 1 failed (the ledger-door "
+        "sweep); M5 1 failed and M6 1 failed (the edition publish-path sweep names the call site). REVERTED 13 passed."
+    ),
+    "scope": (
+        "Every .py under lambdas/ and scripts/ (archive/ and __pycache__ excluded) that mentions the chapter text field must call "
+        "content.chapter_reads (writer_may_read / readable / is_withdrawn) or be registered in NOT_A_WRITER_READ with a "
+        "reason; every module that mentions ledger_json must call story_ledger.public_view or be registered in "
+        "LEDGER_NOT_A_WRITER_READ; every call of chapter_editions.gate_findings/public_view under lambdas/, mcp/, scripts/ passes "
+        "private_calls= and only the registered rendering/fixture callers pass NOT_WIRED. NOT SEEN: deploy/ one-off scripts; a "
+        "reader that reaches the text under another key name; an edition gate called through another alias."
+    ),
+    "proved_on": "2026-11-22",
+}
+
+# #6193 §4 (owner ruling 2026-11-22, final edition rehearsal): the read-only verifier that a chapter's legacy address
+# follows its served edition — every hop to /story/<id>/, no loop, canonical/og, the other legacy copies, feeds, archive.
+GUARD_PROOFS["guard::scripts/verify_legacy_chapter_redirects.py"] = {
+    "gate_name": "scripts/verify_legacy_chapter_redirects.py",
+    "command": "python3 -m pytest tests/test_legacy_chapter_addresses_6193.py -q -p no:warnings   # baseline 26 passed",
+    "mutation": (
+        "Three plants in the real tracked file, ONE AT A TIME, each restored from a byte copy (md5 885560cb… before and "
+        "after): V1 walk()'s loop test `if url in seen:` → `if False:`; V2 the direct check's final FAIL → PASS; V3 the "
+        "share-kit check `ok = …` → `ok = True or …`."
+    ),
+    "observed": (
+        "2026-11-23, this lane. V1 1 failed / 25 passed; V2 1 failed / 25 passed; V3 1 failed / 25 passed. RESTORED 26 "
+        "passed. LIVE read-only run against production: no chapter serves an edition yet — 'nothing to verify', exit 0."
+    ),
+    "scope": (
+        "Per chapter the live snapshot serves an edition of: /story/<id>/ shows it; three legacy URL forms walked hop by "
+        "hop (loop, >5 hops, wrong end); canonical, og:url, og:description; the bucket URL of the page and the old site/ "
+        "copies of the same page id; posts.json and the share kit; both feeds' item (guid once, link) and, with a baseline, "
+        "every item's guid/title/pubDate; the archive member; optional rollback copies and an off-repo term scan. NOT SEEN: "
+        "image content (share cards), third-party caches (search engines, feed readers' stored copies)."
+    ),
+    "proved_on": "2026-11-23",
+}
+
+# #6223 — the /next/ preview pages (nine v7, twelve v8) are retired: nothing committed under site/next/, the two
+# generators that wrote there removed, every retired address a one-hop 301 to a page the site serves, the public-copies
+# guard holding the prefix RETIRED (the v9 rehearsal preview carved out), and the post-deploy smoke reading the map.
+STRUCTURAL_HAND_PROOFS["structural::test_next_previews_retired_6223.py"] = {
+    "gate_name": "test_next_previews_retired_6223.py",
+    "command": "python3 -m pytest tests/test_next_previews_retired_6223.py tests/test_check_public_copies_6083.py -q -p no:warnings   # baseline 29 passed",
+    "mutation": (
+        "Three plants, ONE AT A TIME, each reverted: M1 a page re-committed at site/next/v8/index.html; M2 the "
+        "/next/v8/day/ line removed from redirects.map; M3 the `site/next/` entry removed from "
+        "scripts/check_public_copies.py RETIRED_PREFIXES."
+    ),
+    "observed": (
+        "2026-11-23, #6223 lane. BASELINE 29 passed. M1 1 failed "
+        "(test_nothing_is_committed_under_the_preview_prefix_and_its_generators_are_gone; the same plant also reds "
+        "test_v4_redirects_function.py::test_every_existing_url_still_resolves_4588 — a page behind a 301 — and "
+        "test_site_nav_reach_ratchet.py::test_reach_census_is_not_vacuous). M2 1 failed "
+        "(test_every_retired_address_redirects_in_one_hop_to_a_page_the_site_serves). M3 2 failed "
+        "(test_the_guard_and_the_smoke_both_know_the_retirement, and "
+        "test_check_public_copies_6083.py::test_a_retired_preview_page_that_reappears_is_caught_6223). REVERTED 29 passed."
+    ),
+    "scope": (
+        "The repo tree under site/next/; the four retired generator paths; redirects.map and the generated edge function "
+        "against the generator's table and the 21 retired addresses; each destination against site/ and the v9 build's "
+        "static routes; the guard's classification on a synthetic listing; the smoke script's text. NOT SEEN: the live "
+        "bucket (the 21 served objects stay until a human runs deploy/quarantine_public_copy.sh — rule B of the live "
+        "guard reports them), whether the owner has published the edge function (the smoke WARNs until /next/v8/ "
+        "answers 301), and a redirect's query string (the function matches the path only)."
+    ),
+    "proved_on": "2026-11-23",
+}
+
+# #6258 — the editorial release (owner authorisation, review 14, 2026-11-24): the feature's approved bytes bound to one
+# SHA-256, the owner's first-person homepage words pinned, ONE RSS item for the feature with every existing item
+# unchanged, and no subscriber sender reading the features. The deploy-time checks themselves (feature fingerprint,
+# first-person pin, progress agreement) also self-test inside check_www_build.py before every scan.
+STRUCTURAL_HAND_PROOFS["structural::test_editorial_release_6258.py"] = {
+    "gate_name": "test_editorial_release_6258.py",
+    "command": "python3 -m pytest tests/test_editorial_release_6258.py -q -p no:warnings   # baseline 8 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each reverted: M1 a module lambdas/emails/zz_plant_6258.py naming '/story/features/'; "
+        "M2 features.json's sha256 f550bac9… → f550bac8… (the pin then in force; since 68406186…, owner decision 1A on PR #6263); M3 www_editorial_checks.FIRST_PERSON_SHA256['opening'] "
+        "af2d603b… → af2d603c…; M4 v4_build_rss.main adding the feature posts twice."
+    ),
+    "observed": (
+        "2026-11-25, #6258 lane. BASELINE 8 passed. M1 1 failed (test_no_subscriber_sender_reads_the_features). M2 3 failed "
+        "(test_the_feature_text_is_the_approved_bytes_and_one_pin_binds_it, test_the_feed_gains_exactly_one_item_and_no_"
+        "existing_item_changes, test_a_built_dist_passes_the_editorial_checks). M3 2 failed (test_the_first_person_pins_"
+        "are_the_authorised_words, test_a_built_dist_passes_the_editorial_checks). M4 1 failed (test_the_feed_gains_"
+        "exactly_one_item_and_no_existing_item_changes). REVERTED 8 passed."
+    ),
+    "scope": (
+        "The committed feature text and its pin, the homepage source's two static first-person strings and their pins, the "
+        "RSS builder over a mocked feed, every .py under lambdas/, and a built www/dist when one exists (skipped "
+        "otherwise; the web gate builds one and runs the same checks through check_www_build.scan). NOT SEEN: the deployed "
+        "site and the deployed feed — those are the post-merge live checks named in the PR."
+    ),
+    "proved_on": "2026-11-25",
+}
+
+# #6286 — model-inferred psychological labels (defense / avoidance / cognitive-distortion families) never reach a
+# prompt: outside lambdas/common/inferred_fields.py and the two producers, no source under lambdas/ or mcp/ names one.
+STRUCTURAL_HAND_PROOFS["structural::test_inferred_psych_fields_guard_6286.py"] = {
+    "gate_name": "test_inferred_psych_fields_guard_6286.py",
+    "command": "python3 -m pytest tests/test_inferred_psych_fields_guard_6286.py -q -p no:warnings   # baseline 2 passed",
+    "mutation": (
+        "Two plants, ONE AT A TIME, each reverted: M1 lambdas/emails/daily_brief_signals.py gains "
+        '`_planted = entry.get("enriched_defense_patterns")` inside extract_journal_signals; M2 a new module '
+        'mcp/zz_plant_6286.py returning `e.get("avoidance_flags")` (the bare re-keyed name).'
+    ),
+    "observed": (
+        "2026-11-26, #6286 lane. BASELINE 2 passed. M1 1 failed (test_no_consumer_reads_a_model_inferred_psych_label, "
+        "offender lambdas/emails/daily_brief_signals.py:71 'enriched_defense_patterns'). M2 1 failed (same test, offender "
+        "mcp/zz_plant_6286.py:2 'avoidance_flags'). REVERTED 2 passed."
+    ),
+    "scope": (
+        "Every .py under lambdas/ and mcp/, string constants compared EXACTLY against INFERRED_PSYCH_LABEL_FIELDS and their "
+        'bare keys. NOT SEEN: a name built at runtime ("enriched_" + family), and a generic whole-row dump that never names '
+        "the field (mcp.tools_data's dumpers relabel through inferred_fields.relabel_row; other whole-row paths are not swept)."
+    ),
+    "proved_on": "2026-11-26",
+}
+
+# #6212 / #6291 — grounded nutrition and body-composition facts (the #6215 module, wired by #6291 through ONE importer)
+STRUCTURAL_HAND_PROOFS["structural::test_grounded_intake_facts_6212.py"] = {
+    "gate_name": "test_grounded_intake_facts_6212.py",
+    "command": "python3 -m pytest tests/test_grounded_intake_facts_6212.py -q -p no:cacheprovider   # baseline 20 passed",
+    "mutation": (
+        "Two plants, ONE AT A TIME, each removed before the next: M1 a new lambdas/health/zz_mut_6291.py containing "
+        "`from health import grounded_intake_facts` (a second importer beside coach/personal_context.py); M2 the "
+        "consistent-verdict statement prefixed with 'The log is accurate. '."
+    ),
+    "observed": (
+        "2026-11-26, #6291 lane. BASELINE 20 passed. M1 1 failed (the one-importer guard names the second importer); "
+        "M2 2 failed (verbatim approved sentence + forbidden phrase). REVERTED 20 passed."
+    ),
+    "scope": (
+        "The module's three facts on synthetic series; every .py under lambdas/ and mcp/ for the module name (text match, "
+        "so a dynamic import by a computed string is NOT seen); numeric and string literals of the module source only. "
+        "NOT SEEN: live data (the #6291 private dry render reads it), the coach-context sections that render the facts "
+        "(tests/test_personal_context_cases_6291.py)."
+    ),
+    "proved_on": "2026-11-26",
+}
+
+# #6292 — revisable, evidence-linked hypotheses about the person (owner rulings 2026-11-26, epic #6284): every write
+# queue-only through the #6287 approval scope, his rejection final until he reopens, never re-proposed, an
+# interpretation never a diagnosis, at most 7 open, retirement proposed (never performed), no coach/web reader, the
+# prompt seam off and uncalled.
+STRUCTURAL_HAND_PROOFS["structural::test_personal_hypotheses_6292.py"] = {
+    "gate_name": "test_personal_hypotheses_6292.py",
+    "command": "python3 -m pytest tests/test_personal_hypotheses_6292.py -q -p no:randomly -p no:warnings   # baseline 41 passed",
+    "mutation": (
+        "Twelve plants, ONE AT A TIME, each restored from a copy: M1 the tool's approval check satisfied without a scope; "
+        "M2 build_event's owner-closure refusal made False; M3 refuse_reproposal returns at once; M4 the diagnostic "
+        "tripwire's search made None; M5 the open cap made False; M6 retirement_proposed made False; M7 fold accepts a "
+        "head without its approval stamp; M8 `from research import hypotheses` appended to lambdas/web/site_api_status.py; "
+        "M9 a call to the off prompt seam added to the tool's list; M10 a rejection accepts owner_adopted_text; M11 the "
+        "enqueue precheck hook in mcp/tools_pending_writes.py returns None; M12 supported/contradicted need no evidence."
+    ),
+    "observed": (
+        "2026-11-26, #6292 lane. BASELINE 41 passed. M1 3 failed; M2 4 failed; M3 3 failed; M4 4 failed; M5 1 failed; "
+        "M6 1 failed; M7 1 failed; M8 2 failed; M9 1 failed; M10 1 failed; M11 25 failed; M12 1 failed. REVERTED 41 passed."
+    ),
+    "scope": (
+        "The real tool and the real manage_pending_writes enqueue/approve/discard over an in-memory table; the fold; the "
+        "static import graph (module-level and lazy) of lambdas/web, content, emails, coach, ai, intelligence and compute; "
+        "every lambdas/, mcp/ and scripts/ module for a call to the off seam; lambdas/web for a module naming the kind. "
+        "NOT SEEN: a dynamic import by string; a reader that queries the partition by a pk and sk prefix it builds "
+        "without naming the kind; wording that diagnoses without a listed term (the tripwire reads words, not meaning)."
+    ),
+    "proved_on": "2026-11-26",
+}
+
+# #6294 — the private personal-development profile (owner rulings 2026-11-26, epic #6284): per-domain status with its
+# evidence and evidence kind, no roll-up, absence never reads harder, interpretations never evidence, own ratings only
+# (never the model's), sick/travel days excluded, the life-domain tags queue-only and closed, the tool read-only, no
+# coach/web reader.
+STRUCTURAL_HAND_PROOFS["structural::test_development_profile_6294.py"] = {
+    "gate_name": "test_development_profile_6294.py",
+    "command": "python3 -m pytest tests/test_development_profile_6294.py -q -p no:randomly -p no:warnings   # baseline 39 passed",
+    "mutation": (
+        "Nineteen plants, ONE AT A TIME, each restored from a copy: M1 combine() reads an insufficient indicator as worse; "
+        "M2 a lower recent count returns worse; M3 _statements drops the evidence-kind filter; M4 _self_rating falls back "
+        "to the enriched_<metric> model score; M5 an overall_score key added; M6 sick/travel days no longer excluded; "
+        "M7 the tool performs a put_item; M8 platform_memory lets an interpretation kind carry life_domains; M9 a failed "
+        "read becomes an empty list; M10 records without owner_reviewed_at count; M11 a planted lambdas/coach module "
+        "imports health.development_profile; M12 zone 2 volume counts as capacity; M13 training days count as consistency; "
+        "M14 a sick week is read as a week of misses; M15 an open domain correction is ignored; M16 a closed correction "
+        "still disputes; M17 profile corrections count toward gate proposals (correction_promotion); M18 the assembly "
+        "drops the profile-disputes section; M19 the not-enough wording loses the records-not-his-life sentence."
+    ),
+    "observed": (
+        "2026-11-27, #6294 lane (owner corrections on #6317). BASELINE 39 passed. M1 20 failed; M2 1; M3 2; M4 4; M5 1; "
+        "M6 1; M7 1; M8 1; M9 1; M10 1; M11 1; M12 6; M13 2; M14 1; M15 1; M16 1; M17 1; M18 1; M19 1 failed. "
+        "REVERTED 39 passed."
+    ),
+    "scope": (
+        "The pure assembly and its measured indicators over synthetic inputs; his corrections' effect on the reading; the "
+        "real tool against a table that refuses every write, with the shared readers stubbed; the real write_platform_memory "
+        "+ manage_pending_writes enqueue/approve over an in-memory table; correction_promotion's proposal filter; the static "
+        "import graph of lambdas/web, content, emails, coach, ai, intelligence and compute; lambdas/web for a module naming "
+        "the profile. NOT SEEN: the live readers' row shapes (exercised by the private dry render, not here); a dynamic "
+        "import by string; the assembly's rendering of a dispute (that is tests/test_personal_context_cases_6291.py case 9)."
+    ),
+    "proved_on": "2026-11-27",
+}
+
+# #6224 — the public method v3 contract file, a structural gate since it sweeps site/method/**, site/assets/js and www/
+# (src, content, public) for a private rest classification (owner ruling 2026-11-27: "Planned rest remains private-only.
+# Correct the public methodology wording without ... exposing private rest classifications").
+STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
+    "gate_name": "test_public_method_v3_6224.py",
+    "command": "python3 -m pytest tests/test_public_method_v3_6224.py -q -p no:cacheprovider   # baseline 13 passed",
+    "mutation": (
+        "Two plants in the REAL committed site/method/game/index.html, one at a time, each reverted with git checkout and the "
+        "file's md5 read before (1ab95fd5…), during (68fca6f8… for M1) and after (1ab95fd5…, byte-identical): M1 the old "
+        "sentence '<li><strong>Planned rest is not inactivity.</strong> A day recorded as a sick day or a travel day leaves "
+        "Movement's weekly windows.</li>' inserted before the dark section's closing </ul>; M2 'with no adjustment for rest' "
+        "changed to 'with no adjustment for xx'."
+    ),
+    "observed": (
+        "2026-11-27, #6319 lane. BASELINE 13 passed. M1 1 failed (test_no_public_method_page_or_script_names_a_private_rest_"
+        "classification, hits on site/method/game/index.html: planned rest, sick day, travel day). M2 1 failed (the same "
+        "test, the public rule's sentence missing). REVERTED 13 passed."
+    ),
+    "scope": (
+        "Every .html/.js/.mjs/.astro/.md/.mdx/.json/.ts file under site/method, site/assets/js and www/src, www/content, "
+        "www/public (node_modules, dist and .astro skipped), case-insensitive. NOT SEEN: a built www/dist and the deployed "
+        "pages — the web gate builds and the post-deploy route checks read those."
+    ),
+    "proved_on": "2026-11-27",
 }

@@ -236,7 +236,7 @@ export function recoveryRows(day) {
 export function foodRows(food) {
   const g = (v) => (v == null ? "not logged" : `${num(v, 0)} g`);
   return [
-    ["Calories logged", food.calories == null ? "not logged" : `${num(food.calories, 0)} kcal${food.tdee != null ? ` · maintenance about ${num(food.tdee, 0)}` : ""}`],
+    ["Calories logged", food.calories == null ? "not logged" : `${num(food.calories, 0)} kcal${food.tdee != null ? ` · maintenance about ${num(food.tdee, 0)}${food.tdee_as_of ? ` (an estimate as of ${dayInWords(food.tdee_as_of, { short: true })})` : ""}` : ""}`],
     ["Protein", `${g(food.protein_g)}${food.floor_g != null ? ` · floor ${num(food.floor_g, 0)} g` : ""}`],
     ["Carbohydrate", g(food.carbs_g)],
     ["Fat", g(food.fat_g)],
@@ -245,12 +245,13 @@ export function foodRows(food) {
 
 const PILLAR_WORDS = { sleep: "Sleep", movement: "Movement", nutrition: "Nutrition", metabolic: "Metabolic", mind: "Mind", relationships: "Relationships", consistency: "Consistency" };
 
-/** The engine's seven areas: an area with no instrument is "absent", never a number. */
+/** The engine's seven areas: an area with no instrument is "absent", never a number; one the public method does not
+ *  score (#6224: Mind — its inputs are private) says so. */
 export function engineRows(engine) {
   return engine.pillars.map((p) => ({
     label: PILLAR_WORDS[p.name] || p.name,
     absent: p.not_instrumented || p.score == null,
-    value: p.not_instrumented || p.score == null ? "absent" : num(p.score, 0),
+    value: p.not_scored ? "not scored in public" : p.pending ? "being recalculated" : p.not_instrumented || p.score == null ? "absent" : num(p.score, 0),
     width: p.not_instrumented || p.score == null ? 0 : Math.max(0, Math.min(100, p.score)),
     low: !p.not_instrumented && p.score != null && p.score < 20,
   }));
@@ -258,6 +259,7 @@ export function engineRows(engine) {
 
 /** "Level 15 · 43.1 of 100 · up 0.6 since the morning before". */
 export function engineLine(engine) {
+  if (engine.pending) return "Being recalculated: the level and composite are being worked out again under the corrected public method"; // #6224
   const parts = [`Level ${num(engine.level, 0)}`];
   if (engine.composite != null) parts.push(`composite ${num(engine.composite, 1)} of 100`);
   if (engine.delta != null) parts.push(engine.delta === 0 ? "unchanged since the morning before" : `${engine.delta > 0 ? "up" : "down"} ${num(Math.abs(engine.delta), 1)} since the morning before`);
@@ -288,6 +290,8 @@ export function unservedText(block, state, when) {
     },
     food: {
       "not logged": `Nothing was logged on ${when}. The platform treats a day with no entries as missing, not as eaten: no intake is shown, and none is assumed.`,
+      // #6240: no row AND the food export has not arrived since the day ended — the Morning Brief's own determination.
+      pending: `The food log for ${when} has not arrived yet. It reaches the platform by a manual export, and no export has landed since the day ended, so this is data on its way, not a missed day. No intake is shown, and none is assumed.`,
       "older than the served window": `${when} is older than the window the nutrition endpoint served for this snapshot; the log is not readable here.`,
       "not served": `The nutrition endpoint did not answer for this snapshot, so the food log is not readable here. No intake is assumed.`,
     },

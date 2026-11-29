@@ -34,6 +34,7 @@ from health import (
     weight_trend,  # shared weekly-rate + projection
 )
 
+from web.journey_progress import displayed_progress  # the ONE displayed lost/remaining/progress arithmetic
 from web.site_api_common import (
     EXPERIMENT_BASELINE_WEIGHT_LBS,
     PT,
@@ -51,6 +52,9 @@ from web.site_api_common import (
 # measurement date, or a count of measurements with no dates behind it. Two callers
 # need the same suppression (the pre-start countdown and the Day-1 synthetic
 # baseline), so the set lives here once rather than being restated per branch.
+#: #6271: what ``health.weight_trend.latest_weight`` reads off an Apple Health day row (``_record_date`` /
+#: ``_record_weight_lbs``) — pinned against that function by tests/test_edition_origin_reads_6271.py.
+_AH_WEIGHT_PROJECTION = ("date", "weight_lbs", "weight_kg")
 _WEIGHT_ABSENT_FIELDS = (
     "current_weight_lbs",
     "lost_lbs",
@@ -126,7 +130,8 @@ def journey(*, _g) -> dict:
     try:
         # #4088: genesis DATE clamp — the same "this experiment" frame as the withings series above.
         _ah_start = weight_trend.experiment_rate_window(today, EXPERIMENT_START, lookback_days=7)[0]
-        _lw = weight_trend.latest_weight([], _query_source("apple_health", _ah_start, today))
+        # #6271: only what latest_weight reads (the date and the two weight fields), not whole Apple Health days
+        _lw = weight_trend.latest_weight([], _query_source("apple_health", _ah_start, today, projection=_AH_WEIGHT_PROJECTION))
         # #3478: against a SYNTHETIC anchor the `>` test is wrong twice over — the
         # anchor is the genesis date, so a real Day-1 weigh-in dated ON genesis
         # compares equal and loses to a constant. Any in-cycle reading supersedes it.
@@ -143,12 +148,16 @@ def journey(*, _g) -> dict:
     # == displayed_delta exactly. The old code rounded the displayed weight to an int (316)
     # while computing lost_lbs off the raw 315.6, so the hero stat row failed mental
     # arithmetic ("316 at last weigh-in · start 314 · 1.6 up" — 316 − 314 = 2 ≠ 1.6).
-    current_weight_disp = round(current_weight, 1)
+    # The arithmetic is web.journey_progress.displayed_progress — shared with the public stats file, so the API and
+    # the share cards cannot state two different figures for one weigh-in (review 2026-11-14, growth-2).
     start_weight_disp = round(start_weight, 1)
     goal_weight_disp = round(goal_weight, 1)
-    lost_lbs = round(start_weight_disp - current_weight_disp, 1)
-    remaining = round(current_weight_disp - goal_weight_disp, 1)
-    progress_pct = round(lost_lbs / (start_weight_disp - goal_weight_disp) * 100, 1) if start_weight_disp != goal_weight_disp else 0
+    current_weight_disp, lost_lbs, remaining, progress_pct = displayed_progress(start_weight, goal_weight, current_weight) or (
+        round(current_weight, 1),
+        None,
+        None,
+        None,
+    )
 
     # Recent rate + projection via the ONE shared computation (weight_trend) — the same
     # call the daily brief / public_stats uses, so the rate is identical everywhere.
@@ -691,17 +700,26 @@ def journey_waveform(*, _g) -> dict:
         if not date_str:
             continue
         total = 0.0
+        scored = 0
         for pillar in PILLARS:
             pdata = item.get(pillar, {})
             # boto3 Table resource returns already-deserialized Python values
             if isinstance(pdata, dict):
+                if character_privacy.is_not_scored(pdata):
+                    continue  # #6224: Mind is not scored in public — out of the sum, never a 0
+                scored += 1
                 ls = pdata.get("level_score")
                 if ls is not None:
                     try:
                         total += float(ls)
                     except (TypeError, ValueError):
                         pass
-        by_date[date_str] = round(total, 1)
+        # #6224: the sum keeps its 0–700 scale (and the colour bands their meaning) when a pillar is not scored in
+        # public — renormalised over the scored pillars, the composite's rule, never with the pillar at a neutral score.
+        # While the scores are pending a recompute the level scores are not served: no day has a score (gray, never red).
+        if item.get("scores_pending"):
+            continue
+        by_date[date_str] = round(total * len(PILLARS) / scored, 1) if scored else 0.0
 
     # Build ordered genesis→today series (one point per experiment day)
     days = []
@@ -724,6 +742,7 @@ def journey_waveform(*, _g) -> dict:
         {
             "days": days,
             "max_score": max_score,
+            "score_status": character_privacy.PENDING_STATUS if character_privacy.scores_pending() else "scored",  # #6224
             "window": window,
             "day_n": day_count,
             "week_n": ((day_count - 1) // 7) + 1,
@@ -775,7 +794,30 @@ def achievements(*, _g) -> dict:
         logger.warning("[achievements] First-earn ledger read failed (serving live conditions only): %s", _fe)
         first_earns = {}
 
+    # #6224 (owner ruling 2026-11-24): the stored tier-0 streak (`t0_perfect_streak`) counts restraint habits, so a
+    # streak badge and the summary's streak are judged on the PUBLIC run instead (the one predicate, through
+    # site_api_habits.public_tier0_summary), and the first-earn ledger's streak records — written from the stored
+    # streak — are not served. A failed read fails closed to a zero run (no streak badge, no streak figure).
+    from web import site_api_habits  # noqa: PLC0415 — journey does not otherwise depend on the habits module
+
+    habit_rows = inputs.get("habits") or []
+    as_of = str((habit_rows[-1] or {}).get("sk", "")).replace("DATE#", "")[:10] if habit_rows else ""
+    try:
+        tier0 = site_api_habits.public_tier0_summary(table, as_of, max(d365, _g["EXPERIMENT_START"])) if as_of else None
+    except Exception as _t0e:  # noqa: BLE001
+        logger.warning("[achievements] public tier-0 run unavailable (streak badges judged at zero): %s", _t0e)
+        tier0 = None
+    signals["current_streak"] = tier0["streak"] if tier0 else 0
+    streak_badges = {r.id for r in achievement_rules.BADGE_RULES if r.signal == "current_streak"}
+    first_earns = {k: v for k, v in first_earns.items() if k not in streak_badges}
+    # #6224 (owner decision 2026-11-26): a level badge follows the corrected public level — its date is where that chain
+    # first crosses the rung, and a rung it never reaches is not earned (a stored first-earn from the old level is not kept)
+    first_earns = achievement_rules.with_corrected_level_badges(first_earns, inputs.get("chars") or [])
+
     achievements = achievement_rules.render(signals, first_earns)
+    level_pending = character_privacy.scores_pending()
+    if level_pending:  # #6224 containment: a level badge is neither earned nor un-earned while the level is recalculated
+        achievements = achievement_rules.level_badges_pending(achievements, character_privacy.PENDING_NOTE)
     earned_count = sum(1 for a in achievements if a["earned"])
 
     return _ok(
@@ -786,7 +828,8 @@ def achievements(*, _g) -> dict:
                 "total": len(achievements),
                 "current_streak": signals["current_streak"],
                 "days_tracked": signals["days_tracked"],
-                "current_level": signals["current_level"],
+                "current_level": None if level_pending else signals["current_level"],
+                "level_status": character_privacy.PENDING_STATUS if level_pending else "scored",
                 "current_weight": round(signals["current_weight"]),
                 "completed_challenges": signals["completed_challenges"],
                 "perfect_challenges": signals["perfect_challenges"],

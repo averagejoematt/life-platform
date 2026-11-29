@@ -444,6 +444,12 @@
       "stack": "monitoring_stack",
       "via": "factory:_heartbeat_alarm"
     },
+    "ingestion-error-coach-recommendation-writer": {
+      "kind": "metric",
+      "routing": "digest",
+      "stack": "compute_stack",
+      "via": "constructor:create_platform_lambda"
+    },
     "ingestion-error-inbound-auth-gate": {
       "kind": "metric",
       "routing": "digest",
@@ -773,6 +779,12 @@
       "routing": "digest",
       "stack": "monitoring_stack",
       "via": "factory:_alarm"
+    },
+    "reader-call-accepted-spike": {
+      "kind": "metric",
+      "routing": "digest",
+      "stack": "serve_stack",
+      "via": "declaration"
     },
     "recall-index-failed-chronicle-approve": {
       "kind": "metric",
@@ -1124,10 +1136,10 @@
   ],
   "cost_surface": {
     "ai_features": 30,
-    "alarms": 151,
+    "alarms": 153,
     "emf_namespaces": 34,
     "schedules": 97,
-    "secrets": 30
+    "secrets": 31
   },
   "edges": [
     {
@@ -1205,6 +1217,13 @@
       "lambda": null,
       "module": "lambdas/coach/coach_chat_grounding.py",
       "partition": "engagement_state",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/coach/coach_context_pilot.py",
+      "partition": "decisions",
       "via": "pk"
     },
     {
@@ -1474,6 +1493,13 @@
       "via": "pk"
     },
     {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/coach/recommendation_record.py",
+      "partition": "coach_recommendations",
+      "via": "pk"
+    },
+    {
       "direction": "read",
       "lambda": null,
       "module": "lambdas/coach/spiral_breaker.py",
@@ -1527,6 +1553,13 @@
       "lambda": null,
       "module": "lambdas/common/prediction_publication.py",
       "partition": "calibration",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/common/public_forecast_policy.py",
+      "partition": "public_forecast",
       "via": "pk"
     },
     {
@@ -2167,6 +2200,13 @@
       "via": "pk"
     },
     {
+      "direction": "unknown",
+      "lambda": "weekly-signal",
+      "module": "lambdas/compute/weekly_signal_lambda.py",
+      "partition": "computed_insights",
+      "via": "pk"
+    },
+    {
       "direction": "read",
       "lambda": "weekly-signal",
       "module": "lambdas/compute/weekly_signal_lambda.py",
@@ -2185,6 +2225,13 @@
       "lambda": "weekly-signal",
       "module": "lambdas/compute/weekly_signal_lambda.py",
       "partition": "subscribers",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/content/chapter_corrections.py",
+      "partition": "chronicle",
       "via": "pk"
     },
     {
@@ -2312,6 +2359,13 @@
       "module": "lambdas/content/vacation_fund.py",
       "partition": "strava",
       "via": "local-seam"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/emails/advice_status.py",
+      "partition": "decisions",
+      "via": "pk"
     },
     {
       "direction": "read",
@@ -3263,6 +3317,13 @@
       "lambda": null,
       "module": "lambdas/health/calorie_target.py",
       "partition": "nutrition_titration",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": null,
+      "module": "lambdas/health/character_rest.py",
+      "partition": "travel",
       "via": "pk"
     },
     {
@@ -4225,6 +4286,13 @@
       "via": "pk"
     },
     {
+      "direction": "unknown",
+      "lambda": "life-platform-qa-smoke",
+      "module": "lambdas/operational/qa_smoke_lambda.py",
+      "partition": "qa_predict_dark",
+      "via": "pk"
+    },
+    {
       "direction": "write",
       "lambda": "life-platform-qa-smoke",
       "module": "lambdas/operational/qa_smoke_lambda.py",
@@ -4271,6 +4339,13 @@
       "lambda": null,
       "module": "lambdas/reading/reading_resonance.py",
       "partition": "notion",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/research/findings.py",
+      "partition": "research_findings",
       "via": "pk"
     },
     {
@@ -4822,6 +4897,20 @@
     {
       "direction": "read",
       "lambda": null,
+      "module": "lambdas/web/site_api_brief_response.py",
+      "partition": "brief_trial",
+      "via": "pk"
+    },
+    {
+      "direction": "write",
+      "lambda": null,
+      "module": "lambdas/web/site_api_brief_response.py",
+      "partition": "brief_trial",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": null,
       "module": "lambdas/web/site_api_character.py",
       "partition": "character_receipt",
       "via": "pk"
@@ -5142,13 +5231,6 @@
       "via": "pk"
     },
     {
-      "direction": "read",
-      "lambda": null,
-      "module": "lambdas/web/site_api_habits.py",
-      "partition": "habitify",
-      "via": "pk"
-    },
-    {
       "direction": "unknown",
       "lambda": null,
       "module": "lambdas/web/site_api_habits.py",
@@ -5321,20 +5403,6 @@
       "lambda": null,
       "module": "lambdas/web/site_api_mind.py",
       "partition": "character_sheet",
-      "via": "pk"
-    },
-    {
-      "direction": "read",
-      "lambda": null,
-      "module": "lambdas/web/site_api_mind.py",
-      "partition": "habit_scores",
-      "via": "pk"
-    },
-    {
-      "direction": "unknown",
-      "lambda": null,
-      "module": "lambdas/web/site_api_mind.py",
-      "partition": "habit_scores",
       "via": "pk"
     },
     {
@@ -5725,13 +5793,6 @@
     {
       "direction": "write",
       "lambda": null,
-      "module": "lambdas/web/site_api_social_challenges.py",
-      "partition": "challenges",
-      "via": "pk"
-    },
-    {
-      "direction": "write",
-      "lambda": null,
       "module": "lambdas/web/site_api_social_engage.py",
       "partition": "reader_feedback",
       "via": "pk"
@@ -5929,13 +5990,6 @@
       "direction": "read",
       "lambda": "site-stats-refresh",
       "module": "lambdas/web/site_stats_refresh_lambda.py",
-      "partition": "computed_metrics",
-      "via": "local-seam"
-    },
-    {
-      "direction": "read",
-      "lambda": "site-stats-refresh",
-      "module": "lambdas/web/site_stats_refresh_lambda.py",
       "partition": "macrofactor",
       "via": "local-seam"
     },
@@ -6063,6 +6117,20 @@
       "lambda": "life-platform-mcp",
       "module": "mcp/config.py",
       "partition": "travel",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/experiment_close.py",
+      "partition": "experiments",
+      "via": "pk"
+    },
+    {
+      "direction": "write",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/experiment_close.py",
+      "partition": "experiments",
       "via": "pk"
     },
     {
@@ -6229,6 +6297,20 @@
     {
       "direction": "read",
       "lambda": "life-platform-mcp",
+      "module": "mcp/tools_coach_recommendations.py",
+      "partition": "decisions",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_coach_recommendations.py",
+      "partition": "decisions",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
       "module": "mcp/tools_correlation.py",
       "partition": "apple_health",
       "via": "seam"
@@ -6274,6 +6356,62 @@
       "module": "mcp/tools_decisions.py",
       "partition": "decisions",
       "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "decisions",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "evening_checkin",
+      "via": "seam"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "habit_scores",
+      "via": "seam"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "habitify",
+      "via": "seam"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "hevy",
+      "via": "fixed-seam"
+    },
+    {
+      "direction": "unknown",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "platform_memory",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "travel",
+      "via": "seam"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
+      "module": "mcp/tools_development_profile.py",
+      "partition": "withings",
+      "via": "seam"
     },
     {
       "direction": "read",
@@ -7036,6 +7174,15 @@
       "handler": "coach.coach_quality_gate.lambda_handler",
       "memory_mb": 256,
       "module": "lambdas/coach/coach_quality_gate.py",
+      "schedules": [],
+      "stack": "compute_stack",
+      "timeout_seconds": 30
+    },
+    "coach-recommendation-writer": {
+      "declared_alarm": null,
+      "handler": "coach.recommendation_writer_lambda.lambda_handler",
+      "memory_mb": 256,
+      "module": "lambdas/coach/recommendation_writer_lambda.py",
       "schedules": [],
       "stack": "compute_stack",
       "timeout_seconds": 30
@@ -8317,9 +8464,9 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 151,
+      "alarms": 153,
       "alarms_by_routing": {
-        "digest": 107,
+        "digest": 109,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,
@@ -8331,23 +8478,23 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 793,
-      "lambdas": 107,
-      "mcp_tool_modules": 41,
-      "mcp_tools": 92,
-      "partitions": 125,
+      "edges": 811,
+      "lambdas": 108,
+      "mcp_tool_modules": 47,
+      "mcp_tools": 98,
+      "partitions": 128,
       "privacy_fields_owner_only": 69,
       "privacy_fields_owner_published": 11,
-      "privacy_sources_owner_only": 25,
+      "privacy_sources_owner_only": 27,
       "privacy_sources_owner_published": 3,
       "scheduled_lambdas": 80,
       "schedules": 97
     },
     "coverage": {
       "edge_sites": {
-        "sites_dynamic": 389,
-        "sites_resolved": 995,
-        "sites_total": 1384
+        "sites_dynamic": 397,
+        "sites_resolved": 1014,
+        "sites_total": 1411
       },
       "schedule_resolution": {
         "dynamic": 0,
@@ -8355,6 +8502,7 @@
       }
     },
     "non_census_families": [
+      "brief_trial",
       "coach_credibility",
       "coach_thread",
       "intelligence_quality",
@@ -8515,6 +8663,11 @@
       "class": "system_state",
       "ingestion": false,
       "privacy_tier": "public"
+    },
+    "coach_recommendations": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "owner_only"
     },
     "coach_vision": {
       "class": "cross_phase",
@@ -8920,6 +9073,11 @@
       "ingestion": false,
       "privacy_tier": "public"
     },
+    "public_forecast": {
+      "class": "experiment_scoped",
+      "ingestion": false,
+      "privacy_tier": "public"
+    },
     "qa_hook_matrix": {
       "class": "system_state",
       "ingestion": false,
@@ -8944,6 +9102,11 @@
       "class": "experiment_scoped",
       "ingestion": false,
       "privacy_tier": "public"
+    },
+    "research_findings": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "owner_only"
     },
     "rewards": {
       "class": "experiment_scoped",
@@ -9254,6 +9417,7 @@
       "cgm_readings": "owner_only",
       "checkin_intake_pairs": "owner_only",
       "clinical": "internal",
+      "coach_recommendations": "owner_only",
       "coach_vision": "owner_only",
       "dexa": "owner_published",
       "early_warning_flag": "owner_only",
@@ -9275,6 +9439,7 @@
       "private_intake": "owner_only",
       "progress_photos": "owner_only",
       "reading": "owner_only",
+      "research_findings": "owner_only",
       "sick_days": "owner_only",
       "state_of_mind": "owner_only",
       "strava": "owner_only",

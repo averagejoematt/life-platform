@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Optional
@@ -56,6 +57,7 @@ from common.pacific_time import PACIFIC  # #2811: THE Pacific day helper — DAT
 # made the S5 injection a live no-op; both sides now normalize at the join
 # (`_item_ref_matches`). Flat sibling imports, per #781 (every root module ships together).
 from coach.coach_checkin import normalize_coach_id, read_cycle
+from coach.persona_registry import absorbing_coach_id
 
 PK = "USER#matthew#SOURCE#coach_corrections"
 SK_PREFIX = "CORRECTION#"
@@ -80,7 +82,13 @@ ERROR_CLASSES = (
 # The lifecycle a correction moves through once #1690's channels + #1691's gate
 # start consuming the ledger. "open" is the only state this story ever writes;
 # the other two are downstream transitions via `update_status()`.
-STATUSES = ("open", "applied-to-prompt", "applied-to-gate")
+TRANSITION_STATUSES = ("open", "applied-to-prompt", "applied-to-gate")
+# Owner ruling 2026-11-22 §11 (#6158): a correction that is demonstrably fixed, superseded or no longer
+# applicable may be CLOSED, with an auditable disposition — never merely because it is old. `closed` is
+# reachable ONLY through `close_correction` (and left only through `reopen_correction`), never `update_status`.
+CLOSED = "closed"
+STATUSES = TRANSITION_STATUSES + (CLOSED,)
+DISPOSITIONS = ("fixed", "superseded", "no_longer_applicable")
 
 _ID_LEN = 8
 
@@ -256,8 +264,11 @@ def update_status(table, sk: str, new_status: str) -> bool:
 
     Raises ValueError on an unknown status rather than writing a typo'd state.
     """
-    if new_status not in STATUSES:
-        raise ValueError(f"unknown correction status {new_status!r} (expected one of {STATUSES})")
+    if new_status not in TRANSITION_STATUSES:
+        raise ValueError(
+            f"unknown correction status {new_status!r} (expected one of {TRANSITION_STATUSES}; "
+            "closing goes through close_correction, with a disposition and evidence)"
+        )
     table.update_item(
         Key={"pk": PK, "sk": sk},
         UpdateExpression="SET #s = :s",
@@ -265,6 +276,99 @@ def update_status(table, sk: str, new_status: str) -> bool:
         ExpressionAttributeValues={":s": new_status},
     )
     return True
+
+
+# ── closing a correction (owner ruling 2026-11-22 §11, #6158) ─────────────────────────────────
+# A close is a DISPOSITION, never an expiry: it names why (fixed / superseded / no longer applicable)
+# and the evidence that shows it (an issue, a PR, an owner ruling), written by one conditional update
+# that touches only the lifecycle fields. The original `correction_text`, `item_ref`, `error_class`,
+# `created_at` and the sk date are never altered, and every close and reopen is appended to
+# `status_history`, so the audit trail only grows. Prompt readers select `status == "open"`
+# (`open_corrections_for`, `never_injected`), so a closed row leaves every prompt and every open count
+# and stays readable as history (`get_correction`, `list_corrections(status="closed")`).
+
+EVIDENCE_MAX = 300
+#: Demonstrable means a pointer someone can check: an issue/PR number, a commit, or a dated owner ruling.
+_EVIDENCE_REF = re.compile(
+    r"#\d+|\bPR\s*#?\d+|\b[0-9a-f]{7,40}\b|\bruling\b.*\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}.*\bruling\b", re.IGNORECASE
+)
+
+
+class CorrectionCloseError(ValueError):
+    """A close or reopen the ruling forbids — refused before any write."""
+
+
+def _closing_instant(now: Optional[datetime]) -> str:
+    return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
+def close_correction(table, sk: str, *, disposition: str, evidence: str, closed_by: str, now: Optional[datetime] = None) -> dict:
+    """Close ONE open correction with a disposition and public-safe evidence. Conditional: the row
+    must exist and be open (`ConditionalCheckFailed` otherwise — re-read, never force). Nothing here
+    looks at the row's age; age is not a disposition and cannot be evidence on its own."""
+    if not str(sk or "").startswith(SK_PREFIX):
+        raise CorrectionCloseError(f"sk must start with {SK_PREFIX}")
+    if disposition not in DISPOSITIONS:
+        raise CorrectionCloseError(f"disposition must be one of {list(DISPOSITIONS)}")
+    ev = " ".join(str(evidence or "").split())
+    if not ev or len(ev) > EVIDENCE_MAX:
+        raise CorrectionCloseError(
+            f"evidence is required, at most {EVIDENCE_MAX} characters, public-safe (issue/PR numbers, a ruling date)"
+        )
+    if not _EVIDENCE_REF.search(ev):
+        raise CorrectionCloseError(
+            "evidence must point at something checkable — an issue or PR number, a commit, or a dated owner ruling. "
+            "A correction is never closed because it is old (owner ruling 2026-11-22 §11)."
+        )
+    if not str(closed_by or "").strip():
+        raise CorrectionCloseError("closed_by is required")
+    at = _closing_instant(now)
+    entry = {"action": "close", "at": at, "by": str(closed_by).strip(), "disposition": disposition, "evidence": ev, "from_status": "open"}
+    table.update_item(
+        Key={"pk": PK, "sk": sk},
+        UpdateExpression=(
+            "SET #s = :closed, disposition = :d, disposition_evidence = :e, closed_at = :t, closed_by = :b, "
+            "status_history = list_append(if_not_exists(status_history, :empty), :entry)"
+        ),
+        ConditionExpression="attribute_exists(sk) AND #s = :open",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":closed": CLOSED,
+            ":open": "open",
+            ":d": disposition,
+            ":e": ev,
+            ":t": at,
+            ":b": entry["by"],
+            ":empty": [],
+            ":entry": [entry],
+        },
+    )
+    return entry
+
+
+def reopen_correction(table, sk: str, *, reason: str, reopened_by: str, now: Optional[datetime] = None) -> dict:
+    """Reopen ONE closed correction, with a reason. The closure's fields move into `status_history`
+    (already there from the close) and are cleared from the row so an open row never reads closed."""
+    if not str(sk or "").startswith(SK_PREFIX):
+        raise CorrectionCloseError(f"sk must start with {SK_PREFIX}")
+    why = " ".join(str(reason or "").split())
+    if not why or len(why) > EVIDENCE_MAX:
+        raise CorrectionCloseError(f"reason is required, at most {EVIDENCE_MAX} characters")
+    if not str(reopened_by or "").strip():
+        raise CorrectionCloseError("reopened_by is required")
+    at = _closing_instant(now)
+    entry = {"action": "reopen", "at": at, "by": str(reopened_by).strip(), "reason": why, "from_status": CLOSED}
+    table.update_item(
+        Key={"pk": PK, "sk": sk},
+        UpdateExpression=(
+            "SET #s = :open, status_history = list_append(if_not_exists(status_history, :empty), :entry) "
+            "REMOVE disposition, disposition_evidence, closed_at, closed_by"
+        ),
+        ConditionExpression="attribute_exists(sk) AND #s = :closed",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":open": "open", ":closed": CLOSED, ":empty": [], ":entry": [entry]},
+    )
+    return entry
 
 
 # ==============================================================================
@@ -299,11 +403,41 @@ def update_status(table, sk: str, new_status: str) -> bool:
 # and satisfies "no unbounded re-injection" without a status transition.
 PROMPT_MEMORY_MAX_PER_COACH = 5
 
+# #6149: the OWNER-FACING surfaces — a correction logged on any of these is about what a
+# coach said to Matthew, so it follows that coach to every place it speaks to him (the
+# daily brief, the Telegram chat, the Claude coach-session packet). Before #6149 the brief
+# read `coach_brief` alone and the chat read nothing, so a correction given in conversation
+# (`log_coach_correction`'s signal path defaults to `chat_coaching`) reached no coach.
+# NOT here, by design: `plan_critics` (`critic_overrides.OVERRIDE_SURFACE` — an audit row
+# for an override of the red team's veto, not a correction of a coach's words) and
+# `coach_dossier` (`coach_dossier.CORRECTION_SURFACE` — a retraction of a public dossier
+# record, which that module already applies on its own surface).
+OWNER_FACING_SURFACES = ("coach_brief", "chat_coaching")
 
-def _item_ref_matches(item: dict, *, surface: Optional[str], coach: Optional[str]) -> bool:
+
+def _surface_scope(surface: Optional[str], surfaces) -> Optional[frozenset]:
+    """The surface filter as a set, or None (wildcard). `surface=` (one) is the pre-#6149
+    spelling and keeps working; `surfaces=` (several) is the #6149 one. Naming both is a
+    caller bug — raised, never silently resolved in favour of either."""
+    if surface is not None and surfaces is not None:
+        raise ValueError("pass surface= or surfaces=, not both")
+    if surfaces is not None:
+        return frozenset(surfaces)
+    return None if surface is None else frozenset((surface,))
+
+
+def _coach_key(coach_id) -> str:
+    """The comparison key for a coach id: normalized (#1786) AND resolved to the seat that
+    absorbed it (#6312) — a correction logged to the retired "training" seat is the
+    Performance coach's. Both sides of the match go through it; stored rows are untouched."""
+    return normalize_coach_id(str(absorbing_coach_id(str(coach_id))))
+
+
+def _item_ref_matches(item: dict, *, surface: Optional[str], coach: Optional[str], surfaces=None) -> bool:
     """True if `item`'s `item_ref` matches the requested coach/surface scope.
 
-    A `None` filter is a wildcard for that axis. Scoping is what makes each coach
+    A `None` filter is a wildcard for that axis. `surfaces=` (#6149) matches a row on ANY
+    of the named surfaces — the owner-facing set the brief, chat and packet read. Scoping is what makes each coach
     see ONLY its own corrections (never the global list) — the core #1697 acceptance.
 
     TWO id-form rules, both from #1786 (the S5 injection was a live no-op because
@@ -313,7 +447,7 @@ def _item_ref_matches(item: dict, *, surface: Optional[str], coach: Optional[str
          differently (`coach_correction_resolver.build_item_ref` stores the archive
          `variant` — "mind_coach"; `tools_coach_intelligence` stores f"{bare}_coach";
          legacy rows carry the bare "mind") and the reader passes the suffixed
-         pipeline id. Both sides go through `normalize_coach_id`, so "mind" and
+         pipeline id. Both sides go through `_coach_key` (normalize + absorbed seat, #6312), so "mind" and
          "mind_coach" are the SAME coach. Normalization is one-way (suffix stripped,
          never re-added), so a non-coach `variant` on another surface still compares
          as itself.
@@ -324,15 +458,63 @@ def _item_ref_matches(item: dict, *, surface: Optional[str], coach: Optional[str
          a row that NAMES a coach reaches only that coach.
     """
     ref = item.get("item_ref") or {}
-    if surface is not None and ref.get("surface") != surface:
+    scope = _surface_scope(surface, surfaces)
+    if scope is not None and ref.get("surface") not in scope:
         return False
     if coach is not None:
         row_coach = ref.get("coach")
         if row_coach in (None, ""):
             return True  # surface-wide correction — applies to every coach on this surface
-        if normalize_coach_id(str(row_coach)) != normalize_coach_id(str(coach)):
+        if _coach_key(row_coach) != _coach_key(coach):
             return False
     return True
+
+
+# #6149 (amendment): the SELECTION inside the bound. Before this, the bound was pure
+# newest-first over every open row, so five cycle-9/10 seed rows (coach-less, stale-baseline)
+# filled every coach's five slots and crowded out the owner's own recent corrections. Status
+# is still never written here — closing a row stays the owner's decision; this only decides
+# which open rows a prompt carries.
+_RANK_NAMES_COACH, _RANK_CHAT_SURFACE_WIDE, _RANK_CURRENT_SURFACE_WIDE, _RANK_OLDER_CYCLE = range(4)
+_BASELINE_CLASS = "stale-baseline"
+_CYCLE_FROM_SSM = object()  # sentinel: "not supplied — read it"; None means "unreadable"
+
+
+def _row_day(item: dict) -> str:
+    """The row's Pacific logging day from its sk (`CORRECTION#<YYYY-MM-DD>#<id>`), else created_at."""
+    parts = str(item.get("sk") or "").split("#")
+    if len(parts) >= 2 and len(parts[1]) == 10:
+        return parts[1]
+    return str(item.get("created_at") or "")[:10]
+
+
+def is_older_cycle(item: dict, *, current_cycle: int) -> bool:
+    """True when the row was logged before the current experiment cycle: its stamped `cycle`
+    is older, or (no stamp — the pre-#1791 seed rows) it was logged before the current
+    genesis (`constants.EXPERIMENT_START_DATE`). An unstamped row dated on/after genesis is
+    current — absence of a stamp is not staleness."""
+    cyc = item.get("cycle")
+    if cyc is not None:
+        return int(cyc) < int(current_cycle)
+    from common import constants  # read at call time so a re-anchor is never cached here
+
+    day = _row_day(item)
+    return bool(day) and day < str(constants.EXPERIMENT_START_DATE)
+
+
+def injection_rank(item: dict, *, coach: Optional[str], current_cycle: int) -> Optional[int]:
+    """The rank class of one in-scope open row, or None = NEVER injected.
+
+    None: an older-cycle `stale-baseline` row — it corrects a baseline that no longer exists.
+    (a) 0 rows naming this coach · (b) 1 coach-less `chat_coaching` rows (the owner in
+    conversation) · (c) 2 other coach-less rows of the current cycle · (d) 3 older-cycle rows
+    of any other class (still eligible, ranked last)."""
+    if is_older_cycle(item, current_cycle=current_cycle):
+        return None if item.get("error_class") == _BASELINE_CLASS else _RANK_OLDER_CYCLE
+    ref = item.get("item_ref") or {}
+    if ref.get("coach") not in (None, ""):
+        return _RANK_NAMES_COACH
+    return _RANK_CHAT_SURFACE_WIDE if ref.get("surface") == "chat_coaching" else _RANK_CURRENT_SURFACE_WIDE
 
 
 def open_corrections_for(
@@ -341,21 +523,46 @@ def open_corrections_for(
     surface: Optional[str] = None,
     coach: Optional[str] = None,
     limit: int = PROMPT_MEMORY_MAX_PER_COACH,
+    surfaces=None,
+    current_cycle=_CYCLE_FROM_SSM,
 ) -> list:
-    """The S5 read: OPEN corrections scoped to one coach/surface, newest-first,
-    bounded to `limit` (the rolling window).
+    """The S5 read: OPEN corrections scoped to one coach/surface, bounded to `limit`
+    (the rolling window).
 
     Status is NOT mutated here — a read never transitions a correction (see the
     module note: rolling window, not auto-transition). Newest-first is enforced by
     sorting on `sk` (`CORRECTION#<YYYY-MM-DD>#<id8>`) descending, so the bound is
-    deterministic regardless of the table's native scan order (real DDB already
-    returns newest-first via ScanIndexForward=False; the sort also makes the bound
-    stable under the in-memory test fake).
+    deterministic regardless of the table's native scan order.
+
+    #6149: with the current cycle known (`current_cycle`, read via `read_cycle()` when not
+    supplied), an older-cycle stale-baseline row is dropped and the rest are ranked by
+    `injection_rank` (a → d), newest-first within a class, BEFORE the bound. Cycle
+    unreadable (None) → the pre-#6149 pure newest-first selection, unchanged.
     """
+    _surface_scope(surface, surfaces)  # raise on a both-named call before the read, not after
     opened = list_corrections(table, status="open", limit=10000)
-    scoped = [i for i in opened if _item_ref_matches(i, surface=surface, coach=coach)]
+    scoped = [i for i in opened if _item_ref_matches(i, surface=surface, coach=coach, surfaces=surfaces)]
     scoped.sort(key=lambda i: i.get("sk", ""), reverse=True)
+    if current_cycle is _CYCLE_FROM_SSM:
+        current_cycle = read_cycle() if scoped else None
+    if current_cycle is not None:
+        ranked = [(injection_rank(i, coach=coach, current_cycle=current_cycle), i) for i in scoped]
+        scoped = [i for _, i in sorted(((r, i) for r, i in ranked if r is not None), key=lambda p: p[0])]  # stable: newest-first kept
     return scoped[: max(0, int(limit))]
+
+
+def never_injected(table, *, current_cycle: int) -> list:
+    """#6149: the open rows NO prompt will ever carry at `current_cycle` — an older-cycle
+    stale-baseline row, or a row on a surface outside `OWNER_FACING_SURFACES` (no prompt reads
+    it). Read-only; the owner's candidate list for closing (never closed here). A row merely
+    displaced by the bound today is NOT listed — it returns when a newer row is resolved."""
+    rows = list_corrections(table, status="open", limit=10000)
+    return [
+        r
+        for r in rows
+        if (r.get("item_ref") or {}).get("surface") not in OWNER_FACING_SURFACES
+        or injection_rank(r, coach=None, current_cycle=current_cycle) is None
+    ]
 
 
 def _provenance_stamp(item: dict, *, current_cycle: Optional[int]) -> str:
@@ -388,7 +595,19 @@ def _provenance_stamp(item: dict, *, current_cycle: Optional[int]) -> str:
     return stamp
 
 
-def render_corrections_block(corrections: list, *, current_cycle: Optional[int] = None) -> str:
+# #6149: the chat wording. The brief header speaks to a generation ("do not reproduce any of
+# them in this generation"); a text conversation needs two more things said — he has ALREADY
+# told the coach this, and reciting the correction back to him unprompted is its own failure
+# (the same rule CONVERSATION RULES states for a correction made inside the thread).
+CHAT_CORRECTIONS_HEADER = (
+    "THINGS MATTHEW HAS ALREADY CORRECTED YOU ON (he told you these before, in a review or a conversation). "
+    "Do not repeat any of these errors. Do not recite a correction back to him, thank him for it, or bring it "
+    "up unprompted — just don't make the mistake again. A line flagged PRIOR CYCLE was logged before a fresh "
+    "start, so a number it cites may no longer be current:"
+)
+
+
+def render_corrections_block(corrections: list, *, current_cycle: Optional[int] = None, header: Optional[str] = None) -> str:
     """Pure: render scoped, bounded, newest-first corrections into a compact
     "PRIOR CORRECTIONS — DO NOT REPEAT" prompt block.
 
@@ -404,7 +623,8 @@ def render_corrections_block(corrections: list, *, current_cycle: Optional[int] 
     if not corrections:
         return ""
     lines = [
-        "PRIOR CORRECTIONS — DO NOT REPEAT (Matthew corrected these exact error classes in past reviews of YOUR"
+        header
+        or "PRIOR CORRECTIONS — DO NOT REPEAT (Matthew corrected these exact error classes in past reviews of YOUR"
         " output; do not reproduce any of them in this generation. Treat each as a standing constraint on the "
         "error PATTERN — but a line flagged PRIOR CYCLE was logged before a subsequent experiment reset, so "
         "verify any specific number it cites is still current before repeating it):",
@@ -425,6 +645,8 @@ def corrections_prompt_block(
     coach: Optional[str] = None,
     limit: int = PROMPT_MEMORY_MAX_PER_COACH,
     current_cycle: Optional[int] = None,
+    surfaces=None,
+    header: Optional[str] = None,
 ) -> str:
     """Convenience: fetch (open, scoped, newest-first, bounded) + render in one
     call. Returns "" when there is nothing to inject for this coach/surface.
@@ -434,10 +656,28 @@ def corrections_prompt_block(
     correction logged before the most recent experiment reset. Pass it explicitly
     to avoid the SSM read (e.g. from a caller that already resolved it).
     """
+    cycle = _CYCLE_FROM_SSM if current_cycle is None else current_cycle
+    opened = open_corrections_for(table, surface=surface, coach=coach, limit=limit, surfaces=surfaces, current_cycle=cycle)
+    if not opened:
+        return ""
     if current_cycle is None:
-        current_cycle = read_cycle()
-    opened = open_corrections_for(table, surface=surface, coach=coach, limit=limit)
-    return render_corrections_block(opened, current_cycle=current_cycle)
+        current_cycle = read_cycle()  # cached after the selection's own read (coach_checkin caches a success)
+    return render_corrections_block(opened, current_cycle=current_cycle, header=header)
+
+
+def chat_corrections_block(table, coach: str) -> str:
+    """#6149: the Telegram chat's block — this coach's open corrections from every
+    owner-facing surface, bounded and newest-first exactly as the brief reads them, in the
+    conversational wording. The worker appends it to the memory block, which rides the
+    system prompt's DYNAMIC tail (`coach_chat._system_parts`), never the cached prefix.
+
+    Fail-soft: any error -> "" (logged). A corrections read can never break a chat turn —
+    the coach then speaks exactly as it did before #6149."""
+    try:
+        return corrections_prompt_block(table, coach=coach, surfaces=OWNER_FACING_SURFACES, header=CHAT_CORRECTIONS_HEADER)
+    except Exception as e:  # noqa: BLE001 — prompt memory is never load-bearing
+        print(f"[coach_corrections] chat corrections unavailable for {coach!r} (non-blocking): {type(e).__name__}: {e}")
+        return ""
 
 
 # ── #1791 — the review-on-reset primitive ─────────────────────────────────────

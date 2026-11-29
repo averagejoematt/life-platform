@@ -367,6 +367,35 @@ else
 fi
 echo ""
 
+# ── The retired /next/ previews (#6223) — every address 301s to its successor ──
+# The v7 and v8 preview pages left the repo; each address a reader may still hold
+# is a 301 in redirects.map (scripts/v4_migration_inventory.py NEXT_PREVIEW_REDIRECTS),
+# so the list below is READ from the map — a retired address added there is probed
+# here with no second list to keep in step. Same publish window as #1108 above: the
+# repo change ships first and the owner publishes the edge function second. Until
+# /next/v8/ answers 301 the block WARNs and skips; after that every entry is asserted.
+SMOKE_SURFACE="infra"  # the same CloudFront function as the legacy 301s (#3395)
+echo "── Retired /next/ previews (expect 301 → successor, one hop) ──"
+CURRENT_CHECK="/next/v8/ redirect probe"
+NEXT_REDIRECTS_MAP="$(dirname "$0")/../redirects.map"
+NEXT_STATUS=$(smoke_curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$BASE/next/v8/")
+if [[ ! -f "$NEXT_REDIRECTS_MAP" ]]; then
+  echo "  ⚠ redirects.map not found beside this script's repo — /next/ redirect assertions SKIPPED."
+  WARN=$((WARN + 1))
+elif [[ "$NEXT_STATUS" == "301" ]]; then
+  while IFS=$'\t' read -r _old _new; do
+    case "$_old" in
+      /next/*) check_redirect "$_old → $_new" "$BASE$_old" "$_new" ;;
+    esac
+  done < "$NEXT_REDIRECTS_MAP"
+else
+  echo "  ⚠ /next/v8/ returned $NEXT_STATUS (not 301) — the CloudFront v4-redirects function"
+  echo "    is not yet published for #6223. /next/ redirect assertions SKIPPED."
+  echo "    PUBLISH deploy/generated/v4_redirects_function.js, then re-run this smoke."
+  WARN=$((WARN + 1))
+fi
+echo ""
+
 # ── Bare door URLs → live door, no /site/* hop (#1209) ─────────────────────────
 # A slash-stripped shared link (Reddit comments + many autolinkers drop trailing
 # slashes) for a bare door must land on the door, not a dead page. Before the fix
@@ -623,7 +652,9 @@ if [[ "$QUICK" != "--quick" ]]; then
   # replaced layout is kept as a reference page, never deleted), so neither is the front page's
   # contract any more. The build is fully static — assert its rendered markup, not a client mount.
   check_body_contains "Home: v9 masthead"             "$HOME_FILE"  'header class="mast"'   "$BASE/"
-  check_body_contains "Home: the six-dimensional portrait" "$HOME_FILE" 'portrait-tiles' "$BASE/"
+  # #6320 (2026-11-27): the six portrait tiles became The Days — The Line with the days under it. The check pinned
+  # `portrait-tiles` and rolled the launch of that figure back; it asserts the figure that replaced them.
+  check_body_contains "Home: The Line and the days under it" "$HOME_FILE" 'thedays-start' "$BASE/"
   check_body_contains "Home: self-canonical at /"     "$HOME_FILE"  'rel="canonical" href="https://averagejoematt.com/"' "$BASE/"
   check_body_not_contains "Home: not the preview build" "$HOME_FILE" 'name="robots" content="noindex' "$BASE/"
   check_body_not_contains "Home: kit front page gone"   "$HOME_FILE" 'data-ck-page="front"'  "$BASE/"

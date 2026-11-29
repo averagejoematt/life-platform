@@ -192,7 +192,7 @@ from training import (
     training_load,  # shared TSS-like load model + Banister core (layer module, #490)
 )
 
-from emails import brief_lines  # #5056: fail-soft one-line readouts, extracted for the module-size ratchet
+from emails import brief_editorial_inputs, brief_lines, brief_trial  # #5056 readouts; #6163 editorial inputs; #6175 trial
 from emails.brief_data_status import (  # #2326 quiet notice / #3049 partial-input notice
     build_data_status_banner_html,
     qualified_compute_outputs,
@@ -2164,6 +2164,7 @@ def lambda_handler(event, context):
             rhythm_lines=_rhythm_lines,
             folded_sections=_folded,
             journal_coach_absent=_journal_coach_absent,  # #2944: explicit declared-absent label
+            editorial=brief_editorial_inputs.gather(table, fetch_date, USER_PREFIX, yesterday, logger),  # #6163: read-only, fail-soft
         )
     except Exception as e:
         logger.error("build_html crashed, sending minimal brief: " + str(e))
@@ -2213,9 +2214,8 @@ def lambda_handler(event, context):
         )
         _banner = build_data_status_banner_html(_stale, _quiet, compute_partial=_compute_partial)
         if _banner:
-            # Inject banner immediately after <body...> tag
-            import re as _re
-
+            # Inject banner immediately after <body...> tag (`_re` is the module-level import; #6175 dropped the
+            # local re-import that made `_re` a handler-local name, unbound whenever there was no banner)
             html = _re.sub(
                 r"(<body[^>]*>)",
                 r"\1" + _banner,
@@ -2227,6 +2227,10 @@ def lambda_handler(event, context):
     except Exception as _be:
         logger.warning(f"WR-48 banner failed (non-fatal): {_be}")
 
+    # #6175 hybrid trial: ONE switch (emails/brief_trial.py); off = one read, an empty block, today's brief byte for byte.
+    # #6240 compact: the switch's exact word "compact" REPLACES the whole email (its document, or the short failure notice).
+    _trial, _block, subject = brief_trial.run(globals(), locals(), subject)
+    html = (_trial and _trial.document) or _re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + _block, html, count=1, flags=_re.IGNORECASE)
     if demo_mode:
         html = output_writers.sanitize_for_demo(html, data, profile)
         prefix = (profile.get("demo_mode_rules") or {}).get("subject_prefix", "[DEMO]")
@@ -2236,13 +2240,13 @@ def lambda_handler(event, context):
     if event.get("_dry_run_resolved"):
         logger.info(f"[DRY_RUN] would have sent: {subject} ({len(html)} bytes)")
     else:
-        ses.send_email(
+        _ses_sent = ses.send_email(  # #6158 pilot: the accepted send's MessageId is the delivery evidence for an offered record
             FromEmailAddress=SENDER,
             Destination={"ToAddresses": [RECIPIENT]},
             Content={
                 "Simple": {
                     "Subject": {"Data": subject, "Charset": "UTF-8"},
-                    "Body": {"Html": {"Data": html, "Charset": "UTF-8"}},
+                    "Body": {"Html": {"Data": html, "Charset": "UTF-8"}, **brief_trial.text_part(_trial)},  # #6240: compact only
                 }
             },
             ConfigurationSetName="life-platform-emails",  # V2 P1.6: open/bounce tracking
@@ -2254,6 +2258,14 @@ def lambda_handler(event, context):
         # DLQ redrive (6h later, long past the #2860 lease) free to send it again.
         record_email_send(table, "daily_brief", yesterday)
         logger.info("Sent: " + subject)
+    # #6175: no-op when off, dry run or demo. #6158: `sent` is SES's reply — bound ONLY when SES accepted the send.
+    brief_trial.record(table, USER_PREFIX, _trial, len(html), _persist, logger, sent=locals().get("_ses_sent"))
+
+    # #6224: the PUBLIC tier-0 figures (one predicate) — the stored streak and share count restraint habits, so
+    # neither public_stats.json writer below publishes them. None: no tier-0 figure at all.
+    from web.site_api_habits import public_tier0_or_none
+
+    _pub_t0 = public_tier0_or_none(table, yesterday, EXPERIMENT_START_DATE) if _persist else None
 
     if _persist:  # #2255: demo_mode OR dry_run
         output_writers.write_dashboard_json(
@@ -2272,7 +2284,7 @@ def lambda_handler(event, context):
         output_writers.write_clinical_json(data, profile, yesterday)
         output_writers.write_buddy_json(data, profile, yesterday, character_sheet=character_privacy.public_sheet(character_sheet))
         # BS-02: hero stats for averagejoematt.com homepage (Jordan: delta, not absolute)
-        output_writers.write_public_stats_json(data, profile, streak_data=streak_data)
+        output_writers.write_public_stats_json(data, profile, streak_data={"tier0_streak": _pub_t0["streak"] if _pub_t0 else None})
 
         # IC-15: Insight Ledger — persist AI-generated insights for compounding
         if _HAS_INSIGHT_WRITER:
@@ -2330,8 +2342,8 @@ def lambda_handler(event, context):
             _rhr = data.get("rhr") or {}
             _rhr_trend = rhr_trend_str(_rhr.get("rhr_7d"), _rhr.get("rhr_30d"))
 
-            # G-5/tier0_streak FIX: mvp_streak is always set (from _computed OR streak_data above)
-            _tier0_streak = mvp_streak
+            # #6224: the PUBLIC run (restraint and private habits out), never mvp_streak — that one is the owner's.
+            _tier0_streak = _pub_t0["streak"] if _pub_t0 else None
 
             # Journey start date → days_in
             try:
@@ -2473,23 +2485,20 @@ def lambda_handler(event, context):
                 # it on neither path, so the clause had never rendered. TWO writers store
                 # it, both onto SOURCE#habit_scores, both as a FRACTION — so the old
                 # `round(float(pct))%` would have said "1%" for 0.75.
-                _hab_pct = None
-                _hab_scores = fetch_date("habit_scores", yesterday) or {}
-                _hab_frac = safe_float(_hab_scores, "tier0_pct")
-                if _hab_frac is not None:
-                    _hab_pct = _hab_frac * 100
-                if _tier0_streak is not None:
-                    _hab_msg = f"Tier 0 streak: {_tier0_streak} days"
-                    if _hab_pct is not None:
-                        _hab_msg += f" — {round(float(_hab_pct))}% completion today"
-                    _group_narratives["habits"] = _hab_msg + "."
-                # Mind — character level + tier
-                if character_sheet:
-                    _cs = character_sheet if isinstance(character_sheet, dict) else {}
-                    _cs_level = _cs.get("level") or _cs.get("character_level")
-                    _cs_tier = _cs.get("tier") or _cs.get("tier_name")
-                    if _cs_level:
-                        _group_narratives["mind"] = f"Character at Level {_cs_level}" + (f" — {_cs_tier} tier." if _cs_tier else ".")
+                # #6224: the stored tier0_pct counts restraint habits — the line is the PUBLIC figures' (one formatter).
+                from web.site_api_habits import public_tier0_narrative
+
+                _hab_line = public_tier0_narrative(_pub_t0)
+                if _hab_line:
+                    _group_narratives["habits"] = _hab_line
+                # Mind — the PUBLIC character headline (#6224: never the method-1 record; "being recalculated" while pending)
+                _pub_head = character_privacy.public_headline(character_sheet) if character_sheet else None
+                if _pub_head and _pub_head.get("status") == character_privacy.PENDING_STATUS:
+                    _group_narratives["mind"] = "The character scores are being recalculated."
+                elif _pub_head and _pub_head.get("level"):
+                    _group_narratives["mind"] = f"Character at Level {int(float(_pub_head['level']))}" + (
+                        f" — {_pub_head['tier']} tier." if _pub_head.get("tier") else "."
+                    )
                 # Platform — use TL;DR if available, else systems count
                 if _brief_excerpt:
                     _group_narratives["platform"] = _brief_excerpt[:160].rstrip() + ("…" if len(_brief_excerpt) > 160 else "")
@@ -2526,6 +2535,9 @@ def lambda_handler(event, context):
                     "start_weight_lbs": _start_wt,
                     "goal_weight_lbs": _goal_wt,
                     "current_weight_lbs": _curr_wt,
+                    # Review 2026-11-14 (growth-2): the reading's own date travels with it (the brief's window ends at
+                    # yesterday, so this is the latest AVAILABLE weigh-in, not today's) — the share cards print it.
+                    "weight_as_of": _weight_as_of,
                     "lost_lbs": _lost,
                     "remaining_lbs": _remain,
                     "progress_pct": _prog_pct,
@@ -2600,20 +2612,8 @@ def lambda_handler(event, context):
                 # unqualified.
                 elena_hero_line_as_of=yesterday if _elena_hero_line else None,
                 # PB-R1: Character sheet headline data for homepage heartbeat + nav badge
-                character=(
-                    {
-                        "level": (character_sheet or {}).get("level") or (character_sheet or {}).get("character_level"),
-                        "tier": (character_sheet or {}).get("tier") or (character_sheet or {}).get("tier_name"),
-                        "tier_emoji": (character_sheet or {}).get("tier_emoji", "\U0001f528"),
-                        "xp_total": (character_sheet or {}).get("xp_total"),
-                        "composite_score": (character_sheet or {}).get("composite_score"),
-                        "next_level_xp": (character_sheet or {}).get("next_level_xp"),
-                        "xp_to_next": (character_sheet or {}).get("xp_to_next"),
-                        "days_active": (character_sheet or {}).get("days_active"),
-                    }
-                    if character_sheet
-                    else None
-                ),
+                # #6224: the PUBLIC headline (the variant, never the method-1 record; pending while recalculated)
+                character=character_privacy.public_headline(character_sheet) if character_sheet else None,
             )
             logger.info("site_writer: public_stats.json written with baseline + character")
 
@@ -2637,6 +2637,7 @@ def lambda_handler(event, context):
                     },
                     journey={
                         "current_weight_lbs": _curr_wt,
+                        "weight_as_of": _weight_as_of,
                         "lost_lbs": _lost,
                         "progress_pct": _prog_pct,
                     },
@@ -2660,4 +2661,5 @@ def lambda_handler(event, context):
     # (see the send site above), not here. #2255's rule is unchanged and is
     # enforced at that site: a dry run never reaches the send branch, so it
     # still writes no row the status page would read as proof it mailed.
+    brief_trial.raise_if_fallback(_trial, _dry_run)  # #6240: a compact failure notice is a Lambda error AFTER every write
     return {"statusCode": 200, "body": ("Daily brief v2.77.0 " + ("generated (DRY_RUN, not sent): " if _dry_run else "sent: ") + subject)}

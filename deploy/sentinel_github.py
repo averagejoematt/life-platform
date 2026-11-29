@@ -104,6 +104,8 @@ PUSH_TRIGGER_GLOBS = (
     "scripts/publish_snapshot*.py",  # #5602 — the producer's sibling mappers (web-gate.yml), so a mapper change runs the gate
     "scripts/check_www_build.py",  # #5530 — its build gate
     "deploy/www_owned_paths.py",  # #5534 — the owned-paths reader the build gate's drift check imports (web-gate.yml)
+    "deploy/smoke_test_site.sh",  # #6320 — its page assertions are held to the built pages before the publish (web-gate.yml)
+    "scripts/www_smoke_pins.py",  # #6320 — the reader of those assertions
     "tests/web_preview_gate.py",  # #5530 — its render gate
     "deploy/www_preview_sync.sh",  # #5530 — its preview sync
     ".github/workflows/web-preview-deploy.yml",  # #5530 — the preview deploy exercises itself
@@ -417,13 +419,24 @@ def _check_secret_scanning(repo, want_ss, scope_gaps):
     }
 
 
-def _check_repo_settings(repo, want_settings):
-    """#1662 — repo-level merge toggles (auto-merge is the mechanism ADR-148 depends on)."""
+def _check_repo_settings(repo, want_settings, scope_gaps=None):
+    """#1662 — repo-level merge toggles (auto-merge is the mechanism ADR-148 depends on).
+
+    #6071: a declared key ABSENT from the response is `unavailable` (token visibility), never
+    drift — only a key that was read and differs is drift. Drift on a readable key wins."""
     data, err = _gh_api_result(f"repos/{repo}")
     if err:
         return {"status": "error", "detail": err["detail"]}
     declared = {k: v for k, v in want_settings.items() if k not in _POSTURE_META_KEYS}
-    mismatches = {k: {"documented": v, "live": data.get(k)} for k, v in declared.items() if data.get(k) != v}
+    absent = [k for k in declared if k not in data]
+    mismatches = {k: {"documented": v, "live": data.get(k)} for k, v in declared.items() if k in data and data.get(k) != v}
+    if absent and not mismatches:
+        if scope_gaps is not None:
+            scope_gaps.append(f"repo_settings field(s) {', '.join(absent)} (absent from repos/<repo>; token likely lacks the scope)")
+        return {
+            "status": "unavailable",
+            "detail": f"repos/<repo> returned no {', '.join(absent)} field(s) — UNVERIFIED, not drift (token likely lacks the scope)",
+        }
     if mismatches:
         verdict = {
             "status": "drift",
@@ -579,7 +592,7 @@ def check_github_config():
     # 2c. repo-level merge settings — auto-merge is the mechanism ADR-148 depends on
     want_settings = posture.get("repo_settings")
     if want_settings:
-        surfaces["repo_settings"] = _check_repo_settings(repo, want_settings)
+        surfaces["repo_settings"] = _check_repo_settings(repo, want_settings, scope_gaps)
 
     # 2d. repository secret scanning + push protection (#4887) — both live `enabled`, so
     # nothing alarmed if either was switched off. Same `repos/<repo>` payload as 2c, field

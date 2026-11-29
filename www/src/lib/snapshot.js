@@ -5,6 +5,9 @@ import { getCollection } from "astro:content";
 
 import { buildIndex, COLLECTION_OF, connected } from "./edges.js";
 import { hasPage } from "./url.js";
+import { applyChapterSummaries, applyDerivedCovers } from "./chapter_truth.js";
+import { applyChapterNumbers } from "./format.js";
+import { editionFor, editionOrdinal } from "./chapter_editions.js";
 
 let _cache = null;
 
@@ -31,6 +34,15 @@ export async function loadAll() {
     byType[type] = entries.map((e) => plainIds(e.data));
     for (const o of byType[type]) objects.push(o);
   }
+  // #6177 (behind lib/chapter_truth.js CHAPTER_TRUTH_LIVE; a no-op while it is off): a published chapter with no stored
+  // covered days reads the days the platform's rule gives every other chapter, so every page names one span for it.
+  applyDerivedCovers(byType.chapter || []);
+  // the editorial release (owner, review 14): chapters numbered date-first, one number on every page (format.js)
+  applyChapterNumbers(byType.chapter || []);
+  // the ONE summary rule (chapter_truth.js applyChapterSummaries): a served edition's own summary (#6193 B4), else the
+  // owner-approved replacement (owner ruling 2026-11-22 §10, behind CHAPTER_TRUTH_LIVE), else the served one
+  const editionDoc = await loadChapterEditions();
+  applyChapterSummaries(byType.chapter || [], (id) => editionFor(editionDoc, id), undefined, undefined, editionOrdinal);
   const index = buildIndex(objects);
   const lookup = new Map(objects.map((o) => [`${o.type}:${o.id}`, o]));
   _cache = { byType, objects, index, get: (type, id) => lookup.get(`${type}:${id}`) || null };
@@ -110,6 +122,61 @@ export async function loadJourney() {
   if (_journey) return _journey;
   _journey = JSON.parse(await readFile(join(SNAPSHOT_DIR, "journey.json"), "utf8")); // throws when absent: the exporter always writes it
   return _journey;
+}
+
+let _ownWords = null;
+/** The owner's approved first-person lines as the platform serves them (owner ruling 2026-11-15): the exporter always
+ *  writes the file (absent when the route did not answer). A snapshot made before it existed reads as absent, so every
+ *  placement renders nothing — never a guess. Pages read it only through lib/own_words.js::ownWords. */
+export async function loadOwnWords() {
+  if (_ownWords) return _ownWords;
+  try {
+    _ownWords = JSON.parse(await readFile(join(SNAPSHOT_DIR, "own_words.json"), "utf8"));
+  } catch {
+    _ownWords = { state: "absent", quotes: [] };
+  }
+  return _ownWords;
+}
+
+let _forecasts = null;
+/** The rules-based platform forecasts (#6170): written by the producer ONLY when the public route served one (none while
+ *  the stream is dark) or on a private WEB_FORECAST=1 fixture export. Absent = no forecast = no page (never an error). */
+export async function loadForecasts() {
+  if (_forecasts) return _forecasts;
+  try {
+    _forecasts = JSON.parse(await readFile(join(SNAPSHOT_DIR, "forecasts.json"), "utf8"));
+  } catch {
+    _forecasts = { forecasts: [] };
+  }
+  return _forecasts;
+}
+
+let _chapterCorrections = null;
+/** The approved, platform-signed chapter corrections (#6177): the exporter always writes the file (absent when the
+ *  route did not serve the field). A snapshot made before it existed reads as absent, so nothing is placed. Pages
+ *  read it only through lib/chapter_corrections.js::correctionsFor. */
+export async function loadChapterCorrections() {
+  if (_chapterCorrections) return _chapterCorrections;
+  try {
+    _chapterCorrections = JSON.parse(await readFile(join(SNAPSHOT_DIR, "chapter_corrections.json"), "utf8"));
+  } catch {
+    _chapterCorrections = { state: "absent", corrections: [] };
+  }
+  return _chapterCorrections;
+}
+
+let _chapterEditions = null;
+/** Approved second editions (#6193): the exporter writes chapter_editions.json ONLY while the platform's switch is on,
+ *  so a missing file is the switch off — nothing is placed and no first-edition page is built. Pages read it only
+ *  through lib/chapter_editions.js. */
+export async function loadChapterEditions() {
+  if (_chapterEditions) return _chapterEditions;
+  try {
+    _chapterEditions = JSON.parse(await readFile(join(SNAPSHOT_DIR, "chapter_editions.json"), "utf8"));
+  } catch {
+    _chapterEditions = { state: "absent", editions: [] };
+  }
+  return _chapterEditions;
 }
 
 let _calibration = null;

@@ -28,6 +28,7 @@ v1.2.0 — 2026-03-26: Phase D — Challenge bonus XP wired into pillar xp_total
 
 import json
 import logging
+import math
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -42,8 +43,11 @@ from health import (
     character_engine,
     character_privacy,  # owner ruling 2026-11-05: character_stats.json is read through the public variant
     character_public,  # owner ruling 2026-11-05: the public variant computed beside method 1
+    character_public_rows,  # #6224: the rows of a pillar/headline with no public number
+    character_rest,  # noqa: E402 — #6293: planned rest + rest-day activity (the two final inputs)
     personal_baselines,  # #1412: personal-variance targets overlay (ADR-105 rule 4)
 )
+from health.character_rest import activity_elsewhere  # noqa: E402 — module-level name: tests patch csl.activity_elsewhere
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
 try:
@@ -458,6 +462,9 @@ def assemble_data(yesterday_str):
     # #965: hevy strength days (trailing 7) — movement's strength_sessions
     data["hevy_workout_days_7d"] = fetch_hevy_workout_days(strava_7d_start, yesterday_str)
 
+    # #6293 planned_rest: the window's recorded planned-pause days (sick / travel) — Movement's window targets prorate
+    data["planned_rest_days_7d"] = character_rest.planned_rest_days(table, USER_ID, strava_7d_start, yesterday_str)
+
     # #965: reading-session days (trailing 7, ADR-097 GSI2) — mind's reading_practice
     data["reading_session_days_7d"] = fetch_reading_session_days(strava_7d_start, yesterday_str)
 
@@ -522,23 +529,18 @@ def assemble_data(yesterday_str):
             pass
     data["journal_14d_count"] = j14d_count
 
-    # Data completeness — use already-fetched data where possible
-    expected_count = 5  # whoop, macrofactor, apple_health, strava, habitify
-    present = 0
-    if data["whoop"]:
-        present += 1
-    if data["macrofactor"]:
-        present += 1
-    if data["apple"]:
-        present += 1
-    # Strava: check if yesterday is in our 7d window (avoids re-fetch)
+    # Data completeness — use already-fetched data where possible.
+    # Strava: check if yesterday is in our 7d window (avoids re-fetch); Habitify: a separate fetch (not queried elsewhere).
     strava_dates = {r.get("date") or r.get("sk", "").replace("DATE#", "") for r in data["strava_7d"]}
-    if yesterday_str in strava_dates:
-        present += 1
-    # Habitify: need a separate fetch (not queried elsewhere)
-    if fetch_date("habitify", yesterday_str):
-        present += 1
-    data["data_completeness_pct"] = round((present / expected_count) * 100, 1)
+    present = {
+        "whoop": bool(data["whoop"]),
+        "macrofactor": bool(data["macrofactor"]),
+        "apple": bool(data["apple"]),
+        "strava": yesterday_str in strava_dates,
+        "habitify": bool(fetch_date("habitify", yesterday_str)),
+    }
+    # #6293 rest_day_completeness: the Strava row is expected only when another source shows a session that day.
+    data["data_completeness_pct"] = character_engine.data_completeness_pct(present, activity_elsewhere(data, yesterday_str))
 
     elapsed = time.time() - t0
     logger.info(
@@ -585,12 +587,17 @@ def load_raw_score_histories(yesterday_str, window=21):
     records = fetch_range("character_sheet", start, end)
 
     histories = {p: [] for p in PILLAR_ORDER}
-    # Records come back sorted by sk (DATE#...) which is chronological
+    # Records come back sorted by sk (DATE#...) which is chronological.
+    # #6293 amendment (owner ruling 2026-11-26: no neutral value stands in for missing evidence): a held pillar-day — not
+    # instrumented, below the coverage floor, or absent — is left out of the history, never filled (it used to be 40.0
+    # when absent, and the stored 50 placeholder when not instrumented). Silence never moves the EMA.
     for rec in records:
         for p in PILLAR_ORDER:
             pdata = rec.get(f"pillar_{p}") or {}
             raw = pdata.get("raw_score")
-            histories[p].append(float(raw) if raw is not None else 40.0)
+            if raw is None or character_engine.day_is_held(pdata):
+                continue
+            histories[p].append(float(raw))
 
     return histories, records
 
@@ -881,8 +888,10 @@ def publish_site_stats(record, yesterday_str, history_depth):
             "relationships": "💬",
             "consistency": "🎯",
         }
+
         pillars_for_site = [
-            {
+            character_public_rows.site_pillar(p, record.get(f"pillar_{p}"), PILLAR_EMOJI_MAP.get(p, ""))  # #6224
+            or {
                 "name": p,
                 "emoji": PILLAR_EMOJI_MAP.get(p, ""),
                 "level": float(record.get(f"pillar_{p}", {}).get("level", 1)),
@@ -950,6 +959,8 @@ def publish_site_stats(record, yesterday_str, history_depth):
                 _scores = {}
                 for _p in PILLAR_ORDER:
                     _pdata = _last_rec.get(f"pillar_{_p}") or {}
+                    if character_privacy.is_not_scored(_pdata) or _pdata.get("scores_pending"):
+                        continue  # #6224: not scored / being recalculated — no weekly value (omitted, never 0)
                     _scores[_p] = round(float(_pdata.get("level_score") or _pdata.get("raw_score") or 0), 1)
                 _wk_dt = datetime.strptime(_last_date, "%Y-%m-%d")
                 _mon_dt = _wk_dt - timedelta(days=_wk_dt.weekday())
@@ -966,7 +977,12 @@ def publish_site_stats(record, yesterday_str, history_depth):
 
         write_character_stats(
             s3_client=boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2")),
-            character={
+            character=(
+                character_public_rows.pending_headline(days_active=int(history_depth), started_date=EXPERIMENT_START_DATE)
+                if record.get("scores_pending")  # #6224 containment: being recalculated — the state, never a number
+                else None
+            )
+            or {
                 "level": float(char_level),
                 "tier": char_tier,
                 "tier_emoji": char_emoji,
@@ -1085,7 +1101,7 @@ def lambda_handler(event, context):
                 if isinstance(obj, bool):
                     return obj
                 if isinstance(obj, float):
-                    return Decimal(str(obj))
+                    return Decimal(str(obj)) if math.isfinite(obj) else None  # #5524: NaN/Inf never reach the write
                 if isinstance(obj, int):
                     return Decimal(str(obj))
                 return obj

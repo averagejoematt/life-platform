@@ -30,6 +30,8 @@ from datetime import date, timedelta
 from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
+from common import nutrition_consistency as _nc  # noqa: E402 — #6195: the target-neutral consistency switchboard
 from publish_snapshot_contract import ID_RE, ISO_DAY, SchemaError, envelope, log  # noqa: E402
 from publish_snapshot_corrections import (
     annotate_coach_lines,  # noqa: E402
@@ -68,7 +70,9 @@ WEEK_LENGTH = 7
 WINDOW_MAX_DAYS = 92  # lambdas/web/day_window.py: the most days one ?from=&to= request may span
 WORKOUT_STATES = ("served", "none logged", "older than the served window", "not served")
 NIGHT_STATES = ("served", "none recorded", "older than the served window", "not served")
-FOOD_STATES = ("served", "not logged", "older than the served window", "not served")
+# #6240: "pending" — no row AND the food export has not arrived since the day ended (the API's `food_log.pending_days`,
+# common.food_log_state — the determination the Morning Brief reads). Data on its way, never a missed log.
+FOOD_STATES = ("served", "not logged", "pending", "older than the served window", "not served")
 GRADED = ("confirmed", "refuted", "inconclusive")  # a settled call with a verdict (expired is not a grade)
 OPEN_CAP = 6  # open calls listed per day, nearest settle date first; the count says how many in all
 # The night's hours target the recovery decomposition reads against: the platform's own default
@@ -312,15 +316,26 @@ def night_of(row: dict | None) -> dict | None:
     }
 
 
-def food_of(row: dict | None, *, logging_gap: bool, floor_g: Any = None, tdee: Any = None) -> dict | None:
+def food_of(row: dict | None, *, logging_gap: bool, floor_g: Any = None, tdee: Any = None, tdee_as_of: Any = None) -> dict | None:
     """The four macros as logged, plus the platform's logging-gap flag. No row is no food object —
-    a day with no entries is missing, never zero intake."""
+    a day with no entries is missing, never zero intake.
+
+    #6195, both default OFF (``common.nutrition_consistency``): with DAY_PAGE_MAINTENANCE_DATED on and the API serving
+    the estimate's date, the maintenance figure is printed only on days on or after that date, and carries it
+    (``tdee_as_of``); with DAY_PAGE_PARTIAL_LABELLED on, a row exported mid-day carries ``partial: true``."""
     if not isinstance(row, dict):
         return None
     macros = {k: _num(row.get(k)) for k in ("calories", "protein_g", "carbs_g", "fat_g")}
     if all(v is None for v in macros.values()):
         return None
-    return {**macros, "logging_gap": bool(logging_gap), "floor_g": _num(floor_g), "tdee": _num(tdee)}
+    out = {**macros, "logging_gap": bool(logging_gap), "floor_g": _num(floor_g), "tdee": _num(tdee)}
+    day = str(row.get("date") or "")[:10]
+    if _nc.on(_nc.DAY_PAGE_MAINTENANCE_DATED) and isinstance(tdee_as_of, str) and ISO_DAY.match(tdee_as_of):
+        out["tdee"] = out["tdee"] if day >= tdee_as_of else None
+        out["tdee_as_of"] = tdee_as_of if out["tdee"] is not None else None
+    if _nc.on(_nc.DAY_PAGE_PARTIAL_LABELLED):
+        out["partial"] = row.get("partial_export") is True
+    return out
 
 
 def engine_of(payload: Any, day: str) -> dict | None:
@@ -329,7 +344,10 @@ def engine_of(payload: Any, day: str) -> dict | None:
     if not isinstance(payload, dict):
         return None
     c = payload.get("character")
-    if not isinstance(c, dict) or c.get("pre_experiment") or str(c.get("as_of_date") or "") != day or _num(c.get("level")) is None:
+    if not isinstance(c, dict) or c.get("pre_experiment") or str(c.get("as_of_date") or "") != day:
+        return None
+    pending = c.get("status") == "recalculating"  # #6224 containment: no level/composite served while recalculated
+    if _num(c.get("level")) is None and not pending:
         return None
     by_name = {str(p.get("name")): p for p in payload.get("pillars") or [] if isinstance(p, dict)}
     pillars = []
@@ -338,8 +356,13 @@ def engine_of(payload: Any, day: str) -> dict | None:
         if p is None:
             continue
         ni = bool(p.get("not_instrumented"))
-        pillars.append({"name": name, "score": None if ni else _num(p.get("raw_score")), "not_instrumented": ni})
-    return {
+        row = {"name": name, "score": None if ni else _num(p.get("raw_score")), "not_instrumented": ni}
+        if p.get("scores_pending"):  # #6224: this pillar's value is being recalculated
+            row["pending"] = True
+        if p.get("not_scored"):  # #6224: not scored in public (its inputs are private) — said so, never "absent" alone
+            row["not_scored"] = True
+        pillars.append(row)
+    out = {
         "level": _num(c.get("level")),
         "composite": _num(c.get("composite_score")),
         "delta": _num(c.get("composite_delta_1d")),
@@ -347,6 +370,9 @@ def engine_of(payload: Any, day: str) -> dict | None:
         # owner ruling 2026-11-05: the served method label (live vs recomputed under the public method), as served
         "method": " ".join(filter(None, ((c.get("method") or {}).get(k) for k in ("label", "notice")))) or None,
     }
+    if pending:
+        out["pending"] = True
+    return out
 
 
 def coach_lines_of(payload: Any, day: str) -> list[dict]:
@@ -418,13 +444,16 @@ def day_detail(
     gap_days: set[str],
     floor_g: Any = None,
     tdee: Any = None,
+    tdee_as_of: Any = None,
     character: Any = None,
     coach_moves: Any = None,
     predictions: list[dict] | None = None,
     coach_ids: set[str] | None = None,
+    pending_food: set[str] | None = None,
 ) -> dict:
     """One day's M4 fields (pure). `covered[k]` is the set of days endpoint k was asked for and answered
-    (None: not served at all), so a day outside it is "older than the served window", never "none"."""
+    (None: not served at all), so a day outside it is "older than the served window", never "none".
+    `pending_food` (#6240): the days the API says have no food row because the export has not arrived — "pending"."""
 
     def state(k: str, value: Any, none_word: str) -> str:
         if value is not None:
@@ -436,7 +465,7 @@ def day_detail(
 
     workout = workout_of(workouts)
     night = night_of(night_row)
-    food = food_of(food_row, logging_gap=day in gap_days, floor_g=floor_g, tdee=tdee)
+    food = food_of(food_row, logging_gap=day in gap_days, floor_g=floor_g, tdee=tdee, tdee_as_of=tdee_as_of)
     lines = coach_lines_of(coach_moves, day)
     settled, open_, n_open = calls_for(predictions or [], day)
     edges, seen = [], set()
@@ -454,7 +483,7 @@ def day_detail(
         "night": night,
         "night_state": state("sleep", night, "none recorded"),
         "food": food,
-        "food_state": state("nutrition", food, "not logged"),
+        "food_state": state("nutrition", food, "pending" if day in (pending_food or set()) else "not logged"),
         "engine": engine_of(character, day),
         "coach_lines": lines,
         "calls_settled": settled,
@@ -506,17 +535,35 @@ def check_layers(o: dict, where: str) -> None:
                 _nums(dev, ("hours", "deep_hours", "rem_hours", "light_hours", "score"), f"{where}.night.device")
     f = o["food"]
     if f is not None:
-        _keys(f, {"calories", "protein_g", "carbs_g", "fat_g", "logging_gap", "floor_g", "tdee"}, f"{where}.food")
+        _keys(
+            f,
+            {"calories", "protein_g", "carbs_g", "fat_g", "logging_gap", "floor_g", "tdee"} | ({"tdee_as_of", "partial"} & set(f)),
+            f"{where}.food",
+        )  # #6195: the two optional keys appear only with their switches on
+        if f.get("tdee_as_of") is not None and not ISO_DAY.match(str(f["tdee_as_of"])):
+            raise SchemaError(f"{where}.food.tdee_as_of: a day or null")
+        if "partial" in f and not isinstance(f["partial"], bool):
+            raise SchemaError(f"{where}.food.partial: a boolean")
         _nums(f, ("calories", "protein_g", "carbs_g", "fat_g", "floor_g", "tdee"), f"{where}.food")
         if not isinstance(f["logging_gap"], bool):
             raise SchemaError(f"{where}.food.logging_gap: a boolean")
     e = o["engine"]
     if e is not None:
-        _keys(e, {"level", "composite", "delta", "pillars", "method"}, f"{where}.engine")
+        _keys(e, {"level", "composite", "delta", "pillars", "method"} | ({"pending"} if "pending" in e else set()), f"{where}.engine")
+        if "pending" in e and not (e["pending"] is True and e["level"] is None and e["composite"] is None):
+            raise SchemaError(f"{where}.engine: a pending engine carries no level or composite")
         if e["method"] is not None and not (isinstance(e["method"], str) and e["method"]):
             raise SchemaError(f"{where}.engine.method: a sentence or null")
         for p in e["pillars"]:
-            _keys(p, {"name", "score", "not_instrumented"}, f"{where}.engine.pillar")
+            _keys(
+                p,
+                {"name", "score", "not_instrumented"}
+                | ({"not_scored"} if "not_scored" in p else set())
+                | ({"pending"} if "pending" in p else set()),
+                f"{where}.engine.pillar",
+            )
+            if "not_scored" in p and not (p["not_scored"] is True and p["not_instrumented"] and p["score"] is None):
+                raise SchemaError(f"{where}.engine.pillar {p['name']}: a pillar not scored in public carries no score")
             if p["not_instrumented"] and p["score"] is not None:
                 raise SchemaError(f"{where}.engine.pillar {p['name']}: an absent area carries no score (never 50)")
     for ln in o["coach_lines"]:
@@ -588,13 +635,23 @@ WINDOWED = {
 }
 
 
+def pending_of(payload: Any) -> set[str]:
+    """#6240: the days a nutrition_overview payload serves as pending (`food_log.pending_days`); empty when the API
+    predates the field or does not know the export's arrival (`arrival_known` false) — the page then says what it said."""
+    fl = payload.get("food_log") if isinstance(payload, dict) else None
+    if not isinstance(fl, dict) or fl.get("arrival_known") is not True:
+        return set()
+    return {d for d in fl.get("pending_days") or [] if isinstance(d, str) and ISO_DAY.match(d)}
+
+
 def fetch_windowed(get: Callable[[str], Any], first: str, last: str, fallback: dict[str, Any]) -> tuple[dict, dict, dict]:
     """One call per endpoint per ≤ 92-day window. Returns (rows by endpoint, days covered by covered-key,
     nutrition context by day). A window the endpoint did not answer is not covered; an endpoint that
-    answered no window falls back to its default (undated) payload, covering only the dates it served."""
+    answered no window falls back to its default (undated) payload, covering only the dates it served.
+    #6240: the nutrition payloads' pending days ride in `covered["food_pending"]` (not a window key)."""
     rows: dict[str, list[dict]] = {k: [] for k in WINDOWED}
-    covered: dict[str, set[str] | None] = {}
-    food_ctx: dict[str, tuple[Any, Any]] = {}
+    covered: dict[str, set[str] | None] = {"food_pending": set()}
+    food_ctx: dict[str, tuple[Any, Any, Any]] = {}
     for key, (path, field, ck) in WINDOWED.items():
         got: set[str] = set()
         answered = False
@@ -614,9 +671,10 @@ def fetch_windowed(get: Callable[[str], Any], first: str, last: str, fallback: d
                 got |= _days(wa, wb)
             rows[key] += [r for r in payload.get(field) or [] if isinstance(r, dict)]
             if key == "nutrition_overview":
+                covered["food_pending"] |= pending_of(payload)  # type: ignore[operator]
                 nut = payload.get("nutrition") if isinstance(payload.get("nutrition"), dict) else {}
                 for d in _days(wa, wb):
-                    food_ctx[d] = (nut.get("protein_floor_g"), nut.get("tdee"))
+                    food_ctx[d] = (nut.get("protein_floor_g"), nut.get("tdee"), nut.get("tdee_as_of"))
         if not answered:
             fb = fallback.get(key) if isinstance(fallback.get(key), dict) else None
             span = _span([r.get("date") for r in (fb or {}).get(field) or [] if isinstance(r, dict)])
@@ -624,9 +682,10 @@ def fetch_windowed(get: Callable[[str], Any], first: str, last: str, fallback: d
                 rows[key] = [r for r in fb.get(field) or [] if isinstance(r, dict)]
                 got = _days(*span)
                 if key == "nutrition_overview":
+                    covered["food_pending"] |= pending_of(fb)  # type: ignore[operator]
                     nut = fb.get("nutrition") if isinstance(fb.get("nutrition"), dict) else {}
                     for d in got:
-                        food_ctx[d] = (nut.get("protein_floor_g"), nut.get("tdee"))
+                        food_ctx[d] = (nut.get("protein_floor_g"), nut.get("tdee"), nut.get("tdee_as_of"))
             covered[ck] = got if span else None
         else:
             covered[ck] = got
@@ -669,7 +728,7 @@ def layers_for(ctx: Any, get: Callable[[str], Any], rows: list[dict]) -> dict[st
             except Exception as exc:  # noqa: BLE001 — a day the endpoint does not answer shows its absent state
                 log(f"  day: {path}?date={day} unavailable ({exc})")
                 per[key] = None
-        floor_g, tdee = food_ctx.get(day, (None, None))
+        floor_g, tdee, tdee_as_of = food_ctx.get(day, (None, None, None))
         out[day] = day_detail(
             day,
             workouts=by_date.get(day, []),
@@ -679,10 +738,12 @@ def layers_for(ctx: Any, get: Callable[[str], Any], rows: list[dict]) -> dict[st
             gap_days=gaps,
             floor_g=floor_g,
             tdee=tdee,
+            tdee_as_of=tdee_as_of,
             character=per["character"],
             coach_moves=per["coach_moves"],
             predictions=preds,
             coach_ids=coach_ids,
+            pending_food=covered.get("food_pending") or set(),
         )
     return out
 

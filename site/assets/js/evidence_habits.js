@@ -29,7 +29,10 @@ export function habitsKeystone(corrs) {
   const n = k.n_days;
   const ready = n >= 14;
   const dir = k.correlation_r >= 0 ? "moves up with" : "moves against";
-  const strength = Math.abs(k.correlation_r) >= 0.6 ? "strong" : Math.abs(k.correlation_r) >= 0.3 ? "moderate" : "faint";
+  // #5523: the tier is the API's (stats_core.correlation_tier: |r| ceiling, the 95% Fisher interval demotes) — no
+  // second rule here. An unserved tier reads as the weakest, never as a strength the page computed itself.
+  const tier = k.tier === "strong" || k.tier === "moderate" ? k.tier : "weak";
+  const strength = tier === "weak" ? "faint" : tier;
   const machine = `${ttl(k.group)} ${dir} the day grade · ${strength} direction · n=${fmt(n)} days — early signal, not proven${ready ? "" : " · coefficient withheld until 2 weeks"}`;
   // #5956 (2026-11-14): this sentence said "most pulling the day up" whatever the sign — so a group whose own card read
   // "moves against the day grade" (r = −0.57) was called the one lifting it — and "pulling" claimed a cause. The words
@@ -44,12 +47,13 @@ export function habitsKeystone(corrs) {
   // when |r| is small even with the overlap — so the magnitude never reads louder than its n.
   let card = "";
   if (ready) {
-    const absr = Math.abs(k.correlation_r);
-    const confidence = absr >= 0.6 ? "suggestive · strong" : absr >= 0.3 ? "suggestive · moderate" : "weak — treat as noise";
-    const noise = absr < 0.3 ? `<span class="cb-noise">⚠ likely noise at this n — direction only</span>` : "";
-    const read = absr < 0.3
+    const weak = tier === "weak";
+    const confidence = weak ? "weak — treat as noise" : `suggestive · ${tier}`;
+    const noise = weak ? `<span class="cb-noise">⚠ likely noise at this n — direction only</span>` : "";
+    const ci = Array.isArray(k.ci95) && k.ci95.length === 2 ? ` <span class="cb-ci">(95% CI ${k.ci95[0].toFixed(2)} to ${k.ci95[1].toFixed(2)})</span>` : "";
+    const read = weak
       ? `<p class="cb-dir">${esc(dir)} the day grade — direction only, coefficient too weak to trust</p>`
-      : `<p class="cb-dir mono">r = ${(Math.round(k.correlation_r * 100) / 100).toFixed(2)}</p>` + correlationChip([{ label: k.group, r: k.correlation_r, n }], { outcome: "the day grade" });
+      : `<p class="cb-dir mono">r = ${(Math.round(k.correlation_r * 100) / 100).toFixed(2)}${ci}</p>` + correlationChip([{ label: k.group, r: k.correlation_r, n }], { outcome: "the day grade" });
     card = `<div class="cb-grid"><article class="cb-card"><header class="cb-head"><h3 class="cb-pair">${esc(ttl(k.group))} <span class="cb-arrow">→</span> the day grade</h3><span class="cb-tag">${esc(confidence)}</span></header><div class="cb-read">${read}${noise}</div><p class="cb-meta label">n=${fmt(n)} · ${fmt(Math.round((n / 7) * 10) / 10)} wk overlap · N=1, correlative</p></article></div>`;
   }
   return sec("The keystone — one early signal, not a law",
@@ -257,9 +261,8 @@ export async function renderHabits(d) {
   const reg = await tryJSON("/api/habit_registry");
   const habits = (reg && reg.habits) || [];
   const groups = (reg && reg.groups) || [];
-  // #5948: restraint habits outside the two nameable categories (alcohol, food delivery) are not in the
-  // registry list or in per_habit — the API serves them as counts only (`restraints_unnamed`: no name,
-  // id or slug), so this page counts them and has no name to print.
+  // #5948/#6224: restraint habits are not in the registry list or in per_habit, and since #6224 the API
+  // serves no `restraints_unnamed` count either — `_unN` is 0 and nothing about them renders.
   const _unBy = (reg && reg.restraints_unnamed && reg.restraints_unnamed.by_group) || {};
   const _unN = Object.values(_unBy).reduce((s, n) => s + (Number(n) || 0), 0);
   const _unAgg = d.restraints_unnamed || {};
@@ -283,7 +286,7 @@ export async function renderHabits(d) {
     // (sec() below), so an h4 here skipped a level (heading-order, moderate).
     const body = order.map((g) => { const hs = habits.filter((h) => (h.group || "Other") === g); const more = Number(_unBy[g]) || 0; if (!hs.length && !more) return ""; return `<h3 class="hb-group label">${esc(g)} <span class="rd-unit">${hs.length + more}</span></h3><table class="rd-tbl"><tbody>${hs.map((h) => `<tr><td class="rd-name">${esc(h.name)}${habitTaxonomyChips(h.taxonomy)}${habitFrictionChip((_perBy[h.name] || {}).adherence_pct)}</td><td class="hb-dotcell">${habitDotStrip((_perBy[h.name] || {}).days)}</td><td class="num rd-range">${esc(h.frequency || "daily")}</td></tr>`).join("")}${more ? `<tr><td class="rd-name" colspan="3">${more} more, counted and named privately</td></tr>` : ""}</tbody></table>`; }).join("");
     const _unNote = _unN
-      ? ` ${_unN} restraint habit${_unN === 1 ? " is" : "s are"} counted here and not named — only the alcohol and takeout ones are listed${_unAgg.adherence_pct != null ? `; together ${_unN === 1 ? "it was" : "they were"} kept ${fmt(_unAgg.adherence_pct)}% of the days ${_unN === 1 ? "it was" : "they were"} due` : ""}.`
+      ? ` ${_unN} restraint habit${_unN === 1 ? " is" : "s are"} counted here and not named${_unAgg.adherence_pct != null ? `; together ${_unN === 1 ? "it was" : "they were"} kept ${fmt(_unAgg.adherence_pct)}% of the days ${_unN === 1 ? "it was" : "they were"} due` : ""}.`
       : "";
     const _dw = d.days_window || {};
     const _stripNote = _dw.n_days

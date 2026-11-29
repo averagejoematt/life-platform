@@ -355,6 +355,17 @@ SOURCE_CLASS: dict[str, str] = {
     # score it cannot be recomputed from anything, because the input was a sentence he spoke
     # once. NEVER tagged, never wiped, never phase-filtered.
     "training_constraints": CROSS_PHASE,
+    # #6158: the recommendation record (REC#<rec_id> + its REC#<rec_id>#EV# events, `coach/recommendation_record.py`).
+    # CROSS_PHASE for the coach_corrections reason: his answers to coaching are his own statements, and the
+    # record of what he was told and what came of it is the learning — it must outlive any cycle. Never tagged,
+    # never wiped, never phase-filtered. (Under the 2026-09-21 no-further-resets ruling there is no wipe to join.)
+    "coach_recommendations": CROSS_PHASE,
+    # #6208: the research findings store (FINDING#<id> + its FINDING#<id>#EV# events, `research/findings.py`).
+    # CROSS_PHASE: external evidence and what he decided about it do not belong to a cycle — a finding read in one
+    # cycle still answers its question in the next. Never tagged, never wiped, never phase-filtered.
+    # #6292: its second record kind, PERSONAL_HYPOTHESIS#<id> (+ #EV# events, `research/hypotheses.py`), is CROSS_PHASE
+    # for the same reason and more so: a hypothesis about the person, and his rejection of one, is not about a cycle.
+    "research_findings": CROSS_PHASE,
     "coach_corrections": CROSS_PHASE,  # #1689 (epic #1687 "The Coach Correction Loop"): Matthew's
     # class-tagged corrections to weekly AI-review-pack items (`lambdas/coach_corrections.py`,
     # pk USER#matthew#SOURCE#coach_corrections / sk CORRECTION#<date>#<id8>). Same rationale as
@@ -461,6 +472,9 @@ SOURCE_CLASS: dict[str, str] = {
     # cycle-stamps and tombstones it so cycle N's on-tape record stays navigable in the archive. NB
     # the SOURCE ENTRY the claim points at (notion) is RAW_TIMESERIES and is kept forever — his words
     # survive the reset; only the ledger's forecast bookkeeping resets with the run.
+    "public_forecast": EXPERIMENT_SCOPED,  # #6156: the platform's forecast rule — deterministic number calls from
+    # public series (coach/public_forecast.py), sk PREDICTION#pred_<cycle>_forecast_<rule> + RUN#<cycle>, graded by the
+    # same evaluator as diary_claims. EXPERIMENT_SCOPED for the same reason: a forecast is about THIS run's calendar.
     "ai_analysis": EXPERIMENT_SCOPED,
     "decisions": EXPERIMENT_SCOPED,
     "rewards": EXPERIMENT_SCOPED,
@@ -562,6 +576,9 @@ MEMORY_DURABLE_CATEGORIES = frozenset(
         # fact about Matthew's body, not the current experiment run — same reasoning
         # as constraints_preferences, a reset must not silently clear one.
         "training",
+        # #6287: a reviewed personal record (a recollection, a confirmed event) is a fact
+        # about Matthew's life the owner approved — a reset must not clear it.
+        "personal_record",
     }
 )
 MEMORY_SCOPED_CATEGORIES = frozenset(
@@ -738,10 +755,20 @@ _PK_RULES: list = [
     # submits — blocking every future reset until the fix lands (the bug this rule
     # closes, filed adversarially before any live COHORT# row existed).
     (lambda pk, sk: pk.startswith("COHORT#"), SYSTEM_STATE),
+    # #6088: readers' own calls beside a coach's open call (READERCALL#<call id> / TAP#<ip_hash>, TALLY#<choice>).
+    # Audience data about the READER population, like VOTES#/COHORT# above — never Matthew's evidence and never a
+    # coach's record (the owner's hard line, 2026-11-16). SYSTEM_STATE: the phase machinery ignores it (no tag, no
+    # wipe, no filter); the TAP# markers carry their own TTL, and a tally names one call id, which a reset never reuses.
+    (lambda pk, sk: pk.startswith("READERCALL#"), SYSTEM_STATE),
     # Challenge-follow interest records (site_api_social.handle_challenge_follow) —
     # reader emails awaiting a "challenge started" notification. Audience state like
     # SUBSCRIBE#/VOTES#: kept across resets, ignored by the phase machinery.
     (lambda pk, sk: pk.startswith("CHALLENGE_FOLLOWS"), SYSTEM_STATE),
+    # #6087: reader challenge check-ins (CHALLENGE_CHECKINS#<id> / READER#<ip_hash>#DATE#<d>,
+    # common/challenge_checkins.py) — a READER's "doing this too", kept apart from Matthew's own
+    # challenge row. Audience state like COHORT#/VOTES#: never his run intelligence, 180-day TTL,
+    # ignored by the phase machinery (no tag, no wipe, no filter).
+    (lambda pk, sk: pk.startswith("CHALLENGE_CHECKINS#"), SYSTEM_STATE),
     # ── #930/#951: the ops pk families, classified deliberately (all were previously
     # unclassified — classify() raised). None are traversed by the restart tooling
     # (the tagger scans USER#…#SOURCE# only); these rules make the registry total.

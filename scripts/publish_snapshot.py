@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""scripts/publish_snapshot.py — the publication snapshot: the ONE boundary between the
-platform and the v9 static build (docs/design/v9/STAGE4_ENGINEERING_PLAN.md §B, §D; #5530,
-epic #5529).
+"""scripts/publish_snapshot.py — the publication snapshot: the ONE boundary between the platform and the
+v9 static build (docs/design/v9/STAGE4_ENGINEERING_PLAN.md §B, §D; #5530, epic #5529).
 
 What it does
   * reads the platform's PUBLIC surface over HTTPS (``--mode live``) — never DynamoDB, never
@@ -56,6 +55,8 @@ from publish_snapshot_calibration import (  # noqa: E402 — the Coaching Room's
     room_cr2,
     room_enabled,
 )
+from publish_snapshot_chapter_corrections import resolve as resolve_chapter_corrections  # noqa: E402 — #6177, approved corrections only
+from publish_snapshot_chapter_editions import attach as attach_chapter_editions  # noqa: E402 — #6193, dark: nothing while the switch is off
 from publish_snapshot_chapters import (
     CALL_OUTCOME,
     apply_week_intervals,
@@ -64,6 +65,7 @@ from publish_snapshot_chapters import (
     versus_guess,
     week_id as _week_id,  # None for a withdrawn installment: never a chapter (owner ruling 2026-11-10)
     whole_sentence_summary,
+    withdrawn_episode_weeks,
 )  # noqa: E402 — one vocabulary for weeks, excerpts and calls
 from publish_snapshot_coach_room import (  # noqa: E402 — the Coaching Room's coach profiles, WEB_ROOM=1 only (CR2)
     fixture_coach_room,
@@ -96,11 +98,13 @@ from publish_snapshot_contract import (  # noqa: E402,F401 — re-exported: the 
     SCHEMA,
     UTILITY,
     VISIBILITIES,
+    WEEK_STATE_TEXT,
     SchemaError,
     _check,
     _dump,
     _words_in_text,
     _write_data_files,
+    attach_own_words_and_forecasts,
     build_appendix,
     dangling_edges,
     day_in_words,
@@ -110,6 +114,7 @@ from publish_snapshot_contract import (  # noqa: E402,F401 — re-exported: the 
     load_fixture_data_files,
     load_fixtures,
     log,
+    noted_claim,
     partition,
     reference_copies,
     validate,
@@ -275,7 +280,8 @@ def fetch_live(base_url: str, timeout: float) -> dict[str, Any]:
 def _live_episodes(ctx: LiveContext) -> None:
     for e in ctx.rows("episodes", "episodes"):
         m = re.search(r"wk(\d+)", e.get("url") or "")
-        if not m:
+        # #6177: a week the manifest lists as held or retired is never published — no player, no transcript, no edge
+        if not m or int(m.group(1)) in withdrawn_episode_weeks(ctx.fetched.get("episodes")):
             continue
         n = int(m.group(1))
         eid = f"wk{n}"
@@ -327,17 +333,17 @@ def _chapter_body(ctx: LiveContext, url: str | None) -> str | None:
 
 
 def _live_week_states(ctx: LiveContext) -> None:
-    """Program weeks with no published chapter: `held` (a draft awaiting approval), `skipped`
-    (a later week published, this one never was) or `pending` (the current or most recent week,
-    not yet written). From `/api/chapters` when it is served; otherwise derived from the
-    published weeks and the edition's day count — never a title or a body for any of them."""
+    """Weeks with no published chapter, each with its one WEEK_STATE_TEXT line (#6178): held (one neutral line, never
+    "waiting"/"sent back"), retired (a draft that did not meet the standard), skipped, pending; an unknown state is held. From
+    `/api/chapters`, else derived from the published weeks and the edition's day count — never a title or a body."""
     published = {c["week"] for c in ctx.objs["chapter"] if isinstance(c.get("week"), int)}
     weeks_api = (ctx.fetched.get("chapters") or {}).get("weeks") or []
     states: dict[int, dict] = {}
     if weeks_api:
         for w in weeks_api:
             n, st = w.get("week"), w.get("status")
-            if isinstance(n, int) and st in ("held", "skipped", "pending") and n not in published:
+            if isinstance(n, int) and st != "published" and n not in published:
+                st = st if st in WEEK_STATE_TEXT else "held"  # an unknown state is an unpublished draft, never "skipped"
                 states[n] = {"status": st, "start": w.get("start"), "reason": w.get("reason"), "drafted_at": w.get("drafted_at")}
     else:
         edition = ctx.fetched.get("edition") or {}
@@ -359,12 +365,8 @@ def _live_week_states(ctx: LiveContext) -> None:
             }
     for n, st in sorted(states.items()):
         status = st["status"]
-        text = {
-            "held": "Drafted and waiting for approval.",
-            "skipped": "No chapter was published for this week.",
-            "pending": "No chapter yet for this week.",
-        }[status]
-        if st.get("reason"):
+        text = WEEK_STATE_TEXT[status]
+        if st.get("reason") and status == "skipped":  # a held or retired week says only its one line (#6178)
             text = str(st["reason"])[:1].upper() + str(st["reason"])[1:].rstrip(".") + "."  # a sentence, like its siblings
         ctx.objs["chapter"].append(
             envelope(
@@ -610,15 +612,14 @@ def _live_ledger(ctx: LiveContext) -> None:
                 as_of=ctx.as_of,
                 data_through=r.get("settled_date") if ISO_DAY.match(str(r.get("settled_date") or "")) else None,
                 source=["/api/ledger_export"],
-                title=claim_text[:120],
                 summary=CALL_OUTCOME.get(status, status),  # the call's own outcome; the simple guess is its own field
                 coach_id=pid,
                 coach_name=str(r.get("coach_name") or pid),
                 retired=bool(r.get("retired")),
                 metric_id=metric,
                 metric_key=r.get("metric") if isinstance(r.get("metric"), str) else None,
-                claim=claim_text,
-                claim_withheld=withheld,
+                # owner ruling 2026-11-15 (#6079): a call published only beside its dated note carries its words apart
+                **noted_claim(r, claim_text, withheld, NO_WORDS_SENTENCE),  # title, claim, claim_withheld, claim_with_note, owner_note
                 logged_date=r.get("logged_date"),
                 due_date=r.get("due_date") if ISO_DAY.match(str(r.get("due_date") or "")) else None,
                 settled_date=r.get("settled_date") if ISO_DAY.match(str(r.get("settled_date") or "")) else None,
@@ -892,7 +893,7 @@ def _live_methods(ctx: LiveContext) -> None:
                 window=m.get("window"),
                 limitations=m.get("limitations"),
                 min_n=int(m["min_n"]) if isinstance(m.get("min_n"), int) else None,
-                used_by=[str(x) for x in (m.get("used_by") or [])],
+                used_by=[str(x) for x in ([m["used_by"]] if isinstance(m.get("used_by"), str) else m.get("used_by") or []) if x],
             )
         )
 
@@ -1079,6 +1080,11 @@ def run(mode: str, out_dir: str, fixtures_dir: str, base_url: str, timeout: floa
             data_files["story"] = validate_story(story, public)
         except ValueError as exc:
             raise SchemaError(str(exc)) from exc
+    # his own words (owner ruling 2026-11-15): a page places a line only where own_words.js pins it AND this file carries it;
+    # and the rules-based platform forecasts (#6170): only when the route served one (none while dark) or WEB_FORECAST=1
+    attach_own_words_and_forecasts(data_files, mode, fixtures_dir, lambda p: _get(base_url, p, timeout))
+    data_files["chapter_corrections"] = resolve_chapter_corrections(mode, fixtures_dir, lambda p: _get(base_url, p, timeout), log, public)
+    attach_chapter_editions(data_files, mode, fixtures_dir, lambda p: _get(base_url, p, timeout), log, public)  # #6193: no file while dark
     return write_snapshot(out_dir, public, excluded, mode, base_url, build_appendix(), data_files)
 
 

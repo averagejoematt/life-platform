@@ -45,6 +45,8 @@ on:
       - 'scripts/check_www_build.py'
       - 'scripts/www_verbatim.py'
       - 'deploy/www_owned_paths.py'
+      - 'deploy/smoke_test_site.sh'   # its page assertions are held to the built pages (#6320)
+      - 'scripts/www_smoke_pins.py'
       - 'tests/web_preview_gate.py'
 
 permissions:
@@ -105,15 +107,9 @@ jobs:
       - name: Render gate at 390 + 1280 with axe (mutation control first)
         run: python3 tests/web_preview_gate.py --dist www/dist --base /next/v9/ --out /tmp/web-gate
 
-      - name: Upload the build and the screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: v9-preview-${{ github.sha }}
-          path: |
-            www/dist
-            /tmp/web-gate
-          retention-days: 14
+      # #6223 (owner ruling 2026-11-23): the build and the gate screenshots are NOT uploaded as an artifact. On a public
+      # repo any signed-in account can download an artifact, and this job renders unmerged branches; nothing downloaded
+      # it. The gate's findings are in the step log above; to see the render, run tests/web_preview_gate.py locally.
 
   web-gate-verdict:
     name: v9 web gate verdict (www build, required)

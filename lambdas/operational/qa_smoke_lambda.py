@@ -5,8 +5,8 @@ Runs daily at 18:30 UTC — 11:30 AM PDT / 10:30 AM PST (the cron is fixed UTC;
 a single hand-typed "PT" label here was the #2818 drift class), after the
 morning compute + brief pipeline completes. Checks data freshness, score
 sanity, link integrity, and key output files. A clean run sends nothing; a
-deploy_health failure sends the red email at once; a run whose failures are all
-content_truth is one line in the daily LP digest instead (#5821).
+failing run is one line in the daily LP digest (content_truth since #5821,
+deploy_health too since #6243) and emails only when that digest publish fails.
 
 Trigger: EventBridge cron(30 18 ? * * *)
 Handler: qa_smoke_lambda.lambda_handler
@@ -64,6 +64,7 @@ from operational import (
     chronicle_status_row_qa,  # noqa: E402  (#3563 dead-man)
     closure_probe_qa,  # noqa: E402  (#4022 close-on-first-live-output)
     coach_checkin_queue_qa,  # noqa: E402  (#5127: the check-in queue served past rotation / on a paused source)
+    coach_read_freshness_qa,  # noqa: E402  (#5521: a present coach's read more than 7 days behind the board, unpaused)
     ensemble_digest_qa,  # noqa: E402  (#3829 dead-man)
     habit_cross_source_qa,  # noqa: E402  (#3666 cross-source contract)
     hae_additive_integrity_qa,  # noqa: E402  (#4628: a stored Apple Health day total below the delivered readings)
@@ -92,13 +93,16 @@ from operational.qa_check import (  # noqa: E402,F401
     CONTENT_TRUTH,
     DEPLOY_HEALTH,
     PARTITIONS,
+    PERSISTENT_WARN_DAYS,  # #5928
     QA_SMOKE_EMF_NAMESPACE,
     Check,
     cause_line,  # #3501: the machine-readable "which check ids is this run red on" line
     detail_log_lines,  # #2620: the overflow log lines for a check that had to truncate
     emf_summary_line,
     run_isolated,
+    split_owner_engagement,  # #5928
     split_warns,
+    store_warn_streaks,  # #5928
     summarize_findings,
 )
 
@@ -1186,6 +1190,7 @@ def check_steps():
         ("phase_eval_liveness", lambda: phase_eval_qa.check_phase_eval_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #5575 dead-man
         ("planning_loop_liveness", lambda: planning_loop_qa.check_planning_loop_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #5761
         ("public_brief_liveness", lambda: public_brief_qa.check_public_brief_liveness(table, Check, CONTENT_TRUTH, pt_now)),
+        ("public_forecast_liveness", lambda: public_brief_qa.check_public_forecast_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #6156
         # the Monday brief's one manual input: MacroFactor's export age, WARN from Saturday while an upload can still land
         (
             "macrofactor_export_age",
@@ -1253,6 +1258,11 @@ def check_steps():
                 table, USER_PREFIX, Check, CONTENT_TRUTH, pt_now, site_base_url=SITE_BASE_URL, budget=census_budget()
             ),
         ),
+        # #5520: every elapsed program week is served with a state, and the newest chapter is under 10 days old
+        (
+            "chapter_door",
+            lambda: story_season_qa.check_chapter_door(Check, CONTENT_TRUTH, pt_now, site_base_url=SITE_BASE_URL, budget=census_budget()),
+        ),
         # #3485: the served journal manifest never carries a tombstoned / previous-cycle post
         (
             "chronicle_manifest_provenance",
@@ -1260,6 +1270,7 @@ def check_steps():
         ),  # #1243: a same-title podcast episode must date-match its journal article
         ("published_permalink_reachable", check_published_permalink_reachable),  # #3284: no published post url may be a redirect source
         ("weight_truth", lambda: weight_truth_qa.checks(Check, SITE_BASE_URL, CONTENT_TRUTH, table=table)),  # #1894/#4025
+        ("coach_read_freshness", lambda: coach_read_freshness_qa.checks(Check, SITE_BASE_URL, CONTENT_TRUTH)),  # #5521
         ("receipt_replay", check_receipt_replay),  # #1373: progression-receipt drift alarm (deterministic replay)
         ("redirect_spotcheck", check_redirect_spotcheck),  # #1430: weekly legacy-redirect sample, rotates over redirects.map
         ("notion_template_schema", check_notion_template_schema),  # #1840: code TEMPLATE_SK vs live Notion schema drift gate
@@ -1362,6 +1373,11 @@ def lambda_handler(event, context):
         # timing set) stay fully visible here, in the email, and in their own
         # ChronicWarnCount metric, but can no longer hold the alarm red.
         warns_alarmed, warns_chronic = split_warns(all_checks)
+        # #5928: persistence. Owner-engagement warnings leave the platform side; the rest advance their streaks.
+        warns_platform, warns_engagement = split_owner_engagement(warns_alarmed)
+        persistent_ids = store_warn_streaks(
+            table, USER_PREFIX + "qa_predict_dark", run_time, {c.name for c in warns_platform}, persist=not dry_run
+        )
 
         # #1610: itemize every fail/warn to the LOG, not just the failure email.
         # The specific failing check used to appear ONLY in the emailed report, so a
@@ -1413,6 +1429,8 @@ def lambda_handler(event, context):
         # WarnCount (#1958) — nothing alarms on them.
         print(cause_line("fail", fails))
         print(cause_line("warn", warns_alarmed))
+        # #5928: what the alarm now fires on, by id — `-` when nothing has persisted.
+        print(f"[QA] PERSISTENT warn {PERSISTENT_WARN_DAYS}d {','.join(persistent_ids) if persistent_ids else '-'}")
 
         # #1445: emit the EMF summary on EVERY run — including all-green — so
         # the nightly QA layer has a heartbeat and its warnings/failures are
@@ -1428,6 +1446,8 @@ def lambda_handler(event, context):
                 failed_deploy_health=len(fails_deploy),
                 failed_content_truth=len(fails_content),
                 warned_chronic=len(warns_chronic),
+                warned_persistent=len(persistent_ids),
+                warned_owner_engagement=len(warns_engagement),
             )
         )
 
@@ -1466,29 +1486,39 @@ def lambda_handler(event, context):
             )
             return {"statusCode": 200, "body": _body(False)}
 
-        # #5821 (owner ruling 2026-11-15): the failure email folds into the daily LP digest.
-        # THE URGENCY BOUNDARY is #1921's partition split. A deploy_health failure is the class
-        # that gates ci-cd's smoke job and fires the rollback (smoke_oracle_decision reads
-        # failed_deploy_health): the site or API is broken now, so it still mails at once. A run
-        # whose failures are ALL content_truth — stale data, a dead-man, a wrong number — cannot
-        # be fixed by a revert and reverts nothing; it becomes one digest line. The
-        # qa-smoke-failures alarm still digests its own transition; this line names the checks.
+        # #5821 (owner ruling 2026-11-15) + #6243 (owner ruling 2026-11-23, "route routine QA and deploy-health
+        # information into the existing daily operational digest"): EVERY failing run is one digest line, named by
+        # its worst partition so the digest groups the two apart. Nothing about the failure is hidden or softened:
+        #   * the rollback is not this email — ci-cd's smoke job reads `failed_deploy_health` from the response body
+        #     below (deploy/lib/smoke_oracle_decision.py), unchanged;
+        #   * FailCount / DeployHealthFailCount still ride the EMF line above, so qa-smoke-failures still goes red and
+        #     the session pre-flight (scripts/boot_brief.py, describe_alarms ALARM) still shows it;
+        #   * every [QA] FAIL line is still in /aws/lambda/life-platform-qa-smoke.
+        # Immediate escalation for a production outage is the ADR-143 paging set (canary DDB/S3 legs, pipeline dead,
+        # tier 3) and the urgent topic's real-time dispatcher — neither reads this email. No qa-smoke check is a
+        # security, privacy or publication incident (every DEPLOY_HEALTH check is an MCP / receipt / schema /
+        # secret-reference / sweep-integrity probe).
         # If the digest publish fails, the email goes out as before (fail towards delivery).
-        if not fails_deploy:
-            ids = ", ".join(f"{c.category}/{c.name}" for c in fails_content)
-            digested = enqueue_digest_line(
-                sns,
-                "qa-smoke: content-truth failures",
-                f"{len(fails_content)} content-truth failure(s) {run_time.strftime('%b %-d')}: {ids}. "
-                "Per-check detail: the [QA] FAIL lines in /aws/lambda/life-platform-qa-smoke.",
-                state="FAIL",
-                dry_run=dry_run,
+        ids = ", ".join(f"{c.category}/{c.name}" for c in (fails_deploy + fails_content))
+        if fails_deploy:
+            digest_name = "qa-smoke: deploy-health failures"
+            digest_reason = (
+                f"{len(fails_deploy)} deploy-health + {len(fails_content)} content-truth failure(s) "
+                f"{run_time.strftime('%b %-d')}: {ids}. Per-check detail: the [QA] FAIL lines in /aws/lambda/life-platform-qa-smoke."
             )
-            if digested:
-                print(
-                    f"[QA] Done — {len(fails_content)} content_truth failure(s), {len(warns)} warnings, digest line queued (no email, #5821)"
-                )
-                return {"statusCode": 200, "body": _body(False, digested=True)}
+        else:
+            digest_name = "qa-smoke: content-truth failures"
+            digest_reason = (
+                f"{len(fails_content)} content-truth failure(s) {run_time.strftime('%b %-d')}: {ids}. "
+                "Per-check detail: the [QA] FAIL lines in /aws/lambda/life-platform-qa-smoke."
+            )
+        digested = enqueue_digest_line(sns, digest_name, digest_reason, state="FAIL", dry_run=dry_run)
+        if digested:
+            print(
+                f"[QA] Done — {len(fails)} failures ({len(fails_deploy)} deploy_health, {len(fails_content)} content_truth), "
+                f"{len(warns)} warnings, digest line queued (no email, #5821/#6243)"
+            )
+            return {"statusCode": 200, "body": _body(False, digested=True)}
 
         subject = (
             f"🔴 QA: {len(fails)} failure{'s' if len(fails) > 1 else ''} "

@@ -56,6 +56,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from ai.model_routing import model_for  # #4770: the one model registry
 from common import narrative_provenance as NP, public_brief_policy as POL
+from common.numeric import floats_to_decimal  # #5524: the one float->Decimal walker (NaN/Inf guarded)
 from experiment.phase_filter import singleton_visible, with_phase_filter
 
 from coach import public_brief_disputes as DISP
@@ -682,20 +683,10 @@ def _plain(v: Any) -> Any:
     return v
 
 
-def _ddb(v: Any) -> Any:
-    if isinstance(v, float):
-        return Decimal(str(v))
-    if isinstance(v, dict):
-        return {k: _ddb(x) for k, x in v.items()}
-    if isinstance(v, list):
-        return [_ddb(x) for x in v]
-    return v
-
-
 def _put_new(table: Any, item: dict) -> bool:
     """Append-only: a row is written once and never overwritten."""
     try:
-        table.put_item(Item=_ddb(item), ConditionExpression="attribute_not_exists(sk)")
+        table.put_item(Item=floats_to_decimal(item), ConditionExpression="attribute_not_exists(sk)")
         return True
     except Exception as e:  # noqa: BLE001 — ConditionalCheckFailed (already written) or a transport error
         logger.info("[public_brief] not written %s/%s: %s", item.get("pk"), item.get("sk"), e)
@@ -1079,7 +1070,7 @@ def stamp_run(table: Any, today: str, result: dict, merge: bool = False) -> bool
         if result.get(k):
             row[k] = str(result[k])[:300]
     try:
-        table.put_item(Item=_ddb(row))
+        table.put_item(Item=floats_to_decimal(row))
         return True
     except Exception as e:  # noqa: BLE001
         logger.warning("[public_brief] run stamp not written for %s: %s", cycle, e)
@@ -1100,11 +1091,17 @@ def handle_event(table: Any, event: dict) -> dict:
             return {"status": "refused", "reason": "today_override_requires_dry_run"}
         if not isinstance(today, str) or not _ISO_DAY.match(today):
             return {"status": "refused", "reason": "malformed_today"}
-    if dry_run:
+    if dry_run:  # the forecast rule's rehearsal is scripts/public_forecast_dry_run.py (live public data, no writes)
         return run(table, today=today, coach_ids=event.get("coach_ids"), persist=False)
     from common.pacific_time import pacific_today
+
+    from coach import public_forecast  # #6156: the forecast rule rides this Monday run; it never reads or writes a brief
 
     today = pacific_today()
     result = run(table, today=today, coach_ids=event.get("coach_ids"), persist=True)
     stamp_run(table, today, result, merge=bool(event.get("coach_ids")))
+    forecast = public_forecast.run(table, today=today, persist=True)  # never raises; off unless both switches say on
+    if forecast.get("reason") != "committed_switch_off":  # committed off: no read, no write, nothing for the dead-man
+        public_forecast.stamp(table, today, forecast)
+    result["forecast"] = {k: forecast.get(k) for k in ("status", "reason", "results") if forecast.get(k)}
     return result

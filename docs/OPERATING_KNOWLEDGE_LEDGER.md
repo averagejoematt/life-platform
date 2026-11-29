@@ -41,18 +41,18 @@ section heading is the anchor; where it cites a code file, the file's header doc
 | `user` | Who the owner is — out of scope for this ledger, stays in memory |
 | `index` | The memory index itself, or its annex |
 
-## Coverage — 2026-11-14 (paydown wrap: +16 rows — 5 feedback, 3 reference (all already-homed), 8 project, nearly all inherited from the 11-03 → 11-14 sessions whose wraps did not land rows; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-02 (depth-restoration session: +5 project/feedback/reference narrative, +1 feedback narrative inherited from 11-01; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-01 (Session CR: +3 reference already-homed, +1 reference narrative inherited from CP/CQ; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CQ: +2 reference already-homed, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CN: +1 feedback narrative, +1 reference homed-here, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-30 (Session CM: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-28 (Session CK: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-19 (Session BY: +2 project narratives — its own record and a parallel session's training-panel record; snapshot and counters recomputed from the rows)
+## Coverage — 2026-11-25 (editorial-overhaul wrap: +15 rows — 6 feedback/reference (3 homed-here in ADR-172, ADR-174 and OPERATING_DISCIPLINE §3a.7; 2 already-homed in ADR-170 and the land skill §4; 1 narrative), 9 project (2 homed-here in ADR-172/173, 3 narrative, 4 off-repo); snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-17 (sprint IV second wrap: +2 rows — 1 reference homed-here in the lane-agent brief, 1 feedback narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-16 (paydown wrap: +3 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-16 (sprint IV wrap: +3 rows — 2 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-15 (sprint III wrap: +4 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 2 project narrative (one is the training-lane session's, unledgered at this wrap); snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-14 (paydown wrap: +16 rows — 5 feedback, 3 reference (all already-homed), 8 project, nearly all inherited from the 11-03 → 11-14 sessions whose wraps did not land rows; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-02 (depth-restoration session: +5 project/feedback/reference narrative, +1 feedback narrative inherited from 11-01; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-01 (Session CR: +3 reference already-homed, +1 reference narrative inherited from CP/CQ; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CQ: +2 reference already-homed, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CN: +1 feedback narrative, +1 reference homed-here, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-30 (Session CM: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-28 (Session CK: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-19 (Session BY: +2 project narratives — its own record and a parallel session's training-panel record; snapshot and counters recomputed from the rows)
 
 ## Coverage — 2026-10-18 (Session BX: +1 feedback already-homed, +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-10-15 (Session BU: +1 reference +1 project, both narrative; snapshot and counters recomputed from the rows in the same edit as the row). Prior: 2026-10-10 (Session BK: +2 project, both narrative, +1 index; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BC: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BB: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-09-29 (Session AZ: +1 project, the session record; snapshot and counters updated in the same edit as the row). Prior: 2026-09-28 (Session AY: +3 feedback +2 reference +4 project — seven inherited from Session AX / the Sonnet burn-down whose wraps had not landed rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-27 (Session AW: +3 feedback +3 reference +4 project, all narrative). Prior: 2026-09-25 (Session AT: +4 reference +3 project +1 index — four of them inherited from Sessions AR/AS, whose wraps never landed the rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-22 (Session AQ: +2 reference +1 project this session — the second, the TTL-0 cache-policy constraint, from the attended afternoon; snapshot and counters updated from the rows in the same edit). Prior: 2026-09-21 (Session AP: +12 reference +1 feedback +4 project rows — 13 of them inherited from Sessions AM–AO whose wraps never landed the row; snapshot regenerated from the live directory). Prior: 2026-09-17 (Session AI: +3 reference +1 project this session, plus **12 inherited rows** for files Sessions AG/AH wrote whose ledger rows never landed — the backlog `--live` reports and the test reports are DIFFERENT SETS, which is why this cleared 10 then still failed on 6: `--live` compares the live directory against the ROWS, the test compares the SNAPSHOT against the rows, and a file missing from both is invisible to the first check. Snapshot regenerated from the live directory and counters recomputed by parsing the row table in the SAME edit as the rows; 450 rows / 450 snapshot files, `tests/test_operating_knowledge_ledger_2848.py` 18 passed). Prior: 2026-09-15 (Session AF: +2 reference +1 project this session; snapshot AND counters regenerated from the rows in the SAME edit as the rows, which is the whole lesson of the Session AE wrap — `--live` reported 0 unledgered and passed while the committed snapshot stayed stale and red-ed main. Counters here were recomputed by parsing the row table, never by arithmetic on the previous line). Prior: 2026-09-13 (Session AD: +1 project this session; snapshot regenerated from the live directory, clearing the 3-file drift the Session AB wrap left on main — the rows were added, the snapshot and counters were not, which red-walled CI/CD on `614990bd4` and every branch merged after it. Counters recomputed from the rows in the same edit). Prior: 2026-09-13 (Session AA: +3 reference this session, +3 inherited rows for files Session Z wrote on the unmerged #3713 branch whose ledger rows never reached main; counters recomputed from the rows themselves in the same edit). Prior: 2026-09-08 (Session Y: +1 reference +1 project this session; snapshot and counters recomputed from the list itself in the same edit). Prior: 2026-09-07 (Session X: +3 reference +1 feedback +1 project this session; snapshot regenerated from the live directory and counters recomputed from the rows, clearing an 11-file drift three earlier wraps had left). Prior: 2026-09-02 (Session S: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session Q: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session P: +2 reference +1 project; regenerated from the rows after CI caught the snapshot/coverage drift). Prior: 2026-08-31 (Session O: +1 reference; reconcile: +1 reference +1 project the N/fin-diligence wraps added as rows but not here; Session M: +3 reference)
 
 <!-- LEDGER-COVERAGE:START -->
-**Files in the memory index snapshot: 643** — feedback 58 · reference 327 · security 1 · project 251 · user 1 · index 5
+**Files in the memory index snapshot: 678** — feedback 67 · reference 335 · security 1 · project 268 · user 1 · index 6
 
-**Rule-class files (feedback + reference + security): 386** — homed-here 89 · already-homed 213 · superseded 7 · narrative 59 · off-repo 18
+**Rule-class files (feedback + reference + security): 403** — homed-here 97 · already-homed 219 · superseded 7 · narrative 61 · off-repo 19
 
-**Program/session files (project): 251** — already-homed 15 · superseded 1 · narrative 231 · off-repo 3 · index 1
+**Program/session files (project): 268** — homed-here 2 · already-homed 15 · superseded 1 · narrative 241 · off-repo 8 · index 1
 
-**Out of scope: user 1 · index 5**
+**Out of scope: user 1 · index 6**
 <!-- LEDGER-COVERAGE:END -->
 
 Of Appendix A's 35 `residual` entries: 26 were placed by this pass, 8 were already stated somewhere the
@@ -60,7 +60,7 @@ Of Appendix A's 35 `residual` entries: 26 were placed by this pass, 8 were alrea
 of #3245 — merged the day after the audit — ADR-146's own text, and that page's own §4.2), and 1
 is superseded (the severity-free write shipped in #2981).
 
-## Snapshot of the memory index — 2026-10-31 (Session CP: +5 files — two references, one feedback, the new INDEX_site_rulings.md and this session's own). Prior: 2026-10-15 (Session BU: +2 files — a reference and this session's own). Prior: 2026-10-10 (Session BK: +3 files — this session's own, the BJ paydown session's, and the new INDEX_working_tools.md). Prior: 2026-10-03 (Story Desk: +1 file, this session's own). Prior: 2026-09-29 (Session AZ: +1 file, this session's own). Prior: 2026-09-28 (Session AY: regenerated from the live directory, +9 files). Prior: 2026-09-27 (Session AW: regenerated from the live directory, +10 files). Prior: 2026-09-26 (Session AU: +1 file, this session's own). Prior: 2026-09-25 (Session AT: regenerated from the live directory, +8 files). Prior: 2026-09-22 (Session AQ: +2 files, this session's own). Prior: 2026-09-17 (Session AI: regenerated from the live directory — +12 files across Sessions AG/AH/AI that had rows in neither place). Prior: 2026-09-13 (Session AD: regenerated from the live directory — +3 files, two of them rows the Session AB wrap added here but never to this block). Prior: 2026-09-07 (Session X: regenerated from the live directory — +11 files across Sessions V/W/X that were added as rows but never here, plus this session's 4). Prior: 2026-09-01 (Session P: +4 files — 2 reference, 2 project incl. Session O's own, which was added as a row but never to this block). Prior: 2026-08-31 (Session O: +1 reference; earlier reconcile +2)
+## Snapshot of the memory index — 2026-11-25 (editorial-overhaul wrap: regenerated from the live directory, +15 files). Prior: 2026-10-31 (Session CP: +5 files — two references, one feedback, the new INDEX_site_rulings.md and this session's own). Prior: 2026-10-15 (Session BU: +2 files — a reference and this session's own). Prior: 2026-10-10 (Session BK: +3 files — this session's own, the BJ paydown session's, and the new INDEX_working_tools.md). Prior: 2026-10-03 (Story Desk: +1 file, this session's own). Prior: 2026-09-29 (Session AZ: +1 file, this session's own). Prior: 2026-09-28 (Session AY: regenerated from the live directory, +9 files). Prior: 2026-09-27 (Session AW: regenerated from the live directory, +10 files). Prior: 2026-09-26 (Session AU: +1 file, this session's own). Prior: 2026-09-25 (Session AT: regenerated from the live directory, +8 files). Prior: 2026-09-22 (Session AQ: +2 files, this session's own). Prior: 2026-09-17 (Session AI: regenerated from the live directory — +12 files across Sessions AG/AH/AI that had rows in neither place). Prior: 2026-09-13 (Session AD: regenerated from the live directory — +3 files, two of them rows the Session AB wrap added here but never to this block). Prior: 2026-09-07 (Session X: regenerated from the live directory — +11 files across Sessions V/W/X that were added as rows but never here, plus this session's 4). Prior: 2026-09-01 (Session P: +4 files — 2 reference, 2 project incl. Session O's own, which was added as a row but never to this block). Prior: 2026-08-31 (Session O: +1 reference; earlier reconcile +2)
 
 The file list this ledger is checked against. Regenerate it by listing the memory
 directory (`ls <memory-dir>/*.md`) and re-run the guard; a file added to memory and not to
@@ -69,6 +69,7 @@ this block is exactly what the `--live` check reports.
 <!-- LEDGER-SNAPSHOT:START -->
 ```
 INDEX_deployment.md
+INDEX_more_pointers.md
 INDEX_review_discipline.md
 INDEX_site_rulings.md
 INDEX_working_tools.md
@@ -78,12 +79,14 @@ feedback_autonomy_envelope_week_of_2026_10_26.md
 feedback_cap_review_rounds_with_a_finish_line.md
 feedback_capture_all_interpret_later_2026_10_04.md
 feedback_cardio_prescriptions_are_wrist_clock_rules.md
+feedback_check_the_record_before_applying_an_owner_correction.md
 feedback_clarify_conversationally.md
 feedback_concurrent_session_worktree.md
 feedback_default_keep_going.md
 feedback_deploy_s3.md
 feedback_deploy_two_prefixes.md
 feedback_depth_elements_to_preserve_2026_11_02.md
+feedback_dev_working_rules_2026_11_24.md
 feedback_garmin_rate_limit.md
 feedback_hae_water_dedup.md
 feedback_harvest_times_come_from_the_schedule_source_in_utc.md
@@ -92,6 +95,7 @@ feedback_hevy_carry_yards_are_steps_and_load_is_total.md
 feedback_hevy_single_routine_source_echoes_counted_once.md
 feedback_housekeeping_grant_2026_10_31.md
 feedback_ideation_include_offsite_channels.md
+feedback_inbox_only_owner_actions_2026_11_21.md
 feedback_instagram_story_post_rulings_2026_09_27.md
 feedback_journal_activity_private_2026_11_03.md
 feedback_loads_public_ruling_2026_09_26.md
@@ -99,11 +103,14 @@ feedback_minimal_palpitation_reminders.md
 feedback_never_ask_inline_overnight.md
 feedback_no_cycle_count_on_the_site_2026_09_26.md
 feedback_no_topless_photos_on_the_site_2026_10_03.md
+feedback_no_vice_or_restraint_data_public_2026_11_24.md
 feedback_old_layouts_kept_as_reference_2026_10_18.md
+feedback_one_integrated_public_experience_2026_11_26.md
 feedback_overnight_no_prompts_compound_shell.md
 feedback_pacific_time_in_messages.md
 feedback_partial_acceptance_is_not_a_close.md
 feedback_post_launch_stabilization_2026_11_01.md
+feedback_preserve_fable_delegate_mechanical_work.md
 feedback_prod_deploy_authorization.md
 feedback_read_the_clock_not_the_last_log_line.md
 feedback_reader_credibility_first.md
@@ -127,15 +134,19 @@ feedback_spend_the_fable_budget_before_reset_2026_09_26.md
 feedback_squash_merge_drops_unpushed_commits.md
 feedback_subagent_pr_bodies_no_record_identifiers.md
 feedback_synthetic_proofs_to_hit_targets.md
+feedback_times_in_seattle_time.md
+feedback_two_sessions_can_hold_opposite_owner_instructions.md
 feedback_usage_headroom_before_fanout.md
 feedback_verify_agent_findings.md
 feedback_verify_sources_from_registry.md
 feedback_watchers_exit_on_terminal_not_green.md
+feedback_wrap_beside_a_concurrent_session.md
 project_5656_release_2026_11_09.md
 project_adr046_generated_prefix.md
 project_afib_diagnosis_2026_10_10.md
 project_agrade_d2_drain_2026_08_24.md
 project_agrade_program_2026_08_23.md
+project_ajm_three_pillars.md
 project_alarm_board_2026_08_15.md
 project_apple_watch_ultra4_epic_2026_10_17.md
 project_arch781_layer_retirement.md
@@ -155,6 +166,7 @@ project_character_math_v2.md
 project_character_sheet_2026_07.md
 project_charter_paydown_cycle14_2026_08_17.md
 project_chat_journey_2026_07_18.md
+project_chronicle_second_editions_2026_11_23.md
 project_cloudfront_invalidation_path.md
 project_coach_feedback_loops_2026_07_22.md
 project_coach_opinion_engine.md
@@ -166,6 +178,7 @@ project_coaching_room_dark_build_2026_11_08.md
 project_coaching_room_dark_build_2026_11_09_rulings.md
 project_coaching_team_v2_2026_08_10.md
 project_coherence_program.md
+project_compact_brief_and_outbound_2026_11_23.md
 project_complexity_paydown_2026_07_08.md
 project_conformance_guard_2026_08_17.md
 project_craft_review_2026_07_21.md
@@ -181,11 +194,13 @@ project_deploy_unblock_2026_08_18.md
 project_depth_restoration_session_2026_11_02.md
 project_design_pipeline_2026_07_18.md
 project_doc_drift_guardrails_2026_07_13.md
+project_editorial_release_2026_11_25.md
 project_elite_review_2026_08_16.md
 project_elite_uplevel_2026_07.md
 project_epic_1890_live_honesty.md
 project_epic_closeout_2026_07_12.md
 project_epic_tails_drain_2026_08_21.md
+project_experience_editorial_review_2026_11_21.md
 project_fable_graded_the_week_2026_08_16.md
 project_fable_later_paydown.md
 project_fable_next_batch.md
@@ -238,17 +253,23 @@ project_parallel_session_hevy_rdl_2026_11_01.md
 project_parity_audit_2026_11_02.md
 project_paydown_2026_07_07.md
 project_paydown_2026_11_13_night.md
+project_paydown_2026_11_16.md
+project_paydown_2026_11_17.md
 project_personal_baselines_layer_outage.md
+project_personal_intelligence_proposal_2026_11_26.md
 project_phase_taxonomy.md
 project_phenoage_privacy.md
 project_plan_then_execute_2026_08_22.md
 project_platform_audit_2026.md
+project_platform_integrity_role_2026_11_22.md
 project_platform_plan_2026_10_03.md
 project_podcasts_google_tts.md
 project_pr_render_gate_408.md
 project_pre13_deferred.md
 project_presence_quiet_stretch.md
+project_privacy_6224_and_recompute_state_2026_11_27.md
 project_privacy_guard_sweep_2026_08_08.md
+project_product_assessments_2026_11_24.md
 project_product_sprint_2026_11_14.md
 project_qa_strategy_2026_07_18.md
 project_queue_paydown_2026_08_10.md
@@ -259,8 +280,10 @@ project_r22_consultancy_review.md
 project_reader_engagement_loop.md
 project_reading_mind_pillar.md
 project_reconcile_and_branches_2026_07_05.md
+project_reconcile_push_pat_rotation_2026_11_23.md
 project_repo_privacy_remediation.md
 project_repo_visibility.md
+project_research_engine_spike_2026_11_22.md
 project_reset_purges_site_config.md
 project_review_backlog_program.md
 project_review_remediation_2026_07_12.md
@@ -361,13 +384,17 @@ project_site_worth_opening_2026_09_25.md
 project_social_membrane_2026_07_21.md
 project_sonnet_batch_session17.md
 project_sonnet_burndown_2026_09_28.md
+project_sprint3_rulings_2026_11_15.md
+project_sprint4_site_2026_11_15.md
 project_stolen_laptop_resilience_2026_07_11.md
 project_story_desk_2026_10_01.md
 project_sweep_2026_07_11.md
 project_system_model_2026_08_17.md
 project_telegram_coach_chat_2026_08_09.md
+project_the_days_2026_11_27.md
 project_throughput_session_2026_08_08.md
 project_traffic_digest_measurement.md
+project_training_engine_live_2026_11_15.md
 project_training_panel_review_2026_10_18.md
 project_training_truth_412.md
 project_truth_audit.md
@@ -405,6 +432,7 @@ reference_a_dependency_missing_makes_a_gate_dark.md
 reference_a_derived_artifact_needs_its_lane.md
 reference_a_dry_run_that_only_gates_the_last_step.md
 reference_a_filed_issues_mechanism_is_a_hypothesis.md
+reference_a_float_sum_order_is_part_of_the_arithmetic.md
 reference_a_gate_that_cannot_be_satisfied_trains_readers_to_skip_it.md
 reference_a_generated_artifact_with_a_committed_twin.md
 reference_a_lane_agent_can_go_silent_on_its_commit_step.md
@@ -413,6 +441,7 @@ reference_a_lease_steward_that_pauses_is_not_a_steward.md
 reference_a_measurement_that_aborts_reports_zero.md
 reference_a_metric_named_for_a_total_that_reads_one_channel.md
 reference_a_mutation_must_actually_mutate.md
+reference_a_negated_closing_keyword_still_closes_the_issue.md
 reference_a_new_config_file_needs_an_ownership_ruling_before_merge.md
 reference_a_new_guard_script_moves_two_census_pins.md
 reference_a_page_level_overflow_measure_is_blind.md
@@ -425,6 +454,8 @@ reference_a_piped_exit_code_is_not_a_test_result.md
 reference_a_plans_lane_may_already_be_on_main.md
 reference_a_pr_green_is_not_a_main_green_when_a_gate_keys_on_the_ci_event.md
 reference_a_pre_declared_red_is_not_a_read_lane.md
+reference_a_privacy_fix_has_three_copies.md
+reference_a_privacy_removal_must_follow_images_artifacts_and_generated_json.md
 reference_a_private_artifact_under_a_public_prefix.md
 reference_a_proof_ledger_needs_its_own_freshness_guard.md
 reference_a_registry_shaped_name_in_a_test_mints_phantom_gates.md
@@ -514,6 +545,7 @@ reference_co_owned_record_reput_erases_merged_fields.md
 reference_codeql_overlay_caches_fill_the_actions_cache_cap.md
 reference_collect_only_lane_hides_infunction_imports.md
 reference_concurrent_prs_union_breach_size_gate.md
+reference_config_prefix_is_delete_denied.md
 reference_conflict_resolution_ate_a_return.md
 reference_conflicting_pr_mints_no_checks.md
 reference_content_policy_allowlist_follows_path.md
@@ -693,7 +725,9 @@ reference_the_closure_sweep_reads_your_own_verdict_prose.md
 reference_the_doc_literal_merge_treadmill.md
 reference_the_expired_lens_clocks_reset_only_through_review_full.md
 reference_the_first_denial_masks_the_second.md
+reference_the_publication_gate_empties_a_sentence_that_echoes_stored_words.md
 reference_the_required_ci_job_runs_at_its_own_wallclock_ceiling.md
+reference_the_root_smoke_pins_homepage_markup_pr_ci_never_runs_it.md
 reference_the_rubric_can_be_the_finding_generator.md
 reference_the_squash_message_is_a_fourth_text.md
 reference_the_tip_does_not_carry_a_superset_of_its_ancestors_deploys.md
@@ -702,6 +736,7 @@ reference_token_overlap_misses_structural_cloning.md
 reference_two_module_size_guards.md
 reference_unattended_lambda_invoke_stall.md
 reference_uncommitted_worktree_reaped_while_session_idle.md
+reference_verification_lessons_2026_11_23.md
 reference_verify_bundle_boot_is_the_real_gate.md
 reference_volatile_timestamp_in_asserted_blob.md
 reference_withings_transient_refresh.md
@@ -1382,3 +1417,38 @@ checked against the tree by `tests/test_operating_knowledge_ledger_2848.py`)
 | `reference_a_build_gate_rule_runs_on_the_live_scan_too.md` | reference | `scripts/check_www_build.py` (the scan docstring: it runs on every deploy via `--scan-only`, so a fixture-only rule refuses the live build) | already-homed |
 | `reference_qa_smoke_runs_at_1130_pt.md` | reference | `config/schedules.json` (the `life-platform-qa-smoke` entry is the schedule source; read it, never a remembered time) | already-homed |
 | `reference_uncommitted_worktree_reaped_while_session_idle.md` | reference | `.claude/skills/worktree/SKILL.md` (park work as a patch or a commit on your own branch; the reaper never removes a lane with uncommitted changes) | already-homed |
+| `feedback_preserve_fable_delegate_mechanical_work.md` | feedback | `.claude/skills/wrap/SKILL.md` ("Which model does which leg": lookups and briefed write-ups go to a cheaper model, the handover and memory stay on the session model) | homed-here |
+| `project_sprint3_rulings_2026_11_15.md` | project | — narrative: a program/session record; the repo's equivalent is the `session-archive` branch of `handovers/` and the PRs it names | narrative |
+| `project_training_engine_live_2026_11_15.md` | project | — narrative: a program/session record (the training-lane session's); the repo's equivalent is the `session-archive` branch of `handovers/` and epic 6014 | narrative |
+| `reference_a_float_sum_order_is_part_of_the_arithmetic.md` | reference | `docs/engines/CHARACTER.md` (the paragraph "The sum's order is part of the arithmetic") and `lambdas/health/progression_receipts.py::_replay_headline` | already-homed |
+| `project_sprint4_site_2026_11_15.md` | project | — narrative: a program/session record; the repo's equivalent is the `session-archive` branch of `handovers/` and the PRs it names | narrative |
+| `reference_a_privacy_fix_has_three_copies.md` | reference | `.claude/skills/land/SKILL.md` (§4: the root, the preview and the archive are three copies; one command, `scripts/check_public_copies.py`) and `www/README.md` (the preview is empty outside a rehearsal) | already-homed |
+| `reference_the_publication_gate_empties_a_sentence_that_echoes_stored_words.md` | reference | `lambdas/web/prediction_reason.py` (the `RULED_REASON` comment) and `tests/test_coaches_api.py` (the test that taints the rulings' stored sentences and holds the reason clear) | already-homed |
+| `feedback_two_sessions_can_hold_opposite_owner_instructions.md` | feedback | — narrative: a cross-session coordination incident (two live sessions held opposite owner instructions about one publication state); no repo artifact governs what another session was told — the fail-closed hold in `lambdas/emails/panelcast_hold.py` is what made it harmless | narrative |
+| `reference_a_negated_closing_keyword_still_closes_the_issue.md` | reference | `.claude/agents/worktree-implementer.md` (rule 3d: a `Refs` PR never puts a closing verb beside the issue number, not even negated) | homed-here |
+| `feedback_wrap_beside_a_concurrent_session.md` | feedback | `.claude/skills/wrap/SKILL.md` (step (a) item 4: message the live peer, carry its handover verbatim as its own section, merge the residual queues) | homed-here |
+| `reference_config_prefix_is_delete_denied.md` | reference | `deploy/bucket_policy.json` (Sid `ProtectDataFromDeployScripts`: `s3:DeleteObject` denied on `config/*` and the other data prefixes for the human admin principals) | already-homed |
+| `project_paydown_2026_11_16.md` | project | — narrative: a program/session record; the repo's equivalent is the `session-archive` branch of `handovers/` and the PRs it names | narrative |
+| `project_paydown_2026_11_17.md` | project | — narrative: a program/session record; the repo's equivalent is the `session-archive` branch of `handovers/` and the PRs it names | narrative |
+| `feedback_check_the_record_before_applying_an_owner_correction.md` | feedback | `docs/DECISIONS.md` ADR-172 (an owner-dictated correction about who said or did what is checked against the published record before it is applied) | homed-here |
+| `feedback_dev_working_rules_2026_11_24.md` | feedback | `docs/OPERATING_DISCIPLINE.md` §3a.7 (state the finish line before the work starts; small scopes, cheaper models for mechanical work, no blind review loops, record what the checks caught; rigour where the risk is real) | homed-here |
+| `feedback_inbox_only_owner_actions_2026_11_21.md` | feedback | `docs/DECISIONS.md` ADR-170 + `lambdas/operational/owner_actions.py` (the registry) + `tests/test_owner_action_inbox.py` | already-homed |
+| `feedback_no_vice_or_restraint_data_public_2026_11_24.md` | feedback | `docs/DECISIONS.md` ADR-174 (rule 1: absent a recorded owner approval, behavioural and restraint data is withheld at the API, including derivable totals; an existing public surface is not approval) | homed-here |
+| `reference_a_privacy_removal_must_follow_images_artifacts_and_generated_json.md` | reference | `.claude/skills/land/SKILL.md` §4 (the copies the guard does not enumerate yet — link-preview images, CI artifacts, generated JSON, outbound channels — and the stub-first ordering) + `docs/DECISIONS.md` ADR-174 rule 4 (#6223) | already-homed |
+| `reference_verification_lessons_2026_11_23.md` | reference | — narrative: five verification traps from the 11-22 → 25 sessions with their one-off measurements; each is a session lesson, and no single repo page states them | narrative |
+| `project_ajm_three_pillars.md` | project | — narrative: the owner's 2026-11-24 statement of the product's three pillars; no repo page records it yet (not `docs/PLATFORM_NORTH_STAR.md`, not `docs/CHARTER.md`) | narrative |
+| `project_chronicle_second_editions_2026_11_23.md` | project | `docs/DECISIONS.md` ADR-172 (approval bound to a fingerprint; editions, not rewrites) + `scripts/chronicle_edition_verify.py`; the page-id map and hash locations stay in memory | homed-here |
+| `project_compact_brief_and_outbound_2026_11_23.md` | project | `docs/DECISIONS.md` ADR-173 (compact brief default, standing consolidation, explicit switch); the live switch values and observation notes stay in memory | homed-here |
+| `project_editorial_release_2026_11_25.md` | project | — narrative: the 2026-11-24 editorial release record (what went live, evidence location, open items); its first-person rule is ADR-174 rule 5 | narrative |
+| `project_experience_editorial_review_2026_11_21.md` | project | — narrative: a program/session record; the repo's equivalent is the `session-archive` branch of `handovers/` and the PRs it names | narrative |
+| `project_platform_integrity_role_2026_11_22.md` | project | — off-repo: the independent-verifier package and its manual scorecard live in a private folder outside the repo | off-repo |
+| `project_product_assessments_2026_11_24.md` | project | — off-repo: the assessments and portfolio are a private package kept outside the repo by design | off-repo |
+| `project_reconcile_push_pat_rotation_2026_11_23.md` | project | — off-repo: records a credential rotation; off-repo by design | off-repo |
+| `project_research_engine_spike_2026_11_22.md` | project | — off-repo: the discovery spike's deliverables and private data extracts live in a private package outside the repo | off-repo |
+| `INDEX_more_pointers.md` | index | — the memory index itself (older pointers moved out of the index for size, 2026-11-09) | index |
+| `feedback_one_integrated_public_experience_2026_11_26.md` | feedback | — off-repo: the owner's product direction for restored capabilities (one public experience, an integration gate, a prototype before code); the rulings are kept verbatim in a private folder | off-repo |
+| `feedback_times_in_seattle_time.md` | feedback | `docs/OPERATING_DISCIPLINE.md` §3a.8 (times told to the owner are Seattle time; UTC in brackets only where a log needs it) | homed-here |
+| `project_personal_intelligence_proposal_2026_11_26.md` | project | — off-repo: the personal-intelligence package, its directives and implementation plan live in a private folder outside the repo by design | off-repo |
+| `project_privacy_6224_and_recompute_state_2026_11_27.md` | project | — narrative: the state of the #6224 incident and the held character recompute; the repo's record is `handovers/HANDOVER_LATEST.md` and the issues it names | narrative |
+| `project_the_days_2026_11_27.md` | project | — narrative: the release record and owner rulings for The Days; the figure's rules are stated in `www/README.md` and the code it names | narrative |
+| `reference_the_root_smoke_pins_homepage_markup_pr_ci_never_runs_it.md` | reference | `.claude/skills/land/SKILL.md` §4 (a page assertion the root smoke makes is held before the merge; change the smoke row in the same PR; dispatch the v9 deploy after a deploy-only fix) | homed-here |

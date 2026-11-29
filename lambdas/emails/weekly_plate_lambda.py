@@ -1,6 +1,6 @@
 """
 The Weekly Plate Lambda — v1.0.0
-Fires Friday 6:00 PM PT (Saturday 02:00 UTC via EventBridge).
+Fires Friday 7:00 PM PT (cron(0 19 ? * FRI *) wall-clock, config/schedules.json).
 
 A magazine-style Friday evening email about food — personalized from actual
 MacroFactor data. Designed to be a fun couch read that ends with an actionable
@@ -29,6 +29,8 @@ from datetime import datetime, timedelta, timezone
 import boto3
 from common import (
     digest_utils,  # shared query_range implementations (#970)
+    nutrition_consistency as _nc,  # #6195: the target-neutral consistency switchboard
+    outbound_trial,  # #6176: the outbound trial's switchboard
     send_ledger,  # #3113 / DIL-025: the durable replay guard
 )
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
@@ -39,7 +41,7 @@ from health import (
     eating_window,  # #5099: THE eating window (charter nutrition.eating_window, via public_view)
     weekly_menu_feed,  # #5103 box 4: the code-built menu ahead, printed by code and written around
 )
-from health.calorie_target import target_kcal  # #5095: the ONE calorie target
+from health.calorie_target import layers_phrase, target_kcal  # #5095: the ONE calorie target
 
 _logger_std = logging.getLogger()
 _logger_std.setLevel(logging.INFO)
@@ -525,6 +527,7 @@ def build_user_message(data):
         "weight_trend": weight,
         "profile_targets": {
             "calorie_target": target_kcal(),
+            **({"calorie_target_layers": layers_phrase()} if _nc.on(_nc.OWNER_TARGET_LAYERS) else {}),  # #6195 F10
             "protein_target_g": PLAN_DAILY_PROTEIN_MIN_G,
             "goal_weight_lbs": data["profile"].get("goal_weight_lbs", 185),
             "eating_window": eating_window.published_text(),  # #5099: the charter's window (published whitelist)
@@ -540,7 +543,10 @@ def build_system_prompt(profile, withings_data):
     weight_ctx = build_weight_context(withings_data, profile)
     cal = target_kcal() or "—"  # #5095; "—" = none resolved
     pro = PLAN_DAILY_PROTEIN_MIN_G
-    return SYSTEM_PROMPT.format(
+    template = SYSTEM_PROMPT
+    if _nc.on(_nc.OWNER_TARGET_LAYERS):  # #6195 F10: the layers named, never one layer as "cal/day"
+        template, cal = template.replace("Targets: {calorie_target} cal/day,", "Targets: {calorie_target},"), layers_phrase()
+    return template.format(
         weight_context=weight_ctx,
         calorie_target=cal,
         protein_target_g=pro,
@@ -656,6 +662,12 @@ def record_email_send(table, lambda_name, period_key):
 
 def lambda_handler(event, context):
     dry_run = is_dry_run(event)
+
+    # #6176 item 2 (outbound trial): the Plate folds into Saturday's Nutrition Review. Checked first: no data read,
+    # no model call, no plate memory written — and one log line, so a quiet Friday is never mistaken for a failure.
+    if outbound_trial.is_on(outbound_trial.PLATE_INTO_NUTRITION_REVIEW):
+        rec = outbound_trial.suppressed(outbound_trial.PLATE_INTO_NUTRITION_REVIEW, "weekly-plate", log=logger.info)
+        return {"statusCode": 200, "body": json.dumps({"suppressed": True, **rec})}
 
     # DIL-025 / #3113 replay guard — before the gather and before the Bedrock
     # call, not merely before the send. A redrive carries the original payload.
@@ -789,7 +801,7 @@ def lambda_handler(event, context):
     # to sit between the send and its only completion record.
     if not dry_run:
         record_email_send(table, LEDGER_NAME, period_key)
-    logger.info(f"Sent: {subject}")
+    logger.info(f"{'DRY-RUN (not sent)' if dry_run else 'Sent'}: {subject}")
 
     # IC-15: Persist plate insight (only when the edition is genuine AI writing, #2221)
     # #5297: never on a dry run — the insight is replayed into later meal-planning prompts.

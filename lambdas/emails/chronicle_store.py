@@ -15,7 +15,11 @@ from common.pacific_time import pacific_today  # #2817: THE Pacific frame — DA
 # is deliberately absent — that status is the documented signal to re-run the generator
 # (see chronicle_approve_lambda: "Re-run the wednesday-chronicle Lambda"), so a put over
 # it must succeed.
-PROTECTED_STATUSES = ("draft", "published")
+# #6194: `retired` = a draft the OWNER decided will not be published (owner ruling 2026-11-22: "Preserve all original
+# records and evidence"). A regenerating run must not clobber it either — and, unlike the other two, not even under
+# {"force": true} (store_installment). Equal to content.autopublish_audit.RETIRED_STATUS (pinned by a test).
+RETIRED_STATUS = "retired"
+PROTECTED_STATUSES = ("draft", "published", RETIRED_STATUS)
 
 
 def _is_conditional_check_failure(exc):
@@ -139,16 +143,23 @@ def store_installment(
         if not allow_overwrite:
             # Allowed when: no row yet, the row carries no status at all, or the row is
             # in a status outside PROTECTED_STATUSES (changes_requested, a legacy row).
-            put_kwargs["ConditionExpression"] = "attribute_not_exists(sk) OR attribute_not_exists(#s) OR NOT #s IN (:s0, :s1)"
+            names = ", ".join(f":s{i}" for i in range(len(PROTECTED_STATUSES)))
+            put_kwargs["ConditionExpression"] = f"attribute_not_exists(sk) OR attribute_not_exists(#s) OR NOT #s IN ({names})"
             put_kwargs["ExpressionAttributeNames"] = {"#s": "status"}
             put_kwargs["ExpressionAttributeValues"] = {f":s{i}": v for i, v in enumerate(PROTECTED_STATUSES)}
+        else:
+            # #6194: even a deliberate {"force": true} regeneration never writes over a week the owner RETIRED — its
+            # original text is the record he ruled kept. Un-retiring is a separate, owner-approved status write.
+            put_kwargs["ConditionExpression"] = "attribute_not_exists(sk) OR attribute_not_exists(#s) OR #s <> :retired"
+            put_kwargs["ExpressionAttributeNames"] = {"#s": "status"}
+            put_kwargs["ExpressionAttributeValues"] = {":retired": RETIRED_STATUS}
         try:
             table.put_item(**put_kwargs)
         except Exception as put_e:
             if _is_conditional_check_failure(put_e):
                 logger.warning(
                     f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
-                    f"protected status {PROTECTED_STATUSES}. Nothing was written; the existing draft/published "
+                    f"protected status {PROTECTED_STATUSES}. Nothing was written; the existing draft/published/retired "
                     "installment and its approval token are intact."
                 )
                 return False
@@ -211,6 +222,21 @@ def _set_chronicle_pending(week_num, reason, display, *, _g):
         logger.warning(f"[chronicle] _set_chronicle_pending failed (non-fatal): {e}")
 
 
+# #5520: the pending-marker reason a preview-routed draft writes.
+AWAITING_APPROVAL = "awaiting_approval"
+
+
+def mark_awaiting_approval(week_num, *, _g):
+    """#5520: a preview-routed draft is a held week too. The preview route used to write no marker, so
+    /api/edition served ``held: null`` and every door said "the next draft is due" over a draft that already
+    existed (Week 8 sat 18 days that way). The approve path's publish rewrites posts.json without a ``pending``
+    key, so the marker clears itself when the week ships. Non-content: the week number and a fixed sentence —
+    never the draft's title, prose or a craft finding. Fail-open, like every marker write."""
+    display = f"Week {week_num} is drafted and waiting for Matthew's approval before it publishes."
+    _set_chronicle_pending(week_num, AWAITING_APPROVAL, display, _g=_g)
+    _g["logger"].info(f"FEAT-12: Draft Week {week_num} stored — awaiting approval")
+
+
 def held_week(week_num, reason, display, body, status_code=500, dry_run=False, *, _g):
     """#803/#2221: end a week WITHOUT publishing, but never silently.
 
@@ -236,7 +262,7 @@ def held_week(week_num, reason, display, body, status_code=500, dry_run=False, *
     return {"statusCode": status_code, "body": body}
 
 
-def publish_holds(week_num, title, stats_line, raw_installment, desk, dry_run, preview_mode, *, _g):
+def publish_holds(week_num, title, stats_line, raw_installment, desk, dry_run, preview_mode, *, _g, date_str=None):
     """The publish-path holds at the one point every writer passes: ``(held, preview, craft)``.
 
     Story door (#4538, fail-closed): the ONE shared reader-surface check -- no cycle/reset/attempt count in the title,
@@ -246,12 +272,20 @@ def publish_holds(week_num, title, stats_line, raw_installment, desk, dry_run, p
     story_craft finding after its corrective rewrites is never auto-published and never writes a reader-facing marker.
     ``preview`` is forced true, so the week is stored as a draft and the preview email lists ``craft``; the draft row
     carries ``publish_hold = craft_hold`` (approval metadata), which the 48 h sweep refuses, so only the owner's approve
-    click publishes it. A week with no residual craft finding returns ``(None, preview_mode, [])`` -- as on main."""
+    click publishes it. A week with no residual craft finding returns ``(None, preview_mode, [])`` -- as on main.
+    Legacy door (#6155): a draft the desk did not write (``desk`` is None and ``date_str`` names its week) runs the desk's
+    quote and ledger checks (``story_pipeline.legacy_audit``); ``craft`` is then that never-empty hold list, ``preview``
+    is forced true, and the handler stores the list on the row as the blocking audit the approve path reads."""
     from content import story_checks
 
     logger = _g["logger"]
     door = story_checks.reader_surface(f"{title}\n{stats_line}\n{raw_installment}")
     craft = list((desk or {}).get("craft_findings") or [])
+    if desk is None and date_str and not door:
+        from content import story_pipeline
+
+        craft = story_pipeline.legacy_audit(_g["table"], date_str, f'"{title}"\n\n{raw_installment}')
+        logger.warning(f"[legacy-door] week {week_num} held for the owner (#6155) — {craft}")
     if door:
         logger.error(f"[story-door] BLOCKED chronicle week {week_num} — {door}")
         display = (
@@ -264,6 +298,53 @@ def publish_holds(week_num, title, stats_line, raw_installment, desk, dry_run, p
     if craft:
         logger.warning(f"[craft] week {week_num} routed to the preview (owner approval; never auto-published) — {craft}")
     return None, bool(preview_mode or craft), craft
+
+
+def _is_legacy_hold(craft) -> bool:
+    """True when ``craft`` is the legacy door's hold list (#6155), whose first item is story_pipeline.LEGACY_NOTE."""
+    from content import story_pipeline
+
+    items = list(craft or [])
+    return bool(items) and items[0] == story_pipeline.LEGACY_NOTE
+
+
+def _is_legacy_checked(craft) -> bool:
+    """True when ``craft`` is the legacy door's record with the desk's full post gate run on it (#6178, switch on)."""
+    from content import autopublish_audit
+
+    items = list(craft or [])
+    return bool(items) and items[0] == autopublish_audit.LEGACY_CHECKED_NOTE
+
+
+def attach_legacy_audit(date_str, findings, *, _g):
+    """#6155: the legacy door's findings ride on the draft row as the audit the approve path reads
+    (``desk_findings_json`` post half), with ``publish_hold = legacy_hold``. No desk budget, episode or ledger is
+    written: the desk did not write the week.
+
+    #6178: with the eligibility switch on, the record opens with ``LEGACY_CHECKED_NOTE`` (information, not blocking) and
+    carries the desk's full post-gate findings; its ``craft:``/``repeat:`` notes also ride as ``desk_craft_json``, the
+    residual the owner's click answers — exactly as on a desk row. Any other record opens with the blocking
+    ``LEGACY_NOTE``: the hold is never an empty (passing) record."""
+    from content import autopublish_audit, story_pipeline
+
+    findings = list(findings or [])
+    if story_pipeline.LEGACY_NOTE not in findings and not _is_legacy_checked(findings):
+        findings.insert(0, story_pipeline.LEGACY_NOTE)
+    craft = [f for f in findings if autopublish_audit.is_style_finding(f)] if _is_legacy_checked(findings) else []
+    try:
+        _g["table"].update_item(
+            Key={"pk": f"USER#{_g['USER_ID']}#SOURCE#chronicle", "sk": f"DATE#{date_str}"},
+            UpdateExpression="SET desk_findings_json = :f, desk_craft_json = :c, publish_hold = :h, #p = if_not_exists(#p, :ph)",
+            ExpressionAttributeNames={"#p": "phase"},
+            ExpressionAttributeValues={
+                ":f": json.dumps({"post": list(findings), "episode": []}, default=str),
+                ":c": json.dumps(craft, default=str),
+                ":h": story_pipeline.LEGACY_HOLD,
+                ":ph": "experiment",
+            },
+        )
+    except Exception as e:  # noqa: BLE001 — the row without a record is still blocked ("no audit on record")
+        _g["logger"].error(f"[#6155] could not attach the legacy audit to {date_str}: {e}")
 
 
 def dry_run_response(week_num, date_str, title, stats_line, raw_markdown, conf_level, has_board, share_kit, recap, preview_mode, *, _g):
@@ -349,9 +430,21 @@ def _send_preview_email(
         import html as _html
 
         items = "".join(f"<li>{_html.escape(str(f)[:300])}</li>" for f in list(craft)[:20])
+        lead = (
+            "LEGACY HOLD (#6155): the legacy writer drafted this week; the desk's quote and ledger checks ran on it and the "
+            "audit holds it. The approve link will refuse it until the items below are resolved."
+            if _is_legacy_hold(craft)
+            else (
+                "LEGACY WRITER (#6178): the legacy writer drafted this week and the desk's source, privacy, quote, fact and "
+                "craft checks ran on it. It publishes only on your approve click, and the link refuses it while any item below "
+                "other than a craft note remains."
+                if _is_legacy_checked(craft)
+                else "CRAFT HOLD (#4545): the craft gate still found these after the rewrites, so this week will NOT publish "
+                "itself after 48 h. Approve to publish it as is."
+            )
+        )
         craft_html = (
-            '<p style="margin:0 0 6px;font-size:13px;color:#fcd34d;">CRAFT HOLD (#4545): the craft gate still found these after '
-            "the rewrites, so this week will NOT publish itself after 48 h. Approve to publish it as is.</p>"
+            f'<p style="margin:0 0 6px;font-size:13px;color:#fcd34d;">{lead}</p>'
             f'<ul style="margin:0 0 16px;font-size:13px;color:#fcd34d;">{items}</ul>'
         )
     preview_banner = f"""
@@ -381,7 +474,15 @@ def _send_preview_email(
         else:
             preview_email = preview_email + kit_block
 
-    tag = "[PREVIEW · LEGACY WRITER — desk failed]" if desk_fallback else ("[PREVIEW · CRAFT HOLD]" if craft else "[PREVIEW]")
+    tag = (
+        "[PREVIEW · LEGACY WRITER — desk failed]"
+        if desk_fallback
+        else (
+            "[PREVIEW · LEGACY HOLD]"
+            if _is_legacy_hold(craft)
+            else ("[PREVIEW · LEGACY WRITER]" if _is_legacy_checked(craft) else ("[PREVIEW · CRAFT HOLD]" if craft else "[PREVIEW]"))
+        )
+    )
     subject = f'{tag} The Measured Life — Week {week_num}: "{title}"'
     try:
         ses.send_email(

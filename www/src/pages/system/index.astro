@@ -9,7 +9,10 @@ import { loadAll, latestEdition, loadCalibration } from "../../lib/snapshot.js";
 import { coachLead } from "../../lib/calibration.js";
 import { roomPublic } from "../../lib/room.js";
 import VersusGuess from "../../components/VersusGuess.astro";
+import OwnWords from "../../components/OwnWords.astro";
+import FourParts from "../../components/FourParts.astro"; // the four parts of the experiment; this door holds the AI
 import { href, pathOf } from "../../lib/url.js";
+import { PERSONA_DISCLOSURE } from "../../lib/chapter_corrections.js"; // #6177
 
 const all = await loadAll();
 const edition = await latestEdition();
@@ -62,13 +65,17 @@ const steps = [
 ---
 
 <Base title="The system" top="system" description="Eight AI coaches read my life. Code marks their homework.">
+  <section class="wrap" style="padding-top:28px">
+    <FourParts here="ai" />
+  </section>
   <section class="section">
     <div class="wrap grid cols2" style="gap:56px;align-items:start">
       <div style="display:flex;flex-direction:column;gap:22px">
         <p class="label">Depth 1 of 3 · plain English</p>
         <h1>AI coaches read my life. Code marks their homework.</h1>
         <p class="dek" style="font-size:20px">
-          Every night my data lands in one place. Each coach reads one slice of it and writes down what it believes will happen next, with a date and a
+          Whether the AI adds anything is one of this experiment's open questions, and this is how it gets checked. Every night my data lands in
+          one place. Each coach reads one slice of it and writes down what it believes will happen next, with a date and a
           number. When the date arrives, a separate program checks. I don't grade them and I can't edit the result. Then I publish all of it, including the
           wrong ones. The coaches are software I built with Claude, not people.
         </p>
@@ -132,6 +139,7 @@ const steps = [
             From my essay <a href={href(pathOf("essay", essay.id))}><b>{essay.title}</b></a>
             {essay.date && dayInWords(essay.date) ? `, published ${dayInWords(essay.date)}` : ""}. The weekly chapters are written by the platform's narrator and published after I approve them; the essay is in my voice.
           </p>
+          <p class="persona-disclosure" style="margin-top:8px" data-persona-disclosure>{PERSONA_DISCLOSURE}</p>
         </div>
       </section>
     )
@@ -148,6 +156,8 @@ const steps = [
     <div class="wrap" style="display:flex;flex-direction:column;gap:16px;max-width:900px">
       <p class="label">Depth 2 of 3 · the headline, from one producer</p>
       {cal && <VersusGuess record={null} />}
+      {/* his own verdict on the AI (owner ruling 2026-11-15): beside the checked comparison, never in place of it */}
+      {cal && <OwnWords id="ai_verdict" class="system-words" note="My judgement on one day, beside the count above. The count is the measurement; this is what it was like to use." />}
       {
         record ? (
           <>
@@ -163,6 +173,8 @@ const steps = [
         )
       }
       <a class="btn ghost sm" href={href("/system/ledger/")} style="align-self:flex-start">Open the ledger</a>
+      {/* 2026-11-27 (proposal): the calls' one interactive figure lives in the data room; System links to it, never redraws it */}
+      <a href={href("/data/") + "#the-days"} style="align-self:flex-start;font-size:13px;font-weight:700;color:inherit">See each call on the day it settled, beside what the days held →</a>
     </div>
   </section>
 
@@ -229,6 +241,10 @@ const steps = [
 </Base>
 
 <style>
+  :global(figure.system-words) {
+    margin: 6px 0 10px;
+    max-width: 760px;
+  }
   .own-words {
     margin: 12px 0 0;
     padding: 0 0 0 20px;

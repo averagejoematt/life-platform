@@ -86,7 +86,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "challenges::lambdas/intelligence/challenge_generator_lambda.py::read": SEED_DATE,
     "challenges::lambdas/intelligence/challenge_generator_lambda.py::write": SEED_DATE,
     "challenges::lambdas/web/site_api_social_challenges.py::read": SEED_DATE,
-    "challenges::lambdas/web/site_api_social_challenges.py::write": SEED_DATE,
     "chronicle::lambdas/content/site_writer.py::read": SEED_DATE,
     "chronicle::lambdas/emails/chronicle_approve_lambda.py::read": SEED_DATE,
     "chronicle::lambdas/emails/chronicle_approve_lambda.py::write": SEED_DATE,
@@ -205,7 +204,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "habit_scores::lambdas/emails/monday_compass_lambda.py::read": SEED_DATE,
     "habit_scores::lambdas/web/site_api_ai_context.py::read": SEED_DATE,
     "habit_scores::lambdas/web/site_api_habits.py::read": SEED_DATE,
-    "habit_scores::lambdas/web/site_api_mind.py::read": SEED_DATE,
     "health_check::lambdas/operational/pipeline_health_check_lambda.py::write": SEED_DATE,
     "health_check::lambdas/web/site_api_status.py::read": SEED_DATE,
     "hevy::lambdas/compute/daily_metrics_compute_lambda.py::read": SEED_DATE,
@@ -367,6 +365,46 @@ REASON_5387_HEVY = (
 )
 
 PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
+    # #6294 (2026-11-27): the owner's read-only development profile (mcp/tools_development_profile.py). Every value it reads
+    # passes through `_num`/`.get` in health.development_profile, and every rule there needs a MINIMUM of observations, so a
+    # writer-side rename or drop empties an indicator — it reads not_enough_to_say, by name in `not_observed` — and can never
+    # produce a wrong figure or a `harder` (absence never reads harder; tests/test_development_profile_6294.py pins it).
+    "evening_checkin::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294: reads `date`, `mood` and `stress` only, each through .get and a numeric coercion that drops a non-number; a "
+        "writer drift leaves fewer than 8 rated days and the indicator reads not_enough_to_say — never a wrong mean, never harder",
+    ),
+    "evening_checkin::lambdas/coach/evening_checkin.py::write": (
+        "2026-11-27",
+        "#6294: the one new reader of this row (mcp/tools_development_profile.py) reads `date`/`mood`/`stress` defensively; "
+        "see the read row — a shape change degrades it to not_enough_to_say, nothing is stored or published",
+    ),
+    "habit_scores::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294 (owner ruling on #6317): reads `date`, `core_done` and `core_known` only — the core set's own day counts "
+        "(`health.core_habits.habit_scores_fields`, documented in SCHEMA.md); each passes a numeric coercion and a day with no "
+        "known core habit is skipped, so a writer drift leaves fewer than 14 days and the indicator reads not_enough_to_say — "
+        "never a wrong fraction, never harder; no habit name is read",
+    ),
+    "hevy::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294: does NOT parse the hevy wire shape. Reads through `tools_strength._read_hevy_all_phases` (the ONE sanctioned "
+        "cross-phase Hevy read), `normalize_hevy_items` and `strength_helpers.extract_hevy_sessions` (the get_exercise_history "
+        "path), then uses `date`, `identity`, `exercise_name` and `best_1rm`. A drift that empties those leaves fewer than 3 "
+        "lifts in both windows and the indicator reads not_enough_to_say — owner-only, nothing stored or published",
+    ),
+    "experiments::mcp/experiment_close.py::read": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
+    "experiments::mcp/experiment_close.py::write": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
+    "experiments::mcp/tools_lifestyle.py::read": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
     "training_constraints::lambdas/training/note_requests.py::read": (
         "2026-11-08",
         "training_constraints is sk-family partitioned: training.note_requests reads ONLY sk begins_with REQUEST# (read_rows), and the only writers of that family are note_requests.raise_requests (write-once) and note_requests.resolve (the chat's answer, reached from mcp/tools_training_notes.py's answer_request/decline_request actions). variant_rotation writes ROTATION#, tools_training_notes writes DISMISSAL#/DELOAD#/MODE#disruption# families — none starts with REQUEST#, so no other writer's shape can reach this reader; the round trip is one module's own shape, pinned by tests/test_note_requests_5573.py (#5573).",

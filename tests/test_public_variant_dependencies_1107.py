@@ -17,6 +17,8 @@ import os
 import re
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lambdas"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -29,6 +31,15 @@ from health import character_privacy, character_public, public_corrections  # no
 histories = T.histories
 CONFIG = T.CONFIG
 DAY = "2026-11-04"
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 def _hs(**over):
@@ -78,18 +89,19 @@ def test_a_day_whose_habit_scores_are_not_ready_reads_them_as_missing_never_zero
             "habit_scores_status": status,
         }
         assert character_public.attach_public_variant(rec, data, prev, hist, CONFIG) is None
-        out[status] = rec[B.PUBLIC]["pillar_mind"]
-    assert out["ready"]["components"]["t0_habit_compliance"]["score"] > 0
-    assert out["missing"]["components"]["t0_habit_compliance"]["score"] is None  # missing data, not a 0
-    assert "t0_habit_compliance" not in out["missing"]["absent_behaviors"]
+        out[status] = {k: v for k, v in rec[B.PUBLIC].items() if k != "computed_at"}
+    # #6224 (owner rulings 2026-11-26): Mind is not scored in public, and it was the only public consumer of the habit
+    # scores — so a day whose habit scores are not ready publishes exactly what a ready day does: no Mind number either way.
+    assert out["ready"]["pillar_mind"] == out["missing"]["pillar_mind"] == character_privacy.not_scored_pillar("mind")
+    assert T._canon(out["ready"]) == T._canon(out["missing"])
 
 
 # ── recalculated history is labelled, and fires nothing ─────────────────────────────────
 
 
-def _rec(day, level, origin, m1_level=None, events=None):
+def _rec(day, level, origin, m1_level=None, events=None, version=None):
     block = {
-        "public_method_version": character_privacy.PUBLIC_METHOD_VERSION,
+        "public_method_version": version or character_privacy.PUBLIC_METHOD_VERSION,
         "origin": origin,
         "computed_at": "2026-11-08T03:00:00+00:00",
         "character_level": level,
@@ -111,28 +123,42 @@ def test_recalculated_values_say_so_in_data_api_and_pages():
     assert character_privacy.PUBLIC_CORRECTION_NOTICE in S.engine_of(payload, "2026-10-01")["method"]
 
 
-def test_a_recalculated_record_carries_no_level_event_on_any_public_reader():
+# #6224 (owner decision 2026-11-26): the 2026-11-06 event rule below now governs an OLDER-method variant only; a
+# corrected-chain (current-method) variant serves its own chain's events on their dates
+# (tests/test_public_events_recompute_6224.py).
+# #6224 (2026-11-27): above that, an older-method block is now ALWAYS "being recalculated" (``older_method``: it serves
+# and credits nothing at all — tests/test_tombstoned_public_blocks_6224.py). The 11-06 rule stays as a second layer;
+# these three tests hold it with the per-block rule switched off.
+V1 = character_privacy.PUBLIC_METHOD_V1
+
+
+@pytest.fixture
+def _rule_1106_layer(monkeypatch):
+    monkeypatch.setattr(character_privacy, "older_method", lambda _v: False)
+
+
+def test_a_recalculated_record_carries_no_level_event_on_any_public_reader(_rule_1106_layer):
     ev = [{"type": "character_level_up", "old_level": 9, "new_level": 12}]
-    view = character_privacy.public_sheet(_rec("2026-10-01", 12, "recomputed", events=ev))
+    view = character_privacy.public_sheet(_rec("2026-10-01", 12, "recomputed", events=ev, version=V1))
     assert view["level_events"] == [] and view["recalculated_level_events"] == ev
-    assert character_privacy.public_sheet(_rec("2026-11-09", 22, "live", events=ev))["level_events"] == ev
+    assert character_privacy.public_sheet(_rec("2026-11-09", 22, "live", events=ev, version=V1))["level_events"] == ev
 
 
-def test_the_correction_earns_no_badge_and_no_milestone():
-    recs = [_rec("2026-10-01", 18, "recomputed", m1_level=13), _rec("2026-11-04", 21, "recomputed", m1_level=16)]
+def test_the_correction_earns_no_badge_and_no_milestone(_rule_1106_layer):
+    recs = [_rec("2026-10-01", 18, "recomputed", m1_level=13, version=V1), _rec("2026-11-04", 21, "recomputed", m1_level=16, version=V1)]
     assert character_privacy.event_level(recs) == 16  # the level actually reached then, never the recalculated 21
-    recs.append(_rec("2026-11-09", 21, "live"))  # live, but only back at the recalculated level: no event
+    recs.append(_rec("2026-11-09", 21, "live", version=V1))  # live, but only back at the recalculated level: no event
     assert character_privacy.event_level(recs) == 16 and character_privacy.public_event_sheets(recs) == []
-    recs.append(_rec("2026-11-10", 22, "live"))  # a real rise above the corrected history
+    recs.append(_rec("2026-11-10", 22, "live", version=V1))  # a real rise above the corrected history
     assert character_privacy.event_level(recs) == 22 and [v["date"] for v in character_privacy.public_event_sheets(recs)] == ["2026-11-10"]
 
 
-def test_the_timeline_draws_no_level_up_from_recalculated_history(monkeypatch):
+def test_the_timeline_draws_no_level_up_from_recalculated_history(monkeypatch, _rule_1106_layer):
     from web import site_api_journey, site_api_vitals as V
 
-    recs = [_rec(f"2026-10-{d:02d}", lvl, "recomputed") for d, lvl in ((1, 5), (2, 9), (3, 12))] + [
-        _rec("2026-11-09", 12, "live"),
-        _rec("2026-11-10", 14, "live"),
+    recs = [_rec(f"2026-10-{d:02d}", lvl, "recomputed", version=V1) for d, lvl in ((1, 5), (2, 9), (3, 12))] + [
+        _rec("2026-11-09", 12, "live", version=V1),
+        _rec("2026-11-10", 14, "live", version=V1),
     ]
     for r in recs:
         r["pk"] = B.SHEET_PK
@@ -151,27 +177,29 @@ def test_the_timeline_draws_no_level_up_from_recalculated_history(monkeypatch):
 
 
 def _ledger(records):
-    before = B.replay_character(records, T._engagement(records), T._habit_scores(records), CONFIG, "t", order_fix=False)
     after = B.replay_character(records, T._engagement(records), T._habit_scores(records), CONFIG, "t")
-    return public_corrections.build_ledger(
-        {d: r["public"] for d, r in before.items()}, {d: r["public"] for d, r in after.items()}, "2026-11-08"
-    )
+    return public_corrections.build_ledger({d: r["public"] for d, r in after.items()}, "2026-11-08")
 
 
 def test_the_public_correction_ledger_cannot_identify_private_activity(histories):
     quiet, private, _q, _p = histories
     a, b = _ledger(quiet), _ledger(private)
-    assert T._canon(a) == T._canon(b)  # every row, every reason: the same whatever the journal did
-    assert a["rows"] and a["reason_categories"] == list(public_corrections.REASON_CATEGORIES)
+    assert T._canon(a) == T._canon(b)  # every field, every reason: the same whatever the journal did
+    # #6224 (v2): no per-date rows at all — a v1 value of a date included Mind, whose inputs are private
+    assert (
+        a["rows"] == [] and a["dates_recalculated"] == len(quiet) and a["reason_categories"] == list(public_corrections.REASON_CATEGORIES)
+    )
     served = public_corrections.served_ledger(a)
     assert set(served) == set(public_corrections.SERVED_KEYS)
 
 
-def test_mutation_control_a_ledger_with_method1_befores_would_leak(histories):
-    quiet, private, q, p = histories
-    a = public_corrections.build_ledger(dict(quiet), {d: r["public"] for d, r in q.items()}, "x")
-    b = public_corrections.build_ledger(dict(private), {d: r["public"] for d, r in p.items()}, "x")
-    assert T._canon(a) != T._canon(b)
+def test_mutation_control_a_v1_ledger_with_per_date_mind_rows_is_not_served(histories):
+    """#6224: the stored v1 ledger carried per-date Mind levels (and overall levels that included Mind); under v2 a
+    route serves only the current version's ledger, so a v1 item — rows and all — is never served."""
+    quiet, _private, _q, _p = histories
+    v1 = dict(_ledger(quiet), ledger_version="public-correction-ledger-v1", rows=[{"date": "2026-09-06", "mind_level": [3, 4]}])
+    assert public_corrections.served_ledger(v1) is None
+    assert public_corrections.correction_sk() == "CORRECTION#" + character_privacy.PUBLIC_METHOD_VERSION
 
 
 # ── the reader inventory: evaluation keeps method-1 as-of values ────────────────────────
@@ -208,6 +236,7 @@ METHOD1_ASOF_READERS = {
     "lambdas/compute/hypothesis_engine_lambda.py",  # cross-pillar effect refit (calibration of the effects)
     "lambdas/ai/ai_calls.py",  # the daily brief's AI context
     "lambdas/content/output_writers.py",  # the owner dashboard (buddy is written from a public sheet by the caller)
+    "lambdas/emails/brief_editorial_inputs.py",  # #6163: the previous day's stored sheet -> its protocol block (owner email only)
     "lambdas/emails/monday_compass_lambda.py",
     "lambdas/emails/monthly_digest_lambda.py",
     "lambdas/emails/monthly_digest_render.py",
@@ -219,6 +248,7 @@ METHOD1_ASOF_READERS = {
     "lambdas/operational/coherence_sentinel_lambda.py",
     "lambdas/operational/data_reconciliation_lambda.py",
     "lambdas/operational/pipeline_health_check_lambda.py",
+    "lambdas/operational/probe_targets.py",  # #5980: the health check's probe rows (names a partition id, reads nothing)
     "lambdas/operational/qa_check_outputs.py",
     "lambdas/web/site_api_rollups.py",  # reads a key no record carries (overall_score): serves nothing from the sheet
 }

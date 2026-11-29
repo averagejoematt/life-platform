@@ -534,6 +534,7 @@ th.r {
 .status.observation,
 .status.inconclusive,
 .status.held,
+.status.retired,
 .status.skipped {
   color: var(--muted);
 }
@@ -868,6 +869,13 @@ footer.site a {
 }
 .spark svg {
   display: block;
+}
+/* the spark's scale, in words, directly under it (lib/spark.js): a line on a nonzero range is never drawn unlabelled */
+.spark-scale {
+  display: block;
+  font-size: var(--fs-label);
+  line-height: 1.3;
+  color: var(--muted);
 }
 
 /* long machine ids in labels (a prediction id, a metric key) break rather than overflow */
@@ -1489,6 +1497,15 @@ details.more summary {
   color: var(--muted);
   font-size: var(--fs-small);
 }
+/* #6224: a stated row ("not scored in public", "being recalculated") has no bar to draw; its words take the track
+   and value columns. In the 56px value column they overflowed a 390px screen by 33px and every root deploy rolled back. */
+.bar-row.stated .t {
+  display: none;
+}
+.bar-row.stated .v {
+  grid-column: 2 / -1;
+  text-align: left;
+}
 .bar-row .t {
   height: 12px;
   background: var(--paper);
@@ -1909,8 +1926,170 @@ span.gloss[data-quote-gloss] {
   color: var(--ink);
   white-space: nowrap;
 }
-.opening .sofar {
+/* Where the experiment stands (2026-11-15): four parts, one settled — said before The Line. Four across on a desktop,
+   each figure opening its own sentence; one compact row each on a phone (the front page has a height budget). */
+.standing {
+  margin-top: 36px;
+  border-top: 2px solid var(--ink);
+  padding-top: 12px;
+}
+.standing-head {
+  gap: 4px 24px;
+}
+.standing-rows {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+}
+.standing-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 22px 4px 0;
+}
+.standing-row + .standing-row {
+  padding-left: 22px;
+  border-left: 1px solid var(--rule);
+}
+.standing-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.standing-status {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.standing-status.is-measured {
+  color: var(--cobalt);
+  font-weight: 600;
+}
+.standing-text {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.standing-v {
+  display: block;
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: clamp(30px, 3.4vw, 46px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+.st-body .standing-v {
+  color: var(--cobalt);
+}
+.standing-v.hollow {
+  color: var(--muted);
+}
+.opening .theline {
+  margin-top: 28px;
+}
+/* the latest chapter on the front page: its numeral and days beside the feature; on a phone the numeral and its two
+   date lines share one row */
+.ch-feature {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px;
+  align-items: flex-start;
+}
+.ch-lead {
+  flex: 0 0 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+figure.portrait-words {
+  max-width: 820px;
   margin-top: 22px;
+}
+@media (max-width: 900px) {
+  .standing-rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .standing-row:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .standing-row:nth-child(n + 3) {
+    border-top: 1px solid var(--rule);
+  }
+}
+@media (max-width: 640px) {
+  .standing {
+    margin-top: 24px;
+  }
+  .standing-rows {
+    grid-template-columns: 1fr;
+    margin-top: 8px;
+  }
+  .standing-row,
+  .standing-row + .standing-row {
+    gap: 3px;
+    padding: 9px 0;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .standing-row:first-child {
+    border-top: 0;
+  }
+  .standing-text {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .standing-v {
+    display: inline;
+    font-size: 17px;
+    letter-spacing: 0;
+    margin: 0;
+  }
+  .opening .theline {
+    margin-top: 18px;
+  }
+  .theline-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    font-size: 12px;
+  }
+  figure.portrait-words {
+    margin-top: 16px;
+  }
+  figure.portrait-words blockquote {
+    font-size: 18px;
+  }
+  .standing-gist,
+  .wide-only {
+    display: none;
+  }
+  .ch-feature {
+    gap: 26px;
+  }
+  .ch-lead {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 2px;
+    align-items: end;
+  }
+  .ch-lead .label {
+    grid-column: 1 / -1;
+  }
+  .ch-lead .ch-numeral {
+    grid-row: 2 / span 2;
+    font-size: 64px;
+  }
 }
 /* the portrait, demoted to a band under the figure: six across on a desktop, three on a phone */
 .portrait-band {
@@ -1956,6 +2135,12 @@ span.gloss[data-quote-gloss] {
   }
   .portrait-band .portrait-tiles .tile .note {
     display: none;
+  }
+  /* #6122: what the figure is ("latest night") sits under it on a phone, at label height, so naming it costs no row */
+  .portrait-band .portrait-tiles .tile .v-what {
+    display: block;
+    font-size: 12px;
+    line-height: 1.2;
   }
 }
 @media (max-width: 640px) {
@@ -2115,5 +2300,899 @@ span.gloss[data-quote-gloss] {
 @media (max-width: 640px) {
   .foot-coaches {
     display: none;
+  }
+}
+
+/* His own words beside a chapter's evidence (owner ruling 2026-11-15): the one figure in the margin that is a
+   person's sentence, so it reads in the serif; the label and the note stay in the evidence voice. */
+.article [data-published-body] .evidence.ownwords-ev {
+  border-left: 3px solid var(--cobalt);
+  padding-left: 14px;
+}
+.article [data-published-body] .evidence.ownwords-ev blockquote,
+.evidence.ownwords-ev blockquote {
+  border: 0;
+  padding: 0;
+  font-style: normal;
+  margin: 6px 0 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+figure.moment-own {
+  margin-top: 12px;
+}
+
+/* #6177: a dated public correction sits beside a chapter's text, signed by the platform, in the machine voice (sans),
+   never inside the narrator's serif; a replaced one stays, muted. The persona disclosure is one plain line. */
+.persona-disclosure {
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0 0 14px;
+}
+.chapter-corrections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 0 32px;
+}
+.chapter-correction {
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+  border-left: 3px solid var(--ink);
+  padding: 4px 0 4px 14px;
+}
+.chapter-correction p {
+  margin: 0 0 6px;
+}
+.chapter-correction .correction-foot,
+.chapter-correction .correction-replaced {
+  font-size: 13px;
+  color: var(--muted);
+}
+.chapter-correction.replaced {
+  border-left-color: var(--rule);
+  color: var(--muted);
+}
+
+/* ── The editorial release (owner authorisation, review 14, 2026-11-24): the homepage's first screen, the featured path
+   (Start here), the feature, the coaches' introduction and "What happens next" — drawn as the approved preview drew them,
+   in the site's tokens. Every class is ed-/fx- prefixed so nothing above changes. */
+.ed-kicker {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+.ed-narrow {
+  max-width: 680px;
+}
+.ed-wide {
+  max-width: 920px;
+}
+.ed-h1 {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  font-size: 42px;
+  margin: 0 0 16px;
+}
+.ed-dek {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.ed-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.6;
+  margin: 0 0 6px;
+}
+.ed-btn {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: none;
+  font-weight: 700;
+  padding: 14px 18px;
+  font-size: 16px;
+  min-height: 44px;
+  line-height: 1.3;
+  border-radius: 2px;
+}
+.ed-btn:hover {
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: underline;
+}
+.ed-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 14px 0 0;
+  font-weight: 700;
+}
+.ed-links a {
+  text-decoration: none;
+  border-bottom: 2px solid currentColor;
+  padding: 6px 0;
+}
+.ed-opening {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+  text-wrap: pretty;
+}
+.ed-dataline {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+.ed-tagline {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--faint);
+  margin: 18px 0 0;
+}
+.ed-how {
+  border-top: 1px solid var(--rule);
+  margin-top: 26px;
+  padding-top: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.ed-how b,
+.ed-lbl {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ed-how p {
+  margin: 4px 0 10px;
+  max-width: 62ch; /* the how-checked band is full width under the hero grid: keep the existing prose measure */
+}
+.ed-hero h1 {
+  font-size: 42px;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  margin: 0 0 16px;
+}
+.ed-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 22px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.ed-path li a {
+  display: block;
+  border: 1px solid var(--rule);
+  padding: 4px 8px;
+  border-radius: 2px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.ed-path li.on a {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
+}
+.ed-card {
+  border: 1px solid var(--ink);
+  padding: 18px 16px;
+  margin: 8px 0 22px;
+}
+.ed-card h1 {
+  font-size: 34px;
+}
+.ed-card .ed-btn {
+  margin-top: 4px;
+}
+.ed-next {
+  border-top: 2px solid var(--ink);
+  margin-top: 34px;
+  padding-top: 14px;
+}
+.ed-next a {
+  font-weight: 800;
+  font-size: 18px;
+  text-decoration: none;
+}
+.ed-next .ed-lbl {
+  display: block;
+  margin-bottom: 4px;
+}
+.ed-q {
+  border-top: 2px solid var(--ink);
+  padding-top: 12px;
+  margin-top: 24px;
+}
+.ed-q .n {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ed-q h2,
+.ed-coach h2 {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 2px 0 8px;
+}
+.ed-q p {
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.5;
+  margin: 0;
+}
+.ed-sub {
+  border: 1px solid var(--ink);
+  padding: 16px;
+  margin-top: 30px;
+}
+.ed-sub h2 {
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: 24px;
+  margin: 0 0 6px;
+}
+.ed-sub p {
+  font-family: var(--serif);
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.ed-coach {
+  border-top: 2px solid var(--ink);
+  padding-top: 12px;
+  margin-top: 26px;
+}
+.ed-coach .role {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.ed-coach p.c {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 0 0 10px;
+}
+.ed-details,
+.fx details {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+}
+.ed-details.last,
+.fx details.last {
+  border-bottom: 1px solid var(--rule);
+}
+.ed-details summary,
+.fx summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 15px;
+  min-height: 32px;
+  font-family: var(--sans);
+}
+.ed-details .body,
+.fx .fx-body {
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 6px 0 4px;
+  font-family: var(--sans);
+}
+.ed-details .body li,
+.fx .fx-body li {
+  margin-bottom: 6px;
+}
+.ed-details ul,
+.fx .fx-body ul,
+.fx .fx-body ol {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.fx .fx-body p {
+  margin: 0 0 10px;
+}
+.ed-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+.ed-rows li {
+  border-bottom: 1px solid var(--rule);
+  padding: 12px 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+.ed-rows .d {
+  font-weight: 800;
+  font-size: 16px;
+}
+.ed-rows .s {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ed-rows .t a {
+  font-family: var(--serif);
+  font-size: 19px;
+  text-decoration: none;
+}
+.ed-rows li.gap {
+  background: var(--rule2);
+  padding: 12px 10px;
+}
+.ed-rows li.gap .t {
+  font-family: var(--serif);
+  font-size: 16px;
+  color: var(--muted);
+}
+.ed-rows .extra {
+  font-size: 14px;
+  margin-top: 2px;
+}
+/* the feature: the approved text, placed (lib/feature.js) */
+.fx [data-feature-text] {
+  display: block;
+}
+.fx .fx-head {
+  display: flex;
+  flex-direction: column;
+}
+.fx .fx-head h1 {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  font-size: 42px;
+  margin: 0 0 16px;
+}
+.fx .fx-dateline {
+  order: -1;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.6;
+  margin: 0 0 6px;
+}
+.fx .fx-dek {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.fx .fx-byline {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0 0 6px;
+  line-height: 1.5;
+  font-family: var(--sans);
+}
+.fx .fx-story {
+  border-top: 2px solid var(--ink);
+  margin-top: 18px;
+  padding-top: 6px;
+}
+.fx .fx-story h2 {
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: 19px;
+  margin: 28px 0 6px;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+.fx .fx-story p {
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.55;
+  margin: 0 0 16px;
+}
+.fx .fx-story li {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+.fx h2.fx-evidence {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 36px 0 10px;
+}
+.fx .fx-ev-intro {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.6;
+  margin: 0 0 6px;
+}
+.fx a,
+.ed-rows a,
+.ed-q a,
+.ed-coach a {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 900px) {
+  .ed-h1,
+  .ed-hero h1,
+  .fx .fx-head h1 {
+    font-size: 64px;
+  }
+  .ed-card h1 {
+    font-size: 44px;
+  }
+  .fx .fx-story p {
+    font-size: 20px;
+  }
+  .ed-hero-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 56px;
+    align-items: start;
+  }
+  .ed-rows li {
+    grid-template-columns: 250px 190px 1fr;
+    align-items: baseline;
+    gap: 16px;
+  }
+}
+.ed-q h3.ed-q-h {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 2px 0 8px;
+}
+/* the preview's link colour on the editorial pages: links are cobalt */
+.ed-links a,
+.ed-next a,
+.ed-rows a,
+.ed-how a,
+.ed-q a,
+.ed-narrow p a,
+.ed-dek a,
+.ed-coach a,
+.ed-meta a,
+.fx a {
+  color: var(--cobalt);
+}
+.ed-qd {
+  padding-top: 10px;
+  margin-top: 14px;
+}
+.ed-qd summary {
+  cursor: pointer;
+  min-height: 44px;
+  list-style-position: outside;
+}
+.ed-qd summary .ed-q-h {
+  font-family: var(--sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.ed-qd p {
+  margin-top: 8px;
+}
+/* the front page's phone-height budget (tests/web_preview_gate.py FRONT_PAGE_SCREENS = 7.5): tighter spacing on a phone,
+   no word removed */
+@media (max-width: 860px) {
+  .ed-how {
+    margin-top: 16px;
+    line-height: 1.45;
+  }
+  .ed-opening {
+    font-size: 19px;
+    line-height: 1.4;
+  }
+  .ed-how p {
+    font-size: 13px;
+  }
+  #what-happens-next.section {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+  .ed-hero h1 {
+    margin-bottom: 12px;
+  }
+  #what-happens-next .ed-kicker {
+    margin-bottom: 6px;
+  }
+  .ed-tagline {
+    margin-top: 12px;
+  }
+  .ed-dataline {
+    margin-bottom: 14px;
+  }
+  .ed-links {
+    margin-top: 10px;
+  }
+  #what-happens-next .ed-h1 {
+    font-size: 28px !important;
+    margin-bottom: 8px;
+  }
+  .ed-qd {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .ed-qd summary .ed-q-h {
+    font-size: 17px;
+  }
+}
+
+/* The Days (2026-11-27, proposal): every day one column, under The Line (components/TheDays.astro). The figure keeps
+   The Line's frame (a 2px ink rule above, the key under a hairline) so the two read as one drawing. */
+.thedays {
+  margin: 40px 0 0;
+  border-top: 2px solid var(--ink);
+  padding-top: 14px;
+  font-family: var(--sans);
+}
+.thedays-full,
+.thedays-week {
+  margin-top: 0;
+}
+.thedays-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 24px;
+}
+.thedays-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.thedays-play[data-playing] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.thedays-play:focus-visible,
+.thedays-chart svg:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+.thedays-lede {
+  margin: 12px 0 0;
+  max-width: 820px;
+  font-size: var(--fs-dek);
+  line-height: 1.35;
+}
+.thedays-lede b {
+  font-family: var(--sans);
+  font-weight: 700;
+  color: var(--cobalt);
+}
+.thedays-lede .muted {
+  font-size: 0.8em;
+}
+.thedays-tools {
+  margin: 14px 0 0;
+}
+.thedays-count {
+  margin: 12px 0 0;
+  font-size: 19px;
+  line-height: 1.4;
+  max-width: 820px;
+  border-left: 3px solid var(--cobalt);
+  padding-left: 14px;
+}
+.thedays-count[hidden],
+.thedays [hidden] {
+  display: none !important;
+}
+.thedays-chart {
+  position: relative;
+  margin-top: 12px;
+}
+.thedays-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+.thedays-readout {
+  border-top: 1px solid var(--ink);
+  margin-top: 6px;
+  padding: 12px 0 14px;
+}
+.td-day {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-family: var(--sans);
+  font-size: 18px;
+}
+.td-day .mono {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.td-read {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+.td-read > div {
+  padding: 8px 14px 9px 0;
+  border-bottom: 1px solid var(--rule2);
+  min-height: 58px;
+}
+.td-read dt {
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.td-read dd {
+  margin: 2px 0 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.td-read dd small {
+  display: block;
+  font-weight: 400;
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+.td-none {
+  font-weight: 400;
+  color: var(--muted);
+}
+.td-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  margin: 10px 0 0;
+  font-size: var(--fs-small);
+}
+.td-links a {
+  font-weight: 700;
+  color: var(--ink);
+  min-height: 28px;
+}
+.td-walker {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--hollow);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--muted);
+  max-width: 760px;
+}
+.td-walker svg {
+  flex: none;
+}
+.td-walker b {
+  color: var(--ochre);
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.thedays-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 32px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+.thedays-key a {
+  font-weight: 700;
+  color: var(--ink);
+}
+.thedays-doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+.thedays-wk {
+  display: inline-flex;
+}
+.thedays-table {
+  margin-top: 10px;
+  font-size: var(--fs-small);
+}
+.thedays-table summary {
+  cursor: pointer;
+  color: var(--muted);
+  min-height: 32px;
+}
+.thedays-scroll {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  margin-top: 6px;
+}
+.thedays-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.thedays-table th,
+.thedays-table td {
+  text-align: right;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule2);
+  white-space: nowrap;
+}
+.thedays-table th:first-child {
+  text-align: left;
+}
+.thedays-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: var(--fs-label);
+  border-bottom: 1px solid var(--ink);
+}
+@media (max-width: 760px) {
+  .thedays {
+    margin-top: 28px;
+  }
+  .td-read {
+    grid-template-columns: 1fr 1fr;
+  }
+  .td-read > div {
+    min-height: 0;
+  }
+  .thedays-count {
+    font-size: 17px;
+  }
+  .thedays-tools .toolgroup {
+    max-width: 100%;
+  }
+  .thedays-tools .seg {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .thedays-tools .seg button {
+    padding: 0 12px;
+    white-space: nowrap;
+    flex: none;
+  }
+}
+/* The Days, revision of 2026-11-27: the Start figure's one-line readout and its door; the range pager */
+.thedays-readout-line {
+  padding: 8px 0 10px;
+}
+.td-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-variant-numeric: tabular-nums;
+}
+.td-line b {
+  font-size: 15px;
+}
+.td-line .mono {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.td-line a {
+  font-weight: 700;
+  color: var(--ink);
+  margin-left: auto;
+}
+.thedays-doors {
+  margin-top: 18px;
+  align-items: center;
+  gap: 12px 24px;
+}
+.thedays-door2 {
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--ink);
+}
+.thedays-count a {
+  font-family: var(--sans);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.thedays-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+.thedays-pager[hidden] {
+  display: none;
+}
+.tog-plain {
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tog-plain:disabled {
+  color: var(--hollow);
+  cursor: default;
+}
+.tog-plain:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .td-line a {
+    margin-left: 0;
+  }
+  .thedays-pager {
+    width: 100%;
+    justify-content: space-between;
   }
 }

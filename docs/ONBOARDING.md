@@ -11,7 +11,7 @@
 
 ## What Is This Platform?
 
-A personal health intelligence system built on AWS for a single user (Matthew). It pulls data from ~20 API/webhook/manual sources (wearables, apps, labs, manual uploads), stores everything in a single DynamoDB table, runs a deterministic computation pipeline + a coaching layer (the operational coaches in `lambdas/coach/persona_registry.py`, ADR-047/153), and exposes 92 MCP tools so Claude can answer natural-language health questions against real data.
+A personal health intelligence system built on AWS for a single user (Matthew). It pulls data from ~20 API/webhook/manual sources (wearables, apps, labs, manual uploads), stores everything in a single DynamoDB table, runs a deterministic computation pipeline + a coaching layer (the operational coaches in `lambdas/coach/persona_registry.py`, ADR-047/153), and exposes 98 MCP tools so Claude can answer natural-language health questions against real data.
 
 The end result: ask Claude a question about your health, and it queries actual readings rather than relying on memory or estimates.
 
@@ -62,11 +62,11 @@ email Lambdas (`email_stack`: daily-brief at 17:00 UTC (10 AM PDT), weekly diges
   + site-stats-refresh (refreshes the vitals in public_stats.json between briefs)
     │
     ▼
-MCP Lambda (92 tools) ← Claude Desktop + claude.ai + mobile via remote MCP
-site-api Lambda (~147 endpoints, primarily read-only — ADR-037) ← averagejoematt.com
+MCP Lambda (98 tools) ← Claude Desktop + claude.ai + mobile via remote MCP
+site-api Lambda (~150 endpoints, primarily read-only — ADR-037) ← averagejoematt.com
 ```
 
-~107 Lambdas (CDK-defined; includes 4 us-east-1 edge/auth functions). 10 CDK stacks. Run-rate against the $215 enforced ceiling (ADR-063/133): `docs/COST_TRACKER.md` (Monthly Actuals) — not restated here.
+~108 Lambdas (CDK-defined; includes 4 us-east-1 edge/auth functions). 10 CDK stacks. Run-rate against the $215 enforced ceiling (ADR-063/133): `docs/COST_TRACKER.md` (Monthly Actuals) — not restated here.
 
 ---
 
@@ -76,11 +76,11 @@ site-api Lambda (~147 endpoints, primarily read-only — ADR-037) ← averagejoe
 |---------|---------|-------------------|
 | **DynamoDB** (`life-platform`) | Single-table store for all source data, computed metrics, coach state | Read paths via MCP tools; writes via ingestion + compute Lambdas only |
 | **S3** (`matthew-life-platform`) | Raw archives + Lambda-generated content + site assets | `raw/`, `generated/`, `site/`, `uploads/`, `config/`, `cloudtrail/` — see ADR-046 for prefix separation |
-| **Lambda** (~107 CDK-defined) | All compute. Ingest, compute, coaches, email, MCP, site-api | Deploy with `deploy/deploy_lambda.sh` (single function), `deploy/deploy_fleet.sh` (shared-module change), or `cdk deploy <StackName>` (infra changes) |
+| **Lambda** (~108 CDK-defined) | All compute. Ingest, compute, coaches, email, MCP, site-api | Deploy with `deploy/deploy_lambda.sh` (single function), `deploy/deploy_fleet.sh` (shared-module change), or `cdk deploy <StackName>` (infra changes) |
 | **EventBridge** | All cron schedules, fixed UTC (no DST drift) | CDK-managed only — never create rules via Console |
-| **Secrets Manager** (`life-platform/*`) | All credentials | 26 active secrets. See `docs/SECRETS_MAP.md` |
+| **Secrets Manager** (`life-platform/*`) | All credentials | 29 active secrets. See `docs/SECRETS_MAP.md` |
 | **CloudFront** (4 distributions) | CDN for `averagejoematt.com`, `dash`, `blog`, `buddy` | S3 website endpoint origins (ADR-053/054). Site syncs invalidate via CDK helpers |
-| **MCP Lambda** | 92 tools across 41 domain modules in `mcp/` | The interface Claude uses to query data |
+| **MCP Lambda** | 98 tools across 47 domain modules in `mcp/` | The interface Claude uses to query data |
 | **AWS Bedrock** (ADR-062) | All Claude inference (coach generation, daily brief sections) via `lambdas/ai/bedrock_client.py` `invoke()` — IAM auth, no API key | Prompt caching enabled (ADR-049); Haiku for structured, Sonnet for narrative; budget-tier gated (ADR-063/133) |
 
 ---
@@ -220,7 +220,7 @@ Reviews are run from `docs/REVIEW_METHODOLOGY.md`. The platform is at audit V2 (
 
 | Term | Meaning |
 |------|---------|
-| **MCP** | Model Context Protocol — Claude's native tool interface. The MCP Lambda exposes 92 tools that Claude calls to query health data. |
+| **MCP** | Model Context Protocol — Claude's native tool interface. The MCP Lambda exposes 98 tools that Claude calls to query health data. |
 | **IC** | Intelligence Capability — the platform's computed health features (IC-1 through IC-30). |
 | **DLQ** | Dead Letter Queue — failed async Lambda invocations. Drained every 6 hours by `dlq-consumer`. |
 | **SOT** | Source of Truth — which device/service owns each health domain (e.g., Whoop owns sleep). See `mcp/config.py`. |

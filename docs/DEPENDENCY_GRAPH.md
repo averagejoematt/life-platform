@@ -96,17 +96,17 @@ f-string schedule resolved through module constants; `constructed` = built from 
 | `whoop-data-ingestion` | ingestion_stack | `cron(0 5,9,13,17,21 * * ? *)` (America/Los_Angeles, not UTC) + `cron(20 11 * * ? *)` (America/Los_Angeles, not UTC) + `cron(30 10 * * ? *)` (America/Los_Angeles, not UTC) | table, table, table |
 | `withings-data-ingestion` | ingestion_stack | `cron(5 7,10,14,17 * * ? *)` (America/Los_Angeles, not UTC) | table |
 
-**Unscheduled lambdas (27)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-data-export`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-remediation-dispatcher`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
+**Unscheduled lambdas (28)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-recommendation-writer`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-data-export`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-remediation-dispatcher`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
 
 ## 2. DynamoDB Partitions (ADR-077 census)
 
-### cross_phase (24)
+### cross_phase (26)
 
-`benchmarks`, `calibration`, `checkin_intake_pairs`, `chronicling`, `clinical`, `coach_corrections`, `coach_vision`, `dexa`, `effect_fits`, `eyeball_estimate`, `fitness_tests`, `genome`, `labs`, `may_tracker`, `milestones`, `nutrition_titration`, `progress_photos`, `public_corrections`, `recall_embeddings`, `subscribers`, `supplements`, `training_constraints`, `training_reference`, `weight_episodes`
+`benchmarks`, `calibration`, `checkin_intake_pairs`, `chronicling`, `clinical`, `coach_corrections`, `coach_recommendations`, `coach_vision`, `dexa`, `effect_fits`, `eyeball_estimate`, `fitness_tests`, `genome`, `labs`, `may_tracker`, `milestones`, `nutrition_titration`, `progress_photos`, `public_corrections`, `recall_embeddings`, `research_findings`, `subscribers`, `supplements`, `training_constraints`, `training_reference`, `weight_episodes`
 
-### experiment_scoped (37)
+### experiment_scoped (38)
 
-`achievements`, `adaptive_mode`, `ai_analysis`, `anomalies`, `centenarian_progress`, `challenges`, `character_receipt`, `character_sheet`, `chronicle`, `circadian`, `coach_actions`, `computed_insights`, `computed_metrics`, `decisions`, `diary_claims`, `diary_reactions`, `discovery_annotations`, `early_warning_flag`, `engagement_state`, `experiments`, `field_notes`, `field_notes_held`, `forecast`, `habit_scores`, `hypotheses`, `illness_triad_flag`, `insights`, `ledger`, `nutrition_review`, `panelcast`, `protocols`, `recap_cards`, `rewards`, `scenarios`, `state_of_matthew`, `weekly_correlations`, `what_changed`
+`achievements`, `adaptive_mode`, `ai_analysis`, `anomalies`, `centenarian_progress`, `challenges`, `character_receipt`, `character_sheet`, `chronicle`, `circadian`, `coach_actions`, `computed_insights`, `computed_metrics`, `decisions`, `diary_claims`, `diary_reactions`, `discovery_annotations`, `early_warning_flag`, `engagement_state`, `experiments`, `field_notes`, `field_notes_held`, `forecast`, `habit_scores`, `hypotheses`, `illness_triad_flag`, `insights`, `ledger`, `nutrition_review`, `panelcast`, `protocols`, `public_forecast`, `recap_cards`, `rewards`, `scenarios`, `state_of_matthew`, `weekly_correlations`, `what_changed`
 
 ### raw_timeseries (44)
 
@@ -118,7 +118,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 
 ## 3. Consumer Edges (module → partition)
 
-793 edges from the two-pass AST sweep (#2805 mechanism). Directions:
+811 edges from the two-pass AST sweep (#2805 mechanism). Directions:
 `read` (query/get/seam call), `write` (put/update/delete), `unknown` (partition
 reference outside a recognized call). Site resolution is counted in §6 — a partition
 built from a runtime variable is tagged dynamic in the model, never guessed.
@@ -133,9 +133,10 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `anomalies` | anomaly_detector_lambda.py | anomaly_detector_lambda.py, daily_brief_lambda.py |
 | `apple_health` | freshness_checker_lambda.py, health_auto_export_lambda.py | ai_expert_analyzer_lambda.py, evening_nudge_lambda.py, freshness_checker_lambda.py, health_auto_export_lambda.py, instrument_presence.py, protein_nudge_runner.py, qa_smoke_lambda.py, site_api_autonomic.py, site_api_biomarkers.py, site_api_body.py, site_api_fingerprint.py, site_api_freshness.py, site_api_journey.py, site_api_meals.py, site_api_mind.py, site_api_physical.py, site_api_pulse.py, site_api_rollups.py, site_api_training.py, site_stats_refresh_lambda.py, tools_cgm.py, tools_correlation.py, tools_health.py, tools_lifestyle.py, tools_training.py |
 | `benchmarks` | — | site_api_training.py |
+| `brief_trial` | site_api_brief_response.py | site_api_brief_response.py |
 | `calibration` | — | state_of_matthew_lambda.py |
 | `centenarian_progress` | weekly_correlation_compute_lambda.py | — |
-| `challenges` | challenge_generator_lambda.py, character_sheet_lambda.py, site_api_social_challenges.py | challenge_generator_lambda.py, site_api_social_challenges.py |
+| `challenges` | challenge_generator_lambda.py, character_sheet_lambda.py | challenge_generator_lambda.py, site_api_social_challenges.py |
 | `character_receipt` | — | qa_smoke_lambda.py, site_api_character.py |
 | `character_sheet` | — | challenge_generator_lambda.py, coherence_sentinel_lambda.py, field_notes_lambda.py, monday_compass_lambda.py, site_api_ai_context.py, site_api_character.py, site_api_fulfillment.py, site_api_mind.py, site_api_rollups.py, site_stats_refresh_lambda.py, spiral_breaker.py |
 | `checkin_intake_pairs` | — | checkin_intake_pairs.py, nudge_ledger_qa.py |
@@ -146,12 +147,13 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `coach_corrections` | coach_corrections.py | coach_corrections.py |
 | `coach_credibility` | — | intelligence_common.py |
 | `coach_gen_cache` | generation_cache.py | generation_cache.py |
+| `coach_recommendations` | — | — |
 | `coach_thread` | intelligence_common.py, training_notes.py | tools_coach_intelligence.py |
 | `coach_vision` | — | coach_vision.py |
 | `computed_insights` | daily_brief_lambda.py, daily_insight_compute_lambda.py | daily_insight_compute_lambda.py, weekly_signal_lambda.py |
-| `computed_metrics` | acwr_compute_lambda.py, daily_metrics_compute_lambda.py | ai_calls.py, ai_expert_analyzer_lambda.py, ai_output_validator.py, anomaly_detector_lambda.py, coach_nudge_lambda.py, coherence_sentinel_lambda.py, daily_debrief_lambda.py, field_notes_lambda.py, monday_compass_lambda.py, recap_data.py, site_api_discovery.py, site_api_habits.py, site_stats_refresh_lambda.py, tools_health.py, tools_training.py, weekly_digest_lambda.py |
+| `computed_metrics` | acwr_compute_lambda.py, daily_metrics_compute_lambda.py | ai_calls.py, ai_expert_analyzer_lambda.py, ai_output_validator.py, anomaly_detector_lambda.py, coach_nudge_lambda.py, coherence_sentinel_lambda.py, daily_debrief_lambda.py, field_notes_lambda.py, monday_compass_lambda.py, recap_data.py, site_api_discovery.py, site_api_habits.py, tools_health.py, tools_training.py, weekly_digest_lambda.py |
 | `day_grade` | daily_brief_lambda.py, daily_metrics_compute_lambda.py | adaptive_mode_lambda.py, coherence_sentinel_lambda.py, monday_compass_lambda.py, recap_data.py |
-| `decisions` | — | site_api_thirdwall.py |
+| `decisions` | — | site_api_thirdwall.py, tools_coach_recommendations.py |
 | `deletion_log` | delete_user_data_lambda.py | — |
 | `dexa` | — | ai_expert_analyzer_lambda.py, calibration_cadence.py, nutrition_review_lambda.py, shared_quantities.py, site_api_physical.py |
 | `diary_claims` | tools_journal.py | site_api_diary.py, tools_coach_intelligence.py |
@@ -164,10 +166,10 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `email_digest` | between_chronicle_lambda.py | between_chronicle_lambda.py |
 | `email_log` | ai_review_pack_lambda.py, anomaly_detector_lambda.py, between_chronicle_lambda.py, chronicle_email_sender_lambda.py, chronicle_store.py, daily_brief_lambda.py, evening_nudge_lambda.py, insight_email_parser_lambda.py, milestone_digest_lambda.py, monday_compass_lambda.py, nutrition_review_lambda.py, partner_email_lambda.py, weekly_digest_lambda.py, weekly_plate_lambda.py, weekly_signal_lambda.py | ai_review_pack_lambda.py, anomaly_detector_lambda.py, between_chronicle_lambda.py, daily_brief_lambda.py, evening_nudge_lambda.py, insight_email_parser_lambda.py, milestone_digest_lambda.py, monday_compass_lambda.py, nutrition_review_lambda.py, partner_email_lambda.py, send_ledger.py, weekly_digest_lambda.py, weekly_plate_lambda.py, weekly_signal_lambda.py |
 | `engagement_state` | adaptive_mode_lambda.py | ai_expert_analyzer_lambda.py, character_sheet_lambda.py, coach_chat_grounding.py, coach_panel_podcast_lambda.py, daily_brief_lambda.py, daily_debrief_lambda.py, monday_compass_lambda.py, monthly_digest_lambda.py, site_api_ai_context.py, site_api_freshness.py, state_of_matthew_lambda.py, tools_coach_checkin.py, weekly_digest_lambda.py |
-| `evening_checkin` | evening_checkin.py | evening_checkin.py |
+| `evening_checkin` | evening_checkin.py | evening_checkin.py, tools_development_profile.py |
 | `evening_ritual` | — | site_api_fulfillment.py |
 | `experiment_suggestions` | site_api_social_experiments.py | — |
-| `experiments` | tools_lifestyle.py | ai_expert_analyzer_lambda.py, chronicle_data.py, coach_nudge_lambda.py, daily_insight_compute_lambda.py, site_api_discovery.py, site_api_protocols.py, site_api_rollups.py, tools_lifestyle.py |
+| `experiments` | experiment_close.py, tools_lifestyle.py | ai_expert_analyzer_lambda.py, chronicle_data.py, coach_nudge_lambda.py, daily_insight_compute_lambda.py, experiment_close.py, site_api_discovery.py, site_api_protocols.py, site_api_rollups.py, tools_lifestyle.py |
 | `exposures` | — | — |
 | `eyeball_estimate` | — | — |
 | `felt_probe` | — | site_api_fulfillment.py |
@@ -181,10 +183,10 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `garmin` | — | ai_expert_analyzer_lambda.py, site_api_fingerprint.py, site_api_physical.py, site_api_pulse.py, site_api_training.py |
 | `genome` | — | nutrition_review_lambda.py |
 | `habit_causality` | — | site_api_habits.py |
-| `habit_scores` | daily_brief_lambda.py, daily_metrics_compute_lambda.py | adaptive_mode_lambda.py, coach_prediction_evaluator.py, failure_pattern_compute_lambda.py, monday_compass_lambda.py, recap_data.py, site_api_ai_context.py, site_api_habits.py, site_api_mind.py |
-| `habitify` | — | ai_expert_analyzer_lambda.py, habitify_lambda.py, intelligence_common.py, journal_analyzer_lambda.py, site_api_data.py, site_api_habits.py, site_api_nutrition.py, tools_advice_queue.py |
+| `habit_scores` | daily_brief_lambda.py, daily_metrics_compute_lambda.py | adaptive_mode_lambda.py, coach_prediction_evaluator.py, failure_pattern_compute_lambda.py, monday_compass_lambda.py, recap_data.py, site_api_ai_context.py, site_api_habits.py, tools_development_profile.py |
+| `habitify` | — | ai_expert_analyzer_lambda.py, habitify_lambda.py, intelligence_common.py, journal_analyzer_lambda.py, site_api_data.py, site_api_nutrition.py, tools_advice_queue.py, tools_development_profile.py |
 | `health_check` | pipeline_health_check_lambda.py | site_api_status.py |
-| `hevy` | hevy_common.py | ai_expert_analyzer_lambda.py, authoring_input_age.py, cardio_hr_store.py, coach_packet_today.py, daily_metrics_compute_lambda.py, field_notes_lambda.py, labelled_facts.py, plan_draft_evidence.py, plan_hevy_windows.py, recap_data.py, site_api_autonomic.py, site_api_nutrition.py, site_api_pulse.py, site_api_training.py, tools_advice_queue.py, tools_coach_packet.py, tools_correlation.py, tools_health.py, tools_nutrition.py, tools_plan.py, tools_strength.py, tools_training.py, tools_training_notes.py, training_notes.py, vacation_fund.py |
+| `hevy` | hevy_common.py | ai_expert_analyzer_lambda.py, authoring_input_age.py, cardio_hr_store.py, coach_packet_today.py, daily_metrics_compute_lambda.py, field_notes_lambda.py, labelled_facts.py, plan_draft_evidence.py, plan_hevy_windows.py, recap_data.py, site_api_autonomic.py, site_api_nutrition.py, site_api_pulse.py, site_api_training.py, tools_advice_queue.py, tools_coach_packet.py, tools_correlation.py, tools_development_profile.py, tools_health.py, tools_nutrition.py, tools_plan.py, tools_strength.py, tools_training.py, tools_training_notes.py, training_notes.py, vacation_fund.py |
 | `hevy_id_map` | routine_repo.py | routine_repo.py |
 | `hypotheses` | hypothesis_engine_lambda.py | challenge_generator_lambda.py, state_of_matthew_lambda.py, tools_lifestyle.py |
 | `ingest_liveness` | pipeline_health_check_lambda.py | — |
@@ -214,11 +216,13 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `private_intake` | — | intake_response.py |
 | `progress_photos` | progress_capture.py | calibration_cadence.py, progress_capture.py |
 | `protocols` | — | site_api_protocols.py |
+| `public_forecast` | — | — |
 | `qa_hook_matrix` | hook_liveness_qa.py | — |
 | `qa_predict_dark` | qa_smoke_lambda.py | qa_smoke_lambda.py |
 | `reader_feedback` | site_api_social_engage.py | — |
 | `recall_embeddings` | — | — |
 | `recap_cards` | recap_card_lambda.py | recap_card_lambda.py |
+| `research_findings` | — | — |
 | `rewards` | — | — |
 | `routine_index` | routine_repo.py | routine_repo.py, routine_title.py, site_api_protocols.py |
 | `ruck_log` | — | — |
@@ -234,18 +238,18 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `training_constraints` | tools_training_notes.py, variant_rotation.py | note_requests.py |
 | `training_notes` | training_notes_llm.py | tools_training_notes.py, training_notes_llm.py |
 | `training_reference` | — | episode_detect_lambda.py, site_api_nutrition.py, site_api_training.py |
-| `travel` | — | anomaly_detector_lambda.py, tools_lifestyle.py |
+| `travel` | — | anomaly_detector_lambda.py, character_rest.py, tools_development_profile.py, tools_lifestyle.py |
 | `weather` | tools_lifestyle.py | tools_lifestyle.py |
 | `weekly_correlations` | weekly_correlation_compute_lambda.py | ai_expert_analyzer_lambda.py, daily_insight_compute_lambda.py, site_api_ai_context.py, site_api_discovery.py, site_api_journey.py, site_api_ledger.py, weekly_correlation_compute_lambda.py |
 | `weight_episodes` | — | — |
 | `what_changed` | weekly_correlation_compute_lambda.py | between_chronicle_lambda.py, site_api_ai_context.py, site_api_ledger.py, weekly_correlation_compute_lambda.py |
 | `whoop` | whoop_lambda.py | ai_expert_analyzer_lambda.py, cardio_hr_store.py, enrichment_lambda.py, failure_pattern_compute_lambda.py, hevy_restamp_lambda.py, intake_response.py, monday_compass_lambda.py, site_api_autonomic.py, site_api_body.py, site_api_fingerprint.py, site_api_freshness.py, site_api_lambda.py, site_api_nutrition.py, site_api_physical.py, site_api_pulse.py, site_api_rollups.py, site_api_sleep.py, site_api_training.py, tools_correlation.py, tools_health.py, tools_hevy_routine.py, tools_plan.py, tools_training.py, weight_truth_qa.py, whoop_cycle_day.py, whoop_lambda.py |
-| `withings` | — | ai_expert_analyzer_lambda.py, progress_viewer_lambda.py, recap_data.py, rhythm_channel.py, site_api_body.py, site_api_coach_profile.py, site_api_journey.py, site_api_nutrition.py, site_api_pulse.py, site_api_rollups.py, site_api_sleep.py, site_stats_refresh_lambda.py, tools_benchmark.py, tools_health.py, tools_nutrition.py |
+| `withings` | — | ai_expert_analyzer_lambda.py, progress_viewer_lambda.py, recap_data.py, rhythm_channel.py, site_api_body.py, site_api_coach_profile.py, site_api_journey.py, site_api_nutrition.py, site_api_pulse.py, site_api_rollups.py, site_api_sleep.py, site_stats_refresh_lambda.py, tools_benchmark.py, tools_development_profile.py, tools_health.py, tools_nutrition.py |
 | `zone2_efficiency` | weekly_correlation_compute_lambda.py | — |
 
 ## 4. MCP Layer
 
-**92 tools across 41 modules** (AST-counted from `mcp/registry.py`;
+**98 tools across 47 modules** (AST-counted from `mcp/registry.py`;
 the same counter `deploy/sync_doc_metadata.py` uses). MCP modules appear in §3 as
 readers under the `life-platform-mcp` lambda.
 
@@ -286,7 +290,7 @@ traced through the stack, the factory body under that call's own arguments, or t
 helper the alarm variable is handed to. `via-composite` = the member routes nowhere
 itself; its composite does. `unresolved` is stated, never guessed.
 
-Routing: digest 107 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 — of 151 alarms (4 composite)
+Routing: digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 — of 153 alarms (4 composite)
 
 | Alarm | Stack | Kind | Routing | Via | Audience |
 |-------|-------|------|---------|-----|----------|
@@ -359,6 +363,7 @@ Routing: digest 107 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent
 | `ingest-reconciliation-strava-heartbeat` | monitoring_stack | metric | digest | factory:_heartbeat_alarm |  |
 | `ingest-reconciliation-whoop` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `ingest-reconciliation-whoop-heartbeat` | monitoring_stack | metric | digest | factory:_heartbeat_alarm |  |
+| `ingestion-error-coach-recommendation-writer` | compute_stack | metric | digest | constructor:create_platform_lambda |  |
 | `ingestion-error-inbound-auth-gate` | operational_stack | metric | digest | constructor:create_platform_lambda |  |
 | `ingestion-error-insight-email-parser` | operational_stack | metric | digest | constructor:create_platform_lambda |  |
 | `ingestion-error-og-image-generator` | operational_stack | metric | digest | constructor:create_platform_lambda |  |
@@ -414,6 +419,7 @@ Routing: digest 107 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent
 | `qa-smoke-failures` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `qa-smoke-heartbeat` | monitoring_stack | metric | digest | factory:_heartbeat_alarm |  |
 | `qa-smoke-warnings` | monitoring_stack | metric | digest | factory:_alarm |  |
+| `reader-call-accepted-spike` | serve_stack | metric | digest | declaration |  |
 | `recall-index-failed-chronicle-approve` | monitoring_silence_alarms | metric | digest | declaration |  |
 | `recall-index-failed-wednesday-chronicle` | monitoring_silence_alarms | metric | digest | declaration |  |
 | `recap-card-no-invocations-24h` | operational_stack | metric | digest | declaration |  |
@@ -471,6 +477,7 @@ Default: public — an unlisted source/field is TIER_PUBLIC by omission (field_t
 | `cgm_readings` | owner_only |
 | `checkin_intake_pairs` | owner_only |
 | `clinical` | internal |
+| `coach_recommendations` | owner_only |
 | `coach_vision` | owner_only |
 | `dexa` | owner_published |
 | `early_warning_flag` | owner_only |
@@ -492,6 +499,7 @@ Default: public — an unlisted source/field is TIER_PUBLIC by omission (field_t
 | `private_intake` | owner_only |
 | `progress_photos` | owner_only |
 | `reading` | owner_only |
+| `research_findings` | owner_only |
 | `sick_days` | owner_only |
 | `state_of_mind` | owner_only |
 | `strava` | owner_only |
@@ -592,12 +600,12 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1384 total · 995 resolved · 389 dynamic (unresolvable at AST time, tagged — never guessed)
-- Schedules: 80 resolved · 0 dynamic of 80 scheduled lambdas (107 lambdas total)
-- Alarms: 151 literal-named declarations across three idioms, 4 composite; routing digest 107 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
-- Privacy: 25 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
+- Edge sites: 1411 total · 1014 resolved · 397 dynamic (unresolvable at AST time, tagged — never guessed)
+- Schedules: 80 resolved · 0 dynamic of 80 scheduled lambdas (108 lambdas total)
+- Alarms: 153 literal-named declarations across three idioms, 4 composite; routing digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
+- Privacy: 27 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
 - Schedules: 97 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
-- Record families referenced in code but outside the SOURCE_CLASS census (6): `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
+- Record families referenced in code but outside the SOURCE_CLASS census (7): `brief_trial`, `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
 - Scope cuts: field-level edges wait on the #2797 per-field wiring registry · privacy tiers list only the registry's NON-default entries — an unlisted source/field is public by field_tiers.py's stated omission rule; field-level rows exist only where the registry declares them (withings today)
 
 ## 7. Cost-bearing surface (#3374 R1)
@@ -611,9 +619,9 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 | Surface | Count | Registry |
 |---------|-------|----------|
 | ai_features | 30 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
-| alarms | 151 | this model's alarms plane (CDK AST) |
+| alarms | 153 | this model's alarms plane (CDK AST) |
 | emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
 | schedules | 97 | this model's schedules plane (CDK AST) |
-| secrets | 30 | `tests/test_secret_references.py::KNOWN_SECRETS` |
+| secrets | 31 | `tests/test_secret_references.py::KNOWN_SECRETS` |
 
 Scope cut (#3447 leg d, the alarms scope-cut pattern applied to secrets): `secrets` counts CODE REFERENCES (KNOWN_SECRETS, scanned lambdas/+mcp/ source only), never the live billable Secrets Manager estate — the two have already drifted (28 registry vs 26 live, 2026-09-02); a secret referenced only from `deploy/` (e.g. `life-platform/github-billing`, live+billed) is invisible to this count. `scripts/monthly_close.py` emits a read-only registry-vs-estate reconciliation at close.

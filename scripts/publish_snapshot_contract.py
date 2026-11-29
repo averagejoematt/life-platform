@@ -56,7 +56,7 @@ _WORDED_TEXT_KEYS = frozenset(
         "aggregate_impact",
         "absent_text",
         "excerpt",
-        "absent_text",
+        "used_by",  # #6161: a method's "Used by" text, now printed as served (it was split into characters before)
         "label",
         "name",
         "outcome_notes",
@@ -91,6 +91,7 @@ def _words_in_text(value: str) -> str:
 VERBATIM_PATHS = frozenset(
     {
         ("prediction", "claim"),
+        ("prediction", "claim_with_note"),
         ("disagreement", "claim_a"),
         ("disagreement", "claim_b"),
         ("day", "coach_lines[].text"),
@@ -144,6 +145,14 @@ COLLECTION_OF = {
     "day": "days",
 }
 VISIBILITIES = ("public", "held", "private")
+# The one line each program week without a chapter shows (#6178). Never a title, a teaser or a reason a held draft carries.
+WEEK_STATE_TEXT = {
+    "held": "Drafted, not approved. No chapter for this week yet.",
+    # #6194 (owner ruling 2026-11-22): the fact and nothing more — no reason, no blame, no description of the draft.
+    "retired": "A draft was written for this week and did not meet the standard for publication. The days are still on the record.",
+    "skipped": "No chapter was published for this week.",
+    "pending": "No chapter yet for this week.",
+}
 
 # ── the schema mirror ────────────────────────────────────────────────────────────────────
 # Each field: (kind, nullable). kinds: str (non-empty), text (may be empty), int, num, bool, day, id, list[str], list[id], list[obj],
@@ -169,10 +178,11 @@ SCHEMA: dict[str, dict[str, tuple[str, bool]]] = {
         "week": ("int", True),
         "week_label": ("str", False),
         "date": ("day", False),
-        "status": ("enum:published|held|skipped|pending", False),
+        "status": ("enum:published|held|skipped|pending|retired", False),
         "week_start": ("day", True),
         "week_end": ("day", True),
         "published_at": ("day", True),
+        "published_via": ("enum:approval|rule", True),  # #6177: how it was published (publish_snapshot_chapters.publication_via)
         "covers_start": ("day", True),
         "covers_end": ("day", True),
         "excerpt": ("str", True),
@@ -238,7 +248,14 @@ SCHEMA: dict[str, dict[str, tuple[str, bool]]] = {
         "retired": ("bool", False),
         "metric_key": ("str", True),
         "corrections": ("list[obj]", False),
-        "claim_withheld": ("enum:unsourced|no_words", True),
+        # `with_note` (owner ruling 2026-11-15, #6079): the call's words are published ONLY beside the platform's dated
+        # note (`owner_note.required`). `claim` then carries the note's short form — so every surface that shows a held
+        # call's line shows the note, never the bare words — and the words travel in `claim_with_note`, which the call's
+        # own page alone renders, beside the note.
+        "claim_withheld": ("enum:unsourced|no_words|with_note", True),
+        "claim_with_note": ("str", True),
+        # {kind, dated, required, text, short} as /api/ledger_export serves it (common.narrative_allowlist.owner_note)
+        "owner_note": ("obj", True),
         # Owner rulings 2026-11-03: a settled verdict under classification review — `status` stays the stored
         # verdict; the page shows it disputed and no count treats it as verified. The reason is the API's public one.
         "classification_review": ("bool", False),
@@ -313,7 +330,7 @@ SCHEMA: dict[str, dict[str, tuple[str, bool]]] = {
         "night": ("obj", True),
         "night_state": ("enum:served|none recorded|older than the served window|not served", False),
         "food": ("obj", True),
-        "food_state": ("enum:served|not logged|older than the served window|not served", False),
+        "food_state": ("enum:served|not logged|pending|older than the served window|not served", False),
         "engine": ("obj", True),
         "coach_lines": ("list[obj]", False),
         "calls_settled": ("list[obj]", False),
@@ -455,8 +472,58 @@ def validate(obj: dict, type_: str) -> None:
             raise SchemaError(f"prediction {obj['id']}: unknown quality flag(s) {bad}")
         for i, c in enumerate(obj["corrections"]):
             validate_correction(c, f"prediction {obj['id']}.corrections[{i}]")
+        validate_owner_note(obj)
     if "decimals" in obj and not 0 <= obj["decimals"] <= 3:
         raise SchemaError(f"metric {obj['id']}: decimals out of range")
+
+
+#: The owner-ruled note's kinds and keys (owner ruling 2026-11-15, #6079; ``common.narrative_allowlist.NOTE_KINDS``).
+OWNER_NOTE_KINDS = ("clarification", "grading_explanation", "scope")
+OWNER_NOTE_FIELDS = ("kind", "dated", "required", "text", "short")
+
+
+def owner_note_of(value: Any) -> dict | None:
+    """The served note in the snapshot's shape, or None when the API served none or a malformed one (strict keys)."""
+    if not isinstance(value, dict) or set(value) != set(OWNER_NOTE_FIELDS):
+        return None
+    if value["kind"] not in OWNER_NOTE_KINDS or not isinstance(value["dated"], str) or not ISO_DAY.match(value["dated"]):
+        return None
+    if not isinstance(value["required"], bool):
+        return None
+    if not all(isinstance(value[k], str) and value[k].strip() for k in ("text", "short")):
+        return None
+    return {k: value[k] for k in OWNER_NOTE_FIELDS}
+
+
+def noted_claim(row: dict, claim: str, withheld: str | None, no_words: str) -> dict:
+    """A ledger row's words and the owner-ruled note beside them, as the prediction's title and four fields. A REQUIRED note's
+    words move to `claim_with_note` and `claim` becomes the note's short form (`claim_withheld: "with_note"`), so no list
+    surface can print them bare; a note this producer cannot read withholds the words (fail closed)."""
+    served = row.get("owner_note")
+    note = owner_note_of(served) if not withheld else None
+    out = {"claim": claim, "claim_withheld": withheld, "claim_with_note": None, "owner_note": note}
+    if served and not withheld and note is None:
+        out.update(claim=no_words, claim_withheld="no_words")
+    elif note and note["required"]:
+        out.update(claim=note["short"], claim_withheld="with_note", claim_with_note=claim)
+    return {"title": out["claim"][:120], **out}
+
+
+def validate_owner_note(obj: dict) -> None:
+    """A prediction's note is well formed, and the words of a call ruled "publish only with its note" travel only
+    in `claim_with_note`, beside that note — never in `claim`, which every list surface prints."""
+    note, where = obj.get("owner_note"), f"prediction {obj.get('id')}"
+    if note is not None and owner_note_of(note) != note:
+        raise SchemaError(f"{where}.owner_note: malformed {note!r}")
+    with_note = obj.get("claim_withheld") == "with_note"
+    if with_note != (obj.get("claim_with_note") is not None):
+        raise SchemaError(f"{where}: claim_with_note and claim_withheld='with_note' must come together")
+    if with_note and not (note and note["required"]):
+        raise SchemaError(f"{where}: words held for a note, but no required note is served")
+    if note and note["required"] and not with_note:
+        raise SchemaError(f"{where}: a required note's words must travel in claim_with_note, not claim")
+    if with_note and obj.get("claim") != note["short"]:
+        raise SchemaError(f"{where}: a with_note call's claim is the note's short form")
 
 
 def envelope(**kw: Any) -> dict:
@@ -666,6 +733,46 @@ def _write_data_files(out_dir: str, data_files: dict, files: dict) -> None:
     with open(os.path.join(out_dir, "journey.json"), "w", encoding="utf-8") as fh:
         fh.write(text)
     files["journey.json"] = {"count": len(journey.get("rungs") or []), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    # own_words.json — the owner's approved first-person lines as /api/journal_quotes serves them (the day and the words
+    # only; scripts/publish_snapshot_own_words.py). Always written: absent when the route did not answer.
+    own_words = data_files.get("own_words") or {
+        "state": "absent",
+        "source": ["/api/journal_quotes"],
+        "absent_text": "The platform did not serve the owner's approved lines for this snapshot.",
+        "quotes": [],
+    }
+    text = _dump(own_words)
+    with open(os.path.join(out_dir, "own_words.json"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    files["own_words.json"] = {"count": len(own_words.get("quotes") or []), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    # chapter_corrections.json (#6177) — the approved, platform-signed corrections /api/chapters serves
+    # (scripts/publish_snapshot_chapter_corrections.py). Always written: absent when the route does not serve the field.
+    chapter_corrections = data_files.get("chapter_corrections") or {
+        "state": "absent",
+        "source": ["/api/chapters"],
+        "absent_text": "The platform did not serve chapter corrections for this snapshot.",
+        "corrections": [],
+    }
+    text = _dump(chapter_corrections)
+    with open(os.path.join(out_dir, "chapter_corrections.json"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    files["chapter_corrections.json"] = {
+        "count": len(chapter_corrections.get("corrections") or []),
+        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
+    # chapter_editions.json (#6193) — approved second editions, written ONLY when the switch is on (an absent key writes
+    # nothing, so a switch-off snapshot is unchanged; scripts/publish_snapshot_chapter_editions.py).
+    editions_path = os.path.join(out_dir, "chapter_editions.json")
+    if data_files.get("chapter_editions") is not None:
+        text = _dump(data_files["chapter_editions"])
+        with open(editions_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        files["chapter_editions.json"] = {
+            "count": len(data_files["chapter_editions"].get("editions") or []),
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        }
+    elif os.path.exists(editions_path):
+        os.remove(editions_path)  # a switch-off export over an editions export's directory leaves no edition behind
     # calibration.json — the Coaching Room's data file, present ONLY on a WEB_ROOM=1 export (CR1, built dark;
     # scripts/publish_snapshot_calibration.py). Absent key = nothing written, so a flag-off snapshot is unchanged.
     cal_path = os.path.join(out_dir, "calibration.json")
@@ -716,6 +823,20 @@ def _write_data_files(out_dir: str, data_files: dict, files: dict) -> None:
         }
     elif os.path.exists(story_path):
         os.remove(story_path)  # a flag-off export over a story export's directory leaves no story file behind
+    # forecasts.json — the rules-based platform forecasts (#6170; scripts/publish_snapshot_forecasts.py), present ONLY when
+    # the public route served one (none while the stream is dark) or on a WEB_FORECAST=1 fixture export.
+    fc_path = os.path.join(out_dir, "forecasts.json")
+    forecasts = data_files.get("forecasts")
+    if forecasts is not None:
+        text = _dump(forecasts)
+        with open(fc_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        files["forecasts.json"] = {
+            "count": len(forecasts.get("forecasts") or []),
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        }
+    elif os.path.exists(fc_path):
+        os.remove(fc_path)  # an export with no forecast over a directory that had one leaves no forecast file behind
 
 
 ABSENT_JOURNEY = {
@@ -770,9 +891,14 @@ JOURNEY_COMPOSITION_NUMBERS = (
     "visceral_target_lb",
     "days_since",
 )
-PHENOAGE_KEYS = {"years", "as_of", "drivers"}
+# Owner ruling 2026-11-14: a figure of HIS phenotypic age is never written — at any precision it is his age to about
+# a year (the formula is linear in age, the markers are public). What is written is the markers-only reference line.
+PHENOAGE_KEYS = {"as_of", "drivers", "reference"}
+PHENOAGE_REFERENCE_KEYS = {"points", "offset_low", "offset_high", "slope"}
+PHENOAGE_POINT_KEYS = {"at_years", "reads_years", "offset_years"}
 PHENOAGE_DRIVER_KEYS = {"name", "value", "unit", "direction", "derived"}
-# PhenoAge Option A: no chronological age, birth date or age gap is ever written beside it.
+# No chronological age, birth date or age gap is ever written beside it; inside the `phenoage` object the key sets are
+# exact at every level (validate_journey_body), so a band, a direction or a figure cannot ride along under any name.
 _AGE_KEY = re.compile(r"(^|_)(age|birth|dob|chronological)", re.IGNORECASE)
 
 
@@ -807,13 +933,22 @@ def validate_journey_body(journey: dict) -> None:
             raise SchemaError("journey.json: composition.next_recommended must be a day or null")
     pa = journey.get("phenoage")
     if pa is not None:
+        if not isinstance(pa, dict) or set(pa) != PHENOAGE_KEYS or not ISO_DAY.match(str(pa.get("as_of") or "")):
+            raise SchemaError("journey.json: phenoage must be exactly {as_of, drivers, reference} — never a figure of his own")
+        ref = pa.get("reference")
         if (
-            not isinstance(pa, dict)
-            or set(pa) != PHENOAGE_KEYS
-            or not _is_num(pa.get("years"))
-            or not ISO_DAY.match(str(pa.get("as_of") or ""))
+            not isinstance(ref, dict)
+            or set(ref) != PHENOAGE_REFERENCE_KEYS
+            or not all(_is_num(ref[k]) for k in ("offset_low", "offset_high", "slope"))
         ):
-            raise SchemaError("journey.json: phenoage must be exactly {years, as_of, drivers}")
+            raise SchemaError("journey.json: phenoage.reference must be exactly {points, offset_low, offset_high, slope}")
+        pts = ref.get("points")
+        if (
+            not isinstance(pts, list)
+            or len(pts) < 2
+            or any(not isinstance(pt, dict) or set(pt) != PHENOAGE_POINT_KEYS or not all(_is_num(v) for v in pt.values()) for pt in pts)
+        ):
+            raise SchemaError("journey.json: phenoage.reference.points must be {at_years, reads_years, offset_years} numbers")
         for d in pa.get("drivers") or []:
             if not isinstance(d, dict) or not set(d) <= PHENOAGE_DRIVER_KEYS or not d.get("name"):
                 raise SchemaError(f"journey.json: bad phenoage driver {d!r}")
@@ -907,6 +1042,23 @@ def write_snapshot(
 
 def log(msg: str) -> None:
     print(msg, file=sys.stderr)
+
+
+def attach_own_words_and_forecasts(data_files: dict, mode: str, fixtures_dir: str, get) -> None:
+    """Two data files resolved from public routes (kept out of publish_snapshot.py's size ceiling):
+    ``own_words`` (scripts/publish_snapshot_own_words.py — always written, absent when the route did not answer) and
+    ``forecasts`` (scripts/publish_snapshot_forecasts.py, #6170 — set only when there is a forecast to show: none while
+    the stream is dark; a WEB_FORECAST=1 fixture export). A malformed forecasts file is a schema error."""
+    from publish_snapshot_forecasts import resolve
+    from publish_snapshot_own_words import resolve as resolve_own_words
+
+    data_files["own_words"] = resolve_own_words(mode, fixtures_dir, get, log)
+    try:
+        forecasts = resolve(mode, fixtures_dir, get, log)
+    except ValueError as exc:
+        raise SchemaError(str(exc)) from exc
+    if forecasts is not None:
+        data_files["forecasts"] = forecasts
 
 
 def load_fixture_data_files(fixtures_dir: str) -> dict:

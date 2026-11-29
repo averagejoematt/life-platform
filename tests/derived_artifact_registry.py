@@ -246,6 +246,14 @@ ARTIFACTS: dict[str, dict] = {
     # Re-running these is a content or deploy decision, not a reconciliation. A drift
     # guard would red on deliberate editorial state. Each entry names the step, because
     # "someone runs it" is exactly how the MCP catalog above went a month stale.
+    "scripts/gen_live_settings_doc_5861.py": _builder(
+        "scripts/gen_live_settings_doc_5861.py",
+        step="by hand after editing lambdas/training/live_settings.py (#5861 fix round 9)",
+        reason=(
+            "Writes the generated settings/heuristics block of docs/coaching/ENGINE_ARCHITECTURE.md and WEEKLY_STRUCTURE.md from "
+            "live_settings; tests/test_live_settings_doc_5861.py fails the build on any drift, so a stale block cannot merge."
+        ),
+    ),
     "scripts/v4_build_game_explained.py": _builder(
         "scripts/v4_build_game_explained.py",
         step="ci-cd.yml run_generators()",
@@ -280,17 +288,6 @@ ARTIFACTS: dict[str, dict] = {
             "is written by v4_apply_chrome.py, reconciled above."
         ),
     ),
-    "scripts/v8_build_appendix.py": _builder(
-        "scripts/v8_build_appendix.py",
-        step="python3 scripts/v8_build_appendix.py, on the PR that edits scripts/v8_appendix_pages.json",
-        reason=(
-            "#4586: writes site/next/v8/appendix/index.html — the preview's one list of pages off the "
-            "usual path. Its only input is the checked-in scripts/v8_appendix_pages.json, so the PR that "
-            "edits the list is the PR that must regenerate it; tests/test_v8_appendix_4586.py::"
-            "test_the_page_is_exactly_what_the_generator_writes reds a stale or hand-edited page "
-            "byte-for-byte in the code lane, on that same PR. Not a deploy step: nothing live feeds it."
-        ),
-    ),
     "scripts/v4_build_methods.py": _builder(
         "scripts/v4_build_methods.py",
         step="deploy/sync_site_to_s3.sh",
@@ -314,7 +311,7 @@ ARTIFACTS: dict[str, dict] = {
         "scripts/v4_build_rss.py",
         step="deploy/sync_site_to_s3.sh",
         reason=(
-            "Generates site/rss.xml + feed.xml from the live chronicle posts.json. Its input is LIVE "
+            "Generates site/rss.xml + feed.xml from the live chronicle posts.json (pubDate: /api/chapters published_at, #5946). Its input is LIVE "
             "DATA, not repo state, so a repo-tree drift guard could not evaluate it — regenerating at "
             "publish time is the only correct moment."
         ),
@@ -487,6 +484,14 @@ ARTIFACTS: dict[str, dict] = {
             "UTC expressions to Pacific wall clock once and refuses to run twice (it exits 1 once the table carries "
             "`platform_timezone`). The table is hand-owned from then on; the migration's output is re-derived by "
             "tests/test_platform_timezone_4284.py from a frozen snapshot, not regenerated."
+        ),
+    ),
+    "scripts/check_public_copies.py": _excluded(
+        "scripts/check_public_copies.py",
+        reason=(
+            "#6083's public-copies guard writes nothing in the repo: `site/index.html` is the S3 KEY whose LastModified "
+            "is the root build marker, read from the bucket listing, never the committed file. Its only writes are a temp "
+            "dir of downloaded copies and the optional --orphans-out list a human passes to quarantine_public_copy.sh."
         ),
     ),
     "scripts/raw_kms_readability_inventory.py": _excluded(

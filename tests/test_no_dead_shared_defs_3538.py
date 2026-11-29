@@ -93,6 +93,18 @@ LIVE_DIRS = ("lambdas", "mcp", "deploy", "scripts", "cdk")
 # request_validator.validate_source (deploy/dedup_source_records.py). That they ride in
 # the bundle unused at RUNTIME is a packaging question (#781), not a dead-code one.
 ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
+    "lambdas/health/grounded_intake_facts.py:build_facts": (
+        "#6212/#6291: the all-three-facts entry point of the grounded nutrition and body-composition facts. #6291 wires the module through ONE importer (coach/personal_context.py, behind the coach-context switch, still off), which calls intake_fact and scan_fact directly because the home-scale fact (scale_fact) has no stored series read yet. Pinned by tests/test_grounded_intake_facts_6212.py. Delete this entry when a reader calls build_facts (or delete build_facts if scale_fact stays unread)."
+    ),
+    "lambdas/research/hypotheses.py:prompt_interpretations": (
+        "#6292 (owner ruling 2026-11-26, 'Later, explicitly reviewed hypotheses may be made available as attributed, uncertain interpretations - not facts'): the default-off prompt seam. NOTHING may call it until that ruling gets its own reviewed change; tests/test_personal_hypotheses_6292.py asserts it returns [] and that no module in lambdas/, mcp/ or scripts/ calls it. Delete this entry when that change wires a caller."
+    ),
+    "lambdas/content/private_call_check.py:ledger_findings": (
+        "#6199 G2 (owner ruling 2026-11-22 §1): the live invariant tying the ledger's withheld_paths annotation to the private-call detector, run read-only by the driver after the annotation data step (no Lambda calls it until the qa-smoke dead-man leg the PROPORTIONALITY row names); pinned by tests/test_story_ledger_public_view_6199.py. Delete this entry when that leg calls it."
+    ),
+    "lambdas/content/elena_canon.py:verify_anchors": (
+        "#6178 (owner ruling 2026-11-22 §7, 'only eligible, verified voice examples'): the voice-anchor re-verification, run by hand against the live site whenever VOICE_ANCHORS changes (its fetch is injected, so no Lambda calls it); pinned by tests/test_elena_canon_refinements_6178.py. Delete this entry if the check moves into a script."
+    ),
     "lambdas/common/goals_field_privacy.py:is_named": (
         "Owner ruling 2026-11-10 (6): the coverage guard's predicate - every config/user_goals.json field is named by the field review (tests/test_goals_field_privacy.py). Delete this entry if the guard moves into a script."
     ),
@@ -123,6 +135,13 @@ ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
         "steps/movement goal, charter `steps.gym_cardio_minutes_count_toward_movement`), landed fixture-tested "
         "in tests/test_cardio_menu_dose_5076.py for the #5056 steps-floor lane to read. The first live caller "
         "is #5056; delete this entry when it lands."
+    ),
+    # Epic #5861 lane L4 (cardio on its own model, built behind the library switch and deliberately wired into no
+    # live drafting path; fixture-tested in tests/test_cardio_model_5861.py). Each names its first live caller.
+    "lambdas/training/cardio_model.py:conditioning_session": (
+        "#5861 L4: the conditioning-day seam a 4+1 split needs (the audit: no conditioning-day prescription path "
+        "existed). Deliberately not wired into live drafting; the first caller is the 4+1 day once the owner rules on "
+        "the split; delete this entry when it lands."
     ),
     "lambdas/training/cardio_menu.py:place_week": (
         "#5076's week-whole reading of the cardio placement rule (`choose_kind` iterated over a week), the "
@@ -227,9 +246,6 @@ ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
     ),
     "lambdas/coach/coach_checkin.py:recent_checkins_block": (
         "#3609 box 2 widen: exercised by tests/test_coach_checkin_tools.py; named only in a COMMENT in lambdas/ai/platform_memory.py (not an actual call — the AST scan correctly ignores prose mentions, same caveat as hard_stopped above). No production caller found; registered pending owner triage."
-    ),
-    "lambdas/coach/coach_corrections.py:get_correction": (
-        "#3609 box 2 widen: exercised only by tests/test_coach_corrections.py (also named in docs/SCHEMA.md); no production caller found on the live surface (lambdas/ mcp/ deploy/ scripts/ cdk/ + live tests/ harnesses) as of 2026-09-19. Registered pending owner triage (wire it in or retire it with its test) rather than deleted in this structural PR."
     ),
     "lambdas/coach/coach_corrections.py:stale_cycle_corrections": (
         "#3609 box 2 widen: exercised only by tests/test_coach_corrections.py; no production caller found on the live surface (lambdas/ mcp/ deploy/ scripts/ cdk/ + live tests/ harnesses) as of 2026-09-19. Registered pending owner triage (wire it in or retire it with its test) rather than deleted in this structural PR."

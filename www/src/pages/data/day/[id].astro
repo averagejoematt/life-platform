@@ -32,7 +32,7 @@ import {
   tileValue,
   unservedText,
 } from "../../../lib/day.js";
-import { callOutcome, chapterCovers, dayInWords, heldCallWords, num } from "../../../lib/format.js";
+import { callOutcome, chapterCovers, dayInWords, heldCallWords, num, weekOfDay } from "../../../lib/format.js";
 import { VISIBLE_CAP, callsAboutDay, leadLine } from "../../../lib/day_coaching.js";
 import StatusTag from "../../../components/StatusTag.astro";
 import { gradeNoteRows } from "../../../lib/corrections.js";
@@ -88,7 +88,7 @@ const status = `The data · one day · ${words(d.date)}`;
 const weeks: { n: number; days: any[] }[] = [];
 for (const x of days) {
   const ch = x.chapter_id ? all.get("chapter", x.chapter_id) : null;
-  const n = ch && ch.week >= 1 ? ch.week : Math.floor((x.day_number - 1) / 7) + 1; // the chapter's interval decided the day's week at export
+  const n = ch && ch.week >= 1 ? ch.week : weekOfDay(x.day_number); // the chapter's interval decided the day's week at export
   if (!weeks.length || weeks[weeks.length - 1].n !== n) weeks.push({ n, days: [] });
   weeks[weeks.length - 1].days.push(x);
 }
@@ -127,8 +127,8 @@ const heldText = (id: string, fallback: string) => heldCallWords(all.get("predic
 const disputedNote = (id: string) => (isDisputed(all.get("prediction", id)) ? ` · ${DISPUTED_NOTE}` : "");
 const coachHref = (id: string) => (all.get("coach", id) ? href(pathOf("coach", id)) : null);
 const foodTile = food
-  ? { value: food.calories != null ? num(food.calories, 0) : "—", unit: "kcal", d: food.logging_gap ? "a logging gap — entries not made; not counted as eaten" : `${food.protein_g != null ? `${num(food.protein_g, 0)} g protein` : "protein not logged"}${food.floor_g != null ? ` · floor ${num(food.floor_g, 0)} g` : ""}` }
-  : { value: "—", unit: "", d: d.food_state === "not logged" ? "not logged — missing, not zero" : "not readable for this day" };
+  ? { value: food.calories != null ? num(food.calories, 0) : "—", unit: "kcal", d: food.logging_gap ? "a logging gap — entries not made; not counted as eaten" : food.partial ? "a partial export — taken before the day ended; not counted as the day's intake" : `${food.protein_g != null ? `${num(food.protein_g, 0)} g protein` : "protein not logged"}${food.floor_g != null ? ` · floor ${num(food.floor_g, 0)} g` : ""}` }
+  : { value: "—", unit: "", d: d.food_state === "not logged" ? "not logged — missing, not zero" : d.food_state === "pending" ? "pending — the export has not arrived" : "not readable for this day" };
 // The day → what the coaches called about it → how the window closed (owner brief 2026-11-12). The public ledger's own
 // objects, withheld calls left out entirely (lib/day_coaching.js); no calls, no section — the part stays as an empty
 // anchor so the in-place day swap (islands/day.js) can fill it.
@@ -251,13 +251,17 @@ const provenance = { state: d.state, as_of: d.as_of, data_through: d.data_throug
           </div>
           <div class="tile">
             <span class="label">The engine's score</span>
-            <span class={`v num${engine ? "" : " muted"}`}>
-              {engine ? `Level ${num(d.engine.level, 0)}` : "—"}
-              {engine && d.engine.composite != null && <small> · {num(d.engine.composite, 1)}</small>}
+            <span class={`v num${engine && !d.engine.pending ? "" : " muted"}`}>
+              {/* #6224: the pending state is a dash with a small caption. The words at the 40px figure size overflowed a 390px screen by 28px and rolled back every root deploy (2026-11-26). */}
+              {engine && !d.engine.pending ? `Level ${num(d.engine.level, 0)}` : "—"}
+              {engine && d.engine.pending && <small> being recalculated</small>}
+              {engine && !d.engine.pending && d.engine.composite != null && <small> · {num(d.engine.composite, 1)}</small>}
             </span>
             <span class="d mono">
               {
-                engine
+                engine && d.engine.pending
+                  ? "the corrected public method"
+                  : engine
                   ? d.engine.delta != null
                     ? `${d.engine.delta >= 0 ? "+" : "−"}${num(Math.abs(d.engine.delta), 1)} since the morning before`
                     : "no change served"
@@ -418,6 +422,11 @@ const provenance = { state: d.state, as_of: d.as_of, data_through: d.data_throug
                     deficit is published from it, and since 31 October the grader reads such a day as missing. The coaches' notes and the engine's nutrition
                     score for this day were written from the record as if it were eaten; a correction stands beside each line that quotes it.
                   </div>
+                ) : food.partial ? (
+                  <div class="callout">
+                    <b>A partial export, stated as one.</b> The record for {when} was exported before the day ended, so the figures above are what
+                    had been logged by then, not what he ate that day. It is not graded against the protein floor here, and the nutrition page leaves it out of its averages.
+                  </div>
                 ) : (
                   <p class="small">
                     {food.protein_g != null && food.floor_g != null
@@ -432,7 +441,7 @@ const provenance = { state: d.state, as_of: d.as_of, data_through: d.data_throug
               </>
             ) : (
               <div class="unavail">
-                <b>{d.food_state === "not logged" ? "Not logged." : "Not readable for this day."}</b> {unservedText("food", d.food_state, when)}
+                <b>{d.food_state === "not logged" ? "Not logged." : d.food_state === "pending" ? "Pending." : "Not readable for this day."}</b> {unservedText("food", d.food_state, when)}
               </div>
             )
           }
@@ -444,7 +453,7 @@ const provenance = { state: d.state, as_of: d.as_of, data_through: d.data_throug
               <>
                 <p class="small">{engine.line}.</p>
                 {engine.rows.map((r) => (
-                  <div class="bar-row">
+                  <div class={`bar-row${r.absent && String(r.value).length > 8 ? " stated" : ""}`}>
                     <span class="k">{r.label}</span>
                     <span class="t" aria-hidden="true">
                       {!r.absent && <i class={r.low ? "low" : undefined} style={`width:${r.width.toFixed(1)}%`} />}
@@ -460,7 +469,8 @@ const provenance = { state: d.state, as_of: d.as_of, data_through: d.data_throug
                   </p>
                 )}
                 <p class="small" style="margin-top:10px">
-                  Seven areas scored nightly from the record; an area with no instrument is shown as absent, never as a middling number.
+                  Areas scored nightly from the record; an area with no instrument is shown as absent, never as a middling number. Mind is not
+                  scored in public, because its inputs are private: the level and composite are worked out without it.
                 </p>
                 {d.engine.method && <p class="small" data-engine-method>{d.engine.method}</p>}
               </>

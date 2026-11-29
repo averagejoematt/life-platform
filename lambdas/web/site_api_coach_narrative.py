@@ -24,6 +24,8 @@ delegators; the logic lives here. Handlers receive the facade's ``globals()`` as
 This module does NOT import the facade; no import cycle.
 """
 
+import hashlib
+
 from boto3.dynamodb.conditions import Key
 from coach import (
     audience_guard,  # #2972 — the public-audience frame (public_read)
@@ -123,6 +125,19 @@ def handle_experiment_synthesis(*, _g):
     )
 
 
+# #6224 (owner ruling 2026-11-23 §4: no manufactured emotional interpretations): recap beats withheld from the public
+# route, by the SHA-256 of the stored beat's exact text. The stored RECAP#latest row is untouched (the owner-side record
+# keeps it); a regenerated recap with different words is not matched, so nothing new is ever hidden by this table.
+#   2026-10-13 (Week 6): "… and the quiet realization that the 275-pound Month 2 waypoint is no longer a comfortable
+#   abstraction." — a feeling the narrator attributed to Matthew; the record holds only the walk and the weigh-in.
+RECAP_BEATS_WITHHELD = frozenset({"793a81387affed92f99841a97ab23bcaf942c9610f870de16b5e39a9e302f6d1"})
+
+
+def _beat_withheld(beat) -> bool:
+    text = beat.get("beat") if isinstance(beat, dict) else None
+    return isinstance(text, str) and hashlib.sha256(text.encode("utf-8")).hexdigest() in RECAP_BEATS_WITHHELD
+
+
 def handle_recap(*, _g):
     """GET /api/recap — Elena's "previously on" cold-open (backend serial phase 3).
 
@@ -153,7 +168,7 @@ def handle_recap(*, _g):
         {
             "recap": {
                 "story_so_far": item.get("story_so_far"),
-                "recent_beats": item.get("recent_beats", []),
+                "recent_beats": [b for b in (item.get("recent_beats") or []) if not _beat_withheld(b)],  # #6224
                 "where_we_are_now": item.get("where_we_are_now"),
                 "threads_to_watch": item.get("threads_to_watch", []),
                 "as_of": item.get("as_of"),
@@ -272,7 +287,6 @@ def _reader_register(resp, output):
     for field in (
         "elena_quote",
         "journaling_prompt",
-        "thread_reference",
         "revision_signal",
         "cross_coach_reference",
         "cross_domain_note",
@@ -364,23 +378,11 @@ def handle_coach_analysis(event, *, _g):
         if "[AI_UNAVAILABLE]" in (analysis_text or ""):
             analysis_text = None
 
-        # 2. Open threads
-        thread_reference = None
-        try:
-            thread_resp = table.query(
-                **with_phase_filter(
-                    {  # ADR-058: hide pilot coach threads
-                        "KeyConditionExpression": Key("pk").eq(coach_pk) & Key("sk").begins_with("THREAD#"),
-                    }
-                )
-            )
-            threads = [_decimal_to_float(t) for t in thread_resp.get("Items", []) if t.get("status") == "open"]
-            if threads:
-                # Pick most recently referenced thread
-                threads.sort(key=lambda t: t.get("last_referenced", ""), reverse=True)
-                thread_reference = threads[0].get("summary", "")
-        except Exception:
-            pass
+        # 2. Open threads — none on this wire (owner ruling 2026-11-15, #5611 F4). A THREAD# row's
+        # `summary` is the coach's working note on the owner's open thread, owner register by
+        # construction; `thread_reference` used to serve it here and was kept off the wire only by
+        # the absence of a provenance stamp. It is not read at all now, so no later stamp can
+        # publish it. The owner-side reader (coach.coach_observatory_renderer) keeps its own copy.
 
         # 3. Ensemble digest — cross-coach references (#1085: tombstone/phase-guarded)
         cross_coach_reference = None
@@ -521,7 +523,6 @@ def handle_coach_analysis(event, *, _g):
             # #5607: the journaling prompt's only producer is the owner-register ai_analysis
             # EXPERT# row (#3172), which is withheld from every public surface — never re-served here.
             "journaling_prompt": None,
-            "thread_reference": thread_reference,
             "revision_signal": revision_signal,
             "cross_coach_reference": cross_coach_reference,
             # #2333: True only when the newest ENSEMBLE#digest CYCLE# record was

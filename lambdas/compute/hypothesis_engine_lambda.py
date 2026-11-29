@@ -74,6 +74,7 @@ from common import (
     stats_core,  # bundled shared module (#529): effect sizes + block-bootstrap CIs for the deterministic verdict
 )
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
+from common.inferred_fields import resolved_value  # #6286: self-report-first mood/energy/stress
 from common.input_manifest import COMPUTE_INPUTS  # #3049: the compute-input census
 from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
 from common.numeric import floats_to_decimal  # bundled shared module: canonical float->Decimal (#1207)
@@ -373,7 +374,7 @@ def update_hypothesis_status(sk: str, status: str, evidence_note: str = "", stat
         logger.error(f"Failed to update hypothesis {sk}: {e}")
 
 
-def build_data_narrative(data):
+def build_data_narrative(data, registry=None):
     """Build day-by-day narrative rows for hypothesis evaluation."""
     if not data:
         return []
@@ -447,12 +448,12 @@ def build_data_narrative(data):
             row["training_load"] = safe_float(st, "total_kilojoules")
             row["zone2_min"] = _by_day.get(date, {}).get("zone2_minutes")
 
-        # Notion journal
+        # Notion journal — #6286: his own 1-5 rating first; the enrichment model's score only when he gave none.
         nj = next((i for i in data.get("notion", []) if i.get("date") == date), {})
         if nj:
-            row["mood"] = safe_float(nj, "enriched_mood")
-            row["energy"] = safe_float(nj, "enriched_energy")
-            row["journal_stress"] = safe_float(nj, "enriched_stress")
+            row["mood"] = resolved_value(nj, "mood")
+            row["energy"] = resolved_value(nj, "energy")
+            row["journal_stress"] = resolved_value(nj, "stress")
             row["social"] = nj.get("enriched_social_quality")
 
         # Eight Sleep — onset only; bed temperature is deliberately NOT read (RETIRED, ADR-118/#489, #2221).
@@ -463,9 +464,9 @@ def build_data_narrative(data):
         # habit_pct calc (0-1 fraction) so the same concept means the same number
         # on both engines.
         hab = next((i for i in data.get("habitify", []) if i.get("date") == date), {})
-        # Owner ruling 2026-11-06: over PUBLIC habits only (health.habit_pct_public, habit-pct-public-v1) — the
-        # Morning/Evening Journal habits never count; a day with no public habit has no value, never a 0.
-        _hab_pct = habit_pct_public.public_habit_pct(hab) if hab else None
+        # Owner rulings 2026-11-06/26: over PUBLIC, non-restraint habits only (health.habit_pct_public v2) — the
+        # Morning/Evening Journal habits and every restraint habit never count; no public habit is no value, never a 0.
+        _hab_pct = habit_pct_public.public_habit_pct(hab, registry, window=data.get("habitify")) if hab else None
         if _hab_pct is not None:
             row["habit_pct"] = _hab_pct
 
@@ -1022,7 +1023,7 @@ def generate_hypotheses(daily_rows, existing_hypotheses, profile=None, journal_c
 {json.dumps(watch_hypotheses.generation_rows(daily_rows), indent=2)}
 
 Context:
-- 36-year-old male, {total_loss} lb weight loss transformation (started {start_w} lbs, goal {goal_w} lbs)
+- Adult male, {total_loss} lb weight loss transformation (started {start_w} lbs, goal {goal_w} lbs)
 - Calorie target: {cal_target}/day, protein target: {pro_target}g/day
 - Eating window: {eating_window.describe()} (the charter's nutrition.eating_window, #5099)
 - Primary training: walking + strength training, building Zone 2 base
@@ -1520,7 +1521,7 @@ def lambda_handler(event, context):
             return {"statusCode": 500, "body": "Failed to gather data"}
         profile = fetch_profile()
 
-        daily_rows = build_data_narrative(data)
+        daily_rows = build_data_narrative(data, (profile or {}).get("habit_registry") or {})
         logger.info(f"Built data narrative: {len(daily_rows)} days")
 
         # AI-4: Check data completeness before any hypothesis work

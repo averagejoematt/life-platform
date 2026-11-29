@@ -168,13 +168,38 @@ def test_probe_budget_fetches_each_url_once():
 def test_a_spent_budget_defers_rather_than_pretending():
     clock = {"t": 0.0}
 
-    def opener(url, timeout):  # pragma: no cover — must never be reached
-        raise AssertionError("a spent budget must not issue requests")
+    calls = []
+
+    def opener(url, timeout):
+        calls.append(url)
+        clock["t"] += 11.0  # one slow read spends the whole 10s budget
+        return 200, "{}"
 
     budget = ProbeBudget(total_seconds=10.0, opener=opener, clock=lambda: clock["t"])
-    clock["t"] = 11.0
-    result = budget.get("https://x/a")
+    assert budget.get("https://x/a").ok
+    result = budget.get("https://x/b")
     assert result.deferred and not result.ok and "budget" in result.error
+    assert calls == ["https://x/a"], "a spent budget must not issue requests"
+
+
+def test_idle_time_between_reads_is_not_charged_to_the_budget_6113():
+    """#6113: the budget is shared by legs separated by ~20 unrelated checks. Wall-clock between
+    reads (other checks running) must not spend it; only time inside reads does. Negative control:
+    the same slow READS do spend it (test above), so this is not a budget that cannot be spent."""
+    clock = {"t": 0.0}
+
+    def opener(url, timeout):
+        clock["t"] += 0.5
+        return 200, "{}"
+
+    budget = ProbeBudget(total_seconds=10.0, opener=opener, clock=lambda: clock["t"])
+    assert budget.get("https://x/a").ok
+    clock["t"] += 80.0  # unrelated checks run between census legs
+    result = budget.get("https://x/b")
+    assert result.ok and not result.deferred, "idle sweep time was billed to the census"
+    # ...but the budget's own age is still capped so the census cannot outlive the Lambda
+    clock["t"] += 100.0
+    assert budget.get("https://x/c").deferred
 
 
 def test_the_census_budget_times_census_reads_not_the_sweep_before_them(monkeypatch):
@@ -293,6 +318,8 @@ def _opener_factory(overrides=None):
             return 200, _MANIFEST
         if "/api/predict_week" in url:
             return 200, json.dumps({"active": True, "week_id": "2026-W38"})
+        if url.endswith("/api/reader_call"):  # #6114: the live door's bare GET (open: both switches on)
+            return 200, json.dumps({"available": True})
         if url.endswith("/podcast/feed.xml"):
             return 200, "<rss><channel><item>one</item></channel></rss>"
         if "/journal/posts/" in url:
@@ -404,8 +431,13 @@ def test_predict_week_dark_with_no_live_cycle_is_honestly_absent(monkeypatch):
 def test_an_unread_cell_is_a_WARN_never_a_pass():
     clock = {"t": 0.0}
     table, s3, _ = _ctx()
-    budget = ProbeBudget(total_seconds=1.0, opener=_opener_factory(), clock=lambda: clock["t"])
-    clock["t"] = 99.0
+    inner = _opener_factory()
+
+    def slow(url, timeout):
+        clock["t"] += 99.0  # every read is slow enough to spend the 1s budget
+        return inner(url, timeout)
+
+    budget = ProbeBudget(total_seconds=1.0, opener=slow, clock=lambda: clock["t"])
     check = hq.check_hook_liveness(table, s3, "bucket", Check, CONTENT_TRUTH, _frozen_pt_now, site_base_url="https://site", budget=budget)[
         0
     ]
@@ -479,3 +511,13 @@ def test_fetched_json_never_raises_on_garbage():
 
 
 # premerge-gate: 3615 box 1: an rglob sweep of site/**/*.js for every reader POST door, each of which must be claimed by a HOOK_REGISTRY row. Pure repo shape, and the failure is a PR's own diff — a hook added to the site without a registry row is exactly the thing that must red before it merges, because after the merge it simply joins the set of hooks nothing probes (which was all of them but one).
+
+
+def test_a_shut_reader_call_door_is_a_FAIL_not_an_absence(monkeypatch):
+    """#6114: once live, the reader-call door has no absence contract — `{available: false}` (the kill switch off) or a
+    404 (the route gone) is reported, never tolerated, so a forgotten `off` is visible the next night."""
+    table, s3, budget = _ctx(overrides={"/api/reader_call": (200, json.dumps({"available": False}))})  # the shut door's GET
+    check = hq.check_hook_liveness(table, s3, "bucket", Check, CONTENT_TRUTH, _frozen_pt_now, site_base_url="https://site", budget=budget)[
+        0
+    ]
+    assert check.passed is False and "reader_call/door" in check.message

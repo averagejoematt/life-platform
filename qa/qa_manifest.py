@@ -118,14 +118,19 @@ _V9_EXTRA = {
 }
 # The doors' declared intent (qa/comprehension_qa.py grades a newcomer's read against it; <=30 words each).
 _V9_INTENTS = {
+    # owner ruling 2026-11-15 (#6067): the weight is the catalyst; the purpose is the broader experiment
     "/": (
-        "The front page: who Matthew is, the six-dimensional portrait of how he is doing, the latest chapter, "
-        "and the doors into the story, the data and the system."
+        "The front page: an experiment in engineering a better life with AI coaches. The weight loss is measured; "
+        "the rest is open. The days, the latest chapter and three doors."
     ),
-    "/story/": "The narration: the latest weekly chapter and its episode, then every chapter in order.",
+    "/story/": (
+        "The narration: weekly chapters of an experiment in changing a life, not only a weight; "
+        "the latest chapter and its episode, then every chapter in order."
+    ),
+    # owner ruling 2026-11-16 (#6067): these measurements are one part of a broader experiment, not its verdict
     "/data/": (
-        "The data room: the published series behind the experiment, paired against each other, "
-        "with how each number is measured and what is missing."
+        "The data room: the measurable part of a four-part experiment — each published series with its latest "
+        "reading; open one to compare it with another and see what is missing."
     ),
     "/system/": (
         "How the platform works: the AI coaches' graded record beside a simple guess, the ledger of every prediction, "
@@ -378,7 +383,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Home (the dated edition)",
         "intent": (
             "The front door: a dated daily edition of one man's public weight-loss experiment — this week's "
@@ -401,7 +406,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/start/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Start here",
         "intent": ("The story in two minutes: who Matthew is, what has happened so far in the experiment, " "and what is open now."),
         "tier": 2,  # a page one tap from the front door, not a door (tier 1 is the six doors)
@@ -456,7 +461,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/story/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Story (the chapters)",
         "intent": ("The narration: the latest weekly chapter and its podcast, then every chapter in order."),
         "tier": 1,
@@ -475,7 +480,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/coaches/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "The AI coaches",
         "intent": (
             "The AI coaches: their graded record beside what a simple guess would have scored, the team, "
@@ -526,7 +531,7 @@ _CURATED = [
     },
     {
         "path": "/story/attempts/",
-        "name": "Story · the attempts (#1375)",
+        "name": "Story · the attempts",
         "tier": 2,
         "content_class": "live-data",
         "api_deps": ["/api/cycle_compare"],
@@ -584,7 +589,7 @@ _CURATED = [
         # remediation-log audit trail via remediation/track_record.py) into the HTML,
         # so there is NO /api dep and no autodeploy race. Re-run the builder to refresh.
         "path": "/story/build/agent-review/",
-        "name": "Story · agent performance review (#1399)",
+        "name": "Story · agent performance review",
         "tier": 3,
         "content_class": "static",
         "api_deps": [],
@@ -661,7 +666,7 @@ _CURATED = [
         # "nothing published yet" line, or the fetch-failed line — so the visual
         # check is not_empty regardless of how much (if anything) is consented.
         "path": "/story/diary/",
-        "name": "Story · the diary shelf (#1846)",
+        "name": "Story · the diary shelf",
         "tier": 3,
         "content_class": "live-data",
         "api_deps": ["/api/diary_shelf"],
@@ -729,7 +734,7 @@ _CURATED = [
     },
     {
         "path": "/method/game/",
-        "name": "Method · the game, explained (GENERATED — v4_build_game_explained.py)",
+        "name": "Method · the game, explained",
         "tier": 3,
         "content_class": "generated",
         "api_deps": [],
@@ -990,7 +995,7 @@ _CURATED = [
     # ── Mind (redirect shell → /data/reading/) ───────────────────────────────
     {
         "path": "/mind/",
-        "name": "Mind → /data/reading (redirect + readout)",
+        "name": "Mind (now part of Reading)",
         "tier": 4,
         "content_class": "utility",
         "api_deps": [],
@@ -1091,7 +1096,7 @@ _CURATED = [
     },
     {
         "path": "/subscribe.html",
-        "name": "Legacy /subscribe.html (meta-refresh stub → /subscribe/)",
+        "name": "Subscribe (old address)",
         "tier": 4,
         "content_class": "utility",
         "api_deps": [],
@@ -1141,9 +1146,10 @@ def private_rows():
 EXEMPT = {
     "/legacy/": "verbatim pre-v4 archive, private rollback surface — never QA-swept by policy (ADR-071)",
     "/next/": (
-        "preview subtree (#4182, plan §1b): v7/v8 previews under site/next/, and the v9 build at /next/v9/ (S3 only, not under site/; "
-        "#5530) — noindex + unlinked from the live pages; the v9 rows arrive at `/` through _v9_rows() once www/owned_paths.json "
-        "says live_at_root (#5534)"
+        "preview subtree: the v9 build's rehearsal at /next/v9/ (S3 only, never under site/; #5530) — noindex, unlinked, empty "
+        "outside a rehearsal; the v9 rows arrive at `/` through _v9_rows() (#5534). The v7 and v8 preview pages that were "
+        "committed under site/next/ are retired (#6223): each address 301s to its successor (redirects.map), and "
+        "tests/test_next_previews_retired_6223.py holds the prefix empty in the repo"
     ),
     "/kit/": "v8 kit specimen (#4581): the twelve components on one unlisted, noindex page — a build reference, not a reader page; scripts/check_css_tokens.py holds it to the kit rules",
     "/index.html": "the '/' entry covers it (directory index)",
@@ -1388,6 +1394,13 @@ _API_SWEEP_OVERRIDES = {
         "reason": "live since the CR2 release (owner GO 2026-11-11, second message; common.narrative_allowlist.CR2_PUBLIC): "
         "the lead's approved reads; every coach answers 404 while the switch is off, and the expectation follows the "
         "committed switch.",
+    },
+    "/api/brief_response": {
+        "expect": "404",
+        "reason": "#6175 token-only owner door (lambdas/web/site_api_brief_response.py): without a valid one-use token it "
+        "answers 404 and records nothing — by design, so a stranger learns nothing. The sweep proves the REFUSAL "
+        "(measured live 2026-11-23: 404 bare); a 200 here would mean the door opened without a token. Never probed with "
+        "a real token (one-use, owner-only). tests/api_schemas/_exemptions.json carries it as auth-gated.",
     },
     "/api/verify_subscriber": {
         "expect": "400",

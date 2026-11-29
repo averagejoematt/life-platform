@@ -23,9 +23,12 @@ from common.constants import EXPERIMENT_START_DATE  # ADR-058
 from common.journal_silence import public_body  # #5131: the one public-surface guard
 from common.pacific_time import PACIFIC as PT  # #2414: reader-facing days anchor in the Pacific frame
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
+from content.public_claim_screen import last_food_arrival_day, screen_public_lines  # #6224: the public-line screen
 from health import character_privacy  # owner ruling 2026-11-05: the published level is the public variant's
 from health.sensor_absence import carry_forward_ok  # #3204: may a value be republished as current?
 
+from web import site_api_habits  # #6224: the public tier-0 figures (one predicate)
+from web.journey_progress import displayed_progress  # the ONE displayed lost/remaining/progress arithmetic
 from web.vitals_resolver import resolve_vitals  # #1369: the ONE current-vitals truth
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
@@ -127,8 +130,58 @@ def resolve_glucose(apple_health, existing_vitals, today):
     return None, None
 
 
+def refresh_journey(journey: dict, weight, weight_as_of) -> dict:
+    """The stats file's journey block, moved to the newest dated weigh-in (review 2026-11-14, growth-2).
+
+    This refresh used to move ``vitals.weight_lbs`` to the newest weigh-in and leave the JOURNEY block on the morning
+    brief's reading — yesterday's, by construction — with no date on it. The weekly share card then read "36.7 lbs
+    down · live numbers as of today" while the site read 38.8 from that morning's weigh-in. The block now follows the
+    same weigh-in through the arithmetic ``/api/journey`` uses (``web.journey_progress``) and carries its date.
+
+    Unchanged when there is no dated fresh reading, when the stored block is already on a NEWER weigh-in, or when the
+    start/goal figures are absent — a figure is never recomputed from a guess."""
+    if not (weight and weight_as_of) or str(weight_as_of) < str(journey.get("weight_as_of") or ""):
+        return journey
+    figures = displayed_progress(journey.get("start_weight_lbs"), journey.get("goal_weight_lbs"), weight)
+    if not figures:
+        return journey
+    current, lost, remaining, pct = figures
+    return {
+        **journey,
+        "current_weight_lbs": current,
+        "lost_lbs": lost,
+        "remaining_lbs": remaining,
+        "progress_pct": pct,
+        "weight_as_of": weight_as_of,
+    }
+
+
+def public_tier0(table):
+    """#6224: the public tier-0 figures (``web.site_api_habits.public_tier0_summary``) for the reader's yesterday (the
+    day the morning brief scores), or None when they cannot be counted — the file then carries no tier-0 figure."""
+    as_of = (datetime.now(PT).date() - timedelta(days=1)).isoformat()
+    return site_api_habits.public_tier0_or_none(table, as_of, EXPERIMENT_START_DATE)
+
+
+def _rebuild_habits_line(payload, tier0):
+    """#6224: the habits line is rebuilt from the public tier-0 figures on every refresh, so a line the morning wrote
+    from the stored (restraint-counting) share leaves the live file at the next refresh. No figures: no line."""
+    narr = dict(payload.get("group_narratives") or {})
+    if not (narr or tier0):
+        return
+    line = site_api_habits.public_tier0_narrative(tier0)
+    if line:
+        narr["habits"] = line
+    else:
+        narr.pop("habits", None)
+    payload["group_narratives"] = narr
+
+
 def resolve_tier0_streak(computed_metrics_record, existing_platform):
-    """#3172: `tier0_streak` is written by daily-metrics-compute onto the
+    """#6224: NOT the public file's streak any more — ``computed_metrics.tier0_streak`` counts restraint habits, so the
+    refresh publishes ``public_tier0`` instead. Kept as pair 7's contracted reader of that field (the owner-side value).
+
+    #3172: `tier0_streak` is written by daily-metrics-compute onto the
     ``computed_metrics`` ``DATE#`` row (``store_computed_metrics`` in
     ``compute.daily_metrics_compute_lambda``) — it was never on the raw ``habitify``
     ingestion partition this refresh cron used to read it from. habitify's raw
@@ -161,7 +214,6 @@ def lambda_handler(event, context):
     # ── 2. Read fresh records from DynamoDB ───────────────────────────────────
     table = _dynamo.Table(TABLE_NAME)
     withings = _get_latest(table, "withings")
-    computed_metrics = _get_latest(table, "computed_metrics")
     apple_health = _get_latest(table, "apple_health")
     character = character_privacy.public_sheet(_get_latest(table, "character_sheet")) or {}  # the public variant only (2026-11-05)
 
@@ -193,6 +245,7 @@ def lambda_handler(event, context):
     if ah_weight and (not weight or (ah_date and weight_as_of and ah_date > weight_as_of)):
         weight = ah_weight
         weight_as_of = ah_date
+    fresh_journey = refresh_journey(existing.get("journey") or {}, weight, weight_as_of)
     if not weight:
         weight = ev.get("weight_lbs")
         weight_as_of = ev.get("weight_as_of")
@@ -222,9 +275,13 @@ def lambda_handler(event, context):
         "sleep_hours_30d_n": ev.get("sleep_hours_30d_n"),
     }
 
-    # ── 5. Update tier0_streak from computed_metrics if available (#3172) ────
+    # ── 5. The PUBLIC tier-0 streak (#6224) ──────────────────────────────────
+    # computed_metrics.tier0_streak (``resolve_tier0_streak``, #3172) counts every tier-0 habit, restraint habits
+    # among them (owner ruling 2026-11-24: no restraint figure is published), so the public file carries the run
+    # counted through the one public predicate instead — or None when it cannot be counted.
     ep = existing.get("platform", {})
-    fresh_streak = resolve_tier0_streak(computed_metrics, ep)
+    tier0 = public_tier0(table)
+    fresh_streak = tier0["streak"] if tier0 else None
 
     # ── 5b. Water from apple_health ───────────────────────────────────────────
     water_ml = _safe_float(apple_health, "water_intake_ml")
@@ -292,7 +349,9 @@ def lambda_handler(event, context):
     # ── 6. Merge — preserve everything except vitals + streak + _meta ────────
     # Update character in payload
     existing_char = existing.get("character") or {}
-    if char_level is not None:
+    if (character or {}).get("scores_pending"):  # #6224 containment: never carry a stale level forward while pending
+        existing_char = character_privacy.public_headline(character) or {}
+    elif char_level is not None:
         existing_char = {
             "level": int(char_level),
             "tier": char_tier or existing_char.get("tier"),
@@ -309,6 +368,7 @@ def lambda_handler(event, context):
             "generated_by": "daily-brief-lambda",
         },
         "vitals": fresh_vitals,
+        "journey": fresh_journey,
         "platform": {
             **ep,
             "tier0_streak": fresh_streak,
@@ -316,6 +376,25 @@ def lambda_handler(event, context):
             "days_in": max(1, (datetime.now(PT).date() - exp_start).days + 1) if datetime.now(PT).date() >= exp_start else 0,
         },
     }
+
+    _rebuild_habits_line(payload, tier0)  # 6a. #6224
+
+    # ── 6b. #6224: the preserved AI lines pass the public-line screen on every refresh ─────
+    # The morning brief screens them when it writes; re-screening here means a line written before the
+    # screen existed (or before its export arrived) leaves the live file at the next refresh, without a
+    # manual write. A withheld line is dropped, never rewritten.
+    hero_line, excerpt, narratives = screen_public_lines(
+        payload.get("elena_hero_line"),
+        payload.get("brief_excerpt"),
+        payload.get("group_narratives"),
+        data_day=payload.get("elena_hero_line_as_of"),
+        last_arrival_day=last_food_arrival_day(table, USER_ID),
+    )
+    payload["elena_hero_line"], payload["brief_excerpt"] = hero_line, excerpt
+    if narratives is not None:
+        payload["group_narratives"] = narratives
+    if not hero_line:
+        payload["elena_hero_line_as_of"] = None
 
     # ── 7. Write back ─────────────────────────────────────────────────────────
     _s3.put_object(

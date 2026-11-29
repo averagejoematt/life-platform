@@ -16,6 +16,11 @@ from stacks.role_policies_base import (
     ACCT,
     DLQ_ARN,
     KMS_KEY_ARN,
+    NS_AI,
+    NS_COMPUTE,
+    NS_DYNAMODB,
+    NS_INGEST_SHARED,
+    NS_PREDICTIONS,
     REGION,
     SES_CONFIG_SET_ARN,
     SES_IDENTITY,
@@ -23,6 +28,7 @@ from stacks.role_policies_base import (
     _bedrock_statement,
     _bedrock_telemetry_statement,
     _charter_twin_list,
+    _put_metric_data_statement,
     _s3,
     _secret_arn,
 )
@@ -39,8 +45,14 @@ def _compute_base(
     needs_kms: bool = False,
     needs_ses: bool = False,
     extra_statements: list[iam.PolicyStatement] = None,
+    metric_namespaces: tuple = (NS_AI, NS_COMPUTE),
 ) -> list[iam.PolicyStatement]:
-    """Build standard compute role policies."""
+    """Build standard compute role policies.
+
+    #5545: `metric_namespaces` conditions the AICostMetrics grant (only emitted when
+    `needs_ai_keys`). The default is what every AI-calling compute handler reaches:
+    `bedrock_client` (LifePlatform/AI) and `common.compute_metadata` (LifePlatform/Compute).
+    """
     stmts = [
         iam.PolicyStatement(
             sid="DynamoDB",
@@ -92,13 +104,7 @@ def _compute_base(
         # role needs PutMetricData. Without it the emit fails AccessDenied (fail-
         # open → log spam) and the cost telemetry is silently dropped for that
         # feature — observed on ai-expert-analyzer. PutMetricData only accepts "*".
-        stmts.append(
-            iam.PolicyStatement(
-                sid="AICostMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            )
-        )
+        stmts.append(_put_metric_data_statement("AICostMetrics", *metric_namespaces))
     if needs_ses:
         stmts.append(
             iam.PolicyStatement(
@@ -138,6 +144,7 @@ def compute_character_sheet() -> list[iam.PolicyStatement]:
         needs_s3_config=True,
         needs_ai_keys=True,
         needs_s3_write=["site/*", "generated/*"],
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
@@ -157,6 +164,12 @@ def compute_daily_metrics() -> list[iam.PolicyStatement]:
                 actions=["ssm:GetParameter"],
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
+            # #5906: store_computed_metrics -> common.compute_metadata.tag_record emits
+            # LifePlatform/Compute RecordWritten on every write; with no grant it was AccessDenied
+            # (swallowed) on all 98 runs in 14 days. LifePlatform/DynamoDB is owed by the import
+            # closure (ingestion_validator -> item_size_guard), which rule 3 of
+            # tests/test_putmetricdata_namespace_condition_5545.py holds every role to.
+            _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE, NS_DYNAMODB),
         ],
     )
 
@@ -164,13 +177,15 @@ def compute_daily_metrics() -> list[iam.PolicyStatement]:
 def compute_scenario_explorer() -> list[iam.PolicyStatement]:
     """#550 scenario explorer: DDB read (9 source partitions via the hypothesis
     engine's gather) + write (SOURCE#scenarios), KMS. Pure Python — no AI."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_forecast_engine() -> list[iam.PolicyStatement]:
     """#541 forecast engine: DDB read (whoop/withings history + own partition) + write
     (SOURCE#forecast rows + CROSS_PHASE calibration resolutions), KMS. Pure Python — no AI."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_episode_detect() -> list[iam.PolicyStatement]:
@@ -202,6 +217,7 @@ def compute_coach_daily_reflection() -> list[iam.PolicyStatement]:
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
         ],
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_PREDICTIONS),  # #5545: + dispute_docket -> coach_prediction_evaluator
     )
 
 
@@ -239,6 +255,7 @@ def compute_daily_insight() -> list[iam.PolicyStatement]:
         needs_kms=True,  # writes to platform_memory + insights DDB partitions
         needs_ai_keys=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
@@ -288,6 +305,7 @@ def intelligence_journal_analyzer() -> list[iam.PolicyStatement]:
         needs_kms=True,
         needs_ai_keys=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, *NS_INGEST_SHARED),  # #5545: imports the ingestion framework (item_size_guard + auth_breaker)
     )
 
 
@@ -297,6 +315,7 @@ def compute_adaptive_mode() -> list[iam.PolicyStatement]:
         needs_kms=True,  # writes adaptive_mode record to DDB
         needs_ai_keys=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
@@ -370,6 +389,7 @@ def compute_coach_vision() -> list[iam.PolicyStatement]:
         ),
         _bedrock_statement(),
         _bedrock_telemetry_statement(),
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),  # #5545: common.compute_metadata
         iam.PolicyStatement(
             sid="BudgetTierRead",
             actions=["ssm:GetParameter"],
@@ -379,6 +399,49 @@ def compute_coach_vision() -> list[iam.PolicyStatement]:
             sid="DLQ",
             actions=["sqs:SendMessage"],
             resources=[DLQ_ARN],
+        ),
+    ]
+
+
+def compute_recommendation_writer() -> list[iam.PolicyStatement]:
+    """#6158 Morning Brief pilot — `coach-recommendation-writer`, the dedicated function that writes the brief's
+    recommendations into the canonical record. It is NOT the only principal that can write that partition: other
+    roles keep older table-wide grants, a separate remediation (#6237). (Owner feedback 2026-11-22 on #6232: "a small
+    dedicated internal writer with narrowly scoped IAM permissions … the permission actually restricts the DynamoDB
+    keys the function can write".)
+    OWNER-REQUIRED; presented for review, not yet acknowledged.
+
+    Deliberately NOT `_compute_base()` (table-wide PutItem/UpdateItem). Each statement is the minimum:
+
+      * **PutItem ONLY, LeadingKeys `USER#matthew#SOURCE#coach_recommendations`** — an offered head, an exposure,
+        his button answer. No UpdateItem, DeleteItem or BatchWriteItem anywhere: nothing it holds can modify or
+        remove a row. IAM cannot require a condition expression on PutItem; the no-overwrite guarantee is the
+        module's create-only put (`attribute_not_exists(sk)`), held by an AST test, for every row the brief's
+        pilot writes. Other roles' older table-wide grants are outside that guarantee (#6237).
+      * **GetItem/Query, LeadingKeys = the record partition and the brief's trial partition** — the idempotence
+        reads, the stamped token that binds an offer to its send, and the spent tokens it carries.
+      * **KMS** — the table's customer-managed key (reads and writes need it).
+      * Logs come from the helper's basic-execution policy. No S3, no secrets, no Bedrock, no metrics, no DLQ
+        (it is invoked synchronously by the daily brief and by nothing else).
+    """
+    rec_pk = "USER#matthew#SOURCE#coach_recommendations"
+    return [
+        iam.PolicyStatement(
+            sid="RecommendationRecordCreateOnly",
+            actions=["dynamodb:PutItem"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [rec_pk]}},
+        ),
+        iam.PolicyStatement(
+            sid="RecordAndTrialRead",
+            actions=["dynamodb:GetItem", "dynamodb:Query"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [rec_pk, "USER#matthew#SOURCE#brief_trial"]}},
+        ),
+        iam.PolicyStatement(
+            sid="KMS",
+            actions=["kms:Decrypt", "kms:GenerateDataKey"],
+            resources=[KMS_KEY_ARN],
         ),
     ]
 
@@ -397,7 +460,8 @@ def compute_challenge_generator() -> list[iam.PolicyStatement]:
 
 def compute_weekly_correlations() -> list[iam.PolicyStatement]:
     """Weekly correlation compute (R8-LT9): reads 8 source partitions, writes SOURCE#weekly_correlations."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_dashboard_refresh() -> list[iam.PolicyStatement]:
@@ -542,11 +606,9 @@ def compute_coach_prediction_evaluator() -> list[iam.PolicyStatement]:
                 actions=["lambda:InvokeFunction"],
                 resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:coach-history-summarizer"],
             ),
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            ),
+            # #5545: no needs_ai_keys here, so this is the role's ONLY metric grant. #5905: NOT LifePlatform/AI —
+            # the role holds no Bedrock grant and no code path from the handler calls an AI emitter (reached only).
+            _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_PREDICTIONS),
         ],
     )
 
@@ -572,7 +634,16 @@ def compute_coach_orchestrator() -> list[iam.PolicyStatement]:
                 actions=["ssm:GetParameter"],
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
+            # #6156: the forecast rule (coach.public_forecast, on coach-history-summarizer's Monday public_brief run)
+            # reads its runtime kill switch. Read-only, one parameter; absent or unreadable = off (fail closed).
+            iam.PolicyStatement(
+                sid="PublicForecastSwitchRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/public-forecast"],
+            ),
         ],
+        # #5545: coach-ensemble-digest (shares this role) reaches dispute_docket -> coach_prediction_evaluator.
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_PREDICTIONS),
     )
 
 
@@ -596,11 +667,7 @@ def compute_coach_state_updater() -> list[iam.PolicyStatement]:
         needs_ai_keys=True,
         needs_s3_config=True,
         extra_statements=[
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            ),
+            _put_metric_data_statement("CloudWatchMetrics", NS_PREDICTIONS),  # #5545: AI/Compute ride AICostMetrics
             iam.PolicyStatement(
                 sid="ExperimentCycleRead",
                 actions=["ssm:GetParameter"],
@@ -633,4 +700,6 @@ def compute_circadian_compliance() -> list[iam.PolicyStatement]:
             actions=["sqs:SendMessage"],
             resources=[DLQ_ARN],
         ),
+        # #5906: store_circadian_score -> tag_record emits LifePlatform/Compute RecordWritten.
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),
     ]

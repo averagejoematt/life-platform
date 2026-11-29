@@ -119,7 +119,6 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/content/output_writers.py::write_dashboard_json": 175,
     "lambdas/emails/chronicle_data.py::build_data_packet": 372,
     "lambdas/emails/chronicle_data.py::gather_chronicle_data": 167,
-    "lambdas/emails/chronicle_email_sender_lambda.py::_build_subscriber_email": 157,
     "lambdas/emails/chronicle_render.py::publish_to_journal": 332,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_intro": 155,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_weekly": 212,
@@ -127,7 +126,7 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/emails/daily_brief_lambda.py::lambda_handler": 893,
     "lambdas/emails/freshness_checker_lambda.py::lambda_handler": 459,
     "lambdas/emails/monthly_digest_render.py::build_html": 323,
-    "lambdas/emails/wednesday_chronicle_lambda.py::_handler_core": 576,
+    "lambdas/emails/wednesday_chronicle_lambda.py::_handler_core": 575,  # #6155: lowered to the measure after the legacy door
     "lambdas/emails/weekly_digest_lambda.py::build_html": 679,
     "lambdas/health/character_engine.py::compute_character_sheet": 267,
     "lambdas/health/character_engine.py::evaluate_level_changes": 189,
@@ -141,14 +140,12 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/intelligence/ai_expert_analyzer_lambda.py::gather_data_for_expert": 224,
     "lambdas/intelligence/ai_expert_analyzer_lambda.py::generate_and_cache": 210,
     "lambdas/intelligence/intelligence_common.py::build_coach_preamble": 182,
-    "lambdas/operational/pipeline_health_check_lambda.py::lambda_handler": 154,
     "lambdas/training/plan_engine.py::_tripwire_states": 250,  # 253 -> 250 (#5074: the rate_ceiling row folded)
     "lambdas/training/plan_engine.py::constraint_block": 213,  # 283 -> 276 (#5068) -> 242 (#5070: the reference block extracted, the deload recommendation added) -> 239 (#5088: the rate target extracted, the disruption block added; 241 once #5052/#5077/#5082 stacked) -> 228 (#5069 merge: the program-conflict honesty lines extracted) -> 217 (#5074 merge: the program-active + accessory-layer honesty lines extracted) -> 213 (#5146: the accessory-rotation call extracted, the event-signal input added)
     "lambdas/web/recap_card_lambda.py::render_for_date": 190,
     "lambdas/web/site_api_ai_lambda.py::_handle_board_followup": 181,
     "lambdas/web/site_api_body.py::vitals": 174,
     "lambdas/web/site_api_budget.py::inference_receipt": 229,
-    "lambdas/web/site_api_character.py::character": 186,
     "lambdas/web/site_api_coach_ledger.py::handle_predictions": 156,  # owner 2026-11-09: the overall block moved to _overall_block
     "lambdas/web/site_api_coach_narrative.py::handle_coach_analysis": 190,
     "lambdas/web/site_api_coach_narrative.py::handle_coach_timeline": 163,
@@ -156,8 +153,8 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/web/site_api_journey.py::journey_timeline": 237,
     "lambdas/web/site_api_lambda.py::_dispatch_route": 296,
     "lambdas/web/site_api_ledger.py::discoveries": 188,
-    "lambdas/web/site_api_nutrition.py::deficit_sustainability": 158,
-    "lambdas/web/site_api_nutrition.py::nutrition_overview": 508,
+    "lambdas/web/site_api_nutrition.py::deficit_sustainability": 151,
+    "lambdas/web/site_api_nutrition.py::nutrition_overview": 476,
     "lambdas/web/site_api_physical.py::physical_overview": 231,
     "lambdas/web/site_api_pulse.py::pulse": 432,
     "lambdas/web/site_api_rollups.py::observatory_week": 249,
@@ -174,7 +171,7 @@ FUNCTION_LENGTH_COUNTS = {
     "mcp/tools_lifestyle.py::_get_state_of_mind_trend": 176,
     "mcp/tools_lifestyle.py::tool_create_experiment": 207,
     "mcp/tools_lifestyle.py::tool_get_experiment_results": 166,
-    "mcp/tools_nutrition.py::tool_get_deficit_sustainability": 211,
+    "mcp/tools_nutrition.py::tool_get_deficit_sustainability": 204,
     "mcp/tools_plan.py::tool_plan_next_session": 227,  # 236 -> 229 (#5070: the pain-scope status extracted, the deload-word read added) -> 228 (#5088: both owner-word reads extracted) -> 227 (#5313: mcp_error imported once at module level; the plan_call decorator added)
     "mcp/tools_training.py::_get_training_periodization": 258,
     "mcp/tools_training.py::_get_training_recommendation": 361,

@@ -37,7 +37,7 @@ REGISTRY_PATH = os.path.join(MCP_DIR, "registry.py")
 # Expected tool count range — update when consolidating or adding tools
 EXPECTED_MIN_TOOLS = 50  # #395 ER-04 prune (2026-07-08): registry cut 143 -> 60 against 30d usage telemetry
 EXPECTED_MAX_TOOLS = (
-    91  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
+    97  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
     # +1 audit_coach_dossier (#1387); +1 manage_diary_claims (#1841) — deliberate additions.
     # +5 (#3668): describe_platform_surfaces + get_platform_surface (the index and the waiter — TWO tools
     # covering 59 unreachable owner-relevant endpoints, deliberately NOT 59 tools, because an oversized
@@ -78,6 +78,26 @@ EXPECTED_MAX_TOOLS = (
     # +1 (2026-11-11): get_advice_link_queue — the read-only queue of the coaches' recent asks beside what Matthew
     # recorded (owner-approved coach accountability, 2026-11-12). Not a `view` on get_decisions: it spans the coach
     # partitions, his notes and check-ins, and labelled activity context, and it must stay provably write-free.
+    # +1 (#6087): log_challenge_checkin — owner ruling 2026-11-16: a public interaction must never overwrite his
+    # challenge record, so the anonymous door lost its write on his row and his own check-in needed an
+    # owner-authenticated door. An MCP tool rather than a Site API owner-token route, so the public role holds no
+    # write grant on the partition at all.
+    # +1 (#6158): manage_coach_recommendation — owner ruling 2026-11-22 §1: the ONE recommendation record
+    # (recommendation -> his response -> follow-up -> outcome). Owner-only and the record's sole writer, so a tool of its
+    # own; ONE tool with six actions (record / respond / follow_up / outcome / link_correction / list), not six tools.
+    # +1 (#6177): manage_chapter_corrections — owner rulings 2026-11-22 §3/§7: a dated public correction to a published
+    # chapter, signed by the platform, public only once his approval is recorded ON it. ONE tool, three actions
+    # (list/propose/approve); the sole writer of the CHAPTER_CORRECTION# rows, and an MCP door because the approval
+    # must be his (the Site API stays read-only for it).
+    # +1 (#6208): manage_research_finding — owner rulings 2026-11-22 (epic #6206): the owner-only research findings store
+    # (verified sources, dedupe, append-only history). The store's sole writer, so a tool of its own; ONE tool with seven
+    # actions (record / add_source / set_state / link / decide / correct / list), not seven tools.
+    # +1 (#6292): manage_personal_hypothesis — owner rulings 2026-11-26: revisable, evidence-linked hypotheses about him in
+    # the findings partition. A tool of its own (not more actions on manage_research_finding) because EVERY write of it is
+    # queue-only through the #6287 approval scope, while a finding is a direct owner write; ONE tool, nine actions.
+    # +1 (#6294): get_development_profile — owner rulings 2026-11-26: a private per-domain development profile (status,
+    # basis, evidence, not-observed, his last view, the disagreement call; no roll-up). A READ over stores other tools
+    # already read; ONE tool, no actions, writes nothing.
 )
 
 

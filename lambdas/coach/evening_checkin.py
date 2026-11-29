@@ -219,10 +219,24 @@ def _stamp_eval(table, day: str, reason: str, now_utc: datetime) -> None:
         logger.warning("[evening-checkin] eval stamp failed: %s", type(e).__name__)
 
 
+#: #6290: the EVAL# verdict stamped when the owner's ruling holds the scheduled Telegram prompt (evaluated, not sent).
+OUTBOUND_TRIAL_REASON = "held_by_owner_ruling_not_sent"
+
+
 def decide(table, day: str, now_pt: datetime, seat: Callable[[str], tuple]) -> tuple[str, Optional[tuple]]:
     """``(reason, (token, chat_id) or None)`` — whether tonight's prompt goes out, and through which bot."""
+    from common import outbound_trial
+
     from coach.coach_outbound import in_quiet_hours
 
+    # #6290 (owner ruling 2026-11-26): the scheduled Telegram prompt is held, as its own switch (independent of #6176 item
+    # 5, the evening-nudge EMAIL's rule). run_prompt still stamps EVAL#<day> with the held verdict, so the dead-man sees
+    # a deliberate hold, never a gap and never a send. A /checkin he sends himself is unaffected.
+    if outbound_trial.is_on(outbound_trial.TELEGRAM_EVENING_PROMPT_HELD):
+        outbound_trial.suppressed(
+            outbound_trial.TELEGRAM_EVENING_PROMPT_HELD, "telegram-coach-worker#TelegramEveningCheckin", log=logger.info
+        )
+        return OUTBOUND_TRIAL_REASON, None
     if in_quiet_hours(now_pt):
         return "quiet_hours", None
     row = read_day(table, day) or {}

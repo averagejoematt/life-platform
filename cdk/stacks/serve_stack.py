@@ -59,6 +59,12 @@ LIFE_PLATFORM_TABLE = TABLE_NAME
 LIFE_PLATFORM_BUCKET = "matthew-life-platform"
 DIGEST_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"
 ALERTS_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:{URGENT_TOPIC_NAME}"  # #3499: ADR-052 tier 1, real-time
+# A 5-minute period counts toward `site-api-p95-latency-sustained` only when at least this many
+# requests arrived in it. Below it "p95" is one or two cold loads, not readers waiting: on
+# 2026-11-21 02:00-03:45 PT one /api/predictions request every ~10 min (5-7 s cold each)
+# sent 8 urgent emails, because CloudWatch looks back past empty periods and read three lone
+# requests 30 minutes apart as "15 minutes sustained". Median traffic is 2 requests / 5 min.
+LATENCY_TRAFFIC_FLOOR = 10
 
 
 class ServeStack(Stack):
@@ -115,6 +121,8 @@ class ServeStack(Stack):
                 "S3_REGION": "us-west-2",
                 "CORS_ORIGIN": "https://averagejoematt.com",
                 "SITE_API_ORIGIN_SECRET": site_api_origin_secret,  # #815 R22-SEC-03
+                # #6194 (owner ruling 2026-11-22): weeks 8, 9 and 11 are retired; serve the retired state (#6178).
+                "CHAPTERS_RETIRED_STATE": "on",
             },
             # #794: CDK owns this function's definition (role, env, alarms); the
             # code asset is the shared staged full-tree bundle (build_bundle.py
@@ -357,6 +365,14 @@ class ServeStack(Stack):
         )
         _site_api_latency_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # p95 where the period had real traffic, else 0 — so a quiet-night trickle of cold
+        # loads can never assemble "3 of 3" (LATENCY_TRAFFIC_FLOOR above).
+        site_api_latency_with_traffic = cloudwatch.MathExpression(
+            expression=f"IF(inv >= {LATENCY_TRAFFIC_FLOOR}, p95, 0)",
+            using_metrics={"inv": site_api_invocations, "p95": site_api_duration_p95},
+            label="site-api p95 Duration (periods with traffic)",
+            period=Duration.minutes(5),
+        )
         _site_api_latency_sustained_alarm = cloudwatch.Alarm(
             self,
             "SiteApiLatencySustained",
@@ -364,9 +380,10 @@ class ServeStack(Stack):
             alarm_description=(
                 "Readers are waiting (#5821): site-api p95 Duration >= 5 s in 3 of 3 consecutive 5-minute "
                 "periods (15 minutes sustained). Digest + urgent email (reader-audience facet). "
-                "Check recent site-api deploys and /api/edition upstream latency first."
+                "Check recent site-api deploys and /api/edition upstream latency first. A period counts only "
+                f"with >= {LATENCY_TRAFFIC_FLOOR} requests in it (a lone cold load is not readers waiting)."
             ),
-            metric=site_api_duration_p95,
+            metric=site_api_latency_with_traffic,
             threshold=5000,
             evaluation_periods=3,
             datapoints_to_alarm=3,
@@ -394,6 +411,34 @@ class ServeStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         _site_api_spike_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #6114: the reader-call door (web/site_api_reader_call.py) emits ReaderCallAccepted (dimensionless EMF) per
+        # accepted reader call. Threshold from measured traffic (Logs Insights over the site-api log group,
+        # 2026-10-17 -> 2026-11-16): 6 POSTs to ALL existing reader write doors in 30 days. One network may make one
+        # call per open call (3 open at most so far) and 30 taps an hour, so 60 accepted calls in one hour needs at
+        # least 20 distinct networks inside an hour — an unusual spike for this site, never a quiet day. Digest only;
+        # the runtime kill switch (SSM /life-platform/reader-call = off) is the response. docs/RUNBOOK.md.
+        _reader_call_spike = cloudwatch.Alarm(
+            self,
+            "ReaderCallAcceptedSpike",
+            alarm_name="reader-call-accepted-spike",
+            alarm_description=(
+                "Reader calls (#6114): >= 60 accepted reader calls in one hour. Digest only. If unwelcome, shut the "
+                "door without a deploy: aws ssm put-parameter --name /life-platform/reader-call --value off "
+                "--type String --overwrite (docs/RUNBOOK.md)."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/SiteAPI",
+                metric_name="ReaderCallAccepted",
+                period=Duration.hours(1),
+                statistic="Sum",
+            ),
+            threshold=60,
+            evaluation_periods=1,
+            comparison_operator=GTE,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        _reader_call_spike.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── #1328: Throttles alarms — one per serve-stack Lambda ──
         # A throttle on a Function-URL origin is a synchronous 429 to a real reader.

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from boto3.dynamodb.conditions import Key
 from common.macrofactor_fields import latest_day_condition  # #5431: intake reads bounded at the Pacific today
 from common.metric_truth import (
+    metric_truth as _metric_truth_facet,  # #6271: the steps resolver's per-source field, for the projection
     steps_by_date as resolved_steps_by_date,  # #4630 — the ONE steps resolver
     steps_sources_by_date as resolved_steps_sources_by_date,  # #4980 — whose count it is
 )
@@ -227,6 +228,29 @@ def _positive(value):
         return False
 
 
+def _nutrition_logged_7d(table, today_pt) -> int:
+    """N2: how many of the SEVEN finished days before today carry a whole day's food log. Never raises.
+
+    #5929 (aiq-3) fixed two defects behind the narrative's "N/7 days logged". The window was
+    ``DATE#{today-7}`` .. ``DATE#{today}~``, eight dates under a "/7" label, so it could read 8/7.
+    And any row with calories counted as logged, so a partial export (#5954: the row of the export's
+    own creation day, holding only what was eaten by then) read as a logged day. The window is now
+    the seven days that have ended, and the count reads ``complete_logs``, the ONE predicate #5954
+    put every reader on. Stubs (#5607) drop out by the same predicate.
+    """
+    from health.nutrition_logging import complete_logs, row_date
+
+    end = datetime.strptime(today_pt, "%Y-%m-%d").date()
+    lo, hi = (end - timedelta(days=7)).isoformat(), (end - timedelta(days=1)).isoformat()
+    try:
+        items = table.query(
+            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}macrofactor") & Key("sk").between(f"DATE#{lo}", f"DATE#{hi}~"),
+        ).get("Items", [])
+    except Exception:
+        return 0
+    return sum(1 for i in complete_logs(items) if lo <= (row_date(i) or "") <= hi and _positive(i.get("total_calories_kcal")))
+
+
 def pulse(*, _g) -> dict:
     """
     GET /api/pulse
@@ -306,7 +330,16 @@ def pulse(*, _g) -> dict:
     # Water: get the PT-date record specifically (user logs water throughout the day in their timezone)
     water_ml = float(ah.get("water_intake_ml", 0)) if ah and ah.get("water_intake_ml") else None
     water_l = round(water_ml / 1000, 2) if water_ml else None
-    t0_pct = float(habitify.get("tier0_pct", 0)) if habitify.get("tier0_pct") else None
+    # #6224: the PUBLIC tier-0 share (0-100, restraint habits out — ``site_api_habits.public_tier0_summary``, the one
+    # predicate), never the stored ``habit_scores.tier0_pct`` (a 0-1 fraction that counts restraint habits; compared with
+    # 80 below it never fired). A failed read is no figure, never a stored one.
+    t0_pct = None
+    _hs_day = str(habitify.get("date") or str(habitify.get("sk", "")).replace("DATE#", ""))[:10]
+    if _hs_day:
+        from web import site_api_habits  # noqa: PLC0415 — the pulse does not otherwise depend on the habits module
+
+        _t0 = site_api_habits.public_tier0_or_none(table, _hs_day, _hs_day)
+        t0_pct = float(_t0["pct"]) if _t0 and _t0.get("total") else None
 
     # --- Lift glyph: check for a strength session today (Hevy or Strava) ---
     trained_today = False
@@ -368,18 +401,8 @@ def pulse(*, _g) -> dict:
     #     (owner ruling 2026-11-05, common.activity_publication) — no glyph, no read, and so no share
     #     of signals_reporting / signals_total either (omit, never mark).
 
-    # --- N2: Nutrition logging check (last 7 days) ---
-    nutrition_logged_7d = 0
-    try:
-        _d7 = (datetime.now(PT) - timedelta(days=7)).strftime("%Y-%m-%d")
-        _mf_resp = table.query(
-            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}macrofactor") & Key("sk").between(f"DATE#{_d7}", f"DATE#{today_pt}~"),
-        )
-        nutrition_logged_7d = sum(
-            1 for i in _mf_resp.get("Items", []) if i.get("total_calories_kcal") and float(str(i["total_calories_kcal"])) > 0
-        )
-    except Exception:
-        pass
+    # --- N2: Nutrition logging check (the seven finished days before today) ---
+    nutrition_logged_7d = _nutrition_logged_7d(table, today_pt)
 
     # --- Glyph state classification (DPR-1.02) ---
     # RULE: gray = genuinely no data (value is None/null/absent).
@@ -586,7 +609,7 @@ def pulse(*, _g) -> dict:
         else:
             narrative_parts.append(f"Recovery at {r_val}%.")
     if nutrition_logged_7d > 0:
-        narrative_parts.append(f"Nutrition: {nutrition_logged_7d}/7 days logged.")
+        narrative_parts.append(f"Nutrition: {nutrition_logged_7d} of the 7 days before today fully logged.")
     if not narrative_parts or signals_reporting == 0:
         narrative = "No data reported today. Signals populate as wearables sync."
     else:
@@ -759,8 +782,12 @@ def pulse_history(*, _g) -> dict:
     today = datetime.now(PT).strftime("%Y-%m-%d")
     whoop_items = _query_source("whoop", EXPERIMENT_START, today)
     withings_items = _query_source("withings", EXPERIMENT_START, today)
-    garmin_items = _query_source("garmin", EXPERIMENT_START, today)
-    ah_items = _query_source("apple_health", EXPERIMENT_START, today)
+    # #6271: the two step sources carry only what is read off them here — the date, the steps resolver's field and (Apple
+    # Health) the active energy — not every whole Apple Health day since genesis (~1.9 MB of DynamoDB JSON per uncached
+    # read, the largest single read of an uncached /api/edition).
+    _steps_field = _metric_truth_facet("steps")["field_by_source"]
+    garmin_items = _query_source("garmin", EXPERIMENT_START, today, projection=("date", _steps_field["garmin"]))
+    ah_items = _query_source("apple_health", EXPERIMENT_START, today, projection=("date", _steps_field["apple_health"], _ACTIVE_KCAL_FIELD))
 
     # Index by date
     whoop_by_date = {}

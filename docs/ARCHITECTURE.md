@@ -2,9 +2,9 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
-Last updated: 2026-11-13 (v8.6.0 — 92 tools, 96-module MCP package, 20 data sources, 107 Lambdas, 26 secrets, 147 alarms, 10 CDK stacks deployed).
+Last updated: 2026-11-27 (v8.6.0 — 98 tools, 103-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 149 alarms, 10 CDK stacks deployed).
 
-> **v4 "The Measured Life" front-end is live** (ADR-071) — `averagejoematt.com` is a static S3 + CloudFront site over the unchanged engine, with **Home + five doors** (v5 IA): the cockpit (`/cockpit/`, live data), the data (`/data/`, the evidence archive — old `/evidence/*` slugs 301), the coaching, the protocols, and the story (`/story/`, the writing hub); the pre-v4 site is preserved verbatim at `/legacy`. Shared code ships **bundled inside every function** (#781/ADR-131 — the shared layer is retired; see [CONVENTIONS.md §1](CONVENTIONS.md)). **165 ADRs** (ADR-001 → ADR-167 — full index auto-generated in [DECISIONS.md](DECISIONS.md)). The count line above is auto-maintained by `deploy/sync_doc_metadata.py` (pre-commit hook) — edit `PLATFORM_FACTS` there, not by hand.
+> **v4 "The Measured Life" front-end is live** (ADR-071) — `averagejoematt.com` is a static S3 + CloudFront site over the unchanged engine, with **Home + five doors** (v5 IA): the cockpit (`/cockpit/`, live data), the data (`/data/`, the evidence archive — old `/evidence/*` slugs 301), the coaching, the protocols, and the story (`/story/`, the writing hub); the pre-v4 site is preserved verbatim at `/legacy`. Shared code ships **bundled inside every function** (#781/ADR-131 — the shared layer is retired; see [CONVENTIONS.md §1](CONVENTIONS.md)). **172 ADRs** (ADR-001 → ADR-174 — full index auto-generated in [DECISIONS.md](DECISIONS.md)). The count line above is auto-maintained by `deploy/sync_doc_metadata.py` (pre-commit hook) — edit `PLATFORM_FACTS` there, not by hand.
 
 ---
 
@@ -34,7 +34,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
                          │ DynamoDB queries
 ┌────────────────────────▼────────────────────────────────────┐
 │  SERVE LAYER                                                │
-│  MCP Server Lambda (92 tools, 768 MB) + Lambda Function URL │
+│  MCP Server Lambda (98 tools, 768 MB) + Lambda Function URL │
 │  ← Claude Desktop + claude.ai + Claude mobile via remote MCP│
 │                                                             │
 │  COMPUTE LAYER (IC intelligence features)                   │
@@ -76,7 +76,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | SQS queue | Dead-letter queue | `life-platform-ingestion-dlq` |
 | Lambda Function URL (remote MCP) | Remote MCP HTTPS endpoint | `<not committed — SEC-02 #780; read live: aws lambda get-function-url-config --function-name life-platform-mcp --region us-west-2>` (OAuth 2.1 auto-approve + HMAC Bearer) |
 | API Gateway | HTTP endpoint | `health-auto-export-api` (`p6clybdkkc`, CDK-owned; the older `a76xwxt2wa` is the retired orphan — `tests/test_teardown_hae_orphan_api.py`) — webhook ingest |
-| Secrets Manager | Credential store | **26 active secrets** at $0.40/month each = **~$10.40/month**
+| Secrets Manager | Credential store | **29 active secrets** at $0.40/month each = **~$11.60/month**
 | SNS topic | Alert routing | `life-platform-alerts` (urgent) + `life-platform-alerts-digest` (batched daily by `alert-digest-lambda` per ADR-050) |
 | CloudFront (amj) | CDN (public) | `E3S424OXQZ8NBE` → site-api Lambda + S3 `/site`, alias `averagejoematt.com` |
 | CloudFront (dash) | CDN + auth | `EM5NPX6NJN095` (`d14jnhrgfrte42.cloudfront.net`) → S3 `/dashboard`, Lambda@Edge auth, alias `dash.averagejoematt.com` |
@@ -85,7 +85,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | ACM Certificate | TLS | us-east-1 — `averagejoematt.com` + all subdomains (DNS-validated via Route 53) |
 | SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
 | SES Configuration Set | Outbound delivery telemetry | `life-platform-emails` wired to `daily-brief`, `weekly-digest`, `monthly-digest`, `partner-weekly-email` |
-| CloudWatch | Alarms + logs | **~147 metric alarms**. Per-Lambda `ingestion-error-*` first-error alarms are retired across ingestion (2026-05-29), compute + email (#790/ADR-116, 2026-07-07 — 48 alarms) in favour of the shared `life-platform-ingestion-dlq` digest path (`life-platform-ingestion-dlq-messages` + `life-platform-dlq-depth-warning`). |
+| CloudWatch | Alarms + logs | **~149 metric alarms**. Per-Lambda `ingestion-error-*` first-error alarms are retired across ingestion (2026-05-29), compute + email (#790/ADR-116, 2026-07-07 — 48 alarms) in favour of the shared `life-platform-ingestion-dlq` digest path (`life-platform-ingestion-dlq-messages` + `life-platform-dlq-depth-warning`). |
 | CDK | Infrastructure as Code | `cdk/` — 10 stacks. CDK owns all Lambda IAM roles + every EventBridge schedule rule (the count is `model/platform_model.json` `meta.counts.schedules` — read it there, it is not restated here so a branch adding a schedule cannot strand it between the committed and the regenerated model; the live account holds more rules than CDK declares). Stacks: `core_stack`, `ingestion_stack`, `email_stack`, `compute_stack`, `mcp_stack`, `operational_stack`, `serve_stack` (public serving path: site-api + site-api-ai — #793, split via `cdk refactor` 2026-07-08), `web_stack`, `monitoring_stack`, `backup_stack` (DIL-027/#3042 — the `raw/` cross-region replica bucket + replication role, **us-east-2**; the only stack outside us-west-2 other than `web_stack`'s us-east-1). |
 | CloudTrail | Audit logging | `life-platform-trail` → S3. Data events enabled for `s3://matthew-life-platform/raw/` and `s3://matthew-life-platform/uploads/`. |
 | AWS Budget | Cost guardrail | **$215/mo all-in cap** (ADR-063; base $75 -> $85 -> $150 -> $215, surge-to-$252 rule per ADR-133), alerts at 50%/70%/85%/100%. Enforced via `cost_governor_lambda` (every 8h) → SSM `/life-platform/budget-tier` → `budget_guard.py` gates AI features by AUDIENCE band (ADR-125; ground truth = `_FEATURE_CUTOFF`): 1=internal/dev AI (ensemble, chronicle editor, the coherence/reader-truth/visual QA passes), 2=reader narratives (coach commentary, State of Matthew, chronicle, nudges), 3=hard cutoff — the public ask endpoints and the daily brief's AI, the two surfaces that degrade LAST, enforced in `bedrock_client.invoke()`. |
@@ -206,7 +206,7 @@ Later phases (B–E): MCP tools + rules-based recommender, the `/mind/` page, th
 
 DLQ coverage: every async-invoked Lambda routes terminal failures to `life-platform-ingestion-dlq` EXCEPT these, whose CDK construct passes no DLQ at all — `life-platform-delete-user-data`, `life-platform-dlq-consumer`, `life-platform-mcp-warmer`, `life-platform-remediation-dispatcher`, `telegram-coach-worker` (#3500 owns closing the gap; the set is derived from CDK and diffed against this sentence by `scripts/doc_facts_infra.py`). Alarm actions route to SNS `life-platform-alerts`.
 
-CloudWatch carries **~147 metric alarms** (CDK-declared; the count is auto-discovered by `deploy/sync_doc_metadata.py` and the inventory is regenerated into `docs/MONITORING.md`).
+CloudWatch carries **~149 metric alarms** (CDK-declared; the count is auto-discovered by `deploy/sync_doc_metadata.py` and the inventory is regenerated into `docs/MONITORING.md`).
 
 Additional safeguards — one per line so each cadence is a checkable claim (`scripts/doc_facts_infra.py` diffs both the
 `rate(...)` literal and the prose interval against the CDK schedule):
@@ -239,7 +239,7 @@ SK: DATE#YYYY-MM-DD
 
 ### MCP Server
 
-**Lambda:** `life-platform-mcp` | **Tools:** 92 | **Memory:** 768 MB | **Runtime:** python3.12 | **Modules:** 96 (`mcp/tools_*.py` + helpers)
+**Lambda:** `life-platform-mcp` | **Tools:** 98 | **Memory:** 768 MB | **Runtime:** python3.12 | **Modules:** 103 (`mcp/tools_*.py` + helpers)
 **Remote MCP:** `<not committed — SEC-02 #780; read live: aws lambda get-function-url-config --function-name life-platform-mcp --region us-west-2>`
 **Auth:** OAuth 2.1 auto-approve + HMAC Bearer (remote). Source of truth for tool count: AST parse of top-level `TOOLS` dict keys via `deploy/sync_doc_metadata.py::_auto_discover_tool_count` (see CLAUDE.md — `grep '"name":'` over-counts nested schema fields).
 
@@ -356,7 +356,7 @@ Role categories (counts are deliberately not stated — they are the per-stack `
 
 ## Secrets Manager
 
-**26 active secrets** at $0.40/month each = **~$10.40/month**
+**29 active secrets** at $0.40/month each = **~$11.60/month**
 
 The count and the table below must agree, and the count's `live-verified` stamp must be under 90 days old — both enforced by `scripts/check_doc_facts.py` (#1957). Re-verify against AWS with `python3 deploy/sync_doc_metadata.py --refresh-secrets` (read-only), then `--apply` to propagate. Per-secret consumers, rotation procedures and the retire ledger live in [SECRETS_MAP.md](SECRETS_MAP.md).
 
@@ -365,7 +365,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | `life-platform/whoop` | Whoop Lambda — OAuth2 tokens |
 | `life-platform/withings` | Withings Lambda — OAuth2 tokens |
 | `life-platform/strava` | Strava Lambda — OAuth2 tokens |
-| `life-platform/garmin` | RETIRED (#4640) — no consumer; owner-attended delete pending |
+| ~~`life-platform/garmin`~~ | **DELETED** — retired #4640; deletion window began 2026-10-12, no longer listed live |
 | `life-platform/eightsleep` | Eight Sleep Lambda — username + password |
 | `life-platform/eightsleep-client` | Eight Sleep Lambda — client credential alongside user creds |
 | `life-platform/ai-keys` | Legacy direct-API fallback across the intelligence/email Lambdas — Anthropic API key (Bedrock/IAM is the primary path, ADR-062) |
@@ -388,6 +388,10 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | `life-platform/bluesky` | Syndication — handle + scoped app password (`docs/RUNBOOK_SYNDICATION.md`) |
 | `life-platform/digest` | `milestone-digest` — operator-configured recipient list (kept out of git) |
 | `life-platform/telegram` | Telegram coach chat (#2364) — per-bot tokens, chat-id allow-list, webhook secret |
+| `life-platform/hae-webhook` | `health-auto-export-webhook` + `pipeline-health-check` — the webhook's own bearer token (#5513 c) |
+| `life-platform/ip-hash-salt` | Site API social-engage doors — reader `ip_hash` salt, fail-closed when absent (#3620) |
+| `life-platform/progress-photos-signing` | `telegram-coach-worker` + `progress-viewer` — HMAC key for the owner photo-viewer link (#3760) |
+| `life-platform/progress-token-secret` | None — orphan, delete candidate (owner-attended); see SECRETS_MAP.md |
 | ~~`life-platform/dropbox`~~ | **DELETED** — window closed 2026-05; the `ingestion-keys` bundle is authoritative |
 | ~~`life-platform/anthropic-api-key`~~ | **DELETED** — window closed 2026-05 (orphan, no consumer in source) |
 | ~~`life-platform/webhook-key`~~ | **HARD-DELETED 2026-03-14** |
@@ -431,7 +435,7 @@ There is deliberately **no per-driver cost table here**: a hand-maintained copy 
 ~/dev/life-platform/
   mcp_server.py                   ← MCP Lambda entry point
   mcp_bridge.py                   ← Local MCP adapter (Claude Desktop → Lambda HTTPS)
-  mcp/                            ← MCP server package (41 tool modules + helpers)
+  mcp/                            ← MCP server package (47 tool modules + helpers)
     handler.py, config.py, utils.py, core.py, helpers.py, registry.py, warmer.py, …
     tools_<domain>.py               ← one module per tool domain (`ls mcp/tools_*.py`);
                                       tools are wired in registry.py's TOOLS dict

@@ -62,6 +62,8 @@ CHRONICLE_PK = f"USER#{USER_ID}#SOURCE#chronicle"
 # #4694: the literal the stale-draft sweep logs when it refuses an unaudited draft — equal to
 # content.autopublish_audit.HELD_TOKEN, and the MetricFilter behind the `chronicle-autopublish-held` alarm.
 HELD_TOKEN = "CHRONICLE-AUTOPUBLISH-HELD"  # noqa: S105 — a log token, not a credential
+# #6178: equal to content.autopublish_audit.RETIRED_STATUS (pinned by tests/test_chronicle_week_states_6178.py).
+RETIRED_STATUS = "retired"
 
 dynamodb = boto3.resource("dynamodb", region_name=REGION)
 table = dynamodb.Table(TABLE_NAME)
@@ -554,9 +556,9 @@ def publish_side_effects(item: dict, date_str: str, *, decline: dict | None = No
 # STALE-DRAFT SWEEP (SS-01) — a reminder, never a publisher (owner ruling 2026-11-13).
 # Until 2026-11-13 a daily schedule published any draft older than the review window that passed the deterministic
 # audit (#4694), so a week could reach subscribers that nobody approved. The owner ruled that elapsed time is never
-# consent: the sweep now publishes NOTHING. Every draft still unapproved past the window is held loudly (HELD_TOKEN →
-# the `chronicle-autopublish-held` alarm) every day it waits, with the audit's verdict, so the page says what an
-# approval would still need. Publication takes the owner's approve click AND a passing audit (`approval_refusal`).
+# consent: the sweep now publishes NOTHING. Every draft still unapproved past the window is held; the hold is announced
+# ONCE (HELD_TOKEN → the `chronicle-autopublish-held` alarm, on the first sweep past the window — owner ruling
+# 2026-11-26: no repeating daily reminder), with the audit's verdict, so the page says what an approval would still need. Publication takes the owner's approve click AND a passing audit (`approval_refusal`).
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -571,14 +573,23 @@ def _find_stale_drafts(hours: float, max_days: float) -> list[dict]:
     stale_before = now - hours * 3600.0  # must be older than this
     too_old_before = now - max_days * 86400.0  # but newer than this
     out: list[dict[str, Any]] = []
+    # Every page: chronicle rows carry full text, so one Query page (1 MB) stops weeks short of the newest draft
+    # (2026-11-26: page 1 ended at DATE#2026-11-17 with the week-12 draft on page 2) and the sweep went quiet on it.
+    items: list[dict[str, Any]] = []
+    kw: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(CHRONICLE_PK) & Key("sk").begins_with("DATE#")}
     try:
-        resp = table.query(KeyConditionExpression=Key("pk").eq(CHRONICLE_PK) & Key("sk").begins_with("DATE#"))
+        while True:
+            resp = table.query(**kw)
+            items += resp.get("Items", [])
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kw["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     except Exception as exc:
         logger.error("sweep: DDB query failed: %s", exc)
         return out
-    for it in resp.get("Items", []):
+    for it in items:
         if it.get("status") != "draft":
-            continue
+            continue  # a published, changes_requested or RETIRED (#6178) row is never swept
         if not _publishable(it):
             # #3485: an archived draft (reset tombstone / previous-cycle phase) is not a
             # "forgot to click" case — it is history, and the sweep must never promote it.
@@ -594,6 +605,17 @@ def _find_stale_drafts(hours: float, max_days: float) -> list[dict]:
     return out
 
 
+def _private_calls():
+    """#6199 P: the calls the publication policy keeps private, read now; None when unreadable (the audit then refuses)."""
+    from content import private_call_check
+
+    try:
+        return private_call_check.load(table)
+    except Exception as e:  # noqa: BLE001 — fail closed: blocking_items turns None into a refusal
+        logger.error("[#6199] private-call check: the coach calls could not be read (%s: %s) — the audit refuses", type(e).__name__, e)
+        return None
+
+
 def _audit_refusal(item: dict) -> list[str]:
     """#4694: the blocking items that keep an UNAPPROVED draft from publishing itself (empty = the audit passed).
 
@@ -602,7 +624,7 @@ def _audit_refusal(item: dict) -> list[str]:
     try:
         from content import autopublish_audit
 
-        return autopublish_audit.blocking_items(item)
+        return autopublish_audit.blocking_items(item, private_calls=_private_calls(), check_private_calls=True)
     except Exception as exc:  # noqa: BLE001 — a broken audit holds the week; it never waves it through
         return [f"the audit could not run: {exc}"]
 
@@ -615,8 +637,20 @@ def approval_refusal(item: dict) -> list[str]:
     return [b for b in _audit_refusal(item) if not b.startswith("craft hold")]
 
 
+def _first_notice(item: dict, hours: float, now: datetime | None = None) -> bool:
+    """True on the ONE daily sweep that first finds this draft past the review window: its age is in
+    [hours, hours + 24). Owner ruling 2026-11-26: no repeating daily approval reminder — one notification per draft,
+    then silence. The window is read from the draft's own `generated_at`, so the sweep still writes nothing."""
+    try:
+        ts = datetime.fromisoformat(str(item.get("generated_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    age_h = ((now or datetime.now(timezone.utc)) - ts).total_seconds() / 3600.0
+    return hours <= age_h < hours + 24.0
+
+
 def _sweep_stale_drafts(hours: float, max_days: float = 10.0, dry_run: bool = False) -> list[dict]:
-    """HOLD every draft unapproved past the review window, loudly; publish nothing (owner ruling 2026-11-13).
+    """HOLD every draft unapproved past the review window; publish nothing (owner ruling 2026-11-13). Notify ONCE.
 
     Returns the held weeks. ``dry_run`` is kept for the scheduled event's shape; the sweep writes nothing either way."""
     held = []
@@ -624,18 +658,23 @@ def _sweep_stale_drafts(hours: float, max_days: float = 10.0, dry_run: bool = Fa
         date_str = item.get("date") or str(item.get("sk", "")).replace("DATE#", "")
         wk = item.get("week_number", "?")
         blocking = _audit_refusal(item)
-        # The token raises the `chronicle-autopublish-held` alarm (the daily digest) every day the week sits unapproved
-        # inside the window, and the line names the week and what the audit still finds (an approval needs those too).
-        logger.error(
-            "%s Week %s (%s) held: unapproved for %sh, and elapsed time never publishes a chronicle (owner ruling "
-            "2026-11-13); approve it from the preview email. The audit found %d blocking item(s). %s",
-            HELD_TOKEN,
-            wk,
-            date_str,
-            hours,
-            len(blocking),
-            blocking,
-        )
+        if _first_notice(item, hours):
+            # The token raises the `chronicle-autopublish-held` alarm (the daily digest) — on the first sweep past the
+            # window only (owner ruling 2026-11-26: a single non-repeating notification, never a daily reminder). The
+            # line names the week and what the audit still finds (an approval needs those too).
+            logger.error(
+                "%s Week %s (%s) held: unapproved for %sh, and elapsed time never publishes a chronicle (owner ruling "
+                "2026-11-13); approve it from the preview email. The audit found %d blocking item(s). %s",
+                HELD_TOKEN,
+                wk,
+                date_str,
+                hours,
+                len(blocking),
+                blocking,
+            )
+        else:
+            # Still held, already announced once: recorded without the alarm token, so nothing repeats.
+            logger.info("chronicle draft Week %s (%s) still held, unapproved; the one notice has been given", wk, date_str)
         held.append({"date": date_str, "week": wk, "blocking": len(blocking)})
     logger.info("chronicle stale-draft sweep: %d draft(s) held, none published (hours=%s, dry_run=%s)", len(held), hours, dry_run)
     return held
@@ -719,6 +758,19 @@ def _handle(event: dict) -> dict:
             f"<h1>Changes Already Requested</h1>"
             f"<p>Week {week_num} is queued for regeneration. "
             f"Re-run the wednesday-chronicle Lambda to generate a new draft.</p>",
+        )
+
+    # #6178 (owner ruling 2026-11-22 §4): a week the owner RETIRED never publishes and never changes state from a link —
+    # not by approve (one passing audit away from publishing otherwise), and not by request-changes. A still-live preview
+    # link for it lands here.
+    if str(current_status).strip().lower() == RETIRED_STATUS:
+        logger.warning("chronicle-approve: refused %s for %s — the week is retired", action, date_str)
+        return _html_response(
+            409,
+            "Retired",
+            f'<div class="icon">🔒</div>'
+            f"<h1>Week {week_num} is retired</h1>"
+            "<p>You decided this week will not be published. Nothing was published and the draft is unchanged.</p>",
         )
 
     # ── Validate token ───────────────────────────────────────────────────────

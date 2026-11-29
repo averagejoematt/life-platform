@@ -158,6 +158,11 @@ def _payloads(**overrides):
                 "weights": [{"date": "2026-09-06", "lbs": 327.3}, {"date": "2026-09-20", "lbs": 316.9}],
             },
         },
+        # review 2026-11-14 (growth-2): the stats file behind the share cards — its journey weight carries its weigh-in date
+        "/public_stats.json": {
+            "_meta": {"generated_at": "2026-09-20T18:01:00+00:00", "refreshed_at": "2026-09-21T02:00:00+00:00"},
+            "journey": {"start_weight_lbs": 327.34, "goal_weight_lbs": 185.0, "current_weight_lbs": 316.9, "weight_as_of": "2026-09-20"},
+        },
         "/api/pulse": {"_meta": {"generated_at": "2026-09-21T02:00:00+00:00"}, "pulse": {"day_number": 15, "date": "2026-09-20"}},
         "/api/fingerprint": {
             "_meta": {"generated_at": "2026-09-21T02:00:00+00:00"},
@@ -257,6 +262,21 @@ def test_a_half_pound_past_tolerance_is_a_FAIL():
     payloads["/api/snapshot"]["vitals"]["vitals"]["weight_lbs"] = 318.0
     check = _run(wq.check_week_agreement, payloads)
     assert check.passed is False and "api_snapshot" in check.message
+
+
+def test_the_stats_file_behind_the_share_cards_is_held_to_the_same_weigh_in():
+    """Review 2026-11-14 (growth-2): the recap card read 36.7 lbs down from a stats file still on the day-before's
+    weigh-in while /api/journey served that morning's. The stats file is a registered surface now: a current weight
+    that disagrees with /api/journey's FOR THE SAME DATE reds, and one honestly dated to an earlier weigh-in does not."""
+    stale_but_same_date = _payloads()
+    stale_but_same_date["/public_stats.json"]["journey"]["current_weight_lbs"] = 319.0
+    check = _run(wq.check_week_agreement, stale_but_same_date)
+    assert check.passed is False and "public_stats" in check.message and "api_journey" in check.message
+    honestly_older = _payloads()
+    honestly_older["/public_stats.json"]["journey"].update(current_weight_lbs=319.0, weight_as_of="2026-09-19")
+    assert _run(wq.check_week_agreement, honestly_older).passed is True, "an older weigh-in under its own date is not a contradiction"
+    observations, _, _ = wq.observe(_budget(_payloads()), "https://site")
+    assert any(o.surface == "public_stats" and o.fact == reg.FACT_CURRENT_WEIGHT and o.as_of == "2026-09-20" for o in observations)
 
 
 def test_an_unreachable_surface_is_a_WARN_never_a_silent_pass():
@@ -390,6 +410,41 @@ def test_month_granularity_is_not_a_disagreement():
     assert check.passed is True, check.message
 
 
+def test_a_month_floored_silence_up_to_a_month_adrift_is_not_a_disagreement_6268():
+    """80d exact vs '2mo ago' (60d): the live 2026-11-25 shape, red at the 20% rule (tolerance 16d)."""
+    row = {"id": "garmin", "status": "paused", "desc": "paused (ADR-074)", "days_dark": 80, "last_update": "2026-09-06"}
+    payloads = _absence_payloads(
+        "PAUSED in the source registry — paused (ADR-074). Last record: 2mo ago.", freshness_row=row, rel="2mo ago"
+    )
+    check = _run_absence(payloads)
+    assert check.passed is True, check.message
+
+
+def _agree(days_dark, rel, comment_rel=None):
+    row = {"id": "garmin", "status": "paused", "desc": "paused (ADR-074)", "days_dark": days_dark, "last_update": "2026-09-06"}
+    payloads = _absence_payloads(f"PAUSED in the source registry — paused (ADR-074). Last record: {rel}.", freshness_row=row, rel=rel)
+    return _run_absence(payloads).passed
+
+
+def test_a_day_rendered_60_is_exact_not_month_floored_6268():
+    assert _agree(85, "60d ago") is False  # two different last-record dates; 60 is not a month rendering
+    assert _agree(60, "60d ago") is True
+
+
+def test_a_month_floor_may_lag_by_less_than_a_month_and_never_lead_6268():
+    assert _agree(60, "2mo ago") is True  # the floor's lower edge
+    assert _agree(80, "2mo ago") is True
+    assert _agree(89, "2mo ago") is True
+    assert _agree(95, "2mo ago") is False  # more than a month behind
+    assert _agree(90, "2mo ago") is False  # a full month behind is the NEXT floor
+    assert _agree(50, "2mo ago") is False  # a floor cannot lead the exact figure
+
+
+def test_two_day_rendered_surfaces_keep_the_twenty_percent_rule_6268():
+    assert _agree(80, "55d ago") is False
+    assert _agree(80, "70d ago") is True  # inside a fifth, unchanged
+
+
 def test_a_never_rendering_is_an_honest_duration():
     rows = wq._extract_status_components(
         {"groups": [{"components": [{"id": "x", "status": "blue", "last_sync_relative": "never", "comment": "c"}]}]}
@@ -492,3 +547,47 @@ def test_stats_line_weight_reads_live_and_legacy_shapes_4907():
     assert _t_stats_line_weight(LEGACY_LINE) == (305.4, None)
     assert _t_stats_line_weight("Prologue, no numbers") == (None, None)
     assert _t_stats_line_weight(None) == (None, None)
+
+
+# ── #6113: the absence leg runs late in the sweep, on a budget other checks must not spend ──
+def _late_budget(payloads, clock, read_cost=0.5, idle_before=80.0):
+    """A budget that has been ALIVE for `idle_before`s of unrelated checks (the live shape: the
+    first census leg starts ~20 checks before this one) while each read costs `read_cost`s."""
+
+    def opener(url, timeout):
+        clock["t"] += read_cost
+        for path, payload in payloads.items():
+            if url.endswith(path):
+                return 200, json.dumps(payload)
+        return 404, "{}"
+
+    budget = ProbeBudget(opener=opener, clock=lambda: clock["t"])
+    clock["t"] += idle_before
+    return budget
+
+
+def test_absence_leg_reaches_a_verdict_when_the_budget_is_old_but_reads_are_fast_6113():
+    """Live 2026-11-16: NOT OBSERVED on api_status because 60s of wall-clock had passed since the
+    census budget was built, not because 60s of reading had. Fails on the wall-clock budget."""
+    clock = {"t": 0.0}
+    payloads = _absence_payloads("PAUSED in the source registry — paused. Last record: 97d ago.")
+    check = wq.check_absence_agreement(Check, CONTENT_TRUTH, None, site_base_url="https://site", budget=_late_budget(payloads, clock))[0]
+    assert "NOT OBSERVED" not in check.message, check.message
+
+
+def test_absence_leg_still_fails_a_genuine_contradiction_on_an_old_budget_6113():
+    """Negative control: the fix must not weaken the verdict — a real disagreement is still a FAIL."""
+    clock = {"t": 0.0}
+    payloads = _absence_payloads("Pipeline may need attention — was flowing regularly but stopped 97d ago. Check auth/webhook.")
+    check = wq.check_absence_agreement(Check, CONTENT_TRUTH, None, site_base_url="https://site", budget=_late_budget(payloads, clock))[0]
+    assert check.passed is False and "broken pipe" in check.message
+
+
+def test_absence_leg_is_still_not_observed_when_reads_genuinely_spend_the_budget_6113():
+    """Negative control: slow READS (65s each) still exhaust the budget and warn — never a green."""
+    clock = {"t": 0.0}
+    payloads = _absence_payloads("PAUSED in the source registry — paused. Last record: 97d ago.")
+    check = wq.check_absence_agreement(
+        Check, CONTENT_TRUTH, None, site_base_url="https://site", budget=_late_budget(payloads, clock, read_cost=65.0, idle_before=0.0)
+    )[0]
+    assert check.passed is None and "NOT OBSERVED" in check.message

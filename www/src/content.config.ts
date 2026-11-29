@@ -74,7 +74,7 @@ const chapters = defineCollection({
     week: z.number().int().nullable(),
     week_label: z.string().min(1),
     date: z.string().regex(ISO_DAY),
-    status: z.enum(["published", "held", "skipped", "pending"]),
+    status: z.enum(["published", "held", "skipped", "pending", "retired"]),
     // the program week's explicit interval (/api/chapters), null for a prologue — never inferred from `date`
     week_start: z.string().regex(ISO_DAY).nullable(),
     week_end: z.string().regex(ISO_DAY).nullable(),
@@ -82,6 +82,9 @@ const chapters = defineCollection({
     // and the days the chapter covers (its "Day A to Day B" stats line). `date` is the chronicle's DATA date. Null when
     // not served — a page then never calls `date` the publication date.
     published_at: z.string().regex(ISO_DAY).nullable(),
+    // #6177: how it was published — the owner's recorded approval, or the 48-hour rule (the sweep) — null when it cannot
+    // be told from the record (scripts/publish_snapshot_chapters.py publication_via). Read only by lib/chapter_truth.js.
+    published_via: z.enum(["approval", "rule"]).nullable(),
     covers_start: z.string().regex(ISO_DAY).nullable(),
     covers_end: z.string().regex(ISO_DAY).nullable(),
     excerpt: z.string().nullable(),
@@ -161,6 +164,18 @@ const experiments = defineCollection({
 // null until a publication day is actually recorded. `explanation` is required — reader words, never the
 // stored engineering `reason`, which travels beside it as the audit record.
 const isoDayOrNull = z.string().regex(ISO_DAY).nullable();
+// The platform's dated note on an owner-ruled call (owner ruling 2026-11-15, #6079) — not the coach's words, not the
+// grader's verdict. scripts/publish_snapshot_contract.py owner_note_of / validate_owner_note is the Python half.
+const ownerNote = z
+  .object({
+    kind: z.enum(["clarification", "grading_explanation", "scope"]),
+    dated: z.string().regex(ISO_DAY),
+    required: z.boolean(),
+    text: z.string().min(1),
+    short: z.string().min(1),
+  })
+  .strict();
+
 const correction = z
   .object({
     source: z.enum(["corrections", "verdict_correction", "respecified"]),
@@ -216,7 +231,11 @@ const predictions = defineCollection({
     coach_name: z.string().min(1),
     retired: z.boolean(),
     metric_key: z.string().nullable(),
-    claim_withheld: z.enum(["unsourced", "no_words"]).nullable(),
+    // `with_note` (owner ruling 2026-11-15, #6079): the words are published only beside the platform's dated note;
+    // `claim` is then the note's short form and the words are `claim_with_note`, rendered by the call's own page alone.
+    claim_withheld: z.enum(["unsourced", "no_words", "with_note"]).nullable(),
+    claim_with_note: z.string().min(1).nullable(),
+    owner_note: ownerNote.nullable(),
     // Owner rulings 2026-11-03: the stored verdict, disputed pending classification — shown, never counted as verified.
     classification_review: z.boolean(),
     classification_review_reason: z.string().min(1).nullable(),
@@ -301,7 +320,8 @@ const methods = defineCollection({
     window: z.string().nullable(),
     limitations: z.string().nullable(),
     min_n: z.number().int().nullable(),
-    used_by: z.array(z.string()),
+    // #6161: a list item of one character is a string iterated as a list ("T, h, e, …") — the build refuses it
+    used_by: z.array(z.string().min(2, "a one-character used_by item: a string was iterated as a list")),
   }),
 });
 
@@ -360,13 +380,32 @@ const night = z
     by_device: z.object({ eightsleep: device, whoop: device }).strict(),
   })
   .strict();
-const food = z.object({ calories: n, protein_g: n, carbs_g: n, fat_g: n, logging_gap: z.boolean(), floor_g: n, tdee: n }).strict();
+// #6195: `tdee_as_of` and `partial` are sent only with their switches on (common/nutrition_consistency.py), so both are optional.
+const food = z
+  .object({
+    calories: n,
+    protein_g: n,
+    carbs_g: n,
+    fat_g: n,
+    logging_gap: z.boolean(),
+    floor_g: n,
+    tdee: n,
+    tdee_as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    partial: z.boolean().optional(),
+  })
+  .strict();
 const engine = z
   .object({
-    level: z.number(),
+    // #6224: `pending` — the character scores are being recalculated (owner ruling 2026-11-26): no level, no composite.
+    level: n,
+    pending: z.literal(true).optional(),
     composite: n,
     delta: n,
-    pillars: z.array(z.object({ name: z.string().min(1), score: n, not_instrumented: z.boolean() }).strict()),
+    // #6224: `not_scored` (Mind, owner rulings 2026-11-26) is sent only for a pillar the public method does not score;
+    // `pending` only for a pillar whose value is being recalculated.
+    pillars: z.array(
+      z.object({ name: z.string().min(1), score: n, not_instrumented: z.boolean(), not_scored: z.literal(true).optional(), pending: z.literal(true).optional() }).strict(),
+    ),
     // owner ruling 2026-11-05: which method computed the score (character_privacy.PUBLIC_METHOD_LABELS), or null
     method: z.string().min(1).nullable(),
   })
@@ -420,7 +459,7 @@ const days = defineCollection({
     night: night.nullable(),
     night_state: z.enum(["served", "none recorded", ...UNSERVED]),
     food: food.nullable(),
-    food_state: z.enum(["served", "not logged", ...UNSERVED]),
+    food_state: z.enum(["served", "not logged", "pending", ...UNSERVED]),
     engine: engine.nullable(),
     coach_lines: z.array(coachLine),
     calls_settled: z.array(callSettled),
