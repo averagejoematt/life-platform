@@ -166,9 +166,11 @@ function only starts it. Code: `lambdas/operational/recovery_posture.py`.
 | What it does NOT cover | S3 (`raw/` has its own us-east-2 replica; `config/`, `uploads/`, `imports/` have versioning only), Secrets Manager, SSM parameters, the table's settings (TTL, PITR, deletion protection, GSIs are re-declared at import), anything written after the export time |
 | Value beyond PITR | PITR reaches back 35 days; if the table itself is deleted, DynamoDB keeps one system backup for 35 days and then nothing. The export is the only copy older than 35 days and it outlives the table: it is plain objects in S3. A corruption noticed after day 35 is recoverable to the nearest first-of-month |
 | What it does NOT protect against | **Account loss or compromise** (same account as the table) and **loss of the KMS key** (the export is SSE-KMS under `alias/life-platform-dynamodb`, the table's own key — if that key is deleted, the table, its PITR history AND every export become unreadable together). It is a second copy in time, not an independent copy in custody |
+| Encryption choice | SSE-KMS under the table key means reading an export needs the key as well as the bucket, and the export is lost with the key. SSE-S3 would survive a key loss but any principal with `s3:GetObject` on the prefix could read it; the owner's call, built as SSE-KMS |
+| S3 permissions | The role holds `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix. DynamoDB's documentation also names `s3:PutObjectAcl`; it is not granted, because the bucket is `BucketOwnerEnforced` (object ACLs have no effect) and the IAM gate forbids it. **Verified by first export on: _pending_** — if the first export fails for the missing ACL permission, it is added back deliberately |
 | Where | `s3://matthew-life-platform/backups/ddb-export/AWSDynamoDB/<export-id>/` (us-west-2). Not public: the bucket policy grants anonymous read on `site/*` and named `generated/*` keys only. **Not replicated**: the replication rule's filter is `raw/` |
 | Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the table key |
-| Who can delete it | Any principal with `s3:DeleteObject` on `backups/*`. `backups/` is NOT in the delete-Deny list, so the admin credentials can delete an export by hand. The lifecycle rule deletes it at 400 days |
+| Who can delete it | `backups/ddb-export/*` is in the `ProtectDataFromDeployScripts` Deny (owner approval 2026-11-29), so the admin user and the SSO admin role can delete neither an export object nor a version of one. No Lambda or CI role holds a delete grant on the prefix. The lifecycle rule deletes it at 400 days; S3 runs lifecycle as the service, so the Deny does not stop it |
 | Retention | 400 days (12 monthly copies plus margin): `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`). Bounded: at most ~13 copies exist |
 | Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.011 per export, ~$0.13/year**. Storage at 12–13 copies of at most the table size (gzip is smaller) = **~$0.03/month at steady state**. Under $1/year in total; it scales linearly with table size |
 | Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
@@ -265,8 +267,8 @@ removed, so the delete Deny does not stand in the way of a restore on any prefix
 **Removing a version on a protected prefix (break-glass, #6352).** For the admin user and the SSO admin
 role, `ProtectDataFromDeployScripts` (`deploy/bucket_policy.json`) denies `s3:DeleteObject` and
 `s3:DeleteObjectVersion` on `raw/`, `config/`, `uploads/`, `dashboard/`, `exports/`, `deploys/`,
-`cloudtrail/`, `imports/`, `generated/`, `buddy/`, `blog/`, `mcp-audit/`, `datadrops-archive/` and
-`claude-memory-backup/`. There is no standing exception. When a version on one of those prefixes truly
+`cloudtrail/`, `imports/`, `generated/`, `buddy/`, `blog/`, `mcp-audit/`, `datadrops-archive/`,
+`claude-memory-backup/` and `backups/ddb-export/`. There is no standing exception. When a version on one of those prefixes truly
 must be destroyed (a privacy removal, an object written in error):
 
 1. Prefer waiting: a noncurrent version expires by lifecycle (`raw/` 7 days, `config/` 30 days), and S3

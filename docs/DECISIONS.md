@@ -2439,6 +2439,7 @@ Six `Pending owner cdk deploy` warnings re-minted within hours of a verified ful
     "arn:aws:iam::205930651321:user/*"
   ],
   "protected_s3_prefixes": [
+    "backups/ddb-export/",
     "blog/",
     "buddy/",
     "claude-memory-backup/",

@@ -1,4 +1,4 @@
-"""#6352 — backup recoverability: the monthly table export, the version-covering delete Deny, and the three alarms.
+"""#6352 — backup recoverability: the monthly table export, the version-covering delete Deny, and the two alarms.
 
 Each test pins a pair that must agree across two files, on the shape the consumer actually reads:
 
@@ -52,8 +52,9 @@ def test_delete_deny_covers_versions_for_the_same_principals_and_nothing_else_ch
     st = stmts[0]
     assert st["Effect"] == "Deny"
     assert sorted(st["Action"]) == ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-    for prefix in ("raw", "config"):
+    for prefix in ("raw", "config", "backups/ddb-export"):  # the export is kept under the same protection
         assert f"{BUCKET_ARN}/{prefix}/*" in st["Resource"]
+    assert len(st["Resource"]) == 15, "14 prefixes before #6352, plus the export prefix; a change here is a decision"
     # The routine/exceptional split is this condition and nothing else: two admin principals, no carve-out.
     assert st["Principal"] == "*"
     assert st["Condition"] == {
@@ -114,6 +115,9 @@ def test_export_prefix_agrees_across_code_role_and_lifecycle_and_is_neither_publ
     role_src = _read("cdk/stacks/role_policies_operational.py")
     assert f'_s3("{prefix}*")' in role_src, "the export role's S3 write grant must name exactly the export prefix"
     assert f'"s3:prefix": ["{prefix}*"]' in role_src, "and it may list only that prefix"
+    assert (
+        '"s3:PutObjectAcl"' not in role_src
+    ), "s3:PutObjectAcl is forbidden by the IAM gate and inert on a BucketOwnerEnforced bucket; adding it back is an owner decision"
 
     for st in _json("deploy/bucket_policy.json")["Statement"]:
         if st.get("Effect") == "Allow" and st.get("Principal") == "*":
@@ -244,10 +248,10 @@ def _alarm_calls(rel: str) -> dict[str, ast.Call]:
     return out
 
 
-def test_the_three_alarms_each_carry_a_response_action_and_read_a_real_signal():
+def test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal():
     recovery = _alarm_calls("cdk/stacks/monitoring_recovery_alarms.py")
     canary = _alarm_calls("cdk/stacks/operational_stack.py")
-    assert set(recovery) == {"s3-raw-replication-failed", "daily-brief-not-sent-24h"}, "no other new alarm (#6352)"
+    assert set(recovery) == {"daily-brief-not-sent-24h"}, "no other new alarm (#6352)"
     alarms = {**recovery, "life-platform-canary-pitr-disabled": canary["life-platform-canary-pitr-disabled"]}
 
     for name, call in alarms.items():
@@ -257,14 +261,11 @@ def test_the_three_alarms_each_carry_a_response_action_and_read_a_real_signal():
         assert text.startswith("#6352:") and len(text) <= 1024, f"{name}: CloudWatch caps AlarmDescription at 1024 chars"
         assert "aws " in text, f"{name}: the description must carry the command to run, not only the symptom"
 
-    # replication: the metric exists only while the rule publishes it, and the dimension is the rule's real ID
-    repl = _json("deploy/s3_replication.json")["Rules"][0]
-    assert repl["Destination"]["Metrics"] == {"Status": "Enabled"}
-    src = _read("cdk/stacks/monitoring_recovery_alarms.py")
-    assert f'RAW_REPLICATION_RULE_ID = "{repl["ID"]}"' in src
-    assert 'metric_name="OperationsFailedReplication"' in src and 'namespace="AWS/S3"' in src
+    # No replication-failed alarm: the rule publishes no replication metrics, so such an alarm would read nothing.
+    assert "Metrics" not in _json("deploy/s3_replication.json")["Rules"][0]["Destination"]
 
     # brief: the filter's two terms are the two lines the handler logs right after an accepted send
+    src = _read("cdk/stacks/monitoring_recovery_alarms.py")
     assert 'BRIEF_SENT_LOG_TERMS = ("Sent: ", "Recovery brief sent: ")' in src
     brief = _read("lambdas/emails/daily_brief_lambda.py")
     assert 'logger.info("Sent: " + subject)' in brief

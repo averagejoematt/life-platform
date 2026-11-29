@@ -789,9 +789,12 @@ def operational_data_export() -> list[iam.PolicyStatement]:
     """Data export: reads all DDB items, writes JSON/CSV to S3 exports/.
 
     #6352: also starts the monthly whole-table export (operational/recovery_posture.py). DynamoDB writes the export
-    with the CALLER's permissions, so the S3 actions are the three its export documentation names
-    (PutObject / PutObjectAcl / AbortMultipartUpload), on the export prefix only. The KMS statement the base already
-    carries (Decrypt + GenerateDataKey on the table's key) is what SSE-KMS under that same key needs.
+    with the CALLER's permissions, on the export prefix only. Its documentation names three S3 actions; the third,
+    s3:PutObjectAcl, is deliberately NOT granted: the bucket is BucketOwnerEnforced, so an object ACL has no effect,
+    and the IAM gate forbids the action. The first real export is the proof — if DynamoDB refuses for the missing
+    ACL permission it is added back as a deliberate owner-reviewed change (docs/DISASTER_RECOVERY.md records which).
+    The KMS statement the base already carries (Decrypt + GenerateDataKey on the table's key) is what SSE-KMS
+    under that same key needs.
     """
     return _operational_base(
         ddb_actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
@@ -811,7 +814,7 @@ def operational_data_export() -> list[iam.PolicyStatement]:
             ),
             iam.PolicyStatement(
                 sid="WriteTableSnapshot",
-                actions=["s3:PutObject", "s3:PutObjectAcl", "s3:AbortMultipartUpload"],
+                actions=["s3:PutObject", "s3:AbortMultipartUpload"],
                 resources=_s3("backups/ddb-export/*"),
             ),
         ],

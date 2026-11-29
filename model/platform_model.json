@@ -816,12 +816,6 @@
       "stack": "operational_stack",
       "via": "declaration"
     },
-    "s3-raw-replication-failed": {
-      "kind": "metric",
-      "routing": "digest",
-      "stack": "monitoring_recovery_alarms",
-      "via": "declaration"
-    },
     "sensor-self-test-stale": {
       "kind": "metric",
       "routing": "digest",
@@ -1154,7 +1148,7 @@
   ],
   "cost_surface": {
     "ai_features": 30,
-    "alarms": 156,
+    "alarms": 155,
     "emf_namespaces": 34,
     "schedules": 98,
     "secrets": 31
@@ -8489,9 +8483,9 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 156,
+      "alarms": 155,
       "alarms_by_routing": {
-        "digest": 111,
+        "digest": 110,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,

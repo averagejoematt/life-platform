@@ -34,10 +34,7 @@
       },
       "Destination": {
         "Bucket": "arn:aws:s3:::matthew-life-platform-raw-backup",
-        "StorageClass": "STANDARD",
-        "Metrics": {
-          "Status": "Enabled"
-        }
+        "StorageClass": "STANDARD"
       }
     }
   ]

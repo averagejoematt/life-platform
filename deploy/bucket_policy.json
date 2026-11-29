@@ -52,7 +52,8 @@
         "arn:aws:s3:::matthew-life-platform/blog/*",
         "arn:aws:s3:::matthew-life-platform/mcp-audit/*",
         "arn:aws:s3:::matthew-life-platform/datadrops-archive/*",
-        "arn:aws:s3:::matthew-life-platform/claude-memory-backup/*"
+        "arn:aws:s3:::matthew-life-platform/claude-memory-backup/*",
+        "arn:aws:s3:::matthew-life-platform/backups/ddb-export/*"
       ],
       "Condition": {
         "ArnLike": {

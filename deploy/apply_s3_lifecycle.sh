@@ -99,7 +99,8 @@
 #   backups/ddb-export/  expire 400d, noncurrent 7d, abort MPU 7d + a delete-marker sweep
 #                  (#6352 — the monthly whole-table DynamoDB export; 400d keeps twelve
 #                  monthly copies plus margin, so the prefix is bounded at ~13 exports).
-#                  Two rules for the reason generated/qa_archive/ has two.
+#                  Two rules for the reason generated/qa_archive/ has two. The prefix is
+#                  in the delete Deny; lifecycle runs as the S3 service, so it still expires.
 #   remediation-log/dispatch-dedupe/  expire 1d (dedupe markers only; the
 #                  automerge audit ledger under remediation-log/ is kept forever)
 #   mcp-audit/     IA at 30d, expire 90d (#886 — MCP write-audit trail, #753).

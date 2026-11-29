@@ -82,8 +82,6 @@ def _desired_facts(cfg):
         "prefix": (rule.get("Filter") or {}).get("Prefix"),
         "delete_marker": (rule.get("DeleteMarkerReplication") or {}).get("Status"),
         "destination": (rule.get("Destination") or {}).get("Bucket"),
-        # #6352: the s3-raw-replication-failed alarm reads a metric S3 publishes only while this is Enabled.
-        "metrics": ((rule.get("Destination") or {}).get("Metrics") or {}).get("Status"),
     }
 
 
