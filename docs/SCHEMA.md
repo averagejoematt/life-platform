@@ -4,7 +4,7 @@
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-11-27 (v8.6.0 — 98 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-11-29 (v8.6.0 — 98 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -3483,8 +3483,8 @@ Hevy routine write-loop IR (system of record). Versioned, audit-replayable, inde
 
 | pk | sk | Fields | Notes |
 |---|---|---|---|
-| `USER#matthew#SOURCE#hevy_id_map` | `PLATFORM#<routine_id>` | `hevy_routine_id` (8-char hex) | Forward lookup. Conditional write — never overwritten. |
-| `USER#matthew#SOURCE#hevy_id_map` | `HEVY#<hevy_routine_id>` | `routine_id` | Reverse lookup, mirrors the forward write. |
+| `USER#matthew#SOURCE#hevy_id_map` | `PLATFORM#<routine_id>` | `hevy_routine_id` | Forward lookup: the routine's Hevy routine. Written with the reverse row in ONE transaction (#6381). |
+| `USER#matthew#SOURCE#hevy_id_map` | `HEVY#<hevy_routine_id>` | `routine_id`, `committed_at` (ISO-8601 UTC push time), `previous_routine_id` (only when the row changed hands) | Reverse lookup (`adherence_calc`): the LATEST routine committed to this Hevy routine — a write whose `committed_at` is older than the row's is refused (`RoutineConflict`). Rows before #6381 carry no `committed_at` and were first-link-wins; `scripts/backfill_hevy_identity_6371.py` repairs them. |
 
 ### Versioned-item fields (selected — full shape in `lambdas/training/routine_ir.py:RoutineSpec`)
 
@@ -3496,7 +3496,7 @@ Hevy routine write-loop IR (system of record). Versioned, audit-replayable, inde
 | `target_date` | ISO date | The day this routine is for. |
 | `archetype` | string | `upper` \| `lower` \| `full` \| `aerobic` \| `mobility` \| `rest`. |
 | `variant` | string | `ideal` \| `floor` \| `re_entry`. |
-| `status` | string | `draft` \| `active` \| `archived` \| `superseded`. |
+| `status` | string | `draft` \| `active` \| `unverified` (pushed, but the readback did not show the write — #3718/#6385) \| `archived` \| `superseded` (shares another routine's Hevy routine; never committed again, its Hevy link never carried to a re-draft — #6371). |
 | `sibling_routine_id` | string \| null | Pairs ideal ↔ floor. |
 | `exercises[]` | list | Each has `movement_key`, `sets[]`, `joint_friendly_score`, `skill_tier`, `rationale_tag`. |
 | `budget_used` | map | `muscle -> set_count`. |

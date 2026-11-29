@@ -30,6 +30,8 @@ _ALLOWED_FILES = {
     # exercise_template_id to prove the recommended-branch push actually works.
     os.path.join(ROOT, "tests", "test_hevy_restamp.py"),
     os.path.join(ROOT, "tests", "test_tools_hevy_routine.py"),
+    # #6371/#6386: the in-memory Hevy behind urlopen_with_retry stores and returns the wire shape.
+    os.path.join(ROOT, "tests", "hevy_identity_fakes.py"),
     # adherence_calc reads template ids from Hevy responses — read-only, allowed.
     os.path.join(ROOT, "lambdas", "health", "adherence_calc.py"),
     # #3928 — the prescribed-vs-performed readback module. Same shape as adherence_calc: it READS

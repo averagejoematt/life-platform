@@ -116,6 +116,52 @@ def _index_fuzzy(name: str) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def _index_fuzzy_titles(name: str, limit: int = 8) -> list[str]:
+    """The index titles `_index_fuzzy` weighed for `name` (its token-subset candidates), at most `limit`.
+
+    #6375: `_index_fuzzy` answers None both when nothing matched and when SEVERAL did, and the caller could not tell
+    which — so a bare "Deadlift" that step 4 refused as ambiguous fell through to the curated contains-match and came
+    back as Sumo Deadlift. Two or more titles here means the name is ambiguous, and nothing downstream may pick one."""
+    tokens = _title_tokens(name)
+    if not tokens:
+        return []
+    out: list[str] = []
+    for norm, v in _template_index().items():
+        tid = v.get("id")
+        if tid and not is_retired_template(str(tid)) and tokens <= _title_tokens(norm):
+            out.append(str(v.get("title") or norm))
+            if len(out) >= limit:
+                break
+    return out
+
+
+def note_resolution(walk: Any, requested: str, resolved_title: str) -> None:
+    """#6375: record a NON-exact resolution on the draft's walk so `draft_custom` echoes it (requested -> resolved)."""
+    book = getattr(walk, "resolved_as", None)
+    if isinstance(book, dict) and resolved_title and _normalize_title(requested) != _normalize_title(resolved_title):
+        book[requested] = resolved_title
+
+
+def note_ambiguous(walk: Any, requested: str, candidates: list[str]) -> None:
+    """#6375: record a refused ambiguous title and its candidates, for the draft's error."""
+    book = getattr(walk, "ambiguous", None)
+    if isinstance(book, dict):
+        book[requested] = list(candidates)
+
+
+def resolved_titles(walk: Any) -> dict[str, Any]:
+    """The `draft_custom` response key naming every non-exact resolution ({} when every title matched exactly)."""
+    book = getattr(walk, "resolved_as", None) or {}
+    return {"resolved_titles": [f"{k!r} -> {v!r}" for k, v in book.items()]} if book else {}
+
+
+def ambiguity_note(walk: Any) -> str:
+    """The sentence `draft_custom`'s unknown-movement error appends for ambiguous titles ("" when none were)."""
+    book = getattr(walk, "ambiguous", None) or {}
+    parts = [f"{k!r} is ambiguous (matches {', '.join(v[:6])}{', …' if len(v) > 6 else ''})" for k, v in book.items()]
+    return (" " + "; ".join(parts) + " — name the exact Hevy title.") if parts else ""
+
+
 class _LiveWalk:
     """One pass over the live Hevy template list, shared by every title in a draft.
 
@@ -129,6 +175,8 @@ class _LiveWalk:
         self._list = list_templates_fn
         self._by_title: dict[str, str] = {}
         self._walked = False
+        self.resolved_as: dict[str, str] = {}  # #6375: requested title -> the title it resolved to, when not exact
+        self.ambiguous: dict[str, list[str]] = {}  # #6375: refused ambiguous titles -> their candidates
 
     def _ensure(self) -> None:
         if self._walked:

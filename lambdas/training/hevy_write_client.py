@@ -60,6 +60,13 @@ class HevyRetryable(Exception):
     pass
 
 
+class HevyWriteUnverified(HevyRetryable):
+    """#6386: a PUT errored ambiguously (timeout, connection drop, 5xx) and a readback could not show it landed.
+
+    NOT an in-app edit, and named apart from `HevyConflict` so the caller never reports one as the other. A subclass of
+    `HevyRetryable` so an existing `except HevyRetryable` still catches it."""
+
+
 class HevyOrphanCreated(Exception):
     """Hevy returned a 4xx on POST /v1/routines but ALSO created the routine
     (a quirk of Hevy's create-then-validate flow we observed on 2026-05-31:
@@ -253,19 +260,56 @@ def create_routine(body: dict[str, Any]) -> dict[str, Any]:
         raise
 
 
+def routine_of(payload: dict[str, Any]) -> dict[str, Any]:
+    """The routine object of a Hevy routine payload: `{"routine": {...}}`, `{"routine": [{...}]}` or the bare object."""
+    rt = payload.get("routine", payload) if isinstance(payload, dict) else {}
+    if isinstance(rt, list):
+        rt = rt[0] if rt else {}
+    return rt if isinstance(rt, dict) else {}
+
+
 def update_routine_with_guard(routine_id: str, body: dict[str, Any], expected_updated_at: str | None) -> dict[str, Any]:
-    """GET-before-PUT conflict guard. Refuses to clobber if remote updated_at moved."""
+    """GET-before-PUT conflict guard. Refuses to clobber if remote updated_at moved.
+
+    #6386, two halves of one defect (a PUT that errored but landed left `hevy_updated_at` stale, so the NEXT commit read
+    its own write as an in-app edit and locked the routine out):
+      * a moved `updated_at` whose content already IS this body is our own earlier write — no edit to clobber — so the
+        PUT proceeds; only a moved timestamp over DIFFERENT content is `HevyConflict`;
+      * an ambiguous PUT failure (timeout, dropped connection, 5xx) is reconciled by reading the routine back: when Hevy
+        holds this body and `updated_at` moved, the write landed and the readback is returned as the response (so the
+        caller advances `hevy_updated_at`); otherwise `HevyWriteUnverified`, never a conflict.
+    """
     if expected_updated_at:
-        current = get_routine(routine_id)
-        remote_routine = current.get("routine", current)
-        if isinstance(remote_routine, list):
-            remote_routine = remote_routine[0] if remote_routine else {}
+        remote_routine = routine_of(get_routine(routine_id))
         remote_updated = remote_routine.get("updated_at")
         if remote_updated and remote_updated != expected_updated_at:
-            raise HevyConflict(
-                f"routine {routine_id}: expected updated_at={expected_updated_at} " f"but remote is {remote_updated} (in-app edit?)"
-            )
-    return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+            if not holds_body(remote_routine, body):
+                raise HevyConflict(
+                    f"routine {routine_id}: expected updated_at={expected_updated_at} but remote is {remote_updated} and its "
+                    "content differs from this routine (an in-app edit)"
+                )
+            logger.info(f"routine {routine_id}: updated_at moved but Hevy already holds this content — our own earlier write (#6386)")
+    try:
+        return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+    except urllib.error.HTTPError:
+        raise  # a definite 4xx: the caller reads Hevy's rejection body
+    except (HevyRetryable, urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        return _reconcile_ambiguous_put(routine_id, body, expected_updated_at, e)
+
+
+def _reconcile_ambiguous_put(routine_id: str, body: dict[str, Any], expected_updated_at: str | None, error: Exception) -> dict[str, Any]:
+    """#6386: did the PUT that just errored land? Read it back; the readback IS the response when it did."""
+    check = verify_commit_landed(routine_id, body, expected_updated_at)
+    if check.get("verified"):
+        logger.warning(f"PUT {routine_id} errored ({type(error).__name__}) but landed — reconciled updated_at={check.get('updated_at')}")
+        return {
+            "routine": {"id": routine_id, "updated_at": check.get("updated_at"), "folder_id": check.get("folder_id")},
+            "reconciled": True,
+        }
+    raise HevyWriteUnverified(
+        f"PUT routine {routine_id} errored ({type(error).__name__}: {error}) and a readback does not show it landed "
+        f"({check.get('reason')}). This is NOT an in-app edit — re-run the commit."
+    ) from error
 
 
 # ── Exercise templates ────────────────────────────────────────────────────
@@ -331,6 +375,33 @@ def readback_fields(check: dict, took_update_branch: bool) -> dict:
     return out
 
 
+def content_mismatch(body: dict, rt: dict) -> tuple[str, list[str]] | None:
+    """Why the routine Hevy holds (`rt`) is NOT the routine this body sends — `(reason, field mismatches)` — or None
+    when it is. Template ids in order, then every per-exercise field the readback carries (#3938). The one content
+    comparison: the commit readback (#3718), the ambiguous-PUT reconcile (#6386) and the title-link ownership check
+    (#6371) all read it."""
+    sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
+    sent_exercises = sent_routine.get("exercises", []) or []
+    live_exercises = rt.get("exercises") or []
+    sent = [str(e.get("exercise_template_id")) for e in sent_exercises]
+    live = [str(e.get("exercise_template_id")) for e in live_exercises]
+    if sent and live != sent:
+        return f"content mismatch — sent {len(sent)} exercise(s), Hevy holds {len(live)}", []
+    # #3938: notes and rest_seconds are where the gym-readable text lives, so a note that did not
+    # land (truncated, dropped) is a write that did not apply, not a detail.
+    mismatches = _exercise_field_mismatches(sent_exercises, live_exercises)
+    if mismatches:
+        return "content mismatch — " + "; ".join(mismatches[:3]), mismatches
+    return None
+
+
+def holds_body(rt: dict, body: dict) -> bool:
+    """True when the routine Hevy holds (`rt`) IS this body — at least one exercise sent, and no content mismatch.
+    The ownership tests (#6386's guard, #6371's link) read this; an empty body proves nothing, so it never matches."""
+    sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
+    return bool(sent_routine.get("exercises")) and bool(rt.get("exercises")) and content_mismatch(body, rt) is None
+
+
 def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | None) -> dict:
     """Read the routine back from Hevy and say whether the write actually landed (#3718).
 
@@ -360,9 +431,7 @@ def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | N
     except Exception as e:  # noqa: BLE001 - an unreadable routine is an unverified one
         out["reason"] = f"readback failed ({type(e).__name__}: {e})"
         return out
-    rt = got.get("routine") if isinstance(got.get("routine"), dict) else got
-    if isinstance(rt, list):
-        rt = rt[0] if rt else {}
+    rt = routine_of(got)
     if not rt:
         out["reason"] = "readback returned no routine"
         return out
@@ -371,24 +440,15 @@ def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | N
     out["updated_at"] = rt.get("updated_at")
 
     sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
-    sent_exercises = sent_routine.get("exercises", []) or []
-    live_exercises = rt.get("exercises") or []
     # #3938: a field we SENT that the readback does not carry cannot be verified — say so by
     # name instead of passing over it in silence. Routine-level `notes` was exactly this for
     # the life of the feature (Hevy's routine object has no such field; the write is dropped).
     out["unverifiable"] = sorted(k for k in sent_routine if k not in rt)
-    sent = [str(e.get("exercise_template_id")) for e in sent_exercises]
-    live = [str(e.get("exercise_template_id")) for e in live_exercises]
-    if sent and live != sent:
-        out["reason"] = f"content mismatch — sent {len(sent)} exercise(s), Hevy holds {len(live)}"
-        return out
-    # #3938: compare every per-exercise field the readback DOES carry against what was sent —
-    # notes and rest_seconds are where the gym-readable text now lives, so a note that did not
-    # land (truncated, dropped) is a write that did not apply, not a detail.
-    mismatches = _exercise_field_mismatches(sent_exercises, live_exercises)
-    if mismatches:
-        out["mismatches"] = mismatches
-        out["reason"] = "content mismatch — " + "; ".join(mismatches[:3])
+    mismatch = content_mismatch(body, rt)
+    if mismatch is not None:
+        out["reason"] = mismatch[0]
+        if mismatch[1]:
+            out["mismatches"] = mismatch[1]
         return out
     if before_updated_at and str(rt.get("updated_at") or "") == str(before_updated_at):
         # The decisive check for the #3718 case: a PUT that changed nothing.

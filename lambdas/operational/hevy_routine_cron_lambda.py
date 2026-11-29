@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -333,7 +332,7 @@ def lambda_handler(event, context):
         target_date = _target_date_for_event(event or {})
         inputs = _gather_inputs(target_date, gates["add_load_enabled"])
 
-        from training import hevy_write_client as wc, routine_repo as repo, session_block
+        from training import hevy_write_client as wc, routine_identity as ident, routine_repo as repo, session_block
         from training.hevy_compiler import to_create_body
         from training.hevy_template_cache import resolve_movement
         from training.routine_generator import emit_branch_model, generate_routines
@@ -372,26 +371,16 @@ def lambda_handler(event, context):
 
                 body = to_create_body(ir, template_resolver(resolve_movement), title_context=title_ctx, why_note=why)
                 resp = wc.create_routine(body)
+                ident.confirm_link(ir.routine_id, resp, body)  # #6371: never adopt ANOTHER routine's Hevy routine by title
                 from training.hevy_compiler import from_hevy_response
 
                 parsed = from_hevy_response(resp)
                 ir.hevy_routine_id = parsed["hevy_routine_id"]
                 ir.hevy_updated_at = parsed["updated_at"]
-                ir.hevy_pushed_at = datetime.now(timezone.utc).isoformat()
-                ir.status = "active"
-                ir.version += 1
-                ir.parent_version = ir.version - 1
-                repo.put_versioned(ir)
-                if ir.hevy_routine_id:
-                    # #3115: routine_id is deterministic now, so a cron re-run for the
-                    # same day reaches this with the mapping ALREADY present. The
-                    # conditional id-map put then raises — which the MCP commit path has
-                    # always swallowed here and this one did not, so an idempotent re-run
-                    # would have gone to the DLQ for having nothing to do.
-                    try:
-                        repo.upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-                    except repo.RoutineConflict:
-                        logger.info(f"id-map already present for routine {ir.routine_id}")
+                # #3115: routine_id is deterministic, so a cron re-run for the same day reaches this with the mapping
+                # ALREADY present — the id map now says "unchanged" for that (#6381) instead of raising, and a real
+                # failure rides in the summary row instead of a swallowed exception.
+                map_lines = ident.record_commit(ir, "active")
                 pushed_one = True
                 _emit_metric("RoutinePushed")
                 summary.append(
@@ -401,6 +390,7 @@ def lambda_handler(event, context):
                         "pushed": True,
                         "hevy_routine_id": ir.hevy_routine_id,
                         "branches": [b.label for b in (ir.branches or [])],
+                        **({"id_map": map_lines} if map_lines else {}),
                     }
                 )
             except wc.HevyOrphanCreated as e:
@@ -409,16 +399,7 @@ def lambda_handler(event, context):
                 )
                 ir.hevy_routine_id = e.hevy_routine_id
                 ir.hevy_updated_at = e.hevy_updated_at
-                ir.hevy_pushed_at = datetime.now(timezone.utc).isoformat()
-                ir.status = "active"
-                ir.version += 1
-                ir.parent_version = ir.version - 1
-                repo.put_versioned(ir)
-                if ir.hevy_routine_id:
-                    try:
-                        repo.upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-                    except Exception:
-                        pass
+                map_lines = ident.record_commit(ir, "active")
                 _emit_metric("RoutineOrphanRecovered")
                 summary.append(
                     {
@@ -427,9 +408,14 @@ def lambda_handler(event, context):
                         "pushed": True,
                         "hevy_routine_id": ir.hevy_routine_id,
                         "warning": f"orphan-recovered (status={e.status})",
+                        **({"id_map": map_lines} if map_lines else {}),
                     }
                 )
                 pushed_one = True
+            except ident.HevyRoutineTaken as e:
+                logger.warning(f"HevyRoutineTaken on push for {ir.routine_id}: {e}")
+                _emit_metric("RoutineTitleTaken")
+                summary.append({"routine_id": ir.routine_id, "variant": ir.variant, "pushed": False, "error": "hevy_routine_taken"})
             except wc.HevyConflict as e:
                 logger.warning(f"HevyConflict on push for {ir.routine_id}: {e}")
                 _emit_metric("RoutineConflict")

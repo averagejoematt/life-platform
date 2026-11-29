@@ -59,7 +59,10 @@ def test_the_list_action_filters_by_status_and_age(monkeypatch):
         _ir("fresh", "draft", "2026-09-19T01:00:00+00:00", "2026-09-20"),
         _ir("done", "active", "2026-09-01T00:00:00+00:00", "2026-09-02"),
     ]
-    monkeypatch.setattr("training.routine_repo.list_by_date_range", lambda s, e, limit=100: rows)
+    # #6388: the listing reads the index rows (paged) and filters BEFORE its limit cut, so the seam is the index read
+    by_id = {r.routine_id: r for r in rows}
+    monkeypatch.setattr("training.routine_repo.index_rows", lambda s, e, cap: ([{"routine_id": r.routine_id} for r in rows], False))
+    monkeypatch.setattr("training.routine_repo._current_many", lambda rids: [by_id[r] for r in rids])
     monkeypatch.setattr("common.pacific_time.pacific_today", lambda: "2026-09-20")
     out = t._action_list({"start_date": "2026-09-01", "end_date": "2026-09-20", "status": "draft", "older_than_days": 7})
     assert [r["routine_id"] for r in out["routines"]] == ["orphan-a"]
