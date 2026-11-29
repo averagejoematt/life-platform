@@ -53,6 +53,9 @@ _HAIKU_4_5 = "claude-haiku-4-5-20251001"
 # pin keeps the string they put on the wire byte-identical.
 _HAIKU_4_5_PROFILE = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 _TITAN_EMBED_V2 = "amazon.titan-embed-text-v2:0"
+# #6395 (owner decision 2026-11-29): the provisional model of the ONE integrated weekly assessment. A per-route pin,
+# not a tier: no tier and no other route runs on it.
+_OPUS_4_6 = "claude-opus-4-6"
 
 NARRATIVE = "narrative"
 WORKHORSE = "workhorse"
@@ -199,6 +202,10 @@ ROUTES: dict[str, Route] = {
     "story.writer": Route(tier=_N),
     "voice_fidelity": Route(tier=_W, env="AI_MODEL_HAIKU"),
     "weekly_digest": Route(tier=_N, env="AI_MODEL"),
+    # #6395: the integrated weekly assessment (intelligence/weekly_assessment.py), built dark. A NEW route for a new
+    # caller, pinned to Opus 4.6 with no env override (the env channel would move it with the digest's model);
+    # one call a week, two at most. Not budget-gated by feature: like `weekly_digest` it stops at tier 3.
+    "weekly_assessment": Route(tier=_N, model=_OPUS_4_6),
 }
 
 

@@ -17,8 +17,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE_MODULES = frozenset({"intelligence.evidence_package", "intelligence.evidence_reads", "intelligence.evidence_claim_check"})
-#: Modules outside the three that may import them. Empty while the generator is dark.
-ALLOWED_IMPORTERS: frozenset = frozenset()
+#: Modules outside the three that may import them. Each is an owner-private reader, added by the PR that made it one.
+ALLOWED_IMPORTERS: frozenset = frozenset(
+    {
+        "intelligence.evidence_render",  # #6395: the one compact rendering of a package for a model
+        "intelligence.weekly_assessment",  # #6395: the integrated weekly assessment (dark)
+        "emails.weekly_assessment_mail",  # #6395: the owner's Sunday mail that carries it (dark)
+    }
+)
 #: The public publishing pipeline: never a reader, directly or through another module.
 PUBLIC_ROOT_PACKAGES = ("web.", "content.")
 

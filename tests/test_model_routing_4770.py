@@ -115,6 +115,7 @@ _BEFORE_4770 = {
     "story.writer": _S46,
     "voice_fidelity": _H45,
     "weekly_digest": _S46,
+    "weekly_assessment": "claude-opus-4-6",  # #6395: a NEW route for a new caller, built dark — no existing caller moved
 }
 
 # The env each Lambda actually carries, read live 2026-10-10 (`aws lambda list-functions`):
