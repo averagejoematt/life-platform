@@ -38,7 +38,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-SHEETS_VERSION = "form-cue-sheets@1.0.0"
+SHEETS_VERSION = "form-cue-sheets@1.1.0"  # 1.1.0: + lying triceps extension, optional more_faults (#5573)
 REVIEWED = False  # hand-written general cues; no owner review recorded yet
 
 # (pattern id, title regex). Order matters: the first match wins, so the narrower patterns come first
@@ -48,6 +48,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("lateral_raise", re.compile(r"lateral\s+raise|lat\s+raise|laterals\b")),
     ("overhead_triceps_extension", re.compile(r"overhead.*(?:tricep|extension)|(?:tricep|triceps)\s+extension.*overhead")),
     ("triceps_pushdown", re.compile(r"push\s*-?\s*down")),
+    ("lying_triceps_extension", re.compile(r"lying.*tricep|skull\s*crusher")),
     ("carry", re.compile(r"farmer|suitcase\s+carry|\bcarry\b")),
     ("biceps_curl", re.compile(r"(?<!leg\s)(?<!hamstring\s)(?<!wrist\s)\bcurl\b|\b21s\b")),
 )
@@ -94,6 +95,20 @@ _SHEETS: dict[str, dict[str, Any]] = {
         "common_fault": "Elbows flaring wide and the lower back arching to finish the rep.",
         "feels_right": "A strong stretch in the back of the arm at the bottom, and the work staying in the triceps.",
     },
+    # #5573 (2026-11-29): the one movement his form-help notes since 11-09 named that no sheet anywhere covered (the calf
+    # raise and the chest fly have SELECTION sheets, which the follow-up email reads as its fallback). `more_faults` is
+    # optional on every sheet: the follow-up email lists it after `common_fault`.
+    "lying_triceps_extension": {
+        "setup": "Lie on the bench, the weights over the shoulders with the arms straight; tilt the upper arms back slightly toward your head.",
+        "cues": [
+            "Keep the upper arms still — only the elbows bend.",
+            "Lower the weights beside the head under control, into a deep bend at the elbow.",
+            "Straighten the arms back up without letting the elbows flare out to the sides.",
+        ],
+        "common_fault": "The upper arms swinging, turning it into a pullover so the chest and lats take the load.",
+        "more_faults": ["Elbows flaring wide as the set gets hard."],
+        "feels_right": "A stretch in the back of the upper arm at the bottom, and the work staying in the triceps rather than the shoulders.",
+    },
     "carry": {
         "setup": "Pick the weights up with a hinge (flat back), stand tall, shoulders down and back.",
         "cues": [
@@ -139,6 +154,7 @@ def sheet_for(title: str) -> dict[str, Any] | None:
         "setup": s["setup"],
         "cues": list(s["cues"]),
         "common_fault": s["common_fault"],
+        "more_faults": list(s.get("more_faults") or []),
         "feels_right": s["feels_right"],
         "sheets_version": SHEETS_VERSION,
         "reviewed": REVIEWED,

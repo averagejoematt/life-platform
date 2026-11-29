@@ -30,6 +30,9 @@ ONE REPLY, ONCE
     `get_exercise_notes action='answer_request'` (or `'decline_request'` with the reason). Code never writes an
     answer to a question: an answer about training evidence is the coach's, grounded (ADR-104/105).
   * Open more than OVERDUE_DAYS after the note was written ⇒ counted on the packet as overdue. A count, not an alarm.
+  * #5573 R3 (owner, 2026-11-29, "Email per note, next morning"): every `form_guidance` row is ALSO mailed once, the
+    morning after the note (`training.form_followup`, run by the ADR-170 owner-email path). A second or later form
+    note on the same exercise is born with `repeat` + `coach_flag`, and the packet lists it under `flagged_for_coach`.
 
 WHAT IS NEVER READ: a Hevy note can say anything, so nothing here reads or joins journal, State of Mind or
 video-diary data. The inputs are the note-layer item and the movement catalog only.
@@ -53,7 +56,13 @@ STATUS_OPEN, STATUS_ANSWERED, STATUS_DECLINED = "open", "answered", "declined"
 STATUSES = (STATUS_OPEN, STATUS_ANSWERED, STATUS_DECLINED)
 CHANNEL_PACKET = "coach_packet"  # the reply rides get_coach_session_packet.note_requests + get_capture_queues
 CHANNEL_CHAT = "coach_chat"  # answered in a coach conversation, recorded through get_exercise_notes
-CHANNELS = (CHANNEL_PACKET, CHANNEL_CHAT)
+# #5573 R3 (owner, 2026-11-29: "Email per note, next morning"): `training.form_followup` mails each form note once
+CHANNEL_EMAIL = "email"
+CHANNELS = (CHANNEL_PACKET, CHANNEL_CHAT, CHANNEL_EMAIL)
+# A second (or later) form note on the same exercise: the row carries `repeat` and this flag, and the packet lists it
+# under `flagged_for_coach` so the next coach session takes it up (R3: "called out as a repeat and flagged").
+COACH_FLAG_REPEAT = "repeat_form_note"
+_PRIOR_READ_MAX_PAGES = 20  # the request partition is small; a bound so a mis-mocked table can never loop
 
 # A request still open this many days after the note was written is counted as overdue on the packet (#5573).
 OVERDUE_DAYS = 7
@@ -280,6 +289,59 @@ def _already_written(exc: BaseException) -> bool:
     return "ConditionalCheckFailed" in type(exc).__name__ or "ConditionalCheckFailed" in str(exc)
 
 
+# ── repeats (#5573 R3) ──────────────────────────────────────────────────────────────────────
+def repeat_of(row: dict, rows: list[dict]) -> dict | None:
+    """`{count, since, dates}` when `row` is at least the second form_guidance note on its exercise, else None.
+
+    Counted over the stored request rows (the note that raised no row is not counted — the count is what the platform
+    actually heard). Same exercise = same Hevy template id; earlier = an earlier (date, sk)."""
+    if row.get("subtype") != "form_guidance" or not row.get("template_id"):
+        return None
+    key = (str(row.get("date") or ""), str(row.get("sk") or ""))
+    prior = sorted(
+        {
+            (str(r.get("date") or ""), str(r.get("sk") or ""))
+            for r in rows
+            if r.get("subtype") == "form_guidance"
+            and r.get("template_id") == row["template_id"]
+            and (str(r.get("date") or ""), str(r.get("sk") or "")) < key
+        }
+    )
+    if not prior:
+        return None
+    dates = [d for d, _ in prior] + [key[0]]
+    return {"count": len(dates), "since": dates[0], "dates": dates}
+
+
+def _prior_rows(table) -> list[dict] | None:
+    """The stored request rows for the repeat count, or None when they could not be read (the row is then raised
+    without a repeat verdict — a missing call-out, never a wrong one). Bounded, and only list pages are trusted."""
+    try:
+        from boto3.dynamodb.conditions import Key
+
+        items: list[dict] = []
+        kw: dict[str, Any] = {}
+        for _ in range(_PRIOR_READ_MAX_PAGES):
+            r = table.query(KeyConditionExpression=Key("pk").eq(REQUEST_PK) & Key("sk").begins_with(REQUEST_SK_PREFIX), **kw)
+            page = r.get("Items") if isinstance(r, dict) else None
+            if not isinstance(page, list):
+                return None
+            items.extend(page)
+            if not r.get("LastEvaluatedKey"):
+                return items
+            kw = {"ExclusiveStartKey": r["LastEvaluatedKey"]}
+    except Exception as e:  # noqa: BLE001 — the repeat call-out is fail-soft; the raise itself is not
+        logger.warning("note_requests: prior-row read failed: %s", type(e).__name__)
+    return None
+
+
+def _flag_repeat(row: dict, prior: list[dict] | None) -> None:
+    rep = repeat_of(row, prior or []) if prior is not None else None
+    if rep:
+        row["repeat"] = rep
+        row["coach_flag"] = COACH_FLAG_REPEAT
+
+
 def raise_requests(table, items, *, today: str | None = None, now_iso: str | None = None, movements: dict | None = None) -> dict:
     """Write one request row per note-layer item that carries an owner request (#5573). Never raises.
 
@@ -291,6 +353,8 @@ def raise_requests(table, items, *, today: str | None = None, now_iso: str | Non
 
     today = today or pacific_today()
     out: dict[str, Any] = {"requests": 0, "raised": 0, "already": 0, "historical": 0, "failed": 0, "subtypes": []}
+    prior: list[dict] | None = None
+    prior_read = False
     for it in items or []:
         req = request_signal(it)
         if req is None:
@@ -302,8 +366,14 @@ def raise_requests(table, items, *, today: str | None = None, now_iso: str | Non
         try:
             row = build_request_row(it, req, now_iso=now_iso, movements=movements)
             assert row["pk"] == REQUEST_PK and row["sk"].startswith(REQUEST_SK_PREFIX), row["sk"]
+            if row["subtype"] == "form_guidance":
+                if not prior_read:
+                    prior, prior_read = _prior_rows(table), True
+                _flag_repeat(row, prior)
             cond = _not_exists()
             table.put_item(Item=floats_to_decimal(row), **({"ConditionExpression": cond} if cond is not None else {}))
+            if prior is not None:
+                prior.append(row)
             out["raised"] += 1
             out["subtypes"].append(row["subtype"])
         except Exception as e:  # noqa: BLE001
@@ -354,7 +424,7 @@ def present(row: dict, today: str, *, with_reply: bool = True) -> dict:
     }
     if row.get("reply_pending") and row.get("status") == STATUS_OPEN:
         out["reply_pending"] = row["reply_pending"]
-    for k in ("channel", "answered_at", "declined_at", "decline_reason"):
+    for k in ("channel", "answered_at", "declined_at", "decline_reason", "repeat", "coach_flag"):
         if row.get(k):
             out[k] = row[k]
     if with_reply and isinstance(row.get("reply"), dict):
@@ -372,8 +442,15 @@ def view(rows: list[dict], today: str) -> dict:
         a = age_days(str(r.get("answered_at") or r.get("declined_at") or "")[:10], today)
         if a is not None and a <= ANSWERED_VISIBLE_DAYS:
             recent.append(present(r, today))
+    # #5573 R3: a repeat form note stays in front of the coach chat for ANSWERED_VISIBLE_DAYS after the note, answered or not
+    flagged = []
+    for r in rows:
+        a = age_days(str(r.get("date") or ""), today)
+        if r.get("coach_flag") and a is not None and a <= ANSWERED_VISIBLE_DAYS:
+            flagged.append(present(r, today, with_reply=False))
     return {
         "open_count": len(opened),
+        "flagged_for_coach": flagged,
         "overdue_count": sum(1 for o in opened if o["overdue"]),
         "overdue_after_days": OVERDUE_DAYS,
         "open": opened,

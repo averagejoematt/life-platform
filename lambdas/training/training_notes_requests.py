@@ -16,6 +16,8 @@ import re
 #                    "research", "guidance", "email") + a FORM topic (the `_FORM_RE` words, or "how to"). All three:
 #                    "watched a youtube video on form" has a medium and a topic and asks for nothing.
 #   question       — a question mark after a word, "not sure how/if/whether…", "should I/we", "is this a good…".
+#   form_guidance  — (#5573, 2026-11-29) a FORM CONCERN with no ask: a form topic + an uncertainty/persistence marker
+#                    ("Still not sure my form is good"), read after the question rule (see `_FORM_CONCERN_RE`).
 # Measured 2026-11-08 over every stored Hevy exercise note (633 noted exercise-sessions, 149 distinct texts,
 # 2021-04 → 2026-11): exactly the three requests the issue names fire, nothing else does — a plain form note
 # ("felt off on rep 6") carries a form word and no ask, and is the negative control.
@@ -29,6 +31,18 @@ _REQUEST_ASK_RE = re.compile(
 )
 _REQUEST_MEDIUM_RE = re.compile(r"\b(?:youtube|video|videos|clip|tutorial|research|guidance|cue\s+sheet|e-?mail(?:ed)?|link)\b")
 _REQUEST_HOW_TO_RE = re.compile(r"\bhow\s+to\b")
+# #5573 (2026-11-29 acceptance): a FORM CONCERN is a form_guidance request with no ask phrase. His form-help notes since
+# 11-09 mostly read "Still not sure my form is good" / "Form still not good on this machine" / "still isnt obvious to me if
+# im engaging it correctly" — uncertainty about HOW to do the movement, never "email me". Fires on a form topic (the
+# `_FORM_RE` words, or "doing it right / the way") plus an UNCERTAINTY or a PERSISTENCE marker. A report about one set
+# ("felt off on rep 6", "form slipped on the last set") carries neither and stays a plain form note. Read AFTER the
+# question rule, so a note whose real ask is a question ("not one of the better tricep exercises? …") stays a question.
+_FORM_CONCERN_RE = re.compile(
+    r"\bnot\s+sure\b|\bnever\s+sure\b|\bunsure\b|\b(?:not|isn'?t|is\s+not)\s+(?:obvious|clear)\b|"
+    r"\bstill\s+(?:not|isn'?t|need|doesn'?t|unsure|struggl)|\bneed(?:s)?\s+(?:some\s+)?help\b|\bdouble\s+check\b|"
+    r"\b(?:if|whether)\s+i'?m\s+(?:doing|engaging|getting|hitting)\b"
+)
+_FORM_CONCERN_TOPIC_RE = re.compile(r"\bdoing\s+(?:it|this|the\s+movement)\s+(?:right|correctly|properly|the\s+way)\b")
 _QUESTION_RE = re.compile(
     r"(?<=[a-z])\s*\?|\bnot\s+sure\s+(?:how|if|whether|why|what|which)\b|\bshould\s+(?:i|we)\b|"
     r"\bis\s+(?:this|it)\s+(?:a\s+)?(?:good|better|worse|bad|worth|ok|okay|right)\b"
@@ -55,4 +69,8 @@ def owner_request_of(note_text: str):
     q = _QUESTION_RE.search(t)
     if q:
         return {"subtype": "question", "matched": [q.group(0).strip()]}
+    topic = topic or _FORM_CONCERN_TOPIC_RE.search(t)
+    concern = _FORM_CONCERN_RE.search(t)
+    if topic and concern:
+        return {"subtype": "form_guidance", "matched": [concern.group(0), topic.group(0)]}
     return None
