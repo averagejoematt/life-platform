@@ -75,8 +75,8 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 
 | Purpose | Secret name | Auth pattern | Verified |
 |---|---|---|---|
-| Anthropic — legacy main pool | `life-platform/ai-keys` | API key. **Runtime inference is Bedrock/IAM (ADR-062)** — this is the direct-API fallback path (`AI_SECRET_NAME` default in `lambdas/intelligence/intelligence_common.py`); still referenced by many Lambdas (`grep -lrn life-platform/ai-keys lambdas/`) | ✅ 2026-07-10 |
-| Anthropic — site-api isolated | `life-platform/site-api-ai-key` | API key, isolated per R17-04 | ✅ 2026-07-10 |
+| Anthropic — legacy main pool | `life-platform/ai-keys` | API key. **Retired (#6351): no reader, no grant** — inference is Bedrock/IAM (ADR-062). Exists until the owner revokes the key and schedules the deletion | ✅ 2026-11-29 |
+| Anthropic — site-api isolated | `life-platform/site-api-ai-key` | API key, isolated per R17-04. **Retired (#6351): no reader, no grant**; same owner-attended revoke + delete | ✅ 2026-11-29 |
 | MCP bearer token | `life-platform/mcp-api-key` | HMAC-derived bearer; 90-day auto-rotation via `life-platform-key-rotator` Lambda | ✅ 2026-07-10 |
 | GitHub workflow dispatch | `life-platform/github-dispatch-token` | Repo-scoped GitHub PAT — lets `remediation_dispatcher_lambda` trigger GitHub Actions runs (ADR-064 self-healing loop) | ✅ 2026-07-10 |
 | Subscriber link signing | `life-platform/subscriber-token-secret` | HMAC signing secret for subscriber tokens (`lambdas/web/site_api_social.py`, `site_api_ai_lambda.py`) | ✅ 2026-07-10 |
@@ -139,7 +139,7 @@ split/merge decisions are priced in #2890.
 | OAuth data sources | `whoop` · `withings` · `strava` · `garmin` | Lambda auto-refresh; **Matthew** on refresh-token death (re-auth procedures above) | No fixed expiry; garmin retired (#4640), in its deletion window — no re-auth |
 | Static source keys (dedicated) | `habitify` · `hevy` · `hevy-write` · `todoist` · `eightsleep` + `eightsleep-client` | **Matthew** | Static — on exposure |
 | Bundled ingestion keys | `ingestion-keys` (todoist / notion / dropbox / HAE fields) | **Matthew** (per-field, at the provider) | Static — on exposure; dropbox OAuth refresh in-Lambda. Widest blast radius: one secret → 4 providers × 6 consumer Lambdas (#2890 prices the split) |
-| Anthropic direct-API | `ai-keys` · `site-api-ai-key` | **Matthew** | Static — on exposure; runtime inference is Bedrock/IAM (ADR-062), these are fallback/isolated paths |
+| Anthropic direct-API (retired #6351) | `ai-keys` · `site-api-ai-key` | **Matthew** | Never rotated again — revoke both keys at Anthropic and delete the secrets; nothing reads them (inference is Bedrock/IAM, ADR-062) |
 | Platform-minted HMAC | `subscriber-token-secret` · `ritual-token-secret` · `site-api-origin-secret` | **Matthew** (rotation = mass token invalidation — plan it) | Static — on exposure |
 | Auto-rotating | `mcp-api-key` | **Automated** (`life-platform-key-rotator`, 90d) | Last rotated 2026-10-09; next ~2027-01-08 (live `describe`, 90-day schedule) |
 | GitHub PATs | `github-dispatch-token` · `github-billing` | **Matthew** (regenerate in GitHub → update secret) | ⚠️ Expiry set in GitHub UI, unrecorded here — record on next regeneration |
@@ -182,8 +182,8 @@ Cache TTL note: COST-OPT-1 uses `secret_cache.py` (15-min in-memory TTL — a bu
 | `life-platform/todoist` | `life-platform-mcp` (via `mcp/tools_todoist.py`), `life-platform-freshness-checker`, `pipeline-health-check` | MCP write tools |
 | `life-platform/ingestion-keys` | `todoist-data-ingestion`, `notion-journal-ingestion`, `dropbox-poll`, `health-auto-export-webhook` (cutover fallback only, #5513), `life-platform-freshness-checker`, `pipeline-health-check` | bundled — multiple keys per source |
 | `life-platform/hae-webhook` | `health-auto-export-webhook` (`ingestion/health_auto_export_auth.py`; grant `role_policies_ingestion.ingestion_hae`), `pipeline-health-check` | the webhook's own bearer token (#5513 c); owner-provisioned |
-| `life-platform/ai-keys` | legacy direct-API fallback (`AI_SECRET_NAME` in `intelligence_common.py`); referenced across intelligence/email Lambdas — `grep -lrn life-platform/ai-keys lambdas/ mcp/` for the live list | Bedrock/IAM is the primary inference path (ADR-062) |
-| `life-platform/site-api-ai-key` | `life-platform-site-api`, `life-platform-site-api-ai`, `site_api_social`, `life-platform-freshness-checker`, `pipeline-health-check` | Isolated per R17-04 |
+| `life-platform/ai-keys` | none since #6351 (was fetched, and discarded, by `ai-expert-analyzer`, `field-notes-generate` and `daily-insight-compute`) | retired; `tests/test_no_legacy_anthropic_key_path_6351.py` keeps it unread and ungranted |
+| `life-platform/site-api-ai-key` | none since #6351 (was fetched, and discarded, by `life-platform-site-api-ai`) | retired; same guard |
 | `life-platform/mcp-api-key` | `life-platform-mcp` (config), `life-platform-canary`, `life-platform-qa-smoke`, `life-platform-key-rotator` | HMAC bearer; auto-rotates 90d |
 | `life-platform/ip-hash-salt` | `life-platform-site-api` social-engage doors (`site_api_social_engage.py`, `common/client_ip.py`; grant `role_policies_serve.py`) | salt, fail-closed when absent (#3620) |
 | `life-platform/progress-photos-signing` | `telegram-coach-worker` (mints link), `progress-viewer` (verifies) — `lambdas/privacy/progress_access.py`; grants `role_policies_serve.py` | owner-only photo viewer (#3760) |

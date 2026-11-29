@@ -88,14 +88,14 @@ KNOWN_SECRETS = {
     "life-platform/strava",
     "life-platform/garmin",
     "life-platform/eightsleep",
-    "life-platform/ai-keys",
+    "life-platform/ai-keys",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/habitify",
     "life-platform/ingestion-keys",
     "life-platform/mcp-api-key",
     "life-platform/notion",
     "life-platform/dropbox",
     "life-platform/todoist",  # TD-23 (2026-05-02): added to KNOWN; Phase 2.6 (2026-05-16) added to freshness checker monitoring
-    "life-platform/site-api-ai-key",
+    "life-platform/site-api-ai-key",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/eightsleep-client",
     "life-platform/hevy",  # ADR-060 / SPEC_HEVY (2026-05-25)
     "life-platform/github-dispatch-token",  # ADR-064 (2026-05-29): remediation dispatcher PAT; #4022 also read by qa-smoke's closure_probe_qa leg

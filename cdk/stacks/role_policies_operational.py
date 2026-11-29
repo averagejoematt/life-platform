@@ -211,8 +211,7 @@ def operational_freshness_checker() -> list[iam.PolicyStatement]:
                 _secret_arn("life-platform/whoop"),
                 _secret_arn("life-platform/withings"),
                 _secret_arn("life-platform/strava"),
-                _secret_arn("life-platform/ai-keys"),
-                _secret_arn("life-platform/site-api-ai-key"),
+                # #6351: the two legacy Anthropic key secrets left with the checker's MANUAL_ROTATION_SECRETS entries.
                 _secret_arn("life-platform/eightsleep-client"),
                 _secret_arn("life-platform/notion"),
                 _secret_arn("life-platform/todoist"),
@@ -525,17 +524,14 @@ def operational_canary() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="Secrets",
             # MCP check needs the Bearer token from life-platform/mcp-api-key.
-            # Anthropic check (post-reentry, 2026-05-03) needs the Anthropic API key
-            # from life-platform/ai-keys. Catches the "API access turned off" failure
-            # mode that hit on the morning of 2026-05-03 — Anthropic disabled the
-            # platform's key for billing reasons; daily-brief failed silently for
-            # ~2 hours before Matthew noticed via the Grade-F email. The canary now
-            # makes a tiny ($0.0001) call every 4h and emits CanaryAnthropicFail on
-            # any 4xx/5xx, with a CloudWatch alarm wired to SNS.
+            # The inference check (post-reentry, 2026-05-03 — the morning the vendor disabled
+            # the platform's API key and daily-brief failed silently for ~2 hours) has probed
+            # Bedrock with this role's own IAM auth since ADR-062: a tiny ($0.0001) call every
+            # 4h, CanaryAnthropicFail on any failure, alarm wired to SNS. It reads no API key,
+            # so #6351 removed the legacy Anthropic key secret from this grant.
             actions=["secretsmanager:GetSecretValue"],
             resources=[
                 _secret_arn("life-platform/mcp-api-key"),
-                _secret_arn("life-platform/ai-keys"),
             ],
         ),
         iam.PolicyStatement(
@@ -846,8 +842,8 @@ def operational_delete_user_data() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="SecretsDelete",
             actions=["secretsmanager:DeleteSecret"],
-            # Scoped to life-platform/<user_id>/* — owner secrets like
-            # life-platform/ai-keys are NOT included.
+            # Scoped to life-platform/<user_id>/* — owner secrets (life-platform/<name>,
+            # one path segment) are NOT included.
             resources=[f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/*/*"],
         ),
     ]

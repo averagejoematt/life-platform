@@ -344,11 +344,11 @@ Each Lambda has a **dedicated, least-privilege IAM role**, all CDK-managed. No s
 Role categories (counts are deliberately not stated — they are the per-stack `role_policies_*.py` modules in `cdk/stacks/` and the functions in `model/platform_model.json`):
 - **Ingestion roles:** DDB write, S3 write, Secrets read, SQS DLQ (`role_policies_ingestion.py`)
 - **MCP role:** DDB CRUD + S3 `config/*` + `raw/matthew/cgm_readings/*` + `life-platform/todoist` read
-- **Email/digest roles:** DDB read/write, ai-keys, SES, S3 write (`role_policies_email.py`)
-- **Compute roles:** DDB read/write, ai-keys (`role_policies_compute.py`)
-- **Coach Intelligence roles:** DDB read/write on COACH#/ENSEMBLE#/NARRATIVE# partitions, S3 read on config/coaches/*, ai-keys
+- **Email/digest roles:** DDB read/write, Bedrock invoke, SES, S3 write (`role_policies_email.py`)
+- **Compute roles:** DDB read/write, Bedrock invoke (`role_policies_compute.py`)
+- **Coach Intelligence roles:** DDB read/write on COACH#/ENSEMBLE#/NARRATIVE# partitions, S3 read on config/coaches/*, Bedrock invoke
 - **Operational roles:** scoped per function (`role_policies_operational.py`)
-- **Site API role:** DDB primarily read-only (`GetItem, Query`) + limited `PutItem` for interactive features (votes, follows, checkins), `kms:Decrypt`, S3 `site/config/*`, Secrets read (`site-api-ai-key` only) — **NO Scan**
+- **Site API role:** DDB primarily read-only (`GetItem, Query`) + limited `PutItem` for interactive features (votes, follows, checkins), `kms:Decrypt`, S3 `site/config/*`, Secrets read (`subscriber-token-secret`, `ritual-token-secret`, `ip-hash-salt` — no AI key, #6351) — **NO Scan**
 - **`dynamodb:Scan` is granted, deliberately, to exactly three operational roles** (`cdk/stacks/role_policies_operational.py`, re-exported by the `role_policies.py` facade): `life-platform-data-export` and `life-platform-data-reconciliation` (whole-table reads are their job) and `life-platform-delete-user-data` (it must find every item belonging to a user). No serving, ingest, compute or coach role has it. The un-audited fallback branch in `lambda_helpers.py` also lists Scan, but no deployed function reaches it — every function passes either `custom_policies=` or an explicit `role=`.
 - No role has cross-account permissions
 
@@ -368,7 +368,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | ~~`life-platform/garmin`~~ | **DELETED** — retired #4640; deletion window began 2026-10-12, no longer listed live |
 | `life-platform/eightsleep` | Eight Sleep Lambda — username + password |
 | `life-platform/eightsleep-client` | Eight Sleep Lambda — client credential alongside user creds |
-| `life-platform/ai-keys` | Legacy direct-API fallback across the intelligence/email Lambdas — Anthropic API key (Bedrock/IAM is the primary path, ADR-062) |
+| `life-platform/ai-keys` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the legacy Anthropic API key |
 | `life-platform/ingestion-keys` | Notion, Todoist, Habitify, Dropbox, HAE webhook — COST-B bundle (sole source for Dropbox) |
 | `life-platform/habitify` | Habitify Lambda — dedicated key (ADR-014) |
 | `life-platform/todoist` | MCP write tools — Todoist API token (TD-23, added to MCP IAM 2026-05-02) |
@@ -376,7 +376,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | `life-platform/hevy` | Hevy ingestion — read API key (ADR-060) |
 | `life-platform/hevy-write` | MCP routine tools — Hevy write key |
 | `life-platform/mcp-api-key` | MCP Key Rotator — bearer token (90-day auto-rotation) |
-| `life-platform/site-api-ai-key` | Site API Lambda — dedicated Anthropic key (R17-04, isolated from main ai-keys) |
+| `life-platform/site-api-ai-key` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the site API's dedicated Anthropic key (R17-04) |
 | `life-platform/site-api-origin-secret` | CloudFront ↔ site-api origin verification header (CDK-injected) |
 | `life-platform/subscriber-token-secret` | Site API — HMAC signing for subscriber tokens |
 | `life-platform/ritual-token-secret` | Site API + `evening-nudge` — HMAC signing for ritual links |

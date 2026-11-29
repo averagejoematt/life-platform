@@ -115,7 +115,6 @@ class EmailStack(Stack):
         #  daily-brief-no-invocations-24h, daily-brief-duration-high).
         # Suppressed here to avoid ingestion-error-daily-brief duplicate. COST-A 2026-03-10.
         _email_env = {
-            "ANTHROPIC_SECRET": "life-platform/ai-keys",
             # Editorial cover imagery (visual uplevel P3, 2026-07-03): the durable ON
             # switch for editorial_image.py — chronicle + podcast covers. Must live here
             # (a CLI env-set is wiped by the next stack deploy). Fail-soft by design;

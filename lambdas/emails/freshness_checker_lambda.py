@@ -1010,9 +1010,9 @@ def lambda_handler(event, context):
         "life-platform/strava",  # RE-ENABLED 2026-06-20
         # "life-platform/garmin",  # PAUSED 2026-06-03 — see SOURCES note (server-side refresh 429-blocked)
     ]
+    # #6351: the two legacy Anthropic key secrets left this list with their last reader —
+    # inference is Bedrock/IAM (ADR-062), so there is no key to keep fresh, only one to revoke.
     MANUAL_ROTATION_SECRETS = [
-        "life-platform/ai-keys",  # Anthropic — no rotation API; manual every 90d
-        "life-platform/site-api-ai-key",  # Anthropic — separate key for site API
         "life-platform/eightsleep-client",
         "life-platform/notion",
         # "life-platform/dropbox",  # removed 2026-05-28 — secret soft-deleted

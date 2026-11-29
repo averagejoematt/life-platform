@@ -453,7 +453,7 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
 
 
 def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
-    """Journal enrichment uses ai-keys for Haiku enrichment, no raw S3 write.
+    """Journal enrichment calls Bedrock (IAM auth, ADR-062) for Haiku enrichment, no raw S3 write.
 
     #1756 (the #1574 diary-reaction trigger, Option A — inline in this pipeline, no new
     Lambda): the enrichment pass now also produces the coach reaction to a V3-consented
@@ -477,11 +477,6 @@ def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         iam.PolicyStatement(
@@ -538,7 +533,7 @@ def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
 def ingestion_social_enrichment() -> list[iam.PolicyStatement]:
     """Social-post enrichment (#1671, epic #1668): Haiku extraction over ingested
     inbound-social posts (youtube …), written back in place. Same least-privilege shape as
-    journal enrichment — DDB read/write to enrich the SAME record, ai-keys + Bedrock for
+    journal enrichment — DDB read/write to enrich the SAME record, Bedrock for
     Haiku (ADR-062), no raw S3 write (the ingestion Lambda already archived the post).
 
     #1675 (the #1574 reaction mechanism extended to this channel, Option A — inline in
@@ -567,11 +562,6 @@ def ingestion_social_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         iam.PolicyStatement(
@@ -664,7 +654,7 @@ def ingestion_eightsleep() -> list[iam.PolicyStatement]:
 
 
 def ingestion_activity_enrichment() -> list[iam.PolicyStatement]:
-    """Activity enrichment uses ai-keys for Haiku enrichment, no raw S3 write."""
+    """Activity enrichment calls Bedrock (IAM auth, ADR-062) for Haiku enrichment, no raw S3 write."""
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
@@ -675,11 +665,6 @@ def ingestion_activity_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         # #3563: the only non-email role in the measured set. No live denial is on

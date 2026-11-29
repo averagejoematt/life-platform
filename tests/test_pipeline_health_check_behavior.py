@@ -492,10 +492,13 @@ def test_default_mode_flags_a_deleted_and_a_missing_required_secret(probe_env):
     assert "Secret: life-platform/whoop" in names
     assert "Secret: life-platform/hevy" in names
     assert not any("notion" in n for n in names), "a non-NotFound error (e.g. AccessDenied) is not evidence the secret is gone"
-    assert (
-        len(rec.described) == 12
-    ), "the audited REQUIRED_SECRETS list (#518) — dropbox deliberately absent; garmin secret retired in #4640; hae-webhook added #5513"
+    assert len(rec.described) == 10, (
+        "the audited REQUIRED_SECRETS list (#518) — dropbox deliberately absent; garmin secret retired in #4640; "
+        "hae-webhook added #5513; the two legacy Anthropic key secrets retired in #6351"
+    )
     assert "life-platform/dropbox" not in rec.described
+    for retired in ("life-platform/ai-keys", "life-platform/site-api-ai-key"):
+        assert retired not in rec.described, f"{retired} has no reader (#6351); requiring it would alarm on its planned deletion"
     assert (
         "life-platform/garmin" not in rec.described
     ), "the garmin secret was retired in #4640; re-adding it makes the health check flag SecretDeleted"

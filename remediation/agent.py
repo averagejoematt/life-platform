@@ -512,9 +512,9 @@ def aged_alarm_escalations(signals, now=None, audience=None):
 # structural: every stale secret past the recurrence window keeps recurring here,
 # every curated run, until its LastChangedDate advances (rotated).
 
+# #6351: the two legacy Anthropic key secrets left this list (and the freshness checker's) with
+# their last reader — a key nothing uses is revoked, not rotated.
 MANUAL_ROTATION_SECRETS = [
-    "life-platform/ai-keys",
-    "life-platform/site-api-ai-key",
     "life-platform/eightsleep-client",
     "life-platform/notion",
     "life-platform/todoist",
@@ -564,7 +564,6 @@ def stale_secret_escalations(signals, now=None):
         active_age = age_days - MANUAL_ROTATION_STALE_DAYS
         if active_age <= STALE_SECRET_NO_ISSUE_DAYS:
             continue  # freshly crossed the threshold — let the LLM triage see it first
-        rotate_hint = " — one-command prep: `bash deploy/rotate_ai_keys.sh`" if name == "life-platform/ai-keys" else ""
         out.append(
             (
                 name,
@@ -574,7 +573,7 @@ def stale_secret_escalations(signals, now=None):
                     "with no linked tracking issue, the #1329 defined recurrence condition. Previously this paged "
                     "raw daily SNS (#1329 evidence: 12+ consecutive unactioned days); now routed here as a "
                     "persistent tracked item instead.",
-                    "action": f"Rotate {name} per docs/SECRETS_ROTATION.md{rotate_hint}. Rotation is human-only "
+                    "action": f"Rotate {name} per docs/SECRETS_ROTATION.md. Rotation is human-only "
                     "(gate:owner) — this line is carried on every curated Mon/Wed/Fri run, with its renewal count, "
                     "until the secret's LastChangedDate advances (#4034).",
                     "signal": {"check": f"secret:{name}", "state_ts": s.get("last_changed", ""), "kind": "secret"},
@@ -615,7 +614,6 @@ def _coherence_findings():
 
 def gather_signals(event_payload):
     """Collect the last 24h of technical signals into a structured dict."""
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
     signals = {"alarms": [], "ci_failures": [], "dlq": [], "coherence": None, "drift": None, "urgent": None, "secrets_stale": []}
 
     # CloudWatch alarms currently in ALARM + recent transitions.

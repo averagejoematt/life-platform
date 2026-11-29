@@ -2028,6 +2028,22 @@ Revert the migration commit + redeploy. The `life-platform/ai-keys` secret is
 retained, and the chokepoints' old urllib paths are in git history. (Rollback
 only useful if Anthropic credits are also topped up.)
 
+**Amendment (2026-11-29, #6351 — the retained key path is removed; this Rollback section is
+historical).** "Retained but unused by the inference path" described the key's VALUE, not the
+secret: six months on, four handlers still fetched a key before every model call and discarded
+it (`ai-expert-analyzer`, `field-notes-generate` and `daily-insight-compute` read
+`life-platform/ai-keys`; `life-platform-site-api-ai` read `life-platform/site-api-ai-key` and
+answered 503 when the read failed), 29 Lambda environments named a secret, and 41 roles could
+read a long-lived vendor credential that no call used. There was never a fallback that could
+reach the vendor API — `retry_utils.call_anthropic_raw` kept the request body and dropped the
+URL and headers — so a Bedrock failure already failed loudly; what #6351 removed is the fetch,
+the env entries, the grants, the vendor-API `urllib.request.Request` wrappers the callers still
+built around their bodies, and the rotation machinery. A rollback to direct-API inference is no
+longer a revert-and-redeploy: it would need a new key, new grants and the pre-ADR-062 transport
+from git history, and is not a supported recovery path. `tests/test_no_legacy_anthropic_key_path_6351.py`
+holds the end state. The two secrets are deleted by the owner after one clean day of scheduled
+AI workloads; `docs/SECRETS_ROTATION.md` carries the close-out order.
+
 ---
 
 ## ADR-063: $75 Monthly Budget Guardrails with Tiered AI Degradation

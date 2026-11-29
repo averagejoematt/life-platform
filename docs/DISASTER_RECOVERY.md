@@ -50,7 +50,7 @@
    `config/`/`uploads/`/`imports/` is recomputable from `raw/` + git; those three are the
    honest residual gap
 ❌ **External secret backup** — if Secrets Manager region is wiped, OAuth tokens are gone (re-auth via setup scripts)
-❌ **Anthropic API key backup** — stored only in Secrets Manager `life-platform/ai-keys`; user must keep a backup elsewhere
+✅ **No Anthropic API key to back up** — inference is Bedrock/IAM (ADR-062); recovery needs the roles' `bedrock:InvokeModel` grant (CDK) and no vendor key. The legacy `life-platform/ai-keys` secret is retired (#6351) and is NOT restored in a rebuild
 ❌ **Multi-region DDB** — Global Tables not enabled
 ❌ **Cross-account backups** — single AWS account (`aws organizations list-accounts` returns
    exactly one, verified 2026-08-24). The `raw/` replica above lives in the SAME account, so it
@@ -208,7 +208,7 @@ aws iam delete-access-key --user-name matthew-admin --access-key-id <OLD>
 #    stay valid. Do all three classes:
 #    (a) the one auto-rotatable secret:
 aws secretsmanager rotate-secret --secret-id life-platform/mcp-api-key --region us-west-2
-#    (b) vendor API keys (Anthropic ai-keys + site-api-ai-key, Hevy, Todoist, Habitify,
+#    (b) vendor API keys (Hevy, Todoist, Habitify,
 #        google-tts, pexels, …): REVOKE at each provider console, reissue, put-secret-value —
 #        per-secret procedures in docs/SECRETS_ROTATION.md.
 #    (c) OAuth refresh tokens (whoop/withings/strava/garmin/eightsleep): revoke the app
@@ -405,9 +405,9 @@ key file paths here (defense-in-depth — this doc is exportable and the repo ca
    sequence and `docs/SECRETS_ROTATION.md` §"Compromise procedure", in this order:
    (a) internal HMAC signing secrets (`subscriber-token-secret`, `ritual-token-secret`,
    `site-api-origin-secret`) — generate new random values (invalidates outstanding
-   tokens, acceptable here); (b) vendor API keys — Anthropic `ai-keys` +
-   `site-api-ai-key` first (spend blast radius), then Hevy / Todoist / Habitify / etc.,
-   revoked at each provider then `put-secret-value`; (c) OAuth refresh tokens — revoke the
+   tokens, acceptable here); (b) vendor API keys — Hevy / Todoist / Habitify / etc.,
+   revoked at each provider then `put-secret-value` (the two legacy Anthropic keys, if they
+   have not been revoked yet, are REVOKED and not reissued — nothing reads them, #6351); (c) OAuth refresh tokens — revoke the
    app grant at the provider, then re-run each `setup/` auth flow.
 4. **The Whoop single-use-refresh-token trap.** Whoop rotates the refresh token on every
    use, so a *leaked refresh response permanently invalidates it* — if the attacker

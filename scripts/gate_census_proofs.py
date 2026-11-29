@@ -5545,3 +5545,38 @@ STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
     ),
     "proved_on": "2026-11-29",
 }
+
+# #6351 — no code path, Lambda environment or role reaches a legacy Anthropic API key. A structural gate by its sweeps of
+# lambdas/, mcp/, cdk/stacks/, deploy/, scripts/, .github/ and infra/iam/, plus every role-policy builder called for its
+# resources (owner approval 2026-11-29, rationalisation review gate 2, "protect before pruning").
+STRUCTURAL_HAND_PROOFS["structural::test_no_legacy_anthropic_key_path_6351.py"] = {
+    "gate_name": "test_no_legacy_anthropic_key_path_6351.py",
+    "command": "python3 -m pytest tests/test_no_legacy_anthropic_key_path_6351.py -q -p no:cacheprovider   # baseline 6 passed",
+    "mutation": (
+        "Four plants in REAL committed files, one at a time, each restored from the in-memory original and the whole "
+        "working-tree diff compared byte-for-byte against a pre-mutation copy afterwards (identical): M1 a `_secret_arn(...)` "
+        "for the legacy main key secret appended to the canary role's Secrets resources in "
+        "cdk/stacks/role_policies_operational.py; M2 an entry keyed by the old site-api key env-var name added to a site-api "
+        "environment in cdk/stacks/serve_stack.py; M3 a `URL = ...` assignment of the vendor Messages endpoint added inside "
+        "lambdas/emails/weekly_digest_lambda.py's model call; M4 one DescribeSecret resource in "
+        "infra/iam/github-actions-remediation-role.permissions.json renamed to the site-api key secret. (The planted "
+        "literals are described, not quoted: this file is inside the gate's own scan surface.)"
+    ),
+    "observed": (
+        "2026-11-29, #6351 lane. BASELINE 6 passed. M1 test_no_role_policy_grants_a_legacy_anthropic_key_secret failed, "
+        "naming role_policies_operational.operational_canary and the action. M2 "
+        "test_no_cdk_stack_source_names_a_legacy_secret_or_its_env_var failed. M3 "
+        "test_no_runtime_module_reaches_the_vendor_api_or_names_a_legacy_key failed. M4 "
+        "test_no_script_workflow_or_iam_document_names_a_legacy_secret failed. REVERTED 6 passed."
+    ),
+    "scope": (
+        "Role policies: every argument-free public builder in cdk/stacks/role_policies*.py, called. CDK sources and runtime "
+        "modules (lambdas/, mcp/, mcp_server.py, mcp_bridge.py, remediation/, deploy/, scripts/, qa/): non-docstring string "
+        "constants, f-string fragments included. Text: deploy *.sh/*.json, scripts *.sh/*.command, .github *.yml, infra "
+        "*.json. NOT SEEN: comments and docstrings (history is allowed there); deploy/archive and the cdk staging copies; "
+        "tests/ and docs/ (KNOWN_SECRETS still lists both secrets until the owner deletes them); a name assembled at run "
+        "time from parts; the synthesized templates themselves (cdk synth restages the bundle in-tree, #3025) and the "
+        "LIVE role policies, which are deploy-iam's and the post-deploy access check's to show."
+    ),
+    "proved_on": "2026-11-29",
+}

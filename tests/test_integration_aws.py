@@ -314,7 +314,7 @@ def test_i4_dynamodb_table_healthy():
 # ══════════════════════════════════════════════════════════════════════════════
 
 REQUIRED_SECRETS = [
-    "life-platform/ai-keys",
+    # #6351: the legacy Anthropic key secret is no longer required — nothing reads it (Bedrock/IAM, ADR-062).
     "life-platform/whoop",
     "life-platform/strava",
     "life-platform/withings",

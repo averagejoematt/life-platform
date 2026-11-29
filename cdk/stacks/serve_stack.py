@@ -116,7 +116,6 @@ class ServeStack(Stack):
             environment={
                 "USER_ID": "matthew",
                 "TABLE_NAME": TABLE_NAME,
-                "AI_SECRET_NAME": "life-platform/site-api-ai-key",
                 "S3_BUCKET": "matthew-life-platform",
                 "S3_REGION": "us-west-2",
                 "CORS_ORIGIN": "https://averagejoematt.com",
@@ -171,7 +170,6 @@ class ServeStack(Stack):
             environment={
                 "USER_ID": "matthew",
                 "TABLE_NAME": TABLE_NAME,
-                "AI_SECRET_NAME": "life-platform/site-api-ai-key",
                 "S3_BUCKET": "matthew-life-platform",
                 "S3_REGION": "us-west-2",
                 "CORS_ORIGIN": "https://averagejoematt.com",
