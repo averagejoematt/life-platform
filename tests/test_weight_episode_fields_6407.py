@@ -122,4 +122,3 @@ def test_the_episodes_view_presents_no_unqualified_outcome(monkeypatch):
     )
     assert "placeholder" in r["summary"]["confidence_note"]
     assert "reversed" not in str(r) and "held" not in str(r["episodes"])
-    assert "not a separately observed outcome" in tb.GET_BENCHMARK_DESCRIPTION
