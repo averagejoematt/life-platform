@@ -294,7 +294,16 @@ def test_the_records_stay_equal_when_a_grade_is_re_written(pinned, monkeypatch):
 
 
 def test_the_records_stay_equal_when_a_verdict_is_put_under_review(pinned, monkeypatch):
-    import classification_review as cr_script
+    # the SCRIPT (scripts/classification_review.py), loaded by path: a bare `import classification_review` resolves to
+    # whichever copy an earlier test in the same worker put first on sys.path (lambdas/coach/ has a module of that name) —
+    # an order-dependent red on main after a shard rebalance, 2026-11-29 (a8025d1c)
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "classification_review_script_6172", os.path.join(_REPO, "scripts", "classification_review.py")
+    )
+    cr_script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cr_script)
 
     orch, tci = pinned
     table, rows = _ledger()

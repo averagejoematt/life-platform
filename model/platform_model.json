@@ -4580,13 +4580,6 @@
       "via": "pk"
     },
     {
-      "direction": "write",
-      "lambda": null,
-      "module": "lambdas/training/routine_repo.py",
-      "partition": "hevy_id_map",
-      "via": "pk"
-    },
-    {
       "direction": "read",
       "lambda": null,
       "module": "lambdas/training/routine_repo.py",
@@ -8478,7 +8471,7 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 811,
+      "edges": 810,
       "lambdas": 108,
       "mcp_tool_modules": 47,
       "mcp_tools": 98,
@@ -8493,8 +8486,8 @@
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 397,
-        "sites_resolved": 1014,
-        "sites_total": 1411
+        "sites_resolved": 1012,
+        "sites_total": 1409
       },
       "schedule_resolution": {
         "dynamic": 0,
