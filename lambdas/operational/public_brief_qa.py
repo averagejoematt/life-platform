@@ -158,6 +158,88 @@ def check_public_forecast_liveness(table, check_cls, partition, pt_now, *, live=
     return [c]
 
 
+# ── #6408: the weekly structured prediction round (method 2) rides Monday too ─────────────────────────
+# The dead-man for the weekly structured prediction round (method 2, #6408).
+#
+# WHAT IT GUARDS. ``coach-history-summarizer`` runs ``{"mode": "structured_round"}`` every Monday at 09:30 Pacific
+# (config/schedules.json ``coach-history-summarizer#StructuredRound``). ``structured_round.run`` never raises, so a round
+# that files nothing is silent to every error alarm. The door (``coach.structured_round_door``) stamps
+# ``RUN#<day>`` in the method's partition on every scheduled run; this check reads it on the nightly qa-smoke run
+# (11:30 PT, so the Monday round is judged the same day) and reds the ``qa-smoke-failures`` alarm.
+#
+# THE VERDICT, for the newest DUE Monday (09:30 PT + ``ROUND_GRACE_MINUTES``; never before ``FIRST_ROUND_DAY``):
+#   * OK — the committed switch is off (nothing is due), or the round is filed: a ``filed``/``exists`` stamp with a
+#     ``ROUND#<day>`` row of status ``filed`` behind it;
+#   * WARN — a sanctioned miss, recorded honestly and never filed later: the runtime switch was off, the budget's hard
+#     stop or the monthly allowance refused the round (``missed``), or no question could be asked (``held``);
+#   * FAIL — no stamp (the run never fired or died before stamping), a stamp of ``filed``/``exists`` with no filed
+#     round row, two invalid replies (``not_filed``), a refusal, or an error.
+# A missed round cannot be repaired (no round is filed late), so a FAIL is a report, not a to-do: it clears on the
+# next Monday's round. CONTENT_TRUTH, not DEPLOY_HEALTH: a weekly cron artifact is not evidence about a deploy.
+
+
+# config/schedules.json coach-history-summarizer#StructuredRound: cron(30 9 ? * MON *) on the Pacific wall clock
+# (tests/test_structured_cutover_6408.py pins this against the schedule row).
+ROUND_DUE_HOUR_PT = 9
+ROUND_DUE_MINUTE_PT = 30
+ROUND_GRACE_MINUTES = 60  # one model call (two at most) inside the summarizer's 600 s ceiling
+
+ROUND_WARN_STATUSES = ("off", "missed", "held")
+ROUND_FILED_STATUSES = ("filed", "exists")
+
+
+def round_due_day(now_pt) -> str:
+    """The newest Monday whose round window has closed (a Pacific-aware datetime in, a YYYY-MM-DD out)."""
+    monday = (now_pt - timedelta(days=now_pt.weekday())).replace(
+        hour=ROUND_DUE_HOUR_PT, minute=ROUND_DUE_MINUTE_PT, second=0, microsecond=0
+    )
+    if now_pt < monday + timedelta(minutes=ROUND_GRACE_MINUTES):
+        monday -= timedelta(days=7)
+    return monday.strftime("%Y-%m-%d")
+
+
+def check_round_liveness(table, check_cls, partition, pt_now, *, live=None, first_day=None):
+    from common import structured_prediction_policy as POL
+
+    c = check_cls("structured_round:liveness", "Data Freshness", partition)
+    if not (POL.ROUND_LIVE if live is None else live):
+        c.ok("structured prediction round is off by commit (ROUND_LIVE = False); no round is due")
+        return [c]
+    first = POL.FIRST_ROUND_DAY if first_day is None else first_day
+    day = round_due_day(pt_now())
+    if not first or day < first:
+        c.ok(f"structured prediction round pending: the first round day is {first or 'not committed'}; none is due yet")
+        return [c]
+    try:
+        run = table.get_item(Key={"pk": POL.PARTITION_PK, "sk": POL.run_sk(day)}).get("Item")
+    except Exception as exc:  # noqa: BLE001
+        c.fail(f"structured round run stamp - DDB error: {type(exc).__name__}")
+        return [c]
+    if not run:
+        c.fail(
+            f"structured round {day}: no run stamp after Monday {ROUND_DUE_HOUR_PT}:{ROUND_DUE_MINUTE_PT:02d} PT + {ROUND_GRACE_MINUTES} min - "
+            "the scheduled run never fired or died before stamping (coach-history-summarizer logs). A round is never filed late."
+        )
+        return [c]
+    status, why = str(run.get("status") or ""), str(run.get("reason") or run.get("error") or "no reason")
+    if status in ROUND_WARN_STATUSES:
+        c.warn(f"structured round {day}: {status} ({why}) - recorded as a missed round; never filed later")
+        return [c]
+    if status not in ROUND_FILED_STATUSES:
+        c.fail(f"structured round {day}: the run ended '{status}' ({why})")
+        return [c]
+    try:
+        row = table.get_item(Key={"pk": POL.PARTITION_PK, "sk": POL.round_sk(day)}).get("Item") or {}
+    except Exception as exc:  # noqa: BLE001
+        c.fail(f"structured round {day}: round row unreadable ({type(exc).__name__})")
+        return [c]
+    if row.get("status") != "filed":
+        c.fail(f"structured round {day}: run says {status} but the round row is {row.get('status') or 'absent'}")
+        return [c]
+    c.ok(f"structured round {day}: filed")
+    return [c]
+
+
 # ── the pre-run signal: MacroFactor's manual export, needed by the Monday brief ─────────────────────
 #: MacroFactor arrives ONLY as a manual export landing in s3://<bucket>/uploads/macrofactor/ (the Dropbox poller or a
 #: hand upload; ``ingestion.macrofactor_lambda`` writes the rows). Nothing else refreshes it, so a week without an

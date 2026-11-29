@@ -1,0 +1,66 @@
+---
+// /system/ Depth 2 while the structured prediction record (method 2, #6408) is public: Block 1 (method 2, first) and
+// Block 2 (the earlier experiment, preserved, with its two disclosures) — two records, never one total (the approved
+// page proposal, section B). SELF-GATING: the page renders this only when structured.json exists; every word is
+// lib/structured.js, every figure the snapshot's.
+import { earlierBlock, systemBlock } from "../lib/structured.js";
+import { href } from "../lib/url.js";
+
+interface Props {
+  doc: any;
+  since: string | null;
+  start: string | null;
+}
+const { doc, since, start } = Astro.props;
+const b1 = systemBlock(doc, since);
+const b2 = earlierBlock(doc, start, since);
+---
+
+{
+  b1 && b2 && (
+    <div data-structured-system style="display:flex;flex-direction:column;gap:28px">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <p class="label">Block 1 · {b1.heading}</p>
+        <p class="serif" style="font-size:18px;line-height:1.5">{b1.intro}</p>
+        <div class="scroll">
+          <table style="min-width:360px">
+            <thead>
+              <tr><th>Question</th><th>References (the first is the one the comparison uses)</th></tr>
+            </thead>
+            <tbody>
+              {b1.references.map((r) => (
+                <tr><td>{r.label}</td><td>{r.refs}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="font-size:13px">{b1.referencesNote}</p>
+        <div class="scroll">
+          <table style="min-width:360px">
+            <thead>
+              <tr><th></th><th>Resolved</th><th>Void</th><th>80% ranges that held the reading</th></tr>
+            </thead>
+            <tbody>
+              {b1.counts.map((c) => (
+                <tr><td>{c.label}</td><td class="num">{c.resolved}</td><td class="num">{c.void}</td><td class="num">{c.held}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {b1.earlyText && <p>{b1.earlyText}</p>}
+        {b1.families.map((w) => <p class="serif" style="font-size:17px" data-exploratory>{w}</p>)}
+        <p>{b1.missedText} {b1.sealedText}</p>
+        {b1.shakedownText && <p class="muted" style="font-size:13px">{b1.shakedownText}</p>}
+        {b1.modelText && <p class="mono muted" style="font-size:12px">{b1.modelText}</p>}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <p class="label">Block 2 · {b2.heading}</p>
+        <p class="serif" style="font-size:17px;line-height:1.5">{b2.text}</p>
+        {b2.disclosures.map((d) => (
+          <p><b>{d.title}</b> {d.text}</p>
+        ))}
+        <a class="btn ghost sm" href={href("/system/ledger/")} style="align-self:flex-start">The full record →</a>
+      </div>
+    </div>
+  )
+}

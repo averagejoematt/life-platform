@@ -641,6 +641,13 @@ def compute_coach_orchestrator() -> list[iam.PolicyStatement]:
                 actions=["ssm:GetParameter"],
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/public-forecast"],
             ),
+            # #6408: the structured prediction round (coach.structured_round, on coach-history-summarizer's Monday
+            # structured_round run) reads its runtime switch. Read-only, one parameter; absent or unreadable = off.
+            iam.PolicyStatement(
+                sid="StructuredPredictionsSwitchRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/structured-predictions"],
+            ),
         ],
         # #5545: coach-ensemble-digest (shares this role) reaches dispute_docket -> coach_prediction_evaluator.
         metric_namespaces=(NS_AI, NS_COMPUTE, NS_PREDICTIONS),

@@ -740,6 +740,17 @@ class ComputeStack(Stack):
             schedule_input={"mode": "public_brief"},
             description="2026-11-09 E: the weekly public-safe coaching brief (dark until its switch)",
         )
+        # #6408: the weekly structured prediction round (method 2) — its own row on the same function and role (DDB table,
+        # Bedrock and the budget tier are granted; role_policies_compute grants the round's runtime switch). The table
+        # row ships "enabled": false, so the schedule exists DISABLED until the cut-over flips it.
+        add_table_schedule(
+            self,
+            "StructuredRound",
+            target=coach_history_summarizer,
+            schedule=table_schedule("coach-history-summarizer#StructuredRound"),
+            schedule_input={"mode": "structured_round"},
+            description="#6408: the weekly structured prediction round, method 2 (disabled until cut-over)",
+        )
 
         create_platform_lambda(
             self,

@@ -180,6 +180,7 @@ from common.strava_read_seam import strava_read_seam  # #4419: multi-device stra
 from coach.evaluator_helpers import (  # noqa: E402,F401  (#6408: moved verbatim; still read off this module by name)
     _NEVER_DECIDED_DAYS,
     _days_since,
+    _narratives_retired,
     _scalar_to_decimal,
     _slugify,
 )
@@ -1430,7 +1431,8 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
             {"MetricName": "DaysSinceLastDecided", "Value": float(days_since), "Unit": "Count"},
             {"MetricName": "UngradeablePendingCount", "Value": float(ungradeable_count), "Unit": "Count"},
         ]
-        if gradable_share is not None:
+        # #6408: after the narratives retire the method 1 corpus only drains; the share stands down (helper's note).
+        if gradable_share is not None and not _narratives_retired(today_str):
             metric_data.append({"MetricName": "GradableShare", "Value": gradable_share, "Unit": "None"})
         _cw.put_metric_data(Namespace=LIVENESS_NAMESPACE, MetricData=metric_data)
         logger.info(

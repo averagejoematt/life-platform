@@ -8,7 +8,9 @@ import Glossary from "../../../components/Glossary.astro";
 import ReaderCallList from "../../../components/ReaderCallList.astro";
 import { DISPUTED_NOTE, isDisputed, verified } from "../../../lib/disputed.js";
 import { callOutcome, dayInWords } from "../../../lib/format.js";
-import { loadAll, latestEdition, loadCalibration } from "../../../lib/snapshot.js";
+import { loadAll, latestEdition, loadCalibration, loadStructured } from "../../../lib/snapshot.js";
+import StructuredLedger from "../../../components/StructuredLedger.astro"; // #6408: method 2, renders only while public
+import { liveRecord } from "../../../lib/structured.js";
 import { roomPublic } from "../../../lib/room.js";
 import { href, pathOf } from "../../../lib/url.js";
 
@@ -42,14 +44,19 @@ if (roomPublic()) {
   }
 }
 const unlisted = whole ? whole.total - rows.length : 0;
+// #6408 (approved page proposal C): while the structured prediction record is public this page holds two records —
+// method 2 first, then this list under its method 1 heading and disclosures. Dark: null, and the page is unchanged.
+const structured = liveRecord(await loadStructured());
+const m2Since = structured?.since ? dayInWords(structured.since) : null;
+const m1Start = edition?.start_date ? dayInWords(edition.start_date) : null;
 const KIND_WORDS: Record<string, string> = { number: "a number", direction: "a direction", yes_no: "yes or no", sealed: "sealed", interval: "an interval", observation: "an observation", unknown: "unclassified" };
 ---
 
 <Base title="The prediction ledger" top="system" description="The coaches' predictions, dated and graded, with flagged grades marked and every correction kept." status={edition ? dayInWords(edition.as_of) : null}>
   <section class="section" style="padding-bottom:20px">
     <div class="wrap">
-      <p class="label">System · the ledger · {whole ? `${whole.total} records · ${rows.length} listed here` : `${rows.length} records in the snapshot`}</p>
-      <h1 style="font-size:44px;margin-top:8px">The prediction ledger</h1>
+      <p class="label">System · the ledger · {structured ? "two records" : whole ? `${whole.total} records · ${rows.length} listed here` : `${rows.length} records in the snapshot`}</p>
+      <h1 style="font-size:44px;margin-top:8px">The prediction ledger</h1>{structured && <StructuredLedger doc={structured} since={m2Since} start={m1Start} />}
       {whole && (
         <div data-whole-ledger>
           <div class="facts" style="margin-top:22px">
