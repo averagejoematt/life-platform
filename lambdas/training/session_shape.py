@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from training import session_time, warmup_sets
+from training import gym_stations, session_time, warmup_sets
 from training.training_charter import charter_value, charter_version
 
 # ── the session's LENGTH ─────────────────────────────────────────────────────
@@ -182,6 +182,42 @@ def pair_supersets(exposures: list[dict[str, Any]], measured: dict[str, Any] | N
         "pairs": paired,
         "rule": "antagonist accessory pairs share one superset before any accessory is cut; anchors never (charter split.supersets, #5799)",
     }
+
+
+def unpair_station_clashes(
+    exposures: list[dict[str, Any]], lib: dict[str, Any] | None = None, catalog: Any = None, record: dict[str, Any] | None = None
+) -> list[str]:
+    """#6392, IN PLACE: every superset whose members AS SERVED (the slot's rotation variant, a live swap) need two fixed gym
+    stations (`gym_stations.clash`) is unpaired: each member gets its own rest back (`rest_unpaired_seconds`, else its
+    exposure type's) and carries the line (`station_unpaired`). `record` (the prescription's `supersets`) moves the pair from
+    `pairs` to `unpaired`. Never pairs anything. Returns the lines.
+
+    A post-pass, not a pairing rule: `pair_supersets` pairs by template slot (so the rotation's week arithmetic,
+    `variant_rotation.volume_check`, is the template's), and the draft (`full_body_session._prescription`) unpairs what the
+    gym cannot run; the time that costs is the draft's time fit's to take (the live `fit_routine`), said on the rationale."""
+    from training.program_structure import EXPOSURES  # late: program_structure imports this module
+
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for e in exposures:
+        if e.get("superset_id") is not None:
+            groups.setdefault(e["superset_id"], []).append(e)
+    lines: list[str] = []
+    for members in groups.values():
+        keys = [m.get("movement_key") for m in members]
+        line = next((ln for i, a in enumerate(keys) for b in keys[i + 1 :] if (ln := gym_stations.clash(a, b, lib, catalog))), None)
+        if not line:
+            continue
+        for m in members:
+            m.pop("superset_id")
+            spec = EXPOSURES.get("accessory" if m.get("kind") == "accessory" else str(m.get("intensity")), EXPOSURES["accessory"])
+            m["rest_seconds"] = m.pop("rest_unpaired_seconds", None) or int(spec["rest_seconds"])
+            m["station_unpaired"] = line
+        lines.append(line)
+        if record:
+            gone = [p for p in record.get("pairs") or [] if set(p.get("movements") or []) == set(keys)]
+            record["pairs"] = [p for p in record.get("pairs") or [] if p not in gone]
+            record["unpaired"] = list(record.get("unpaired") or []) + [{**p, "line": line} for p in gone]
+    return lines
 
 
 def short_on_time(exposures: list[dict[str, Any]]) -> list[str]:

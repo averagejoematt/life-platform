@@ -808,7 +808,7 @@ def select_week(
     """Every accessory slot of the week ranked from the library. Pure (the caller loads library, overlay and ledger).
     `owner_pins` {slot_id: {catalog_key, source, approved_block, experiment}} are the block design review's approved
     picks (#5776, `block_design_review.resolve`): each such slot serves its approved movement (`_owner_pinned`)."""
-    from training import variant_rotation as vr
+    from training import station_first, variant_rotation as vr, week_floors
 
     env = {
         "lib": lib,
@@ -844,12 +844,11 @@ def select_week(
             live.count_pick(p, policy, ctx)  # #5861 L3: live only (no policy = no-op)
         picked.append(p)
     live.enforce_novelty(picked, policy, catalog)  # #5861 second red team: the budget covers every served change (live only; None = no-op)
-    lengthened = _lengthened_pass(picked, full)
+    # #6392 (owner ruling 2026-11-29): same station first — after the lengthened pass, a tie that keeps a superset on one station
+    lengthened, stations = _lengthened_pass(picked, full), station_first.prefer(picked, full, env | {"policy": policy})
     by_role: dict[str, dict[str, str]] = {}
     for p in picked:
         by_role.setdefault(p["role"], {})[p["incumbent"]] = (p.get("pick") or {}).get("catalog_key") or p["incumbent"]
-    from training import week_floors
-
     served = [{"key": v, "slot_id": f"{r}.{inc}", "role": r} for r, m in by_role.items() for inc, v in m.items()]
     return {
         "issue": ISSUE,
@@ -863,6 +862,7 @@ def select_week(
         "slots": [_trim(p) for p in picked],
         "variants_by_role": by_role,
         "lengthened": lengthened,
+        "station_first": stations,  # #6392: each charter pair on two stations — the same-station tie served, or none existed
         "novelty": {"per_slot": NOVELTY_PER_SLOT, "novel_picks": [p["slot_id"] for p in picked if (p.get("pick") or {}).get("novel")]},
         "skill_track": _skill_track(lib, env),
         "week_check": week_floors.check_week(served, [], catalog, status=lib.get("status")),  # #5759/#5774's own check, unchanged
