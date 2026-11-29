@@ -315,7 +315,9 @@ def test_each_screen_withholds_the_paragraph_it_exists_for():
     out, _inv, _t = _run(mixed)
     row = out["row"]
     assert [c["coach_id"] for c in row["contributions"]] == ["physical_coach"]
-    assert row["withheld"] == [{"coach_id": "sleep_coach", "domain": "sleep", "reasons": ["uncited_number:63"]}]
+    assert row["withheld"] == [
+        {"coach_id": "sleep_coach", "domain": "sleep", "reasons": ["uncited_number:63", "grounding:fabricated_number"]}
+    ]
     assert cases["uncited_number:63"] not in json.dumps(row, default=str), "the withheld words were stored"
     page = wp.build(DATA, ADVICE, wcr.for_page(row))
     assert "Withheld by a check: sleep." in page["sections"]["THE COACHES"] and "63%" not in page["text"]

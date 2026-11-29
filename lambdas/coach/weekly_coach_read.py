@@ -195,7 +195,23 @@ def _allowed(facts: list) -> set:
     return numbers_in_text("\n".join(facts))
 
 
-def screen(paragraph: str, facts: list) -> list:
+def _grounding_findings(text: str, facts: list, today: Optional[str]) -> list:
+    """The registered grounding surface (tests/grounding_wiring.py): numbers, dates and freshness, against an
+    allow-list built from exactly the facts that coach was shown. The EXACT number rule is in ``screen``."""
+    from ai import grounded_generation as gg
+    from common.constants import EXPERIMENT_START_DATE
+
+    shown = "\n".join(facts)
+    return gg.grounding_findings(
+        text,
+        allowed=gg.allowed_numbers(shown),
+        allowed_dates=gg.allowed_dates(shown),
+        generation_date_iso=today,
+        start_date_iso=EXPERIMENT_START_DATE,
+    )
+
+
+def screen(paragraph: str, facts: list, today: Optional[str] = None) -> list:
     """Reason codes that withhold ``paragraph`` ([] means it may go to the judge). Deterministic, fail-closed."""
     from ai.grounded_generation import numbers_in_text
     from content import public_claim_screen
@@ -213,10 +229,11 @@ def screen(paragraph: str, facts: list) -> list:
         reasons.append("no_figure_named")
     allowed = _allowed(facts)
     reasons += [f"uncited_number:{n:g}" for n in sorted(cited) if n not in allowed]
+    reasons += [f"grounding:{f.get('type', 'finding')}" for f in _grounding_findings(text, facts, today)]
     reasons += [f"medical_claim:{c}" for c in public_claim_screen.medical_classes(text)]
     if banned_term(text):
         reasons.append("banned_term")
-    return reasons
+    return list(dict.fromkeys(reasons))
 
 
 def screen_ask(ask: str, facts: list) -> list:
@@ -266,7 +283,7 @@ def apply_screens(drafts: list, speaking: list, specs: dict, *, judge: Optional[
             continue
         seen.add(cid)
         s = asked[cid]
-        reasons = screen(d.get("paragraph", ""), s["facts"])
+        reasons = screen(d.get("paragraph", ""), s["facts"], today)
         if reasons:
             withheld.append({"coach_id": cid, "domain": s["domain"], "reasons": reasons})
             continue
