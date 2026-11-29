@@ -1139,9 +1139,9 @@ def operational_email_subscriber() -> list[iam.PolicyStatement]:
             sid="IpHashSalt",  # #3620 (security ROW4): the confirmed-subscriber record's ip_hash and the
             # subscribe rate limiter's dedup key both routed through unsalted sha256(ip). The
             # subscriber-record field is optional (common.client_ip.salted_ip_hash fail-closed
-            # omits it, never writes an unsalted digest); the rate limiter fails OPEN on a
-            # missing salt, matching its own pre-existing "accept over lock out" posture.
-            # Without this grant both paths take their documented degraded branch, never an
+            # omits it, never writes an unsalted digest); the rate limiter fails CLOSED on a
+            # missing salt since #6353 (no bucket key means no limit, so the signup is
+            # refused with a 503). Without this grant every signup is refused, never an
             # unsalted write.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/ip-hash-salt")],
