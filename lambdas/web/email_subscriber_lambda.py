@@ -244,27 +244,40 @@ def _redirect(url: str) -> dict:
 _RATE_LIMIT_MAX = 60
 _RATE_LIMIT_WINDOW_SEC = 300
 _RATE_LIMIT_PK = "SUBSCRIBE#rate_limit"
+_LIMITER_UNAVAILABLE_RETRY_AFTER_SEC = 60
+
+
+class _SubscribeLimiterUnavailable(Exception):
+    """The per-IP subscribe limiter could not count this request (#6353)."""
 
 
 def _check_subscribe_rate_limit(source_ip: str) -> tuple[bool, int]:
     """Per-IP rate-limit via DDB atomic counter on a 5-min time bucket.
 
     Mirrors the WAF rule it replaces (60 requests / 5min window / source IP).
-    Fail-open on DDB errors — we'd rather accept a request than lock out a
-    legitimate user on a transient hiccup.
 
-    Returns (allowed, count_in_window).
+    #6353: FAILS CLOSED. This door writes a subscriber row and sends mail to an
+    address the caller chose, so a request the limiter could not count is refused
+    (`_SubscribeLimiterUnavailable` -> the handler's 503), never admitted. It used
+    to admit on any counter error and on a missing salt, which made the per-IP
+    budget a control that switched itself off exactly when DynamoDB or Secrets
+    Manager was degraded. The cost, stated: a signup attempted during such an
+    outage gets a 503 and has to be retried; the write and the send it would
+    have needed were at risk in the same outage anyway.
+
+    Returns (allowed, count_in_window); raises _SubscribeLimiterUnavailable when
+    the request could not be counted.
     """
     if not source_ip or source_ip == "unknown":
+        # Not reachable from lambda_handler: extract_client_ip never returns an empty
+        # identity (an absent trusted header collapses into ONE shared bucket, #1221).
         return True, 0
 
-    # #3620 (security ROW4): fail OPEN here, matching this function's own stated
-    # posture ("we'd rather accept a request than lock out a legitimate user") —
-    # a missing salt skips the rate-limit bucket rather than either writing an
-    # unsalted digest or blocking every subscribe attempt on a diagnostic secret.
+    # #3620 (security ROW4): never an unsalted digest. #6353: and never an uncounted
+    # request either: without the salt there is no bucket key, so there is no limit.
     ip_hash = salted_ip_hash(source_ip, logger)
     if ip_hash is None:
-        return True, 0
+        raise _SubscribeLimiterUnavailable("ip-hash salt unavailable")
     now_epoch = int(datetime.now(timezone.utc).timestamp())
     bucket = now_epoch // _RATE_LIMIT_WINDOW_SEC
     sk = f"IP#{ip_hash}#BUCKET#{bucket}"
@@ -286,8 +299,7 @@ def _check_subscribe_rate_limit(source_ip: str) -> tuple[bool, int]:
         )
         count = int(result.get("Attributes", {}).get("req_count", 1))
     except Exception as e:
-        logger.warning(f"Subscribe rate-limit check failed (fail-open): {e}")
-        return True, 0
+        raise _SubscribeLimiterUnavailable(f"{type(e).__name__}: {e}") from e
 
     return (count <= _RATE_LIMIT_MAX), count
 
@@ -795,7 +807,14 @@ def lambda_handler(event, context):
         # Default: subscribe (POST body)
         if method == "POST":
             # Replaces WAF SubscribeRateLimit: 60 requests / 5min / IP.
-            allowed, count = _check_subscribe_rate_limit(source_ip)
+            try:
+                allowed, count = _check_subscribe_rate_limit(source_ip)
+            except _SubscribeLimiterUnavailable as exc:
+                # #6353: refuse BEFORE the body is parsed. No subscriber write, no send.
+                logger.error(f"Subscribe rate-limit check failed (fail-closed, request refused): {exc}")
+                resp = _json_response(503, {"error": "Signups are briefly unavailable. Try again in a minute."})
+                resp["headers"]["Retry-After"] = str(_LIMITER_UNAVAILABLE_RETRY_AFTER_SEC)
+                return resp
             if not allowed:
                 logger.info(f"Subscribe rate-limit hit ip={source_ip[:8]}... count={count}")
                 return _json_response(429, {"error": "Too many requests. Try again in a few minutes."})

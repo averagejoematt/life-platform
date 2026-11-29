@@ -846,6 +846,63 @@ def test_subscribe_rate_limit_via_preseeded_counter(wp):
     assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
 
 
+def _assert_subscribe_refused_untouched(wp, resp):
+    assert resp["statusCode"] == 503, resp
+    assert set(json.loads(resp["body"])) == {"error"}
+    assert resp["headers"]["Retry-After"] == "60"
+    assert not any(pk == "USER#matthew#SOURCE#subscribers" for (pk, _sk) in wp.table.store), "a refused signup wrote a subscriber row"
+    assert "USER#matthew#SOURCE#subscribers" not in wp.table.written_pks
+    assert wp.ses.sent == [], "a refused signup sent mail"
+
+
+def test_subscribe_limiter_error_refuses_the_signup_6353(wp, monkeypatch):
+    """#6353: a limiter that cannot count the request refuses it. Before, a counter
+    error returned (allowed=True) and the signup went on to write and send."""
+    real_update = wp.table.update_item
+    limiter_calls = []
+
+    def failing_counter(Key=None, **kw):
+        if Key["pk"] == "SUBSCRIBE#rate_limit":
+            limiter_calls.append(Key)
+            raise RuntimeError("ProvisionedThroughputExceededException: injected limiter failure")
+        return real_update(Key=Key, **kw)
+
+    monkeypatch.setattr(wp.table, "update_item", failing_counter)
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)
+    assert len(limiter_calls) == 1, "the injected failure must be the limiter's own write"
+    _assert_subscribe_refused_untouched(wp, resp)
+
+    # The refusal is the limiter's, not a broken door: with the counter back, the same request lands.
+    monkeypatch.setattr(wp.table, "update_item", real_update)
+    assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
+    assert len(wp.ses.sent) == 1
+
+
+def test_subscribe_without_the_ip_salt_refuses_the_signup_6353(wp, monkeypatch):
+    """#6353: no salt means no bucket key, so no limit. That is a limiter error too."""
+    monkeypatch.setattr(wp.sub, "salted_ip_hash", lambda *_a, **_kw: None)
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)
+    _assert_subscribe_refused_untouched(wp, resp)
+    assert "SUBSCRIBE#rate_limit" not in wp.table.written_pks
+
+
+def test_subscribe_limiter_error_leaves_confirm_and_unsubscribe_alone_6353(wp, monkeypatch):
+    """The limiter guards the POST signup only. Confirm and unsubscribe are token-gated
+    GETs that never consult it, so a limiter outage must not strand a pending reader."""
+    assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
+    import hashlib
+
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["confirm_token"]
+
+    def boom(*_a, **_kw):
+        raise AssertionError("the limiter must not be consulted outside the POST signup")
+
+    monkeypatch.setattr(wp.sub, "_check_subscribe_rate_limit", boom)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]}, ip=IP_B)
+    assert resp["statusCode"] == 302 and "confirmed=true" in resp["headers"]["Location"]
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Isolation gate — the full sweep touches ONLY sanctioned interactive partitions
 # ══════════════════════════════════════════════════════════════════════════════
