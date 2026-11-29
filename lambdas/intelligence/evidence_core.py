@@ -58,6 +58,10 @@ ABS_FLOOR = {"sleep_h": 1.0, "rec": 15.0, "hrv": 8.0, "rhr": 3.0, "dW": 1.5, "st
 WEEK_SD_DEVIATION = 2.0
 WEEK_ABS_FLOOR = {"sleep_h": 0.5, "rec": 8.0, "hrv": 5.0, "rhr": 2.0, "wt": 0.0, "steps": 2000.0, "kcal": 200.0}
 ANALOGUE_SHIFT_IQR = 0.4  # a condition "has a history" when its outcome median sits this many IQRs off all days
+# ── goal relationships (stated parameters, not judgements) ─────────────────────────────────────────
+KCAL_PER_G_PROTEIN = 4.0  # the Atwater convention
+INTAKE_AT_TARGET_PCT = 5.0  # mean intake within this share of the target reads "at"
+PLAUSIBLE_PROTEIN_SHARE_PCT = 35.0  # the assumed upper share of calories from protein (the population AMDR bound)
 CONFLICT_KCAL = 500.0  # expenditure sources disagreeing by this much a day are a conflict
 HISTORY_MIN_EPISODE_START = "2018-01-01"  # episodes before it predate regular weigh-ins (see the validation)
 
@@ -404,6 +408,8 @@ class _Known:
         self.acwr_alert: dict[date, bool] = {}
         self.anomaly: dict[date, str] = {}
         self.kcal_target: Optional[float] = None
+        self.kcal_target_since: Optional[str] = None
+        self.kcal_target_row: Optional[str] = None
         self.protein_floor: Optional[float] = None
         self._band: tuple[Optional[float], Optional[float]] = (None, None)
         self._load()
@@ -543,7 +549,12 @@ class _Known:
             band = (r.get("inputs") or {}).get("band") or {}
             if _num(band.get("floor_lb_wk")) is not None and _num(band.get("ceiling_lb_wk")) is not None:
                 self._band = (_num(band.get("floor_lb_wk")), _num(band.get("ceiling_lb_wk")))
-            self.kcal_target = _num(r.get("kcal")) or self.kcal_target
+            kcal = _num(r.get("kcal"))
+            if kcal and kcal != self.kcal_target:  # the first row carrying this figure dates when it began to apply
+                self.kcal_target_since = str(r.get("decided_on") or str(r.get("sk", ""))[5:15])[:10] or None
+            if kcal:
+                self.kcal_target_row = str(r.get("sk", "")) or None
+            self.kcal_target = kcal or self.kcal_target
         for day, w in v["wt"].items():
             prev = v["wt"].get(day - timedelta(days=1))
             if prev is not None:
