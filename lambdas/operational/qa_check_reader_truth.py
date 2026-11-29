@@ -221,7 +221,15 @@ def _confirm_high_findings(highs, surfaces):
     return confirmed, unconfirmed, note
 
 
-def check_reader_truth():
+# #6340 (owner ruling 2026-11-29): the prose judge runs on the NIGHTLY schedule, not after every deploy.
+# ci-cd.yml's smoke step invokes with {"skip_ai": true}; the scheduled invocation carries no flag.
+DEPLOY_SKIP_MESSAGE = (
+    "Reader Truth AI not run on this deploy-triggered invocation — the prose judge is nightly since #6340 "
+    "(owner ruling 2026-11-29); not run, not a pass"
+)
+
+
+def check_reader_truth(skip_ai=False):
     checks = []
     verdict = Check("reader_truth:verdict", "Reader Truth", CONTENT_TRUTH)
 
@@ -243,6 +251,14 @@ def check_reader_truth():
     # Frozen artifacts are checked deterministically ONLY; they must not enlarge
     # the Haiku batch (cost) nor be judged by prose rules written for live pages.
     surfaces = [s for s in surfaces if not s.get("frozen")]
+
+    # #6340: the caller asked for the deterministic half only. Reported as an explicit ⏸ (the same
+    # Check.pause the budget gate below returns: logged `[QA] PAUSE`, named in the response's `paused`
+    # list, counted in PausedCount, in no FailCount/WarnCount) BEFORE any budget read or Bedrock call.
+    # No QAPausedByBudget metric: this is cadence, not a budget pause, and that alarm means budget.
+    if skip_ai:
+        checks.append(verdict.pause(DEPLOY_SKIP_MESSAGE))
+        return checks
 
     # Budget gate — operator-truth band, tier 3 only (ADR-125/#1927). Explicit ⏸, never silent.
     try:

@@ -488,7 +488,9 @@ def test_workflow_has_one_target_input_and_root_only_sweeps_and_rollback():
     on = WORKFLOW.get("on") or WORKFLOW.get(True)
     inputs = on["workflow_dispatch"]["inputs"]
     # + api_readiness (2026-11-12, run 43124939822): the dispatch-only break-glass for the Site API readiness gate.
-    assert set(inputs) == {"target", "api_readiness"} and inputs["api_readiness"]["default"] == "enforce"
+    # + ai_qa (#6340): the dispatch-only ask for the AI-vision judge; off by default, so a push or schedule never runs it.
+    assert set(inputs) == {"target", "api_readiness", "ai_qa"} and inputs["api_readiness"]["default"] == "enforce"
+    assert inputs["ai_qa"]["type"] == "boolean" and inputs["ai_qa"]["default"] is False
     assert inputs["target"]["options"] == ["preview", "root"] and inputs["target"]["default"] == "preview"
     assert set(on["push"]["paths"]) >= {"www/**", "deploy/www_preview_sync.sh"}
     # the daily rebuild (2026-11-14): without it the pages only refreshed when unrelated code merged
@@ -523,7 +525,12 @@ def test_workflow_has_one_target_input_and_root_only_sweeps_and_rollback():
     assert (
         "rollback_site.sh" not in joined and "sync_site_to_s3.sh" not in joined
     ), "the v9 workflow never runs the site/ sync or its rollback"
-    assert "smoke_test_site.sh" in joined and "visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1" in joined
+    # #6340: the root sweep is deterministic on every run and REPORTS the AI judge's non-run; the judge is the ai_qa=true dispatch arm.
+    assert "smoke_test_site.sh" in joined and 'if [ "${{ github.event.inputs.ai_qa }}" = "true" ]; then python3 qa/visual_qa.py' in joined
+    assert (
+        "visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1; else" in joined
+        and 'visual_qa.py --screenshot --ai-qa-skipped "AI vision is weekly' in joined
+    )
     assert "check_www_build.py --scan-only" in joined, "the build+scan step names the gate it runs (census-visible)"
 
 

@@ -16,8 +16,13 @@ What is pinned here:
      to the sweep; no bare deterministic-only invocation is left behind a SKIP.
   3. THE REGISTRY CANNOT DRIFT — every workflow that runs a judge either consults the gate
      or is ruled ungated with a reason; site-deploy.yml's path filter still names the site
-     tree and its judge is unconditional; and every Function-URL Lambda in the two edge
-     stacks is a request-time entry or ruled as rendering no swept page.
+     tree; and every Function-URL Lambda in the two edge stacks is a request-time entry or
+     ruled as rendering no swept page.
+
+#6340 (owner ruling 2026-11-29) moved the per-deploy vision judge to weekly + on demand: the
+three deploy workflows ask for it only on an `ai_qa=true` dispatch. What that changes HERE is
+the size of the skip set, not the rule — a push to any of the three now takes the reported-skip
+path on every run, so section 2 holds all three to it and to the dispatch-only guard.
 
 No AWS, no Bedrock, no real browser.
 """
@@ -180,12 +185,23 @@ def test_a_requested_judge_is_never_overwritten_by_a_skip_record(swept, monkeypa
 # ── 2. the wiring ──────────────────────────────────────────────────────────────
 
 
+_DEPLOY_WORKFLOWS = (".github/workflows/ci-cd.yml", ".github/workflows/site-deploy.yml", ".github/workflows/web-preview-deploy.yml")
+_CADENCE_REASON = "AI vision is weekly + on demand since #6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"
+_SWEEP_CALL = re.compile(r"python3 qa/visual_qa\.py --screenshot\b[^;\n]*")
+
+
 def test_every_gate_skip_in_a_workflow_hands_its_reason_to_the_sweep():
     ci = _read(".github/workflows/ci-cd.yml")
     assert 'python3 qa/visual_qa.py --screenshot --ai-qa-skipped "${SKIP_REASON}"' in ci
     assert "SKIP_REASON: ${{ steps.reader_surface.outputs.reason }}" in ci
-    # No deterministic-only invocation is left that says nothing about the judge it dropped.
-    assert not re.search(r"^\s*python3 qa/visual_qa\.py --screenshot\s*$", ci, re.M), "a bare SKIP invocation is back in ci-cd.yml"
+    # #6340: in all three deploy workflows EVERY sweep call either runs the judge or says why it did
+    # not — no deterministic-only invocation is left that is silent about the judge it dropped.
+    for rel in _DEPLOY_WORKFLOWS:
+        calls = [c.strip() for ln in _code_lines(_read(rel)) for c in _SWEEP_CALL.findall(ln)]
+        assert len(calls) >= 2, f"{rel}: expected a judge call and a reported-skip call, found {calls}"
+        silent = [c for c in calls if "--ai-qa-skipped " not in c and "--ai-qa --ai-qa-max-tier 1" not in c]
+        assert not silent, f"{rel}: a sweep call neither runs the AI judge nor reports its skip: {silent}"
+        assert _CADENCE_REASON in _read(rel), f"{rel}: the cadence skip no longer carries its reason (#6340)"
 
     vq = _read(".github/workflows/visual-qa.yml")
     # Each SKIP arm clears the flag AND records why, in the same arm.
@@ -211,18 +227,47 @@ def test_the_gates_skip_verdict_is_the_string_the_workflows_match_on(monkeypatch
     assert "(#4589): SKIP" not in out[-1]
 
 
-def test_a_skip_cannot_trigger_a_rollback_and_a_site_change_cannot_be_skipped():
-    """The two halves of 'a skip must neither revert nor count as green evidence for a site change'."""
+def test_a_skip_cannot_trigger_a_rollback_and_only_a_dispatch_can_ask_for_the_judge():
+    """A skip must neither revert a deploy nor be reachable as a silent pass; the judge is dispatch-only (#6340)."""
     ci = _read(".github/workflows/ci-cd.yml")
     # ci-cd.yml: no job lists visual-qa in its `needs`, so its result — green on a skip or
     # red on a finding — is in no rollback's inputs.
     assert not re.search(r"^\s*needs:.*\bvisual-qa\b", ci, re.M), "a ci-cd.yml job now depends on visual-qa — re-rule the skip"
-    # site-deploy.yml: the workflow whose visual-qa result DOES feed a rollback and the
-    # deploy-record job never consults the gate, so a skip cannot occur there at all.
+    # site-deploy.yml / web-preview-deploy.yml: visual-qa's result DOES feed a rollback. Since #6340 a
+    # push there records a skip on every run — which is safe only because a recorded skip leaves the
+    # sweep's own verdict untouched (test_a_skipped_vision_judge_is_reported_... asserts `ok is True`
+    # through run_sweep), so the rollback still fires on exactly the deterministic failures it did.
     sd = _read(".github/workflows/site-deploy.yml")
-    assert "needs.visual-qa.result" in sd
-    assert "reader_surface" not in sd and "--ai-qa-skipped" not in sd
-    assert re.search(r"^\s*python3 qa/visual_qa\.py --screenshot --ai-qa --ai-qa-max-tier 1\s*$", sd, re.M)
+    wp = _read(".github/workflows/web-preview-deploy.yml")
+    assert "needs.visual-qa.result == 'failure'" in sd and "needs.visual-qa.result == 'failure'" in wp
+    assert (
+        "reader_surface" not in sd and "reader_surface" not in wp
+    ), "ruled ungated (UNGATED_JUDGE_WORKFLOWS) — an ask is not a diff question"
+    # The judge is reachable ONLY from the workflow_dispatch input: `github.event.inputs.*` is empty
+    # on a push and on a schedule, so neither can ever buy a vision pass.
+    for rel in _DEPLOY_WORKFLOWS:
+        text = _read(rel)
+        m = re.search(r"^      ai_qa: \{description: '[^']+', required: false, type: boolean, default: false\}$", text, re.M)
+        assert m, f"{rel}: the ai_qa dispatch input is missing or no longer defaults to false"
+        assert text.index("  workflow_dispatch:") < m.start(), f"{rel}: ai_qa is not a workflow_dispatch input"
+        for ln in _code_lines(text):
+            if "--ai-qa --ai-qa-max-tier 1" not in ln:
+                continue
+            # the judge call sits in a branch, never on a bare line a push would reach
+            guarded = ln.lstrip().startswith(('run: if [ "${{ github.event.inputs.ai_qa }}" = "true" ]; then ', "python3 "))
+            assert guarded, f"{rel}: an unrecognised judge invocation: {ln.strip()}"
+        asks = re.findall(r"AI_QA: (\$\{\{ [^}]+ \}\})", text) + re.findall(r'if \[ "(\$\{\{ [^}]+ \}\})" = "true" \]; then python3', text)
+        assert asks and set(asks) == {
+            "${{ github.event.inputs.ai_qa }}"
+        }, f"{rel}: the judge is reachable from a non-dispatch source: {asks}"
+    # The multi-line copies: the judge line is in the arm the ask selects, the skip line in the other.
+    assert re.search(
+        r'if \[ "\$\{AI_QA\}" = "true" \]; then\n\s+python3 qa/visual_qa\.py --screenshot --ai-qa --ai-qa-max-tier 1\n\s+else\n', sd
+    )
+    assert re.search(
+        r'if \[ "\$\{AI_QA\}" != "true" \]; then\n\s+python3 qa/visual_qa\.py --screenshot --ai-qa-skipped "\$\{AI_QA_OFF\}"\n\s+elif ', ci
+    )
+    assert re.search(r"\n\s+else\n\s+python3 qa/visual_qa\.py --screenshot --ai-qa --ai-qa-max-tier 1\n\s+fi\n", ci)
 
 
 # ── 3. the registry cannot drift ───────────────────────────────────────────────
@@ -248,7 +293,10 @@ def test_every_workflow_that_runs_a_judge_consults_the_gate_or_is_ruled_ungated(
         f"{offenders}: passes --ai-qa / --reader-truth without consulting scripts/reader_surface.py — add it to "
         "reader_surface.WIRING_PATHS and gate it, or rule it in UNGATED_JUDGE_WORKFLOWS with the reason"
     )
-    assert len(running) >= 3, f"the scan found only {sorted(running)} — the judge-flag pattern stopped matching"
+    assert len(running) >= 4, f"the scan found only {sorted(running)} — the judge-flag pattern stopped matching"
+    # #6340: the on-demand path and the weekly pass must stay REAL — a deploy workflow that lost its
+    # judge call entirely, or a visual-qa.yml that lost the Sunday one, is the judge going dark.
+    assert set(_DEPLOY_WORKFLOWS) | {".github/workflows/visual-qa.yml"} <= running, f"a judge home went dark: {sorted(running)}"
     stale = [w for w in rs.UNGATED_JUDGE_WORKFLOWS if w not in running]
     assert not stale, f"{stale}: ruled ungated but no longer runs a judge — remove the ruling"
     both = set(rs.UNGATED_JUDGE_WORKFLOWS) & set(rs.WIRING_PATHS)
