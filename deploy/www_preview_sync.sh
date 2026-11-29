@@ -25,6 +25,15 @@
 # Usage:
 #   bash deploy/www_preview_sync.sh --target preview|root [--dist www/dist] [--print]
 #   bash deploy/www_preview_sync.sh --target root --record-previous [--dist www/dist] [--print]
+#   bash deploy/www_preview_sync.sh --target root --stage-previous [--print]      # sync, then stage the build privately
+#   bash deploy/www_preview_sync.sh --target root --record-previous --staged [--print]   # move LATEST to the staged build
+# #6223 (owner approval 2026-11-29): the root build reaches the record job through the PRIVATE www-previous/ prefix,
+# never as a run artifact on this public repo. The deploy job's root sync, with --stage-previous, copies the build to
+# www-previous/<build>/ and writes the completion marker www-previous/<build>.staged LAST (a sibling object, so a
+# --restore-previous of the prefix can never publish it). The green-only record job then moves LATEST to that build
+# with --staged, refusing when the marker is absent. Staging is fail-soft (a warning): like the upload it replaced,
+# it must never turn a good deploy red and fire the rollback (#1331); a missing stage fails only the record job, which
+# leaves LATEST on the last recorded build — the rollback source stays sound.
 #   bash deploy/www_preview_sync.sh --target root --restore-previous [--print]
 #   bash deploy/www_preview_sync.sh [<dist-dir>] [<s3-prefix>] [<invalidation-path>]   # the #5530 form
 # `--print` prints every aws command line instead of running it (the lane rehearsal: no credentials,
@@ -52,6 +61,8 @@ TARGET=""
 DIST="www/dist"
 PRINT=0
 MODE="sync"
+STAGE=0
+STAGED=0
 POSITIONAL=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,6 +70,8 @@ while [ $# -gt 0 ]; do
     --dist) DIST="$2"; shift 2 ;;
     --print) PRINT=1; shift ;;
     --record-previous) MODE="record"; shift ;;
+    --stage-previous) STAGE=1; shift ;;
+    --staged) STAGED=1; shift ;;
     --restore-previous) MODE="restore"; shift ;;
     --*) echo "www_preview_sync: unknown flag $1" >&2; exit 3 ;;
     *) POSITIONAL+=("$1"); shift ;;
@@ -158,6 +171,25 @@ if [ "$TARGET" = "root" ] && [ "$MODE" = "sync" ] && [ "$PRINT" != "1" ]; then
   python3 "$HERE/www_owned_paths.py" --live-at-root || { echo "www_preview_sync: REFUSED — www/owned_paths.json has live_at_root=false; the switch is a one-line merge, not a dispatch (#5534)" >&2; exit 4; }
 fi
 
+# ── #6223: record a build the deploy job staged privately — no tree needed here ───────────────
+if [ "$MODE" = "record" ] && [ "$STAGED" = "1" ]; then
+  [ "$TARGET" = "root" ] || { echo "www_preview_sync: --record-previous is a root-target operation" >&2; exit 3; }
+  MARKER="s3://$BUCKET/$PREVIOUS_ROOT/$BUILD_ID.staged"
+  if [ "$PRINT" = "1" ]; then
+    echo "  \$ aws s3 cp $MARKER -   # absent → refuse: the build was not fully staged"
+    echo "  \$ printf '%s' $BUILD_ID | aws s3 cp - s3://$BUCKET/$PREVIOUS_ROOT/LATEST"
+    exit 0
+  fi
+  STAGED_PAGES=$(aws s3 cp "$MARKER" - 2>/dev/null | tr -d '[:space:]' || true)
+  if [ -z "$STAGED_PAGES" ]; then
+    echo "www_preview_sync: no completion marker at $MARKER — the build was not fully staged; LATEST is NOT moved" >&2
+    exit 5
+  fi
+  echo "www_preview_sync: recording the staged green root build $BUILD_ID ($STAGED_PAGES pages) as the previous build"
+  printf '%s' "$BUILD_ID" | aws s3 cp - "s3://$BUCKET/$PREVIOUS_ROOT/LATEST" --only-show-errors
+  exit 0
+fi
+
 # ── sync and record both need a built tree ────────────────────────────────────────────────────
 test -d "$DIST" || { echo "www_preview_sync: dist dir not found: $DIST" >&2; exit 3; }
 test -f "$DIST/index.html" || { echo "www_preview_sync: $DIST has no index.html — refusing to sync an empty build" >&2; exit 3; }
@@ -195,3 +227,16 @@ run aws s3 sync "$DIST/_astro" "s3://$BUCKET/$PREFIX/_astro" --cache-control "pu
 run aws s3 sync "$DIST/assets" "s3://$BUCKET/$PREFIX/assets" --cache-control "public, max-age=31536000, immutable" --only-show-errors
 run aws s3 sync "$DIST" "s3://$BUCKET/$PREFIX" --exclude "_astro/*" --exclude "assets/*" --cache-control "public, max-age=300" --only-show-errors
 if [ "$TARGET" = "root" ]; then invalidate "$INVALIDATE" 1; else invalidate "$INVALIDATE" 0; fi
+
+# #6223: stage this root build privately for the green-only record job (see the header). Fail-soft by contract.
+if [ "$STAGE" = "1" ] && [ "$TARGET" = "root" ]; then
+  STAGE_PREFIX="$PREVIOUS_ROOT/$BUILD_ID"
+  echo "www_preview_sync: staging this root build ($PAGES pages) privately at s3://$BUCKET/$STAGE_PREFIX/ for the record job"
+  if run aws s3 sync "$DIST" "s3://$BUCKET/$STAGE_PREFIX" --cache-control "public, max-age=300" --only-show-errors \
+    && { [ "$PRINT" = "1" ] && echo "  \$ printf '%s' $PAGES | aws s3 cp - s3://$BUCKET/$PREVIOUS_ROOT/$BUILD_ID.staged" \
+         || printf '%s' "$PAGES" | aws s3 cp - "s3://$BUCKET/$PREVIOUS_ROOT/$BUILD_ID.staged" --only-show-errors; }; then
+    echo "www_preview_sync: staged (marker $PREVIOUS_ROOT/$BUILD_ID.staged)"
+  else
+    echo "::warning title=v9 build not staged (#6223)::the private stage failed; the record job will refuse and LATEST stays on the last recorded build"
+  fi
+fi

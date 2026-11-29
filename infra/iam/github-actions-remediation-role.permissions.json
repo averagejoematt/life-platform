@@ -186,6 +186,16 @@
       ]
     },
     {
+      "Sid": "QaArchiveScreenshotWrite",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::matthew-life-platform/generated/qa_archive/screenshots/*"
+      ]
+    },
+    {
       "Sid": "SQS",
       "Effect": "Allow",
       "Action": [

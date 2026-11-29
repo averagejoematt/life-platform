@@ -154,17 +154,7 @@ jobs:
           bash deploy/www_build_target.sh "${{ steps.target.outputs.target }}"  # runs scripts/check_www_build.py --scan-only [+ www_owned_paths.py --check-dist]
 
       - name: Sync to the target prefix and invalidate it (root waits for the invalidation)
-        run: bash deploy/www_preview_sync.sh --target "${{ steps.target.outputs.target }}"
-
-      - name: Keep the root build for the record step
-        if: steps.target.outputs.target == 'root'
-        # #1331: this job feeds the rollback (needs.deploy.result); quota noise on an upload must not read as a failed deploy.
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: v9-root-${{ github.sha }}
-          path: www/dist
-          retention-days: 14
+        run: bash deploy/www_preview_sync.sh --target "${{ steps.target.outputs.target }}" --stage-previous  # #6223: root also stages privately
 
   # ── root only: the same two sweeps site-deploy.yml gates on, against the live site ─────────────
   smoke:
@@ -260,12 +250,8 @@ jobs:
         with:
           aws-role: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-actions-deploy-role
           aws-region: ${{ env.AWS_REGION }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: v9-root-${{ github.sha }}
-          path: www/dist
-      - name: Record the build at www-previous/<sha>/ (outside site/, never served)
-        run: bash deploy/www_preview_sync.sh --target root --record-previous
+      - name: Record the staged build at www-previous/<sha>/ (outside site/, never served)
+        run: bash deploy/www_preview_sync.sh --target root --record-previous --staged  # #6223: no public artifact
 
   # ── root only, red: roll the v9 paths back to the previous v9 build — never to site/ ──────────────
   rollback-v9-on-failure:

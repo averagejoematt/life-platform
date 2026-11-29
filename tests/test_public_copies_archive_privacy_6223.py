@@ -128,23 +128,13 @@ def test_the_ai_screens_leg_keeps_the_1441_key_layout(tmp_path):
     assert line.split()[3].endswith("/home.png")
 
 
-# The set-wide check (#6223): no workflow on this PUBLIC repo uploads rendered pages or screenshots as a run artifact,
-# except the named residue below, each with the reason it cannot move yet. Down-only: removing an upload shrinks the
-# set (delete its line); adding one reds here. Unit-test, coverage and SBOM uploads carry no rendered page.
-_RENDERED_UPLOAD_RESIDUE = {
-    ("fresh-eyes.yml", "qa-screenshots-fresh-eyes/"): (
-        "runs under github-actions-remediation-role, which holds no put on the private qa_archive prefix; "
-        "moving it is an IAM grant (owner-gated)"
-    ),
-    ("web-preview-deploy.yml", "www/dist"): (
-        "the v9 root build is handed to the record step (download-artifact) that writes www-previous/<sha>/; "
-        "a private hand-off needs the deploy role's path redesigned (owner-gated)"
-    ),
-}
+# The set-wide check (#6223): no workflow on this PUBLIC repo uploads rendered pages or screenshots as a run artifact.
+# The residue ledger it held drained on 2026-11-29 (owner approval): fresh-eyes archives privately under a scoped grant
+# on the remediation role, and the v9 root build reaches the record job through the private www-previous/ prefix.
 _RENDERED_PATH = ("screenshot", "qa-screenshots", "dist", "www/", "site/", ".png", "_site")
 
 
-def test_no_workflow_uploads_rendered_pages_or_screenshots_beyond_the_named_residue():
+def test_no_workflow_uploads_rendered_pages_or_screenshots():
     import yaml
 
     found = set()
@@ -161,20 +151,40 @@ def test_no_workflow_uploads_rendered_pages_or_screenshots_beyond_the_named_resi
                 path = str((step.get("with") or {}).get("path") or "")
                 if any(t in path for t in _RENDERED_PATH):
                     found.add((name, path.strip()))
-    assert found == set(_RENDERED_UPLOAD_RESIDUE), (
-        f"new: {sorted(found - set(_RENDERED_UPLOAD_RESIDUE))}; gone (delete the residue line): "
-        f"{sorted(set(_RENDERED_UPLOAD_RESIDUE) - found)}"
-    )
+    assert not found, f"a workflow uploads rendered pages or screenshots as a public run artifact: {sorted(found)}"
 
 
 def test_every_qa_screenshot_job_archives_privately_under_the_diagnosis_role():
     import yaml
 
-    for name in ("ci-cd.yml", "site-deploy.yml", "web-preview-deploy.yml", "webkit-mobile-qa.yml"):
+    # each archiving job runs under a role that holds the scoped put on the private prefix (infra/iam is the source)
+    granted = set()
+    for role in ("diagnosis", "remediation"):
+        with open(os.path.join(ROOT, "infra", "iam", f"github-actions-{role}-role.permissions.json"), encoding="utf-8") as fh:
+            if "generated/qa_archive/screenshots/*" in fh.read():
+                granted.add(f"github-actions-{role}-role")
+    for name in ("ci-cd.yml", "site-deploy.yml", "web-preview-deploy.yml", "webkit-mobile-qa.yml", "fresh-eyes.yml"):
         with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as fh:
             doc = yaml.safe_load(fh)
         jobs = [j for j in doc["jobs"].values() if any("archive-qa-sweep" in str(s.get("uses") or "") for s in j.get("steps") or [])]
         assert jobs, f"{name}: no private archive step"
         for job in jobs:
             text = json.dumps(job)
-            assert "github-actions-diagnosis-role" in text, f"{name}: the archive step's job is not on the diagnosis role"
+            assert any(r in text for r in granted), f"{name}: the archive step's job is on no role granted the prefix {granted}"
+
+
+def test_the_v9_root_build_reaches_the_record_job_privately():
+    """#6223: the deploy job's root sync stages the build at www-previous/<sha>/ (private) with a sibling completion
+    marker; the green-only record job moves LATEST to it with --staged. No upload or download artifact remains."""
+    import yaml
+
+    with open(os.path.join(ROOT, ".github", "workflows", "web-preview-deploy.yml"), encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh)
+    runs = {j: [str(s.get("run") or "") for s in (job.get("steps") or [])] for j, job in doc["jobs"].items()}
+    uses = [str(s.get("uses") or "") for job in doc["jobs"].values() for s in job.get("steps") or []]
+    assert not [u for u in uses if "upload-artifact" in u or "download-artifact" in u]
+    assert any("www_preview_sync.sh" in r and "--stage-previous" in r for r in runs["deploy"])
+    assert any("--record-previous --staged" in r for r in runs["record-previous"])
+    with open(os.path.join(ROOT, "deploy", "www_preview_sync.sh"), encoding="utf-8") as fh:
+        sync = fh.read()
+    assert "PREVIOUS_ROOT/$BUILD_ID.staged" in sync, "the completion marker must be a SIBLING of the build prefix"
