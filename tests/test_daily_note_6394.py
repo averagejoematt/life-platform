@@ -323,13 +323,151 @@ def test_the_word_target_yields_in_order_and_never_drops_the_acknowledgement_or_
         package["topics"].append(
             {**extra, "id": f"streak:synthetic_{i}", "text": "a synthetic standing observation number " + str(i) + " " + "word " * 14}
         )
-    items = [CHAPTER, dn.pending_writes_item([TODAY], TODAY), dn.food_item(_insufficient(food_gap=7))]
+    package["streaks"]["S.food_gap"]["days"], package["streaks"]["S.intake_14d"]["n"] = 7, 7
+    items = [CHAPTER, dn.pending_writes_item([TODAY], TODAY)]  # the third, the food gap, is the package's own
     view, text, html = _note(package, items=items)
     assert view.length_trims == ["extra_topics"] and len(view.lines) == dn.TOPIC_CEILING and view.more == 1
     assert "and 1 more change, not listed." in text and len(view.shown_ids) == dn.TOPIC_CEILING
     assert dn.ACK_CLOSE in text and dn.NOT_ASSESSED_WORDS in text and len(view.needs) == 3 and text.count(". Approve") == 2
     assert dn.words(text) > dn.WORD_TARGET, "the target is a guideline: this note is over it and is still sent whole"
     assert dn.check(view, text, html, package) == []
+
+
+def _weak(package, tid="dev:rec", points=1, domain="D.recovery"):
+    """A copy of `package` whose only scored topic is one single-source deviation of `points`."""
+    p = copy.deepcopy(package)
+    t2 = next(x for x in p["topics"] if x["id"] == tid)
+    t2.update(state="significant_change", points=points)
+    p["domains"][domain].update(v=41.0, med28=60.0, n=28)
+    return p
+
+
+def _strain(package, gap, complete):
+    p = copy.deepcopy(package)
+    p["streaks"]["S.food_gap"]["days"], p["streaks"]["S.intake_14d"]["n"] = gap, complete
+    p["topics"].append(
+        {
+            "id": "trend:deficit_strain",
+            "state": "significant_change",
+            "points": 3,
+            "admin": False,
+            "level": "active",
+            "text": "weight has run faster than the plan band for seven days or more together with: protein under the charter floor on complete days",
+            "cites": [],
+            "domain": None,
+            "reason": None,
+            "new": True,
+        }
+    )
+    return p
+
+
+def test_a_notes_food_statements_come_from_one_read_and_cannot_contradict():
+    """The 2026-11-27 shape: 7 days complete in the last 14, none in the last 7. Two windows, one fact."""
+    package = _strain(_quiet(), gap=7, complete=7)
+    foreign = dn.Item(
+        "food_export", "No food day confirmed complete for 2 days (the last is January 1)", "x", 2, (("food_export:2031-01-01", 2),)
+    )
+    view, text, html = _note(package, items=[foreign, CHAPTER])
+    last = (DAY - dt.timedelta(days=7)).strftime("%B ") + str((DAY - dt.timedelta(days=7)).day)
+    assert (
+        f"This rests on the 7 food days confirmed complete in the last 14, the most recent on {last}, so under-logging cannot be ruled out."
+        in text
+    )
+    assert f"No food day confirmed complete for 7 days (the last is {last}). Export from MacroFactor when convenient." in text
+    assert "January 1" not in text, "a food item handed in from another read is ignored: the package is the one source"
+    assert set(dn._FOOD_DAY_RE.findall(text)) == {last} and dn.check(view, text, html, package) == []
+    facts = dn.food_facts(package)
+    assert facts == {"gap": 7, "last_complete": (DAY - dt.timedelta(days=7)).isoformat(), "complete_14": 7, "consistent": True}
+    # counts that cannot both be true are refused, and so is a note that names two different last days
+    impossible = _strain(_quiet(), gap=7, complete=9)
+    v2, t2, h2 = _note(impossible)
+    assert dn.food_facts(impossible)["consistent"] is False and "food_contradiction" in dn.check(v2, t2, h2, impossible)
+    assert "food_contradiction" in dn.check(view, text.replace(f"the most recent on {last}", "the most recent on January 1"), html, package)
+    # with the day itself complete there is no gap to name and no item
+    whole = _strain(_quiet(), gap=0, complete=14)
+    v3, t3, h3 = _note(whole)
+    assert "confirmed complete in the last 14, so under-logging" in t3 and not v3.needs and dn.check(v3, t3, h3, whole) == []
+
+
+def test_the_word_target_drops_whole_sentences_and_never_cuts_one():
+    package, _rows, _marker = _onset(sick=True)
+    package = copy.deepcopy(package)
+    extra = {
+        "state": "significant_change",
+        "points": 1,
+        "admin": False,
+        "level": "3",
+        "cites": [],
+        "domain": None,
+        "reason": None,
+        "new": True,
+    }
+    for i in range(5):
+        package["topics"].append({**extra, "id": f"trend:synthetic_{i}", "text": f"a synthetic observation number {i} " + "word " * 16})
+    full = dn.build(package=package, site_url=SITE, items=[CHAPTER])
+    before = dn.render_text(full, SHORT).splitlines()
+    view, text, html = _note(package, items=[CHAPTER])
+    assert view.length_trims and dn.words("\n".join(before)) > dn.WORD_TARGET
+    for line in text.splitlines():
+        assert line in before or line == "• and 2 more changes, not listed.", line
+    for line in text.splitlines()[2:]:
+        assert not line.strip() or line.strip()[-1] in ".:" or line.startswith(dn.LINK_WORDS), line
+    assert dn.check(view, text, html, package) == []
+    cut = text.replace(dn.ACK_CLOSE, dn.ACK_CLOSE[:-18])  # a sentence cut mid-clause
+    assert cut != text and "truncated" in dn.check(view, cut, html, package)
+
+
+def test_every_sent_note_says_what_kind_of_thing_opened_it():
+    quiet = _quiet()
+    single = dn.build(package=_weak(quiet), site_url=SITE)
+    assert dn.trigger_type(single, _weak(quiet)) == "single_source" and dn.single_source_apps(single) == ["WHOOP"]
+    cross = _cross_domain()
+    assert (
+        dn.trigger_type(dn.build(package=cross, site_url=SITE), cross) == "cross_domain"
+    ), "two domains moving together is not one app's news"
+    strain = _strain(quiet, gap=0, complete=14)
+    assert dn.trigger_type(dn.build(package=strain, site_url=SITE), strain) == "cross_domain"
+    onset = _onset(sick=False)[0]
+    assert dn.trigger_type(dn.build(package=onset, site_url=SITE), onset) == "event"
+    assert dn.trigger_type(dn.build(package=quiet, site_url=SITE, items=[CHAPTER]), quiet) == "needs_you"
+    assert dn.trigger_type(dn.build(package=quiet, site_url=SITE), quiet) == ""
+    assert set(dn.SOURCE_APP) >= {"dev:" + x for x in ("sleep_h", "rec", "hrv", "rhr", "weight_change", "steps", "kcal")}
+
+
+def test_the_stricter_option_is_one_constant_and_is_off_by_default(monkeypatch):
+    quiet = _quiet()
+    weak = _weak(quiet)
+    assert dn.SINGLE_SOURCE_OPENS_NOTE is True and dn.build(package=weak, site_url=SITE).decision.send, "today's behaviour is the default"
+    monkeypatch.setattr(dn, "SINGLE_SOURCE_OPENS_NOTE", False)
+    # one device's ordinary deviation alone no longer opens a note, and the silence says why
+    assert dn.build(package=weak, site_url=SITE).decision == dn.Decision(False, "single_source_only")
+    # ...but it is still a supporting line when a note is open for another reason
+    view, text, _html = _note(weak, items=[CHAPTER])
+    assert view.decision.reasons == ("needs_you",) and "Recovery this morning was 41 against a median of 60" in text
+    assert dn.trigger_type(view, weak) == "needs_you", "the supporting line did not open the note"
+    # large (the package's strong level) opens; persistent (the third day running) opens
+    assert dn.SINGLE_SOURCE_LARGE_POINTS == ep.POINTS_DEVIATION_STRONG == 2 and dn.SINGLE_SOURCE_PERSIST_DAYS == 3
+    assert dn.build(package=_weak(quiet, points=2), site_url=SITE).decision.send
+    assert not dn.build(package=weak, site_url=SITE, prior_runs={"dev:rec": 1}).decision.send
+    assert dn.build(package=weak, site_url=SITE, prior_runs={"dev:rec": 2}).decision.send
+    # cross-domain topics and recorded events open exactly as before; the onset day must still send
+    assert dn.build(package=_cross_domain(), site_url=SITE).decision.send
+    assert dn.build(package=_strain(quiet, 0, 14), site_url=SITE).decision.send
+    assert dn.build(package=_onset(sick=False)[0], site_url=SITE).decision.reason_class == "contextual_event"
+    # the package is untouched by the option, so capture and trial eligibility do not move
+    assert weak["materiality"] == _weak(quiet)["materiality"] and dn.shadow_eligible(weak) == dn.shadow_eligible(_weak(quiet))
+
+
+def test_persistence_is_read_from_the_run_rows_sent_or_suppressed():
+    sends = [
+        {"sk": "SEND#2031-05-08", "score_topics": ["dev:rec"]},
+        {"sk": "SEND#2031-05-09", "suppressed": True, "score_topics": ["dev:rec", "dev:steps"]},
+        {"sk": "SEND#2031-05-10", "suppressed": True, "score_topics": ["dev:rec"], "shadow_score_topics": ["dev:hrv"]},
+    ]
+    assert nt.memory(sends, "2031-05-11")["runs"] == {"dev:rec": 3}
+    assert nt.memory(sends, "2031-05-11", shadow=True)["runs"] == {"dev:rec": 3, "dev:hrv": 1}
+    assert nt.memory(sends[:2], "2031-05-11")["runs"] == {}, "a day with no row breaks the run"
 
 
 def test_every_hard_rule_can_fail_on_a_mutation_of_a_clean_note():

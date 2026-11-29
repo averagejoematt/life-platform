@@ -75,6 +75,7 @@ LINK_WORDS = "The public day record for "  # the one link says what it is (no pr
 
 SEND_REASONS = ("contextual_event", "significant_change", "verified_alert", "needs_you")
 SILENCE_REASONS = ("no_meaningful_change", "insufficient_evidence", "excluded_from_interpretation", "no_new_information")
+# one more silence exists only under the stricter option (`SINGLE_SOURCE_OPENS_NOTE` False): "single_source_only"
 
 CLASS_ORDER = ("chapter_draft", "pending_writes", "habits_to_settle", "food_export")
 ESCALATION_AGES = {
@@ -166,6 +167,7 @@ MEDICAL_RE = re.compile(
     r"|\bsymptoms?\b|\bcaused by\b|\bbecause you\b|\bis (?:safe|unsafe|dangerous|harmless)\b",
     re.I,
 )
+_FOOD_DAY_RE = re.compile(r"(?:the last is|the most recent on) ([A-Z][a-z]+ \d{1,2})")
 _WORD = re.compile(r"[A-Za-z0-9][\w'’.,%/:+−-]*")
 
 
@@ -288,13 +290,30 @@ def habits_item(skips: Sequence[tuple], today: str) -> Optional[Item]:
     return Item("habits_to_settle", what, "Mark each done or not done in Habitify.", oldest, (("habits_to_settle:" + str(today), 0),))
 
 
+def food_facts(package: Mapping[str, Any]) -> dict:
+    """THE one read of food completeness a note may state, from the package's own food-day rule
+    (`health.nutrition_logging`): `gap` = consecutive days up to the data day with no day confirmed complete,
+    `last_complete` = the day before that gap, `complete_14` = days confirmed complete in the 14 to the data day.
+    The gap item and the caveat on the "worth reconsidering" line both read THIS, so they name the same last day
+    and cannot disagree. `consistent` is the arithmetic that must hold between the two counts."""
+    streaks = package.get("streaks") or {}
+    gap = int((streaks.get("S.food_gap") or {}).get("days") or 0)
+    complete = int((streaks.get("S.intake_14d") or {}).get("n") or 0)
+    return {
+        "gap": gap,
+        "last_complete": shift_day_key(package["period"]["end"], -gap),
+        "complete_14": complete,
+        "consistent": complete + min(gap, 14) <= 14,
+    }
+
+
 def food_item(package: Mapping[str, Any]) -> Optional[Item]:
-    """The standing input gap, COUNTED from the package's own food-day rule (`health.nutrition_logging`): one clause,
-    no explanation, and nothing about what was or was not eaten. Missing data is never worded as an outcome."""
-    gap = int(((package.get("streaks") or {}).get("S.food_gap") or {}).get("days") or 0)
+    """The standing input gap, COUNTED (`food_facts`): one clause, no explanation, and nothing about what was or
+    was not eaten. Missing data is never worded as an outcome."""
+    f = food_facts(package)
+    gap, last = f["gap"], f["last_complete"]
     if gap < min(ESCALATION_AGES["food_export"]):
         return None
-    last = shift_day_key(package["period"]["end"], -gap)
     what = "No food day confirmed complete for " + _days_words(gap) + " (the last is " + day_in_words(last, weekday=False) + ")"
     return Item("food_export", what, "Export from MacroFactor when convenient.", gap, (("food_export:" + last, gap),))
 
@@ -437,11 +456,14 @@ def topic_sentence(t: Mapping[str, Any], package: Mapping[str, Any]) -> str:
     if tid == "trend:lift_regress":
         return f"The best estimated one-rep max of your last three sessions is 5% or more under the three before: {_join(t['level'].split(','))}."
     if tid == "trend:deficit_strain":
-        n = int(((package.get("streaks") or {}).get("S.intake_14d") or {}).get("n") or 0)
+        f = food_facts(package)
         tail = t["text"].split("together with:", 1)[-1].strip()
+        # the same last complete day the gap item names (`food_facts`): two windows, one fact, never two stories
+        recent = (", the most recent on " + day_in_words(f["last_complete"], weekday=False)) if f["gap"] >= 1 and f["complete_14"] else ""
         return (
             "Worth reconsidering: your weight has run faster than your plan's weekly band for seven days or more, together with "
-            f"{tail}. This rests on {n} complete food days of 14, so under-logging cannot be ruled out."
+            f"{tail}. This rests on the {_plural(f['complete_14'], 'food day', 'food days')} confirmed complete in the last 14{recent}, "
+            "so under-logging cannot be ruled out."
         )
     if tid == "streak:short_sleep":
         return "Last night was the third night in a row under 7.0 h of sleep."
@@ -537,14 +559,96 @@ def shadow_eligible(package: Mapping[str, Any]) -> bool:
     return bool(package["materiality"]["trigger"]["model_eligible"] or new_event)
 
 
+# ── what kind of thing opened the note (the owner's question: "do my apps already tell me this?") ────────────────
+# A SINGLE-SOURCE deviation is one device's number off its own baseline (`dev:*`), or one source's streak or stored
+# load alert: the device's own app shows the same thing. CROSS-DOMAIN is what no single app shows: a "what followed
+# the last times" line, two or more domains moving together, a multi-week trend against the plan, a source conflict,
+# the composite rule, the multi-source anomaly verdict.
+SINGLE_SOURCE_PREFIXES = ("dev:", "streak:", "alert:load")
+SOURCE_APP = {
+    "dev:sleep_h": "WHOOP",
+    "dev:rec": "WHOOP",
+    "dev:hrv": "WHOOP",
+    "dev:rhr": "WHOOP",
+    "dev:weight_change": "Withings",
+    "dev:steps": "Apple Health",
+    "dev:kcal": "MacroFactor",
+    "streak:short_sleep": "WHOOP",
+    "streak:no_weigh_in": "Withings",
+    "streak:sessions_low": "Hevy",
+    "alert:load": "the platform's own load ratio",
+}
+#: THE OPTION (owner's to choose; the default is today's behaviour). True: any scored topic opens a note. False: a
+#: single-source deviation alone does NOT open one. It still appears as a supporting line when a note is open for
+#: another reason, and the package is unchanged, so evidence capture and shadow-trial eligibility are unaffected.
+#: With False a note opens on a recorded event, a cross-domain topic, a needs-you item, a device rhythm record, or a
+#: single-source deviation that is LARGE (`SINGLE_SOURCE_LARGE_POINTS`) or PERSISTENT (`SINGLE_SOURCE_PERSIST_DAYS`).
+SINGLE_SOURCE_OPENS_NOTE = True
+#: Large = the package's own strong level: a robust z of `evidence_package.Z_STRONG` (3.0) or more scores 2 points.
+SINGLE_SOURCE_LARGE_POINTS = ep.POINTS_DEVIATION_STRONG
+#: Persistent = the same single-source topic scored on this many consecutive data days, today included.
+SINGLE_SOURCE_PERSIST_DAYS = 3
+
+
+def is_single_source(topic_id: str) -> bool:
+    return str(topic_id).startswith(SINGLE_SOURCE_PREFIXES)
+
+
+def openers(package: Mapping[str, Any], fresh: Sequence[Mapping[str, Any]], prior_runs: Optional[Mapping[str, int]] = None) -> list:
+    """The fresh non-event topics that may OPEN a note under the stricter option: every cross-domain topic; every
+    topic on a day the package says two or more domains moved together; and a single-source topic that is large or
+    has now scored `SINGLE_SOURCE_PERSIST_DAYS` days running (`prior_runs` = consecutive earlier days it scored)."""
+    multi = any(t["id"] == "cross:multi_domain" and t["new"] and t["points"] for t in package["topics"])
+    out = []
+    for t in fresh:
+        if t["id"].startswith("context:"):
+            continue
+        large = int(t["points"]) >= SINGLE_SOURCE_LARGE_POINTS
+        persistent = int((prior_runs or {}).get(t["id"], 0)) + 1 >= SINGLE_SOURCE_PERSIST_DAYS
+        if not is_single_source(t["id"]) or multi or large or persistent:
+            out.append(t)
+    return out
+
+
+def trigger_type(view: "View", package: Mapping[str, Any]) -> str:
+    """What a SENT note was for, by precedence: `event` (a recorded contextual event), `cross_domain`, `single_source`
+    (only single-source deviations: the apps named by `single_source_apps` show the same thing), `needs_you`,
+    `alert` (a device rhythm record alone). '' when the note was not sent."""
+    if not view.decision.send:
+        return ""
+    ids = [t for t in view.material_ids if not t.startswith("context:")]
+    if "contextual_event" in view.decision.reasons:
+        return "event"
+    if "significant_change" not in view.decision.reasons:  # a scored line may sit in the note without having opened it
+        return "needs_you" if view.needs else "alert"
+    if any(not is_single_source(t) for t in ids) or (
+        ids and any(t["id"] == "cross:multi_domain" and t["points"] for t in package["topics"])
+    ):
+        return "cross_domain"
+    if ids:
+        return "single_source"
+    return "needs_you" if view.needs else "alert"
+
+
+def single_source_apps(view: "View") -> list:
+    return sorted({SOURCE_APP.get(t, "one source") for t in view.material_ids if is_single_source(t)})
+
+
 def decide(
-    package: Mapping[str, Any], fresh: Sequence[Mapping[str, Any]], n_material: int, due: Sequence[Item], alerts: Sequence[Any]
+    package: Mapping[str, Any],
+    fresh: Sequence[Mapping[str, Any]],
+    n_material: int,
+    due: Sequence[Item],
+    alerts: Sequence[Any],
+    prior_runs: Optional[Mapping[str, int]] = None,
 ) -> Decision:
     """THE decision rule (module docstring). `fresh` = the material topics left after the repeat rule."""
     reasons = []
     if any(t["id"].startswith("context:") for t in fresh):
         reasons.append("contextual_event")
-    if any(not t["id"].startswith("context:") for t in fresh):
+    scored = [t for t in fresh if not t["id"].startswith("context:")]
+    opening = scored if SINGLE_SOURCE_OPENS_NOTE else openers(package, fresh, prior_runs)
+    if opening:
         reasons.append("significant_change")
     if alerts:
         reasons.append("verified_alert")
@@ -552,6 +656,8 @@ def decide(
         reasons.append("needs_you")
     if reasons:
         return Decision(True, reasons[0], tuple(reasons))
+    if scored:
+        return Decision(False, "single_source_only")  # reachable only with SINGLE_SOURCE_OPENS_NOTE False
     if n_material:
         return Decision(False, "no_new_information")
     state = str(package["verdict"]["state"])
@@ -579,6 +685,7 @@ class View:
     topics_shown: list = field(default_factory=list)
     repeats_suppressed: int = 0
     length_trims: list = field(default_factory=list)
+    material_ids: list = field(default_factory=list)  # every fresh material topic, shown or folded (the trigger type reads it)
 
 
 def build(
@@ -590,9 +697,13 @@ def build(
     alerts: Sequence[Any] = (),
     unread: Sequence[str] = (),
     site_url: str = "",
+    prior_runs: Optional[Mapping[str, int]] = None,
 ) -> View:
-    """Pure assembly: which topics are fresh, which items are due, the decision, and the sentences of the note."""
+    """Pure assembly: which topics are fresh, which items are due, the decision, and the sentences of the note.
+    The food-gap item is ALWAYS derived here from this package (`food_facts`); one handed in is ignored, so a note's
+    food statements have one source."""
     day = package["period"]["end"]
+    items = [i for i in items or () if i is not None and i.key != "food_export"] + [food_item(package)]
     # "n domains moved together" is never a sentence of its own (the list shows it), so it is never a reason either
     material = [t for t in material_topics(package) if t["id"] != "cross:multi_domain"]
     seen = set(recent_sentences or ())
@@ -605,7 +716,7 @@ def build(
         fresh.append(t)
         sentences[t["id"]] = s
     due = due_items(items, last_shown or {})
-    decision = decide(package, fresh, len(material), due, alerts)
+    decision = decide(package, fresh, len(material), due, alerts, prior_runs)
     ack = acknowledgement(package, fresh)
     spoken = {_SPEAKS_TO.get(t["id"].split(">", 1)[-1]) for t in fresh if t["id"].startswith("cross:") and ">" in t["id"]}
     # not listed: "n domains moved together" (the list below shows it) and a deviation its own history line states
@@ -640,6 +751,7 @@ def build(
         shown_ids=[repeat_id(t, sentences[t["id"]]) for t in in_note] + ([relationship_id] if relationship_id else []),
         topics_shown=[t["id"] for t in fresh if t["id"].startswith("context:")] + [t["id"] for t in in_note],
         repeats_suppressed=repeats,
+        material_ids=[t["id"] for t in fresh],
     )
 
 
@@ -776,4 +888,15 @@ def check(view: View, text: str, html: str, package: Mapping[str, Any]) -> list:
         out.append("detail_link")
     if not text.strip() or not html.strip():
         out.append("empty")
+    # food completeness is stated from ONE read: the counts must be arithmetically possible together, and every
+    # "last complete day" a note names must be the same day
+    named = set(_FOOD_DAY_RE.findall(body))
+    if not food_facts(package)["consistent"] or len(named) > 1:
+        out.append("food_contradiction")
+    # a sentence is kept whole or dropped whole: every line of the body ends its sentence
+    for line in body.splitlines()[1:]:
+        line = line.strip()
+        if line and not line.startswith(LINK_WORDS) and line not in ("Needs you:", "Also today:") and line[-1] not in ".:":
+            out.append("truncated")
+            break
     return out

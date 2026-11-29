@@ -153,7 +153,20 @@ def memory(sends: list, data_day: str, shadow: bool = False) -> dict:
         for part in row.get("needs_shown") or []:
             pid, age = str(part.get("id")), int(part.get("age") or 0)
             needs[pid] = max(age, needs.get(pid, -1))
-    return {"said": tuple(said), "shown": shown, "needs": needs}
+    # consecutive earlier data days, ending yesterday, on which each topic scored (the persistence rule's read)
+    by_day = {
+        str(r.get("sk", ""))[5:15]: set(r.get("score_topics") or ()) | (set(r.get("shadow_score_topics") or ()) if shadow else set())
+        for r in sends or []
+        if isinstance(r, Mapping)
+    }
+    runs: dict = {}
+    for tid in set().union(*by_day.values()) if by_day else ():
+        n, d = 0, shift_day_key(data_day, -1)
+        while tid in by_day.get(d, ()):
+            n, d = n + 1, shift_day_key(d, -1)
+        if n:
+            runs[str(tid)] = n
+    return {"said": tuple(said), "shown": shown, "needs": needs, "runs": runs}
 
 
 # ── the queue reads (salvaged from #6397: read-only, each fail-soft on its own, nothing private leaves a read) ────
@@ -232,6 +245,8 @@ def _decision_fields(view: dn.View, package: Mapping[str, Any]) -> dict:
         "model_eligible": bool(mat["trigger"]["model_eligible"]),
         "shadow_eligible": dn.shadow_eligible(package),
         "repeats_suppressed": int(view.repeats_suppressed),
+        "trigger_type": dn.trigger_type(view, package),
+        "single_source_apps": dn.single_source_apps(view),
     }
 
 
@@ -251,9 +266,10 @@ def prepare(trial, g: dict, v: dict, data: dict, alerts: list, site_url: str) ->
     rhythm = [a for a in alerts or [] if a.kind == "heart_rhythm"]  # load and anomaly verdicts are package topics
     view = dn.build(
         package=package,
-        items=items + [dn.food_item(package)],
+        items=items,  # the food-gap item is derived inside `build`, from this package only
         last_shown=mem["needs"],
         recent_sentences=tuple(mem["shown"]),
+        prior_runs=mem["runs"],
         alerts=rhythm,
         unread=unread,
         site_url=site_url,
@@ -320,7 +336,7 @@ def capture(table, user_prefix: str, user_id: str, data_day: str, logger) -> dic
         sends = []
     mem = memory(sends, data_day, shadow=True)
     package = build_package(table, user_id, data_day, mem["said"])
-    view = dn.build(package=package, items=[dn.food_item(package)], recent_sentences=tuple(mem["shown"]), site_url="")
+    view = dn.build(package=package, recent_sentences=tuple(mem["shown"]), site_url="", prior_runs=mem["runs"])
     fields = {
         "capture_only": True,
         "captured_at": datetime.now(timezone.utc).isoformat(),
