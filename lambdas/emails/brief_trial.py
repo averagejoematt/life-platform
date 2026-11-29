@@ -2,7 +2,7 @@
 
 ONE switch, a DynamoDB item (no new IAM: the daily-brief role already reads and writes the table):
 
-    USER#matthew#SOURCE#brief_trial / SWITCH#format   {"value": "off" | "hybrid" | "measure" | "compact"}
+    USER#matthew#SOURCE#brief_trial / SWITCH#format   {"value": "off" | "hybrid" | "measure" | "compact" | "exception_note"}
 
   * absent, unreadable, or any other value -> OFF: `daily_brief_lambda` does exactly what it did before
     this module existed — this module's `read_switch` is the only call it makes, and it is a read.
@@ -19,6 +19,15 @@ ONE switch, a DynamoDB item (no new IAM: the daily-brief role already reads and 
     post-send write, so the daily-brief Errors alarms see it (`life-platform-daily-brief-errors`,
     `slo-daily-brief-delivery`). A DIL-025 replay refuses the retry, so it is never a second email.
 
+  * "exception_note" -> (#6394, DARK) the deterministic daily exception note (`intelligence.daily_note`, assembled by
+    `emails.brief_note_trial`) REPLACES the whole email on a day with something material or newly actionable, and
+    on a quiet day NO email is sent: `Trial.suppressed` is set, the handler skips the send, and the SEND# row is
+    written all the same with `suppressed: true` and the reason class. A failure is the same short notice as compact.
+
+THE RUN MARKER (#6394). A real run logs exactly one line starting `RUN_MARKER`: `outcome=sent`, `outcome=suppressed
+reason=<class>` (intentional silence: a successful run) or `outcome=failed reason=<class>`. A dry run and a run a
+duplicate guard turned away send nothing and log none. The delivery dead-man counts sent OR suppressed as success.
+
 Same send time, schedule, recipient and sender: this module never sends, and the switch changes no
 EventBridge schedule or permission.
 
@@ -32,6 +41,7 @@ demo writes nothing, and its response link is shown un-armed).
 
 from __future__ import annotations
 
+import functools
 import os
 import time
 from dataclasses import dataclass, field
@@ -44,7 +54,7 @@ from common.habit_registry import habit_tier
 from common.numeric import floats_to_decimal
 from common.pacific_time import day_in_words, shift_day_key
 from content import brief_budget, brief_compact, brief_editorial, brief_hybrid, brief_trends
-from content.brief_hybrid import SWITCH_COMPACT, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_OFF, SWITCH_VALUES
+from content.brief_hybrid import SWITCH_COMPACT, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_NOTE, SWITCH_OFF, SWITCH_VALUES
 
 HISTORY_DAYS = 30
 SENDS_LOOKBACK = 40
@@ -81,6 +91,8 @@ class Trial:
     document_text: str = ""  # #6240 compact: the plain-text part
     fallback: bool = False  # #6240: the compact render failed and the short failure notice is what goes out
     fallback_reason: str | None = None
+    suppressed: bool = False  # #6394 exception note: a quiet day. No email is sent; the SEND# row is still written
+    suppress_reason: str | None = None  # the reason class (intelligence.daily_note.SUPPRESS_CLASSES)
 
 
 # ── reads ────────────────────────────────────────────────────────────────────────────────────────
@@ -401,8 +413,8 @@ def run(g: dict, handler_locals: dict, subject: str) -> tuple:
     except Exception as e:  # noqa: BLE001
         logger.warning("brief trial: editorial inputs failed: %s", e)
         editorial = {}
-    if variant == SWITCH_COMPACT:  # #6240: never returns None — a failure is the short notice, never the legacy report
-        trial = compact_trial(g, v, editorial)
+    if variant in (SWITCH_COMPACT, SWITCH_NOTE):  # #6240: never None — a failure is the short notice, never the legacy report
+        trial = compact_trial(g, v, editorial, variant)
         return trial, "", (trial.subject or subject)
     trial = prepare(
         variant=variant,
@@ -553,8 +565,8 @@ def record(table, user_prefix: str, trial: Trial | None, html_chars: int, persis
         logger.warning("brief trial token write failed (the response link will say 'not valid'): %s", e)
     try:
         m = dict(trial.measurement)
-        m["total_html_chars"] = int(html_chars)  # the whole sent email's length (the handler hands `len(html)`, never the html)
-        m["sent_at"] = datetime.now(timezone.utc).isoformat()
+        m["total_html_chars"] = 0 if trial.suppressed else int(html_chars)  # the sent email's length (never the html)
+        m["decided_at" if trial.suppressed else "sent_at"] = datetime.now(timezone.utc).isoformat()  # #6394: no send, no sent_at
         if trial.pilot is not None:
             m.update(_pilot_record(table, pk, trial, sent, logger))
         table.put_item(Item=_ddb({"pk": pk, "sk": "SEND#" + trial.data_day, "date": trial.data_day, **m}))
@@ -572,6 +584,8 @@ _PREV_WEIGHT_DAYS = 14
 
 class CompactBriefFallback(RuntimeError):
     """Raised by the handler's last statement after a compact failure notice went out (never before the send)."""
+
+    trial: "Trial | None" = None
 
 
 def _previous_weight(fetch_range, day: str, as_of) -> tuple | None:
@@ -738,6 +752,14 @@ def _fit_follow_up(view) -> None:
         view.recs = view.recs[: brief_compact.REC_CEILING - 1]
 
 
+def _format_version(variant: str) -> str:
+    if variant == SWITCH_NOTE:
+        from intelligence import daily_note
+
+        return daily_note.FORMAT_VERSION
+    return brief_compact.FORMAT_VERSION
+
+
 def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, reason: str, logger) -> None:
     """The short failure notice (owner ruling §4): says the brief could not be prepared, keeps the verified alerts
     (or says the alert check could not run), links the day, and is recorded. Never the legacy report."""
@@ -752,10 +774,13 @@ def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, rea
         trial.document_text = brief_compact.FALLBACK_LEAD
     trial.subject = brief_compact.fallback_subject(today_short)
     trial.fallback, trial.fallback_reason = True, reason
+    trial.suppressed, trial.suppress_reason = False, None  # a failure is never silence: the notice goes out
     trial.measurement = {
         **(trial.measurement or {}),
-        "variant": SWITCH_COMPACT,
-        "format_version": brief_compact.FORMAT_VERSION,
+        "variant": trial.variant,
+        "format_version": _format_version(trial.variant),
+        "outcome": "failed",
+        "suppressed": False,
         "fallback": True,
         "fallback_reason": reason,
         "alert_check": "failed" if alerts is None else "ok",
@@ -766,11 +791,12 @@ def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, rea
     logger.error("%s data_day=%s reason=%s", COMPACT_FALLBACK_TOKEN, day, reason)
 
 
-def compact_trial(g: dict, v: dict, editorial: dict) -> Trial:
-    """The compact email for the handler. Never raises and never returns None: any failure -> the failure notice."""
+def compact_trial(g: dict, v: dict, editorial: dict, variant: str = SWITCH_COMPACT) -> Trial:
+    """The compact email for the handler. Never raises and never returns None: any failure -> the failure notice.
+    `variant` SWITCH_NOTE (#6394) assembles the exception note instead, which may be `suppressed` (no email)."""
     logger = g["logger"]
     data = {**(v["data"] or {}), "brief_editorial": editorial or {}}
-    trial = Trial(variant=SWITCH_COMPACT, data_day=str(data.get("date") or ""))
+    trial = Trial(variant=variant, data_day=str(data.get("date") or ""))
     site_url = os.environ.get("SITE_URL", "https://averagejoematt.com")
     today_short = v["today_short"] or ""
     try:
@@ -779,9 +805,14 @@ def compact_trial(g: dict, v: dict, editorial: dict) -> Trial:
         _compact_fallback(trial, None, site_url, today_short, "alert_check:" + type(e).__name__, logger)
         return trial
     try:
-        _compact_prepare(trial, g, v, data, alerts, site_url, brief_compact.persona_names())
+        if variant == SWITCH_NOTE:
+            from emails import brief_note_trial
+
+            brief_note_trial.prepare(trial, g, v, data, alerts, site_url)
+        else:
+            _compact_prepare(trial, g, v, data, alerts, site_url, brief_compact.persona_names())
     except Exception as e:  # noqa: BLE001 — the notice, never the legacy report
-        reason = str(e) if str(e).startswith("budget:") else "render:" + type(e).__name__
+        reason = str(e) if str(e).startswith(("budget:", "check:")) else "render:" + type(e).__name__
         _compact_fallback(trial, alerts, site_url, today_short, reason, logger)
     return trial
 
@@ -793,10 +824,101 @@ def text_part(trial: Trial | None) -> dict:
     return {"Text": {"Data": trial.document_text, "Charset": "UTF-8"}}
 
 
+# ── #6394: the run marker, intentional suppression, and evidence capture ─────────────────────────────────────────
+
+RUN_MARKER = "MORNING-BRIEF-RUN"
+RUN_SENT = RUN_MARKER + " outcome=sent"
+RUN_SUPPRESSED = RUN_MARKER + " outcome=suppressed"  # the delivery dead-man's third filter term (cdk, with #6352's alarm)
+RUN_FAILED = RUN_MARKER + " outcome=failed"
+
+
+def run_line(outcome: str, trial: Trial | None, data_day: str = "", reason: str | None = None) -> str:
+    """One of the three stable marker lines. Classes and a day key only: never a subject, a number or a name."""
+    head = {"sent": RUN_SENT, "suppressed": RUN_SUPPRESSED, "failed": RUN_FAILED}[outcome]
+    why = (" reason=" + str(reason)) if reason else ""
+    variant = trial.variant if trial is not None else SWITCH_OFF
+    return head + why + " variant=" + variant + " data_day=" + str((trial.data_day if trial is not None else "") or data_day)
+
+
+def log_sent(trial: Trial | None, data_day: str, logger) -> None:
+    """After an accepted send. A failure notice that went out is NOT this line: `raise_if_fallback` logs `failed`."""
+    if trial is None or not trial.fallback:
+        logger.info(run_line("sent", trial, data_day))
+
+
+def suppress(trial: Trial | None, dry_run: bool, record_run, logger) -> bool:
+    """True when this run intentionally sends nothing (the exception note on a quiet day). Logs the suppressed
+    marker and records the run as complete through the handler's own send-ledger writer (`record_run`), so the
+    replay guard and the status page read a suppressed run as a run that happened. A dry run records nothing."""
+    if trial is None or not trial.suppressed:
+        return False
+    if dry_run:
+        logger.info("[DRY_RUN] would have sent nothing: suppressed (%s)", trial.suppress_reason)
+        return True
+    record_run()
+    logger.info(run_line("suppressed", trial, reason=trial.suppress_reason))
+    return True
+
+
+def sick_day_trial(g: dict, data_day: str, today_short: str, demo_mode) -> Trial | None:
+    """The handler's sick-day branch (#6394). None unless the switch reads exactly the exception note; then the
+    note for that day, which the branch sends in place of its recovery email. A sick day is a recorded event: the
+    note acknowledges it and compares nothing. Never raises (a failure is the short notice, as on any day)."""
+    if demo_mode or read_switch(g["table"], g["USER_PREFIX"], g["logger"]) != SWITCH_NOTE:
+        return None
+    v: dict = {k: None for k in HANDLER_NAMES}
+    v.update(data={"date": data_day}, today_short=today_short)
+    return compact_trial(g, v, {}, SWITCH_NOTE)
+
+
+def record_sick_day(g: dict, trial: Trial | None, data_day: str, html_chars: int, persist: bool) -> None:
+    """The sick-day branch's after-send step: the note's run row (the note variant only), then the same evidence
+    capture and retention as any other day, so a sick day is never the one day the trial has no snapshot of."""
+    if trial is not None:
+        record(g["table"], g["USER_PREFIX"], trial, html_chars, persist, g["logger"])
+    capture_after_send(g, trial, data_day, persist)
+
+
+def outcome_words(trial: Trial | None, dry_run: bool) -> str:
+    if trial is not None and trial.suppressed:
+        return "suppressed (" + str(trial.suppress_reason) + "), no email: "
+    return "generated (DRY_RUN, not sent): " if dry_run else "sent: "
+
+
+def capture_after_send(g: dict, trial: Trial | None, data_day: str, persist: bool) -> None:
+    """After the send and the measurement write: the evidence capture (default OFF) and snapshot retention.
+    Never raises and never changes the email (see `emails.brief_note_trial`)."""
+    try:
+        from emails import brief_note_trial
+
+        brief_note_trial.capture_after_send(g, trial, data_day, persist)
+    except Exception as e:  # noqa: BLE001
+        g["logger"].warning("evidence capture unavailable (the brief is unaffected): %s", type(e).__name__)
+
+
+def run_marked(handler):
+    """Decorates the Lambda handler: an exception that escapes it logs the `failed` marker, then propagates
+    unchanged (the Errors alarms still see it). A compact failure has already logged its own."""
+
+    @functools.wraps(handler)
+    def wrapper(event, context):
+        try:
+            return handler(event, context)
+        except Exception as e:
+            trial = getattr(e, "trial", None)  # set by `raise_if_fallback`: the notice went out, the run still failed
+            reason = str(trial.fallback_reason).split(":", 1)[0] if trial is not None else "exception:" + type(e).__name__
+            handler.__globals__["logger"].error(run_line("failed", trial, reason=reason))
+            raise
+
+    return wrapper
+
+
 def raise_if_fallback(trial: Trial | None, dry_run: bool) -> None:
     """The handler's last statement: a compact failure that SENT its notice becomes a Lambda error, so the existing
     daily-brief Errors alarms record it (owner ruling §4 — observable, never disguised as a normal brief)."""
     if trial is not None and trial.fallback and not dry_run:
-        raise CompactBriefFallback(
+        err = CompactBriefFallback(
             COMPACT_FALLBACK_TOKEN + ": the compact brief failed (" + str(trial.fallback_reason) + "); the notice was sent"
         )
+        err.trial = trial  # `run_marked` logs the failed marker with this run's variant and day
+        raise err

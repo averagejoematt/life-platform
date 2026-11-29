@@ -137,6 +137,20 @@ POINTS_STREAK, POINTS_LOAD_ALERT, POINTS_ANOMALY = 1, 2, 1
 CONTEXT_EVENT_POINTS = 2
 TRIGGER_NOTE_MIN_SCORE = 1  # a daily note exists at all (study: 45% of days)
 TRIGGER_MODEL_MIN_SCORE = 3  # the days the study proposed shadowing a model on (study: 10% of days)
+#: INTERPRETIVE EVENTS (#6394, owner amendment 2026-11-29) — the ONE place the class is defined. A recorded event
+#: is always acknowledged and never by itself requires a model. It is INTERPRETIVE when it may change how the
+#: surrounding data should be read: a clinical event, a medication record with a start date, a sick day (every
+#: domain is excluded on it), and any event that excludes heart-rate-derived metrics (a heart-rate regime entry,
+#: whose window end is the exit). A trip and the cycle-start bookkeeping row are ROUTINE. A new interpretive event
+#: makes the period eligible for the offline shadow evaluation (`trigger.shadow_eligible`) even when the score is
+#: under `TRIGGER_MODEL_MIN_SCORE`; `model_eligible` is unchanged. NOT YET EVENTS in this module, so not classified
+#: here: a change of the nutrition plan or its targets, and a change of training phase (no dated store is read).
+INTERPRETIVE_EVENT_KINDS = frozenset({"clinical_event", "medication_change", "sick_day"})
+
+
+def is_interpretive_event(kind: str, affects: str) -> bool:
+    return kind in INTERPRETIVE_EVENT_KINDS or affects == "hr"
+
 
 #: The items the composite rule cites (one id a line: a secret scanner reads `key_lifts` beside a quoted id as a credential).
 _COMPOSITE_CITES = (
@@ -1886,6 +1900,7 @@ def _context(K: _Known, scope: str) -> tuple[dict, list[dict]]:
             "date": e["date"],
             "through": e["through"],
             "in_period": in_period,
+            "interpretive": is_interpretive_event(e["kind"], e["affects"]),
             "excludes": affected,
             "n": 1,
             "window": f"{e['date']}..{e['through']}",
@@ -1990,6 +2005,12 @@ def build_package(inputs: EvidenceInputs, scope: str, as_of: Any) -> dict:
         "verdict": _verdict(scope, topics, dom),
         "materiality": _materiality(topics),
     }
+    new_interpretive = any(
+        t["new"] and t["state"] == _EVENT and any(ctx.get(c, {}).get("interpretive") for c in t["cites"]) for t in topics
+    )
+    trigger = package["materiality"]["trigger"]
+    trigger["new_interpretive_event"] = new_interpretive
+    trigger["shadow_eligible"] = bool(trigger["model_eligible"] or new_interpretive)
     package["privacy"]["items_by_tier"] = _tier_counts(package)
     package["as_of_limitations"] = _as_of_limitations(K, package)
     broken = check_invariants(package)
