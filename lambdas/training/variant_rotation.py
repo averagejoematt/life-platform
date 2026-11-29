@@ -474,7 +474,13 @@ def _slot_plan(
         pool = members
         base.update(pool=members, floor=floor)
     prev_block, prev_phase = (block, phase - 1) if phase > 1 else (block - 1, pos["phases_per_block"])
-    previous = (_ledger_variant(rows, prev_block, slot["slot_id"], prev_phase) if prev_block >= 1 else None) or (
+    recorded = _ledger_variant(rows, prev_block, slot["slot_id"], prev_phase) if prev_block >= 1 else None
+    # a recorded previous variant that has since LEFT the pool (the charter's equipment.not_available excluded it) was never
+    # what the phase served once excluded — it is recomputed over today's pool, as the plan view (ledger not read) does, so the
+    # draft and stage 1 name the same previous variant (the ledger kept 'Preacher Curl (Machine)' while Spider Curl was trained)
+    if recorded and recorded not in seeded["pool"] and recorded in {x.get("key") for x in seeded.get("excluded") or []}:
+        recorded = None
+    previous = recorded or (
         (floor_pick(members, step - 1, None) if members and step > 1 else pick(seeded["pool"], step - 1, slot["offset"]))
         if step > 0
         else slot["incumbent"]

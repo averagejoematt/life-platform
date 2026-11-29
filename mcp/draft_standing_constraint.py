@@ -340,6 +340,11 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
             attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer)
         except Exception as e:  # noqa: BLE001 — the block keeps the note cardio_block wrote
             logger.warning("cardio block: level pass failed: %s", e)
+        from training import session_block
+
+        # the session block went on exercise 1 in `adapt`, before this cardio existed: its low-energy line follows the cardio
+        # the session now has (lint L3) — on the draft itself, not only after stage 2's re-stamp (#6367)
+        session_block.sync_low_energy(ideal)
     summary = {k: constraint.get(k) for k in ("id", "active_from", "memory_read")} if constraint else None
     green = {**protein, "withheld": bool(withheld)}
     ideal.inputs_snapshot = {**(ideal.inputs_snapshot or {}), "standing_constraint": summary, "green_block": green, "cardio_pick": pick}

@@ -147,7 +147,7 @@ def test_the_correction_counts_55_minutes_and_clears_the_10_20_gap():
         }
     ]
     assert any(h.startswith(DAY) and "owner_correction" in h and "55 min" in h for h in layer["honesty"])
-    assert layer["version"] == "walking-volume@1.4.0"
+    assert layer["version"] == "walking-volume@1.5.0"
 
 
 def test_the_correction_never_counts_the_whoop_span():

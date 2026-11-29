@@ -116,6 +116,26 @@ def _unpair(exposures: list[dict[str, Any]], superset_id: Any) -> None:
                 e["rest_seconds"] = e.pop("rest_unpaired_seconds")
 
 
+def unpair_orphans(exposures: list[dict[str, Any]]) -> list[int]:
+    """IN PLACE: a superset id only one exposure still carries (its partner was dropped, skipped or swapped away) is cleared and
+    that member's own rest comes back — a one-member superset is a rest-0 exercise with no partner on the wire. Returns the ids."""
+    from training.program_structure import EXPOSURES  # late: program_structure imports this module
+
+    counts: dict[Any, int] = {}
+    for e in exposures:
+        if e.get("superset_id") is not None:
+            counts[e["superset_id"]] = counts.get(e["superset_id"], 0) + 1
+    lone = sorted(sid for sid, n in counts.items() if n == 1)
+    for e in exposures:
+        if e.get("superset_id") in lone:
+            e.pop("superset_id")
+            if "rest_unpaired_seconds" in e:
+                e["rest_seconds"] = e.pop("rest_unpaired_seconds")
+            if not e.get("rest_seconds"):
+                e["rest_seconds"] = int(EXPOSURES["accessory"]["rest_seconds"])
+    return lone
+
+
 def pair_supersets(exposures: list[dict[str, Any]], measured: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """#5799: pair accessories as the charter's antagonist supersets (`split.supersets.pairs`), IN PLACE, when the estimate
     or the role's trailing measured median (`session_time.role_median_minutes`) is over the lifting ceiling; None otherwise.
