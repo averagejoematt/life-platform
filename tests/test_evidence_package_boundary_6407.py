@@ -16,8 +16,16 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EVIDENCE_MODULES = frozenset({"intelligence.evidence_package", "intelligence.evidence_reads", "intelligence.evidence_claim_check"})
-#: Modules outside the three that may import them. #6394 adds the daily exception note: the pure note and the
+EVIDENCE_MODULES = frozenset(
+    {
+        "intelligence.evidence_package",
+        "intelligence.evidence_core",
+        "intelligence.evidence_sections",
+        "intelligence.evidence_reads",
+        "intelligence.evidence_claim_check",
+    }
+)
+#: Modules outside those that may import them. #6394 adds the daily exception note: the pure note and the
 #: daily-brief glue that builds a package, renders the note and stores the snapshot on the private run row.
 ALLOWED_IMPORTERS: frozenset = frozenset({"intelligence.daily_note", "emails.brief_note_trial"})
 #: Owner-private modules that read a package as a dict without importing the generator (#6394: the compact
