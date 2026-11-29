@@ -40,11 +40,30 @@ defers and is resumed by whichever API deploy lands. A deferral still outstandin
 STALE_DEFERRAL_HOURS reds the resume run (the dead-man) — timed from the FIRST deferral of the unbroken
 streak, so a stream of merges each deferring behind the same stuck API cannot keep resetting the clock.
 
+A FAILED DEPLOY IS TERMINAL FOR THE LOOP (#6348; 2026-11-26). A resumed deploy that got past the gate
+and then FAILED used to classify as non-decisive, so every later resume walked past it to the old
+deferral and dispatched again: 22 site-deploy.yml dispatches in 15 hours, each failing the same
+deterministic guard. A completed run that is not a deferral and whose deploy job — or the run itself —
+concluded in failure is now decisive (`failed`). Nothing is dispatched after it. When a deferral sits
+unanswered behind it, the resume run says so in a warning annotation and its step summary: the failed
+run, its failed job(s), its URL and the one command that retries it; the resume run stays green,
+because the failed deploy run is already red and one red per failure is enough. The loop moves again on
+a NEW deferral (resumed once, as before), a push that deploys, or an explicit retry: `resume
+--retry-failed` (web-deploy-resume.yml's `retry_failed` dispatch input, passed as WWW_RESUME_RETRY_FAILED=true), which dispatches once per
+target whose newest decisive run is `failed`, and only while the API is ready. The not-ready dead-man is
+unchanged: a failed run that never reached the deploy job says nothing about the API, so a deferral
+still waiting behind it on a not-ready API is timed and reported exactly as before.
+
+ONE DISPATCH, ONCE. After a dispatch the step waits (bounded) until the new run is listed, so the next
+resume run — queued behind this one in the workflow's concurrency group — reads it as in-flight
+instead of dispatching a duplicate inside GitHub's listing lag.
+
 Subcommands:
   check            web-preview-deploy.yml / site-deploy.yml `api-readiness` job → ready=true|false (+verdict/reason) in
                    $GITHUB_OUTPUT. WWW_API_READINESS=skip (dispatch-only break-glass) → ready=true.
   notify-deferred  the `deferred` job (--target v9|site) → step summary + SNS (a failed publish fails the job).
   resume           dispatch each deferred deploy once the API is ready (--target narrows); exit 1 on a stale deferral.
+                   A failed deploy is reported, never re-dispatched; --retry-failed is the one deliberate retry.
 
 Exit: 0 decided (either way) · 1 error / stale deferral · the check REFUSES a shallow clone (exit 1):
 in a depth-1 checkout `git log -1 -- <paths>` answers HEAD for everything and ancestry is unresolvable,
@@ -58,6 +77,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -112,6 +132,15 @@ READY, NOT_READY, UNVERIFIED, BREAK_GLASS = "ready", "not-ready", "unverified", 
 STALE_DEFERRAL_HOURS = 2 * check_deploy_deadman.DEADLINE_HOURS
 MAX_RUNS = 30
 IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
+#: Run-level conclusions that make a completed, non-deferred run a FAILED deploy attempt (#6348).
+#: `cancelled` is deliberately absent: a cancelled or superseded run decided nothing.
+FAILED_RUN_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
+FAILED_JOB_CONCLUSIONS = ("failure", "timed_out")
+RESUME_WORKFLOW = "web-deploy-resume.yml"
+#: After a dispatch, how long to wait for the new run to be listed (tries x seconds, about 45 s).
+DISPATCH_LISTED_TRIES = 9
+DISPATCH_LISTED_INTERVAL_S = 5
+_sleep = time.sleep  # the tests replace this; nothing else sleeps in this module
 
 
 # ── the readiness decision (pure) ───────────────────────────────────────────────────────────────
@@ -152,7 +181,10 @@ def evaluate() -> dict:
 
 # ── resume: which run is decisive? (pure over the run history) ──────────────────────────────────
 def classify_run(run: dict, jobs: list[dict], live_at_root: bool, target: Target = V9) -> str:
-    """'in-flight' | 'deferred' | 'deployed' | 'other' for one run of `target`'s workflow."""
+    """'in-flight' | 'deferred' | 'deployed' | 'failed' | 'other' for one run of `target`'s workflow.
+
+    `failed` (#6348): completed, not a deferral, not a deploy, and the deploy job or the run itself concluded
+    in failure. It is DECISIVE — the attempt was made and lost — so the resume loop stops at it."""
     if run.get("status") in IN_FLIGHT_STATUSES:
         return "in-flight"
     by_name = {j.get("name"): j.get("conclusion") for j in jobs}
@@ -161,31 +193,63 @@ def classify_run(run: dict, jobs: list[dict], live_at_root: bool, target: Target
     need_smoke = target.smoke_always or live_at_root
     if by_name.get(target.deploy_job) == "success" and (not need_smoke or by_name.get(target.smoke_job) not in (None, "skipped")):
         return "deployed"
-    return "other"  # refused dispatch, failed export, a superseded no-op, a preview run after the cut-over
+    if by_name.get(target.deploy_job) in FAILED_JOB_CONCLUSIONS or run.get("conclusion") in FAILED_RUN_CONCLUSIONS:
+        return "failed"
+    return "other"  # cancelled, a superseded no-op, a successful preview run after the cut-over
+
+
+def reached_deploy(jobs: list[dict], target: Target = V9) -> bool:
+    """True when the deploy job actually ran — the readiness gate had answered ready (or was skipped by hand)."""
+    return {j.get("name"): j.get("conclusion") for j in jobs}.get(target.deploy_job) in ("success", *FAILED_JOB_CONCLUSIONS)
+
+
+def failed_job_names(jobs: list[dict]) -> list[str]:
+    return [str(j.get("name")) for j in jobs if j.get("conclusion") in FAILED_JOB_CONCLUSIONS]
 
 
 classify_v9_run = classify_run  # the #5844 name
 
 
 def outstanding_deferral(runs: list[dict], jobs_for, live_at_root: bool, target: Target = V9) -> tuple[str, dict | None]:
-    """Walk newest → oldest to the first decisive run. ('deferred', run) means a resume is owed."""
+    """Walk newest → oldest to the first decisive run. ('deferred', run) means a resume is owed;
+    ('failed', run) means an attempt was made and lost — nothing is owed until a retry is asked for."""
     for run in runs[:MAX_RUNS]:
         kind = classify_run(run, jobs_for(run), live_at_root, target)
-        if kind in ("in-flight", "deferred", "deployed"):
+        if kind in ("in-flight", "deferred", "deployed", "failed"):
             return kind, run
     return "none", None
 
 
 def first_deferral_of_streak(runs: list[dict], jobs_for, live_at_root: bool, target: Target = V9) -> dict | None:
-    """The OLDEST deferral since the last real deploy — where the dead-man's clock starts."""
+    """The OLDEST deferral of the unbroken not-ready streak — where the dead-man's clock starts.
+
+    The streak ends at a real deploy, and at a failed run whose deploy job RAN: both passed the readiness
+    gate, so the API had caught up by then and an older deferral is no longer waiting on it. A failed run
+    that never reached the deploy job says nothing about the API and is walked past, as it always was."""
     first = None
     for run in runs[:MAX_RUNS]:
-        kind = classify_run(run, jobs_for(run), live_at_root, target)
-        if kind == "deployed":
+        jobs = jobs_for(run)
+        kind = classify_run(run, jobs, live_at_root, target)
+        if kind == "deployed" or (kind == "failed" and reached_deploy(jobs, target)):
             break
         if kind == "deferred":
             first = run
     return first
+
+
+def answered_deferral(runs: list[dict], jobs_for, live_at_root: bool, failed_run: dict, target: Target = V9) -> dict | None:
+    """The newest deferral OLDER than `failed_run` with no real deploy in between — the one it was answering."""
+    older = False
+    for run in runs[:MAX_RUNS]:
+        if not older:
+            older = run.get("id") == failed_run.get("id")
+            continue
+        kind = classify_run(run, jobs_for(run), live_at_root, target)
+        if kind == "deployed":
+            return None
+        if kind == "deferred":
+            return run
+    return None
 
 
 def _gh_json(path: str):
@@ -268,8 +332,79 @@ def _break_glass(target: Target) -> str:
     return f"gh workflow run {target.workflow} --ref main{extra} -f api_readiness=skip"
 
 
-def resume_target(target: Target, live_at_root: bool, verdict, dry_run: bool = False) -> int:
-    """Resume one target's deferral if one is outstanding and the API (verdict(), shared) is ready."""
+def retry_commands(target: Target) -> tuple[str, str]:
+    """(from anywhere, from a checkout of main) — the deliberate retry of a failed deploy."""
+    return (
+        f"gh workflow run {RESUME_WORKFLOW} --repo {GH_REPO} --ref main -f retry_failed=true",
+        f"python3 deploy/www_api_readiness.py resume --retry-failed --target {target.key}",
+    )
+
+
+def _run_url(run: dict) -> str:
+    return str(run.get("html_url") or f"https://github.com/{GH_REPO}/actions/runs/{run.get('id')}")
+
+
+def report_failed(target: Target, run: dict, jobs: list[dict], answered: dict | None) -> None:
+    """Say which deploy failed and how to retry it. Never dispatches, never reds (the failed run is the red)."""
+    names = failed_job_names(jobs) or [f"(no job reported a failure; run conclusion: {run.get('conclusion')})"]
+    by_dispatch, by_laptop = retry_commands(target)
+    where = f"{target.label} run {run.get('id')} FAILED in {', '.join(names)} — {_run_url(run)}"
+    if answered is None:  # a push, scheduled or manual run that failed with no deferral behind it: nothing was owed
+        print(f"www_api_readiness resume [{target.key}]: nothing to resume — {where}. To retry it: {by_dispatch}")
+        return
+    line = (
+        f"{where}. It answered the deferral in run {answered.get('id')} ({_run_url(answered)}). NOT re-dispatched: "
+        f"a failed deploy is terminal for the resume loop (issue 6348). Fix the cause, then retry once: {by_dispatch}"
+    )
+    print(f"::warning title={target.label} failed after its deferral — not retried::{line}")
+    _summary(
+        f"### {target.label}: the resumed deploy failed — not retried\n\n"
+        f"- **Failed run:** [{run.get('id')}]({_run_url(run)})\n"
+        f"- **Failed job(s):** {', '.join(names)}\n"
+        f"- **Deferral it answered:** [{answered.get('id')}]({_run_url(answered)})\n"
+        f"- **Retry (once, after the cause is fixed):** `{by_dispatch}`\n"
+        f"- **Or from a checkout of main:** `{by_laptop}`\n\n"
+        "Nothing is dispatched until a new deferral, a push that deploys, or that retry."
+    )
+
+
+def wait_until_listed(target: Target, newest_before: int) -> bool:
+    """After a dispatch: wait (bounded) until a run newer than `newest_before` is listed for the workflow.
+
+    The dispatch API answers before the run exists in the list. Without this wait the next resume run —
+    already queued in the same concurrency group — can read the pre-dispatch history and dispatch again.
+    Never raises and never fails the step: if the run does not appear, it warns."""
+    for _ in range(DISPATCH_LISTED_TRIES):
+        _sleep(DISPATCH_LISTED_INTERVAL_S)
+        try:
+            listed = _gh_json(f"repos/{GH_REPO}/actions/workflows/{target.workflow}/runs?branch=main&per_page=5").get("workflow_runs") or []
+        except (subprocess.SubprocessError, OSError, ValueError, AttributeError):
+            continue
+        newer = [r for r in listed if isinstance(r.get("id"), int) and r["id"] > newest_before]
+        if newer:
+            print(f"www_api_readiness resume [{target.key}]: the dispatched run is listed ({_run_url(newer[0])})")
+            return True
+    waited = DISPATCH_LISTED_TRIES * DISPATCH_LISTED_INTERVAL_S
+    print(
+        f"::warning title={target.label} dispatched, not yet listed::no run newer than {newest_before} appeared in {target.workflow}'s "
+        f"history within {waited} s of the dispatch. A resume run starting now could dispatch a duplicate; check the workflow's runs."
+    )
+    return False
+
+
+def _dispatch(target: Target, live_at_root: bool, runs: list[dict], why: str, dry_run: bool) -> None:
+    cmd = dispatch_command(target, live_at_root)
+    print(f"www_api_readiness resume [{target.key}]: {why} → {' '.join(cmd)}")
+    if dry_run:
+        return
+    subprocess.run(cmd, check=True, timeout=60)
+    wait_until_listed(target, max((r["id"] for r in runs if isinstance(r.get("id"), int)), default=0))
+
+
+def resume_target(target: Target, live_at_root: bool, verdict, dry_run: bool = False, retry_failed: bool = False) -> int:
+    """Resume one target's deferral if one is outstanding and the API (verdict(), shared) is ready.
+
+    A `failed` newest decisive run is reported and left alone unless `retry_failed` asks for the one retry."""
     runs = _gh_json(f"repos/{GH_REPO}/actions/workflows/{target.workflow}/runs?branch=main&per_page={MAX_RUNS}").get("workflow_runs") or []
     cache: dict = {}
 
@@ -279,36 +414,53 @@ def resume_target(target: Target, live_at_root: bool, verdict, dry_run: bool = F
         return cache[run["id"]]
 
     kind, run = outstanding_deferral(runs, jobs_for, live_at_root, target)
-    if kind != "deferred":
+    if kind not in ("deferred", "failed"):
         print(
             f"www_api_readiness resume [{target.key}]: nothing to resume (newest decisive run: {kind}{'' if not run else ' ' + str(run.get('id'))})"
         )
         return 0
-    first = first_deferral_of_streak(runs, jobs_for, live_at_root, target) or run
-    age = _run_age_hours(first, datetime.now(timezone.utc))
+    failed = run if kind == "failed" else None
+    answered = answered_deferral(runs, jobs_for, live_at_root, failed, target) if failed else None
+    # The deferral still waiting on the API: the newest decisive run itself, or — behind a failed run that
+    # never reached the deploy job — the streak that run says nothing about. None behind a failed run
+    # that DID reach it: the API was ready then, so no clock is running.
+    first = first_deferral_of_streak(runs, jobs_for, live_at_root, target) or (None if failed else run)
+    waiting = answered if failed else run
+    if failed and first is None and not retry_failed:
+        report_failed(target, failed, jobs_for(failed), answered)
+        return 0
     r = verdict()
     if r is None:
         return 1
     if r["state"] == NOT_READY:
+        if first is None or waiting is None:  # an explicit retry of a failed run, and the API has since fallen behind
+            print(
+                f"::error title={target.label} retry not dispatched::run {failed['id']} failed, but the Site API is not ready — "
+                f"{r['reason']}. A dispatch now would only defer. Ship the API first, or break glass: {_break_glass(target)}"
+            )
+            return 1
+        age = _run_age_hours(first, datetime.now(timezone.utc))
         if age > STALE_DEFERRAL_HOURS:
             print(
-                f"::error title={target.label} deferred {age:.1f} h::run {run['id']} (streak since run {first['id']}) is still waiting on "
+                f"::error title={target.label} deferred {age:.1f} h::run {waiting['id']} (streak since run {first['id']}) is still waiting on "
                 f"the Site API — {r['reason']}. Ship the API (gh workflow run ci-cd.yml --ref main -f deploy_all=true, or bash "
                 f"deploy/deploy_site_api.sh), or break glass: {_break_glass(target)}"
             )
             return 1
-        print(f"www_api_readiness resume [{target.key}]: run {run['id']} deferred {age:.1f} h ago; still waiting — {r['reason']}")
+        print(f"www_api_readiness resume [{target.key}]: run {waiting['id']} deferred {age:.1f} h ago; still waiting — {r['reason']}")
         return 0
-    cmd = dispatch_command(target, live_at_root)
-    print(
-        f"www_api_readiness resume [{target.key}]: run {run['id']} was deferred; the Site API is {r['state']} ({r['reason']}) → {' '.join(cmd)}"
-    )
-    if not dry_run:
-        subprocess.run(cmd, check=True, timeout=60)
+    if failed and not retry_failed:
+        report_failed(target, failed, jobs_for(failed), answered)
+        return 0
+    if failed:
+        why = f"run {failed['id']} FAILED ({_run_url(failed)}); --retry-failed asked for one retry and the Site API is {r['state']} ({r['reason']})"
+    else:
+        why = f"run {run['id']} was deferred; the Site API is {r['state']} ({r['reason']})"
+    _dispatch(target, live_at_root, runs, why, dry_run)
     return 0
 
 
-def cmd_resume(dry_run: bool = False, targets: tuple[Target, ...] = (V9, SITE)) -> int:
+def cmd_resume(dry_run: bool = False, targets: tuple[Target, ...] = (V9, SITE), retry_failed: bool = False) -> int:
     live_at_root = www_owned_paths.live_at_root()
     memo: dict = {}
 
@@ -324,7 +476,7 @@ def cmd_resume(dry_run: bool = False, targets: tuple[Target, ...] = (V9, SITE)) 
     rc = 0
     for target in targets:  # one target's error or stale deferral never blocks the other's resume
         try:
-            rc |= resume_target(target, live_at_root, verdict, dry_run)
+            rc |= resume_target(target, live_at_root, verdict, dry_run, retry_failed)
         except (subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
             print(f"::error title=resume {target.key} failed::{type(e).__name__}: {e}")
             rc = 1
@@ -335,6 +487,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("command", choices=("check", "notify-deferred", "resume"))
     ap.add_argument("--dry-run", action="store_true", help="resume: decide and print, never dispatch")
+    ap.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="resume: also dispatch ONE retry for a target whose newest decisive run FAILED (never automatic, #6348)",
+    )
     ap.add_argument("--target", choices=sorted(TARGETS), help="notify-deferred: which deploy deferred (default v9); resume: only this one")
     args = ap.parse_args(argv)
     os.chdir(REPO)  # the owed derivation reads repo-relative paths and runs git here
@@ -342,7 +499,9 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check()
     if args.command == "notify-deferred":
         return cmd_notify_deferred(TARGETS[args.target or "v9"])
-    return cmd_resume(dry_run=args.dry_run, targets=(TARGETS[args.target],) if args.target else (V9, SITE))
+    # web-deploy-resume.yml passes its `retry_failed` dispatch input as this variable ("true" only then).
+    retry = args.retry_failed or (os.environ.get("WWW_RESUME_RETRY_FAILED") or "").strip() == "true"
+    return cmd_resume(dry_run=args.dry_run, targets=(TARGETS[args.target],) if args.target else (V9, SITE), retry_failed=retry)
 
 
 if __name__ == "__main__":

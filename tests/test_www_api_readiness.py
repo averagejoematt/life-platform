@@ -211,13 +211,29 @@ def test_resume_is_wired_to_every_api_deploy_path():
 
 
 # ── resume: which run is decisive ───────────────────────────────────────────────────────────────
-def _run(i, status="completed", created="2026-11-12T00:07:23Z"):
-    return {"id": i, "status": status, "created_at": created}
+def _run(i, status="completed", created="2026-11-12T00:07:23Z", conclusion=None):
+    """One run as `gh api …/actions/workflows/<wf>/runs` lists it: `conclusion` is null while in flight, then
+    success | failure | cancelled | timed_out | startup_failure | skipped | … once completed."""
+    run = {"id": i, "status": status, "created_at": created, "html_url": f"https://github.example/runs/{i}"}
+    if conclusion is not None:
+        run["conclusion"] = conclusion
+    return run
+
+
+@pytest.fixture(autouse=True)
+def _no_sleep(monkeypatch):
+    """The post-dispatch listing wait never sleeps in a test; `slept` records what it would have waited."""
+    slept = []
+    monkeypatch.setattr(war, "_sleep", slept.append)
+    return slept
 
 
 DEFERRED = [{"name": war.DEFERRED_JOB, "conclusion": "success"}, {"name": war.DEPLOY_JOB, "conclusion": "skipped"}]
 DEPLOYED_ROOT = [{"name": war.DEPLOY_JOB, "conclusion": "success"}, {"name": war.ROOT_SMOKE_JOB, "conclusion": "failure"}]
 DEPLOYED_PREVIEW = [{"name": war.DEPLOY_JOB, "conclusion": "success"}, {"name": war.ROOT_SMOKE_JOB, "conclusion": "skipped"}]
+DEPLOY_FAILED = [{"name": war.DEFERRED_JOB, "conclusion": "skipped"}, {"name": war.DEPLOY_JOB, "conclusion": "failure"}]
+DEPLOY_TIMED_OUT = [{"name": war.DEPLOY_JOB, "conclusion": "timed_out"}]
+DEPLOY_CANCELLED = [{"name": war.DEPLOY_JOB, "conclusion": "cancelled"}]
 
 
 @pytest.mark.parametrize(
@@ -228,13 +244,26 @@ DEPLOYED_PREVIEW = [{"name": war.DEPLOY_JOB, "conclusion": "success"}, {"name": 
         ([(2, DEPLOYED_PREVIEW), (1, DEFERRED)], True, ("deferred", 1)),  # a preview dispatch after the cut-over does not
         ([(2, DEPLOYED_PREVIEW), (1, DEFERRED)], False, ("deployed", 2)),
         ([(2, [{"name": war.DEFERRED_JOB, "conclusion": "failure"}])], True, ("deferred", 2)),  # SNS failed: still deferred
-        ([(3, []), (1, DEFERRED)], True, ("deferred", 1)),  # a run that failed before deploying is not decisive
+        ([(3, []), (1, DEFERRED)], True, ("deferred", 1)),  # a run with no conclusion and no jobs decides nothing
         ([], True, ("none", None)),
+        # #6348: a run that got past the gate and FAILED in its deploy job is decisive — the resume loop stops at it.
+        ([(2, DEPLOY_FAILED), (1, DEFERRED)], True, ("failed", 2)),
+        ([(2, DEPLOY_TIMED_OUT), (1, DEFERRED)], True, ("failed", 2)),
+        ([((2, "failure"), []), (1, DEFERRED)], True, ("failed", 2)),  # the run itself failed; no job list to read
+        ([((2, "timed_out"), []), (1, DEFERRED)], True, ("failed", 2)),
+        ([((2, "startup_failure"), []), (1, DEFERRED)], True, ("failed", 2)),
+        ([((2, "cancelled"), []), (1, DEFERRED)], True, ("deferred", 1)),  # a cancelled run decided nothing
+        ([((2, "cancelled"), DEPLOY_CANCELLED), (1, DEFERRED)], True, ("deferred", 1)),
+        ([((2, "success"), DEPLOYED_PREVIEW), (1, DEFERRED)], True, ("deferred", 1)),  # a green preview run is still not a root deploy
+        ([((3, "failure"), DEPLOYED_ROOT), (1, DEFERRED)], True, ("deployed", 3)),  # synced, then a red gate: a deploy, as before
+        ([((2, "failure"), DEFERRED)], True, ("deferred", 2)),  # a deferral whose notify failed is still a deferral
+        ([(3, DEFERRED), (2, DEPLOY_FAILED), (1, DEFERRED)], True, ("deferred", 3)),  # a NEW deferral after a failure is owed
     ],
 )
 def test_outstanding_deferral(history, live_at_root, expect):
-    runs = [_run(i) for i, _ in history]
-    jobs = dict(history)
+    history = [(*(key if isinstance(key, tuple) else (key, None)), jobs) for key, jobs in history]
+    runs = [_run(i, conclusion=conclusion) for i, conclusion, _ in history]
+    jobs = {i: j for i, _, j in history}
     kind, run = war.outstanding_deferral(runs, lambda r: jobs[r["id"]], live_at_root)
     assert (kind, run and run["id"]) == expect
 
@@ -538,3 +567,188 @@ def test_notify_deferred_names_the_target(monkeypatch, capsys):
     monkeypatch.setenv("READINESS_REASON", "behind")
     assert war.main(["notify-deferred", "--target", "site"]) == 0
     assert "site/** deploy DEFERRED, not failed: behind" in capsys.readouterr().out
+
+
+# ── #6348: a failed deploy is terminal for the resume loop ──────────────────────────────────────────
+SITE_DEPLOY_FAILED = [{"name": war.SITE_DEFERRED_JOB, "conclusion": "skipped"}, {"name": war.SITE_DEPLOY_JOB, "conclusion": "failure"}]
+#: Failed BEFORE the deploy job ran (the readiness check itself errored): it says nothing about the API.
+SITE_FAILED_PRE_GATE = [{"name": "Site API readiness", "conclusion": "failure"}, {"name": war.SITE_DEPLOY_JOB, "conclusion": "skipped"}]
+
+
+class _Hub:
+    """An offline GitHub for one target: a run history `resume` reads and a dispatch that appends to it.
+
+    `outcome` is what each dispatched run becomes: a job list (completed, run conclusion `failure` unless
+    the jobs are a deploy) or None (still in flight). `listed=False` models the listing lag — the dispatch
+    is accepted but the run never shows up."""
+
+    def __init__(self, monkeypatch, target, history, state=war.READY, outcome=None, listed=True):
+        self.target, self.outcome, self.listed, self.dispatched, self.evaluations = target, outcome, listed, [], []
+        self.runs, self.jobs = [], {}
+        for rid, created, jobs, conclusion in history:  # oldest first
+            self._add(rid, jobs, conclusion, created)
+        monkeypatch.setattr(war.www_owned_paths, "live_at_root", lambda: True)
+        monkeypatch.setattr(war, "is_shallow", lambda: False)
+        monkeypatch.setattr(war, "evaluate", lambda: self.evaluations.append(1) or {"function": "f", "state": state, "reason": "r"})
+        monkeypatch.setattr(war, "_gh_json", self._gh)
+        monkeypatch.setattr(war.subprocess, "run", self._dispatch)
+
+    def _add(self, rid, jobs, conclusion, created="2026-11-26T08:43:00Z"):
+        status = "in_progress" if jobs is None else "completed"
+        self.runs.insert(0, _run(rid, status=status, created=created, conclusion=conclusion))
+        self.jobs[rid] = jobs or []
+
+    def _gh(self, path):
+        if "/workflows/" in path:
+            assert f"workflows/{self.target.workflow}/runs" in path, path
+            return {"workflow_runs": list(self.runs)}
+        return {"jobs": self.jobs[int(path.split("/runs/")[1].split("/")[0])]}
+
+    def _dispatch(self, cmd, **_kw):
+        self.dispatched.append(cmd)
+        if self.listed:
+            rid = max(r["id"] for r in self.runs) + 1
+            failed = any(j.get("conclusion") == "failure" for j in self.outcome or [])
+            self._add(rid, self.outcome, None if self.outcome is None else "failure" if failed else "success")
+
+    def resume(self, **kw):
+        return war.cmd_resume(targets=(self.target,), **kw)
+
+
+def test_incident_replay_2026_11_26_is_one_dispatch(monkeypatch, capsys, tmp_path):
+    """The 2026-11-26 history: site-deploy.yml deferred once; the resumed deploy failed in "Deploy public site"
+    on a deterministic guard; web-deploy-resume.yml then ran again and again (hourly + every CI/CD
+    completion) and re-dispatched the same failure 22 times. Replayed here over 23 resume invocations:
+    exactly ONE dispatch, and every later invocation names the failed run and the retry instead."""
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    hub = _Hub(monkeypatch, war.SITE, [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success")], outcome=SITE_DEPLOY_FAILED)
+    assert [hub.resume() for _ in range(23)] == [0] * 23  # never red: the failed deploy run is the red
+    assert hub.dispatched == [["gh", "workflow", "run", war.SITE_WORKFLOW, "--repo", war.GH_REPO, "--ref", "main"]]
+    assert len(hub.evaluations) == 1, "a failed attempt that reached the deploy job needs no further API read"
+    out = capsys.readouterr().out
+    warnings = [ln for ln in out.splitlines() if ln.startswith("::warning title=site/** deploy failed after its deferral")]
+    assert len(warnings) == 22
+    retry = f"gh workflow run web-deploy-resume.yml --repo {war.GH_REPO} --ref main -f retry_failed=true"
+    for needle in ("run 101 FAILED", war.SITE_DEPLOY_JOB, "https://github.example/runs/101", "deferral in run 100", retry):
+        assert needle in warnings[0], needle
+    text = summary.read_text()
+    for needle in ("[101](https://github.example/runs/101)", war.SITE_DEPLOY_JOB, "[100](https://github.example/runs/100)", retry):
+        assert needle in text, needle
+    assert "python3 deploy/www_api_readiness.py resume --retry-failed --target site" in text
+
+
+def test_a_dispatch_still_in_flight_is_not_dispatched_again(monkeypatch):
+    hub = _Hub(monkeypatch, war.SITE, [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success")], outcome=None)
+    assert [hub.resume() for _ in range(3)] == [0, 0, 0] and len(hub.dispatched) == 1
+
+
+def test_retry_failed_dispatches_exactly_once(monkeypatch):
+    """The controlled retry: nothing without the flag, one dispatch with it, and it is not sticky."""
+    history = [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success"), (101, "2026-11-26T08:43:00Z", SITE_DEPLOY_FAILED, "failure")]
+    hub = _Hub(monkeypatch, war.SITE, history, outcome=SITE_DEPLOY_FAILED)
+    assert hub.resume() == 0 and hub.dispatched == []
+    assert hub.resume(dry_run=True, retry_failed=True) == 0 and hub.dispatched == []
+    assert hub.resume(retry_failed=True) == 0 and len(hub.dispatched) == 1
+    assert hub.resume() == 0 and len(hub.dispatched) == 1  # the retry failed too: terminal again
+    assert hub.resume(retry_failed=True) == 0 and len(hub.dispatched) == 2  # one more only when asked once more
+
+
+def test_retry_failed_is_reachable_from_the_cli_and_the_workflow_input(monkeypatch):
+    seen = []
+    monkeypatch.setattr(war, "cmd_resume", lambda **kw: seen.append(kw["retry_failed"]) or 0)
+    monkeypatch.delenv("WWW_RESUME_RETRY_FAILED", raising=False)
+    war.main(["resume"])
+    war.main(["resume", "--retry-failed"])
+    for value in ("true", "false", ""):  # what `github.event_name == 'workflow_dispatch' && inputs.retry_failed` renders
+        monkeypatch.setenv("WWW_RESUME_RETRY_FAILED", value)
+        war.main(["resume"])
+    assert seen == [False, True, True, False, False]
+    doc = _load(_RESUME)
+    on = doc.get(True) or doc.get("on")
+    assert on["workflow_dispatch"]["inputs"]["retry_failed"]["default"] is False
+    assert on["workflow_dispatch"]["inputs"]["retry_failed"]["type"] == "boolean"
+    step = [s for s in doc["jobs"]["resume"]["steps"] if "www_api_readiness.py resume" in str(s.get("run", ""))]
+    assert len(step) == 1 and step[0]["run"].strip() == "python3 deploy/www_api_readiness.py resume"  # parsed: no truncated script
+    # Only a dispatch can carry the input: on a schedule or workflow_run fire the expression renders "false".
+    assert step[0]["env"]["WWW_RESUME_RETRY_FAILED"] == "${{ github.event_name == 'workflow_dispatch' && inputs.retry_failed }}"
+
+
+def test_retry_failed_refuses_while_the_api_is_not_ready(monkeypatch, capsys):
+    history = [(101, "2026-11-26T08:43:00Z", SITE_DEPLOY_FAILED, "failure")]
+    hub = _Hub(monkeypatch, war.SITE, history, state=war.NOT_READY)
+    assert hub.resume(retry_failed=True) == 1 and hub.dispatched == []
+    assert "retry not dispatched" in capsys.readouterr().out
+
+
+def test_a_new_deferral_after_a_failed_attempt_is_resumed_once(monkeypatch):
+    history = [
+        (100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success"),
+        (101, "2026-11-26T08:43:00Z", SITE_DEPLOY_FAILED, "failure"),
+        (102, "2026-11-26T12:00:00Z", SITE_DEFERRED, "success"),
+    ]
+    hub = _Hub(monkeypatch, war.SITE, history, outcome=SITE_DEPLOYED)
+    assert [hub.resume() for _ in range(3)] == [0, 0, 0] and len(hub.dispatched) == 1
+
+
+def test_a_failed_run_with_no_deferral_behind_it_is_none_of_the_loops_business(monkeypatch, capsys, tmp_path):
+    """A push, scheduled or manual run that failed on its own: no dispatch, no annotation, no summary, no API read."""
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    history = [(90, "2026-11-26T07:00:00Z", SITE_DEPLOYED, "success"), (101, "2026-11-26T08:43:00Z", SITE_DEPLOY_FAILED, "failure")]
+    hub = _Hub(monkeypatch, war.SITE, history)
+    assert hub.resume() == 0 and hub.dispatched == [] and hub.evaluations == []
+    out = capsys.readouterr().out
+    assert "::warning" not in out and not summary.exists()
+    assert "run 101 FAILED" in out and "retry_failed=true" in out
+
+
+def test_the_dead_man_is_unchanged_behind_a_run_that_failed_before_the_gate(monkeypatch, capsys):
+    """A deferral waiting on a NOT-ready API still reds when stale, and still only waits when fresh, with a
+    failed run on top that never reached the deploy job — that run says nothing about the API."""
+    from datetime import datetime, timezone
+
+    for created, rc in (("2026-01-01T00:00:00Z", 1), (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), 0)):
+        history = [(100, created, SITE_DEFERRED, "success"), (101, created, SITE_FAILED_PRE_GATE, "failure")]
+        hub = _Hub(monkeypatch, war.SITE, history, state=war.NOT_READY)
+        assert hub.resume() == rc and hub.dispatched == []
+        assert ("still waiting on the Site API" in capsys.readouterr().out) is (rc == 1)
+    # …and once the API is ready that failed attempt is terminal like any other: reported, not re-dispatched.
+    hub = _Hub(monkeypatch, war.SITE, history, state=war.READY)
+    assert hub.resume() == 0 and hub.dispatched == []
+    assert "::warning title=site/** deploy failed after its deferral" in capsys.readouterr().out
+
+
+def test_the_dead_mans_clock_restarts_after_a_failed_deploy_that_passed_the_gate():
+    """The deploy job RAN in run 2, so the API had caught up by then: a deferral months later starts a new
+    streak. A failed run that never reached the deploy job (run 4) does not break one."""
+    runs = [_run(5), _run(4, conclusion="failure"), _run(3), _run(2, conclusion="failure"), _run(1)]
+    jobs = {5: SITE_DEFERRED, 4: SITE_FAILED_PRE_GATE, 3: SITE_DEFERRED, 2: SITE_DEPLOY_FAILED, 1: SITE_DEFERRED}
+    assert war.first_deferral_of_streak(runs, lambda r: jobs[r["id"]], True, war.SITE)["id"] == 3
+    assert war.answered_deferral(runs, lambda r: jobs[r["id"]], True, runs[1], war.SITE)["id"] == 3
+    assert war.answered_deferral(runs, lambda r: jobs[r["id"]], True, runs[3], war.SITE)["id"] == 1
+    jobs[1] = SITE_DEPLOYED
+    assert war.answered_deferral(runs, lambda r: jobs[r["id"]], True, runs[3], war.SITE) is None
+
+
+def test_the_step_waits_until_the_dispatched_run_is_listed(monkeypatch, capsys, _no_sleep):
+    """The duplicate guard: the wait ends as soon as a run newer than the pre-dispatch newest is listed…"""
+    hub = _Hub(monkeypatch, war.SITE, [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success")], outcome=None)
+    assert hub.resume() == 0 and len(hub.dispatched) == 1
+    assert _no_sleep == [war.DISPATCH_LISTED_INTERVAL_S]
+    assert "the dispatched run is listed (https://github.example/runs/101)" in capsys.readouterr().out
+
+
+def test_a_dispatch_that_is_never_listed_warns_and_does_not_fail_the_step(monkeypatch, capsys, _no_sleep):
+    """…and is bounded: never listed (or the list read erroring) is a warning, not a red and not a hang."""
+    hub = _Hub(monkeypatch, war.SITE, [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success")], listed=False)
+    assert hub.resume() == 0 and len(hub.dispatched) == 1
+    assert _no_sleep == [war.DISPATCH_LISTED_INTERVAL_S] * war.DISPATCH_LISTED_TRIES
+    assert sum(_no_sleep) <= 60
+    assert "::warning title=site/** deploy dispatched, not yet listed" in capsys.readouterr().out
+    monkeypatch.setattr(war, "_gh_json", lambda path: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "gh")))
+    assert war.wait_until_listed(war.SITE, 100) is False
+    # A dry run dispatches nothing, so it waits for nothing.
+    _no_sleep.clear()
+    hub = _Hub(monkeypatch, war.SITE, [(100, "2026-11-26T08:30:00Z", SITE_DEFERRED, "success")])
+    assert hub.resume(dry_run=True) == 0 and hub.dispatched == [] and _no_sleep == []

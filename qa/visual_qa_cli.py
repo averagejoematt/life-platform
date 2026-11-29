@@ -112,9 +112,10 @@ def main(vqa=None, argv=None):
         metavar="REASON",
         default=None,
         help=(
-            "Record that the AI-vision judge was deliberately NOT run by the reader-surface gate (#4589/#4652), with "
-            "the gate's verdict line as REASON. The sweep then reports SKIPPED-BY-READER-SURFACE — not run, not a pass "
-            "— on stdout, in the job summary, as a ::warning annotation and in report.json. Refused with --ai-qa."
+            "Record that the AI-vision judge was deliberately NOT run, with REASON: the reader-surface gate's verdict "
+            "line (#4589/#4652, reported as SKIPPED-BY-READER-SURFACE) or any other reason, such as the #6340 cadence "
+            "(reported as SKIPPED). Either way the sweep says 'not run, not a pass' on stdout, in the job summary, as a "
+            "::warning annotation and in report.json. Refused with --ai-qa."
         ),
     )
     ap.add_argument(
