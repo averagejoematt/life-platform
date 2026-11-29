@@ -55,6 +55,11 @@ _ALLOWED_FILES = {
     os.path.join(ROOT, "tests", "test_volume_response_5801.py"),
     # #5861 FIX4: asserts the sample wire carries real template ids (the nightly job's lookup), read-only
     os.path.join(ROOT, "tests", "test_programming_fix4_5861.py"),
+    # #6382/#6379/#6383/#6384 — inbound Hevy workouts as wire-shaped fixtures for the read side (adherence, the stored
+    # volume, the catalog's per-muscle credit), as test_adherence_calc does; none constructs a write body.
+    os.path.join(ROOT, "tests", "test_adherence_pushed_and_lift_swap_6382_6379.py"),
+    os.path.join(ROOT, "tests", "test_stored_total_volume_per_hand_6383.py"),
+    os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
 }
 
 _KEY = "exercise_template_id"
