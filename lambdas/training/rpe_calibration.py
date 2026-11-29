@@ -16,7 +16,8 @@ first slow rep and logs the reps done. That is the least-friction capture: no ne
 already fills, read as a prediction on this one set. The rows are not changed and the set stays a normal set (never
 Hevy's `failure` type).
 
-THE PAIR (`pair`). predicted RIR = 10 - logged RPE; actual RIR = reps done + `rir_at_first_slow_rep` - the row's top rep
+THE PAIR (`pair`). The marked set is the mark's `set` (the Nth WORKING set, #6389) — he adds sets, so the last one is
+not it. predicted RIR = 10 - logged RPE; actual RIR = reps done + `rir_at_first_slow_rep` - the row's top rep
 (a slow rep is not failure, so the reps he had left after it are the charter's value, owner-confirmed 2026-11-11 —
 an assumption, not measured); error = actual - predicted. Positive: he had more in reserve than he predicted.
 
@@ -202,14 +203,29 @@ def mark_session(blocks: list[Any], catalog_movements: dict[str, Any], *, note_r
 # ── the pair, the history join and the report ────────────────────────────────────────────────────────────────────
 
 
+def _marked_position(mark: dict[str, Any], sets: list[dict[str, Any]]) -> int | None:
+    """#6389: the position in `sets` of the set the mark names — its `set`, the 1-based count among WORKING sets that
+    `mark_session` wrote (`len(work)` when the line was placed). Warm-ups are skipped by their logged `type` (the history
+    index keeps it, #6389), so a set he ADDS after the calibration set never moves the pair. None when the mark carries no
+    set number or he logged fewer working sets than it names."""
+    try:
+        n = int(mark.get("set") or 0)
+    except (TypeError, ValueError):
+        return None
+    working = [i for i, s in enumerate(sets or []) if str(s.get("type") or "normal").lower() not in ("warmup", "warm_up", "warm-up")]
+    return working[n - 1] if 0 < n <= len(working) else None
+
+
 def pair(mark: dict[str, Any], sets: list[dict[str, Any]], p: dict[str, Any] | None = None) -> dict[str, Any]:
-    """One exposure's predicted vs actual reps in reserve, read off its LAST performed set (the calibration set is the
-    last working set, and the index lists warm-ups first). A set with no RPE logged has no prediction: not paired."""
+    """One exposure's predicted vs actual reps in reserve, read off the MARKED performed set (#6389: `mark["set"]`, the
+    Nth working set — never simply the last set, because he adds sets). A set with no RPE logged has no prediction, and a
+    mark whose set he did not log is not paired: both are `no_prediction`."""
     p = params() if p is None else p
-    last = (sets or [])[-1] if sets else {}
-    target, reps, rpe = int(mark.get("target_reps") or 0), int(last.get("reps") or 0), last.get("rpe")
-    base = {"target_reps": target, "reps_done": reps, "set_index": len(sets or []) - 1, "exposure": mark.get("exposure")}
-    if rpe is None or not target or reps <= 0:
+    pos = _marked_position(mark, sets)
+    marked = (sets or [])[pos] if pos is not None else {}
+    target, reps, rpe = int(mark.get("target_reps") or 0), int(marked.get("reps") or 0), marked.get("rpe")
+    base = {"target_reps": target, "reps_done": reps, "set_index": pos, "exposure": mark.get("exposure")}
+    if pos is None or rpe is None or not target or reps <= 0:
         return {**base, "status": NO_PREDICTION}
     predicted = 10.0 - float(rpe)
     actual = float(reps + int(p.get("rir_at_first_slow_rep") or 0) - target)
