@@ -27,10 +27,16 @@ EVIDENCE_MODULES = frozenset(
 )
 #: Modules outside those that may import them. #6394 adds the daily exception note: the pure note and the
 #: daily-brief glue that builds a package, renders the note and stores the snapshot on the private run row.
-ALLOWED_IMPORTERS: frozenset = frozenset({"intelligence.daily_note", "emails.brief_note_trial"})
-#: Owner-private modules that read a package as a dict without importing the generator (#6394: the compact
-#: rendering). The public pipeline may not reach these either.
-PRIVATE_CONSUMERS = frozenset({"intelligence.evidence_render"})
+ALLOWED_IMPORTERS: frozenset = frozenset(
+    {
+        "intelligence.evidence_render",  # #6395: the one compact rendering of a package for a model
+        "intelligence.daily_note",  # #6394: the deterministic daily exception note (dark)
+        "emails.brief_note_trial",  # #6394: the daily-brief glue that builds, renders and stores the snapshot (dark)
+    }
+)
+#: Owner-private modules that read a package as a dict WITHOUT importing the generator; the public pipeline may
+#: not reach these either. None today: the compact rendering imports the generator, so the closure covers it.
+PRIVATE_CONSUMERS: frozenset = frozenset()
 #: #6394: the stored snapshot lives on the brief's private run row. The one public-pipeline module that touches
 #: that partition spends a TOKEN# row and stamps an answer on a SEND# row; it may never read one back.
 RUN_ROW_PARTITION = "brief_trial"
@@ -123,7 +129,7 @@ def test_the_sweep_can_fail():
     unlisted, public = _offenders(graph)
     assert unlisted == {"emails.fake_reader", "coach.fake_bridge"} and public == {"web.site_api_fake"}
     graph["content.fake_writer"] = {"intelligence.evidence_render"}
-    assert "content.fake_writer" in _offenders(graph)[1], "the compact rendering is private too"
+    assert "content.fake_writer" in _offenders(graph)[1], "the compact rendering is private too: it imports the generator"
     door = "lambdas/web/" + RUN_ROW_WEB_MODULE
     reads = 'def f(table):\n    return table.get_item(Key={"pk": "USER#matthew#SOURCE#brief_trial", "sk": "SEND#" + day})\n'
     assert _run_row_readers({door: reads}) == [door + ":2"]

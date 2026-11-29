@@ -161,18 +161,25 @@ def test_an_insufficient_day_is_suppressed_as_insufficient_evidence_not_as_no_ch
 
 
 def test_consecutive_insufficient_days_surface_once_through_the_existing_gap_item_and_no_new_nag():
-    package = _insufficient(food_gap=3)
+    assert dn.FOOD_GAP_AFFECTS_WEEK_DAYS == 4, "four days with no complete food day: the trailing week cannot hold the weekly minimum"
+    assert dn.food_item(_insufficient(food_gap=3)) is None, "a three-day lag is the source's own cadence and changes nothing yet"
+    package = _insufficient(food_gap=4)
     item = dn.food_item(package)
-    last = (DAY - dt.timedelta(days=3)).strftime("%B ") + str((DAY - dt.timedelta(days=3)).day)
-    assert item.what == f"No food day confirmed complete for 3 days (the last is {last})"
-    view, text, html = _note(package, items=[item])
+    last = (DAY - dt.timedelta(days=4)).strftime("%B ") + str((DAY - dt.timedelta(days=4)).day)
+    assert item.what == f"No food day confirmed complete for 4 days (the last is {last}), so this week's food cannot be assessed"
+    view, text, html = _note(package)
     assert view.decision.reason_class == "needs_you" and view.lead == dn.ADMIN_LEAD + " " + dn.ADMIN_INSUFFICIENT
     assert "Not assessed today: sleep, recovery, HRV and resting heart rate (not enough data to say)." in text
     assert dn.ADMIN_ASSESSED not in text and not bc.MISSED_RE.search(text) and dn.check(view, text, html, package) == []
     # no item exists for a device feed that is behind: that is the freshness alarm's and its own email's job
-    assert {i.key for i in view.needs} == {"food_export"} and set(dn.ESCALATION_AGES) == set(dn.CLASS_ORDER)
-    # the next day the gap is 4: the item was shown at 3 and is not due again before 7
-    assert not dn.is_due(dn.Item("food_export", "w", "a", 4, (item.parts[0][:1] + (4,),)), {item.parts[0][0]: 3})
+    assert {i.key for i in view.needs} == {"food_export"} and set(dn.NEEDS_POLICY) == set(dn.CLASS_ORDER)
+    # shown once: an older gap with the same consequence does not open a note again, at any age
+    shown = {item.parts[0][0]: {"stage": 0, "day": DAY.isoformat()}}
+    for gap in (5, 6, 7, 8):
+        later = copy.deepcopy(package)
+        later["streaks"]["S.food_gap"]["days"] = 4  # same last complete day, so the same item
+        aged = dn.Item("food_export", "w", "a", gap, ((item.parts[0][0], gap, 0),))
+        assert not dn.opens(aged, shown), gap
 
 
 def test_a_significant_cross_domain_day_leads_with_the_change_and_states_each_comparison():
@@ -366,7 +373,7 @@ def test_a_notes_food_statements_come_from_one_read_and_cannot_contradict():
     """The 2026-11-27 shape: 7 days complete in the last 14, none in the last 7. Two windows, one fact."""
     package = _strain(_quiet(), gap=7, complete=7)
     foreign = dn.Item(
-        "food_export", "No food day confirmed complete for 2 days (the last is January 1)", "x", 2, (("food_export:2031-01-01", 2),)
+        "food_export", "No food day confirmed complete for 2 days (the last is January 1)", "x", 2, (("food_export:2031-01-01", 2, 0),)
     )
     view, text, html = _note(package, items=[foreign, CHAPTER])
     last = (DAY - dt.timedelta(days=7)).strftime("%B ") + str((DAY - dt.timedelta(days=7)).day)
@@ -374,7 +381,10 @@ def test_a_notes_food_statements_come_from_one_read_and_cannot_contradict():
         f"This rests on the 7 food days confirmed complete in the last 14, the most recent on {last}, so under-logging cannot be ruled out."
         in text
     )
-    assert f"No food day confirmed complete for 7 days (the last is {last}). Export from MacroFactor when convenient." in text
+    assert (
+        f"No food day confirmed complete for 7 days (the last is {last}), so this week's food cannot be assessed. Export from MacroFactor"
+        in text
+    )
     assert "January 1" not in text, "a food item handed in from another read is ignored: the package is the one source"
     assert set(dn._FOOD_DAY_RE.findall(text)) == {last} and dn.check(view, text, html, package) == []
     facts = dn.food_facts(package)
@@ -418,45 +428,98 @@ def test_the_word_target_drops_whole_sentences_and_never_cuts_one():
     assert cut != text and "truncated" in dn.check(view, cut, html, package)
 
 
-def test_every_sent_note_says_what_kind_of_thing_opened_it():
+def test_every_sent_note_says_its_primary_reason_and_every_category_that_would_have_opened_it():
     quiet = _quiet()
-    single = dn.build(package=_weak(quiet), site_url=SITE)
-    assert dn.trigger_type(single, _weak(quiet)) == "single_source" and dn.single_source_apps(single) == ["WHOOP"]
-    cross = _cross_domain()
+    strong = _weak(quiet, points=2)
+    single = dn.build(package=strong, site_url=SITE)
     assert (
-        dn.trigger_type(dn.build(package=cross, site_url=SITE), cross) == "cross_domain"
-    ), "two domains moving together is not one app's news"
+        single.categories == ["single_source"] and dn.trigger_type(single) == "single_source" and dn.single_source_apps(single) == ["WHOOP"]
+    )
+    cross = _cross_domain()
+    assert dn.build(package=cross, site_url=SITE).categories == ["cross_domain"], "two domains moving together is not one app's news"
     strain = _strain(quiet, gap=0, complete=14)
-    assert dn.trigger_type(dn.build(package=strain, site_url=SITE), strain) == "cross_domain"
-    onset = _onset(sick=False)[0]
-    assert dn.trigger_type(dn.build(package=onset, site_url=SITE), onset) == "event"
-    assert dn.trigger_type(dn.build(package=quiet, site_url=SITE, items=[CHAPTER]), quiet) == "needs_you"
-    assert dn.trigger_type(dn.build(package=quiet, site_url=SITE), quiet) == ""
+    assert dn.build(package=strain, site_url=SITE, items=[CHAPTER]).categories == ["cross_domain", "needs_you"]
+    onset = copy.deepcopy(_onset(sick=False)[0])
+    onset["topics"] += [x for x in _strain(quiet, 0, 14)["topics"] if x["id"] == "trend:deficit_strain"]
+    both = dn.build(package=onset, site_url=SITE, items=[CHAPTER])
+    assert both.categories == ["event", "cross_domain", "needs_you"] and dn.trigger_type(both) == "event"
+    assert dn.build(package=quiet, site_url=SITE, items=[CHAPTER]).categories == ["needs_you"]
+    silent = dn.build(package=quiet, site_url=SITE)
+    assert silent.categories == [] and dn.trigger_type(silent) == ""
     assert set(dn.SOURCE_APP) >= {"dev:" + x for x in ("sleep_h", "rec", "hrv", "rhr", "weight_change", "steps", "kcal")}
 
 
-def test_the_stricter_option_is_one_constant_and_is_off_by_default(monkeypatch):
+def test_a_routine_single_source_deviation_does_not_open_a_note_and_the_wider_rule_is_one_constant(monkeypatch):
     quiet = _quiet()
     weak = _weak(quiet)
-    assert dn.SINGLE_SOURCE_OPENS_NOTE is True and dn.build(package=weak, site_url=SITE).decision.send, "today's behaviour is the default"
-    monkeypatch.setattr(dn, "SINGLE_SOURCE_OPENS_NOTE", False)
-    # one device's ordinary deviation alone no longer opens a note, and the silence says why
+    assert dn.SINGLE_SOURCE_OPENS_NOTE is False, "owner, 2026-11-29: the stricter rule is the default of the dark variant"
+    # one device's ordinary deviation alone does not open a note, and the silence says why
     assert dn.build(package=weak, site_url=SITE).decision == dn.Decision(False, "single_source_only")
-    # ...but it is still a supporting line when a note is open for another reason
+    # ...but it is a supporting line when a note is open for another reason, and it did not open it
     view, text, _html = _note(weak, items=[CHAPTER])
     assert view.decision.reasons == ("needs_you",) and "Recovery this morning was 41 against a median of 60" in text
-    assert dn.trigger_type(view, weak) == "needs_you", "the supporting line did not open the note"
+    assert view.categories == ["needs_you"]
     # large (the package's strong level) opens; persistent (the third day running) opens
     assert dn.SINGLE_SOURCE_LARGE_POINTS == ep.POINTS_DEVIATION_STRONG == 2 and dn.SINGLE_SOURCE_PERSIST_DAYS == 3
     assert dn.build(package=_weak(quiet, points=2), site_url=SITE).decision.send
     assert not dn.build(package=weak, site_url=SITE, prior_runs={"dev:rec": 1}).decision.send
     assert dn.build(package=weak, site_url=SITE, prior_runs={"dev:rec": 2}).decision.send
-    # cross-domain topics and recorded events open exactly as before; the onset day must still send
+    # single-source lines support a cross-domain note; cross-domain topics open exactly as before
     assert dn.build(package=_cross_domain(), site_url=SITE).decision.send
     assert dn.build(package=_strain(quiet, 0, 14), site_url=SITE).decision.send
-    assert dn.build(package=_onset(sick=False)[0], site_url=SITE).decision.reason_class == "contextual_event"
-    # the package is untouched by the option, so capture and trial eligibility do not move
+    # the package is untouched by the rule, so capture and trial eligibility do not move
     assert weak["materiality"] == _weak(quiet)["materiality"] and dn.shadow_eligible(weak) == dn.shadow_eligible(_weak(quiet))
+    monkeypatch.setattr(dn, "SINGLE_SOURCE_OPENS_NOTE", True)
+    assert dn.build(package=weak, site_url=SITE).decision.send, "the wider rule is one line away"
+
+
+def test_a_recorded_event_is_never_suppressed_because_its_measurements_come_from_one_device():
+    """Owner, 2026-11-29: "Do not suppress material contextual events merely because their associated measurements
+    come from one source." A heart-rate regime change affects WHOOP's numbers only."""
+    rows = ev.make_rows()
+    marker = ({"date": ev.ONSET.isoformat(), "kind": "hr_regime_change", "rebaseline_days": 14, "memory_ref": "MEMORY#synthetic"},)
+    package = ev.build(rows, ev.ONSET, markers=marker)
+    excluded = {d for d, item in package["domains"].items() if item.get("excluded_by")}
+    assert excluded == {"D.recovery", "D.hrv", "D.rhr"} and {package["domains"][d]["sources"][0] for d in excluded} == {"whoop"}
+    assert package["materiality"]["points"] == {"context:recorded_event": ep.CONTEXT_EVENT_POINTS}, "nothing else scored that day"
+    view, text, html = _note(package)
+    assert dn.SINGLE_SOURCE_OPENS_NOTE is False and view.decision == dn.Decision(True, "contextual_event", ("contextual_event",))
+    assert view.categories == ["event"] and "Recorded for " in text and "a heart-rate regime change" in text
+    assert dn.shadow_eligible(package) is True and dn.check(view, text, html, package) == []
+
+
+def test_a_trip_or_a_cycle_start_opens_a_note_only_when_it_changed_what_could_be_interpreted():
+    quiet = copy.deepcopy(_quiet())
+    eid = "C.event.experiment_cycle_start." + DAY.isoformat()
+    quiet["context"][eid] = {
+        "kind": "experiment_cycle_start",
+        "date": DAY.isoformat(),
+        "through": DAY.isoformat(),
+        "in_period": True,
+        "excludes": [],
+    }
+    cyc = {"id": "context:experiment_cycle_start." + DAY.isoformat(), "state": "material_contextual_event", "points": 0, "admin": False}
+    cyc.update(level="experiment_cycle_start", text="x", cites=[eid], domain=None, reason=None, new=True)
+    quiet["topics"].append(cyc)
+    assert dn.event_opens(quiet, cyc) is False and dn.shadow_eligible(quiet) is False
+    assert dn.build(package=quiet, site_url=SITE).decision.send is False, "recorded, and it changed nothing that could be read"
+    view, text, html = _note(quiet, items=[CHAPTER])
+    day_words = DAY.strftime("%A, %B ") + str(DAY.day)
+    assert view.categories == ["needs_you"] and f"Also recorded for {day_words}: the start of an experiment cycle." in text
+    assert dn.ACK_WORDS not in text and dn.check(view, text, html, quiet) == []
+    # the same kind, once a domain is excluded because of it, opens a note and is acknowledged in the lead
+    affected = copy.deepcopy(quiet)
+    affected["domains"]["D.steps"]["excluded_by"] = eid
+    affected["context"][eid]["excludes"] = ["D.steps"]
+    assert dn.event_opens(affected, cyc) is True and dn.shadow_eligible(affected) is True
+    assert dn.build(package=affected, site_url=SITE).decision.reason_class == "contextual_event"
+    # a real trip excludes every domain in the package, so it opens a note on the day it starts
+    trip = ev.make_rows()
+    trip["travel"].append(
+        {"sk": "TRIP#synthetic", "start_date": DAY.isoformat(), "end_date": DAY.isoformat(), "created_at": ev._iso(DAY, 1)}
+    )
+    assert dn.build(package=ev.build(trip, DAY), site_url=SITE).decision.reason_class == "contextual_event"
+    assert set(dn.CONDITIONAL_EVENT_KINDS) <= set(ep.EVENT_KINDS)
 
 
 def test_persistence_is_read_from_the_run_rows_sent_or_suppressed():
@@ -516,41 +579,97 @@ def test_the_ranking_is_the_fixed_class_order_whatever_order_the_queues_are_read
         dn.chapter_item([{"week": 9, "day": "2031-05-09"}], saturday),
     ]
     assert [i.key for i in dn.rank(items)] == list(dn.CLASS_ORDER) == [i.key for i in dn.rank(reversed(items))]
-    assert [i.key for i in dn.due_items(items, {})] == list(dn.CLASS_ORDER[: dn.NEEDS_CEILING]), "at most three; the fourth stays due"
-    assert dn.habits_item([("2031-05-08", 2)], "2031-05-11") is None, "the habits queue keeps its weekly day"
-    assert (
-        items[1].what == "3 habit entries to settle from 2 days"
-        and items[2].what == "2 queued writes awaiting your yes or no, the oldest waiting 9 days"
-    )
+    assert [i.key for i in dn.opening_items(items, {})] == list(
+        dn.CLASS_ORDER[: dn.NEEDS_CEILING]
+    ), "at most three; the fourth opens tomorrow"
+    assert dn.habits_item([("2031-05-08", 2)], "2031-05-11") is None, "the habits review keeps its Saturday and exists on no other day"
+    assert items[1].what == "3 habit entries to settle from 2 days"
+    assert items[2].what == "2 queued writes awaiting your yes or no, the oldest waiting 9 days"
 
 
-def test_an_item_appears_when_first_seen_and_again_only_at_its_fixed_ages_never_daily():
-    drafted = dt.date(2031, 5, 5)
+def _days_opened(make, days, key_day=dt.date(2031, 5, 5)):
+    """Replay one open item over `days` ages; the ages on which it opens a note, and those it rides along on (as if a
+    note were open for another reason every day)."""
     shown: dict = {}
-    days_shown = []
-    for age in range(0, 22):
-        today = (drafted + dt.timedelta(days=age)).isoformat()
-        item = dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], today)
-        if dn.is_due(item, shown):
-            days_shown.append(age)
-            shown.update({pid: a for pid, a in item.parts})
-    assert days_shown == [0, 3, 7, 14] == list(dn.ESCALATION_AGES["chapter_draft"])
-    # a missed run surfaces the item the next day, and the following age still applies
-    late: dict = {}
-    seen = []
-    for age in (1, 2, 4, 5, 6, 8, 9):
-        item = dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], (drafted + dt.timedelta(days=age)).isoformat())
-        if dn.is_due(item, late):
-            seen.append(age)
-            late.update({pid: a for pid, a in item.parts})
-    assert seen == [1, 4, 8]
-    # the food gap is not an item before three days, and a new gap after an export is a new item
-    assert dn.food_item(_insufficient(food_gap=2)) is None
-    gap3 = dn.food_item(_insufficient(food_gap=3))
-    assert dn.is_due(gap3, {}) and not dn.is_due(gap3, {gap3.parts[0][0]: 3}) and dn.is_due(gap3, {"food_export:2031-01-01": 14})
+    opened, rode = [], []
+    for age in days:
+        day = (key_day + dt.timedelta(days=age)).isoformat()
+        item = make(day)
+        if item is None:
+            continue
+        if dn.opens(item, shown):
+            opened.append(age)
+        elif dn.rides_along(item, shown, day):
+            rode.append(age)
+        else:
+            continue
+        shown.update({pid: {"stage": stage, "day": day} for pid, _a, stage in item.parts})
+    return opened, rode
+
+
+def test_each_class_has_its_own_policy_and_nothing_reopens_a_note_by_age_alone():
+    from coach import pending_writes as pw
+
+    assert {k: v["kind"] for k, v in dn.NEEDS_POLICY.items()} == {
+        "pending_writes": "time_sensitive",
+        "food_export": "data_quality",
+        "habits_to_settle": "weekly_review",
+        "chapter_draft": "optional",
+    }
+    drafted = dt.date(2031, 5, 5)
+    # OPTIONAL: a chapter draft opens a note once. After that it never opens one; it rides along at most weekly
+    opened, rode = _days_opened(lambda day: dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], day), range(0, 30))
+    assert opened == [0] and rode == [7, 14, 21, 28]
+    # a missed run: the draft is first seen a day late and still opens exactly one note
+    assert _days_opened(lambda day: dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], day), range(1, 12))[0] == [1]
+    # TIME-SENSITIVE: a queued write opens when new and once more at the queue's own stale mark; never after, never riding
+    assert dn.PENDING_WRITES_STALE_DAYS == pw.DEAD_MAN_DAYS
+    opened, rode = _days_opened(lambda day: dn.pending_writes_item([drafted.isoformat()], day), range(0, 30))
+    assert opened == [0, dn.PENDING_WRITES_STALE_DAYS] and rode == []
+    # WEEKLY REVIEW: habits to settle opens on its Saturday, once, and exists on no other day
+    saturday = dt.date(2031, 5, 10)
+    opened, rode = _days_opened(lambda day: dn.habits_item([("2031-05-08", 2)], day), range(0, 15), key_day=saturday)
+    assert opened == [0, 7, 14] and rode == [], "each Saturday's review is its own, when there is something to settle"
+    assert not dn.opens(
+        dn.habits_item([("2031-05-08", 2)], saturday.isoformat()), {"habits_to_settle:2031-05-10": {"stage": 0, "day": "2031-05-09"}}
+    )
+    # DATA QUALITY: the food gap opens when the week is affected and again only when the two-week checks are
+    quiet = _quiet()
+
+    def gap_item(gap, complete):
+        p = copy.deepcopy(quiet)
+        p["streaks"]["S.food_gap"]["days"], p["streaks"]["S.intake_14d"]["n"] = gap, complete
+        p["period"]["end"] = (DAY + dt.timedelta(days=gap)).isoformat()  # the data day moves on; the last complete day does not
+        return dn.food_item(p)
+
+    shown: dict = {}
+    opened = []
+    for gap in range(0, 14):
+        item = gap_item(gap, max(0, 14 - gap))
+        if item is not None and dn.opens(item, shown):
+            opened.append(gap)
+            shown.update({pid: {"stage": stage, "day": "x"} for pid, _a, stage in item.parts})
+    assert opened == [4, 10], "day 4: the week cannot be assessed; day 10: fewer than five complete days in fourteen"
+    assert "so the two-week intake checks cannot run" in gap_item(10, 4).what
     # a second draft arriving while one waits is new, and the line counts both
     two = dn.chapter_item([{"week": 9, "day": "2031-05-05"}, {"week": 10, "day": "2031-05-10"}], "2031-05-10")
-    assert dn.is_due(two, {"chapter_draft:2031-05-05": 3}) and two.what == "2 chapter drafts (weeks 9 and 10), the oldest waiting 5 days"
+    assert dn.opens(two, {"chapter_draft:2031-05-05": {"stage": 0, "day": "2031-05-05"}})
+    assert two.what == "2 chapter drafts (weeks 9 and 10), the oldest waiting 5 days"
+
+
+def test_an_optional_item_already_told_rides_along_only_in_a_note_open_for_another_reason():
+    quiet, busy = _quiet(), _cross_domain()
+    told = {CHAPTER.parts[0][0]: {"stage": 0, "day": (DAY - dt.timedelta(days=8)).isoformat()}}
+    assert dn.build(package=quiet, items=[CHAPTER], last_shown=told, site_url=SITE).decision == dn.Decision(False, "no_meaningful_change")
+    view, text, _html = _note(busy, items=[CHAPTER], last_shown=told)
+    assert view.decision.reasons == ("significant_change",) and [i.key for i in view.needs] == ["chapter_draft"]
+    assert "needs_you" not in view.categories and "Needs you:" in text
+    recent = {CHAPTER.parts[0][0]: {"stage": 0, "day": (DAY - dt.timedelta(days=3)).isoformat()}}
+    assert not _note(busy, items=[CHAPTER], last_shown=recent)[0].needs, "at most once a week"
+    # a time-sensitive item between its two stages does not ride along
+    write = dn.pending_writes_item([(DAY - dt.timedelta(days=1)).isoformat()], TODAY)
+    seen = {write.parts[0][0]: {"stage": 0, "day": (DAY - dt.timedelta(days=9)).isoformat()}}
+    assert not _note(busy, items=[write], last_shown=seen)[0].needs
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -594,7 +713,7 @@ def test_memory_is_read_from_the_run_rows_and_the_live_note_never_reads_a_shadow
         {
             "sk": "SEND#2031-05-08",
             "note_shown": ["aa"],
-            "needs_shown": [{"id": "chapter_draft:2031-05-05", "age": 3}],
+            "needs_shown": [{"id": "pending_writes:2031-05-08", "age": 0, "stage": 0}],
             "shadow_shown": ["zz"],
         },
         {
@@ -602,10 +721,10 @@ def test_memory_is_read_from_the_run_rows_and_the_live_note_never_reads_a_shadow
             "suppressed": True,
             "shadow_said": [{"id": "trend:sleep_falling", "level": "3wk", "last_said": "2031-05-09"}],
         },
-        {"sk": "SEND#2031-05-10", "needs_shown": [{"id": "chapter_draft:2031-05-05", "age": 5}], "evidence_said": []},
+        {"sk": "SEND#2031-05-10", "needs_shown": [{"id": "pending_writes:2031-05-08", "age": 3, "stage": 1}], "evidence_said": []},
     ]
     live = nt.memory(sends, "2031-05-11")
-    assert live["shown"] == {"aa"} and live["needs"] == {"chapter_draft:2031-05-05": 5}
+    assert live["shown"] == {"aa"} and live["needs"] == {"pending_writes:2031-05-08": {"stage": 1, "day": "2031-05-10"}}
     assert [s["id"] for s in live["said"]] == ["trend:weight_rate"]
     shadow = nt.memory(sends, "2031-05-11", shadow=True)
     assert shadow["shown"] == {"aa", "zz"} and [s["id"] for s in shadow["said"]] == ["trend:sleep_falling", "trend:weight_rate"]
@@ -720,7 +839,8 @@ def test_an_item_shown_yesterday_does_not_send_a_note_today(env, monkeypatch):
     sent = t._run(env, "exception_note")["Content"]["Simple"]
     assert "1. Chapter draft for week 7, waiting 1 day." in sent["Body"]["Text"]["Data"] and "SYNTHETIC-TITLE" not in json.dumps(sent)
     row = t._sends(env)[-1]
-    assert row["needs_shown"] == [{"id": "chapter_draft:" + t._dbb.YESTERDAY, "age": 1}] and row["reason_class"] == "needs_you"
+    assert row["needs_shown"] == [{"id": "chapter_draft:" + t._dbb.YESTERDAY, "age": 1, "stage": 0}] and row["reason_class"] == "needs_you"
+    assert row["trigger_type"] == "needs_you" and row["trigger_categories"] == ["needs_you"]
     # a later run that reads that row as an earlier day's: the same draft, not at its next escalation age -> silence
     prior = {**row, "sk": "SEND#" + bt.shift_day_key(t._dbb.YESTERDAY, -1)}
     env["table"].store[(prior["pk"], prior["sk"])] = prior

@@ -1,129 +1,199 @@
-"""evidence_render.py — the ONE compact, model-facing rendering of an evidence package (#6394 / #6407).
+"""evidence_render.py — the ONE compact text rendering of an evidence package for a model (#6395). OWNER-PRIVATE.
 
-OWNER-PRIVATE, like the package it renders. Takes a package dict (day or week scope) and returns plain text for a
-model to read. It reduces tokens by dropping what never changes an interpretation (the privacy tier and source
-list of each item, the boilerplate rule strings, relationships that could not be told from zero) and by writing
-each item on one line. It must NOT remove anything that does change one. Seven categories are preserved by
-contract and held by `tests/test_evidence_render_6394.py` on a fixture that contains all of them:
+A package's canonical JSON runs to several thousand tokens, most of it bookkeeping a reader does not
+need (privacy tiers, source lists, signatures). `render(package)` writes the same evidence as plain
+lines, one citable item per line, each starting with its id exactly as `evidence_package.items_of`
+keys it, so a model's citations stay machine-checkable against the package it was rendered from.
 
-  1. material contextual events        every context event: kind, date, through, what it excludes, and its class
-                                       (interpretive, recorded) from `evidence_core.EVENT_KINDS`
-  2. relevant historical context       analogues ("what followed the last times"), the loss-episode history, stored
-                                       hypotheses and correlations, supported and weak relationships
-  3. data completeness                 food-day states, the complete-day counts, every `as_of_limitations` entry
-  4. excluded domains and the reason   each excluded or insufficient domain with its stated reason
-  5. conflicting evidence              source conflicts, and an analogue this day ran against
-  6. measurement and analytical        n, window, confidence, intervals, `as_of_uncertain`, `provisional`, minimum n
-     uncertainty
-  7. applicable goals and constraints  the goal item (target weight, calorie target, protein floor), the plan-band
-                                       STATE (the package never carries the band's figures)
+ONE renderer for both scopes: the weekly assessment reads the week rendering, the daily lane reads
+the day rendering. `render(package)` takes the scope from the package; `scope=` is a guard for a
+caller that expects one.
 
-VERSIONS. `RENDER_VERSION` names this format; the package's own `schema` names its fields. Both are printed on the
-first line of every rendering and are stored beside every persisted snapshot and every evaluation output, so an
-output written under an older format stays readable for what it was. Change the text shape -> bump `RENDER_VERSION`.
+WHAT IS NEVER DROPPED (owner condition, 2026-11-29: "token reduction must not remove information that
+materially changes interpretation"). `CATEGORIES` names the seven and
+`tests/test_evidence_render_6395.py` holds each on a fixture that contains all of them:
 
-Pure: no AWS, no clock, no import of the evidence modules (it reads the dict).
+  contextual_events   every recorded event item, its kind, dates and the domains it excludes;
+  history             the loss-episode item with its limits and its question (or one line saying it
+                      has been stated already and is not to be restated);
+  completeness        n and window on every item, the food-day counts, the as-of limitations;
+  exclusions          every domain that was not assessed, with the reason;
+  conflicts           every conflict item, in full;
+  uncertainty         confidence, intervals, relationship status and the as-of-uncertain mark;
+  goals_constraints   the objective, the charter figures in force and the plan-band state.
+
+WHAT IS DROPPED, deliberately: privacy tiers and source lists (bookkeeping), the history item's
+`signature` and its `regain_statistics` note (owner ruling 2026-11-29: no regain statistic is shown or
+discussed, so the model is not handed the word), and the plan band's figures (never in a package).
+
+VERSIONED. `RENDER_VERSION` names this format; a consumer stores it beside the package's `schema`
+with whatever it generated, so an old output can be read against the format that produced it. Any
+change to what a line says or which lines exist bumps it.
+
+Pure: no AWS, no clock, no model.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
+
+from intelligence.evidence_package import SCOPES, EvidenceState, items_of
 
 RENDER_VERSION = "evidence_render/1"
 
-#: Per-item fields that never change an interpretation: the registry tier, the source list (kept on conflicts,
-#: where WHICH sources disagree is the point) and the label printed first.
-_DROP = frozenset({"privacy", "sources", "what"})
-_SECTIONS = (
-    ("context", "CONTEXT (goals, constraints, recorded events)"),
-    ("domains", "DOMAINS"),
-    ("trends", "TRENDS"),
-    ("analogues", "WHAT FOLLOWED THE LAST TIMES (descriptive)"),
-    ("streaks", "STREAKS AND COMPLETENESS"),
-    ("conflicts", "SOURCE CONFLICTS"),
-    ("history", "HISTORY"),
-    ("stored", "STORED VERDICTS"),
-)
+#: The seven categories the rendering must preserve, each with the section headings that carry it.
+CATEGORIES: dict[str, tuple[str, ...]] = {
+    "contextual_events": ("RECORDED EVENTS",),
+    "history": ("HISTORY",),
+    "completeness": ("DATA COMPLETENESS",),
+    "exclusions": ("NOT ASSESSED",),
+    "conflicts": ("CONFLICTING SOURCES",),
+    "uncertainty": ("RELATIONSHIPS", "DATA COMPLETENESS"),
+    "goals_constraints": ("OBJECTIVE AND CONSTRAINTS",),
+}
+
+#: Keys that are bookkeeping, or that a ruling keeps from a model.
+_DROP = frozenset({"privacy", "sources", "signature", "regain_statistics", "communicate", "suppressed", "what", "kind"})
+_HEAD = ("state", "status", "confidence", "n", "window")
+HISTORY_ITEM = "H.loss_episodes"
 
 
-def _v(value: Any) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if value is None:
-        return "none"
-    if isinstance(value, float):
-        return str(int(value)) if value == int(value) else repr(value)  # 2000.0 -> 2000: the same number, fewer tokens
-    if isinstance(value, (dict, list, tuple)):
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return str(value)
+def _num(v: Any) -> str:
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, float):
+        return str(int(v)) if v == int(v) and abs(v) >= 1000 else f"{v:g}" if abs(v) < 1000 else str(round(v, 1))
+    return str(v)
 
 
-def _item_line(iid: str, item: Mapping[str, Any], keep_sources: bool = False) -> str:
-    drop = _DROP - ({"sources"} if keep_sources else set())
-    fields = "; ".join(f"{k}={_v(v)}" for k, v in sorted(item.items()) if k not in drop)
-    what = str(item.get("what") or item.get("condition") or "")
-    return f"- {iid}" + (f" [{what}]" if what else "") + (": " + fields if fields else "")
+def _val(key: str, v: Any) -> str:
+    if key == "blocks" and isinstance(v, list):  # [value, usable days, excluded days], oldest first
+        return " ".join(("none" if b[0] is None else _num(b[0])) + f"/{b[1]}d" + (f"/{b[2]}x" if b[2] else "") for b in v)
+    if key == "sessions" and isinstance(v, Mapping):
+        return "; ".join(f"{lift}: " + " ".join(f"{d}={_num(x)}" for d, x in rows) for lift, rows in v.items())
+    if isinstance(v, Mapping):
+        return "{" + ", ".join(f"{k}={_val(k, x)}" for k, x in v.items()) + "}"
+    if isinstance(v, (list, tuple)):
+        if v and all(isinstance(x, Mapping) for x in v):
+            return " | ".join(_val("", x)[1:-1] for x in v)
+        if v and all(isinstance(x, str) for x in v) and any(" " in x for x in v):
+            return " / ".join(v)
+        return "[" + ", ".join(_val("", x) for x in v) + "]"
+    return _num(v)
 
 
-def render(package: Mapping[str, Any], scope: str | None = None) -> str:
-    """The compact text of `package`. `scope` ("day" | "week"), when given, must match the package's own."""
-    own = str(package.get("scope"))
-    if scope is not None and scope != own:
-        raise ValueError(f"asked to render scope {scope!r} from a {own!r} package")
-    period, verdict, mat = package["period"], package["verdict"], package["materiality"]
+def item_line(item_id: str, item: Mapping[str, Any]) -> str:
+    """One citable item as one line: `ID [state; confidence; n; window] what — key=value; ...`."""
+    head = [f"{k}={_num(item[k])}" if k in ("n", "window") else _num(item[k]) for k in _HEAD if item.get(k) is not None]
+    if item_id.startswith("C.event."):
+        head.insert(0, f"kind={str(item.get('kind')).replace('_', ' ')}")
+    if item.get("as_of_uncertain"):
+        head.append("as-of uncertain")
+    if item.get("judged") is False:
+        head.append("value only, not judged")
+    if item.get("not_a_prediction"):
+        head.append("descriptive, not a prediction")
+    if item.get("kind") == "associative":
+        head.append("associative, not causal")
+    skip = _DROP | set(_HEAD) | {"as_of_uncertain", "judged", "not_a_prediction", "why_not_judged"}
+    body = "; ".join(f"{k}={_val(k, v)}" for k, v in item.items() if k not in skip and v is not None)
+    what = str(item.get("what") or "")
+    return f"{item_id} [{'; '.join(head)}] {what}" + (f" — {body}" if body else "")
+
+
+def _section(title: str, lines: list[str]) -> list[str]:
+    return [title] + [f"  {ln}" for ln in lines] if lines else []
+
+
+def render(package: Mapping[str, Any], scope: Optional[str] = None) -> str:
+    """The compact rendering of `package`. `scope`, when given, must be the package's own."""
+    if package.get("scope") not in SCOPES:
+        raise ValueError(f"not an evidence package: scope {package.get('scope')!r}")
+    if scope is not None and scope != package["scope"]:
+        raise ValueError(f"asked for a {scope} rendering of a {package['scope']} package")
+    period, verdict = package["period"], package["verdict"]
     out = [
-        f"EVIDENCE PACKAGE schema={package.get('schema')} render={RENDER_VERSION} scope={own}",
-        f"as_of={package.get('as_of')} period={period['start']}..{period['end']} send_day={period['send_day']} week_no={period['week_no']}",
-        "Relationships are associative, never causal. A domain that is excluded or insufficient supports no conclusion.",
-        "",
-        "VERDICT",
-        f"- state={verdict['state']}; material={_v(verdict['material'])}; reassurance={verdict['reassurance']}",
-        "- assessed: " + (", ".join(verdict["assessed"]) or "none"),
+        f"EVIDENCE schema={package['schema']} render={RENDER_VERSION} scope={package['scope']} "
+        f"period={period['start']}..{period['end']} week_no={period['week_no']} as_of={package['as_of']}",
+        "Every line that starts with an id is one citable item. Cite ids exactly as written.",
     ]
-    for na in verdict["not_assessed"]:
-        out.append(f"- NOT ASSESSED {na['domain']} ({na['state']}): {na['reason']}")
-    if verdict.get("standing_topics"):
-        out.append("- already communicated and unchanged: " + ", ".join(verdict["standing_topics"]))
-    trig = mat["trigger"]
-    out += [
-        "",
-        "MATERIALITY",
-        f"- score={mat['score']}; points={_v(mat['points'])}; thresholds={_v(mat['thresholds'])}",
-        "- " + "; ".join(f"{k}={_v(v)}" for k, v in sorted(trig.items())),
-        "",
-        "TOPICS (new unless marked)",
-    ]
-    for t in package["topics"]:
-        if t["state"] == "no_meaningful_change" and t.get("domain"):
-            continue  # an assessed domain inside its range: it is in `assessed` above and in DOMAINS below
-        mark = "" if t["new"] else " (said before)"
-        out.append(
-            f"- {t['id']} [{t['state']}{'/' + t['level'] if t['level'] else ''}]{mark}: {t['text']}; cites={','.join(t['cites']) or 'none'}"
-        )
-    for key, title in _SECTIONS:
-        items = package.get(key) or {}
-        if not items:
-            continue
-        out += ["", title]
-        out += [_item_line(iid, item, keep_sources=key == "conflicts") for iid, item in sorted(items.items())]
+    ctx = package.get("context") or {}
+    events = {k: v for k, v in ctx.items() if k.startswith("C.event.")}
+    out += _section("OBJECTIVE AND CONSTRAINTS", [item_line(k, v) for k, v in ctx.items() if k not in events])
+    out += _section(
+        "RECORDED EVENTS (the record says that each happened, never what it means)",
+        [item_line(k, v) for k, v in events.items()] or ["none recorded in or standing over this period"],
+    )
+    out += _section("DOMAINS", [item_line(k, v) for k, v in (package.get("domains") or {}).items()])
+    out += _section(
+        "TRENDS (blocks are value/usable days, oldest first; /Nx = N excluded days)",
+        [item_line(k, v) for k, v in (package.get("trends") or {}).items()],
+    )
+    out += _section("STREAKS AND WINDOWS", [item_line(k, v) for k, v in (package.get("streaks") or {}).items()])
+    out += _section("WHAT FOLLOWED THE LAST TIMES", [item_line(k, v) for k, v in (package.get("analogues") or {}).items()])
+    out += _section(
+        "CONFLICTING SOURCES", [item_line(k, v) for k, v in (package.get("conflicts") or {}).items()] or ["none found at this scope"]
+    )
     rel = package.get("relationships") or {}
     rows = rel.get("rows") or {}
-    directed = {rid: r for rid, r in rows.items() if r.get("sign")}
-    out += ["", f"RELATIONSHIPS (a pre-registered family of {rel.get('family_size')}; corrected across all of it)"]
-    out += [_item_line(rid, r) for rid, r in sorted(directed.items())] or ["- none supported or weak"]
-    out.append(
-        f"- tested and not distinguishable from zero: {len(rows) - len(directed)}; not emitted for too few pairs: {len(rel.get('not_emitted') or [])}"
+    signed = [item_line(k, v) for k, v in rows.items() if v.get("sign")]
+    unsigned = sorted(k for k, v in rows.items() if not v.get("sign"))
+    rel_lines = signed + (["no direction may be stated for (not distinguishable from none): " + ", ".join(unsigned)] if unsigned else [])
+    if rel.get("not_emitted"):
+        rel_lines.append(
+            "not tested (too few pairs): " + ", ".join(str(x.get("id")) if isinstance(x, Mapping) else str(x) for x in rel["not_emitted"])
+        )
+    out += _section(f"RELATIONSHIPS ({rel.get('rule', '')})", rel_lines)
+    out += _section(
+        "STORED COMPUTATION (written by other jobs, read as stored)", [item_line(k, v) for k, v in (package.get("stored") or {}).items()]
     )
-    mn = package.get("minimum_n") or {}
-    out += ["", "MINIMUM N: " + "; ".join(f"{k}={_v(v)}" for k, v in sorted(mn.items()))]
-    limits = package.get("as_of_limitations") or []
-    out += ["", "POINT-IN-TIME LIMITS (what could not be reconstructed as it stood at as_of)"]
-    out += [
-        f"- {lim['source']}: {lim['why']} (rows uncertain {lim['rows_uncertain']}, dropped {lim['rows_dropped']}; feeds {', '.join(lim['items']) or 'no item'})"
-        for lim in limits
-    ] or ["- none"]
-    said = package.get("said_before") or []
-    if said:
-        out += ["", "SAID BEFORE: " + "; ".join(f"{s['id']} ({s['days_since']} d ago)" for s in said)]
+    history = (package.get("history") or {}).get(HISTORY_ITEM)
+    if history is not None:
+        if history.get("communicate") is False:
+            line = f"{HISTORY_ITEM}: {history.get('suppressed', 'already stated')}. Not citable in this period: do not restate or allude to it."
+        else:
+            line = item_line(HISTORY_ITEM, history)
+        out += _section("HISTORY (descriptive only; never a prediction)", [line])
+    out += _section(
+        "NOT ASSESSED (cannot assess is not reassurance)",
+        [f"{n['domain']}: {n['state']} — {n['reason']}" for n in verdict.get("not_assessed") or ()] or ["every judged domain was assessed"],
+    )
+    limits = [
+        f"{row['source']}: {row['why']} (uncertain rows {row['rows_uncertain']}, dropped {row['rows_dropped']}; feeds {', '.join(row['items']) or 'no item'})"
+        for row in package.get("as_of_limitations") or ()
+    ]
+    mins = ", ".join(f"{k} {v}" for k, v in (package.get("minimum_n") or {}).items())
+    out += _section("DATA COMPLETENESS", [f"minimum n in force: {mins}"] + limits)
+    out += _section(
+        "RULE TOPICS (fixed rules over the items above; cite the items, not the topic)",
+        [
+            f"{t['id']} [{t['state']}; {'new' if t.get('new') else 'said before'}] {t['text']} (items: {', '.join(t.get('cites') or ())})"
+            for t in package.get("topics") or ()
+            if t["state"] != EvidenceState.NO_MEANINGFUL_CHANGE.value
+        ]
+        or ["no rule fired"],
+    )
+    out.append(
+        f"VERDICT state={verdict['state']}; reassurance={verdict['reassurance']}; assessed: {', '.join(verdict.get('assessed') or ()) or 'none'}"
+    )
     return "\n".join(out)
+
+
+def citable_ids(package: Mapping[str, Any]) -> set[str]:
+    """The ids a reader of `render(package)` may cite: every item, less a history item that is not to be restated."""
+    ids = set(items_of(package))
+    history = (package.get("history") or {}).get(HISTORY_ITEM) or {}
+    if history.get("communicate") is False:
+        ids.discard(HISTORY_ITEM)
+    return ids
+
+
+def estimated_tokens(text: str) -> int:
+    """A size estimate at four characters a token (a heuristic, not a count)."""
+    return len(text) // 4
+
+
+def as_json(package: Mapping[str, Any]) -> str:
+    """The canonical JSON, for a size comparison only."""
+    return json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

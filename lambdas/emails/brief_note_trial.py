@@ -136,7 +136,7 @@ def prune_snapshots(table, pk: str, data_day: str, logger) -> int:
 
 def memory(sends: list, data_day: str, shadow: bool = False) -> dict:
     """What earlier runs recorded: the package's said-before entries, the sentence ids sent inside the repeat window
-    and the age each needs-you part was last shown at. `shadow` also reads a capture-only run's `shadow_*` fields
+    and the stage and day each needs-you part was last shown at. `shadow` also reads a capture-only run's `shadow_*` fields
     (what the note would have said), which the live note never does."""
     said: list = []
     shown: set = set()
@@ -150,9 +150,9 @@ def memory(sends: list, data_day: str, shadow: bool = False) -> dict:
         )
         if day >= floor:
             shown |= {str(x) for x in list(row.get("note_shown") or []) + (list(row.get("shadow_shown") or []) if shadow else [])}
-        for part in row.get("needs_shown") or []:
-            pid, age = str(part.get("id")), int(part.get("age") or 0)
-            needs[pid] = max(age, needs.get(pid, -1))
+        for part in row.get("needs_shown") or []:  # rows are read oldest first: the last write is the newest showing
+            pid, stage = str(part.get("id")), int(part.get("stage") or 0)
+            needs[pid] = {"stage": max(stage, (needs.get(pid) or {}).get("stage", -1)), "day": day}
     # consecutive earlier data days, ending yesterday, on which each topic scored (the persistence rule's read)
     by_day = {
         str(r.get("sk", ""))[5:15]: set(r.get("score_topics") or ()) | (set(r.get("shadow_score_topics") or ()) if shadow else set())
@@ -246,6 +246,7 @@ def _decision_fields(view: dn.View, package: Mapping[str, Any]) -> dict:
         "shadow_eligible": dn.shadow_eligible(package),
         "repeats_suppressed": int(view.repeats_suppressed),
         "trigger_type": dn.trigger_type(view, package),
+        "trigger_categories": list(view.categories),
         "single_source_apps": dn.single_source_apps(view),
     }
 
@@ -307,7 +308,7 @@ def prepare(trial, g: dict, v: dict, data: dict, alerts: list, site_url: str) ->
             "topics_not_listed": int(view.more),
             "n_critical_alerts": len(view.alerts),
             "needs_keys": [i.key for i in view.needs],
-            "needs_shown": [{"id": pid, "age": int(age)} for i in view.needs for pid, age in i.parts],
+            "needs_shown": [{"id": pid, "age": int(age), "stage": int(stage)} for i in view.needs for pid, age, stage in i.parts],
             "note_shown": list(view.shown_ids),
             "evidence_said": ep.said_now(package),
             "check_violations": list(hard),

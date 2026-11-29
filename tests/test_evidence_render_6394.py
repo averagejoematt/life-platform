@@ -1,10 +1,15 @@
-"""tests/test_evidence_render_6394.py — the compact model-facing rendering keeps what changes an interpretation (#6394).
+"""tests/test_evidence_render_6394.py — ONE compact rendering serves both scopes and keeps what changes a reading.
 
-Owner requirement (2026-11-29): the compact rendering "must preserve: material contextual events; relevant historical
+`lambdas/intelligence/evidence_render.py` is the weekly lane's file (#6395), carried here BYTE FOR BYTE so both
+lanes hold identical bytes and the weekly outputs stay reproducible under `evidence_render/1`. The renderer takes
+its scope from the package, so the daily lane's day rendering is the same module with no second variant.
+
+Owner requirement (2026-11-29): the rendering "must preserve: material contextual events; relevant historical
 context; data completeness; excluded domains and reasons for exclusion; conflicting evidence; measurement and
-analytical uncertainty; applicable goals and constraints", and the evidence schema and the rendering format are
-versioned. One fixture holds all seven at once (synthetic values on shifted dates, `test_evidence_package_6407`'s
-record with its recorded-event fixture); each category is asserted against the package, not against a literal.
+analytical uncertainty; applicable goals and constraints". Held here for BOTH scopes, each on a synthetic fixture
+(shifted dates, `test_evidence_package_6407`'s record) that contains every category the scope can hold. At day
+scope the historical context is the "what followed the last times" section (the loss-episode history is a
+week-scope item), and a source conflict is computed at week scope only, so the day rendering says so in a line.
 """
 
 from __future__ import annotations
@@ -14,14 +19,12 @@ import datetime as dt
 
 import pytest
 import test_evidence_package_6407 as ev
-from intelligence import evidence_package as ep, evidence_render as er
+from intelligence import daily_note as dn, evidence_package as ep, evidence_render as er
 
 EVENT_DAY = ev.LAST - dt.timedelta(days=2)
 
 
-def _week():
-    """A week that holds a recorded clinical event, a medication record and a heart-rate regime marker (so the
-    heart-rate domains are excluded) beside the default record's source conflict and loss-episode history."""
+def _event_rows():
     rows = ev.make_rows()
     for r in rows["apple_health"]:
         r["active_calories"] = 2400  # the watch says far more is burned than intake and the scale imply: a conflict
@@ -29,99 +32,119 @@ def _week():
     rows["clinical"].append(
         {"sk": f"EVENT#{EVENT_DAY.isoformat()}#synthetic", "date": EVENT_DAY.isoformat(), "title": ev.SECRET_REASON, "updated_at": stamp}
     )
-    rows["clinical"].append(
-        {"sk": "MED#synthetic", "name": ev.SECRET_MED, "status": "active", "start_date": EVENT_DAY.isoformat(), "updated_at": stamp}
-    )
     marker = ({"date": EVENT_DAY.isoformat(), "kind": "hr_regime_change", "rebaseline_days": 14, "memory_ref": "MEMORY#synthetic"},)
+    return rows, marker
+
+
+def _week():
+    rows, marker = _event_rows()
     return ev.build(rows, ev.LAST, "week", markers=marker)
 
 
 def _day():
-    rows, marker = ev.onset_fixture(ev.make_rows())
-    rows["macrofactor"] = [r for r in rows["macrofactor"] if r["sk"] != f"DATE#{ev.ONSET.isoformat()}"]
-    ev.row_for(rows, "apple_health", ev.ONSET)["steps"] = 19000
-    rows["sick_days"].clear()
-    return ev.build(rows, ev.ONSET, markers=marker)
+    rows, marker = _event_rows()
+    ev.row_for(rows, "apple_health", EVENT_DAY)["steps"] = 19000  # a high-step day: a "what followed the last times" item
+    rows["macrofactor"] = [r for r in rows["macrofactor"] if r["sk"] != f"DATE#{EVENT_DAY.isoformat()}"]
+    return ev.build(rows, EVENT_DAY, markers=marker)
 
 
-def test_all_seven_categories_survive_the_rendering_of_a_package_that_holds_all_of_them():
-    package = _week()
-    text = er.render(package, "week")
-    # the fixture really holds all seven (a vacuous pass is a failure)
+def _section(text: str, heading: str) -> list:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith(heading))
+    out = []
+    for ln in lines[start + 1 :]:
+        if not ln.startswith("  "):
+            break
+        out.append(ln.strip())
+    return out
+
+
+def test_the_seven_categories_survive_the_one_rendering_at_both_scopes():
+    for scope in ("week", "day"):
+        _seven_categories(scope)
+
+
+def _seven_categories(scope):
+    package = _week() if scope == "week" else _day()
+    text = er.render(package, scope)
+    assert set(er.CATEGORIES) == {
+        "contextual_events",
+        "history",
+        "completeness",
+        "exclusions",
+        "conflicts",
+        "uncertainty",
+        "goals_constraints",
+    }
+    # 1. material contextual events: every event item, its kind, its date and the domains it excludes
     events = {k: v for k, v in package["context"].items() if k.startswith("C.event.")}
-    conflict = package["conflicts"]["K.energy_balance"]
-    history = package["history"]["H.loss_episodes"]
-    excluded = [n for n in package["verdict"]["not_assessed"] if n["state"] == "excluded_from_interpretation"]
-    assert len(events) >= 3 and conflict["in_conflict"] and history["n"] >= 5 and excluded and package["as_of_limitations"]
-    # 1. material contextual events: kind, date, what each excludes, and whether it is interpretive
+    assert len(events) >= 2, "the fixture must hold recorded events"
+    lines = _section(text, "RECORDED EVENTS")
     for eid, e in events.items():
-        line = next(x for x in text.splitlines() if x.startswith("- " + eid))
+        line = next(x for x in lines if x.startswith(eid + " "))
         assert (
-            f"kind={e['kind']}" in line and f"date={e['date']}" in line and f"interpretive={'yes' if e['interpretive'] else 'no'}" in line
+            f"kind={e['kind'].replace('_', ' ')}" in line
+            and f"date={e['date']}" in line
+            and f"interpretive={'yes' if e['interpretive'] else 'no'}" in line
         )
-        assert all(d in line for d in e["excludes"]) and f"recorded={'yes' if e['recorded'] else 'no'}" in line
-    assert "context:" in text and "material_contextual_event" in text
+        assert all(d in line for d in e["excludes"])
     # 2. relevant historical context
-    assert "- H.loss_episodes" in text and f"n={history['n']}" in text and "not_a_prediction" in text
-    # 3. data completeness
-    intake = package["streaks"]["S.intake_14d"]
-    assert f'"complete":{intake["food_days"]["complete"]}' in text and "POINT-IN-TIME LIMITS" in text
-    for lim in package["as_of_limitations"]:
-        assert f"- {lim['source']}: {lim['why']}" in text
+    if scope == "week":
+        history = package["history"][er.HISTORY_ITEM]
+        assert history["n"] >= 5 and any(x.startswith(er.HISTORY_ITEM) and f"n={history['n']}" in x for x in _section(text, "HISTORY"))
+    else:
+        assert package["analogues"], "the day fixture must hold a 'what followed the last times' item"
+        followed = _section(text, "WHAT FOLLOWED THE LAST TIMES")
+        assert all(any(x.startswith(aid + " ") for x in followed) for aid in package["analogues"])
+    # 3. data completeness: n and window on items, the food-day state, every point-in-time limit
+    done = _section(text, "DATA COMPLETENESS")
+    assert done[0].startswith("minimum n in force:") and f"baseline {ep.MIN_BASE_N}" in done[0]
+    assert package["as_of_limitations"] and all(
+        any(x.startswith(f"{lim['source']}: {lim['why']}") for x in done) for lim in package["as_of_limitations"]
+    )
+    assert any(x.startswith("S.intake_14d ") and "food_days=" in x for x in _section(text, "STREAKS AND WINDOWS"))
     # 4. excluded domains and the reason for each
-    for n in excluded:
-        assert f"- NOT ASSESSED {n['domain']} (excluded_from_interpretation): {n['reason']}" in text
-    assert "excluded_by=C.event." in text
-    # 5. conflicting evidence, with which sources disagree
-    line = next(x for x in text.splitlines() if x.startswith("- K.energy_balance"))
-    assert "in_conflict=yes" in line and "resolvable_from_data=no" in line and "sources=" in line and "conflict:energy_balance" in text
+    excluded = [n for n in package["verdict"]["not_assessed"] if n["state"] == "excluded_from_interpretation"]
+    assert excluded, "the fixture must hold an excluded domain"
+    na = _section(text, "NOT ASSESSED")
+    assert all(f"{n['domain']}: {n['state']} — {n['reason']}" in na for n in package["verdict"]["not_assessed"])
+    # 5. conflicting evidence
+    conflicts = _section(text, "CONFLICTING SOURCES")
+    if scope == "week":
+        assert package["conflicts"]["K.energy_balance"]["in_conflict"] is True
+        assert any(x.startswith("K.energy_balance ") and "in_conflict=yes" in x and "resolvable_from_data=no" in x for x in conflicts)
+    else:
+        assert conflicts == ["none found at this scope"], "a day package computes no conflict, and the rendering says so"
     # 6. measurement and analytical uncertainty
     wr = package["trends"]["T.weight_rate"]
+    rate = next(x for x in _section(text, "TRENDS") if x.startswith("T.weight_rate "))
+    assert f"ci95=[{er._num(wr['ci95'][0])}, {er._num(wr['ci95'][1])}]" in rate and wr["confidence"] in rate and f"n={wr['n']}" in rate
+    assert "as-of uncertain" in text and "associative" in text
+    # 7. applicable goals and constraints: the band's STATE, never its figures
+    goal = next(x for x in _section(text, "OBJECTIVE AND CONSTRAINTS") if x.startswith("C.goal "))
     assert (
-        f"ci95=[{wr['ci95'][0]},{wr['ci95'][1]}]" in text
-        and "confidence=" in text
-        and "as_of_uncertain=yes" in text
-        and "MINIMUM N:" in text
+        f"goal_weight_lb={er._num(package['context']['C.goal']['goal_weight_lb'])}" in goal
+        and "kcal_target=" in goal
+        and "protein_floor_g=" in goal
     )
-    assert f"baseline={ep.MIN_BASE_N}" in text and "Relationships are associative, never causal." in text
-    # 7. applicable goals and constraints (the band's STATE, never its figures)
-    goal = package["context"]["C.goal"]
-    assert f"goal_weight_lb={er._v(goal['goal_weight_lb'])}" in text and f"kcal_target={er._v(goal['kcal_target'])}" in text
-    assert f"protein_floor_g={er._v(goal['protein_floor_g'])}" in text and f"vs_plan_band={wr['vs_plan_band']}" in text
-    assert str(ev.BAND[0]) not in text and str(ev.BAND[1]) not in text
-    # the free text of the stores is not in the package, so it cannot be in the rendering
+    assert f"vs_plan_band={wr['vs_plan_band']}" in rate and str(ev.BAND[0]) not in text and str(ev.BAND[1]) not in text
+    # the stores' free text is not in the package, so it cannot be in the rendering
     assert ev.SECRET_REASON not in text and ev.SECRET_MED not in text
 
 
-def test_the_day_rendering_keeps_analogues_food_state_and_every_unassessed_domain():
-    package = _day()
-    text = er.render(package)
-    assert package["analogues"], "the fixture must hold a 'what followed the last times' item"
-    for aid in package["analogues"]:
-        assert "- " + aid in text
-    assert f"food_day_state={package['domains']['D.nutrition']['food_day_state']}" in text
-    for n in package["verdict"]["not_assessed"]:
-        assert f"- NOT ASSESSED {n['domain']} ({n['state']}): {n['reason']}" in text
-    for key, val in package["materiality"]["trigger"].items():
-        assert f"{key}={'yes' if val else 'no'}" in text
-    assert "model_eligible=" in text and "send_note=yes" in text
-
-
-def test_both_versions_lead_every_rendering_and_the_rendering_is_smaller_and_deterministic():
-    package = _week()
-    text = er.render(package)
-    assert text.splitlines()[0] == f"EVIDENCE PACKAGE schema={ep.SCHEMA} render={er.RENDER_VERSION} scope=week"
+def test_both_versions_lead_every_rendering_and_one_module_serves_both_scopes():
+    week, day = _week(), _day()
+    for package, scope in ((week, "week"), (day, "day")):
+        text = er.render(package)
+        assert text.splitlines()[0].startswith(f"EVIDENCE schema={ep.SCHEMA} render={er.RENDER_VERSION} scope={scope} ")
+        assert er.render(copy.deepcopy(package)) == text and len(text) < 0.8 * len(ep.package_bytes(package))
+        assert "privacy=" not in text
     assert er.RENDER_VERSION == "evidence_render/1" and ep.SCHEMA == "evidence_package/1"
-    assert er.render(copy.deepcopy(package)) == text
-    assert len(text.encode("utf-8")) < 0.8 * len(ep.package_bytes(package))
-    assert "privacy=" not in text, "the registry tier never changes an interpretation and is not rendered"
     with pytest.raises(ValueError):
-        er.render(package, "day")
+        er.render(week, "day")
 
 
 def test_the_shadow_trial_takes_an_interpretive_event_below_the_model_score_and_never_a_routine_one():
-    from intelligence import daily_note as dn
-
     rows, marker = ev.onset_fixture(ev.make_rows())
     onset = ev.build(rows, ev.ONSET, markers=marker)
     assert onset["materiality"]["trigger"]["model_eligible"] is False and dn.shadow_eligible(onset) is True

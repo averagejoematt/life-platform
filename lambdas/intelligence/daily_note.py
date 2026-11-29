@@ -7,17 +7,23 @@ information is not a reason for a recap or a heartbeat, and intentional silence 
 THE DECISION RULE (fixed; `decide`)
 
   SEND when any of these holds
-    1. the package holds a NEW recorded contextual event (`material_contextual_event`), or
-    2. the package scores at or above its own note threshold (`materiality.trigger.send_note`, score >= 1) on at
-       least one topic whose sentence is not a word-for-word repeat of one sent in the previous `REPEAT_DAYS`
-       days, or
-    3. a needs-you item is DUE today (below), or
-    4. a device-recorded heart-rhythm record is dated the data day (the compact brief's verified alert, kept).
+    1. the package holds a NEW recorded contextual event that OPENS a note (`event_opens`: every interpretive
+       recorded event; a trip or a cycle start only when the package shows it changed what could be interpreted), or
+    2. the package scores on a CROSS-DOMAIN topic (a "what followed the last times" line, two or more domains
+       moving on one day, a multi-week trend, the composite rule, a source conflict, the multi-source anomaly
+       verdict) whose sentence was not already sent, word for word, in the previous `REPEAT_DAYS` days, or
+    3. it scores on a SINGLE-SOURCE deviation (one device's number off its own baseline: the device's app shows the
+       same thing) that is LARGE (`SINGLE_SOURCE_LARGE_POINTS`) or PERSISTENT (`SINGLE_SOURCE_PERSIST_DAYS`). A
+       routine single-source deviation never opens a note on its own (owner, 2026-11-29); it is a supporting line
+       when a note is open for another reason (`SINGLE_SOURCE_OPENS_NOTE` True restores the wider rule), or
+    4. a needs-you item OPENS a note under its class's policy (below), or
+    5. a device-recorded heart-rhythm record is dated the data day (the compact brief's verified alert, kept).
   Otherwise SUPPRESS, and say which kind of silence it is (`SILENCE_REASONS`):
     no_meaningful_change           everything that normally reports was assessed and inside its range
     insufficient_evidence          something that normally reports could not be assessed (too little data)
     excluded_from_interpretation   something that normally reports is not compared because of recorded context
     no_new_information             the only material topics were sentences already sent, unchanged
+    single_source_only             the only scored topics were routine single-source deviations
   A suppressed run never means "nothing changed" unless its class is the first one.
 
 WHAT A SENT NOTE HOLDS (target `WORD_TARGET` words; a guideline, enforced softly by `fit`)
@@ -35,20 +41,29 @@ WHAT A SENT NOTE HOLDS (target `WORD_TARGET` words; a guideline, enforced softly
   * one link, labelled as what it is: the public day record.
   No list of unchanged metrics, no recap, no recommendation, no answer link, no plan-band figure.
 
-NEEDS-YOU WITHOUT A TASK LIST (salvaged from #6397: the sources, the counted wording, the ranking order)
+NEEDS-YOU IS NOT A TASK LIST (owner, 2026-11-29: "do not apply the same escalation philosophy to every outstanding
+item"; "AJM should not repeatedly interrupt me to fulfil its own editorial or administrative processes")
 
-  An item is DUE the first time a run sees it, and again only when its wait crosses the next fixed age of its
-  class (`ESCALATION_AGES`). "Crosses" is read from what earlier runs recorded, so a missed run surfaces the item
-  the next day and an item never repeats daily. After the last age the note does not raise it again.
+  One policy per class (`NEEDS_POLICY`). An item OPENS a note only when it reaches a stage it has not been shown at;
+  the stages are read from what earlier runs recorded, so a missed run surfaces it the next day and nothing repeats
+  by age alone. An unchanged, previously communicated, non-urgent item never opens a note on its own.
 
-    class             first shown          again at (days waiting)
-    chapter_draft     the day it is seen   3, 7, 14
-    pending_writes    the day it is seen   3, 7
-    habits_to_settle  its Saturday         (weekly by its own cadence)
-    food_export       3 days               7, 14
+    class             kind              opens a note                               afterwards
+    pending_writes    time-sensitive    when new; once more at the queue's own     nothing
+                                        stale mark (`PENDING_WRITES_STALE_DAYS`)
+    food_export       data-quality      when the week's food can no longer be      nothing by age: only the next
+                                        assessed; once more when the two-week       consequence
+                                        checks lose their minimum
+    habits_to_settle  weekly review     its Saturday, when there is something to   nothing on other days
+                                        settle (the intended weekly review)
+    chapter_draft     optional          once, when new                             one line in a note open for
+                                                                                   another reason, at most weekly
 
-  Ranking (`CLASS_ORDER`, unchanged from #6397): by what the wait holds up, then the longer wait, then key.
-  An item alone still sends a short note: the administrative case, with no health topic claimed.
+  Why: a queued write holds something he was told was saved, and its context goes stale. A food gap matters when
+  it changes what can be assessed, not when it gets older. The habits review is a review he chose, on its own day.
+  A chapter draft is the platform's editorial process: telling him once is information, asking again is a chore.
+  Alarm-backed owner steps (`operational.owner_actions`) arrive as their own email and are never items here.
+  Ranking (`CLASS_ORDER`, #6397's): by what the wait holds up, then the longer wait, then key.
 
 Pure: no AWS, no clock, no I/O.
 """
@@ -74,16 +89,30 @@ REPEAT_DAYS = ep.RESTATE_DAYS  # a sentence already sent, word for word, is not 
 LINK_WORDS = "The public day record for "  # the one link says what it is (no private page exists)
 
 SEND_REASONS = ("contextual_event", "significant_change", "verified_alert", "needs_you")
-SILENCE_REASONS = ("no_meaningful_change", "insufficient_evidence", "excluded_from_interpretation", "no_new_information")
-# one more silence exists only under the stricter option (`SINGLE_SOURCE_OPENS_NOTE` False): "single_source_only"
+SILENCE_REASONS = (
+    "no_meaningful_change",
+    "insufficient_evidence",
+    "excluded_from_interpretation",
+    "no_new_information",
+    "single_source_only",
+)
 
 CLASS_ORDER = ("chapter_draft", "pending_writes", "habits_to_settle", "food_export")
-ESCALATION_AGES = {
-    "chapter_draft": (0, 3, 7, 14),
-    "pending_writes": (0, 3, 7),
-    "habits_to_settle": (0,),
-    "food_export": (3, 7, 14),
+# One policy per class (module docstring). `stages` = how many times the class may open a note for one item.
+NEEDS_POLICY = {
+    "pending_writes": {"kind": "time_sensitive", "stages": 2},
+    "food_export": {"kind": "data_quality", "stages": 2},
+    "habits_to_settle": {"kind": "weekly_review", "stages": 1},
+    "chapter_draft": {"kind": "optional", "stages": 1},
 }
+PENDING_WRITES_STALE_DAYS = 3  # coach.pending_writes.DEAD_MAN_DAYS: the queue's own "its context is going stale" mark
+FOOD_GAP_AFFECTS_WEEK_DAYS = 7 - ep.min_complete_food_days(7) + 1  # the trailing week cannot reach the weekly minimum
+FORTNIGHT_MIN_COMPLETE = 5  # the composite rule's own minimum of complete food days in 14 (evidence module)
+RIDE_ALONG_DAYS = 7  # an optional item already told: at most one supporting line a week
+# A trip and a cycle start are recorded context. They open a note, and make a day trial-eligible, only when the
+# package shows they changed what could be interpreted (a domain is excluded because of them). Consumer rule over
+# the package, owner 2026-11-29; the event classes themselves stay in `evidence_core.EVENT_KINDS`.
+CONDITIONAL_EVENT_KINDS = ("travel", "experiment_cycle_start")
 HABITS_WEEKDAY = 5  # Saturday: the weekly cadence the habits queue has had since #4622 / #5821
 _QUEUE_WORDS = {"chapter_draft": "chapter drafts", "pending_writes": "queued writes", "habits_to_settle": "habits to settle"}
 
@@ -242,7 +271,7 @@ class Item:
     what: str  # what it is and how long it has waited: one clause, counts and days only
     action: str  # the step, in a few words
     waited_days: int = 0
-    parts: tuple = ()  # ((stable id, days waited), ...): what the escalation rule reads and the run row records
+    parts: tuple = ()  # ((stable id, days waited, stage), ...): what the policy reads and the run row records
 
     @property
     def line(self) -> str:
@@ -262,7 +291,7 @@ def chapter_item(drafts: Sequence[Mapping[str, Any]], today: str) -> Optional[It
     else:
         what = str(len(rows)) + " chapter drafts" + (" (weeks " + _join(weeks) + ")" if weeks else "") + ", the oldest " + _waiting(ages[0])
         action = "Approve or ask for changes in each preview email."
-    parts = tuple(("chapter_draft:" + str(d["day"]), a) for d, a in zip(rows, ages))
+    parts = tuple(("chapter_draft:" + str(d["day"]), a, 0) for d, a in zip(rows, ages))
     return Item("chapter_draft", what, action, ages[0], parts)
 
 
@@ -274,7 +303,7 @@ def pending_writes_item(enqueued_days: Sequence[Any], today: str) -> Optional[It
     ages = {d: max(0, days_between(d, today) or 0) for d in days}
     oldest = ages[days[0]]
     what = _plural(len(days), "queued write", "queued writes") + " awaiting your yes or no, " + ("the oldest " if len(days) > 1 else "")
-    parts = tuple(("pending_writes:" + d, a) for d, a in sorted(ages.items()))
+    parts = tuple(("pending_writes:" + d, a, 1 if a >= PENDING_WRITES_STALE_DAYS else 0) for d, a in sorted(ages.items()))
     return Item("pending_writes", what + _waiting(oldest), "Approve or discard in a Claude session.", oldest, parts)
 
 
@@ -287,7 +316,7 @@ def habits_item(skips: Sequence[tuple], today: str) -> Optional[Item]:
     oldest = max(0, days_between(rows[0][0], today) or 0)
     n = sum(c for _, c in rows)
     what = _plural(n, "habit entry", "habit entries") + " to settle from " + _plural(len(rows), "day", "days")
-    return Item("habits_to_settle", what, "Mark each done or not done in Habitify.", oldest, (("habits_to_settle:" + str(today), 0),))
+    return Item("habits_to_settle", what, "Mark each done or not done in Habitify.", oldest, (("habits_to_settle:" + str(today), 0, 0),))
 
 
 def food_facts(package: Mapping[str, Any]) -> dict:
@@ -308,14 +337,18 @@ def food_facts(package: Mapping[str, Any]) -> dict:
 
 
 def food_item(package: Mapping[str, Any]) -> Optional[Item]:
-    """The standing input gap, COUNTED (`food_facts`): one clause, no explanation, and nothing about what was or
-    was not eaten. Missing data is never worded as an outcome."""
+    """The standing input gap, COUNTED (`food_facts`) and stated with its CONSEQUENCE: an item exists only once the
+    gap changes what can be assessed. Stage 0: the trailing week can no longer hold the weekly minimum of complete
+    days. Stage 1: the last 14 days no longer hold the two-week checks' minimum. One clause, no explanation, nothing
+    about what was or was not eaten; missing data is never worded as an outcome."""
     f = food_facts(package)
     gap, last = f["gap"], f["last_complete"]
-    if gap < min(ESCALATION_AGES["food_export"]):
+    if gap < FOOD_GAP_AFFECTS_WEEK_DAYS:
         return None
-    what = "No food day confirmed complete for " + _days_words(gap) + " (the last is " + day_in_words(last, weekday=False) + ")"
-    return Item("food_export", what, "Export from MacroFactor when convenient.", gap, (("food_export:" + last, gap),))
+    stage = 1 if f["complete_14"] < FORTNIGHT_MIN_COMPLETE else 0
+    so = ", so the two-week intake checks cannot run" if stage else ", so this week's food cannot be assessed"
+    what = "No food day confirmed complete for " + _days_words(gap) + " (the last is " + day_in_words(last, weekday=False) + ")" + so
+    return Item("food_export", what, "Export from MacroFactor when convenient.", gap, (("food_export:" + last, gap, stage),))
 
 
 def rank(items: Sequence[Optional[Item]]) -> list:
@@ -324,15 +357,33 @@ def rank(items: Sequence[Optional[Item]]) -> list:
     return sorted(known, key=lambda i: (CLASS_ORDER.index(i.key), -int(i.waited_days), i.key))
 
 
-def is_due(item: Item, last_shown: Mapping[str, int]) -> bool:
-    """Due = some part crossed an escalation age since it was last shown (never shown counts as age -1)."""
-    ages = ESCALATION_AGES[item.key]
-    return any(int(last_shown.get(pid, -1)) < a <= int(age) for pid, age in item.parts for a in ages)
+def _last(last_shown: Mapping[str, Any], pid: str) -> tuple:
+    """(stage last shown at, data day last shown) for a part; (-1, None) when it was never shown."""
+    rec = (last_shown or {}).get(pid)
+    if rec is None:
+        return -1, None
+    if isinstance(rec, Mapping):
+        return int(rec.get("stage", 0)), rec.get("day")
+    return int(rec), None
 
 
-def due_items(items: Sequence[Optional[Item]], last_shown: Mapping[str, int]) -> list:
-    """The ranked items due today, at most `NEEDS_CEILING`. One past the ceiling stays due and leads tomorrow."""
-    return [i for i in rank(items) if is_due(i, last_shown)][:NEEDS_CEILING]
+def opens(item: Item, last_shown: Mapping[str, Any]) -> bool:
+    """Does `item` OPEN a note today? Yes when some part is at a stage it has not been shown at (never shown = -1)."""
+    return any(int(stage) > _last(last_shown, pid)[0] for pid, _age, stage in item.parts)
+
+
+def rides_along(item: Item, last_shown: Mapping[str, Any], data_day: str) -> bool:
+    """An optional item already told once: one line in a note that is open for another reason, at most weekly."""
+    if NEEDS_POLICY[item.key]["kind"] != "optional" or opens(item, last_shown):
+        return False
+    days = [days_between(_last(last_shown, pid)[1], data_day) for pid, _a, _s in item.parts]
+    return all(d is not None and d >= RIDE_ALONG_DAYS for d in days)
+
+
+def opening_items(items: Sequence[Optional[Item]], last_shown: Mapping[str, Any]) -> list:
+    """The ranked items that open a note today, at most `NEEDS_CEILING`. One past the ceiling stays unshown and
+    opens tomorrow."""
+    return [i for i in rank(items) if opens(i, last_shown)][:NEEDS_CEILING]
 
 
 # ── topics: which are material, and each one's sentence ──────────────────────────────────────────────────────────
@@ -361,6 +412,26 @@ def _event_words(item: Mapping[str, Any]) -> str:
     if kind in _EVENT_WORDS:
         return _EVENT_WORDS[kind]
     return _HR_EVENT_WORDS if any(d in ("D.hrv", "D.rhr", "D.recovery") for d in item.get("excludes") or ()) else "a recorded event"
+
+
+def event_opens(package: Mapping[str, Any], topic: Mapping[str, Any]) -> bool:
+    """Does this recorded-event topic open a note and make the day trial-eligible? Every interpretive recorded event
+    does, whatever its measurements' source. A `CONDITIONAL_EVENT_KINDS` event does only when some domain of the
+    package is excluded because of it; otherwise it is stated as a supporting line in a note open for another reason."""
+    if not str(topic["id"]).startswith("context:"):
+        return False
+    if str(topic.get("level")) not in CONDITIONAL_EVENT_KINDS:
+        return True
+    cited = set(topic.get("cites") or ())
+    return any((d or {}).get("excluded_by") in cited for d in (package.get("domains") or {}).values())
+
+
+def supporting_event_line(package: Mapping[str, Any], topics: Sequence[Mapping[str, Any]]) -> str:
+    ctx = package.get("context") or {}
+    events = [ctx[c] for t in topics for c in t["cites"] if c in ctx]
+    if not events:
+        return ""
+    return "Also recorded for " + day_in_words(events[0]["date"]) + ": " + _join(sorted({_event_words(e) for e in events})) + "."
 
 
 def acknowledgement(package: Mapping[str, Any], topics: Sequence[Mapping[str, Any]]) -> str:
@@ -555,7 +626,9 @@ def shadow_eligible(package: Mapping[str, Any]) -> bool:
     whatever the score: the package raises that topic only for an event `evidence_core.EVENT_KINDS` classes as
     interpretive and recorded, so a routine event (an appointment) and a needs-you item never qualify on their own.
     Eligibility is not a model call: the deterministic note acknowledges every such event either way."""
-    new_event = any(t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value for t in package["topics"])
+    new_event = any(
+        t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value and event_opens(package, t) for t in package["topics"]
+    )
     return bool(package["materiality"]["trigger"]["model_eligible"] or new_event)
 
 
@@ -578,12 +651,12 @@ SOURCE_APP = {
     "streak:sessions_low": "Hevy",
     "alert:load": "the platform's own load ratio",
 }
-#: THE OPTION (owner's to choose; the default is today's behaviour). True: any scored topic opens a note. False: a
-#: single-source deviation alone does NOT open one. It still appears as a supporting line when a note is open for
+#: THE RULE (owner-approved 2026-11-29). False: a single-source deviation alone does NOT open a note. True is the
+#: wider rule this replaced (any scored topic opens one), kept as a one-line switch. It still appears as a supporting line when a note is open for
 #: another reason, and the package is unchanged, so evidence capture and shadow-trial eligibility are unaffected.
 #: With False a note opens on a recorded event, a cross-domain topic, a needs-you item, a device rhythm record, or a
 #: single-source deviation that is LARGE (`SINGLE_SOURCE_LARGE_POINTS`) or PERSISTENT (`SINGLE_SOURCE_PERSIST_DAYS`).
-SINGLE_SOURCE_OPENS_NOTE = True
+SINGLE_SOURCE_OPENS_NOTE = False  # owner, 2026-11-29: a routine single-source deviation does not justify a note
 #: Large = the package's own strong level: a robust z of `evidence_package.Z_STRONG` (3.0) or more scores 2 points.
 SINGLE_SOURCE_LARGE_POINTS = ep.POINTS_DEVIATION_STRONG
 #: Persistent = the same single-source topic scored on this many consecutive data days, today included.
@@ -610,24 +683,11 @@ def openers(package: Mapping[str, Any], fresh: Sequence[Mapping[str, Any]], prio
     return out
 
 
-def trigger_type(view: "View", package: Mapping[str, Any]) -> str:
-    """What a SENT note was for, by precedence: `event` (a recorded contextual event), `cross_domain`, `single_source`
-    (only single-source deviations: the apps named by `single_source_apps` show the same thing), `needs_you`,
-    `alert` (a device rhythm record alone). '' when the note was not sent."""
-    if not view.decision.send:
-        return ""
-    ids = [t for t in view.material_ids if not t.startswith("context:")]
-    if "contextual_event" in view.decision.reasons:
-        return "event"
-    if "significant_change" not in view.decision.reasons:  # a scored line may sit in the note without having opened it
-        return "needs_you" if view.needs else "alert"
-    if any(not is_single_source(t) for t in ids) or (
-        ids and any(t["id"] == "cross:multi_domain" and t["points"] for t in package["topics"])
-    ):
-        return "cross_domain"
-    if ids:
-        return "single_source"
-    return "needs_you" if view.needs else "alert"
+def trigger_type(view: "View", package: Optional[Mapping[str, Any]] = None) -> str:
+    """The PRIMARY reason a sent note exists: the first of `view.categories` in the order event, cross_domain,
+    single_source (a large or persistent one), needs_you, alert. '' when the note was not sent. `view.categories`
+    holds every category that would have opened the note on its own."""
+    return view.categories[0] if view.decision.send and view.categories else ""
 
 
 def single_source_apps(view: "View") -> list:
@@ -644,7 +704,7 @@ def decide(
 ) -> Decision:
     """THE decision rule (module docstring). `fresh` = the material topics left after the repeat rule."""
     reasons = []
-    if any(t["id"].startswith("context:") for t in fresh):
+    if any(event_opens(package, t) for t in fresh):
         reasons.append("contextual_event")
     scored = [t for t in fresh if not t["id"].startswith("context:")]
     opening = scored if SINGLE_SOURCE_OPENS_NOTE else openers(package, fresh, prior_runs)
@@ -657,7 +717,7 @@ def decide(
     if reasons:
         return Decision(True, reasons[0], tuple(reasons))
     if scored:
-        return Decision(False, "single_source_only")  # reachable only with SINGLE_SOURCE_OPENS_NOTE False
+        return Decision(False, "single_source_only")
     if n_material:
         return Decision(False, "no_new_information")
     state = str(package["verdict"]["state"])
@@ -686,6 +746,7 @@ class View:
     repeats_suppressed: int = 0
     length_trims: list = field(default_factory=list)
     material_ids: list = field(default_factory=list)  # every fresh material topic, shown or folded (the trigger type reads it)
+    categories: list = field(default_factory=list)  # EVERY category that would have opened this note on its own
 
 
 def build(
@@ -715,9 +776,14 @@ def build(
             continue
         fresh.append(t)
         sentences[t["id"]] = s
-    due = due_items(items, last_shown or {})
+    due = opening_items(items, last_shown or {})
     decision = decide(package, fresh, len(material), due, alerts, prior_runs)
-    ack = acknowledgement(package, fresh)
+    if decision.send:  # an optional item already told once rides along, one line, at most weekly; it opened nothing
+        riders = [i for i in rank(items) if i not in due and rides_along(i, last_shown or {}, day)]
+        due = (due + riders)[:NEEDS_CEILING]
+    opening_events = [t for t in fresh if event_opens(package, t)]
+    ack = acknowledgement(package, opening_events)
+    also_recorded = supporting_event_line(package, [t for t in fresh if t["id"].startswith("context:") and t not in opening_events])
     spoken = {_SPEAKS_TO.get(t["id"].split(">", 1)[-1]) for t in fresh if t["id"].startswith("cross:") and ">" in t["id"]}
     # not listed: "n domains moved together" (the list below shows it) and a deviation its own history line states
     body = [t for t in fresh if not t["id"].startswith("context:") and t["id"] != "cross:multi_domain" and t["id"] not in spoken]
@@ -732,6 +798,20 @@ def build(
     shown = list(rest)  # every material topic, unless the note runs past the word target (`fit`)
     in_note = ([] if ack or not body else [body[0]]) + shown
     relationship, relationship_id = relationship_line(package, in_note, frozenset(seen))
+    opened_by = [t["id"] for t in (fresh if SINGLE_SOURCE_OPENS_NOTE else opening_events + openers(package, fresh, prior_runs))]
+    multi = any(t["id"] == "cross:multi_domain" and t["new"] and t["points"] for t in package["topics"])
+    cats = []
+    if opening_events:
+        cats.append("event")
+    scored_open = [t for t in opened_by if not t.startswith("context:")]
+    if any(not is_single_source(t) for t in scored_open) or (multi and scored_open):
+        cats.append("cross_domain")
+    if any(is_single_source(t) for t in scored_open) and not multi:
+        cats.append("single_source")
+    if opening_items(items, last_shown or {}):
+        cats.append("needs_you")
+    if alerts:
+        cats.append("alert")
     return View(
         data_day=day,
         decision=decision,
@@ -739,7 +819,7 @@ def build(
         ack=ack,
         lead=lead,
         lead_kind=lead_kind,
-        lines=[sentences[t["id"]] for t in shown],
+        lines=[sentences[t["id"]] for t in shown] + ([also_recorded] if also_recorded else []),
         more=0,
         relationship=relationship,
         relationship_id=relationship_id,
@@ -752,6 +832,7 @@ def build(
         topics_shown=[t["id"] for t in fresh if t["id"].startswith("context:")] + [t["id"] for t in in_note],
         repeats_suppressed=repeats,
         material_ids=[t["id"] for t in fresh],
+        categories=cats if decision.send else [],
     )
 
 
@@ -871,7 +952,9 @@ def check(view: View, text: str, html: str, package: Mapping[str, Any]) -> list:
     reassure = REASSURANCE_RE.search(body.replace(ADMIN_ASSESSED, "") if view.verdict == "no_meaningful_change" else body)
     if reassure:
         out.append("reassurance")
-    new_event = any(t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value for t in package["topics"])
+    new_event = any(
+        t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value and event_opens(package, t) for t in package["topics"]
+    )
     if new_event and ACK_WORDS not in body:
         out.append("event_unacknowledged")
     if not_assessed_line(package) and NOT_ASSESSED_WORDS not in body:
