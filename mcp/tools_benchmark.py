@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 
 from boto3.dynamodb.conditions import Key
 from common.pacific_time import pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from health import weight_episode_fields  # #6407: how a stored episode may be shown
 
 from mcp.core import decimal_to_float, get_profile, query_source
 
@@ -271,7 +272,10 @@ def _benchmark_episodes(args: dict) -> dict:
 
     return {
         "view": "episodes",
-        "episodes": episodes,
+        # #6407: rows go out through the one display rule — no `outcome`, no per-episode `confidence`, and the rise
+        # under its real 200-day window, marked as part of the episode definition.
+        "episodes": [weight_episode_fields.for_display(e) for e in episodes],
+        "regain_note": weight_episode_fields.OUTCOME_QUALIFIER,
         "summary": {
             "n_loss": len(losses),
             "n_regain": len(regains),
@@ -281,6 +285,7 @@ def _benchmark_episodes(args: dict) -> dict:
             # drift never happens. Surfaced as a number, not a render string.
             "regain_to_loss_ratio": ratio,
             "confidence": "low",
+            "confidence_note": "a fixed label for a small descriptive set; " + weight_episode_fields.CONFIDENCE_QUALIFIER,
             "n": len(episodes),
         },
         "_disclaimer": _BENCHMARK_DISCLAIMER,
@@ -934,7 +939,8 @@ GET_BENCHMARK_DESCRIPTION = (
     "'pace' (default) = live pace vs the proven trajectory at the current weight — current "
     "weight/rate + recent walking volume vs the by-band proven volumes, walk gap, and the "
     "weight half of the training charter's run gate. "
-    "'episodes' = the detected loss/regain ledger + loss-vs-regain rate asymmetry. "
+    "'episodes' = the detected loss/regain ledger + loss-vs-regain rate asymmetry (descriptive only: a rise after "
+    "each loss is part of how an episode's end is defined, not a separately observed outcome). "
     "'maintenance' = the regain firewall (near goal): rolling walk volume vs the proven floor "
     "and the post-trough decay signature. "
     "'prescription' = what he was ACTUALLY doing at a comparable bodyweight — walk miles/hours, "
