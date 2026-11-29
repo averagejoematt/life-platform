@@ -272,7 +272,9 @@ def target_line(package: Mapping[str, Any]) -> str:
             + (f" through {through}" if through else "")
             + (f" (decided on {decided})" if decided and decided != since else "")
         )
-        period += ". Read intake against it over that period only. "
+        period += ". Read intake against it over that period only" + (
+            f" (this week: {g['effective_period_in_week']}). " if g.get("effective_period_in_week") else ". "
+        )
     else:
         stepped = sorted(
             str(item.get("date"))

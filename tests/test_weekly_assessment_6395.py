@@ -400,9 +400,15 @@ def test_the_false_refusals_of_the_first_real_run_stay_fixed():
     assert "cite G.calorie_target" in line and "G.intake_vs_target" in line and "do not recompute it" in line
     since = goals["G.calorie_target"].get("effective_from") or goals["G.calorie_target"].get("applies_from")
     assert since and f"in force from {since}" in line and "over that period only" in line and "not carried" not in line
-    decided = dict(goals["G.calorie_target"], decided_on="2001-01-01", effective_from="2001-01-08")
+    decided = dict(
+        goals["G.calorie_target"], decided_on="2001-01-01", effective_from="2001-01-08", effective_period_in_week="2001-01-08..2001-01-09"
+    )
     moved_line = wa.target_line({**q, "goals": {**goals, "G.calorie_target": decided}})
-    assert "in force from 2001-01-08" in moved_line and "(decided on 2001-01-01)" in moved_line
+    assert (
+        "in force from 2001-01-08" in moved_line
+        and "(decided on 2001-01-01)" in moved_line
+        and "(this week: 2001-01-08..2001-01-09)" in moved_line
+    )
     floor = goals["G.protein_floor_share"]
     shared = json.loads(json.dumps(ok))
     shared["paragraphs"][-1][0] = seg(
