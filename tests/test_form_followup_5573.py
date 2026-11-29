@@ -2,7 +2,7 @@
 
 Owner ruling R3, 2026-11-29 (on #6014): "Email per note, next morning" — a named exception to ADR-170. Each Hevy form
 note gets ONE email the morning after: the exercise, what to feel, the common faults, 2–3 cues and video links taken
-ONLY from the channel allowlist (`config/form_video_channel_allowlist.json`, proposed, owner strikes entries). A repeat
+ONLY from the channel allowlist (`config/form_video_channel_allowlist.json`, owner-approved 2026-11-29; he strikes entries). A repeat
 note on the same exercise is called out and flagged for the next coach session.
 
 Fixtures: his form notes since 11-09, verbatim (Hevy exercise notes, read 2026-11-29). The 11-20 and 11-25 notes raised
@@ -191,9 +191,10 @@ def _allowlist():
     return json.loads((ROOT / "config" / "form_video_channel_allowlist.json").read_text())
 
 
-def test_the_allowlist_is_a_proposed_list_of_channel_pages_only():
+def test_the_allowlist_is_an_owner_approved_list_of_channel_pages_only():
     a = _allowlist()
-    assert a["status"] == "proposed" and len(a["channels"]) >= 4
+    # owner 2026-11-29, "Keep all six" (recorded on #6014): approved as proposed
+    assert a["status"] == "approved" and a["approved_by_owner"] and len(a["channels"]) >= 4
     for c in a["channels"]:
         u = urlparse(c["url"])
         assert (u.scheme, u.netloc) == ("https", "www.youtube.com") and u.path.startswith("/@") and u.path.count("/") == 1, c
@@ -221,7 +222,7 @@ def test_the_email_for_the_11_27_note_carries_sheet_repeat_and_only_allowlisted_
     for link in links:
         u = urlparse(link)
         assert u.netloc == "www.youtube.com" and "/" + u.path.split("/")[1] in handles, link
-    assert "proposed" in body  # the list is labelled as his to strike
+    assert "approved list" in body and "strike any channel" in body  # labelled, and still his to strike
 
 
 def test_a_movement_with_no_sheet_still_gets_its_email_and_says_so():
