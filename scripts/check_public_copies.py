@@ -712,6 +712,30 @@ def download(keys: list[str], tree: str, strip: str, get=None, pause: float = RE
     return failed
 
 
+def fetch_retrying(get, key: str, pause: float = RETRY_PAUSE_S) -> bytes:
+    """ONE anonymous read with the same bounded retry ``download`` gives a bulk read (#6223, the 2026-11-25 residual: a
+    single TLS handshake timeout on a legacy-chapter read ended a root build's guard run with a traceback). Raises the
+    last error after ``DOWNLOAD_RETRIES`` further tries — the caller reports it as could-not-check, never a pass."""
+    for attempt in range(DOWNLOAD_RETRIES + 1):
+        try:
+            return get(key)
+        except (urllib.error.URLError, OSError):
+            if attempt == DOWNLOAD_RETRIES:
+                raise
+            time.sleep(pause)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _read_or_exit(get, key: str, what: str) -> bytes:
+    try:
+        return fetch_retrying(get, key)
+    except (urllib.error.URLError, OSError) as exc:
+        raise SystemExit(
+            f"check_public_copies: could not check — {what} {key} could not be read anonymously after "
+            f"{DOWNLOAD_RETRIES + 1} tries ({exc.__class__.__name__})"
+        ) from None
+
+
 def live_json(route: str) -> dict:
     return json.loads(http_get(SITE_ORIGIN + route, accept="application/json"))
 
@@ -739,7 +763,10 @@ def evaluate(
     violations, facts = bucket_rules(copies, listing)
     violations += location_issues(copies, owned, site_dir)
     violations += retired_installment_issues(listing, None, site_dir)
-    violations += audio_issues(listing, read_index or (lambda k: json.loads(fetch_key(k) if fetch_key else http_get(s3_object_url(k)))))
+    index_reader = read_index or (
+        lambda k: json.loads(_read_or_exit(fetch_key or (lambda u: http_get(s3_object_url(u))), k, "audio index"))
+    )
+    violations += audio_issues(listing, index_reader)
     keys = {o["Key"] for o in listing}
     orphan_keys = {k for ks in facts["orphans"].values() for k in ks}
     fetch_key = fetch_key or (lambda k: http_get(s3_object_url(k)))
@@ -754,7 +781,7 @@ def evaluate(
             violations += [
                 ("preview" if name == "preview" else "root/legacy", "C", i) for i in policy_issues(os.path.join(tmp, name), snapshot_dir)
             ]
-        feeds = {k: fetch_key(k).decode("utf-8", "replace") for k in sorted(keys) if is_feed(k)}
+        feeds = {k: _read_or_exit(fetch_key, k, "feed").decode("utf-8", "replace") for k in sorted(keys) if is_feed(k)}
         violations += derived_issues(feeds, keys, orphan_keys)
         facts["archive_members"] = 0
         if archive_blob is None:
@@ -792,8 +819,9 @@ def _snapshot_list(snapshot_dir: str, name: str, field: str | None) -> list:
     return doc if isinstance(doc, list) else []
 
 
-def legacy_chapter_issues(snapshot_dir, listing, fetch_key, members, facts) -> list[tuple[str, str, str]]:
-    """Rule G. The plan is the snapshot's served editions (none while the switch is off or nothing is approved)."""
+def legacy_chapter_issues(snapshot_dir, listing, fetch_key, members, facts, pause: float = RETRY_PAUSE_S) -> list[tuple[str, str, str]]:
+    """Rule G. The plan is the snapshot's served editions (none while the switch is off or nothing is approved).
+    Each read is retried (``fetch_retrying``); a key still unreadable is a named could-not-check violation, not a crash."""
     p = legacy_addresses.plan(
         _snapshot_list(snapshot_dir, "chapter_editions.json", "editions"), _snapshot_list(snapshot_dir, "chapters.json", None)
     )
@@ -803,8 +831,16 @@ def legacy_chapter_issues(snapshot_dir, listing, fetch_key, members, facts) -> l
         return out
     modified = {o["Key"]: o["LastModified"] for o in listing}
 
+    unreadable: list[str] = []
+
     def read(key: str):
-        return fetch_key(key) if key in modified else None
+        if key not in modified:
+            return None
+        try:
+            return fetch_retrying(fetch_key, key, pause)
+        except (urllib.error.URLError, OSError) as exc:
+            unreadable.append(f"{key} ({exc.__class__.__name__})")
+            return None
 
     posts = read(legacy_addresses.POSTS_KEY)
     built = None
@@ -813,7 +849,11 @@ def legacy_chapter_issues(snapshot_dir, listing, fetch_key, members, facts) -> l
             built = datetime.fromisoformat(str(facts["archive_built"]).replace("Z", "+00:00"))
         except ValueError:
             built = None
-    return out + legacy_addresses.copy_issues(p["chapters"], read, json.loads(posts) if posts else None, members, built, modified)
+    issues = legacy_addresses.copy_issues(p["chapters"], read, json.loads(posts) if posts else None, members, built, modified)
+    could_not = [
+        ("chapters", "G", f"could not check: {k} could not be read anonymously after {DOWNLOAD_RETRIES + 1} tries") for k in unreadable
+    ]
+    return out + could_not + issues
 
 
 def _iso(t) -> str:
