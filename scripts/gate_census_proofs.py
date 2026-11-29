@@ -5335,6 +5335,32 @@ STRUCTURAL_HAND_PROOFS["structural::test_editorial_release_6258.py"] = {
     "proved_on": "2026-11-25",
 }
 
+# #6333 — the journal / public boundary (owner ruling 2026-11-29, strict separation): a model-written line reaches
+# public_stats.json or pulse.json only with an eligible narrative_provenance record; every publisher goes through
+# content.public_claim_screen.screen_public_lines and none asserts a record it lacks.
+STRUCTURAL_HAND_PROOFS["structural::test_journal_public_boundary_6333.py"] = {
+    "gate_name": "test_journal_public_boundary_6333.py",
+    "command": "python3 -m pytest tests/test_journal_public_boundary_6333.py -q -p no:cacheprovider   # baseline 18 passed",
+    "mutation": (
+        "Three plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 "
+        "lambdas/content/public_claim_screen.py's source rule disabled (`if False and not NP.is_publishable(...)`); M2 "
+        'lambdas/web/site_stats_refresh_lambda.py passes `provenance=payload.get("ai_line_provenance")`; M3 '
+        "lambdas/content/site_writer.py's write_public_stats hands the screen a hard-coded public record."
+    ),
+    "observed": (
+        "2026-11-29, #6333 lane. BASELINE 18 passed. M1 13 failed (every no-record / private-family case). M2 1 failed "
+        "(test_every_publisher_..._none_asserts_provenance_it_lacks). M3 2 failed (test_public_stats_carries_no_model_line_"
+        "without_provenance, the publisher set test). REVERTED 18 passed."
+    ),
+    "scope": (
+        "The three publishers of the daily brief's model-written public lines (public_stats.json, pulse.json, the stats "
+        "refresh) and the narrative_provenance registry's journal-grade families. The source half (the brief builds no "
+        "public field from its journal-carrying TL;DR) is held end to end by tests/test_daily_brief_behavior.py::"
+        "TestJournalPublicBoundary6333. NOT SEEN: a future publisher of a new public file that never names these fields."
+    ),
+    "proved_on": "2026-11-29",
+}
+
 # #6286 — model-inferred psychological labels (defense / avoidance / cognitive-distortion families) never reach a
 # prompt: outside lambdas/common/inferred_fields.py and the two producers, no source under lambdas/ or mcp/ names one.
 STRUCTURAL_HAND_PROOFS["structural::test_inferred_psych_fields_guard_6286.py"] = {

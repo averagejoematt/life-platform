@@ -168,7 +168,10 @@ Then:
 2. **He decides.** First, whether to keep the journal entry at all. Then, for any separate
    structured item worth keeping for the platform (a dated event, a self-report, a reading
    he confirmed or rejected): discard · keep private · coaches may know. Default is keep
-   private; most conversations need few or none of these.
+   private; most conversations need few or none of these. Say it plainly when he picks
+   "keep private": that choice covers the structured item only. The same words in the journal
+   entry are coach-readable (his standing choice). If he wants something out of his coaches'
+   reach, it stays out of the entry too. Either way nothing reaches the website (#6333).
 3. **Only then write:**
    - **The journal entry** → create one page in his Notion journal database with the Notion
      connector, for every mode. Set the date with the expanded key

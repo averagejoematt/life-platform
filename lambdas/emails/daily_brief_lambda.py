@@ -2044,22 +2044,12 @@ def lambda_handler(event, context):
         except Exception as _v_e:
             logger.warning(f"AI-3 validation failed (non-fatal): {_v_e}")
 
-    # HP-12 / #2221 (P1): sliced AFTER the AI-3 validator, not before. Sliced before,
-    # any sentence the validator stripped or rewrote for a fabricated number still
-    # reached public_stats.json and the homepage un-validated while the email showed
-    # the corrected one — the one AI sentence on the site that bypassed the ADR-104
-    # grounding gate. Validation first, publication second.
+    # #6333 (owner ruling 2026-11-29, strict separation): the TL;DR is generated from a context that carries the
+    # journal's mood, energy, stress and themes (ai_calls.daily_brief_shared_system, ai_summaries.build_data_summary),
+    # so no public field is built from it. It stays in the private email. The public files keep their
+    # deterministic lines; a public-safe model line would need its own allowlisted context, an eligible
+    # narrative_provenance record, and the owner's publication process. Until then these stay empty.
     _elena_hero_line = None
-    try:
-        _tldr = tldr_guidance.get("tldr", "") if tldr_guidance else ""
-        if _tldr:
-            if len(_tldr) <= 200:  # 200 chars fits the homepage pull-quote block without overflow
-                _elena_hero_line = _tldr
-            else:
-                cutoff = _tldr[:200].rfind(". ")
-                _elena_hero_line = _tldr[: cutoff + 1] if cutoff > 0 else _tldr[:200] + "\u2026"
-    except Exception as _e:
-        logger.warning(f"HP-12: elena_hero_line generation failed: {_e}")
 
     # Pre-compute rewards + protocol recs (passed to html_builder as params)
     triggered_rewards = []
@@ -2418,17 +2408,8 @@ def lambda_handler(event, context):
             except Exception as _te:
                 logger.warning(f"Trend array build failed (non-fatal): {_te}")
 
-            # v1.2.0: Extract AI brief excerpt for homepage widget
+            # #6333: no brief excerpt is built from the TL;DR (journal-derived context); see _elena_hero_line above.
             _brief_excerpt = None
-            try:
-                _tldr = tldr_guidance.get("tldr", "")
-                _guidance_items = tldr_guidance.get("guidance", [])
-                if _tldr:
-                    _brief_excerpt = _tldr
-                    if _guidance_items and len(_guidance_items) > 0:
-                        _brief_excerpt += " " + _guidance_items[0]
-            except Exception as e:
-                logger.warning("tldr_guidance_excerpt: %s", e)
 
             # LIVE-2: Build one-sentence narratives for each cockpit group on /live/
             _group_narratives = {}
@@ -2500,8 +2481,6 @@ def lambda_handler(event, context):
                         f" — {_pub_head['tier']} tier." if _pub_head.get("tier") else "."
                     )
                 # Platform — use TL;DR if available, else systems count
-                if _brief_excerpt:
-                    _group_narratives["platform"] = _brief_excerpt[:160].rstrip() + ("…" if len(_brief_excerpt) > 160 else "")
             except Exception as _gn_e:
                 logger.warning("group_narratives build failed (non-fatal): %s", _gn_e)
 
