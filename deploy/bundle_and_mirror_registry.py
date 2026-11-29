@@ -505,6 +505,11 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
         "claim": ".github/workflows/remediation-agent.yml",
         "notes": "cadence freshness for the remediation-agent.yml schedule",
     },
+    "deploy/sentinel_parallel.py": {
+        "clause": "C",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "#6349: names drift-sentinel.yml and remediation-agent.yml as the two homes whose reports it keeps apart and compares; temporary, deleted at the cut-over",
+    },
     "deploy/sentinel_github.py": {
         "clause": "C",
         "claim": ".github/workflows/site-deploy.yml",
@@ -624,7 +629,10 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
 # secret-scan.yml's gitleaks scan and names it by path (and reads its version pin from it).
 # C 29 -> 30 (2026-11-02, the web gate made REQUIRED): scripts/check_web_gate_required.py's SCOPE names
 # web-gate.yml by path (a change to the workflow must run the build) — registered, not reworded.
-MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 30}
+# C 30 -> 31 (2026-11-29, #6349): deploy/sentinel_parallel.py names drift-sentinel.yml and
+# remediation-agent.yml by path, the two workflows whose sentinel reports it keeps apart and
+# compares — registered, not reworded. Temporary: the row leaves with the module at the cut-over.
+MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 31}
 
 
 def main() -> None:

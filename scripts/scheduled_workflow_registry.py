@@ -247,6 +247,18 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
         "design note in operating-calendar.yml, red scheduled workflows. If IT stops, "
         "the reporting path for everything else stops with it and nothing says so.",
     },
+    "drift-sentinel.yml": {
+        "watched": True,
+        "grace_hours": 12.0,
+        "basis": "newly added (#6349) — no fire history of its own yet. Mon/Wed/Fri -> derived worst gap 72h "
+        "(Fri->Mon), the same cadence as remediation-agent.yml; 12h is carried forward from that row's "
+        "measured lateness as a floor until check_cron_freshness's live derivation can re-derive its own.",
+        "reason": "The infra drift sentinel's own home: the only scheduled check of the backup configuration "
+        "(raw/ replication, the bucket-policy delete-protection Deny, S3 lifecycle). Its own cadence dead-man "
+        "runs INSIDE the sentinel, so a cron that stops firing takes the dead-man with it and nothing else "
+        "says so. Until the remediation workflow's sentinel step is removed (#6349) the row above also covers "
+        "that step; after it, this row is the only watcher of the sentinel's schedule.",
+    },
     "golden-brief-eval.yml": {
         "watched": True,
         "grace_hours": 24.0,

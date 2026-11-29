@@ -67,6 +67,22 @@ The fix is the standing rule: derive, do not mirror. The schedule cron in
 a run day (`python3 deploy/sentinel_cadence.py --should-run-today`), so the expectation and
 the behaviour cannot disagree — there is only one literal left to change.
 
+THE PARALLEL WEEK (#6349) — STILL ONE SOURCE
+────────────────────────────────────────────
+The sentinel now also runs from `.github/workflows/drift-sentinel.yml`, its own workflow,
+alongside the remediation step until a week of matching reports allows the step to be
+removed. The cadence fact did NOT gain a second writer: `WORKFLOW_PATH` below still names
+the remediation workflow, both run guards ask this module, and
+`tests/test_drift_sentinel.py` fails if the standalone workflow's cron day set differs
+from the one parsed here. Both runs grade the SAME record set — the canonical
+`drift-log/{date}.json` keys the remediation step writes; the standalone run's own report
+goes under `drift-log/standalone/` and is skipped by `_list_dated_keys`. So neither run
+can report a gap the other does not, and neither needs the other to have run first
+(the expected dates end yesterday). The cut-over is: point `WORKFLOW_PATH` at
+`drift-sentinel.yml`, drop that workflow's `DRIFT_REPORT_LANE`, delete the remediation
+step. The standalone run then writes the canonical keys itself and the dated record set
+continues without a gap.
+
 If the workflow file cannot be read or parsed, `EXPECTED_WEEKDAYS` falls back to
 `FALLBACK_WEEKDAYS` and `CADENCE_SOURCE_ERROR` is set; the check then reports `drift` with
 that reason rather than quietly grading itself against a guess ("couldn't verify" and
@@ -199,6 +215,12 @@ def _list_dated_keys(s3, bucket):
         for obj in page.get("Contents") or []:
             key = obj.get("Key", "")
             name = key[len(DRIFT_LOG_PREFIX) :]
+            if "/" in name:
+                # #6349: a nested key (drift-log/standalone/{date}.json, the standalone
+                # workflow's parallel-week report) is not a canonical dated record. Without
+                # this skip its name would be read as a date, sort above every real one and
+                # crash the staleness arithmetic below.
+                continue
             if name.endswith(".json") and name != "latest.json":
                 dates.add(name[: -len(".json")])
         if page.get("IsTruncated"):
