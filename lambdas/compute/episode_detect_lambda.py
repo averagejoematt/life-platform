@@ -40,6 +40,7 @@ import boto3
 from common.digest_utils import d2f  # shared bundled helper (#970): DDB Decimal -> float
 from common.numeric import floats_to_decimal  # bundled shared module: canonical float->Decimal (#1207)
 from common.pacific_time import pacific_today  # #2811: THE Pacific day helper — DATE# keys are Pacific days
+from health import weight_episode_fields  # #6407: the correctly named regain pair + the methodology limitation
 
 try:
     from common.platform_logger import get_logger
@@ -131,6 +132,9 @@ def build_episode_record(ep: dict) -> dict:
         item["post_trough_8wk"] = _deep_dec(ep["post_trough_8wk"])
     if ep.get("regain_180d_lb") is not None:
         item["regain_180d_lb"] = _to_dec(ep["regain_180d_lb"])
+        # #6407: the name says 180 and the window is OUTCOME_LOOKAHEAD_DAYS (200). The stored name stays readable;
+        # the correctly named pair is written beside it (additive — no stored row is rewritten by hand).
+        item.update({k: _to_dec(v) for k, v in weight_episode_fields.stored_fields(ep["regain_180d_lb"]).items()})
     if ep.get("outcome") is not None:
         item["outcome"] = ep["outcome"]
     return {k: v for k, v in item.items() if v is not None}
@@ -316,7 +320,10 @@ def detect_episodes(idx, vals, min_episode=MIN_EPISODE_LB):
 
 
 def classify_loss_outcome(idx, vals, trough_date, w_end, magnitude):
-    """regain_180d = max(smoothed[trough .. trough+200d]) - w_end; held if < magnitude/3."""
+    """The largest rise over the OUTCOME_LOOKAHEAD_DAYS (200) after the trough, and `held` if it is under a third of
+    the loss. NOT an independently observed maintenance outcome (#6407, `health.weight_episode_fields`): a trough
+    exists only because the series rose MIN_SWING_LB off it, so a completed loss episode always shows a rise. The
+    local name `regain_180d` and the stored `regain_180d_lb` are historical: the window has always been 200 days."""
     pos = {d: i for i, d in enumerate(idx)}
     ti = pos.get(trough_date)
     if ti is None:
@@ -479,7 +486,7 @@ def enrich_episodes(idx, vals, episodes, activities, hevy_sets_by_date: dict) ->
         ep = dict(ep)
         ep["covariates_during"] = weekly_covariates(activities, ep["start_date"], ep["end_date"], lift_sets=sets_in or None)
         ep["covariates_reliable"] = ep["start_date"] >= COVARIATE_RELIABLE_FROM
-        ep["confidence"] = "low"
+        ep["confidence"] = "low"  # a fixed placeholder on every row, never a rating of this episode (#6407)
         if ep["type"] == "loss":
             trough = ep["end_date"]
             pt_end = (_d(trough) + _timedelta(days=POST_TROUGH_DAYS)).isoformat()
