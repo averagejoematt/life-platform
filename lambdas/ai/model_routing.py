@@ -151,6 +151,9 @@ ROUTES: dict[str, Route] = {
     "coach_narrative.lead_read": Route(feature="coach_narrative", env="AI_MODEL_HAIKU"),
     "coach_narrative.public_brief": Route(feature="coach_narrative", env="AI_MODEL_HAIKU"),  # 2026-11-09 E: the public-safe brief
     "coach_narrative.moves_cast": Route(feature="coach_narrative", env="AI_MODEL_HAIKU"),
+    # #6408: the structured prediction round. Narrative tier, and NO env override: the forecaster's model is part of the
+    # method (recorded on every row); a change is a reviewed edit here and starts a new stratum of the record.
+    "coach_narrative.structured_forecast": Route(feature="coach_narrative", tier=_N),
     "coach_narrative.moves_line": Route(feature="coach_narrative", tier=_N, env="AI_MODEL"),
     "coach_narrative.memoir": Route(feature="coach_narrative", tier=_N, env="AI_MODEL"),
     "coach_vision": Route(feature="coach_vision"),  # #3759: coach/coach_vision.py, the VISION tier

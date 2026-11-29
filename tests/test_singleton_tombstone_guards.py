@@ -949,6 +949,12 @@ _GENERATION_PACKAGES = ("intelligence", "coach")
 
 _GENERATION_GET_ITEM_EXEMPT: dict = {
     (
+        "coach/structured_round.py",
+        "POL.round_sk(today)",
+    ): "#6408 the structured round's create-only IDEMPOTENCE check (round row exists -> no second model call, only the "
+    "repair of its own question rows). The partition is to be classified CROSS_PHASE before the first round (a restart "
+    "must not void a filed prediction), and a visibility filter here could only let a round be answered twice",
+    (
         "coach/recommendation_writer_lambda.py",
         "rr.head_sk(rid)",
     ): "#6158 recommendation record head — coach_recommendations is CROSS_PHASE (his answers outlive any cycle) and is "

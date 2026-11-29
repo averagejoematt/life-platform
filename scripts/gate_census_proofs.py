@@ -5389,6 +5389,40 @@ STRUCTURAL_HAND_PROOFS["structural::test_journal_public_boundary_6333.py"] = {
     "proved_on": "2026-11-29",
 }
 
+# #6408 — structured predictions, method 2, built dark: the switch is off and nothing schedules the round; a filed row
+# and a resolved row cannot be overwritten; a reply is filed whole or not at all; method 1 grading is unchanged and
+# never reads the method 2 partition; an open blinded row reaches the owner only through owner_view.
+STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
+    "gate_name": "test_structured_predictions_6408.py",
+    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 26 passed",
+    "mutation": (
+        "Eleven plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 a line naming "
+        "the method 2 partition appended to mcp/tools_coach_intelligence.py; M2 structured_prediction_policy.ROUND_LIVE = "
+        "True; M3 the method 2 partition added to coach_prediction_evaluator._fetch_predictions' partition list; M4 "
+        "structured_round.put_new's ConditionExpression removed; M5 structured_resolver.write_resolution's `#s = :open` "
+        "condition removed; M6 the protein question's `blinded` set False in structured_registry; M7 "
+        "structured_prediction_policy.owner_view made to return every row unchanged; M8 coach_prediction_evaluator."
+        "_evaluate_all's evaluation dict forced to beats_null=True; M9 structured_round.validate_answers' 'not answered' "
+        "findings removed; M10 the `d <= as_of` filter removed from structured_references.usable; M11 "
+        "structured_resolver.resolve_row's wait-until-void_from branch disabled."
+    ),
+    "observed": (
+        "2026-11-29, #6408 lane. BASELINE 25 passed (26 since: the rehearsal-script refusal test was added after these runs). M1 1 failed (the partition-reader sweep). M2 2 failed (ships-off, "
+        "the sweep's hand-off check). M3 1 failed (the method 1 scan). M4 1 failed (never answered twice / never "
+        "overwritten). M5 1 failed (a resolved row is never written again). M6 3 failed (registry pin and blinded rule, "
+        "frozen rows, owner view). M7 1 failed (owner view). M8 1 failed (the method 1 golden). M9 2 failed (whole or not "
+        "at all, one correction). M10 SURVIVED, recorded not claimed: the filter is redundant, every window is addressed "
+        "backwards from the day before the round day. M11 2 failed (the void rule). REVERTED 25 passed."
+    ),
+    "scope": (
+        "The method 2 modules under lambdas/coach/structured_*.py and lambdas/common/structured_prediction_policy.py, "
+        "the evaluator's hand-off, and the set of lambdas/ and mcp/ modules that name the partition. NOT SEEN: a reader "
+        "of the partition outside lambdas/ and mcp/ (a script or a site build), a reader that builds the partition key "
+        "from runtime values without naming the source, and the live table (nothing is filed while the switch is off)."
+    ),
+    "proved_on": "2026-11-29",
+}
+
 # #6286 — model-inferred psychological labels (defense / avoidance / cognitive-distortion families) never reach a
 # prompt: outside lambdas/common/inferred_fields.py and the two producers, no source under lambdas/ or mcp/ names one.
 STRUCTURAL_HAND_PROOFS["structural::test_inferred_psych_fields_guard_6286.py"] = {

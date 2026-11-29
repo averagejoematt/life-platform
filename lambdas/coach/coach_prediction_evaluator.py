@@ -40,7 +40,6 @@ pending/confirming) are skipped. Learning log uses put_item (upsert).
 import json
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -182,38 +181,11 @@ _NEVER_DECIDED_DAYS = 999
 from common.numeric import decimals_to_float as _decimal_to_float  # noqa: E402,F401
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 
-
-def _scalar_to_decimal(val):
-    """Coerce a SCALAR numeric value to a 6-dp Decimal for DynamoDB writes.
-
-    Distinct contract from numeric.floats_to_decimal (#1207): this coerces a
-    single value via float() (accepting ints/str), rounds to 6 dp, and returns
-    None on None/unparseable input — it is NOT a recursive structure walker, so
-    it is deliberately not consolidated into the canonical helper.
-    """
-    if val is None:
-        return None
-    try:
-        return Decimal(str(round(float(val), 6)))
-    except Exception:
-        return None
-
-
-def _safe_float(item, field, default=None):
-    """Safely extract a numeric value from a DynamoDB item."""
-    if item and field in item:
-        try:
-            return float(item[field])
-        except (TypeError, ValueError):
-            return default
-    return default
-
-
-def _slugify(text):
-    """Create a URL-safe slug from text for LEARNING# sort keys."""
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower().strip())
-    return slug[:60].strip("-")
-
+from coach.evaluator_helpers import (  # noqa: E402,F401  (#6408: moved verbatim; still read off this module by name)
+    _safe_float,
+    _scalar_to_decimal,
+    _slugify,
+)
 
 # =============================================================================
 # DATA FETCHING
@@ -1570,6 +1542,18 @@ def lambda_handler(event: dict, context) -> dict:
         except Exception as e:
             logger.error("Dispute-docket resolution failed (non-fatal): %s", e)
 
+        # #6408: structured predictions (method 2) are resolved AFTER and APART from the pass above, from each row's
+        # own frozen rule, in a partition _fetch_predictions never reads — so nothing here can change a method 1
+        # grade, and a resolution here counts toward none of the method 1 statistics or liveness gauges below.
+        # Off (no read) while structured_prediction_policy.ROUND_LIVE is off. Fail-soft.
+        structured_stats = {}
+        try:
+            from coach import structured_resolver
+
+            structured_stats = structured_resolver.resolve_due(table, today_str)
+        except Exception as e:
+            logger.error("Structured-prediction resolution failed (non-fatal): %s", e)
+
         # #727: scientific-liveness — emit decided/gradable counts + the
         # days-since-last-decided gauge EVERY run (the stall alarm needs a daily
         # datapoint). gradable_count is the evaluable predictions found this run.
@@ -1598,6 +1582,7 @@ def lambda_handler(event: dict, context) -> dict:
             "commitment_stats": commitment_stats,
             "stance_refresh_stats": stance_refresh_stats,
             "docket_stats": docket_stats,
+            "structured_stats": structured_stats,
             "liveness": liveness,
             "evaluations": evaluations,
         }

@@ -68,6 +68,7 @@ _BEFORE_4770 = {
     "coach_narrative.public_brief": _H45,  # owner ruling 2026-11-09 (third, E): a NEW route for a new caller — no model moved
     "coach_narrative.moves_cast": _H45,
     "coach_narrative.moves_line": _S46,
+    "coach_narrative.structured_forecast": _S46,  # #6408: a NEW route for a new caller (the structured round) — no model moved
     "coach_narrative.memoir": _S46,
     "coach_vision": _H45,  # #3759: a NEW route on the VISION tier (its caller is new too — no model moved)
     "coherence_semantic": _H45,
