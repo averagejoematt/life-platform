@@ -73,6 +73,8 @@ SITE_API_READ_PARTITIONS = (
     "COHORT#*",
     "EXPERIMENT_FOLLOWS",
     "CHALLENGE_FOLLOWS",
+    "CHALLENGE_CHECKINS#*",  # reader "doing this too" partitions (common.challenge_checkins, #6087)
+    "READERCALL#*",  # reader calls (web.reader_call_rules, #6114)
 )
 # The GSI half: for a Query on an index, LeadingKeys is the INDEX partition key. GSI2 is the
 # reading state/time index (reading/reading_keys.py); GSI1 (RECALL_DUE, private recall
