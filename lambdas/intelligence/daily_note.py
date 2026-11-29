@@ -437,9 +437,11 @@ def supporting_event_line(package: Mapping[str, Any], topics: Sequence[Mapping[s
 def acknowledgement(package: Mapping[str, Any], topics: Sequence[Mapping[str, Any]]) -> str:
     """The recorded fact, what is therefore not being interpreted, and nothing else. '' when no event is new."""
     ctx = package.get("context") or {}
-    events = [ctx[c] for t in topics if t["id"].startswith("context:") for c in t["cites"] if c in ctx]
+    ids = [c for t in topics if t["id"].startswith("context:") for c in t["cites"] if c in ctx]
+    events = [ctx[c] for c in ids]
     if not events:
         return ""
+    dom = package.get("domains") or {}
     by_day: dict = {}
     for e in events:
         by_day.setdefault(e["date"], []).append(e)
@@ -447,8 +449,10 @@ def acknowledgement(package: Mapping[str, Any], topics: Sequence[Mapping[str, An
     for day in sorted(by_day):
         kinds = sorted({_event_words(e) for e in by_day[day]}, key=lambda w: (w != _HR_EVENT_WORDS, w))
         out.append(ACK_WORDS + day_in_words(day) + ": " + _join(kinds) + ".")
-    for e in events:
-        excluded = [_DOMAIN_WORDS[d] for d in _DOMAIN_ORDER if d in (e.get("excludes") or ()) and d != "D.nutrition"]
+    for eid, e in zip(ids, events):
+        # what the PACKAGE actually excluded because of this event (a reading taken the next morning may still have
+        # been compared): the note never says more was set aside than was
+        excluded = [_DOMAIN_WORDS[d] for d in _DOMAIN_ORDER if (dom.get(d) or {}).get("excluded_by") == eid and d != "D.nutrition"]
         if not excluded:
             continue
         whole = len(excluded) >= len(_DOMAIN_ORDER) - 1
@@ -463,7 +467,7 @@ def acknowledgement(package: Mapping[str, Any], topics: Sequence[Mapping[str, An
                 + what
                 + " compared with your baseline"
                 + span
-                + ", and nothing is concluded from them."
+                + (", and nothing is concluded from it." if len(excluded) == 1 else ", and nothing is concluded from them.")
             )
         )
     return " ".join(out + [ACK_CLOSE])

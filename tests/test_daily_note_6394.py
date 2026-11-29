@@ -102,10 +102,18 @@ def test_the_onset_day_sends_a_note_that_acknowledges_the_event_and_never_reassu
     assert dn.words(text) <= dn.WORD_TARGET
 
 
-def test_a_sick_day_excludes_every_number_and_the_note_says_so_once():
+def test_the_note_says_only_what_the_package_actually_set_aside_for_each_event():
+    """A sick day excludes the DAY's own numbers. A reading taken the next morning may still have been compared, so
+    the note never claims that every number was set aside when the package compared some."""
     package, _rows, _marker = _onset(sick=True)
     view, text, html = _note(package)
-    assert "Because of a sick day, none of the day's numbers is compared with your baseline, and nothing is concluded from them." in text
+    by_sick = {d for d, i in package["domains"].items() if str(i.get("excluded_by", "")).startswith("C.event.sick_day")}
+    assert by_sick == {"D.steps", "D.nutrition", "D.training", "D.habits"} and not package["domains"]["D.sleep"].get("excluded_by")
+    assert "Because of a sick day, steps is not compared with your baseline, and nothing is concluded from it." in text
+    assert (
+        "recovery, HRV and resting heart rate are not compared with your baseline for now" in text
+        and "none of the day's numbers" not in text
+    )
     assert text.count(dn.ACK_WORDS) == 1 and text.count(dn.NOT_ASSESSED_WORDS) == 1 and dn.check(view, text, html, package) == []
 
 
@@ -880,7 +888,7 @@ def test_a_sick_day_gets_the_note_under_this_variant_and_the_recovery_email_unde
     log.clear()
     sent = t._run(env, "exception_note")["Content"]["Simple"]
     text = sent["Body"]["Text"]["Data"]
-    assert "Because of a sick day, none of the day's numbers is compared with your baseline" in text and dn.ACK_CLOSE in text
+    assert "Because of a sick day, steps is not compared with your baseline" in text and dn.ACK_CLOSE in text
     assert "Recovery Day" not in sent["Subject"]["Data"] and ev.SECRET_REASON not in json.dumps(sent), "the stored reason is never printed"
     assert "Rest" not in text and "%" not in text, "no raw score is shown on a day nothing is compared"
     row = t._sends(env)[-1]
