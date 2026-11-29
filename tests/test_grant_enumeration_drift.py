@@ -100,18 +100,10 @@ pytestmark = pytest.mark.deploy_critical
 #: `cdk/stacks/role_policies_{ingestion,operational,serve,compute}.py` and deleted here —
 #: the guard passing IS the proof, because `test_open_gap_ratchet_only_shrinks` reds on a
 #: recorded gap that no longer reproduces and `test_every_lambda_consumer_is_granted_its_channel`
-#: reds on one that does. The single survivor is deferred, with its reason, below.
-_OPEN_GAPS: dict[tuple, str] = {
-    (
-        "lambdas/emails/chronicle_email_sender_lambda.py",
-        "s3config",
-        "config/personas.json",
-    ): "#2824 2026-08-23: _derive_board_members → persona_registry.load_registry; "
-    "email_chronicle_sender() has no S3 config read. DEFERRED (not fixed with its nine "
-    "siblings on 2026-08-23): the repair lands in cdk/stacks/role_policies_email.py, which "
-    "#3037 is concurrently reworking — a second editor there buys a merge-union conflict on "
-    "the file this class is least able to afford one in. Close it on top of #3037.",
-}
+#: reds on one that does. SHRUNK TO ZERO 2026-11-28 (#6171): the single survivor, the
+#: chronicle sender's personas.json read in `_derive_board_members`, went with the
+#: "Board Speaks" section that was its only caller — the gap closed by removing the read.
+_OPEN_GAPS: dict[tuple, str] = {}
 
 #: OPEN LIVE GAPS on the CI OIDC identities. Same rule: defects with an owner,
 #: recorded because applying IAM is an out-of-band watched step (infra/iam/README.md)
