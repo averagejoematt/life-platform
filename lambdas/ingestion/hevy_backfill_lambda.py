@@ -360,10 +360,16 @@ def rebuild_template_index() -> dict:
     failure by design (below). So the thing worth watching is not the error, it is the
     ABSENCE of the success, and that is what the heartbeat carries.
     """
-    from training import hevy_template_cache as cache, hevy_template_index as idx, hevy_write_client as wc
+    # #6350: the walk is a GET, so it runs on the READ key (hevy_common, `life-platform/hevy`).
+    # It used to borrow `hevy_write_client.list_templates`, which made this ingestion role a
+    # daily reader of `life-platform/hevy-write` — reachable only through an IAM prefix
+    # pattern (`hevy*`) that happened to cover both. Once the role is granted the read secret
+    # alone, importing the write client here again fails AccessDenied inside the `except`
+    # below and the index silently stops moving.
+    from training import hevy_common, hevy_template_cache as cache, hevy_template_index as idx
 
     try:
-        out = idx.rebuild(wc.list_templates, cache._write_s3_json, cache._read_s3_json)
+        out = idx.rebuild(hevy_common.fetch_exercise_templates_page, cache._write_s3_json, cache._read_s3_json)
         logger.info("template index rebuild: %s", out)
         if out.get("written"):
             _emit_rebuilt(int(out.get("count") or 0))
