@@ -2,7 +2,7 @@
 
 ONE switch, a DynamoDB item (no new IAM: the daily-brief role already reads and writes the table):
 
-    USER#matthew#SOURCE#brief_trial / SWITCH#format   {"value": "off" | "hybrid" | "measure" | "compact"}
+    USER#matthew#SOURCE#brief_trial / SWITCH#format   {"value": "off" | "hybrid" | "measure" | "compact" | "compact_needs_you"}
 
   * absent, unreadable, or any other value -> OFF: `daily_brief_lambda` does exactly what it did before
     this module existed — this module's `read_switch` is the only call it makes, and it is a read.
@@ -18,6 +18,10 @@ ONE switch, a DynamoDB item (no new IAM: the daily-brief role already reads and 
     `fallback` on the SEND# row, logs `COMPACT_FALLBACK_TOKEN`, and the handler raises AFTER the send and every
     post-send write, so the daily-brief Errors alarms see it (`life-platform-daily-brief-errors`,
     `slo-daily-brief-delivery`). A DIL-025 replay refuses the retry, so it is never a second email.
+
+  * "compact_needs_you" -> (#6394) the compact brief with what needs the owner (`content.brief_needs_you`, assembled
+    by `emails.brief_needs_you_trial`): the same replace-the-whole-email contract, checker, failure notice and SEND# row
+    as "compact", under its own exact word. Selecting it is the owner's cut-over; nothing here writes the switch.
 
 Same send time, schedule, recipient and sender: this module never sends, and the switch changes no
 EventBridge schedule or permission.
@@ -44,7 +48,7 @@ from common.habit_registry import habit_tier
 from common.numeric import floats_to_decimal
 from common.pacific_time import day_in_words, shift_day_key
 from content import brief_budget, brief_compact, brief_editorial, brief_hybrid, brief_trends
-from content.brief_hybrid import SWITCH_COMPACT, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_OFF, SWITCH_VALUES
+from content.brief_hybrid import SWITCH_COMPACT, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_NEEDS_YOU, SWITCH_OFF, SWITCH_VALUES
 
 HISTORY_DAYS = 30
 SENDS_LOOKBACK = 40
@@ -401,8 +405,8 @@ def run(g: dict, handler_locals: dict, subject: str) -> tuple:
     except Exception as e:  # noqa: BLE001
         logger.warning("brief trial: editorial inputs failed: %s", e)
         editorial = {}
-    if variant == SWITCH_COMPACT:  # #6240: never returns None — a failure is the short notice, never the legacy report
-        trial = compact_trial(g, v, editorial)
+    if variant in (SWITCH_COMPACT, SWITCH_NEEDS_YOU):  # #6240: never None — a failure is the short notice, never the legacy report
+        trial = compact_trial(g, v, editorial, variant)
         return trial, "", (trial.subject or subject)
     trial = prepare(
         variant=variant,
@@ -738,6 +742,14 @@ def _fit_follow_up(view) -> None:
         view.recs = view.recs[: brief_compact.REC_CEILING - 1]
 
 
+def _format_version(variant: str) -> str:
+    if variant == SWITCH_NEEDS_YOU:
+        from content import brief_needs_you
+
+        return brief_needs_you.FORMAT_VERSION
+    return brief_compact.FORMAT_VERSION
+
+
 def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, reason: str, logger) -> None:
     """The short failure notice (owner ruling §4): says the brief could not be prepared, keeps the verified alerts
     (or says the alert check could not run), links the day, and is recorded. Never the legacy report."""
@@ -754,8 +766,8 @@ def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, rea
     trial.fallback, trial.fallback_reason = True, reason
     trial.measurement = {
         **(trial.measurement or {}),
-        "variant": SWITCH_COMPACT,
-        "format_version": brief_compact.FORMAT_VERSION,
+        "variant": trial.variant,
+        "format_version": _format_version(trial.variant),
         "fallback": True,
         "fallback_reason": reason,
         "alert_check": "failed" if alerts is None else "ok",
@@ -766,11 +778,12 @@ def _compact_fallback(trial: Trial, alerts, site_url: str, today_short: str, rea
     logger.error("%s data_day=%s reason=%s", COMPACT_FALLBACK_TOKEN, day, reason)
 
 
-def compact_trial(g: dict, v: dict, editorial: dict) -> Trial:
-    """The compact email for the handler. Never raises and never returns None: any failure -> the failure notice."""
+def compact_trial(g: dict, v: dict, editorial: dict, variant: str = SWITCH_COMPACT) -> Trial:
+    """The compact email for the handler. Never raises and never returns None: any failure -> the failure notice.
+    `variant` SWITCH_NEEDS_YOU (#6394) assembles the needs-you document instead; alerts and the notice are shared."""
     logger = g["logger"]
     data = {**(v["data"] or {}), "brief_editorial": editorial or {}}
-    trial = Trial(variant=SWITCH_COMPACT, data_day=str(data.get("date") or ""))
+    trial = Trial(variant=variant, data_day=str(data.get("date") or ""))
     site_url = os.environ.get("SITE_URL", "https://averagejoematt.com")
     today_short = v["today_short"] or ""
     try:
@@ -779,7 +792,12 @@ def compact_trial(g: dict, v: dict, editorial: dict) -> Trial:
         _compact_fallback(trial, None, site_url, today_short, "alert_check:" + type(e).__name__, logger)
         return trial
     try:
-        _compact_prepare(trial, g, v, data, alerts, site_url, brief_compact.persona_names())
+        if variant == SWITCH_NEEDS_YOU:
+            from emails import brief_needs_you_trial
+
+            brief_needs_you_trial.prepare(trial, g, v, data, alerts, site_url, brief_compact.persona_names())
+        else:
+            _compact_prepare(trial, g, v, data, alerts, site_url, brief_compact.persona_names())
     except Exception as e:  # noqa: BLE001 — the notice, never the legacy report
         reason = str(e) if str(e).startswith("budget:") else "render:" + type(e).__name__
         _compact_fallback(trial, alerts, site_url, today_short, reason, logger)

@@ -26,6 +26,16 @@ LEGACY_MARKERS = ("<!-- S:", "FULL DETAIL", "THE COMPLETE BRIEF", "HABITS DEEP-D
 CATEGORICAL_RE = re.compile(
     r"\bnothing (?:important )?(?:changed|needs)\b|\bnothing to do\b|\ball (?:of yesterday's )?data (?:has )?arrived\b", re.I
 )
+# #6394: in the needs-you variant "Nothing needs you today." is a statement about the owner's queue, checked on its own
+# (`needs_claim`); the categorical rule still refuses "nothing changed" over data that has not arrived.
+CATEGORICAL_DATA_RE = re.compile(
+    r"\bnothing (?:important )?changed\b|\bnothing to do\b|\ball (?:of yesterday's )?data (?:has )?arrived\b", re.I
+)
+# #6394: missing data is never worded as a health outcome (owner, 2026-11-29). Read on the lines that report an absence.
+OUTCOME_RE = re.compile(
+    r"\b(?:worse|worsen\w*|declin\w*|deteriorat\w*|poor|bad|unhealthy|risk\w*|concern\w*|warning|danger\w*|fail\w*|behind|off track)\b",
+    re.I,
+)
 _WORD = re.compile(r"[A-Za-z0-9][\w'’.,%/:+−-]*")
 # The height estimate: the compact card's content column at a 390 px phone (390 − 2×8 outer − 2×22 inner padding),
 # at 15 px text ≈ 7.6 px per character, so ≈ 43 characters a line at 22.5 px line height; block margins on top.
@@ -56,6 +66,9 @@ HARD = frozenset(
         "trend_dismissed",
     }
 )
+# #6394: the hard rules read only for the `compact_needs_you` variant (`check(..., needs_you=True)`). Kept apart so the
+# compact brief's own rule set, and its mutation proof, are exactly what they were.
+NEEDS_YOU_HARD = frozenset({"needs_over", "needs_dropped", "needs_claim", "link_label", "earlier_email", "absence_as_outcome"})
 
 
 @dataclass(frozen=True)
@@ -65,7 +78,7 @@ class Violation:
 
     @property
     def hard(self) -> bool:
-        return self.code in HARD
+        return self.code in HARD or self.code in NEEDS_YOU_HARD
 
 
 class _Reader(HTMLParser):
@@ -158,8 +171,12 @@ def _text_words(text: str) -> int:
     return words("\n".join(x for x in (text or "").splitlines() if not x.startswith("ALERT ")))
 
 
-def check(html: str, text: str, *, persona_names: tuple = (), pending_inputs: tuple = ()) -> list:
-    """Every violation of the compact budget in one rendered email (html + text)."""
+def check(
+    html: str, text: str, *, persona_names: tuple = (), pending_inputs: tuple = (), word_ceiling: int | None = None, needs_you: bool = False
+) -> list:
+    """Every violation of the compact budget in one rendered email (html + text). `word_ceiling` defaults to the
+    compact brief's; `needs_you` reads the #6394 variant's structure (`content.brief_needs_you`) as well."""
+    ceiling = bc.WORD_CEILING if word_ceiling is None else int(word_ceiling)
     out: list = []
     r = _read(html)
     visible = " ".join(" ".join(r.text).split())
@@ -168,12 +185,12 @@ def check(html: str, text: str, *, persona_names: tuple = (), pending_inputs: tu
     def v(code, detail):
         out.append(Violation(code, detail))
 
-    if m["words"] > bc.WORD_CEILING:
-        v("words_over", f"{m['words']} words outside alerts > {bc.WORD_CEILING}")
+    if m["words"] > ceiling:
+        v("words_over", f"{m['words']} words outside alerts > {ceiling}")
     if not (text or "").strip():
         v("text_missing", "no plain-text part")
-    elif m["text_words"] > bc.WORD_CEILING:
-        v("text_words_over", f"text part {m['text_words']} words > {bc.WORD_CEILING}")
+    elif m["text_words"] > ceiling:
+        v("text_words_over", f"text part {m['text_words']} words > {ceiling}")
     if m["n_metrics"] > bc.METRIC_CEILING:
         v("metrics_over", f"{m['n_metrics']} metric rows > {bc.METRIC_CEILING}")
     if m["n_recs"] > bc.REC_CEILING:
@@ -194,7 +211,8 @@ def check(html: str, text: str, *, persona_names: tuple = (), pending_inputs: tu
     leads = _els(r, "data-lead")
     unknowns = _els(r, "data-unknown")
     trends = _els(r, "data-trend")
-    if (pending_inputs or unknowns or _els(r, "data-alert") or trends) and CATEGORICAL_RE.search(visible):
+    categorical = CATEGORICAL_DATA_RE if needs_you else CATEGORICAL_RE
+    if (pending_inputs or unknowns or _els(r, "data-alert") or trends) and categorical.search(visible):
         v("categorical_with_unknowns", "a categorical 'nothing' while data is unknown or an alert stands")
     clear = bc.CLEARANCE_RE.search(visible + "\n" + (text or ""))
     if clear:
@@ -214,7 +232,10 @@ def check(html: str, text: str, *, persona_names: tuple = (), pending_inputs: tu
     # #6241 §3: an open multi-week trend or concern may not sit under a headline that ignores it
     open_items = [el for el in trends if el[1].get("data-trend") in ("trend", "concern")]
     lead_kind = leads[0][1].get("data-lead") if leads else ""
-    if open_items and lead_kind not in ("alert", "decision", "trend"):
+    if needs_you:  # #6394: this variant has no lead to carry a pointer, so every open item is stated in full
+        if any(el[1].get("data-trend-mode") != "full" for el in trends):
+            v("trend_dismissed", "an open multi-week item not stated in full")
+    elif open_items and lead_kind not in ("alert", "decision", "trend"):
         v("trend_dismissed", "an open multi-week item under a '" + str(lead_kind) + "' lead")
     for el in _els(r, "data-metric"):
         src, as_of = el[1].get("data-source", ""), el[1].get("data-as-of", "")
@@ -227,4 +248,51 @@ def check(html: str, text: str, *, persona_names: tuple = (), pending_inputs: tu
         v("quiet_length", f"a quiet day of {m['words']} words (50–100 expected)")
     if m["height_est_px"] > HEIGHT_BUDGET_PX:
         v("height_est", f"estimated {m['height_est_px']} px at 390 px > {HEIGHT_BUDGET_PX}")
+    if needs_you:
+        _check_needs_you(r, visible + "\n" + (text or ""), links, v)
     return out
+
+
+def measure_needs_you(html: str) -> dict:
+    """The #6394 variant's own counts for the send row."""
+    r = _read(html)
+    needs = _els(r, "data-need")
+    return {
+        "n_needs_main": sum(1 for el in needs if el[1].get("data-need") == "main"),
+        "n_needs_also": sum(1 for el in needs if el[1].get("data-need") == "also"),
+        "needs_keys": [el[1].get("data-need-key", "") for el in needs],
+        "needs_quiet": bool(_els(r, "data-needs-quiet")),
+        "n_trends_full": len(_els(r, "data-trend")),
+    }
+
+
+def _check_needs_you(r: _Reader, both: str, links: list, v) -> None:
+    """#6394: at most three main items; none dropped; the quiet line only over an empty, fully read queue; the one
+    link labelled as the public day record; no pointer to an earlier email; no absence worded as an outcome."""
+    from content import brief_needs_you as ny
+
+    needs = _els(r, "data-need")
+    main = [el for el in needs if el[1].get("data-need") == "main"]
+    if len(main) > ny.MAIN_CEILING:
+        v("needs_over", f"{len(main)} main items > {ny.MAIN_CEILING}")
+    heads = _els(r, "data-needs-total")
+    total = heads[0][1].get("data-needs-total", "") if len(heads) == 1 else ""
+    if total != str(len(needs)):
+        v("needs_dropped", f"the block declares {total or 'no'} open items and renders {len(needs)}")
+    if len(main) < min(len(needs), ny.MAIN_CEILING):
+        v("needs_dropped", "an item sits in the tail while a main slot is free")
+    quiet = _els(r, "data-needs-quiet")
+    if quiet and (needs or _els(r, "data-needs-unread") or (_els(r, "data-alert") and ny.QUIET in both)):
+        v("needs_claim", "the quiet line stands beside an open item, an unread list or an alert")
+    if not needs and not quiet and not _els(r, "data-needs-unread"):
+        v("needs_claim", "no item and no line saying so")
+    if links and ny.LINK_WORDS.strip().lower() not in _text_of(links[0]).lower():
+        v("link_label", "the one link is not labelled as the public day record")
+    low = both.lower()
+    for words_ in ny.EARLIER_EMAIL_WORDS:
+        if words_ in low:
+            v("earlier_email", f"points at an earlier email: {words_!r}")
+    for el in _els(r, "data-unknown") + [x for x in needs if x[1].get("data-need-key") == "food_export"]:
+        hit = OUTCOME_RE.search(_text_of(el))
+        if hit:
+            v("absence_as_outcome", "missing data worded as an outcome: " + hit.group(0))

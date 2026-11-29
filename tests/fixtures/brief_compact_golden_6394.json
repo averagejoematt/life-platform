@@ -1,0 +1,33 @@
+{
+  "_note": "Rendered from origin/main's content.brief_compact before #6394, on tests/test_brief_compact_6240.py's synthetic fixtures. Regenerate only when the compact brief is changed on purpose.",
+  "cases": {
+    "busy": {
+      "budget_codes": [],
+      "html_chars": 3452,
+      "html_sha256": "675bee8ab8e961487b3a031599af85edca06df9e9a34fb39c21bd5102be9e600",
+      "subject": "Morning Brief | Mon Nov 9 | 1 decision",
+      "text": "Morning Brief · Mon Nov 9\n\nSteps were low on Sunday — a 30-minute walk after lunch is the simplest move today.\n\nWhat changed: In the data that has arrived, no change is beyond normal day-to-day variation.\n\n• Recovery 66, this morning (Monday, November 9), from Whoop. Previous 7 mornings: 49 to 72. HRV 53 ms against a 30-day average of 55.\n• Weight 291.4 lb on Sunday, November 8, from Withings. 0.5 lb down on November 7. Trend −2.1 lb a week (likely −2.6 to −1.5).\n• Training on Sunday, November 8: 1 session, 95 min, from Hevy and Strava. Load ratio 1.05 (the platform's band: 0.8 to 1.3).\n\nRecommendation: Hydration ran light — keep a bottle at your desk this afternoon.\n\nNot known yet:\n• Food for Sunday, November 8: the MacroFactor export has not arrived (the last one landed November 7). This is data on its way, so the day grade stays provisional. If you logged that day, export when convenient.\n\nThe day in full: https://averagejoematt.com/data/day/2026-11-08/\nPersonal tracking, not medical advice."
+    },
+    "quiet": {
+      "budget_codes": [],
+      "html_chars": 2381,
+      "html_sha256": "b35c197a6237a8e3b5566bdcb2c8ec6c21832dd52f3469c51554b848c5b9b867",
+      "subject": "Morning Brief | Mon Nov 9 | Nothing changed, nothing needed",
+      "text": "Morning Brief · Mon Nov 9\n\nNothing important changed, and nothing needs you today.\n\n• Recovery 66, this morning (Monday, November 9), from Whoop. Previous 7 mornings: 49 to 72. HRV 53 ms against a 30-day average of 55.\n• Weight 291.4 lb on Sunday, November 8, from Withings. 0.5 lb down on November 7. Trend −2.1 lb a week (likely −2.6 to −1.5).\n• Training on Sunday, November 8: 1 session, 95 min, from Hevy and Strava. Load ratio 1.05 (the platform's band: 0.8 to 1.3).\n\nThe day in full: https://averagejoematt.com/data/day/2026-11-08/\nPersonal tracking, not medical advice."
+    },
+    "trend_full": {
+      "budget_codes": [],
+      "html_chars": 3055,
+      "html_sha256": "9419ca024f20494efb38a1919879aee781c130a66a9d86371cdb2c76de362834",
+      "subject": "Morning Brief | Mon Nov 9 | No decision · a multi-week trend to note",
+      "text": "Morning Brief · Mon Nov 9\n\nNo decision is needed today, but the 4-week weight trend has run faster than your plan's band.\n\nWhat changed: Day to day, no change is beyond normal variation; the longer view is below.\n\n• Recovery 66, this morning (Monday, November 9), from Whoop. Previous 7 mornings: 49 to 72. HRV 53 ms against a 30-day average of 55.\n• Weight 291.4 lb on Sunday, November 8, from Withings. 0.5 lb down on November 7. Trend −3.3 lb a week (likely −3.8 to −2.8).\n• Training on Sunday, November 8: 1 session, 95 min, from Hevy and Strava. Load ratio 1.05 (the platform's band: 0.8 to 1.3).\n\nOver the past weeks:\n• Your weight trend has run faster than your plan's weekly band over the past four weeks: a pattern, not today's number. Nothing here changes your targets; adjusting is your call.\n\nThe day in full: https://averagejoematt.com/data/day/2026-11-08/\nPersonal tracking, not medical advice."
+    },
+    "trend_pointer": {
+      "budget_codes": [],
+      "html_chars": 2633,
+      "html_sha256": "de5fbe2a4af49faded6a9164200ae7c2976ce92a83f46ef0be925a2792422cde",
+      "subject": "Morning Brief | Mon Nov 9 | No decision · a multi-week trend to note",
+      "text": "Morning Brief · Mon Nov 9\n\nNo decision is needed today. Still open: weight trend faster than your plan's band, said in full November 8.\n\nWhat changed: Day to day, no change is beyond normal variation.\n\n• Recovery 66, this morning (Monday, November 9), from Whoop. Previous 7 mornings: 49 to 72. HRV 53 ms against a 30-day average of 55.\n• Weight 291.4 lb on Sunday, November 8, from Withings. 0.5 lb down on November 7. Trend −3.3 lb a week (likely −3.8 to −2.8).\n• Training on Sunday, November 8: 1 session, 95 min, from Hevy and Strava. Load ratio 1.05 (the platform's band: 0.8 to 1.3).\n\nThe day in full: https://averagejoematt.com/data/day/2026-11-08/\nPersonal tracking, not medical advice."
+    }
+  }
+}
