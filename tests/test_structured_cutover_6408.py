@@ -85,6 +85,7 @@ def test_the_round_has_a_host_a_door_and_a_disabled_schedule_row():
     assert 'table_schedule("coach-history-summarizer#StructuredRound")' in cdk and 'schedule_input={"mode": "structured_round"}' in cdk
     grants = open(os.path.join(_REPO, "cdk", "stacks", "role_policies_compute.py"), encoding="utf-8").read()
     assert 'parameter/life-platform/structured-predictions"' in grants and POL.SWITCH_PARAM == "/life-platform/structured-predictions"
+    assert RND.SWITCH_PARAM == POL.SWITCH_PARAM, "the literal the grant lockstep reads is the policy's switch"
 
 
 def test_the_door_refuses_a_live_backfill_and_a_dry_run_returns_counts_only(monkeypatch):
