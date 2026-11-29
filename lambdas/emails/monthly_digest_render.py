@@ -20,6 +20,8 @@ This module does NOT import monthly_digest_lambda, so there is no import cycle.
 
 from common.digest_utils import fmt
 
+from emails.weekly_digest_extractors import over_complete_days  # #6401: a stated food mean names the days it covers
+
 # Zone 2 HR constants — used as fallback when profile has no max_heart_rate
 ZONE2_HR_LOW = 110
 ZONE2_HR_HIGH = 129
@@ -291,16 +293,22 @@ def build_html(data, goals, commentary, windows):
     if m_c:
         nu_rows += row(
             "Avg Calories",
-            fmt(m_c.get("calories_avg"), " kcal"),
+            fmt(m_c.get("calories_avg"), " kcal") + over_complete_days(m_c),
             delta(m_c.get("calories_avg"), m_p.get("calories_avg"), " kcal", invert=True),
             highlight=True,
         )
         # An unmeasured rate renders as absence, not as "0%" / "None%" (#1658).
         nu_rows += row("Calorie Target Hit", fmt(m_c.get("calorie_hit_rate"), "%", dec=0))
-        nu_rows += row("Avg Protein", fmt(m_c.get("protein_avg_g"), "g"), delta(m_c.get("protein_avg_g"), m_p.get("protein_avg_g"), "g"))
+        nu_rows += row(
+            "Avg Protein",
+            fmt(m_c.get("protein_avg_g"), "g") + over_complete_days(m_c),
+            delta(m_c.get("protein_avg_g"), m_p.get("protein_avg_g"), "g"),
+        )
         nu_rows += row("Protein Target Hit", fmt(m_c.get("protein_hit_rate"), "%", dec=0))
         # #6401: the figures above cover COMPLETE days; under the stated minimum they are withheld, never guessed
-        nu_rows += row("Complete Days", str(m_c.get("complete_days", m_c.get("days_logged", 0))))
+        # ... and the comparison beside them names the prior window's count too (owner ruling 2026-11-29)
+        _prior_n = f"; prior 30 days {m_p['complete_days']}" if m_p.get("complete_days") is not None else ""
+        nu_rows += row("Complete Days", str(m_c.get("complete_days", m_c.get("days_logged", 0))) + _prior_n)
         if m_c.get("averages_withheld"):
             nu_rows += row("Averages", f"withheld: fewer than {m_c.get('min_complete_days')} complete days")
     else:

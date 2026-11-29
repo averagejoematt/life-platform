@@ -459,7 +459,9 @@ def test_a_day_whose_export_has_not_arrived_is_pending_never_averaged_or_missed(
     subject, html = _send(env, "compact")
     text = _text(html)
     assert "(5 complete days)" in subject
-    assert "Not counted: Fri Jun 12 partly imported." in text and "Not arrived yet: Thu Jun 11." in text
+    # #6401 (was "Not counted: Fri Jun 12 partly imported."): this state is INFERRED from export timing — no writer flag —
+    # so it is named "not yet confirmed complete", never as a fact about the day
+    assert "Not counted: Fri Jun 12 not yet confirmed complete." in text and "Not arrived yet: Thu Jun 11." in text
     assert not re.search(r"\bmissed\b|not logged|no food log", text, re.I), text
 
 

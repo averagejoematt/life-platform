@@ -355,6 +355,7 @@ def gather_data_for_expert(expert_key):
             "protein_adherence_pct": adherence,
             "protein_floor_gap": _pf.floor_gap(protein_target, (_lr or {}).get("protein_avg_g"), avg_pro),  # #5458: served, not computed
             "days_tracked": _lr["days_logged"] if _lr else len(items),
+            "averages_over_complete_days": len(whole),  # #6401: say "over N complete days" beside any average above
             "zero_calorie_days": zero_cal_days,
             "recency_note": _recency_note,
             # #4185: the SERVED logging record (/api/nutrition_overview's own derivation) — authoritative over the counts above.

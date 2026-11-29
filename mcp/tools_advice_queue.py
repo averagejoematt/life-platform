@@ -253,7 +253,7 @@ def _context(start: str, end: str) -> dict:
                     "calories": round(float(d.get("total_calories_kcal") or 0)),
                     "protein_g": round(float(d.get("total_protein_g") or 0)),
                     "entries": d.get("entries_count"),
-                    "log_state": nutrition_logging.day_state(d),  # #6401: complete | partial | missing — only complete is a day's intake
+                    **nutrition_logging.log_fields(d),  # #6401: log_state (+ its basis) — only complete is a day's intake
                 }
             )
     except Exception:  # noqa: BLE001

@@ -455,7 +455,11 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
         },
         "per_day": per,
         # #6401: the days below are COMPLETE food-log days; a partly imported day is named here and never counted
-        "partly_imported_days_not_counted": [d for d in _dates(wk["start"], wk["end"]) if nutrition_logging.is_partial_export(days.get(d))],
+        "days_not_counted_by_log_state": {
+            d: nutrition_logging.basis_words(nutrition_logging.day_basis(days[d]))
+            for d in _dates(wk["start"], wk["end"])
+            if days.get(d) and nutrition_logging.is_partial_export(days[d])
+        },
         "days_logged": len(per),
         "days_protein_at_or_over_floor": sum(1 for p in per if prot_t and met_floor(p["protein_g"], prot_t)),
         "days_calories_at_or_under_target": sum(1 for p in per if kcal_t and (p["kcal"] or 1e9) <= kcal_t),

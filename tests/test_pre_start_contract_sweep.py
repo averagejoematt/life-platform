@@ -276,11 +276,19 @@ def test_observatory_week_nutrition_week1_absence_and_tie(monkeypatch):
 
     _past(monkeypatch, days=30)
     anchor = _today_pt()  # same frame as the handler's window math
-    _stub_table(monkeypatch, [_mf(_iso(anchor - timedelta(days=1))), _mf(_iso(anchor - timedelta(days=9)))])
+    # #6401: a weekly mean, and so a week-over-week tie, needs four complete days in EACH week (was one row per week)
+    _stub_table(monkeypatch, [_mf(_iso(anchor - timedelta(days=d))) for d in (1, 2, 3, 4, 9, 10, 11, 12)])
     b2 = _body(data.handle_observatory_week({"domain": "nutrition"}))
     p2 = b2["summary"]["primary"]
     assert p2["delta"] == 0
     assert p2["trend"] == "flat"
+    # #6401: the public mean is described as what it is, and the comparison names BOTH weeks' complete-day counts
+    assert p2["label"] == "Avg calories over 4 complete days"
+    assert p2["delta_label"].endswith("over 4 complete days last week")
+    assert b2["summary"]["highlight"]["detail"] == "over 4 complete days"
+    # ... and one complete day (the first response above) states no weekly mean at all
+    assert (p["label"], p["value"]) == ("Avg calories", None)
+    assert b["summary"]["highlight"]["value"] == "not stated"
 
 
 def test_observatory_week_physical_tie_is_flat(monkeypatch):

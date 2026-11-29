@@ -1442,7 +1442,7 @@ def test_write_buddy_json_all_green_week(_frozen_pacific):
     assert by_area["Food Logging"] == "Consistent — logged meals 7 of last 7 days"
     assert by_area["Exercise"] == "Active — 4 sessions this week"  # Mon-Wed of the frozen week
     assert by_area["Weight"] == "Heading in the right direction"
-    assert buddy["food_snapshot"] == "Averaging about 2,085 calories per day this week with 184g protein."
+    assert buddy["food_snapshot"] == "Averaging about 2,085 calories per day over 7 complete days this week with 184g protein."
     assert buddy["date"] == YESTERDAY
     assert buddy["last_updated_friendly"] == "Wednesday morning, March 4 at 9:05am PT"
     assert s3.puts[_BUDDY_KEY]["ContentType"] == "application/json"

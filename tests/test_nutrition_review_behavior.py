@@ -786,24 +786,30 @@ def test_weekly_averages_are_the_mean_of_the_logged_days():
             "2026-06-06": _mf_day(cal=1700, protein=180, fiber=30),
             "2026-06-07": _mf_day(cal=1900, protein=200, fiber=34),
             "2026-06-08": _mf_day(cal=1800, protein=190, fiber=29),
+            "2026-06-09": _mf_day(cal=1800, protein=190, fiber=31),  # #6401: a weekly mean needs 4 complete days
         }
     )
     s = m.compute_weekly_summary(days)
-    assert s["avg_calories"] == 1800.0  # (1700+1900+1800)/3
-    assert s["avg_protein_g"] == 190.0  # (180+200+190)/3
-    assert s["avg_fiber_g"] == 31.0  # (30+34+29)/3
+    assert s["avg_calories"] == 1800.0  # (1700+1900+1800+1800)/4
+    assert s["avg_protein_g"] == 190.0  # (180+200+190+190)/4
+    assert s["avg_fiber_g"] == 31.0  # (30+34+29+31)/4
 
 
 def test_weekly_averages_round_to_one_decimal():
-    days = m.extract_daily_nutrition({"2026-06-06": _mf_day(cal=1701), "2026-06-07": _mf_day(cal=1900)})
+    # #6401: four complete days (the weekly minimum); (1701 + 1900 + 1800 + 1801) / 4 = 1800.5
+    days = m.extract_daily_nutrition(
+        {"2026-06-06": _mf_day(cal=1701), "2026-06-07": _mf_day(cal=1900), "2026-06-08": _mf_day(cal=1800), "2026-06-09": _mf_day(cal=1801)}
+    )
     assert m.compute_weekly_summary(days)["avg_calories"] == 1800.5
 
 
 def test_a_day_with_nothing_logged_does_not_drag_the_average_toward_zero():
     """ADR-104: an unlogged day is missing data, not a 0-calorie day."""
+    # #6401: four logged days (the weekly minimum) beside the unlogged one
     days = m.extract_daily_nutrition(
         {
-            "2026-06-06": _mf_day(cal=1800, protein=190),
+            **{f"2026-06-0{d}": _mf_day(cal=1800, protein=190) for d in (6, 8, 9)},
+            "2026-06-10": _mf_day(cal=1800, protein=190),
             "2026-06-07": {"food_log": []},
         }
     )
@@ -813,7 +819,8 @@ def test_a_day_with_nothing_logged_does_not_drag_the_average_toward_zero():
 
 
 def test_a_field_no_day_logged_is_reported_absent_not_zero():
-    days = m.extract_daily_nutrition({"2026-06-06": _mf_day(cal=1800), "2026-06-07": _mf_day(cal=1750)})
+    # #6401: four complete days; (1800 + 1750 + 1800 + 1750) / 4 = 1775
+    days = m.extract_daily_nutrition({f"2026-06-0{d}": _mf_day(cal=c) for d, c in ((6, 1800), (7, 1750), (8, 1800), (9, 1750))})
     s = m.compute_weekly_summary(days)
     assert s["avg_calories"] == 1775.0
     assert s["avg_choline_mg"] is None
@@ -822,14 +829,18 @@ def test_a_field_no_day_logged_is_reported_absent_not_zero():
 
 def test_weekly_summary_averages_micronutrient_sufficiency():
     # #4244: derived from the totals — fiber 22.8 g = 65.1%, 30.4 g = 86.9% of the 35 g charter floor (#5204).
-    days = m.extract_daily_nutrition({"2026-06-06": _mf_day(fiber=22.8), "2026-06-07": _mf_day(fiber=30.4)})
+    # #6401: four complete days, the same two fibre values twice
+    days = m.extract_daily_nutrition({f"2026-06-0{d}": _mf_day(fiber=f) for d, f in ((6, 22.8), (7, 30.4), (8, 22.8), (9, 30.4))})
     assert m.compute_weekly_summary(days)["avg_micronutrient_pct"] == 76.0
 
 
-def test_a_single_logged_day_averages_to_itself():
+def test_a_single_logged_day_is_not_stated_as_the_weeks_average():
+    """#6401 (owner ruling 2026-11-29). Was `test_a_single_logged_day_averages_to_itself`, asserting (1, 1650.0, 205.0):
+    one day is under the minimum of four complete days, so no weekly average is stated from it."""
     days = m.extract_daily_nutrition({"2026-06-06": _mf_day(cal=1650, protein=205)})
     s = m.compute_weekly_summary(days)
-    assert (s["days_logged"], s["avg_calories"], s["avg_protein_g"]) == (1, 1650.0, 205.0)
+    assert (s["days_logged"], s["complete_days"], s["avg_calories"], s["avg_protein_g"]) == (1, 1, None, None)
+    assert s["averages_withheld"] is True and s["min_complete_days"] == 4
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -877,6 +888,9 @@ def test_the_average_row_is_the_mean_of_the_shown_days():
         {
             "2026-06-06": _mf_day(cal=1700, protein=180, carbs=140, fat=60, fiber=30, micro=70),
             "2026-06-07": _mf_day(cal=1900, protein=200, carbs=160, fat=70, fiber=34, micro=80),
+            # #6401: the same two days again — an AVG row needs four complete days
+            "2026-06-08": _mf_day(cal=1700, protein=180, carbs=140, fat=60, fiber=30, micro=70),
+            "2026-06-09": _mf_day(cal=1900, protein=200, carbs=160, fat=70, fiber=34, micro=80),
         }
     )
     # #4244: MICRO derived per day from fiber (30 -> 85.7%, 34 -> 97.1%), mean 91%.
@@ -926,7 +940,10 @@ def test_an_unlogged_day_does_not_render_as_zero_calories():
 
 
 def test_the_average_row_agrees_with_the_average_in_the_subject_line():
-    days = m.extract_daily_nutrition({"2026-06-06": _mf_day(cal=1800, protein=190), "2026-06-07": {"food_log": []}})
+    # #6401: four logged days (the weekly minimum) beside the unlogged one
+    days = m.extract_daily_nutrition(
+        {**{f"2026-06-{d:02d}": _mf_day(cal=1800, protein=190) for d in (6, 8, 9, 10)}, "2026-06-07": {"food_log": []}}
+    )
     html = m.build_summary_table(days, dict(PROFILE))
     summary = m.compute_weekly_summary(days)
     assert _avg_row(html)[1] == str(int(summary["avg_calories"]))
@@ -1003,13 +1020,17 @@ def test_the_prompt_payload_is_valid_json():
 def test_the_prompt_carries_this_weeks_summary_and_every_logged_day():
     p = _payload()
     assert p["this_week"]["summary"]["days_logged"] == 2
-    assert p["this_week"]["summary"]["avg_calories"] == 1800.0  # (1700+1900)/2
+    # #6401 (was `avg_calories == 1800.0`, (1700+1900)/2): two complete days are under the minimum of four, so the
+    # panel is handed no weekly average and is told why
+    assert p["this_week"]["summary"]["avg_calories"] is None
+    assert p["this_week"]["summary"]["averages_withheld"] is True and p["this_week"]["summary"]["complete_days"] == 2
     assert [d["date"] for d in p["this_week"]["daily_detail"]] == ["2026-06-06", "2026-06-07"]
 
 
 def test_the_prompt_carries_the_prior_week_for_trend_comparison():
     p = _payload()
-    assert p["prior_week_summary"]["avg_calories"] == 2100.0
+    # #6401 (was `avg_calories == 2100.0`): one complete day is no weekly average to compare against
+    assert p["prior_week_summary"]["avg_calories"] is None and p["prior_week_summary"]["averages_withheld"] is True
     assert p["prior_week_summary"]["days_logged"] == 1
 
 
@@ -1595,8 +1616,8 @@ def test_the_subject_line_carries_the_week_and_its_headline_averages(handler_env
     m.lambda_handler({}, None)
     subject = _sent_subject(handler_env)
     assert W1_END in subject
-    assert "1800 kcal" in subject  # (1700+1900)/2
-    assert "190g protein" in subject  # (180+200)/2
+    # #6401 (was "1800 kcal" and "190g protein" in the subject): the fixture week has two complete days of seven
+    assert subject == f"Nutrition Review - {W1_END} - 2 complete days of food data so far, no average stated"
 
 
 def test_the_email_body_carries_the_days_the_reader_logged(handler_env):
@@ -1692,7 +1713,9 @@ def test_ai_output_with_warnings_is_still_delivered_to_the_reader(handler_env):
 def test_the_weekly_summary_is_persisted_after_a_successful_send(handler_env):
     m.lambda_handler({}, None)
     stored = [p for p in handler_env["table"].puts if p["pk"].endswith("SOURCE#nutrition_review")]
-    assert stored and stored[0]["avg_calories"] == Decimal("1800.0")
+    # #6401 (was `stored[0]["avg_calories"] == Decimal("1800.0")`): no average is stored for a two-day week
+    assert stored and "avg_calories" not in stored[0]
+    assert stored[0]["complete_days"] == 2 and stored[0]["averages_withheld"] is True
 
 
 def test_the_send_is_logged_for_the_status_page(handler_env):
@@ -1821,8 +1844,9 @@ def test_a_dry_run_really_builds_the_review_it_declines_to_send(handler_env):
     the assertion above while proving nothing."""
     resp = m.lambda_handler({"dry_run": True}, None)
     assert resp["dry_run"] is True
-    # #6245: the fixture week has two complete days of seven, and the subject now says how many its averages cover
-    assert resp["subject"] == "Nutrition Review - 2026-06-12 - 1800 kcal - 190g protein (2 complete days)"
+    # #6245/#6401: the fixture week has two complete days of seven — under the minimum of four, so the subject says how
+    # many there are and states no average (was "... - 1800 kcal - 190g protein (2 complete days)")
+    assert resp["subject"] == "Nutrition Review - 2026-06-12 - 2 complete days of food data so far, no average stated"
     assert resp["html_bytes"] > 1_000
     assert len(handler_env["calls"]["anthropic"]) == 1  # the panel really ran
 
@@ -1906,7 +1930,8 @@ def test_the_real_day_totals_still_reach_the_reader_when_no_foods_were_logged(ha
     m.lambda_handler({}, None)
     html = _sent_html(handler_env)
     assert _day_row(html, "Sat 06/06")[1] == "1700"
-    assert "1800 kcal" in _sent_subject(handler_env)
+    # #6401 (was "1800 kcal" in the subject): the day rows still print; two days are not a weekly average
+    assert "2 complete days of food data so far, no average stated" in _sent_subject(handler_env)
 
 
 def test_a_foodless_week_is_not_recorded_as_a_panel_review_in_the_insight_ledger(handler_env):

@@ -60,8 +60,8 @@ METRICS: tuple = (
     ("sleep", "Sleep (mean)", _g("sleep", "duration_avg_hrs"), " h", 1, 0.3, "Whoop"),
     ("lifting", "Lifting sessions", _workouts, "", 0, 1.0, "Hevy"),
     ("steps", "Steps (daily mean)", _g("apple", "steps_avg"), "", 0, 1000.0, "Apple Health"),
-    ("calories", "Food logged (daily mean, complete days)", _g("macrofactor", "calories_avg"), " kcal", 0, 100.0, "MacroFactor"),
-    ("protein", "Protein logged (daily mean, complete days)", _g("macrofactor", "protein_avg_g"), " g", 0, 10.0, "MacroFactor"),
+    ("calories", "Food logged (daily mean)", _g("macrofactor", "calories_avg"), " kcal", 0, 100.0, "MacroFactor"),
+    ("protein", "Protein logged (daily mean)", _g("macrofactor", "protein_avg_g"), " g", 0, 10.0, "MacroFactor"),
     ("habits", "Essential habits (daily mean)", _g("habitify", "mvp_avg_pct"), "%", 0, 5.0, "Habitify"),
 )
 
@@ -96,31 +96,47 @@ def _food_withheld(week: dict) -> Optional[str]:
     return f"{n} complete day{'s' if n != 1 else ''} of food data, under the {mf.get('min_complete_days')} a weekly mean needs"
 
 
+def _over(week: dict) -> str:
+    """ " over N complete days" for a week's food mean (#6401, owner ruling 2026-11-29: a weekly average based on four or
+    five available days must be described as such). Empty when the week carries no count."""
+    mf = (week or {}).get("macrofactor")
+    n = mf.get("complete_days") if isinstance(mf, dict) else None
+    return "" if n is None else f" over {int(n)} complete day{'s' if int(n) != 1 else ''}"
+
+
 def compare(this: dict, prior: dict) -> dict:
-    """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last."""
+    """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last. A food mean always prints
+    with the complete days it covers, and two food weeks are compared only when BOTH carry a mean and its count."""
     changed: list[str] = []
     unchanged: list[str] = []
     unknown: list[str] = []
     for key, label, get, unit, dec, threshold, source in METRICS:
         cur, prev = get(this or {}), get(prior or {})
-        held_now = _food_withheld(this) if key in FOOD_KEYS else None
-        held_before = _food_withheld(prior) if key in FOOD_KEYS else None
+        food = key in FOOD_KEYS
+        n_cur, n_prev = (_over(this), _over(prior)) if food else ("", "")
+        held_now = _food_withheld(this) if food else None
+        held_before = _food_withheld(prior) if food else None
+        last = "" if prev is None else f" (last week {_fmt(prev, unit, dec)}{n_prev})"
         if held_now:
             # too few complete days this week: no mean is stated and nothing is compared
-            unknown.append(
-                f"{label}: not stated this week ({held_now})" + ("" if prev is None else f" (last week {_fmt(prev, unit, dec)})")
-            )
+            unknown.append(f"{label}: not stated this week ({held_now}){last}")
             continue
         if cur is not None and held_before:
-            unknown.append(f"{label}: {_fmt(cur, unit, dec)} this week; last week had {held_before}, so there is no comparison")
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; last week had {held_before}, so there is no comparison")
             continue
         if cur is None:
-            unknown.append(f"{label}: no {source} reading this week" + ("" if prev is None else f" (last week {_fmt(prev, unit, dec)})"))
+            unknown.append(f"{label}: no {source} reading this week{last}")
             continue
         if prev is None:
-            unknown.append(f"{label}: {_fmt(cur, unit, dec)} this week; no {source} reading last week to compare")
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; no {source} reading last week to compare")
             continue
-        line = f"{label}: {_fmt(prev, unit, dec)} → {_fmt(cur, unit, dec)} ({_delta(cur, prev, unit, dec)})"
+        if food and not (n_cur and n_prev):
+            # a food mean with no complete-day count behind it (a week block that predates #6401) is never compared
+            unknown.append(
+                f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; the complete-day count for one week is not known, so there is no comparison"
+            )
+            continue
+        line = f"{label}: {_fmt(prev, unit, dec)}{n_prev} → {_fmt(cur, unit, dec)}{n_cur} ({_delta(cur, prev, unit, dec)})"
         (changed if abs(cur - prev) >= threshold else unchanged).append(line)
     return {"changed": changed, "unchanged": unchanged, "unknown": unknown}
 
@@ -134,12 +150,17 @@ def food_log_note(this: dict) -> Optional[str]:
     if n is None:
         return None
     partial = int(mf.get("partial_days") or 0)
-    # #6401: the count is COMPLETE days; a partly imported day is named as the log's state, never as a day of intake
-    tail = (
-        f" {partial} more {'was' if partial == 1 else 'were'} partly imported and {'is' if partial == 1 else 'are'} not counted."
-        if partial
-        else ""
-    )
+    inferred = min(partial, int(mf.get("partial_inferred_days") or 0))
+    flagged = partial - inferred
+    # #6401: the count is COMPLETE days. A day that is not counted is named by the state of the LOG and by what that
+    # state is known from: the export itself marked it part of a day ("partly imported"), or it is inferred from
+    # export timing ("not yet confirmed complete"). Neither is a statement about what was eaten.
+    parts = []
+    if flagged:
+        parts.append(f"{flagged} more {'was' if flagged == 1 else 'were'} partly imported")
+    if inferred:
+        parts.append(f"{inferred} more {'is' if inferred == 1 else 'are'} not yet confirmed complete")
+    tail = f" {' and '.join(parts)}; not counted." if parts else ""
     return f"Complete days of food data: {int(n)} of 7.{tail} Whether everything eaten was logged is not known."
 
 

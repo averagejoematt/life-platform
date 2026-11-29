@@ -542,7 +542,7 @@ def _get_nutrition_summary(args):
     daily_rows = []
     for item in sorted(items, key=lambda x: x.get("date", "")):  # `.get`: a row with no date must not KeyError the tool
         # #6401 `log_state`: complete | partial | missing. Every row is returned; only complete rows are averaged below.
-        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0), "log_state": nutrition_logging.day_state(item)}
+        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0), **nutrition_logging.log_fields(item)}
         for db_field, out_field in MACRO_FIELDS:
             v = item.get(db_field)
             if v is not None:
@@ -689,7 +689,7 @@ def _get_macro_targets(args):
         daily_rows.append(
             {
                 "date": item.get("date", ""),
-                "log_state": log_state,
+                **nutrition_logging.log_fields(item),
                 "calories_kcal": round(cal, 0) if cal is not None else None,
                 "calories_pct": round(cal / calorie_target * 100, 1) if (cal is not None and calorie_target) else None,
                 "protein_g": round(prot, 1) if prot is not None else None,

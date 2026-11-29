@@ -287,6 +287,7 @@ def ex_macrofactor(recs_dict, profile):
         "days_logged": len(all_recs),
         "complete_days": window["complete_days"],
         "partial_days": window["partial_days"],
+        "partial_inferred_days": window["partial_inferred_days"],  # inferred from export timing, not flagged by the writer
         "averages_withheld": withheld,
         "min_complete_days": nutrition_logging.MIN_COMPLETE_DAYS_OF_7,
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
@@ -302,11 +303,26 @@ def ex_macrofactor(recs_dict, profile):
     }
 
 
-def complete_days_rows(m, row) -> str:
-    """The digest's count rows under the food figures (#6401): how many COMPLETE days they cover, any partly
-    imported day named and not counted, and — under the minimum — that the averages are withheld."""
+def over_complete_days(m) -> str:
+    """ " over N complete days" for a stated food mean (#6401: a mean of four or five days is described as such)."""
+    n = (m or {}).get("complete_days")
+    if n is None or (m or {}).get("averages_withheld") or (m or {}).get("calories_avg") is None:
+        return ""  # no mean is stated, so there is nothing to qualify
+    return f" over {n} complete day{'s' if n != 1 else ''}"
+
+
+def complete_days_rows(m, row, prior=None) -> str:
+    """The digest's count rows under the food figures (#6401): how many COMPLETE days they cover in this week AND in
+    the week they are compared with, any uncounted day named by the state of the log, and — under the minimum — that
+    the averages are withheld."""
     complete, partial = m.get("complete_days", m.get("days_logged", 0)), m.get("partial_days") or 0
-    out = row("Complete Days", f"{complete} of 7" + (f" ({partial} partly imported, not counted)" if partial else ""))
+    inferred = min(partial, m.get("partial_inferred_days") or 0)
+    named = [f"{partial - inferred} partly imported"] if partial - inferred else []
+    named += [f"{inferred} not yet confirmed complete"] if inferred else []
+    text = f"{complete} of 7" + (f" ({', '.join(named)}; not counted)" if named else "")
+    if (prior or {}).get("complete_days") is not None:
+        text += f"; last week {prior['complete_days']} of 7"
+    out = row("Complete Days", text)
     if m.get("averages_withheld"):
         out += row("Averages", f"withheld: fewer than {m.get('min_complete_days')} complete days")
     return out

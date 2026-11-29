@@ -6,8 +6,10 @@ The definition is `health.nutrition_logging.day_state`. These tests pin:
   * THE DISAGREEMENT the issue was filed on, on synthetic values: for one week of rows the Sunday what-changed
     extractor said "food logged on 7 of 7 days" and stated a weekly mean that averaged a two-entry export-day row in as
     a day, while the Saturday Nutrition Review's rule called that row partial. Both now read one rule and one count;
-  * the minimum: under `MIN_COMPLETE_DAYS_OF_7` complete days the Sunday email states no weekly mean and compares
-    nothing; the Saturday review keeps its owner-ruled wording (a mean with its complete-day count beside it);
+  * the minimum: under `MIN_COMPLETE_DAYS_OF_7` complete days neither the Sunday email nor the Saturday review states
+    a weekly mean, and nothing is compared;
+  * confirmed vs inferred (`day_basis`): what a state is known from, and the wording that follows from it;
+  * every stated weekly mean says "over N complete days", and a comparison prints only with both weeks' N;
   * the readers that grade ONE day (`intake_day`) and the coach's one window filter.
 
 Every value below is synthetic (round numbers); no row is a real reading.
@@ -210,7 +212,7 @@ def test_the_sunday_extractor_and_the_saturday_review_count_the_same_week_the_sa
 
     note = sunday_what_changed.food_log_note({"macrofactor": sunday})
     assert note.startswith("Complete days of food data: 6 of 7.")
-    assert "1 more was partly imported and is not counted" in note
+    assert "1 more was partly imported; not counted." in note  # the writer flagged it: confirmed by export metadata
     assert "7 of 7" not in note
 
 
@@ -237,20 +239,21 @@ def test_under_the_minimum_the_sunday_email_withholds_the_mean_and_both_say_how_
     cmp_ = sunday_what_changed.compare({"macrofactor": sunday}, {"macrofactor": wde.ex_macrofactor(the_week(), {})})
     food = [ln for ln in cmp_["unknown"] if ln.startswith("Food logged")]
     assert food == [
-        "Food logged (daily mean, complete days): not stated this week "
-        "(3 complete days of food data, under the 4 a weekly mean needs) (last week 2,000 kcal)"
+        "Food logged (daily mean): not stated this week "
+        "(3 complete days of food data, under the 4 a weekly mean needs) (last week 2,000 kcal over 6 complete days)"
     ]
     assert not any("Food logged" in ln or "Protein logged" in ln for ln in cmp_["changed"] + cmp_["unchanged"])
 
-    # the Saturday review is the one reader that still states a mean under the minimum — always with its count
+    # the Saturday review applies the SAME minimum (owner ruling 2026-11-29)
+    assert saturday["averages_withheld"] is True and saturday["avg_calories"] is None
     subject = nutrition_week.review_subject({"this_end": "2026-11-28"}, saturday)
-    assert subject == "Nutrition Review - 2026-11-28 - 2000 kcal - 150g protein (3 complete days)"
+    assert subject == "Nutrition Review - 2026-11-28 - 3 complete days of food data so far, no average stated"
 
 
 def test_at_the_minimum_the_mean_is_stated_with_its_count():
     rows = {d: diary(d) for d in WEEK[:4]}
     sunday, saturday = wde.ex_macrofactor(rows, {}), _saturday_summary(rows)
-    assert sunday["averages_withheld"] is False
+    assert sunday["averages_withheld"] is False and saturday["averages_withheld"] is False
     assert sunday["calories_avg"] == saturday["avg_calories"] == 2000.0
     assert nutrition_week.review_subject({"this_end": "2026-11-28"}, saturday).endswith("(4 complete days)")
 
@@ -317,3 +320,98 @@ def test_the_protein_gate_reads_a_partly_imported_day_as_unmeasured_never_as_a_d
     monkeypatch.setattr(tools_nutrition, "tool_get_nutrition", lambda args: {"daily_breakdown": breakdown})
     monkeypatch.setattr(tools_plan, "pacific_today", lambda: "2026-11-29")
     assert tools_plan._protein_days_7d("2026-11-29") == (0, 6)
+
+
+# ── confirmed vs inferred (owner ruling 2026-11-29) ───────────────────────────────────────────────────────────────
+
+
+def test_each_state_says_what_it_is_known_from():
+    assert nl.day_basis(diary("2026-11-24")) == nl.BASIS_COMPLETE_CONFIRMED  # imported after the day ended
+    assert nl.day_basis(diary("2026-11-24", imported="", export_created_at="2026-11-28T11:46:44")) == nl.BASIS_COMPLETE_CONFIRMED
+    assert nl.day_basis(diary("2026-11-24", imported="")) == nl.BASIS_COMPLETE_UNCONFIRMED  # no stamp: treated as complete
+    assert nl.day_basis({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.BASIS_COMPLETE_UNCONFIRMED
+    assert nl.day_basis(the_week()[EXPORT_DAY]) == nl.BASIS_PARTIAL_CONFIRMED  # the writer's flag
+    assert nl.day_basis(diary("2026-06-24", imported="2026-06-24T23:10:00Z")) == nl.BASIS_PARTIAL_INFERRED  # timing only
+    assert nl.day_basis(diary("2026-11-27", imported=""), "2026-11-27", "2026-11-27") == nl.BASIS_PARTIAL_INFERRED
+    assert nl.day_basis(diary("2026-11-27", imported=""), "2026-11-27", "2026-11-28") == nl.BASIS_COMPLETE_CONFIRMED
+    assert nl.day_basis(None) == nl.BASIS_MISSING_NO_ROW and nl.day_basis(stub("2026-08-20")) == nl.BASIS_MISSING_NO_ENTRIES
+
+
+def test_an_atypical_day_is_never_called_partial_by_its_size():
+    """A very small, very short day imported after it ended is COMPLETE and confirmed: only export timing or the
+    writer's flag can make a day partial, never how little it holds."""
+    assert nl.day_basis(diary("2026-11-19", kcal=400.0, protein=20.0, entries=1)) == nl.BASIS_COMPLETE_CONFIRMED
+
+
+def test_an_inferred_partial_day_is_worded_as_unconfirmed_never_as_a_fact_about_eating():
+    assert nl.basis_words(nl.BASIS_PARTIAL_INFERRED) == "not yet confirmed complete"
+    assert nl.basis_words(nl.BASIS_PARTIAL_CONFIRMED) == "partly imported"
+    for words in nl.BASIS_WORDS.values():
+        assert not any(w in words for w in ("incomplete", "ate", "eating", "missed", "skipped", "under-logged"))
+    rows = {d: diary(d) for d in WEEK[:-1]}
+    rows[EXPORT_DAY] = diary(EXPORT_DAY, kcal=900.0, entries=4, imported=IMPORTED)  # same-day import, NO writer flag
+    week = wde.ex_macrofactor(rows, {})
+    assert (week["complete_days"], week["partial_days"], week["partial_inferred_days"]) == (6, 1, 1)
+    note = sunday_what_changed.food_log_note({"macrofactor": week})
+    assert "1 more is not yet confirmed complete; not counted." in note and "partly imported" not in note
+    fields = nl.log_fields(rows[EXPORT_DAY])
+    assert fields["log_state"] == "partial" and fields["log_state_basis"] == nl.BASIS_PARTIAL_INFERRED
+    assert "Not a statement about what was eaten" in fields["log_state_note"]
+    assert "log_state_note" not in nl.log_fields(rows[WEEK[0]])
+
+
+def test_the_saturday_review_names_a_day_by_its_basis():
+    rows = the_week()
+    rows["2026-11-27"] = diary("2026-11-27", imported="2026-11-27T22:00:00Z")  # inferred
+    days = [
+        {
+            "date": d,
+            "completeness": nutrition_week.day_completeness(d, r, None),
+            "completeness_basis": nutrition_week.day_completeness_basis(d, r, None),
+        }
+        for d, r in sorted(rows.items())
+    ]
+    assert nutrition_week.day_state_words(days[-1]) == "partly imported"  # the flagged export day
+    assert nutrition_week.day_state_words(days[-2]) == "not yet confirmed complete"
+    assert nutrition_week.day_state_words({"completeness": "partial"}) == "partly imported"  # a day dict that predates the basis
+
+
+# ── a stated mean is described as what it is: over N complete days ────────────────────────────────────────────────
+
+
+def test_a_food_comparison_prints_both_weeks_complete_day_counts():
+    this = {"macrofactor": wde.ex_macrofactor({d: diary(d, kcal=2200.0) for d in WEEK[:5]}, {})}
+    prior = {"macrofactor": wde.ex_macrofactor(the_week(), {})}
+    cmp_ = sunday_what_changed.compare(this, prior)
+    assert "Food logged (daily mean): 2,000 kcal over 6 complete days → 2,200 kcal over 5 complete days (+200 kcal)" in cmp_["changed"]
+    assert "Protein logged (daily mean): 150 g over 6 complete days → 150 g over 5 complete days (no change)" in cmp_["unchanged"]
+
+
+def test_a_food_mean_without_a_count_behind_it_is_never_compared():
+    """A week block that carries a mean and no `complete_days` (a caller that predates #6401) gets no comparison."""
+    this = {"macrofactor": wde.ex_macrofactor(the_week(), {})}
+    cmp_ = sunday_what_changed.compare(this, {"macrofactor": {"calories_avg": 1900.0, "protein_avg_g": 140.0}})
+    assert not any("logged (daily mean)" in ln for ln in cmp_["changed"] + cmp_["unchanged"])
+    assert any(ln.startswith("Food logged (daily mean): 2,000 kcal over 6 complete days this week;") for ln in cmp_["unknown"])
+
+
+def test_the_saturday_week_line_under_the_minimum_states_no_average():
+    from emails import nutrition_review_compact as compact
+
+    days = [{"date": d, "completeness": "complete", "total_calories": 2000.0, "total_protein_g": 150.0} for d in WEEK[:3]]
+    summary = nutrition_week.compute_weekly_summary(days)
+    line = compact.week_line(days, summary, {"this_start": WEEK[0], "this_end": WEEK[2]}, nutrition_week.DAY_STATE_WORDS)
+    assert line.startswith(
+        "Only 3 complete days of food data so far this week (Sun Nov 22, Mon Nov 23, Tue Nov 24); a weekly average needs 4"
+    )
+    assert "kcal" not in line and "protein" not in line
+    four = days + [{"date": WEEK[3], "completeness": "complete", "total_calories": 2000.0, "total_protein_g": 150.0}]
+    stated = compact.week_line(
+        four, nutrition_week.compute_weekly_summary(four), {"this_start": WEEK[0], "this_end": WEEK[3]}, nutrition_week.DAY_STATE_WORDS
+    )
+    assert stated.startswith("Logged intake over 4 complete days (Sun Nov 22 – Wed Nov 25): 2000 kcal and 150 g protein a day on average.")
+
+
+def test_an_mcp_period_says_what_its_averages_are_over():
+    rows = [{"date": d, **nl.log_fields(r)} for d, r in sorted(the_week().items())]
+    assert nl.period_fields(rows, WEEK[0], WEEK[-1])["averages_over"] == "6 complete days of the 7 in the window"

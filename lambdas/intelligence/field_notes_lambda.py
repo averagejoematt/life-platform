@@ -157,6 +157,7 @@ def gather_week_data(start_date, end_date):
         protein = [float(i["total_protein_g"]) for i in nutrition if i.get("total_protein_g")]
         data["nutrition"] = {
             "days_tracked": len(nutrition),
+            "averages_over_complete_days": len(nutrition),  # #6401: say "over N complete days" beside either average
             "avg_calories": round(sum(cals) / len(cals)) if cals else None,
             "avg_protein_g": round(sum(protein) / len(protein), 1) if protein else None,
         }

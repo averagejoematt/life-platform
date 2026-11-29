@@ -570,7 +570,8 @@ def build_data_packet(data):
         if nutrition_logging.is_incomplete(rec):
             # #6401: the log's state, never part of a day as the day's intake
             if nutrition_logging.is_partial_export(rec):
-                packet.append(f"{d}: food log partly imported (not a day's intake; no figure stated)")
+                words = nutrition_logging.basis_words(nutrition_logging.day_basis(rec))
+                packet.append(f"{d}: food log {words} (the state of the log, not of the day; no figure stated)")
             continue
         if cal:
             # #2177: protein absent (ADR-104: absence, not zero) must not crash

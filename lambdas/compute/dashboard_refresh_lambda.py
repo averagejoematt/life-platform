@@ -552,9 +552,9 @@ def refresh_buddy(profile, yesterday, today):
             avg_cals = int(sum(total_cals) / len(total_cals))
             if total_protein:
                 avg_prot = int(sum(total_protein) / len(total_protein))
-                food_snapshot = f"Averaging about {avg_cals:,} calories per day this week with {avg_prot}g protein."
+                food_snapshot = f"Averaging about {avg_cals:,} calories per day over {len(total_cals)} complete days this week with {avg_prot}g protein."
             else:
-                food_snapshot = f"Averaging about {avg_cals:,} calories per day this week."
+                food_snapshot = f"Averaging about {avg_cals:,} calories per day over {len(total_cals)} complete days this week."
 
         # --- Exercise Signal ---
         monday = today - timedelta(days=today.weekday())
