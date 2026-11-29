@@ -293,12 +293,25 @@ def state(records: list[dict[str, Any]] | None, day: str) -> dict[str, Any]:
 
 
 # ── the offer (never applied) ───────────────────────────────────────────────────────────────
+def _is_strength_session(w: dict[str, Any]) -> bool:
+    """#6377: a LOADED session by the one rule (`training_streaks.is_loaded_session`, #4105 — a non-warm-up set with load on a
+    non-cardio exercise), or a bodyweight rep set on a non-cardio exercise (the travel bodyweight pool has reps, not load). A
+    cardio-only workout (timed / distance rows, the 2026-11-19 one) is neither, so a walk day never meets the weekly band."""
+    from training import training_streaks, walking_volume
+
+    if training_streaks.is_loaded_session(w):
+        return True
+    return any(
+        (s.get("set_type") or s.get("type") or "normal") != "warmup" and int(s.get("reps") or 0) > 0
+        for ex in w.get("exercises") or []
+        if walking_volume._modality_for_hevy(str(ex.get("name") or ex.get("exercise_name") or ex.get("title") or "")) is None
+        for s in ex.get("sets") or []
+    )
+
+
 def _session_days(block_workouts: list[dict[str, Any]] | None) -> list[str]:
-    """The Pacific days carrying any logged set — a bodyweight session counts (it has reps, not load)."""
-    out = set()
-    for w in block_workouts or []:
-        if any((ex or {}).get("sets") for ex in (w.get("exercises") or [])):
-            out.add(str(w.get("date") or str(w.get("sk") or "").replace("DATE#", ""))[:10])
+    """The Pacific days carrying a strength session (`_is_strength_session`): loaded, or bodyweight reps — never cardio alone."""
+    out = {str(w.get("date") or str(w.get("sk") or "").replace("DATE#", ""))[:10] for w in block_workouts or [] if _is_strength_session(w)}
     return sorted(d for d in out if parse_day_key(d) is not None)
 
 
