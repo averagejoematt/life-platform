@@ -159,45 +159,39 @@ from intelligence.evidence_sections import (
 )
 
 
-def _rule_topics(
-    K: _Known,
-    scope: str,
-    dom: Mapping[str, Any],
-    dom_topics: Sequence[Mapping[str, Any]],
-    T: Mapping[str, Any],
-    S: Mapping[str, Any],
-    A: Mapping[str, Any],
-    Kc: Mapping[str, Any],
-    H: Mapping[str, Any],
-) -> list[dict]:
-    D = K.D
+def _cross_topics(devs: set, A: Mapping[str, Any]) -> list[dict]:
+    """A deviation with a history (the condition has moved this outcome before), and several domains off on one day."""
     topics: list[dict] = []
-    devs = {t["id"] for t in dom_topics if t["state"] == _SIG}
-    if scope == SCOPE_DAY:
-        # a deviation with a history: the condition has moved this outcome before
-        for aid, a in A.items():
-            for oid, o in (a.get("followed_by") or {}).items():
-                if o.get("this_time") is None or o["speaks_to"] not in devs or not o.get("all_days_iqr"):
-                    continue
-                shift = o["median"] - o["all_days_median"]
-                if abs(shift) < ANALOGUE_SHIFT_IQR * o["all_days_iqr"]:
-                    continue
-                same = shift * (o["this_time"] - o["all_days_median"]) > 0
-                topics.append(
-                    _topic(
-                        f"cross:{aid[2:]}>{oid}",
-                        _SIG,
-                        POINTS_CROSS_HISTORY,
-                        f"{a['condition']}: on the {o['n']} earlier occurrences {oid} had a median of {o['median']} ({o['q25']} to {o['q75']}) against {o['all_days_median']} on all days; this time {o['this_time']}",
-                        [aid],
-                        level="consistent_with_history" if same else "against_history",
-                    )
-                )
-        n_dev = len({d.split(":")[1].split("_")[0] for d in devs} - {"hrv", "rhr"})
-        if n_dev >= 2:
+    # a deviation with a history: the condition has moved this outcome before
+    for aid, a in A.items():
+        for oid, o in (a.get("followed_by") or {}).items():
+            if o.get("this_time") is None or o["speaks_to"] not in devs or not o.get("all_days_iqr"):
+                continue
+            shift = o["median"] - o["all_days_median"]
+            if abs(shift) < ANALOGUE_SHIFT_IQR * o["all_days_iqr"]:
+                continue
+            same = shift * (o["this_time"] - o["all_days_median"]) > 0
             topics.append(
-                _topic("cross:multi_domain", _SIG, POINTS_MULTI_DOMAIN, f"{n_dev} domains deviate on the same day", [], level=str(n_dev))
+                _topic(
+                    f"cross:{aid[2:]}>{oid}",
+                    _SIG,
+                    POINTS_CROSS_HISTORY,
+                    f"{a['condition']}: on the {o['n']} earlier occurrences {oid} had a median of {o['median']} ({o['q25']} to {o['q75']}) against {o['all_days_median']} on all days; this time {o['this_time']}",
+                    [aid],
+                    level="consistent_with_history" if same else "against_history",
+                )
             )
+    n_dev = len({d.split(":")[1].split("_")[0] for d in devs} - {"hrv", "rhr"})
+    if n_dev >= 2:
+        topics.append(
+            _topic("cross:multi_domain", _SIG, POINTS_MULTI_DOMAIN, f"{n_dev} domains deviate on the same day", [], level=str(n_dev))
+        )
+    return topics
+
+
+def _trend_topics(K: _Known, T: Mapping[str, Any], S: Mapping[str, Any]) -> list[dict]:
+    """The weight slope against the plan band, three-week falls, a regressing lift, and the composite rule."""
+    topics: list[dict] = []
     wr = T["T.weight_rate"]
     band, run = wr.get("vs_plan_band"), int(wr.get("consecutive_days_in_state") or 0)
     if band and band != "within_band" and run >= 3:
@@ -273,45 +267,55 @@ def _rule_topics(
                     level="active",
                 )
             )
-    if scope == SCOPE_DAY:
-        if S["S.short_sleep"]["nights"] == 3:
-            topics.append(
-                _topic("streak:short_sleep", _SIG, POINTS_STREAK, "third consecutive night under 7.0 h", ["S.short_sleep"], level="3")
+    return topics
+
+
+def _day_event_topics(K: _Known, S: Mapping[str, Any]) -> list[dict]:
+    """Streak crossings and the stored load and anomaly verdicts of the data day."""
+    topics: list[dict] = []
+    D = K.D
+    if S["S.short_sleep"]["nights"] == 3:
+        topics.append(
+            _topic("streak:short_sleep", _SIG, POINTS_STREAK, "third consecutive night under 7.0 h", ["S.short_sleep"], level="3")
+        )
+    if S["S.no_weigh_in"]["days"] == 3:
+        topics.append(_topic("streak:no_weigh_in", _SIG, POINTS_STREAK, "three days without a weigh-in", ["S.no_weigh_in"], level="3"))
+    if (
+        S["S.sessions_7d"]["sessions"] < 3
+        and (D - K.start).days >= 14
+        and _exclusion(K, "vol", [D - timedelta(days=i) for i in range(7)]) is None
+    ):
+        topics.append(
+            _topic(
+                "streak:sessions_low",
+                _SIG,
+                POINTS_STREAK,
+                f"{S['S.sessions_7d']['sessions']} lifting sessions in 7 days",
+                ["S.sessions_7d"],
+                level=str(S["S.sessions_7d"]["sessions"]),
             )
-        if S["S.no_weigh_in"]["days"] == 3:
-            topics.append(_topic("streak:no_weigh_in", _SIG, POINTS_STREAK, "three days without a weigh-in", ["S.no_weigh_in"], level="3"))
-        if (
-            S["S.sessions_7d"]["sessions"] < 3
-            and (D - K.start).days >= 14
-            and _exclusion(K, "vol", [D - timedelta(days=i) for i in range(7)]) is None
-        ):
-            topics.append(
-                _topic(
-                    "streak:sessions_low",
-                    _SIG,
-                    POINTS_STREAK,
-                    f"{S['S.sessions_7d']['sessions']} lifting sessions in 7 days",
-                    ["S.sessions_7d"],
-                    level=str(S["S.sessions_7d"]["sessions"]),
-                )
+        )
+    if K.acwr_alert.get(D) and _exclusion(K, "acwr", [D]) is None:
+        topics.append(
+            _topic(
+                "alert:load",
+                _SIG,
+                POINTS_LOAD_ALERT,
+                f"stored training-load alert (ratio {_r(K.v['acwr'].get(D), 2)})",
+                ["D.training"],
+                level="stored",
             )
-        if K.acwr_alert.get(D) and _exclusion(K, "acwr", [D]) is None:
-            topics.append(
-                _topic(
-                    "alert:load",
-                    _SIG,
-                    POINTS_LOAD_ALERT,
-                    f"stored training-load alert (ratio {_r(K.v['acwr'].get(D), 2)})",
-                    ["D.training"],
-                    level="stored",
-                )
-            )
-        if K.anomaly.get(D) in ("moderate", "high", "severe") and _exclusion(K, "rec", [D, K.M]) is None:
-            topics.append(
-                _topic(
-                    "alert:anomaly", _SIG, POINTS_ANOMALY, f"stored multi-source anomaly verdict: {K.anomaly[D]}", [], level=K.anomaly[D]
-                )
-            )
+        )
+    if K.anomaly.get(D) in ("moderate", "high", "severe") and _exclusion(K, "rec", [D, K.M]) is None:
+        topics.append(
+            _topic("alert:anomaly", _SIG, POINTS_ANOMALY, f"stored multi-source anomaly verdict: {K.anomaly[D]}", [], level=K.anomaly[D])
+        )
+    return topics
+
+
+def _standing_topics(S: Mapping[str, Any], Kc: Mapping[str, Any]) -> list[dict]:
+    """The administrative food-export gap and a conflict between sources."""
+    topics: list[dict] = []
     gap = S["S.food_gap"]["days"]
     if gap >= 3:
         topics.append(
@@ -339,6 +343,26 @@ def _rule_topics(
             )
         )
     return topics
+
+
+def _rule_topics(
+    K: _Known,
+    scope: str,
+    dom: Mapping[str, Any],
+    dom_topics: Sequence[Mapping[str, Any]],
+    T: Mapping[str, Any],
+    S: Mapping[str, Any],
+    A: Mapping[str, Any],
+    Kc: Mapping[str, Any],
+    H: Mapping[str, Any],
+) -> list[dict]:
+    """Every topic the rules raise beyond the judged domains, in a fixed order."""
+    devs = {t["id"] for t in dom_topics if t["state"] == _SIG}
+    topics = _cross_topics(devs, A) if scope == SCOPE_DAY else []
+    topics += _trend_topics(K, T, S)
+    if scope == SCOPE_DAY:
+        topics += _day_event_topics(K, S)
+    return topics + _standing_topics(S, Kc)
 
 
 def _apply_memory(K: _Known, topics: list[dict]) -> list[dict]:
