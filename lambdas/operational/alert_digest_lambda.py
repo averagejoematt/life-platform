@@ -301,8 +301,43 @@ def _format_owner_email(items, grouped, standing):
     return subject, "\n".join(lines)
 
 
+# #5573 R3 (owner, 2026-11-29: "Email per note, next morning") — the ADR-170 amendment: this path also mails each Hevy
+# form note once, the morning after (`training.form_followup`). Off unless the CDK-set switch is "on", so the code is
+# inert until the role's request-row + allowlist grants are deployed with it.
+FORM_FOLLOWUP_SWITCH = "FORM_FOLLOWUP_EMAIL"
+
+
+def _run_form_followups(dry_run: bool) -> dict:
+    from training import form_followup
+
+    table = boto3.resource("dynamodb", region_name=REGION).Table(os.environ.get("TABLE_NAME", "life-platform"))
+    allowlist = form_followup.load_allowlist(boto3.client("s3", region_name=REGION))
+    return form_followup.send_due(table, ses, sender=EMAIL_SENDER, recipient=EMAIL_RECIPIENT, dry_run=dry_run, allowlist=allowlist)
+
+
+def _form_followups(dry_run: bool) -> dict | None:
+    """The form follow-ups, fail-soft: a failure here is logged and reported, and the alarm digest still runs."""
+    if os.environ.get(FORM_FOLLOWUP_SWITCH, "").lower() != "on":
+        return None
+    try:
+        out = _run_form_followups(dry_run)
+        logger.info("form_followups %s", {k: v for k, v in out.items() if k != "subjects"})
+        return out
+    except Exception as e:  # noqa: BLE001
+        logger.error("form_followups_failed: %s", type(e).__name__)
+        return {"error": type(e).__name__}
+
+
 def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
     dry_run = is_dry_run(event)
+    form = _form_followups(dry_run)
+    out = _digest(event, dry_run)
+    if form is not None:
+        out["form_followups"] = form
+    return out
+
+
+def _digest(event: dict, dry_run: bool) -> dict:
     try:
         alarms = _drain_queue()
         standing = _fetch_standing_alarms()  # #2827: read-only, fail-open

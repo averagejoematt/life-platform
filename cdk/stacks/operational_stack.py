@@ -170,6 +170,8 @@ class OperationalStack(Stack):
                 "DIGEST_QUEUE_URL": digest_queue.queue_url,
                 "EMAIL_RECIPIENT": "awsdev@mattsusername.com",
                 "EMAIL_SENDER": "awsdev@mattsusername.com",
+                # #5573 R3: one email per Hevy form note, the next morning (ADR-170 amendment). "off" disables it.
+                "FORM_FOLLOWUP_EMAIL": "on",
             },
             custom_policies=rp.operational_alert_digest(),
             table=local_table,
