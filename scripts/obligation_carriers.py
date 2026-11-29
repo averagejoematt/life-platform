@@ -466,6 +466,13 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
         "expires": "2027-01-15",  # declared + 89 days — inside MAX_EXPIRY_DAYS
         "consumer": "tests/test_training_charter_derivation_5068.py",
     },
+    "tests/test_public_copies_archive_privacy_6223.py::_RENDERED_UPLOAD_RESIDUE": {
+        "carrier": "#6223",  # public-copy containment: each owner-gated upload that moves private deletes its row
+        "condition": "empties when fresh-eyes.yml archives privately (an IAM grant) and the v9 root build hand-off is private",
+        "declared": "2026-11-29",
+        "expires": "2027-02-26",  # declared + 89 days — inside MAX_EXPIRY_DAYS
+        "consumer": "tests/test_public_copies_archive_privacy_6223.py",
+    },
 }
 
 

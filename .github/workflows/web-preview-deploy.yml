@@ -217,14 +217,12 @@ jobs:
         id: verdict
         if: always()
         run: python3 qa/visual_qa_verdict.py --report qa-screenshots/report.json --out qa-screenshots/verdict.json --github-output
-      - name: Upload screenshots + report
+      - name: Archive screenshots + report privately (#6223)
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/archive-qa-sweep
         with:
-          name: v9-root-visual-qa-${{ github.sha }}
-          path: qa-screenshots/
-          retention-days: 14
+          label: web-preview
 
   # ── both targets: every public copy (root, preview, legacy, archive) against the live publication policy (#6083) ──
   public-copies:

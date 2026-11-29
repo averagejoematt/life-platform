@@ -445,20 +445,12 @@ jobs:
             --accuracy-audit-result "${{ steps.accuracy.outcome }}" \
             --github-output
 
-      - name: Upload screenshots + report
+      - name: Archive screenshots + report privately (#6223)
         if: always()
-        # continue-on-error (#1331): this is a diagnostics side-channel, not the QA
-        # verdict itself — the gate already passed/failed in the steps above. Without
-        # this, account-wide GitHub Actions artifact-quota exhaustion (recalculates
-        # every 6-12h, unrelated to this deploy) can fail JUST this upload post-step
-        # after "GATE PASSED", flipping this job's conclusion to failure and firing
-        # rollback-site-on-failure on a healthy deploy (observed 2026-07-16/17).
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/archive-qa-sweep
         with:
-          name: site-deploy-visual-qa-screenshots
-          path: qa-screenshots/
-          retention-days: 14
+          label: site-deploy
 
   # ════════════════════════════════════════════════════════════════
   # Job 3: Auto-rollback on a failed post-deploy gate (#418/ADR-117
