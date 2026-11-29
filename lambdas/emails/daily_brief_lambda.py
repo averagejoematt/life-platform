@@ -1669,7 +1669,7 @@ def lambda_handler(event, context):
             )
             logger.info(f"Recovery brief sent: {_sb_subject}")
             brief_trial.log_sent(_sb_trial, yesterday, logger)  # #6394: the run marker
-        brief_trial.record_sick_day(globals(), _sb_trial, yesterday, len(_sb_html), _persist)  # #6394: the note's row; evidence capture
+        brief_trial.record_sick_day(globals(), _sb_trial, yesterday, len(_sb_html), _persist)  # #6394: the note's row; retention
 
         if _persist:  # #2255: a dry run of the sick-day path writes nothing either
             try:
@@ -2265,7 +2265,7 @@ def lambda_handler(event, context):
         brief_trial.log_sent(_trial, yesterday, logger)  # #6394: the run marker (a failure notice logs `failed` instead)
     # #6175: no-op when off, dry run or demo. #6158: `sent` is SES's reply — bound ONLY when SES accepted the send.
     brief_trial.record(table, USER_PREFIX, _trial, len(html), _persist, logger, sent=locals().get("_ses_sent"))
-    brief_trial.capture_after_send(globals(), _trial, yesterday, _persist)  # #6394: evidence capture (default OFF); never raises
+    brief_trial.prune_after_send(globals(), _trial, yesterday, _persist)  # #6394: the note's snapshot retention; never raises
 
     # #6224: the PUBLIC tier-0 figures (one predicate) — the stored streak and share count restraint habits, so
     # neither public_stats.json writer below publishes them. None: no tier-0 figure at all.

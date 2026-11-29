@@ -10,9 +10,10 @@ What is pinned:
                       marker, row); an administrative day; an insufficient-data day (suppressed under its OWN reason
                       class); a significant cross-domain day.
   THE DECISION RULE   send classes, suppress classes, the repeat rule; determinism.
-  NEEDS YOU           the ranking, the escalation ages, never a daily repeat, at most three.
+  NEEDS YOU           the ranking, the escalation ages, never a daily repeat, at most three; a chapter draft never
+                      opens a note (owner decision 11, 2026-11-29) and rides along at most weekly.
   THE RUN             the three marker lines; the suppressed-run row; the snapshot round trip and its retention;
-                      capture-only cannot affect the send and makes no model call; the format switch is not written.
+                      no other variant builds the package or writes evidence; the format switch is not written.
   COMPACT             byte for byte what main rendered (golden).
 """
 
@@ -76,7 +77,8 @@ def _insufficient(food_gap=0):
     return ev.build(rows, DAY)
 
 
-CHAPTER = dn.chapter_item([{"week": 41, "day": TODAY}], TODAY)
+CHAPTER = dn.chapter_item([{"week": 41, "day": TODAY}], TODAY)  # never opens a note: it rides along in one
+WRITE = dn.pending_writes_item([TODAY], TODAY)  # a new queued write: an item that opens a note on its own
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -124,7 +126,7 @@ def test_the_days_after_the_onset_are_silent_under_their_own_reason_class_never_
     view = dn.build(package=after, site_url=SITE)
     assert view.decision == dn.Decision(False, "excluded_from_interpretation")
     # when a needs-you item does open a note in the window, the exclusion is stated with its recorded context
-    view, text, html = _note(after, items=[dn.chapter_item([{"week": 7, "day": after["period"]["send_day"]}], after["period"]["send_day"])])
+    view, text, html = _note(after, items=[dn.pending_writes_item([after["period"]["send_day"]], after["period"]["send_day"])])
     when = ev.ONSET.strftime("%B ") + str(ev.ONSET.day)
     assert f"(not compared this week because of a heart-rate regime change recorded {when})" in text
     assert dn.ADMIN_ASSESSED not in text and not dn.REASSURANCE_RE.search(text) and dn.check(view, text, html, after) == []
@@ -138,7 +140,7 @@ def test_after_the_window_a_forming_baseline_is_said_as_forming_with_its_count_a
     assert soon["verdict"]["state"] == "insufficient_evidence" and state["n"] < state["needed"]
     assert dn.build(package=soon, site_url=SITE).decision == dn.Decision(False, "insufficient_evidence")
     send_day = soon["period"]["send_day"]
-    view, text, html = _note(soon, items=[dn.chapter_item([{"week": 7, "day": send_day}], send_day)])
+    view, text, html = _note(soon, items=[dn.pending_writes_item([send_day], send_day)])
     want = f"recovery, HRV and resting heart rate (a new baseline is forming: {state['n']} of {state['needed']} mornings, so no comparison yet)"
     assert want in text and dn.ADMIN_ASSESSED not in text and dn.check(view, text, html, soon) == []
 
@@ -152,10 +154,10 @@ def test_a_quiet_day_is_suppressed_as_no_meaningful_change():
 
 def test_an_administrative_day_sends_a_short_note_that_claims_no_health_topic():
     package = _quiet()
-    view, text, html = _note(package, items=[CHAPTER])
+    view, text, html = _note(package, items=[WRITE])
     assert view.decision == dn.Decision(True, "needs_you", ("needs_you",)) and view.lead_kind == "admin"
     assert text.splitlines()[2] == dn.ADMIN_LEAD + " " + dn.ADMIN_ASSESSED
-    assert "Needs you:\n1. Chapter draft for week 41, new today. Approve or ask for changes in its preview email." in text
+    assert "Needs you:\n1. 1 queued write awaiting your yes or no, new today. Approve or discard in a Claude session." in text
     assert "Also today" not in text and dn.NOT_ASSESSED_WORDS not in text and dn.check(view, text, html, package) == []
     assert dn.words(text) < 80 and dn.subject(view, SHORT) == "Morning Brief | Mon May 12 | 1 thing needs you"
 
@@ -269,7 +271,7 @@ def test_the_decision_rule_names_every_class_and_a_material_verdict_is_never_sup
     fresh = dn.material_topics(busy)
     alert = bc.Alert("heart_rhythm", ["Heart rhythm (owner-only device records):", "synthetic line"])
     assert dn.decide(busy, fresh, len(fresh), [], []).reasons == ("significant_change",)
-    assert dn.decide(busy, fresh, len(fresh), [CHAPTER], [alert]).reasons == ("significant_change", "verified_alert", "needs_you")
+    assert dn.decide(busy, fresh, len(fresh), [WRITE], [alert]).reasons == ("significant_change", "verified_alert", "needs_you")
     assert dn.decide(quiet, [], 0, [], [alert]) == dn.Decision(True, "verified_alert", ("verified_alert",))
     assert dn.decide(quiet, [], 0, [], []) == dn.Decision(False, "no_meaningful_change")
     assert dn.decide(busy, [], len(fresh), [], []) == dn.Decision(False, "no_new_information")
@@ -446,12 +448,12 @@ def test_every_sent_note_says_its_primary_reason_and_every_category_that_would_h
     cross = _cross_domain()
     assert dn.build(package=cross, site_url=SITE).categories == ["cross_domain"], "two domains moving together is not one app's news"
     strain = _strain(quiet, gap=0, complete=14)
-    assert dn.build(package=strain, site_url=SITE, items=[CHAPTER]).categories == ["cross_domain", "needs_you"]
+    assert dn.build(package=strain, site_url=SITE, items=[WRITE]).categories == ["cross_domain", "needs_you"]
     onset = copy.deepcopy(_onset(sick=False)[0])
     onset["topics"] += [x for x in _strain(quiet, 0, 14)["topics"] if x["id"] == "trend:deficit_strain"]
-    both = dn.build(package=onset, site_url=SITE, items=[CHAPTER])
+    both = dn.build(package=onset, site_url=SITE, items=[WRITE])
     assert both.categories == ["event", "cross_domain", "needs_you"] and dn.trigger_type(both) == "event"
-    assert dn.build(package=quiet, site_url=SITE, items=[CHAPTER]).categories == ["needs_you"]
+    assert dn.build(package=quiet, site_url=SITE, items=[WRITE]).categories == ["needs_you"]
     silent = dn.build(package=quiet, site_url=SITE)
     assert silent.categories == [] and dn.trigger_type(silent) == ""
     assert set(dn.SOURCE_APP) >= {"dev:" + x for x in ("sleep_h", "rec", "hrv", "rhr", "weight_change", "steps", "kcal")}
@@ -464,7 +466,7 @@ def test_a_routine_single_source_deviation_does_not_open_a_note_and_the_wider_ru
     # one device's ordinary deviation alone does not open a note, and the silence says why
     assert dn.build(package=weak, site_url=SITE).decision == dn.Decision(False, "single_source_only")
     # ...but it is a supporting line when a note is open for another reason, and it did not open it
-    view, text, _html = _note(weak, items=[CHAPTER])
+    view, text, _html = _note(weak, items=[WRITE])
     assert view.decision.reasons == ("needs_you",) and "Recovery this morning was 41 against a median of 60" in text
     assert view.categories == ["needs_you"]
     # large (the package's strong level) opens; persistent (the third day running) opens
@@ -475,8 +477,8 @@ def test_a_routine_single_source_deviation_does_not_open_a_note_and_the_wider_ru
     # single-source lines support a cross-domain note; cross-domain topics open exactly as before
     assert dn.build(package=_cross_domain(), site_url=SITE).decision.send
     assert dn.build(package=_strain(quiet, 0, 14), site_url=SITE).decision.send
-    # the package is untouched by the rule, so capture and trial eligibility do not move
-    assert weak["materiality"] == _weak(quiet)["materiality"] and dn.shadow_eligible(weak) == dn.shadow_eligible(_weak(quiet))
+    # the package is untouched by the rule
+    assert weak["materiality"] == _weak(quiet)["materiality"]
     monkeypatch.setattr(dn, "SINGLE_SOURCE_OPENS_NOTE", True)
     assert dn.build(package=weak, site_url=SITE).decision.send, "the wider rule is one line away"
 
@@ -493,7 +495,7 @@ def test_a_recorded_event_is_never_suppressed_because_its_measurements_come_from
     view, text, html = _note(package)
     assert dn.SINGLE_SOURCE_OPENS_NOTE is False and view.decision == dn.Decision(True, "contextual_event", ("contextual_event",))
     assert view.categories == ["event"] and "Recorded for " in text and "a heart-rate regime change" in text
-    assert dn.shadow_eligible(package) is True and dn.check(view, text, html, package) == []
+    assert dn.check(view, text, html, package) == []
 
 
 def test_a_trip_or_a_cycle_start_opens_a_note_only_when_it_changed_what_could_be_interpreted():
@@ -509,9 +511,9 @@ def test_a_trip_or_a_cycle_start_opens_a_note_only_when_it_changed_what_could_be
     cyc = {"id": "context:experiment_cycle_start." + DAY.isoformat(), "state": "material_contextual_event", "points": 0, "admin": False}
     cyc.update(level="experiment_cycle_start", text="x", cites=[eid], domain=None, reason=None, new=True)
     quiet["topics"].append(cyc)
-    assert dn.event_opens(quiet, cyc) is False and dn.shadow_eligible(quiet) is False
+    assert dn.event_opens(quiet, cyc) is False
     assert dn.build(package=quiet, site_url=SITE).decision.send is False, "recorded, and it changed nothing that could be read"
-    view, text, html = _note(quiet, items=[CHAPTER])
+    view, text, html = _note(quiet, items=[WRITE])
     day_words = DAY.strftime("%A, %B ") + str(DAY.day)
     assert view.categories == ["needs_you"] and f"Also recorded for {day_words}: the start of an experiment cycle." in text
     assert dn.ACK_WORDS not in text and dn.check(view, text, html, quiet) == []
@@ -519,7 +521,7 @@ def test_a_trip_or_a_cycle_start_opens_a_note_only_when_it_changed_what_could_be
     affected = copy.deepcopy(quiet)
     affected["domains"]["D.steps"]["excluded_by"] = eid
     affected["context"][eid]["excludes"] = ["D.steps"]
-    assert dn.event_opens(affected, cyc) is True and dn.shadow_eligible(affected) is True
+    assert dn.event_opens(affected, cyc) is True
     assert dn.build(package=affected, site_url=SITE).decision.reason_class == "contextual_event"
     # a real trip excludes every domain in the package, so it opens a note on the day it starts
     trip = ev.make_rows()
@@ -534,10 +536,9 @@ def test_persistence_is_read_from_the_run_rows_sent_or_suppressed():
     sends = [
         {"sk": "SEND#2031-05-08", "score_topics": ["dev:rec"]},
         {"sk": "SEND#2031-05-09", "suppressed": True, "score_topics": ["dev:rec", "dev:steps"]},
-        {"sk": "SEND#2031-05-10", "suppressed": True, "score_topics": ["dev:rec"], "shadow_score_topics": ["dev:hrv"]},
+        {"sk": "SEND#2031-05-10", "suppressed": True, "score_topics": ["dev:rec"]},
     ]
     assert nt.memory(sends, "2031-05-11")["runs"] == {"dev:rec": 3}
-    assert nt.memory(sends, "2031-05-11", shadow=True)["runs"] == {"dev:rec": 3, "dev:hrv": 1}
     assert nt.memory(sends[:2], "2031-05-11")["runs"] == {}, "a day with no row breaks the run"
 
 
@@ -558,7 +559,7 @@ def test_every_hard_rule_can_fail_on_a_mutation_of_a_clean_note():
         assert code in dn.check(view, bad_text, bad_html, package), code
     view.needs = view.needs * 4
     assert "needs_over" in dn.check(view, text, html, package)
-    quiet_view, quiet_text, quiet_html = _note(_quiet(), items=[CHAPTER])
+    quiet_view, quiet_text, quiet_html = _note(_quiet(), items=[WRITE])
     assert dn.ADMIN_ASSESSED in quiet_text and dn.check(quiet_view, quiet_text, quiet_html, _quiet()) == []
     assert "reassurance" in dn.check(
         view, text + "\n" + dn.ADMIN_ASSESSED, html, package
@@ -566,7 +567,7 @@ def test_every_hard_rule_can_fail_on_a_mutation_of_a_clean_note():
 
 
 def test_the_one_link_is_the_public_day_record_and_says_so_and_no_answer_link_exists():
-    view, text, html = _note(_quiet(), items=[CHAPTER])
+    view, text, html = _note(_quiet(), items=[WRITE])
     assert html.count("<a ") == 1 and 'href="' + SITE + "/data/day/" + DAY.isoformat() + '/"' in html
     assert "The public day record for " + DAY.strftime("%A, %B ") + str(DAY.day) in html and "/respond" not in html + text
     assert "data-respond" not in html and "Suggested today" not in text and "data-rec" not in html
@@ -587,9 +588,9 @@ def test_the_ranking_is_the_fixed_class_order_whatever_order_the_queues_are_read
         dn.chapter_item([{"week": 9, "day": "2031-05-09"}], saturday),
     ]
     assert [i.key for i in dn.rank(items)] == list(dn.CLASS_ORDER) == [i.key for i in dn.rank(reversed(items))]
-    assert [i.key for i in dn.opening_items(items, {})] == list(
-        dn.CLASS_ORDER[: dn.NEEDS_CEILING]
-    ), "at most three; the fourth opens tomorrow"
+    # the chapter draft ranks first when shown but never opens a note; the three opening classes fill the ceiling
+    assert [i.key for i in dn.opening_items(items, {})] == [k for k in dn.CLASS_ORDER if k != "chapter_draft"]
+    assert len(dn.opening_items(items, {})) == dn.NEEDS_CEILING
     assert dn.habits_item([("2031-05-08", 2)], "2031-05-11") is None, "the habits review keeps its Saturday and exists on no other day"
     assert items[1].what == "3 habit entries to settle from 2 days"
     assert items[2].what == "2 queued writes awaiting your yes or no, the oldest waiting 9 days"
@@ -625,11 +626,13 @@ def test_each_class_has_its_own_policy_and_nothing_reopens_a_note_by_age_alone()
         "chapter_draft": "optional",
     }
     drafted = dt.date(2031, 5, 5)
-    # OPTIONAL: a chapter draft opens a note once. After that it never opens one; it rides along at most weekly
+    # OPTIONAL (owner decision 11, 2026-11-29): a chapter draft NEVER opens a note. With a note open for another
+    # reason every day it rides along on the first and then at most weekly
+    assert dn.NEEDS_POLICY["chapter_draft"]["stages"] == 0
     opened, rode = _days_opened(lambda day: dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], day), range(0, 30))
-    assert opened == [0] and rode == [7, 14, 21, 28]
-    # a missed run: the draft is first seen a day late and still opens exactly one note
-    assert _days_opened(lambda day: dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], day), range(1, 12))[0] == [1]
+    assert opened == [] and rode == [0, 7, 14, 21, 28]
+    # first seen a day late: it rides along on that day, never opens one
+    assert _days_opened(lambda day: dn.chapter_item([{"week": 9, "day": drafted.isoformat()}], day), range(1, 12)) == ([], [1, 8])
     # TIME-SENSITIVE: a queued write opens when new and once more at the queue's own stale mark; never after, never riding
     assert dn.PENDING_WRITES_STALE_DAYS == pw.DEAD_MAN_DAYS
     opened, rode = _days_opened(lambda day: dn.pending_writes_item([drafted.isoformat()], day), range(0, 30))
@@ -659,14 +662,22 @@ def test_each_class_has_its_own_policy_and_nothing_reopens_a_note_by_age_alone()
             shown.update({pid: {"stage": stage, "day": "x"} for pid, _a, stage in item.parts})
     assert opened == [4, 10], "day 4: the week cannot be assessed; day 10: fewer than five complete days in fourteen"
     assert "so the two-week intake checks cannot run" in gap_item(10, 4).what
-    # a second draft arriving while one waits is new, and the line counts both
+    # a second draft arriving while one waits opens nothing either; the line counts both, and the weekly limit holds
     two = dn.chapter_item([{"week": 9, "day": "2031-05-05"}, {"week": 10, "day": "2031-05-10"}], "2031-05-10")
-    assert dn.opens(two, {"chapter_draft:2031-05-05": {"stage": 0, "day": "2031-05-05"}})
+    told = {"chapter_draft:2031-05-05": {"stage": 0, "day": "2031-05-05"}}
+    assert not dn.opens(two, told) and not dn.opens(two, {})
+    assert not dn.rides_along(two, told, "2031-05-10") and dn.rides_along(two, told, "2031-05-12")
     assert two.what == "2 chapter drafts (weeks 9 and 10), the oldest waiting 5 days"
 
 
-def test_an_optional_item_already_told_rides_along_only_in_a_note_open_for_another_reason():
+def test_a_chapter_draft_never_opens_a_note_and_rides_along_only_in_one_open_for_another_reason():
     quiet, busy = _quiet(), _cross_domain()
+    # new or not, a chapter draft alone sends nothing (owner decision 11: no chapter-only daily notification)
+    alone = dn.build(package=quiet, items=[CHAPTER], site_url=SITE)
+    assert alone.decision == dn.Decision(False, "no_meaningful_change") and alone.categories == []
+    view, text, _html = _note(busy, items=[CHAPTER])
+    assert view.decision.reasons == ("significant_change",) and [i.key for i in view.needs] == ["chapter_draft"]
+    assert "needs_you" not in view.categories and "1. Chapter draft for week 41, new today." in text
     told = {CHAPTER.parts[0][0]: {"stage": 0, "day": (DAY - dt.timedelta(days=8)).isoformat()}}
     assert dn.build(package=quiet, items=[CHAPTER], last_shown=told, site_url=SITE).decision == dn.Decision(False, "no_meaningful_change")
     view, text, _html = _note(busy, items=[CHAPTER], last_shown=told)
@@ -711,7 +722,7 @@ def test_the_snapshot_round_trips_exactly_and_is_far_under_the_item_limit():
     assert ep.verify_snapshot(nt.load_snapshot(stored)) and "as_of_limited_sources" in stored
 
 
-def test_memory_is_read_from_the_run_rows_and_the_live_note_never_reads_a_shadow_field():
+def test_memory_is_read_from_the_run_rows():
     sends = [
         {
             "sk": "SEND#2031-05-01",
@@ -722,20 +733,13 @@ def test_memory_is_read_from_the_run_rows_and_the_live_note_never_reads_a_shadow
             "sk": "SEND#2031-05-08",
             "note_shown": ["aa"],
             "needs_shown": [{"id": "pending_writes:2031-05-08", "age": 0, "stage": 0}],
-            "shadow_shown": ["zz"],
         },
-        {
-            "sk": "SEND#2031-05-09",
-            "suppressed": True,
-            "shadow_said": [{"id": "trend:sleep_falling", "level": "3wk", "last_said": "2031-05-09"}],
-        },
+        {"sk": "SEND#2031-05-09", "suppressed": True},
         {"sk": "SEND#2031-05-10", "needs_shown": [{"id": "pending_writes:2031-05-08", "age": 3, "stage": 1}], "evidence_said": []},
     ]
     live = nt.memory(sends, "2031-05-11")
     assert live["shown"] == {"aa"} and live["needs"] == {"pending_writes:2031-05-08": {"stage": 1, "day": "2031-05-10"}}
     assert [s["id"] for s in live["said"]] == ["trend:weight_rate"]
-    shadow = nt.memory(sends, "2031-05-11", shadow=True)
-    assert shadow["shown"] == {"aa", "zz"} and [s["id"] for s in shadow["said"]] == ["trend:sleep_falling", "trend:weight_rate"]
 
 
 def test_retention_removes_the_bytes_past_one_hundred_and_twenty_days_and_never_the_row():
@@ -750,7 +754,7 @@ def test_retention_removes_the_bytes_past_one_hundred_and_twenty_days_and_never_
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# the handler: markers, the suppressed-run row, capture only, the switch
+# the handler: markers, the suppressed-run row, retention, the switch
 # ══════════════════════════════════════════════════════════════════════════════
 
 
@@ -825,7 +829,7 @@ def test_a_material_day_sends_the_note_logs_the_sent_marker_and_records_what_it_
     assert marker == ["MORNING-BRIEF-RUN outcome=sent variant=exception_note data_day=" + t._dbb.YESTERDAY] and len(sent_lines) == 1
     row = t._sends(env)[-1]
     assert row["suppressed"] is False and row["outcome"] == "sent" and row["reason_class"] == "contextual_event" and row["score"] == 2
-    assert row["shadow_eligible"] is True and row["model_eligible"] is False and row["lead_kind"] == "event" and "sent_at" in row
+    assert "shadow_eligible" not in row and row["model_eligible"] is False and row["lead_kind"] == "event" and "sent_at" in row
     assert {e["id"].split(":")[0] for e in row["evidence_said"]} == {"context"} and row["check_violations"] == []
     assert row["words"] <= dn.WORD_TARGET and row["over_word_target"] is False and ep.verify_snapshot(nt.load_snapshot(row))
     # ids, hashes and counts only: no sentence of the note is copied onto the row
@@ -834,7 +838,7 @@ def test_a_material_day_sends_the_note_logs_the_sent_marker_and_records_what_it_
     assert [p.get("outcome") for p in _ledger(env)] == [None]
 
 
-def test_an_item_shown_yesterday_does_not_send_a_note_today(env, monkeypatch):
+def test_a_chapter_draft_alone_sends_nothing_and_rides_along_once_a_week_in_a_note_open_for_another_reason(env, monkeypatch):
     _use(monkeypatch, _quiet())
     p = t.brief.USER_PREFIX
     env["table"].store[(p + "chronicle", "DATE#" + t._dbb.YESTERDAY)] = {
@@ -844,16 +848,25 @@ def test_an_item_shown_yesterday_does_not_send_a_note_today(env, monkeypatch):
         "week_number": t.Decimal("7"),
         "title": "SYNTHETIC-TITLE",
     }
+    # owner decision 11: a new chapter draft never opens a note by itself
+    assert t._run(env, "exception_note") is None and env["ses"].sent == []
+    quiet_row = t._sends(env)[-1]
+    assert quiet_row["reason_class"] == "no_meaningful_change" and quiet_row["needs_open"] == ["chapter_draft"]
+    assert "needs_shown" not in quiet_row
+    # a note open for another reason carries it as one line, and the row records that it was shown
+    onset = copy.deepcopy(_onset(sick=False)[0])
+    onset["period"]["end"] = t._dbb.YESTERDAY  # the handler's data day, so the weekly limit is measured on one calendar
+    _use(monkeypatch, onset)
     sent = t._run(env, "exception_note")["Content"]["Simple"]
     assert "1. Chapter draft for week 7, waiting 1 day." in sent["Body"]["Text"]["Data"] and "SYNTHETIC-TITLE" not in json.dumps(sent)
     row = t._sends(env)[-1]
-    assert row["needs_shown"] == [{"id": "chapter_draft:" + t._dbb.YESTERDAY, "age": 1, "stage": 0}] and row["reason_class"] == "needs_you"
-    assert row["trigger_type"] == "needs_you" and row["trigger_categories"] == ["needs_you"]
-    # a later run that reads that row as an earlier day's: the same draft, not at its next escalation age -> silence
+    assert row["needs_shown"] == [{"id": "chapter_draft:" + t._dbb.YESTERDAY, "age": 1, "stage": 0}]
+    assert row["reason_class"] == "contextual_event" and row["trigger_categories"] == ["event"]
+    # a later run that reads that row as an earlier day's: inside the week, the draft does not ride along again
     prior = {**row, "sk": "SEND#" + bt.shift_day_key(t._dbb.YESTERDAY, -1)}
     env["table"].store[(prior["pk"], prior["sk"])] = prior
-    assert t._run(env, "exception_note") is None
-    assert t._sends(env)[-1]["reason_class"] == "no_meaningful_change" and t._sends(env)[-1]["needs_open"] == ["chapter_draft"]
+    again = t._run(env, "exception_note")["Content"]["Simple"]["Body"]["Text"]["Data"]
+    assert "Chapter draft" not in again and not t._sends(env)[-1].get("needs_shown")
 
 
 def test_a_failure_is_never_silence_the_notice_goes_out_and_the_failed_marker_is_logged(env, monkeypatch, log):
@@ -881,10 +894,7 @@ def test_a_sick_day_gets_the_note_under_this_variant_and_the_recovery_email_unde
     _use(monkeypatch, _onset(sick=True)[0])
     legacy = t._run(env, "compact")["Content"]["Simple"]
     assert "Recovery Day" in legacy["Subject"]["Data"] and set(legacy["Body"]) == {"Html"} and not t._sends(env)
-    # capture only, on a sick day: the recovery email is byte for byte the same and the day's evidence is stored
-    _capture_on(env)
-    assert t._run(env, "compact")["Content"]["Simple"] == legacy and len(_evidence_updates(env)) == 1
-    env["table"].store.pop(CAPTURE_KEY)
+    assert not _evidence_updates(env) and not env["table"].updates, "another variant builds no package and writes no evidence"
     log.clear()
     sent = t._run(env, "exception_note")["Content"]["Simple"]
     text = sent["Body"]["Text"]["Data"]
@@ -914,62 +924,40 @@ def test_a_dry_run_of_a_quiet_day_records_nothing_and_logs_no_marker(env, monkey
     assert not marker and dry and not _ledger(env) and not t._sends(env)
 
 
-CAPTURE_KEY = (t.brief.USER_PREFIX + "brief_trial", nt.CAPTURE_SK)
-
-
-def _capture_on(env):
-    env["table"].store[CAPTURE_KEY] = {"pk": CAPTURE_KEY[0], "sk": CAPTURE_KEY[1], "value": "on"}
-
-
 def _evidence_updates(env):
     return [u for u in env["table"].updates if "evidence_hash" in (u.get("ExpressionAttributeNames") or {}).values()]
 
 
-def test_capture_only_is_off_by_default_and_on_leaves_the_email_bytes_identical(env, monkeypatch):
-    package = _cross_domain()
-    _use(monkeypatch, package)
+def test_no_other_variant_builds_the_package_or_writes_evidence_and_the_trial_switch_is_gone(env, monkeypatch):
+    """The shadow trial is cancelled (owner, 2026-11-29): the capture-only switch and its `shadow_*` fields were
+    removed, so a run of any other variant reads no capture switch, builds no package, makes no model call and
+    writes nothing beyond what it always wrote. Retention runs under the note variant only."""
+    built = MagicMock(side_effect=AssertionError("another variant must not build the package"))
+    monkeypatch.setattr(nt, "build_package", built)
     from ai import bedrock_client
 
-    model = MagicMock(side_effect=AssertionError("capture must never reach a model"))
+    model = MagicMock(side_effect=AssertionError("no model call"))
     monkeypatch.setattr(bedrock_client, "invoke", model)
+    env["table"].store[(t.brief.USER_PREFIX + "brief_trial", "SWITCH#evidence_capture")] = {"value": "on"}  # a stale word: inert
     for variant in ("compact", None):
-        env["table"].store.pop(CAPTURE_KEY, None)
         env["table"].updates.clear()
-        before = t._run(env, variant)
-        assert not _evidence_updates(env), "default OFF: no capture write without the owner's switch"
-        _capture_on(env)
-        after = t._run(env, variant)
-        assert after == before, "the email is byte for byte the same with capture on"
-        (update,) = _evidence_updates(env)
-        assert update["Key"] == {"pk": CAPTURE_KEY[0], "sk": "SEND#" + t._dbb.YESTERDAY}
-        fields = {update["ExpressionAttributeNames"]["#f" + k[2:]]: v for k, v in update["ExpressionAttributeValues"].items()}
-        assert fields["capture_only"] is True and fields["evidence_hash"] == ep.content_hash(package)
-        assert fields["shadow_would_send"] is True and fields["shadow_reason_class"] == "significant_change" and fields["shadow_shown"]
-        assert ep.verify_snapshot(nt.load_snapshot(fields)) and fields["render_version"] == evidence_render.RENDER_VERSION
-        assert not {"evidence_said", "note_shown", "needs_shown", "variant", "suppressed"} & set(
-            fields
-        ), "the live note's memory is not written"
-    assert model.call_count == 0 and len(env["ses"].sent) == 1
-    # any other word is off
-    env["table"].store[CAPTURE_KEY]["value"] = "true"
-    env["table"].updates.clear()
-    t._run(env, "compact")
-    assert not _evidence_updates(env)
+        t._run(env, variant)
+        assert not _evidence_updates(env) and not [u for u in env["table"].updates if "evidence_gz" in u.get("UpdateExpression", "")]
+    assert built.call_count == 0 and model.call_count == 0
+    assert not hasattr(nt, "capture") and not hasattr(nt, "CAPTURE_SK") and not hasattr(dn, "shadow_eligible")
+    assert not hasattr(bt, "capture_after_send")
 
 
-def test_an_exception_inside_capture_cannot_change_the_send(env, monkeypatch, log):
-    before = t._run(env, "compact")
-    _capture_on(env)
-    for target, name in ((nt, "build_package"), (nt, "capture_switch"), (nt, "snapshot_fields")):
-        monkeypatch.setattr(target, name, lambda *a, **k: (_ for _ in ()).throw(RuntimeError("synthetic capture failure")))
-        assert t._run(env, "compact") == before
-    assert _lines(log, "evidence capture failed (the brief is unaffected): RuntimeError")
-    assert not _evidence_updates(env)
-    # and the pure capture makes no model call and sends nothing: it only reads and writes the one row
-    monkeypatch.undo()
+def test_an_exception_inside_retention_cannot_change_the_send(env, monkeypatch, log):
+    package = _cross_domain()
+    _use(monkeypatch, package)
+    before = t._run(env, "exception_note")
+    monkeypatch.setattr(nt, "prune_snapshots", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("synthetic retention failure")))
+    assert t._run(env, "exception_note") == before
+    assert _lines(log, "exception note: snapshot retention failed (the brief is unaffected): RuntimeError")
 
 
-def test_the_capture_path_imports_no_model_client():
+def test_the_note_path_imports_no_model_client():
     import ast
 
     root = os.path.join(os.path.dirname(__file__), "..", "lambdas")

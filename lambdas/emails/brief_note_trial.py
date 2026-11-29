@@ -1,4 +1,4 @@
-"""brief_note_trial.py — the reads, the run row and the evidence capture behind the daily exception note (#6394).
+"""brief_note_trial.py — the reads, the run row and the stored evidence behind the daily exception note (#6394).
 
 `emails.brief_trial` calls `prepare` when the format switch reads exactly ``exception_note`` (DARK: nothing in the
 repository writes that value; cut-over is the owner's own switch write). The note itself is
@@ -19,17 +19,15 @@ compressed because `brief_trial._recent_sends` reads forty days of these rows in
 packages would approach the 1 MB page; forty compressed ones do not. `MAX_SNAPSHOT_BYTES` keeps one far under
 DynamoDB's 400 KB item limit (past it, the hash is kept and the bytes are not, and the row says so).
 
-RETENTION. `SNAPSHOT_RETENTION_DAYS` = 120: the four-week trial, its grading and one review cycle. Each run removes
+RETENTION. `SNAPSHOT_RETENTION_DAYS` = 120: the audit trail of what each run was given, kept long enough for a
+reviewed note to be replayed against its exact evidence through one review cycle and more. Each run removes
 the `evidence_gz` attribute from the rows 121 to 127 days before its data day (`prune_snapshots`: conditional, so a
 row with no bytes is untouched and no row is created). The measurement row itself, with the hash, verdict and
-score, is kept. The table's TTL deletes whole items, so it is not used here.
+score, is kept. The table's TTL deletes whole items, so it is not used here. Retention runs only under this variant,
+after the send and the measurement write (`prune_after_send`), and never raises.
 
-CAPTURE ONLY (DEFAULT OFF; turning it on is the owner's decision). A second exact word on the same partition,
-`SWITCH#evidence_capture` = ``on``, makes a run of ANY OTHER variant build the package after its send and store the
-same evidence fields on its `SEND#<data day>` row (`capture_only: true`), plus what the note WOULD have decided, in
-`shadow_*` fields the live note never reads. It makes no model call, sends nothing and cannot change the email:
-it runs after the send and after the measurement write, and any exception inside it is logged by class and
-swallowed (`capture_after_send`).
+No other variant builds the package: the capture-only switch and the shadow-trial fields were removed with the
+cancelled trial (owner, 2026-11-29).
 """
 
 from __future__ import annotations
@@ -49,8 +47,6 @@ from intelligence import daily_note as dn, evidence_package as ep, evidence_read
 from emails import brief_trial as bt
 
 DRAFT_LOOKBACK_DAYS = 60  # the hybrid's own "waiting on you" window
-CAPTURE_SK = "SWITCH#evidence_capture"
-CAPTURE_ON = "on"
 SNAPSHOT_RETENTION_DAYS = 120
 PRUNE_SPAN_DAYS = 7  # a missed run's rows are still pruned by the next six
 MAX_SNAPSHOT_BYTES = 300_000  # compressed; DynamoDB's item limit is 400 KB
@@ -134,31 +130,26 @@ def prune_snapshots(table, pk: str, data_day: str, logger) -> int:
 # ── memory, read from the run rows the brief already keeps ───────────────────────────────────────────────────────
 
 
-def memory(sends: list, data_day: str, shadow: bool = False) -> dict:
+def memory(sends: list, data_day: str) -> dict:
     """What earlier runs recorded: the package's said-before entries, the sentence ids sent inside the repeat window
-    and the stage and day each needs-you part was last shown at. `shadow` also reads a capture-only run's `shadow_*` fields
-    (what the note would have said), which the live note never does."""
+    and the stage and day each needs-you part was last shown at."""
     said: list = []
     shown: set = set()
     needs: dict = {}
     floor = shift_day_key(data_day, -dn.REPEAT_DAYS)
     for row in sorted((r for r in sends or [] if isinstance(r, Mapping)), key=lambda r: str(r.get("sk", ""))):
         day = str(row.get("sk", ""))[5:15]
-        entries = list(row.get("evidence_said") or []) + (list(row.get("shadow_said") or []) if shadow else [])
+        entries = list(row.get("evidence_said") or [])
         said = ep.merge_said(
             said, [{"id": str(e["id"]), "level": str(e.get("level", "")), "last_said": str(e["last_said"])} for e in entries]
         )
         if day >= floor:
-            shown |= {str(x) for x in list(row.get("note_shown") or []) + (list(row.get("shadow_shown") or []) if shadow else [])}
+            shown |= {str(x) for x in row.get("note_shown") or []}
         for part in row.get("needs_shown") or []:  # rows are read oldest first: the last write is the newest showing
             pid, stage = str(part.get("id")), int(part.get("stage") or 0)
             needs[pid] = {"stage": max(stage, (needs.get(pid) or {}).get("stage", -1)), "day": day}
     # consecutive earlier data days, ending yesterday, on which each topic scored (the persistence rule's read)
-    by_day = {
-        str(r.get("sk", ""))[5:15]: set(r.get("score_topics") or ()) | (set(r.get("shadow_score_topics") or ()) if shadow else set())
-        for r in sends or []
-        if isinstance(r, Mapping)
-    }
+    by_day = {str(r.get("sk", ""))[5:15]: set(r.get("score_topics") or ()) for r in sends or [] if isinstance(r, Mapping)}
     runs: dict = {}
     for tid in set().union(*by_day.values()) if by_day else ():
         n, d = 0, shift_day_key(data_day, -1)
@@ -243,7 +234,6 @@ def _decision_fields(view: dn.View, package: Mapping[str, Any]) -> dict:
         "score": int(mat["score"]),
         "score_topics": sorted(mat["points"]),
         "model_eligible": bool(mat["trigger"]["model_eligible"]),
-        "shadow_eligible": dn.shadow_eligible(package),
         "repeats_suppressed": int(view.repeats_suppressed),
         "trigger_type": dn.trigger_type(view, package),
         "trigger_categories": list(view.categories),
@@ -319,60 +309,15 @@ def prepare(trial, g: dict, v: dict, data: dict, alerts: list, site_url: str) ->
     trial.document, trial.document_text, trial.subject = html, text, dn.subject(view, today_short)
 
 
-# ── capture only: evidence for the shadow trial, inside a run of any other variant ───────────────────────────────
+# ── retention, after the send ────────────────────────────────────────────────────────────────────────────────────
 
 
-def capture_switch(table, user_prefix: str) -> bool:
-    item = table.get_item(Key={"pk": rr.trial_pk(user_prefix), "sk": CAPTURE_SK}).get("Item") or {}
-    return str(item.get("value") or "").strip().lower() == CAPTURE_ON
-
-
-def capture(table, user_prefix: str, user_id: str, data_day: str, logger) -> dict:
-    """Build the day's package and store its evidence fields on the run row (an upsert of those attributes only).
-    Also records what the note would have decided, under `shadow_*` names. No model call, no send."""
-    pk = rr.trial_pk(user_prefix)
-    try:
-        sends = bt._recent_sends(table, user_prefix, data_day)
-    except Exception:  # noqa: BLE001
-        sends = []
-    mem = memory(sends, data_day, shadow=True)
-    package = build_package(table, user_id, data_day, mem["said"])
-    view = dn.build(package=package, recent_sentences=tuple(mem["shown"]), site_url="", prior_runs=mem["runs"])
-    fields = {
-        "capture_only": True,
-        "captured_at": datetime.now(timezone.utc).isoformat(),
-        "date": data_day,
-        **snapshot_fields(package),
-        **{"shadow_" + k: val for k, val in _decision_fields(view, package).items()},
-        "shadow_would_send": bool(view.decision.send),
-        "shadow_said": ep.said_now(package) if view.decision.send else [],
-        "shadow_shown": list(view.shown_ids) if view.decision.send else [],
-    }
-    names = {"#f%d" % i: k for i, k in enumerate(sorted(fields))}
-    values = {":v%d" % i: fields[k] for i, k in enumerate(sorted(fields))}
-    table.update_item(
-        Key={"pk": pk, "sk": "SEND#" + data_day},
-        UpdateExpression="SET " + ", ".join("#f%d = :v%d" % (i, i) for i in range(len(names))),
-        ExpressionAttributeNames=names,
-        ExpressionAttributeValues=bt._ddb(values),
-    )
-    prune_snapshots(table, pk, data_day, logger)
-    return fields
-
-
-def capture_after_send(g: dict, trial, data_day: str, persist: bool) -> None:
-    """The handler's one call, AFTER the send and the measurement write. Never raises. The note variant has already
-    stored its evidence on its row, so it only prunes; any other variant captures when the capture switch is on."""
-    logger = g["logger"]
-    if not persist:
+def prune_after_send(g: dict, trial, data_day: str, persist: bool) -> None:
+    """The handler's one call, AFTER the send and the measurement write: snapshot retention under the note variant
+    only (its run row already carries its evidence). Any other variant does nothing here. Never raises."""
+    if not persist or trial is None or trial.variant != bt.SWITCH_NOTE:
         return
     try:
-        if trial is not None and trial.variant == bt.SWITCH_NOTE:
-            prune_snapshots(g["table"], rr.trial_pk(g["USER_PREFIX"]), data_day, logger)
-        elif capture_switch(g["table"], g["USER_PREFIX"]):
-            got = capture(g["table"], g["USER_PREFIX"], g.get("USER_ID") or "matthew", data_day, logger)
-            logger.info(
-                "evidence capture: stored hash=%s bytes=%s for %s", got["evidence_hash"][:12], got.get("evidence_gz_bytes"), data_day
-            )
-    except Exception as e:  # noqa: BLE001 — capture can cost itself, never the brief
-        logger.warning("evidence capture failed (the brief is unaffected): %s", type(e).__name__)
+        prune_snapshots(g["table"], rr.trial_pk(g["USER_PREFIX"]), data_day, g["logger"])
+    except Exception as e:  # noqa: BLE001 — retention can cost itself, never the brief
+        g["logger"].warning("exception note: snapshot retention failed (the brief is unaffected): %s", type(e).__name__)

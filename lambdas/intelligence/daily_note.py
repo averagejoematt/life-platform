@@ -56,12 +56,14 @@ item"; "AJM should not repeatedly interrupt me to fulfil its own editorial or ad
                                         checks lose their minimum
     habits_to_settle  weekly review     its Saturday, when there is something to   nothing on other days
                                         settle (the intended weekly review)
-    chapter_draft     optional          once, when new                             one line in a note open for
+    chapter_draft     optional          never on its own                           one line in a note open for
                                                                                    another reason, at most weekly
 
   Why: a queued write holds something he was told was saved, and its context goes stale. A food gap matters when
   it changes what can be assessed, not when it gets older. The habits review is a review he chose, on its own day.
-  A chapter draft is the platform's editorial process: telling him once is information, asking again is a chore.
+  A chapter draft is the platform's editorial process, and it has its own preview email: it never opens a note by
+  itself (owner decision 11, 2026-11-29: "approve removing chapter-only daily notifications"); it rides along as one
+  line only in a note open for another reason, at most weekly.
   Alarm-backed owner steps (`operational.owner_actions`) arrive as their own email and are never items here.
   Ranking (`CLASS_ORDER`, #6397's): by what the wait holds up, then the longer wait, then key.
 
@@ -98,18 +100,19 @@ SILENCE_REASONS = (
 )
 
 CLASS_ORDER = ("chapter_draft", "pending_writes", "habits_to_settle", "food_export")
-# One policy per class (module docstring). `stages` = how many times the class may open a note for one item.
+# One policy per class (module docstring). `stages` = how many times the class may open a note for one item
+# (0 = never: the class only rides along in a note open for another reason).
 NEEDS_POLICY = {
     "pending_writes": {"kind": "time_sensitive", "stages": 2},
     "food_export": {"kind": "data_quality", "stages": 2},
     "habits_to_settle": {"kind": "weekly_review", "stages": 1},
-    "chapter_draft": {"kind": "optional", "stages": 1},
+    "chapter_draft": {"kind": "optional", "stages": 0},
 }
 PENDING_WRITES_STALE_DAYS = 3  # coach.pending_writes.DEAD_MAN_DAYS: the queue's own "its context is going stale" mark
 FOOD_GAP_AFFECTS_WEEK_DAYS = 7 - ep.min_complete_food_days(7) + 1  # the trailing week cannot reach the weekly minimum
 FORTNIGHT_MIN_COMPLETE = 5  # the composite rule's own minimum of complete food days in 14 (evidence module)
 RIDE_ALONG_DAYS = 7  # an optional item already told: at most one supporting line a week
-# A trip and a cycle start are recorded context. They open a note, and make a day trial-eligible, only when the
+# A trip and a cycle start are recorded context. They open a note only when the
 # package shows they changed what could be interpreted (a domain is excluded because of them). Consumer rule over
 # the package, owner 2026-11-29; the event classes themselves stay in `evidence_core.EVENT_KINDS`.
 CONDITIONAL_EVENT_KINDS = ("travel", "experiment_cycle_start")
@@ -368,15 +371,21 @@ def _last(last_shown: Mapping[str, Any], pid: str) -> tuple:
 
 
 def opens(item: Item, last_shown: Mapping[str, Any]) -> bool:
-    """Does `item` OPEN a note today? Yes when some part is at a stage it has not been shown at (never shown = -1)."""
+    """Does `item` OPEN a note today? Never for a class with no opening stage (`stages` 0: the chapter draft);
+    otherwise yes when some part is at a stage it has not been shown at (never shown = -1)."""
+    if not NEEDS_POLICY[item.key]["stages"]:
+        return False
     return any(int(stage) > _last(last_shown, pid)[0] for pid, _age, stage in item.parts)
 
 
 def rides_along(item: Item, last_shown: Mapping[str, Any], data_day: str) -> bool:
-    """An optional item already told once: one line in a note that is open for another reason, at most weekly."""
+    """An optional item: one line in a note that is open for another reason, at most weekly. It rides when no part
+    of it was shown in the last `RIDE_ALONG_DAYS` days (a part never shown does not hold it back; a showing with no
+    recorded day does)."""
     if NEEDS_POLICY[item.key]["kind"] != "optional" or opens(item, last_shown):
         return False
-    days = [days_between(_last(last_shown, pid)[1], data_day) for pid, _a, _s in item.parts]
+    shown = [_last(last_shown, pid) for pid, _a, _s in item.parts]
+    days = [days_between(day, data_day) if day else None for stage, day in shown if stage >= 0]
     return all(d is not None and d >= RIDE_ALONG_DAYS for d in days)
 
 
@@ -415,7 +424,7 @@ def _event_words(item: Mapping[str, Any]) -> str:
 
 
 def event_opens(package: Mapping[str, Any], topic: Mapping[str, Any]) -> bool:
-    """Does this recorded-event topic open a note and make the day trial-eligible? Every interpretive recorded event
+    """Does this recorded-event topic open a note? Every interpretive recorded event
     does, whatever its measurements' source. A `CONDITIONAL_EVENT_KINDS` event does only when some domain of the
     package is excluded because of it; otherwise it is stated as a supporting line in a note open for another reason."""
     if not str(topic["id"]).startswith("context:"):
@@ -624,18 +633,6 @@ class Decision:
     reasons: tuple = ()  # every send class that held (empty when suppressed)
 
 
-def shadow_eligible(package: Mapping[str, Any]) -> bool:
-    """Is this day eligible for the offline shadow evaluation of a model-written daily (owner, 2026-11-29)? Yes at
-    the package's model threshold (score >= 3), and yes when the package holds a NEW material contextual event,
-    whatever the score: the package raises that topic only for an event `evidence_core.EVENT_KINDS` classes as
-    interpretive and recorded, so a routine event (an appointment) and a needs-you item never qualify on their own.
-    Eligibility is not a model call: the deterministic note acknowledges every such event either way."""
-    new_event = any(
-        t["new"] and t["state"] == ep.EvidenceState.MATERIAL_CONTEXTUAL_EVENT.value and event_opens(package, t) for t in package["topics"]
-    )
-    return bool(package["materiality"]["trigger"]["model_eligible"] or new_event)
-
-
 # ── what kind of thing opened the note (the owner's question: "do my apps already tell me this?") ────────────────
 # A SINGLE-SOURCE deviation is one device's number off its own baseline (`dev:*`), or one source's streak or stored
 # load alert: the device's own app shows the same thing. CROSS-DOMAIN is what no single app shows: a "what followed
@@ -657,7 +654,7 @@ SOURCE_APP = {
 }
 #: THE RULE (owner-approved 2026-11-29). False: a single-source deviation alone does NOT open a note. True is the
 #: wider rule this replaced (any scored topic opens one), kept as a one-line switch. It still appears as a supporting line when a note is open for
-#: another reason, and the package is unchanged, so evidence capture and shadow-trial eligibility are unaffected.
+#: another reason, and the package is unchanged.
 #: With False a note opens on a recorded event, a cross-domain topic, a needs-you item, a device rhythm record, or a
 #: single-source deviation that is LARGE (`SINGLE_SOURCE_LARGE_POINTS`) or PERSISTENT (`SINGLE_SOURCE_PERSIST_DAYS`).
 SINGLE_SOURCE_OPENS_NOTE = False  # owner, 2026-11-29: a routine single-source deviation does not justify a note
@@ -782,7 +779,7 @@ def build(
         sentences[t["id"]] = s
     due = opening_items(items, last_shown or {})
     decision = decide(package, fresh, len(material), due, alerts, prior_runs)
-    if decision.send:  # an optional item already told once rides along, one line, at most weekly; it opened nothing
+    if decision.send:  # an optional item rides along, one line, at most weekly; it opened nothing
         riders = [i for i in rank(items) if i not in due and rides_along(i, last_shown or {}, day)]
         due = (due + riders)[:NEEDS_CEILING]
     opening_events = [t for t in fresh if event_opens(package, t)]

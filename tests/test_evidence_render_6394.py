@@ -144,11 +144,11 @@ def test_both_versions_lead_every_rendering_and_one_module_serves_both_scopes():
         er.render(week, "day")
 
 
-def test_the_shadow_trial_takes_an_interpretive_event_below_the_model_score_and_never_a_routine_one():
+def test_an_interpretive_event_opens_the_note_below_the_model_score_and_a_routine_kind_raises_no_topic():
     rows, marker = ev.onset_fixture(ev.make_rows())
     onset = ev.build(rows, ev.ONSET, markers=marker)
-    assert onset["materiality"]["trigger"]["model_eligible"] is False and dn.shadow_eligible(onset) is True
-    assert dn.shadow_eligible(ev.build(ev.make_rows(), ev.LAST)) is False
+    events = [t for t in onset["topics"] if t["new"] and t["state"] == "material_contextual_event"]
+    assert onset["materiality"]["trigger"]["model_eligible"] is False and any(dn.event_opens(onset, t) for t in events)
     # the class of every kind comes from the evidence module's one table; a routine kind raises no topic at all
     assert ep.EVENT_KINDS["appointment"]["interpretive"] is False and ep.EVENT_KINDS["medication_start"]["interpretive"] is True
     assert {c["kind"] for k, c in onset["context"].items() if k.startswith("C.event.")} <= set(ep.EVENT_KINDS)

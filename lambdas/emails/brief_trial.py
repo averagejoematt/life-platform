@@ -824,7 +824,7 @@ def text_part(trial: Trial | None) -> dict:
     return {"Text": {"Data": trial.document_text, "Charset": "UTF-8"}}
 
 
-# ── #6394: the run marker, intentional suppression, and evidence capture ─────────────────────────────────────────
+# ── #6394: the run marker, intentional suppression, and snapshot retention ─────────────────────────────────────────
 
 RUN_MARKER = "MORNING-BRIEF-RUN"
 RUN_SENT = RUN_MARKER + " outcome=sent"
@@ -872,11 +872,11 @@ def sick_day_trial(g: dict, data_day: str, today_short: str, demo_mode) -> Trial
 
 
 def record_sick_day(g: dict, trial: Trial | None, data_day: str, html_chars: int, persist: bool) -> None:
-    """The sick-day branch's after-send step: the note's run row (the note variant only), then the same evidence
-    capture and retention as any other day, so a sick day is never the one day the trial has no snapshot of."""
+    """The sick-day branch's after-send step: the note's run row (the note variant only), then the same snapshot
+    retention as any other day."""
     if trial is not None:
         record(g["table"], g["USER_PREFIX"], trial, html_chars, persist, g["logger"])
-    capture_after_send(g, trial, data_day, persist)
+    prune_after_send(g, trial, data_day, persist)
 
 
 def outcome_words(trial: Trial | None, dry_run: bool) -> str:
@@ -885,15 +885,17 @@ def outcome_words(trial: Trial | None, dry_run: bool) -> str:
     return "generated (DRY_RUN, not sent): " if dry_run else "sent: "
 
 
-def capture_after_send(g: dict, trial: Trial | None, data_day: str, persist: bool) -> None:
-    """After the send and the measurement write: the evidence capture (default OFF) and snapshot retention.
+def prune_after_send(g: dict, trial: Trial | None, data_day: str, persist: bool) -> None:
+    """After the send and the measurement write: the exception note's snapshot retention (that variant only).
     Never raises and never changes the email (see `emails.brief_note_trial`)."""
+    if trial is None or trial.variant != SWITCH_NOTE:
+        return
     try:
         from emails import brief_note_trial
 
-        brief_note_trial.capture_after_send(g, trial, data_day, persist)
+        brief_note_trial.prune_after_send(g, trial, data_day, persist)
     except Exception as e:  # noqa: BLE001
-        g["logger"].warning("evidence capture unavailable (the brief is unaffected): %s", type(e).__name__)
+        g["logger"].warning("snapshot retention unavailable (the brief is unaffected): %s", type(e).__name__)
 
 
 def run_marked(handler):
