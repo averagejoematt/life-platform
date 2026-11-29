@@ -871,7 +871,7 @@ Hevy data is stored at the workout and set level, not day-level aggregates. Acce
 | `start_time` | string | ISO timestamp |
 | `end_time` | string | ISO timestamp |
 | `duration_sec` | number | Workout duration (seconds) |
-| `total_volume_kg` | number | Sum of weight × reps across all sets (kg) |
+| `total_volume_kg` | number | Sum of weight × reps across all sets, warm-ups included (kg), as the TOTAL moved: a per-hand dumbbell load counts both hands (#6383, `hevy_common.stored_total_volume_kg`; the owner's rule in `training.logging_conventions`) |
 | `exercises` | list | Per-exercise objects with sets (reps × weight); each exercise's `notes` is Hevy's Workout Note, verbatim |
 | `owner_session_note` | string | Matthew's workout notes as session feedback (#5047): one `"<exercise>: <text>"` line per noted exercise, setup-marked lines (`📌`/`Setup:`/`Pinned:`, #5024) removed; `""` when none. Present from the first ingest after #5047; the three Hevy note types are mapped in `docs/integrations/hevy-changes-2026-10.md` §6 |
 | `exercise_count` | number | Number of exercises |
