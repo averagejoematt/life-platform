@@ -417,6 +417,15 @@ def iter_payload_leaves(node, path="$"):
 # surface_pii_guard.py). The skip lives in `_scan_fragment`, the one per-leaf/per-key
 # scan every endpoint-arm violation now flows through.
 _ENVELOPE_ID_PATHS = frozenset({"$.request_id", "$._meta.request_id"})
+# #6272 (2026-11-29): /api/snapshot embeds whole sub-responses (journey, character, ...), each with ITS OWN
+# `_meta.request_id` envelope — `$.journey._meta.request_id` — which reached the same ~0.09%-per-id card false
+# positive on a live sweep (two in one payload). The envelope id is matched at any object depth, but ONLY as
+# `<object>._meta.request_id`: a `request_id` outside a `_meta` object, or any other key under `_meta`, still fires.
+_NESTED_ENVELOPE_ID = re.compile(r"\$(?:\.[A-Za-z0-9_]+)+\._meta\.request_id")
+
+
+def _is_envelope_id(path: str) -> bool:
+    return path in _ENVELOPE_ID_PATHS or bool(_NESTED_ENVELOPE_ID.fullmatch(path))
 
 
 def iter_shape_keys(node, path="$"):
@@ -514,7 +523,7 @@ def _scan_fragment(path: str, text: str, vice, literals, clinical=None) -> list:
     (`_ENVELOPE_ID_PATHS`, #4164); `_CARD_RE` itself is untouched."""
     out = []
     for arm, detail in scan_text(text, vice=vice, literals=literals, clinical=clinical):
-        if arm == "pii-card" and path in _ENVELOPE_ID_PATHS:
+        if arm == "pii-card" and _is_envelope_id(path):
             continue
         out.append((arm, f"{path} ({_masked(arm, detail)})"))
     if _GENETIC_VALUE_RE.search(text):

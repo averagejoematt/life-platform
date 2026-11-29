@@ -180,6 +180,22 @@ def test_card_arm_ignores_meta_request_id_but_not_a_sibling_card():
     assert hits, "a 16-digit run OUTSIDE the envelope id must still fire even when the envelope id is also present"
 
 
+def test_card_arm_ignores_an_embedded_sub_responses_envelope_id_and_nothing_else():
+    """#6272: /api/snapshot embeds sub-responses, each with its own `_meta.request_id`. A 16-digit envelope id
+    at `$.journey._meta.request_id` passes; a `request_id` outside `_meta`, another key under a nested `_meta`,
+    and a content field beside the nested envelope all still fire."""
+    clean = json.dumps({"journey": {"_meta": {"request_id": _SIXTEEN_DIGITS}}, "character": {"_meta": {"request_id": _SIXTEEN_DIGITS}}})
+    assert not any(arm == "pii-card" for arm, _ in guard.scan_endpoint_payload(clean, vice=[], literals=[]))
+    for dirty in (
+        {"journey": {"request_id": _SIXTEEN_DIGITS}},  # not under _meta
+        {"journey": {"_meta": {"note": _SIXTEEN_DIGITS}}},  # another key under the envelope
+        {"journey": {"_meta": {"request_id": "abc"}, "note": _SIXTEEN_DIGITS}},  # beside it
+        {"items": [{"_meta": {"request_id": _SIXTEEN_DIGITS}}]},  # inside a list: not an embedded sub-response
+    ):
+        hits = [d for arm, d in guard.scan_endpoint_payload(json.dumps(dirty), vice=[], literals=[]) if arm == "pii-card"]
+        assert hits, dirty
+
+
 def test_card_arm_ignores_the_error_envelopes_top_level_request_id():
     """`_error()`'s envelope carries `request_id` at the TOP level (not under
     `_meta`) — the second of the two shapes the census found."""
