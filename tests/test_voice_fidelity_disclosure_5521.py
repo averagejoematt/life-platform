@@ -67,6 +67,6 @@ def test_no_pool_size_means_no_chance_claim(monkeypatch):
 def test_no_roster_figure_is_typed_into_the_handler_source():
     import inspect
 
-    src = inspect.getsource(ledger._voice_fidelity_disclosure) + inspect.getsource(ledger.handle_voice_fidelity)
+    src = inspect.getsource(vfc.disclosure) + inspect.getsource(ledger.handle_voice_fidelity)
     for literal in ("12.5", "8 coaches", "8-coach", "14.3", "7 coaches"):
         assert literal not in src, literal
