@@ -126,3 +126,55 @@ def test_the_ai_screens_leg_keeps_the_1441_key_layout(tmp_path):
     line = calls.read_text().strip()
     assert line.startswith(f"s3 cp {sweep}/home.png s3://matthew-life-platform/generated/qa_archive/screenshots/")
     assert line.split()[3].endswith("/home.png")
+
+
+# The set-wide check (#6223): no workflow on this PUBLIC repo uploads rendered pages or screenshots as a run artifact,
+# except the named residue below, each with the reason it cannot move yet. Down-only: removing an upload shrinks the
+# set (delete its line); adding one reds here. Unit-test, coverage and SBOM uploads carry no rendered page.
+_RENDERED_UPLOAD_RESIDUE = {
+    ("fresh-eyes.yml", "qa-screenshots-fresh-eyes/"): (
+        "runs under github-actions-remediation-role, which holds no put on the private qa_archive prefix; "
+        "moving it is an IAM grant (owner-gated)"
+    ),
+    ("web-preview-deploy.yml", "www/dist"): (
+        "the v9 root build is handed to the record step (download-artifact) that writes www-previous/<sha>/; "
+        "a private hand-off needs the deploy role's path redesigned (owner-gated)"
+    ),
+}
+_RENDERED_PATH = ("screenshot", "qa-screenshots", "dist", "www/", "site/", ".png", "_site")
+
+
+def test_no_workflow_uploads_rendered_pages_or_screenshots_beyond_the_named_residue():
+    import yaml
+
+    found = set()
+    wf_dir = os.path.join(ROOT, ".github", "workflows")
+    for name in sorted(os.listdir(wf_dir)):
+        if not name.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(wf_dir, name), encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh) or {}
+        for job in (doc.get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                if "upload-artifact" not in str(step.get("uses") or ""):
+                    continue
+                path = str((step.get("with") or {}).get("path") or "")
+                if any(t in path for t in _RENDERED_PATH):
+                    found.add((name, path.strip()))
+    assert found == set(_RENDERED_UPLOAD_RESIDUE), (
+        f"new: {sorted(found - set(_RENDERED_UPLOAD_RESIDUE))}; gone (delete the residue line): "
+        f"{sorted(set(_RENDERED_UPLOAD_RESIDUE) - found)}"
+    )
+
+
+def test_every_qa_screenshot_job_archives_privately_under_the_diagnosis_role():
+    import yaml
+
+    for name in ("ci-cd.yml", "site-deploy.yml", "web-preview-deploy.yml", "webkit-mobile-qa.yml"):
+        with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh)
+        jobs = [j for j in doc["jobs"].values() if any("archive-qa-sweep" in str(s.get("uses") or "") for s in j.get("steps") or [])]
+        assert jobs, f"{name}: no private archive step"
+        for job in jobs:
+            text = json.dumps(job)
+            assert "github-actions-diagnosis-role" in text, f"{name}: the archive step's job is not on the diagnosis role"

@@ -142,17 +142,12 @@ jobs:
             echo "Sweep wall-clock: ${ELAPSED}s (~$(( (ELAPSED + 59) / 60 )) billable Actions minute(s) for this step; weekly cadence)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload screenshots + report
+      - name: Archive screenshots + report privately (#6223)
         if: always()
-        # Diagnostics side-channel only — an account-wide artifact-quota
-        # exhaustion must never red this run's QA verdict (#1331 class,
-        # reference_ci_artifact_quota_rollback).
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/archive-qa-sweep
         with:
-          name: webkit-mobile-qa-screenshots
-          path: qa-screenshots/
-          retention-days: 14
+          label: webkit-mobile
 
       # #1447/#3277 — the surface that actually reaches someone, and the ONLY one.
       # Every weekly run since inception had been RED with the 390px
@@ -174,6 +169,6 @@ jobs:
             --browser webkit --mobile --max-tier 2 against https://averagejoematt.com —
             failed. If today's daily Chromium standalone (visual-qa.yml) is green this
             is an ENGINE-SPECIFIC regression (the backdrop-filter/position:fixed class);
-            if both are red, start from the Chromium run. Screenshots + report are
-            attached to the run as the webkit-mobile-qa-screenshots artifact. This run
+            if both are red, start from the Chromium run. Screenshots + report: the
+            private archive generated/qa_archive/screenshots/<date>/run-<id>-webkit-mobile/. This run
             gates nothing and rolls back nothing — investigate and fix forward.

@@ -1444,13 +1444,11 @@ jobs:
           # value (negative CTL/ATL, out-of-range %). Gating — a HIGH finding fails.
           python3 qa/accuracy_audit.py --live
 
-      - name: Upload screenshots + report
+      - name: Archive screenshots + report privately (#6223)
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/archive-qa-sweep
         with:
-          name: visual-qa-screenshots
-          path: qa-screenshots/
-          retention-days: 14
+          label: ci-cd
 
   # ════════════════════════════════════════════════════════════════
   # Job 5b: Post-deploy integration checks (I1 / I2 / I5)
