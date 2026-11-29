@@ -68,14 +68,12 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 scripts/fresh_eyes_discovery.py
 
-      - name: Upload screenshots (diagnostic)
+      - name: Archive screenshots privately (#6223)
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/archive-qa-sweep
         with:
-          name: fresh-eyes-screenshots
-          path: qa-screenshots-fresh-eyes/
-          retention-days: 14
-          if-no-files-found: ignore
+          dir: qa-screenshots-fresh-eyes
+          label: fresh-eyes
 
       # #1447 — advisory: a red here only cost the week's pre-computed
       # fresh-eyes board, so nothing surfaced it. File/update ONE deduped
@@ -92,5 +90,5 @@ jobs:
             The weekly unattended fresh-eyes discovery (scripts/fresh_eyes_discovery.py:
             live-site screenshots -> Bedrock vision read -> backlog dedup -> ranked
             board email) failed, so the coming week's /uplevel Phase-1 board was NOT
-            pre-computed or emailed. Diagnostic screenshots, if captured, are on the
-            run as the fresh-eyes-screenshots artifact.
+            pre-computed or emailed. Diagnostic screenshots, if captured, are in the
+            private archive generated/qa_archive/screenshots/<date>/run-<id>-fresh-eyes/.
