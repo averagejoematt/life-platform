@@ -37,7 +37,7 @@ from __future__ import annotations
 import logging
 import time
 import urllib.error
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from common.pacific_time import pacific_today  # #2798: target_date is a Pacific-day WRITE KEY
@@ -79,10 +79,6 @@ _VALID_ACTIONS = {
 }
 
 _LB_TO_KG = 0.45359237
-
-
-def _ts_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _make_resolver():
@@ -330,11 +326,21 @@ def _catalog_movements() -> dict[str, Any]:
 # reaches these through this module — the names are the module's public surface.
 from mcp.hevy_resolution import (  # noqa: E402
     _index_fuzzy,
+    _index_fuzzy_titles,
     _live_template_id_by_title,
     _LiveWalk,
     _normalize_title,
     _template_index,
+    ambiguity_note,
+    note_ambiguous,
+    note_resolution,
+    resolved_titles,
 )
+
+
+def _loose_hit(nlow: str, entry: dict[str, Any]) -> bool:
+    title = (entry.get("title") or "").strip().lower()
+    return bool(title) and (nlow in title or title in nlow)
 
 
 def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_LiveWalk | None" = None) -> str | None:
@@ -352,11 +358,14 @@ def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_L
       2. exact title match against the curated catalog
       3. exact normalized-title match against the full Hevy index -> "tmpl:<id>"
       4. unambiguous token-subset match against the index -> "tmpl:<id>"
-      5. loose contains match within the small curated catalog only
+      5. loose contains match within the small curated catalog only — ONE reviewed entry, and
+         never after step 4 found the title ambiguous (#6375)
       6. the live Hevy list (self-heal for templates newer than the index) -> "tmpl:<id>",
          walked at most ONCE per draft and shared across every unresolved title
 
-    Returns None when nothing maps — caller surfaces a loud, listy error.
+    Returns None when nothing maps — caller surfaces a loud, listy error. #6375: a step-4/5
+    resolution is not exact, so it is recorded on `walk` (`note_resolution`) and `draft_custom`
+    echoes it; an ambiguous title is recorded with its candidates (`note_ambiguous`).
     """
     mk = (ex.get("movement_key") or "").strip()
     if mk and mk in catalog:
@@ -380,23 +389,28 @@ def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_L
 
     # 4. index, unambiguous token-subset ("Leg Curl (Machine)" -> "Seated Leg Curl (Machine)")
     fuzzy_id = _index_fuzzy(name)
+    candidates = _index_fuzzy_titles(name)
     if fuzzy_id:
+        note_resolution(walk, name, candidates[0] if len(candidates) == 1 else "")
         return "tmpl:" + fuzzy_id
 
     # 5. loose contains within the curated catalog only (small + trusted). #4108: the catalog also
     #    carries every Hevy-history exercise (`reviewed: false`); a substring match over ~540
-    #    titles is a guess, so this step still reads ONLY the reviewed entries.
-    for k, v in catalog.items():
-        if not v.get("reviewed", True):
-            continue
-        title = (v.get("title") or "").strip().lower()
-        if title and (nlow in title or title in nlow):
-            return k
+    #    titles is a guess, so this step still reads ONLY the reviewed entries. #6375: it used to
+    #    run after step 4 REFUSED the title as ambiguous and pick the first contains-hit anyway
+    #    ("Deadlift" -> Sumo Deadlift); now an ambiguous title, or two catalog hits, refuses.
+    hits = [k for k, v in catalog.items() if v.get("reviewed", True) and _loose_hit(nlow, v)]
+    if len(candidates) < 2 and len(hits) == 1:
+        note_resolution(walk, name, str(catalog[hits[0]].get("title") or ""))
+        return hits[0]
+    if len(candidates) > 1 or hits:
+        note_ambiguous(walk, name, candidates if len(candidates) > 1 else [str(catalog[k].get("title")) for k in hits])
 
     # 6. LAST: the live Hevy walk. Everything above is in-memory; this is ~9s of paged
     #    HTTP at the client throttle, so it runs only when nothing free could answer.
     live_id = (walk.id_for(name) if walk is not None else _live_template_id_by_title(name)) or None
-    if live_id:
+    if live_id:  # an EXACT live title is never a guess, ambiguous neighbours or not
+        (getattr(walk, "ambiguous", None) or {}).pop(name, None)
         return "tmpl:" + live_id
     return None
 
@@ -743,6 +757,7 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
             "(any built-in or custom Hevy exercise resolves by title; a new one "
             "is auto-created when you give a human title and create_missing is on)."
         )
+        msg += ambiguity_note(walk)  # #6375: a refused ambiguous title names its candidates
         suggestions = []
         for u in unknown:
             suggestions += _index_suggestions(u, limit=6)
@@ -839,6 +854,7 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
         "cardio_cues": cardio_cues,
         **finished,  # warmup_sets, program_slot, step_due
         "warnings": warnings + replaced_note_warnings(ir) + lift_note_warnings(ir),  # #5312, #5428
+        **resolved_titles(walk),  # #6375: every non-exact title resolution, requested -> resolved
         "note": "Run action=dry_run with this routine_id to preview the exact Hevy "
         "body, then action=commit to push. Commit requires explicit routine_id.",
     }
@@ -970,13 +986,15 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             "commit requires explicit routine_id — no inferred intent",
             error_code="MISSING_ARG",
         )
-    from training import hevy_write_client as wc
+    from training import hevy_write_client as wc, routine_identity as ident  # #6371 #6381 #6385: one owner of link + record
     from training.hevy_compiler import from_hevy_response, to_create_body, to_update_body
-    from training.routine_repo import get_current, put_versioned, upsert_id_map
+    from training.routine_repo import get_current
 
     ir = get_current(routine_id)
     if not ir:
         return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
+    if superseded := ident.superseded_refusal(ir):
+        return mcp_error(superseded, error_code="ROUTINE_SUPERSEDED")
     # A5: fail loud BEFORE the POST if the IR carries a field Hevy will reject,
     # naming it — so a bad routine never reaches a silent 400 at commit.
     _v = _validate_ir_for_hevy(ir)
@@ -1036,7 +1054,8 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
                 folder_note = folder_title
             body = to_create_body(ir, resolve, title_context=title_ctx, why_note=why)
             resp = wc.create_routine(body)
-        parsed = from_hevy_response(resp)
+            ident.confirm_link(ir.routine_id, resp, body)  # #6371: a title link to ANOTHER routine's Hevy routine refuses
+        parsed = from_hevy_response(resp)  # #6386: an errored PUT that landed arrives here reconciled
         ir.hevy_routine_id = parsed["hevy_routine_id"] or ir.hevy_routine_id
         ir.hevy_updated_at = parsed["updated_at"]
 
@@ -1045,16 +1064,9 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         # create-only, so on the update branch an intended value is fiction).
         check = wc.verify_commit_landed(ir.hevy_routine_id, body, before_updated_at)
         ir.hevy_folder_id = check.get("folder_id")
-        ir.hevy_pushed_at = _ts_now()
-        ir.status = "active"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        if ir.hevy_routine_id:
-            try:
-                upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-            except Exception:
-                logger.info(f"id-map already present for routine {ir.routine_id}")
+        ir.hevy_updated_at = ir.hevy_updated_at or check.get("updated_at")
+        # #6385: ONE versioned write, with the status the readback earned; #6381: the id map's outcome is reported
+        warnings += ident.record_commit(ir, "active" if check.get("verified") else ident.UNVERIFIED)
         out: dict[str, Any] = {
             "status": "committed" if check.get("verified") else "unverified",
             "routine_id": ir.routine_id,
@@ -1076,8 +1088,6 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
 
         out["routine_spec"] = save_routine_spec(ir)
         if not check.get("verified"):
-            ir.status = "unverified"
-            put_versioned(ir)
             out["error"] = wc.UNVERIFIED_NOTE.format(reason=check.get("reason"))
             warnings.append(out["error"])
         if warnings:
@@ -1088,22 +1098,18 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         # so future updates target it (instead of POSTing a third copy).
         ir.hevy_routine_id = e.hevy_routine_id
         ir.hevy_updated_at = e.hevy_updated_at
-        ir.hevy_pushed_at = _ts_now()
-        ir.status = "active"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        try:
-            upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-        except Exception:
-            pass
+        map_lines = ident.record_commit(ir, "active")
         return mcp_error(
             f"Hevy returned {e.status} but created routine {e.hevy_routine_id}. "
             f"Local IR linked to it so future commits target the same routine. "
             f"Inspect in the Hevy app and delete or fix as needed. "
-            f"Original Hevy body: {e.body[:200]}",
+            f"Original Hevy body: {e.body[:200]}" + "".join(" " + m for m in map_lines),
             error_code="HEVY_ORPHAN_CREATED",
         )
+    except ident.HevyRoutineTaken as e:
+        return mcp_error(str(e), error_code="HEVY_ROUTINE_TAKEN")
+    except wc.HevyWriteUnverified as e:  # #6386: named apart from an in-app edit
+        return mcp_error(f"Hevy write not confirmed: {e}", error_code="HEVY_WRITE_UNVERIFIED")
     except wc.HevyConflict as e:
         return mcp_error(
             f"Hevy in-app edit detected — refusing to clobber. {e}",
@@ -1152,56 +1158,10 @@ def _action_get(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _action_archive(args: dict[str, Any]) -> dict[str, Any]:
-    routine_id = args.get("routine_id")
-    if not routine_id:
-        return mcp_error(
-            "archive requires explicit routine_id — no inferred intent",
-            error_code="MISSING_ARG",
-        )
-    from training import hevy_write_client as wc
-    from training.hevy_compiler import to_update_body
-    from training.hevy_template_cache import resolve_movement
-    from training.routine_repo import get_current, put_versioned
+    """#6387: the rename lives in `mcp/hevy_routine_archive.py`; this module's resolver and folder seams are passed in."""
+    from mcp.hevy_routine_archive import action_archive
 
-    ir = get_current(routine_id)
-    if not ir:
-        return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
-    if not ir.hevy_routine_id:
-        ir.status = "archived"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        return {
-            "status": "archived_local_only",
-            "routine_id": ir.routine_id,
-            "note": "Routine was never pushed to Hevy; nothing to rename.",
-        }
-    # Ensure an Archive folder, then RENAME in Hevy. Hevy has no DELETE — and no
-    # folder move either: folder_id is create-only, to_update_body omits it, so the
-    # archive_folder_id below is resolved but never reaches the wire. The rename is
-    # what actually lands; the result says so rather than implying a move (#3670).
-    # Resolved through _ensure_folder so it walks EVERY page (Hevy caps pageSize at
-    # 10; a page-1-only scan creates a second "Archive" once the account passes 10
-    # folders) and stays fail-soft: a folder outage must not block the rename.
-    archive_folder_id = _ensure_folder("Archive")[0]
-    ir.title = f"[archived {pacific_today()}] {ir.title or ir.archetype}"
-    ir.hevy_folder_id = archive_folder_id
-    body = to_update_body(ir, resolve_movement)
-    try:
-        wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=ir.hevy_updated_at)
-    except wc.HevyConflict as e:
-        return mcp_error(f"Hevy in-app edit detected on archive — refusing to clobber. {e}", error_code="HEVY_CONFLICT")
-    ir.status = "archived"
-    ir.parent_version = ir.version
-    ir.version += 1
-    put_versioned(ir)
-    return {
-        "status": "archived",
-        "routine_id": ir.routine_id,
-        "archive_folder_id": archive_folder_id,
-        "folder": "unchanged — folder_id is create-only in Hevy; the routine was RENAMED, "
-        "not moved. Drag it into Archive in the app if you want it out of the list.",
-    }
+    return action_archive(args, _make_resolver, _ensure_folder)
 
 
 def _action_floor(args: dict[str, Any]) -> dict[str, Any]:
