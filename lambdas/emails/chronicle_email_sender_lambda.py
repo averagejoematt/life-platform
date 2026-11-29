@@ -44,7 +44,6 @@ from decimal import Decimal
 from typing import Any
 
 import boto3
-from coach.persona_registry import plain_name  # #4564 — bylines carry no honorific; match on the plain name either way
 from common.email_identity import CHRONICLE_SENDER  # #3568 — ONE sending vocabulary, gated against the SES-verified set
 from common.journal_silence import reader_mail  # #5131: the one public-surface guard
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
@@ -89,7 +88,6 @@ STATUS_WRITE_FAILED_TOKEN = "CHRONICLE-STATUS-WRITE-FAILED"  # noqa: S105 — a 
 dynamodb = boto3.resource("dynamodb", region_name=REGION)
 table = dynamodb.Table(TABLE_NAME)
 ses = boto3.client("sesv2", region_name=REGION)
-_s3 = boto3.client("s3", region_name=REGION)
 cw = boto3.client("cloudwatch", region_name=REGION)
 
 # ── #2820: the delivery dead-man's datapoint ─────────────────────────────────
@@ -352,85 +350,11 @@ def _get_confirmed_subscribers() -> list[dict]:
 # EMAIL BUILDER
 # ─────────────────────────────────────────────────────────────────────────────
 
-# #2384: the byline map is DERIVED from the persona registry, never hand-typed.
-# The previous literal map had forked three ways from the registry: a retired
-# key rendered "Kai Nakamura" to subscribers, "vivek_murthy" rendered a
-# phantom "Daniel Murthy", and "peter_attia" rendered the wrong live coach.
-# Rule: a key earns a byline card only if its registry persona is on the cast
-# the public site bills \u2014 operational coaches, the lead, and the narrator/meta
-# show personas. A retired board twin staged by an old draft falls back to The
-# Chair instead of resurrecting a name readers can't find on the team page.
-_CHAIR_FALLBACK = {"name": "The Chair", "title": "Board Chair \u2014 Verdict & Priority", "color": "#6366f1", "emoji": "\U0001f3af"}
-
-
-def _derive_board_members() -> dict:
-    try:
-        from coach import persona_registry
-
-        live_names = {p.get("name") for p in persona_registry.operational_personas().values()}
-        live_names.add((persona_registry.lead_persona() or {}).get("name"))
-        members = {}
-        for pid, persona in persona_registry.personas().items():
-            name = persona.get("name")
-            if not name or not (name in live_names or persona.get("type") in ("narrator", "meta")):
-                continue
-            key = persona.get("board_persona_key") or pid
-            members[key] = {
-                "name": name,
-                "title": persona.get("board_role") or persona.get("title", ""),
-                "color": persona.get("color", "#6366f1"),
-                "emoji": persona.get("emoji", ""),
-            }
-        members.setdefault("the_chair", dict(_CHAIR_FALLBACK))
-        return members
-    except Exception as exc:  # registry unreadable \u2192 every byline degrades to The Chair
-        logger.warning("persona registry unavailable, bylines degrade to The Chair: %s", exc)
-        return {"the_chair": dict(_CHAIR_FALLBACK)}
-
-
-BOARD_MEMBERS = _derive_board_members()
-
-
-# ── #593: engraved coach portraits travel into the email ──────────────────────
-# The signed portraits (config/portraits/*.json → scripts/render_portraits.py) are
-# committed as ink-on-transparent PNGs under site/assets/portraits/ with a manifest.
-# The "Board Speaks" byline shows the portrait when one exists for that coach, else
-# falls back to the emoji glyph (also the <img alt>, so image-blocking clients still
-# show the emoji). Fail-soft: any S3/parse error → emoji everywhere, exactly as before.
-_PORTRAIT_MANIFEST = None  # None = not yet loaded; {} = loaded-but-empty (never retry-storm)
-
-
-def _load_portrait_manifest() -> dict:
-    """Load + index the portrait manifest from S3, once per warm container. Returns a
-    dict {name_lower: persona_id}. Empty on any failure (fail-soft to emoji)."""
-    global _PORTRAIT_MANIFEST
-    if _PORTRAIT_MANIFEST is not None:
-        return _PORTRAIT_MANIFEST
-    index = {}
-    try:
-        body = _s3.get_object(Bucket=S3_BUCKET, Key="site/assets/portraits/manifest.json")["Body"].read()
-        portraits = json.loads(body).get("portraits", {})
-        for pid, rec in portraits.items():
-            name = plain_name(rec.get("name")).lower()
-            if name:
-                index[name] = pid
-    except Exception as exc:
-        logger.info("portrait manifest unavailable (emoji fallback): %s", exc)
-    _PORTRAIT_MANIFEST = index
-    return index
-
-
-def _coach_portrait_img(member: dict, theme: str = "ondark", px: int = 30) -> str:
-    """Return an <img> tag for the coach's engraved portrait, or "" if none exists.
-    Matches by display name; alt text carries the emoji for image-blocked clients."""
-    pid = _load_portrait_manifest().get(plain_name(member.get("name")).lower())
-    if not pid:
-        return ""
-    emoji = member.get("emoji", "")
-    url = f"{SITE_URL}/assets/portraits/{pid}-96-{theme}.png"
-    return (
-        f'<img src="{url}" width="{px}" height="{px}" alt="{emoji}" ' f'style="vertical-align:middle;border-radius:4px;margin-right:2px;">'
-    )
+# #6171: "The Board Speaks" is gone, along with the byline map and portrait lookup only it
+# used. It printed an installment-stored sentence under the board member that week's number
+# rotated to; nobody on the board had said it (ADR-104, the same finding #6159 fixed in the
+# Weekly Signal). No producer had written the quote field for months and no stored row
+# carries one, so no reader loses a section that ever held a real attribution.
 
 
 def _extract_chronicle_preview(content_html: str, max_paragraphs: int = 3) -> str:
@@ -474,10 +398,7 @@ def _build_subscriber_email(installment: dict, subscriber: dict) -> tuple[str, s
     except Exception:
         pass
 
-    board_quote = installment.get("weekly_signal_board_quote", "")
-    featured_member_id = signal_data.get("featured_member_id", "the_chair")
     featured_obs = signal_data.get("featured_observatory", {})
-    member = BOARD_MEMBERS.get(featured_member_id, BOARD_MEMBERS["the_chair"])
 
     # Chronicle preview
     preview_html = _extract_chronicle_preview(body_html)
@@ -552,22 +473,6 @@ def _build_subscriber_email(installment: dict, subscriber: dict) -> tuple[str, s
     <table style="width:100%;border-collapse:collapse;">{items_html}</table>
   </div>"""
 
-    # ── Section 4: The Board Speaks ──
-    s4 = ""
-    if board_quote:
-        s4 = f"""
-  <div style="background:#161b22;border-radius:8px;border:1px solid rgba(230,237,243,0.08);padding:24px 28px;margin-bottom:16px;">
-    <p style="font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#F0B429;margin:0 0 16px;">The Board Speaks</p>
-    <div style="border-left:3px solid {member['color']};padding-left:16px;">
-      <p style="font-family:Georgia,'Times New Roman',serif;font-size:14px;font-style:italic;color:#c9d1d9;line-height:1.7;margin:0 0 12px;">
-        "{board_quote}"
-      </p>
-      <p style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#8b949e;margin:0;">
-        {_coach_portrait_img(member) or member['emoji']} {member['name']} \u2014 {member['title']}
-      </p>
-    </div>
-  </div>"""
-
     # ── Section 5: Explore the Observatory ──
     s5 = ""
     if featured_obs:
@@ -597,7 +502,6 @@ def _build_subscriber_email(installment: dict, subscriber: dict) -> tuple[str, s
   {s1}
   {s2}
   {s3}
-  {s4}
   {s5}
 
   <!-- Footer (CAN-SPAM) -->
