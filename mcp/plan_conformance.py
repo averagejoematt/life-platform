@@ -65,7 +65,8 @@ def check(
     """The record (module doc). `draft_exercises`: the coach's draft as critiqued; `final_exercises`: after the critics' changes
     (a critic's drop can orphan a pair too). `rationale`: the draft's lines, quoted beside an extra or a missing movement."""
     catalog = catalog or {}
-    exposures = ((session or {}).get("prescription") or {}).get("exposures")
+    rx = (session or {}).get("prescription") if isinstance(session, dict) else None
+    exposures = rx.get("exposures") if isinstance(rx, dict) else None
     out: dict[str, Any] = {"check": CHECK, "issue": ISSUE}
     lone = lone_supersets(draft_exercises or []) + [
         x for x in lone_supersets(final_exercises or []) if x not in lone_supersets(draft_exercises or [])

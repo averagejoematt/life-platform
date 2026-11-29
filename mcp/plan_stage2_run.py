@@ -137,7 +137,10 @@ def _conformance(block: dict[str, Any], draft_exercises: list[dict[str, Any]], i
 
     from mcp import plan_conformance
 
-    catalog = (_load_json("movement_catalog.json") or {}).get("movements") or {}
+    try:
+        catalog = (_load_json("movement_catalog.json") or {}).get("movements") or {}
+    except Exception:  # noqa: BLE001 — the diff still runs on movement keys; only the cardio exclusion reads the catalog
+        catalog = {}
     return plan_conformance.check(
         (block or {}).get("session"), draft_exercises, list(getattr(ir, "exercises", None) or []), catalog, plan_conformance.draft_lines(ir)
     )

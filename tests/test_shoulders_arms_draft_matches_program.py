@@ -122,3 +122,17 @@ def test_an_excluded_recorded_previous_variant_is_recomputed_as_stage_1_computes
     assert s["previous"] == "spider_curl", s["previous"]  # what the slot served on 11-15 and 11-22, and stage 1's previous
     # control: while the machine is still available, the recorded variant stands
     assert _curl_slot([])["previous"] == "preacher_curl_machine"
+
+
+# ── stage 2 judges the routine's own day ─────────────────────────────────────────────────────────────────────────────
+def test_stage_2_refuses_a_target_date_that_is_not_the_routines_own():
+    """The nightly stage-2 call passes only routine_id; defaulting to today critiqued tomorrow's routine against today's
+    session. The routine's own date is the default, and a disagreeing explicit date is refused before any read."""
+    from unittest.mock import patch
+
+    from mcp import tools_plan
+
+    ir = SimpleNamespace(target_date="2026-11-30", routine_id="r-1")
+    with patch("training.routine_repo.get_current", return_value=ir):
+        out = tools_plan.tool_plan_next_session({"routine_id": "r-1", "target_date": "2026-11-29"})
+    assert "is for 2026-11-30, not 2026-11-29" in str(out), out

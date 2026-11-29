@@ -673,6 +673,16 @@ def tool_plan_next_session(args):
         ir = _safe(get_current, routine_id)
         if not ir:
             return mcp_error(f"routine_id={routine_id} not found — draft it first (manage_hevy_routine draft)", error_code="NOT_FOUND")
+        # stage 2 judges the routine's OWN day: the nightly call passes only routine_id (daily-debrief), and defaulting to
+        # today critiqued tomorrow's routine against today's session (plan_conformance flagged every slot; the critics'
+        # readiness and fatigue windows were a day off). An explicit target_date that disagrees is refused.
+        own = str(getattr(ir, "target_date", "") or "")[:10]
+        if own and args.get("target_date") and args["target_date"] != own:
+            return mcp_error(
+                f"routine_id={routine_id} is for {own}, not {args['target_date']} — run stage 2 on the routine's own date",
+                error_code="INVALID_ARG",
+            )
+        target_date = own or target_date
 
     # #4072: every reader reports HOW it came back — measured / absent / read_failed (with the
     # error class) — so a None the engine receives is never ambiguous. Before this, `_safe`
