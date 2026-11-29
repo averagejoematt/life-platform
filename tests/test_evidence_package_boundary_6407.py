@@ -16,7 +16,15 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EVIDENCE_MODULES = frozenset({"intelligence.evidence_package", "intelligence.evidence_reads", "intelligence.evidence_claim_check"})
+EVIDENCE_MODULES = frozenset(
+    {
+        "intelligence.evidence_package",
+        "intelligence.evidence_core",
+        "intelligence.evidence_sections",
+        "intelligence.evidence_reads",
+        "intelligence.evidence_claim_check",
+    }
+)
 #: Modules outside the three that may import them. Empty while the generator is dark.
 ALLOWED_IMPORTERS: frozenset = frozenset()
 #: The public publishing pipeline: never a reader, directly or through another module.

@@ -5538,7 +5538,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_evidence_package_boundary_6407.py"] = {
         "sees the extra importer). M2 2 failed (names ['emails.brief_trial']). REVERTED 2 passed, tree clean."
     ),
     "scope": (
-        "Static imports (module-level and in-function) of the three evidence modules across lambdas/ and mcp/, and their "
+        "Static imports (module-level and in-function) of the five evidence modules across lambdas/ and mcp/, and their "
         "transitive closure from every web.* and content.* module. NOT SEEN: a dynamic import (importlib, __import__), a "
         "reader outside lambdas/ and mcp/ (scripts/, deploy/), and a consumer that is handed a built package as data."
     ),
