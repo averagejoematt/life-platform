@@ -227,6 +227,39 @@ def test_rule_g_in_the_guard_reads_the_snapshot_and_is_silent_without_an_edition
     assert [i[1] for i in issues] == ["G"] and facts["counts"]["chapters"] == 1
 
 
+def test_rule_g_retries_a_transient_read_and_names_a_persistent_one(tmp_path):
+    """#6223 residual (2026-11-25, run 45562071073): one TLS timeout on a legacy read crashed the guard. A transient
+    error is retried to the same verdict; a persistent one is a named could-not-check violation, never a traceback
+    and never a silent pass."""
+    import urllib.error
+
+    import check_public_copies as G
+
+    (tmp_path / "chapters.json").write_text(json.dumps(CHAPTERS))
+    (tmp_path / "chapter_editions.json").write_text(json.dumps({"state": "ok", "source": [], "editions": [_ed("week-06")]}))
+    key = "generated/journal/posts/week-09/index.html"
+    listing = [{"Key": key, "LastModified": datetime(2026, 11, 23, tzinfo=timezone.utc)}]
+    body = b"<html>" + b"first edition " * 300 + b"</html>"
+    baseline = G.legacy_chapter_issues(str(tmp_path), listing, {key: body}.get, None, {"counts": {}}, pause=0)
+
+    calls = {"n": 0}
+
+    def flaky(k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.URLError("_ssl.c:989: The handshake operation timed out")
+        return {key: body}.get(k)
+
+    assert G.legacy_chapter_issues(str(tmp_path), listing, flaky, None, {"counts": {}}, pause=0) == baseline
+    assert calls["n"] == 2
+
+    def down(k):
+        raise urllib.error.URLError("timed out")
+
+    issues = G.legacy_chapter_issues(str(tmp_path), listing, down, None, {"counts": {}}, pause=0)
+    assert [i for i in issues if i[1] == "G" and i[2].startswith(f"could not check: {key}")], issues
+
+
 # ── the attended writer (scripts/legacy_chapter_redirects.py) over fakes ────────────────────────────────────────────────
 class _Body(io.BytesIO):
     def read(self, *a):
