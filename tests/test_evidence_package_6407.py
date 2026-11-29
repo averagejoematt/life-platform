@@ -210,7 +210,7 @@ def test_the_onset_day_is_a_material_contextual_event_and_never_nothing_changed(
     assert m["points"] == {"context:recorded_event": ep.CONTEXT_EVENT_POINTS} and m["score"] == ep.CONTEXT_EVENT_POINTS
     assert m["trigger"]["send_note"] is True and m["trigger"]["model_eligible"] is False
     kinds = {t["level"] for t in pkg["topics"] if t["state"] == "material_contextual_event"}
-    assert kinds == {"sick_day", "clinical_event", "medication_change", "hr_regime_change"}
+    assert kinds == {"sick_day", "clinical_event", "medication_start", "hr_regime_change"}
     # recorded context is stated; the stores' free text is not copied
     raw = ep.package_bytes(pkg).decode()
     assert SECRET_REASON not in raw and SECRET_MED not in raw
@@ -475,13 +475,13 @@ def test_the_package_is_owner_private_and_every_item_carries_a_registry_tier(row
         assert items["D.weight"]["privacy"] == "owner_published"
         assert items["C.medications"]["privacy"] == "internal"
         assert (
-            items[f"C.event.hr_regime.{ONSET.isoformat()}"]["privacy"] == "public"
-            and items[f"C.event.hr_regime.{ONSET.isoformat()}"]["as_of_uncertain"]
+            items[f"C.event.hr_regime_change.{ONSET.isoformat()}"]["privacy"] == "public"
+            and items[f"C.event.hr_regime_change.{ONSET.isoformat()}"]["as_of_uncertain"]
         )
         assert sum(pkg["privacy"]["items_by_tier"].values()) == len(items)
     onset = ep.items_of(build(rows, ONSET, markers=marker))
     assert onset[f"C.event.sick_day.{ONSET.isoformat()}"]["privacy"] == "owner_only"
-    assert onset[f"C.event.clinical_event.{ONSET.isoformat()}.1"]["privacy"] == "internal"
+    assert onset[f"C.event.clinical_event.{ONSET.isoformat()}"]["privacy"] == "internal"
 
 
 def test_the_plan_band_figures_are_never_emitted(rows):
