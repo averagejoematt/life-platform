@@ -37,7 +37,7 @@ PINNED = {
     "c_equipment_limited": "849f875e19ca220c",
     "d_stalled_anchor_adherence_dip": "355906729d1890df",
     "e_short_week": "42372f68d3525bc1",
-    "f_high_fatigue_poor_sleep": "43c0edebff2f8264",
+    "f_high_fatigue_poor_sleep": "57c863eefaee7ba2",
 }
 """Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agree because today's path ignores the
 equipment profile: the gap the live session fit closes. #6014 (coaching decision 2026-11-15, owner-vetoable) moved every pin

@@ -316,6 +316,9 @@ def decide(
         back = next(_top(r)["kg"] for r in rows if not _same_load(_top(r)["kg"], last))
         why = f"under {rep_lo} reps at the new load"
         return {"kg": min(back, _floor_step(rows, rep_lo, equipment)), "mode": "down", "why": why, "clause": f"Lighter today: {why}."}
+    r2a = _r2a_step_down(rows, equipment)
+    if r2a is not None:
+        return r2a
     if layoff_days is not None and layoff_days >= int(cfg.value("long_layoff_days")):  # rule 5: the dose scales with the gap
         pct = float(cfg.value("long_layoff_pct"))
         return {
@@ -373,6 +376,26 @@ def decide(
     # fix round 12: every held lift says what moves it (the one load rule, on the lift's own note)
     which = "top set" if top_set else "all sets"  # `top_set`: a top set + back-offs — the top set alone earns the step
     return {"kg": last, "mode": "hold", "why": "reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
+
+
+def _r2a_step_down(rows: list[dict[str, Any]], equipment: str | None) -> dict[str, Any] | None:
+    """OWNER RULING R2a (2026-11-29): ONE step down (`step_down_pct`, on the implement) when the last two same-role exposures at
+    one load each ended at RPE >= 9.5 and the reps did not improve — the engine floor's own predicate
+    (`recent_load.grind_step_due`), so the two agree. Reps that improved at the load hold it; ONE RPE 10 alone never moves a
+    load (rule 3's guard keeps its point). Never blocked by a hold (a hold stops a step up, never a step down); a lift already
+    stepped down `step_downs_per_window` times in this decline is the below-floor rule's to hold and flag."""
+    from training import recent_load as rl
+
+    if len(rows) < 2 or not rl.grind_step_due([rl.from_live(r) for r in rows[:2]]):
+        return None
+    if steps_down(rows) >= int(cfg.value("step_downs_per_window")):
+        return None
+    last = _top(rows[0])["kg"]
+    kg = _floor_to_implement(last * (1 - float(cfg.value("step_down_pct")) / 100.0), equipment)
+    if kg >= last - 1e-6:
+        return None
+    why = "two hard sessions at this load, reps not improving"
+    return {"kg": kg, "mode": "down", "why": why, "clause": f"Lighter today: {why}."}
 
 
 def _high_rep_wait(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:

@@ -15,12 +15,15 @@ OWNER RULING R2 (2026-11-29, #6014 — he delegated the method to evidence-based
   1. The load is based on the last 2–3 exposures of the movement. An old or nearest-band anchor serves RE-ENTRY only, and
      never above the latest performed load.
   2. Double progression: hold until every working set reaches the top of the rep range at or under the target RPE, then the
-     smallest real step (`load_progression`, the charter's gain rule). A last set at RPE >= 9.5 holds. Two grinding sessions
-     in a row, or falling reps, step down 5–10 % (`decide`).
+     smallest real step (`load_progression`, the charter's gain rule). A last set at RPE >= 9.5 holds. R2a (2026-11-29,
+     resolving the step-down against #5861's "effort never lowers a load"): ONE load step down when the last two exposures
+     at one load each ended at RPE >= 9.5 and the reps did not improve between them (`grind_step_due`); reps that improved
+     hold; one RPE 10 alone never moves a load, and RPE >= 9.5 on every set is effort unknown (#5861). The live model
+     reads the same predicate.
   3. When the smallest load step is too big a jump, progress reps (or add a set) instead (`load_progression.fit_step`).
   4. The e1RM is computed only from sets of <= 12 reps (`E1RM_MAX_REPS`). High-rep work progresses by reps, never by an Epley
      load from 15–20-rep sets.
-  5. A falling e1RM across 3 exposures at high RPE is a deload signal, not a push (`decide`: a step down, never a step up).
+  5. A falling e1RM across 3 exposures at high RPE is a deload signal, not a push (`decide`: the load holds, no step up).
 
 WHAT STILL HOLDS. R2 binds as a CEILING on the anchor-built load (`apply`): it lowers an over-prescription, it never raises
 one. So subtract-only (#3927) is still the #4408 hold's and the #5428 achieved floor's guarantee from below — with no grind
@@ -151,6 +154,24 @@ def exposures(
     return out
 
 
+def from_live(row: dict[str, Any]) -> dict[str, Any]:
+    """A live-model exposure (`live_load.history`: {date, sets: [{kg, reps, rpe}]}) in this module's exposure shape."""
+    sets = row.get("sets") or []
+    top = max(float(st["kg"]) for st in sets)
+    at_top = [st for st in sets if float(st["kg"]) >= top - LOAD_TOLERANCE_KG]
+    rpes = [_f(st.get("rpe")) for st in at_top]
+    first = at_top[0]
+    return {
+        "date": str(row.get("date") or "")[:10],
+        "top_kg": top,
+        "reps": [int(st["reps"]) for st in at_top],
+        "rpes": rpes,
+        "last_rpe": _f(sets[-1].get("rpe")),
+        "top_rpe": rpes[0],
+        "e1rm_kg": e1rm_kg(top, int(first["reps"]), rpes[0]),
+    }
+
+
 def latest_performed(template_id: str | None, history_index: dict[str, list], as_of: str | None) -> dict[str, Any] | None:
     """The latest session of the movement before `as_of` with a loaded working set — {date, top_kg} — whatever its reps."""
     for s in sorted((history_index or {}).get(template_id or "") or [], key=lambda s: str(s.get("date") or ""), reverse=True):
@@ -163,19 +184,38 @@ def latest_performed(template_id: str | None, history_index: dict[str, list], as
 
 
 def grinding(e: dict[str, Any]) -> bool:
-    """A grind (#6369, R2 rule 2): the last working set — or the last set at the top load — at RPE >= 9.5."""
-    last_top = next((r for r in reversed(e["rpes"]) if r is not None), None)
-    return any(r is not None and r >= grind_rpe() for r in (e["last_rpe"], last_top))
+    """A grind (#6369, R2a): the session's LAST working set at RPE >= 9.5 — over every slot's RPE ceiling."""
+    return e["last_rpe"] is not None and float(e["last_rpe"]) >= grind_rpe()
 
 
 def _same_load(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return abs(float(a["top_kg"]) - float(b["top_kg"])) <= LOAD_TOLERANCE_KG
 
 
-def falling_reps(latest: dict[str, Any], prev: dict[str, Any]) -> bool:
-    """At the SAME top load, fewer reps over the sets both sessions carried at it (the first k, k = the fewer of the two)."""
+def reps_improved(latest: dict[str, Any], prev: dict[str, Any]) -> bool:
+    """At the SAME top load, more reps over the sets both sessions carried at it (the first k, k = the fewer of the two)."""
     k = min(len(latest["reps"]), len(prev["reps"]))
-    return _same_load(latest, prev) and k > 0 and sum(latest["reps"][:k]) < sum(prev["reps"][:k])
+    return k > 0 and sum(latest["reps"][:k]) > sum(prev["reps"][:k])
+
+
+def grind_step_due(exps: list[dict[str, Any]]) -> bool:
+    """OWNER RULING R2a (2026-11-29, resolving R2 rule 2 against #5861's "effort never lowers a load"): ONE load step down when
+    the last TWO exposures were at the same load, EACH with its last working set at RPE >= 9.5, and the reps did not improve
+    between them (same or fewer on the comparable sets). Reps that improved at the load HOLD it (effort without fatigue); one
+    RPE 10 alone never moves a load. The live model reads the same predicate (`live_load._r2a_step_down`)."""
+    if len(exps) < 2:
+        return False
+    latest, prev = exps[0], exps[1]
+    if not effort_informative(exps[:2]):
+        return False  # #5861 rule 3's point: RPE >= 9.5 on EVERY set (or none logged) says nothing about effort
+    return _same_load(latest, prev) and grinding(latest) and grinding(prev) and not reps_improved(latest, prev)
+
+
+def effort_informative(exps: list[dict[str, Any]]) -> bool:
+    """The logged RPE can tell a grind from a habit: at least one set at the top load logged under 9.5 across these exposures.
+    A lifter who logs 10 on every set (the #5861 red team's bench, 185 -> 105 in five weeks) is EFFORT UNKNOWN —
+    `live_load.effort_unknown`'s own line, read here so the engine floor and the live model step down on one predicate."""
+    return any(r is not None and r < grind_rpe() for e in exps for r in e["rpes"])
 
 
 def falling_e1rm(exps: list[dict[str, Any]]) -> bool:
@@ -196,25 +236,23 @@ def step_down_kg(load_kg: float) -> float:
 def decide(exps: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The base load from the last exposures (most recent first): {mode, kg, why, rule} — or None with none on record.
 
-    Never a step up: the step is the gain rule's (`load_progression`), on top of this. Down (rule 5, then rule 2) only on
-    evidence the load is too heavy NOW — a falling e1RM at RPE 9+, two grinds at the same load, fewer reps at the same load.
-    Two grinds at two DIFFERENT loads are not two in a row at one load: he already stepped down between them (#6369's
-    shoulder press, 95 then 90 — R2's worked check holds 90)."""
+    Never a step up: the step is the gain rule's (`load_progression`), on top of this. Down ONE step only on R2a
+    (`grind_step_due`). Two grinds at two DIFFERENT loads are not two at one load: he already stepped down between them
+    (#6369's shoulder press, 95 then 90 — R2's worked check holds 90). Rule 5, a falling e1RM over three exposures at RPE 9+,
+    is a deload SIGNAL: the load holds and no step up is taken this session (`hold_reason`) — never a cut on its own."""
     if not exps:
         return None
     latest = exps[0]
     load = float(latest["top_kg"])
-    why, rule = None, None
+    if grind_step_due(exps):
+        why = f"two grinding sessions running at {_lb(load)}, reps not improving (last set RPE {grind_rpe():g}+)"
+        return {"mode": MODE_DOWN, "kg": step_down_kg(load), "from_kg": load, "why": why, "rule": "2a"}
+    held = "a grind holds" if grinding(latest) else "the top of the range at or under the target RPE first"
+    out = {"mode": MODE_HOLD, "kg": load, "why": f"the latest load, {_lb(load)} on {latest['date']}: {held}", "rule": 1}
     if falling_e1rm(exps):
-        why, rule = f"e1RM falling 3 sessions running at RPE {DELOAD_SIGNAL_RPE:g}+ (a deload signal, not a push)", 5
-    elif len(exps) >= 2 and _same_load(latest, exps[1]) and grinding(latest) and grinding(exps[1]):
-        why, rule = f"two grinding sessions running at {_lb(load)} (last set RPE {grind_rpe():g}+)", 2
-    elif len(exps) >= 2 and falling_reps(latest, exps[1]):
-        why, rule = f"reps falling at {_lb(load)} ({exps[1]['date']} -> {latest['date']})", 2
-    if why is None:
-        held = "a grind holds" if grinding(latest) else "the top of the range at or under the target RPE first"
-        return {"mode": MODE_HOLD, "kg": load, "why": f"the latest load, {_lb(load)} on {latest['date']}: {held}", "rule": 1}
-    return {"mode": MODE_DOWN, "kg": step_down_kg(load), "from_kg": load, "why": why, "rule": rule}
+        out.update(deload_signal=True, why=f"e1RM falling 3 sessions running at RPE {DELOAD_SIGNAL_RPE:g}+: a deload signal, not a push")
+        out["rule"] = 5
+    return out
 
 
 def _tier_gap(latest: dict[str, Any], history_index: dict[str, list], as_of: str | None, days_since_last_workout: int | None) -> int | None:
@@ -300,6 +338,9 @@ def label(floor: dict[str, Any] | None) -> str | None:
 def hold_reason(floor: dict[str, Any] | None) -> str | None:
     """A step DOWN holds the double progression this session (`load_progression.next_prescription(hold_reason=)`): its
     floor raise would put back the very load the step-down took off."""
+    d = (((floor or {}).get("ramp") or {}).get("recent") or {}).get("decision") or {}
+    if d.get("deload_signal"):
+        return d["why"]  # R2 rule 5: no push this session, whether or not the ceiling bound
     rec = applied(floor)
     if rec is None or rec["decision"]["mode"] != MODE_DOWN:
         return None

@@ -242,13 +242,24 @@ def test_a_single_grind_holds_and_never_steps_down():
     assert round(_floor(ROW, index, "2026-12-01", MODERATE)["floor_kg"] / LB) == 100
 
 
-def test_falling_reps_at_the_same_load_step_down():
+def test_r2a_reps_that_improved_at_the_load_hold_it():
+    """Owner ruling R2a: two grinds at one load, but the reps CAME UP between them — effort without fatigue, the load holds."""
+    index = _idx(
+        ROW, _session("2026-11-18", *[_s(100, 8, 9)] * 2, _s(100, 6, 10)), _session("2026-11-25", *[_s(100, 8, 9)] * 2, _s(100, 8, 10))
+    )
+    f = _floor(ROW, index, "2026-12-01", MODERATE)
+    assert round(f["floor_kg"] / LB) == 100 and f["ramp"]["recent"]["decision"]["mode"] == "hold"
+
+
+def test_r2a_falling_reps_without_a_grind_never_step_down():
+    """R2a: the step down needs the two grinds; fewer reps at RPE 9 alone hold the load (the reps are the progression)."""
     index = _idx(ROW, _session("2026-11-18", *[_s(100, 10, 8)] * 3), _session("2026-11-25", _s(100, 10, 8.5), _s(100, 8, 9), _s(100, 7, 9)))
     f = _floor(ROW, index, "2026-12-01", MODERATE)
-    assert round(f["floor_kg"] / LB) == 95 and "reps falling" in f["ramp"]["recent"]["decision"]["why"]
+    assert round(f["floor_kg"] / LB) == 100 and f["ramp"]["recent"]["decision"]["mode"] == "hold"
 
 
 def test_a_falling_e1rm_over_three_hard_sessions_is_a_deload_signal_not_a_push():
+    """R2 rule 5: the load holds and the double progression is held this session — never a step up, never a cut on its own."""
     index = _idx(
         ROW,
         _session("2026-11-11", *[_s(110, 8, 9)] * 3),
@@ -257,7 +268,8 @@ def test_a_falling_e1rm_over_three_hard_sessions_is_a_deload_signal_not_a_push()
     )
     f = _floor(ROW, index, "2026-12-01", MODERATE)
     d = f["ramp"]["recent"]["decision"]
-    assert d["mode"] == "down" and d["rule"] == 5 and f["floor_kg"] < 100 * LB
+    assert d["mode"] == "hold" and d["rule"] == 5 and d["deload_signal"] and f["floor_kg"] <= 100 * LB + 1e-6
+    assert recent_load.hold_reason(f) and "deload signal" in recent_load.hold_reason(f)
 
 
 def test_every_working_set_must_reach_the_top_and_a_last_set_grind_holds():
@@ -336,6 +348,40 @@ def test_negative_control_a_set_already_below_the_target_is_left_untouched():
     assert _apply(ir, 215) == [135.0, 215.0, 180.0]
     straight = _critic_ir(*[Set(weight_kg=200 * LB, reps=8) for _ in range(3)])
     assert _apply(straight, 190) == [190.0, 190.0, 190.0]  # straight sets are all top sets
+
+
+def _live(date: str, *sets: tuple[float, int, float | None]) -> dict:
+    return {"date": date, "role": "upper_volume", "sets": [{"kg": lb * LB, "reps": r, "rpe": rpe} for lb, r, rpe in sets]}
+
+
+def test_r2a_live_two_grinds_with_flat_reps_step_down_one_step_even_on_a_hold_day():
+    """R2a on the live model (the RDL shape): 225 x 8 ending at RPE 10, twice, reps flat -> one step down (210), even on a
+    'recovery first' hold day (a hold stops a step up, never a step down). The clause is a standard reason line."""
+    from training import hevy_note_grammar as g
+
+    rows = [_live("2026-11-24", (225, 8, 9), (225, 8, 9.5), (225, 8, 10)), _live("2026-11-17", (225, 8, 8.5), (225, 8, 8.5), (225, 8, 10))]
+    d = live_load.decide(rows, 8, 10, "barbell", hold="recovery first", target_rpe=9)
+    assert d["mode"] == "down" and round(d["kg"] / LB) == 210, d
+    assert g.REASON_RE.match(d["clause"]) and "e1RM" not in d["clause"]
+
+
+def test_r2a_live_reps_improved_hold_and_one_rpe_10_never_moves_a_load():
+    """R2a controls: two grinds at one load with the reps UP hold; ONE session ending at RPE 10 never moves a load."""
+    improved = [
+        _live("2026-11-23", (90, 10, 9), (90, 10, 9), (90, 10, 10)),
+        _live("2026-11-16", (90, 10, 8.5), (90, 10, 9), (90, 6, 10), (90, 7, 10)),
+    ]
+    assert live_load.decide(improved, 8, 12, "dumbbell", hold="recovery first", target_rpe=9)["mode"] == "hold"
+    once = [_live("2026-11-23", (90, 10, 9), (90, 10, 9), (90, 8, 10)), _live("2026-11-16", (90, 10, 8), (90, 10, 8.5), (90, 10, 8.5))]
+    assert live_load.decide(once, 8, 12, "dumbbell", target_rpe=9)["mode"] != "down"
+
+
+def test_r2a_engine_and_live_read_one_predicate():
+    """The engine floor and the live model step down on the same evidence (the shared `recent_load.grind_step_due`)."""
+    rows = [_live("2026-11-24", (225, 8, 9), (225, 8, 10)), _live("2026-11-17", (225, 8, 9), (225, 8, 10))]
+    exps = [recent_load.from_live(r) for r in rows]
+    assert recent_load.grind_step_due(exps) and recent_load.decide(exps)["mode"] == "down"
+    assert live_load.decide(rows, 8, 10, "barbell", target_rpe=9)["mode"] == "down"
 
 
 def test_composed_notes_lint_clean_on_the_r2_engine_draft():
