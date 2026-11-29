@@ -85,7 +85,9 @@ def regimes(
         if e.get("date") and e.get("kind") != REGIME_END_KIND
     ]
     ends = sorted({str(e["date"])[:10] for e in [*marks, *evs] if e.get("date") and e.get("kind") == REGIME_END_KIND})
-    steps = sorted([(o["date"], 0, o) for o in openers] + [(d, 1, None) for d in ends], key=lambda t: (t[0], t[1], str(t[2])))
+    steps: list[tuple[str, int, dict[str, Any]]] = sorted(
+        [(str(o["date"]), 0, o) for o in openers] + [(d, 1, {}) for d in ends], key=lambda t: (t[0], t[1], str(t[2]))
+    )
     out: list[dict[str, Any]] = []
     for when, is_end, ev in steps:
         if when > day:

@@ -775,7 +775,7 @@ def _exclusion(K: _Known, name: str, days: Iterable[date]) -> Optional[dict]:
 
 def _unsettled(state: Optional[Mapping[str, Any]]) -> bool:
     """A heart-rate baseline that may not be compared against: forming, or waiting on the owner's review."""
-    return bool(state) and state["state"] in (hr_regime_lifecycle.BASELINE_FORMING, hr_regime_lifecycle.BASELINE_UNRESOLVED)
+    return state is not None and state["state"] in (hr_regime_lifecycle.BASELINE_FORMING, hr_regime_lifecycle.BASELINE_UNRESOLVED)
 
 
 def _baseline_view(state: Mapping[str, Any]) -> dict:
@@ -966,7 +966,7 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
                 if short
                 else f"{len(prior)} earlier usable week(s); minimum {MIN_PRIOR_WEEKS}"
             )
-            if _unsettled(forming):
+            if forming is not None and _unsettled(forming):
                 reason = f"{forming['wording']} ({reason})"
                 item["baseline_state"] = _baseline_view(forming)
             item["confidence"] = "insufficient"
