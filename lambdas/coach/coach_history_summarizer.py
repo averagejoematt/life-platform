@@ -36,8 +36,6 @@ v1.0.0 — 2026-04-06 (Coach Intelligence)
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import boto3
@@ -64,7 +62,6 @@ S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry (each route keeps its env override)
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 AI_MODEL_HAIKU = model_for("coach_narrative.history_summary")
 # All coach IDs in the system — derived from the canonical persona registry,
 # never re-typed (#2334). The #531 fix below replaced the hand-copied NAME dict
@@ -300,17 +297,8 @@ def _call_haiku(system, user_message, max_tokens=1500, temperature=0.2, schema=N
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: with `schema`, the reply is requested under `output_config.format` (structured
     # outputs); ai.structured_json.call_json re-sends without it if Bedrock refuses the schema,

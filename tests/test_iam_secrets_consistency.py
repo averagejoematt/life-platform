@@ -73,11 +73,11 @@ KNOWN_SECRETS = [
     "life-platform/garmin",
     "life-platform/eightsleep",
     "life-platform/eightsleep-client",  # PR 3 (2026-05-03): client credential alongside user creds
-    "life-platform/ai-keys",
+    "life-platform/ai-keys",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/habitify",
     "life-platform/ingestion-keys",  # COST-B bundle: Notion + Habitify + Todoist + Dropbox + HAE webhook keys
     "life-platform/mcp-api-key",  # MCP server auth (90-day auto-rotation via key-rotator Lambda)
-    "life-platform/site-api-ai-key",  # R17-04: isolated Anthropic key for site-api (separate from main ai-keys)
+    "life-platform/site-api-ai-key",  # R17-04: isolated Anthropic key for site-api. #6351: RETIRED — no reader, no grant; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/notion",  # Notion API key (also in ingestion-keys bundle)
     "life-platform/dropbox",  # Dropbox API key (also in ingestion-keys bundle)
     "life-platform/todoist",  # Todoist API token — read by MCP write tools (mcp/tools_todoist.py:22). Created 2026-02-21. TD-23 added to mcp_server() IAM.
@@ -247,7 +247,7 @@ def test_s3_all_known_secrets_referenced():
         warnings.warn(
             f"S3 INFO: {len(unreferenced)} known secret(s) not directly referenced "
             f"in any role_policies.py function: {unreferenced}. "
-            f"This may be normal (MCP server reads ai-keys via env var)."
+            f"This may be normal (a retired secret awaiting deletion, e.g. the two legacy Anthropic keys, #6351)."
         )
 
 
