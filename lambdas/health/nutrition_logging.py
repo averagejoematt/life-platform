@@ -226,8 +226,10 @@ def is_partial_export(rec) -> bool:
 
 def is_incomplete(rec) -> bool:
     """A row that is not a whole day's food log: a stub (#5607) or a partial day (#5954, #6401). Judged from the row
-    ALONE — the rule needs nothing but the row (see `day_basis`), so a one-row reader and a window reader agree."""
-    return is_stub(rec) or is_partial_export(rec)
+    ALONE — the rule needs nothing but the row (see `day_basis`), so a one-row reader and a window reader agree. A
+    diary-shaped row with no import stamp is of unknown completeness and is not a whole day's log either (owner
+    ruling 2026-11-29, `completeness_unknown`)."""
+    return is_stub(rec) or is_partial_export(rec) or completeness_unknown(rec)
 
 
 def incomplete_in(rows):
@@ -247,7 +249,7 @@ def complete_logs(items) -> list:
     """THE read of a window of FOOD rows (#5607, #5954, #6401): the rows that are a whole day's food log. Every
     count, average and "latest" reads these; stubs and partial days stay in a trend, flagged. It takes only the rows
     and agrees with `day_state(row)` for every row that carries a total, whatever arrival day a caller holds."""
-    return [i for i in items or () if not is_incomplete(i)]
+    return [i for i in items or () if not is_incomplete(i) and not completeness_unknown(i, food_row=True)]
 
 
 def partial_days(items) -> list:
@@ -292,8 +294,12 @@ def incomplete_days(items) -> list:
 #     it. Completeness is under-claimed on purpose: the cost is a day that waits for the next export.
 #   * A summary-only row is MISSING even where the vendor's summary total is a real day's intake: the platform
 #     cannot tell that total from the pre-filled default, so it is not read as intake (#5552, #5607).
-#   * A row with no `entries_count` and no import stamp (a hand-built or legacy row) is not judged: it is COMPLETE
-#     when it carries a calorie or protein total, as it always was.
+#   * A food row with no import stamp (no `ingested_at`, no `export_created_at`) is of UNKNOWN completeness (owner
+#     ruling 2026-11-29, reversing the earlier default that treated it as complete): it is NOT counted toward the
+#     complete-day minimum, any mean or any adherence figure, and is worded "completeness unknown" where shown. Only
+#     the writer's explicit flag (`partial_at_export`) or a stamp is "other reliable evidence"; no heuristic (entry
+#     count, calorie total) promotes it. Every stored row carries `ingested_at` (read 2026-11-29: 0 of 235 without
+#     one), so this decides hand-built and legacy rows only.
 #   * CONFIRMED vs INFERRED (`day_basis`, below): only export metadata confirms anything. The writer's flag confirms a
 #     partial day; an export made after the day ended confirms the export saw the whole day. Everything else is an
 #     inference from timing and is worded as "not yet confirmed complete" — never as a fact about his eating.
@@ -305,7 +311,10 @@ DAY_COMPLETE = "complete"
 DAY_PARTIAL = "partial"
 #: No intake is known for the day: no row, a summary-only or emptied row (`is_stub`), or a row carrying no total.
 DAY_MISSING = "missing"
-DAY_STATES = (DAY_COMPLETE, DAY_PARTIAL, DAY_MISSING)
+#: A food row with intake on it but no import stamp (`completeness_unknown`): nothing says whether the export saw
+#: the whole day. Not counted, not averaged, never a low day; worded "completeness unknown" (owner ruling 2026-11-29).
+DAY_UNKNOWN = "unknown"
+DAY_STATES = (DAY_COMPLETE, DAY_PARTIAL, DAY_MISSING, DAY_UNKNOWN)
 
 #: The days of a week that must be COMPLETE before a weekly mean, hit rate or week-on-week move is stated: a
 #: majority of the week. Below it the unobserved days outnumber the observed ones, and whole days differ enough from
@@ -335,10 +344,11 @@ def _has_intake_total(rec: dict) -> bool:
 #: An export that covers the day arrived after the day ended (the row's import stamp, or its export's creation stamp,
 #: falls on a later Pacific day). The export saw the whole day; whether everything eaten was logged is still unknown.
 BASIS_COMPLETE_CONFIRMED = "complete_confirmed"
-#: A diary row with no readable import stamp (a legacy or hand-built row). It is TREATED as complete — nothing on the
-#: row says otherwise, and reading every unstamped day as partial would discard days on no evidence — but it is not
-#: confirmed, and a reader that states confidence may say so.
-BASIS_COMPLETE_UNCONFIRMED = "complete_unconfirmed"
+#: A food row with no readable import stamp (a legacy or hand-built row), and no writer flag. Owner ruling 2026-11-29:
+#: "Classify food records without an import stamp as unknown completeness. Do not count them towards the minimum
+#: complete-day requirement without other reliable evidence." Other reliable evidence is the writer's flag or a stamp
+#: only — no heuristic.
+BASIS_UNKNOWN = "unknown"
 #: The writer marked the row `partial_at_export`: the export was created on the row's own day (export metadata).
 BASIS_PARTIAL_CONFIRMED = "partial_confirmed"
 #: INFERRED from timing, with no writer mark: the row's last import landed on its own Pacific day, so no export has
@@ -354,6 +364,7 @@ BASIS_WORDS = {
     BASIS_PARTIAL_INFERRED: "not yet confirmed complete",
     BASIS_MISSING_NO_ENTRIES: "no entries",
     BASIS_MISSING_NO_ROW: "no food data",
+    BASIS_UNKNOWN: "completeness unknown",
 }
 
 
@@ -362,6 +373,34 @@ def _landed_after(rec: dict, day: str) -> bool:
     landed = pacific_date_of(str(rec.get(INGESTED_AT_FIELD))) if rec.get(INGESTED_AT_FIELD) else None
     created = str(rec.get("export_created_at") or "")[:10]  # Pacific wall time, from the export's filename (#5519)
     return bool((landed and landed > day) or (_day(created) is not None and created > day))
+
+
+def _has_stamp(rec: dict) -> bool:
+    """Whether the row carries a readable import stamp (`ingested_at`) or export-creation stamp (`export_created_at`)."""
+    stamp = rec.get(INGESTED_AT_FIELD)
+    if stamp and pacific_date_of(str(stamp)):
+        return True
+    return _day(str(rec.get("export_created_at") or "")[:10]) is not None
+
+
+def completeness_unknown(rec, food_row: bool = False) -> bool:
+    """A food row with intake on it, no `partial_at_export` flag and no readable stamp (#6401, owner ruling 2026-11-29):
+    whether it holds the whole day is UNKNOWN, so it is not counted as a complete day anywhere.
+
+    `food_row=True` is for a caller that holds food rows only (`day_basis`, `complete_logs`): any MacroFactor-or-
+    unstated row carrying a total is judged. Without it (a generic window that may hold any source's rows, e.g. a
+    projected series read) only a row shaped as a diary row (`entries_count` or `food_log` present, or `source`
+    macrofactor) is judged, so another source's unstamped row is never dropped."""
+    if not isinstance(rec, dict) or not rec or rec.get("tombstone") or is_stub(rec) or rec.get(PARTIAL_AT_EXPORT_FIELD):
+        return False
+    source = rec.get("source")
+    if str(source or FOOD_SOURCE) != FOOD_SOURCE:
+        return False
+    if not (food_row or source == FOOD_SOURCE or "entries_count" in rec or "food_log" in rec):
+        return False
+    if not (_has_intake_total(rec) or rec.get("food_log")):
+        return False
+    return not _has_stamp(rec)
 
 
 def day_basis(rec, day: Any = None, last_arrival_day: Any = None) -> str:
@@ -386,12 +425,16 @@ def day_basis(rec, day: Any = None, last_arrival_day: Any = None) -> str:
         return BASIS_PARTIAL_CONFIRMED
     if imported_before_day_end(rec):
         return BASIS_PARTIAL_INFERRED
-    return BASIS_COMPLETE_CONFIRMED if _landed_after(rec, str(day or row_date(rec))[:10]) else BASIS_COMPLETE_UNCONFIRMED
+    if completeness_unknown(rec, food_row=True):
+        return BASIS_UNKNOWN
+    # A stamp is present and not on the row's own day. One dated BEFORE the day is not a real import (see
+    # `imported_before_day_end`) and confirms nothing, so it is unknown too.
+    return BASIS_COMPLETE_CONFIRMED if _landed_after(rec, str(day or row_date(rec))[:10]) else BASIS_UNKNOWN
 
 
 _STATE_OF_BASIS = {
     BASIS_COMPLETE_CONFIRMED: DAY_COMPLETE,
-    BASIS_COMPLETE_UNCONFIRMED: DAY_COMPLETE,
+    BASIS_UNKNOWN: DAY_UNKNOWN,
     BASIS_PARTIAL_CONFIRMED: DAY_PARTIAL,
     BASIS_PARTIAL_INFERRED: DAY_PARTIAL,
     BASIS_MISSING_NO_ROW: DAY_MISSING,
@@ -400,7 +443,7 @@ _STATE_OF_BASIS = {
 
 
 def day_state(rec, day: Any = None, last_arrival_day: Any = None) -> str:
-    """`DAY_COMPLETE`, `DAY_PARTIAL` or `DAY_MISSING` for one day's stored MacroFactor row (None = no row) — the
+    """`DAY_COMPLETE`, `DAY_PARTIAL`, `DAY_MISSING` or `DAY_UNKNOWN` for one day's stored MacroFactor row (None = no row) — the
     include/exclude answer; `day_basis` says what it is known from."""
     return _STATE_OF_BASIS[day_basis(rec, day, last_arrival_day)]
 
@@ -412,15 +455,15 @@ def basis_words(basis: Any) -> str:
 
 def intake_day(rec):
     """The row when it is a COMPLETE day's food log, else None — the read for every consumer that scores, grades or
-    quotes ONE day's intake (the brief's "yesterday", the day grade, the character sheet). A partial or missing day
-    is absent data to such a reader, never a low day."""
+    quotes ONE day's intake (the brief's "yesterday", the day grade, the character sheet). A partial, missing or
+    unknown-completeness day is absent data to such a reader, never a low day."""
     return rec if day_state(rec) == DAY_COMPLETE else None
 
 
 def window_record(
     rows: Iterable[dict], days: Optional[Iterable[str]] = None, last_arrival_day: Any = None, window_days: Optional[int] = None
 ) -> dict:
-    """`{complete_days, partial_days, missing_days, window_days, enough, states}` for a window of food days.
+    """`{complete_days, partial_days, missing_days, unknown_days, window_days, enough, states}` for a window of food days.
 
     `rows` are the window's stored rows; `days` the calendar days the window covers. Without `days` only the rows'
     own days are classified (a day with no row cannot then be counted missing) and the caller states the window's
@@ -436,12 +479,12 @@ def window_record(
         "complete_days": count[DAY_COMPLETE],
         "partial_days": count[DAY_PARTIAL],
         "missing_days": count[DAY_MISSING],
+        "unknown_days": count[DAY_UNKNOWN],
         "window_days": length,
         "enough": count[DAY_COMPLETE] >= min_complete_days(length),
         "states": states,
         "bases": bases,
         "partial_inferred_days": sum(1 for b in bases.values() if b == BASIS_PARTIAL_INFERRED),
-        "complete_unconfirmed_days": sum(1 for b in bases.values() if b == BASIS_COMPLETE_UNCONFIRMED),
     }
 
 
@@ -457,9 +500,13 @@ def period_fields(daily_rows: Iterable[dict], start_date: Any, end_date: Any) ->
         "days_with_data": len(rows),
         "complete_days": len(whole),
         "partial_days": [r.get("date") for r in rows if r.get("log_state") == DAY_PARTIAL],
+        "unknown_days": [r.get("date") for r in rows if r.get("log_state") == DAY_UNKNOWN],
         # a mean of four or five days is described as such (owner ruling 2026-11-29): say this beside any average quoted
         "averages_over": f"{len(whole)} complete day{'s' if len(whole) != 1 else ''} of the {span} in the window",
-        "averages_basis": "complete days only (health.nutrition_logging.day_state); partial and missing rows are listed, not averaged",
+        "averages_basis": (
+            "complete days only (health.nutrition_logging.day_state); partial, missing and completeness-unknown rows are listed, "
+            "not averaged"
+        ),
         "averages_below_minimum": len(whole) < min_complete_days(span),
     }
 
@@ -467,7 +514,7 @@ def period_fields(daily_rows: Iterable[dict], start_date: Any, end_date: Any) ->
 #: What an MCP row says beside `log_state` when the state is not confirmed by export metadata.
 _BASIS_NOTES = {
     BASIS_PARTIAL_INFERRED: "inferred from export timing: not yet confirmed complete. Not a statement about what was eaten",
-    BASIS_COMPLETE_UNCONFIRMED: "no import stamp on the row: treated as complete, not confirmed",
+    BASIS_UNKNOWN: "no import stamp on the row: completeness unknown, not counted as a complete day",
 }
 
 
@@ -484,8 +531,11 @@ def log_fields(rec, day: Any = None, last_arrival_day: Any = None) -> dict:
 
 def uncounted_words(rec) -> str:
     """How a PRESENT row that a window read did not count is named (#6401): "no entries" for a stub, "partly
-    imported" when the writer flagged it, otherwise "not yet confirmed complete" (inferred from export timing)."""
+    imported" when the writer flagged it, "completeness unknown" for an unstamped row, otherwise "not yet confirmed
+    complete" (inferred from export timing)."""
     if is_stub(rec):
         return BASIS_WORDS[BASIS_MISSING_NO_ENTRIES]
+    if completeness_unknown(rec, food_row=True):
+        return BASIS_WORDS[BASIS_UNKNOWN]
     confirmed = isinstance(rec, dict) and rec.get(PARTIAL_AT_EXPORT_FIELD)
     return BASIS_WORDS[BASIS_PARTIAL_CONFIRMED if confirmed else BASIS_PARTIAL_INFERRED]

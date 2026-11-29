@@ -193,11 +193,12 @@ def build_cited(data: dict, profile: dict, vitals: dict, today: str) -> list:
         # stub totals (acceptance review 2026-11-02 — "only 15 grams logged Wednesday" quoted a stub as eaten).
         _cite(cited, "food log", "not logged (no diary entries)", data.get("date"), "macrofactor.entries_count")
         return cited
-    from health.nutrition_logging import DAY_PARTIAL, basis_words, day_basis, day_state
+    from health.nutrition_logging import DAY_PARTIAL, DAY_UNKNOWN, basis_words, day_basis, day_state
 
-    if day_state(mf) == DAY_PARTIAL:
+    if day_state(mf) in (DAY_PARTIAL, DAY_UNKNOWN):
         # #6401: the lead is told the state of the LOG, by what it is known from ("partly imported" when the export
-        # itself says so, "not yet confirmed complete" when inferred from timing) — never the part as the day's intake.
+        # itself says so, "not yet confirmed complete" when inferred from timing, "completeness unknown" on a row with
+        # no import stamp) — never the part as the day's intake.
         _cite(
             cited, "food log", f"{basis_words(day_basis(mf))} (no day's intake stated)", data.get("date"), "macrofactor.partial_at_export"
         )

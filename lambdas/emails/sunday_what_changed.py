@@ -160,6 +160,9 @@ def food_log_note(this: dict) -> Optional[str]:
         parts.append(f"{flagged} more {'was' if flagged == 1 else 'were'} partly imported")
     if inferred:
         parts.append(f"{inferred} more {'is' if inferred == 1 else 'are'} not yet confirmed complete")
+    unknown = int(mf.get("unknown_days") or 0)
+    if unknown:  # #6401: a row with no import stamp — its completeness is unknown (owner ruling 2026-11-29)
+        parts.append(f"{unknown} more {'has' if unknown == 1 else 'have'} completeness unknown")
     tail = f" {' and '.join(parts)}; not counted." if parts else ""
     return f"Complete days of food data: {int(n)} of 7.{tail} Whether everything eaten was logged is not known."
 

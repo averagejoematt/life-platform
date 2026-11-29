@@ -131,8 +131,63 @@ def test_a_real_low_day_and_a_short_diary_stay_complete():
     assert nl.day_state(diary("2026-11-19", kcal=1100.0, protein=90.0, entries=3)) == nl.DAY_COMPLETE
 
 
-def test_a_legacy_row_with_no_entry_count_is_not_judged():
-    assert nl.day_state({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.DAY_COMPLETE
+def test_a_food_row_with_no_import_stamp_is_of_unknown_completeness():
+    """Owner ruling 2026-11-29: "Classify food records without an import stamp as unknown completeness. Do not count
+    them towards the minimum complete-day requirement without other reliable evidence." A hand-built or legacy row
+    with a total and no stamp is `unknown`, not complete — with or without an entry count."""
+    legacy = {"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}
+    bare_diary = diary("2026-11-24", imported="")
+    for row in (legacy, bare_diary):
+        assert nl.day_basis(row) == nl.BASIS_UNKNOWN
+        assert nl.day_state(row) == nl.DAY_UNKNOWN
+        assert nl.intake_day(row) is None
+        assert nl.complete_logs([row]) == []
+        assert nl.uncounted_words(row) == "completeness unknown"
+        assert nl.log_fields(row)["log_state"] == nl.DAY_UNKNOWN
+    assert nl.basis_words(nl.BASIS_UNKNOWN) == "completeness unknown"
+    # a diary-shaped row is judged by the generic predicate too (the grader, the coach engine, every window judge)
+    assert nl.is_incomplete(bare_diary) and nl.readable_rows([bare_diary]) == []
+    assert nl.incomplete_in([bare_diary])(bare_diary)
+
+
+def test_only_the_writers_flag_or_a_stamp_is_other_reliable_evidence():
+    """No heuristic promotes an unstamped row: not a full diary, not a usual-sized total. The writer's flag decides
+    partial; a stamp (import or export-created) decides the rest as before."""
+    big = diary("2026-11-24", imported="", entries=12, kcal=2400.0)
+    assert nl.day_state(big) == nl.DAY_UNKNOWN
+    flagged = diary("2026-11-24", imported="", partial_at_export=True)
+    assert nl.day_basis(flagged) == nl.BASIS_PARTIAL_CONFIRMED
+    export_stamped = diary("2026-11-24", imported="", export_created_at="2026-11-26T08:00:00")
+    assert nl.day_basis(export_stamped) == nl.BASIS_COMPLETE_CONFIRMED
+    unreadable = diary("2026-11-24", imported="not a time")
+    assert nl.day_basis(unreadable) == nl.BASIS_UNKNOWN
+
+
+def test_unknown_days_are_not_counted_toward_the_minimum_or_any_mean():
+    """Four stamped whole days and three unstamped ones: the window has four complete days (the minimum is met only by
+    the stamped days), the mean is over those four, and the three are named "completeness unknown"."""
+    rows = {d: diary(d, kcal=2000.0) for d in WEEK[:4]}
+    rows.update({d: diary(d, kcal=1000.0, imported="") for d in WEEK[4:]})
+    rec = nl.window_record(list(rows.values()), WEEK)
+    assert (rec["complete_days"], rec["unknown_days"], rec["partial_days"], rec["missing_days"]) == (4, 3, 0, 0)
+    sunday = wde.ex_macrofactor(rows, {})
+    assert (sunday["complete_days"], sunday["unknown_days"], sunday["calories_avg"]) == (4, 3, 2000.0)
+    assert "3 completeness unknown" in wde.complete_days_rows(sunday, lambda k, v: f"{k}: {v}\n")
+    assert "3 more have completeness unknown" in sunday_what_changed.food_log_note({"macrofactor": sunday})
+    # three stamped days and four unstamped: under the minimum, so the weekly mean is withheld
+    thin = {d: diary(d) for d in WEEK[:3]}
+    thin.update({d: diary(d, imported="") for d in WEEK[3:]})
+    assert wde.ex_macrofactor(thin, {})["averages_withheld"] is True
+    assert nutrition_week.day_completeness(WEEK[6], thin[WEEK[6]], None) == nutrition_week.DAY_UNKNOWN
+    assert nutrition_week.day_state_words({"completeness": "unknown", "completeness_basis": nl.BASIS_UNKNOWN}) == "completeness unknown"
+
+
+def test_another_sources_unstamped_row_is_never_unknown():
+    """The generic predicate judges a diary-shaped food row only: a projected series row of another source, with a
+    total-like field and no stamp, passes through."""
+    other = {"date": "2026-11-24", "total_minutes": 30.0}
+    assert not nl.is_incomplete(other) and nl.readable_rows([other]) == [other]
+    assert not nl.is_incomplete({"sk": "DATE#2026-11-24", "source": "habitify", "entries_count": 4, "total_done": 3.0})
 
 
 def test_another_sources_row_written_on_its_own_day_is_never_called_partial():
@@ -321,8 +376,8 @@ def test_the_protein_gate_reads_a_partly_imported_day_as_unmeasured_never_as_a_d
 def test_each_state_says_what_it_is_known_from():
     assert nl.day_basis(diary("2026-11-24")) == nl.BASIS_COMPLETE_CONFIRMED  # imported after the day ended
     assert nl.day_basis(diary("2026-11-24", imported="", export_created_at="2026-11-28T11:46:44")) == nl.BASIS_COMPLETE_CONFIRMED
-    assert nl.day_basis(diary("2026-11-24", imported="")) == nl.BASIS_COMPLETE_UNCONFIRMED  # no stamp: treated as complete
-    assert nl.day_basis({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.BASIS_COMPLETE_UNCONFIRMED
+    assert nl.day_basis(diary("2026-11-24", imported="")) == nl.BASIS_UNKNOWN  # no stamp: completeness unknown, not counted
+    assert nl.day_basis({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.BASIS_UNKNOWN
     assert nl.day_basis(the_week()[EXPORT_DAY]) == nl.BASIS_PARTIAL_CONFIRMED  # the writer's flag
     assert nl.day_basis(diary("2026-06-24", imported="2026-06-24T23:10:00Z")) == nl.BASIS_PARTIAL_INFERRED  # timing only
     assert nl.day_basis(None) == nl.BASIS_MISSING_NO_ROW and nl.day_basis(stub("2026-08-20")) == nl.BASIS_MISSING_NO_ENTRIES
@@ -458,7 +513,7 @@ def test_the_arrival_day_never_changes_what_a_row_that_exists_is_called():
     stamped, bare = diary("2026-11-24"), diary("2026-11-24", imported="")
     for arrival in (None, "2026-11-01", "2026-11-24", "2026-11-28"):
         assert nl.day_basis(stamped, "2026-11-24", arrival) == nl.BASIS_COMPLETE_CONFIRMED
-        assert nl.day_basis(bare, "2026-11-24", arrival) == nl.BASIS_COMPLETE_UNCONFIRMED  # counted, and said to be unconfirmed
+        assert nl.day_basis(bare, "2026-11-24", arrival) == nl.BASIS_UNKNOWN  # owner ruling 2026-11-29: not counted
     # another source's rows, written on their own day, are never judged
     whoop = [{"sk": f"DATE#{d}", "source": "whoop", "recovery_score": 60.0, "ingested_at": f"{d}T15:00:00Z"} for d in WEEK]
     assert nl.readable_rows(whoop) == whoop

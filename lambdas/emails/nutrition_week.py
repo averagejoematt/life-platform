@@ -25,10 +25,12 @@ DAY_PARTIAL = nutrition_logging.DAY_PARTIAL
 #: A summary-only row with no diary entries (#5607): a missing day, never intake. The review's own word for the shared
 #: `DAY_MISSING` state of a row that is present (a day with NO row never reaches this module's day list).
 DAY_NO_ENTRIES = "no_entries"
+#: A food row with no import stamp (#6401, owner ruling 2026-11-29): completeness unknown, never averaged.
+DAY_UNKNOWN = nutrition_logging.DAY_UNKNOWN
 
 
 def day_completeness(date_str, rec, last_arrival_day):
-    """`complete`, `partial` or `no_entries` for one MacroFactor row (#6245) — `nutrition_logging.day_state` (#6401),
+    """`complete`, `partial`, `no_entries` or `unknown` for one MacroFactor row (#6245) — `nutrition_logging.day_state` (#6401),
     with the shared `missing` state spelled `no_entries`. The row's own marks decide; `last_arrival_day` is accepted and
     does not change what a row that exists is called (#6401)."""
     state = nutrition_logging.day_state(rec, date_str, last_arrival_day)
@@ -59,7 +61,8 @@ AVERAGES_BASIS = (
     "while still being logged or its export has not arrived, and 'no_entries' is a row with no diary entries: neither "
     "is a day's intake, and missing food data is never a missed meal. completeness_basis says what a state is known "
     "from: 'partial_inferred' is inferred from export timing and means 'not yet confirmed complete' — never say he ate "
-    "less, skipped a meal or under-logged on such a day. With fewer than "
+    "less, skipped a meal or under-logged on such a day. 'unknown' is a row with no import stamp: completeness unknown, "
+    "not a day's intake and not counted. With fewer than "
     f"{nutrition_logging.MIN_COMPLETE_DAYS_OF_7} complete days the averages are withheld (null, averages_withheld true): "
     "state no weekly average and no adherence read from so few days. An average that IS stated is 'over N complete "
     "days' and is not the whole week unless N is 7"
@@ -67,7 +70,7 @@ AVERAGES_BASIS = (
 
 
 #: #6245: how an incomplete day is named wherever it is shown — the log's state, never a behaviour.
-DAY_STATE_WORDS = {DAY_PARTIAL: "partly imported", DAY_NO_ENTRIES: "no entries"}
+DAY_STATE_WORDS = {DAY_PARTIAL: "partly imported", DAY_NO_ENTRIES: "no entries", DAY_UNKNOWN: "completeness unknown"}
 
 
 #: The days a review covers (today-7 .. today-1).

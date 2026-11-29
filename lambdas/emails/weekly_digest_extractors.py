@@ -288,6 +288,7 @@ def ex_macrofactor(recs_dict, profile):
         "complete_days": window["complete_days"],
         "partial_days": window["partial_days"],
         "partial_inferred_days": window["partial_inferred_days"],  # inferred from export timing, not flagged by the writer
+        "unknown_days": window["unknown_days"],  # #6401: no import stamp — completeness unknown, not counted
         "averages_withheld": withheld,
         "min_complete_days": nutrition_logging.MIN_COMPLETE_DAYS_OF_7,
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
@@ -319,6 +320,8 @@ def complete_days_rows(m, row, prior=None) -> str:
     inferred = min(partial, m.get("partial_inferred_days") or 0)
     named = [f"{partial - inferred} partly imported"] if partial - inferred else []
     named += [f"{inferred} not yet confirmed complete"] if inferred else []
+    unknown = m.get("unknown_days") or 0
+    named += [f"{unknown} completeness unknown"] if unknown else []
     text = f"{complete} of 7" + (f" ({', '.join(named)}; not counted)" if named else "")
     if (prior or {}).get("complete_days") is not None:
         text += f"; last week {prior['complete_days']} of 7"
