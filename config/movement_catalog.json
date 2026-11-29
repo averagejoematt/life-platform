@@ -34,7 +34,7 @@
   "_rules": {
     "skill_tier": "Hevy equipment: machine/resistance_band/none -> 1; dumbbell/kettlebell/plate/suspension/other and cable (by title) -> 2; barbell and smith (by title) -> 3; metadata unavailable -> 3. See deploy/build_movement_catalog.py EQUIPMENT_SKILL_TIER. Bodyweight-loaded titles (pull/chin-up, dip, inverted row -> 2; muscle-up, pistol, Nordic, handstand push-up, flag, one-arm push/pull -> 3; never an assisted/machine/band title) are raised above their equipment tier by title (#5054, BODYWEIGHT_SKILL_TIER_*).",
     "joint_friendly_score_unreviewed": 1,
-    "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); volume_muscle is column 0 (muscle_volume.MUSCLES).",
+    "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); volume_muscle is column 0 (muscle_volume.MUSCLES). Exception (#6384): each LIBRARY_TARGET_MUSCLE entry takes the exercise library's reviewed target instead (primary_muscle_source names it).",
     "generator_eligibility": "training/movement_catalog.generator_eligible: skill_tier <= ceiling AND (reviewed OR a default_rep_range) AND not plyometric, bar the charter's lower-leg prep carve-out while the prep is on (#5090). No frequency gate (owner ruling C, #4108).",
     "anchor_family": "training/movement_catalog.anchor_family: program_structure.classify_movement(title) AND primary muscle in the anchor's primary_muscles AND loaded (Hevy weight_reps; any rep-based type for vertical_pull).",
     "coach_added": "A never-trained exercise may be added as {title, hevy_template_id_hint, provenance: coach_added}; the builder fills absent fields from Hevy metadata and keeps every written field. See training/movement_catalog.py.",
@@ -2414,7 +2414,8 @@
           "until": "2026-10-26",
           "convention": "total_carried"
         }
-      ]
+      ],
+      "primary_muscle_source": "exercise_library.target:full_body (#6384)"
     },
     "bicep_curl_machine": {
       "title": "Bicep Curl (Machine)",
@@ -2643,9 +2644,9 @@
     "linear_leg_press": {
       "title": "Linear Leg Press",
       "hevy_template_id_hint": "cb2d3813-d5b7-4c2e-a85e-6508c4a18d8b",
-      "primary_muscle": "other",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2662,7 +2663,8 @@
       "sessions": 10,
       "first_done": "2022-09-25",
       "last_done": "2026-10-01",
-      "anchor_family": null
+      "anchor_family": "squat",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384)"
     },
     "rope_pulling": {
       "title": "Rope Pulling",
@@ -3558,9 +3560,9 @@
     "cable_pallof_press": {
       "title": "Cable Pallof Press",
       "hevy_template_id_hint": "4eea8956-e0f1-4327-9e7d-e4f4f9a0b1df",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -3577,7 +3579,8 @@
       "sessions": 6,
       "first_done": "2026-09-07",
       "last_done": "2026-10-04",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384)"
     },
     "chest_supported_reverse_fly_dumbbell": {
       "title": "Chest Supported Reverse Fly (Dumbbell)",
@@ -7965,9 +7968,9 @@
     "pallof_press": {
       "title": "Pallof Press",
       "hevy_template_id_hint": "ee0911e8-c017-42db-b271-633d99e13507",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -7984,7 +7987,8 @@
       "sessions": 2,
       "first_done": "2026-06-20",
       "last_done": "2026-06-21",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384)"
     },
     "physio_ball_glute_ham_raise": {
       "title": "Physio Ball Glute / Ham Raise",

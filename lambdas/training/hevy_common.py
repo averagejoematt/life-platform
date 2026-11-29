@@ -357,15 +357,7 @@ def normalize_workout(raw: dict) -> dict:
 
     exercises = [_normalize_exercise(ex, unit_hint) for ex in (workout.get("exercises") or [])]
 
-    # Total volume = sum of (weight_kg * reps) across all working sets
-    total_volume_kg = 0.0
-    for ex in exercises:
-        for s in ex["sets"]:
-            w = s.get("weight_kg")
-            r = s.get("reps")
-            if w is not None and r is not None:
-                total_volume_kg += float(w) * float(r)
-    total_volume_kg = round(total_volume_kg, 2)
+    total_volume_kg = stored_total_volume_kg(exercises, date_str)
 
     # workout_uid: stable, source-agnostic dedupe key.
     # Form: hevy:<workout_id> — used for cross-source dedupe by future schema
@@ -400,6 +392,25 @@ def normalize_workout(raw: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "ingested_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def stored_total_volume_kg(exercises: list[dict], day: str) -> float:
+    """The stored `total_volume_kg`: every logged set's load x reps, warm-ups included (the same set scope as
+    `muscle_volume.session_tonnage_lbs`), as the TOTAL moved (#6383, the owner's rule in `logging_conventions`): a per-hand
+    dumbbell load counts both hands, a two-dumbbell carry logged before 2026-10-27 is already a total, and a barbell or
+    machine load is as logged. `exercises` is the normalized shape (`name`, `template_id`, `sets[].weight_kg/reps`); `day`
+    is the session's Pacific date, because the convention is dated. A set with no reps (a carry, a timed block) adds 0."""
+    from training.logging_conventions import load_convention_for, total_load
+
+    total = 0.0
+    for ex in exercises or []:
+        sets = ex.get("sets") or []
+        convention = load_convention_for(ex.get("name"), ex.get("template_id"), sets, day=day)
+        for s in sets:
+            w, r = s.get("weight_kg"), s.get("reps")
+            if w is not None and r is not None:
+                total += total_load(w, convention) * float(r)
+    return round(total, 2)
 
 
 # ── Persistence ──────────────────────────────────────────────────────────────

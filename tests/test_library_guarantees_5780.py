@@ -409,13 +409,14 @@ def _absent_equipment(keys: set[str], lib: dict, cat: dict, missing: list[str]) 
     return out
 
 
-UNCONFIRMED_TODAY = {"standing_calf_raise_machine"}
+UNCONFIRMED_TODAY = {"standing_calf_raise_machine", "butterfly_pec_deck", "chest_fly_machine"}
 """#5861 fix round 13 (owner ruling 2026-11-14: a machine known only from old logs is `unknown`, never assumed). Today's #5075
 pools and anchor lists do not read the library, and they still name a machine the library holds as `historical_only` —
 logged, but not in the last 12 months. Under an APPROVED library the session fit swaps or skips it
 (tests/test_library_integrity_5861.py holds every served week to `available`). The set is pinned: a second is red. #6014
 (owner ruling 2026-11-15, A): the row and shoulder press machines are owner-confirmed and left the set; the standing calf
-raise machine stays (ruling B: owner unsure)."""
+raise machine stays (ruling B: owner unsure). #6379: the pec deck is `unknown` (his notes: still looking for one), so the
+two pool movements that need it join the set; under the approved library the session fit swaps them."""
 
 
 def _absent(offenders: list[str]) -> list[str]:

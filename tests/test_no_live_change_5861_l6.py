@@ -32,6 +32,14 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
+    "a_large_deficit_experienced": "7f2827b5b5b10d72",
+    "b_shoulder_flag_low_recovery": "ad631de9b35db625",
+    "c_equipment_limited": "7f2827b5b5b10d72",
+    "d_stalled_anchor_adherence_dip": "6e9f0c44a32dd81f",
+    "e_short_week": "42372f68d3525bc1",
+    "f_high_fatigue_poor_sleep": "0bd966af66c094e9",
+}
+PINNED_BEFORE_6384 = {
     "a_large_deficit_experienced": "e828efca824b15b4",
     "b_shoulder_flag_low_recovery": "50970ff1f7245821",
     "c_equipment_limited": "e828efca824b15b4",
@@ -39,14 +47,41 @@ PINNED = {
     "e_short_week": "42372f68d3525bc1",
     "f_high_fatigue_poor_sleep": "c4d8502303612cda",
 }
+"""The #6014 pins, before #6384 moved five of them on purpose (see `test_the_6384_pin_move_is_the_pallof_label_and_nothing_else`)."""
 """Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agree because today's path ignores the
 equipment profile: the gap the live session fit closes. #6014 (coaching decision 2026-11-15, owner-vetoable) moved every pin
 ON PURPOSE: the heavy-upper row is pinned to the one-arm dumbbell row (`SESSION_TEMPLATES['upper_heavy']['anchor_keys']`),
-so the rollback path serves it too. With that pin removed the previous pins (482036aa60a4ad1e, ...) come back exactly."""
+so the rollback path serves it too. With that pin removed the previous pins (482036aa60a4ad1e, ...) come back exactly.
+#6384 (2026-11-29) moved five pins ON PURPOSE: the movement catalog now credits the Pallof press to the core (abs, the
+exercise library's reviewed target) instead of Hevy's `shoulders` label, so the charter's core pool admits it as listed. The
+pool grows by one member, so the lower_volume core slot's week-4 rotation lands one member later (Side Bend -> Torso Rotation
+instead of Torso Rotation -> Cable Twist). Nothing else served changes. With the two Pallof entries put back to `shoulders`,
+the pre-#6384 pins (`PINNED_BEFORE_6384`) come back exactly."""
 
 
 def test_the_proposed_drafts_serve_exactly_what_the_base_tree_served():
     assert sw.served_digest("proposed") == PINNED
+
+
+def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
+    """Mutation control for the #6384 re-pin: put the Pallof press back under Hevy's `shoulders` label and every digest
+    returns to its pre-#6384 value, so the Pallof correction is the ONLY thing that moved what the week serves."""
+    import copy
+
+    from training import routine_generator as rg
+
+    real = rg._load_json
+
+    def hevy_label(name):
+        data = real(name)
+        if name == "movement_catalog.json":
+            data = copy.deepcopy(data)
+            for key in ("cable_pallof_press", "pallof_press"):
+                data["movements"][key]["primary_muscle"] = "shoulders"
+        return data
+
+    with patch.object(rg, "_load_json", hevy_label):
+        assert sw.served_digest("proposed") == PINNED_BEFORE_6384
 
 
 def _poisoned():

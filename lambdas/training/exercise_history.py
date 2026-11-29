@@ -141,7 +141,8 @@ def load_history_indexes(
     """ONE batched Query over the SOURCE#hevy partition → (weighted, cardio).
 
     **weighted** — keyed by Hevy template_id → session dicts ordered most-recent first,
-    each {date, sets: [{weight_kg, reps, rpe}], top_weight_kg}. ADR-068's shape; `rpe` added by #4408 (None = not logged).
+    each {date, sets: [{weight_kg, reps, rpe, type}], top_weight_kg}. ADR-068's shape; `rpe` added by #4408 (None = not logged);
+    `type` (the logged set type, `normal` when absent) by #6389, so a working-set reader can skip warm-ups.
 
     **cardio** (#3700) — keyed the same way, each {date, name, note, duration_sec,
     distance_m, session_start, session_end}. It exists because the weighted index
@@ -246,6 +247,8 @@ def load_history_indexes(
                         "reps": _to_int(s.get("reps")),
                         # #4408 review: the logged RPE (None when he logged none) — the v0.3 hold is RPE-aware
                         "rpe": _to_float(s.get("rpe")) if s.get("rpe") is not None else None,
+                        # #6389: the logged set type, so a reader that counts WORKING sets (the RPE calibration pair) skips warm-ups
+                        "type": str(s.get("set_type") or s.get("type") or "normal"),
                     }
                     for s in sets_raw
                     if _to_int(s.get("reps")) > 0

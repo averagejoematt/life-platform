@@ -169,15 +169,37 @@ def _days_dark(last_update: str, now: datetime) -> int | None:
 
 
 def _load_phase_state() -> dict:
-    """config/training_phases.json (ADR-067): the ordered training phases + the
-    current block. Canonical root config/ prefix (not the site/config mirror —
-    that one is purged by experiment resets). Container-cached like the other
-    S3 config reads — phase flips are manual and rare."""
+    """The training phase the site names — the SAME source the Hevy titles read (#5576): the weekly phase evaluator's
+    `PHASE#STATE` row (`routine_title.resolve_title_phase`: its title, and `since` = the recorded transition date), with
+    config/training_phases.json (ADR-067, canonical root config/ prefix) as the fallback while no STATE row exists or it
+    cannot be read. The file still supplies the ordered `phases`. Only `current` / `current_started` leave this function
+    for the public route (`site_api_protocols.routine` projects exactly those two); `phase_source` stays internal.
+    Container-cached like the other S3 config reads."""
     global _phase_state_cache, _phase_state_cache_at
     if _phase_state_cache is None or not config_cache_valid(_phase_state_cache_at):
-        _phase_state_cache = _load_s3_json("config/training_phases.json", "training_phases")
+        file_state = _load_s3_json("config/training_phases.json", "training_phases") or {}
+        _phase_state_cache = _with_evaluator_phase(file_state)
         _phase_state_cache_at = time.monotonic()
     return _phase_state_cache
+
+
+def _with_evaluator_phase(file_state: dict) -> dict:
+    """#5576: `file_state` with `current` / `current_started` taken from the evaluator's STATE row when one is readable —
+    through `routine_title`'s own reader and `phase_evaluator.title_phase`, so a phase change moves the site and the Hevy
+    title prefix together. One GetItem on the one STATE key; nothing else in the partition is read (its other rows are
+    owner-only, `privacy.field_tiers`). Fail-soft: an unreadable row is the file, unchanged."""
+    try:
+        from common.constants import EXPERIMENT_START_DATE
+        from training import phase_evaluator, routine_title
+
+        got = phase_evaluator.title_phase(routine_title.read_phase_state_row())
+    except Exception as e:  # noqa: BLE001 — the site still names the file's phase
+        logger.warning("[routine] phase STATE unread (%s) — the site reads training_phases.json", type(e).__name__)
+        got = None
+    if got is None:
+        return {**file_state, "phase_source": "training_phases_json"}
+    title, since = got
+    return {**file_state, "current": title, "current_started": since or EXPERIMENT_START_DATE, "phase_source": "phase_evaluator_state"}
 
 
 def _experiment_catalog(exclude_ids: set, exclude_names: set) -> list:

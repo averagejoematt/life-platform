@@ -18,6 +18,9 @@ def _ir(routine_id="r-1", date="2026-06-01", movements=("db_bench_press_flat", "
         routine_id=routine_id,
         target_date=date,
         archetype="upper",
+        # #6382: the date fallback only matches a routine he was shown — pushed to Hevy and not archived
+        status="active",
+        hevy_routine_id=f"hevy-{routine_id}",
         exercises=[ExerciseBlock(movement_key=m, sets=[Set(), Set(), Set()]) for m in movements],
     )
 

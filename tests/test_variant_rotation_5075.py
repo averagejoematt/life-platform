@@ -84,10 +84,14 @@ def test_the_pool_is_seeded_from_his_hevy_history_and_refuses_with_a_reason():
     seeded = vr.seed_pool("db_curl", fake, missing=[])
     assert "hammer_curl_dumbbell" not in seeded["pool"]
     assert {"key": "hammer_curl_dumbbell", "reason": "never logged in his Hevy history"} in seeded["excluded"]
-    # the charter's Pallof press is refused by the volume rule — the catalog files it under shoulders, not the core
+    # the charter's Pallof press joins the core pool: the catalog credits the core (abs, the exercise library's reviewed
+    # target, #6384) — before #6384 it filed it under shoulders (Hevy's label) and the volume rule refused it
     core = vr.seed_pool("machine_crunch", CATALOG, missing=[])
-    pallof = next(e for e in core["excluded"] if e["key"] == "cable_pallof_press")
-    assert "volume signature" in pallof["reason"] and "cable_pallof_press" not in core["pool"]
+    assert "cable_pallof_press" in core["pool"] and all(e["key"] != "cable_pallof_press" for e in core["excluded"])
+    shoulders = {k: dict(v) for k, v in CATALOG.items()}
+    shoulders["cable_pallof_press"]["primary_muscle"] = "shoulders"  # mutation control: the old label is still refused
+    refused = next(e for e in vr.seed_pool("machine_crunch", shoulders, missing=[])["excluded"] if e["key"] == "cable_pallof_press")
+    assert "volume signature" in refused["reason"]
 
 
 def test_the_owner_editable_not_available_list_drops_a_movement_from_its_pool():
