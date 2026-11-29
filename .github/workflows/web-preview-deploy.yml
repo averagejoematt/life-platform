@@ -202,7 +202,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       # As site-deploy.yml: the deterministic sweep on every run; AI-vision (tier-1, #1428) only on an ai_qa=true dispatch, else a REPORTED skip (#6340, #4652).
       - name: Run visual + AI-vision QA sweep
-        run: if [ "${{ github.event.inputs.ai_qa }}" = "true" ]; then python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1; else python3 qa/visual_qa.py --screenshot --ai-qa-skipped "AI vision is weekly + on demand since #6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"; fi
+        run: if [ "${{ github.event.inputs.ai_qa }}" = "true" ]; then python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1; else python3 qa/visual_qa.py --screenshot --ai-qa-skipped "AI vision is weekly + on demand since issue 6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"; fi
       - name: Classify the failing surface (rollback scope check)
         id: verdict
         if: always()
