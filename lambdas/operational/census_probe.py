@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
@@ -37,6 +38,16 @@ from typing import Any, Callable, Optional
 #: is that with room for a cold CloudFront path, and small enough that a hung surface
 #: costs one cell rather than the leg.
 DEFAULT_TIMEOUT_SECONDS = 6.0
+
+#: #6269 (2026-11-29): two surfaces whose ORIGIN read is legitimately slower than the 6s above was sized for (that size
+#: rested on "slowest observed under 1.5s", 2026-09-21, before #6193's chapter editions). On a cache-cold request the
+#: site API rebuilds its publication snapshot — every graded coach record (~69 DynamoDB pages over 10 partitions) read
+#: and its withheld prose hashed — before /api/chapters and /api/edition can be gated. Measured from the site API's own
+#: route_metric records, 2026-11-22..29: /api/chapters warm p50 4.6s, p90 6.5s, max 10.1s (cold), n=402; /api/edition
+#: warm p50 5.3s, p90 5.9s, max 6.9s, n=492. 15s is 1.5x the observed max. Every other read keeps the 6s default, and
+#: both together spend at most 30s of the shared 60s budget. Narrowing the snapshot's cost is a gate design question,
+#: not the probe's: the probe asks what the route SAYS.
+ROUTE_TIMEOUT_SECONDS = {"/api/chapters": 15.0, "/api/edition": 15.0}
 
 #: Wall-clock ceiling for ALL census fetching in one qa-smoke invocation. The sweep's
 #: own Lambda timeout is 240s (cdk/stacks/operational_stack.py) and the pre-existing
@@ -143,12 +154,18 @@ class ProbeBudget:
         self._cache[url] = result
         return result
 
+    def timeout_for(self, url: str) -> float:
+        """The read timeout for ``url``: the instance default, raised only for a measured slow route (#6269)."""
+        path = urllib.parse.urlsplit(url).path
+        return max(self.per_request_seconds, ROUTE_TIMEOUT_SECONDS.get(path, 0.0))
+
     def _open(self, url: str) -> tuple:
+        timeout = self.timeout_for(url)
         if self._opener is not None:
-            return self._opener(url, self.per_request_seconds)
+            return self._opener(url, timeout)
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         try:
-            with urllib.request.urlopen(req, timeout=self.per_request_seconds) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.status, resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             # A 404/405 is DATA here, not an error: a door that answers "use POST" is
