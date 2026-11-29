@@ -283,9 +283,8 @@ def _extract_metric_series(records, metric):
     from a list of DynamoDB records, sorted by date.
     """
     series = []
-    for rec in records:
-        if nutrition_logging.is_incomplete(rec):
-            continue  # #6401: a summary-only or partly imported food day is no reading (a row of any other source is never judged)
+    # #6401: a summary-only or partial food day is no reading (`readable_rows`; a row of any other source is never judged)
+    for rec in nutrition_logging.readable_rows(records):
         val = _safe_float(rec, metric)
         if val is not None:
             # Extract date from sk (DATE#YYYY-MM-DD) or from 'date' field

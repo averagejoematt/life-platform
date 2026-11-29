@@ -563,14 +563,15 @@ def build_data_packet(data):
 
     # --- Nutrition overview ---
     packet.append("=== NUTRITION ===")
+    _food_incomplete = nutrition_logging.incomplete_in(data["macrofactor"].values())  # #6401: the one window read
     for d in sorted(data["macrofactor"].keys()):
         rec = data["macrofactor"][d]
         cal = safe_float(rec, "total_calories_kcal")
         prot = safe_float(rec, "total_protein_g")
-        if nutrition_logging.is_incomplete(rec):
+        if _food_incomplete(rec):
             # #6401: the log's state, never part of a day as the day's intake
-            if nutrition_logging.is_partial_export(rec):
-                words = nutrition_logging.basis_words(nutrition_logging.day_basis(rec))
+            if not nutrition_logging.is_stub(rec):
+                words = nutrition_logging.uncounted_words(rec)
                 packet.append(f"{d}: food log {words} (the state of the log, not of the day; no figure stated)")
             continue
         if cal:

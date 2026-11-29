@@ -452,7 +452,10 @@ def test_a_week_of_complete_days_keeps_the_old_subject_and_table_exactly(env):
 def test_a_day_whose_export_has_not_arrived_is_pending_never_averaged_or_missed(env):
     """A row for Friday exists but no export has landed since Friday ended, and Thursday has no row at all."""
     rows = _week_rows()
-    rows[PARTIAL_DAY] = _row(PARTIAL_DAY, 300, 40)  # no partial flag: the arrival alone makes it partial
+    # No partial flag. #6401: the row carries the stamp such a day really has — imported on Friday itself (20:00Z is
+    # midday Pacific) — and that stamp, not the arrival day a caller holds, is what makes it partial. (Was a stamp from
+    # before the day began plus `last_arrival_day`, a state the writer cannot store.)
+    rows[PARTIAL_DAY] = _row(PARTIAL_DAY, 300, 40, ingested_at=f"{PARTIAL_DAY}T20:00:00Z")
     del rows["2026-06-11"]
     data = dict(_gathered(), macrofactor_this=rows, food_freshness={"last_arrival_day": "2026-06-11"})
     env["mp"].setattr(m, "gather_nutrition_data", lambda: data)

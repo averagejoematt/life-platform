@@ -65,7 +65,6 @@ RAW_MARK_OWNERS = {
     "lambdas/ingestion/macrofactor_lambda.py": _WRITER,
     "lambdas/operational/habit_cross_source_qa.py": "lists the fields a cross-source QA compares; no day is classified",
     "lambdas/operational/public_brief_qa.py": "asks whether an export REACHED a day (coverage for Monday's brief), not whether the day is complete",
-    "lambdas/web/site_api_nutrition.py": _PROJECTION,
     "lambdas/web/site_api_series.py": _PROJECTION,
     "mcp/tools_advice_queue.py": "returns the entry count beside nutrition_logging.day_state (log_state)",
     "mcp/tools_labs.py": _FORMAT,

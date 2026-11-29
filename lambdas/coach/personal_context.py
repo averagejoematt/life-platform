@@ -286,8 +286,8 @@ def intake_fact(table, day: str) -> Optional[dict]:
     lo = shift_day_key(day, -(gif.WINDOW_MAX_DAYS - 1))
     intake = {
         str(r["sk"])[len(DATE_PREFIX) :]: _num(r.get("total_calories_kcal"))
-        for r in _day_rows(table, "macrofactor", lo, day, SERIES_QUERY_LIMIT)
-        if _num(r.get("total_calories_kcal")) is not None and not nutrition_logging.is_incomplete(r)  # #6401
+        for r in nutrition_logging.complete_logs(_day_rows(table, "macrofactor", lo, day, SERIES_QUERY_LIMIT))  # #6401
+        if _num(r.get("total_calories_kcal")) is not None
     }
     expenditure = {
         str(r["sk"])[len(DATE_PREFIX) :]: _num(r.get("kilojoule")) / KJ_PER_KCAL

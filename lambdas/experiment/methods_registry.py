@@ -697,11 +697,12 @@ REGISTRY = {
         # (`measurable_metrics.row_is_reading` — for Hevy's total_volume_kg, a non-WORKOUT# row such as a routine or a
         # plan, or a session with no load) yields NO reading. Every other metric is untouched.
         # Re-recorded 2026-11-29 (#6401). METHOD unchanged, prose re-read: same EWMA, same ±2% band, same
-        # 9-observation floor. What moved is `_extract_metric_series`: the no-reading test for a food day is now
-        # `grading_quality.is_no_reading_day` — the zero-entry day as before, plus a PARTLY IMPORTED MacroFactor diary
-        # row (`health.nutrition_logging.is_incomplete`: `partial_at_export`, or imported on its own Pacific day), which
-        # yields NO reading instead of part of a day. Every non-food metric is untouched.
-        "2091e7a44364",
+        # 9-observation floor. What moved is `_extract_metric_series`: it reads the window through
+        # `grading_quality.readable_rows` (`health.nutrition_logging.readable_rows`) — the zero-entry day as before,
+        # plus a MacroFactor diary row that is a PARTIAL day (`partial_at_export`, imported on its own Pacific day, or
+        # not reached by any export since its day ended), which yields NO reading instead of part of a day. Every
+        # non-food metric is untouched.
+        "fa4af4ec3b17",
         min_n=9,
         used_by=(
             "Coach prediction grading \u2014 since #4617 only a direction call with no filing date "

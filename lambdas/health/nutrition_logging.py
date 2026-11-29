@@ -24,7 +24,6 @@ import math
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
-from common import food_log_state
 from common.pacific_time import pacific_date_of
 
 # The site's own window: `site_api_common._experiment_date(30)` — the INCLUSIVE start of
@@ -189,6 +188,9 @@ def is_stub(rec) -> bool:
 #: (`PARTIAL_AT_EXPORT_FIELD`); a later export that covers the day replaces the row and drops the flag.
 PARTIAL_AT_EXPORT_FIELD = "partial_at_export"
 FOOD_SOURCE = "macrofactor"
+#: The stored attributes the complete-day rule reads. A PROJECTED read of food rows must carry all of them, or it
+#: cannot see what a whole-row read sees (the public narrow readers project `*RULE_FIELDS`).
+RULE_FIELDS = ("entries_count", "food_log", "partial_at_export", "ingested_at", "export_created_at")
 #: The UTC stamp of the import that last wrote a diary row (`ingestion.macrofactor_lambda.build_day_items`).
 INGESTED_AT_FIELD = "ingested_at"
 
@@ -223,23 +225,38 @@ def is_partial_export(rec) -> bool:
 
 
 def is_incomplete(rec) -> bool:
-    """A row that is not a whole day's food log: a stub (#5607) or a partial export (#5954)."""
+    """A row that is not a whole day's food log: a stub (#5607) or a partial day (#5954, #6401). Judged from the row
+    ALONE — the rule needs nothing but the row (see `day_basis`), so a one-row reader and a window reader agree."""
     return is_stub(rec) or is_partial_export(rec)
 
 
+def incomplete_in(rows):
+    """The predicate for the rows of one window: `judge(rec)` is True for a food row that is not a whole day's log.
+    Today it is `is_incomplete`; window readers call this so that, if the rule ever needs the window, they need not
+    change. Safe on rows of any source."""
+    return is_incomplete
+
+
+def readable_rows(rows) -> list:
+    """`rows` without the food days that yield no reading (`is_incomplete`) — the read for a generic metric series
+    that may be handed any source's rows (the grader, the coach engine). Every other source passes through untouched."""
+    return [r for r in rows or () if not is_incomplete(r)]
+
+
 def complete_logs(items) -> list:
-    """The rows that are a whole day's food log (#5607, #5954): every count, average and "latest" reads these;
-    stubs and partial exports stay in a trend, flagged."""
+    """THE read of a window of FOOD rows (#5607, #5954, #6401): the rows that are a whole day's food log. Every
+    count, average and "latest" reads these; stubs and partial days stay in a trend, flagged. It takes only the rows
+    and agrees with `day_state(row)` for every row that carries a total, whatever arrival day a caller holds."""
     return [i for i in items or () if not is_incomplete(i)]
 
 
 def partial_days(items) -> list:
-    """The days whose row is a partial export (#5954), in row order."""
+    """The days whose row is a partial day (#5954, #6401), in row order."""
     return [row_date(i) for i in items or () if is_partial_export(i)]
 
 
 def incomplete_days(items) -> list:
-    """The days whose row is not a whole day's log — stubs and partial exports — in row order (#5954)."""
+    """The days whose row is not a whole day's log — stubs and partial days — in row order (#5954)."""
     return [row_date(i) for i in items or () if is_incomplete(i)]
 
 
@@ -282,8 +299,9 @@ def incomplete_days(items) -> list:
 #     inference from timing and is worded as "not yet confirmed complete" — never as a fact about his eating.
 
 DAY_COMPLETE = "complete"
-#: A diary row that holds part of its day: imported while the day was still being logged (`is_partial_export`), or
-#: — when the caller knows the newest export's arrival day — no export has landed since the day ended (#6245).
+#: A diary row that holds part of its day: imported while the day was still being logged (`is_partial_export`) —
+#: the writer's flag, or an import stamp on the row's own day, which is what "no export has landed since the day
+#: ended" (#6245) looks like on a stored row.
 DAY_PARTIAL = "partial"
 #: No intake is known for the day: no row, a summary-only or emptied row (`is_stub`), or a row carrying no total.
 DAY_MISSING = "missing"
@@ -323,8 +341,8 @@ BASIS_COMPLETE_CONFIRMED = "complete_confirmed"
 BASIS_COMPLETE_UNCONFIRMED = "complete_unconfirmed"
 #: The writer marked the row `partial_at_export`: the export was created on the row's own day (export metadata).
 BASIS_PARTIAL_CONFIRMED = "partial_confirmed"
-#: INFERRED from timing, with no writer mark: the row was imported on its own Pacific day, or no export has landed
-#: since the day ended. He may well have finished logging; the platform cannot yet know. This is "not yet confirmed
+#: INFERRED from timing, with no writer mark: the row's last import landed on its own Pacific day, so no export has
+#: reached it since the day ended. He may well have finished logging; the platform cannot yet know. This is "not yet confirmed
 #: complete" — never "incomplete eating", and never a statement about what he ate.
 BASIS_PARTIAL_INFERRED = "partial_inferred"
 BASIS_MISSING_NO_ROW = "missing_no_row"
@@ -349,10 +367,16 @@ def _landed_after(rec: dict, day: str) -> bool:
 def day_basis(rec, day: Any = None, last_arrival_day: Any = None) -> str:
     """One of the `BASIS_*` values: the state of one day's stored MacroFactor row AND what it is known from.
 
-    Pure over the row. `day` and `last_arrival_day` (the Pacific day the newest export landed,
-    `common.food_log_state`) are optional: with both, a diary row no export has reached since its day ended is
-    partial-inferred (#6245), and an unstamped row an export has reached is complete-confirmed; without them the
-    row's own marks decide and an unknown arrival claims nothing.
+    Pure over the ROW ALONE. A day "no export has reached since it ended" is read from the row's own import stamp:
+    an export that reached it later would have rewritten the row and its stamp, so a diary row still stamped on its
+    own Pacific day is exactly that day (`imported_before_day_end`).
+
+    `last_arrival_day` (the Pacific day the newest export landed, `common.food_log_state`) is accepted for callers
+    that hold it and is NOT used to classify a row that exists (#6401, 2026-11-29). It used to turn a row partial
+    when the newest arrival was not after the day, which no reader without the arrival day could reproduce — and
+    which is unsound for the only rows it could decide, rows with no stamp of their own: another row's stamp cannot
+    date an import that left none, and a later arrival does not show that the later export's range covered this day.
+    The arrival day still decides what a day with NO row is called (pending or not logged), in `food_log_state`.
     """
     if not isinstance(rec, dict) or not rec:
         return BASIS_MISSING_NO_ROW
@@ -362,13 +386,7 @@ def day_basis(rec, day: Any = None, last_arrival_day: Any = None) -> str:
         return BASIS_PARTIAL_CONFIRMED
     if imported_before_day_end(rec):
         return BASIS_PARTIAL_INFERRED
-    d = str(day or row_date(rec))[:10]
-    arrived = food_log_state.arrival(d, last_arrival_day) if last_arrival_day else None
-    if arrived == food_log_state.NOT_ARRIVED:
-        return BASIS_PARTIAL_INFERRED
-    if arrived == food_log_state.ARRIVED or _landed_after(rec, d):
-        return BASIS_COMPLETE_CONFIRMED
-    return BASIS_COMPLETE_UNCONFIRMED
+    return BASIS_COMPLETE_CONFIRMED if _landed_after(rec, str(day or row_date(rec))[:10]) else BASIS_COMPLETE_UNCONFIRMED
 
 
 _STATE_OF_BASIS = {
@@ -462,3 +480,12 @@ def log_fields(rec, day: Any = None, last_arrival_day: Any = None) -> dict:
     if basis in _BASIS_NOTES:
         out["log_state_note"] = _BASIS_NOTES[basis]
     return out
+
+
+def uncounted_words(rec) -> str:
+    """How a PRESENT row that a window read did not count is named (#6401): "no entries" for a stub, "partly
+    imported" when the writer flagged it, otherwise "not yet confirmed complete" (inferred from export timing)."""
+    if is_stub(rec):
+        return BASIS_WORDS[BASIS_MISSING_NO_ENTRIES]
+    confirmed = isinstance(rec, dict) and rec.get(PARTIAL_AT_EXPORT_FIELD)
+    return BASIS_WORDS[BASIS_PARTIAL_CONFIRMED if confirmed else BASIS_PARTIAL_INFERRED]

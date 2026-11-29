@@ -3,8 +3,9 @@ the long format's seven-day table and the subject that states them (#6245). Spli
 every name, so its callers and tests address one module.
 
 Owner ruling 2026-11-23: a partly imported or not-yet-arrived day is never averaged in as a full day's intake. The
-arrival half is `common.food_log_state.arrival` — the Morning Brief's own determination (#6240) — and the row half is
-`health.nutrition_logging` (stubs #5607, partial exports #5954). Pure: no table, no clock.
+classification of a row that exists is `health.nutrition_logging.day_state` (stubs #5607, partial days #5954/#6401: the row
+alone decides); a day with NO row is pending or not logged by `common.food_log_state.arrival` — the Morning Brief's
+own determination (#6240). Pure: no table, no clock.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ from health import calorie_target, nutrient_intake, nutrition_logging
 # day is never averaged in as a full day's intake. #6401: the rule itself is `health.nutrition_logging.day_state` — the
 # one definition every reader of food days uses; this module only names its states for the review.
 DAY_COMPLETE = nutrition_logging.DAY_COMPLETE
-#: Part of a day: the row was imported while its day was still being logged (`partial_at_export`, #5954), or no export
-#: has landed since the day ended (`food_log_state.arrival` == not_arrived, the Morning Brief's own determination).
+#: Part of a day: the row was imported while its day was still being logged — the writer's `partial_at_export` flag
+#: (#5954), or an import stamp on the row's own day, i.e. no export has landed since the day ended (#6245, #6401).
 DAY_PARTIAL = nutrition_logging.DAY_PARTIAL
 #: A summary-only row with no diary entries (#5607): a missing day, never intake. The review's own word for the shared
 #: `DAY_MISSING` state of a row that is present (a day with NO row never reaches this module's day list).
@@ -28,8 +29,8 @@ DAY_NO_ENTRIES = "no_entries"
 
 def day_completeness(date_str, rec, last_arrival_day):
     """`complete`, `partial` or `no_entries` for one MacroFactor row (#6245) — `nutrition_logging.day_state` (#6401),
-    with the shared `missing` state spelled `no_entries`. An unknown arrival (no stamp, failed read) claims nothing:
-    the row's own marks decide."""
+    with the shared `missing` state spelled `no_entries`. The row's own marks decide; `last_arrival_day` is accepted and
+    does not change what a row that exists is called (#6401)."""
     state = nutrition_logging.day_state(rec, date_str, last_arrival_day)
     return DAY_NO_ENTRIES if state == nutrition_logging.DAY_MISSING else state
 

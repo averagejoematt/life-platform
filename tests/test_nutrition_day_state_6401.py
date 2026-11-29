@@ -143,13 +143,6 @@ def test_another_sources_row_written_on_its_own_day_is_never_called_partial():
     assert not nl.is_incomplete(counted)
 
 
-def test_a_known_arrival_makes_an_unreached_day_partial_and_an_unknown_one_claims_nothing():
-    row = diary("2026-11-27", imported="")  # no readable stamp on the row itself
-    assert nl.day_state(row, "2026-11-27", "2026-11-27") == nl.DAY_PARTIAL  # the newest export landed on the day itself
-    assert nl.day_state(row, "2026-11-27", "2026-11-28") == nl.DAY_COMPLETE
-    assert nl.day_state(row, "2026-11-27", None) == nl.DAY_COMPLETE
-
-
 def test_the_existing_predicates_are_the_same_rule():
     """`complete_logs` (the public routes' filter since #5607/#5954) is exactly the rows `day_state` calls complete."""
     rows = list(the_week().values()) + [stub("2026-11-29"), diary("2026-06-24", imported="2026-06-24T23:10:00Z")]
@@ -332,8 +325,6 @@ def test_each_state_says_what_it_is_known_from():
     assert nl.day_basis({"sk": "DATE#2026-01-05", "total_calories_kcal": 1900.0}) == nl.BASIS_COMPLETE_UNCONFIRMED
     assert nl.day_basis(the_week()[EXPORT_DAY]) == nl.BASIS_PARTIAL_CONFIRMED  # the writer's flag
     assert nl.day_basis(diary("2026-06-24", imported="2026-06-24T23:10:00Z")) == nl.BASIS_PARTIAL_INFERRED  # timing only
-    assert nl.day_basis(diary("2026-11-27", imported=""), "2026-11-27", "2026-11-27") == nl.BASIS_PARTIAL_INFERRED
-    assert nl.day_basis(diary("2026-11-27", imported=""), "2026-11-27", "2026-11-28") == nl.BASIS_COMPLETE_CONFIRMED
     assert nl.day_basis(None) == nl.BASIS_MISSING_NO_ROW and nl.day_basis(stub("2026-08-20")) == nl.BASIS_MISSING_NO_ENTRIES
 
 
@@ -415,3 +406,59 @@ def test_the_saturday_week_line_under_the_minimum_states_no_average():
 def test_an_mcp_period_says_what_its_averages_are_over():
     rows = [{"date": d, **nl.log_fields(r)} for d, r in sorted(the_week().items())]
     assert nl.period_fields(rows, WEEK[0], WEEK[-1])["averages_over"] == "6 complete days of the 7 in the window"
+
+
+# ── one answer with or without the arrival day (prediction-lane finding, 2026-11-29) ──────────────────────────────
+
+
+def _unreached_week():
+    """Six whole days from an export made on the last day, and that last day's own row — imported on its own Pacific
+    day, NOT flagged by the writer. No export has reached it since the day ended: partial, inferred."""
+    rows = {d: diary(d) for d in WEEK[:-1]}
+    rows[EXPORT_DAY] = diary(EXPORT_DAY, kcal=700.0, protein=40.0, entries=3)
+    return rows
+
+
+def test_a_day_no_later_export_has_reached_is_excluded_by_every_shared_read_without_the_arrival_day():
+    """THE FINDING: a reader that passed the newest arrival day to `day_state` and one that used `complete_logs` could
+    disagree. They cannot now: the row alone decides, in every read."""
+    rows = _unreached_week()
+    listed = list(rows.values())
+    unreached = rows[EXPORT_DAY]
+    assert nl.day_basis(unreached) == nl.BASIS_PARTIAL_INFERRED
+    # the same answer whatever arrival day a caller passes, or none
+    for arrival in (None, "2026-11-21", EXPORT_DAY, "2026-12-05"):
+        assert nl.day_state(unreached, EXPORT_DAY, arrival) == nl.DAY_PARTIAL
+        assert all(nl.day_state(rows[d], d, arrival) == nl.DAY_COMPLETE for d in WEEK[:-1])
+    # every shared read, given only the rows
+    assert [r["date"] for r in nl.complete_logs(listed)] == WEEK[:-1]
+    assert [r["date"] for r in nl.readable_rows(listed)] == WEEK[:-1]
+    assert nl.incomplete_days(listed) == [EXPORT_DAY] and nl.partial_days(listed) == [EXPORT_DAY]
+    assert [nl.incomplete_in(listed)(r) for r in listed] == [False] * 6 + [True]
+    assert nl.intake_day(unreached) is None and not nl.is_incomplete(listed[0])
+    rec = nl.window_record(listed, WEEK)
+    assert (rec["complete_days"], rec["partial_days"], rec["partial_inferred_days"]) == (6, 1, 1)
+    # the consumers: the Sunday extractor, the Saturday review, the coach's one filter, the coach engine's series
+    sunday = wde.ex_macrofactor(rows, {})
+    assert (sunday["complete_days"], sunday["partial_inferred_days"], sunday["calories_avg"]) == (6, 1, 2000.0)
+    assert (
+        nutrition_week.day_completeness(EXPORT_DAY, unreached, None)
+        == nutrition_week.day_completeness(EXPORT_DAY, unreached, EXPORT_DAY)
+        == "partial"
+    )
+    assert [r["date"] for r in coach_input_facts.logged_rows(listed)] == WEEK[:-1]
+    from coach import coach_computation_engine
+
+    assert [d for d, _v in coach_computation_engine._extract_metric_series(listed, "total_calories_kcal")] == WEEK[:-1]
+
+
+def test_the_arrival_day_never_changes_what_a_row_that_exists_is_called():
+    """It cannot be reproduced by a reader that does not hold it, and it is unsound for the only rows it could decide
+    (rows with no stamp of their own): another row's stamp cannot date an import that left none."""
+    stamped, bare = diary("2026-11-24"), diary("2026-11-24", imported="")
+    for arrival in (None, "2026-11-01", "2026-11-24", "2026-11-28"):
+        assert nl.day_basis(stamped, "2026-11-24", arrival) == nl.BASIS_COMPLETE_CONFIRMED
+        assert nl.day_basis(bare, "2026-11-24", arrival) == nl.BASIS_COMPLETE_UNCONFIRMED  # counted, and said to be unconfirmed
+    # another source's rows, written on their own day, are never judged
+    whoop = [{"sk": f"DATE#{d}", "source": "whoop", "recovery_score": 60.0, "ingested_at": f"{d}T15:00:00Z"} for d in WEEK]
+    assert nl.readable_rows(whoop) == whoop

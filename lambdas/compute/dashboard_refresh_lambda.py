@@ -518,6 +518,7 @@ def refresh_buddy(profile, yesterday, today):
         latest_mf_date = None
         total_cals = []
         total_protein = []
+        _food_incomplete = nutrition_logging.incomplete_in(mf_days)  # #6401: the one window read
         for item in mf_days:
             date_str = (item.get("sk") or "").replace("DATE#", "")
             cals = safe_float(item, "total_calories_kcal") or safe_float(item, "calories") or safe_float(item, "energy_kcal")
@@ -525,7 +526,7 @@ def refresh_buddy(profile, yesterday, today):
             if cals and cals > 200:
                 mf_logged_dates.add(date_str)  # a logging-ACTIVITY signal: a partly imported day still shows he logged
                 # #6401: the averages are intake, so they cover COMPLETE days only (`nutrition_logging.day_state`)
-                if not nutrition_logging.is_incomplete(item):
+                if not _food_incomplete(item):
                     total_cals.append(cals)
                     if prot:
                         total_protein.append(prot)

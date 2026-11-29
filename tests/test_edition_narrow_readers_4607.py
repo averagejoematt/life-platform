@@ -104,6 +104,17 @@ def _macrofactor_rows():
             "food_log": food_log[:1],
             "partial_at_export": True,
         },
+        # #6401: a diary row imported on its own Pacific day (20:00Z is midday there) and never flagged is a partial day
+        # too, inferred from the stamp. Dropping `ingested_at` from the projection makes it a logged day at the floor.
+        {
+            "sk": f"DATE#{_day(11)}",
+            "date": _day(11),
+            "entries_count": 3,
+            "total_calories_kcal": 900,
+            "total_protein_g": PLAN_DAILY_PROTEIN_MIN_G + 20,
+            "food_log": food_log,
+            "ingested_at": f"{_day(11)}T20:00:00Z",
+        },
     ]
     for r in rows:
         r.update(pk=f"{_PREFIX}macrofactor", phase="experiment")
@@ -262,7 +273,8 @@ def test_the_narrow_nutrition_reader_serves_the_routes_own_edition_fields(fake_t
     # The fixture exercises the facts: 8 logged in-window rows (the tombstone and the 40-day row are not; #5607: the
     # stub is not a log, the zero-count row with a food log is), a protein-floor hit count, and both macro spellings.
     assert whole["nutrition"]["days_logged"] == 8 and whole["nutrition"]["latest_date"] == _day(1), whole["nutrition"]
-    assert whole["nutrition"]["incomplete_days"] == [_day(2), _day(0)] and whole["nutrition"]["partial_days"] == [_day(0)]
+    assert whole["nutrition"]["incomplete_days"] == [_day(11), _day(2), _day(0)]
+    assert whole["nutrition"]["partial_days"] == [_day(11), _day(0)]  # #6401: the stamped one, then the flagged one
     stub = next(r for r in whole["nutrition_trend"] if r["date"] == _day(2))
     assert stub["logging_gap"] is True and stub["protein_g"] == 15, "the trend keeps the stub, flagged"
     assert whole["nutrition"]["protein_floor_hit_days"] > 0
@@ -286,7 +298,9 @@ def test_MUST_FAIL_a_nutrition_projection_one_field_too_narrow_is_caught(fake_ta
     fields = nutrition_mod._EDITION_MF_FIELDS
     # Every macro spelling `_mf` resolves. (`date` is carried for the day; a row without it is
     # read by its `sk`, which is always projected — so the fixture cannot tell them apart.)
-    for dropped in [f for f in fields if f != "date"]:
+    # #6401: `export_created_at` only decides a row that carries no `ingested_at`; the writer stamps both, so this
+    # fixture cannot tell its absence apart either.
+    for dropped in [f for f in fields if f not in ("date", "export_created_at")]:
         monkeypatch.setattr(nutrition_mod, "_EDITION_MF_FIELDS", tuple(f for f in fields if f != dropped))
         narrow = json.dumps(obs.edition_nutrition()["nutrition"], sort_keys=True)
         assert narrow != whole, f"dropping {dropped!r} from the projection went unnoticed"

@@ -128,9 +128,10 @@ def due_for_window_grade(hyp: dict, today: str, genesis: str = EXPERIMENT_START_
 
 def without_unlogged_days(data: dict) -> tuple[dict, list[str]]:
     """``data`` with every zero-entry food row removed (rule 3), and the days removed."""
-    from health.nutrition_logging import is_incomplete  # #6401: stubs AND partial imports — the one complete-day definition
+    from health.nutrition_logging import incomplete_in  # #6401: stubs AND partial days — the one complete-day definition
 
     food = data.get(FOOD_SOURCE) or []
+    is_incomplete = incomplete_in(food)
     dropped = sorted({_day(r.get("date") or str(r.get("sk", "")).replace("DATE#", "")) for r in food if is_incomplete(r)})
     if not dropped:
         return data, []

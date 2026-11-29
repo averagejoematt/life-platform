@@ -427,9 +427,10 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
     # kcal_t is the live target (load_plan maps it from health.calorie_target, #5095); the genesis figure rides along labelled
     kcal_t, prot_t, fib_t = plan.get("daily_calories_target"), plan.get("daily_protein_min_g"), plan.get("daily_fiber_min_g")
     per: List[Dict[str, Any]] = []
+    judge = nutrition_logging.incomplete_in(days.values())  # #6401: the one window read
     for d in _dates(wk["start"], wk["end"]):
         r = days.get(d)
-        if not r or nutrition_logging.is_incomplete(r):  # #6401: a partly imported or summary-only day is not a day's intake
+        if not r or judge(r):  # #6401: a partial or summary-only day is not a day's intake
             continue
         per.append(
             {
@@ -456,9 +457,9 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
         "per_day": per,
         # #6401: the days below are COMPLETE food-log days; a partly imported day is named here and never counted
         "days_not_counted_by_log_state": {
-            d: nutrition_logging.basis_words(nutrition_logging.day_basis(days[d]))
+            d: nutrition_logging.uncounted_words(days[d])
             for d in _dates(wk["start"], wk["end"])
-            if days.get(d) and nutrition_logging.is_partial_export(days[d])
+            if days.get(d) and judge(days[d]) and not nutrition_logging.is_stub(days[d])
         },
         "days_logged": len(per),
         "days_protein_at_or_over_floor": sum(1 for p in per if prot_t and met_floor(p["protein_g"], prot_t)),

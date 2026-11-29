@@ -173,9 +173,9 @@ def _nutrition_pack(table, today: str) -> list:
 
     # #5613: a zero-entry summary stub (80 kcal, nothing logged) is not the most recent food log.
     # #6401: nor is a partly imported day (health.nutrition_logging — the one complete-day definition).
-    from health.nutrition_logging import is_incomplete
+    from health.nutrition_logging import complete_logs
 
-    logged = [i for i in mf if not is_incomplete(i) and _num(i.get("calories") or i.get("total_calories_kcal")) is not None]
+    logged = [i for i in complete_logs(mf) if _num(i.get("calories") or i.get("total_calories_kcal")) is not None]
     if logged:
         recent = _latest(logged)
         lines.append(
