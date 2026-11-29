@@ -319,9 +319,14 @@ def test_a_strength_only_chat_draft_reports_zero_rather_than_omitting_the_count(
     Mutation control: only set `cardio_cues` in the response when it is non-zero — this
     reds on the key.
     """
-    # warmups=False: #5049's warm-up cue would otherwise be the bench's one clause; this test is the cardio arm's
-    out, ir = _draft_custom([{"movement_key": "barbell_bench_press", "sets": [{"weight_lbs": 155, "reps": 8}]}], warmups=False)
-    assert out["cardio_cues"] == 0
+    # warmups=False: #5049's warm-up cue would otherwise be the bench's one clause; this test is the cardio arm's.
+    # no_cardio (#6380): a chat draft with no cardio block now gets the engine's; a strength-only routine is the stated opt-out
+    out, ir = _draft_custom(
+        [{"movement_key": "barbell_bench_press", "sets": [{"weight_lbs": 155, "reps": 8}]}],
+        warmups=False,
+        no_cardio="fixture: strength only",
+    )
+    assert out["cardio_cues"] == 0 and out["cardio_block"] == {"placed": False, "removed_by_request": "fixture: strength only"}
     # #5428: exercise 1 carries the three-line session block, then its own lift note (the chat path's composer: effort
     # first) — no cardio cue on a strength block
     from training import session_block

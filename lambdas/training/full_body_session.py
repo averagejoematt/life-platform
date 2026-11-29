@@ -31,6 +31,7 @@ from training import (
     live_session,
     load_ramp,
     program_structure,
+    re_entry_session,
     routine_generator as _rg,
     rpe_calibration,
     selection_engine,
@@ -48,7 +49,6 @@ from training.routine_generator import (
     _enforce_load_floors,
     _floor_half_kg,
     _fmt_load,
-    _make_re_entry,
     _new_routine_id,
     _now_iso,
     _portfolio_guard,
@@ -503,5 +503,5 @@ def full_body_routines(
     ideal.sibling_routine_id = floor.routine_id
     result = [ideal, floor]
     if inputs.days_since_last_workout >= week_cfg.get("re_entry_days_threshold", 7):
-        result.append(_make_re_entry(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id))
+        result.append(re_entry_session.role_re_entry(inputs, archetype, rx, catalog, ideal.routine_id, deload))  # #6378: the role
     return result

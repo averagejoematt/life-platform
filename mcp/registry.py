@@ -1637,6 +1637,10 @@ TOOLS = {
                     },
                     "notes": {"type": "string", "description": "draft_custom only: one-line session WHY-note shown in Hevy."},
                     "departure_reason": {"type": "string", "description": "draft_custom, REQUIRED (#5055): why it departs from `draft`."},
+                    "no_cardio": {
+                        "type": "string",
+                        "description": "draft_custom (#6380): why this session has no cardio block (recorded).",
+                    },
                     "routine_id": {"type": "string", "description": "Routine id. Required for dry_run, commit, get, archive, adherence."},
                     "owner_override_redteam": {"type": "boolean", "description": "commit (#4066): owner-only override."},
                     "override_reason": {"type": "string", "description": "commit (#4066): the owner's own words for that override."},
