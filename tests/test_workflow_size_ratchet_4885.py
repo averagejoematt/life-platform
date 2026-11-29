@@ -66,9 +66,9 @@ WORKFLOW_SIZE_COUNTS: dict = {
         17,
     ),  # #6083: +1 job (public-copies, both targets) whose one step is the pinned boto3 install (the ci_pins.py form, two lines) + ONE line calling scripts/check_public_copies.py, and the rollback job's needs/if/env carry its verdict (the decline lives in deploy/www_root_rollback.sh) — was (281, 14). 2026-11-14: +2 run lines in the existing build step (no new step, so the census's positional step ids hold) — the pinned Pillow for the share cards the build script draws (scripts/v9_og_images.py), installed via ci_pins.py because the dark-flag sweep requires the job to install what its scripts import — was (280, 12). #5534: preview + ROOT targets, four root-only jobs (smoke, visual, record-previous, rollback); every run line is one tested entrypoint (deploy/www_deploy_target.py, www_build_target.sh, www_preview_sync.sh, www_root_rollback.sh) — was (72, 5) at #5530; 2026-11-12 (run 43124939822): +2 jobs (api-readiness, deferred) + the api_readiness input, each run ONE line calling deploy/www_api_readiness.py — was (228, 10)
     "web-deploy-resume.yml": (
-        60,
+        69,
         1,
-    ),  # 2026-11-12: new — resumes a v9 deploy deferred behind the Site API; its one run line is deploy/www_api_readiness.py resume
+    ),  # #6348: +9 lines, none of them shell — the retry_failed dispatch input, the env line that carries it, and the header's failed-is-terminal policy; still ONE run line (deploy/www_api_readiness.py resume). Was (60, 1), new 2026-11-12
     "wrap-nightly.yml": (137, 11),  # #5316 box 2 + #5143 box 4: two AWS read-only legs (matrix rows + header, one guarded pip line)
 }
 
