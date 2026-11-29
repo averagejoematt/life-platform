@@ -431,14 +431,14 @@ def upsert_id_map(routine_id: str, hevy_routine_id: str, committed_at: str | Non
     """
     from datetime import datetime, timezone
 
-    from boto3.dynamodb.types import TypeSerializer
-
     committed_at = committed_at or datetime.now(timezone.utc).isoformat()
     previous = lookup_routine_id(hevy_routine_id)
-    ser = TypeSerializer()
+    # `_ddb.meta.client` is the RESOURCE's client: boto3 serializes plain Python values on it (TransformationInjector), so the
+    # Item and the condition values go in RAW — pre-serializing them sent {"M": {"S": …}} and DynamoDB refused every write
+    # ("Incorrect operand type … M", live 2026-11-29 on the #6371 backfill and on every commit's id-map write)
 
     def _put(item: dict, **cond) -> dict:
-        return {"Put": {"TableName": TABLE_NAME, "Item": {k: ser.serialize(v) for k, v in item.items()}, **cond}}
+        return {"Put": {"TableName": TABLE_NAME, "Item": dict(item), **cond}}
 
     platform_row = {"pk": ID_MAP_PK, "sk": f"PLATFORM#{routine_id}", "hevy_routine_id": hevy_routine_id, "routine_id": routine_id}
     hevy_row = {"pk": ID_MAP_PK, "sk": f"HEVY#{hevy_routine_id}", "routine_id": routine_id, "hevy_routine_id": hevy_routine_id}
@@ -453,7 +453,7 @@ def upsert_id_map(routine_id: str, hevy_routine_id: str, committed_at: str | Non
                 _put(
                     hevy_row,
                     ConditionExpression="attribute_not_exists(sk) OR attribute_not_exists(committed_at) OR committed_at <= :c",
-                    ExpressionAttributeValues={":c": ser.serialize(committed_at)},
+                    ExpressionAttributeValues={":c": committed_at},
                 ),
             ]
         )
