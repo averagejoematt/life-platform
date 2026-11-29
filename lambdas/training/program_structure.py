@@ -974,9 +974,14 @@ def planned_session(
     Only meaningful when the program is ACTIVE; the caller (`plan_engine`) reports the
     JSON grid instead when it is not.
     """
-    from training import session_sequence
+    from training import live_sequence, session_sequence
 
-    entry = session_sequence.next_session(day, block_workouts, deload_records)
+    # #6390: the SAME live week rule the generator applies (`routine_generator._schedule_entry_for_date`) — a short / dip week's
+    # skipped roles — so stage 1, the pre-draft and the draft serve one session for the date. None unless the library is live.
+    skip, lib = live_sequence.cron_skip(block_workouts)
+    entry = session_sequence.next_session(day, block_workouts, deload_records, skip=skip)
+    if entry is not None and skip is not None and entry.get("source") == "session_sequence":
+        entry = live_sequence.cron_entry(entry, day, block_workouts, lib)
     if entry is None:
         grid = dict(_SCHEDULE[str(_day(day).weekday())])
         entry = {

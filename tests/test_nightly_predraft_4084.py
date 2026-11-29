@@ -394,7 +394,7 @@ def test_stage_1_attaches_the_predraft_first():
         patch("mcp.nightly_predraft.predraft_for", return_value=ready) as pf,
     ):
         out = tools_plan.tool_plan_next_session({"target_date": TARGET})
-    pf.assert_called_once_with(TARGET)
+    pf.assert_called_once_with(TARGET, {"deload": False, "disruption": "off"})  # #6376: the served state rides along
     assert out["predraft"] == ready
     assert out["how_to_use"].startswith("REVIEW the overnight draft.")
 

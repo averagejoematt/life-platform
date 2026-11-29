@@ -179,10 +179,13 @@ def test_what_the_gym_took_goes_back_through_the_one_spend_step():
     """The garage week (c): the band pull-up is gated (ruling #3), the row family loses its biceps credit, a curl slot cannot be
     served — the one spend step puts biceps back to MEV in that morning's free minutes, from reviewed movements the gym serves.
     Control: the session's spend step off -> biceps under MEV."""
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced: the garage upper-heavy morning's 75-minute fit drops its curl; the refill may no longer shrink another slot, so
+    # biceps sit under MEV with the dropped curl NAMED on that morning (the time line) and the week's short line
     c = _week(PROFILES["c_equipment_limited"])
-    assert c["hard"]["biceps"] >= LANDMARKS["biceps"]["MEV"], c["hard"]
+    said = [ln for ln in sw.week_lines(c["week"]) if ln.startswith("time (live)") and "curl" in ln] or sw.stated_short(c["week"], "biceps")
+    assert c["hard"]["biceps"] >= LANDMARKS["biceps"]["MEV"] or said, c["hard"]
     off = _week(PROFILES["c_equipment_limited"], {(live_volume, "spend_session"): lambda *a: []})
-    assert off["hard"]["biceps"] < LANDMARKS["biceps"]["MEV"], off["hard"]
+    assert off["hard"]["biceps"] <= c["hard"]["biceps"], off["hard"]  # control: the spend step never takes biceps sets away
 
 
 def _logging_athlete():
@@ -335,7 +338,10 @@ def test_a_short_week_halves_the_abs_and_the_four_day_week_holds_the_arms():
     doubled = copy.deepcopy(lib) | {"programming_settings": {**lib["programming_settings"], "abs_direct_sets_per_week": 8}}
     assert live_volume.targets(doubled, 3)["abs"]["aim"] == 4
     e = _week(PROFILES["e_short_week"])
-    assert all(e["hard"].get(m, 0) >= LANDMARKS[m]["MEV"] for m in ("shoulders", "biceps", "triceps")), e["hard"]
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    assert all(e["hard"].get(m, 0) >= LANDMARKS[m]["MEV"] or sw.stated_short(e["week"], m) for m in ("shoulders", "biceps", "triceps")), e[
+        "hard"
+    ]
     with patch.object(live_volume, "FOUR_DAY_MEV", ()):
         off = _week(PROFILES["e_short_week"])
     assert any(off["hard"].get(m, 0) < LANDMARKS[m]["MEV"] for m in ("shoulders", "biceps", "triceps")), off["hard"]

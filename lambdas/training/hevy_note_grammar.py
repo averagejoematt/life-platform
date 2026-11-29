@@ -419,6 +419,16 @@ ROTATION_HEAD = "New: replaces "
 # #5771 (owner ruling 2026-11-11): every movement carries a ranked same-stimulus fallback IN its note, so a missing or taken
 # item is a swap, not a hole. The LAST line of a lift note, never a reason (it does not take the reason slot) and never the
 # cue (lint L8 does not count it as one). Names are Hevy titles, at most FALLBACK_MAX_NAMES, best first.
+ADDED_HEAD = "Added: "
+"""Owner ruling R1 (2026-11-29, #6365): a fill the weekly plan added is NAMED on its own note — `Added: chest under its weekly
+aim.` An information line like the fallback line: never the reason slot, never the family cue."""
+ADDED_RE = re.compile(r"^Added: [a-z ]+ under its weekly aim\.$")
+
+
+def added_line(muscle: str) -> str:
+    return f"{ADDED_HEAD}{str(muscle).replace('_', ' ')} under its weekly aim."
+
+
 FALLBACK_HEAD = "If taken: "
 FALLBACK_JOIN = ", then "
 FALLBACK_MAX_NAMES = 2

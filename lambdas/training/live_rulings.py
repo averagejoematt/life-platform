@@ -188,7 +188,7 @@ def priority_trade(
     parts = [f"{m} {counts[m]:g} of its aim {tg[m]['aim']:g}" for m in short_of]
     reserve = int(live_volume.reserve_minutes())
     shared = live_volume._settings(lib).get("session_cap_includes_cardio")
-    on_host = [m for m in short_of if shared and live_volume._half_ok(m, host, full.get(host, False))]
+    on_host = [m for m in short_of if shared and live_volume._half_ok(m, host, full.get(host, False), rows)]
     new = [r for r in rows or [] if r.get("learning") and r.get("fill") in short_of and r.get("fill") not in on_host]
     names = ", ".join(str(((catalog or {}).get(str(r["key"])) or {}).get("title") or r["key"]) for r in new)
     trade = (

@@ -300,6 +300,7 @@ def for_live_draft(
             lines += [str(plan["priority_line"])] if plan.get("priority_line") else []
             lines += [f"moved (live): {ln[len('moved: ') :]}" for ln in plan["lines"] if ln.startswith("moved: ")]
             lines += [f"abs (live): {ln[len('abs: ') :]}" for ln in plan["lines"] if ln.startswith("abs: ")]
+            lines += [ln for ln in plan["lines"] if ln.startswith(live_volume.SHORT_HEAD)]  # owner ruling R1: said, never forced
         lines += live_volume.apply(out, ctx, plan)
         lines += fit_exposures(out, rotation or {}, ctx) + _no_new_on_a_strained_day(out, rotation or {}, ctx)
         live_load.mark_novelty(out, ctx, block_workouts)
@@ -728,7 +729,11 @@ def rationale_lines(rx: dict[str, Any]) -> list[str]:
     out += [
         ln
         for ln in rx[MARK].get("lines") or []
-        if ln.startswith(("evidence (live): ", "loss rate (advisory", "priority (live): ", "moved (live): ", "abs (live): "))
+        # owner ruling R1 (2026-11-29): every fill is NAMED on the rationale ("added (live)") and the week's unmet aims are said
+        if ln.startswith(
+            ("evidence (live): ", "loss rate (advisory", "priority (live): ", "moved (live): ", "abs (live): ", "added (live): ")
+        )
+        or ln.startswith("short this week: ")
     ]
     fat = rx.get("fatigue") or {}
     if fat:
@@ -757,6 +762,13 @@ def annotate_blocks(blocks: list[Any], rx: dict[str, Any]) -> None:
         if b.movement_key in cut:
             clause = session_block.applied_clause("set_count", working_sets=warmup_sets.working_set_count(b.sets), reason="recovery")
             b.notes = session_block.add_reason(b.notes, clause)
+    # owner ruling R1 (2026-11-29, #6365): a fill the weekly plan added says so on its own note, never silently
+    from training.hevy_note_grammar import added_line
+
+    fills = {e.get("movement_key"): str(e["live_added"])[len("fill_") :] for e in rx.get("exposures") or [] if e.get("live_added")}
+    for b in blocks:
+        if b.movement_key in fills and added_line(fills[b.movement_key]) not in (b.notes or "").split("\n"):
+            b.notes = ((b.notes or "").rstrip("\n") + "\n" + added_line(fills[b.movement_key])).lstrip("\n")
     from training import live_safety
 
     live_safety.cap_lines(blocks)  # fix round 12: the set-count clause never takes a note past four phone lines
