@@ -235,18 +235,13 @@ def test_the_signing_secret_is_cached_so_every_question_is_not_a_secrets_call(mo
         ai._token_secret_cache = None
 
 
-def test_an_unreachable_anthropic_key_returns_none_rather_than_crashing(monkeypatch):
-    """A Secrets Manager blip must surface as a clean 'AI service error', not
-    a 502 from an unhandled exception."""
+def test_the_ai_lambda_carries_no_api_key_helper():
+    """#6351: /api/ask and /api/board_ask used to fetch the dedicated Anthropic key secret before every
+    model call and answer 503 when the fetch failed — for a value nothing used (inference is Bedrock/IAM,
+    ADR-062). The helper, its cache and the secret-name constant are gone."""
     ai = _ai()
-    monkeypatch.setattr(ai, "_anthropic_key_cache", None)
-
-    class _Boom:
-        def get_secret_value(self, **_k):
-            raise RuntimeError("no secret")
-
-    monkeypatch.setattr(ai.boto3, "client", lambda *a, **k: _Boom())
-    assert ai._get_anthropic_key() is None
+    for gone in ("_get_anthropic_key", "_anthropic_key_cache", "AI_SECRET_NAME"):
+        assert not hasattr(ai, gone), f"{gone} is back — a key fetch in front of an IAM-authed call"
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -666,7 +661,7 @@ def test_a_cached_old_coach_id_still_reaches_the_nearest_real_coach(monkeypatch)
     tbl = _table()
     monkeypatch.setattr(ai, "table", tbl)
     _seed_session(tbl, "t" * 24, persona="mind_coach")
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)  # stop right after the mapping
+    _wire_bedrock(monkeypatch)
     resp = ai._handle_board_followup({"session_token": "t" * 24, "persona": "clear", "question": "and habits?"}, "iphash-a")
     assert resp["statusCode"] != 400, "a legacy persona id must not 400"
 
@@ -684,7 +679,7 @@ def test_html_in_a_followup_question_is_stripped_before_it_reaches_a_coach(monke
     ai = _ai()
     tbl = _table()
     monkeypatch.setattr(ai, "table", tbl)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)
+    _wire_bedrock(monkeypatch)
     # <script> tags strip to "alert(1)" which is under 5 chars -> too short
     resp = ai._handle_board_followup(
         {"session_token": "t" * 24, "persona": "sleep_coach", "question": "<b>x</b>"},
@@ -1094,7 +1089,6 @@ def _wire_ask(ai, monkeypatch, ctx=None, table=None):
     monkeypatch.setattr(ai, "SITE_API_ORIGIN_SECRET", "")
     monkeypatch.setattr(ai, "table", table or _table())
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     monkeypatch.setattr(ai, "_ask_rate_check", lambda *a, **k: (True, 4))
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda: ctx if ctx is not None else {"recovery_pct": 64.0})
     monkeypatch.setattr(ai, "_emit_token_metrics", lambda *a, **k: None)
@@ -1226,15 +1220,6 @@ def test_an_anonymous_reader_keeps_the_five_an_hour_ceiling(monkeypatch):
     monkeypatch.setattr(ai, "_ask_rate_check", lambda ip, limit=5: seen.update(limit=limit) or (True, 4))
     ai._handle_ask(_event("/api/ask", body={"question": "How has recovery been?"}))
     assert seen["limit"] == 5
-
-
-def test_a_missing_api_key_is_a_clean_503_not_a_crash(monkeypatch):
-    ai = _ai()
-    _wire_ask(ai, monkeypatch)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)
-    resp = ai._handle_ask(_event("/api/ask", body={"question": "How has recovery been?"}))
-    assert resp["statusCode"] == 503
-    assert "configuration error" in json.loads(resp["body"])["error"]
 
 
 def test_a_model_outage_on_ask_is_a_clean_500(monkeypatch):

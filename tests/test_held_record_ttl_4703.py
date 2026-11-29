@@ -123,7 +123,6 @@ def hermetic(monkeypatch):
     monkeypatch.setattr(az, "_load_canonical_facts", lambda: {})
     monkeypatch.setattr(az, "_load_engagement_signal", lambda: {})
     monkeypatch.setattr(az, "_presence_block", lambda: "")
-    monkeypatch.setattr(az, "_get_api_key", lambda: "sk-test")
     yield
     az._CANON_FACTS_CACHE.clear()
 

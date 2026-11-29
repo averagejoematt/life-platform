@@ -88,8 +88,13 @@ Output: a findings record written to s3://<bucket>/drift-log/{latest,<date>}.jso
 ingest it into its curated report — and a loud human summary to stdout. A clean week
 reports explicitly clean; it is never silent.
 
-This runs as a STEP in an existing scheduled workflow (the remediation agent, weekly on
-Mondays) with the remediation role's read-only access — NO new always-on infrastructure.
+This runs as a STEP in an existing scheduled workflow (the remediation agent, on its
+schedule cron's day set) with the remediation role's read-only access — NO new always-on
+infrastructure. Since #6349 it ALSO runs from its own workflow,
+`.github/workflows/drift-sentinel.yml`, on the same days: a parallel week, after which
+the remediation step is removed. That run writes its record under `drift-log/standalone/`
+(`DRIFT_REPORT_LANE`, see `deploy/sentinel_parallel.py`, which also holds the one-command
+comparison of the two records).
 
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
@@ -1123,11 +1128,18 @@ def _summary(status, checks):
 
 
 def persist(record):
+    # #6349: `DRIFT_REPORT_LANE` (set only by drift-sentinel.yml during the parallel week)
+    # moves both keys under drift-log/<lane>/ so the two runs of a day never overwrite
+    # each other. Unset, the keys are the canonical pair they always were. Resolved
+    # BEFORE the client so a bad lane writes nothing rather than the canonical keys.
+    from sentinel_parallel import report_keys  # noqa: PLC0415
+
+    dated_key, latest_key = report_keys(record["date"])
     s3 = _client("s3")
     body = json.dumps(record, indent=2, default=str).encode()
-    for key in (f"drift-log/{record['date']}.json", "drift-log/latest.json"):
+    for key in (dated_key, latest_key):
         s3.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/json")
-    return f"s3://{BUCKET}/drift-log/latest.json"
+    return f"s3://{BUCKET}/{latest_key}"
 
 
 def print_summary(record):

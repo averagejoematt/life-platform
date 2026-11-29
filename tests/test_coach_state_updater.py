@@ -382,8 +382,8 @@ class TestCallHaiku:
         captured = {}
 
         def _capture(req):
-            captured["body"] = json.loads(req.data.decode())
-            captured["url"] = req.full_url
+            captured["body"] = json.loads(json.dumps(req))
+            assert isinstance(req, dict), "#6351: the Messages dict itself, not a Request addressed to the vendor API"
             return {"content": [{"text": "{}"}]}
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -397,7 +397,7 @@ class TestCallHaiku:
         captured = {}
 
         def _capture(req):
-            captured["body"] = json.loads(req.data.decode())
+            captured["body"] = json.loads(json.dumps(req))
             return {"content": [{"text": "{}"}]}
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -414,7 +414,7 @@ def _capture_body(monkeypatch, reply="{}"):
     captured = {}
 
     def _capture(req):
-        captured["body"] = json.loads(req.data.decode())
+        captured["body"] = json.loads(json.dumps(req))
         return {"content": [{"text": reply}], "stop_reason": "end_turn"}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)

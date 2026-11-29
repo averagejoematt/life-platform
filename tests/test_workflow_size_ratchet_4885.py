@@ -35,6 +35,7 @@ WORKFLOW_SIZE_COUNTS: dict = {
     "eval-harvest.yml": (79, 10),
     "fresh-eyes.yml": (96, 11),
     "golden-brief-eval.yml": (199, 39),
+    "drift-sentinel.yml": (112, 15),  # #6349: the drift sentinel's own workflow (the step relocated from remediation-agent.yml)
     "hae-webhook-ingress-drift.yml": (77, 5),
     "operating-calendar.yml": (67, 13),
     "pii-endpoint-sweep.yml": (119, 17),

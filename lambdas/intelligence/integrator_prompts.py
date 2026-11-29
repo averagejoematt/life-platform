@@ -297,7 +297,7 @@ Produce EXACTLY this JSON (no markdown, no preamble):
 For chapters: one entry per week given, in order. The headline is the chapter title that week earns in the larger story."""
 
 
-def gate_json_record(label, parsed, key, partial, prompt, api_key, *, gate_prose, lenient_json, reader_keys=()):
+def gate_json_record(label, parsed, key, partial, prompt, *, gate_prose, lenient_json, reader_keys=()):
     """#2421: gate the reader-bound field(s) of a JSON-shaped generator (the weekly-
     priority synthesis, the experiment arc, the month rollup). A rewrite comes back as
     raw JSON, so the extractor re-parses it and keeps the WHOLE rewritten record —
@@ -340,7 +340,7 @@ def gate_json_record(label, parsed, key, partial, prompt, api_key, *, gate_prose
     _kw = {"reader": _reader} if reader_keys else {}
     # #5458: a prompt that asked for a week's average named with its week gets that form offered in the
     # rewrite too — derived from the prompt itself, so a new rollup carrying the guidance is covered.
-    text = gate_prose(label, joined, prompt, api_key, extract=_extract, week_window=ROLLUP_FIGURE_GUIDANCE in prompt, **_kw)
+    text = gate_prose(label, joined, prompt, extract=_extract, week_window=ROLLUP_FIGURE_GUIDANCE in prompt, **_kw)
     if not text:
         logger.warning("%s HELD by the grounding gate (#2421/#2391) — prior cached record keeps serving", label)
         return None
