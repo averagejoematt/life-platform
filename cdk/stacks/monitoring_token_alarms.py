@@ -119,7 +119,8 @@ AI_TOKENS_VARIANCE_BAR = int(round(lognormal_upper_bound(AI_TOKENS_DAILY_MAX_ROL
 # The token bar is the SAME dollar bar in output tokens, priced at the dearest output rate among the
 # models the fleet is ROUTED to (ai.model_routing's tiers + per-route pins, priced through
 # ai.bedrock_client.PRICES — scripts/budget_ceilings.routed_output_usd_per_mtok). Today that is the
-# narrative tier, Sonnet 4.6, $15/1M. On traffic billed at that rate or dearer, output tokens alone
+# narrative tier, Sonnet 4.6, $16.50/1M (its $15 list price x the 10% us. inference-profile premium,
+# #6409 — see below). On traffic billed at that rate or dearer, output tokens alone
 # reach the dollar bar first, so the token page cannot fire before the dollar page would. On cheaper
 # (Haiku) traffic it fires only at a volume no day on record has come near (below). It stays as an
 # independent meter: tokens are counted even where EstimatedCostUSD under-prices a call (#2883's class).
@@ -134,6 +135,15 @@ AI_TOKENS_VARIANCE_BAR = int(round(lognormal_upper_bound(AI_TOKENS_DAILY_MAX_ROL
 # 459,000: 10-01, 10-18, 10-26); the dollar bar alone still pages both runaway episodes (10-01, peak
 # $36.59 / 940,414 tokens; 10-18, $31.39 / 602,639). The new bar is 1.6x the largest rolling-24 h token
 # peak on record (10-02's runaway) and 2.4x the largest day that stayed under the dollar bar (10-26).
+#
+# 2026-11-29 (#6409): PRICES now carries what the account is charged (list x the inference-profile
+# premium), so the routed rate reads $16.50 where it read $15 and the token bar moves 1,529,000 ->
+# 1,390,000: the same $22.93 in output tokens, at the rate those tokens are actually billed. The
+# dollar bar is unchanged as a number, and EstimatedCostUSD itself now reads 10% higher for the same
+# tokens, so both pages sit 10% closer in real terms and stay consistent with each other. Against the
+# replay above: the largest rolling-24 h token peak on record (940,414) is still under the new bar
+# (1.48x), so it adds no token crossing; the 10-01 and 10-18 episodes cleared the dollar bar at list
+# price and clear it by more at the billed one.
 #
 # Replay at the 10-24 bars (5-minute LifePlatform/AI Sums, 2026-09-02..10-24, read-only get-metric-statistics,
 # validated against describe-alarm-history to within 5 minutes): both bars page on the same two episodes as the
@@ -157,7 +167,9 @@ def _budget_ceilings():
 
 _BUDGET = _budget_ceilings()
 AI_SPEND_BUDGET_BAR_USD = round(_BUDGET.base_ceiling_usd() * _BUDGET.narrowest_rung_fraction(), 2)  # 22.93
-AI_TOKENS_BUDGET_BAR = int(round(AI_SPEND_BUDGET_BAR_USD / _BUDGET.routed_output_usd_per_mtok() * 1_000_000, -3))  # 1,529,000
+AI_TOKENS_BUDGET_BAR = int(
+    round(AI_SPEND_BUDGET_BAR_USD / _BUDGET.routed_output_usd_per_mtok() * 1_000_000, -3)
+)  # 1,390,000 (#6409: at $16.50/1M)
 
 AI_DAILY_SPEND_THRESHOLD_USD = max(AI_SPEND_VARIANCE_BAR_USD, AI_SPEND_BUDGET_BAR_USD)
 AI_TOKENS_PLATFORM_DAILY_THRESHOLD = max(AI_TOKENS_VARIANCE_BAR, AI_TOKENS_BUDGET_BAR)
@@ -244,7 +256,8 @@ def add_token_alarms(scope, topic, digest) -> None:
         to_digest=True,
     )
 
-    # Platform-level total (no dims). 2026-10-27 (#4517): 459,000 → 1,529,000, the budget bar re-priced
+    # Platform-level total (no dims). 2026-11-29 (#6409): 1,529,000 → 1,390,000, the same dollar bar at the
+    # output rate the account is billed (list x the inference-profile premium). 2026-10-27 (#4517): 459,000 → 1,529,000, the budget bar re-priced
     # at the ROUTED output rate, not the dearest PRICES row (top of this module). 2026-10-24 (#4517):
     # 337,000 → 459,000, the budget bar in output tokens; the variance bar stays as its floor. 2026-10-01 (#4517): 250000 →
     # 337,000, derived on the ROLLING-24h statistic. It fired twice on 09-30, and the calendar-day

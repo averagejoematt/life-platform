@@ -61,7 +61,7 @@ from datetime import datetime, timedelta, timezone
 # Single source of truth for Bedrock prices + the model back-solve helper: the
 # same table bedrock_client uses to compute the EstimatedCostUSD we read back.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lambdas"))
-from ai.bedrock_client import _PRICES, estimate_cost_usd  # noqa: E402
+from ai.bedrock_client import _PRICES, estimate_cost_usd, recorded_cost_match_error  # noqa: E402
 
 NAMESPACE = "LifePlatform/AI"
 REGION = os.environ.get("AWS_REGION", "us-west-2")
@@ -190,6 +190,11 @@ def _guess_model(tok: dict) -> str:
 
     Returns a model key from _PRICES, or "mixed" if no single tier reproduces the
     cost within tolerance, or "-" if there is no cost/token signal.
+
+    #6409: the metric was priced at list until that change and at list x the
+    inference-profile premium after it, so a tier matches anywhere in that band
+    (`bedrock_client.recorded_cost_match_error`) — a window that spans the change
+    would otherwise read every feature as "mixed".
     """
     cost = tok["cost"]
     usage = {
@@ -205,7 +210,7 @@ def _guess_model(tok: dict) -> str:
         expected = estimate_cost_usd(usage, model)
         if expected <= 0:
             continue
-        err = abs(expected - cost) / cost
+        err = recorded_cost_match_error(cost, usage, model)
         if best_err is None or err < best_err:
             best, best_err = model, err
     if best is None or best_err > _MODEL_MATCH_TOL:
@@ -373,7 +378,10 @@ def main(argv=None):
             print(
                 f"\nSelf-reported per-feature total (${total:.2f}) covers {covered:.0f}% of the "
                 f"authoritative AWS/Bedrock total (${auth_total:.2f}).\n"
-                "The gap is calls that don't reach the EMF chokepoint; the ranking (relative shares) is what matters."
+                "The gap is calls that don't reach the EMF chokepoint; the ranking (relative shares) is what matters.\n"
+                "Both totals are before tax. The authoritative total is at the account's inference-profile price "
+                "(list x 1.10, #6409); self-reported datapoints written before #6409 deployed were priced at list, "
+                "so a window that includes them reads up to 10 points lower here for that reason alone."
             )
     print()
     return 0
