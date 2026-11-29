@@ -72,7 +72,12 @@ SWITCHES: dict[str, bool] = {
     BRIEF_TILE_LAYERS: True,
     OVERSHOOT_OPTION_LAYERS: True,
     PARTIAL_EXPORT_EXCLUDED: False,
-    DAY_PAGE_MAINTENANCE_DATED: False,
+    # ON (owner, 2026-11-29, "correct contradictory calorie-target references"): day pages printed the window's MacroFactor
+    # maintenance figure (2,619, last reported 2026-10-26) undated on every day, while /data/nutrition/ served a formula
+    # estimate dated today (3,442). Before/after read on the live API with the switch flipped: days.json only — 84 of 85
+    # day pages change, only food.tdee / food.tdee_as_of: days from 2026-10-26 print "about 2,619 (an estimate as of
+    # Oct 26)", earlier days print no figure. No calorie, protein, target or grade moves.
+    DAY_PAGE_MAINTENANCE_DATED: True,
     # ON (owner, 2026-11-27, "own the November 21 partial-day defect"): the day page for 2026-11-21 printed 80 kcal and 15 g
     # of protein — one breakfast entry, exported at 12:13 — as the day's intake and graded it against the protein floor,
     # while /api/series already withheld that day. Before/after read on the live record: one day page changes (2026-11-21),

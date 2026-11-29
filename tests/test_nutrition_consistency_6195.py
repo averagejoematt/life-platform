@@ -64,7 +64,9 @@ def test_every_item_ships_off():
     # ROLLBACK: set the item back to False in common/nutrition_consistency.py, then fleet + site API + MCP deploys.
     # 2026-11-27 (owner, the 21 November partial-day defect): ONE computed item is on — DAY_PAGE_PARTIAL_LABELLED — after
     # its before/after was read on the live record (one day page changes). Every other computed item stays off.
-    activated = {nc.DAY_PAGE_PARTIAL_LABELLED}
+    # 2026-11-29 (owner, "correct contradictory calorie-target references"): DAY_PAGE_MAINTENANCE_DATED is on — before/after
+    # read live: only days.json food.tdee/tdee_as_of change (the maintenance figure is dated, and absent before its date).
+    activated = {nc.DAY_PAGE_PARTIAL_LABELLED, nc.DAY_PAGE_MAINTENANCE_DATED}
     assert COMMITTED == {k: (k in nc.LABELLING or k in activated) for k in nc.SWITCHES}, COMMITTED
     assert COMMITTED and all(COMMITTED[k] is True for k in nc.LABELLING)
     assert all(COMMITTED[k] is False for k in nc.COMPUTED if k not in activated)
