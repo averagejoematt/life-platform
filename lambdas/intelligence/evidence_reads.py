@@ -16,12 +16,11 @@ from typing import Any, Optional
 from common import constants
 from common.pacific_time import PACIFIC
 
+from intelligence.evidence_core import WHOLE_SOURCES, WINDOWED_SOURCES
 from intelligence.evidence_package import EvidenceInputs
 
-#: Sources read as a DATE# window from the cycle start (or the lookback floor) to the send day.
-WINDOWED = ("whoop", "withings", "apple_health", "macrofactor", "hevy", "habitify", "eightsleep", "computed_metrics", "anomalies")
-#: Small partitions read whole.
-WHOLE = ("sick_days", "travel", "clinical", "nutrition_titration", "weight_episodes", "weekly_correlations", "hypotheses")
+#: Which sources are read as a DATE# window and which whole is declared once, beside their arrival stamps.
+WINDOWED, WHOLE = WINDOWED_SOURCES, WHOLE_SOURCES
 #: Days before the cycle start that the excluded-day rule needs (`hr_regime`: a 30-day trailing maximum).
 LOOKBACK_FLOOR_DAYS = 60
 

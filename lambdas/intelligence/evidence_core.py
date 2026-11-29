@@ -14,8 +14,10 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from common import metric_truth as metric_truth_lib
 from common.pacific_time import PACIFIC, parse_day_key, parse_iso_utc
 from health import hr_regime, hr_regime_lifecycle, medication_record, nutrition_logging
+from ingestion import source_registry
 from privacy import field_tiers
 
 SCHEMA = "evidence_package/1"
@@ -61,7 +63,9 @@ ANALOGUE_SHIFT_IQR = 0.4  # a condition "has a history" when its outcome median 
 # ── goal relationships (stated parameters, not judgements) ─────────────────────────────────────────
 KCAL_PER_G_PROTEIN = 4.0  # the Atwater convention
 INTAKE_AT_TARGET_PCT = 5.0  # mean intake within this share of the target reads "at"
-PLAUSIBLE_PROTEIN_SHARE_PCT = 35.0  # the assumed upper share of calories from protein (the population AMDR bound)
+# An ADVISORY reference only (owner ruling 2026-11-29): the population AMDR upper bound, reported as a comparison
+# ("above/below the advisory reference of N%"). It never decides feasibility and carries no health conclusion.
+PROTEIN_SHARE_ADVISORY_REFERENCE_PCT = 35.0
 CONFLICT_KCAL = 500.0  # expenditure sources disagreeing by this much a day are a conflict
 HISTORY_MIN_EPISODE_START = "2018-01-01"  # episodes before it predate regular weigh-ins (see the validation)
 
@@ -122,6 +126,11 @@ def privacy_of(*pairs: tuple[str, Optional[str]]) -> str:
 
 
 # ── metrics: (source, stored field, heart-rate-derived) ──────────────────────────────────────────
+# The day's step count is carried by more than one source; THE resolver (`common.metric_truth`, registry facet
+# `METRIC_TRUTH["steps"]`) says whose count a day's is. The package never reads a step field off a row.
+STEPS_METRIC = metric_truth_lib.STEPS
+_STEPS_TRUTH = source_registry.metric_truth(STEPS_METRIC)
+
 METRICS: dict[str, tuple[str, str, bool]] = {
     "rec": ("whoop", "recovery_score", True),
     "hrv": ("whoop", "hrv", True),
@@ -133,7 +142,7 @@ METRICS: dict[str, tuple[str, str, bool]] = {
     "wt": ("withings", "weight_lbs", False),
     "ffm": ("withings", "fat_free_mass_lbs", False),
     "dW": ("withings", "weight_lbs", False),
-    "steps": ("apple_health", "steps", False),
+    STEPS_METRIC: (_STEPS_TRUTH["truth_source"], _STEPS_TRUTH["field_by_source"][_STEPS_TRUTH["truth_source"]], False),
     "burn": ("apple_health", "active_calories", False),
     "kcal": ("macrofactor", "total_calories_kcal", False),
     "prot": ("macrofactor", "total_protein_g", False),
@@ -147,30 +156,34 @@ METRICS: dict[str, tuple[str, str, bool]] = {
     "acwr": ("computed_metrics", "acwr", True),
 }
 
-# ── as-of: (stamp fields in order, fallback when the last write is after as_of) ──────────────────
+# ── as-of: (stamp fields in order, fallback when the last write is after as_of, how the partition is read) ──────────────────
 # The stamps are LAST-WRITE stamps. `event:<field>` keeps a rewritten row when its own measurement
 # time is at or before as_of; `day_closed` keeps it when its day ended before as_of's Pacific day.
 # Either way the row is marked uncertain. None = a rewritten row is dropped (its as-of content cannot
 # be known: a food row re-exported later holds a different day).
-ARRIVAL: dict[str, tuple[tuple[str, ...], Optional[str]]] = {
-    "whoop": (("ingested_at",), "event:sleep_end"),
-    "withings": (("ingested_at", "captured_at"), "event:measurement_time_utc"),
-    "apple_health": (("webhook_ingested_at", "ingested_at"), "day_closed"),
-    "macrofactor": (("ingested_at",), None),
-    "hevy": (("ingested_at",), "event:end_time"),
-    "habitify": (("ingested_at", "updated_at"), "day_closed"),
-    "eightsleep": (("ingested_at",), "day_closed"),
-    "computed_metrics": (("computed_at",), None),
-    "anomalies": (("updated_at",), None),
-    "sick_days": (("logged_at",), None),
-    "travel": (("created_at", "logged_at", "updated_at"), None),
-    "clinical": (("recorded_at", "updated_at"), None),  # a medication row keeps the instant it was first recorded
-    "nutrition_titration": (("decided_on",), None),
-    "weight_episodes": (("computed_at",), "day_closed"),
-    "weekly_correlations": (("computed_at",), None),
-    "hypotheses": (("created_at",), None),
+ARRIVAL: dict[str, tuple[tuple[str, ...], Optional[str], str]] = {
+    "whoop": (("ingested_at",), "event:sleep_end", "window"),
+    "withings": (("ingested_at", "captured_at"), "event:measurement_time_utc", "window"),
+    "apple_health": (("webhook_ingested_at", "ingested_at"), "day_closed", "window"),
+    "garmin": (("ingested_at",), "day_closed", "window"),  # paused; the steps resolver may fall back to it
+    "macrofactor": (("ingested_at",), None, "window"),
+    "hevy": (("ingested_at",), "event:end_time", "window"),
+    "habitify": (("ingested_at", "updated_at"), "day_closed", "window"),
+    "eightsleep": (("ingested_at",), "day_closed", "window"),
+    "computed_metrics": (("computed_at",), None, "window"),
+    "anomalies": (("updated_at",), None, "window"),
+    "sick_days": (("logged_at",), None, "whole"),
+    "travel": (("created_at", "logged_at", "updated_at"), None, "whole"),
+    "clinical": (("recorded_at", "updated_at"), None, "whole"),  # a medication row keeps the instant it was first recorded
+    "nutrition_titration": (("decided_on",), None, "whole"),
+    "weight_episodes": (("computed_at",), "day_closed", "whole"),
+    "weekly_correlations": (("computed_at",), None, "whole"),
+    "hypotheses": (("created_at",), None, "whole"),
 }
 SOURCES = tuple(ARRIVAL)
+#: How the read layer fetches each: a DATE# window from before the cycle start, or the whole (small) partition.
+WINDOWED_SOURCES = tuple(s for s, spec in ARRIVAL.items() if spec[2] == "window")
+WHOLE_SOURCES = tuple(s for s, spec in ARRIVAL.items() if spec[2] == "whole")
 
 #: Why a source's point-in-time state cannot be fully reconstructed in a replay. Every one of these is
 #: a property of the store (it keeps the last write, not the history), so the only cure is to capture
@@ -283,6 +296,8 @@ class EvidenceInputs:
     goal_weight_lbs: Optional[float] = None
     hr_markers: Sequence[Mapping[str, Any]] = hr_regime.HR_REGIME_MARKERS
     said_before: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
+    #: The advisory protein-share reference (configurable; a comparison only, never a feasibility test).
+    protein_share_advisory_pct: float = PROTEIN_SHARE_ADVISORY_REFERENCE_PCT
 
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────────
@@ -330,7 +345,7 @@ def filter_as_of(source: str, rows: Iterable[Mapping[str, Any]], as_of: datetime
     is uncertain, and `{kept, uncertain, dropped}`. `dropped` counts rows of days up to as_of whose
     last write is after it: either they arrived later (correctly unknown) or they were rewritten (their
     earlier content is lost) — the store cannot say which. Tombstoned rows are never read."""
-    stamps, fallback = ARRIVAL.get(source, ((), None))
+    stamps, fallback, _mode = ARRIVAL.get(source, ((), None, "whole"))
     today = as_of.astimezone(PACIFIC).date()
     kept: list[dict] = []
     meta = {"kept": 0, "uncertain": 0, "dropped": 0}
@@ -382,6 +397,29 @@ def min_complete_food_days(window_days: int = 7) -> int:
     return int(shared(window_days)) if shared is not None else max(1, MIN_COMPLETE_FOOD_DAYS_OF_7 * window_days // 7)
 
 
+def _target_periods(rows: Iterable[Mapping[str, Any]]) -> list[dict]:
+    """The calorie-target periods in the titration record, oldest first: `{kcal, decided_on, effective_from, row}`.
+
+    A titration row is decided on `decided_on` FOR the week its key names (`WEEK#<iso-monday>`, `health.titration`):
+    that Monday is the date it takes effect. Without a week key the two dates are the same (owner ruling 2026-11-29:
+    distinguish the date a target was decided from its effective date; evaluate adherence over the effective period).
+    A held week repeats the figure and starts no new period."""
+    periods: list[dict] = []
+    for r in rows:
+        kcal = _num(r.get("kcal"))
+        sk = str(r.get("sk", ""))
+        decided = str(r.get("decided_on") or "")[:10] or None
+        week = sk[5:15] if sk.startswith("WEEK#") and parse_day_key(sk[5:15]) is not None else None
+        effective = week or decided
+        if kcal and effective is not None:
+            periods.append({"kcal": kcal, "decided_on": decided or effective, "effective_from": effective, "row": sk or None})
+    out: list[dict] = []
+    for p in sorted(periods, key=lambda t: (t["effective_from"], t["row"] or "")):
+        if not out or out[-1]["kcal"] != p["kcal"]:
+            out.append(p)
+    return out
+
+
 # ── the record as it could be read at as_of ──────────────────────────────────────────────────────
 class _Known:
     def __init__(self, inputs: EvidenceInputs, as_of: datetime):
@@ -395,6 +433,7 @@ class _Known:
         self.goal = _num(inputs.goal_weight_lbs)
         self.markers = [m for m in inputs.hr_markers if str(m.get("date", "")) <= self.M.isoformat()]
         self.said = [dict(s) for s in inputs.said_before or ()]
+        self.protein_share_advisory_pct = float(inputs.protein_share_advisory_pct)
         self.rows: dict[str, list[dict]] = {}
         self.as_of_meta: dict[str, dict] = {}
         for source in SOURCES:
@@ -408,8 +447,7 @@ class _Known:
         self.acwr_alert: dict[date, bool] = {}
         self.anomaly: dict[date, str] = {}
         self.kcal_target: Optional[float] = None
-        self.kcal_target_since: Optional[str] = None
-        self.kcal_target_row: Optional[str] = None
+        self.steps_sources: list[str] = []
         self.protein_floor: Optional[float] = None
         self._band: tuple[Optional[float], Optional[float]] = (None, None)
         self._load()
@@ -423,15 +461,34 @@ class _Known:
         ]
         # the heart-rate regimes: entry, extension, cap and exit are `health.hr_regime_lifecycle`'s rules
         hr_events = [{"date": c["effective_date"], "kind": c["kind"]} for c in self.med_changes if c["changes_hr_baseline"]]
+        hr_events += [  # the owner's record that a regime has ended: a clinical EVENT# row of that type, never inferred
+            {"date": str(r.get("date") or str(r.get("sk", "")).split("#")[1])[:10], "kind": hr_regime_lifecycle.REGIME_END_KIND}
+            for r in self.rows["clinical"]
+            if str(r.get("sk", "")).startswith("EVENT#") and r.get("type") == hr_regime_lifecycle.REGIME_END_KIND
+        ]
         self.regimes = hr_regime_lifecycle.regimes(self.M.isoformat(), self.markers, hr_events)
         self.events = _context_events(self)
         # days on which a metric is not interpreted, and days a baseline may not average
         every = {d for e in self.events if e["affects"] == "all" for d in e["days"]}
         hr_days = {d for e in self.events if e["affects"] == "hr" for d in e["days"]}
         af = {d for d in (parse_day_key(x) for x in hr_regime.af_days(self.rows["eightsleep"], self.rows["withings"])) if d is not None}
-        self.regime_floor: Optional[date] = parse_day_key(self.regimes[-1]["exit"]) if self.regimes else None
+        first = parse_day_key(hr_regime_lifecycle.baseline_floor(self.M.isoformat(), self.regimes) or "")
+        # the last day a heart-rate value may not be compared: the regime's exit, or a capped regime's last event window
+        self.regime_floor: Optional[date] = first - timedelta(days=1) if first else None
         self.no_interp = {name: (every | hr_days if hr else every) for name, (_s, _f, hr) in METRICS.items()}
         self.no_base = {name: (every | hr_days | af if hr else every) for name, (_s, _f, hr) in METRICS.items()}
+
+    def sources_of(self, name: str) -> list[str]:
+        """The stored sources behind a metric: its own, or for steps the ones the resolver took a count from."""
+        if name == STEPS_METRIC and self.steps_sources:
+            return list(self.steps_sources)
+        return [METRICS[name][0]]
+
+    def privacy_for(self, name: str) -> str:
+        """The most restrictive tier across the sources (and their fields) behind a metric."""
+        if name == STEPS_METRIC:
+            return privacy_of(*((src, _STEPS_TRUTH["field_by_source"].get(src)) for src in self.sources_of(name)))
+        return privacy_of((METRICS[name][0], METRICS[name][1]))
 
     def _mark(self, name: str, row: Mapping[str, Any]) -> None:
         if row.get("_aou"):
@@ -463,14 +520,22 @@ class _Known:
             ffm = _num(r.get("fat_free_mass_lbs"))
             if ffm:
                 v["ffm"][day] = ffm
+        # steps: resolved across the registry's sources (Whoop when it has a count, else the next in order)
+        step_rows = {src: self.rows.get(src, []) for src in metric_truth_lib.steps_sources()}
+        answered = metric_truth_lib.steps_sources_by_date(step_rows)
+        for iso, count in metric_truth_lib.steps_by_date(step_rows).items():
+            when = parse_day_key(iso)
+            if when is not None:
+                v[STEPS_METRIC][when] = float(count)  # steps-truth: the value common.metric_truth resolved
+        self.steps_sources = sorted(set(answered.values()))
+        for src in self.steps_sources:  # uncertain only when a row that actually answered a day was rewritten after as_of
+            if any(r.get("_aou") and (d := _row_day(r)) is not None and answered.get(d.isoformat()) == src for r in step_rows[src]):
+                self.uncertain.add(STEPS_METRIC)
         for r in self.rows["apple_health"]:
             day = _row_day(r)
             if day is None:
                 continue
-            steps, act, bas = _num(r.get("steps")), _num(r.get("active_calories")), _num(r.get("basal_calories"))
-            if steps is not None:
-                v["steps"][day] = steps
-                self._mark("steps", r)
+            act, bas = _num(r.get("active_calories")), _num(r.get("basal_calories"))
             if act is not None and bas is not None and bas > 1000 and r.get("watch_last_reading_epoch_apple"):
                 v["burn"][day] = act + bas  # watch-worn days only
         food = {d: r for r in self.rows["macrofactor"] if (d := _row_day(r)) is not None}
@@ -549,12 +614,14 @@ class _Known:
             band = (r.get("inputs") or {}).get("band") or {}
             if _num(band.get("floor_lb_wk")) is not None and _num(band.get("ceiling_lb_wk")) is not None:
                 self._band = (_num(band.get("floor_lb_wk")), _num(band.get("ceiling_lb_wk")))
-            kcal = _num(r.get("kcal"))
-            if kcal and kcal != self.kcal_target:  # the first row carrying this figure dates when it began to apply
-                self.kcal_target_since = str(r.get("decided_on") or str(r.get("sk", ""))[5:15])[:10] or None
-            if kcal:
-                self.kcal_target_row = str(r.get("sk", "")) or None
-            self.kcal_target = kcal or self.kcal_target
+        self.kcal_targets = _target_periods(self.rows["nutrition_titration"])
+        live = [t for t in self.kcal_targets if t["effective_from"] <= self.D.isoformat()]
+        cur, ahead = (live[-1] if live else None), [t for t in self.kcal_targets if t["effective_from"] > self.D.isoformat()]
+        self.kcal_target = cur["kcal"] if cur else None  # the target IN FORCE on the data day, not merely decided by it
+        self.kcal_target_decided_on = cur["decided_on"] if cur else None
+        self.kcal_target_since = cur["effective_from"] if cur else None
+        self.kcal_target_row = cur["row"] if cur else None
+        self.kcal_target_next = ahead[0] if ahead else None  # decided, not yet effective
         for day, w in v["wt"].items():
             prev = v["wt"].get(day - timedelta(days=1))
             if prev is not None:
@@ -674,6 +741,7 @@ def _context_events(K: _Known) -> list[dict]:
         add(c["kind"], parse_day_key(c["effective_date"]), None, "none", ("clinical",), False, date_precision=c["date_precision"])
     for r in K.rows["nutrition_titration"]:
         if _num(r.get("step_kcal")):
+            sk = str(r.get("sk", ""))
             add(
                 "nutrition_strategy_change",
                 parse_day_key(str(r.get("decided_on") or "")[:10]),
@@ -681,10 +749,13 @@ def _context_events(K: _Known) -> list[dict]:
                 "none",
                 ("nutrition_titration",),
                 bool(r.get("_aou")),
+                **({"effective_from": sk[5:15]} if sk.startswith("WEEK#") and parse_day_key(sk[5:15]) else {}),
             )
     for reg in K.regimes:
         entry, leave = parse_day_key(reg["entry"]), parse_day_key(reg["exit"])
         info = {"entry": reg["entry"], "exit": reg["exit"], "events": len(reg["events"]), "capped": bool(reg["capped"])}
+        if reg["ended_by_owner"]:
+            info["ended_by_owner"] = reg["ended_by_owner"]
         add("hr_regime_change", entry, leave, "hr", ("hr_regime",), True, regime=info)
         if leave is not None:
             add("hr_regime_exit", leave + timedelta(days=1), None, "none", ("hr_regime",), True)

@@ -59,11 +59,34 @@ def test_chained_events_cannot_hold_the_baseline_closed_past_the_cap():
     r = regs[0]
     assert r["capped"] and r["exit"] == day("2031-04-01", hr.REGIME_MAX_DAYS) == "2031-05-13"
     assert len(r["events_after_cap"]) == 7 and hr.regime_on("2031-05-14", regs) is None  # the chain goes on; the regime does not
+    # reaching the cap does not resume a comparison: the events are still chaining, so it waits on the owner
     state = hr.baseline_state("2031-06-10", 20, regs)
-    assert state["state"] == hr.BASELINE_RELIABLE and state["spans_later_events"] == 7 and state["capped"]
+    assert state["state"] == hr.BASELINE_UNRESOLVED and state["cause"] == "cap" and state["spans_later_events"] == 7 and state["capped"]
+    assert "needs your review" in state["wording"] and "comparison not resumed" in state["wording"]
+    clear = day("2031-07-20", hr.REGIME_WINDOW_DAYS + 1)  # the day after the last event's own window
+    assert r["clean_from"] == clear and hr.baseline_floor("2031-09-01", regs) == clear
+    assert hr.baseline_state(day(clear, 5), 5, regs)["state"] == hr.BASELINE_UNRESOLVED  # clear of events, but too few yet
+    assert hr.baseline_state(day(clear, 20), hr.REGIME_MIN_BASELINE_N, regs)["state"] == hr.BASELINE_RELIABLE
     # after a quiet stretch longer than one window a new event opens a fresh regime with a fresh cap
     later = hr.regimes("2031-12-31", MARKER, chain + [{"date": "2031-09-15", "kind": "medication_start"}])
     assert [x["entry"] for x in later] == ["2031-04-01", "2031-09-15"] and not later[1]["capped"]
+
+
+def test_the_owners_record_that_a_capped_regime_ended_resumes_the_baseline_from_that_date():
+    chain = [{"date": day("2031-04-01", 10 * i), "kind": "medication_dose_change"} for i in range(1, 12)]
+    ended = {"date": "2031-07-25", "kind": hr.REGIME_END_KIND}
+    (r,) = hr.regimes("2031-12-31", MARKER, chain + [ended])
+    assert r["ended_by_owner"] == "2031-07-25" and r["clean_from"] == "2031-07-26" and r["capped"]
+    assert hr.baseline_state("2031-07-30", 4, [r])["state"] == hr.BASELINE_FORMING  # resumed: forming, no longer review
+    assert hr.baseline_state("2031-08-12", hr.REGIME_MIN_BASELINE_N, [r])["state"] == hr.BASELINE_RELIABLE
+    assert hr.baseline_state("2031-08-12", hr.REGIME_MIN_BASELINE_N, [r])["ended_by_owner"] == "2031-07-25"
+    # an end record for a regime its own rules already closed changes nothing; one inside an open regime closes it early
+    (plain,) = hr.regimes("2031-12-31", MARKER, [{"date": "2031-06-01", "kind": hr.REGIME_END_KIND}])
+    assert plain["ended_by_owner"] is None and plain["exit"] == "2031-04-15"
+    (early,) = hr.regimes("2031-12-31", MARKER, [{"date": "2031-04-08", "kind": hr.REGIME_END_KIND}])
+    assert (early["exit"], early["clean_from"]) == ("2031-04-08", "2031-04-09")
+    # an end record is never an opening event
+    assert hr.regimes("2031-12-31", (), [{"date": "2031-06-01", "kind": hr.REGIME_END_KIND}]) == []
 
 
 # ── rules 3-5: exit, minimum observations, the states in between ─────────────────────────────────
@@ -82,7 +105,10 @@ def test_exit_floor_and_the_states_a_baseline_passes_through():
     assert hr.baseline_state("2031-04-30", hr.REGIME_MIN_BASELINE_N, regs)["state"] == hr.BASELINE_RELIABLE
     assert hr.baseline_state(day("2031-04-15", hr.REGIME_FORMING_MAX_DAYS), 5, regs)["state"] == hr.BASELINE_FORMING
     stalled = hr.baseline_state(day("2031-04-15", hr.REGIME_FORMING_MAX_DAYS + 1), 5, regs)
-    assert stalled["state"] == hr.BASELINE_STALLED and "too few readings" in stalled["wording"]
+    assert stalled["state"] == hr.BASELINE_UNRESOLVED and stalled["cause"] == "stalled" and "too few readings" in stalled["wording"]
+    assert "needs your review" in stalled["wording"]
+    # the clock never resolves a stall: a year on with the same five readings it still waits on the owner
+    assert hr.baseline_state("2032-04-15", 5, regs)["state"] == hr.BASELINE_UNRESOLVED
     assert (hr.REGIME_WINDOW_DAYS, hr.REGIME_MAX_DAYS, hr.REGIME_MIN_BASELINE_N, hr.REGIME_FORMING_MAX_DAYS) == (14, 42, 14, 28)
 
 
@@ -113,7 +139,24 @@ def test_a_stalled_baseline_says_too_few_readings():
     pkg = build(rows, exit_day + dt.timedelta(days=30), markers=marker)
     t = topic(pkg, "dev:rec")
     assert t["state"] == "insufficient_evidence" and "too few readings since the regime ended" in t["reason"]
+    assert "needs your review" in t["reason"] and pkg["domains"]["D.recovery"]["baseline_state"]["state"] == hr.BASELINE_UNRESOLVED
     assert pkg["verdict"]["state"] != "no_meaningful_change"
+
+
+def test_at_the_cap_with_events_still_chaining_the_package_waits_on_the_owner_and_never_compares():
+    rows = make_rows(days=150)
+    chain = tuple({"date": (ONSET + dt.timedelta(days=10 * i)).isoformat(), "kind": "hr_regime_change"} for i in range(0, 9))
+    pkg = build(rows, ONSET + dt.timedelta(days=hr.REGIME_MAX_DAYS + 20), markers=chain)  # past the capped exit
+    t = topic(pkg, "dev:rec")
+    assert t["state"] == "insufficient_evidence" and "needs your review" in t["reason"] and "cap" in t["reason"]
+    state = pkg["domains"]["D.recovery"]["baseline_state"]
+    assert (state["state"], state["cause"]) == (hr.BASELINE_UNRESOLVED, "cap")
+    assert pkg["verdict"]["state"] != "no_meaningful_change"
+    week = build(rows, ONSET + dt.timedelta(days=hr.REGIME_MAX_DAYS + 27), "week", markers=chain)
+    assert week["domains"]["D.recovery"]["baseline_state"]["state"] == hr.BASELINE_UNRESOLVED
+    owner_end = chain + ({"date": (ONSET + dt.timedelta(days=81)).isoformat(), "kind": hr.REGIME_END_KIND},)
+    later = build(rows, ONSET + dt.timedelta(days=81 + 20), markers=owner_end)  # the owner recorded the end; 19 clean days since
+    assert "baseline_state" not in later["domains"]["D.recovery"] and topic(later, "dev:rec")["state"] != "insufficient_evidence"
 
 
 def med(**fields) -> dict:
