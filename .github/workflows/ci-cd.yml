@@ -96,6 +96,7 @@ on:
         required: false
         type: boolean
         default: false
+      ai_qa: {description: '#6340: run the AI-vision judge (tier-1 doors) in the visual-QA job — a push reports it SKIPPED', required: false, type: boolean, default: false}
 
 # V2 P4.14 (2026-05-17): prevent concurrent deploys racing on the same branch.
 # cancel-in-progress=false because a deploy mid-flight should complete.
@@ -1263,13 +1264,13 @@ jobs:
             exit 0
           fi
 
-          # #1345 DR drill: a `drill_smoke=true` dispatch injects a synthetic,
+          # #6340: every invoke from here sends skip_ai — the prose judge is nightly; qa-smoke reports it ⏸.
+          # #1345 DR drill: a `drill_smoke=true` dispatch ALSO injects a synthetic,
           # clearly-labeled qa-smoke FAIL so the rollback net fires for real.
-          # Push runs and normal dispatches send the usual empty payload.
-          SMOKE_PAYLOAD='{}'
+          SMOKE_PAYLOAD='{"skip_ai": true}'
           if [ "${{ inputs.drill_smoke }}" = "true" ]; then
             echo "::warning::#1345 DR DRILL — injecting synthetic_fail; the smoke FAIL and rollback below are the drill, not a defect"
-            SMOKE_PAYLOAD='{"synthetic_fail": true}'
+            SMOKE_PAYLOAD='{"skip_ai": true, "synthetic_fail": true}'
           fi
 
           # #5316: no 60 s CLI read timeout — qa-smoke ran 68-76 s on 2026-10-24 and the default
@@ -1342,10 +1343,10 @@ jobs:
 
   # ════════════════════════════════════════════════════════════════
   # Job 5c: Visual + AI-vision QA (Playwright → Claude). GATING.
-  # Post-deploy browser sweep of the live v4 site (renders, the cockpit
-  # pillar interaction, responsive overflow) + Claude/Bedrock semantic
-  # judgement of each screenshot. A FAIL (deterministic, or an AI "high"
-  # verdict) now BLOCKS the pipeline. The rollback job's `needs` excludes
+  # Post-deploy browser sweep of the live site (renders, the cockpit pillar
+  # interaction, responsive overflow). #6340: the Claude/Bedrock judgement of
+  # each screenshot runs only on an `ai_qa=true` dispatch (and weekly in
+  # visual-qa.yml); a push reports it SKIPPED. The rollback job's `needs` excludes
   # visual-qa, so a gate failure blocks but never triggers an auto-rollback.
   # The deterministic layer was verified green against live prod on
   # 2026-06-05 (17 pages, 0 failures) before gating; it still runs over the
@@ -1412,26 +1413,25 @@ jobs:
 
       - name: Run visual + AI-vision QA sweep
         env:
+          AI_QA: ${{ github.event.inputs.ai_qa }}   # empty on a push — only a dispatch can ask
+          AI_QA_OFF: "AI vision is weekly + on demand since #6340 (owner ruling 2026-11-29); dispatch with ai_qa=true to run it"
           RUN_AI: ${{ steps.reader_surface.outputs.run_ai }}
           SKIP_REASON: ${{ steps.reader_surface.outputs.reason }}
         run: |
-          # #1428: AI-vision restricted to tier-1 (the 6 flagship doors) at deploy
-          # time; the deterministic sweep runs the full surface.
-          # #3251 (owner decision 2026-08-29, option C1): --reader-truth REMOVED from
-          # the per-deploy copies — the prose judge was ~81% of the $0.239/run while
-          # the only recorded catch came from the vision gate, and its measured
-          # reproducing-false-positive shapes (2026-08-30: a live window scored out of
-          # its own elapsed days; a threshold meter carrying its own explanation) were
-          # rolling back healthy deploys. It still runs FULL-SURFACE in the daily
-          # standalone (visual-qa.yml), where it reports without holding a rollback.
-          # #4589: --ai-qa only when the reader-surface gate said RUN (its verdict line is above).
-          # The tier-3 budget pause is unchanged — it lives inside the judge and applies on RUN.
-          # #4652 (ADR-116): a SKIP is handed to the sweep, which reports it itself — a
-          # SKIPPED-BY-READER-SURFACE line, a job-summary line, a ::warning annotation and
-          # report.json's ai_vision_status — so a green job here can never read as "the AI
-          # judge passed this deploy". This job is in no rollback's `needs`, so a skip
-          # cannot revert anything either.
-          if [ "${RUN_AI}" = "false" ]; then
+          # The deterministic sweep runs the FULL surface on every arm; only the AI-vision layer moves.
+          # #6340 (owner ruling 2026-11-29, supersedes #3251's per-deploy vision): the judge runs only
+          # when a dispatch asks (ai_qa=true), tier-1 doors (#1428); the weekly full pass is
+          # visual-qa.yml. The catch record held no AI-vision catch — the 2026-08-27 one was the
+          # prose judge, which left the per-deploy copies in #3251 and lives in visual-qa.yml.
+          # #4589: an asked-for judge still consults the reader-surface gate (its verdict line is above).
+          # The tier-3 budget pause is unchanged — it lives inside the judge and applies when it runs.
+          # #4652 (ADR-116): every non-run is handed to the sweep, which reports it itself — a
+          # SKIPPED line, a job-summary line, a ::warning annotation and report.json's
+          # ai_vision_status — so a green job here can never read as "the AI judge passed this
+          # deploy". This job is in no rollback's `needs`, so a skip cannot revert anything either.
+          if [ "${AI_QA}" != "true" ]; then
+            python3 qa/visual_qa.py --screenshot --ai-qa-skipped "${AI_QA_OFF}"
+          elif [ "${RUN_AI}" = "false" ]; then
             python3 qa/visual_qa.py --screenshot --ai-qa-skipped "${SKIP_REASON}"
           else
             python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1

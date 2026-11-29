@@ -72,9 +72,10 @@ budget-paused): --ai-qa --ai-qa-max-tier 1 is 6 Haiku vision calls, ~$0.046/run 
 stable to the cent); the untiered --ai-qa pass is 92 calls, ~$0.53; --reader-truth is
 ~20 calls over the full prose surface, ~$0.19/run — the expensive half, which is why
 #3251 (option C1) moved it out of the per-deploy copies. Cadence by design (#1428 +
-#3251): CI's deploy-time gate runs --ai-qa-max-tier 1 only; the daily standalone
-(.github/workflows/visual-qa.yml) carries --reader-truth on every fire and the full
-untiered --ai-qa on Sundays/manual — see that workflow's header for the split.
+#3251 + #6340): CI's deploy-time copies run the deterministic sweep and pass
+--ai-qa-skipped on every push; --ai-qa --ai-qa-max-tier 1 runs there only on an
+ai_qa=true dispatch. The daily standalone (.github/workflows/visual-qa.yml) carries
+--reader-truth on every fire and the full untiered --ai-qa on Sundays/manual.
 """
 
 import json

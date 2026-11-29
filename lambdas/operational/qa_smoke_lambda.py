@@ -14,6 +14,7 @@ Runtime: python3.12, 256 MB, timeout 120s
 Env vars: TABLE_NAME, S3_BUCKET, EMAIL_RECIPIENT, EMAIL_SENDER
 """
 
+import functools
 import hashlib
 import hmac
 import json
@@ -1326,7 +1327,13 @@ def lambda_handler(event, context):
         # reported as a red `sweep:<label>` check; it can no longer cancel the
         # steps after it (16 of 21 sat downstream of check_score_sanity).
         all_checks = []
+        # #6340: a deploy-triggered invoke sends {"skip_ai": true} — the reader-truth PROSE JUDGE (the one
+        # Bedrock caller in this sweep) reports ⏸ instead of running; every deterministic check, including
+        # reader_truth's own two, runs as always. The scheduled nightly carries no flag and runs the judge.
+        skip_ai = isinstance(event, dict) and event.get("skip_ai") is True
         for _label, _fn in check_steps():
+            if skip_ai and _label == "reader_truth":
+                _fn = functools.partial(check_reader_truth, skip_ai=True)
             all_checks += run_isolated(_label, _fn)
         # #4022: close-on-first-live-output — LAST, so a `qa_check` probe reads THIS run's results
         all_checks += run_isolated(

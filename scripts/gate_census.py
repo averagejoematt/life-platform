@@ -432,9 +432,9 @@ PROVEN_CAN_FAIL: dict[str, Proof] = {
     # (tests/test_ai_gate_must_run_2938.py) was re-run against the current tree: 11 passed.
     "ci::ci-cd.yml::visual-qa::5": Proof(
         gate_name="visual-qa / Run visual + AI-vision QA sweep",
-        # #3251 (C1, 2026-08-30): --reader-truth left the per-deploy copies; the prose judge
-        # runs in visual-qa.yml's daily fire only. tests/test_ci_ai_gate_cadence_3251.py
-        # holds this string to the workflow's actual invocation.
+        # #3251 (C1, 2026-08-30): --reader-truth left the per-deploy copies. #6340 (2026-11-29): this
+        # judge call runs only on an ai_qa=true dispatch; a push reports the skip. tests/
+        # test_ci_ai_gate_cadence_3251.py holds this string to the workflow's judge invocation.
         command="python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1",
         mutation=(
             "NONE PLANTED — the cannot-fail state was observed live in run 32509917798 / job "

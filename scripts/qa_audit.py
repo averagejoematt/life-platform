@@ -172,12 +172,12 @@ def sweeps_section():
         return {"pages": len(pages), "of": total, "runs_at": runs_at, "gating": gating}
 
     return {
-        "smoke": row(qa_manifest.smoke_rows(), "every deploy + nightly qa_smoke_lambda", True),
+        "smoke": row(qa_manifest.smoke_rows(), "every deploy + nightly qa_smoke_lambda (its prose judge nightly only, #6340)", True),
         "structural": row(qa_manifest.structural_rows(), "every smoke run (#1429)", True),
         "static_core": row(qa_manifest.static_core_paths(), "every smoke run (#1395)", True),
         "leak_scan": row(qa_manifest.leak_scan_paths(), "restart_verify_rendered (reset verification)", False),
-        "visual": row(visual, "every deploy (ci-cd/site-deploy) + daily standalone (#749)", True),
-        "ai_vision_deploy": row(tier1_visual, "every deploy — --ai-qa-max-tier 1 (#1428)", True),
+        "visual": row(visual, "every deploy (ci-cd/site-deploy, deterministic) + daily standalone (#749)", True),
+        "ai_vision_deploy": row(tier1_visual, "on demand — an ai_qa=true deploy dispatch, --ai-qa-max-tier 1 (#1428/#6340)", True),
         "ai_vision_weekly": row(visual, "Sunday/manual standalone fire — full surface (#1428)", False),
         "webkit_weekly": row(webkit_sel, "Tuesdays 21:37 UTC — tier<=2, advisory (#1434)", False),
     }

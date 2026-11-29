@@ -73,7 +73,12 @@ def test_site_deploy_wires_rollback_and_gates():
     assert "deploy/rollback_site.sh" in code, "the failure path must roll back via rollback_site.sh (#418 semantics)"
     assert '"HEAD~1"' in code, "auto-rollback restores the previous good site build (squash-merge convention)"
     assert "deploy/smoke_test_site.sh" in code, "the HTTP/content smoke gate must run post-deploy"
-    assert "qa/visual_qa.py --screenshot --ai-qa" in code, "the visual/AI-QA gate must run post-deploy"
+    # #6340: the deterministic sweep runs on every deploy with the AI judge's non-run REPORTED; the
+    # judge itself is the ai_qa=true dispatch arm (weekly full pass: visual-qa.yml).
+    assert (
+        'qa/visual_qa.py --screenshot --ai-qa-skipped "${AI_QA_OFF}"' in code
+    ), "the visual sweep must run post-deploy and report the AI skip"
+    assert "qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1" in code, "the on-demand AI-vision arm is gone"
     assert "qa/accuracy_audit.py --live" in code, "the accuracy gate must run post-deploy"
     assert "sns publish" in code, "rollback/failure must alert via SNS"
     # Rollback fires only after a successful deploy, on a failed gate.
@@ -276,6 +281,9 @@ def test_only_a_workflow_dispatch_can_inject_a_synthetic_failure():
     # The input lives under workflow_dispatch, never under `on.push`.
     push_block = text.split("  push:", 1)[1].split("  workflow_dispatch:", 1)[0]
     assert "qa_inject_failure" not in push_block
+    # #6340: the same holds for the AI-vision ask — a push can never buy a vision pass.
+    assert "ai_qa" not in push_block
+    assert re.findall(r"^\s*AI_QA:\s*(\$\{\{[^}]*\}\})", text, re.M) == ["${{ github.event.inputs.ai_qa }}"]
 
 
 def test_every_declining_surface_can_actually_be_fired_by_the_live_proof_lever():

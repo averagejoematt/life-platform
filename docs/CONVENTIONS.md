@@ -680,8 +680,10 @@ page set in all three — only the AI-vision layer is tiered (#1428, see below):
 **Tiered AI-vision cadence (#1428, cost control):** the Claude/Bedrock vision pass is
 the expensive part (Haiku, ~$0.001/image); the deterministic Playwright checks are free
 (CI minutes only) and are NEVER restricted by this.
-- Both gating copies pass `--ai-qa-max-tier 1` — AI-vision covers exactly the 6 tier-1
-  flagship doors (`qa/qa_manifest.py`) on every deploy.
+- The gating copies (and `web-preview-deploy.yml`'s root sweep) run AI-vision **only on an
+  `ai_qa=true` dispatch** since #6340 (owner ruling 2026-11-29) — tier-1 flagship doors
+  (`--ai-qa-max-tier 1`, `qa/qa_manifest.py`). Every push and scheduled run passes
+  `--ai-qa-skipped "<reason>"`, so the non-run is reported (#4652), never a silent pass.
 - The standalone copy's full, untiered AI-vision pass (`--ai-qa`, no tier filter) fires
   only on the Sunday occurrence of its existing daily cron, or on any manual
   `workflow_dispatch` — no second cron was added; the flag is computed at runtime from
@@ -703,7 +705,7 @@ Full semantics: `docs/RUNBOOK.md` § QA Depth Dial.
 
 All three step lists must stay in sync — change one, change all three. Run it on demand:
 `gh workflow run visual-qa.yml` (or locally `python3 qa/visual_qa.py --screenshot --ai-qa`,
-add `--ai-qa-max-tier 1` to reproduce exactly what the deploy-time gates run).
+add `--ai-qa-max-tier 1` to reproduce what an `ai_qa=true` deploy dispatch runs).
 
 **What the site auto-rollback can and cannot reach (2026-08-27).** `deploy/rollback_site.sh`
 restores `site/` plus bucket-root `config/` (#3654 — see below); it still touches no

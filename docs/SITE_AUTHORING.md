@@ -289,8 +289,8 @@ The chain, when you move/rename a page:
    stamp, per-type cache headers, CloudFront invalidation.
 3. **Fonts** — explicit `aws s3 sync site/assets/fonts/` (the main sync deliberately
    excludes non-CSS/JS under `assets/`; the workflow automates the once-manual step).
-4. **Gates** — `deploy/smoke_test_site.sh` (HTTP/content) ∥ visual + AI-vision QA
-   (`qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1`) + the accuracy gate
+4. **Gates** — `deploy/smoke_test_site.sh` (HTTP/content) ∥ the visual sweep
+   (`qa/visual_qa.py --screenshot`; AI-vision only on an `ai_qa=true` dispatch, #6340) + the accuracy gate
    (`qa/accuracy_audit.py --live`).
 5. **Auto-rollback** — a red gate after a successful deploy runs
    `deploy/rollback_site.sh HEAD~1` (re-hash, re-stamp `version.json` to the prior
