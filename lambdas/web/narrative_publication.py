@@ -58,7 +58,12 @@ import logging
 import re
 from typing import Any, Optional
 
-from common import narrative_allowlist as NA, narrative_provenance as NP, prediction_publication as PP
+from common import (
+    narrative_allowlist as NA,
+    narrative_provenance as NP,
+    prediction_publication as PP,
+    structured_prediction_policy as SPP,
+)
 
 from web import (
     call_publication,  # owner ruling 2026-11-05: a non-eligible call's rows never reach a handler
@@ -595,6 +600,8 @@ class PublicationTable:
         pk = _requested_pk(
             kwargs.get("KeyConditionExpression"), kwargs.get("ExpressionAttributeValues"), kwargs.get("ExpressionAttributeNames")
         )
+        if SPP.is_partition(pk):  # #6408: structured predictions leave only as their allowlisted public view
+            return SPP.public_response(self._npg_table.query(**kwargs), every_row=True)
         narrative = pk is None or is_narrative_partition(pk) or is_mixed_partition(pk)
         governed = PP.governs_partition(pk)  # owner ruling 2026-11-05: calls, asks, bets and the rows that name them
         if not narrative and not governed:
@@ -609,12 +616,14 @@ class PublicationTable:
     def scan(self, **kwargs: Any) -> Any:
         self._note_read()
         resp = call_publication.scan(self._npg_table, _with_gate_projection(kwargs), self._calls_lookup())
-        return _gate_response(resp, "Items", None, self._npg_strict)
+        return SPP.public_response(_gate_response(resp, "Items", None, self._npg_strict))  # #6408: + the structured gate
 
     def get_item(self, **kwargs: Any) -> Any:
         self._note_read()
         key = kwargs.get("Key") or {}
         pk = key.get("pk")
+        if SPP.is_partition(pk):  # #6408
+            return SPP.public_response(self._npg_table.get_item(**kwargs), every_row=True)
         narrative = pk is None or is_narrative_row(pk, key.get("sk"))
         governed = PP.kind_of(pk, key.get("sk")) is not None
         if not narrative and not governed:

@@ -33,6 +33,7 @@ os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "FAKE")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 os.environ.setdefault("AWS_REGION", "us-west-2")
 os.environ.setdefault("TABLE_NAME", "life-platform-test")
+os.environ.setdefault("S3_BUCKET", "test-bucket")
 os.environ.setdefault("USER_ID", "matthew")
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,10 +50,11 @@ from coach import (  # noqa: E402
 )
 from common import public_brief_policy as BPOL, stats_core, structured_prediction_policy as POL  # noqa: E402
 
-# premerge-gate: 6408: reads lambdas/, mcp/, cdk/stacks/ and config/schedules.json for any reader of the method 2 partition outside the sanctioned set, and for any schedule of the round — a new owner-facing reader that skips owner_view, or a schedule row, must red before merge
+# premerge-gate: 6408: walks lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, .github/, cdk/, config/ and model/ for any reader of the method 2 partition outside the sanctioned set, and for any schedule of the round — a new reader that skips owner_view or public_view, a builder or publisher that names the partition, or a schedule row, must red before merge
 
 ROUND = "2027-01-04"  # a Monday, after the HR regime marker's re-baselining window
 SUNDAY = "2027-01-03"
+REGISTRY_PIN = "5d23ef26a226fc5776f0da0cb72559a707a6dbfe55c48096d08684cd265f7edf"
 GOLDEN = os.path.join(_REPO, "tests", "fixtures", "structured_predictions_6408", "v1_evaluations_golden.json")
 
 
@@ -168,6 +170,14 @@ class Table:
         return {}
 
 
+@pytest.fixture(autouse=True)
+def _complete_food_days(monkeypatch):
+    """The shared nutrition day-state rule (PR #6406) is not on this branch's base, so ``nutrition_ready`` is False
+    here. Every test but the ones that say otherwise runs as it will once that rule is importable."""
+    monkeypatch.setattr(RND, "nutrition_ready", lambda: True)
+    monkeypatch.setattr(RES, "nutrition_ready", lambda: True)
+
+
 def _live(monkeypatch):
     monkeypatch.setattr(POL, "ROUND_LIVE", True)
     return {"switch": lambda: True, "classified": lambda: True, "allow": lambda _f: True}
@@ -223,7 +233,7 @@ def test_reaching_the_round_count_is_not_a_result():
         return {"skill": (lo + hi) / 2, "lo": lo, "hi": hi, "rounds": rounds, "n": n}
 
     assert SC.evidence_level(r(0.1, 0.3, rounds=11), r(0.1, 0.3, rounds=11)) == SC.TOO_EARLY
-    assert SC.evidence_level(r(0.1, 0.3, n=59), r(0.1, 0.3, n=59)) == SC.TOO_EARLY
+    assert SC.evidence_level(r(0.1, 0.3, rounds=11, n=5000), r(0.1, 0.3, rounds=11, n=5000)) == SC.TOO_EARLY  # answers are not rounds
     assert SC.evidence_level(r(-0.05, 0.2), r(-0.1, 0.25)) == SC.NO_DETECTABLE_DIFFERENCE
     assert SC.evidence_level(r(0.02, 0.2), r(-0.01, 0.25)) == SC.NO_DETECTABLE_DIFFERENCE  # the wider interval governs
     assert SC.evidence_level(r(0.02, 0.2), r(0.01, 0.25)) == SC.BETTER
@@ -242,7 +252,7 @@ def test_the_registry_is_fixed_data():
         assert q["metric"] in eligible and q["metric"] in RND.EVIDENCE_METRICS, q["id"]
         assert BPOL.metric_sources(q["metric"]) == [q["source"]], q["id"]
         assert q["answer"] in (REG.QUANTILES, REG.PROBABILITY) and q["designated_reference"] in REG.REFERENCES
-        assert q["contamination"] in POL.CONTAMINATION_LEVELS
+        assert q["contamination"] in (POL.INDIRECT, POL.DIRECT), "no row is classed none: he can read an unsealed forecast"
         assert q["blinded"] is (q["contamination"] == POL.DIRECT), q["id"]  # direct means blinded, and only direct
         assert (q["answer"] == REG.PROBABILITY) is bool(q["threshold_rule"]), q["id"]
         assert q["resolution_rule"] and q["void_rule"] and 1 <= q["settle_days"] <= q["grace_days"]
@@ -251,7 +261,7 @@ def test_the_registry_is_fixed_data():
             assert q["target"]["kind"] == REG.DAILY_LEVEL, "the engine forecasts a day's level only"
     assert {q["family"] for q in REG.QUESTIONS if q["primary"]} == set(REG.PRIMARY_FAMILIES)
     # the pin: an edit to any question changes this hash and must come with a new REGISTRY_VERSION
-    assert (REG.REGISTRY_VERSION, REG.registry_sha256()) == ("2.0", "dc4452d3a362a7ddbbd7bbf6e6e552edcba6fb3b8907d3ad16ba8673bb05dfe9")
+    assert (REG.REGISTRY_VERSION, REG.registry_sha256()) == ("2.0", REGISTRY_PIN)
 
 
 # ── targets, thresholds, references ───────────────────────────────────────────────────────────────
@@ -261,7 +271,6 @@ def test_one_target_definition_serves_filing_and_resolution():
     assert REF.target_value(r, SUNDAY, {"kind": REG.WEEKLY_MEAN, "min_days": 5}) == pytest.approx(3.0)
     assert REF.target_value(r, SUNDAY, {"kind": REG.WEEKLY_CHANGE, "min_days": 4}) == pytest.approx(3.0 - 11.0)
     assert REF.target_value(r, SUNDAY, {"kind": REG.WEEKLY_CHANGE, "min_days": 4}, baseline=10.0) == pytest.approx(-7.0)
-    assert REF.target_value(r, SUNDAY, {"kind": REG.WEEKLY_DAYS_AT_OR_ABOVE, "min_days": 6}, line=4.0) == 3.0
     assert REF.target_value(r, SUNDAY, {"kind": REG.WEEKLY_COUNT, "min_days": 0}) == 7.0
     sparse = {d: v for d, v in r.items() if d not in (_day(SUNDAY, -1), _day(SUNDAY, -2), _day(SUNDAY, -3))}
     assert REF.target_value(sparse, SUNDAY, {"kind": REG.WEEKLY_MEAN, "min_days": 5}) is None  # 4 of 7: below the minimum
@@ -305,9 +314,9 @@ def test_each_reference_is_the_statistic_it_is_named_for():
     # the weight question freezes the prior week's mean and asks for the change from it
     w = by_id["weight_lbs.w1.change.q"]
     assert w["terms"]["baseline"] == pytest.approx(sum(SERIES["weight_lbs"][_day(SUNDAY, -i)] for i in range(7)) / 7, abs=1e-3)
-    assert by_id["total_protein_g.w1.days.p"]["terms"] == {
-        "line": round(REF.percentile([SERIES["total_protein_g"][_day(SUNDAY, -i)] for i in range(28)], 0.5)),
-        "threshold": 4.0,
+    assert by_id["total_protein_g.w1.mean.p"]["terms"] == {
+        "line": None,
+        "threshold": round(REF.percentile([SERIES["total_protein_g"][_day(SUNDAY, -i)] for i in range(28)], 0.5)),
         "baseline": None,
     }
 
@@ -339,7 +348,7 @@ def test_only_publication_eligible_series_reach_the_forecaster(monkeypatch):
     shown = RND.public_eligible_evidence(ROUND, readings)
     assert "total_protein_g" not in [i["metric"] for i in shown]
     prep = RND.prepare(ROUND, readings)
-    assert "total_protein_g" not in prep["user"] and prep["not_asked"]["total_protein_g.w1.days.p"] == "readings_unavailable"
+    assert "total_protein_g" not in prep["user"] and prep["not_asked"]["total_protein_g.w1.mean.p"] == "readings_unavailable"
     # a metric that was never in the policy's list cannot be added by naming it
     assert RND.public_eligible_evidence(ROUND, readings, metrics=("journal_mood", "recovery_score"))[0]["metric"] == "recovery_score"
 
@@ -377,7 +386,7 @@ def test_a_valid_reply_becomes_frozen_rows():
         assert row["row_sha256"] == RND.canonical_sha256(frozen)
     assert rnd["round_sha256"] == RND.canonical_sha256(sorted(r["row_sha256"] for r in rnd["questions"]))
     blinded = {r["question_id"] for r in rnd["questions"] if r["blinded"]}
-    assert blinded == {"total_protein_g.w1.days.p", "total_volume_kg.w1.lifting_days.p"}
+    assert blinded == {"total_protein_g.w1.mean.p", "total_volume_kg.w1.lifting_days.p"}
     assert all(a["q"]["id"] in prep["user"] for a in prep["asked"]) and "nothing_changes" in prep["user"]
 
 
@@ -561,6 +570,195 @@ def test_the_rehearsal_script_refuses_an_open_round_and_a_path_inside_the_reposi
         SH.ReadOnlyTable(Table()).put_item(Item={})
 
 
+# ── nutrition: the shared complete-day rule (owner amendment 2026-11-29) ──────────────────────────
+def test_nutrition_questions_wait_for_the_shared_day_state_rule(monkeypatch):
+    from health import nutrition_logging as NL
+
+    monkeypatch.undo()  # the real readiness check, without the fixture's stand-in
+    protein = "total_protein_g.w1.mean.p"
+    q = REG.BY_ID[protein]
+    assert (q["completeness"], q["target"]["kind"], q["target"]["min_days"]) == (REG.NUTRITION_DAY_STATE, REG.WEEKLY_MEAN, 4)
+    assert {x["id"] for x in REG.QUESTIONS if x["metric"] in RND.NUTRITION_METRICS} == {protein}
+    if hasattr(NL, "min_complete_days"):  # once PR #6406 is merged: the registry's frozen minimum IS the shared rule's
+        assert RND.nutrition_ready() is True and NL.min_complete_days(7) == q["target"]["min_days"]
+        return
+    assert RND.nutrition_ready() is False
+    prep = RND.prepare(ROUND, readings)
+    assert prep["not_asked"] == {protein: "nutrition_day_state_unavailable"} and len(prep["asked"]) == 20
+    assert not set(RND.NUTRITION_METRICS) & {i["metric"] for i in prep["items"]} and "total_protein_g" not in prep["user"]
+
+
+def test_a_week_under_four_complete_food_days_is_void_for_everyone(monkeypatch):
+    row = _row("total_protein_g.w1.mean.p")
+    end = row["target"]["window_end"]
+    three = {_day(end, -i): 190.0 for i in range(3)}  # the reader returns complete days only
+    assert RES.resolve_row(row, three, row["resolves_from"]) is None
+    void = RES.resolve_row(row, three, row["void_from"])
+    assert void["status"] == "void" and "score" not in void["resolution"] and "reference_scores" not in void["resolution"]
+    four = {**three, _day(end, -5): 150.0}
+    got = RES.resolve_row(row, four, row["resolves_from"])["resolution"]
+    assert (
+        got["value"] == 180.0
+        and got["happened"] is (180.0 >= row["threshold"])
+        and set(got["reference_scores"]) == {REG.NOTHING_CHANGES, REG.HISTORY}
+    )
+    monkeypatch.setattr(RES, "nutrition_ready", lambda: False)  # the rule is not importable: the row waits, whatever the day
+    assert RES.resolve_row(row, four, row["void_from"]) is None
+    assert RES.resolve_row(_row("recovery_score.d1.q"), {_day(ROUND, 1): 60.0}, _day(ROUND, 2))["status"] == "resolved"
+
+
+# ── sealed answers: the commitment, the public view, the Site API's read door ─────────────────────
+SENTINEL = 0.4242
+
+
+def _sealed_and_open():
+    rows = _dry_round()[1]["round"]
+    sealed = next(copy.deepcopy(r) for r in rows["questions"] if r["blinded"])
+    sealed["answer"] = {"probability": SENTINEL}
+    return rows, sealed, next(copy.deepcopy(r) for r in rows["questions"] if not r["blinded"])
+
+
+def test_a_blinded_rows_hash_is_a_salted_commitment():
+    rows, sealed, plain = _sealed_and_open()
+    assert "commitment_nonce" not in plain and len(sealed["commitment_nonce"]) == 32
+    a = RND.prepare(ROUND, readings)["asked"]
+    blinded = next(x for x in a if x["q"]["blinded"])
+    common = {"filed_at": "2027-01-04T17:00:00+00:00"}
+    one = RND.question_row(ROUND, blinded, {"probability": 0.6}, common, nonce=lambda: "a" * 32)
+    two = RND.question_row(ROUND, blinded, {"probability": 0.6}, common, nonce=lambda: "b" * 32)
+    assert one["row_sha256"] != two["row_sha256"], "the same answer under another nonce must not hash alike"
+    frozen = {k: v for k, v in one.items() if k not in ("pk", "sk", "row_sha256", "status")}
+    assert one["row_sha256"] == RND.canonical_sha256(frozen), "the published nonce lets anyone check the commitment"
+    assert "commitment_nonce" not in POL.owner_view(one) and POL.owner_view(one)["row_sha256"] == one["row_sha256"]
+    seen_round = POL.owner_view(rows)  # the round row's embedded copies are sealed the same way
+    assert all("answer" not in q for q in seen_round["questions"] if q["blinded"]) and SENTINEL != 0
+
+
+def test_the_public_view_is_an_allowlist_and_is_off():
+    rows, sealed, plain = _sealed_and_open()
+    assert POL.PUBLIC_LIVE is False
+    assert POL.public_view(sealed) is None and POL.public_view(plain) is None and POL.public_view(rows) is None
+    seen = POL.public_view(sealed, live=True)
+    assert set(seen) <= set(POL.PUBLIC_SEALED_FIELDS) and seen["row_sha256"] == sealed["row_sha256"]
+    assert not {"answer", "references", "commitment_nonce", "target", "pk", "sk"} & set(seen) and str(SENTINEL) not in json.dumps(seen)
+    assert not {"answer", "references", "commitment_nonce"} & set(POL.PUBLIC_SEALED_FIELDS)
+    shown = POL.public_view(plain, live=True)
+    assert shown["answer"] == plain["answer"] and set(shown) <= set(POL.PUBLIC_QUESTION_FIELDS), "filed in the open: pre-registered"
+    opened = POL.public_view({**sealed, "status": POL.RESOLVED, "resolution": {"value": 1.0}}, live=True)
+    assert opened["answer"] == {"probability": SENTINEL} and opened["commitment_nonce"] == sealed["commitment_nonce"]
+    rnd = POL.public_view(rows, live=True)
+    assert "evidence" not in rnd and "usage" not in rnd and len(rnd["questions"]) == 21
+    assert all("answer" not in q for q in rnd["questions"] if q["blinded"]) and any("answer" in q for q in rnd["questions"])
+    assert POL.public_view({"pk": POL.PARTITION_PK, "sk": "SOMETHING#else", "answer": 1}, live=True) is None
+    assert POL.public_view({**plain, "private_note": "x"}, live=True).get("private_note") is None  # an unlisted field never leaves
+
+
+class _AnyTable:
+    """A table that answers every read with the same rows — the worst case for a gate keyed on the request."""
+
+    def __init__(self, rows):
+        self.rows, self.asked = rows, []
+
+    def _pk(self, kw):
+        vals = kw.get("ExpressionAttributeValues") or {}
+        if ":pk" in vals:
+            return vals[":pk"]
+        cond = kw.get("KeyConditionExpression")
+        try:
+            return cond._values[0]._values[1] if cond.expression_operator == "AND" else cond._values[1]
+        except Exception:  # noqa: BLE001
+            return None
+
+    def query(self, **kw):
+        pk = self._pk(kw)
+        self.asked.append(pk)
+        return {"Items": [copy.deepcopy(r) for r in self.rows if r["pk"] == pk], "Count": 0}
+
+    def scan(self, **kw):
+        self.asked.append("SCAN")
+        return {"Items": copy.deepcopy(self.rows)}
+
+    def get_item(self, Key=None, **kw):
+        self.asked.append(Key["pk"])
+        hit = [r for r in self.rows if (r["pk"], r["sk"]) == (Key["pk"], Key["sk"])]
+        return {"Item": copy.deepcopy(hit[0])} if hit else {}
+
+
+def test_no_row_of_the_partition_leaves_through_the_site_apis_read_door(monkeypatch):
+    from boto3.dynamodb.conditions import Key
+    from web import narrative_publication as NPG
+
+    rows, sealed, plain = _sealed_and_open()
+    gated = NPG.wrap(_AnyTable([sealed, plain, rows]))
+    by_values = {"KeyConditionExpression": "pk = :pk", "ExpressionAttributeValues": {":pk": POL.PARTITION_PK}}
+    by_key = {"KeyConditionExpression": Key("pk").eq(POL.PARTITION_PK) & Key("sk").begins_with("ROUND#")}
+    projected = {**by_key, "ProjectionExpression": "answer"}  # a projection that leaves no key on the row
+    for kw in (by_values, by_key, projected):
+        assert gated.query(**kw)["Items"] == [], kw
+    assert "Item" not in gated.get_item(Key={"pk": sealed["pk"], "sk": sealed["sk"]})
+    assert [r for r in gated.scan()["Items"] if r.get("pk") == POL.PARTITION_PK or "answer" in r] == []
+    monkeypatch.setattr(POL, "PUBLIC_LIVE", True)  # the day the presentation is approved: unsealed rows, sealed commitments
+    out = gated.query(**by_key)["Items"]
+    assert len(out) == 3 and str(SENTINEL) not in json.dumps(out, default=str)
+    assert [r for r in out if r.get("blinded") and r.get("question_id")][0].keys() <= set(POL.PUBLIC_SEALED_FIELDS)
+    assert "commitment_nonce" not in json.dumps(gated.scan()["Items"], default=str)
+    got = gated.get_item(Key={"pk": sealed["pk"], "sk": sealed["sk"]})["Item"]
+    assert "answer" not in got and got["row_sha256"] == sealed["row_sha256"]
+
+
+def test_a_sealed_row_never_appears_in_the_built_public_ledger(monkeypatch):
+    """End to end over the route the static build's snapshot is made from (/api/ledger_export): with a sealed row in
+    the table, the served payload carries none of it — and the same holds with the public switch on."""
+    from web import narrative_publication as NPG, site_api_ledger_export as LE
+
+    rows, sealed, plain = _sealed_and_open()
+    for live in (False, True):
+        monkeypatch.setattr(POL, "PUBLIC_LIVE", live)
+        raw = _AnyTable([sealed, plain, rows])
+        resp = LE.handle_ledger_export({"queryStringParameters": {}}, fetch=lambda: LE.fetch_rows(_table=NPG.wrap(raw)), today=ROUND)
+        body = resp["body"] if isinstance(resp.get("body"), str) else json.dumps(resp, default=str)
+        assert resp.get("statusCode") == 200, body[:300]
+        assert raw.asked and POL.PARTITION_PK not in raw.asked, "the export reads coach partitions only"
+        for needle in (str(SENTINEL), sealed["commitment_nonce"], "ROUND#", POL.SOURCE_NAME, sealed["question_id"]):
+            assert needle not in body, needle
+    from web import publication_snapshot
+
+    assert POL.PARTITION_PK not in publication_snapshot.partitions()
+
+
+#: Everything outside lambdas/ and mcp/ that may name the partition, and why (the same rule as PARTITION_READERS).
+OTHER_NAMERS = {
+    "scripts/structured_round_shakedown.py": "the rehearsal: read-only source reads, refuses an open round, writes outside the repo",
+    "scripts/gate_census_proofs.py": "this gate's own mutation record (text only)",
+}
+
+
+def test_nothing_that_builds_or_publishes_names_the_partition():
+    """The static build, the generated-JSON writers, the public archive, the feeds and image generators, the export
+    function, the deploy scripts, the QA harness and the workflows: none names the partition or its modules."""
+    needles = (POL.SOURCE_NAME, "structured_prediction_policy", "structured_round", "structured_resolver", "structured_registry")
+    found = set()
+    for top in ("scripts", "deploy", "qa", "www", "site", ".github", "cdk", "config", "model"):
+        for root, dirs, files in os.walk(os.path.join(_REPO, top)):
+            dirs[:] = [d for d in dirs if d not in ("node_modules", "dist", ".astro", "cdk.out", "__pycache__", "fonts")]
+            for name in files:
+                if name.endswith((".py", ".mjs", ".js", ".ts", ".astro", ".json", ".yml", ".yaml", ".sh", ".html", ".xml")):
+                    path = os.path.join(root, name)
+                    try:
+                        text = open(path, encoding="utf-8").read()
+                    except (UnicodeDecodeError, OSError):
+                        continue
+                    if any(n in text for n in needles):
+                        found.add(os.path.relpath(path, _REPO))
+    assert found == set(OTHER_NAMERS), sorted(found ^ set(OTHER_NAMERS))
+    for rel in (
+        "lambdas/operational/public_archive.py",
+        "lambdas/operational/public_archive_registry.py",
+        "lambdas/operational/data_export_lambda.py",
+    ):
+        assert not any(n in open(os.path.join(_REPO, rel), encoding="utf-8").read() for n in needles), rel
+
+
 # ── the version boundary: method 1 is untouched ───────────────────────────────────────────────────
 V1_TODAY = "2026-12-20"
 V1_COACH = "sleep_coach"
@@ -677,7 +875,7 @@ def test_the_version_is_a_read_time_label_for_method_1_and_a_stamp_for_method_2(
 
 # ── owner blinding ────────────────────────────────────────────────────────────────────────────────
 def test_an_open_blinded_row_shows_the_owner_no_answer_and_no_reference():
-    blinded, plain = _row("total_protein_g.w1.days.p"), _row("recovery_score.d1.q")
+    blinded, plain = _row("total_protein_g.w1.mean.p"), _row("recovery_score.d1.q")
     before = copy.deepcopy(blinded)
     seen = POL.owner_view(blinded)
     assert blinded == before, "owner_view never mutates the row"
@@ -692,6 +890,21 @@ def test_an_open_blinded_row_shows_the_owner_no_answer_and_no_reference():
     assert [r.get("hidden") for r in POL.owner_rows([blinded, plain])] == [POL.BLINDED_NOTE, None]
 
 
+def test_the_one_owner_tool_that_reads_any_source_keeps_a_sealed_answer_sealed(monkeypatch):
+    """``get_latest`` takes a caller-supplied source list and reads the newest row of the partition whatever its sort
+    key — which, for this partition, is a question row of the latest round. It is the one existing reader that could
+    return a method 2 row; every other MCP read of a named source is bounded to ``DATE#`` keys."""
+    from mcp import tools_data as TD
+
+    rows, sealed, plain = _sealed_and_open()
+    monkeypatch.setattr(TD, "table", _AnyTable([sealed]))
+    got = TD._get_latest({"sources": [POL.SOURCE_NAME]})[POL.SOURCE_NAME]
+    assert got["question_id"] == sealed["question_id"] and got["hidden"] == POL.BLINDED_NOTE
+    assert not {"answer", "references", "commitment_nonce"} & set(got) and str(SENTINEL) not in json.dumps(got, default=str)
+    monkeypatch.setattr(TD, "table", _AnyTable([{**sealed, "status": POL.RESOLVED}]))
+    assert TD._get_latest({"sources": [POL.SOURCE_NAME]})[POL.SOURCE_NAME]["answer"] == {"probability": SENTINEL}
+
+
 #: Every module that may name the method 2 partition, and why. A reader added anywhere else fails the sweep below and
 #: must either go through ``structured_prediction_policy.owner_rows`` and be listed here, or not read the partition.
 PARTITION_READERS = {
@@ -700,6 +913,8 @@ PARTITION_READERS = {
     "lambdas/coach/structured_registry.py": "the question list: imports the contamination class names; reads no row",
     "lambdas/coach/structured_resolver.py": "the resolver: reads open rows, logs counts only",
     "lambdas/coach/coach_prediction_evaluator.py": "calls the resolver; reads no row itself and returns counts only",
+    "lambdas/web/narrative_publication.py": "the Site API's one read door: every row of the partition leaves as public_view",
+    "mcp/tools_data.py": "get_latest reads ANY named source with no DATE# prefix: its rows of this partition pass owner_rows",
 }
 #: The owner-facing surfaces that show OPEN predictions today (all read ``COACH#<id>`` / ``PREDICTION#`` or the two
 #: sibling ledgers). None may come to read the method 2 partition except through ``owner_rows``.

@@ -86,7 +86,7 @@ def _window_values(readings: Mapping, end: str, days: int = WINDOW) -> list:
 def target_value(readings: Mapping, end: str, target: Mapping, *, line: Optional[float] = None, baseline: Optional[float] = None):
     """The target's value for the window ending ``end``; None when the window does not hold ``min_days`` readings.
 
-    ``line`` is the frozen threshold of a days-at-or-above target. ``baseline`` is the frozen prior-week mean of a
+    ``line`` is unused by registry 2.0 (kept on the row for a later target kind). ``baseline`` is the frozen prior-week mean of a
     weekly-change target (at resolution); when it is None the prior week is read from ``readings`` — the 7 days ending
     8 days before ``end``, the same gap the round day leaves between evidence and target."""
     kind, need = target["kind"], int(target.get("min_days") or 0)
@@ -99,8 +99,6 @@ def target_value(readings: Mapping, end: str, target: Mapping, *, line: Optional
         return None
     if kind == REG.WEEKLY_MEAN:
         return sum(vals) / len(vals)
-    if kind == REG.WEEKLY_DAYS_AT_OR_ABOVE:
-        return None if line is None else float(sum(1 for v in vals if v >= line))
     if kind == REG.WEEKLY_CHANGE:
         if baseline is None:
             prior = _window_values(readings, day(end, -(WINDOW + 1)))
@@ -135,9 +133,6 @@ def frozen_terms(q: Mapping, readings: Mapping, data_through: str) -> Optional[d
 
     if rule["kind"] == "trailing_median":
         out["threshold"] = median(rule)
-    elif rule["kind"] == "fixed_count":
-        out["line"] = median(rule["line"])
-        out["threshold"] = float(rule["count"]) if out["line"] is not None else None
     elif rule["kind"] == "median_of_previous_windows":
         counts = [float(len(_window_values(readings, day(data_through, -WINDOW * i)))) for i in range(int(rule["windows"]))]
         out["threshold"] = float(max(int(rule["minimum"]), math.floor(percentile(counts, 0.5) + 0.5)))

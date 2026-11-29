@@ -30,6 +30,7 @@ from common import structured_prediction_policy as POL
 from common.numeric import decimals_to_float, floats_to_decimal
 
 from coach import structured_references as REF, structured_scoring as SC
+from coach.structured_round import nutrition_ready
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,8 @@ def resolve_row(row: Mapping, readings: Optional[Mapping], today: str) -> Option
         return None
     if readings is None:
         return None
+    if row.get("completeness") and not nutrition_ready():
+        return None  # the complete-day rule is not in place: the row waits, it is never resolved on partial days
     target = row["target"]
     value = REF.target_value(readings, target["window_end"], target, line=target.get("line"), baseline=target.get("baseline"))
     if value is None:

@@ -133,19 +133,19 @@ def block_bootstrap_skill(
 
 
 # ── the evidence level a result may be reported at (the wording itself is the page's; this is the rule) ──────────
+#: The evidence size is counted in ROUNDS, never in answers: a round's answers share one model call and one snapshot.
 MIN_ROUNDS_FOR_SKILL = 12
-MIN_QUESTIONS_FOR_SKILL = 60
 TOO_EARLY, NO_DETECTABLE_DIFFERENCE, BETTER, WORSE = "too_early", "no_detectable_difference", "better", "worse"
 
 
 def evidence_level(one_round: Optional[dict], two_round: Optional[dict], other_reference_skills: Sequence[Optional[float]] = ()) -> str:
     """Which statement a family's result permits. A direction is stated only when there are at least
-    ``MIN_ROUNDS_FOR_SKILL`` scored rounds and ``MIN_QUESTIONS_FOR_SKILL`` resolved questions AND the 95% interval
+    ``MIN_ROUNDS_FOR_SKILL`` scored rounds (the count of answers is not evidence size and is not tested) AND the 95% interval
     against the DESIGNATED reference excludes zero under BOTH block lengths, on the same side. "Better" also needs the
     point skill against each other reference (``other_reference_skills``) to be zero or above: beating the designated
     reference while losing to another one is not added value. Reaching the round count is a checkpoint, not a result:
     an interval that includes zero reads as no detectable difference however many rounds have run."""
-    if not one_round or one_round["rounds"] < MIN_ROUNDS_FOR_SKILL or one_round["n"] < MIN_QUESTIONS_FOR_SKILL:
+    if not one_round or one_round["rounds"] < MIN_ROUNDS_FOR_SKILL:
         return TOO_EARLY
     if not two_round:
         return NO_DETECTABLE_DIFFERENCE

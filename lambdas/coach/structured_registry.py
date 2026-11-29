@@ -4,6 +4,17 @@ Data, not logic: every question the weekly round asks, with its target, answer t
 contamination class, whether the owner is blinded until it resolves, and the ONE reference its skill is reported
 against (chosen here, before any answer exists — never after the outcomes are known).
 
+CONTAMINATION (owner amendment 2026-11-29). No question is classed ``none``: the owner can read every unsealed
+forecast, and a forecast he has read can change what he does, which moves recovery as surely as sleep or weight. A
+question is ``indirect`` when his choices move the outcome through his body, and ``direct`` when the outcome IS a
+choice (what he logs eating, whether he lifts). Direct questions are blinded; the class ``none`` stays defined for a
+target he could neither see a forecast of nor act on, and no registry row uses it.
+
+NUTRITION (owner amendment 2026-11-29). A nutrition question reads COMPLETE food days only, by the shared day-state
+rule (``health.nutrition_logging``: complete / partial / missing), and needs ``min_complete_days(7)`` of them — below
+that the week is void for the forecaster and every reference alike. ``completeness`` names the rule on the question;
+``coach.structured_round.nutrition_ready`` refuses to ask it until that rule is importable.
+
 THE ROUND. Filed on a Monday (the round day, ``R``) from readings through Sunday (``R-1``). Every target lies after
 the round day: day ``k`` of the grid is ``R+k`` (Tuesday to the following Monday) and the weekly window is ``R+1`` to
 ``R+7``. The round day itself is neither evidence nor a target: its readings exist by the time the round is filed, so
@@ -20,7 +31,7 @@ import hashlib
 import json
 from typing import Optional
 
-from common.structured_prediction_policy import DIRECT, INDIRECT, NONE
+from common.structured_prediction_policy import DIRECT, INDIRECT
 
 REGISTRY_VERSION = "2.0"
 
@@ -31,7 +42,6 @@ PROBABILITY = "probability"
 DAILY_LEVEL = "daily_level"  # the reading on one day
 WEEKLY_MEAN = "weekly_mean"  # the mean of the window's readings
 WEEKLY_CHANGE = "weekly_change"  # the window's mean minus the mean of the 7 days before the round day
-WEEKLY_DAYS_AT_OR_ABOVE = "weekly_days_at_or_above"  # how many of the window's days read at or above a line
 WEEKLY_COUNT = "weekly_count"  # how many of the window's days have a reading at all
 
 # The three reference forecasts.
@@ -39,6 +49,8 @@ NOTHING_CHANGES = "nothing_changes"
 HISTORY = "trailing_history"
 EWMA = "ewma_v1"
 REFERENCES = (NOTHING_CHANGES, HISTORY, EWMA)
+
+NUTRITION_DAY_STATE = "nutrition_day_state"  # health.nutrition_logging's complete / partial / missing rule
 
 GRID_DAYS = 7
 WINDOW_DAYS = 7
@@ -132,12 +144,12 @@ def _weekly_mean(metric: str, family: str, contamination: str) -> dict:
 
 
 QUESTIONS: tuple = tuple(
-    _grid("recovery_score", "recovery_daily", NONE, EWMA)
+    _grid("recovery_score", "recovery_daily", INDIRECT, EWMA)
     + _grid("sleep_duration_hours", "sleep_daily", INDIRECT, HISTORY)
     + [
-        _next_day_probability("recovery_score", EWMA, NONE),
+        _next_day_probability("recovery_score", EWMA, INDIRECT),
         _next_day_probability("sleep_duration_hours", HISTORY, INDIRECT),
-        _weekly_mean("recovery_score", "recovery_weekly_mean", NONE),
+        _weekly_mean("recovery_score", "recovery_weekly_mean", INDIRECT),
         _weekly_mean("sleep_duration_hours", "sleep_weekly_mean", INDIRECT),
         {
             "id": "weight_lbs.w1.change.q",
@@ -164,23 +176,25 @@ QUESTIONS: tuple = tuple(
             "designated_reference": NOTHING_CHANGES,
         },
         {
-            "id": "total_protein_g.w1.days.p",
+            "id": "total_protein_g.w1.mean.p",
             "family": "behaviour_probability",
             "primary": False,
             "metric": "total_protein_g",
             "source": "macrofactor",
-            "unit": "days",
+            "unit": "g",
             "places": 0,
-            "bounds": [0.0, 7.0],
+            "bounds": [0.0, 600.0],
             "horizon": "w1",
-            "target": {"kind": WEEKLY_DAYS_AT_OR_ABOVE, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 6},
+            "target": {"kind": WEEKLY_MEAN, "first_day": 1, "last_day": WINDOW_DAYS, "min_days": 4},
+            "completeness": NUTRITION_DAY_STATE,
             "answer": PROBABILITY,
-            "threshold_rule": {"kind": "fixed_count", "count": 4, "line": {"kind": "trailing_median", "days": 28, "min_readings": 14}},
+            "threshold_rule": {"kind": "trailing_median", "days": 28, "min_readings": 14},
             "resolution_rule": (
-                "Happened if at least 4 of the 7 target days have logged protein at or above the line frozen at filing "
-                "(the median of the 28 logged days before the round day), read 3 days after the window ends."
+                "Happened if mean logged protein over the COMPLETE food days of the 7 target days is at or above the "
+                "threshold frozen at filing (the median of the complete days among the 28 before the round day), read 3 "
+                "days after the window ends. A partly imported or missing day is not a day of intake."
             ),
-            "void_rule": "Void if fewer than 6 of the 7 target days have a food log 7 days after the window ends.",
+            "void_rule": "Void if fewer than 4 of the 7 target days are complete food days 7 days after the window ends.",
             "settle_days": 3,
             "grace_days": 7,
             "contamination": DIRECT,

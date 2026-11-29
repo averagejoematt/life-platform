@@ -27,6 +27,15 @@ THE SWITCHES (both ship off; nothing is scheduled):
 A third lock is structural: the partition has no ``phase_taxonomy`` class yet (it lands with its ``docs/SCHEMA.md``
 row), and the producer refuses to write into an unclassified partition.
 
+WHEN A PREDICTION BECOMES PUBLIC (proposed; the owner's final approval is still needed, and ``PUBLIC_LIVE`` is off).
+  * a question that is not blinded: at filing — question, answer, references, rules and hashes. Being readable before
+    the outcome is what makes it pre-registered;
+  * a blinded question: at filing only its commitment (``row_sha256``, salted by a nonce kept on the row), the question
+    and its dates; the answer, the references and the nonce at resolution or void, when anyone can check the hash.
+``public_view`` is that rule as an explicit allowlist of fields — a row is never served by removing fields from it.
+While ``PUBLIC_LIVE`` is False it returns None for every row. The Site API's one read door
+(``web.narrative_publication.PublicationTable``) passes every row of this partition through it.
+
 OWNER BLINDING. A question whose outcome the owner controls directly (``contamination == "direct"``) is filed with
 ``blinded: true``. Until it resolves or is voided, ``owner_view`` removes the forecaster's answer and the references'
 answers from the row, leaving the question (which is registry content he has approved), the dates and the row's
@@ -65,8 +74,132 @@ NONE, INDIRECT, DIRECT = "none", "indirect", "direct"
 CONTAMINATION_LEVELS = (NONE, INDIRECT, DIRECT)
 
 #: What ``owner_view`` removes from an open blinded row.
-BLINDED_FIELDS = ("answer", "references")
+BLINDED_FIELDS = ("answer", "references", "commitment_nonce")
 BLINDED_NOTE = "hidden from the owner until this question resolves"
+
+
+#: The committed public switch. False: ``public_view`` returns None for every row of the partition. Turning it on is
+#: the owner's act, after the public presentation is approved.
+PUBLIC_LIVE = False
+
+#: What a public reader may be given, field by field. A field not named here is never served.
+PUBLIC_SEALED_FIELDS = (
+    "method_version",
+    "registry_version",
+    "round_id",
+    "question_id",
+    "question",
+    "family",
+    "metric",
+    "unit",
+    "horizon",
+    "answer_type",
+    "threshold",
+    "designated_reference",
+    "resolution_rule",
+    "void_rule",
+    "resolves_from",
+    "void_from",
+    "contamination",
+    "blinded",
+    "filed_at",
+    "row_sha256",
+    "status",
+)
+PUBLIC_QUESTION_FIELDS = PUBLIC_SEALED_FIELDS + (
+    "target",
+    "answer",
+    "references",
+    "references_shown",
+    "commitment_nonce",
+    "evidence_sha256",
+    "model",
+    "prompt_version",
+    "prompt_sha256",
+    "regime_id",
+    "scored",
+    "resolution",
+    "resolved_at",
+)
+PUBLIC_ROUND_FIELDS = (
+    "method_version",
+    "registry_version",
+    "registry_sha256",
+    "round_id",
+    "status",
+    "reason",
+    "filed_at",
+    "data_through",
+    "evidence_sha256",
+    "model",
+    "prompt_version",
+    "prompt_sha256",
+    "scored",
+    "not_asked",
+    "round_sha256",
+)
+PUBLIC_ERRATUM_FIELDS = ("method_version", "round_id", "question_id", "fault", "corrected_value", "original_status", "filed_at")
+
+
+def is_partition(pk: Any) -> bool:
+    return str(pk or "") == PARTITION_PK
+
+
+def is_sealed(row: Any) -> bool:
+    """A blinded question that has not resolved: its answer may reach neither the owner nor the public."""
+    return isinstance(row, Mapping) and bool(row.get("blinded")) and row.get("status") == OPEN
+
+
+def _pick(row: Mapping, fields: tuple) -> dict:
+    return {k: row[k] for k in fields if k in row}
+
+
+def public_view(row: Any, live: Any = None) -> Any:
+    """What a public reader may be given for one row of the partition, or None. Built from an allowlist; a sealed
+    question yields its commitment and its question only; a round yields its header and its questions' public views
+    (never the evidence values); anything unrecognised yields None. ``live`` defaults to ``PUBLIC_LIVE``."""
+    if not (PUBLIC_LIVE if live is None else live) or not isinstance(row, Mapping):
+        return None
+    sk = str(row.get("sk") or "")
+    if ERRATUM_TAG in sk:
+        return _pick(row, PUBLIC_ERRATUM_FIELDS)
+    if is_question_sk(sk) or (not sk and row.get("question_id")):
+        return _pick(row, PUBLIC_SEALED_FIELDS if is_sealed(row) else PUBLIC_QUESTION_FIELDS)
+    if is_round_sk(sk):
+        out = _pick(row, PUBLIC_ROUND_FIELDS)
+        out["questions"] = [
+            v for v in (public_view({**q, "sk": q.get("sk") or question_sk("", "")}, live) for q in row.get("questions") or []) if v
+        ]
+        return out
+    return None
+
+
+def public_response(resp: Any, live: Any = None, every_row: bool = False) -> Any:
+    """A DynamoDB ``query`` / ``scan`` / ``get_item`` response with every row of this partition replaced by its
+    ``public_view`` (dropped when that is None). Rows of other partitions are untouched. ``every_row``: the caller
+    asked for this partition by key, so every returned row is one of its rows whatever a projection left on it."""
+    if not isinstance(resp, Mapping):
+        return resp
+    out = dict(resp)
+    if isinstance(out.get("Items"), list):
+        kept = []
+        for it in out["Items"]:
+            if every_row or (isinstance(it, Mapping) and is_partition(it.get("pk"))):
+                seen = public_view(it, live)
+                if seen is not None:
+                    kept.append(seen)
+            else:
+                kept.append(it)
+        out["Items"] = kept
+        if "Count" in out:
+            out["Count"] = len(kept)
+    if isinstance(out.get("Item"), Mapping) and (every_row or is_partition(out["Item"].get("pk"))):
+        seen = public_view(out["Item"], live)
+        if seen is None:
+            out.pop("Item")
+        else:
+            out["Item"] = seen
+    return out
 
 
 def round_sk(round_day: str) -> str:
@@ -103,10 +236,13 @@ def is_method_2(row: Any) -> bool:
 
 
 def owner_view(row: Any) -> Any:
-    """The row as the owner may see it. An open blinded row loses its answer and the references' answers; everything
-    else (and every resolved or void row) is returned unchanged. Never mutates its input."""
+    """The row as the owner may see it. An open blinded row loses its answer, the references' answers and the nonce of
+    its commitment; everything else (and every resolved or void row) is returned unchanged. A round row's embedded
+    copy of its questions gets the same treatment. Never mutates its input."""
     if not isinstance(row, Mapping):
         return row
+    if isinstance(row.get("questions"), list):
+        return {**row, "questions": [owner_view(q) for q in row["questions"]]}
     if not row.get("blinded") or row.get("status") != OPEN:
         return dict(row)
     out = {k: v for k, v in row.items() if k not in BLINDED_FIELDS}

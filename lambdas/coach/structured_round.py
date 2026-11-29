@@ -28,6 +28,15 @@ whole reply: a round that kept only its valid answers would be a population sele
 THE MODEL SEES THE REFERENCES. The experiment asks whether the model adds anything to them, so each question shows
 them and the row records that it did (``references_shown``).
 
+SEALED ANSWERS. A blinded question's row carries a random ``commitment_nonce`` inside the content its ``row_sha256``
+covers. The hash is then a commitment: it can be shown at filing (to the owner, and on a public page) without giving
+the answer away, which a bare hash of a two-decimal probability would, and the nonce published at resolution lets
+anyone check the answer was fixed when it was filed.
+
+NUTRITION. A question or evidence series read from the food log needs the shared day-state rule
+(``health.nutrition_logging``, PR #6406): complete days only. ``nutrition_ready`` is False until that rule is
+importable, and until then no nutrition series is shown and no nutrition question is asked.
+
 THE EVIDENCE SEAM (#6407). ``public_eligible_evidence`` is the ONE place the forecaster's inputs come from. Today it
 reads the public-brief's eligible metric series directly. When the owner-private evidence generator of #6407 lands
 (every item carrying a privacy tier), this function is replaced by that generator's items filtered to the public
@@ -40,6 +49,7 @@ import hashlib
 import json
 import logging
 import math
+import secrets
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 
@@ -96,6 +106,24 @@ _UNITS = {
     "total_volume_kg": "kg lifted, on days with a logged session",
 }
 
+#: Series read from the food log: complete food days only (``nutrition_ready``).
+NUTRITION_METRICS = frozenset({"total_calories_kcal", "total_protein_g"})
+
+
+def nutrition_ready() -> bool:
+    """True when the shared nutrition day-state rule of PR #6406 is importable AND agrees with the registry's frozen
+    minimum. Until that PR merges this is False: its ``min_complete_days`` does not exist yet, and the shared series
+    read (``metric_trailing_series.window_readings``) still returns partly imported days as readings."""
+    try:
+        from health import nutrition_logging as NL
+
+        need = {q["target"]["min_days"] for q in REG.QUESTIONS if q.get("completeness") == REG.NUTRITION_DAY_STATE}
+        minimum = getattr(NL, "min_complete_days")  # absent before PR #6406: AttributeError, so not ready
+        return callable(getattr(NL, "day_state", None)) and need <= {minimum(REG.WINDOW_DAYS)}
+    except Exception:  # noqa: BLE001 — absent or changed: not ready
+        return False
+
+
 SYSTEM_PROMPT = (
     "You are the forecaster in a pre-registered forecasting experiment about one person's measured health data. "
     "Each week you answer a fixed list of dated questions with numbers only. Your answers are frozen when you give "
@@ -130,10 +158,11 @@ def public_eligible_evidence(round_day: str, readings: Callable, metrics: tuple 
     data_through = REF.day(round_day, -1)
     start = REF.day(data_through, -(EVIDENCE_DAYS - 1))
     eligible = set(BPOL.eligible_metrics())
+    food_ok = nutrition_ready()
     items = []
     for metric in metrics:
-        if metric not in eligible:
-            continue  # fail closed: a series the policy does not derive as public is never shown
+        if metric not in eligible or (metric in NUTRITION_METRICS and not food_ok):
+            continue  # fail closed: not derived public, or a food series before the complete-day rule is in place
         rows = readings(metric, start, data_through)
         if rows is None:
             continue  # a read error: the series is left out, never guessed
@@ -174,8 +203,6 @@ def question_text(q: Mapping, round_day: str, terms: Mapping) -> str:
         what = f"the mean of {q['metric']} ({q['unit']}) {when}"
     elif kind == REG.WEEKLY_CHANGE:
         what = f"the mean of {q['metric']} {when} minus {terms['baseline']:g} (the mean of the 7 days before the round day), in {q['unit']}"
-    elif kind == REG.WEEKLY_DAYS_AT_OR_ABOVE:
-        what = f"the number of days {when} with {q['metric']} at or above {terms['line']:g}"
     else:
         what = f"the number of days {when} with a reading of {q['metric']}"
     if q["answer"] == REG.PROBABILITY:
@@ -198,7 +225,11 @@ def build_questions(round_day: str, readings_by_metric: Mapping, registry: tuple
     be asked this round (no readings, a term that cannot be computed, or no designated reference)."""
     data_through = REF.day(round_day, -1)
     asked, not_asked = [], {}
+    food_ok = nutrition_ready()
     for q in registry:
+        if q.get("completeness") == REG.NUTRITION_DAY_STATE and not food_ok:
+            not_asked[q["id"]] = "nutrition_day_state_unavailable"
+            continue
         raw = readings_by_metric.get(q["metric"])
         if raw is None:
             not_asked[q["id"]] = "readings_unavailable"
@@ -314,7 +345,7 @@ def cost_of(usages: list) -> dict:
 
 
 # ── 8. the rows ──────────────────────────────────────────────────────────────────────────────────
-def question_row(round_day: str, a: Mapping, answer: Mapping, common: Mapping) -> dict:
+def question_row(round_day: str, a: Mapping, answer: Mapping, common: Mapping, nonce: Callable = lambda: secrets.token_hex(16)) -> dict:
     q, t = a["q"], a["q"]["target"]
     window_end = REF.day(round_day, t["last_day"])
     regime_id, _floor = REF.regime_of(q["metric"], REF.day(round_day, -1))
@@ -351,9 +382,12 @@ def question_row(round_day: str, a: Mapping, answer: Mapping, common: Mapping) -
         "void_from": REF.day(window_end, q["grace_days"]),
         "contamination": q["contamination"],
         "blinded": q["blinded"],
+        "completeness": q.get("completeness"),
         "regime_id": regime_id,
         **common,
     }
+    if q["blinded"]:  # inside the hashed content: row_sha256 is then a commitment, safe to show while sealed
+        frozen["commitment_nonce"] = nonce()
     return {
         "pk": POL.PARTITION_PK,
         "sk": POL.question_sk(round_day, q["id"]),
