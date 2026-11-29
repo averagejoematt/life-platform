@@ -268,7 +268,9 @@ def week_gaps(week: dict, lib: dict, catalog: dict) -> list[str]:
 
 def test_b1_a_full_week_covers_every_major_muscle_and_pattern(weeks):
     w = weeks["a_large_deficit_experienced"]
-    assert week_gaps(w["week"], w["world"]["lib"], w["world"]["catalog"]["movements"]) == []
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    gaps = week_gaps(w["week"], w["world"]["lib"], w["world"]["catalog"]["movements"])
+    assert [g for g in gaps if not (" below MEV" in g and sw.stated_short(w["week"], g.split(" ")[0]))] == [], gaps
     bad = copy.deepcopy(w["week"])  # control: the squats gone from the week
     for s in bad["sessions"]:
         s["lifts"] = [x for x in s["lifts"] if x["key"] != "squat_barbell"]
@@ -754,6 +756,8 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
     for name in ("a_large_deficit_experienced", "c_equipment_limited"):  # full weeks, nothing trimmed for recovery
         w = weeks[name]
         problems = landmark_problems(w["m"])
+        # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+        problems = [p for p in problems if not ("below MEV" in p and sw.stated_short(w["week"], p.split(" ")[0]))]
         # fix round 14 (owner rule, B9): a normal week meets at most ONE movement new to him per muscle. When the week's only
         # ab movement is new to him, the abs may sit under MEV rather than meet a second new movement — said here, by name
         logged = {str(x.get("template_id") or "").upper() for wk in w["world"]["record"] for x in wk["exercises"]}

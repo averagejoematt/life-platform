@@ -1088,3 +1088,16 @@ def _jsonable(week: dict[str, Any]) -> dict[str, Any]:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def week_lines(week: dict[str, Any]) -> list[str]:
+    """Every morning's live lines (`live_fit`), in order — what the week SAYS."""
+    return [str(ln) for s in week.get("sessions") or [] for ln in (s.get("live_fit") or [])]
+
+
+def stated_short(week: dict[str, Any], muscle: str) -> bool:
+    """Owner ruling R1 (2026-11-29, #6365): a target no programmed morning has room for is said, never forced — True when the
+    week's `short this week:` line names `muscle` (`live_volume.short_line`)."""
+    from training import live_volume
+
+    return live_volume.stated_short(week_lines(week), muscle)
