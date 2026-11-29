@@ -1,4 +1,6 @@
-"""emails/weekly_assessment_mail.py — the Sunday mail that carries the integrated weekly assessment (#6395). Built dark.
+"""emails/weekly_assessment_mail.py — the Sunday mail that carries the integrated weekly assessment (#6395).
+
+LIVE ONLY BEHIND THE SWITCH ROW (`switch_mode`): absent or anything but "live" sends today's Sunday email unchanged.
 
 OWNER-PRIVATE. One recipient, the owner. Nothing public is built here and nothing under `web/` or
 `content/` may read the row this writes (`tests/test_weekly_assessment_6395.py`).
@@ -40,14 +42,9 @@ from intelligence import weekly_assessment as wa
 
 LOG_NAME = "weekly_assessment"
 SK_PREFIX = "WEEK#"
-#: The shadow trial's one switch row, in the same partition (see `shadow_state`).
+#: The one switch row, in the same partition (see `switch_mode`). The only value that turns the weekly on.
 SWITCH_SK = "SWITCH#mode"
-SHADOW = "shadow"
-#: The trial is six Sundays from its start date and then reads OFF by itself (owner ruling 2026-11-29: bounded, no
-#: permanent evaluation workload). Derived from the date written when shadow was enabled, never from a run count.
-SHADOW_SUNDAYS = 6
-#: A shadow row removes itself this many days after it was written (DynamoDB TTL on `ttl`).
-SHADOW_RETENTION_DAYS = 120
+LIVE = "live"
 MESSAGE_TYPE = "weekly_assessment"
 MAX_NEEDS_YOU = 5
 
@@ -185,12 +182,10 @@ def _day_before(iso: str) -> str:
 
 
 def memory_of(row: Optional[Mapping[str, Any]]) -> list[dict]:
-    """The `said` memory a stored row carries, as `EvidenceInputs.said_before` takes it. A shadow row carries
-    `shadow_said` instead: what WOULD have been said, kept so the shadow weeks follow each other as sent weeks would.
-    Nothing in a shadow row is "said" to him."""
+    """The `said` memory a stored row carries, as `EvidenceInputs.said_before` takes it."""
     out = []
     row = row or {}
-    for m in row.get("said") or row.get("shadow_said") or ():
+    for m in row.get("said") or ():
         if isinstance(m, Mapping) and m.get("id"):
             out.append({"id": str(m["id"]), "level": str(m.get("level", "")), "last_said": str(m.get("last_said", ""))})
     return out
@@ -229,7 +224,6 @@ def row_for(
     result: Mapping[str, Any],
     mail: Mapping[str, Any],
     memory: Sequence[Mapping[str, Any]],
-    shadow: bool = False,
 ) -> dict:
     from experiment.phase_taxonomy import experiment_stamp_for  # noqa: PLC0415
     from intelligence import evidence_package as ep  # noqa: PLC0415
@@ -261,104 +255,29 @@ def row_for(
         "conclusion": a.get("conclusion") or "",
         "reconsider": a.get("reconsider") or "",
         "confidence": (a.get("confidence") or {}).get("level") or "",
-        ("shadow_said" if shadow else "said"): said_after(package, result, memory),
+        "said": said_after(package, result, memory),
         "evidence_snapshot": json.dumps(ep.snapshot(package), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
     }
-    if shadow:  # nothing was sent: the whole comparison is kept on the row, for the owner's review only
-        row.update(
-            shadow=True,
-            rule_based_text=wa.fallback_text(result["fallback"]),
-            model_text=wa.prose(a) if a else "",
-            claims=json.dumps(wa.claims_of(a) if a else [], ensure_ascii=False),
-            attempts=json.dumps(result.get("attempts") or [], ensure_ascii=False, default=str),
-            mail_text=str(mail.get("text") or ""),
-            ttl=int(datetime.now(timezone.utc).timestamp()) + 86400 * SHADOW_RETENTION_DAYS,
-        )
     row.update(experiment_stamp_for(key["pk"], key["sk"]))
     return row
 
 
-# ── the shadow trial (owner approval 2026-11-29): generate privately, send nothing ───────────────
-def shadow_state(table: Any, user_id: str, today: Any) -> dict:
-    """`{active, reason, started, ends}` for the Pacific day `today` (a `date`).
-
-    The ONE switch is a row in this partition, written by the owner, by hand, after merge:
-        pk  USER#<user>#SOURCE#email_log#weekly_assessment     sk  SWITCH#mode
-        value "shadow"      started "YYYY-MM-DD" (a Sunday)
-    Absent, unreadable, any other value, or no valid start date: OFF. Active only on a Sunday from `started` up to but
-    not including `started` + six weeks; after that it reads OFF with nobody touching it. The window comes from the
-    stored date, so a retry, a redrive or a manual run can neither extend the trial nor count against it."""
-    off = {"active": False, "started": None, "ends": None}
+# ── the switch (owner, 2026-11-29: production cut-over is a runtime switch, no deploy) ───────────
+def switch_mode(table: Any, user_id: str) -> dict:
+    """`{live, value, reason}` from the ONE switch row in this partition, written by the owner by hand:
+        pk  USER#<user>#SOURCE#email_log#weekly_assessment     sk  SWITCH#mode     value "live" | "off"
+    Live ONLY on the exact value "live". Absent, unreadable or any other value is OFF, and OFF is today's Sunday
+    "what changed" email byte-for-byte. Rollback is the same row with "off": no deploy, effective on the next run."""
     try:
         from boto3.dynamodb.conditions import Key  # noqa: PLC0415
 
         rows = table.query(KeyConditionExpression=Key("pk").eq(pk(user_id)) & Key("sk").eq(SWITCH_SK), Limit=1).get("Items") or []
     except Exception as e:  # noqa: BLE001 — an unreadable switch is OFF
-        return {**off, "reason": f"switch unreadable ({type(e).__name__})"}
-    row = rows[0] if rows else {}
-    if row.get("value") != SHADOW:
-        return {**off, "reason": "switch is not set to shadow"}
-    started = parse_day_key(str(row.get("started") or ""))
-    if started is None:
-        return {**off, "reason": "shadow has no valid start date"}
-    ends = started + timedelta(weeks=SHADOW_SUNDAYS)
-    state = {"started": started.isoformat(), "ends": ends.isoformat()}
-    if today.weekday() != 6:
-        return {**state, "active": False, "reason": "not a Sunday: a shadow assessment is generated on the Sunday run only"}
-    if not started <= today < ends:
-        return {**state, "active": False, "reason": "outside the six-Sunday window"}
-    return {**state, "active": True, "reason": "shadow"}
-
-
-def shadow_exists(table: Any, user_id: str, week_end: str) -> bool:
-    """Whether this week already has a row (a retry or a second run then does nothing and calls no model)."""
-    from boto3.dynamodb.conditions import Key  # noqa: PLC0415
-
-    return bool(table.query(KeyConditionExpression=Key("pk").eq(pk(user_id)) & Key("sk").eq(SK_PREFIX + week_end), Limit=1).get("Items"))
-
-
-def shadow_run(*, table: Any, user_id: str, now: datetime, deadline: Optional[float], log: Callable[[str], Any], **prepare_kw: Any) -> str:
-    """ONE shadow assessment for the week that ended yesterday, stored and not sent. Returns what happened, in a word.
-
-    Called by the Sunday sender AFTER the existing email has been sent and recorded. Never raises: the caller's
-    result, the function's error metric and the email ledger read success whatever happens here. One per week: the
-    row is written create-only, keyed by the week."""
-    try:
-        state = shadow_state(table, user_id, now.astimezone(PACIFIC).date())
-        if not state["active"]:
-            return f"off: {state['reason']}"
-        week_end = (as_of_for(now).date() - timedelta(days=1)).isoformat()
-        if shadow_exists(table, user_id, week_end):
-            return "skipped: this week already has its row"
-        mail, _record = prepare(table=table, user_id=user_id, now=now, deadline=deadline, shadow=True, **prepare_kw)
-        log(f"[#6395] shadow weekly generated and stored, nothing sent: {mail['result']}")
-        return f"stored: {mail['result'].get('mode')}"
-    except (
-        Exception
-    ) as e:  # noqa: BLE001 — the email is already out and recorded; a shadow failure is a log line and, where possible, a row
-        log(f"[#6395] shadow weekly failed and was swallowed ({type(e).__name__}: {e}); the Sunday email is unaffected")
-        _shadow_failure_row(table, user_id, now, e, log)
-        return f"failed: {type(e).__name__}"
-
-
-def _shadow_failure_row(table: Any, user_id: str, now: datetime, error: BaseException, log: Callable[[str], Any]) -> None:
-    try:
-        week_end = (as_of_for(now).date() - timedelta(days=1)).isoformat()
-        table.put_item(
-            Item={
-                "pk": pk(user_id),
-                "sk": SK_PREFIX + week_end,
-                "week_end": week_end,
-                "shadow": True,
-                "mode": "shadow_failed",
-                "error": f"{type(error).__name__}: {error}"[:500],
-                "sent_at": datetime.now(timezone.utc).isoformat(),
-                "ttl": int(datetime.now(timezone.utc).timestamp()) + 86400 * SHADOW_RETENTION_DAYS,
-            },
-            ConditionExpression="attribute_not_exists(sk)",
-        )
-    except Exception as e:  # noqa: BLE001
-        log(f"[#6395] shadow failure row not written ({type(e).__name__})")
+        return {"live": False, "value": None, "reason": f"switch unreadable ({type(e).__name__})"}
+    value = (rows[0] if rows else {}).get("value")
+    if value == LIVE:
+        return {"live": True, "value": value, "reason": "switch is live"}
+    return {"live": False, "value": value, "reason": "no switch row" if not rows else f"switch is {value!r}, not {LIVE!r}"}
 
 
 def prepare(
@@ -370,7 +289,6 @@ def prepare(
     deadline: Optional[float] = None,
     reader: Optional[Callable[..., Any]] = None,
     run: Optional[Callable[..., dict]] = None,
-    shadow: bool = False,
 ) -> tuple[dict, Callable[[], None]]:
     """(the mail, a recorder to call after a real send). Reads the memory, builds the week's package,
     runs the assessment (or its rule-based fallback) and renders the mail. Raises only when the package
@@ -390,12 +308,6 @@ def prepare(
     def record() -> None:
         from common.numeric import floats_to_decimal  # noqa: PLC0415
 
-        item = floats_to_decimal(row_for(user_id, package, result, mail, memory, shadow=shadow))
-        if shadow:  # create-only: one shadow assessment a week, whatever retries or reruns happen
-            table.put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
-        else:
-            table.put_item(Item=item)
+        table.put_item(Item=floats_to_decimal(row_for(user_id, package, result, mail, memory)))
 
-    if shadow:
-        record()  # nothing is sent in shadow, so the row is the only output
     return mail, record

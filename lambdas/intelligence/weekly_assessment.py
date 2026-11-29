@@ -1,4 +1,6 @@
-"""weekly_assessment.py — the ONE integrated weekly assessment (#6395, owner decision 2026-11-29). OWNER-PRIVATE. Built dark.
+"""weekly_assessment.py — the ONE integrated weekly assessment (#6395, owner decision 2026-11-29). OWNER-PRIVATE.
+
+Sent only while the owner's switch row reads "live" (`emails.weekly_assessment_mail.switch_mode`).
 
 THE DECISION. One integrated, cross-domain weekly assessment written by one model call (provisional
 model: Opus 4.6) over the shared week-scope evidence package, with the rule-based weekly as fallback
@@ -60,7 +62,7 @@ MODE_MODEL, MODE_RULES = "model", "rule_based"
 #: (owner ruling 2026-11-29: "do not require an AI commentary to exist every week").
 MODE_NO_FOCUS = "rule_based_no_focus"
 #: The version of the prompt (SYSTEM and the shape of the user message). Stored with every generated row.
-PROMPT_VERSION = "weekly_prompt/3"
+PROMPT_VERSION = "weekly_prompt/4"  # /4: the two interpretive limits (owner, 2026-11-29); the goal facts are rendered
 NOTHING_TO_RECONSIDER = "nothing to reconsider this week"
 TYPES = ("fact", "interpretation", "question")
 CONCLUSIONS = ("working", "reconsider", "cannot_conclude")
@@ -182,9 +184,9 @@ STEP 3, STOP. No tour of the domains. No statement about a domain that is not pa
 
 Binding rules:
 1. The package is authoritative. Interpret, prioritise and connect; never calculate. Every number you write must be a number of an item you cite for that same statement, as the package writes it (decimals may be dropped). Use few numbers.
-2. MEASUREMENT BEFORE BEHAVIOUR. Before you explain a change by what he did, rule out how it was measured: a source in its first weeks or a device newly worn (the watch-day counts and the usable-day counts show this), food days that are missing or partial, a heart-rate regime window or a baseline still forming, a block built on one or two days. If an artefact could explain it, say that first and say what would tell the two apart.
+2. MEASUREMENT BEFORE BEHAVIOUR. Before you explain a change by what he did, rule out how it was measured: a source in its first weeks or a device newly worn (the watch-day counts and the usable-day counts show this), food days that are missing or partial, a heart-rate regime window or a baseline still forming, a block built on one or two days. If an artefact could explain it, say that first and say what would tell the two apart. Complete food exports do not establish complete dietary logging: a day counted complete says the export arrived whole, not that everything eaten was logged.
 3. CALIBRATED VERBS. Write only what the package shows. One value is not a trend; two blocks are not a trajectory; "accelerating", "widening", "falling", "the highest", "the most", "consistently" each need the package to show exactly that across the blocks you cite. Do not build a story (a deficit that is "widening", a body that is "under strain") that no item states. Prefer "is", "was", "may", "cannot be told from this" to anything stronger than the evidence.
-4. A relationship (an R. item) is an association over his own days: never write that one thing caused, drove, led to or produced another. A relationship whose status is weak_uncorrected is not a finding. If the package holds a stored correlation and a pre-registered test of the same question that disagree, say both or use neither.
+4. A relationship (an R. item) is an association over his own days: never write that one thing caused, drove, led to or produced another. An association between higher calories and next-morning weight does not establish whether higher intake was beneficial or counterproductive. A relationship whose status is weak_uncorrected is not a finding. If the package holds a stored correlation and a pre-registered test of the same question that disagree, say both or use neither.
 5. Insufficient evidence is not a positive conclusion, and an inability to assess is never reassurance. A domain listed under NOT ASSESSED, and any item whose line is marked insufficient, excluded_from_interpretation or weak_uncorrected, may be mentioned only to say that it could not be assessed (set "limit", and use the words "cannot" or "could not"); never quote its number and never use it as evidence. Where a heart-rate baseline is forming, say that no comparison can be made yet. Missing data is never evidence of what he did.
 6. A recorded event (a C.event item) is a fact of the record. Every one in the package must be cited once, with what it means for what can and cannot be compared; no medical conclusion and no reassurance.
 7. The history item, when citable, is descriptive and predicts nothing. Use it only if it sharpens a question about sustainability, in one statement. Never mention what followed earlier episodes.
@@ -247,59 +249,57 @@ def history_said(memory: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def target_line(package: Mapping[str, Any]) -> str:
-    """The calorie target with its provenance and the completeness of what it is compared with (owner ruling
-    2026-11-29: the model sees the figure where it is relevant and reliable, with where it comes from).
-
-    SEAM (evidence lane): the package carries the figure and its source, and a `nutrition_strategy_change` event when
-    the target was stepped inside the period; it does not yet carry the date the figure in force took effect. When it
-    does, that date is printed here in place of the sentence that says it is not carried."""
+    """The calorie target with its provenance, the period it is in force over, and the completeness of what it is
+    compared with (owner rulings 2026-11-29: the model sees the figure where it is relevant and reliable, with where it
+    comes from; the date a target was decided is not its effective date, and adherence is read over the effective
+    period). The figures are the package's `G.calorie_target` / `G.intake_vs_target` items, computed once there; this
+    line only points at them. A package without the goals section falls back to `C.goal` and says the date is not carried."""
+    goals = package.get("goals") or {}
+    g = goals.get("G.calorie_target") or {}
     goal = (package.get("context") or {}).get("C.goal") or {}
     intake = (package.get("streaks") or {}).get("S.intake_14d") or {}
     week = (package.get("domains") or {}).get("D.nutrition") or {}
-    target = goal.get("kcal_target")
+    target = g.get("kcal_target") or goal.get("kcal_target")
     if not target:
         return "CALORIE TARGET: none is on record at this as-of instant."
-    stepped = sorted(
-        str(item.get("date"))
-        for cid, item in (package.get("context") or {}).items()
-        if cid.startswith("C.event.") and item.get("kind") == "nutrition_strategy_change"
-    )
-    days = week.get("food_days") or {}
-    return (
-        f"CALORIE TARGET (cite C.goal): {target:g} kcal a day. Source: the stored titration record, as in force at the as-of instant. "
-        + (
+    cite = "G.calorie_target" if g.get("kcal_target") else "C.goal"
+    since = g.get("effective_from") or g.get("applies_from")
+    through = g.get("effective_through") or g.get("applies_through")
+    decided = g.get("decided_on")
+    if since:
+        period = (
+            f"It is in force from {since}"
+            + (f" through {through}" if through else "")
+            + (f" (decided on {decided})" if decided and decided != since else "")
+        )
+        period += ". Read intake against it over that period only. "
+    else:
+        stepped = sorted(
+            str(item.get("date"))
+            for cid, item in (package.get("context") or {}).items()
+            if cid.startswith("C.event.") and item.get("kind") == "nutrition_strategy_change"
+        )
+        period = (
             f"It was stepped on {', '.join(stepped)} (a recorded event above). "
             if stepped
             else "The date it took effect is not carried in this package. "
         )
+    days = week.get("food_days") or {}
+    vs = goals.get("G.intake_vs_target")
+    return (
+        f"CALORIE TARGET (cite {cite}): {target:g} kcal a day. Source: the stored titration record, as in force at the as-of instant. "
+        + period
+        + (f"Intake against it is G.intake_vs_target ({vs.get('state') or vs.get('confidence')}); do not recompute it. " if vs else "")
         + f"What it can be compared with: this week's food days are {days.get('complete', 0)} complete, {days.get('partial', 0)} partial, "
         f"{days.get('missing', 0)} missing (D.nutrition is {week.get('state')}); the 14-day mean rests on {intake.get('n')} complete days "
         f"(S.intake_14d, confidence {intake.get('confidence')}). A comparison with the target is only as good as those counts."
     )
 
 
-#: SEAM (evidence lane, owner ruling 2026-11-29: "calculate them deterministically and provide the resulting facts").
-#: The week package is to gain deterministic goal-relationship facts (the share of calories the protein floor is at
-#: the current intake and at target; the deficit the target implies against each expenditure estimate). When a package
-#: carries this section its items are rendered under their own heading, and they become citable the moment
-#: `evidence_package.items_of` lists them. Until then a figure the model computes itself is refused, as now.
-GOAL_RELATIONSHIPS_SECTION = "goal_relationships"
-
-
-def goal_relationship_lines(package: Mapping[str, Any]) -> list[str]:
-    facts = package.get(GOAL_RELATIONSHIPS_SECTION) or {}
-    if not isinstance(facts, Mapping) or not facts:
-        return []
-    return ["GOAL RELATIONSHIPS (computed by rule; interpret them, do not recompute them)"] + [
-        "  " + evidence_render.item_line(str(k), v) for k, v in facts.items() if isinstance(v, Mapping)
-    ]
-
-
 def user_message(package: Mapping[str, Any], memory: Sequence[Mapping[str, Any]] = (), previous: Optional[Mapping[str, Any]] = None) -> str:
     shown = fallback_lines(package, memory)
     parts = [
         evidence_render.render(package, SCOPE_WEEK),
-        *goal_relationship_lines(package),
         "",
         target_line(package),
         "",

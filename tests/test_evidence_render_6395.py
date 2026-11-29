@@ -138,6 +138,7 @@ def test_each_of_the_seven_categories_survives_rendering():
         f"kcal_target={goal['kcal_target']:g}",
         f"protein_floor_g={goal['protein_floor_g']:g}",
         "vs_plan_band=faster_than_band",
+        *(f"  {gid} [" for gid in pkg.get("goals") or {}),
     ):
         if needle not in text:
             missing.append(f"goals_constraints: {needle}")

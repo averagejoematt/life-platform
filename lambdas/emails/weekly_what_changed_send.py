@@ -5,10 +5,11 @@ Sunday slot here instead of building the Weekly Report: the same ``gather_all`` 
 replay ledger (so it never goes out twice in a week, and a mid-week rollback finds the week already recorded), and
 no model call. The render is ``emails.sunday_what_changed``; the advice status is ``emails.advice_status``.
 
-BUILT DARK (#6395): while ``outbound_trial.DARK[WEEKLY_INTEGRATED]`` is exactly True, the same slot sends the ONE
-integrated weekly mail instead (``emails.weekly_assessment_mail``; one model call, two at most, with the rule-based
-weekly as its fallback). Off, which is the committed state, nothing below changes by a byte. If that path cannot build
-a mail at all, the email described above goes out with one line saying so: the slot never skips silently.
+THE WEEKLY ASSESSMENT (#6395): while the owner's switch row reads exactly "live" (``weekly_assessment_mail.switch_mode``,
+a DynamoDB row, so cut-over and rollback need no deploy), the same slot sends the ONE integrated weekly mail instead
+(``emails.weekly_assessment_mail``; one model call, two at most, with the rule-based weekly as its fallback). Absent,
+unreadable or any other value is OFF, and OFF changes nothing below by a byte. If the live path cannot build a mail at
+all, the email described above goes out with one line saying so: the slot never skips silently.
 
 It lives beside the digest rather than inside it so the digest does not grow past its module-size baseline (#1665).
 Every dependency the digest owns (its table, SES client, gather and ledger write) is passed in.
@@ -51,7 +52,7 @@ ASSESSMENT_FAILED_NOTE = (
 def assessment_email(*, table: Any, user_id: str, context: Any, log: Callable[[str], Any]) -> Optional[tuple]:
     """(mail, recorder) for the integrated weekly assessment (#6395), or None when it could not be built.
 
-    Called only while ``outbound_trial.DARK[WEEKLY_INTEGRATED]`` is exactly True. The model work is bounded by the
+    Called only while the switch row reads "live". The model work is bounded by the
     time the invocation has left, so a slow model costs the assessment and never the mail."""
     import time
 
@@ -74,24 +75,17 @@ def assessment_email(*, table: Any, user_id: str, context: Any, log: Callable[[s
         return None
 
 
-def shadow(*, table: Any, user_id: str, context: Any, log: Callable[[str], Any]) -> str:
-    """The shadow trial's step (#6395, owner approval 2026-11-29): AFTER the Sunday email is sent and recorded, build
-    the week's rule-based weekly and one model reading and STORE them; send nothing. OFF unless the owner's switch row
-    says shadow and today is one of its six Sundays. Whatever happens in here, the caller returns success: the email
-    went, the ledger says so, and a failure in here is a log line and a row."""
+def switch_live(*, table: Any, user_id: str, log: Callable[[str], Any]) -> bool:
+    """Whether the owner's switch row turns the weekly assessment on. Any failure, including an import, is OFF."""
     try:
-        import time
-
-        from common.pacific_time import pacific_now
-
         from emails import weekly_assessment_mail
 
-        left = context.get_remaining_time_in_millis() / 1000.0 if hasattr(context, "get_remaining_time_in_millis") else None
-        deadline = None if left is None else time.monotonic() + left
-        return weekly_assessment_mail.shadow_run(table=table, user_id=user_id, now=pacific_now(), deadline=deadline, log=log)
-    except Exception as e:  # noqa: BLE001 — belt and braces: nothing in the shadow step may reach the sender's result
-        log(f"[#6395] shadow step failed and was swallowed ({type(e).__name__}: {e})")
-        return f"failed: {type(e).__name__}"
+        state = weekly_assessment_mail.switch_mode(table, user_id)
+    except Exception as e:  # noqa: BLE001 — off is today's email, the safe direction
+        state = {"live": False, "reason": f"switch not read ({type(e).__name__})"}
+    if state["live"]:
+        log(f"[#6395] weekly assessment switch: {state['reason']}")
+    return bool(state["live"])
 
 
 def _assessment_window() -> tuple:
@@ -123,7 +117,7 @@ def send(
 ) -> dict:
     """Send the one Sunday email in the Weekly Report's slot. Returns the Lambda response."""
     assessed = None
-    live = outbound_trial.is_live(outbound_trial.WEEKLY_INTEGRATED)  # #6395: built dark; off = everything below, unchanged
+    live = switch_live(table=table, user_id=user_id, log=log)  # #6395: off (the default) = everything below, unchanged
     if live:
         assessed = assessment_email(table=table, user_id=user_id, context=context, log=log)
     if assessed is not None:
@@ -167,6 +161,4 @@ def send(
                 log(f"[#6395] weekly assessment row not written ({type(e).__name__}: {e})")
     outbound_trial.sent(outbound_trial.SUNDAY_WHAT_CHANGED, "weekly-digest", log=log, dry_run=bool(dry_run), subject=email["subject"])
     log("DRY_RUN, not sent." if dry_run else f"Sent (what changed): {email['subject']}")
-    if not dry_run and not live:
-        shadow(table=table, user_id=user_id, context=context, log=log)  # after the send and its ledger row; never raises
     return {"statusCode": 200, "body": "What-changed email generated (DRY_RUN, not sent)." if dry_run else "What-changed email sent."}
