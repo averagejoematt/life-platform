@@ -639,7 +639,11 @@ def _lint_cues(rt: LintRoutine, bodies: list[str], out: list[Problem], not_check
                 free = [
                     ln
                     for ln in lines
-                    if not g.REASON_RE.match(ln) and not ln.startswith("W set:") and ln not in prep_family and not g.FALLBACK_RE.match(ln)
+                    if not g.REASON_RE.match(ln)
+                    and not ln.startswith("W set:")
+                    and ln not in prep_family
+                    and not g.FALLBACK_RE.match(ln)
+                    and not g.ADDED_RE.match(ln)  # #6365: the fill's name line is not its cue
                 ]
                 if ex.family not in present and not free:
                     out.append(Problem("L8", where, f"first {ex.family} exercise without its cue ({g.FAMILY_CUES[ex.family]!r})"))
