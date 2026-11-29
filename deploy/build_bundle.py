@@ -282,6 +282,9 @@ def bundled_extra_paths(repo_root=REPO_ROOT):
     library = os.path.join(repo_root, "config", "exercise_library.json")
     if os.path.isfile(library):
         paths.append("config/exercise_library.json")
+    catalog = os.path.join(repo_root, "config", "challenges_catalog.json")
+    if os.path.isfile(catalog):
+        paths.append("config/challenges_catalog.json")
     redirects_map = os.path.join(repo_root, "redirects.map")
     if os.path.isfile(redirects_map):
         paths.append("redirects.map")
@@ -343,6 +346,14 @@ def stage_tree(out_dir):
         shutil.copy2(library, os.path.join(cfg_out, "exercise_library.json"))
     else:
         print("⚠️  config/exercise_library.json missing — the weekly exercise-gate evaluation will report failed", file=sys.stderr)
+    # #6134: the committed public challenge catalog ships in the bundle so the publication gate can recognise its
+    # sentences byte-for-byte (web/committed_public_text.py); the route still serves its S3 copy. Absent, there is
+    # simply no exemption — the gate blanks as before (fail closed).
+    catalog = os.path.join(REPO_ROOT, "config", "challenges_catalog.json")
+    if os.path.isfile(catalog):
+        shutil.copy2(catalog, os.path.join(cfg_out, "challenges_catalog.json"))
+    else:
+        print("⚠️  config/challenges_catalog.json missing — catalog sentences may be over-blanked by the gate", file=sys.stderr)
     # #1430: redirects.map for qa_smoke_lambda's weekly legacy-redirect spot-check
     # (lambdas/redirect_spotcheck.py searches alongside its own module first, same
     # pattern as food_vocabulary.json above).
