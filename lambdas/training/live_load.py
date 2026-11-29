@@ -316,6 +316,9 @@ def decide(
         back = next(_top(r)["kg"] for r in rows if not _same_load(_top(r)["kg"], last))
         why = f"under {rep_lo} reps at the new load"
         return {"kg": min(back, _floor_step(rows, rep_lo, equipment)), "mode": "down", "why": why, "clause": f"Lighter today: {why}."}
+    r2 = _r2_step_down(rows, equipment)
+    if r2 is not None:
+        return r2
     if layoff_days is not None and layoff_days >= int(cfg.value("long_layoff_days")):  # rule 5: the dose scales with the gap
         pct = float(cfg.value("long_layoff_pct"))
         return {
@@ -323,6 +326,16 @@ def decide(
             "mode": "down",
             "why": f"first session back after {layoff_days} days off",
             "clause": f"Lighter today: first session back after {layoff_days} days off.",
+        }
+    if not hold and topped(rows[0], rep_hi, target_rpe, effort_unknown(rows)) and _high_rep_wait(rows, rep_hi, target_rpe):
+        # #6372 (owner ruling R2, rule 4): high-rep work progresses by reps — one session at 13+ reps is not the evidence for a
+        # load step; the top of the range twice running at the same load is (the charter's gain rule). Calf 500 x 15 @ 8 holds.
+        which = "top set" if top_set else "all sets"
+        return {
+            "kg": last,
+            "mode": "hold",
+            "why": "high-rep work: the top twice first",
+            "clause": f"Same load: {which} to {rep_hi} reps, then up.",
         }
     if not hold and topped(rows[0], rep_hi, target_rpe, effort_unknown(rows)):
         up = _step_up(last, equipment)
@@ -363,6 +376,43 @@ def decide(
     # fix round 12: every held lift says what moves it (the one load rule, on the lift's own note)
     which = "top set" if top_set else "all sets"  # `top_set`: a top set + back-offs — the top set alone earns the step
     return {"kg": last, "mode": "hold", "why": "reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
+
+
+R2_DOWN_WORDS = {2: "two hard sessions running at this load", 5: "strength falling three hard sessions running"}
+
+
+def _r2_step_down(rows: list[dict[str, Any]], equipment: str | None) -> dict[str, Any] | None:
+    """#6372 (owner ruling R2, rules 2 and 5): two grinding sessions running at one load, fewer reps at that load, or a falling
+    e1RM over three sessions at RPE 9+ steps down 5–10 % (`recent_load.decide`) — the evidence the load is too heavy NOW. Never
+    blocked by a hold (a hold stops a step up, never a step down). Rule 3's guard stands: when the logged RPE carries no
+    information (`effort_unknown`: none logged, or >= 9.5 on every set) an RPE-read reason moves nothing, and a lift already
+    stepped down `step_downs_per_window` times is the below-floor rule's to hold and flag."""
+    from training import recent_load as rl
+
+    d = rl.decide([rl.from_live(r) for r in rows[: rl.RECENT_EXPOSURES]])
+    if d is None or d["mode"] != rl.MODE_DOWN or steps_down(rows) >= int(cfg.value("step_downs_per_window")):
+        return None
+    reps_only = "reps falling" in d["why"]
+    if not reps_only and effort_unknown(rows):
+        return None
+    last = _top(rows[0])["kg"]
+    kg = _floor_to_implement(last * (1 - float(cfg.value("step_down_pct")) / 100.0), equipment)
+    if kg >= last - 1e-6:
+        return None
+    why = "reps falling at this load" if reps_only else R2_DOWN_WORDS[int(d["rule"])]
+    return {"kg": kg, "mode": "down", "why": why, "clause": f"Lighter today: {why}.", "r2": d}
+
+
+def _high_rep_wait(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:
+    """#6372 (R2 rule 4): the newest exposure topped the range at more than `recent_load.E1RM_MAX_REPS` reps, and the one before
+    it did not top it at the same load — so the step waits for a second session at the top."""
+    from training.recent_load import E1RM_MAX_REPS
+
+    if _top(rows[0])["reps"] <= E1RM_MAX_REPS:
+        return False
+    return not (
+        len(rows) > 1 and _same_load(_top(rows[1])["kg"], _top(rows[0])["kg"]) and topped(rows[1], rep_hi, target_rpe, effort_unknown(rows))
+    )
 
 
 def _fit_due(rows: list[dict[str, Any]], rep_lo: int, target_rpe: float) -> bool:
@@ -530,6 +580,9 @@ def previous_clause(d: dict[str, Any], rows: list[dict[str, Any]], all_rows: lis
         return None
     row_lb, prev_lb = d["kg"] / KG_PER_LB, _top(prev)["kg"] / KG_PER_LB
     word = g.delta_word(row_lb, prev_lb, g.implement_step_lb(kind, prev_lb))
+    if not word and str(d.get("clause") or "").startswith(g.SAME_LOAD) and abs(row_lb - prev_lb) > 0.1:
+        # #6373: "Same load" only when the row IS the PREVIOUS load — a one-step difference says which way it went
+        word = g.LIGHTER if row_lb < prev_lb else g.HEAVIER
     if not word:
         return None
     return f"{word}: PREVIOUS was the {'heavy' if word == g.LIGHTER else 'volume'} day."
@@ -721,7 +774,12 @@ def set_loads(
             for s in work:
                 s.rep_range_start, s.rep_range_end = lo, hi
         lift_role = str(e.get("live_full_body") or role)  # fix round 12: a full-body guest is its partner role's lift
-        rows = same_role(hist.get(tid) or [], lift_role, target_date, lo, hi)
+        mine = hist.get(tid) or []
+        if e.get("kind") != "anchor":
+            # #6372 (owner ruling R2, rule 1): an accessory's load is its LAST exposures, whatever day they fell on — one 8–15
+            # slot on every role, so the role key read a 5-week-old lower-heavy 410 x 21 over last week's 500 x 15 calf press
+            mine = [r | {"role": lift_role} for r in mine]
+        rows = same_role(mine, lift_role, target_date, lo, hi)
         if not rows and hold_all:  # a hold day holds a lift with no same-role exposure at its latest load of any role
             rows = same_role([r | {"role": ""} for r in hist.get(tid) or []], "", target_date, 0, 99)
         flag = e.get("live_load") or {}
