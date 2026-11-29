@@ -52,7 +52,10 @@ WORKFLOW_SIZE_COUNTS: dict = {
     ),  # 2026-11-12: the Site API readiness gate (api-readiness + deferred jobs, the api_readiness input), each run ONE line calling deploy/www_api_readiness.py — the same module as web-preview-deploy.yml; was (650, 152)
     "surface-drift.yml": (51, 1),
     "v4-gate.yml": (170, 31),
-    "visual-qa.yml": (326, 107),
+    "visual-qa.yml": (
+        311,
+        97,
+    ),  # #6223: the public artifact upload became a private archive copy; both archive legs moved to deploy/archive_qa_sweep.sh
     "webkit-mobile-qa.yml": (179, 26),
     "web-gate.yml": (
         131,

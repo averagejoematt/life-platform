@@ -763,9 +763,10 @@ def evaluate(
     violations, facts = bucket_rules(copies, listing)
     violations += location_issues(copies, owned, site_dir)
     violations += retired_installment_issues(listing, None, site_dir)
-    violations += audio_issues(
-        listing, read_index or (lambda k: json.loads(_read_or_exit(fetch_key or (lambda u: http_get(s3_object_url(u))), k, "audio index")))
+    index_reader = read_index or (
+        lambda k: json.loads(_read_or_exit(fetch_key or (lambda u: http_get(s3_object_url(u))), k, "audio index"))
     )
+    violations += audio_issues(listing, index_reader)
     keys = {o["Key"] for o in listing}
     orphan_keys = {k for ks in facts["orphans"].values() for k in ks}
     fetch_key = fetch_key or (lambda k: http_get(s3_object_url(k)))

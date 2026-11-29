@@ -75,6 +75,54 @@ def test_the_standalone_visual_sweep_archives_privately_and_uploads_no_public_ar
         doc = yaml.safe_load(fh)
     steps = [s for job in doc["jobs"].values() for s in job.get("steps") or []]
     assert not [s for s in steps if "upload-artifact" in str(s.get("uses") or "")], "visual-qa.yml regained a public artifact upload"
-    archive = [s for s in steps if "qa-screenshots/" in str(s.get("run") or "") and "aws s3 cp" in str(s.get("run") or "")]
+    archive = [s for s in steps if "deploy/archive_qa_sweep.sh qa-screenshots" in str(s.get("run") or "")]
     assert archive, "the private archive copy of qa-screenshots/ is gone"
-    assert all("s3://matthew-life-platform/generated/qa_archive/screenshots/" in s["run"] for s in archive)
+    with open(os.path.join(ROOT, "deploy", "archive_qa_sweep.sh"), encoding="utf-8") as fh:
+        assert "s3://matthew-life-platform/generated/qa_archive/screenshots/" in fh.read()
+
+
+def test_the_archive_script_copies_to_the_private_prefix_and_never_fails(tmp_path):
+    """The copy is advisory: a failing CLI WARNs and exits 0; a missing directory WARNs and exits 0; a working CLI
+    is called with the private prefix and the run id."""
+    import subprocess
+
+    script = os.path.join(ROOT, "deploy", "archive_qa_sweep.sh")
+    calls = tmp_path / "calls.txt"
+    fake = tmp_path / "aws"
+    fake.write_text(f'#!/usr/bin/env bash\necho "$@" >> "{calls}"\nexit ${{FAKE_RC:-0}}\n')
+    fake.chmod(0o755)
+    sweep = tmp_path / "qa-screenshots"
+    sweep.mkdir()
+    (sweep / "report.json").write_text("{}")
+    env = {**os.environ, "AWS_CLI": str(fake)}
+    ok = subprocess.run(["bash", script, str(sweep), "123"], env=env, capture_output=True, text=True)
+    assert ok.returncode == 0 and "archived privately" in ok.stdout
+    assert "s3://matthew-life-platform/generated/qa_archive/screenshots/" in calls.read_text()
+    assert "/run-123/" in calls.read_text()
+    bad = subprocess.run(["bash", script, str(sweep), "123"], env={**env, "FAKE_RC": "1"}, capture_output=True, text=True)
+    assert bad.returncode == 0 and "failed (advisory)" in bad.stdout
+    gone = subprocess.run(["bash", script, str(tmp_path / "missing")], env=env, capture_output=True, text=True)
+    assert gone.returncode == 0 and "nothing to archive" in gone.stdout
+
+
+def test_the_ai_screens_leg_keeps_the_1441_key_layout(tmp_path):
+    """The #1441 leg moved out of the workflow unchanged: one <date>/<slug>.png per AI-surface page that has a
+    screenshot, a WARN for one that does not, and exit 0 either way."""
+    import subprocess
+
+    script = os.path.join(ROOT, "deploy", "archive_qa_sweep.sh")
+    calls = tmp_path / "calls.txt"
+    fake = tmp_path / "aws"
+    fake.write_text(f'#!/usr/bin/env bash\necho "$@" >> "{calls}"\n')
+    fake.chmod(0o755)
+    sweep = tmp_path / "qa-screenshots"
+    sweep.mkdir()
+    (sweep / "home.png").write_bytes(b"png")
+    env = {**os.environ, "AWS_CLI": str(fake), "QA_MANIFEST_CMD": "printf home\\nmissing\\n #"}
+    r = subprocess.run(["bash", script, "--ai-screens", str(sweep)], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "qa_archive: 1 AI-surface screenshot(s) archived" in r.stdout
+    assert "WARN: no screenshot at" in r.stdout and "missing.png" in r.stdout
+    line = calls.read_text().strip()
+    assert line.startswith(f"s3 cp {sweep}/home.png s3://matthew-life-platform/generated/qa_archive/screenshots/")
+    assert line.split()[3].endswith("/home.png")

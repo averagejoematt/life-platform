@@ -246,19 +246,7 @@ jobs:
       - name: Archive AI-surface screenshots (#1441)
         if: always() && steps.dial.outputs.level != 'off'
         continue-on-error: true
-        run: |
-          DATE=$(date -u +%F)
-          UPLOADED=0
-          for slug in $(python3 qa/qa_manifest.py --emit ai-screens); do
-            f="qa-screenshots/${slug}.png"
-            if [ -f "$f" ]; then
-              aws s3 cp "$f" "s3://matthew-life-platform/generated/qa_archive/screenshots/${DATE}/${slug}.png" --no-progress \
-                && UPLOADED=$((UPLOADED+1)) || echo "WARN: upload failed for ${slug} (advisory — #1441 IAM staging)"
-            else
-              echo "WARN: no screenshot at ${f} (page skipped or capture failed)"
-            fi
-          done
-          echo "qa_archive: ${UPLOADED} AI-surface screenshot(s) archived for ${DATE}"
+        run: bash deploy/archive_qa_sweep.sh --ai-screens qa-screenshots
 
       # #1435 — persist this run's per-page web-vitals (LCP/CLS/JS-bytes, already
       # measured by the sweep and sitting in qa-screenshots/report.json) to S3 and
@@ -298,24 +286,10 @@ jobs:
         continue-on-error: true
         run: python3 qa/comprehension_qa.py
 
-      # #6223 (owner ruling 2026-11-23): the sweep's screenshots + report.json no longer ride a
-      # GitHub artifact. This repo is public, so an artifact was a public copy of rendered pages
-      # that outlived any later removal from the site. The whole directory is copied instead to
-      # the private archive prefix the step above already writes (anonymous S3 403, CDN 404;
-      # 90-day `qa-archive-expire-90d` lifecycle) — the same diagnosis-role grant, no new IAM.
-      # A copy failure WARNs and never reds the sweep (every branch ends in an echo). Retrieve with
-      #   aws s3 cp --recursive s3://matthew-life-platform/generated/qa_archive/screenshots/<date>/run-<run_id>/ .
+      # #6223: no public artifact on this public repo — the sweep dir goes to the private archive prefix.
       - name: Archive screenshots + report privately (#6223)
         if: always()
-        run: |
-          if [ -d qa-screenshots ]; then
-            DEST="s3://matthew-life-platform/generated/qa_archive/screenshots/$(date -u +%F)/run-${GITHUB_RUN_ID}/"
-            aws s3 cp qa-screenshots/ "$DEST" --recursive --no-progress --only-show-errors \
-              && echo "qa_archive: sweep directory archived privately at ${DEST}" \
-              || echo "::warning::private archive of qa-screenshots/ failed (advisory)"
-          else
-            echo "::warning::no qa-screenshots/ directory — nothing to archive"
-          fi
+        run: bash deploy/archive_qa_sweep.sh qa-screenshots
 
       # #1447 — a red here is advisory (gates nothing), so make it a tracked
       # work item: file/update ONE deduped auto-filed issue on failure, and
@@ -331,8 +305,7 @@ jobs:
           failure-summary: >-
             The daily live-site sweep (Playwright deterministic + reader-truth,
             plus the Sunday/manual full-surface AI-vision pass and the accuracy
-            gate) failed against https://averagejoematt.com. Screenshots + report
-            are in the private archive at
-            generated/qa_archive/screenshots/<date>/run-<run_id>/ (no public
-            artifact, #6223). This run gates nothing and rolls back nothing —
-            investigate and fix forward.
+            gate) failed against https://averagejoematt.com. Screenshots + report: the
+            private archive generated/qa_archive/screenshots/<date>/run-<run_id>/
+            (#6223). This run gates nothing and rolls back nothing — investigate
+            and fix forward.
