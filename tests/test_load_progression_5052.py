@@ -101,7 +101,11 @@ def test_a_hold_below_the_prescribed_load_names_the_load_not_a_met_criterion():
 
 
 def test_step_two_top_sets_at_the_top_of_the_range_earn_one_step_reps_to_the_bottom():
-    hist = [_session("2026-10-16", 185, [12, 12], [8, 7.5]), _session("2026-10-14", 185, [12, 11], [8, 8])]
+    # #6372 (owner ruling R2, rule 2): EVERY working set at the top of the range — the 10-14 run used to read [12, 11] as the
+    # top of 8–12 (any set); one 11 now holds the load
+    short = [_session("2026-10-16", 185, [12, 12], [8, 7.5]), _session("2026-10-14", 185, [12, 11], [8, 8])]
+    assert lp.next_prescription(short, current_kg=_kg(185), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)["basis"] == lp.BASIS_HOLD
+    hist = [_session("2026-10-16", 185, [12, 12], [8, 7.5]), _session("2026-10-14", 185, [12, 12], [8, 8])]
     out = lp.next_prescription(hist, current_kg=_kg(185), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
     assert out["basis"] == lp.BASIS_STEP
     assert out["next_load_kg"] == pytest.approx(_kg(190)) and out["next_reps"] == 8

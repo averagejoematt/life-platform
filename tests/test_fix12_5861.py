@@ -208,7 +208,10 @@ def test_effort_targets_are_by_role_and_weekly_hard_sets_do_not_fall():
     assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
     held = live_load.decide([row(6, 9)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))
     assert held["mode"] == "hold" and "6 reps at RPE 8 or less, then up" in held["clause"]
-    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
+    # #6372 (owner ruling R2, rule 4 — "calf press 500 x 15 @ 8 -> 500, add reps"): high-rep work steps after the top of the
+    # range twice running, not once
+    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "hold"
+    assert live_load.decide([row(15, 9)] * 2, 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
 
 
 def test_one_strain_signal_lowers_compounds_before_isolation():

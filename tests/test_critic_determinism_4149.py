@@ -303,7 +303,8 @@ def test_a_partial_cut_is_clamped_to_each_sets_own_floor_and_named():
         set_floors=_gate_floors,
     )
     assert rec["applied"] is True and "set 1 45.4kg < floor 48.0kg" in rec["conflict"]
-    assert [round(s.weight_kg, 2) for s in ir.exercises[0].sets] == [48.0, 45.36, 45.36]
+    # #6374: the cut sets the TOP set; the back-offs keep −10 % of the new top (never the top's own load), held at their floor
+    assert [round(s.weight_kg, 2) for s in ir.exercises[0].sets] == [48.0, 43.0, 43.0]
     assert ra.audit_prescription(ir.exercises, floors={"squat_barbell": SQUAT_FLOOR}, scheme=BACK_OFF_SCHEME)["ok"] is True
 
 
@@ -529,11 +530,12 @@ def test_the_clamp_records_the_conflict_as_data_beside_the_sentence():
     )
     assert rec["clamped_to_floor"] is True and rec["floor_kg"] == 48.0
     assert rec["requested_kg"] == pytest.approx(36.0, abs=0.01)
-    # #5428: the set rows carry the critic's load rounded to a 5 lb step (79.35 lb -> 80 lb = 36.29 kg)
+    # #5428: the set rows carry the critic's load rounded to a 5 lb step (79.35 lb -> 80 lb = 36.29 kg); #6374: that is the TOP
+    # set — the back-offs were asked for −10 % of it (72 lb -> 70 lb = 31.75 kg), never the top's own load
     assert [(r["set"], r["requested_kg"], r["floor_kg"]) for r in rec["clamped_sets"]] == [
         (1, 36.29, 48.0),
-        (2, 36.29, 43.0),
-        (3, 36.29, 43.0),
+        (2, 31.75, 43.0),
+        (3, 31.75, 43.0),
     ]
     assert all(r["exercise"] == "squat_barbell" for r in rec["clamped_sets"])
     assert rec["conflict"].startswith("joints_tendons vs the subtract-only floor") and rec["applied"] is False
@@ -544,7 +546,12 @@ def test_the_clamp_records_the_conflict_as_data_beside_the_sentence():
         set_floors=_gate_floors,
     )
     assert (rec["clamped_to_floor"], rec["requested_kg"], rec["floor_kg"]) == (True, 45.0, 48.0)
-    assert rec["clamped_sets"] == [{"exercise": "squat_barbell", "set": 1, "requested_kg": 45.36, "floor_kg": 48.0}]
+    # #6374: the back-offs follow the new top down (−10 % of 100 lb = 90 lb = 40.82 kg) and their floor holds them at 43
+    assert rec["clamped_sets"] == [
+        {"exercise": "squat_barbell", "set": 1, "requested_kg": 45.36, "floor_kg": 48.0},
+        {"exercise": "squat_barbell", "set": 2, "requested_kg": 40.82, "floor_kg": 43.0},
+        {"exercise": "squat_barbell", "set": 3, "requested_kg": 40.82, "floor_kg": 43.0},
+    ]
     assert rec["applied"] is True
 
 

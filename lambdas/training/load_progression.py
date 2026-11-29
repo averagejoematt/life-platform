@@ -203,7 +203,7 @@ def top_sets(session: dict[str, Any], cls: str, limits: dict[str, Any]) -> dict[
             continue
         c = set_ceiling(cls, i == len(work) - 1, limits)
         rows.append({"reps": int(_num(s.get("reps")) or 0), "rpe": _num(s.get("rpe")), **c})
-    return {"load_kg": top, "sets": rows}
+    return {"load_kg": top, "sets": rows, "last_rpe": _num(work[-1].get("rpe"))}
 
 
 def step_kg(load_kg: float, rule: dict[str, Any]) -> float | None:
@@ -217,8 +217,15 @@ def step_kg(load_kg: float, rule: dict[str, Any]) -> float | None:
 
 
 def _at_top(t: dict[str, Any], rep_hi: int) -> bool:
-    """The exposure's top set reached the top of the range, at or under its ceiling (RPE logged)."""
-    return any(
+    """The exposure earned its share of a step: EVERY working set at its top load reached the top of the range, each at or
+    under its ceiling (RPE logged), and the session's last working set was no grind (#6372, owner ruling R2 rule 2: "hold
+    until every working set reaches the top of the rep range at or under the target RPE"; "a last set at RPE >= 9.5 holds").
+    It read ANY set at the top load before — one 12 beside two 10s counted as the top of 8–12."""
+    from training.recent_load import grind_rpe
+
+    if not t["sets"] or (t.get("last_rpe") is not None and float(t["last_rpe"]) >= grind_rpe()):
+        return False
+    return all(
         r["reps"] >= rep_hi and r["rpe"] is not None and r["ceiling_rpe"] is not None and r["rpe"] <= r["ceiling_rpe"] for r in t["sets"]
     )
 
@@ -399,6 +406,7 @@ def next_prescription(
         out["reason"] = "hold: no gain rule on the charter" if not rule else "hold: the slot names no rep range"
         return out
     rep_lo, rep_hi = int(rep_range[0]), int(rep_range[1])
+    out["rep_range"] = [rep_lo, rep_hi]  # #6372: `fit_step` (R2 rule 3) judges a step against the slot's range
     exposures = _same_type(sessions, exposure, rep_lo, cls, limits)
     if not exposures:
         out["reason"] = f"hold: no performed session of this movement for {rep_lo}+ reps on record"
@@ -426,6 +434,7 @@ def next_prescription(
             days = " and ".join(_day(s.get("date")) for s, _t in reversed(run))
             out.update(
                 next_load_kg=load + inc,
+                from_load_kg=load,
                 next_reps=rep_lo,
                 basis=BASIS_STEP,
                 trigger=TRIGGER_GAIN_RULE,
@@ -496,6 +505,7 @@ def round_to_implement(prog: dict[str, Any], equipment: str | None) -> dict[str,
     dumbbell load off the 2.5 lb step (linter L5); it is 45. The unrounded load stays on the record as `rounded_from_kg`.
     A rep step (`step_kind: "reps"`) keeps its load, and `apply_to_sets` still only raises, so a load rounded under the
     current one changes nothing."""
+    fit_step(prog, equipment)  # #6372 (R2 rules 2-3): the smallest real step, and reps first when even that is too big
     kg = _num(prog.get("next_load_kg"))
     if (
         prog.get("basis") not in (BASIS_STEP, BASIS_FLOOR_RAISE)
@@ -510,6 +520,51 @@ def round_to_implement(prog: dict[str, Any], equipment: str | None) -> dict[str,
     if abs(rounded - kg) > LOAD_TOLERANCE_KG:
         prog["rounded_from_kg"] = kg
     prog["next_load_kg"] = rounded
+    return prog
+
+
+REP_COST_REPS_MAX = 12
+"""R2 rule 3's rep cost of a load step is read on Epley's rep–load slope (one rep ~ 1/(30 + reps) of the load), at no more than
+12 reps — rule 4: nothing is read off Epley past `recent_load.E1RM_MAX_REPS`."""
+
+
+def step_rep_cost(load_kg: float, inc_kg: float, rep_hi: int) -> int:
+    """About how many reps a step of `inc_kg` on `load_kg` costs at the top of the range (Epley's slope, `REP_COST_REPS_MAX`)."""
+    import math
+
+    return int(math.ceil(float(inc_kg) / float(load_kg) * (30 + min(int(rep_hi), REP_COST_REPS_MAX)) - 1e-9))
+
+
+def fit_step(prog: dict[str, Any], equipment: str | None) -> dict[str, Any]:
+    """#6372, owner ruling R2, IN PLACE on a load `step`; returns `prog`.
+
+    * rule 2 — "then the smallest real step": on an implement whose real step is finer than the charter's `step_lb` (a
+      dumbbell under 50 lb moves 2.5 lb, rep_scheme §5), the step is that one step. 17.5 -> 20, never the charter's 5-lb
+      minimum 17.5 -> 22.5 (+29 %). Everywhere else the charter's step (`gain_rule.step_pct` in whole `step_lb`) stands.
+    * rule 3 — "when the smallest load step is too big a jump, progress reps instead": a step whose rep cost
+      (`step_rep_cost`) is more than the slot's rep span would put him under the range floor, so the load HOLDS and the rep
+      target rises by the shortfall (`next_reps`, `step_kind: "reps_first"`). The step is taken once the reps are there."""
+    load, new = _num(prog.get("from_load_kg")), _num(prog.get("next_load_kg"))
+    if prog.get("basis") != BASIS_STEP or prog.get("step_kind") != STEP_KIND_LOAD or not load or not new:
+        return prog
+    from training.rep_scheme import implement_step_lb
+
+    real = implement_step_lb(equipment, load / LB_IN_KG)
+    charter_lb = _num(gain_rule().get("step_lb")) or 5.0
+    if real and real < charter_lb - 1e-9 and new - load > real * LB_IN_KG + LOAD_TOLERANCE_KG:
+        new = load + real * LB_IN_KG
+        prog.update(next_load_kg=new, smallest_real_step_lb=real)
+        rest = str(prog.get("reason") or "").split(": ", 1)[-1]
+        conv = prog.get("load_convention")
+        prog["reason"] = f"+{_lb(real * LB_IN_KG, conv)} to {_lb(new, conv)} (the smallest real step, R2): {rest}"
+    rng = prog.get("rep_range")
+    if rng:
+        lo, hi = int(rng[0]), int(rng[1])
+        cost = step_rep_cost(load, new - load, hi)
+        if cost > hi - lo:
+            more = hi + cost - (hi - lo)
+            prog.update(next_load_kg=load, next_reps=more, basis=BASIS_HOLD, step_kind="reps_first", step_rep_cost=cost)
+            prog["reason"] = f"Same load: all sets to {more} reps, then up"
     return prog
 
 
