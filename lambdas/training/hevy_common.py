@@ -42,6 +42,7 @@ import hmac
 import json
 import logging
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -208,6 +209,32 @@ def fetch_workout_count() -> int:
     if isinstance(count, bool) or not isinstance(count, int):
         raise HevyAPIError(f"Hevy GET /v1/workouts/count → no integer workout_count in {str(body)[:200]}")
     return count
+
+
+#: Seconds between successive catalogue pages. Hevy publishes no rate limit; this is the same
+#: defensive 1 req/s the write client keeps (`hevy_write_client.MIN_INTERVAL_SECONDS`).
+TEMPLATE_PAGE_INTERVAL_SECONDS = float(os.environ.get("HEVY_MIN_INTERVAL_SECONDS", "1.0"))
+
+
+def fetch_exercise_templates_page(page: int = 1, page_size: int = 100) -> dict:
+    """One page of the account's exercise-template catalogue, on the READ key (#6350).
+
+        GET /v1/exercise_templates?page=<n>&pageSize=<m>  →  {page, page_count, exercise_templates: [...]}
+
+    Same signature as `hevy_write_client.list_templates`, so `hevy_template_index.rebuild`
+    takes either as its lister. It exists so `hevy-backfill`'s daily index rebuild — a
+    read-only walk — authenticates with `life-platform/hevy`, the one secret an ingestion
+    role should hold, instead of importing the write client and with it
+    `life-platform/hevy-write`. Do not point this module at the write client:
+    tests/test_hevy_index_walk_read_key_6350.py reds when anything the backfill handler
+    reaches reads a second secret.
+
+    Pages after the first wait `TEMPLATE_PAGE_INTERVAL_SECONDS`, so the ~9-page walk keeps
+    the write client's pace; a 429/5xx is retried by `hevy_get` (http_retry).
+    """
+    if page > 1 and TEMPLATE_PAGE_INTERVAL_SECONDS > 0:
+        time.sleep(TEMPLATE_PAGE_INTERVAL_SECONDS)
+    return hevy_get(f"/v1/exercise_templates?page={int(page)}&pageSize={int(page_size)}")
 
 
 def fetch_events_page(since_iso: str, page: int = 1, page_size: int = 10) -> dict:
