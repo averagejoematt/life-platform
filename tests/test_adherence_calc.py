@@ -351,6 +351,8 @@ def test_template_alias_fix_scores_at_or_above_the_broken_pre_fix_value(monkeypa
     ir, performed = _triceps_alias_ir(), _triceps_alias_performed()
 
     monkeypatch.setattr(adherence_calc, "_load_template_aliases", lambda: {})
+    # isolate the alias layer: with no registry (so no #5773 split map) #6379's same-purpose swap link would join the pair
+    monkeypatch.setattr(adherence_calc, "_lift_substitutions", lambda *a, **k: {})
     broken = calculate_adherence(ir, performed)
     assert broken["missing"] == ["tmpl:21310F5F"]
     assert broken["extra"] == ["B5EFBF9C"]
@@ -377,6 +379,7 @@ def test_unresolvable_alias_movement_key_fails_open(monkeypatch):
     """An alias entry whose movement_key resolves to no template id (a bad config
     entry) must not raise — it fails open to pre-#3929 behavior rather than half-apply."""
     monkeypatch.setattr(adherence_calc, "_load_template_aliases", lambda: {"aliases": {"B5EFBF9C": "no_such_movement_key"}})
+    monkeypatch.setattr(adherence_calc, "_lift_substitutions", lambda *a, **k: {})  # the alias layer alone (#6379 isolated)
     result = calculate_adherence(_triceps_alias_ir(), _triceps_alias_performed())
     assert result["extra"] == ["B5EFBF9C"]
     assert "tmpl:21310F5F" in result["missing"]

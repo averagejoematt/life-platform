@@ -610,6 +610,17 @@ SEEDED_AVAILABILITY |= {
     )
 }
 
+# #6379 (2026-11-29): the pec deck was served three weeks running and never performed; his own Hevy notes on two of those
+# sessions say he is still looking for one at home_gym and used another fly machine. Not confirmed absent (he is still
+# looking), so `unknown` — never assumed or served until he confirms it, the same posture as a deferred machine. The
+# note text stays in his private notes; only the evidence state rides the library.
+SEEDED_AVAILABILITY["pec_deck"] = {
+    "evidence": "unknown",
+    "source": "owner Hevy notes 2026-11-09 and 2026-11-16 (#6379): pec deck not yet found at home_gym — unconfirmed, never "
+    "assumed or served until he confirms it",
+    "owner_confirmable": True,
+}
+
 HOME_GYM_SINCE: dict[str, str] = {
     "date": "2026-05-01",
     "source": "owner ruling 2026-11-15 (C): he has trained at home_gym only since May 2026",
