@@ -125,14 +125,12 @@ def test_an_excluded_recorded_previous_variant_is_recomputed_as_stage_1_computes
 
 
 # ── stage 2 judges the routine's own day ─────────────────────────────────────────────────────────────────────────────
-def test_stage_2_refuses_a_target_date_that_is_not_the_routines_own():
+def test_stage_2_defaults_to_the_routines_own_date_not_today():
     """The nightly stage-2 call passes only routine_id; defaulting to today critiqued tomorrow's routine against today's
-    session. The routine's own date is the default, and a disagreeing explicit date is refused before any read."""
-    from unittest.mock import patch
-
+    session. With no date the routine's own day is used; an explicit date is the caller's and is kept."""
     from mcp import tools_plan
 
-    ir = SimpleNamespace(target_date="2026-11-30", routine_id="r-1")
-    with patch("training.routine_repo.get_current", return_value=ir):
-        out = tools_plan.tool_plan_next_session({"routine_id": "r-1", "target_date": "2026-11-29"})
-    assert "is for 2026-11-30, not 2026-11-29" in str(out), out
+    ir = SimpleNamespace(target_date="2026-11-30")
+    assert tools_plan._routine_own_date({}, ir, "2026-11-29") == "2026-11-30"
+    assert tools_plan._routine_own_date({"target_date": "2026-11-29"}, ir, "2026-11-29") == "2026-11-29"
+    assert tools_plan._routine_own_date({}, SimpleNamespace(), "2026-11-29") == "2026-11-29"  # no routine date: today, as before
