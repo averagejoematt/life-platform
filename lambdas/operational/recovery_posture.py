@@ -7,7 +7,7 @@
    a rollback cannot re-enable PITR, so it must not gate a deploy.
 
 2. ``start_table_snapshot`` — the monthly ``ExportTableToPointInTime`` of the whole table to
-   ``s3://<bucket>/backups/ddb-export/`` (DYNAMODB_JSON, SSE-KMS under the table's own key), started by
+   ``s3://<bucket>/backups/ddb-export/`` (DYNAMODB_JSON, SSE-KMS under a dedicated recovery key), started by
    ``life-platform-data-export`` on its monthly schedule. PITR reaches back 35 days; this is the copy that is older.
    The export itself runs inside DynamoDB after the call returns, so a failed export raises nothing here. The NEXT
    run therefore looks in the bucket for the newest earlier export's completion manifest and raises without one,

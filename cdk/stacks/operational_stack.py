@@ -35,6 +35,7 @@ from stacks import (
 )
 from stacks.constants import PILLOW_LAYER_ARN, TABLE_NAME  # CONF-01 / #936: one source for the table name (DR cutover)
 from stacks.lambda_helpers import add_table_schedule, create_platform_lambda, table_schedule
+from stacks.recovery_export_key import add_recovery_export_key, grant_export_use  # #6352
 
 # ── #793 (2026-07-08): the public serving path moved OUT of this stack ───────
 # site-api + site-api-ai (functions, Function URLs, roles, alarms, outputs) now
@@ -525,6 +526,7 @@ class OperationalStack(Stack):
         )
 
         # ── 7. Data Export — the JSON dump is on-demand only; the ONE schedule is the monthly table snapshot (#6352)
+        recovery_export_key = add_recovery_export_key(self)  # its own key, so an export outlives the table's
         data_export_fn = create_platform_lambda(
             self,
             "DataExport",
@@ -535,7 +537,7 @@ class OperationalStack(Stack):
             memory_mb=512,
             alarm_name="life-platform-data-export-errors",
             custom_policies=rp.operational_data_export(),
-            environment={"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": rp.KMS_KEY_ARN},  # #6352
+            environment={"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": recovery_export_key.key_arn},  # #6352
             # #498: export census derives from phase_taxonomy (shared layer as of v109).
             table=local_table,
             bucket=local_bucket,
@@ -547,9 +549,11 @@ class OperationalStack(Stack):
             digest=True,
         )
         # #6352: PITR reaches back 35 days and nothing older existed. Once a month this starts a native
-        # ExportTableToPointInTime to backups/ddb-export/ (operational/recovery_posture.py); the bucket lifecycle
+        # ExportTableToPointInTime to backups/ddb-export/ (operational/recovery_posture.py), encrypted under the
+        # recovery key above; the bucket lifecycle
         # (deploy/s3_lifecycle.json) keeps ~13 and expires the rest. A Lambda target, not a Scheduler universal
         # target: every schedule is a config/schedules.json row keyed by its function (#4284).
+        grant_export_use(recovery_export_key, data_export_fn)
         add_table_schedule(
             self,
             "MonthlyTableSnapshot",

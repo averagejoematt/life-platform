@@ -32,7 +32,8 @@
 ✅ **DynamoDB PITR** enabled (35-day point-in-time recovery)
 ✅ **Monthly DynamoDB table export** (#6352) — a full `ExportTableToPointInTime` on the first of each
    month to `backups/ddb-export/`, twelve kept. The only copy of the table older than 35 days. Same
-   account, same KMS key — see "Monthly table export" below for what that does and does not cover
+   account as the table, but its own KMS key (`alias/life-platform-recovery-export`), so it survives the
+   loss of the table's key — see "Monthly table export" below for what that does and does not cover
 ✅ **S3 versioning** enabled on `matthew-life-platform` — every PUT keeps prior version
 ✅ **Delete Deny covers versions** (#6352) — for the admin user and the SSO admin role,
    `ProtectDataFromDeployScripts` denies `s3:DeleteObject` AND `s3:DeleteObjectVersion` on `raw/`,
@@ -165,23 +166,37 @@ function only starts it. Code: `lambdas/operational/recovery_posture.py`.
 | What it covers | Every item in the `life-platform` DynamoDB table as of the export time, in `DYNAMODB_JSON` (gzip), with a manifest and an item count |
 | What it does NOT cover | S3 (`raw/` has its own us-east-2 replica; `config/`, `uploads/`, `imports/` have versioning only), Secrets Manager, SSM parameters, the table's settings (TTL, PITR, deletion protection, GSIs are re-declared at import), anything written after the export time |
 | Value beyond PITR | PITR reaches back 35 days; if the table itself is deleted, DynamoDB keeps one system backup for 35 days and then nothing. The export is the only copy older than 35 days and it outlives the table: it is plain objects in S3. A corruption noticed after day 35 is recoverable to the nearest first-of-month |
-| What it does NOT protect against | **Account loss or compromise** (same account as the table) and **loss of the KMS key** (the export is SSE-KMS under `alias/life-platform-dynamodb`, the table's own key — if that key is deleted, the table, its PITR history AND every export become unreadable together). It is a second copy in time, not an independent copy in custody |
-| Encryption choice | SSE-KMS under the table key means reading an export needs the key as well as the bucket, and the export is lost with the key. SSE-S3 would survive a key loss but any principal with `s3:GetObject` on the prefix could read it; the owner's call, built as SSE-KMS |
+| What it does NOT protect against | **Account loss or compromise**: the export, its bucket and its key are in the same account as the table. It is a second copy in time, under a second key; it is not a copy in separate custody. It also does not survive the loss of ITS OWN key — see the key row below for what guards that |
+| Encryption | SSE-KMS under a dedicated customer-managed key, `alias/life-platform-recovery-export` (`cdk/stacks/recovery_export_key.py`, in `LifePlatformOperational`, us-west-2 as KMS requires for the bucket's region). Owner decision 2026-11-29; the comparison is the table below |
+| The key | Annual rotation on. `RemovalPolicy.RETAIN`: deleting the stack leaves it. Key policy, two statements: the account root with `kms:*` (the table key's admin statement), and a Deny of `kms:ScheduleKeyDeletion` and `kms:DisableKey` for the admin user and the SSO admin role — the same two principals, in the same shape, as the bucket's delete Deny. `kms:PutKeyPolicy` is NOT denied, so the account can always edit the policy: break-glass is to edit the Deny out, act, and put it back. CloudFormation cannot rewrite the policy, disable the key or schedule its deletion (the cfn-exec boundary denies all three) |
+| Who may use the key | The data-export role: `kms:GenerateDataKey` and `kms:Decrypt`, the pair S3 requires for a multipart upload under SSE-KMS. It holds no `s3:GetObject` on the prefix, so it cannot read an export. No other function is granted the key. Decrypting for a restore is an admin act |
 | S3 permissions | The role holds `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix. DynamoDB's documentation also names `s3:PutObjectAcl`; it is not granted, because the bucket is `BucketOwnerEnforced` (object ACLs have no effect) and the IAM gate forbids it. **Verified by first export on: _pending_** — if the first export fails for the missing ACL permission, it is added back deliberately |
 | Where | `s3://matthew-life-platform/backups/ddb-export/AWSDynamoDB/<export-id>/` (us-west-2). Not public: the bucket policy grants anonymous read on `site/*` and named `generated/*` keys only. **Not replicated**: the replication rule's filter is `raw/` |
-| Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the table key |
+| Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the recovery key. Today that is the admin credentials only |
 | Who can delete it | `backups/ddb-export/*` is in the `ProtectDataFromDeployScripts` Deny (owner approval 2026-11-29), so the admin user and the SSO admin role can delete neither an export object nor a version of one. No Lambda or CI role holds a delete grant on the prefix. The lifecycle rule deletes it at 400 days; S3 runs lifecycle as the service, so the Deny does not stop it |
-| Retention | 400 days (12 monthly copies plus margin): `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`). Bounded: at most ~13 copies exist |
-| Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.011 per export, ~$0.13/year**. Storage at 12–13 copies of at most the table size (gzip is smaller) = **~$0.03/month at steady state**. Under $1/year in total; it scales linearly with table size |
+| Retention | Twelve monthly exports approved (owner, 2026-11-29). The rule is 400 days, which keeps at most 13: twelve complete months plus the one about to expire. `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`) |
+| Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.012 per export, ~$0.14/year**. Storage at 13 copies of at most the table size (gzip is smaller) = **~$0.035/month at steady state**. The recovery key is **$1.00/month**; each annual rotation keeps the old key material at $1/month more, to a ceiling of $3/month from the third year. About $1.05/month in the first year |
 | Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
 | Existing backups | Unchanged: PITR, deletion protection, bucket versioning, the `raw/` replica and the backup stack are not touched. The export REQUIRES PITR (alarm: `life-platform-canary-pitr-disabled`) |
+
+**Why a dedicated key** (owner: "The recovery export should ideally survive loss of the source table's encryption key while retaining appropriate encryption and access controls.")
+
+| | Shared table key | Standard S3 encryption (SSE-S3) | Dedicated recovery key (chosen) |
+|---|---|---|---|
+| Native export support | Yes: `S3SseAlgorithm=KMS` + the table key's id | Yes: `S3SseAlgorithm=AES256`, DynamoDB's default | Yes: `S3SseAlgorithm=KMS` + any key in the bucket's region |
+| Key policy | The table key's: account root, plus 37 function roles that hold `Decrypt` for the table | None to write; AWS owns the key | Two statements: account root, and a Deny on disable and schedule-deletion for the admin principals. Use is granted on one role |
+| Deletion protection | Whatever the table key has: none in its policy today | Cannot be deleted by anyone | `RETAIN`, the Deny above, and the cfn-exec boundary. A deletion still has KMS's 7–30 day waiting period |
+| Recovery independence | None: losing the table key loses the table, PITR and every export together | Full from any customer key. Reading needs only `s3:GetObject` on the prefix | Survives the table key. Reading needs the bucket AND this key. Lost only if this key is lost |
+| Extra monthly cost | $0 | $0 | $1.00, rising $1 per annual rotation to $3 |
+
+Choice: the dedicated key. It is the only row that both survives the table key and keeps a second lock on reading. Not covered by any row: loss of the account.
 
 **Check the latest export**
 ```bash
 TABLE_ARN=arn:aws:dynamodb:us-west-2:205930651321:table/life-platform
 aws dynamodb list-exports --table-arn "$TABLE_ARN" --region us-west-2
 aws dynamodb describe-export --export-arn <ExportArn> --region us-west-2 \
-    --query 'ExportDescription.{status:ExportStatus,items:ItemCount,time:ExportTime,bytes:BilledSizeBytes,manifest:ExportManifest}'
+    --query 'ExportDescription.{status:ExportStatus,items:ItemCount,time:ExportTime,bytes:BilledSizeBytes,sse:S3SseAlgorithm,key:S3SseKmsKeyId,manifest:ExportManifest}'
 # Reconcile: ItemCount against the live count (the live figure is refreshed about every six hours)
 aws dynamodb describe-table --table-name life-platform --region us-west-2 --query 'Table.ItemCount'
 ```
@@ -193,6 +208,10 @@ aws dynamodb describe-table --table-name life-platform --region us-west-2 --quer
 # 2. Pick the export: the newest one taken BEFORE the damage (list-exports + describe-export above).
 
 # 3. Import it into a new table. Keys and both GSIs must be declared; the import does not copy them.
+#    The caller must be able to DECRYPT the export: s3:GetObject + s3:ListBucket on the prefix and kms:Decrypt on
+#    alias/life-platform-recovery-export (the admin credentials have both; no function does). The NEW table is
+#    encrypted with the table key below — if that key is the one that was lost, name another key, or drop
+#    SSESpecification to use a DynamoDB-owned key and re-encrypt later.
 #    Cost: $0.15 per GB of UNCOMPRESSED source data — a few cents at today's size.
 aws dynamodb import-table --region us-west-2 \
     --s3-bucket-source S3Bucket=matthew-life-platform,S3KeyPrefix=backups/ddb-export/AWSDynamoDB/<export-id>/data/ \

@@ -3,6 +3,7 @@
 Each test pins a pair that must agree across two files, on the shape the consumer actually reads:
 
   * the Deny statement: both delete actions, the SAME two principals and no new exception;
+  * the recovery key: its own key, retained, rotated, a static policy, no destroy for the admin principals;
   * the export: one prefix shared by the code, the role grant and the lifecycle rule, never a public one,
     never a replicated one, and a call DynamoDB's ImportTable can read back;
   * the previous-export check and the PITR check: both fail closed;
@@ -217,7 +218,8 @@ def test_schedule_row_handler_branch_and_canary_wiring():
 
     stack = _read("cdk/stacks/operational_stack.py")
     assert f'schedule_input={{"export_type": "{rp.EXPORT_EVENT_TYPE}"}}' in stack
-    assert '"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": rp.KMS_KEY_ARN' in stack
+    assert '"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": recovery_export_key.key_arn' in stack
+    assert 'EXPORT_KMS_KEY_ARN": rp.KMS_KEY_ARN' not in stack, "the export must not be encrypted under the table's key"
 
     handler = _read("lambdas/operational/data_export_lambda.py")
     assert "if export_type == recovery_posture.EXPORT_EVENT_TYPE:" in handler
@@ -229,6 +231,47 @@ def test_schedule_row_handler_branch_and_canary_wiring():
     assert 'record("pitr' not in canary, "PITR status joins no canary lane: it must never gate or roll back a deploy"
     assert '"dynamodb:DescribeContinuousBackups"' in _read("cdk/stacks/role_policies_operational.py")
     assert '"CanaryPitrFail"' in stack and '"life-platform-canary-pitr-disabled"' in stack
+
+
+# ── the recovery key: independent of the table key, static policy, no destroy for the admin principals ──
+
+
+def test_recovery_key_is_retained_rotated_and_guarded_like_the_bucket():
+    src = _read("cdk/stacks/recovery_export_key.py")
+    tree = ast.parse(src)
+    key_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "kms.Key"]
+    assert len(key_calls) == 1, "exactly one key"
+    kw = {k.arg: ast.unparse(k.value) for k in key_calls[0].keywords}
+    assert kw["enable_key_rotation"] == "True" and kw["removal_policy"] == "RemovalPolicy.RETAIN"
+    assert kw["alias"] == "RECOVERY_EXPORT_KEY_ALIAS" and 'RECOVERY_EXPORT_KEY_ALIAS = "alias/life-platform-recovery-export"' in src
+
+    statements = [n for n in ast.walk(key_calls[0]) if isinstance(n, ast.Call) and ast.unparse(n.func) == "iam.PolicyStatement"]
+    by_sid = {
+        ast.literal_eval(k.value): {x.arg: ast.unparse(x.value) for x in st.keywords}
+        for st in statements
+        for k in st.keywords
+        if k.arg == "sid"
+    }
+    assert set(by_sid) == {"KeyAdminAccess", "ProtectRecoveryKeyFromDeployScripts"}, "a static policy: no role is named in it"
+    assert by_sid["KeyAdminAccess"]["principals"] == "[iam.AccountRootPrincipal()]" and by_sid["KeyAdminAccess"]["actions"] == "['kms:*']"
+    deny = by_sid["ProtectRecoveryKeyFromDeployScripts"]
+    assert deny["effect"] == "iam.Effect.DENY"
+    # Two actions and no more: kms:PutKeyPolicy must stay available, or the Deny could never be lifted.
+    assert sorted(ast.literal_eval(deny["actions"])) == ["kms:DisableKey", "kms:ScheduleKeyDeletion"]
+    assert "ADMIN_PRINCIPAL_ARN_PATTERNS" in deny["conditions"] and "ArnLike" in deny["conditions"]
+
+    # ...for the SAME two principals the bucket's delete Deny names.
+    bucket = [x for x in _json("deploy/bucket_policy.json")["Statement"] if x.get("Sid") == "ProtectDataFromDeployScripts"][0]
+    for arn in bucket["Condition"]["ArnLike"]["aws:PrincipalArn"]:
+        assert arn.replace("205930651321", "{ACCT}") in src, f"{arn} is not in ADMIN_PRINCIPAL_ARN_PATTERNS"
+
+    # The export role may encrypt (S3's multipart pair) and nothing else; it holds no read on the export prefix.
+    assert 'EXPORT_ROLE_KEY_ACTIONS = ("kms:GenerateDataKey", "kms:Decrypt")' in src
+    role_src = _read("cdk/stacks/role_policies_operational.py")
+    export_fn = role_src[role_src.index("def operational_data_export") : role_src.index("def operational_delete_user_data")]
+    assert (
+        "s3:GetObject" not in export_fn and "needs_s3_read" not in export_fn
+    ), "a role that can read exports must not hold Decrypt on their key"
 
 
 # ── C. the alarms read real signals and say what to do ────────────────────────

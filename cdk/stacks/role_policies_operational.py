@@ -793,8 +793,10 @@ def operational_data_export() -> list[iam.PolicyStatement]:
     s3:PutObjectAcl, is deliberately NOT granted: the bucket is BucketOwnerEnforced, so an object ACL has no effect,
     and the IAM gate forbids the action. The first real export is the proof — if DynamoDB refuses for the missing
     ACL permission it is added back as a deliberate owner-reviewed change (docs/DISASTER_RECOVERY.md records which).
-    The KMS statement the base already carries (Decrypt + GenerateDataKey on the table's key) is what SSE-KMS
-    under that same key needs.
+    The KMS statement the base already carries (Decrypt + GenerateDataKey on the TABLE's key) stays: DynamoDB reads
+    a customer-key table through the caller's permission on that key (its export documentation: "This permission is
+    given through the IAM User/Role that triggers the export job"). The export itself is encrypted under a separate
+    recovery key, granted to this role in cdk/stacks/recovery_export_key.py.
     """
     return _operational_base(
         ddb_actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
