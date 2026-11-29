@@ -182,8 +182,16 @@ def _load_routine_index(start_date: str) -> list[dict[str, Any]]:
     sorted by target_date. Used to resolve a performed workout's type by the
     nearest preceding pushed routine."""
     pk = f"USER#{USER_ID}#SOURCE#routine_index"
-    resp = _table().query(KeyConditionExpression=Key("pk").eq(pk) & Key("sk").gte(f"DATE#{start_date}"))
-    rows = [it for it in resp.get("Items", []) if (it.get("variant") or "") not in _NON_COUNTING_VARIANTS]
+    items: list[dict[str, Any]] = []
+    page: dict[str, Any] = {}
+    while True:  # #6371: every page — a counter that reads the first page only miscounts as quietly as one that skips rows
+        # the key condition stays a literal keyword of the call: the platform model's AST sweep reads the partition there (#2845)
+        resp = _table().query(KeyConditionExpression=Key("pk").eq(pk) & Key("sk").gte(f"DATE#{start_date}"), **page)
+        items.extend(resp.get("Items", []))
+        if not resp.get("LastEvaluatedKey"):
+            break
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
+    rows = [it for it in items if (it.get("variant") or "") not in _NON_COUNTING_VARIANTS]
     return sorted(rows, key=lambda r: str(r.get("target_date") or ""))
 
 
@@ -275,12 +283,38 @@ def count_performed_of_type(archetype: str, performed: list[dict[str, Any]], ind
     return count
 
 
+#: Index-row statuses of a routine that is in Hevy (#6371). A `superseded` routine shares another's Hevy routine and an
+#: archived one was renamed, so neither holds a title of its own.
+_PUSHED_STATUSES = ("active", "unverified")
+
+
+def count_pending_of_type(ir: RoutineSpec, index_rows: list[dict[str, Any]], performed: list[dict[str, Any]], today: str) -> int:
+    """#6371: OTHER routines of this type already in Hevy, for today or later, and not yet performed. Pure — no I/O.
+
+    N counted performed workouts only, so two routines committed before either was performed (fcf63ab4 for 11-15 and
+    76249c06 for 11-16) rendered the SAME title, and the create's title lookup linked the second to the first's Hevy
+    routine. Counting the routines waiting in Hevy gives each its own number. Bounded to target days from `today` on, so a
+    session planned and skipped still never inflates N (the rule above); a routine counts until a workout performed from
+    it (its `hevy_routine_id`, dated `today` or later) moves it into the performed count. One per Hevy routine."""
+    started = {str(w.get("hevy_routine_id")) for w in performed if w.get("hevy_routine_id") and str(w.get("date") or "") >= today}
+    waiting: set[str] = set()
+    for r in index_rows:
+        hevy_id = str(r.get("hevy_routine_id") or "")
+        if not hevy_id or r.get("routine_id") == ir.routine_id or hevy_id == str(ir.hevy_routine_id or ""):
+            continue
+        if r.get("archetype") != ir.archetype or r.get("status") not in _PUSHED_STATUSES or str(r.get("target_date") or "") < today:
+            continue
+        if hevy_id not in started:
+            waiting.add(hevy_id)
+    return len(waiting)
+
+
 def count_distinct_performed(performed: list[dict[str, Any]]) -> int:
     """Distinct performed workouts (deduped by workout_uid). Pure — no I/O."""
     return len({str(w.get("workout_uid") or w.get("date")) for w in performed})
 
 
-def build_title_context(ir: RoutineSpec) -> dict[str, Any]:
+def build_title_context(ir: RoutineSpec, today: str | None = None) -> dict[str, Any]:
     """Compose the title-context dict (work order 2026-06-16 — supersedes the
     2026-05-31 ADR-067 amendment).
 
@@ -289,6 +323,9 @@ def build_title_context(ir: RoutineSpec) -> dict[str, Any]:
         file's `current_started` on the fallback), +1. Resets when the phase advances; a
         planned-but-skipped session never inflates it (we count performed, not
         pushed). Type is resolved via resolve_archetype (no title parsing).
+        #6371: plus the OTHER routines of this type already in Hevy for `today` or
+        later and not yet performed (`count_pending_of_type`), so two sessions
+        committed before either is performed never render the same title.
     Y — performed workouts since EXPERIMENT_START_DATE, +1. Honest,
         reset-relative — skipped sessions don't inflate it, and the experiment
         reset zeroes it *by construction* rather than by a second edit (#3671).
@@ -314,7 +351,10 @@ def build_title_context(ir: RoutineSpec) -> dict[str, Any]:
     index_rows = _load_routine_index(index_floor)
 
     performed_in_phase = _query_performed(str(phase_started))
-    n = count_performed_of_type(ir.archetype, performed_in_phase, index_rows) + 1
+    from common.pacific_time import pacific_today
+
+    pending = count_pending_of_type(ir, index_rows, performed_in_phase, today or pacific_today())
+    n = count_performed_of_type(ir.archetype, performed_in_phase, index_rows) + pending + 1
 
     performed_since_reset = performed_in_phase if reset_epoch == phase_started else _query_performed(str(reset_epoch))
     y = count_distinct_performed(performed_since_reset) + 1

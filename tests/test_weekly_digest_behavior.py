@@ -1225,9 +1225,8 @@ class TestExTodoist:
 
         this = wd.ex_todoist(as_range("todoist", {"2026-08-02": {"completed_count": 5}, "2026-08-03": {"completed_count": 7}}))
         wd.call_haiku(digest_data(this={"todoist": this}), profile_row())
-        import json as _json
 
-        prompt = _json.loads(captured["req"].data.decode())["messages"][0]["content"]
+        prompt = captured["req"]["messages"][0]["content"]
         assert '"tasks_completed": 12' in prompt
 
 
@@ -1804,9 +1803,8 @@ class TestCallHaiku:
         monkeypatch.setattr(wd, "_HAS_INSIGHT_WRITER", False)
 
     def _prompt(self):
-        import json as _json
 
-        return _json.loads(self.captured["req"].data.decode())["messages"][0]["content"]
+        return self.captured["req"]["messages"][0]["content"]
 
     def test_the_board_is_given_every_day_grade_with_its_letter(self):
         data = digest_data(

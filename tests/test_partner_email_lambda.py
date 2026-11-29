@@ -796,9 +796,8 @@ def test_build_commentary_composes_the_anthropic_payload_and_returns_the_text(mo
     assert out == "🪞 THIS WEEK IN ONE LINE\nHe held the line."
 
     req = captured["req"]
-    assert req.full_url == "https://api.anthropic.com/v1/messages"
-    assert req.get_method() == "POST"
-    body = json.loads(req.data.decode())
+    assert isinstance(req, dict), "#6351: the Messages dict itself, not a Request addressed to the vendor API"
+    body = json.loads(json.dumps(req))
     assert body["model"] == "claude-sonnet-4-6"
     assert body["max_tokens"] == 1400
     assert len(body["messages"]) == 1
@@ -812,7 +811,7 @@ def test_build_commentary_prompt_is_fully_substituted_with_this_weeks_context(mo
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["p"] = json.loads(req.data.decode())["messages"][0]["content"]
+        captured["p"] = json.loads(json.dumps(req))["messages"][0]["content"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -836,7 +835,7 @@ def test_build_commentary_renders_unknown_and_none_for_absent_signals(monkeypatc
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["p"] = json.loads(req.data.decode())["messages"][0]["content"]
+        captured["p"] = json.loads(json.dumps(req))["messages"][0]["content"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -880,7 +879,7 @@ def _wire_model(monkeypatch, texts):
     replies = list(texts)
 
     def _fake_call(req, timeout=55):
-        calls["prompts"].append(json.loads(req.data.decode())["messages"][0]["content"])
+        calls["prompts"].append(json.loads(json.dumps(req))["messages"][0]["content"])
         return {"content": [{"text": replies[len(calls["prompts"]) - 1]}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -929,7 +928,7 @@ def test_build_commentary_respects_the_ai_model_env_override(monkeypatch):
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["m"] = json.loads(req.data.decode())["model"]
+        captured["m"] = json.loads(json.dumps(req))["model"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)

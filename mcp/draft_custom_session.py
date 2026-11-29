@@ -251,6 +251,17 @@ def _gate_safe(own: dict[str, str]) -> dict[str, str]:
     return own
 
 
+def _without_session_block(note: str | None) -> str:
+    """The author's note with the session block taken off (`session_block.split`, and any loose session line): a chat author
+    who copies the engine draft's exercise-1 note copies its block too, and the block is the engine's to place — its day
+    label (`Shoulders + arms`, the session line's first ` · ` segment) read as a clean cue and came back under the block."""
+    from training import session_block
+
+    own = session_block.split(note)[1]
+    labels = set(session_block.DAY_LABELS.values()) | {session_block.DEFAULT_DAY}
+    return "\n".join(ln for ln in own.split("\n") if not session_block.SESSION_LINE_RE.match(ln.strip()) and ln.strip() not in labels)
+
+
 def compose_custom_notes(
     ir: Any, catalog: dict[str, Any], index: dict[str, list] | None, step_rows: list[dict[str, Any]] | None
 ) -> dict[str, Any]:
@@ -265,7 +276,7 @@ def compose_custom_notes(
 
         lifts = [b for b in ir.exercises or [] if not lift_note._skip(b)]
         before = {id(b): str(b.notes or "") for b in lifts}
-        authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(b.notes)) for b in lifts}
+        authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(_without_session_block(b.notes))) for b in lifts}
         record = lift_note.compose_blocks(
             list(ir.exercises or []),
             catalog,
@@ -302,8 +313,9 @@ def lift_note_warnings(ir: Any) -> list[str]:
 def finish_custom_draft(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_reader=None) -> dict[str, Any]:
     """The draft_custom passes that run after the content-derived id and before `draft_versioned`,
     in order — the slot tags (#5005), the warm-up climb (#5049), the stall rule's step (#5057), and the
-    lift-note composer (#5428) — returned as the response's `warmup_sets` / `program_slot` / `step_due` fields.
-    One history read serves the step and the composer."""
+    lift-note composer (#5428), then the engine's cardio block (#6380, `plan_cardio_pick.place_custom_cardio`) — returned as
+    the response's `warmup_sets` / `program_slot` / `step_due` / `cardio_block` fields. One history read serves the step and
+    the composer."""
     ir.inputs_snapshot["departure_reason"] = departure_reason(args)  # #5055: on the IR, so the spec-ledger row carries it
     program_slot = stamp_program_slot(ir)
     warmups = attach_draft_warmups(ir, catalog, args)
@@ -315,7 +327,10 @@ def finish_custom_draft(ir: Any, catalog: dict[str, Any], args: dict[str, Any], 
     else:
         steps = attach_step_due(ir, catalog, write_notes=False, index=index)
     compose_custom_notes(ir, catalog, index, steps)
-    return {"warmup_sets": (warmups or {}).get("warmup_sets", 0), "program_slot": program_slot, "step_due": steps}
+    from mcp.plan_cardio_pick import place_custom_cardio  # #6380: the engine's cardio block, after the lifts are final
+
+    cardio = place_custom_cardio(ir, ir.target_date, args, catalog)
+    return {"warmup_sets": (warmups or {}).get("warmup_sets", 0), "program_slot": program_slot, "step_due": steps, "cardio_block": cardio}
 
 
 MIN_REASON_CHARS = 12

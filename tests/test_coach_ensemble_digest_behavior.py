@@ -781,7 +781,7 @@ def test_the_system_prompt_is_sent_as_a_cacheable_block(monkeypatch):
     captured = {}
 
     def _capture(req):
-        captured["body"] = json.loads(req.data.decode())
+        captured["body"] = json.loads(json.dumps(req))
         return {"content": [{"text": "{}"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -794,7 +794,7 @@ def test_the_structured_task_uses_the_haiku_tier(monkeypatch):
     captured = {}
 
     def _capture(req):
-        captured["body"] = json.loads(req.data.decode())
+        captured["body"] = json.loads(json.dumps(req))
         return {"content": [{"text": "{}"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)

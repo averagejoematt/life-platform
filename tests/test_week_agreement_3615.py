@@ -591,3 +591,40 @@ def test_absence_leg_is_still_not_observed_when_reads_genuinely_spend_the_budget
         Check, CONTENT_TRUTH, None, site_base_url="https://site", budget=_late_budget(payloads, clock, read_cost=65.0, idle_before=0.0)
     )[0]
     assert check.passed is None and "NOT OBSERVED" in check.message
+
+
+def test_measured_slow_routes_get_their_stated_timeout_and_nothing_else_does_6269():
+    """#6269: /api/chapters and /api/edition rebuild the publication snapshot on a cache-cold origin read (measured
+    max 10.1s); they get the stated 15s, every other read keeps the 6s default, and both together fit the budget."""
+    from operational import census_probe as CP
+
+    seen = {}
+
+    def opener(url, timeout):
+        seen[url.split("?")[0]] = timeout
+        return 200, "{}"
+
+    budget = CP.ProbeBudget(opener=opener)
+    for path in ("/api/chapters", "/api/edition", "/api/status", "/api/source_freshness", "/api/chapters/x"):
+        budget.get("https://averagejoematt.com" + path)
+    assert seen["https://averagejoematt.com/api/chapters"] == 15.0
+    assert seen["https://averagejoematt.com/api/edition"] == 15.0
+    for other in ("/api/status", "/api/source_freshness", "/api/chapters/x"):  # a prefix sibling does not inherit it
+        assert seen["https://averagejoematt.com" + other] == CP.DEFAULT_TIMEOUT_SECONDS
+    assert sum(CP.ROUTE_TIMEOUT_SECONDS.values()) <= CP.DEFAULT_BUDGET_SECONDS / 2, "the slow routes may never own the budget"
+
+
+def test_a_hung_slow_route_is_still_bounded_and_charged_to_the_budget_6269():
+    """The raised timeout bounds a hung read: it is reported as a non-verdict (never a pass) and its seconds count."""
+    from operational import census_probe as CP
+
+    clock = {"t": 0.0}
+
+    def opener(url, timeout):
+        clock["t"] += timeout  # the read hangs until its timeout
+        raise TimeoutError("The read operation timed out")
+
+    budget = CP.ProbeBudget(opener=opener, clock=lambda: clock["t"])
+    got = budget.get("https://averagejoematt.com/api/chapters")
+    assert got.error and "timed out" in got.error and not got.status
+    assert budget.elapsed == 15.0

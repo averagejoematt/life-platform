@@ -645,7 +645,7 @@ def _weekly_gate(monkeypatch, text, rows, today):
     monkeypatch.setattr(ci, "pacific_today", lambda: today)
     monkeypatch.setattr(az, "_load_canonical_facts", dict)
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda req, timeout=None: {"content": [{"type": "text", "text": text}]})
-    return az._gate_prose("weekly_priority", text, text, "sk-test", available_logs=frozenset())
+    return az._gate_prose("weekly_priority", text, text, available_logs=frozenset())
 
 
 def test_the_weekly_integrator_gate_holds_the_106_9_protein_read(monkeypatch):
@@ -923,7 +923,7 @@ def _weekly_gate_with(monkeypatch, az, text, rows, today):
     monkeypatch.setattr(az, "pacific_today", lambda: today)
     monkeypatch.setattr(ci, "pacific_today", lambda: today)
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda req, timeout=None: {"content": [{"type": "text", "text": text}]})
-    return az._gate_prose("weekly_priority", text, text, "sk-test", available_logs=frozenset())
+    return az._gate_prose("weekly_priority", text, text, available_logs=frozenset())
 
 
 def test_an_age_decade_idiom_is_not_a_figure_to_ground():

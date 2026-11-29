@@ -1607,7 +1607,7 @@ def stamp_thread_predictions(coach_id: str, raw_predictions: list, today: str = 
     return list(stamped.values())
 
 
-def extract_thread_from_narrative(coach_id: str, narrative: str, api_key: str) -> dict:
+def extract_thread_from_narrative(coach_id: str, narrative: str) -> dict:
     """Extract thread data from a coach's generated narrative via a lightweight API call.
 
     Makes a Haiku-class call to parse: position_summary, predictions, surprises,

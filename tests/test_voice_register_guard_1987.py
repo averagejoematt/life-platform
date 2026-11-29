@@ -206,7 +206,7 @@ class TestPositionSummaryWriteWiring:
             return {"content": [{"type": "text", "text": body}]}
 
         monkeypatch.setattr("common.retry_utils.call_anthropic_raw", fake_call_anthropic_raw)
-        return ic.extract_thread_from_narrative("mind_coach", "the full narrative text", "fake-api-key")
+        return ic.extract_thread_from_narrative("mind_coach", "the full narrative text")
 
     def test_third_person_position_summary_falls_back_to_truncated_narrative(self, monkeypatch):
         result = self._extract_with_mocked_llm(monkeypatch, THIRD_PERSON_DOMAIN_SLEEP)

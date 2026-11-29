@@ -51,6 +51,9 @@ The workflows hand the SKIP verdict line to the sweep (`qa/visual_qa.py
 judge as SKIPPED-BY-READER-SURFACE — "not run, not a pass" — on stdout, in the job summary,
 as a `::warning` annotation beside the check, and as `ai_vision_status` /
 `reader_truth_status` in report.json. The deterministic sweep's own result is unchanged.
+A skip this gate did not decide (the #6340 cadence reason the deploy workflows pass) is reported
+the same way under the neutral label SKIPPED (#6348); the sweep tells the two apart by the words
+"reader-surface gate", which every verdict line and SKIP reason below carries.
 
 The budget tier-3 pause is untouched: it lives inside the judges (`visual_ai_qa`'s
 SKIPPED-BY-BUDGET path) and still applies whenever this script says RUN.

@@ -328,7 +328,7 @@ def test_the_committed_library_is_the_builders_output_and_the_build_is_determini
 
 
 def test_the_library_is_approved_and_its_rollback_copy_is_shadow():
-    assert (LIB["status"], LIB["approved_on"], LIB["version"]) == ("approved", "2026-11-14", "0.4.1") and se.mode(LIB) == "live"
+    assert (LIB["status"], LIB["approved_on"], LIB["version"]) == ("approved", "2026-11-14", "0.4.2") and se.mode(LIB) == "live"
     assert se.mode(LIB | {"status": "proposed"}) == "shadow"  # the rollback: status back to proposed
     # #5861 L6: an addition reaches the catalog ONLY as a deliberate coach_added twin (deploy/movement_catalog_additions.py) — a
     # built-in template, never a not_for_you_now movement — and even then it serves only once the library is approved
