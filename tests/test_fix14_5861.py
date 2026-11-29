@@ -29,6 +29,7 @@ for p in (str(REPO), str(REPO / "lambdas"), str(REPO / "scripts"), str(REPO / "d
 import sample_weeks_5861 as sw  # noqa: E402
 from training import (  # noqa: E402
     exercise_gates as eg,
+    gym_stations,
     hevy_note_grammar as g,
     live_load,
     live_program,
@@ -147,12 +148,27 @@ def test_the_week_plan_counts_the_sets_the_mornings_serve():
     """The second final check (B23): the plan counted the heavy deadlift at its template's 3 sets while the morning serves its
     top set + one back-off, and counted each slot's template accessory instead of the selection's pick — so it saw back and
     glutes at their aims when they were not. The plan now counts the served shape and the served picks: on a full week its
-    count is the served counter's, muscle by muscle. Control: the plan back on the template's set count -> they disagree."""
+    count is the served counter's, muscle by muscle. Control: the plan back on the template's set count -> they disagree.
+
+    RE-RULED by the owner ruling of 2026-11-29 on #6392 ("same station first, then trim"): a superset whose two movements need
+    two fixed gym stations runs unpaired, and the 75-minute fit then trims in its normal order. Only that changes the served
+    week: with the station rule off the plan is the served counter exactly (the original check, kept); with it on, the served
+    week may hold FEWER sets than the plan, never more, and only through a morning that carries the station line and NAMES its
+    trim on the rationale — and every morning stays within the ceiling."""
+    off = _week(A, {(gym_stations, "clash"): lambda *a, **k: None})
+    assert _plan_vs_served(off) == {}, _plan_vs_served(off)
     w = _week(A)
-    assert _plan_vs_served(w) == {}, _plan_vs_served(w)
+    diff = _plan_vs_served(w)
+    assert all(served < planned for planned, served in diff.values()), diff
+    split = [s for s in w["week"]["sessions"] if any(ln.startswith("unpaired: ") for ln in s["rationale"])]
+    named = [s for s in split if any(ln.startswith("then trim (") and "#6392" in ln for ln in s["rationale"])]
+    assert not diff or named, (diff, [s["role"] for s in split])
+    assert all(float(s["lifting_minutes"]) <= 75.0 for s in w["week"]["sessions"]), [
+        (s["role"], s["lifting_minutes"]) for s in w["week"]["sessions"]
+    ]
     dl = next(r for r in w["plan"]["rows"] if r["role"] == "lower_heavy" and r["key"] == "deadlift_barbell")
     assert dl["sets"] == 2
-    off = _week(A, {(live_shape, "served_sets"): lambda role, e: len(e.get("sets") or [])})
+    off = _week(A, {(live_shape, "served_sets"): lambda role, e: len(e.get("sets") or []), (gym_stations, "clash"): lambda *a, **k: None})
     assert _plan_vs_served(off), "control: the template count disagrees with the served week"
 
 
@@ -162,7 +178,8 @@ def test_naming_back_and_glutes_reaches_back_and_says_what_holds_glutes():
     him counts from its second session; the trade is never the conditioning dose — owner ruling 8). Chest and quads still
     reach 10 with the default priorities."""
     base = _week(A)
-    assert base["hard"]["chest"] >= 10 and base["hard"]["quadriceps"] >= 10, base["hard"]
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    assert all(base["hard"][m] >= 10 or sw.stated_short(base["week"], m) for m in ("chest", "quadriceps")), base["hard"]
     w = _week(A, settings={"priority_muscles": ["back", "glutes"]})
     tg = w["plan"]["targets"]
     assert w["hard"]["back"] >= tg["back"]["aim"], (w["hard"]["back"], tg["back"])

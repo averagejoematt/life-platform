@@ -205,6 +205,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from training import recent_load
 from training.rep_scheme import load_step_kg
 
 ISSUE = "#4090"
@@ -271,8 +272,10 @@ def _floor_half_kg(kg: float) -> float:
 
 
 def band_e1rm_kg(best_kg: float, reps: list[int] | None) -> float:
-    """Epley e1RM of the anchor set. No reps recorded -> the load itself (the conservative read)."""
-    r = max([int(x) for x in (reps or []) if x] or [0])
+    """Epley e1RM of the anchor set. No reps recorded -> the load itself (the conservative read). #6372 (owner ruling R2,
+    rule 4): reps past `recent_load.E1RM_MAX_REPS` (12) are read AT 12 — Epley is not extrapolated from a 15–21-rep set
+    (500 x 15 read 750, and 71 % of it prescribed 535 against a best of 500)."""
+    r = min(max([int(x) for x in (reps or []) if x] or [0]), recent_load.E1RM_MAX_REPS)
     return float(best_kg) * (1 + r / 30.0) if r > 0 else float(best_kg)
 
 
@@ -324,7 +327,14 @@ def slot_of(sets: list[Any] | None, intensity_or_tag: str | None) -> dict[str, A
     if rng is None:
         return None
     intensity = str(intensity_or_tag or "").split(":")[-1] or None
-    return {"min_reps": rng[0], "target_reps": (rng[0] + rng[1]) // 2, "rpe_ceiling": slot_rpe_ceiling(intensity), "intensity": intensity}
+    # #6372: `max_reps` — the recent base (`recent_load.exposures`) never reads another slot's work as this slot's exposure
+    return {
+        "min_reps": rng[0],
+        "target_reps": (rng[0] + rng[1]) // 2,
+        "rpe_ceiling": slot_rpe_ceiling(intensity),
+        "intensity": intensity,
+        "max_reps": rng[1],
+    }
 
 
 def rpe_adjusted_e1rm_kg(weight_kg: float, reps: int, rpe: float) -> float:
@@ -394,6 +404,7 @@ def achieved_hold(
     best: dict[str, Any] | None = None
     sessions = (history_index or {}).get(template_id) or []
     calibration = _calibration_basis(sessions)
+    by_date: dict[str, dict[str, Any]] = {}  # #6369: each read session's own best hold, top load and last-set RPE
     for s in sessions:
         d = str(s.get("date") or "")
         if (as_of and d >= as_of) or (d < since if since else anchor_discount(d, p)[1]["applies"]):
@@ -401,6 +412,14 @@ def achieved_hold(
         lbs = nearest_bodyweight(d, weight_index, tol)
         if lbs is None or (band_key(lbs) != band and not any_band):
             continue
+        work = [st for st in s.get("sets") or [] if float(st.get("weight_kg") or 0) > 0]
+        if work:
+            last_rpe = work[-1].get("rpe")
+            by_date[d] = {
+                "top_kg": max(float(st.get("weight_kg") or 0) for st in work),
+                "last_rpe": float(last_rpe) if last_rpe is not None else None,
+                "best": None,
+            }
         cal_index = (s.get("calibration") or {}).get("set_index")
         for i, st in enumerate(s.get("sets") or []):
             w, r = float(st.get("weight_kg") or 0), int(st.get("reps") or 0)
@@ -408,7 +427,10 @@ def achieved_hold(
             if w <= 0 or r < min_reps or i == cal_index:
                 continue
             rpe = st.get("rpe")
-            if rpe is None:
+            if r > recent_load.E1RM_MAX_REPS:
+                # #6372 (R2 rule 4): no e1RM from a set past 12 reps — high-rep work holds its load and progresses by reps
+                e1, basis, held = None, "high_rep_load", w
+            elif rpe is None:
                 # no RPE logged: read AT the ceiling (#4397 — through the same rep table as the cap). At or
                 # past the target reps that is the load itself; between the rep floor and the target it is
                 # what the table allows for the target, so a 6-rep set never holds an 8-rep slot at its load.
@@ -419,21 +441,60 @@ def achieved_hold(
                 e1 = rpe_adjusted_e1rm_kg(w, r, float(rpe) - calibration["rir_offset"])
                 held = min(rep_ceiling_kg(e1, target, ceiling), w)
                 basis = "rpe_adjusted_calibrated" if calibration["adjusts"] else "rpe_adjusted"
+            cand = {
+                "weight_kg": w,
+                "reps": r,
+                "rpe": float(rpe) if rpe is not None else None,
+                "date": d,
+                "bodyweight_lb": round(float(lbs), 1),
+                "band": band_key(lbs),
+                "held_kg": held,
+                "rpe_basis": basis,
+                "e1rm_rpe_adjusted": round(e1, 3) if e1 is not None else None,
+                "target_reps": target,
+                "rpe_ceiling": ceiling,
+                "rpe_calibration": calibration,
+            }
+            mine = by_date.get(d)
+            if mine is not None and (mine["best"] is None or held > mine["best"]["held_kg"]):
+                mine["best"] = cand
             if best is None or (held, d) > (best["held_kg"], best["date"]):
-                best = {
-                    "weight_kg": w,
-                    "reps": r,
-                    "rpe": float(rpe) if rpe is not None else None,
-                    "date": d,
-                    "bodyweight_lb": round(float(lbs), 1),
-                    "band": band_key(lbs),
-                    "held_kg": held,
-                    "rpe_basis": basis,
-                    "e1rm_rpe_adjusted": round(e1, 3) if e1 is not None else None,
-                    "target_reps": target,
-                    "rpe_ceiling": ceiling,
-                    "rpe_calibration": calibration,
-                }
+                best = cand
+    return _latest_grind(best, by_date)
+
+
+GRIND_LAST_SET_RPE = 9.5
+"""#6369 (owner, 2026-11-29): a session whose last working set ran at RPE >= 9.5 was a grind. platform-proposed threshold: the
+half-point under failure, where the load rule (`hevy_note_grammar.load_rule_line`) never steps a load up."""
+
+
+def stepped_down_label(a: dict[str, Any]) -> str:
+    """#6369: the floor's rationale words for a hold read from a lighter latest grind (`_latest_grind`)."""
+    down = a.get("stepped_down_from") or {}
+    return (
+        f"held from the {a.get('date')} performance — lighter than {down.get('date')} and its last set at "
+        f"RPE {a.get('grind_last_set_rpe'):g}, so the heavier load waits for the load rule (#6369)"
+    )
+
+
+def _latest_grind(best: dict[str, Any] | None, by_date: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """#6369: the hold never reaches back past a harder, lighter latest session. When the LATEST session read moved a lower top
+    load than the best's and its last working set was a grind (RPE >= `GRIND_LAST_SET_RPE`), the hold is that session's own:
+    he stepped down and it was still hard, so the cycle's best is not today's start (2026-11-29: 95 x 8 @ 8.5 on 11-15, then
+    90 x 8 @ 9 / 9 / 10 on 11-22 — the draft prescribed 95 x 3). The load rule decides any step up from there."""
+    if best is None or not by_date:
+        return best
+    latest_day = max(by_date)
+    latest = by_date[latest_day]
+    if (
+        latest_day > best["date"]
+        and latest["best"] is not None
+        and latest["top_kg"] < float(best["weight_kg"]) - 1e-9
+        and latest["last_rpe"] is not None
+        and latest["last_rpe"] >= GRIND_LAST_SET_RPE
+    ):
+        stepped = {k: best[k] for k in ("weight_kg", "reps", "rpe", "date", "held_kg")}
+        return {**latest["best"], "stepped_down_from": stepped, "grind_last_set_rpe": latest["last_rpe"]}
     return best
 
 
@@ -678,6 +739,9 @@ def v03_floor(
         slot,
     )
     _apply_achieved_floor(ramped, template_id, history_index, weight_index, current_weight_lb, as_of, tolerance_days, slot)
+    # #6372/#6373 (owner ruling R2): in the OD1 hold tier the load IS the movement's last exposures; an anchor serves re-entry
+    # only, never above the latest performed load — the LAST step, so nothing above it can put the anchor back
+    recent_load.apply(ramped, template_id, history_index, as_of=as_of, slot=slot, days_since_last_workout=days_since_last_workout)
     basis = ramped.get("basis") or {}
     ramped["anchor_band"] = (ramped.get("fallback_detail") or {}).get("anchor_band") or (ramped.get("band") if basis else None)
     ramped["anchor_date"] = basis.get("date")
@@ -907,6 +971,8 @@ def render_ramp_cue(floor: dict[str, Any]) -> str:
     r = (floor or {}).get("ramp") or {}
     if not r or not floor.get("floor_kg"):
         return ""
+    if recent_load.applied(floor):  # #6372/#6373: the last exposures set it, not the ramp or the hold
+        return str(recent_load.cue(floor))
     caps = r.get("exposure_caps")
     capped = (
         f"Exposure {caps['exposure']} of 3 after a {caps['gap_days']}-day gap: RPE <= {caps['rpe_max']}, reps <= {caps['reps_max']} (OD1). "
@@ -919,6 +985,8 @@ def render_ramp_cue(floor: dict[str, Any]) -> str:
         moved = f"{_fmt_load(float(a['weight_kg']))} x {a['reps']}" + (f" @ RPE {a['rpe']:g}" if a.get("rpe") is not None else "")
         if a["rpe_basis"] == "absent":
             why = "no RPE logged, so held at the load itself"
+        elif a["rpe_basis"] == "high_rep_load":
+            why = f"more than {recent_load.E1RM_MAX_REPS} reps, so held at the load itself (no e1RM read past 12 reps)"
         else:
             why = f"what that allows for {a['target_reps']} reps at RPE <= {a['rpe_ceiling']} (RPE-adjusted e1RM {_fmt_load(float(a['e1rm_rpe_adjusted']))})"
         return (

@@ -101,6 +101,9 @@ PROGRESS_VIEWER_READ_PARTITIONS = (
 )
 
 
+#: #5513 (b): the food-delivery ingestion role's one partition.
+FOOD_DELIVERY_PARTITIONS = ("USER#matthew#SOURCE#food_delivery",)
+
 #: #5543: the signup role's one partition (the subscriber list).
 SUBSCRIBER_ONBOARDING_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
 
@@ -809,10 +812,15 @@ def food_delivery_ingestion() -> list[iam.PolicyStatement]:
         dead ARN and an owner-run narrowing may drop it.
     """
     return [
+        # #5513 (b), owner approval 2026-11-29: BatchWriteItem carries DeleteRequests and is authorised by its own
+        # action alone, so unconditioned it let this role delete any item in any partition — the class #5910 closed
+        # for DeleteItem. Every table call the handler makes (food_delivery_lambda.py: the query, the batch writer,
+        # the month/summary puts) targets PK = USER#matthew#SOURCE#food_delivery, so all four actions are scoped to it.
         iam.PolicyStatement(
             sid="DynamoDB",
             actions=["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:GetItem", "dynamodb:Query"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(FOOD_DELIVERY_PARTITIONS),
         ),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
         iam.PolicyStatement(

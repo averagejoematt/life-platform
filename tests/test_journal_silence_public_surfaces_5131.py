@@ -131,6 +131,7 @@ MAIL_SENDERS = {
     "operational/dlq_consumer_lambda.py": "ops mail to the owner",
     "operational/qa_smoke_lambda.py": "ops mail to the owner",
     "operational/traffic_digest_lambda.py": "ops mail to the owner",
+    "training/form_followup.py": "owner mail (#5573 R3: one form follow-up per Hevy form note, the alert digest's EMAIL_RECIPIENT)",
 }
 
 # The family's guard: a GUARDED member's source must call one of these.

@@ -208,7 +208,10 @@ def test_effort_targets_are_by_role_and_weekly_hard_sets_do_not_fall():
     assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
     held = live_load.decide([row(6, 9)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))
     assert held["mode"] == "hold" and "6 reps at RPE 8 or less, then up" in held["clause"]
-    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
+    # #6372 (owner ruling R2, rule 4 — "calf press 500 x 15 @ 8 -> 500, add reps"): high-rep work steps after the top of the
+    # range twice running, not once
+    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "hold"
+    assert live_load.decide([row(15, 9)] * 2, 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
 
 
 def test_one_strain_signal_lowers_compounds_before_isolation():
@@ -398,9 +401,8 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
             (live_volume.lib_entry(x["key"], cat, lib), x["working_sets"], None, x["key"], cat) for x in _lifts(week)
         )
 
-    assert served(w["week"])["chest"] >= tg["chest"]["aim"] and served(w["week"])["quadriceps"] >= tg["quadriceps"]["aim"], served(
-        w["week"]
-    )
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    assert all(served(w["week"])[m] >= tg[m]["aim"] or sw.stated_short(w["week"], m) for m in ("chest", "quadriceps")), served(w["week"])
     assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))  # the added quadriceps sets are a low-fatigue isolation
     assert not hasattr(live_volume, "ARMS") and not hasattr(live_volume, "_aim")
 

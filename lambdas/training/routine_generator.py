@@ -404,20 +404,25 @@ def floor_rule_label(floor: dict[str, Any]) -> str:
     """Which rule set this floor's load, in a few words (#5008 C3) — the correction line used to say
     only "(the floor)" even when the prescription HELD an achieved load. Reads the floor's own
     record; it derives no number and changes none."""
+    from training import load_ramp as load_ramp_mod, recent_load
+
     r = (floor or {}).get("ramp") or {}
     basis = (floor or {}).get("basis") or {}
     date = basis.get("date")
     hold = r.get("hold") or {}
     achieved = r.get("achieved_floor") or {}
+    if recent_load.applied(floor):  # #6372/#6373 (R2): the last exposures set the load — the hold/ramp below were superseded
+        return str(recent_load.label(floor))
     if achieved.get("applies"):
         a = achieved.get("achieved") or {}
         return f"held from the {a.get('date') or date} performance (a load moved in the last 14 days is never undercut, #5428)"
     if hold.get("applies"):
         a = hold.get("achieved") or {}
+        if a.get("stepped_down_from"):  # #6369
+            return load_ramp_mod.stepped_down_label(a)
         return f"held from the {a.get('date') or date} performance (the achieved load is never undercut)"
     if r:
-        week = r.get("week")
-        return f"week {week} ramp from the {date} anchor" if week and date else "the entry ramp"
+        return f"week {r.get('week')} ramp from the {date} anchor" if r.get("week") and date else "the entry ramp"
     if floor.get("layoff_reason"):
         return f"best achieved load ({date}) less the {floor.get('discount_pct')}% layoff discount"
     if date:
@@ -688,7 +693,7 @@ def _progress_block(
     exercise note — the cue pass's channel, so the note says why the load moved or held. The reason
     leads the note (#5083): a cut of the visible note lands on the history cue behind it, never on it."""
     from training import load_progression as lp, logging_conventions as lc
-    from training.load_ramp import _rep_range_of
+    from training.load_ramp import _rep_range_of, recent_load
 
     entry = (catalog.get("movements") or {}).get(block.movement_key) or {}
     tid = entry.get("hevy_template_id_hint")
@@ -700,7 +705,7 @@ def _progress_block(
         cls=lp.movement_class(entry),
         exposure=str(block.rationale_tag).split(":")[-1] if ":" in str(block.rationale_tag or "") else None,
         re_entry_reason=floor.get("layoff_reason"),
-        hold_reason=hold_reason,
+        hold_reason=hold_reason or recent_load.hold_reason(floor),  # #6372 (R2): a step DOWN holds — a floor raise would undo it
         load_convention=lc.current_load_convention_of(entry),  # #5373: a prescription is in the CURRENT convention (history is read in it)
     )
     lp.round_to_implement(prog, entry.get("equipment"))  # #5428: a step / floor-raise load lands on the rack's step (standard §5)

@@ -34,7 +34,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from training import live_settings as cfg
+from training import gym_stations, live_settings as cfg
 
 ISSUE = "#5861"
 HEADS = ("front_delts", "side_delts", "rear_delts")
@@ -74,6 +74,9 @@ FOUR_DAY_MEV = ("shoulders", "biceps", "triceps")
 ANYWHERE = ("abs", "calves")
 """Low-fatigue isolation a fill may put on any morning, not only its half of the body (fix round 10: the 3-set slot cap leaves the
 calves two slots short of MEV on the lower mornings)."""
+PROGRAM_FREE = ("abs",)
+"""Owner ruling R1 (2026-11-29, #6365): fills go only on a morning whose program trains the muscle — except direct abs, which
+keep ruling #8's spread over the mornings (low-fatigue, no equipment of their own). Calves follow the program (the lower days)."""
 FILL_FIRST = ("abs",)
 """Owner ruling #8: direct ab sets are spread over the mornings — a second morning's slot before a third set in one slot."""
 UPPER = ("chest", "back", "shoulders", "biceps", "triceps", "side_delts", "front_delts", "rear_delts")
@@ -318,14 +321,28 @@ def _fill_keys(
     return sorted(out, key=lambda k: str(lib_entry(k, catalog, lib).get("template_id") or "").upper() not in logged)
 
 
-def _half_ok(muscle: str, role: str, full: bool) -> bool:
-    """A muscle's isolation goes on its half of the body (upper / lower); abs and calves anywhere; a full-body morning takes both."""
+def _half_ok(muscle: str, role: str, full: bool, rows: list[dict[str, Any]] | None = None) -> bool:
+    """A muscle's isolation goes on its half of the body (upper / lower); abs and calves anywhere; a full-body morning takes both.
+    With `rows` (the week's plan rows), a split morning also takes a fill only for a muscle its PROGRAMMED slots train directly
+    (`_role_trains`): the program names each morning's muscles, and a fill never adds one it leaves out — shoulders+arms is
+    overhead press, side and rear delts, biceps, triceps and traps, so a chest fly never lands there. With `rows` the rule binds
+    calves too (owner ruling R1, 2026-11-29: "calves on the lower days"); direct abs stay free (`PROGRAM_FREE`, ruling #8).
+    Without `rows`, the old half-of-the-body reading."""
     from training import program_structure as ps
 
-    if full or muscle in ANYWHERE:
+    if full or muscle in PROGRAM_FREE:
+        return True
+    if rows is not None:  # #6365 (owner ruling R1, 2026-11-29): only a morning whose programmed slots train it (calves included)
+        return _role_trains(muscle, role, rows)
+    if muscle in ANYWHERE:
         return True
     half = (ps.SESSION_TEMPLATES.get(role) or {}).get("archetype")
     return half is None or (muscle in UPPER) == (half == "upper")
+
+
+def _role_trains(muscle: str, role: str, rows: list[dict[str, Any]]) -> bool:
+    """True when one of `role`'s programmed slots (a template row, never a fill) gives `muscle` a full direct set's credit."""
+    return any(r["role"] == role and not r.get("fill") and (r.get("credit") or {}).get(muscle, 0.0) >= 1.0 for r in rows)
 
 
 def _rest_seconds(intensity: Any) -> int:
@@ -445,7 +462,7 @@ def spend(
             break
         m = need[0]
         low = c[m] + 1e-9 < (tg[m]["floor"] if m in first else tg[m]["aim"])  # under its MEV / ruled floor: may take minutes
-        order = sorted((r for r in roles if _half_ok(m, r, full.get(r, False))), key=lambda r: (-room(r, m), roles.index(r)))
+        order = sorted((r for r in roles if _half_ok(m, r, full.get(r, False), rows)), key=lambda r: (-room(r, m), roles.index(r)))
         spread = m in FILL_FIRST and _spread(m, rows, roles, full, room, lo)  # owner ruling #8: abs over the mornings
         # fix round 12, three tries in this order (owner ruling 9: low-fatigue exercises for the added sets; no needless slot):
         # an ISOLATION slot the muscle already has grows one set; else a 2-set isolation fill joins a morning with the minutes;
@@ -508,66 +525,16 @@ def _make_room(
     gave: list[str],
     under_minimum: bool = False,
 ) -> bool:
-    """Room for `need` minutes (and `n` working sets) on `role`, inside the week's set `budget` — free minutes first, always.
-    A set moves from another muscle in two cases only (owner ruling 2026-11-14; fix round 12), never for parity:
-      * MINUTES, when `m` sits `under_minimum` (its MEV or ruled floor — minimum effective volume outranks another muscle's
-        surplus; an aim above it, a priority aim included, never takes a set for time): from a slot on that morning;
-      * the owner's 75-set weekly REDLINE: from any morning.
-    The donor is the isolation slot whose main muscle sits furthest OVER its own aim (an arm slot never buys another muscle minutes — only
-    the other arm's ruled hold — and goes last at the redline) — every muscle and delt head it
-    trains stays at or over its aim, never the muscle being served; a slot above 2 sets gives one, a 2-set slot goes whole unless
-    it is its muscle's last isolation slot of the week. All or nothing, and the week names every set that moved (`gave`)."""
-    lo = int(cfg.value("slot_min_sets"))
-    before = [(r, r["sets"]) for r in rows]
-    moved: list[str] = []
-
-    def undo() -> bool:
-        for r, sets in before:
-            r["sets"] = sets
+    """Room for `need` minutes (and `n` working sets) on `role`, inside the week's set `budget` — from FREE minutes and free
+    sets only. Owner ruling 2026-11-29 (#6365/#6366): a fill never deletes or shrinks a programmed slot. Before it, a set moved
+    from another muscle's slot for minutes (`under_minimum`) or at the 75-set redline, and a 2-set slot went whole: the plan
+    deleted the shoulders+arms rear-delt slot to buy a calf fill, dropping a slot the served session carried and orphaning its
+    superset partner. Now a muscle that no programmed morning has room for stays short, and the week's priority line says so
+    (`live_rulings.priority_trade`). `tg`, `under_minimum` and `gave` are kept for the callers; nothing is ever given."""
+    del tg, gave, under_minimum
+    if room(role, m) < need:
         return False
-
-    for _ in range(24):
-        minutes = room(role, m) < need
-        over = budget is not None and sum(r["sets"] for r in rows) + n > budget
-        if not (minutes or over):
-            break
-        if minutes and not under_minimum:
-            return undo()
-        c = _count(rows)
-
-        def take(r: dict[str, Any]) -> int:
-            return 1 if r["sets"] > lo else r["sets"]
-
-        give = [
-            r
-            for r in rows
-            if (r["role"] == role or not minutes) and r["kind"] == "accessory" and r["intensity"] != "carry" and r["credit"]
-            and r["sets"] and _main(r) != m and m not in r["credit"] and not r.get("fill")
-            and not (minutes and _main(r) in ARM_MUSCLES and m not in ARM_MUSCLES)  # an arm set never buys another muscle minutes
-            and (r["sets"] > lo or len([x for x in _iso(_main(r), rows) if x["sets"]]) > 1)
-            and all(c[k] - v * take(r) >= tg[k]["aim"] if k in tg else True for k, v in r["credit"].items())
-        ]  # fmt: skip
-        if not give:
-            return undo()
-        r = max(
-            give,
-            key=lambda r: (
-                _main(r) not in ("biceps", "triceps"),
-                c[_main(r)] - tg[_main(r)]["aim"] if _main(r) in tg else 0.0,
-                rows.index(r),
-            ),
-        )
-        k = take(r)
-        r["sets"] -= k
-        why = "minutes: no free ones that morning" if minutes else "the weekly set redline"
-        moved.append(
-            f"{r['key']} -{k} on {r['role']} for {m} ({why}; {_main(r)} stays at or over its aim of {tg.get(_main(r), {}).get('aim', 0):g})"
-        )
-    else:
-        return undo()
-    rows[:] = [r for r in rows if r["sets"]]
-    gave += moved
-    return True
+    return budget is None or sum(r["sets"] for r in rows) + n <= budget
 
 
 def _main(r: dict[str, Any]) -> str:
@@ -578,7 +545,7 @@ def _spread(m: str, rows: list[dict[str, Any]], roles: list[str], full: dict[str
     """Owner ruling #8: direct ab sets are spread over the mornings — another morning that may still take a new slot comes first."""
     one = plan_minutes([{"kind": "accessory", "pattern": None, "sets": 1, "intensity": "accessory"}])
     return any(
-        not _iso(m, [r for r in rows if r["role"] == role]) and room(role, m) >= lo * one and _half_ok(m, role, full.get(role, False))
+        not _iso(m, [r for r in rows if r["role"] == role]) and room(role, m) >= lo * one and _half_ok(m, role, full.get(role, False), rows)
         for role in roles
     )
 
@@ -679,6 +646,7 @@ def week_plan(
     surplus()  # 3. again: a head's aim may have grown its muscle past MAV (ruling 9)
     lines += _redline(rows, tg, prio)
     counts = _count(rows)
+    lines += short_line(counts, tg)
     if week["mornings"] <= 3 and counts["abs"] < 1e-9 and tg.get("abs", {}).get("aim"):  # fix round 14 (B24): said, not silent
         lines.append(f"abs: 0 direct ab sets this {week['mornings']}-morning week (aim {tg['abs']['aim']:g}) — the anchors come first")
     short_of = [m for m in sorted(prio) if m in tg and counts[m] + 1e-9 < tg[m]["aim"]]
@@ -698,6 +666,29 @@ def week_plan(
         "lines": lines,
         "priority_line": priority_line,
     }
+
+
+SHORT_HEAD = "short this week: "
+
+
+def short_line(counts: Counter, tg: dict[str, dict[str, float]]) -> list[str]:
+    """Owner ruling R1 (2026-11-29, #6365): a target no programmed morning has room for is SAID, never forced — one line naming
+    every muscle under its aim after the one spend step (a fill never shrinks or deletes a programmed slot)."""
+    short = [f"{m} {counts[m]:g} of {t['aim']:g}" for m, t in sorted(tg.items()) if t.get("aim") and counts[m] + 1e-9 < t["aim"]]
+    if not short:
+        return []
+    return [
+        SHORT_HEAD + ", ".join(short) + " — no morning that programs them has free minutes or weekly sets left (fills never shrink a slot)"
+    ]
+
+
+def stated_short(lines: Any, muscle: str) -> bool:
+    """True when the week's short line (`short_line`) names `muscle` — the test-side reading of "said, never forced"."""
+    return any(
+        str(ln).split(SHORT_HEAD, 1)[-1].startswith(f"{muscle} ") or f", {muscle} " in str(ln)
+        for ln in lines or []
+        if SHORT_HEAD in str(ln)
+    )
 
 
 def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: set[str], lines: list[str]) -> Any:
@@ -987,7 +978,7 @@ def _pair_anchors(exposures: list[dict[str, Any]]) -> list[str]:
         free = [e for e in exposures if e.get("kind") == "anchor" and not e.get("superset_id")]
         a = next((e for e in free if e.get("pattern") == a_pat), None)
         b = next((e for e in free if e.get("pattern") == b_pat), None)
-        if a is None or b is None:
+        if a is None or b is None or gym_stations.mark_clash(a, b):  # #6392: two fixed gym stations are never paired (unpair only)
             continue
         sid += 1
         exposures.remove(b)

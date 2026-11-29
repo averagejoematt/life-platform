@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from training import session_time, warmup_sets
+from training import gym_stations, session_time, warmup_sets
 from training.training_charter import charter_value, charter_version
 
 # ── the session's LENGTH ─────────────────────────────────────────────────────
@@ -116,6 +116,26 @@ def _unpair(exposures: list[dict[str, Any]], superset_id: Any) -> None:
                 e["rest_seconds"] = e.pop("rest_unpaired_seconds")
 
 
+def unpair_orphans(exposures: list[dict[str, Any]]) -> list[int]:
+    """IN PLACE: a superset id only one exposure still carries (its partner was dropped, skipped or swapped away) is cleared and
+    that member's own rest comes back — a one-member superset is a rest-0 exercise with no partner on the wire. Returns the ids."""
+    from training.program_structure import EXPOSURES  # late: program_structure imports this module
+
+    counts: dict[Any, int] = {}
+    for e in exposures:
+        if e.get("superset_id") is not None:
+            counts[e["superset_id"]] = counts.get(e["superset_id"], 0) + 1
+    lone = sorted(sid for sid, n in counts.items() if n == 1)
+    for e in exposures:
+        if e.get("superset_id") in lone:
+            e.pop("superset_id")
+            if "rest_unpaired_seconds" in e:
+                e["rest_seconds"] = e.pop("rest_unpaired_seconds")
+            if not e.get("rest_seconds"):
+                e["rest_seconds"] = int(EXPOSURES["accessory"]["rest_seconds"])
+    return lone
+
+
 def pair_supersets(exposures: list[dict[str, Any]], measured: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """#5799: pair accessories as the charter's antagonist supersets (`split.supersets.pairs`), IN PLACE, when the estimate
     or the role's trailing measured median (`session_time.role_median_minutes`) is over the lifting ceiling; None otherwise.
@@ -162,6 +182,42 @@ def pair_supersets(exposures: list[dict[str, Any]], measured: dict[str, Any] | N
         "pairs": paired,
         "rule": "antagonist accessory pairs share one superset before any accessory is cut; anchors never (charter split.supersets, #5799)",
     }
+
+
+def unpair_station_clashes(
+    exposures: list[dict[str, Any]], lib: dict[str, Any] | None = None, catalog: Any = None, record: dict[str, Any] | None = None
+) -> list[str]:
+    """#6392, IN PLACE: every superset whose members AS SERVED (the slot's rotation variant, a live swap) need two fixed gym
+    stations (`gym_stations.clash`) is unpaired: each member gets its own rest back (`rest_unpaired_seconds`, else its
+    exposure type's) and carries the line (`station_unpaired`). `record` (the prescription's `supersets`) moves the pair from
+    `pairs` to `unpaired`. Never pairs anything. Returns the lines.
+
+    A post-pass, not a pairing rule: `pair_supersets` pairs by template slot (so the rotation's week arithmetic,
+    `variant_rotation.volume_check`, is the template's), and the draft (`full_body_session._prescription`) unpairs what the
+    gym cannot run; the time that costs is the draft's time fit's to take (the live `fit_routine`), said on the rationale."""
+    from training.program_structure import EXPOSURES  # late: program_structure imports this module
+
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for e in exposures:
+        if e.get("superset_id") is not None:
+            groups.setdefault(e["superset_id"], []).append(e)
+    lines: list[str] = []
+    for members in groups.values():
+        keys = [m.get("movement_key") for m in members]
+        line = next((ln for i, a in enumerate(keys) for b in keys[i + 1 :] if (ln := gym_stations.clash(a, b, lib, catalog))), None)
+        if not line:
+            continue
+        for m in members:
+            m.pop("superset_id")
+            spec = EXPOSURES.get("accessory" if m.get("kind") == "accessory" else str(m.get("intensity")), EXPOSURES["accessory"])
+            m["rest_seconds"] = m.pop("rest_unpaired_seconds", None) or int(spec["rest_seconds"])
+            m["station_unpaired"] = line
+        lines.append(line)
+        if record:
+            gone = [p for p in record.get("pairs") or [] if set(p.get("movements") or []) == set(keys)]
+            record["pairs"] = [p for p in record.get("pairs") or [] if p not in gone]
+            record["unpaired"] = list(record.get("unpaired") or []) + [{**p, "line": line} for p in gone]
+    return lines
 
 
 def short_on_time(exposures: list[dict[str, Any]]) -> list[str]:
