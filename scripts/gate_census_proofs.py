@@ -5522,3 +5522,35 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
     ),
     "proved_on": "2026-11-27",
 }
+
+STRUCTURAL_HAND_PROOFS["structural::test_nutrition_day_state_one_source_6401.py"] = {
+    "gate_name": "test_nutrition_day_state_one_source_6401.py",
+    "command": "python3 -m pytest tests/test_nutrition_day_state_one_source_6401.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Three plants in REAL committed modules, one at a time, each reverted with git checkout and the three files' md5 read "
+        "before and after (e3bae85a…, 3f87d034…, b888b8e4…, byte-identical): M1 a bare intake read appended to "
+        'lambdas/emails/sunday_what_changed.py (`_M1 = {"k": "total_calories_kcal"}`), a module that does not name the '
+        "shared definition; M2 a private completeness rule appended to lambdas/emails/monthly_digest_render.py (a function "
+        'returning `r.get("partial_at_export")`); M3 lambdas/emails/monthly_digest_lambda.py made to drop the shared rule '
+        "(`nutrition_logging.complete_logs` -> `list`, `nutrition_logging.min_complete_days(...)` -> `16`, the import line "
+        "deleted) while it still reads both totals. M4, the control: both field names appended to "
+        "lambdas/emails/sunday_what_changed.py in a COMMENT only."
+    ),
+    "observed": (
+        "2026-11-29, #6401 lane. BASELINE 2 passed. M1 1 failed (test_every_food_day_reader_goes_through_the_one_definition, "
+        "naming lambdas/emails/sunday_what_changed.py: reads ['total_calories_kcal'] without health.nutrition_logging). M2 1 "
+        "failed (the same test, naming lambdas/emails/monthly_digest_render.py: reads a raw completeness mark "
+        "['partial_at_export']). M3 1 failed (the same test, naming lambdas/emails/monthly_digest_lambda.py: reads both totals "
+        "without health.nutrition_logging). M4 2 passed, as designed (a comment is not a read). REVERTED 2 passed. A first, "
+        "weaker form of M3 SURVIVED and is recorded: renaming only the module alias (`nutrition_logging` -> `nl_removed`) left "
+        "a call spelled `.complete_logs(` in the file, and the guard reads that name as use of the shared rule."
+    ),
+    "scope": (
+        "Every .py file under lambdas/ and mcp/, read as tokens: the exact string literals 'partial_at_export', "
+        "'entries_count', 'total_calories_kcal', 'total_protein_g' and the identifier names. NOT SEEN: a module that names "
+        "the shared definition and ignores it; a function merely NAMED like one of the shared functions (the recorded "
+        "survivor); a completeness rule written in numbers on values another module handed over; a field name that arrives "
+        "as data (generic metric series); anything outside lambdas/ and mcp/."
+    ),
+    "proved_on": "2026-11-29",
+}
