@@ -424,6 +424,18 @@ def test_a_live_build_lists_only_the_stores_that_keep_no_arrival_time(rows):
     assert build(live, LAST)["as_of_limitations"] == [] and build(live, LAST)["as_of_discipline"]["dropped"] == {}
 
 
+# ── steps come through the one resolver ───────────────────────────────────────────────────────────
+def test_the_step_count_is_the_resolvers_and_names_the_source_that_answered(rows):
+    apple = row_for(rows, "apple_health", LAST)["steps"]
+    before = build(rows, LAST)["domains"]["D.steps"]
+    assert before["v"] == round(apple) and before["sources"] == ["apple_health"] and before["privacy"] == "public"
+    row_for(rows, "whoop", LAST)["step_count"] = 12345  # the registry's truth source has a count for the day
+    after = build(rows, LAST)["domains"]["D.steps"]
+    assert after["v"] == 12345 and after["sources"] == ["apple_health", "whoop"]
+    assert set(er.WINDOWED) >= {"whoop", "apple_health", "garmin"} and not set(er.WINDOWED) & set(er.WHOLE)
+    assert set(er.WINDOWED) | set(er.WHOLE) == set(ep.SOURCES)
+
+
 # ── minimum n ────────────────────────────────────────────────────────────────────────────────────
 def test_no_relationship_is_emitted_below_the_minimum_n():
     short = make_rows(days=20)

@@ -14,8 +14,10 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from common import metric_truth as metric_truth_lib
 from common.pacific_time import PACIFIC, parse_day_key, parse_iso_utc
 from health import hr_regime, nutrition_logging
+from ingestion import source_registry
 from privacy import field_tiers
 
 SCHEMA = "evidence_package/1"
@@ -118,6 +120,11 @@ def privacy_of(*pairs: tuple[str, Optional[str]]) -> str:
 
 
 # ── metrics: (source, stored field, heart-rate-derived) ──────────────────────────────────────────
+# The day's step count is carried by more than one source; THE resolver (`common.metric_truth`, registry facet
+# `METRIC_TRUTH["steps"]`) says whose count a day's is. The package never reads a step field off a row.
+STEPS_METRIC = metric_truth_lib.STEPS
+_STEPS_TRUTH = source_registry.metric_truth(STEPS_METRIC)
+
 METRICS: dict[str, tuple[str, str, bool]] = {
     "rec": ("whoop", "recovery_score", True),
     "hrv": ("whoop", "hrv", True),
@@ -129,7 +136,7 @@ METRICS: dict[str, tuple[str, str, bool]] = {
     "wt": ("withings", "weight_lbs", False),
     "ffm": ("withings", "fat_free_mass_lbs", False),
     "dW": ("withings", "weight_lbs", False),
-    "steps": ("apple_health", "steps", False),
+    STEPS_METRIC: (_STEPS_TRUTH["truth_source"], _STEPS_TRUTH["field_by_source"][_STEPS_TRUTH["truth_source"]], False),
     "burn": ("apple_health", "active_calories", False),
     "kcal": ("macrofactor", "total_calories_kcal", False),
     "prot": ("macrofactor", "total_protein_g", False),
@@ -143,30 +150,34 @@ METRICS: dict[str, tuple[str, str, bool]] = {
     "acwr": ("computed_metrics", "acwr", True),
 }
 
-# ── as-of: (stamp fields in order, fallback when the last write is after as_of) ──────────────────
+# ── as-of: (stamp fields in order, fallback when the last write is after as_of, how the partition is read) ──────────────────
 # The stamps are LAST-WRITE stamps. `event:<field>` keeps a rewritten row when its own measurement
 # time is at or before as_of; `day_closed` keeps it when its day ended before as_of's Pacific day.
 # Either way the row is marked uncertain. None = a rewritten row is dropped (its as-of content cannot
 # be known: a food row re-exported later holds a different day).
-ARRIVAL: dict[str, tuple[tuple[str, ...], Optional[str]]] = {
-    "whoop": (("ingested_at",), "event:sleep_end"),
-    "withings": (("ingested_at", "captured_at"), "event:measurement_time_utc"),
-    "apple_health": (("webhook_ingested_at", "ingested_at"), "day_closed"),
-    "macrofactor": (("ingested_at",), None),
-    "hevy": (("ingested_at",), "event:end_time"),
-    "habitify": (("ingested_at", "updated_at"), "day_closed"),
-    "eightsleep": (("ingested_at",), "day_closed"),
-    "computed_metrics": (("computed_at",), None),
-    "anomalies": (("updated_at",), None),
-    "sick_days": (("logged_at",), None),
-    "travel": (("created_at", "logged_at", "updated_at"), None),
-    "clinical": (("updated_at",), None),
-    "nutrition_titration": (("decided_on",), None),
-    "weight_episodes": (("computed_at",), "day_closed"),
-    "weekly_correlations": (("computed_at",), None),
-    "hypotheses": (("created_at",), None),
+ARRIVAL: dict[str, tuple[tuple[str, ...], Optional[str], str]] = {
+    "whoop": (("ingested_at",), "event:sleep_end", "window"),
+    "withings": (("ingested_at", "captured_at"), "event:measurement_time_utc", "window"),
+    "apple_health": (("webhook_ingested_at", "ingested_at"), "day_closed", "window"),
+    "garmin": (("ingested_at",), "day_closed", "window"),  # paused; the steps resolver may fall back to it
+    "macrofactor": (("ingested_at",), None, "window"),
+    "hevy": (("ingested_at",), "event:end_time", "window"),
+    "habitify": (("ingested_at", "updated_at"), "day_closed", "window"),
+    "eightsleep": (("ingested_at",), "day_closed", "window"),
+    "computed_metrics": (("computed_at",), None, "window"),
+    "anomalies": (("updated_at",), None, "window"),
+    "sick_days": (("logged_at",), None, "whole"),
+    "travel": (("created_at", "logged_at", "updated_at"), None, "whole"),
+    "clinical": (("updated_at",), None, "whole"),
+    "nutrition_titration": (("decided_on",), None, "whole"),
+    "weight_episodes": (("computed_at",), "day_closed", "whole"),
+    "weekly_correlations": (("computed_at",), None, "whole"),
+    "hypotheses": (("created_at",), None, "whole"),
 }
 SOURCES = tuple(ARRIVAL)
+#: How the read layer fetches each: a DATE# window from before the cycle start, or the whole (small) partition.
+WINDOWED_SOURCES = tuple(s for s, spec in ARRIVAL.items() if spec[2] == "window")
+WHOLE_SOURCES = tuple(s for s, spec in ARRIVAL.items() if spec[2] == "whole")
 
 #: Why a source's point-in-time state cannot be fully reconstructed in a replay. Every one of these is
 #: a property of the store (it keeps the last write, not the history), so the only cure is to capture
@@ -288,7 +299,7 @@ def filter_as_of(source: str, rows: Iterable[Mapping[str, Any]], as_of: datetime
     is uncertain, and `{kept, uncertain, dropped}`. `dropped` counts rows of days up to as_of whose
     last write is after it: either they arrived later (correctly unknown) or they were rewritten (their
     earlier content is lost) — the store cannot say which. Tombstoned rows are never read."""
-    stamps, fallback = ARRIVAL.get(source, ((), None))
+    stamps, fallback, _mode = ARRIVAL.get(source, ((), None, "whole"))
     today = as_of.astimezone(PACIFIC).date()
     kept: list[dict] = []
     meta = {"kept": 0, "uncertain": 0, "dropped": 0}
@@ -366,6 +377,7 @@ class _Known:
         self.acwr_alert: dict[date, bool] = {}
         self.anomaly: dict[date, str] = {}
         self.kcal_target: Optional[float] = None
+        self.steps_sources: list[str] = []
         self.protein_floor: Optional[float] = None
         self._band: tuple[Optional[float], Optional[float]] = (None, None)
         self._load()
@@ -378,6 +390,18 @@ class _Known:
         self.regime_floor: Optional[date] = parse_day_key(hr_regime.window_end(latest)) if latest else None
         self.no_interp = {name: (every | hr_days if hr else every) for name, (_s, _f, hr) in METRICS.items()}
         self.no_base = {name: (every | hr_days | af if hr else every) for name, (_s, _f, hr) in METRICS.items()}
+
+    def sources_of(self, name: str) -> list[str]:
+        """The stored sources behind a metric: its own, or for steps the ones the resolver took a count from."""
+        if name == STEPS_METRIC and self.steps_sources:
+            return list(self.steps_sources)
+        return [METRICS[name][0]]
+
+    def privacy_for(self, name: str) -> str:
+        """The most restrictive tier across the sources (and their fields) behind a metric."""
+        if name == STEPS_METRIC:
+            return privacy_of(*((src, _STEPS_TRUTH["field_by_source"].get(src)) for src in self.sources_of(name)))
+        return privacy_of((METRICS[name][0], METRICS[name][1]))
 
     def _mark(self, name: str, row: Mapping[str, Any]) -> None:
         if row.get("_aou"):
@@ -409,14 +433,22 @@ class _Known:
             ffm = _num(r.get("fat_free_mass_lbs"))
             if ffm:
                 v["ffm"][day] = ffm
+        # steps: resolved across the registry's sources (Whoop when it has a count, else the next in order)
+        step_rows = {src: self.rows.get(src, []) for src in metric_truth_lib.steps_sources()}
+        answered = metric_truth_lib.steps_sources_by_date(step_rows)
+        for iso, count in metric_truth_lib.steps_by_date(step_rows).items():
+            when = parse_day_key(iso)
+            if when is not None:
+                v[STEPS_METRIC][when] = float(count)  # steps-truth: the value common.metric_truth resolved
+        self.steps_sources = sorted(set(answered.values()))
+        for src in self.steps_sources:  # uncertain only when a row that actually answered a day was rewritten after as_of
+            if any(r.get("_aou") and (d := _row_day(r)) is not None and answered.get(d.isoformat()) == src for r in step_rows[src]):
+                self.uncertain.add(STEPS_METRIC)
         for r in self.rows["apple_health"]:
             day = _row_day(r)
             if day is None:
                 continue
-            steps, act, bas = _num(r.get("steps")), _num(r.get("active_calories")), _num(r.get("basal_calories"))
-            if steps is not None:
-                v["steps"][day] = steps
-                self._mark("steps", r)
+            act, bas = _num(r.get("active_calories")), _num(r.get("basal_calories"))
             if act is not None and bas is not None and bas > 1000 and r.get("watch_last_reading_epoch_apple"):
                 v["burn"][day] = act + bas  # watch-worn days only
         food = {d: r for r in self.rows["macrofactor"] if (d := _row_day(r)) is not None}

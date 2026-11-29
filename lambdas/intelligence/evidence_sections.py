@@ -42,6 +42,7 @@ from intelligence.evidence_core import (
     SCOPE_DAY,
     SLOPE_CONFIDENCE,
     SLOPE_WINDOW_DAYS,
+    STEPS_METRIC,
     UNJUDGED_DOMAINS,
     WEEK_ABS_FLOOR,
     WEEK_SD_DEVIATION,
@@ -116,7 +117,6 @@ def _relationships(K: _Known) -> dict:
         if r["status"] == "not_emitted":
             withheld.append({"id": r["id"], "why": r["why"]})
             continue
-        sx, sy = METRICS[r["x"]], METRICS[r["y"]]
         directed = r["status"] in ("supported", "weak_uncorrected")
         row = {
             "what": r["what"],
@@ -132,8 +132,8 @@ def _relationships(K: _Known) -> dict:
             "supported_at_week_ends": f"{stability[r['id']].count('supported')} of 4",
             "window": window,
             "confidence": "moderate" if r["status"] == "supported" else "low",
-            "privacy": privacy_of((sx[0], sx[1]), (sy[0], sy[1])),
-            "sources": sorted({sx[0], sy[0]}),
+            "privacy": max(K.privacy_for(r["x"]), K.privacy_for(r["y"]), key=lambda t: _TIER_RANK[t]),
+            "sources": sorted(set(K.sources_of(r["x"])) | set(K.sources_of(r["y"]))),
             **({"as_of_uncertain": True} if {r["x"], r["y"]} & K.uncertain else {}),
         }
         if not directed:  # nothing to state about it but that it was tested: no estimate is offered for quoting
@@ -252,8 +252,8 @@ def _trends(K: _Known, scope: str) -> dict:
             "n": n,
             "window": f"{7 * n_blocks}d to {end.isoformat()}",
             "confidence": _confidence(n, MIN_BASE_N),
-            "privacy": privacy_of((src, fld)),
-            "sources": [src],
+            "privacy": K.privacy_for(name),
+            "sources": K.sources_of(name),
         }
     lifts = {}
     for key in KEY_LIFTS:
@@ -399,8 +399,8 @@ def _analogues(K: _Known) -> dict:
             "n": len(hits),
             "window": f"{K.start.isoformat()}..{anchor.isoformat()}",
             "kind": "descriptive",
-            "sources": [src],
-            "privacy": privacy_of((src, fld)),
+            "sources": K.sources_of(name),
+            "privacy": K.privacy_for(name),
         }
         if len(hits) < MIN_ANALOGUES:
             row.update(confidence="insufficient", why=f"{len(hits)} earlier occurrence(s); minimum {MIN_ANALOGUES}")
@@ -431,7 +431,7 @@ def _analogues(K: _Known) -> dict:
                 "this_time": _r(now, nd),
                 "speaks_to": speaks_to,
             }
-            row["privacy"] = max(row["privacy"], privacy_of((METRICS[om][0], METRICS[om][1])), key=lambda t: _TIER_RANK[t])
+            row["privacy"] = max(row["privacy"], K.privacy_for(om), key=lambda t: _TIER_RANK[t])
         out[f"A.{cond}"] = row
     return out
 
@@ -452,7 +452,7 @@ def _conflicts(K: _Known, wr: Mapping[str, Any]) -> dict:
         "complete_food_days": len(kc),
         "watch_days": len(burn),
         "privacy": privacy_of(("macrofactor", None), ("withings", "weight_lbs"), ("apple_health", "active_calories")),
-        "sources": ["macrofactor", "withings", "apple_health"],
+        "sources": [METRICS[m][0] for m in ("kcal", "wt", "burn")],
     }
     need = min_complete_food_days(28)
     rate = wr.get("lb_per_wk")
@@ -619,8 +619,9 @@ def _exclusion(K: _Known, name: str, days: Iterable[date]) -> Optional[dict]:
 def _steps_weekday(K: _Known, D: date) -> tuple[Optional[float], int, Optional[float]]:
     """Steps are bimodal by weekday, so the baseline is the same weekday over the last eight weeks."""
     days = [D - timedelta(days=7 * i) for i in range(1, 9)]
-    vals = [K.v["steps"][d] for d in days if d in K.v["steps"] and d >= K.start and d not in K.no_base["steps"]]
-    x = K.v["steps"].get(D)
+    series = K.v[STEPS_METRIC]  # steps-truth: resolved by common.metric_truth in the as-of record
+    vals = [series[d] for d in days if d in series and d >= K.start and d not in K.no_base[STEPS_METRIC]]
+    x = series.get(D)
     if x is None or len(vals) < MIN_WEEKDAY_N:
         return None, len(vals), None
     med = statistics.median(vals)
@@ -638,8 +639,8 @@ def _domains_day(K: _Known) -> tuple[dict, list[dict]]:
         item: dict[str, Any] = {
             "what": f"{label}{f' ({unit})' if unit else ''}",
             "date": anchor.isoformat(),
-            "sources": [src],
-            "privacy": privacy_of((src, fld)),
+            "sources": K.sources_of(name),
+            "privacy": K.privacy_for(name),
         }
         if name in K.uncertain:
             item["as_of_uncertain"] = True
@@ -687,7 +688,7 @@ def _domains_day(K: _Known) -> tuple[dict, list[dict]]:
             )
             if z is None or med is None:
                 state, reason = _INSUFF, f"under {MIN_WEEKDAY_N} earlier same weekdays (n={n_w})"
-            elif abs(z) >= Z_STEPS and n_w >= 6 and abs(value - med) >= ABS_FLOOR["steps"]:
+            elif abs(z) >= Z_STEPS and n_w >= 6 and abs(value - med) >= ABS_FLOOR[STEPS_METRIC]:
                 state, points = _SIG, POINTS_DEVIATION
                 text = f"steps {value:.0f} against a same-weekday median of {med:.0f} (n={n_w}, robust z {z:+.1f})"
         else:
@@ -734,8 +735,8 @@ def _domains_day(K: _Known) -> tuple[dict, list[dict]]:
             "v": b["v"],
             "judged": False,
             "why_not_judged": "no deviation rule was set for this domain; value and baseline only",
-            "sources": [src],
-            "privacy": privacy_of((src, fld)),
+            "sources": K.sources_of(name),
+            "privacy": K.privacy_for(name),
         }
         item.update(n=b["n28"], window=f"28d to {D.isoformat()}", confidence="not_interpreted" if ev else _confidence(b["n28"], MIN_BASE_N))
         if ev:
@@ -765,8 +766,8 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
             "days_excluded": this[2],
             "window": f"{days[0].isoformat()}..{D.isoformat()}",
             "prior_weeks_n": len(prior),
-            "sources": [src],
-            "privacy": privacy_of((src, fld)),
+            "sources": K.sources_of(name),
+            "privacy": K.privacy_for(name),
         }
         if name == "kcal":
             item["food_days"] = {s: sum(1 for d in days if K.food_state.get(d) == s) for s in ("complete", "partial", "missing")}
@@ -829,8 +830,8 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
             "window": f"{days[0].isoformat()}..{D.isoformat()}",
             "confidence": "not_interpreted",
             "value": _r(sum(vals), 0) if name == "vol" else (_r(sum(vals) / len(vals), 0) if vals else None),
-            "sources": [src],
-            "privacy": privacy_of((src, fld)),
+            "sources": K.sources_of(name),
+            "privacy": K.privacy_for(name),
         }
     return dom, topics
 
