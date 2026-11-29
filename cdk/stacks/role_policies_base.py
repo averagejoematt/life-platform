@@ -62,8 +62,26 @@ def _ses_reader_resources() -> list[str]:
     return [SES_IDENTITY, SES_SITE_IDENTITY, SES_CONFIG_SET_ARN]
 
 
-def _secret_arn(name: str) -> str:
-    """Secrets Manager ARN with wildcard suffix for version IDs."""
+#: Secrets Manager appends a hyphen and exactly six random characters to a secret's name to form
+#: its ARN (`secret:life-platform/hevy-AbCdEf`). Six `?` match that suffix and nothing longer.
+EXACT_ARN_TAIL = "-??????"
+
+
+def _secret_arn(name: str, *, exact: bool = False) -> str:
+    """Secrets Manager ARN pattern for one secret name.
+
+    Default (`exact=False`): `{name}*`. The trailing `*` is there to cover the random ARN
+    suffix, but it is a PREFIX match, so it also covers every sibling whose name starts
+    with `name`: `life-platform/hevy*` matches `life-platform/hevy-write`, and
+    `life-platform/eightsleep*` matches `life-platform/eightsleep-client` (#6350).
+
+    `exact=True`: `{name}-??????` — the AWS-documented form for "this secret only". A sibling's
+    ARN is longer than six characters after the hyphen (`hevy-write-AbCdEf`), so it cannot
+    match. Use it for any name that is a prefix of another secret's name; the sibling set is
+    pinned by tests/test_secret_grant_exact_6350.py.
+    """
+    if exact:
+        return f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:{name}{EXACT_ARN_TAIL}"
     return f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:{name}*"
 
 

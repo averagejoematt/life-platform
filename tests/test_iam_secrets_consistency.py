@@ -181,6 +181,10 @@ def _extract_secret_names_from_policies():
                 match = pattern.search(resource)
                 if match:
                     secret_name = match.group(1).rstrip("*").rstrip("/")
+                    # #6350: `name-??????` is the exact-secret form (`_secret_arn(name, exact=True)`) —
+                    # six `?` for the random ARN suffix. The name is what precedes it.
+                    if secret_name.endswith("-??????"):
+                        secret_name = secret_name[: -len("-??????")]
                     if secret_name not in secret_refs:
                         secret_refs[secret_name] = []
                     secret_refs[secret_name].append(fn_name)
