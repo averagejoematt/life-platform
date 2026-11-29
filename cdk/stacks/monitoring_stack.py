@@ -90,6 +90,7 @@ from stacks.monitoring_prediction_alarms import (
     add_prediction_alarms,
     add_prereg_overdue_alarm,
 )  # #727/#3046/#3553/#5518: the science alarms, same seam
+from stacks.monitoring_recovery_alarms import add_recovery_alarms  # #6352: replication-failed + brief-not-sent
 from stacks.monitoring_silence_alarms import add_silence_alarms  # #2977: the fail-soft token alarms, same seam
 from stacks.monitoring_token_alarms import add_token_alarms  # #3505: the AI token/spend family, same seam
 from stacks.reader_audience import route_reader_audience  # #3499: the reader-audience facet decides the urgent route
@@ -1111,6 +1112,7 @@ class MonitoringStack(Stack):
         # same construct ids: no deployed alarm is replaced.
         # ══════════════════════════════════════════════════════════════
         add_silence_alarms(self, digest)
+        add_recovery_alarms(self, topic, digest)  # #6352
 
         # ══════════════════════════════════════════════════════════════
         # #3563: the sibling ABOVE alarms on tokens a lambda deliberately logs.

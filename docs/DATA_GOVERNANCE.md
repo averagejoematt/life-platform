@@ -141,6 +141,7 @@ Per typical health-data definitions, the following fields are **PII** regardless
 | `deploys/` (Lambda deploy artifacts) | **Current: 30 days; non-current: 1 day (keep 1)** | Pre-existing (Expiration) + #2642 (`NoncurrentVersionExpiration` at 7d) + #3368 (tightened 7d → 1d) — `expire-lambda-deploy-artifacts` |
 | `cloudtrail/` (audit logs) | **90 days** | P2.5 / P7 — `cloudtrail-expire-90d` |
 | `mcp-audit/` (MCP write-audit trail, #753) | **90 days** (classed with `cloudtrail/` audit logs); Infrequent Access at 30 days | #886 — `mcp-audit-ia-30d-expire-90d` |
+| `backups/ddb-export/` (the monthly whole-table DynamoDB export, #6352 — SSE-KMS under the table key; restore procedure in `docs/DISASTER_RECOVERY.md`) | **400 days** (12 monthly copies plus margin); bytes purged 7 days after expiry; incomplete uploads aborted at 7 days | #6352 — `ddb-export-expire-400d` + `ddb-export-clean-delete-markers` |
 | `backups/forensic/journal-privacy-20261104/` (private forensic evidence of the 2026-11-04/05 journal-privacy remediation: removed CI artifacts, git bundles, unpublished site/media originals) | **Until 2027-05-03** (owner ruling 2026-11-05: "keep private forensic backups with controlled access and retention"; ~90 days past remediation with a hard cap); no public grant, no CloudFront behaviour | #5607 — `forensic-journal-privacy-expire-2027-05-03` |
 | `remediation-log/` (remediation audit ledger — agent runs, ADR-064; the `automerge/` sub-prefix is the retired gate's empty history, ADR-065/#2833) | **Forever**; only the `dispatch-dedupe/` sub-prefix (transient dedupe markers) expires at **1 day** | `remediation-dispatch-dedupe-expire-1d` |
 | `site/` (published website) | **Current: forever; non-current: 7 days (keep 1)** — every content-hashed redeploy versions the whole tree; `rollback_site.sh` rebuilds from git and never reads noncurrent S3 versions, so this cannot break rollback | #2642 — `site-expire-noncurrent-7d` |
@@ -181,7 +182,7 @@ No Glacier or deep-archive tier is in use today. Could be added if compliance de
 
 ### Export
 - Two distinct artefacts, and conflating them would be a privacy incident: `lambdas/operational/data_export_lambda.py` is the **owner's** full export (every partition, private `exports/` prefix, on demand); the #1400 nightly archive at `/archive/latest.tar.gz` is **public** and contains only the Tier 0 surface. The public archive makes no promise about the owner's export, and the owner's export never enters it — see `docs/PERMANENCE_CONTRACT.md` §6.
-- `lambdas/operational/data_export_lambda.py` exists; on-demand only. Generates a snapshot of all DDB partitions + S3 archive references.
+- `lambdas/operational/data_export_lambda.py` exists; the partitioned JSON dump is on-demand only. (Its one schedule, #6352, starts the monthly native table export to `backups/ddb-export/` and never runs the dump.) Generates a snapshot of all DDB partitions + S3 archive references.
 - Census derives from `phase_taxonomy.SOURCE_CLASS` (#498/X-10), not a hand count — every non-`SYSTEM_STATE` source is covered automatically as new sources are added (105 non-`SYSTEM_STATE` of 125 classified sources as of 2026-11-22). The prior "audit P7.1 still outstanding" concern (a hand-maintained count that would silently drift) is resolved structurally by that dynamic derivation.
 
 ### Deletion

@@ -7,8 +7,9 @@ v2.1 (v3.4.0): CDK-managed IAM roles + CDK-managed EventBridge rules.
   Freshness-checker and insight-email-parser added (previously unmanaged).
 
 Schedules: every one is a row in config/schedules.json (#4284) — the stack carries no cron literal.
-Unscheduled here: life-platform-key-rotator (Secrets Manager rotation), life-platform-data-export
-(on-demand), insight-email-parser (SES inbound), reading-cover-pipeline (on-demand).
+Unscheduled here: life-platform-key-rotator (Secrets Manager rotation), insight-email-parser (SES inbound),
+reading-cover-pipeline (on-demand). life-platform-data-export's JSON dump is on-demand; its one schedule is the
+monthly table snapshot (#6352).
 """
 
 import aws_cdk as cdk
@@ -523,8 +524,8 @@ class OperationalStack(Stack):
             source_arn=f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/mcp-api-key-*",
         )
 
-        # ── 7. Data Export — on-demand only
-        create_platform_lambda(
+        # ── 7. Data Export — the JSON dump is on-demand only; the ONE schedule is the monthly table snapshot (#6352)
+        data_export_fn = create_platform_lambda(
             self,
             "DataExport",
             function_name="life-platform-data-export",
@@ -534,13 +535,28 @@ class OperationalStack(Stack):
             memory_mb=512,
             alarm_name="life-platform-data-export-errors",
             custom_policies=rp.operational_data_export(),
+            environment={"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": rp.KMS_KEY_ARN},  # #6352
             # #498: export census derives from phase_taxonomy (shared layer as of v109).
             table=local_table,
             bucket=local_bucket,
+            # #6352: no DLQ on purpose. The DLQ consumer re-invokes hours later, outside DynamoDB's 8-hour idempotency
+            # window, which would start a SECOND export for the month. A failed run reaches the error alarm below.
             dlq=None,
             alerts_topic=local_alerts_topic,
             digest_topic=local_digest_topic,
             digest=True,
+        )
+        # #6352: PITR reaches back 35 days and nothing older existed. Once a month this starts a native
+        # ExportTableToPointInTime to backups/ddb-export/ (operational/recovery_posture.py); the bucket lifecycle
+        # (deploy/s3_lifecycle.json) keeps ~13 and expires the rest. A Lambda target, not a Scheduler universal
+        # target: every schedule is a config/schedules.json row keyed by its function (#4284).
+        add_table_schedule(
+            self,
+            "MonthlyTableSnapshot",
+            target=data_export_fn,
+            schedule=table_schedule("life-platform-data-export#MonthlyTableSnapshot"),
+            schedule_input={"export_type": "table_snapshot"},
+            description="#6352: monthly whole-table DynamoDB export to backups/ddb-export/",
         )
 
         # ── 7b. Delete User Data (P7.3) — on-demand + weekly retention sweep ──
@@ -807,11 +823,12 @@ class OperationalStack(Stack):
         # failure is not a reader outage; it stays digest-only.
         local_paging_topic = sns.Topic.from_topic_arn(self, "PagingTopic", PAGING_TOPIC_ARN)
 
-        def _canary_alarm(aid, aname, mname, page=False):
+        def _canary_alarm(aid, aname, mname, page=False, description=None):
             a = cloudwatch.Alarm(
                 self,
                 aid,
                 alarm_name=aname,
+                alarm_description=description,
                 metric=cloudwatch.Metric(namespace="LifePlatform/Canary", metric_name=mname, period=Duration.seconds(300), statistic="Sum"),
                 evaluation_periods=1,
                 threshold=1,
@@ -846,6 +863,25 @@ class OperationalStack(Stack):
         # the CAUSE on the day it happens.
         _canary_alarm("CanarySubscribeResidueAlarm", "life-platform-canary-subscribe-residue", "CanarySubscribeResidueFail")
         _canary_alarm("CanarySubscribeCleanupFailureAlarm", "life-platform-canary-subscribe-cleanup-failure", "CanarySubscribeCleanupFail")
+
+        # ── Recovery posture (#6352) ──
+        # DynamoDB publishes no metric for point-in-time recovery, so switching it off was silent. The canary asks
+        # on every full run (4-hourly) and emits CanaryPitrFail only when the answer is not ENABLED or cannot be
+        # read, so the metric costs nothing while healthy. Digest, not paging: nothing is down, the 35-day undo is.
+        # Rent (ADR-103): $0.10/mo. Demote when: the drift sentinel asserts PITR and runs daily.
+        _canary_alarm(
+            "CanaryPitrDisabledAlarm",
+            "life-platform-canary-pitr-disabled",
+            "CanaryPitrFail",
+            description=(
+                "#6352: point-in-time recovery on the life-platform table is not ENABLED, or the canary could not read "
+                "its status (the 'PITR:' line in /aws/lambda/life-platform-canary says which). While it is off there is "
+                "no 35-day restore and the monthly export cannot run. Check: aws dynamodb describe-continuous-backups "
+                "--table-name life-platform. Re-enable: aws dynamodb update-continuous-backups --table-name life-platform "
+                "--point-in-time-recovery-specification PointInTimeRecoveryEnabled=true. Then find who changed it: "
+                "CloudTrail event UpdateContinuousBackups. Runbook: docs/DISASTER_RECOVERY.md."
+            ),
+        )
 
         # ── The canary's own dead-man (#3506) ──
         # Every alarm above is treat_missing_data=NOT_BREACHING on a

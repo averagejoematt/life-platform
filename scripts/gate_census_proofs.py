@@ -5495,3 +5495,34 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
     ),
     "proved_on": "2026-11-27",
 }
+
+# #6352 — backup recoverability: a structural gate since it walks lambdas/, mcp/, deploy/, scripts/ and setup/ for a
+# delete call that names an object version (the delete Deny now covers versions for the two admin principals; the
+# sweep is the evidence that nothing in the repo relied on the gap).
+STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
+    "gate_name": "test_backup_recoverability_6352.py",
+    "command": "python3 -m pytest tests/test_backup_recoverability_6352.py -q -p no:cacheprovider   # baseline 8 passed",
+    "mutation": (
+        "Four mutations of REAL committed files, one at a time, each reverted from a scratch copy: M1 's3:DeleteObjectVersion' "
+        "removed from deploy/bucket_policy.json's ProtectDataFromDeployScripts Action list; M2 a new scripts/ module planted "
+        "whose one function calls s3.delete_object(Bucket=..., Key='raw/x', VersionId='v'); M3 the ddb-export-expire-400d "
+        "rule's Expiration changed from 400 to 4000 days in deploy/s3_lifecycle.json; M4 BRIEF_SENT_LOG_TERMS in "
+        "cdk/stacks/monitoring_recovery_alarms.py changed to the single lower-case term ('sent: ',), which a dry run's "
+        "'would have sent:' line satisfies."
+    ),
+    "observed": (
+        "2026-11-29, #6352 lane. BASELINE 8 passed. M1 1 failed (test_delete_deny_covers_versions_for_the_same_principals_"
+        "and_nothing_else_changed). M2 1 failed (test_no_code_path_deletes_an_object_version, naming the planted file and "
+        "line). M3 1 failed (test_export_prefix_agrees_across_code_role_and_lifecycle_and_is_neither_public_nor_replicated). "
+        "M4 1 failed (test_the_three_alarms_each_carry_a_response_action_and_read_a_real_signal). REVERTED 8 passed."
+    ),
+    "scope": (
+        "The committed bucket policy, lifecycle and replication JSON; the export call's arguments and the previous-export and "
+        "PITR checks against a fake client on boto3's call shapes; the schedule row, handler branch and canary wiring as "
+        "source text; the three alarms' descriptions and signal names by AST. NOT SEEN: the live bucket policy, lifecycle and "
+        "replication configuration (config-drift and the drift sentinel read those); whether the export role's KMS and S3 "
+        "grants are sufficient (only the first real export proves that); the synthesized CloudFormation template; a version "
+        "delete made by hand with the CLI."
+    ),
+    "proved_on": "2026-11-29",
+}

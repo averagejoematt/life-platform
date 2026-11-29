@@ -5,17 +5,19 @@ Life Platform — Data Export & Portability Lambda (#19)
 Full DynamoDB table dump to S3 as partitioned JSON files.
 One file per source partition for easy consumption.
 
-Schedule: NONE — on-demand only, by design (agrees with cdk/stacks/operational_stack.py
-  "life-platform-data-export (on-demand only)" and docs/DATA_GOVERNANCE.md §Export).
-  The pre-IaC monthly EventBridge rule this line used to cite — cron(0 11 1 * ? *),
-  ENABLED with zero targets — was retired by #3279 (deploy/teardown_orphan_export_rule.py);
-  deploy/sentinel_events.py now reports any such rule as drift.
+Schedule: the partitioned JSON dump is ON-DEMAND ONLY, by design (docs/DATA_GOVERNANCE.md §Export).
+  The pre-IaC monthly EventBridge rule this line used to cite — ENABLED with zero targets — was
+  retired by #3279 (deploy/teardown_orphan_export_rule.py); deploy/sentinel_events.py now reports
+  any such rule as drift. The ONE schedule on this function (#6352, config/schedules.json row
+  `life-platform-data-export#MonthlyTableSnapshot`) sends {"export_type": "table_snapshot"}, which
+  starts a native DynamoDB ExportTableToPointInTime — it never runs the dump below.
 Event: {"export_type": "full"} or {} for full export
 
 Also supports:
   {"export_type": "source", "source": "whoop"} — single source export
+  {"export_type": "table_snapshot"} — start the monthly whole-table export (operational/recovery_posture.py)
 
-Output: s3://matthew-life-platform/exports/YYYY-MM-DD/
+Output: s3://matthew-life-platform/exports/YYYY-MM-DD/ (dump) · backups/ddb-export/ (table snapshot)
 
 Environment variables:
   TABLE_NAME  — DynamoDB table (default: life-platform)
@@ -32,6 +34,8 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from common.pacific_time import pacific_today  # #2798: the export is named for the Pacific day it covers
 from common.strava_read_seam import strava_read_seam  # #4419: the read seam (opted out here, by name)
+
+from operational import recovery_posture  # #6352: the monthly table snapshot
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
 try:
@@ -155,6 +159,18 @@ def lambda_handler(event, context):
         """
         export_type = event.get("export_type", "full")
         export_date = pacific_today()
+
+        if export_type == recovery_posture.EXPORT_EVENT_TYPE:  # #6352: the monthly whole-table export
+            started = recovery_posture.start_table_snapshot(
+                dynamodb.meta.client,
+                s3,
+                table_arn=os.environ["TABLE_ARN"],
+                bucket=S3_BUCKET,
+                kms_key_arn=os.environ["EXPORT_KMS_KEY_ARN"],
+                month=str(export_date)[:7],
+            )
+            logger.info(f"Table snapshot started: {json.dumps(started)}")
+            return {"statusCode": 200, "body": json.dumps(started)}
 
         logger.info(f"Starting {export_type} export for {export_date}")
 

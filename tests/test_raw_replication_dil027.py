@@ -209,7 +209,7 @@ _LIVE_CFG = {
             "Status": "Enabled",
             "Filter": {"Prefix": "raw/"},
             "DeleteMarkerReplication": {"Status": "Disabled"},
-            "Destination": {"Bucket": f"arn:aws:s3:::{_DEST}", "StorageClass": "STANDARD"},
+            "Destination": {"Bucket": f"arn:aws:s3:::{_DEST}", "StorageClass": "STANDARD", "Metrics": {"Status": "Enabled"}},
         }
     ],
 }
@@ -292,6 +292,16 @@ def test_disabled_rule_is_drift(monkeypatch):
     out = _run(source=_FakeSource(cfg=cfg), monkeypatch=monkeypatch)
     assert out["status"] == "drift"
     assert any("status" in m for m in out["mismatches"])
+
+
+def test_replication_metrics_turned_off_live_is_drift(monkeypatch):
+    """#6352: `s3-raw-replication-failed` reads a metric S3 publishes only while the rule's
+    Destination.Metrics is Enabled. Off, the alarm reads nothing and stays OK."""
+    cfg = json.loads(json.dumps(_LIVE_CFG))
+    del cfg["Rules"][0]["Destination"]["Metrics"]
+    out = _run(source=_FakeSource(cfg=cfg), monkeypatch=monkeypatch)
+    assert out["status"] == "drift"
+    assert any("metrics" in m for m in out["mismatches"])
 
 
 def test_delete_marker_replication_turned_on_live_is_drift(monkeypatch):

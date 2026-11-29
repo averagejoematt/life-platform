@@ -489,6 +489,12 @@ def operational_canary() -> list[iam.PolicyStatement]:
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
+            # #6352: read whether point-in-time recovery is still on (operational/recovery_posture.py). Read-only.
+            sid="ReadPitrStatus",
+            actions=["dynamodb:DescribeContinuousBackups"],
+            resources=[TABLE_ARN],
+        ),
+        iam.PolicyStatement(
             sid="KMS",
             # DDB table uses CMK — canary needs decrypt + generate for PutItem/GetItem
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
@@ -780,10 +786,35 @@ def operational_key_rotator() -> list[iam.PolicyStatement]:
 
 
 def operational_data_export() -> list[iam.PolicyStatement]:
-    """Data export: reads all DDB items, writes JSON/CSV to S3 exports/."""
+    """Data export: reads all DDB items, writes JSON/CSV to S3 exports/.
+
+    #6352: also starts the monthly whole-table export (operational/recovery_posture.py). DynamoDB writes the export
+    with the CALLER's permissions, so the S3 actions are the three its export documentation names
+    (PutObject / PutObjectAcl / AbortMultipartUpload), on the export prefix only. The KMS statement the base already
+    carries (Decrypt + GenerateDataKey on the table's key) is what SSE-KMS under that same key needs.
+    """
     return _operational_base(
         ddb_actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
         needs_s3_write=["exports/*"],
+        extra_statements=[
+            iam.PolicyStatement(
+                sid="StartTableSnapshot",
+                actions=["dynamodb:ExportTableToPointInTime"],
+                resources=[TABLE_ARN],
+            ),
+            iam.PolicyStatement(
+                # The next month's run looks for the previous export's completion manifest. Listing only, this prefix only.
+                sid="ListTableSnapshots",
+                actions=["s3:ListBucket"],
+                resources=[BUCKET_ARN],
+                conditions={"StringLike": {"s3:prefix": ["backups/ddb-export/*"]}},
+            ),
+            iam.PolicyStatement(
+                sid="WriteTableSnapshot",
+                actions=["s3:PutObject", "s3:PutObjectAcl", "s3:AbortMultipartUpload"],
+                resources=_s3("backups/ddb-export/*"),
+            ),
+        ],
     )
 
 

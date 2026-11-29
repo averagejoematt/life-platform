@@ -16,6 +16,7 @@
 | Lambda code corruption (all functions) | 1h (re-deploy from git HEAD) | Real-time |
 | Single DDB item lost / overwritten | 5 min (PITR query) | 35 days |
 | Full DDB table lost | ~15 min measured (PITR restore 4m32s + one-env-var fleet cutover ≈6 min — drilled 2026-07-12, #936) | 35 days |
+| DDB table lost or corrupted **more than 35 days ago** | Hours (ImportTable from the monthly export into a new table, verify, fleet cutover) — **not yet drilled** | The first of the month the export ran: up to ~1 month of writes lost. Twelve monthly copies kept (#6352) |
 | S3 bucket corruption (specific path) | 5 min (versioned restore) | Versioning enabled — every put |
 | S3 bucket deletion (catastrophic) — **`raw/` zone** | Hours (re-create the bucket, copy back from `matthew-life-platform-raw-backup` in us-east-2 — DIL-027, 2026-08-24). **Restore not yet drilled**; owner-present timed drill is a scheduled appointment | Replication lag (seconds–minutes; delete markers deliberately NOT replicated, so a source delete does not reach the replica) |
 | S3 bucket deletion (catastrophic) — **everything except `raw/`** | Hours-days — recompute. `site/` + `generated/` rebuild from git + the generators; `deploys/` rebuild from `deploy/build_bundle.py`; `config/`, `uploads/`, `imports/` have NO replica | ⚠️ `config/` + `uploads/` + `imports/` are **not replicated** — versioning only |
@@ -29,14 +30,21 @@
 ## What IS protected
 
 ✅ **DynamoDB PITR** enabled (35-day point-in-time recovery)
+✅ **Monthly DynamoDB table export** (#6352) — a full `ExportTableToPointInTime` on the first of each
+   month to `backups/ddb-export/`, twelve kept. The only copy of the table older than 35 days. Same
+   account, same KMS key — see "Monthly table export" below for what that does and does not cover
 ✅ **S3 versioning** enabled on `matthew-life-platform` — every PUT keeps prior version
+✅ **Delete Deny covers versions** (#6352) — for the admin user and the SSO admin role,
+   `ProtectDataFromDeployScripts` denies `s3:DeleteObject` AND `s3:DeleteObjectVersion` on `raw/`,
+   `config/` and the other protected prefixes, so those credentials can no longer destroy a version
+   permanently. Lifecycle expiry and replication are unaffected (see Scenario 3)
 ✅ **Cross-region replication of `raw/*`** → `matthew-life-platform-raw-backup` (us-east-2) —
    DIL-027/#3042, 2026-08-24. `raw/` is the only unrecomputable data on the platform. The
    replica is versioned, public-access-blocked, `RETAIN`, has its own delete-protection Deny,
    and does **not** replicate delete markers, so deleting on the source does not delete the
    backup. Asserted weekly by `deploy/sentinel_replication.py` (config parity + destination
    versioning + a wire-real object probe). **Same account** — see the NOT-protected list.
-✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d → Glacier IR, uploads/* 30d)
+✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d keep 3, uploads/* 30d; no Glacier tier is in use — `deploy/s3_lifecycle.json` is the list)
 ✅ **CloudTrail** management events + data events on `raw/*` and `uploads/*` (90-day S3 retention)
 ✅ **Git** — code in 2 places: local + GitHub. Multiple commits per session.
 ✅ **Lambda deploy artifacts** in S3: `deploys/<fn>/latest.zip` + `previous.zip` per Lambda
@@ -144,6 +152,91 @@ call it **~15 min end-to-end** including verification, vs. the 30 min previously
 
 ---
 
+## Monthly table export (#6352) — table loss or corruption older than 35 days
+
+**What it is.** On the first of each month at 03:00 Pacific, `life-platform-data-export` (schedule row
+`life-platform-data-export#MonthlyTableSnapshot` in `config/schedules.json`, event
+`{"export_type": "table_snapshot"}`) calls DynamoDB `ExportTableToPointInTime` for the whole
+`life-platform` table. DynamoDB writes the export itself, from the point-in-time-recovery stream; the
+function only starts it. Code: `lambdas/operational/recovery_posture.py`.
+
+| Question | Answer |
+|---|---|
+| What it covers | Every item in the `life-platform` DynamoDB table as of the export time, in `DYNAMODB_JSON` (gzip), with a manifest and an item count |
+| What it does NOT cover | S3 (`raw/` has its own us-east-2 replica; `config/`, `uploads/`, `imports/` have versioning only), Secrets Manager, SSM parameters, the table's settings (TTL, PITR, deletion protection, GSIs are re-declared at import), anything written after the export time |
+| Value beyond PITR | PITR reaches back 35 days; if the table itself is deleted, DynamoDB keeps one system backup for 35 days and then nothing. The export is the only copy older than 35 days and it outlives the table: it is plain objects in S3. A corruption noticed after day 35 is recoverable to the nearest first-of-month |
+| What it does NOT protect against | **Account loss or compromise** (same account as the table) and **loss of the KMS key** (the export is SSE-KMS under `alias/life-platform-dynamodb`, the table's own key — if that key is deleted, the table, its PITR history AND every export become unreadable together). It is a second copy in time, not an independent copy in custody |
+| Where | `s3://matthew-life-platform/backups/ddb-export/AWSDynamoDB/<export-id>/` (us-west-2). Not public: the bucket policy grants anonymous read on `site/*` and named `generated/*` keys only. **Not replicated**: the replication rule's filter is `raw/` |
+| Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the table key |
+| Who can delete it | Any principal with `s3:DeleteObject` on `backups/*`. `backups/` is NOT in the delete-Deny list, so the admin credentials can delete an export by hand. The lifecycle rule deletes it at 400 days |
+| Retention | 400 days (12 monthly copies plus margin): `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`). Bounded: at most ~13 copies exist |
+| Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.011 per export, ~$0.13/year**. Storage at 12–13 copies of at most the table size (gzip is smaller) = **~$0.03/month at steady state**. Under $1/year in total; it scales linearly with table size |
+| Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
+| Existing backups | Unchanged: PITR, deletion protection, bucket versioning, the `raw/` replica and the backup stack are not touched. The export REQUIRES PITR (alarm: `life-platform-canary-pitr-disabled`) |
+
+**Check the latest export**
+```bash
+TABLE_ARN=arn:aws:dynamodb:us-west-2:205930651321:table/life-platform
+aws dynamodb list-exports --table-arn "$TABLE_ARN" --region us-west-2
+aws dynamodb describe-export --export-arn <ExportArn> --region us-west-2 \
+    --query 'ExportDescription.{status:ExportStatus,items:ItemCount,time:ExportTime,bytes:BilledSizeBytes,manifest:ExportManifest}'
+# Reconcile: ItemCount against the live count (the live figure is refreshed about every six hours)
+aws dynamodb describe-table --table-name life-platform --region us-west-2 --query 'Table.ItemCount'
+```
+
+**Restore (never into the live table — ImportTable only creates a NEW table). Not yet drilled.**
+```bash
+# 1. Stop writes if the live table is the corrupted one (Scenario 2, step 1).
+
+# 2. Pick the export: the newest one taken BEFORE the damage (list-exports + describe-export above).
+
+# 3. Import it into a new table. Keys and both GSIs must be declared; the import does not copy them.
+#    Cost: $0.15 per GB of UNCOMPRESSED source data — a few cents at today's size.
+aws dynamodb import-table --region us-west-2 \
+    --s3-bucket-source S3Bucket=matthew-life-platform,S3KeyPrefix=backups/ddb-export/AWSDynamoDB/<export-id>/data/ \
+    --input-format DYNAMODB_JSON --input-compression-type GZIP \
+    --table-creation-parameters '{
+      "TableName": "life-platform-restored",
+      "BillingMode": "PAY_PER_REQUEST",
+      "AttributeDefinitions": [
+        {"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"},
+        {"AttributeName": "GSI1PK", "AttributeType": "S"}, {"AttributeName": "GSI1SK", "AttributeType": "S"},
+        {"AttributeName": "GSI2PK", "AttributeType": "S"}, {"AttributeName": "GSI2SK", "AttributeType": "S"}],
+      "KeySchema": [{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+      "GlobalSecondaryIndexes": [
+        {"IndexName": "GSI1", "Projection": {"ProjectionType": "ALL"},
+         "KeySchema": [{"AttributeName": "GSI1PK", "KeyType": "HASH"}, {"AttributeName": "GSI1SK", "KeyType": "RANGE"}]},
+        {"IndexName": "GSI2", "Projection": {"ProjectionType": "ALL"},
+         "KeySchema": [{"AttributeName": "GSI2PK", "KeyType": "HASH"}, {"AttributeName": "GSI2SK", "KeyType": "RANGE"}]}],
+      "SSESpecification": {"Enabled": true, "SSEType": "KMS",
+        "KMSMasterKeyId": "arn:aws:kms:us-west-2:205930651321:key/444438d1-a5e0-43b8-9391-3cd2d70dde4d"}
+    }'
+
+# 4. Verify before anything points at it.
+aws dynamodb describe-import --import-arn <ImportArn> --region us-west-2 \
+    --query 'ImportTableDescription.{status:ImportStatus,imported:ImportedItemCount,processed:ProcessedItemCount,errors:ErrorCount}'
+#    ImportStatus COMPLETED, ErrorCount 0, ImportedItemCount == the export's ItemCount.
+#    Then read a few known items (Scenario 1, step 3) from life-platform-restored.
+
+# 5. Re-apply what an import does not carry: PITR, deletion protection, TTL on attribute `ttl`.
+aws dynamodb update-continuous-backups --table-name life-platform-restored --region us-west-2 \
+    --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true
+aws dynamodb update-table --table-name life-platform-restored --region us-west-2 --deletion-protection-enabled
+aws dynamodb update-time-to-live --table-name life-platform-restored --region us-west-2 \
+    --time-to-live-specification Enabled=true,AttributeName=ttl
+
+# 6. Cut the fleet over: Scenario 2, step 4, Path A (TABLE_NAME=life-platform-restored cdk deploy --all).
+#    Items written between the export time and the loss are gone unless PITR still holds them.
+
+# 7. Re-enable schedules (Scenario 2, step 5).
+```
+
+The table settings in step 3 were read from the live table on 2026-11-29 (`describe-table`: keys `pk`/`sk`,
+`GSI1` and `GSI2` with `ALL` projection, on-demand billing, TTL attribute `ttl`). Re-read them before a
+real restore.
+
+---
+
 ## Scenario 3 — S3 path corruption
 
 **Symptoms:** `aws s3 sync` ran with wrong path; specific objects overwritten.
@@ -165,6 +258,28 @@ aws s3api copy-object \
 aws cloudfront create-invalidation --distribution-id E3S424OXQZ8NBE \
     --paths "/index.html" --region us-west-2
 ```
+
+**Restoring never deletes.** Step 3 copies the good version forward as a new current version; no version is
+removed, so the delete Deny does not stand in the way of a restore on any prefix.
+
+**Removing a version on a protected prefix (break-glass, #6352).** For the admin user and the SSO admin
+role, `ProtectDataFromDeployScripts` (`deploy/bucket_policy.json`) denies `s3:DeleteObject` and
+`s3:DeleteObjectVersion` on `raw/`, `config/`, `uploads/`, `dashboard/`, `exports/`, `deploys/`,
+`cloudtrail/`, `imports/`, `generated/`, `buddy/`, `blog/`, `mcp-audit/`, `datadrops-archive/` and
+`claude-memory-backup/`. There is no standing exception. When a version on one of those prefixes truly
+must be destroyed (a privacy removal, an object written in error):
+
+1. Prefer waiting: a noncurrent version expires by lifecycle (`raw/` 7 days, `config/` 30 days), and S3
+   runs lifecycle as the service, so the Deny does not stop it.
+2. Otherwise edit the Deny out of a copy of the policy, `put-bucket-policy` it (an owner act with the admin
+   credential — the bucket policy is owner-applied, never by CI), delete the one version, and re-apply `deploy/bucket_policy.json` in the same
+   sitting. The nightly `config-drift` workflow and the drift sentinel both report the policy as
+   drifted until it is back.
+
+What the Deny does not bind: S3 lifecycle (not an IAM principal) and the replication role
+(`life-platform-raw-replication` is neither named principal, holds no delete action, and writes only to the
+us-east-2 bucket). Lambda and CI roles are outside the statement too; they are bounded by their own
+least-privilege policies and by the IAM gate, which derives its protected prefixes from the same file.
 
 ---
 
