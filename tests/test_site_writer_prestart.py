@@ -70,6 +70,12 @@ def test_public_stats_pre_start_never_bakes_prior_cycle(monkeypatch):
     assert "314.52" not in blob and "300.77" not in blob and "2026-06-14" not in blob
 
 
+def _public_rec():
+    from common import narrative_provenance as NP
+
+    return NP.stamp([next(f for f, c in NP.SOURCE_FAMILIES.items() if c == NP.PUBLIC)], producer="test_prestart")
+
+
 def test_public_stats_post_start_passes_journey_through(monkeypatch):
     monkeypatch.setattr(site_writer, "JOURNEY_START_DATE", "2001-01-01")
     s3 = _S3Cap()
@@ -80,6 +86,7 @@ def test_public_stats_post_start_passes_journey_through(monkeypatch):
         training={},
         brief_excerpt="the brief",
         elena_hero_line="the hero line",
+        ai_line_provenance=_public_rec(),  # #6333: post-start, an eligible record publishes the lines
     )
     assert ok
     payload = json.loads(s3.puts[site_writer.PUBLIC_STATS_KEY])
