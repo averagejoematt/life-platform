@@ -3236,6 +3236,35 @@ REGISTRY_PROOFS.update(
 )
 
 
+# ── #6272: /api/brief_response's auth-gated exemption in the capture plan ─────────────────
+#
+# The token-only brief door had its auth-gated row in the committed ledger alone, so build_plan()
+# still planned a live capture and the daily PII sweep went red on its by-design HTML 404. The
+# entry arrives with two tests: the live arm skips the door (and still reds a seeded leak and an
+# undeclared 404), and every auth-gated ledger row must equal a planner row.
+REGISTRY_PROOFS.update(
+    {
+        "registry::deploy/capture_api_schemas.py::AUTH_GATED_EXEMPT::/api/brief_response": {
+            "gate_name": "AUTH_GATED_EXEMPT[/api/brief_response]",
+            "command": "python3 -m pytest tests/test_public_surface_pii_guard.py -q -p no:cacheprovider -k 'auth_gated or token_only'",
+            "mutation": (
+                "The `/api/brief_response` entry deleted from AUTH_GATED_EXEMPT in the REAL tracked file "
+                "(deploy/capture_api_schemas.py), restored from a pre-mutation copy afterwards."
+            ),
+            "observed": (
+                "MUTATED: 2 failed — AssertionError: a token-only door must never be probed; and the ledger/planner set "
+                "assertion ({'/api/brief_response': ...} == {}). REVERTED: 31 passed, 2 skipped (the whole file). Watched 2026-11-29."
+            ),
+            "scope": (
+                "Holds the auth-gated rows of tests/api_schemas/_exemptions.json equal to the planner's; the door's refusal "
+                "itself (404 without a token) is held by the QA API sweep (qa_manifest), not here."
+            ),
+            "proved_on": "2026-11-29",
+        }
+    }
+)
+
+
 # ── #4185: the reader CHECK classes merged into the coach quality gate ──────────────────────
 #
 # `lambdas/coach/reader_checks._CHECKS` is the ONE registry of the eight deterministic reader

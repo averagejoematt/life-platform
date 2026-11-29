@@ -305,6 +305,53 @@ def test_live_arm_classifies_a_dark_route_404_but_still_reds_everything_else(mon
     assert [v for v in run(404)["violations"] if v[0] in ("/api/coach_brief", "/api/coach_room_words")], "undeclared 404 must red"
 
 
+def test_live_arm_skips_a_token_only_door_and_still_reds_a_seeded_leak(monkeypatch):
+    """#6272: the brief door answers a token-less GET with its by-design HTML 404. The live arm
+    must skip it as auth-gated (its refusal is asserted by the QA API sweep instead), while
+    a seeded leak on a scanned route and an undeclared non-JSON 404 both still red."""
+    sys.path.insert(0, os.path.join(_ROOT, "deploy"))
+    import capture_api_schemas as cas  # noqa: PLC0415
+
+    door = "/api/brief_response"
+    fetched = []
+
+    def stub(fetch_path, *, leak_on=None, html_404_on=door):
+        path = fetch_path.split("?")[0]
+        fetched.append(path)
+        if path == html_404_on:
+            return 404, None, "non-JSON body: Expecting value: line 1 column 1 (char 0)"
+        if path == leak_on:
+            return 200, {"user": {"birth_year": 1985}}, None
+        return 200, {"ok": 1}, None
+
+    res = guard.scan_endpoints("https://unit-test.invalid", fetcher=stub)
+    assert door not in fetched, "a token-only door must never be probed"
+    assert res["skipped"].get(door) == "auth-gated"
+    assert not [v for v in res["violations"] if v[0] == door], res["violations"]
+    assert res["violations"] == [], res["violations"]
+    # must-fail controls: a seeded leak on a scanned route reds; an undeclared HTML 404 reds
+    leak = guard.scan_endpoints("https://unit-test.invalid", fetcher=lambda p: stub(p, leak_on="/api/vitals"))
+    assert ("/api/vitals", "pii-age-key") in {(w, a) for w, a, _ in leak["violations"]}, leak["violations"]
+    broken = guard.scan_endpoints("https://unit-test.invalid", fetcher=lambda p: stub(p, html_404_on="/api/vitals"))
+    assert [v for v in broken["violations"] if v[0] == "/api/vitals" and v[1] == "endpoint-not-scanned"]
+    # and without the planner row the door reds exactly as it did on the live sweep
+    monkeypatch.setattr(cas, "AUTH_GATED_EXEMPT", {})
+    regressed = guard.scan_endpoints("https://unit-test.invalid", fetcher=stub)
+    assert [v for v in regressed["violations"] if v[0] == door and v[1] == "endpoint-not-scanned"]
+
+
+def test_every_auth_gated_ledger_row_is_a_planner_row():
+    """#6272 set guard: an auth-gated row written into the committed ledger by hand, with no
+    planner row, is the exact drift that red-ed the daily sweep (and a full recapture would
+    rewrite it as capture-failed). The two sets must be equal, with the same reason."""
+    sys.path.insert(0, os.path.join(_ROOT, "deploy"))
+    import capture_api_schemas as cas  # noqa: PLC0415
+
+    ledger = json.load(open(os.path.join(_ROOT, "tests", "api_schemas", "_exemptions.json"), encoding="utf-8"))
+    gated = {k: v["reason"] for k, v in ledger.items() if isinstance(v, dict) and v.get("category") == "auth-gated"}
+    assert gated == cas.AUTH_GATED_EXEMPT
+
+
 def test_live_arm_fires_on_a_planted_payload_and_never_fetches_post_only_routes(monkeypatch):
     """Two properties through one stubbed sweep: (a) a planted tell in a fetched
     payload reds; (b) POST-only routes — derived from the router's own AST method
