@@ -34,8 +34,6 @@ Sections:
 import html as _html
 import json
 import os
-import urllib.error
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -812,20 +810,12 @@ def call_haiku(data, profile):
     if presence:
         prompt += "\n\n" + presence
 
-    payload = json.dumps(
-        {
-            "model": model_for("weekly_digest"),
-            "max_tokens": 1500,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
-    resp = call_anthropic_with_retry(req)
+    body = {
+        "model": model_for("weekly_digest"),
+        "max_tokens": 1500,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    resp = call_anthropic_with_retry(body)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"]
 
 

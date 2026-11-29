@@ -78,8 +78,6 @@ USER_ID = os.environ.get("USER_ID", "matthew")
 USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
 PROFILE_PK = f"USER#{USER_ID}"
 
-_api_key_cache = None
-
 dynamodb = boto3.resource("dynamodb", region_name=_REGION)
 table = dynamodb.Table(TABLE_NAME)
 
@@ -411,18 +409,6 @@ def build_memory_context():
 # ==============================================================================
 
 
-def _get_api_key():
-    """Lazy-load Anthropic API key from Secrets Manager."""
-    global _api_key_cache
-    if _api_key_cache:
-        return _api_key_cache
-    secrets_client = boto3.client("secretsmanager", region_name=_REGION)
-    secret_name = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
-    resp = secrets_client.get_secret_value(SecretId=secret_name)
-    _api_key_cache = json.loads(resp["SecretString"])["anthropic_api_key"]
-    return _api_key_cache
-
-
 def _fetch_journal_for_date(date_str):
     """Fetch all notion journal entries for a given date."""
     pk = USER_PREFIX + "notion"
@@ -521,7 +507,7 @@ def _fetch_execution_metrics(date_str, profile):
     return metrics
 
 
-def _evaluate_intentions_haiku(intentions_dict, execution_metrics, api_key):
+def _evaluate_intentions_haiku(intentions_dict, execution_metrics):
     """Haiku call: evaluate which stated intentions were actually executed.
 
     Returns list of dicts: [{type, text, executed, evidence, confidence}, ...]
@@ -687,12 +673,8 @@ def analyze_intention_execution_gap(yesterday_str, profile):
     returns a prompt block string for inclusion in ai_context_block.
     Non-fatal throughout -- returns "" on any failure.
     """
-    try:
-        api_key = _get_api_key()
-    except Exception as e:
-        logger.warning(f"IC-8: Could not load API key: {e}")
-        return ""
-
+    # #6351: no key fetch — inference is Bedrock/IAM (ADR-062). The fetch that stood here read a
+    # secret whose value nothing used, and its failure silently turned the whole feature off.
     # Intentions to check for yesterday:
     #   (a) Yesterday's morning check-in: todays_intention
     #   (b) Day-before's evening reflection: tomorrow_focus (refers to yesterday)
@@ -716,7 +698,7 @@ def analyze_intention_execution_gap(yesterday_str, profile):
     execution_metrics = _fetch_execution_metrics(yesterday_str, profile)
 
     # Haiku evaluation
-    evaluations = _evaluate_intentions_haiku(combined, execution_metrics, api_key)
+    evaluations = _evaluate_intentions_haiku(combined, execution_metrics)
     if not evaluations:
         logger.info(f"IC-8: No evaluations produced for {yesterday_str}")
         return ""

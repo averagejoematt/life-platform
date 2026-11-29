@@ -17,8 +17,6 @@ import json
 import logging
 import os
 import re
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -55,7 +53,6 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL_HAIKU = model_for("coach_narrative.state_update")
@@ -331,17 +328,8 @@ def _call_haiku(system, user_message, max_tokens=3000, temperature=0.1, schema=N
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: with `schema`, the reply is requested under `output_config.format` (structured
     # outputs); ai.structured_json.call_json re-sends without it if Bedrock refuses the schema,

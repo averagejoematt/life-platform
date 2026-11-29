@@ -237,7 +237,7 @@ class FakeModel:
         self.requests = []
 
     def __call__(self, req, timeout=None):
-        self.requests.append(json.loads(req.data.decode()))
+        self.requests.append(json.loads(json.dumps(req)))
         reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
         if isinstance(reply, Exception):
             raise reply
@@ -257,7 +257,6 @@ def model(monkeypatch):
     def _install(*replies):
         m = FakeModel(*replies)
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", m)
-        monkeypatch.setattr(az, "_get_api_key", lambda: "sk-test")
         return m
 
     return _install
@@ -1378,7 +1377,7 @@ def synth_env(monkeypatch, table):
 
 class TestGenerateSynthesis:
     def test_a_single_coach_output_is_not_synthesised_and_costs_no_model_call(self, synth_env, monkeypatch):
-        monkeypatch.setattr(az, "_get_api_key", lambda: pytest.fail("skip path must not fetch a key"))
+        monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda *a, **k: pytest.fail("skip path must not call the model"))
         assert az.generate_synthesis({"sleep": "text"}) is None
         assert synth_env.puts == []
 
@@ -1550,7 +1549,7 @@ def arc_env(monkeypatch, table):
 class TestExperimentArc:
     def test_a_single_week_of_notes_is_an_honest_skip_with_no_model_call(self, arc_env, monkeypatch):
         _week_note(arc_env, "2026-W31", "Week 1")
-        monkeypatch.setattr(az, "_get_api_key", lambda: pytest.fail("skip path must not fetch a key"))
+        monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda *a, **k: pytest.fail("skip path must not call the model"))
         assert az.generate_experiment_arc() is None
         assert arc_env.puts == []
 
@@ -1606,7 +1605,7 @@ class TestExperimentArc:
 class TestMonthRollup:
     def test_fewer_than_two_week_notes_in_the_window_is_an_honest_skip(self, arc_env, monkeypatch):
         _week_note(arc_env, "2026-W31", "Week 1")
-        monkeypatch.setattr(az, "_get_api_key", lambda: pytest.fail("skip path must not fetch a key"))
+        monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda *a, **k: pytest.fail("skip path must not call the model"))
         assert az.generate_month_rollup() is None
 
     def test_the_rollup_is_written_with_its_window_and_week_count(self, arc_env, model):

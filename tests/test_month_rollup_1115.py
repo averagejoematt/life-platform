@@ -151,5 +151,10 @@ def test_generator_skips_below_two_week_notes(monkeypatch):
             raise AssertionError("skip path must not write")
 
     monkeypatch.setattr(axa, "table", _OneWeekTable())
-    monkeypatch.setattr(axa, "_get_api_key", lambda: (_ for _ in ()).throw(AssertionError("skip path must not fetch a key")))
+    from common import retry_utils
+
+    def _no_model(*_a, **_k):
+        raise AssertionError("skip path must not call the model")
+
+    monkeypatch.setattr(retry_utils, "call_anthropic_raw", _no_model)
     assert axa.generate_month_rollup() is None

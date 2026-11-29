@@ -20,7 +20,6 @@ fail-soft, empty when Matthew is present):
 No real Bedrock, DDB, SES, or HTTP calls anywhere in this file.
 """
 
-import json
 import os
 import sys
 
@@ -196,7 +195,7 @@ def _capture_request(monkeypatch, mod):
     captured = {}
 
     def _fake_call(req, timeout=55, **_kw):
-        captured["prompt"] = json.loads(req.data)["messages"][0]["content"]
+        captured["prompt"] = req["messages"][0]["content"]
         return {"content": [{"text": "board verdict"}]}
 
     monkeypatch.setattr(mod, "call_anthropic_with_retry", _fake_call)

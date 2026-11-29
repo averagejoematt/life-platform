@@ -59,7 +59,6 @@ S3_BUCKET = os.environ.get("S3_BUCKET", "")
 USER_ID = os.environ.get("USER_ID", "")
 RECIPIENT = os.environ.get("EMAIL_RECIPIENT", "")
 SENDER = os.environ.get("EMAIL_SENDER", "")
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
 
 # BUG-11: Validate required env vars at startup with descriptive errors
 _MISSING = [

@@ -26,8 +26,6 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import boto3
@@ -56,7 +54,6 @@ REGION = os.environ.get("AWS_REGION", "us-west-2")
 TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL_HAIKU = model_for("ensemble")
@@ -170,23 +167,13 @@ def _call_haiku(system, user_message, max_tokens=6000, temperature=0.2, schema=N
         body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
 
     # ADR-062 (2026-05-27): route through retry_utils.call_anthropic_raw, now
-    # backed by Bedrock (was urllib → api.anthropic.com). Handles backoff +
-    # token metrics + failure metric. `req` is still built above; the body is
-    # extracted and forwarded to bedrock_client.invoke().
+    # backed by Bedrock (was a urllib POST to the vendor API). Handles backoff +
+    # token metrics + failure metric; the body dict is forwarded to bedrock_client.invoke().
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: the digest is requested under ENSEMBLE_OUTPUT_SCHEMA when `schema` is given (see
     # coach/coach_json_schemas.py); call_json keeps the fence-tolerant parse as the fallback. An

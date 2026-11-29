@@ -26,11 +26,8 @@ Structure:
   - Footer: warm one-liner about the platform
 """
 
-import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta
 from html import escape as html_escape
 
@@ -68,7 +65,6 @@ _REGION = os.environ.get("AWS_REGION", "us-west-2")
 TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 SENDER = os.environ["EMAIL_SENDER"]
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
 # The recipient is PII — resolved at runtime from SSM (kept out of the repo),
 # cached warm; falls back to Matthew's own address if the parameter is absent.
 _RECIPIENT_PARAM = os.environ.get("PARTNER_EMAIL_PARAM", "/life-platform/partner-email")
@@ -418,22 +414,14 @@ def _call_model(prompt):
     token telemetry + env-overridable model). Deliberately the module's ONLY model
     seam — the #2390 census asserts it stays that way."""
     model = model_for("partner_email")
-    payload = json.dumps(
-        {
-            "model": model,
-            "max_tokens": 1400,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
+    body = {
+        "model": model,
+        "max_tokens": 1400,
+        "messages": [{"role": "user", "content": prompt}],
+    }
     from common.retry_utils import call_anthropic_raw
 
-    resp = call_anthropic_raw(req, timeout=45)
+    resp = call_anthropic_raw(body, timeout=45)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"]
 
 

@@ -80,7 +80,6 @@ def _spy(ai, monkeypatch, allowed=True):
     monkeypatch.setattr(ai, "_ddb_rate_check", _fake)
     monkeypatch.setattr(ai, "_RATE_LIMITER_READY", True)
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     # #4560: cut the paid/network path AFTER the charge — the context fetch (S3/DDB) and the
     # persona pass (Bedrock). The charges are already recorded by the time either is reached.
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda *a, **k: {})
@@ -132,13 +131,15 @@ def test_exhausting_the_budget_through_fanout_429s_before_any_paid_call(monkeypa
     ai = _ai()
     _spy(ai, monkeypatch, allowed=False)
     called = []
-    for attr in ("_get_anthropic_key",):
-        monkeypatch.setattr(ai, attr, lambda: (called.append(attr), "fake-key")[1])
+    import ai.bedrock_client as _bedrock_client
+
+    # #6351: the paid path is the Bedrock invoke itself — there is no key fetch in front of it to watch.
+    monkeypatch.setattr(_bedrock_client, "invoke", lambda *a, **k: called.append("invoke") or {"content": []})
     resp = ai._handle_board_ask(
         _post({"question": "how is my sleep trending?", "personas": ["sleep_coach", "nutrition_coach", "mind_coach"]})
     )
     assert resp["statusCode"] == 429, f"expected 429, got {resp['statusCode']}"
-    assert not called, "the AI key was fetched despite the rate limit — a paid path was reached"
+    assert not called, "Bedrock was invoked despite the rate limit — a paid path was reached"
 
 
 def test_the_shared_limiter_defaults_to_cost_one(monkeypatch):

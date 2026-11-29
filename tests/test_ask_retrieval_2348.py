@@ -423,7 +423,6 @@ def test_the_ask_endpoint_hands_the_readers_own_question_to_retrieval(monkeypatc
 
     monkeypatch.setattr(ai, "_ask_retrieve", _fake_retrieve)
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda: {"reads": {}})
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "k")
     monkeypatch.setattr(ai, "_ask_rate_check", lambda ip_hash, limit=5: (True, limit))
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
     monkeypatch.setattr(ai, "_emit_token_metrics", lambda usage, endpoint: None)

@@ -55,8 +55,6 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -850,16 +848,10 @@ def narrate_resolution(hyp, det_evidence, new_status):
         )
 
     def _call(prompt_text):
-        payload = json.dumps({"model": AI_MODEL_HAIKU, "max_tokens": 150, "messages": [{"role": "user", "content": prompt_text}]}).encode()
-        req = urllib.request.Request(
-            "https://api.anthropic.com/v1/messages",
-            data=payload,
-            headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-            method="POST",
-        )
+        body = {"model": AI_MODEL_HAIKU, "max_tokens": 150, "messages": [{"role": "user", "content": prompt_text}]}
         from common.retry_utils import call_anthropic_raw
 
-        resp = call_anthropic_raw(req)
+        resp = call_anthropic_raw(body)  # #6351: the Messages dict, no vendor-API Request wrapper
         text = resp["content"][0]["text"].strip()
         if _HAS_AI_VALIDATOR and text:
             val = validate_ai_output(text, AIOutputType.GENERIC)

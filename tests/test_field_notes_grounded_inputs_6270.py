@@ -176,7 +176,6 @@ def test_held_marker_names_the_held_drafts_findings(monkeypatch):
     log now describe the draft that was actually held."""
     t = FakeDdbTable(seed_store=False)
     monkeypatch.setattr(fnl, "table", t)
-    monkeypatch.setattr(fnl, "_get_api_key", lambda: "k")
     monkeypatch.setattr(fnl, "gather_week_data", lambda s, e: {})
     monkeypatch.setattr(fnl, "get_prior_notes", lambda w: [])
     monkeypatch.setattr(fnl, "build_prompt", lambda w, d, p: "this week resting heart rate 64 bpm")
@@ -185,7 +184,7 @@ def test_held_marker_names_the_held_drafts_findings(monkeypatch):
         {"ai_present": "Heart rate 51 bpm, 77 bpm and 88 bpm.", "ai_tone": "mixed"},
         {"ai_present": "Heart rate 93 bpm.", "ai_tone": "mixed"},
     ]
-    monkeypatch.setattr(fnl, "_call_notes_model", lambda p, k: drafts.pop(0))
+    monkeypatch.setattr(fnl, "_call_notes_model", lambda p: drafts.pop(0))
     result = fnl.generate_field_notes("2026-W27")
     assert result == {"status": "held", "week": "2026-W27", "findings": 1}
     marker = [p for p in t.puts if p["pk"] == fnl.FN_HELD_PK][0]

@@ -79,7 +79,6 @@ def model(monkeypatch):
     def _install(*replies):
         m = FakeModel(*replies)
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", m)
-        monkeypatch.setattr(az, "_get_api_key", lambda: "sk-test")
         return m
 
     return _install
@@ -381,7 +380,7 @@ class TestRollupRewriteOffersTheWeekForm:
 
         seen = {}
 
-        def _spy(label, text, prompt, api_key, **kw):
+        def _spy(label, text, prompt, **kw):
             seen[label] = (kw.get("week_window"), ROLLUP_FIGURE_GUIDANCE in prompt)
             return ""
 

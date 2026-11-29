@@ -181,9 +181,6 @@ def _catalog_cached() -> dict:
     return _challenge_catalog_cache
 
 
-# R17-04: separate Anthropic key for site-api (distinct from main ai-keys).
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/site-api-ai-key")
-
 # ── ACCT-2 / NEW-1 constants ──────────────────────────────
 # Moved with their handlers in P1.1 Phase B step 7 (originally module-level
 # in site_api_lambda.py — only _handle_nudge + _handle_submit_finding use them).

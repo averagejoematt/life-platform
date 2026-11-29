@@ -19,8 +19,6 @@ v1.3.0 (#1658): cadence is enforced by the send log (at most one letter per cale
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -619,16 +617,8 @@ def call_haiku_monthly(data, goals):
     # platform's flagship narrative surface: six advisor voices plus a chair's
     # verdict over 30 days of data, read once a month. The misnomer is the
     # function's name (kept for its call sites), not the model.
-    payload = json.dumps(
-        {"model": model_for("monthly_digest"), "max_tokens": 2500, "messages": [{"role": "user", "content": prompt}]}
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
-    resp = call_anthropic_with_retry(req, timeout=60)
+    body = {"model": model_for("monthly_digest"), "max_tokens": 2500, "messages": [{"role": "user", "content": prompt}]}
+    resp = call_anthropic_with_retry(body, timeout=60)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"]
 
 

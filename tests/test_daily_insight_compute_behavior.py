@@ -713,38 +713,38 @@ class TestEvaluateIntentionsHaiku:
 
     def test_no_stated_intentions_short_circuits_before_any_inference_call(self, monkeypatch):
         calls = self._patch_transport(monkeypatch, "[]")
-        assert di._evaluate_intentions_haiku({"today": None, "tomorrow": None}, {}, "k") == []
+        assert di._evaluate_intentions_haiku({"today": None, "tomorrow": None}, {}) == []
         assert calls == []
 
     def test_a_plain_json_array_is_returned_as_parsed_evaluations(self, monkeypatch):
         self._patch_transport(monkeypatch, '[{"type": "exercise", "executed": true}]')
-        out = di._evaluate_intentions_haiku({"today": "run today"}, {}, "k")
+        out = di._evaluate_intentions_haiku({"today": "run today"}, {})
         assert out == [{"type": "exercise", "executed": True}]
 
     def test_the_schema_object_is_unwrapped_and_the_schema_is_sent(self, monkeypatch):
         """#4276: the request carries the evaluation schema; its {"evaluations": [...]} root is unwrapped."""
         calls = self._patch_transport(monkeypatch, '{"evaluations": [{"type": "walk", "executed": true}]}')
-        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}, "k") == [{"type": "walk", "executed": True}]
+        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}) == [{"type": "walk", "executed": True}]
         from compute.compute_json_schemas import INTENTION_EVAL_SCHEMA
 
         assert calls[0]["output_config"]["format"]["schema"] == INTENTION_EVAL_SCHEMA
 
     def test_a_fenced_json_array_is_unwrapped(self, monkeypatch):
         self._patch_transport(monkeypatch, '```json\n[{"type": "walk"}]\n```')
-        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}, "k") == [{"type": "walk"}]
+        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}) == [{"type": "walk"}]
 
     def test_unparseable_output_yields_no_evaluations_rather_than_raising(self, monkeypatch):
         """Non-fatal: a bad model response must not take down the compute."""
         self._patch_transport(monkeypatch, "I could not determine this.")
-        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}, "k") == []
+        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}) == []
 
     def test_a_transport_failure_yields_no_evaluations_rather_than_raising(self, monkeypatch):
         self._patch_transport(monkeypatch, RuntimeError("bedrock down"))
-        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}, "k") == []
+        assert di._evaluate_intentions_haiku({"today": "walk today"}, {}) == []
 
     def test_both_intention_sources_reach_the_prompt(self, monkeypatch):
         calls = self._patch_transport(monkeypatch, "[]")
-        di._evaluate_intentions_haiku({"today": "log all meals", "tomorrow": "bed by ten"}, {"calories_logged": 1200}, "k")
+        di._evaluate_intentions_haiku({"today": "log all meals", "tomorrow": "bed by ten"}, {"calories_logged": 1200})
         body = calls[0]["messages"][0]["content"]
         assert "[Morning intention] log all meals" in body and "[Previous-evening plan] bed by ten" in body
         assert "calories_logged" in body
@@ -862,13 +862,20 @@ class TestLoadIntentionHistory:
 class TestAnalyzeIntentionExecutionGap:
     @pytest.fixture(autouse=True)
     def _no_network(self, monkeypatch):
-        monkeypatch.setattr(di, "_get_api_key", lambda: "test-key")
+        """The one model seam is stubbed to "no evaluations"; a test that needs evaluations sets its own."""
+        monkeypatch.setattr(di, "_evaluate_intentions_haiku", lambda *a: [])
 
-    def test_an_unreachable_secret_makes_the_whole_feature_a_no_op(self, table, monkeypatch):
-        def boom():
-            raise RuntimeError("no secret")
+    def test_the_feature_reads_no_secret(self, table, monkeypatch):
+        """#6351: IC-8 used to open by fetching the legacy Anthropic key secret — a value nothing used
+        (inference is Bedrock/IAM, ADR-062) whose fetch failure silently switched the feature off."""
+        real_client = di.boto3.client
 
-        monkeypatch.setattr(di, "_get_api_key", boom)
+        def no_secrets_manager(service, *a, **k):
+            assert service != "secretsmanager", "IC-8 must not open a Secrets Manager client"
+            return real_client(service, *a, **k)
+
+        monkeypatch.setattr(di.boto3, "client", no_secrets_manager)
+        assert not hasattr(di, "_get_api_key")
         assert di.analyze_intention_execution_gap(YESTERDAY, {}) == ""
 
     def test_no_journal_intentions_skip_the_inference_call_entirely(self, table, monkeypatch):
@@ -881,7 +888,7 @@ class TestAnalyzeIntentionExecutionGap:
         """`tomorrow_focus` written on 05-08 is a plan ABOUT 05-09."""
         seed(table, _row("notion", "DATE#2026-05-08#journal#1", tomorrow_focus="bed by ten"))
         seen = {}
-        monkeypatch.setattr(di, "_evaluate_intentions_haiku", lambda intents, metrics, key: seen.update(intents) or [])
+        monkeypatch.setattr(di, "_evaluate_intentions_haiku", lambda intents, metrics: seen.update(intents) or [])
         di.analyze_intention_execution_gap(YESTERDAY, {})
         assert seen == {"today": None, "tomorrow": "bed by ten"}
 
@@ -1915,10 +1922,7 @@ class TestStoreComputedInsights:
 def offline_handler(monkeypatch, table):
     """Neutralise the one network-touching path; everything else runs for real."""
 
-    def no_secret():
-        raise RuntimeError("no secrets manager offline")
-
-    monkeypatch.setattr(di, "_get_api_key", no_secret)
+    monkeypatch.setattr(di, "analyze_intention_execution_gap", lambda *a, **k: "")
     return table
 
 
@@ -1987,7 +1991,7 @@ class TestHandler:
         out = di.lambda_handler({}, None)
         assert out["statusCode"] == 200 and offline_handler.puts[-1]["sk"] == "DATE#" + YESTERDAY
 
-    def test_an_unreachable_inference_key_leaves_the_intent_gap_inactive(self, offline_handler):
+    def test_an_empty_intent_gap_block_is_reported_inactive(self, offline_handler):
         assert di.lambda_handler({}, None)["ic8_active"] is False
 
     def test_an_active_early_warning_is_stored_owner_only_and_never_reaches_the_brief_context(self, offline_handler, monkeypatch):

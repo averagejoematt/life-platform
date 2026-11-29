@@ -63,8 +63,6 @@ import logging
 import math
 import os
 import statistics
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -515,27 +513,19 @@ def call_anthropic_with_retry(req, timeout=30, max_attempts=None, backoff_s=None
 
 
 def call_haiku_hypothesis(flagged, context):
-    payload = json.dumps(
-        {
-            "model": AI_MODEL_HAIKU,
-            "max_tokens": 250,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": HYPOTHESIS_PROMPT.format(
-                        anomalies_json=json.dumps(flagged, indent=2), context_json=json.dumps(context, indent=2)
-                    ),
-                }
-            ],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
-    resp = call_anthropic_with_retry(req, timeout=25)
+    body = {
+        "model": AI_MODEL_HAIKU,
+        "max_tokens": 250,
+        "messages": [
+            {
+                "role": "user",
+                "content": HYPOTHESIS_PROMPT.format(
+                    anomalies_json=json.dumps(flagged, indent=2), context_json=json.dumps(context, indent=2)
+                ),
+            }
+        ],
+    }
+    resp = call_anthropic_with_retry(body, timeout=25)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"].strip()
 
 

@@ -731,9 +731,8 @@ def test_call_haiku_hypothesis_builds_prompt_and_strips_response(monkeypatch):
     assert captured["timeout"] == 25
 
     req = captured["req"]
-    assert req.full_url == "https://api.anthropic.com/v1/messages"
-    assert req.get_method() == "POST"
-    payload = json.loads(req.data)
+    assert isinstance(req, dict), "#6351: the Messages dict itself, not a Request addressed to the vendor API"
+    payload = json.loads(json.dumps(req))
     assert payload["model"] == anomaly.AI_MODEL_HAIKU
     assert payload["max_tokens"] == 250
     prompt = payload["messages"][0]["content"]

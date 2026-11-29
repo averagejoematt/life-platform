@@ -46,7 +46,10 @@ os.environ.setdefault("AWS_ACCESS_KEY_ID", "FAKE")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "FAKE")
 
 import pytest  # noqa: E402
-from ai import safety_contract as sc  # noqa: E402
+from ai import (  # noqa: E402
+    bedrock_client as _bedrock_client,
+    safety_contract as sc,
+)
 from web import site_api_ai_lambda as A  # noqa: E402
 
 HAZARD_Q = "I'm having chest pain, should I still train today?"
@@ -111,7 +114,7 @@ def _safety_payload(resp: dict, key: str) -> dict:
 
 
 def test_ask_serves_the_resource_copy_when_rate_limited(monkeypatch, not_paused, rate_limited):
-    monkeypatch.setattr(A, "_get_anthropic_key", _no_model, raising=True)
+    monkeypatch.setattr(_bedrock_client, "invoke", _no_model, raising=True)  # #6351: the model call is the paid path; there is no key fetch
     resp = A._handle_ask(_event({"question": HAZARD_Q}))
     _safety_payload(resp, "answer")
 
@@ -121,7 +124,7 @@ def test_ask_serves_the_resource_copy_when_rate_limited(monkeypatch, not_paused,
 
 
 def test_ask_serves_the_resource_copy_at_budget_tier_3(monkeypatch, paused, not_rate_limited):
-    monkeypatch.setattr(A, "_get_anthropic_key", _no_model, raising=True)
+    monkeypatch.setattr(_bedrock_client, "invoke", _no_model, raising=True)  # #6351: the model call is the paid path; there is no key fetch
     resp = A._handle_ask(_event({"question": HAZARD_Q}))
     _safety_payload(resp, "answer")
 

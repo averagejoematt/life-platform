@@ -665,7 +665,6 @@ def _produce_journaling_prompt():
         az._HAS_AI_VALIDATOR,
         az._persona_core,
         az._load_canonical_facts,
-        az._get_api_key,
         retry_utils.call_anthropic_raw,
     )
     az.table = table
@@ -673,7 +672,6 @@ def _produce_journaling_prompt():
     az._HAS_AI_VALIDATOR = False
     az._persona_core = None
     az._load_canonical_facts = dict
-    az._get_api_key = lambda: "sk-test"
     # The Anthropic call IS the transport here (stubbing it is the exact "fake
     # table/s3_client that captures the item" idiom, applied to the one wire kind
     # this producer speaks over that the other 6 pairs never needed). The tag
@@ -694,7 +692,6 @@ def _produce_journaling_prompt():
             az._HAS_AI_VALIDATOR,
             az._persona_core,
             az._load_canonical_facts,
-            az._get_api_key,
             retry_utils.call_anthropic_raw,
         ) = saved
     assert table.items, "generate_and_cache refused the write (empty/gated response?) — no payload to contract on"

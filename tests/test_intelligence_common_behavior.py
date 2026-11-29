@@ -2184,7 +2184,7 @@ class TestExtractThreadFromNarrative:
 
         monkeypatch.setattr("common.retry_utils.call_anthropic_raw", fake_call)
         monkeypatch.setattr(ic, "read_coach_thread", lambda coach_id, limit=10: [])
-        return ic.extract_thread_from_narrative("sleep", "The full narrative text about sleep debt.", "fake-key")
+        return ic.extract_thread_from_narrative("sleep", "The full narrative text about sleep debt.")
 
     def test_a_clean_payload_is_parsed_and_its_predictions_are_code_stamped(self, monkeypatch):
         payload = json.dumps(
@@ -2233,7 +2233,7 @@ class TestExtractThreadFromNarrative:
 
         monkeypatch.setattr("common.retry_utils.call_anthropic_raw", fake_call)
         monkeypatch.setattr(ic, "read_coach_thread", lambda coach_id, limit=10: [])
-        ic.extract_thread_from_narrative("sleep", "narrative", "fake-key")
+        ic.extract_thread_from_narrative("sleep", "narrative")
         assert isinstance(captured["req"], dict) and "fake-key" not in json.dumps(captured["req"])
         from intelligence.intelligence_json_schemas import THREAD_SCHEMA
 
@@ -2249,6 +2249,6 @@ class TestExtractThreadFromNarrative:
 
         monkeypatch.setattr("common.retry_utils.call_anthropic_raw", fake_call)
         monkeypatch.setattr(ic, "read_coach_thread", lambda coach_id, limit=10: [])
-        ic.extract_thread_from_narrative("sleep", "x" * 5000, "fake-key")
+        ic.extract_thread_from_narrative("sleep", "x" * 5000)
         assert "x" * 2000 in captured["body"]
         assert "x" * 2001 not in captured["body"]
