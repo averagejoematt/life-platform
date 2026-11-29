@@ -465,16 +465,11 @@ PRICES = {
 
 
 def profile_premium_for(row_key: str) -> float:
-    """The inference-profile multiplier on a `PRICES` row: `PROFILE_PREMIUM` or 1.0 (#6409)."""
+    """The inference-profile multiplier on a `PRICES` row: `PROFILE_PREMIUM` or 1.0 (#6409).
+
+    A `PRICES` cell is the `LIST_PRICES` cell x this, rounded to a millionth of a dollar per 1M
+    tokens (3.00 x 1.10 is 3.3000000000000003 in floating point; the published rate is $3.30)."""
     return PROFILE_PREMIUM if row_key in PROFILE_PREMIUM_ROWS else 1.0
-
-
-def billed_rate(list_rate: float, row_key: str) -> float:
-    """List rate -> the pre-tax rate this account is charged on that row (#6409).
-
-    Rounded to a millionth of a dollar per 1M tokens: 3.00 x 1.10 is 3.3000000000000003 in
-    floating point, and the published rate is $3.30."""
-    return round(float(list_rate) * profile_premium_for(row_key), 6)
 
 
 # Back-compat alias: ~8 modules/scripts/tests already read `_PRICES` from here.

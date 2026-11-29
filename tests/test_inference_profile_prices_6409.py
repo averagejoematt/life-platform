@@ -53,6 +53,11 @@ def _usd_per_mtok(row: dict) -> float:
     return float(row["usd"]) * _PER_MTOK[row["unit"]]
 
 
+def _billed_rate(list_rate: float, key: str) -> float:
+    """List rate -> the pre-tax rate the account is charged on that row, to a millionth of a dollar."""
+    return round(float(list_rate) * bc.profile_premium_for(key), 6)
+
+
 # ── 1. Both tables against the recorded source ───────────────────────────────
 
 
@@ -121,7 +126,7 @@ def test_prices_is_list_price_times_the_profile_premium_cell_by_cell():
     for key, list_row in bc.LIST_PRICES.items():
         assert set(bc.PRICES[key]) == set(list_row), key
         for leg, list_rate in list_row.items():
-            want = bc.billed_rate(list_rate, key)
+            want = _billed_rate(list_rate, key)
             if bc.PRICES[key][leg] != want:
                 offenders.append(
                     f"PRICES[{key!r}][{leg!r}] = {bc.PRICES[key][leg]}, list {list_rate} x {bc.profile_premium_for(key)} = {want}"
@@ -185,7 +190,7 @@ def test_no_row_is_a_tax_inclusive_rate():
     for tax_rate in (0.10, 0.1028, 0.1035, 0.1043):
         for key, list_row in bc.LIST_PRICES.items():
             for leg, list_rate in list_row.items():
-                if list_rate and abs(bc.PRICES[key][leg] - bc.billed_rate(list_rate, key) * (1 + tax_rate)) <= 1e-6:
+                if list_rate and abs(bc.PRICES[key][leg] - _billed_rate(list_rate, key) * (1 + tax_rate)) <= 1e-6:
                     offenders.append((key, leg, tax_rate))
     assert not offenders, offenders
 
