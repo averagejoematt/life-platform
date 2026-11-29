@@ -16,6 +16,7 @@ A model-written line is published only with a ``common.narrative_provenance`` re
 
 from __future__ import annotations
 
+# premerge-gate: sweeps lambdas/ for every module that writes the public brief-line fields (#2372, #6333)
 import ast
 import json
 import os
