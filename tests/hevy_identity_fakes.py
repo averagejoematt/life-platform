@@ -1,0 +1,271 @@
+"""Shared fakes for the Hevy commit-identity tests (#6371 #6381 #6385 #6386 #6387 #6388).
+
+No moto (repo convention). Two fakes, each at the WIRE, not at the function the fix changed:
+
+  * `PagedTable` — `reading_fakes.FakeTable` (a real Key-condition engine) that also pages like DynamoDB: a Query stops
+    at `Limit` (and at an optional `page_size`, the 1 MB cut) and hands back `LastEvaluatedKey`; `ExclusiveStartKey`
+    resumes after it. `FakeDdb(table).meta.client.transact_write_items` takes PLAIN Python values — the shape the
+    RESOURCE's client (`_ddb.meta.client`) takes, since boto3 serializes on it — and REFUSES a pre-serialized
+    `{"S": …}` value, which the real client would wrap again into a map DynamoDB rejects (live 2026-11-29). Atomic: every
+    condition is evaluated before any item is written.
+  * `FakeHevy` — an in-memory Hevy behind `urlopen_with_retry`: real `urllib.request.Request` objects in, the response
+    shapes the Hevy API returns out (POST/PUT `{"routine": [ {...} ]}`, GET-by-id `{"routine": {...}}`, the paged
+    `{"page", "page_count", "routines"}` listing, `pageSize` capped at 10). Every write moves `updated_at`. Ids are
+    synthetic; the exercise titles are Hevy's public catalogue names.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import urllib.error
+import urllib.parse
+
+_TYPE_KEYS = frozenset({"S", "N", "B", "BOOL", "NULL", "M", "L", "SS", "NS", "BS"})
+
+from tests.reading_fakes import ConditionalCheckFailedException, FakeTable, _eval_condition
+
+
+class TransactionCanceledException(Exception):
+    """Named as boto3's class is: production catches `client.exceptions.TransactionCanceledException`."""
+
+
+class PagedTable(FakeTable):
+    def __init__(self, page_size: int | None = None):
+        super().__init__()
+        self.page_size = page_size
+        self.queries: list[dict] = []
+
+    def query(self, **kw):
+        self.queries.append(kw)
+        items = super().query(**{k: v for k, v in kw.items() if k in ("KeyConditionExpression", "IndexName", "ScanIndexForward")})["Items"]
+        start = kw.get("ExclusiveStartKey")
+        if start:
+            items = [it for it in items if it["sk"] > start["sk"]]
+        limits = [x for x in (kw.get("Limit"), self.page_size) if x]
+        n = min(limits) if limits else len(items)
+        page = items[:n]
+        out: dict = {"Items": page}
+        # DynamoDB hands back a LastEvaluatedKey whenever the page stopped on a limit — even when nothing follows.
+        if page and (len(items) > n or (kw.get("Limit") and len(page) == kw["Limit"])):
+            out["LastEvaluatedKey"] = {"pk": page[-1]["pk"], "sk": page[-1]["sk"]}
+        return out
+
+
+class _Exceptions:
+    TransactionCanceledException = TransactionCanceledException
+    ConditionalCheckFailedException = ConditionalCheckFailedException
+
+
+class FakeTxClient:
+    exceptions = _Exceptions
+
+    def __init__(self, table: FakeTable):
+        self.table = table
+        self.transactions: list[list[dict]] = []
+
+    def transact_write_items(self, TransactItems):
+        staged = []
+        for op in TransactItems:
+            put = op["Put"]
+            item = dict(put["Item"])
+            cond = put.get("ConditionExpression")
+            for v in list(item.values()) + list((put.get("ExpressionAttributeValues") or {}).values()):
+                if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in _TYPE_KEYS:
+                    raise ValueError(f"pre-serialized value {v!r} on the resource client: it would be double-wrapped as a map")
+            if cond:
+                values = dict(put.get("ExpressionAttributeValues") or {})
+                if not _eval_condition(cond, self.table.store.get((item["pk"], item["sk"])), values):
+                    raise TransactionCanceledException(f"ConditionalCheckFailed on {item['sk']}")
+            staged.append(item)
+        for item in staged:  # all or nothing
+            self.table.store[(item["pk"], item["sk"])] = item
+        self.transactions.append(staged)
+
+
+class _Meta:
+    def __init__(self, client):
+        self.client = client
+
+
+class FakeDdb:
+    def __init__(self, table: FakeTable):
+        self.meta = _Meta(FakeTxClient(table))
+
+
+def install_store(monkeypatch, page_size: int | None = None) -> PagedTable:
+    """One fake table behind routine_repo (routines, index, id map) and routine_title (index + performed reads)."""
+    from training import routine_repo, routine_title
+
+    table = PagedTable(page_size=page_size)
+    monkeypatch.setattr(routine_repo, "_table", table)
+    monkeypatch.setattr(routine_repo, "_ddb", FakeDdb(table))
+    monkeypatch.setattr(routine_title, "_ddb_table", table)
+    return table
+
+
+class _Resp:
+    def __init__(self, payload: dict):
+        self._raw = json.dumps(payload).encode()
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeHevy:
+    """Hevy's routine + folder endpoints, in memory. `fail_next_put` makes the next PUT land and THEN error
+    (`"timeout"` raises TimeoutError, an int raises that HTTP status) — #6386's landed-but-errored write."""
+
+    def __init__(self):
+        self.routines: dict[str, dict] = {}
+        self.folders: list[dict] = []
+        self.calls: list[tuple[str, str]] = []
+        self._clock = 0
+        self._ids = 0
+        self.fail_next_put: object = None
+
+    def _tick(self) -> str:
+        self._clock += 1
+        return f"2026-11-15T19:{self._clock // 60:02d}:{self._clock % 60:02d}Z"
+
+    def edit_in_app(self, routine_id: str, **changes) -> None:
+        self.routines[routine_id].update(changes)
+        self.routines[routine_id]["updated_at"] = self._tick()
+
+    def _store(self, rid: str, sent: dict, created_at: str | None = None) -> dict:
+        now = self._tick()
+        prev = self.routines.get(rid, {})
+        rt = {
+            "id": rid,
+            "title": sent.get("title"),
+            "folder_id": prev.get("folder_id", sent.get("folder_id")),
+            "updated_at": now,
+            "created_at": created_at or prev.get("created_at") or now,
+            "exercises": [
+                {
+                    "index": i,
+                    "title": f"template {e.get('exercise_template_id')}",
+                    "notes": e.get("notes") or "",
+                    "exercise_template_id": e.get("exercise_template_id"),
+                    "superset_id": e.get("superset_id"),
+                    "rest_seconds": e.get("rest_seconds"),
+                    "sets": [{"index": j, **s} for j, s in enumerate(e.get("sets") or [])],
+                }
+                for i, e in enumerate(sent.get("exercises") or [])
+            ],
+        }
+        self.routines[rid] = rt
+        return rt
+
+    def urlopen(self, req, timeout=30, max_attempts=None):
+        url = urllib.parse.urlparse(req.full_url)
+        method, path = req.get_method(), url.path
+        query = dict(urllib.parse.parse_qsl(url.query))
+        body = json.loads(req.data) if req.data else None
+        self.calls.append((method, path))
+        if path == "/v1/routines" and method == "GET":
+            size = int(query.get("pageSize", 5))
+            if size > 10:
+                raise urllib.error.HTTPError(req.full_url, 400, "pageSize must be less than or equal to 10", {}, io.BytesIO(b"{}"))
+            page = int(query.get("page", 1))
+            items = list(self.routines.values())
+            return _Resp({"page": page, "page_count": max(1, -(-len(items) // size)), "routines": items[(page - 1) * size : page * size]})
+        if path == "/v1/routines" and method == "POST":
+            self._ids += 1
+            rt = self._store(f"hv-{self._ids:04d}", body["routine"])
+            return _Resp({"routine": [rt]})
+        if path.startswith("/v1/routines/"):
+            rid = path.rsplit("/", 1)[1]
+            if rid not in self.routines:
+                raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, io.BytesIO(b'{"error":"Routine not found"}'))
+            if method == "GET":
+                return _Resp({"routine": self.routines[rid]})
+            if method == "PUT":
+                rt = self._store(rid, body["routine"])
+                fail, self.fail_next_put = self.fail_next_put, None
+                if fail == "timeout":
+                    raise TimeoutError("The read operation timed out")
+                if fail:
+                    raise urllib.error.HTTPError(req.full_url, int(fail), "Bad Gateway", {}, io.BytesIO(b""))
+                return _Resp({"routine": [rt]})
+        if path == "/v1/routine_folders" and method == "GET":
+            return _Resp({"page": 1, "page_count": 1, "routine_folders": self.folders})
+        if path == "/v1/routine_folders" and method == "POST":
+            folder = {"id": 900 + len(self.folders), "title": body["routine_folder"]["title"]}
+            self.folders.append(folder)
+            return _Resp({"routine_folder": folder})
+        raise AssertionError(f"FakeHevy: unhandled {method} {path}")
+
+
+def template_ids(routine: dict) -> list[str]:
+    """The template ids a Hevy routine object holds, in order (the wire key stays in this fake, per the isolation test)."""
+    return [e.get("exercise_template_id") for e in routine.get("exercises") or []]
+
+
+def wire_exercises(*tids: str) -> list[dict]:
+    """A Hevy `exercises` list carrying these template ids, one empty set each."""
+    return [{"exercise_template_id": tid, "sets": [{}]} for tid in tids]
+
+
+def install_hevy(monkeypatch) -> FakeHevy:
+    from training import hevy_write_client as wc
+
+    hevy = FakeHevy()
+    monkeypatch.setattr(wc, "urlopen_with_retry", hevy.urlopen)
+    monkeypatch.setattr(wc, "_api_key", lambda: "test-key")
+    monkeypatch.setattr(wc, "MIN_INTERVAL_SECONDS", 0.0)
+    return hevy
+
+
+# ── the chat commit, end to end over both fakes ───────────────────────────────────────────────────────────────────────
+#: Hevy's public template ids are 8-hex; these are synthetic stand-ins keyed by catalog movement.
+TEMPLATE_IDS = {"db_bench_press_flat": "AAAA0001", "machine_row": "AAAA0002", "goblet_squat": "AAAA0003"}
+TODAY = "2026-11-15"
+
+
+def stored_ir(routine_id: str, target_date: str, archetype: str = "upper", movements=("db_bench_press_flat", "machine_row"), **kw):
+    """A draft persisted through the REAL `put_versioned` into the fake store, red-team bound (#4066)."""
+    from training import routine_repo
+    from training.routine_ir import ExerciseBlock, RoutineSpec, Set
+
+    from tests.redteam_binding_testkit import bind
+
+    ir = RoutineSpec(
+        routine_id=routine_id,
+        target_date=target_date,
+        archetype=archetype,
+        title=f"{archetype.title()} — {target_date}",
+        exercises=[ExerciseBlock(movement_key=m, sets=[Set(type="normal", weight_kg=20.0, reps=10)] * 3) for m in movements],
+        **kw,
+    )
+    bind(ir)
+    routine_repo.put_versioned(ir)
+    return ir
+
+
+def install_commit_env(monkeypatch, today: str = TODAY):
+    """Everything `_action_commit` reaches that is NOT this lane's subject, held still: the movement resolver (catalog
+    hints), the subtract-only gate and the week ledger (their own suites), the spec ledger (S3), and the clock."""
+    from mcp import tools_hevy_routine as t
+
+    monkeypatch.setattr(t, "_make_resolver", lambda: (lambda mk: mk[len("tmpl:") :] if mk.startswith("tmpl:") else TEMPLATE_IDS[mk]))
+    monkeypatch.setattr(t, "prescription_gate", lambda ir: {"verdict": "skipped", "skipped_reason": "fixture"})
+    monkeypatch.setattr(t.week_commitments, "commit_refusal", lambda ir, err: None)
+    monkeypatch.setattr("mcp.routine_spec_ledger.save_routine_spec", lambda ir: {"saved": False, "reason": "fixture"})
+    monkeypatch.setattr("common.pacific_time.pacific_today", lambda: today)
+    monkeypatch.setattr("training.routine_title.read_phase_state_row", lambda: None)
+    monkeypatch.setattr("training.routine_title.load_phase_state", lambda: {"current": "Foundation", "current_started": "2026-11-01"})
+    monkeypatch.setattr("training.routine_title.EXPERIMENT_START_DATE", "2026-11-01")
+    return t
+
+
+def commit(routine_id: str) -> dict:
+    from mcp import tools_hevy_routine as t
+
+    return t.tool_manage_hevy_routine({"action": "commit", "routine_id": routine_id})

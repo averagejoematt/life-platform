@@ -103,7 +103,10 @@ def test_ruling_3_the_four_day_week_keeps_shoulders_and_arms_at_mev(weeks):
     e = weeks["e_short_week"]
     assert "shoulders_arms" not in {s["role"] for s in e["week"]["sessions"]} and len(e["week"]["sessions"]) == 4
     hard = e["m"]["hard_sets"]
-    under = [mu for mu in live_volume.FOUR_DAY_MEV if hard.get(mu, 0) < LANDMARKS["muscles"][mu]["MEV"]]
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    under = [
+        mu for mu in live_volume.FOUR_DAY_MEV if hard.get(mu, 0) < LANDMARKS["muscles"][mu]["MEV"] and not sw.stated_short(e["week"], mu)
+    ]
     assert under == [], (under, hard)
     with patch.object(live_volume, "FOUR_DAY_MEV", ()):  # control: the counted floor off -> an arm or the delts under MEV
         off = _week("e_short_week")
@@ -199,7 +202,7 @@ def test_ruling_8_four_direct_ab_sets_spread_over_the_week(weeks):
 def test_ruling_9_priority_muscles_at_or_over_mev_and_each_delt_head_has_its_aim(weeks):
     a = weeks["a_large_deficit_experienced"]
     assert live_settings.settings(LIB0)["priority_muscles"] == ["chest", "quadriceps"]
-    for mu in ("chest", "quadriceps"):
+    for mu in ("chest", "quadriceps"):  # MEV is the floor — it is met; the aim above it may be stated short (R1, below)
         assert a["m"]["hard_sets"].get(mu, 0) >= LANDMARKS["muscles"][mu]["MEV"], mu
     heads = a["m"]["delt_heads"]
     assert heads["side_delts"] >= live_settings.value("delt_heads")["side_delts"] and heads["rear_delts"] >= 4, heads
@@ -209,7 +212,9 @@ def test_ruling_9_priority_muscles_at_or_over_mev_and_each_delt_head_has_its_aim
     cat, lib = a["world"]["catalog"]["movements"], a["world"]["lib"]
     plan = live_volume.week_plan(cat, lib, 5)
     for p in ("chest", "quadriceps"):
-        assert plan["targets"][p]["aim"] > LANDMARKS["muscles"][p]["MEV"] and plan["counts"][p] >= plan["targets"][p]["aim"], p
+        # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+        assert plan["targets"][p]["aim"] > LANDMARKS["muscles"][p]["MEV"], p
+        assert plan["counts"][p] >= plan["targets"][p]["aim"] or live_volume.stated_short(plan["lines"], p), p
     with patch.dict(live_settings.HEURISTICS["priority_aim_share"], {"value": 0.0}):
         flat = live_volume.week_plan(cat, lib, 5)["counts"]  # control: the aim at MEV -> fewer priority sets
     assert flat["chest"] + flat["quadriceps"] < plan["counts"]["chest"] + plan["counts"]["quadriceps"]

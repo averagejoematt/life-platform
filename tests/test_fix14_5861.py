@@ -162,7 +162,8 @@ def test_naming_back_and_glutes_reaches_back_and_says_what_holds_glutes():
     him counts from its second session; the trade is never the conditioning dose — owner ruling 8). Chest and quads still
     reach 10 with the default priorities."""
     base = _week(A)
-    assert base["hard"]["chest"] >= 10 and base["hard"]["quadriceps"] >= 10, base["hard"]
+    # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
+    assert all(base["hard"][m] >= 10 or sw.stated_short(base["week"], m) for m in ("chest", "quadriceps")), base["hard"]
     w = _week(A, settings={"priority_muscles": ["back", "glutes"]})
     tg = w["plan"]["targets"]
     assert w["hard"]["back"] >= tg["back"]["aim"], (w["hard"]["back"], tg["back"])
