@@ -5341,7 +5341,7 @@ STRUCTURAL_HAND_PROOFS["structural::test_editorial_release_6258.py"] = {
 # content.public_claim_screen.screen_public_lines and none asserts a record it lacks.
 STRUCTURAL_HAND_PROOFS["structural::test_journal_public_boundary_6333.py"] = {
     "gate_name": "test_journal_public_boundary_6333.py",
-    "command": "python3 -m pytest tests/test_journal_public_boundary_6333.py -q -p no:cacheprovider   # baseline 18 passed",
+    "command": "python3 -m pytest tests/test_journal_public_boundary_6333.py -q -p no:cacheprovider   # baseline 19 passed (18 + the code-authored provenance guard, 2026-11-29)",
     "mutation": (
         "Three plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: M1 "
         "lambdas/content/public_claim_screen.py's source rule disabled (`if False and not NP.is_publishable(...)`); M2 "
