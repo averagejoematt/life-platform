@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from health import nutrition_logging
-from intelligence import evidence_claim_check as cc, evidence_package as ep, evidence_reads as er
+from intelligence import evidence_claim_check as cc, evidence_core as core, evidence_package as ep, evidence_reads as er
 
 PT = ZoneInfo("America/Los_Angeles")
 UTC = dt.timezone.utc
@@ -629,6 +629,97 @@ def test_sources_that_disagree_are_a_conflict_the_data_cannot_resolve(rows):
     thin = make_rows()
     thin["macrofactor"] = thin["macrofactor"][:40]
     assert build(thin, LAST, "week")["conflicts"]["K.energy_balance"]["confidence"] == "insufficient"
+
+
+# ── the calorie target and the arithmetic between the goals ──────────────────────────────────────
+def goal_rows(kcal: float = 2300.0, floor: float = 150.0) -> dict:
+    rows = make_rows()
+    for r in rows["macrofactor"]:
+        if dt.date.fromisoformat(r["sk"][5:]) > LAST - dt.timedelta(days=7):
+            r["total_calories_kcal"] = kcal
+    for r in rows["computed_metrics"]:
+        r["protein_g_floor"] = floor
+    return rows
+
+
+def test_the_calorie_target_is_a_figure_with_its_source_period_and_what_it_is_compared_with():
+    g = build(goal_rows(), LAST, "week")["goals"]
+    t = g["G.calorie_target"]
+    assert t["kcal_target"] == 2000 and t["provenance"] == "the weekly titration record WEEK#2031-03-03"
+    assert t["applies_from"] == START.isoformat() and t["applies_through"] == LAST.isoformat()
+    assert t["complete_food_days_compared"] == 7 and t["comparison_reliable"] is True and "limitation" not in t
+    assert t["food_days"] == {"complete": 7, "partial": 0, "missing": 0}
+    assert build(goal_rows(), LAST)["goals"] == {}  # week scope only
+    stepped = goal_rows()
+    stepped["nutrition_titration"].append({"sk": "WEEK#2031-05-05", "kcal": 1900, "decided_on": "2031-05-02", "inputs": {}})
+    s = build(stepped, LAST, "week")["goals"]["G.calorie_target"]
+    assert (s["kcal_target"], s["applies_from"], s["provenance"]) == (1900, "2031-05-02", "the weekly titration record WEEK#2031-05-05")
+
+
+def test_each_goal_relationship_is_computed_once_and_stated():
+    g = build(goal_rows(kcal=2300.0), LAST, "week")["goals"]
+    assert (
+        g["G.intake_vs_target"]["relation"] == "over"
+        and g["G.intake_vs_target"]["difference_kcal"] == 300
+        and g["G.intake_vs_target"]["difference_pct"] == 15
+    )
+    assert build(goal_rows(kcal=1700.0), LAST, "week")["goals"]["G.intake_vs_target"]["relation"] == "under"
+    at = build(goal_rows(kcal=2040.0), LAST, "week")["goals"]["G.intake_vs_target"]
+    assert at["relation"] == "at" and at["at_means_within_pct"] == core.INTAKE_AT_TARGET_PCT
+    share = g["G.protein_floor_share"]
+    assert (share["protein_floor_g"], share["kcal_per_g_protein"], share["protein_floor_kcal"]) == (150, 4.0, 600)
+    assert share["share_of_target_pct"] == 30 and share["share_of_mean_intake_pct"] == 26 and share["mean_intake_kcal"] == 2300
+    joint = g["G.floor_and_target"]
+    assert (
+        joint["protein_share_needed_pct"] == 30
+        and joint["assumed_max_protein_share_pct"] == 35.0
+        and joint["jointly_satisfiable_under_assumption"] is True
+    )
+    hard = build(goal_rows(floor=200.0), LAST, "week")["goals"]["G.floor_and_target"]
+    assert hard["protein_share_needed_pct"] == 40 and hard["jointly_satisfiable_under_assumption"] is False
+    assert hard["kcal_target_that_would_meet_the_floor_at_that_share"] == 2286
+    for item in g.values():
+        assert item["state"] == "no_meaningful_change" and item["privacy"] == "owner_only" and item["window"] and item["confidence"]
+
+
+def test_the_loss_the_target_would_imply_sits_on_the_energy_cross_check_beside_the_observed_loss():
+    eb = build(goal_rows(), LAST, "week")["conflicts"]["K.energy_balance"]
+    assert eb["kcal_target"] == 2000 and eb["watch_expenditure_kcal"] == 2800
+    assert eb["loss_at_target_vs_watch_expenditure_lb_wk"] == 1.6  # (2800 - 2000) * 7 / 3500
+    implied = eb["scale_implied_expenditure_kcal"]
+    assert eb["loss_at_target_vs_scale_implied_expenditure_lb_wk"] == round((implied - 2000) * 7 / 3500, 1)
+    assert "loss_on_the_scale_lb_wk" in eb and "G.loss_implied" not in str(build(goal_rows(), LAST, "week")["goals"])
+
+
+def test_a_goal_fact_without_its_inputs_is_insufficient_with_the_reason():
+    thin = goal_rows()
+    week = {LAST - dt.timedelta(days=i) for i in range(4)}
+    thin["macrofactor"] = [r for r in thin["macrofactor"] if dt.date.fromisoformat(r["sk"][5:]) not in week]
+    g = build(thin, LAST, "week")["goals"]
+    assert (
+        g["G.intake_vs_target"]["state"] == "insufficient_evidence"
+        and "3 complete food day(s) of 7; minimum 4" in g["G.intake_vs_target"]["why"]
+    )
+    assert "mean_intake_kcal" not in g["G.intake_vs_target"]
+    assert g["G.calorie_target"]["comparison_reliable"] is False and "not evidence of what was eaten" in g["G.calorie_target"]["limitation"]
+    assert g["G.protein_floor_share"]["share_of_target_pct"] == 30 and g["G.protein_floor_share"]["share_of_mean_intake_pct"] is None
+    assert g["G.floor_and_target"]["state"] == "no_meaningful_change"  # needs no food day: two recorded figures
+    none = goal_rows()
+    none["nutrition_titration"] = []
+    n = build(none, LAST, "week")
+    for gid in ("G.calorie_target", "G.intake_vs_target", "G.floor_and_target"):
+        assert n["goals"][gid]["state"] == "insufficient_evidence" and n["goals"][gid]["why"], gid
+    assert "kcal_target" not in n["conflicts"]["K.energy_balance"]
+    assert cc.check_claims(n, [{"cites": ["G.intake_vs_target"]}])["failures"][0]["code"] == "cites_insufficient"
+
+
+def test_goal_items_are_private_citable_and_carry_no_band_figure():
+    pkg = build(goal_rows(), LAST, "week")
+    assert not [i for i in ep.public_eligible_items(pkg) if i.startswith("G.")]
+    assert cc.check_claims(pkg, [{"cites": ["G.protein_floor_share", "G.floor_and_target"], "numbers": [600, 30, 35]}])["ok"]
+    assert not cc.check_claims(pkg, [{"cites": ["G.protein_floor_share"], "numbers": [52]}])["ok"]  # arithmetic the package did not do
+    raw = ep.package_bytes(pkg).decode()
+    assert "1.0125" not in raw and "2.0375" not in raw
 
 
 # ── the nutrition day-state seam (#6406) ─────────────────────────────────────────────────────────

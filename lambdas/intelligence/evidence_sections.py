@@ -26,6 +26,8 @@ from intelligence.evidence_core import (
     DOMAINS,
     FDR_ALPHA,
     HISTORY_MIN_EPISODE_START,
+    INTAKE_AT_TARGET_PCT,
+    KCAL_PER_G_PROTEIN,
     KEY_LIFTS,
     MAX_EXCLUDED_WEEK_DAYS,
     METRICS,
@@ -36,6 +38,7 @@ from intelligence.evidence_core import (
     MIN_PRIOR_WEEKS,
     MIN_WEEK_DAYS,
     MIN_WEEKDAY_N,
+    PLAUSIBLE_PROTEIN_SHARE_PCT,
     POINTS_DEVIATION,
     POINTS_DEVIATION_STRONG,
     RELATIONSHIPS,
@@ -477,7 +480,118 @@ def _conflicts(K: _Known, wr: Mapping[str, Any]) -> dict:
         in_conflict=bool(abs(watch - implied) >= CONFLICT_KCAL),
         resolvable_from_data=False,
     )
+    if K.kcal_target:  # the same cross-check at the TARGET instead of the logged intake, beside the observed loss
+        item.update(
+            kcal_target=K.kcal_target,
+            loss_at_target_vs_watch_expenditure_lb_wk=_r((watch - K.kcal_target) * 7.0 / tdee_core.KCAL_PER_LB_FAT, 1),
+            loss_at_target_vs_scale_implied_expenditure_lb_wk=_r((implied - K.kcal_target) * 7.0 / tdee_core.KCAL_PER_LB_FAT, 1),
+        )
     return {"K.energy_balance": item}
+
+
+def _goals(K: _Known) -> dict:
+    """The numerical goals and the arithmetic between them, computed here so that a model reads the results and
+    never redoes the sums (week scope). Each fact is its own item; one that lacks an input is
+    `insufficient_evidence` with the reason. Assumptions are named parameters (`KCAL_PER_G_PROTEIN`,
+    `INTAKE_AT_TARGET_PCT`, `PLAUSIBLE_PROTEIN_SHARE_PCT`), stated in the item and not argued. The loss the target
+    would imply against each expenditure estimate is on `K.energy_balance`, beside the observed loss. The plan
+    band for weight is not here: its figures are never emitted."""
+    D = K.D
+    days = [D - timedelta(days=i) for i in range(6, -1, -1)]
+    window = f"{days[0].isoformat()}..{D.isoformat()}"
+    kc = [K.v["kcal"][d] for d in days if d in K.v["kcal"]]
+    need = min_complete_food_days(7)
+    enough = len(kc) >= need
+    mean = sum(kc) / len(kc) if kc else None
+    target, floor = K.kcal_target, K.protein_floor
+    food = {s: sum(1 for d in days if K.food_state.get(d) == s) for s in ("complete", "partial", "missing")}
+    thin = f"{len(kc)} complete food day(s) of 7; minimum {need}; missing food is not evidence of what was eaten"
+
+    def item(what: str, sources: list, **fields: Any) -> dict:
+        base = {"what": what, "n": len(kc), "window": window, "sources": sources, "privacy": privacy_of(*((s, None) for s in sources))}
+        return {**base, **fields}
+
+    def lacking(what: str, sources: list, why: str) -> dict:
+        return item(what, sources, state=_INSUFF, confidence="insufficient", why=why)
+
+    G: dict[str, Any] = {}
+    what = "the calorie target in force, where it comes from and what it is being compared with"
+    if target:
+        G["G.calorie_target"] = item(
+            what,
+            ["nutrition_titration", "macrofactor"],
+            state=_NO,
+            confidence="recorded",
+            kcal_target=target,
+            provenance=f"the weekly titration record {K.kcal_target_row}",
+            applies_from=K.kcal_target_since,
+            applies_through=D.isoformat(),
+            complete_food_days_compared=len(kc),
+            food_days=food,
+            comparison_reliable=enough,
+            **({} if enough else {"limitation": thin}),
+        )
+    else:
+        G["G.calorie_target"] = lacking(what, ["nutrition_titration"], "no titration record readable at as_of carries a calorie target")
+    what = "mean logged intake on complete days against the calorie target"
+    if not target or mean is None or not enough:
+        G["G.intake_vs_target"] = lacking(what, ["macrofactor", "nutrition_titration"], thin if target else "no calorie target on record")
+    else:
+        diff = mean - target
+        pct = 100.0 * diff / target
+        G["G.intake_vs_target"] = item(
+            what,
+            ["macrofactor", "nutrition_titration"],
+            state=_NO,
+            confidence=_confidence(len(kc), need),
+            mean_intake_kcal=_r(mean, 0),
+            kcal_target=target,
+            difference_kcal=_r(diff, 0),
+            difference_pct=_r(pct, 0),
+            relation="at" if abs(pct) <= INTAKE_AT_TARGET_PCT else "under" if diff < 0 else "over",
+            at_means_within_pct=INTAKE_AT_TARGET_PCT,
+        )
+    what = "the protein floor as calories and as a share of calories, at the mean intake and at the target"
+    if not floor:
+        G["G.protein_floor_share"] = lacking(what, ["computed_metrics"], "no protein floor on record")
+    else:
+        floor_kcal = floor * KCAL_PER_G_PROTEIN
+        G["G.protein_floor_share"] = item(
+            what,
+            ["computed_metrics", "macrofactor", "nutrition_titration"],
+            state=_NO if (enough or target) else _INSUFF,
+            confidence=_confidence(len(kc), need) if enough else "recorded" if target else "insufficient",
+            protein_floor_g=floor,
+            kcal_per_g_protein=KCAL_PER_G_PROTEIN,
+            protein_floor_kcal=_r(floor_kcal, 0),
+            share_of_target_pct=_r(100.0 * floor_kcal / target, 0) if target else None,
+            share_of_mean_intake_pct=_r(100.0 * floor_kcal / mean, 0) if enough and mean else None,
+            mean_intake_kcal=_r(mean, 0) if enough else None,
+            **({} if enough else {"limitation": thin}),
+            **(
+                {}
+                if (enough or target)
+                else {"why": "neither a calorie target nor enough complete food days to express the floor as a share"}
+            ),
+        )
+    what = "whether the protein floor and the calorie target can both be met at the assumed upper protein share"
+    if not floor or not target:
+        G["G.floor_and_target"] = lacking(
+            what, ["computed_metrics", "nutrition_titration"], "needs both a protein floor and a calorie target on record"
+        )
+    else:
+        needed = 100.0 * floor * KCAL_PER_G_PROTEIN / target
+        G["G.floor_and_target"] = item(
+            what,
+            ["computed_metrics", "nutrition_titration"],
+            state=_NO,
+            confidence="recorded",
+            protein_share_needed_pct=_r(needed, 0),
+            assumed_max_protein_share_pct=PLAUSIBLE_PROTEIN_SHARE_PCT,
+            jointly_satisfiable_under_assumption=bool(needed <= PLAUSIBLE_PROTEIN_SHARE_PCT),
+            kcal_target_that_would_meet_the_floor_at_that_share=_r(100.0 * floor * KCAL_PER_G_PROTEIN / PLAUSIBLE_PROTEIN_SHARE_PCT, 0),
+        )
+    return G
 
 
 # ── personal history: the stored loss episodes, in the form their validation supports ────────────

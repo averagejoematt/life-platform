@@ -154,6 +154,7 @@ from intelligence.evidence_sections import (
     _domains_day,
     _domains_week,
     _exclusion,
+    _goals,
     _history,
     _relationships,
     _stored,
@@ -531,7 +532,7 @@ def check_invariants(package: Mapping[str, Any]) -> list[str]:
     return bad
 
 
-_ITEM_SECTIONS = ("context", "domains", "trends", "analogues", "conflicts", "streaks", "history", "stored")
+_ITEM_SECTIONS = ("context", "domains", "trends", "analogues", "conflicts", "goals", "streaks", "history", "stored")
 
 
 def items_of(package: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -642,12 +643,14 @@ def build_package(inputs: EvidenceInputs, scope: str, as_of: Any) -> dict:
         A = _analogues(K)
         dom, dom_topics = _domains_day(K)
         Kc: dict[str, Any] = {}
+        G: dict[str, Any] = {}
         H: dict[str, Any] = {}
         Q: dict[str, Any] = {}
     else:
         A = {}
         dom, dom_topics = _domains_week(K, T)
         Kc, H, Q = _conflicts(K, T["T.weight_rate"]), _history(K), _stored(K)
+        G = _goals(K)
         _suppress_history(K, H)
     ctx, ctx_topics = _context(K, scope)
     topics = ctx_topics + list(dom_topics) + _rule_topics(K, scope, dom, dom_topics, T, S, A, Kc, H)
@@ -686,6 +689,7 @@ def build_package(inputs: EvidenceInputs, scope: str, as_of: Any) -> dict:
         "analogues": A,
         "streaks": S,
         "conflicts": Kc,
+        "goals": G,
         "history": H,
         "stored": Q,
         "said_before": said,
