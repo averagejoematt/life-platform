@@ -4819,6 +4819,33 @@ STRUCTURAL_HAND_PROOFS["structural::test_core_alias_6090.py"] = {
 }
 
 # #6083 — the public-copies guard, as its v9 deploy step (both targets, after the sync).
+CI_PROOFS["ci::drift-sentinel.yml::sentinel::2"] = {
+    "gate_name": "sentinel / Install sentinel dependencies",
+    "command": (
+        "bash -e <the step's run: text read from .github/workflows/drift-sentinel.yml> in a fresh venv first on PATH, then "
+        "python3 -c 'import sentinel_producer_census as pc; pc.scheduled_cadences()' with deploy/ and tests/ on sys.path   "
+        "# baseline: step exit 0, 80 cadences"
+    ),
+    "mutation": (
+        "Two plants in a COPY of the step's run text (the workflow file itself untouched), each in its own fresh venv: M1 "
+        "one extra pin name requirements-dev.txt does not carry (`no-such-pin-6349`) added to the ci_pins.py call; M2 "
+        "`pytest` dropped from the ci_pins.py call."
+    ),
+    "observed": (
+        "2026-11-29. BASELINE step exit 0; the producer census's cadence read returned 80 functions. M1 step exit 2: "
+        "'ci_pins: not pinned in requirements-dev.txt: no-such-pin-6349', nothing installed. M2 step exit 0 and the cadence "
+        "read raised ModuleNotFoundError: No module named 'pytest' (tests/test_heartbeat_completeness.py imports it at "
+        "module level) — the producer_census leg would report `error` in the standalone run only."
+    ),
+    "scope": (
+        "The step is an install, counted here because its pin list names pytest. M1 proves it can exit non-zero; M2 is "
+        "recorded because it is the failure the step exists to prevent and the step does NOT red on it — the guard for M2 is "
+        "tests/test_drift_sentinel_standalone_6349.py::test_the_install_step_covers_the_sentinels_real_imports, and the "
+        "parallel-week comparison would show it as a differing verdict. Not proved: that the scheduled run fires "
+        "(scripts/check_cron_freshness.py's watched row) or that the sentinel step itself reds on a crash on the runner."
+    ),
+    "proved_on": "2026-11-29",
+}
 CI_PROOFS["ci::web-preview-deploy.yml::public-copies::2"] = {
     "gate_name": "public-copies / Check every public copy of the site (read-only; a violation is reported, never repaired here)",
     "command": (
