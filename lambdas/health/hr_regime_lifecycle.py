@@ -145,7 +145,7 @@ def baseline_state(day: str, n_observations: int, regime_list: Iterable[Mapping[
     if r["events_after_cap"]:
         out["spans_later_events"] = len(r["events_after_cap"])
     d = str(day)[:10]
-    if d <= r["exit"]:
+    if regime_on(d, [r]) is not None:
         out.update(
             state=BASELINE_IN_REGIME,
             wording=f"inside the heart-rate regime entered {r['entry']} (through {r['exit']}): not comparable with any baseline",
