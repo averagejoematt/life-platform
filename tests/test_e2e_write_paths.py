@@ -797,6 +797,89 @@ def test_subscribe_confirm_unsubscribe_lifecycle(wp):
     assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
 
 
+def test_unsubscribe_of_a_pending_row_voids_its_confirm_link_and_a_new_subscribe_still_works(wp):
+    """#6173: a requester who unsubscribes before confirming has left for good. The late confirm click confirms nothing;
+    a deliberate re-subscribe issues a fresh token that does confirm."""
+    import hashlib
+
+    wp.call_subscriber(body={"email": SUB_EMAIL})
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    key = ("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")
+    old_token = wp.table.store[key]["confirm_token"]
+
+    # The confirmation email now carries List-Unsubscribe; follow it while the row is still pending.
+    headers = {h["Name"]: h["Value"] for h in wp.ses.sent[0]["Content"]["Simple"]["Headers"]}
+    unsub_token = re.search(r"action=unsubscribe&t=([A-Za-z0-9.]+)", headers["List-Unsubscribe"]).group(1)
+    resp = wp.call_subscriber(method="GET", qs={"action": "unsubscribe", "t": unsub_token})
+    assert resp["statusCode"] == 302 and "unsubscribed=true" in resp["headers"]["Location"]
+    record = wp.table.store[key]
+    assert record["status"] == "unsubscribed" and record["email"] == "[redacted]"
+    assert "confirm_token" not in record and "token_expires" not in record
+
+    # The late confirm click: "invalid link", nothing confirmed, no welcome email.
+    sent_before = len(wp.ses.sent)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": old_token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert wp.table.store[key]["status"] == "unsubscribed" and len(wp.ses.sent) == sent_before
+
+    # A deliberate re-subscribe issues a NEW token, and that one confirms.
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL})
+    assert json.loads(resp["body"])["status"] == "pending_confirmation"
+    new_token = wp.table.store[key]["confirm_token"]
+    assert new_token != old_token
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": new_token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "confirmed=true" in resp["headers"]["Location"]
+    assert wp.table.store[key]["status"] == "confirmed"
+
+
+def test_a_row_unsubscribed_before_the_fix_still_holding_a_token_is_not_confirmed(wp):
+    """#6173 defence in depth: rows unsubscribed before unsubscribe began removing the token still carry one."""
+    import hashlib
+
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = "a" * 64
+    wp.table.seed(
+        {
+            "pk": "USER#matthew#SOURCE#subscribers",
+            "sk": f"EMAIL#{email_hash}",
+            "email": "[redacted]",
+            "email_hash": email_hash,
+            "status": "unsubscribed",
+            "confirm_token": token,
+            "token_expires": "2999-01-01T00:00:00+00:00",
+        }
+    )
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["status"] == "unsubscribed"
+    assert len(wp.ses.sent) == 0
+
+
+def test_an_unsubscribe_racing_the_confirm_write_wins(wp, monkeypatch):
+    """#6173: the confirm flip is conditional on the row still being pending on this token."""
+    import hashlib
+
+    wp.call_subscriber(body={"email": SUB_EMAIL})
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["confirm_token"]
+    seen = {}
+
+    class _Conditional(Exception):
+        response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+    def _lost_race(**kw):
+        seen.update(kw)
+        raise _Conditional()
+
+    monkeypatch.setattr(wp.sub.table, "update_item", _lost_race)
+    sent_before = len(wp.ses.sent)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert seen["ConditionExpression"] == "#s = :p AND confirm_token = :t"
+    assert seen["ExpressionAttributeValues"][":p"] == "pending_confirmation" and seen["ExpressionAttributeValues"][":t"] == token
+    assert len(wp.ses.sent) == sent_before  # no welcome email
+
+
 def test_unsubscribe_legacy_email_param_grace_window(wp):
     """#3044: pre-token `email=` links (already in inboxes) are honored until the
     dated sunset — and the legacy path ALSO anonymizes on the spot. The harness

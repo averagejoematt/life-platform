@@ -273,5 +273,6 @@ def test_confirmation_and_welcome(monkeypatch):
     es._send_welcome_email("reader@example.org")
     confirm, welcome = (s["Content"]["Simple"] for s in sent)
     assert "Text" in confirm["Body"] and "Html" in confirm["Body"]
-    assert "Headers" not in confirm  # deliberately: a pending row is not on the list (see the sender's comment)
+    # #6173: unsubscribing a pending row now voids its confirm token, so the confirmation mail carries the header too
+    assert {h["Name"] for h in confirm["Headers"]} == {"List-Unsubscribe", "List-Unsubscribe-Post"}
     assert "Html" not in welcome["Body"] and {h["Name"] for h in welcome["Headers"]} == {"List-Unsubscribe", "List-Unsubscribe-Post"}
