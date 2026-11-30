@@ -409,13 +409,16 @@ def _one_set_line(block: Any, entry: dict[str, Any]) -> str:
     return hevy_note_grammar.one_set_line(hi, ceiling, shape["next_step_lb"], shape["per_hand"])
 
 
-def _stale_reason(block: Any, entry: dict[str, Any], previous: dict[str, Any], target_date: str) -> str:
+def _stale_reason(block: Any, entry: dict[str, Any], previous: dict[str, Any], target_date: str, familiar: bool = False) -> str:
     """A stale PREVIOUS (§3.3) still shows in Hevy's PREVIOUS column, so a row more than one step from it says why
-    (`hevy_note_grammar.stale_reason_line`), or "" within a step / on a stack with no fixed step."""
+    (`hevy_note_grammar.stale_reason_line`), or "" within a step / on a stack with no fixed step. On a familiar-pattern
+    lift (#6429) the why is the variant (`familiar_reason_line`), never the gap: it is not a layoff return."""
     row_lb = _top_lb(block.sets)
     word = delta_word(row_lb, previous.get("lb"), implement_step_lb(entry.get("equipment"), row_lb))
     if not word:
         return ""
+    if familiar:
+        return hevy_note_grammar.familiar_reason_line(word, entry.get("equipment"))
     return hevy_note_grammar.stale_reason_line(
         word, hevy_note_grammar.gap_text(_days_between(str(previous.get("date") or ""), target_date))
     )
@@ -579,7 +582,9 @@ def compose_blocks(
     A capped exposure (OD1, the ramp's `exposure_caps`) reads `RPE 7` and opts out of the load rule by name
     (`no_jumps_line`, the one layoff line); a critic's layoff set cap gets the same treatment downstream (`session_block.add_capped_reason`).
     A FIRST session back (`is_layoff_return`, owner ruling 2026-11-10) reads the layoff-return band instead, takes the same
-    layoff line when the ramp set no cap, and gets one W row lighter than the work (`_layoff_return_treatment`).
+    layoff line when the ramp set no cap, and gets one W row lighter than the work (`_layoff_return_treatment`). A key in
+    `familiar` (live only, `live_load.familiar_keys`) is never a layoff return: its record carries `familiar_pattern: true`
+    for the linter (L14, #6429) and a stale reason names the variant, not the gap (`familiar_reason_line`).
 
     `authored` is the chat path's (`draft_custom`, #5428): per movement, the author's own sentences that already read as
     the standard (`authored_lines`) — `effort` replaces line 1, `line` takes the cue slot (a chat-era technique cue counts
@@ -627,7 +632,8 @@ def compose_blocks(
         caps = (row.get("ramp") or {}).get("exposure_caps")
         stale = is_stale(previous, target_date)
         layoff = is_layoff_return(caps, previous, target_date)
-        if familiar is not None and key in familiar:  # #5861 fix round 9 (live only): a familiar pattern has no re-entry cap
+        familiar_pattern = familiar is not None and key in familiar
+        if familiar_pattern:  # #5861 fix round 9 (live only): a familiar pattern has no re-entry cap
             caps, layoff = None, False
         line1 = own.get("effort") or exposure_cue(intensity, [{}] * max(1, len(_working(block.sets))))
         line2, pick, reason_kind = "", False, None
@@ -644,7 +650,7 @@ def compose_blocks(
             pick = _feeler_fits(block, entry, authored is not None) and _add_feeler(block)
             reason_kind = "pick_load" if pick else None
             if previous is not None:
-                line2 = _stale_reason(block, entry, previous, target_date)
+                line2 = _stale_reason(block, entry, previous, target_date, familiar_pattern)
                 reason_kind = line2.split(":")[0] if line2 else reason_kind
         else:
             line2 = _engine_reason(block, entry, row, previous, (history_index or {}).get(tid) if tid else None, intensity)
@@ -679,6 +685,8 @@ def compose_blocks(
             "detail": detail,
         }
         fb_names = (fallbacks or {}).get(key)
+        if familiar_pattern:  # #6429: the linter reads this, so L14 and the composer agree it is not a layoff return
+            notes[key][hevy_note_grammar.FAMILIAR_PATTERN_KEY] = True
         if fb_names:  # #5771: the ranked names, and whether the budget let the line on the wire
             notes[key]["fallback"] = {"names": list(fb_names), "line": fb_line or None}
         if swapped and not lead:

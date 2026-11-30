@@ -36,10 +36,11 @@ from training import hevy_note_grammar as g
 
 logger = logging.getLogger(__name__)
 
-LINT_VERSION = "hevy-note-lint@1.6.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
+LINT_VERSION = "hevy-note-lint@1.7.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
 # 1.5.0: the 2026-11-08 re-grade #6 classes (a pick-load compound with no load, a W step on a capped lift, the one layoff
 # line, intervals at steady + 2 with a two-way one-level escape) — see each rule's comment; 1.6.0: L14 / L15, the owner's
-# 2026-11-10 ruling (an easy first session back after a long layoff; a 10+ rep barbell compound climbs two W rows)
+# 2026-11-10 ruling (an easy first session back after a long layoff; a 10+ rep barbell compound climbs two W rows); 1.7.0:
+# #6429 — L14 skips a lift the composer recorded as a familiar pattern (`hevy_note_grammar.is_familiar_pattern`)
 MODE_ENV = "HEVY_NOTE_LINT_MODE"
 MODES = ("off", "warn", "enforce")
 DEFAULT_MODE = "warn"
@@ -67,7 +68,8 @@ RULES = {
     "L12": "exercise 1 opens with the session block; nothing truncated",
     "L13": "the first dumbbell compound at 50 lb per hand or more has a W row",
     "L14": "a first session back after a long layoff (its reason names 'first time in ‹gap›') runs line 1 at the charter's "
-    "layoff-return band with no last-set target, behind a W row lighter than the work",
+    "layoff-return band with no last-set target, behind a W row lighter than the work (never a lift its note record calls a "
+    "familiar pattern, #6429)",
     "L15": "a barbell compound prescribed at 10+ reps, at or over the warm-up floor, climbs at least 2 W rows",
 }
 
@@ -88,6 +90,7 @@ class LintExercise:
     previous_lb: Previous = None  # Hevy's PREVIOUS: one load, or one per working row; None = never done / unknown
     previous_reps: Optional[float] = None  # PREVIOUS's top-set reps and RPE (the held-at-top rule), when the snapshot has them
     previous_rpe: Optional[float] = None
+    familiar_pattern: bool = False  # #6429: the composer's record says the live engine ruled its pattern familiar (no L14)
 
 
 @dataclass
@@ -400,8 +403,8 @@ def _lint_lift(ex: LintExercise, body: str, where: str, out: list[Problem], live
             out.append(Problem("L5", where, f"warm-up {g.fmt_num(lb)} lb is not on a {g.fmt_num(g.WARMUP_ROUNDING_LB)} lb step"))
     if ex.kind != "carry" and l1.count("RPE") - l1.count("last set RPE") != 1:
         out.append(Problem("L6", where, f"line 1 carries {l1.count('RPE')} RPE expressions"))
-    if any(g.FIRST_RETURN_RE.match(ln) for ln in lines[1:]):
-        _lint_layoff_return(ex, l1, where, out)
+    if not ex.familiar_pattern and any(g.FIRST_RETURN_RE.match(ln) for ln in lines[1:]):
+        _lint_layoff_return(ex, l1, where, out)  # #6429: a familiar-pattern lift is never a layoff return, as the composer ruled
     _lint_previous(ex, lines, where, out)
 
 
@@ -872,6 +875,8 @@ def from_wire(
     if ir is None:
         not_checked.append("kinds: no IR; every exercise is linted as 'other'")
     prev_map = snap.get(PREVIOUS_LOADS_KEY)
+    notes_rec = snap.get("lift_notes")
+    note_map: dict[str, Any] = notes_rec if isinstance(notes_rec, dict) else {}
     fam = family_fn or family_of
     exs: list[LintExercise] = []
     for i, w in enumerate(wire):
@@ -891,6 +896,7 @@ def from_wire(
                 previous_lb=_previous_value(prev),
                 previous_reps=_num_or_none(prev.get("reps")) if isinstance(prev, dict) else None,
                 previous_rpe=_num_or_none(prev.get("rpe")) if isinstance(prev, dict) else None,
+                familiar_pattern=g.is_familiar_pattern(note_map.get(key)) if key else False,
             )
         )
     return LintRoutine(
