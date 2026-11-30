@@ -179,7 +179,7 @@ def test_sets_per_muscle_per_week_sit_in_the_band_and_the_aesthetic_day_lifts_de
         "quads": 8,
         "hams_glutes": 8,  # #5053: the lower-volume second leg curl traded for the calves/core floors (the 75-set week is full)
         "chest": 8,
-        "back": 10,  # #5318 (ruling B3): the shrug's 2 catalog-'back' sets became the farmer's carry (Hevy files it `other`)
+        "back": 12,  # #5318 (ruling B3): the carry took the shrug's 2 sets; #6384 (B3 restated 2026-11-29): it credits traps (back)
         "delts": 15,  # #5053: + the rear-delt pec deck on the upper heavy day
         "biceps": 6,
         "triceps": 6,
@@ -213,10 +213,11 @@ def test_mutation_control_without_the_aesthetic_days_press_and_raises_delts_fall
 
 def test_mutation_control_three_more_pulldown_sets_push_back_over_the_band_top():
     """The band check can fail: the same week with vertical pull at 5 sets on upper-volume puts
-    back at 13 (15 before #5318 moved the shrug to a carry), over the 8–12 top — the per-group assertion above would red on it."""
+    back at 15 (the carry credits traps — back — again since #6384's farmers-walk ruling), over the 8–12 top — the per-group
+    assertion above would red on it."""
     with patch.dict(program_structure.SESSION_TEMPLATES[UV]["anchor_sets"], {"vertical_pull": 5}):
         back = program_structure.weekly_sets_by_muscle(CATALOG["movements"])["back"]
-    assert back["sets"] == 13 and back["sets"] > back["range"][1] and back["band_top_binds"]
+    assert back["sets"] == 15 and back["sets"] > back["range"][1] and back["band_top_binds"]
 
 
 def test_sessions_fit_the_ceiling_and_the_week_total_sits_in_the_redline_band():

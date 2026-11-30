@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from training import program_structure, session_shape, variant_rotation
+from training.movement_catalog import credited_muscle
 from training.routine_ir import RoutineSpec
 
 RULE = "re-entry = the role's own served session (anchors + accessories as rotated), one working set each, nothing added (#6378)"
@@ -70,7 +71,7 @@ def role_re_entry(
     blocks, _used, unresolved = _blocks_from_prescription(re_rx, catalog, None, "off")
     budget: dict[str, int] = {}
     for b in blocks:
-        muscle = (movements.get(b.movement_key) or {}).get("primary_muscle") or "unknown"
+        muscle = credited_muscle(movements.get(b.movement_key)) or "unknown"  # #6384: a volume credit counts
         budget[muscle] = budget.get(muscle, 0) + warmup_sets.working_set_count(b.sets)
     role = str(rx.get("session_role") or "")
     rationale = [

@@ -51,7 +51,9 @@ def _skip_set(skipped: Any) -> set[str]:
 
 def template_resolver(resolve: Any, lib: dict[str, Any] | None = None) -> Any:
     """The compiler's movement -> Hevy template resolver, unchanged. Fix round 9 deleted the kettlebell-template setting (owner
-    ruling #2: no KB Deadlift template unless he logs it regularly); the cron and MCP call sites outside this lane keep the seam."""
+    ruling #2: no KB Deadlift template unless he logs it regularly). Owner ruling 2026-11-29 (#6025, on #6014): the slot uses
+    his custom 'Deadlift (Kettlebell)' template — the catalog's `kettlebell_deadlift` hint and `kb_entry.ENTRY_TEMPLATE_ID`
+    carry it, so the resolver needs no setting; the cron and MCP call sites outside this lane keep the seam."""
     return resolve
 
 

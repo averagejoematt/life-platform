@@ -80,7 +80,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from training import effort_ceilings, in_block_variant, program_conflicts, program_v03, program_v04, recent_aerobic, variant_rotation
+from training import (
+    effort_ceilings,
+    in_block_variant,
+    movement_catalog,
+    program_conflicts,
+    program_v03,
+    program_v04,
+    recent_aerobic,
+    variant_rotation,
+)
 from training.accessory_check import CARDIO_NAME_HINTS, accessory_rotation, classify_movement  # noqa: F401 — re-exported (#5069 split)
 from training.movement_resolver import resolve_movement as _resolve_movement  # noqa: F401 — #6014: moved out, same entrypoint
 from training.program_v03 import BLOCK_CALENDAR  # noqa: F401 — v0.3 history; `load_ramp.block_1_start()` reads it (#4107)
@@ -1086,7 +1095,7 @@ def _week_tallies(catalog_movements: dict[str, Any], skill_ceiling: int = 2) -> 
     for role in SESSION_SEQUENCE["session_roles"]:
         rx = session_prescription_for_role(role, catalog_movements=catalog_movements, skill_ceiling=skill_ceiling)
         for e in rx["exposures"]:
-            muscle = (catalog_movements.get(e.get("movement_key") or "") or {}).get("primary_muscle") or "unresolved"
+            muscle = movement_catalog.credited_muscle(catalog_movements.get(e.get("movement_key") or "")) or "unresolved"
             by_muscle[muscle] = by_muscle.get(muscle, 0) + len(e["sets"])
             sessions_by_muscle.setdefault(muscle, set()).add(role)
     return by_muscle, sessions_by_muscle

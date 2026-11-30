@@ -95,9 +95,9 @@ def test_upper_chest_and_lats_are_counted_by_movement_not_catalog_muscle(coverag
     # only the incline counts as upper-chest work
     assert by["chest"] == 8 and by["upper_chest_direct"] == 3
     assert coverage["bands"]["upper_chest"]["member_sets"] == [3]
-    # catalog 'back' 10 = 6 machine row + 4 lat pulldown (the shrug's 2 became the carry, #5318): only the pulldown is a
-    # vertical pull
-    assert by["back"] == 10 and by["lats_direct"] == 4
+    # catalog 'back' 12 = 6 machine row + 4 lat pulldown + the farmer's carry's 2 (the shrug's job, #5318; it credits traps —
+    # back — by owner ruling B3 restated 2026-11-29, #6384): only the pulldown is a vertical pull
+    assert by["back"] == 12 and by["lats_direct"] == 4
     assert coverage["bands"]["lats"]["member_sets"] == [4]
     for excluded in ("barbell_bench_press", "cable_chest_fly", "machine_chest_press"):
         assert excluded not in volume_floors.BAND_MOVEMENTS["upper_chest"], excluded

@@ -500,12 +500,25 @@ _PATTERN_TARGET = {
 }
 
 
+def _hevy_label(meta: dict[str, Any]) -> str | None:
+    """The movement's muscle AS HEVY FILES IT — the library's input. #6384: the catalog's 2026-11-29 sweep and owner rulings
+    write the library's (or the owner's) muscle into `primary_muscle`; reading that back would make `target.audit.from` claim
+    Hevy filed the movement under the library's own answer, so the Hevy group's planner key is read instead. (The three entries
+    `build_movement_catalog.LIBRARY_TARGET_MUSCLE` names were fed back on purpose by the 0.4.2 build and read as written.)"""
+    source = str(meta.get("primary_muscle_source") or "")
+    if not (source.endswith("(#6384 sweep)") or source.startswith("owner_ruling:")):
+        return meta.get("primary_muscle")
+    from training.muscle_volume import HEVY_MUSCLE_GROUP
+
+    return HEVY_MUSCLE_GROUP.get(str(meta.get("hevy_primary_muscle_group") or "other"), (None, "other"))[1]
+
+
 def derive(tid: str, title: str, meta: dict[str, Any]) -> dict[str, Any]:
     """Rule-derived attributes for one movement. `meta` is its movement-catalog entry (or {})."""
     family = _family(title, meta)
     equipment = _equipment(title, meta.get("equipment"), family)
     resistance = _resistance(equipment, meta.get("equipment"), family, title)
-    primary = meta.get("primary_muscle") or "unknown"
+    primary = _hevy_label(meta) or "unknown"
     if primary in ("unknown", "other"):
         # Hevy files many custom templates under "other"; the movement pattern names the target honestly enough to
         # find a same-stimulus fallback. Still `none_reviewed` — this is a label, not an evidence claim.
@@ -693,11 +706,14 @@ def _history_entries(
 
 
 def _catalog_only_entries(catalog: dict[str, Any], entries: dict[str, dict[str, Any]]) -> list[str]:
-    """Every catalog movement is in the library: one not in the current history enters as an expansion entry."""
+    """Every catalog movement is in the library: one not in the current history enters as an expansion entry. A hint that is
+    a `created` template (#6025: the kettlebell deadlift's own 'Deadlift (Kettlebell)') belongs to the curated movement the
+    templates file created it for, never to a catalog-only twin."""
     catalog_only: list[str] = []
+    created = {str(r.get("template_id") or "").upper() for r in (_templates().get("created") or {}).values()}
     for k, v in (catalog.get("movements") or {}).items():
         tid = str(v.get("hevy_template_id_hint") or "").upper()
-        if not tid or tid in entries or tid in integrity_inputs.released_ids(_templates()):
+        if not tid or tid in entries or tid in integrity_inputs.released_ids(_templates()) or tid in created:
             continue
         e = derive(tid, v.get("title") or k, v)
         e.update({"source": "expansion", "template_id": tid, "expansion_origin": f"movement_catalog:{k}"})

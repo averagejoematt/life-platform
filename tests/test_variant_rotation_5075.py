@@ -141,7 +141,9 @@ def test_the_weekly_75_sets_and_every_floor_and_band_hold_across_every_rotation(
         plan = _week_plan(week)
         assert plan["volume_check"]["unchanged"], (week, plan["volume_check"])
         rotated = vr.week_volume(CATALOG, plan["variants_by_role"])
-        assert rotated == template, week
+        # #6384: the template week is the pinned slots' own (the kettlebell slot's entry credits glutes, owner ruling)
+        assert rotated == vr.week_volume(CATALOG, vr.pinned_variants(plan["variants_by_role"])), week
+        assert rotated["total_sets"] == template["total_sets"] and rotated["floors"] == template["floors"], week
         for r in ROLES:
             rx = _rx(r, plan["variants_by_role"].get(r))
             assert rx["time_trim"] is None, (week, r)  # same sets and rests: the session's minutes are unchanged

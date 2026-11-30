@@ -125,7 +125,7 @@ from common.repo_config import config_dir
 from training import effort_ceilings
 from training.cardio_menu import SWAP_EFFORT_NOT_LOGGED, SWAP_MET, SWAP_NOT_MET  # #5796: a swap's three states, one rule
 from training.intensity_prescription import grade_sets, resolve_ceiling
-from training.movement_catalog import canonical_key
+from training.movement_catalog import canonical_key, credited_muscle
 from training.program_structure import classify_movement
 from training.routine_ir import RoutineSpec
 
@@ -858,7 +858,7 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
                 ),
             }
         )
-        muscle = _catalog_entry_for(p["movement_key"], catalog).get("primary_muscle", "unknown")
+        muscle = credited_muscle(_catalog_entry_for(p["movement_key"], catalog)) or "unknown"  # #6384: a volume credit counts
         muscle_of[p["movement_key"]] = muscle
         per_muscle_programmed[muscle] = per_muscle_programmed.get(muscle, 0) + p["sets"]
         per_muscle_performed[muscle] = per_muscle_performed.get(muscle, 0) + performed_sets

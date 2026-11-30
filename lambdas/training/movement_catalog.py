@@ -43,6 +43,13 @@ one adherence reads) and adds the two conditions a title substring cannot carry:
 The builder writes the result as each entry's `anchor_family` for readability, and
 `tests/test_movement_catalog_4108.py` holds every stored value equal to this function.
 
+CREDITED MUSCLE — `credited_muscle(entry)` (#6384, owner ruling 2026-11-29 on #6014): the planner muscle a movement's
+SETS are counted toward in the weekly tallies (adherence `per_muscle`, the week's sets per muscle, the session budgets).
+It is the entry's `primary_muscle`, unless the entry carries a `volume_credit` — a credit for VOLUME ONLY, written by
+`deploy/build_movement_catalog.py` from an owner ruling. `primary_muscle` stays what the selection pools, the variant
+rotation's signature and `anchor_family` read, so a volume credit never makes a movement a pool member or an anchor (the
+kettlebell deadlift: glutes and hamstrings counted, never the hinge anchor).
+
 THE THREE PROVENANCES:
 
   * `hand_curated` — the original 26 (and anything a human writes by hand). `reviewed: true`.
@@ -158,3 +165,9 @@ def anchor_family(entry: dict[str, Any]) -> str | None:
         return family if entry.get("primary_muscle") != "cardio" else None
     loaded = ANCHOR_LOADED_TYPES.get(family, ANCHOR_LOADED_TYPES["_default"])
     return family if hevy_type in loaded else None
+
+
+def credited_muscle(entry: dict[str, Any] | None) -> str | None:
+    """The planner muscle this entry's sets are COUNTED toward (`volume_credit.primary`, else `primary_muscle`)."""
+    e = entry or {}
+    return str((e.get("volume_credit") or {}).get("primary") or "") or e.get("primary_muscle")
