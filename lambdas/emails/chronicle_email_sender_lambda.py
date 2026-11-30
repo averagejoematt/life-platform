@@ -181,6 +181,47 @@ def _fmt_week(week_num) -> str:
         return str(week_num)
 
 
+#: How far back the editorial-hold read looks for the newest chronicle row (a held draft outlives the 7-day send window).
+EDITORIAL_HOLD_LOOKBACK_DAYS = 60
+
+
+def _editorial_hold() -> str | None:
+    """Why no installment is deliverable, when the reason is the owner's own editorial decision — else None.
+
+    The newest chronicle row in the lookback decides: a ``draft`` awaits his approval, a ``retired`` week was sent back
+    or dropped by him, a published row marked ``delivery_decision: no-send`` was published without a mailing. No row at
+    all is NOT a hold (generation failed or never ran), so it keeps paging. Fails toward paging on a read error."""
+    today = pacific_now().date()
+    start = (today - timedelta(days=EDITORIAL_HOLD_LOOKBACK_DAYS)).isoformat()
+    try:
+        resp = table.query(
+            **with_phase_filter(
+                {
+                    "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
+                    "ExpressionAttributeValues": {":pk": CHRONICLE_PK, ":s": f"DATE#{start}", ":e": f"DATE#{today.isoformat()}"},
+                    "ScanIndexForward": False,
+                    "Limit": 1,
+                }
+            )
+        )
+        items = resp.get("Items", [])
+    except Exception as exc:  # noqa: BLE001 — fail toward paging
+        logger.warning("[editorial-hold] chronicle read failed (%s) — not treated as a hold", exc)
+        return None
+    if not items:
+        return None
+    row = items[0]
+    week = _fmt_week(row.get("week_number", "?"))
+    status = str(row.get("status") or "published").strip().lower()
+    if status == "draft":
+        return f"week {week} drafted {str(row.get('sk', ''))[5:15]}, awaiting the owner's approval"
+    if status == "retired":
+        return f"week {week} was sent back or retired by the owner"
+    if status == "published" and row.get("delivery_decision") == "no-send":
+        return f"week {week} was published with a no-send decision"
+    return None
+
+
 def _get_this_weeks_installment() -> dict | None:
     """
     Get the most recent Chronicle installment published within the last 7 days.
@@ -557,12 +598,21 @@ def lambda_handler(event, context):
             # run delivers within the week, chronicle-delivery-heartbeat pages.
             # (An already-delivered installment also lands here on the second
             # trigger — its 0 is absorbed by the real send's earlier datapoint.)
-            if _chronicle_budget_paused():
+            paused = _chronicle_budget_paused()
+            hold = None if paused else _editorial_hold()
+            if paused:
                 _emit_sent_metric(
                     1,
                     "sanctioned budget pause — generation paused at tier >= 2",
                     metric_name=PAUSED_METRIC_NAME,
                 )
+            elif hold:
+                # Owner, 2026-11-30: an intentionally pending editorial decision is not an operational failure —
+                # "I should not need to publish a chapter to maintain healthy operational status". A draft awaiting
+                # his decision, a week he retired or sent back, or a publish he marked no-send is sanctioned like the
+                # budget pause. A missing row (generation died), a kill switch, no subscribers or a failed send
+                # still emit 0 and page.
+                _emit_sent_metric(1, f"sanctioned editorial hold — {hold}", metric_name=PAUSED_METRIC_NAME)
             else:
                 _emit_sent_metric(0, "no deliverable installment this week")
             return {
