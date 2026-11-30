@@ -56,8 +56,10 @@ import json
 import logging
 from datetime import timezone
 
+from common.pacific_time import pacific_date_of, shift_day_key
+
 from ingestion import health_auto_export_echo as _echo
-from ingestion.source_registry import raw_date_key
+from ingestion.source_registry import APPLE_PACIFIC_STEPS_FIELD, raw_date_key
 
 try:
     from common.platform_logger import get_logger
@@ -73,6 +75,12 @@ ADDITIVE_SUM_FIELDS = ("steps", "active_calories", "basal_calories", "distance_w
 
 # Q3's label on the row ("what the phone delivered") — docs/SCHEMA.md apple_health.
 PROVENANCE_FIELD = "delivered_readings_only"
+
+# #6432: the steps total for the PACIFIC calendar day, on the DATE#<Pacific day> row. `steps` stays the
+# UTC-day sum (the #3677 keep-UTC frame of every apple_health field); this one field is the Pacific
+# day the platform reads steps by (CONVENTIONS §1b) — the sum of every archived reading whose own
+# timestamp falls on that Pacific day, from the two UTC-day objects the day straddles.
+PACIFIC_STEPS_FIELD = APPLE_PACIFIC_STEPS_FIELD
 
 _SOURCE = "apple_health"
 
@@ -216,6 +224,44 @@ def archive_and_sum(s3_client, bucket, date_str, field, entry, received_at=""):
     return None
 
 
+def reading_pacific_day(ts):
+    """The Pacific calendar day of one reading's own stamp ('2026-11-16 18:00:00 -0800'), or None.
+
+    The HAE form is normalised to ISO ('T', '-08:00') and parsed by THE parser (`pacific_date_of`); a
+    stamp with no offset is read as UTC — the same rule `parse_date_str` keys the UTC-day row by."""
+    s = (ts or "").strip().replace(" ", "T", 1)
+    if len(s) >= 24 and s[-5] in "+-" and s[-3] != ":":
+        s = s[:-2] + ":" + s[-2:]
+    return pacific_date_of(s.replace(" ", "")) if s else None
+
+
+def pacific_day_total(objects, pacific_day):
+    """The Pacific day's steps from the archived UTC-day objects it straddles (`[{readings: ...}, ...]`):
+    each object's counted readings (echoes out, #4969 — per object, as `day_value` does), summed over the
+    readings stamped on `pacific_day`. None when no object holds a reading for that day."""
+    total, seen = 0.0, False
+    for obj in objects:
+        for tsq in _echo.counted_by_source((obj or {}).get("readings") or {}).values():
+            for ts, q in tsq.items():
+                if reading_pacific_day(ts) == pacific_day:
+                    total += q
+                    seen = True
+    return round(total, 2) if seen else None
+
+
+def pacific_steps(s3_client, bucket, pacific_day):
+    """`pacific_day`'s steps from the archive: the UTC-day objects for the day and the next one (a Pacific
+    day runs from 07:00/08:00 UTC to the same time next UTC day). None when either object cannot be read
+    (fail-safe: the field is left as stored) or neither holds a reading for the day."""
+    objects = []
+    for utc_day in (pacific_day, shift_day_key(pacific_day, 1)):
+        stored, _etag = _read(s3_client, bucket, raw_date_key(_SOURCE, utc_day, sub="additive_steps"))
+        if stored is None:
+            return None
+        objects.append(stored)
+    return pacific_day_total(objects, pacific_day)
+
+
 def apply_archived_sums(daily_data, metrics, metric_map, parse_date_str, s3_client, bucket, received=None):
     """Replace each additive field in `daily_data` with its archived day sum.
 
@@ -236,4 +282,12 @@ def apply_archived_sums(daily_data, metrics, metric_map, parse_date_str, s3_clie
             fields[PROVENANCE_FIELD] = True
             if fields.get("active_calories") is not None and fields.get("basal_calories") is not None:
                 fields["total_calories_burned"] = round(fields["active_calories"] + fields["basal_calories"], 2)
+    # #6432: a UTC-day steps object holds the evening of the PREVIOUS Pacific day and most of its own,
+    # so every steps delivery recomputes both Pacific days it can touch.
+    utc_days = sorted(d for d, f in archived.items() if "steps" in f)  # steps-truth: archived FIELD NAMES, not a row read
+    for pacific_day in sorted({p for d in utc_days for p in (shift_day_key(d, -1), d)}):
+        value = pacific_steps(s3_client, bucket, pacific_day)
+        if value is not None:
+            daily_data.setdefault(pacific_day, {})[PACIFIC_STEPS_FIELD] = value
+            archived.setdefault(pacific_day, set()).add(PACIFIC_STEPS_FIELD)
     return archived

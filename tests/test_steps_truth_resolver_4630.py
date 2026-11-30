@@ -308,8 +308,14 @@ def test_the_facet_fields_are_the_fields_the_writers_write():
     fields = reg.metric_truth("steps")["field_by_source"]
     assert fields["whoop"] == "step_count"
     assert _writer_writes("lambdas/ingestion/whoop_lambda.py", '_set_dec(fields, "step_count"')
-    assert fields["apple_health"] == "steps"
+    # #6432: before the switch Apple's field is the UTC-day `steps` (the HAE map); from it, the Pacific-day
+    # total the additive writer sets under PACIFIC_STEPS_FIELD
+    assert reg.metric_truth("steps", "2026-10-01")["field_by_source"]["apple_health"] == "steps"
     assert _writer_writes("lambdas/ingestion/health_auto_export_lambda.py", '{"field": "steps", "agg": "sum"')
+    assert fields["apple_health"] == reg.APPLE_PACIFIC_STEPS_FIELD
+    assert _writer_writes(
+        "lambdas/ingestion/health_auto_export_additive.py", "daily_data.setdefault(pacific_day, {})[PACIFIC_STEPS_FIELD] = value"
+    )
 
 
 # ── box 4: the reproduce command, driven over a fake table holding the wire rows ──

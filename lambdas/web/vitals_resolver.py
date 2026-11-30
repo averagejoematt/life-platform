@@ -40,7 +40,10 @@ from boto3.dynamodb.conditions import Key
 from common.metric_truth import STEPS, resolve, resolve_by_date, sources_for, steps_sources  # #4630/#4975: the ONE resolver
 from common.pacific_time import PACIFIC  # #1964: THE Pacific frame — never a local ZoneInfo
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
-from ingestion.source_registry import day_key_frame_for  # #3257: which calendar a source's DATE# key names
+from ingestion.source_registry import (
+    APPLE_PACIFIC_STEPS_FIELD as PACIFIC_STEPS_FIELD,  # #6432
+    day_key_frame_for,  # #3257: which calendar a source's DATE# key names
+)
 
 # Recovery/sleep lookback: generous enough to survive a multi-day sync gap —
 # the as_of date keeps staleness visible. Steps go stale in 2 days.
@@ -244,7 +247,8 @@ def resolve_vitals(table, user_prefix, now=None):
         out["steps"] = res.value
         out["steps_source"] = res.source
         out["steps_as_of"] = day
-        out["steps_as_of_frame"] = day_key_frame_for(res.source)
+        # #6432: Apple Health's Pacific-day total names a Pacific day, whatever the row's key frame
+        out["steps_as_of_frame"] = "pacific" if res.field == PACIFIC_STEPS_FIELD else day_key_frame_for(res.source)
         break
 
     return out

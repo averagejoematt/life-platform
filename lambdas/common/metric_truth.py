@@ -28,8 +28,8 @@ Which mode a metric gets is the owner's ruling (#4975 gate:owner, after the #497
 study); every facet on main is on `primary`.
 
 Dated precedence (#6432). A facet may switch precedence on a day (`effective_from`, with the
-earlier period's order under `before`): steps are Apple Health first from the first stored day
-the Apple Watch contributed to, Whoop first before it. `resolve` picks the period from the day
+earlier period's order — and, optionally, its fields — under `before`): steps are Apple Health's
+Pacific-day total first from the watch's first day, Whoop first (and Apple's UTC-day `steps`) before it. `resolve` picks the period from the day
 it is resolving (`resolve_by_date` passes it; a single-day call reads it off the rows), so no
 reader decides which period it is in.
 
@@ -99,6 +99,14 @@ def sources_for(metric: str) -> tuple[str, ...]:
     return tuple(metric_truth(metric)["fallback_order"])
 
 
+def fields_by_source(metric: str) -> dict[str, tuple[str, ...]]:
+    """Every stored field each source carries `metric` in, across the facet's periods (#6432) — what a
+    projected fetch must ask for so a range that crosses a dated switch still sees each side's field."""
+    current = metric_truth(metric)
+    earlier = (current.get("before") or {}).get("field_by_source") or {}
+    return {src: tuple(dict.fromkeys((fld, earlier.get(src, fld)))) for src, fld in current["field_by_source"].items()}
+
+
 def _num(raw: Any) -> Optional[float]:
     """A stored numeric (Decimal from DynamoDB, int, float or numeric string) as float.
 
@@ -120,14 +128,15 @@ def _num(raw: Any) -> Optional[float]:
     return None
 
 
-def source_value(metric: str, source: str, row: Optional[Mapping[str, Any]]) -> Optional[float]:
+def source_value(metric: str, source: str, row: Optional[Mapping[str, Any]], day: Optional[str] = None) -> Optional[float]:
     """`source`'s usable value for `metric` on one stored row, or None.
 
     0 is kept (a zero REPORT — see `resolve`); a negative value, a non-number, or a positive
-    value below the source's `min_by_source` floor (Garmin's ~298 partial-sync row) is None."""
+    value below the source's `min_by_source` floor (Garmin's ~298 partial-sync row) is None.
+    The field read is the one the facet names for `day`'s period (#6432; default: the row's own day)."""
     if not row:
         return None
-    facet = metric_truth(metric)
+    facet = metric_truth(metric, day or _row_date(row))
     fld = facet["field_by_source"].get(source)
     if fld is None:
         return None
@@ -169,9 +178,10 @@ def resolve(metric: str, rows: Mapping[str, Optional[Mapping[str, Any]]], day: O
     is a reading, not an absence (#1658), while a device that reports 0 on a day another
     device counted steps never zeroes the day. The losers ride in `candidates` so a reader
     (or the reproduce command) can show what lost and by how much."""
-    facet = metric_truth(metric, day or _rows_day(rows))
+    day = day or _rows_day(rows)
+    facet = metric_truth(metric, day)
     order = facet["fallback_order"]
-    candidates: dict[str, Optional[float]] = {src: source_value(metric, src, rows.get(src)) for src in order}
+    candidates: dict[str, Optional[float]] = {src: source_value(metric, src, rows.get(src), day) for src in order}
     mode = facet.get("mode", "primary")
     if mode == "primary_backup":
         return _resolve_primary_backup(metric, facet, rows, candidates)

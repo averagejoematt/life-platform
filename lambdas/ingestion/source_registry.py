@@ -3031,7 +3031,8 @@ def catalog_entries() -> list:
 #   backup           — primary_backup only: the fallback source (must be in fallback_order)
 #   effective_from   — OPTIONAL (#6432), an ISO day: the facet's truth_source / fallback_order /
 #                      ruling apply from this DATE# day on; a day before it resolves through
-#   before           — {truth_source, fallback_order, ruling}: the earlier period's precedence.
+#   before           — {truth_source, fallback_order, ruling[, field_by_source]}: the earlier period's precedence
+#                      (and, optionally, the stored field each source carried the metric in then).
 #                      Same set of sources as fallback_order (so the fetch set never depends on
 #                      the date); every other facet key is shared by both periods
 #
@@ -3057,33 +3058,41 @@ WATCH_BLEND_RULING = (
 )
 METRIC_TRUTH_BLEND_STATES = ("never", "pending", "active")
 
+# #6432: the apple_health field holding the PACIFIC calendar day's step total (written by
+# ingestion.health_auto_export_additive; every other apple_health day field keeps the UTC frame, #3677).
+APPLE_PACIFIC_STEPS_FIELD = "steps_pacific_day"
+
 METRIC_TRUTH: dict[str, dict[str, Any]] = {
     # #6432 — owner ruling 2026-11-29: "Apple step counts should be source of truth now I have an
     # Apple Watch." From `effective_from` Apple Health (HealthKit's merged phone + watch count)
     # answers and Whoop is the fallback; a day BEFORE it resolves through `before` — the #4644 Q4
     # order — so pre-watch history is never rewritten with phone-only counts.
-    # Why 2026-10-18 and not the registry's `watch_first_day` (2026-10-17): the first watch
-    # reading in the raw drops is the EVENING of 17 Oct Pacific, which falls on the 18 Oct UTC day,
-    # and apple_health DATE# keys are UTC days (`day_key_frame`). The stored DATE#2026-10-17
-    # apple_health row carries no watch reading (no *_apple field); DATE#2026-10-18 is the first
-    # that does. The resolver compares stored DATE# keys, so the switch is the first row the watch
-    # contributed to.
+    # The Apple field from the switch is `steps_pacific_day`, the PACIFIC-day total
+    # (health_auto_export_additive.PACIFIC_STEPS_FIELD): `steps` is the UTC-day sum (#3677 keeps the
+    # apple_health frame UTC), which runs 16:00/17:00 Pacific to 16:00/17:00 Pacific and puts every
+    # evening walk on the next day's row. A post-switch row without the Pacific field (not yet
+    # recomputed) has no Apple candidate, so Whoop answers it — never a UTC-day count. Before the
+    # switch the Apple fallback keeps reading `steps`, unchanged.
+    # `effective_from` is the watch's first day (the registry's `watch_first_day`): the first watch
+    # readings are the evening of that Pacific day.
     "steps": {
         "truth_source": "apple_health",
         "unit": "count/day",
         "fallback_order": ("apple_health", "whoop", "garmin"),
-        "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
+        "field_by_source": {"whoop": "step_count", "apple_health": APPLE_PACIFIC_STEPS_FIELD, "garmin": "steps"},
         "min_by_source": {"whoop": 1, "apple_health": 1, "garmin": 1000},
         "overlap_rule": "first_positive_else_first_zero",
         "ruling": (
             "owner ruling 2026-11-29 (#6432): 'Apple step counts should be source of truth now I have an Apple Watch' — "
-            "measured over 43 days with both devices: Apple Health a median 212 steps/day below Whoop, median ratio 0.95, "
-            "higher on 20 of 43 days"
+            "measured over 43 days with both devices on UTC-day Apple rows: Apple Health a median 212 steps/day below Whoop, "
+            "median ratio 0.95, higher on 20 of 43 days; on PACIFIC-day Apple totals (2026-10-17..2026-11-28, 43 days): "
+            "a median 375 below, median ratio 0.96, higher on 17 of 43"
         ),
-        "effective_from": "2026-10-18",
+        "effective_from": SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"],
         "before": {
             "truth_source": "whoop",
             "fallback_order": ("whoop", "apple_health", "garmin"),
+            "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
             "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
         },
     },
@@ -3201,8 +3210,10 @@ def _validate_period(metric: str, facet: dict, order: tuple) -> None:
     if not (isinstance(eff, str) and len(eff) == 10 and eff[4] == "-" and eff[7] == "-"):
         raise ValueError(f"METRIC_TRUTH[{metric!r}]: effective_from must be an ISO day, got {eff!r}")
     before = facet["before"]
-    if set(before) != {"truth_source", "fallback_order", "ruling"}:
-        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `before` carries exactly truth_source, fallback_order, ruling")
+    if not {"truth_source", "fallback_order", "ruling"} <= set(before) <= {"truth_source", "fallback_order", "ruling", "field_by_source"}:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `before` carries truth_source, fallback_order, ruling (+ optional field_by_source)")
+    if "field_by_source" in before and set(before["field_by_source"]) != set(facet["field_by_source"]):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.field_by_source must name the same sources as field_by_source")
     b_order = tuple(before["fallback_order"])
     if not b_order or b_order[0] != before["truth_source"]:
         raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must start with before.truth_source")
