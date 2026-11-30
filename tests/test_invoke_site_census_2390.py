@@ -123,6 +123,13 @@ EXEMPTIONS: dict[str, dict[str, str]] = {
         OWNER_EMAIL,
         "SES to EMAIL_RECIPIENT only; the DDB write is a send-log. No reader surface reads it.",
     ),
+    "lambdas/intelligence/weekly_assessment.py": _ex(
+        OWNER_EMAIL,
+        "the integrated weekly assessment (#6395, built dark) — sent only by the Sunday sender, SES to EMAIL_RECIPIENT only; the "
+        "one row it leaves (email_log#weekly_assessment) is the mail's own log and no /api/ route, MCP tool or page reads it "
+        "(tests/test_weekly_assessment_6395.py sweeps for it). Held to its own fail-closed check all the same: "
+        "`weekly_assessment.check` refuses any number that is not a number of the evidence item cited for that statement.",
+    ),
     "lambdas/emails/monday_compass_lambda.py": _ex(
         OWNER_EMAIL,
         "Monday planning email — `RECIPIENT = os.environ['EMAIL_RECIPIENT']`, single ToAddresses, no S3/DDB row any /api/ route serves.",

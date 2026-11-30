@@ -5643,3 +5643,39 @@ STRUCTURAL_HAND_PROOFS["structural::test_evidence_package_boundary_6407.py"] = {
     ),
     "proved_on": "2026-11-29",
 }
+
+# #6395 — the ONE integrated weekly assessment behind its switch row: nothing public reads its row or its modules, its
+# checks refuse what they say they refuse, the switch fails off, one send a week, and "said" is written only after a send.
+STRUCTURAL_HAND_PROOFS["structural::test_weekly_assessment_6395.py"] = {
+    "gate_name": "test_weekly_assessment_6395.py",
+    "command": (
+        "python3 -m pytest tests/test_weekly_assessment_6395.py tests/test_evidence_render_6395.py -q -p no:cacheprovider -n 4"
+        "   # baseline 25 passed"
+    ),
+    "mutation": (
+        "Twelve changes in REAL tracked files, ONE AT A TIME, each restored from an in-memory copy. M1 a constant naming the "
+        "row's partition appended to lambdas/web/site_api_data.py. M2 `_pair_sign` in intelligence/weekly_assessment.py "
+        "returning 0 (a spelled-out direction never read). M3 `weekly_assessment_mail.switch_mode` reading any non-empty value "
+        "as live. M4 the call loop allowed a third call. M5 `weekly_what_changed_send.switch_live` returning True. M6 "
+        "evidence_render.citable_ids keeping a history item that is not to be restated. M8 the row written inside `prepare`, "
+        "before the send. M9 the rendering's conflicts section emptied. M11 the send's ledger write skipped (a crash after the "
+        "send would then send again). M12 the rendering's goals section emptied. M13 the food-export limit removed from the "
+        "prompt. M14 the calorie target's effective date dropped from the target line."
+    ),
+    "observed": (
+        "2026-11-29, #6395 lane, final tree (shadow trial removed, switch row, goal facts wired). BASELINE 25 passed. M1 1 "
+        "failed (the public sweep). M2 2 failed. M3 2 failed (a non-'live' value turned the weekly on). M4 2 failed. M5 2 failed "
+        "(the golden Sunday digests). M6 3 failed. M8 1 failed. M9 1 failed. M11 2 failed (the retry sent the weekly again). "
+        "M12 2 failed. M13 1 failed. M14 1 failed. REVERTED 25 passed, tree as before. (An earlier record on this branch "
+        "proved fifteen mutations of the built-dark and shadow versions; both were removed by owner ruling the same day.)"
+    ),
+    "scope": (
+        "The deterministic checks on synthetic packages, the two-call bound, each fallback trigger, the switch row (absent, "
+        "unreadable or any value but 'live' is off), the switch-off Sunday email by digest, one send a week across a crash "
+        "and retry, the one row and when it is written, the goal facts and the target's effective period in the prompt, the "
+        "two interpretive limits, and a text sweep of lambdas/web, lambdas/content, mcp, www/src and site for the row's name "
+        "or the two module names. NOT SEEN: a statement that cites the right items with the right numbers and reasons badly "
+        "between them; a public reader that builds the partition name at run time; the mail as SES delivers it."
+    ),
+    "proved_on": "2026-11-29",
+}

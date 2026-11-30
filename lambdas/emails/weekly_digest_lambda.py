@@ -1700,7 +1700,7 @@ def lambda_handler(event, context):
         return {"statusCode": 200, "body": f"Weekly digest for {period_key} already sent — skipped (replay guard)"}
     if outbound_trial.is_on(outbound_trial.SUNDAY_WHAT_CHANGED):  # #6176: the Sunday slot sends the "what changed" email
         kw = dict(gather=gather_all, table=table, ses=ses, sender=SENDER, recipient=RECIPIENT, user_id=USER_ID, log=logger.info)
-        return weekly_what_changed_send.send(dry_run, period_key, record=record_email_send, ledger_name=LEDGER_NAME, **kw)
+        return weekly_what_changed_send.send(dry_run, period_key, record=record_email_send, ledger_name=LEDGER_NAME, context=context, **kw)
     logger.info("Weekly Digest v4.0 starting...")
     result = gather_all()
     if result is None or result[0] is None:
