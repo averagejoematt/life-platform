@@ -72,6 +72,7 @@ import re as _re
 
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 _EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 for _var, _addr in [("EMAIL_RECIPIENT", RECIPIENT), ("EMAIL_SENDER", SENDER)]:
@@ -690,7 +691,10 @@ def gather_daily_data(profile, yesterday):
     whoop = fetch_date("whoop", yesterday)
     sleep = _normalize_whoop_sleep(whoop)  # Whoop is now SOT for sleep duration/staging
     apple = fetch_date("apple_health", yesterday)
-    macrofactor = fetch_date("macrofactor", yesterday)
+    # #6401: only a COMPLETE day is yesterday's intake. A partly imported row (the export was taken while the day was
+    # still being logged) or a summary-only row is absent data here, so both formats say the export has not arrived
+    # for the day (`brief_editorial.nutrition_arrival`) instead of grading a breakfast as the day.
+    macrofactor = nutrition_logging.intake_day(fetch_date("macrofactor", yesterday))
     strava = fetch_date("strava", yesterday)
     habitify = fetch_date("habitify", yesterday)
     garmin = fetch_date("garmin", yesterday)
@@ -1229,7 +1233,7 @@ def get_food_delivery_brief_signal():
         return None
 
 
-def record_email_send(table, lambda_name, period_key):
+def record_email_send(table, lambda_name, period_key, outcome=None):
     """Record a completed send: the status page's row, plus the replay guard's.
 
     Same row the status page has always read (DIL-025 added `period_key`, which
@@ -1245,7 +1249,7 @@ def record_email_send(table, lambda_name, period_key):
     # so the row's send-date still comes from the same clock every other date in
     # this handler comes from (and stays freezable by the test suite's module-wide
     # time freeze, rather than silently escaping it into a helper).
-    send_ledger.record_sent(table, lambda_name, period_key, now=int(datetime.now(timezone.utc).timestamp()), logger=logger)
+    send_ledger.record_sent(table, lambda_name, period_key, now=int(datetime.now(timezone.utc).timestamp()), logger=logger, outcome=outcome)
 
 
 def _daily_brief_ai_allowed() -> bool:
@@ -1478,6 +1482,7 @@ def _run_ai_coach_pipeline(
     return result
 
 
+@brief_trial.run_marked  # #6394: an escaping exception logs the run's `failed` marker, then propagates unchanged
 def lambda_handler(event, context):
     if event.get("healthcheck"):
         return {"statusCode": 200, "body": "ok"}
@@ -1644,7 +1649,14 @@ def lambda_handler(event, context):
 </html>"""
 
         _sb_subject = f"Recovery Day | {_today_short} | 🤒 Rest up — no scores today"
-        if event.get("_dry_run_resolved"):
+        # #6394: under the exception-note variant a sick day is a recorded event like any other, so the note (which
+        # acknowledges it and compares nothing) replaces this recovery email. None for every other switch value.
+        _sb_trial = brief_trial.sick_day_trial(globals(), yesterday, _today_short, demo_mode)
+        if _sb_trial is not None and _sb_trial.document:
+            _sb_subject, _sb_html = _sb_trial.subject or _sb_subject, _sb_trial.document
+        if brief_trial.suppress(_sb_trial, _dry_run, lambda: None, logger):
+            pass
+        elif event.get("_dry_run_resolved"):
             logger.info(f"[DRY_RUN] would have sent: {_sb_subject} ({len(_sb_html)} bytes)")
         else:
             ses.send_email(
@@ -1653,13 +1665,15 @@ def lambda_handler(event, context):
                 Content={
                     "Simple": {
                         "Subject": {"Data": _sb_subject, "Charset": "UTF-8"},
-                        "Body": {"Html": {"Data": _sb_html, "Charset": "UTF-8"}},
+                        "Body": {"Html": {"Data": _sb_html, "Charset": "UTF-8"}, **brief_trial.text_part(_sb_trial)},
                     }
                 },
                 ConfigurationSetName="life-platform-emails",  # V2 P1.6: open/bounce tracking
                 EmailTags=[{"Name": "message_type", "Value": "daily_brief_sick"}],
             )
             logger.info(f"Recovery brief sent: {_sb_subject}")
+            brief_trial.log_sent(_sb_trial, yesterday, logger)  # #6394: the run marker
+        brief_trial.record_sick_day(globals(), _sb_trial, yesterday, len(_sb_html), _persist)  # #6394: the note's row; retention
 
         if _persist:  # #2255: a dry run of the sick-day path writes nothing either
             try:
@@ -1679,6 +1693,7 @@ def lambda_handler(event, context):
         if not _dry_run:
             record_email_send(table, "daily_brief", yesterday)
 
+        brief_trial.raise_if_fallback(_sb_trial, _dry_run)  # #6394: a failure notice on a sick day is a Lambda error too
         # #2255: report honestly — a dry run generated it, it did not send it.
         return {"statusCode": 200, "body": f"Recovery brief {'generated (DRY_RUN, not sent)' if _dry_run else 'sent'} for {yesterday}"}
 
@@ -2226,7 +2241,11 @@ def lambda_handler(event, context):
         subject = prefix + " " + subject
         logger.info("Demo mode: sanitization applied")
 
-    if event.get("_dry_run_resolved"):
+    # #6394: the exception note on a quiet day sends NOTHING, on purpose. The run is recorded as complete and logs
+    # the suppressed marker; everything after the send (the row, the public writers) runs as on any other day.
+    if brief_trial.suppress(_trial, _dry_run, lambda: record_email_send(table, "daily_brief", yesterday, outcome="suppressed"), logger):
+        pass
+    elif event.get("_dry_run_resolved"):
         logger.info(f"[DRY_RUN] would have sent: {subject} ({len(html)} bytes)")
     else:
         _ses_sent = ses.send_email(  # #6158 pilot: the accepted send's MessageId is the delivery evidence for an offered record
@@ -2247,8 +2266,10 @@ def lambda_handler(event, context):
         # DLQ redrive (6h later, long past the #2860 lease) free to send it again.
         record_email_send(table, "daily_brief", yesterday)
         logger.info("Sent: " + subject)
+        brief_trial.log_sent(_trial, yesterday, logger)  # #6394: the run marker (a failure notice logs `failed` instead)
     # #6175: no-op when off, dry run or demo. #6158: `sent` is SES's reply — bound ONLY when SES accepted the send.
     brief_trial.record(table, USER_PREFIX, _trial, len(html), _persist, logger, sent=locals().get("_ses_sent"))
+    brief_trial.prune_after_send(globals(), _trial, yesterday, _persist)  # #6394: the note's snapshot retention; never raises
 
     # #6224: the PUBLIC tier-0 figures (one predicate) — the stored streak and share count restraint habits, so
     # neither public_stats.json writer below publishes them. None: no tier-0 figure at all.
@@ -2640,4 +2661,4 @@ def lambda_handler(event, context):
     # enforced at that site: a dry run never reaches the send branch, so it
     # still writes no row the status page would read as proof it mailed.
     brief_trial.raise_if_fallback(_trial, _dry_run)  # #6240: a compact failure notice is a Lambda error AFTER every write
-    return {"statusCode": 200, "body": ("Daily brief v2.77.0 " + ("generated (DRY_RUN, not sent): " if _dry_run else "sent: ") + subject)}
+    return {"statusCode": 200, "body": ("Daily brief v2.77.0 " + brief_trial.outcome_words(_trial, _dry_run) + subject)}

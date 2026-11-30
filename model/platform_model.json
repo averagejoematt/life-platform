@@ -240,6 +240,12 @@
       "stack": "monitoring_stack",
       "via": "factory:_alarm"
     },
+    "daily-brief-not-sent-24h": {
+      "kind": "metric",
+      "routing": "urgent",
+      "stack": "monitoring_recovery_alarms",
+      "via": "declaration"
+    },
     "daily-debrief-no-invocations-24h": {
       "kind": "metric",
       "routing": "digest",
@@ -535,6 +541,12 @@
       "via": "factory:_canary_alarm"
     },
     "life-platform-canary-mcp-failure": {
+      "kind": "metric",
+      "routing": "digest",
+      "stack": "operational_stack",
+      "via": "factory:_canary_alarm"
+    },
+    "life-platform-canary-pitr-disabled": {
       "kind": "metric",
       "routing": "digest",
       "stack": "operational_stack",
@@ -1136,9 +1148,9 @@
   ],
   "cost_surface": {
     "ai_features": 30,
-    "alarms": 153,
+    "alarms": 155,
     "emf_namespaces": 34,
-    "schedules": 97,
+    "schedules": 98,
     "secrets": 31
   },
   "edges": [
@@ -3135,6 +3147,13 @@
       "lambda": "wednesday-chronicle",
       "module": "lambdas/emails/wednesday_chronicle_lambda.py",
       "partition": "chronicle",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/emails/weekly_assessment_mail.py",
+      "partition": "email_log",
       "via": "pk"
     },
     {
@@ -7701,7 +7720,14 @@
       "handler": "operational.data_export_lambda.lambda_handler",
       "memory_mb": 512,
       "module": "lambdas/operational/data_export_lambda.py",
-      "schedules": [],
+      "schedules": [
+        {
+          "expr": "cron(0 3 1 * ? *)",
+          "key": "life-platform-data-export#MonthlyTableSnapshot",
+          "resolution": "table",
+          "tz": "America/Los_Angeles"
+        }
+      ],
       "stack": "operational_stack",
       "timeout_seconds": 300
     },
@@ -8457,13 +8483,13 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 153,
+      "alarms": 155,
       "alarms_by_routing": {
-        "digest": 109,
+        "digest": 110,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,
-        "urgent": 27,
+        "urgent": 28,
         "via-composite": 3
       },
       "alarms_composite": 4,
@@ -8471,7 +8497,7 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 810,
+      "edges": 811,
       "lambdas": 108,
       "mcp_tool_modules": 47,
       "mcp_tools": 98,
@@ -8480,18 +8506,18 @@
       "privacy_fields_owner_published": 11,
       "privacy_sources_owner_only": 27,
       "privacy_sources_owner_published": 3,
-      "scheduled_lambdas": 80,
-      "schedules": 97
+      "scheduled_lambdas": 81,
+      "schedules": 98
     },
     "coverage": {
       "edge_sites": {
-        "sites_dynamic": 397,
-        "sites_resolved": 1013,
-        "sites_total": 1410
+        "sites_dynamic": 398,
+        "sites_resolved": 1015,
+        "sites_total": 1413
       },
       "schedule_resolution": {
         "dynamic": 0,
-        "resolved": 80
+        "resolved": 81
       }
     },
     "non_census_families": [
@@ -9884,6 +9910,15 @@
       "expr": "cron(0 1/8 * * ? *)",
       "lambda": "life-platform-cost-governor",
       "local": null,
+      "resolution": "table",
+      "stack": "operational_stack",
+      "tz": "America/Los_Angeles",
+      "utc": null
+    },
+    {
+      "expr": "cron(0 3 1 * ? *)",
+      "lambda": "life-platform-data-export",
+      "local": "03:00",
       "resolution": "table",
       "stack": "operational_stack",
       "tz": "America/Los_Angeles",

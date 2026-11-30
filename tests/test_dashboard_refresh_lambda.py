@@ -880,14 +880,26 @@ def test_refresh_buddy_green_status_lines_and_beacon(monkeypatch, s3, capsys, fr
 def test_refresh_buddy_food_snapshot_averages_only_the_real_logs(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
     doc = _run_buddy(monkeypatch, s3, capsys, _green_buddy_rows())
     # (2000+2100+2200+2000+2100+2200)/6 — the 150 kcal day is excluded
-    assert doc["food_snapshot"] == "Averaging about 2,100 calories per day this week with 180g protein."
+    assert doc["food_snapshot"] == "Averaging about 2,100 calories per day over 6 complete days this week with 180g protein."
 
 
 def test_refresh_buddy_food_snapshot_omits_protein_when_none_was_logged(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
     rows = _green_buddy_rows()
-    rows["macrofactor"] = [{"sk": "DATE#2026-06-17", "total_calories_kcal": 1900}]
+    # #6401: the sentence needs 4 complete days of the 7 (health.nutrition_logging.MIN_COMPLETE_DAYS_OF_7)
+    rows["macrofactor"] = [{"sk": f"DATE#2026-06-{d}", "total_calories_kcal": 1900} for d in range(14, 18)]
     doc = _run_buddy(monkeypatch, s3, capsys, rows)
-    assert doc["food_snapshot"] == "Averaging about 1,900 calories per day this week."
+    assert doc["food_snapshot"] == "Averaging about 1,900 calories per day over 4 complete days this week."
+
+
+def test_refresh_buddy_food_snapshot_states_no_average_under_four_complete_days(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
+    """#6401: one day (or a partly imported one) is not the week — no average is stated from it."""
+    rows = _green_buddy_rows()
+    rows["macrofactor"] = [{"sk": "DATE#2026-06-17", "total_calories_kcal": 1900}]
+    assert _run_buddy(monkeypatch, s3, capsys, rows)["food_snapshot"] == ""
+    rows["macrofactor"] = [{"sk": f"DATE#2026-06-{d}", "total_calories_kcal": 1900} for d in range(14, 17)] + [
+        {"sk": "DATE#2026-06-17", "total_calories_kcal": 900, "entries_count": 2, "food_log": [{}, {}], "partial_at_export": True}
+    ]
+    assert _run_buddy(monkeypatch, s3, capsys, rows)["food_snapshot"] == ""
 
 
 def test_refresh_buddy_activity_highlights_are_deduped_named_and_newest_first(monkeypatch, s3, capsys, frozen_now, frozen_pacific):

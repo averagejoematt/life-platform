@@ -96,11 +96,11 @@ def _default_rows(start: str, end: str) -> list[dict[str, Any]]:
 def floor_day_counts(rows: Sequence[Mapping[str, Any]], window: Mapping[str, str]) -> dict[str, dict[str, Any]]:
     """`{fat|fibre: {missed, measured}}` over the window's MacroFactor day rows, each day graded by
     `macro_floors.evaluate_day`. `missed` is None when no day was measured (unknown, never 0 — ADR-104)."""
-    from health import macro_floors
+    from health import macro_floors, nutrition_logging
 
     out = {m: {"missed": 0, "measured": 0} for m in FLOOR_MACROS}
     seen: set[str] = set()
-    for row in rows:
+    for row in nutrition_logging.complete_logs(rows):  # #6401: a partial or stub day is unmeasured, never a missed floor
         day = str(row.get("date") or "")[:10]
         if not (window["start"] <= day <= window["end"]) or day in seen:
             continue
@@ -118,6 +118,10 @@ def floor_day_counts(rows: Sequence[Mapping[str, Any]], window: Mapping[str, str
     return out
 
 
+def _window_days(win: Mapping[str, str]) -> list[str]:
+    return [shift_day_key(win["end"], -i) for i in range(6, -1, -1) if shift_day_key(win["end"], -i) >= win["start"]]
+
+
 def read_trigger(
     today: str,
     *,
@@ -131,20 +135,30 @@ def read_trigger(
     win = owner_redlines.protein_window(today, today)
     t = next(x for x in owner_redlines.engine_evaluated_tripwires() if x["id"] == "protein_floor_missed")
     macros: dict[str, dict[str, Any]] = {}
+    partial: Optional[dict[str, Any]] = None
     try:
         missed, measured = (protein_reader or _default_protein)(today)
         macros["protein"] = {"state": plan_engine.floor_days_state(missed), "missed": missed, "measured": measured}
     except Exception as e:  # noqa: BLE001 — named, never clear
         macros["protein"] = {"state": "read_failed", "error": type(e).__name__}
     try:
-        counts = floor_day_counts((rows_reader or _default_rows)(win["start"], win["end"]), win)
+        from health import nutrition_logging as nl
+
+        # #6430: a partial day is unmeasured for the fat and fibre floors too — the rule the protein count applies, over
+        # the same reference window (`PARTIAL_DAY_RULE.reference_days` ending the window's last day). Composed with
+        # #6401: the heuristic reads and judges COMPLETE days only (`complete_logs`), as the protein count does
+        ref_start = shift_day_key(win["end"], -(int(nl.PARTIAL_DAY_RULE["reference_days"]) - 1))
+        raw = (rows_reader or _default_rows)(ref_start, win["end"])
+        rows, partial = nl.drop_partial_days(None if raw is None else nl.complete_logs(raw), _window_days(win))
+        counts = floor_day_counts(rows or [], win)
         for m, c in counts.items():
             macros[m] = {"state": plan_engine.floor_days_state(c["missed"]), **c}
     except Exception as e:  # noqa: BLE001 — named, never clear
         for m in FLOOR_MACROS:
             macros[m] = {"state": "read_failed", "error": type(e).__name__}
     fired = [m for m in MACROS if macros[m]["state"] == "tripped"]
-    return {"window": win, "threshold_days": int(t["threshold_days"]), "macros": macros, "fired": fired}
+    out = {"window": win, "threshold_days": int(t["threshold_days"]), "macros": macros, "fired": fired}
+    return {**out, "partial_days": partial} if partial and partial["days"] else out
 
 
 # ── the menu for the intervention window ──────────────────────────────────────────────────────────────────────

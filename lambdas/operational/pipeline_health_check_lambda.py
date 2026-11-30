@@ -93,8 +93,8 @@ REQUIRED_SECRETS = [
     "life-platform/habitify",
     "life-platform/notion",
     "life-platform/hevy",
-    "life-platform/ai-keys",
-    "life-platform/site-api-ai-key",
+    # #6351: the two legacy Anthropic key secrets are no longer REQUIRED — nothing reads them
+    # (inference is Bedrock/IAM, ADR-062), and listing them here would alarm on their planned deletion.
     "life-platform/ingestion-keys",
     # #5513 (c): the HAE webhook's dedicated bearer token. MISSING here while the webhook still
     # answers is the cutover state (it falls back to the bundle) — the owner's create-secret clears it.

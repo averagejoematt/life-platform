@@ -529,16 +529,17 @@ def _confirmation_email_content(confirm_url: str) -> tuple[str, str]:
 def _send_confirmation_email(email: str, confirm_url: str, dry_run: bool = False) -> bool:
     """True only when the send call returned; a failure (or a dry run) is False (#6152)."""
     subject, html = _confirmation_email_content(confirm_url)
+    unsub_url = unsub_url_or_fallback(email, SITE_URL)  # #6173: safe now that unsubscribe voids the confirm token
     try:
         guarded_send_email(
             ses,
             dry_run,
             FromEmailAddress=SENDER,
             Destination={"ToAddresses": [email]},
-            # #6151: a text part derived from the HTML. Deliberately NO List-Unsubscribe: the requester is not on a
-            # list yet, and an unsubscribe of a PENDING row leaves its confirm_token live — a later confirm click would
-            # then confirm a row whose address was already redacted. Ignoring the mail is the documented opt-out.
-            Content=simple_content(subject, html=html),
+            # #6151: a text part derived from the HTML. #6173: it now carries List-Unsubscribe too — unsubscribing a
+            # PENDING row removes its confirm_token, and handle_confirm confirms only a pending row, so a late confirm
+            # click can no longer confirm an address that was already redacted.
+            Content=simple_content(subject, html=html, unsub_url=unsub_url),
         )
         logger.info("DRY-RUN confirmation email not sent" if dry_run else "confirmation email sent")
         return not dry_run
@@ -593,6 +594,13 @@ def handle_confirm(token: str, email_hash_prefix: str, dry_run: bool = False) ->
     if record.get("status") == "confirmed":
         return _redirect(f"{SITE_URL}/subscribe/confirm/?confirmed=already")
 
+    # #6173: only a PENDING row can be confirmed. An unsubscribed row (including one unsubscribed before
+    # unsubscribe began removing the token) answers "invalid link" and confirms nothing; re-subscribing issues a
+    # fresh pending row and a new token.
+    if record.get("status") != "pending_confirmation":
+        logger.warning("confirm: token for a non-pending row (%s) refused", record.get("status"))
+        return _redirect(f"{SITE_URL}/subscribe/confirm/?error=invalid_token")
+
     # Confirm
     now_iso = datetime.now(timezone.utc).isoformat()
     if dry_run:
@@ -603,10 +611,16 @@ def handle_confirm(token: str, email_hash_prefix: str, dry_run: bool = False) ->
             table.update_item(
                 Key={"pk": SUBSCRIBERS_PK, "sk": record["sk"]},
                 UpdateExpression="SET #s = :s, confirmed_at = :c, updated_at = :u REMOVE confirm_token, token_expires",
+                # #6173: the flip happens only if the row is still pending on this token — an unsubscribe that lands
+                # between the read above and this write wins.
+                ConditionExpression="#s = :p AND confirm_token = :t",
                 ExpressionAttributeNames={"#s": "status"},
-                ExpressionAttributeValues={":s": "confirmed", ":c": now_iso, ":u": now_iso},
+                ExpressionAttributeValues={":s": "confirmed", ":c": now_iso, ":u": now_iso, ":p": "pending_confirmation", ":t": token},
             )
         except Exception as exc:
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                logger.warning("confirm: row left pending before the flip (%s) — nothing confirmed", record.get("email_hash", "")[:8])
+                return _redirect(f"{SITE_URL}/subscribe/confirm/?error=invalid_token")
             logger.error("confirm: DDB update failed: %s", exc)
             return _redirect(f"{SITE_URL}/subscribe/confirm/?error=server_error")
 
@@ -728,7 +742,11 @@ def handle_unsubscribe(email_hash: str, dry_run: bool = False) -> dict:
     try:
         table.update_item(
             Key={"pk": SUBSCRIBERS_PK, "sk": f"EMAIL#{email_hash}"},
-            UpdateExpression="SET #s = :s, unsubbed_at = :u, updated_at = :u, email = :r, anonymized_at = :u REMOVE ip_hash",
+            # #6173: REMOVE the confirm token too, so a pending requester who unsubscribes has left for good.
+            UpdateExpression=(
+                "SET #s = :s, unsubbed_at = :u, updated_at = :u, email = :r, anonymized_at = :u "
+                "REMOVE ip_hash, confirm_token, token_expires"
+            ),
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":s": "unsubscribed", ":u": now_iso, ":r": REDACTED_EMAIL},
         )

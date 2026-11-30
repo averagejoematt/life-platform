@@ -41,6 +41,7 @@ from health import weekly_menu as wm  # noqa: E402
 from training import food_panel, owner_redlines, plan_engine, training_charter as tc  # noqa: E402
 
 from mcp import fuel_loop as fl, tools_todoist  # noqa: E402
+from tests.food_fixture_stamps import stamped  # noqa: E402
 
 TODAY = "2026-10-25"  # a Sunday: the window is 2026-10-26..2026-11-01, one ISO week; the claim week is 2026-W43
 WEEK = "2026-10-26"
@@ -130,11 +131,16 @@ def _titration_record():
     }  # fmt: skip
 
 
-def _rows(fat, fibre, start="2026-10-18", n=7):
-    """Synthetic MacroFactor day rows over the protein-gate window (the 7 completed days ending yesterday)."""
+def _rows(fat, fibre, start="2026-10-18", n=7, end=None):
+    """Synthetic MacroFactor day rows over the protein-gate window (the 7 completed days ending yesterday). With `end`
+    (#6430: the reader is asked for the partial-day rule's reference window, which reaches back before the gate's),
+    the rows run start..end, the reader's own contract."""
     from common.pacific_time import shift_day_key
 
-    return [{"date": shift_day_key(start, i), "total_fat_g": fat, "total_fiber_g": fibre} for i in range(n)]
+    if end is not None:
+        n = sum(1 for i in range(400) if shift_day_key(start, i) <= end)
+    # #6401: stamped after each day, as stored rows are (an unstamped food row is of unknown completeness)
+    return [stamped({"date": shift_day_key(start, i), "total_fat_g": fat, "total_fiber_g": fibre}) for i in range(n)]
 
 
 class Harness:
@@ -172,7 +178,7 @@ class Harness:
             return fl.run(
                 today,
                 protein_reader=lambda d: self.protein,
-                rows_reader=lambda s, e: _rows(self.fat, self.fibre, start=s),
+                rows_reader=lambda s, e: _rows(self.fat, self.fibre, start=s, end=e),
                 plan_reader=self.plan_reader,
                 build=self.build,
                 table=self.table,

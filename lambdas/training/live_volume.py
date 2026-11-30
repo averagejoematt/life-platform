@@ -34,7 +34,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from training import live_settings as cfg
+from training import gym_stations, live_settings as cfg
 
 ISSUE = "#5861"
 HEADS = ("front_delts", "side_delts", "rear_delts")
@@ -695,15 +695,16 @@ def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: 
     """Surplus over the cap gives first: non-priority isolation, largest slot first, never under 2; a slot already at 2 goes whole
     when every muscle and head it trains stays at its aim (ruling 9: never force total shoulder volume)."""
     lo = int(cfg.value("slot_min_sets"))
+    from training import live_commitments  # owner ruling 2026-11-29: the week commitment's band members never give
 
     def run() -> None:
         for m, t in tg.items():
             while _count(rows)[m] > t["cap"] and m not in prio:
-                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg)]
+                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg) and live_commitments.allows(r, rows, 1)]
                 if give:
                     max(give, key=lambda r: (r["sets"], rows.index(r)))["sets"] -= 1
                     continue
-                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg)]
+                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg) and live_commitments.allows(r, rows, r["sets"])]
                 if not whole:
                     break
                 gone = whole[-1]
@@ -978,7 +979,7 @@ def _pair_anchors(exposures: list[dict[str, Any]]) -> list[str]:
         free = [e for e in exposures if e.get("kind") == "anchor" and not e.get("superset_id")]
         a = next((e for e in free if e.get("pattern") == a_pat), None)
         b = next((e for e in free if e.get("pattern") == b_pat), None)
-        if a is None or b is None:
+        if a is None or b is None or gym_stations.mark_clash(a, b):  # #6392: two fixed gym stations are never paired (unpair only)
             continue
         sid += 1
         exposures.remove(b)

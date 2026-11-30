@@ -26,7 +26,10 @@ import json
 from datetime import timedelta, timezone
 
 from common.pacific_time import pacific_day_n  # #1955 — THE one PT day-index formula
-from health import weight_trend  # shared weekly-rate + projection
+from health import (
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+    weight_trend,  # shared weekly-rate + projection
+)
 from training import training_load  # #4075: the ONE load-provenance predicate for the TSB label
 
 from web.site_api_common import (
@@ -272,7 +275,8 @@ def vitals(date: str | None = None, *, _g) -> dict:
     _nutrition_as_of = None
     try:
         _mf = _query_source("macrofactor", (datetime.now(PT) - timedelta(days=10)).strftime("%Y-%m-%d"), today)
-        _mf_dates = [(m.get("date") or m.get("sk", "").replace("DATE#", "")) for m in _mf]
+        # #6401: COMPLETE as the comment above says — `nutrition_logging.day_state`, not merely a stored row
+        _mf_dates = [(m.get("date") or m.get("sk", "").replace("DATE#", "")) for m in nutrition_logging.complete_logs(_mf)]
         _nutrition_as_of = max([d for d in _mf_dates if d], default=None)
     except Exception:
         _nutrition_as_of = None

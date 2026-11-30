@@ -371,7 +371,9 @@ def _volume_headroom(key: str, latest: dict[str, Any], added_per_wk: int, catalo
     from training import owner_redlines
 
     ceiling = int(next(t for t in owner_redlines.TRIPWIRES if t["id"] == "volume_ceiling")["threshold"]["sets_per_muscle_wk"])
-    muscle_of = {k: _catalog_entry_for(k, catalog).get("primary_muscle") for k in latest["by_movement"]}
+    from training.movement_catalog import credited_muscle
+
+    muscle_of = {k: credited_muscle(_catalog_entry_for(k, catalog)) for k in latest["by_movement"]}
     muscle = muscle_of.get(key)
     out: dict[str, Any] = {"redline": "volume_ceiling", "ceiling_sets_per_muscle_wk": ceiling, "muscle": muscle}
     if not muscle:

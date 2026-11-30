@@ -57,8 +57,9 @@ def test_the_pulse_step_sources_project_the_resolvers_fields_and_active_energy()
         return []
 
     pulse.pulse_history(_g={"EXPERIMENT_START": "2026-12-01", "_get_profile": lambda: {}, "_query_source": q})
-    fields = metric_truth.metric_truth("steps")["field_by_source"]
-    assert asked["apple_health"] == ("date", fields["apple_health"], pulse._ACTIVE_KCAL_FIELD)
-    assert asked["garmin"] == ("date", fields["garmin"])
+    fields = metric_truth.fields_by_source("steps")  # #6432: every period's field (Apple: Pacific-day total + UTC `steps`)
+    assert asked["apple_health"] == ("date", *fields["apple_health"], pulse._ACTIVE_KCAL_FIELD)
+    assert set(fields["apple_health"]) == {"steps_pacific_day", "steps"}
+    assert asked["garmin"] == ("date", *fields["garmin"])
     assert asked["whoop"] is None and asked["withings"] is None, "the rows read whole stay whole"
     assert _gets(pulse._watch_active_kcal_by_date) <= {"sk", "date", pulse._ACTIVE_KCAL_FIELD}

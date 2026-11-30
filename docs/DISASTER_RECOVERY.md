@@ -16,6 +16,7 @@
 | Lambda code corruption (all functions) | 1h (re-deploy from git HEAD) | Real-time |
 | Single DDB item lost / overwritten | 5 min (PITR query) | 35 days |
 | Full DDB table lost | ~15 min measured (PITR restore 4m32s + one-env-var fleet cutover ≈6 min — drilled 2026-07-12, #936) | 35 days |
+| DDB table lost or corrupted **more than 35 days ago** | Hours (ImportTable from the monthly export into a new table, verify, fleet cutover) — **not yet drilled** | The first of the month the export ran: up to ~1 month of writes lost. Twelve monthly copies kept (#6352) |
 | S3 bucket corruption (specific path) | 5 min (versioned restore) | Versioning enabled — every put |
 | S3 bucket deletion (catastrophic) — **`raw/` zone** | Hours (re-create the bucket, copy back from `matthew-life-platform-raw-backup` in us-east-2 — DIL-027, 2026-08-24). **Restore not yet drilled**; owner-present timed drill is a scheduled appointment | Replication lag (seconds–minutes; delete markers deliberately NOT replicated, so a source delete does not reach the replica) |
 | S3 bucket deletion (catastrophic) — **everything except `raw/`** | Hours-days — recompute. `site/` + `generated/` rebuild from git + the generators; `deploys/` rebuild from `deploy/build_bundle.py`; `config/`, `uploads/`, `imports/` have NO replica | ⚠️ `config/` + `uploads/` + `imports/` are **not replicated** — versioning only |
@@ -29,14 +30,22 @@
 ## What IS protected
 
 ✅ **DynamoDB PITR** enabled (35-day point-in-time recovery)
+✅ **Monthly DynamoDB table export** (#6352) — a full `ExportTableToPointInTime` on the first of each
+   month to `backups/ddb-export/`, twelve kept. The only copy of the table older than 35 days. Same
+   account as the table, but its own KMS key (`alias/life-platform-recovery-export`), so it survives the
+   loss of the table's key — see "Monthly table export" below for what that does and does not cover
 ✅ **S3 versioning** enabled on `matthew-life-platform` — every PUT keeps prior version
+✅ **Delete Deny covers versions** (#6352) — for the admin user and the SSO admin role,
+   `ProtectDataFromDeployScripts` denies `s3:DeleteObject` AND `s3:DeleteObjectVersion` on `raw/`,
+   `config/` and the other protected prefixes, so those credentials can no longer destroy a version
+   permanently. Lifecycle expiry and replication are unaffected (see Scenario 3)
 ✅ **Cross-region replication of `raw/*`** → `matthew-life-platform-raw-backup` (us-east-2) —
    DIL-027/#3042, 2026-08-24. `raw/` is the only unrecomputable data on the platform. The
    replica is versioned, public-access-blocked, `RETAIN`, has its own delete-protection Deny,
    and does **not** replicate delete markers, so deleting on the source does not delete the
    backup. Asserted weekly by `deploy/sentinel_replication.py` (config parity + destination
    versioning + a wire-real object probe). **Same account** — see the NOT-protected list.
-✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d → Glacier IR, uploads/* 30d)
+✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d keep 3, uploads/* 30d; no Glacier tier is in use — `deploy/s3_lifecycle.json` is the list)
 ✅ **CloudTrail** management events + data events on `raw/*` and `uploads/*` (90-day S3 retention)
 ✅ **Git** — code in 2 places: local + GitHub. Multiple commits per session.
 ✅ **Lambda deploy artifacts** in S3: `deploys/<fn>/latest.zip` + `previous.zip` per Lambda
@@ -50,7 +59,7 @@
    `config/`/`uploads/`/`imports/` is recomputable from `raw/` + git; those three are the
    honest residual gap
 ❌ **External secret backup** — if Secrets Manager region is wiped, OAuth tokens are gone (re-auth via setup scripts)
-❌ **Anthropic API key backup** — stored only in Secrets Manager `life-platform/ai-keys`; user must keep a backup elsewhere
+✅ **No Anthropic API key to back up** — inference is Bedrock/IAM (ADR-062); recovery needs the roles' `bedrock:InvokeModel` grant (CDK) and no vendor key. The legacy `life-platform/ai-keys` secret is retired (#6351) and is NOT restored in a rebuild
 ❌ **Multi-region DDB** — Global Tables not enabled
 ❌ **Cross-account backups** — single AWS account (`aws organizations list-accounts` returns
    exactly one, verified 2026-08-24). The `raw/` replica above lives in the SAME account, so it
@@ -144,6 +153,191 @@ call it **~15 min end-to-end** including verification, vs. the 30 min previously
 
 ---
 
+## Monthly table export (#6352) — table loss or corruption older than 35 days
+
+**What it is.** On the first of each month at 03:00 Pacific, `life-platform-data-export` (schedule row
+`life-platform-data-export#MonthlyTableSnapshot` in `config/schedules.json`, event
+`{"export_type": "table_snapshot"}`) calls DynamoDB `ExportTableToPointInTime` for the whole
+`life-platform` table. DynamoDB writes the export itself, from the point-in-time-recovery stream; the
+function only starts it. Code: `lambdas/operational/recovery_posture.py`.
+
+| Question | Answer |
+|---|---|
+| What it covers | Every item in the `life-platform` DynamoDB table as of the export time, in `DYNAMODB_JSON` (gzip), with a manifest and an item count |
+| What it does NOT cover | S3 (`raw/` has its own us-east-2 replica; `config/`, `uploads/`, `imports/` have versioning only), Secrets Manager, SSM parameters, the table's settings (TTL, PITR, deletion protection, GSIs are re-declared at import), anything written after the export time |
+| Value beyond PITR | PITR reaches back 35 days; if the table itself is deleted, DynamoDB keeps one system backup for 35 days and then nothing. The export is the only copy older than 35 days and it outlives the table: it is plain objects in S3. A corruption noticed after day 35 is recoverable to the nearest first-of-month |
+| What it does NOT protect against | **Account loss or compromise**: the export, its bucket and its key are in the same account as the table. It is a second copy in time, under a second key; it is not a copy in separate custody. It also does not survive the loss of ITS OWN key — see the key row below for what guards that |
+| Encryption | SSE-KMS under a dedicated customer-managed key, `alias/life-platform-recovery-export` (`cdk/stacks/recovery_export_key.py`, in `LifePlatformOperational`, us-west-2 as KMS requires for the bucket's region). Owner decision 2026-11-29; the comparison is the table below |
+| The key | Annual rotation on. `RemovalPolicy.RETAIN`: deleting the stack leaves it. Key policy, two statements: the account root with `kms:*` (the table key's admin statement), and a Deny of `kms:ScheduleKeyDeletion` and `kms:DisableKey` for the admin user and the SSO admin role — the same two principals, in the same shape, as the bucket's delete Deny. `kms:PutKeyPolicy` is NOT denied, so the account can always edit the policy: break-glass is to edit the Deny out, act, and put it back. CloudFormation cannot rewrite the policy, disable the key or schedule its deletion (the cfn-exec boundary denies all three) |
+| Who may use the key | The data-export role: `kms:GenerateDataKey` and `kms:Decrypt`, the pair S3 requires for a multipart upload under SSE-KMS. It holds no `s3:GetObject` on the prefix, so it cannot read an export. No other function is granted the key. Decrypting for a restore is an admin act |
+| S3 permissions | The role holds `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix. DynamoDB's documentation also names `s3:PutObjectAcl`; it is not granted, because the bucket is `BucketOwnerEnforced` (object ACLs have no effect) and the IAM gate forbids it. **Verified by first export on: _pending_** — if the first export fails for the missing ACL permission, it is added back deliberately |
+| Where | `s3://matthew-life-platform/backups/ddb-export/AWSDynamoDB/<export-id>/` (us-west-2). Not public: the bucket policy grants anonymous read on `site/*` and named `generated/*` keys only. **Not replicated**: the replication rule's filter is `raw/` |
+| Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the recovery key. Today that is the admin credentials only |
+| Who can delete it | `backups/ddb-export/*` is in the `ProtectDataFromDeployScripts` Deny (owner approval 2026-11-29), so the admin user and the SSO admin role can delete neither an export object nor a version of one. No Lambda or CI role holds a delete grant on the prefix. The lifecycle rule deletes it at 400 days; S3 runs lifecycle as the service, so the Deny does not stop it |
+| Retention | Twelve monthly exports approved (owner, 2026-11-29). The rule is 400 days, which keeps at most 13: twelve complete months plus the one about to expire. `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`) |
+| Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.012 per export, ~$0.14/year**. Storage at 13 copies of at most the table size (gzip is smaller) = **~$0.035/month at steady state**. The recovery key is **$1.00/month**; each annual rotation keeps the old key material at $1/month more, to a ceiling of $3/month from the third year. About $1.05/month in the first year |
+| Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
+| One a month | A run that finds an export already started in the current Pacific month (completed, or under a day old) starts nothing and returns `skipped`. Two runs seconds apart can both pass that check; DynamoDB's own idempotency then collapses them: the token is the month and every other parameter is constant, so the second caller is handed the first caller's export (an `ExportConflictException` is treated the same way). `{"export_type": "table_snapshot", "force": true}` is the deliberate second export after a failure and carries its own token |
+| Existing backups | Unchanged: PITR, deletion protection, bucket versioning, the `raw/` replica and the backup stack are not touched. The export REQUIRES PITR (alarm: `life-platform-canary-pitr-disabled`) |
+
+**Why a dedicated key** (owner: "The recovery export should ideally survive loss of the source table's encryption key while retaining appropriate encryption and access controls.")
+
+| | Shared table key | Standard S3 encryption (SSE-S3) | Dedicated recovery key (chosen) |
+|---|---|---|---|
+| Native export support | Yes: `S3SseAlgorithm=KMS` + the table key's id | Yes: `S3SseAlgorithm=AES256`, DynamoDB's default | Yes: `S3SseAlgorithm=KMS` + any key in the bucket's region |
+| Key policy | The table key's: account root, plus 37 function roles that hold `Decrypt` for the table | None to write; AWS owns the key | Two statements: account root, and a Deny on disable and schedule-deletion for the admin principals. Use is granted on one role |
+| Deletion protection | Whatever the table key has: none in its policy today | Cannot be deleted by anyone | `RETAIN`, the Deny above, and the cfn-exec boundary. A deletion still has KMS's 7–30 day waiting period |
+| Recovery independence | None: losing the table key loses the table, PITR and every export together | Full from any customer key. Reading needs only `s3:GetObject` on the prefix | Survives the table key. Reading needs the bucket AND this key. Lost only if this key is lost |
+| Extra monthly cost | $0 | $0 | $1.00, rising $1 per annual rotation to $3 |
+
+Choice: the dedicated key. It is the only row that both survives the table key and keeps a second lock on reading. Not covered by any row: loss of the account.
+
+**Check the latest export**
+```bash
+TABLE_ARN=arn:aws:dynamodb:us-west-2:205930651321:table/life-platform
+aws dynamodb list-exports --table-arn "$TABLE_ARN" --region us-west-2
+aws dynamodb describe-export --export-arn <ExportArn> --region us-west-2 \
+    --query 'ExportDescription.{status:ExportStatus,items:ItemCount,time:ExportTime,bytes:BilledSizeBytes,sse:S3SseAlgorithm,key:S3SseKmsKeyId,manifest:ExportManifest}'
+# Reasonableness check, not a reconciliation: ItemCount should be within a few hundred of the live count
+# (the table's count is approximate and refreshed about every six hours)
+aws dynamodb describe-table --table-name life-platform --region us-west-2 --query 'Table.ItemCount'
+```
+
+**Check that an export reads back** (cheap; run after the first export and whenever in doubt). Import it into a throwaway table with keys only, compare the import count with the export's, then compare old, write-once rows with the live table and delete the throwaway table. The import is step 3 below with `"TableName":"life-platform-restore-test"`, no GSIs and no `SSESpecification`; cost is $0.15 per GB of uncompressed source, a few cents at this size. There is no tolerated number of differing rows. A difference with no stamp on the live row later than the export time stops the check; a later stamp is evidence of a subsequent write, not proof the difference is legitimate, so the result stays provisional until each such row is accounted for, and the throwaway table is deleted only after that.
+
+```bash
+export EXPORT_TIME=$(aws dynamodb describe-export --export-arn "$EXPORT_ARN" --region us-west-2 \
+  --query ExportDescription.ExportTime --output text)
+python3 - <<'PY'
+import boto3, datetime, os
+from boto3.dynamodb.conditions import Key
+R, L = "life-platform-restore-test", "life-platform"
+EXPORT_TIME = datetime.datetime.fromisoformat(os.environ["EXPORT_TIME"].replace("Z", "+00:00"))
+# Day rows of device sources: written once by the ingester for that day, never recomputed.
+SOURCES = ["whoop", "eightsleep", "withings", "weather", "strava"]
+ddb = boto3.resource("dynamodb", region_name="us-west-2")
+cutoff = "DATE#" + (EXPORT_TIME.date() - datetime.timedelta(days=30)).isoformat()
+
+def stamps(item):  # every *_at attribute that parses as a time
+    out = []
+    for k, v in item.items():
+        if not k.endswith("_at"):
+            continue
+        try:
+            t = datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                t = datetime.datetime.fromtimestamp(float(v), datetime.timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                continue
+        out.append(t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc))
+    return out
+
+compared = identical = missing = explained = unexplained = 0
+for source in SOURCES:
+    pk = f"USER#matthew#SOURCE#{source}"
+    rows = ddb.Table(R).query(KeyConditionExpression=Key("pk").eq(pk) & Key("sk").between("DATE#", cutoff),
+                              ScanIndexForward=False, Limit=5)["Items"]
+    for it in rows:
+        compared += 1
+        live = ddb.Table(L).get_item(Key={"pk": pk, "sk": it["sk"]}, ConsistentRead=True).get("Item")
+        where = f"{source} {str(it['sk'])[:15]}"
+        if live is None:
+            missing += 1
+            print("MISSING     ", where)
+        elif live == it:
+            identical += 1
+        elif any(t > EXPORT_TIME for t in stamps(live)):
+            explained += 1
+            print("explained?  ", where, "- the live row carries a stamp later than the export time; account for it")
+        else:
+            unexplained += 1
+            print("UNEXPLAINED ", where, "- differs, and no stamp on the live row is later than the export time")
+    print(f"  {source}: {len(rows)} rows sampled")
+print(f"compared {compared}, identical {identical}, explained differences {explained}, "
+      f"unexplained differences {unexplained}, missing {missing}")
+print(("PASS (provisional until each 'explained?' line is accounted for)" if explained else "PASS")
+      if compared >= 20 and missing == 0 and unexplained == 0 else "STOP")
+PY
+# EXPECT: five "<source>: 5 rows sampled" lines, then
+#           compared 25, identical 25, explained differences 0, unexplained differences 0, missing 0
+#           PASS
+# What is sampled: the five newest day rows, at least 30 days older than the export, from whoop, eightsleep,
+#   withings, weather and strava. Each is written once by that source's ingester for that day and is not
+#   recomputed afterwards, so it should be byte-for-byte what the export holds.
+# How a difference is judged: there is NO tolerated number. A differing row is counted as "explained?" when the
+#   LIVE row carries an *_at stamp (ingested_at, enriched_at, ...) later than the export time. That stamp is
+#   evidence the row was written again after the snapshot; it is NOT proof the difference is legitimate. The
+#   line names the source and the date, never a value.
+# The script's PASS needs all three: missing 0, unexplained differences 0, and at least 20 rows compared. With
+#   any "explained?" line it is PROVISIONAL: integrity is declared only after each such row is accounted for
+#   (which writer rewrote a 30-day-old device row, when, and that the export copy is the earlier correct value).
+# STOP on anything else — do not declare integrity verified, keep life-platform-restore-test, and report
+#   the printed lines.
+# Delete the throwaway table only after integrity is declared (a PASS with no "explained?" line, or a
+#   provisional PASS whose rows are all accounted for):
+aws dynamodb delete-table --table-name life-platform-restore-test --region us-west-2
+```
+
+**Restore (never into the live table — ImportTable only creates a NEW table). Not yet drilled.**
+```bash
+# 1. Stop writes if the live table is the corrupted one (Scenario 2, step 1).
+
+# 2. Pick the export: the newest one taken BEFORE the damage (list-exports + describe-export above).
+
+# 3. Import it into a new table. Keys and both GSIs must be declared; the import does not copy them.
+#    The caller must be able to DECRYPT the export: s3:GetObject + s3:ListBucket on the prefix and kms:Decrypt on
+#    alias/life-platform-recovery-export (the admin credentials have both; no function does). The NEW table is
+#    encrypted with the table key below — if that key is the one that was lost, name another key, or drop
+#    SSESpecification to use a DynamoDB-owned key and re-encrypt later.
+#    Cost: $0.15 per GB of UNCOMPRESSED source data — a few cents at today's size.
+aws dynamodb import-table --region us-west-2 \
+    --s3-bucket-source S3Bucket=matthew-life-platform,S3KeyPrefix=backups/ddb-export/AWSDynamoDB/<export-id>/data/ \
+    --input-format DYNAMODB_JSON --input-compression-type GZIP \
+    --table-creation-parameters '{
+      "TableName": "life-platform-restored",
+      "BillingMode": "PAY_PER_REQUEST",
+      "AttributeDefinitions": [
+        {"AttributeName": "pk", "AttributeType": "S"}, {"AttributeName": "sk", "AttributeType": "S"},
+        {"AttributeName": "GSI1PK", "AttributeType": "S"}, {"AttributeName": "GSI1SK", "AttributeType": "S"},
+        {"AttributeName": "GSI2PK", "AttributeType": "S"}, {"AttributeName": "GSI2SK", "AttributeType": "S"}],
+      "KeySchema": [{"AttributeName": "pk", "KeyType": "HASH"}, {"AttributeName": "sk", "KeyType": "RANGE"}],
+      "GlobalSecondaryIndexes": [
+        {"IndexName": "GSI1", "Projection": {"ProjectionType": "ALL"},
+         "KeySchema": [{"AttributeName": "GSI1PK", "KeyType": "HASH"}, {"AttributeName": "GSI1SK", "KeyType": "RANGE"}]},
+        {"IndexName": "GSI2", "Projection": {"ProjectionType": "ALL"},
+         "KeySchema": [{"AttributeName": "GSI2PK", "KeyType": "HASH"}, {"AttributeName": "GSI2SK", "KeyType": "RANGE"}]}],
+      "SSESpecification": {"Enabled": true, "SSEType": "KMS",
+        "KMSMasterKeyId": "arn:aws:kms:us-west-2:205930651321:key/444438d1-a5e0-43b8-9391-3cd2d70dde4d"}
+    }'
+
+# 4. Verify before anything points at it.
+aws dynamodb describe-import --import-arn <ImportArn> --region us-west-2 \
+    --query 'ImportTableDescription.{status:ImportStatus,imported:ImportedItemCount,processed:ProcessedItemCount,errors:ErrorCount}'
+#    ImportStatus COMPLETED, ErrorCount 0, ImportedItemCount == the export's ItemCount.
+#    (Import against export is exact: both count the same files. Export against the LIVE table is only a
+#    reasonableness check.)
+#    Then read a few known items (Scenario 1, step 3) from life-platform-restored.
+
+# 5. Re-apply what an import does not carry: PITR, deletion protection, TTL on attribute `ttl`.
+aws dynamodb update-continuous-backups --table-name life-platform-restored --region us-west-2 \
+    --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true
+aws dynamodb update-table --table-name life-platform-restored --region us-west-2 --deletion-protection-enabled
+aws dynamodb update-time-to-live --table-name life-platform-restored --region us-west-2 \
+    --time-to-live-specification Enabled=true,AttributeName=ttl
+
+# 6. Cut the fleet over: Scenario 2, step 4, Path A (TABLE_NAME=life-platform-restored cdk deploy --all).
+#    Items written between the export time and the loss are gone unless PITR still holds them.
+
+# 7. Re-enable schedules (Scenario 2, step 5).
+```
+
+The table settings in step 3 were read from the live table on 2026-11-29 (`describe-table`: keys `pk`/`sk`,
+`GSI1` and `GSI2` with `ALL` projection, on-demand billing, TTL attribute `ttl`). Re-read them before a
+real restore.
+
+---
+
 ## Scenario 3 — S3 path corruption
 
 **Symptoms:** `aws s3 sync` ran with wrong path; specific objects overwritten.
@@ -165,6 +359,28 @@ aws s3api copy-object \
 aws cloudfront create-invalidation --distribution-id E3S424OXQZ8NBE \
     --paths "/index.html" --region us-west-2
 ```
+
+**Restoring never deletes.** Step 3 copies the good version forward as a new current version; no version is
+removed, so the delete Deny does not stand in the way of a restore on any prefix.
+
+**Removing a version on a protected prefix (break-glass, #6352).** For the admin user and the SSO admin
+role, `ProtectDataFromDeployScripts` (`deploy/bucket_policy.json`) denies `s3:DeleteObject` and
+`s3:DeleteObjectVersion` on `raw/`, `config/`, `uploads/`, `dashboard/`, `exports/`, `deploys/`,
+`cloudtrail/`, `imports/`, `generated/`, `buddy/`, `blog/`, `mcp-audit/`, `datadrops-archive/`,
+`claude-memory-backup/` and `backups/ddb-export/`. There is no standing exception. When a version on one of those prefixes truly
+must be destroyed (a privacy removal, an object written in error):
+
+1. Prefer waiting: a noncurrent version expires by lifecycle (`raw/` 7 days, `config/` 30 days), and S3
+   runs lifecycle as the service, so the Deny does not stop it.
+2. Otherwise edit the Deny out of a copy of the policy, `put-bucket-policy` it (an owner act with the admin
+   credential — the bucket policy is owner-applied, never by CI), delete the one version, and re-apply `deploy/bucket_policy.json` in the same
+   sitting. The nightly `config-drift` workflow and the drift sentinel both report the policy as
+   drifted until it is back.
+
+What the Deny does not bind: S3 lifecycle (not an IAM principal) and the replication role
+(`life-platform-raw-replication` is neither named principal, holds no delete action, and writes only to the
+us-east-2 bucket). Lambda and CI roles are outside the statement too; they are bounded by their own
+least-privilege policies and by the IAM gate, which derives its protected prefixes from the same file.
 
 ---
 
@@ -208,7 +424,7 @@ aws iam delete-access-key --user-name matthew-admin --access-key-id <OLD>
 #    stay valid. Do all three classes:
 #    (a) the one auto-rotatable secret:
 aws secretsmanager rotate-secret --secret-id life-platform/mcp-api-key --region us-west-2
-#    (b) vendor API keys (Anthropic ai-keys + site-api-ai-key, Hevy, Todoist, Habitify,
+#    (b) vendor API keys (Hevy, Todoist, Habitify,
 #        google-tts, pexels, …): REVOKE at each provider console, reissue, put-secret-value —
 #        per-secret procedures in docs/SECRETS_ROTATION.md.
 #    (c) OAuth refresh tokens (whoop/withings/strava/garmin/eightsleep): revoke the app
@@ -405,9 +621,9 @@ key file paths here (defense-in-depth — this doc is exportable and the repo ca
    sequence and `docs/SECRETS_ROTATION.md` §"Compromise procedure", in this order:
    (a) internal HMAC signing secrets (`subscriber-token-secret`, `ritual-token-secret`,
    `site-api-origin-secret`) — generate new random values (invalidates outstanding
-   tokens, acceptable here); (b) vendor API keys — Anthropic `ai-keys` +
-   `site-api-ai-key` first (spend blast radius), then Hevy / Todoist / Habitify / etc.,
-   revoked at each provider then `put-secret-value`; (c) OAuth refresh tokens — revoke the
+   tokens, acceptable here); (b) vendor API keys — Hevy / Todoist / Habitify / etc.,
+   revoked at each provider then `put-secret-value` (the two legacy Anthropic keys, if they
+   have not been revoked yet, are REVOKED and not reissued — nothing reads them, #6351); (c) OAuth refresh tokens — revoke the
    app grant at the provider, then re-run each `setup/` auth flow.
 4. **The Whoop single-use-refresh-token trap.** Whoop rotates the refresh token on every
    use, so a *leaked refresh response permanently invalidates it* — if the attacker

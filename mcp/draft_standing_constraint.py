@@ -87,7 +87,8 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
             from mcp.tools_plan import _protein_days_7d
 
             read = _protein_days_7d
-        missed, measured = read(target_date)
+        pair = read(target_date)
+        missed, measured = pair
     except Exception as e:  # noqa: BLE001 — unknown, never clear
         logger.warning("green block: protein read failed: %s", e)
         return {"id": GREEN_TRIPWIRE, "state": "unknown", "detail": f"protein read failed ({type(e).__name__})"}
@@ -99,6 +100,7 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
         "state": "tripped" if tripped else "clear",
         "missed": int(missed),
         "measured": measured,
+        "partial_days": getattr(pair, "partial", None),  # #6430: a partial log is left out, and named
         "threshold_days": int(t["threshold_days"]),
         "provenance": t["provenance"],
     }
@@ -109,7 +111,7 @@ def green_withheld_reason(trip: dict[str, Any]) -> str | None:
     from training import green_block
 
     if trip.get("id") in green_block.GREEN_BLOCKED_BY and trip.get("state") == "tripped":
-        return f"protein floor missed {trip['missed']} of 7"
+        return f"protein floor missed {trip['missed']} of {trip.get('measured')} measured days"  # #6430: never 'of 7'
     return None
 
 

@@ -76,6 +76,8 @@ from experiment.phase_filter import with_phase_filter  # noqa: E402
 from fakes import FakeDdbTable  # noqa: E402
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clocks
 #
@@ -300,7 +302,7 @@ def _strava_day(acts, miles, secs, elev=0, date_str="2026-07-04"):
 def _row_for(source, date_str, **fields):
     rec = {"pk": f"USER#{m.USER_ID}#SOURCE#{source}", "sk": f"DATE#{date_str}", "date": date_str}
     rec.update(fields)
-    return rec
+    return stamped(rec) if source == "macrofactor" else rec  # #6401: stored food rows carry an import stamp
 
 
 PROFILE = {
@@ -587,7 +589,7 @@ def test_the_monthly_strength_summary_reports_the_volume_it_computed():
 
 
 def _mf(cal=None, protein=None):
-    rec = {}
+    rec = {"ingested_at": "2026-01-01T12:00:00Z"}  # #6401: a stamped row (an unstamped food row is not counted)
     if cal is not None:
         rec["total_calories_kcal"] = cal
     if protein is not None:
@@ -600,11 +602,20 @@ def test_no_nutrition_records_reports_absence_not_a_zero_month():
 
 
 def test_nutrition_averages_are_the_mean_of_the_logged_days():
-    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)]
+    # #6401: a monthly mean needs a majority of the 30-day window complete (16); six repeats keep the arithmetic
+    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)] * 6
     s = m.ex_macrofactor(recs)
     assert s["calories_avg"] == 1800.0  # (1700 + 1900 + 1800) / 3
     assert s["protein_avg_g"] == 190.0  # (180 + 200 + 190) / 3
-    assert s["days_logged"] == 3
+    assert s["days_logged"] == s["complete_days"] == 18 and s["averages_withheld"] is False
+
+
+def test_a_month_with_too_few_complete_days_states_no_average():
+    """#6401: under a majority of the window, the mean and the hit rates are withheld and the count is carried."""
+    s = m.ex_macrofactor([_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)])
+    assert s["complete_days"] == 3 and s["averages_withheld"] is True and s["min_complete_days"] == 16
+    assert s["calories_avg"] is None and s["protein_avg_g"] is None
+    assert s["calorie_hit_rate"] is None and s["protein_hit_rate"] is None
 
 
 def test_hit_rates_are_the_share_of_days_that_met_the_target(monkeypatch):
@@ -612,7 +623,7 @@ def test_hit_rates_are_the_share_of_days_that_met_the_target(monkeypatch):
     monkeypatch.setattr(m, "target_kcal", lambda *a, **k: 1800)
     monkeypatch.setattr(m, "PROTEIN_TARGET_G", 180)
     # calories <= 1800 on 2 of 3 (1700, 1800); protein >= 180 on 2 of 3 (180, 200).
-    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 170)]
+    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 170)] * 6  # #6401: 18 complete days, the same shares
     s = m.ex_macrofactor(recs)
     assert s["calorie_hit_rate"] == 67  # round(2 / 3 * 100)
     assert s["protein_hit_rate"] == 67  # round(2 / 3 * 100)
@@ -625,7 +636,7 @@ def test_the_targets_are_the_plans_whatever_the_profile_row_says():
 
     kcal = target_kcal()
     assert m.PROTEIN_TARGET_G == constants.PLAN_DAILY_PROTEIN_MIN_G and kcal
-    recs = [_mf(kcal + 100, m.PROTEIN_TARGET_G)]
+    recs = [_mf(kcal + 100, m.PROTEIN_TARGET_G)] * 16  # #6401: the monthly minimum of complete days
     s = m.ex_macrofactor(recs, {"calorie_target": 9999, "protein_target_g": 1})
     assert (s["calorie_target"], s["protein_target"]) == (kcal, m.PROTEIN_TARGET_G)
     assert s["calorie_hit_rate"] == 0  # 100 over the plan's target
@@ -646,7 +657,7 @@ def test_missing_profile_targets_fall_back_to_the_module_defaults():
 # same set.
 def test_a_hit_rate_is_computed_over_the_days_it_actually_measured():
     # 2 records carry protein (both hit), 2 records carry none at all
-    recs = [_mf(1700, 200), _mf(1700, 200), _mf(1700), _mf(1700)]
+    recs = [_mf(1700, 200), _mf(1700, 200), _mf(1700), _mf(1700)] * 4  # #6401: 16 complete days
     s = m.ex_macrofactor(recs)
     assert s["protein_hit_rate"] == 100  # 2/2 measured days hit, not 2/4
 
@@ -1466,7 +1477,7 @@ def test_the_weight_section_reports_the_month_end_weight_and_the_journey_total()
 def test_the_nutrition_section_reports_the_days_logged_behind_the_averages():
     html = _html()
     assert _row(html, "Avg Calories")[1].startswith("1780.0 kcal")
-    assert _row(html, "Days Logged")[1] == "28"
+    assert _row(html, "Complete Days")[1] == "28"  # #6401: the count the averages cover is complete days
 
 
 def test_the_character_section_reports_the_level_and_the_months_xp():

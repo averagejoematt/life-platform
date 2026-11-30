@@ -3,36 +3,52 @@ the long format's seven-day table and the subject that states them (#6245). Spli
 every name, so its callers and tests address one module.
 
 Owner ruling 2026-11-23: a partly imported or not-yet-arrived day is never averaged in as a full day's intake. The
-arrival half is `common.food_log_state.arrival` — the Morning Brief's own determination (#6240) — and the row half is
-`health.nutrition_logging` (stubs #5607, partial exports #5954). Pure: no table, no clock.
+classification of a row that exists is `health.nutrition_logging.day_state` (stubs #5607, partial days #5954/#6401: the row
+alone decides); a day with NO row is pending or not logged by `common.food_log_state.arrival` — the Morning Brief's
+own determination (#6240). Pure: no table, no clock.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from common import food_log_state
 from common.constants import PLAN_DAILY_PROTEIN_MIN_G
 from health import calorie_target, nutrient_intake, nutrition_logging
 
 # #6245: whether a day's row is a whole day's food log. Owner ruling 2026-11-23: a partly imported or not-yet-arrived
-# day is never averaged in as a full day's intake.
-DAY_COMPLETE = "complete"
-#: Part of a day: the row was exported while its day was still being logged (`partial_at_export`, #5954), or no export
-#: has landed since the day ended (`food_log_state.arrival` == not_arrived, the Morning Brief's own determination).
-DAY_PARTIAL = "partial"
-#: A summary-only row with no diary entries (#5607): a missing day, never intake.
+# day is never averaged in as a full day's intake. #6401: the rule itself is `health.nutrition_logging.day_state` — the
+# one definition every reader of food days uses; this module only names its states for the review.
+DAY_COMPLETE = nutrition_logging.DAY_COMPLETE
+#: Part of a day: the row was imported while its day was still being logged — the writer's `partial_at_export` flag
+#: (#5954), or an import stamp on the row's own day, i.e. no export has landed since the day ended (#6245, #6401).
+DAY_PARTIAL = nutrition_logging.DAY_PARTIAL
+#: A summary-only row with no diary entries (#5607): a missing day, never intake. The review's own word for the shared
+#: `DAY_MISSING` state of a row that is present (a day with NO row never reaches this module's day list).
 DAY_NO_ENTRIES = "no_entries"
+#: A food row with no import stamp (#6401, owner ruling 2026-11-29): completeness unknown, never averaged.
+DAY_UNKNOWN = nutrition_logging.DAY_UNKNOWN
 
 
 def day_completeness(date_str, rec, last_arrival_day):
-    """`complete`, `partial` or `no_entries` for one MacroFactor row (#6245). An unknown arrival (no stamp, failed
-    read) claims nothing: the row's own flags decide."""
-    if nutrition_logging.is_stub(rec):
-        return DAY_NO_ENTRIES
-    if nutrition_logging.is_partial_export(rec) or food_log_state.arrival(date_str, last_arrival_day) == food_log_state.NOT_ARRIVED:
-        return DAY_PARTIAL
-    return DAY_COMPLETE
+    """`complete`, `partial`, `no_entries` or `unknown` for one MacroFactor row (#6245) — `nutrition_logging.day_state` (#6401),
+    with the shared `missing` state spelled `no_entries`. The row's own marks decide; `last_arrival_day` is accepted and
+    does not change what a row that exists is called (#6401)."""
+    state = nutrition_logging.day_state(rec, date_str, last_arrival_day)
+    return DAY_NO_ENTRIES if state == nutrition_logging.DAY_MISSING else state
+
+
+def day_completeness_basis(date_str, rec, last_arrival_day):
+    """What the day's state is known from (`nutrition_logging.day_basis`, #6401): confirmed by export metadata, or
+    inferred from timing. An inferred-partial day is "not yet confirmed complete", never a fact about his eating."""
+    return nutrition_logging.day_basis(rec, date_str, last_arrival_day)
+
+
+def day_state_words(day) -> str:
+    """How a day that is not averaged is named (#6245, #6401): by its basis when the day carries one, else by state."""
+    basis = (day or {}).get("completeness_basis")
+    if basis in nutrition_logging.BASIS_WORDS:
+        return nutrition_logging.BASIS_WORDS[basis]
+    return DAY_STATE_WORDS.get((day or {}).get("completeness"), "incomplete")
 
 
 def last_arrival_of(data):
@@ -43,12 +59,18 @@ def last_arrival_of(data):
 AVERAGES_BASIS = (
     "summary averages count complete days only (complete_days); a day whose completeness is 'partial' was exported "
     "while still being logged or its export has not arrived, and 'no_entries' is a row with no diary entries: neither "
-    "is a day's intake, and missing food data is never a missed meal"
+    "is a day's intake, and missing food data is never a missed meal. completeness_basis says what a state is known "
+    "from: 'partial_inferred' is inferred from export timing and means 'not yet confirmed complete' — never say he ate "
+    "less, skipped a meal or under-logged on such a day. 'unknown' is a row with no import stamp: completeness unknown, "
+    "not a day's intake and not counted. With fewer than "
+    f"{nutrition_logging.MIN_COMPLETE_DAYS_OF_7} complete days the averages are withheld (null, averages_withheld true): "
+    "state no weekly average and no adherence read from so few days. An average that IS stated is 'over N complete "
+    "days' and is not the whole week unless N is 7"
 )
 
 
 #: #6245: how an incomplete day is named wherever it is shown — the log's state, never a behaviour.
-DAY_STATE_WORDS = {DAY_PARTIAL: "partly imported", DAY_NO_ENTRIES: "no entries"}
+DAY_STATE_WORDS = {DAY_PARTIAL: "partly imported", DAY_NO_ENTRIES: "no entries", DAY_UNKNOWN: "completeness unknown"}
 
 
 #: The days a review covers (today-7 .. today-1).
@@ -66,6 +88,9 @@ def review_subject(dates, summary):
     n = summary.get("complete_days")
     if n == 0:
         return f"Nutrition Review - {dates['this_end']} - no complete day of food data yet"
+    if summary.get("averages_withheld"):
+        # #6401 (owner ruling 2026-11-29): the same minimum of four as every other weekly mean
+        return f"Nutrition Review - {dates['this_end']} - {n} complete day{'s' if n != 1 else ''} of food data so far, no average stated"
     avg_cal = summary.get("avg_calories")
     avg_pro = summary.get("avg_protein_g")
     cal_part = f"{int(avg_cal)} kcal" if avg_cal is not None else "calories not logged"
@@ -77,19 +102,25 @@ def review_subject(dates, summary):
 def compute_weekly_summary(days):
     """The week's averages — over COMPLETE days only (#6245): a partly imported, not-yet-arrived or entry-less day
     is not a day's intake. `days_logged` stays the row count; `complete_days` is what every average covers. A day
-    with no `completeness` key (a caller that predates #6245) counts as complete, as it always did."""
+    with no `completeness` key (a caller that predates #6245) counts as complete, as it always did.
+
+    #6401 (owner ruling 2026-11-29): under `nutrition_logging.MIN_COMPLETE_DAYS_OF_7` complete days every average is
+    withheld (None) and `averages_withheld` says so — the same minimum the Sunday email and the digests use."""
     if not days:
         return {}
     n = len(days)
     whole = [d for d in days if d.get("completeness", DAY_COMPLETE) == DAY_COMPLETE]
+    withheld = 0 < len(whole) < nutrition_logging.MIN_COMPLETE_DAYS_OF_7
 
     def avg_field(field):
-        vals = [d.get(field) for d in whole if d.get(field) is not None]
+        vals = [] if withheld else [d.get(field) for d in whole if d.get(field) is not None]
         return round(sum(vals) / len(vals), 1) if vals else None
 
     return {
         "days_logged": n,
         "complete_days": len(whole),
+        "averages_withheld": withheld,
+        "min_complete_days": nutrition_logging.MIN_COMPLETE_DAYS_OF_7,
         "avg_calories": avg_field("total_calories"),
         "avg_protein_g": avg_field("total_protein_g"),
         "avg_carbs_g": avg_field("total_carbs_g"),
@@ -195,7 +226,7 @@ def build_summary_table(days, profile):
         # #6245: a partial or entry-less day is printed as what it is, in grey, and never graded or averaged
         whole = d.get("completeness", DAY_COMPLETE) == DAY_COMPLETE
         if not whole:
-            day_name = f"{day_name} ({DAY_STATE_WORDS.get(d.get('completeness'), 'incomplete')})"
+            day_name = f"{day_name} ({day_state_words(d)})"
         cell_html = ""
         for key, (fmt, color), weight in zip(day_keys, columns, weights):
             c, t = _graded_cell(d.get(key), color if whole else _ungraded, fmt)
@@ -225,6 +256,8 @@ def build_summary_table(days, profile):
         if excluded
         else ""
     )
+    if summary.get("averages_withheld"):  # #6401: too few complete days for a weekly mean
+        avg_basis += f" | AVG withheld: fewer than {summary.get('min_complete_days')} complete days"
     micro_scope, micro_basis = _micro_column_scope(days)
     fiber_target = nutrient_intake.MICRONUTRIENT_TARGETS["fiber_g"]["target"]
     fiber_txt = f"{fiber_target:g}g" if fiber_target else "—"  # ADR-104: an unknown floor reads unknown, never 0
