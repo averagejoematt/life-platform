@@ -1298,9 +1298,7 @@ _EDITION_MF_FIELDS = (
     "total_calories_kcal",
     "protein_g",
     "total_protein_g",
-    "entries_count",
-    "food_log",
-    "partial_at_export",  # #5954: a partial export is not a complete log (`nutrition_logging.complete_logs`)
+    *nutrition_logging.RULE_FIELDS,  # #5954/#6401: every attribute the complete-day rule reads (`nutrition_logging.complete_logs`)
 )
 
 #: The `nutrition_trend` row keys the edition reads (``site_api_edition._week`` / ``_day_detail``).

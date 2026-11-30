@@ -116,7 +116,15 @@ def _whoop_rows():
 
 def _mf_rows():
     return [
-        {"sk": "DATE#2026-10-27", "date": "2026-10-27", "total_calories_kcal": 1810, "total_protein_g": 171, "entries_count": 9},
+        # #6401: a stored diary row carries its import stamp (an unstamped food row is of unknown completeness)
+        {
+            "sk": "DATE#2026-10-27",
+            "date": "2026-10-27",
+            "total_calories_kcal": 1810,
+            "total_protein_g": 171,
+            "entries_count": 9,
+            "ingested_at": "2026-10-28T12:00:00Z",
+        },
         {
             "sk": "DATE#2026-10-28",
             "date": "2026-10-28",
@@ -131,6 +139,7 @@ def _mf_rows():
             "total_calories_kcal": 0,
             "total_protein_g": 0,
             "entries_count": 2,
+            "ingested_at": "2026-10-30T12:00:00Z",
         },  # an honest logged zero
         {
             "sk": "DATE#2026-10-30",
@@ -190,15 +199,26 @@ def test_series_projects_the_gap_columns_only_for_a_behavioral_source():
     series.handle_series(_event(metric="hrv"), query=query, today=TODAY)
     series.handle_series(_event(metric="total_protein_g"), query=query, today=TODAY)
     assert seen["whoop"] == ("date", "hrv")
-    assert set(seen["macrofactor"]) == {"date", "total_protein_g", "entries_count", "food_log", "_format", "partial_at_export"}  # #5954
+    # #5954, #6401: + the import stamp and the export's creation stamp — every attribute the complete-day rule reads
+    assert set(seen["macrofactor"]) == {
+        "date",
+        "total_protein_g",
+        "entries_count",
+        "food_log",
+        "_format",
+        "partial_at_export",
+        "ingested_at",
+        "export_created_at",
+    }
 
 
 def test_steps_resolve_per_day_through_metric_truth_and_name_the_source_that_answered():
     from common import metric_truth
 
     apple = [
-        {"sk": "DATE#2026-10-28", "date": "2026-10-28", "steps": 6400},
-        {"sk": "DATE#2026-10-29", "date": "2026-10-29", "steps": 5100},  # Whoop said 0 that day: Apple answers
+        # #6432: after the watch's first day the Apple candidate is the Pacific-day total
+        {"sk": "DATE#2026-10-28", "date": "2026-10-28", "steps_pacific_day": 6400},
+        {"sk": "DATE#2026-10-29", "date": "2026-10-29", "steps_pacific_day": 5100},  # Whoop said 0 that day: Apple answers
     ]
     q = _query_for({"whoop": _whoop_rows(), "apple_health": apple})
     body = _body(series.handle_series(_event(metric="steps", **{"from": "2026-10-27", "to": "2026-10-30"}), query=q, today=TODAY))

@@ -103,7 +103,16 @@ def test_owner_redlines_read_the_protein_values_from_the_charter():
 def _week():
     f = _floor()
     grams = [f + 3, f - 15, f - 4, f - 18, f - 72, f - 4, f - 37]  # the #5003 shape: two days just under the floor
-    return [{"date": f"2026-10-{11 + i:02d}", "total_protein_g": g, "total_calories_kcal": 2000.0} for i, g in enumerate(grams)]
+    # #6401: stamped after each day, as stored rows are (an unstamped food row is of unknown completeness, not counted)
+    return [
+        {
+            "date": f"2026-10-{11 + i:02d}",
+            "total_protein_g": g,
+            "total_calories_kcal": 2000.0,
+            "ingested_at": f"2026-10-{12 + i:02d}T12:00:00Z",
+        }
+        for i, g in enumerate(grams)
+    ]
 
 
 def test_macros_view_and_protein_floor_missed_agree_on_the_5003_week(monkeypatch):

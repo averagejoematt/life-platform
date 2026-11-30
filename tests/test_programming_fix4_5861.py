@@ -349,7 +349,17 @@ def test_ruling_9_total_shoulder_volume_is_not_forced_over_mav():
     """Owner ruling 9: 'preserve rear delt WITHOUT forcing total shoulder volume'. The plan's 5-morning week must keep the
     shoulders (all three heads, direct + indirect) at or under MAV while each head holds its aim."""
     plan = lvol.week_plan(CAT0, copy.deepcopy(LIB0), 5)
-    assert plan["counts"]["shoulders"] <= LANDMARKS["muscles"]["shoulders"]["MAV"], plan["counts"]
+    # owner ruling 2026-11-29 ("Band wins, 19 is fine"): shoulders may sit over MAV ONLY because the charter's side+rear band
+    # (`volume_priorities.sets_per_wk.side_rear_delts`, the commit gate's band) is at its floor — no band set may give
+    from training import volume_floors
+    from training.training_charter import charter_value
+
+    members = set(volume_floors.FLOOR_MOVEMENTS["side_rear_delts"])
+    band_sets = sum(r["sets"] for r in plan["rows"] if str(r["key"]) in members)
+    over = plan["counts"]["shoulders"] > LANDMARKS["muscles"]["shoulders"]["MAV"]
+    assert not over or band_sets <= charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0], (plan["counts"], band_sets)
+    with patch("training.live_commitments.allows", lambda r, rows, n: True):  # control: the band guard off -> back at or under MAV
+        assert lvol.week_plan(CAT0, copy.deepcopy(LIB0), 5)["counts"]["shoulders"] <= LANDMARKS["muscles"]["shoulders"]["MAV"]
 
 
 # ── 6. order and the heavy pull ──────────────────────────────────────────────

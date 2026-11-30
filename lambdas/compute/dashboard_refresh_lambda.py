@@ -22,7 +22,10 @@ from common.macrofactor_fields import intake_window  # #5431: intake reads bound
 from common.max_hr import max_hr_from_profile  # #4624: the ONE fallback max HR
 from common.pacific_time import pacific_now  # #2811: THE Pacific day helper — DATE# keys are Pacific days
 from experiment.phase_filter import source_reads_cross_phase, with_phase_filter  # ADR-058 / #2109
-from health import character_privacy  # owner ruling 2026-11-05: buddy/data.json reads the public variant
+from health import (
+    character_privacy,  # owner ruling 2026-11-05: buddy/data.json reads the public variant
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.sensor_absence import carry_forward_ok  # #3204: may a value be republished as current?
 from training import training_load  # shared TSS-like load model + Banister core (layer module, #490)
 
@@ -515,15 +518,18 @@ def refresh_buddy(profile, yesterday, today):
         latest_mf_date = None
         total_cals = []
         total_protein = []
+        _food_incomplete = nutrition_logging.incomplete_in(mf_days)  # #6401: the one window read
         for item in mf_days:
             date_str = (item.get("sk") or "").replace("DATE#", "")
             cals = safe_float(item, "total_calories_kcal") or safe_float(item, "calories") or safe_float(item, "energy_kcal")
             prot = safe_float(item, "total_protein_g") or safe_float(item, "protein_g") or safe_float(item, "protein")
             if cals and cals > 200:
-                mf_logged_dates.add(date_str)
-                total_cals.append(cals)
-                if prot:
-                    total_protein.append(prot)
+                mf_logged_dates.add(date_str)  # a logging-ACTIVITY signal: a partly imported day still shows he logged
+                # #6401: the averages are intake, so they cover COMPLETE days only (`nutrition_logging.day_state`)
+                if not _food_incomplete(item):
+                    total_cals.append(cals)
+                    if prot:
+                        total_protein.append(prot)
                 if not latest_mf_date or date_str > latest_mf_date:
                     latest_mf_date = date_str
 
@@ -543,13 +549,13 @@ def refresh_buddy(profile, yesterday, today):
             food_text = f"No food logged in {days_since_food} days — might be off track"
 
         food_snapshot = ""
-        if total_cals:
+        if len(total_cals) >= nutrition_logging.MIN_COMPLETE_DAYS_OF_7:  # #6401: no mean under the weekly minimum
             avg_cals = int(sum(total_cals) / len(total_cals))
             if total_protein:
                 avg_prot = int(sum(total_protein) / len(total_protein))
-                food_snapshot = f"Averaging about {avg_cals:,} calories per day this week with {avg_prot}g protein."
+                food_snapshot = f"Averaging about {avg_cals:,} calories per day over {len(total_cals)} complete days this week with {avg_prot}g protein."
             else:
-                food_snapshot = f"Averaging about {avg_cals:,} calories per day this week."
+                food_snapshot = f"Averaging about {avg_cals:,} calories per day over {len(total_cals)} complete days this week."
 
         # --- Exercise Signal ---
         monday = today - timedelta(days=today.weekday())

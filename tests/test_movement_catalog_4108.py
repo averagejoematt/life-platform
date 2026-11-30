@@ -244,8 +244,8 @@ def test_every_generated_muscle_is_the_one_tables_mapping():
     for key, v in CATALOG.items():
         if v["provenance"] != mc.PROVENANCE_HISTORY or v.get("hevy_metadata") == "unavailable":
             continue
-        if key in bmc.LIBRARY_TARGET_MUSCLE:  # #6384: the library's reviewed muscle, held by tests/test_catalog_library_muscles_6384.py
-            continue
+        if v.get("primary_muscle_source"):  # #6384: the library's reviewed muscle or an owner ruling (its source named), held by
+            continue  # tests/test_catalog_library_muscles_6384.py — whose mutation control shows the Hevy label returns without it
         volume, planner = muscle_volume.HEVY_MUSCLE_GROUP[v["hevy_primary_muscle_group"]]
         assert v["primary_muscle"] == planner and v["volume_muscle"] == volume, key
 

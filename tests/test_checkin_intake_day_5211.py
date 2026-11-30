@@ -22,6 +22,8 @@ sys.path.insert(0, os.path.join(REPO, "lambdas", "compute"))
 
 from health import checkin_intake_pairs as cip  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 LINE = 800
 DAY = "2026-10-27"
 
@@ -36,6 +38,7 @@ def _src(checkin=True, kcal=1000):
                 "total_calories_kcal": Decimal(kcal),
                 "total_protein_g": Decimal(120),
                 "food_log": [{"time": "21:30"}],
+                "ingested_at": after_day(DAY),  # #6401: an unstamped food row is not counted
             }
         ],
         "apple_health": [],

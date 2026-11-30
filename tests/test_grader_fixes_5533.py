@@ -64,6 +64,8 @@ from experiment import calibration_core  # noqa: E402
 from health import hr_regime  # noqa: E402
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the evaluator actually calls
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 MARKER = hr_regime.HR_REGIME_MARKERS[0]["date"]  # 2026-10-10 — read, never retyped
 assert MARKER == "2026-10-10", "the fixture dates below straddle the registry's first marker"
 TODAY = "2026-10-20"
@@ -251,6 +253,7 @@ def _protein_days(table, zero_entry=()):
             entries_count=Decimal(0) if stub else Decimal(6),
             food_log=[] if stub else [{"name": "x"}],
             _format="daily_summary",
+            ingested_at=after_day(d),  # #6401: stored rows carry an import stamp
         )
     return days
 
@@ -283,7 +286,13 @@ def test_a_window_that_falls_below_the_minimum_readings_is_inconclusive_never_gr
     for i, d in enumerate(days):
         stub = i in (1, 2, 3, 4)
         seed_metric(
-            table, "macrofactor", "total_protein_g", {d: 15 if stub else 120 + 10 * i}, entries_count=Decimal(0 if stub else 3), food_log=[]
+            table,
+            "macrofactor",
+            "total_protein_g",
+            {d: 15 if stub else 120 + 10 * i},
+            entries_count=Decimal(0 if stub else 3),
+            food_log=[],
+            ingested_at=after_day(d),  # #6401: stored rows carry an import stamp
         )
     pred = prediction(created=PROTEIN_START)
     result = ev._evaluate_directional(pred, pred["evaluation"], {}, TODAY)

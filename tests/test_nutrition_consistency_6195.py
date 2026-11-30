@@ -64,7 +64,9 @@ def test_every_item_ships_off():
     # ROLLBACK: set the item back to False in common/nutrition_consistency.py, then fleet + site API + MCP deploys.
     # 2026-11-27 (owner, the 21 November partial-day defect): ONE computed item is on — DAY_PAGE_PARTIAL_LABELLED — after
     # its before/after was read on the live record (one day page changes). Every other computed item stays off.
-    activated = {nc.DAY_PAGE_PARTIAL_LABELLED}
+    # 2026-11-29 (owner, "correct contradictory calorie-target references"): DAY_PAGE_MAINTENANCE_DATED is on — before/after
+    # read live: only days.json food.tdee/tdee_as_of change (the maintenance figure is dated, and absent before its date).
+    activated = {nc.DAY_PAGE_PARTIAL_LABELLED, nc.DAY_PAGE_MAINTENANCE_DATED}
     assert COMMITTED == {k: (k in nc.LABELLING or k in activated) for k in nc.SWITCHES}, COMMITTED
     assert COMMITTED and all(COMMITTED[k] is True for k in nc.LABELLING)
     assert all(COMMITTED[k] is False for k in nc.COMPUTED if k not in activated)
@@ -215,9 +217,21 @@ def test_f3_the_critics_and_tripwires_read_a_partial_export_as_an_unlogged_day(m
     off = nci.resolve(surfaces.TODAY, include_metabolic=False)["inputs"]
     with mock.patch.dict(nc.SWITCHES, {nc.PARTIAL_EXPORT_EXCLUDED: True}):
         on = nci.resolve(surfaces.TODAY, include_metabolic=False)["inputs"]
-    assert off["intake_kcal_by_day"][-1] == 80 and off["fat_g_by_day"][-1] == 0
+    # #6430 (owner-filed, 2026-11-29): the critics' series leave out an implausibly low day under the labelled
+    # partial-day heuristic whatever this switch says — the 80 kcal export sits far under it, so it is unlogged in BOTH
+    # states here, and the OFF state names it on `partial_intake_days`. F3 still decides a partial EXPORT the
+    # heuristic does not catch (below).
+    assert off["intake_kcal_by_day"][-1] is None and off["fat_g_by_day"][-1] is None
+    assert off["partial_intake_days"]["days"] == [surfaces.TODAY]
     assert on["intake_kcal_by_day"][-1] is None and on["fat_g_by_day"][-1] is None  # unlogged, never a low day
     assert on["intake_kcal_by_day"][:-1] == off["intake_kcal_by_day"][:-1]
+    # a partial export ABOVE the heuristic (most of a day logged): F3 alone decides it — counted OFF, unlogged ON
+    rows[-1] = {**rows[-1], "total_calories_kcal": 900, "total_fat_g": 30}
+    off = nci.resolve(surfaces.TODAY, include_metabolic=False)["inputs"]
+    with mock.patch.dict(nc.SWITCHES, {nc.PARTIAL_EXPORT_EXCLUDED: True}):
+        on = nci.resolve(surfaces.TODAY, include_metabolic=False)["inputs"]
+    assert off["intake_kcal_by_day"][-1] == 900 and off["fat_g_by_day"][-1] == 30
+    assert on["intake_kcal_by_day"][-1] is None and on["fat_g_by_day"][-1] is None
 
 
 def test_f4_maintenance_carries_the_date_of_the_row_it_was_read_from():

@@ -288,7 +288,8 @@ class TestClosePathRandomization:
             stop = datetime.strptime(end, "%Y-%m-%d")
             while cur <= stop:
                 date = cur.strftime("%Y-%m-%d")
-                items.append({"sk": f"DATE#{date}", "steps": 1000.0 if date < "2050-01-11" else 2000.0})
+                _n = 1000.0 if date < "2050-01-11" else 2000.0
+                items.append({"sk": f"DATE#{date}", "steps": _n, "steps_pacific_day": _n})  # #6432: both fields
                 cur += timedelta(days=1)
             return items
 
