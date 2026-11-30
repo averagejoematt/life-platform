@@ -33,6 +33,7 @@ import progression_sim_5861 as sim  # noqa: E402
 import sample_weeks_5861 as sw  # noqa: E402
 from training import (  # noqa: E402
     fatigue_model as fm,
+    gym_stations,
     hevy_note_grammar as g,
     live_load,
     live_pain,
@@ -208,7 +209,7 @@ def _logging_athlete():
     return perform
 
 
-def _short_run(days: int, weeks: int = 4, patches: dict | None = None) -> list[dict]:
+def _short_run(days: int, weeks: int = 4, patches: dict | None = None, sessions: list | None = None) -> list[dict]:
     p0 = A | {"days": A["days"][:days]}
     out = []
     with _patched(patches):
@@ -218,6 +219,7 @@ def _short_run(days: int, weeks: int = 4, patches: dict | None = None) -> list[d
             world["profile"] = world["profile"] | {"days": p["days"], "as_of": p["as_of"]}
             wk = sw.generate_week(world["profile"], "approved", world, perform=_logging_athlete())
             world["record"] = list(world["record"]) + list(wk["performed"])
+            sessions.extend(wk["sessions"]) if sessions is not None else None
             hs = sw.hard_sets_by_muscle(wk, world["lib"], world["catalog"]["movements"])
             out.append(hs | sw.delt_heads(wk, world["lib"], world["catalog"]["movements"]))
     return out
@@ -227,16 +229,31 @@ def test_consecutive_short_weeks_rotate_the_free_slots_in_the_served_weeks():
     """The tenth red team: four 2-morning weeks served identical sessions with calves 0 every week; four 3-morning weeks served
     the side delts never. Now the one spend step breaks ties by the muscle trained longest ago (the weekly memory), in the SERVED
     weeks: at 2 and 3 mornings calves and side delts each get work inside four weeks, and the 2-morning weeks are not all the
-    same. Control: no memory -> four identical 2-morning weeks."""
+    same. Control: no memory -> four identical 2-morning weeks.
+
+    RE-RULED by the owner ruling of 2026-11-29 on #6392 ("same station first, then trim"): a full-body morning's anchor pair on
+    two fixed gym stations (the barbell squat in the rack + the pulldown station) runs unpaired, and the 75-minute fit then
+    trims in its normal order. The original check holds with the station rule off; with it on, a muscle the short weeks never
+    reach is one the fit took after a superset split, and every such morning NAMES the trim on its rationale."""
+    off = {(gym_stations, "clash"): lambda *a, **k: None}
     for days in (2, 3):
-        weeks = _short_run(days)
+        weeks = _short_run(days, patches=off)
         for m in ("calves", "side_delts"):
             assert any(w.get(m, 0) > 0 for w in weeks), (days, m, weeks)
         if days == 2:  # fix round 14: the fit no longer reserves dose minutes on a 2-morning week (no dose is served there), so
             # calves and side delts fit EVERY week; then identical weeks are correct — the rotation is for minutes that run short
             every = all(w.get("calves", 0) > 0 and w.get("side_delts", 0) > 0 for w in weeks)
             assert every or len({json.dumps(w, sort_keys=True) for w in weeks}) > 1, weeks
-    same = _short_run(2, patches={(live_volume, "last_trained"): lambda *a: {}})
+    for days in (2, 3):
+        seen: list = []
+        weeks = _short_run(days, sessions=seen)
+        for m in ("calves", "side_delts"):
+            if any(w.get(m, 0) > 0 for w in weeks):
+                continue
+            split = [s for s in seen if any(ln.startswith("unpaired: ") for ln in s["rationale"])]
+            named = [s for s in split if any(ln.startswith("then trim (") and "#6392" in ln for ln in s["rationale"])]
+            assert len(named) >= len(weeks), (days, m, weeks, [s["role"] for s in split])
+    same = _short_run(2, patches={(live_volume, "last_trained"): lambda *a: {}} | off)
     assert len({json.dumps(w, sort_keys=True) for w in same}) == 1
 
 

@@ -691,6 +691,11 @@ def covered(ref: str, patterns) -> bool:
             return True
         if "*" in pattern and fnmatch.fnmatch(ref, pattern):
             return True
+        # #6350: `name-??????` is the exact-secret form (`_secret_arn(name, exact=True)`) — six `?`
+        # for the random ARN suffix. It covers `name` and no sibling: `hevy-??????` does not
+        # cover `hevy-write`, which is the point of writing it that way.
+        if pattern.endswith("-??????") and "*" not in pattern and ref == pattern[: -len("-??????")]:
+            return True
         if pattern.endswith("*") and ref.startswith(pattern[:-1]):
             return True
         # A grant on a prefix object ARN covers keys beneath it (`config/coaches/` ⊃ `config/coaches/x.json`)
