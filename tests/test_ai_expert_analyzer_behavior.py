@@ -36,6 +36,8 @@ from decimal import Decimal
 import pytest
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the module actually calls
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 for _p in (LAMBDAS, os.path.join(LAMBDAS, "intelligence")):
@@ -189,7 +191,9 @@ class FakeTable:
     # -- helpers a test uses to describe the world --
     def add(self, source, date_str, **fields):
         pk = az.USER_PREFIX + source
-        self.items[(pk, f"DATE#{date_str}")] = {"pk": pk, "sk": f"DATE#{date_str}", **fields}
+        rec = {"pk": pk, "sk": f"DATE#{date_str}", **fields}
+        # #6401: a stored food row carries its import stamp; an unstamped one is of unknown completeness, not counted
+        self.items[(pk, f"DATE#{date_str}")] = stamped(rec, date_str) if source == "macrofactor" else rec
         return self
 
     def add_raw(self, pk, sk, **fields):
@@ -574,8 +578,8 @@ class TestNutritionSnapshot:
         with open(os.path.join(fx, "api_nutrition_overview_2026-09-26.json")) as fh:
             trend = json.load(fh)["nutrition_trend"]
         rows = [
-            {"pk": az.USER_PREFIX + "macrofactor", "sk": f"DATE#{r['date']}", "date": r["date"], "total_protein_g": r["protein_g"]}
-            for r in trend
+            stamped({"pk": az.USER_PREFIX + "macrofactor", "sk": f"DATE#{r['date']}", "date": r["date"], "total_protein_g": r["protein_g"]})
+            for r in trend  # #6401: stamped, as every stored row is
         ]
         served = ci.nutrition_record([r for r in rows if r["date"] <= "2026-09-24"], "2026-09-25")
         assert (served["days_logged"], served["latest_log_date"], served["lag_days"]) == (19, "2026-09-24", 1)

@@ -463,7 +463,14 @@ class TestAssembleDailySeries:
                         }
                     ],
                     "macrofactor": [
-                        {"date": "2026-05-01", "total_calories_kcal": 2400, "total_protein_g": 190, "total_carbs_g": 250, "total_fat_g": 80}
+                        {
+                            "date": "2026-05-01",
+                            "total_calories_kcal": 2400,
+                            "total_protein_g": 190,
+                            "total_carbs_g": 250,
+                            "total_fat_g": 80,
+                            "ingested_at": "2026-05-02T12:00:00Z",  # #6401: stored food rows carry an import stamp
+                        }
                     ],
                     "apple_health": [{"date": "2026-05-01", "steps": 11000, "blood_glucose_cv": 17.5, "som_avg_valence": 0.4}],
                     "habitify": [public_habitify({"a": True, "b": True, "c": False, "d": False}, date="2026-05-01")],

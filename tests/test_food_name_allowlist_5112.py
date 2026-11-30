@@ -59,7 +59,7 @@ def _food(name, **kw):
 
 
 def _g(names):
-    day = {"sk": "DATE#2026-04-15", "food_log": [_food(n) for n in names]}
+    day = {"sk": "DATE#2026-04-15", "food_log": [_food(n) for n in names], "ingested_at": "2026-04-16T12:00:00Z"}  # #6401: stamped
     cgm = {"sk": "DATE#2026-04-15", "blood_glucose_avg": 100, "blood_glucose_max": 140, "blood_glucose_min": 80}
 
     def _query_source(source, start, end):

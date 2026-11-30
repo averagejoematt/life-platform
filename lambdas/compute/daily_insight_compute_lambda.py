@@ -56,6 +56,7 @@ from common.pacific_time import pacific_clock_label, pacific_now  # #2811: THE P
 from experiment.phase_filter import source_reads_cross_phase, with_phase_filter  # ADR-058 / #2109
 from health import (
     early_warning,  # #5121: the relapse early-warning detector (IC-5), owner-only
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
     personal_baselines,  # #543: percentile bands from Matthew's own distribution (ADR-105 r4)
 )
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
@@ -457,7 +458,7 @@ def _fetch_execution_metrics(date_str, profile):
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
 
     # Nutrition (MacroFactor)
-    mf = fetch_date("macrofactor", date_str)
+    mf = nutrition_logging.intake_day(fetch_date("macrofactor", date_str))  # #6401: a COMPLETE day only
     if mf:
         cal = safe_float(mf, "total_calories_kcal")
         prot = safe_float(mf, "total_protein_g")
@@ -873,6 +874,12 @@ def _check_circadian_consistency(yesterday_str, window_days=21):
         return None
 
 
+def _complete_food_days(mf_recs, cal_target):
+    """#6401: the food days the plateau check may lean on — a COMPLETE log (`nutrition_logging.day_state`) that also
+    clears the check's own under-logging screen (65% of target). The screen narrows the shared rule, never replaces it."""
+    return sum(1 for r in nutrition_logging.complete_logs(mf_recs) if safe_float(r, "total_calories_kcal", 0) >= cal_target * 0.65)
+
+
 def _compute_slow_drift(yesterday_str, profile):
     """Detect gradual metric drift using non-overlapping baseline windows.
 
@@ -1036,7 +1043,7 @@ def _compute_slow_drift(yesterday_str, profile):
             # Check complete nutrition log days (Henning: >=11 of last 14 days)
             cal_target = target_kcal(yesterday_str) or 0  # #5095; 0 = none resolved: every logged day counts complete
             mf_recs = fetch_range("macrofactor", (yest - timedelta(days=14)).isoformat(), yesterday_str)
-            complete_days = sum(1 for r in mf_recs if safe_float(r, "total_calories_kcal", 0) >= cal_target * 0.65)
+            complete_days = _complete_food_days(mf_recs, cal_target)  # #6401
 
             if complete_days >= 11:
                 weights_only = [v for _, v in wt_vals]

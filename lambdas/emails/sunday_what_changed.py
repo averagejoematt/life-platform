@@ -13,7 +13,10 @@ RULES THE RENDER KEEPS
   * advice status comes ONLY from ``emails.advice_status`` (what he recorded); nothing is inferred from sensor,
     training or food data, and an empty record reads "not recorded";
   * no calorie target is stated: the owner has that question open (ruling 2026-11-22 section 10), so the food line
-    reports what was logged and nothing about a target.
+    reports what was logged and nothing about a target;
+  * food means cover COMPLETE days only (#6401, ``health.nutrition_logging.day_state`` — the extractor applies it):
+    a week under the stated minimum of complete days has no mean, says how many complete days it has, and is never
+    compared; the count line says "complete days" because that is what it counts.
 
 PURE: no table, no clock, no AWS. ``build(data, advice)`` returns ``{"subject", "text", "html"}``.
 """
@@ -80,33 +83,88 @@ def _delta(cur: float, prev: float, unit: str, dec: int) -> str:
     return f"{sign}{mag}{unit}"
 
 
+#: The food metrics: their mean is over complete days and is withheld under the extractor's stated minimum (#6401).
+FOOD_KEYS = ("calories", "protein")
+
+
+def _food_withheld(week: dict) -> Optional[str]:
+    """Why a week's food mean is withheld, in words, or None when it is not (#6401)."""
+    mf = (week or {}).get("macrofactor")
+    if not isinstance(mf, dict) or not mf.get("averages_withheld"):
+        return None
+    n = int(mf.get("complete_days") or 0)
+    return f"{n} complete day{'s' if n != 1 else ''} of food data, under the {mf.get('min_complete_days')} a weekly mean needs"
+
+
+def _over(week: dict) -> str:
+    """ " over N complete days" for a week's food mean (#6401, owner ruling 2026-11-29: a weekly average based on four or
+    five available days must be described as such). Empty when the week carries no count."""
+    mf = (week or {}).get("macrofactor")
+    n = mf.get("complete_days") if isinstance(mf, dict) else None
+    return "" if n is None else f" over {int(n)} complete day{'s' if int(n) != 1 else ''}"
+
+
 def compare(this: dict, prior: dict) -> dict:
-    """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last."""
+    """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last. A food mean always prints
+    with the complete days it covers, and two food weeks are compared only when BOTH carry a mean and its count."""
     changed: list[str] = []
     unchanged: list[str] = []
     unknown: list[str] = []
     for key, label, get, unit, dec, threshold, source in METRICS:
         cur, prev = get(this or {}), get(prior or {})
+        food = key in FOOD_KEYS
+        n_cur, n_prev = (_over(this), _over(prior)) if food else ("", "")
+        held_now = _food_withheld(this) if food else None
+        held_before = _food_withheld(prior) if food else None
+        last = "" if prev is None else f" (last week {_fmt(prev, unit, dec)}{n_prev})"
+        if held_now:
+            # too few complete days this week: no mean is stated and nothing is compared
+            unknown.append(f"{label}: not stated this week ({held_now}){last}")
+            continue
+        if cur is not None and held_before:
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; last week had {held_before}, so there is no comparison")
+            continue
         if cur is None:
-            unknown.append(f"{label}: no {source} reading this week" + ("" if prev is None else f" (last week {_fmt(prev, unit, dec)})"))
+            unknown.append(f"{label}: no {source} reading this week{last}")
             continue
         if prev is None:
-            unknown.append(f"{label}: {_fmt(cur, unit, dec)} this week; no {source} reading last week to compare")
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; no {source} reading last week to compare")
             continue
-        line = f"{label}: {_fmt(prev, unit, dec)} → {_fmt(cur, unit, dec)} ({_delta(cur, prev, unit, dec)})"
+        if food and not (n_cur and n_prev):
+            # a food mean with no complete-day count behind it (a week block that predates #6401) is never compared
+            unknown.append(
+                f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; the complete-day count for one week is not known, so there is no comparison"
+            )
+            continue
+        line = f"{label}: {_fmt(prev, unit, dec)}{n_prev} → {_fmt(cur, unit, dec)}{n_cur} ({_delta(cur, prev, unit, dec)})"
         (changed if abs(cur - prev) >= threshold else unchanged).append(line)
     return {"changed": changed, "unchanged": unchanged, "unknown": unknown}
 
 
 def food_log_note(this: dict) -> Optional[str]:
-    """How many days carry a food log — the honest limit on every food number above."""
+    """How many days carry a COMPLETE food log — the honest limit on every food number above."""
     mf = (this or {}).get("macrofactor")
     if not isinstance(mf, dict):
         return None
-    n = mf.get("days_logged")
+    n = mf.get("complete_days", mf.get("days_logged"))
     if n is None:
         return None
-    return f"Food was logged on {int(n)} of 7 days. Whether everything eaten was logged is not known."
+    partial = int(mf.get("partial_days") or 0)
+    inferred = min(partial, int(mf.get("partial_inferred_days") or 0))
+    flagged = partial - inferred
+    # #6401: the count is COMPLETE days. A day that is not counted is named by the state of the LOG and by what that
+    # state is known from: the export itself marked it part of a day ("partly imported"), or it is inferred from
+    # export timing ("not yet confirmed complete"). Neither is a statement about what was eaten.
+    parts = []
+    if flagged:
+        parts.append(f"{flagged} more {'was' if flagged == 1 else 'were'} partly imported")
+    if inferred:
+        parts.append(f"{inferred} more {'is' if inferred == 1 else 'are'} not yet confirmed complete")
+    unknown = int(mf.get("unknown_days") or 0)
+    if unknown:  # #6401: a row with no import stamp — its completeness is unknown (owner ruling 2026-11-29)
+        parts.append(f"{unknown} more {'has' if unknown == 1 else 'have'} completeness unknown")
+    tail = f" {' and '.join(parts)}; not counted." if parts else ""
+    return f"Complete days of food data: {int(n)} of 7.{tail} Whether everything eaten was logged is not known."
 
 
 _STATE_WORDS = {

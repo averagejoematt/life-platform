@@ -103,6 +103,7 @@ from training import session_count  # #5387: its zone2_by_date reads THE Zone 2 
 
 from health import (
     character_privacy,  # owner ruling 2026-11-06: level milestones credit the public method, never a recalculation
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
     process_milestones,  # #1628: the pure window functions (no I/O — this module remains the ONE writer)
 )
 
@@ -775,13 +776,14 @@ def collect_signals(table, user_prefix: str, phase_filter, today: str) -> dict:
     calories_by_day: dict[str, float] = {}
     expenditure_by_day: dict[str, float] = {}
     expenditure_source_by_day: dict[str, str] = {}
+    _food_incomplete = nutrition_logging.incomplete_in(macro)
     for item in macro:
         sk = str(item.get("sk") or "")
         if not sk.startswith("DATE#") or len(sk) != 15:
             continue
         cal = _f(item.get("total_calories_kcal"))
         exp = _f(item.get("expenditure_kcal")) or _f(item.get("tdee_kcal"))
-        if cal is not None:
+        if cal is not None and not _food_incomplete(item):  # #6401: a partial or stub day is not intake
             calories_by_day[sk[5:15]] = cal
         if exp is not None:
             day = sk[5:15]

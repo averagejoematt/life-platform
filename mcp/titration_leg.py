@@ -36,6 +36,7 @@ import logging
 from typing import Any, Dict, Optional, Tuple
 
 from common.pacific_time import parse_day_key, shift_day_key
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,9 @@ def complete_days(rows: Optional[list], min_kcal: Optional[float], value) -> Opt
     if rows is None or min_kcal is None:
         return None
     per: Dict[str, float] = {}
-    for r in rows:
+    # #6401: the redlines' kcal line NARROWS the shared complete-day definition; it never replaces it — a partly
+    # imported row over the line is still part of a day.
+    for r in nutrition_logging.complete_logs(rows):
         day = str(r.get("date") or r.get("sk") or "")[-10:]
         per[day] = max(per.get(day, 0.0), float(value(r, "calories") or 0))
     return {d for d, kcal in per.items() if kcal >= min_kcal}

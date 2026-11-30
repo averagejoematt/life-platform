@@ -54,7 +54,7 @@ DATA = {
     "weekly_rate_ci_low": -4.9,
     "weekly_rate_ci_high": -2.7,
     "rate_provisional": True,
-    "macrofactor": {"total_protein_g": 182.4},
+    "macrofactor": {"total_protein_g": 182.4, "ingested_at": "2026-09-26T12:00:00Z"},  # #6401: a stamped (whole) day
 }
 PROFILE = {"journey_start_date": "2026-09-06", "journey_start_weight_lbs": 327.3, "protein_floor_g": 170}
 VITALS = {

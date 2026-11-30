@@ -72,6 +72,7 @@ import re as _re
 
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 _EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 for _var, _addr in [("EMAIL_RECIPIENT", RECIPIENT), ("EMAIL_SENDER", SENDER)]:
@@ -690,7 +691,10 @@ def gather_daily_data(profile, yesterday):
     whoop = fetch_date("whoop", yesterday)
     sleep = _normalize_whoop_sleep(whoop)  # Whoop is now SOT for sleep duration/staging
     apple = fetch_date("apple_health", yesterday)
-    macrofactor = fetch_date("macrofactor", yesterday)
+    # #6401: only a COMPLETE day is yesterday's intake. A partly imported row (the export was taken while the day was
+    # still being logged) or a summary-only row is absent data here, so both formats say the export has not arrived
+    # for the day (`brief_editorial.nutrition_arrival`) instead of grading a breakfast as the day.
+    macrofactor = nutrition_logging.intake_day(fetch_date("macrofactor", yesterday))
     strava = fetch_date("strava", yesterday)
     habitify = fetch_date("habitify", yesterday)
     garmin = fetch_date("garmin", yesterday)

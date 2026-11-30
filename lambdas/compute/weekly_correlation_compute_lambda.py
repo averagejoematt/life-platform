@@ -60,7 +60,12 @@ from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
 from common.pacific_time import pacific_now  # #2811: THE Pacific day helper — DATE# keys are Pacific days
 from experiment import experiment_gates  # #1371: the ONE registry of arming thresholds
 from experiment.phase_filter import source_reads_cross_phase  # #3444/#2109: per-source cross-phase decision
-from health import day_grade_public, glycemic, habit_pct_public  # #1406; 2026-11-05/06: the public day grade + habit_pct
+from health import (  # #1406; 2026-11-05/06: the public day grade + habit_pct
+    day_grade_public,
+    glycemic,
+    habit_pct_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 
 from compute import training_mins_series  # #5398: training_mins over THE session count, with its dated cut-over
 from compute.correlation_gloss import n_gate_gloss  # split out at the #1665 size ceiling (#1996)
@@ -318,7 +323,7 @@ def assemble_daily_series(start_date, end_date, registry=None):
     for d, src_map in sorted(by_date.items()):
         w = src_map.get("whoop")
         st = src_map.get("strava")
-        mf = src_map.get("macrofactor")
+        mf = nutrition_logging.intake_day(src_map.get("macrofactor"))  # #6401: a partial or stub day is no data point
         ap = src_map.get("apple")
         hab = src_map.get("habitify")
         cm = src_map.get("computed")

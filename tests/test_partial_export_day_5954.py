@@ -244,7 +244,7 @@ def test_the_predicates():
     assert nutrition_logging.is_partial_export(None) is False
     stub = {"date": "2026-05-01", "entries_count": 0, "food_log": []}
     part = {"date": "2026-05-02", "entries_count": 1, "food_log": [{}], "partial_at_export": True}
-    whole = {"date": "2026-05-03", "entries_count": 4, "food_log": [{}]}
+    whole = {"date": "2026-05-03", "entries_count": 4, "food_log": [{}], "ingested_at": "2026-05-04T12:00:00Z"}  # #6401: stamped
     assert nutrition_logging.complete_logs([stub, part, whole]) == [whole]
     assert nutrition_logging.incomplete_days([stub, part, whole]) == ["2026-05-01", "2026-05-02"]
     assert nutrition_logging.partial_days([stub, part, whole]) == ["2026-05-02"]

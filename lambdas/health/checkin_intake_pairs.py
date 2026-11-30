@@ -50,6 +50,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Optional
 
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
+
 ENGINE_VERSION = "checkin-intake-pairs@1.1.0"  # 1.1.0: + the check-in's own mood rating in the join and the family
 SOURCE = "checkin_intake_pairs"
 PK = f"USER#matthew#SOURCE#{SOURCE}"
@@ -105,7 +107,7 @@ def join_day(
     row["mood_valence"] = _num(apple.get("som_avg_valence"))
     kcal = _num(food.get("total_calories_kcal"))
     # #5954: a partial export (exported while the day was still being logged) is never a complete day, whatever its kcal
-    complete = kcal is not None and (complete_log_kcal is None or kcal >= complete_log_kcal) and not food.get("partial_at_export")
+    complete = kcal is not None and (complete_log_kcal is None or kcal >= complete_log_kcal) and not nutrition_logging.is_incomplete(food)
     row["kcal"] = kcal if complete else None
     row["target_kcal"] = target_kcal
     row["kcal_over_target"] = round(kcal - target_kcal, 1) if complete and kcal is not None and target_kcal is not None else None

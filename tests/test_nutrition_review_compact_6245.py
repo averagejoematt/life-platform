@@ -44,6 +44,8 @@ from emails import nutrition_review_compact as nrc  # noqa: E402
 from health import titration, weekly_menu_feed  # noqa: E402
 from pacific_clock import freeze_pacific  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 FROZEN_NOW = datetime(2026, 6, 13, 17, 0, 0, tzinfo=timezone.utc)  # Saturday, 10:00 PT
 W1_START, W1_END = "2026-06-06", "2026-06-12"
 DATES = {"this_start": W1_START, "this_end": W1_END, "prior_start": "2026-05-30", "prior_end": "2026-06-05"}
@@ -118,7 +120,9 @@ def _row(day, cal, protein, **extra):
         "total_fat_g": Decimal("40"),
         "total_fiber_g": Decimal("30.5"),
         "entries_count": Decimal("6"),
-        "ingested_at": f"{day}T05:00:00Z",
+        # #6401: an export after the day ended. (05:00Z on the row's own date is the evening BEFORE it in Pacific — a
+        # stamp the writer cannot store, which confirms nothing and now reads as completeness unknown.)
+        "ingested_at": after_day(day),
         "food_log": [_food("Flank steak", "420", "52"), _food("Edamame", "190", "17")],
     }
     rec.update(extra)
@@ -452,14 +456,19 @@ def test_a_week_of_complete_days_keeps_the_old_subject_and_table_exactly(env):
 def test_a_day_whose_export_has_not_arrived_is_pending_never_averaged_or_missed(env):
     """A row for Friday exists but no export has landed since Friday ended, and Thursday has no row at all."""
     rows = _week_rows()
-    rows[PARTIAL_DAY] = _row(PARTIAL_DAY, 300, 40)  # no partial flag: the arrival alone makes it partial
+    # No partial flag. #6401: the row carries the stamp such a day really has — imported on Friday itself (20:00Z is
+    # midday Pacific) — and that stamp, not the arrival day a caller holds, is what makes it partial. (Was a stamp from
+    # before the day began plus `last_arrival_day`, a state the writer cannot store.)
+    rows[PARTIAL_DAY] = _row(PARTIAL_DAY, 300, 40, ingested_at=f"{PARTIAL_DAY}T20:00:00Z")
     del rows["2026-06-11"]
     data = dict(_gathered(), macrofactor_this=rows, food_freshness={"last_arrival_day": "2026-06-11"})
     env["mp"].setattr(m, "gather_nutrition_data", lambda: data)
     subject, html = _send(env, "compact")
     text = _text(html)
     assert "(5 complete days)" in subject
-    assert "Not counted: Fri Jun 12 partly imported." in text and "Not arrived yet: Thu Jun 11." in text
+    # #6401 (was "Not counted: Fri Jun 12 partly imported."): this state is INFERRED from export timing — no writer flag —
+    # so it is named "not yet confirmed complete", never as a fact about the day
+    assert "Not counted: Fri Jun 12 not yet confirmed complete." in text and "Not arrived yet: Thu Jun 11." in text
     assert not re.search(r"\bmissed\b|not logged|no food log", text, re.I), text
 
 

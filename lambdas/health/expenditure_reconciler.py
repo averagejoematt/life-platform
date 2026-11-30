@@ -37,7 +37,10 @@ from typing import Any, Callable, Iterable, Mapping, Optional
 
 from common.pacific_time import parse_day_key  # THE calendar-day parse (#3741)
 
-from health import tdee as tdee_core
+from health import (
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+    tdee as tdee_core,
+)
 
 METHOD = "expenditure_reconciliation_vs_scale_trend"
 
@@ -136,7 +139,8 @@ def scale_implied(
     if not (start and end):
         out["reason"] = "no loss-rate window"
         return out
-    intake = [_num(r.get("total_calories_kcal")) for r in _live(mf_rows) if start <= _day(r) <= end]
+    # #6401: COMPLETE days only — a partly imported row would pull the intake mean, and the implied expenditure, down
+    intake = [_num(r.get("total_calories_kcal")) for r in nutrition_logging.complete_logs(_live(mf_rows)) if start <= _day(r) <= end]
     intake = [v for v in intake if v is not None]
     out["intake_days"] = len(intake)
     if intake:

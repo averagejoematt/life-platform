@@ -337,7 +337,13 @@ LINE = 300.0  # a synthetic complete-log line for the fixture (the live one is t
 
 
 def _food(kcal, protein, times=()):
-    return {"sk": "DATE#x", "total_calories_kcal": Decimal(str(kcal)), "total_protein_g": protein, "food_log": [{"time": t} for t in times]}
+    return {
+        "sk": "DATE#x",
+        "total_calories_kcal": Decimal(str(kcal)),
+        "total_protein_g": protein,
+        "food_log": [{"time": t} for t in times],
+        "ingested_at": "2026-01-01T12:00:00Z",  # #6401: a stamped row (an unstamped one is of unknown completeness)
+    }
 
 
 def test_join_day_uses_the_target_the_hit_and_the_last_timed_row():

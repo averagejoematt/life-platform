@@ -12,6 +12,7 @@ site_api_common (identical binding semantics to the pre-split facade).
 from datetime import datetime
 from typing import Any, cast
 
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 from privacy import food_names  # #5112: owner-approved food names only (fail closed)
 
 from web.site_api_common import (
@@ -100,7 +101,8 @@ def protein_sources(*, _g) -> dict:
     # measured zero-protein day — it is an unmeasured day. Counting it in the
     # denominator published a lower protein average as fact and dragged the
     # ADR-105 `days_analyzed` n away from the days actually measured.
-    logged_days = [d for d in items if d.get("food_log")]
+    # #6401: and a partly imported day's entries are part of a day — COMPLETE days only (`nutrition_logging.day_state`).
+    logged_days = [d for d in nutrition_logging.complete_logs(items) if d.get("food_log")]
     days_count = len(logged_days)
 
     sources: list[dict[str, Any]] = []

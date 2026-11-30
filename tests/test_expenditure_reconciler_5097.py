@@ -41,6 +41,8 @@ from health import (
 from health.process_milestones import mifflin_tdee_estimate  # noqa: E402
 from ingestion.source_registry import field_feed_thresholds  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 # ── the wire: header lines as MacroFactor writes them (diary: UTF-8 BOM + quoted; summary: XLSX→CSV) ──
 DIARY_HEADER_LINE = (
     '"Date","Time","Food Name","Serving Size","Serving Qty","Serving Weight (g)","Calories (kcal)","Fat (g)"'
@@ -179,7 +181,9 @@ LOSS = {"value": 2.0, "method": "ols_slope_14d_post_water", "window": WIN, "span
 
 def _mf_rows(n=14, intake=1800, expenditure=2850, **extra):
     days = [f"2026-10-{d:02d}" for d in range(1, n + 1)]
-    return [{"date": d, "total_calories_kcal": intake, **({"expenditure_kcal": expenditure} if expenditure else {}), **extra} for d in days]
+    # #6401: stamped as stored rows are (an unstamped food row is of unknown completeness and is not counted)
+    rows = [{"date": d, "total_calories_kcal": intake, **({"expenditure_kcal": expenditure} if expenditure else {}), **extra} for d in days]
+    return [stamped(r) for r in rows]
 
 
 def test_the_known_answer():
@@ -307,7 +311,7 @@ def test_the_mcp_binding_reads_withings_and_macrofactor_through_the_reader_it_is
         seen.append(source)
         if source == "withings":  # 0.5 lb/day down, every day of the window — 3.5 lb/wk
             return [{"date": f"2026-10-{d:02d}", "weight_lbs": 200 - 0.5 * d} for d in range(1, 16)]
-        return [{"date": f"2026-10-{d:02d}", "total_calories_kcal": 2000, "expenditure_kcal": 3700} for d in range(1, 16)]
+        return [stamped({"date": f"2026-10-{d:02d}", "total_calories_kcal": 2000, "expenditure_kcal": 3700}) for d in range(1, 16)]
 
     out = tools_nutrition.expenditure_reconciliation("2026-10-15", model_measured_kcal=3200, read=read)
     assert set(seen) == {"withings", "macrofactor"}, out

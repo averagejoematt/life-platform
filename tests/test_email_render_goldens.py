@@ -27,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "lambdas"))
 sys.path.insert(0, str(ROOT / "lambdas" / "emails"))
@@ -187,6 +189,7 @@ def _render_monthly_digest():
                 "total_protein_g": 188 + (i % 3) * 6,
                 "calorie_target": 1900,
                 "protein_target_g": 185,
+                "ingested_at": after_day(d),  # #6401: stored food rows carry an import stamp
             }
             for i, d in enumerate(days)
         ]

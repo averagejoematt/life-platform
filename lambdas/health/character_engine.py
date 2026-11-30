@@ -600,11 +600,11 @@ def compute_nutrition_raw(data: dict[str, Any], config: dict[str, Any]) -> tuple
     scores = {}
 
     mf = data.get("macrofactor") or {}
-    from coach.grading_quality import is_zero_entry_day  # noqa: PLC0415 — the ONE zero-entry predicate (#5552)
+    from health.nutrition_logging import complete_logs, is_incomplete  # noqa: PLC0415 — the ONE complete-day definition (#6401)
 
     # A summary-only stub (no diary entries) is not intake: score it as a missing day — calories and protein absent —
     # never its stub totals as eaten (acceptance review 2026-11-02: 80 kcal / 15 g scored Nutrition 8 as real intake).
-    if is_zero_entry_day(mf):
+    if is_incomplete(mf):  # #6401: nor is a partly imported row (a breakfast-only export day)
         mf = {}
 
     # Calorie adherence
@@ -645,9 +645,9 @@ def compute_nutrition_raw(data: dict[str, Any], config: dict[str, Any]) -> tuple
     if mf_14d:
         in_range_count = 0
         tracked_count = 0
-        for day in mf_14d:
-            if is_zero_entry_day(day):
-                continue  # a stub day was not tracked
+        # a stub or partial day was not tracked: the 14 days are read through the one window read (#6401),
+        # which also drops a diary row no export has reached since its day ended
+        for day in complete_logs(mf_14d):
             dc = macro_value(day, "calories")
             dt_target = target_kcal(day.get("date") or data.get("date"))  # #5095: that day's week's target
             if dc is not None and dt_target and dt_target > 0:

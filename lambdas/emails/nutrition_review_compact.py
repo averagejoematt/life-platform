@@ -41,6 +41,7 @@ from html.parser import HTMLParser
 from typing import Any, Mapping, Optional
 
 from common import food_log_state
+from health.nutrition_logging import BASIS_WORDS as _BASIS_WORDS  # #6401: how an uncounted day is named, by basis
 
 FORMAT_LONG = "long"
 FORMAT_COMPACT = "compact"
@@ -318,6 +319,12 @@ def week_line(
     n = len(whole)
     if n == 0:
         lead = "No complete day of food data has arrived for this week yet, so no average is stated."
+    elif summary.get("averages_withheld"):
+        # #6401: under the minimum of complete days (health.nutrition_logging.MIN_COMPLETE_DAYS_OF_7) no mean is stated
+        lead = (
+            f"Only {n} complete day{'s' if n != 1 else ''} of food data so far this week ({', '.join(_day_words(x) for x in whole)}); "
+            f"a weekly average needs {summary.get('min_complete_days')}, so none is stated."
+        )
     else:
         span = _day_words(whole[0]) if n == 1 else f"{_day_words(whole[0])} – {_day_words(whole[-1])}"
         cal, pro = summary.get("avg_calories"), summary.get("avg_protein_g")
@@ -332,7 +339,8 @@ def week_line(
     for d in sorted(days, key=lambda x: x.get("date") or ""):
         state = d.get("completeness", "complete")
         if state != "complete":
-            notes.append(f"{_day_words(d['date'])} {state_words.get(state, 'incomplete')}")
+            # #6401: named by what the state is known from — an inferred one is "not yet confirmed complete"
+            notes.append(f"{_day_words(d['date'])} {_BASIS_WORDS.get(d.get('completeness_basis')) or state_words.get(state, 'incomplete')}")
     have = {d.get("date") for d in days}
     missing = [x for x in _window(dates) if x not in have]
     # a day with no row: its export has not arrived (data on its way), or it has and carries no log for the day

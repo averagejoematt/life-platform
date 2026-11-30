@@ -47,7 +47,10 @@ from common.constants import (
 from common.journal_silence import reader_mail  # #5131: the one public-surface guard
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
-from health import checkin_partner_view  # #5125 R5: the ONE owner-consented projection of the evening check-in
+from health import (
+    checkin_partner_view,  # #5125 R5: the ONE owner-consented projection of the evening check-in
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 from training import session_count  # #5387: THE session count; its zone2_total reads THE Zone 2 computation
@@ -196,13 +199,17 @@ def gather_all():
     recovery_avg = avg(recoveries)
 
     # ── Nutrition ──
-    cals = [safe_float(r, "total_calories_kcal") for r in raw["macrofactor"].values() if safe_float(r, "total_calories_kcal")]
-    prots = [safe_float(r, "total_protein_g") for r in raw["macrofactor"].values() if safe_float(r, "total_protein_g")]
+    # #6401: complete days only (`nutrition_logging.day_state`); under the weekly minimum no rate or mean is stated
+    _mf_whole = nutrition_logging.complete_logs(raw["macrofactor"].values())
+    if len(_mf_whole) < nutrition_logging.MIN_COMPLETE_DAYS_OF_7:
+        _mf_whole = []
+    cals = [safe_float(r, "total_calories_kcal") for r in _mf_whole if safe_float(r, "total_calories_kcal")]
+    prots = [safe_float(r, "total_protein_g") for r in _mf_whole if safe_float(r, "total_protein_g")]
     cal_target = target_kcal()  # #5095: the ONE calorie target
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
     cal_hit_rate = round(sum(1 for c in cals if c <= cal_target * 1.1) / len(cals) * 100) if (cals and cal_target) else None
     prot_hit_rate = round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None
-    days_logged = len(raw["macrofactor"])
+    days_logged = len(nutrition_logging.complete_logs(raw["macrofactor"].values()))  # #6401: complete days
 
     # ── Training ──
     total_acts, zone2_mins = training_week(raw["strava"])
@@ -315,7 +322,7 @@ THIS WEEK'S DATA (plain language context only — do NOT repeat these numbers in
 - Sleep duration: {sleep_dur_avg} hrs/night average
 - Recovery: {recovery_avg}% average (Whoop)
 - Training: {activity_count} workouts this week
-- Nutrition: logged food {days_logged}/7 days, hit calorie target {cal_hit_rate}% of days, protein target {prot_hit_rate}% of days
+- Nutrition: {days_logged}/7 complete food-log days, hit calorie target {cal_hit_rate}% of days, protein target {prot_hit_rate}% of days
 
 WRITING RULES (strictly follow these):
 - Write TO Partner. Warm, personal, direct.

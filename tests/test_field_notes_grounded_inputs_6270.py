@@ -45,7 +45,11 @@ _WITHINGS = [
     {"sk": "DATE#2026-11-19", "weight_lbs": 249.9},
     {"sk": "DATE#2026-11-22", "weight_lbs": 248.2},
 ]
-_MACROFACTOR = [{"sk": f"DATE#2026-11-{d}", "total_calories_kcal": 1640 + d, "total_protein_g": 140} for d in range(16, 22)]
+# #6401: stamped after each day, as stored rows are
+_MACROFACTOR = [
+    {"sk": f"DATE#2026-11-{d}", "total_calories_kcal": 1640 + d, "total_protein_g": 140, "ingested_at": f"2026-11-{d + 1}T12:00:00Z"}
+    for d in range(16, 22)
+]
 
 
 def _payload(monkeypatch):

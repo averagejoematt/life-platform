@@ -59,6 +59,7 @@ from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted
 
 from mcp import core as mcore, tools_nutrition as tn  # noqa: E402
 from mcp.registry import TOOLS  # noqa: E402
+from tests.food_fixture_stamps import stamped  # noqa: E402
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clocks
@@ -195,8 +196,9 @@ def row(source: str, date: str, **fields) -> dict:
 
 def mf(date: str, **fields) -> dict:
     """A MacroFactor day. ``ingestion/macrofactor_lambda.py`` prefixes every
-    nutrient rollup with ``total_`` and drops zero totals entirely."""
-    return row("macrofactor", date, **fields)
+    nutrient rollup with ``total_`` and drops zero totals entirely. Stamped as an import made after its day ended
+    (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    return stamped(row("macrofactor", date, **fields), date)
 
 
 def meal(time: str, calories_kcal: float, **extra) -> dict:

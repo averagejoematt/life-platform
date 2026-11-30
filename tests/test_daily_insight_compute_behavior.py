@@ -38,6 +38,8 @@ from decimal import Decimal
 import pytest
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the module actually calls
 
+from tests.food_fixture_stamps import stamped  # noqa: E402 — #6401: stored food rows carry a stamp
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 if LAMBDAS not in sys.path:
@@ -664,7 +666,7 @@ class TestFetchExecutionMetrics:
     def test_a_log_below_sixty_five_percent_of_target_is_flagged_incomplete(self, table):
         """0.65 × the ONE calorie target (#5095: health.calorie_target); 900 is below it."""
         assert 900 < 0.65 * di.target_kcal(YESTERDAY)
-        seed(table, _date_row("macrofactor", YESTERDAY, total_calories_kcal=900, food_log=[{"a": 1}]))
+        seed(table, stamped(_date_row("macrofactor", YESTERDAY, total_calories_kcal=900, food_log=[{"a": 1}])))  # #6401: stamped
         m = di._fetch_execution_metrics(YESTERDAY, self.PROFILE)
         assert "nutrition_note" in m and "900" in m["nutrition_note"]
 
@@ -1237,14 +1239,17 @@ class TestWeightPlateau:
         f.register(
             "withings", self.WT_START, YESTERDAY, [{"date": f"2026-04-{25 + i:02d}", "weight_lbs": w} for i, w in enumerate(weights)]
         )
-        f.register("macrofactor", self.WT_START, YESTERDAY, mf_records or [])
+        f.register("macrofactor", self.WT_START, YESTERDAY, [stamped(r) for r in mf_records or []])  # #6401: stored rows carry a stamp
         if apple is not None:
             f.register("apple_health", self.WT_START, YESTERDAY, apple)
         monkeypatch.setattr(di, "fetch_range", f)
         return f
 
     def _mf(self, n, kcal=1500, **extra):
-        return [{"date": f"2026-04-{25 + i:02d}", "total_calories_kcal": kcal, **extra} for i in range(n)]
+        # #6401: stamped after every fixture day (the day labels run past the month end, so one fixed stamp)
+        return [
+            {"date": f"2026-04-{25 + i:02d}", "total_calories_kcal": kcal, "ingested_at": "2026-05-10T12:00:00Z", **extra} for i in range(n)
+        ]
 
     def test_a_flat_scale_with_a_complete_log_is_published_as_a_plateau(self, monkeypatch):
         self._fetcher(monkeypatch, weights=[300.0] * 8, mf_records=self._mf(11, expenditure_kcal=2600))

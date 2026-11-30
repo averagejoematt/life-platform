@@ -24,7 +24,10 @@ from common.journal_silence import public_body  # #5131: the one public-surface 
 from common.pacific_time import PACIFIC as PT  # #2414: reader-facing days anchor in the Pacific frame
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 from content.public_claim_screen import last_food_arrival_day, screen_public_lines  # #6224: the public-line screen
-from health import character_privacy  # owner ruling 2026-11-05: the published level is the public variant's
+from health import (
+    character_privacy,  # owner ruling 2026-11-05: the published level is the public variant's
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.sensor_absence import carry_forward_ok  # #3204: may a value be republished as current?
 
 from web import site_api_habits  # #6224: the public tier-0 figures (one predicate)
@@ -298,7 +301,8 @@ def lambda_handler(event, context):
     fresh_vitals["glucose_avg"], fresh_vitals["glucose_as_of"] = resolve_glucose(apple_health, ev, datetime.now(PT).strftime("%Y-%m-%d"))
 
     # ── 5e. Nutrition summary (MacroFactor) ──────────────────────────────
-    macrofactor = _get_latest(table, "macrofactor")
+    # #6401: only a COMPLETE day is published as the latest intake; a partial or stub row keeps the prior figure
+    macrofactor = nutrition_logging.intake_day(_get_latest(table, "macrofactor")) or {}
     mf_cal = _safe_float(macrofactor, "total_calories_kcal")
     mf_pro = _safe_float(macrofactor, "total_protein_g")
     fresh_vitals["nutrition_calories"] = round(mf_cal) if mf_cal else ev.get("nutrition_calories")

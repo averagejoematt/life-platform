@@ -105,6 +105,8 @@ def macrofactor_rows() -> list[dict]:
             "total_carbs_g": 80,
             "entries_count": 6,
             "food_log": [{"time": "08:00"}, {"time": "18:00"}],
+            # #6401: imported after the day ended, as stored rows are (an unstamped food row is not counted)
+            "ingested_at": (datetime.strptime(d, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%dT12:00:00Z"),
         }
         if d == _day(9):  # 05-01: the last row carrying MacroFactor's adaptive expenditure
             r["expenditure_kcal"] = 3000
