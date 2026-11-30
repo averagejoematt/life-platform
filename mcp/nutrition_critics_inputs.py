@@ -39,6 +39,7 @@ from mcp.core import query_source
 
 SERIES_DAYS = 14
 DECISIONS_LOOKBACK_DAYS = 14
+PARTIAL_REFERENCE_DAYS = int(nutrition_logging.PARTIAL_DAY_RULE["reference_days"])  # #6430
 
 
 def _guidance_cap():
@@ -235,9 +236,11 @@ def resolve(
     keys = day_keys(end_date)
     start = keys[0]
     unresolved: dict[str, str] = {}
-    mf = _safe(query_source, "macrofactor", start, end_date)
+    # #6430: the partial-day rule's reference window reaches back further than the series; the series read only `keys`
+    mf = _safe(query_source, "macrofactor", min(start, day_keys(end_date, PARTIAL_REFERENCE_DAYS)[0]), end_date)
     if mf is not None and _nc.on(_nc.PARTIAL_EXPORT_EXCLUDED):
         mf = nutrition_logging.complete_logs(mf)  # #6195 F3: a partial export or stub is an unlogged day here, never a low one
+    mf, partial = nutrition_logging.drop_partial_days(mf, keys)
     hevy = _safe(query_source, "hevy", start, end_date)
     # the oldest weekly checkpoint (`end - 7`) reads its own 14-day trend, so weigh-ins reach back
     # LOSS_RATE_WINDOW_DAYS + 7 days; a 14-day fetch left it the week's own slope (#5100, live 10-20)
@@ -276,6 +279,7 @@ def resolve(
         unresolved["guidance_cap"] = "the clinical guidance read failed — the rate cap could not be applied (report-only)"
     inputs: dict[str, Any] = {
         "window_end": end_date,
+        "partial_intake_days": partial,  # #6430: the days the partial-day rule left out of every series below
         "intake_kcal_by_day": intake,
         "protein_g_by_day": protein,
         **macro_floor_series(mf, keys),
