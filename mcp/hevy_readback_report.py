@@ -89,25 +89,27 @@ def _rep_range_for(ir: Any, movement_key: str) -> tuple[int, int] | None:
 def _prescription_for(workout: dict[str, Any]) -> tuple[Any | None, str | None]:
     """The routine IR that was pushed for this workout, or (None, None).
 
-    Two tiers, mirroring `health.adherence_calc.derive_adherence`: the exact reverse
-    lookup on the Hevy routine id the workout was started from, then the single routine
-    pushed for that Pacific day. A day with two pushed routines is DELIBERATELY not
-    resolved — "we don't know which plan this was" is reported as no prescription, and
-    the detector then cannot call a stall on it.
+    Two tiers, mirroring `health.adherence_calc.resolve_routine_for_workout`: the Hevy
+    routine id the workout was started from, resolved to the routine committed to it most
+    recently BEFORE the workout began (#6441 — Hevy reuses a routine id across cycles and
+    the id map's HEVY# row names only the latest, so a June session read September's
+    plan; `routine_repo.routine_for_hevy_id_at`, #6422), then the single routine PUSHED
+    for that Pacific day (`pushed_only`, #6382: a draft or an archived routine was never
+    shown to him). A day with two pushed routines is DELIBERATELY not resolved — "we
+    don't know which plan this was" is reported as no prescription, and the detector then
+    cannot call a stall on it.
     """
     from training import routine_repo
 
     try:
         hevy_rid = str(workout.get("routine_id") or "").strip()
         if hevy_rid:
-            rid = routine_repo.lookup_routine_id(hevy_rid)
-            if rid:
-                ir = routine_repo.get_current(rid)
-                if ir:
-                    return ir, "hevy_routine_id"
+            ir = routine_repo.routine_for_hevy_id_at(hevy_rid, workout.get("start_time"))
+            if ir:
+                return ir, "hevy_routine_id"
         pac = pacific_date_of(workout.get("start_time"))
         if pac:
-            candidates = routine_repo.list_by_date_range(pac, pac)
+            candidates = routine_repo.list_by_date_range(pac, pac, pushed_only=True)
             if len(candidates) == 1:
                 return candidates[0], "date_single"
             if len(candidates) > 1:
@@ -225,7 +227,9 @@ def stall_check(args: dict[str, Any], *, get_workouts: Any = None) -> dict[str, 
                     **{k: row[k] * scale for k in ("performed_load_kg", "prescribed_load_kg") if isinstance(row.get(k), (int, float))},
                 }
             points.append(session_point_from_diff(when, row))
-            provenance.append({"date": when, "prescription": method or "none", "match": row.get("match")})
+            provenance.append(
+                {"date": when, "prescription": method or "none", "routine_id": getattr(ir, "routine_id", None), "match": row.get("match")}
+            )
             if len(points) >= wanted:
                 break
         if len(points) >= wanted:
