@@ -172,11 +172,19 @@ def test_the_week_is_planned_by_priority_and_no_non_priority_muscle_grows_over_m
     assert all(c[m] >= marks[m]["MEV"] for m in ("chest", "quadriceps"))  # the ruled priority muscles
     assert c["side_delts"] >= lset.value("delt_heads")["side_delts"] and c["rear_delts"] >= lset.value("delt_heads")["rear_delts"]
     assert c["abs"] == lset.defaults()["abs_direct_sets_per_week"]
-    assert sum(r["sets"] for r in plan["rows"] if r["key"] == "face_pull") <= 4  # the template's 3 + 3 gave first
+    # the template's 3 + 3 gave first — unless the charter's side+rear band is at its floor (owner ruling 2026-11-29, "Band wins")
+    from training import volume_floors
+    from training.training_charter import charter_value
+
+    band = sum(r["sets"] for r in plan["rows"] if str(r["key"]) in set(volume_floors.FLOOR_MOVEMENTS["side_rear_delts"]))
+    face = sum(r["sets"] for r in plan["rows"] if r["key"] == "face_pull")
+    assert face <= 4 or band <= charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0], (face, band)
     other = copy.deepcopy(lib)
     other["programming_settings"] = {**(lib.get("programming_settings") or {}), "priority_muscles": ["back"]}
     assert lvol.week_plan(CAT0, other, 5)["targets"]["chest"]["floor"] == marks["chest"]["MV"]  # a setting he owns
-    assert c["shoulders"] <= marks["shoulders"]["MAV"]  # ruling 9: total shoulder volume never forced over MAV
+    # ruling 9: total shoulder volume never forced over MAV — unless the charter's side+rear band is at its floor (owner
+    # ruling 2026-11-29, "Band wins, 19 is fine"; `band` above)
+    assert c["shoulders"] <= marks["shoulders"]["MAV"] or band <= charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0]
     # control (fix round 11): no surplus trim and no donation in the one spend step -> the template's delts sit over MAV
     with (
         patch.object(lvol, "_surplus", lambda rows, tg, prio, lines: (lambda: None)),

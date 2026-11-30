@@ -695,15 +695,16 @@ def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: 
     """Surplus over the cap gives first: non-priority isolation, largest slot first, never under 2; a slot already at 2 goes whole
     when every muscle and head it trains stays at its aim (ruling 9: never force total shoulder volume)."""
     lo = int(cfg.value("slot_min_sets"))
+    from training import live_commitments  # owner ruling 2026-11-29: the week commitment's band members never give
 
     def run() -> None:
         for m, t in tg.items():
             while _count(rows)[m] > t["cap"] and m not in prio:
-                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg)]
+                give = [r for r in _iso(m, rows) if r["sets"] > lo and not _head_needs(r, rows, tg) and live_commitments.allows(r, rows, 1)]
                 if give:
                     max(give, key=lambda r: (r["sets"], rows.index(r)))["sets"] -= 1
                     continue
-                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg)]
+                whole = [r for r in _iso(m, rows) if r["sets"] and _spare(r, rows, tg) and live_commitments.allows(r, rows, r["sets"])]
                 if not whole:
                     break
                 gone = whole[-1]
