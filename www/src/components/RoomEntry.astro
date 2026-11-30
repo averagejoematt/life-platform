@@ -25,40 +25,42 @@ const m2: any = on && pub ? liveRecord(await loadStructured()) : null;
 const m1 = m2 ? roomEntryWords(m2, (await latestEdition())?.start_date, m2.since) : null;
 ---
 
-{m1 && (
-  <section class="section" {...room} data-structured-room style="border-top:1px solid var(--ink)">
-    <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
-      <p class="label">{m1.label}</p>
-      <p class="serif" style="font-size:18px;line-height:1.5;max-width:70ch">{m1.text}</p>
-      <div style="display:flex;flex-wrap:wrap;gap:10px">
-        <a class="btn ghost sm" href={href("/system/ledger/")}>{m1.recordLink}</a>
-        <a class="btn ghost sm" href={href("/system/calibration/")}>{m1.checkedLink}</a>
-      </div>
-    </div>
-  </section>
-)}{
-  on && !m1 && (
-    <section class="section" {...room} style="border-top:1px solid var(--ink)">
-      <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
-        <p class="label">{pub ? "The coaches, graded" : "The Coaching Room · private build, not published"}</p>
-        {head && pub && head.mode === "verified" ? (
-          <VersusGuess links={false} />
-        ) : head ? (
-          <>
-            <h2 style="font-size:clamp(22px,3vw,30px);line-height:1.2">{head.sentence}</h2>
-            {head.mode !== "verified" && <p class="muted" style="font-size:14px;max-width:70ch">{head.caveat}</p>}
-          </>
-        ) : (
-          <div class="empty">
-            <span>The calibration figures were not served for this snapshot.</span>
+{
+  on && (
+    m1 ? (
+      <section class="section" {...room} data-structured-room style="border-top:1px solid var(--ink)">
+        <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
+          <p class="label">{m1.label}</p>
+          <p class="serif" style="font-size:18px;line-height:1.5;max-width:70ch">{m1.text}</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn ghost sm" href={href("/system/ledger/")}>{m1.recordLink}</a>
+            <a class="btn ghost sm" href={href("/system/calibration/")}>{m1.checkedLink}</a>
           </div>
-        )}
-        <div style="display:flex;flex-wrap:wrap;gap:10px">
-          <a class="btn ghost sm" href={href("/system/calibration/")}>How the coaches' forecasts were checked</a>
-          {docketOpen && <a class="btn ghost sm" href={href("/system/docket/")}>Where they disagreed, and what the data said</a>}
-          <a class="btn ghost sm" href={href("/system/ledger/refuted/")}>Wrong this month</a>
         </div>
-      </div>
-    </section>
+      </section>
+    ) : (
+      <section class="section" {...room} style="border-top:1px solid var(--ink)">
+        <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
+          <p class="label">{pub ? "The coaches, graded" : "The Coaching Room · private build, not published"}</p>
+          {head && pub && head.mode === "verified" ? (
+            <VersusGuess links={false} />
+          ) : head ? (
+            <>
+              <h2 style="font-size:clamp(22px,3vw,30px);line-height:1.2">{head.sentence}</h2>
+              {head.mode !== "verified" && <p class="muted" style="font-size:14px;max-width:70ch">{head.caveat}</p>}
+            </>
+          ) : (
+            <div class="empty">
+              <span>The calibration figures were not served for this snapshot.</span>
+            </div>
+          )}
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn ghost sm" href={href("/system/calibration/")}>How the coaches' forecasts were checked</a>
+            {docketOpen && <a class="btn ghost sm" href={href("/system/docket/")}>Where they disagreed, and what the data said</a>}
+            <a class="btn ghost sm" href={href("/system/ledger/refuted/")}>Wrong this month</a>
+          </div>
+        </div>
+      </section>
+    )
   )
 }
