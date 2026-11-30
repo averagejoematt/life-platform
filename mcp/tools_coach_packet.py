@@ -348,6 +348,33 @@ def _last_sessions(target_date: str) -> dict[str, Any]:
     }
 
 
+def _without_partial_days(rows: list[dict[str, Any]], partial: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """(the packet window's rows less its partial days, the exclusion — None when no day is partial) (#6430).
+
+    The threshold is the protein read's (`tools_plan._protein_days_7d(...).partial`, over the rule's reference window),
+    applied to this window's own rows, so the packet's averages and the plan's floor count leave out the same days."""
+    from health import nutrition_logging as nl
+
+    if not partial or not partial.get("evaluated"):
+        return rows, None
+    days = [r.get("date") for r in rows if nl.is_partial_day(r.get("calories_kcal"), partial)]
+    return [r for r in rows if r.get("date") not in days], ({**partial, "days": days} if days else None)
+
+
+def _complete_average(rows: list[dict[str, Any]], field: str, res: dict[str, Any], partial: dict[str, Any] | None) -> dict[str, Any]:
+    """`{average, vs_target}` — the tool's own figures, or (a partial day in the window, #6430) re-derived over the
+    complete days with the tool's target, so a half-logged day never drags a mean the coach quotes."""
+    avg, cmp_ = (res.get("daily_averages") or {}).get(field), (res.get("target_comparison") or {}).get(field)
+    if not partial:
+        return {"average": avg, "vs_target": cmp_}
+    vals = [float(r[field]) for r in rows if r.get(field) is not None]
+    avg = round(sum(vals) / len(vals), 1) if vals else None
+    if cmp_ and avg is not None:
+        t = cmp_["target"]
+        cmp_ = {**cmp_, "average": avg, "gap": round(avg - t, 1), "pct_of_target": round(avg / t * 100, 1), "n": len(vals)}
+    return {"average": avg, "vs_target": cmp_ if avg is not None else None, "partial_days_excluded": len(partial["days"])}
+
+
 def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
     from training import owner_redlines
     from training.plan_engine import ABSENT, READ_FAILED
@@ -363,23 +390,24 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
         return None, _st(READ_FAILED, error=f"InputShapeError: get_nutrition summary carried no daily_breakdown (keys: {sorted(res)[:12]})")
     pair, pstatus = _read("protein_days_missed_7d", _protein_days_7d, target_date)
     missed, measured = pair or (None, None)
-    avgs = res.get("daily_averages") or {}
-    cmp_ = res.get("target_comparison") or {}
+    rows, partial = _without_partial_days(res["daily_breakdown"], getattr(pair, "partial", None))
     value = {
         "window": {"start": start, "end": target_date},
         "days_logged": (res.get("period") or {}).get("days_with_data"),
-        "calories_kcal": {"average": avgs.get("calories_kcal"), "vs_target": cmp_.get("calories_kcal")},
-        "protein_g": {"average": avgs.get("protein_g"), "vs_target": cmp_.get("protein_g")},
+        "calories_kcal": _complete_average(rows, "calories_kcal", res, partial),
+        "protein_g": _complete_average(rows, "protein_g", res, partial),
         "protein_floor_g": owner_redlines.REDLINES["protein_floor_g"]["value"],
         "protein_days_below_floor": missed,
         "protein_days_measured": measured,
         "protein_floor_read": pstatus,
+        "partial_days": partial,  # #6430: the days the partial-day rule left out of the averages and the floor count
         "daily": [
             {
                 "date": r.get("date"),
                 "weekday": pacific_weekday(r.get("date")),  # #5274
                 "calories_kcal": r.get("calories_kcal"),
                 "protein_g": r.get("protein_g"),
+                **({"partial": True} if r.get("date") in (partial or {}).get("days", ()) else {}),
             }
             for r in res["daily_breakdown"]
         ],

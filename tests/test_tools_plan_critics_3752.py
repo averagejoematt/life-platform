@@ -516,7 +516,9 @@ def test_stage_1_block_is_populated_from_the_live_shapes_not_unknown():
     assert block["acwr_flag"] == "safe"
     assert block["muscle_volume"] == {"Back": 23.3, "Chest": 43.2}
     tw = {t_["id"]: t_ for t_ in block["tripwires"]}
-    assert tw["protein_floor_missed"]["state"] == "tripped" and "4 of 7" in tw["protein_floor_missed"]["observed"]
+    assert (
+        tw["protein_floor_missed"]["state"] == "tripped" and "4 of 6 measured days" in tw["protein_floor_missed"]["observed"]
+    )  # #6430: 6 logged, never "of 7"
     assert out["protein_days_measured_7d"] == 6
 
 

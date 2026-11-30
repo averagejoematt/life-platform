@@ -52,6 +52,8 @@ OVERSHOOT_OPTION_LAYERS = "overshoot_option_layers"
 # ── group 2: computed windows, exclusions and sources (activate after reading the before/after numbers) ────────────
 #: F3. A partial export (``partial_at_export``) or stub is not a day eaten in the public five-channel intake mean,
 #: the MCP deficit tool's intake mean, or the critics' and tripwires' day series (the overview's own rule, #5954).
+#: #6430: those series (and the plan's protein count) already leave out a day under the labelled partial-day heuristic
+#: (``health.nutrition_logging.PARTIAL_DAY_RULE``) in either state; this switch adds the export flag on top of it.
 PARTIAL_EXPORT_EXCLUDED = "partial_export_excluded"
 #: F5a. Day pages print the window's maintenance estimate only on days on or after its as-of date, with that date.
 #: Needs ``MAINTENANCE_LABELLED`` (the API's ``tdee_as_of``); without it the day pages are unchanged.

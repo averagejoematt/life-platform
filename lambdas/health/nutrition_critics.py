@@ -805,8 +805,26 @@ BUILDERS = {
 }
 
 
+def _note_partial_days(packets: dict[str, dict[str, Any]], inputs: dict[str, Any]) -> None:
+    """#6430: a partial day the resolver left out of the series (`partial_intake_days`) is named on muscle_defense — an
+    info flag, so the floor counts and means above read 'of M measured' and the reader sees which day was not one."""
+    from common.pacific_time import shift_day_key
+    from training.redline_rate import partial_days_note
+
+    p, end = inputs.get("partial_intake_days") or {}, inputs.get("window_end")
+    days = [d for d in p.get("days") or [] if end and shift_day_key(end, -6) <= d <= end]
+    if days and "muscle_defense" in packets:
+        packets["muscle_defense"]["numbers"]["partial_intake_days_7d"] = days
+        note = partial_days_note({**p, "days": days})[2:]
+        packets["muscle_defense"]["flags"].append(
+            _flag("partial_intake_days_7d", "info", note, provenance="heuristic (#6430, his own record)")
+        )
+
+
 def build_packets(inputs: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {cid: BUILDERS[cid](inputs or {}) for cid in CRITIC_IDS}
+    packets = {cid: BUILDERS[cid](inputs or {}) for cid in CRITIC_IDS}
+    _note_partial_days(packets, inputs or {})
+    return packets
 
 
 # ── verdicts ───────────────────────────────────────────────────────────────────────────

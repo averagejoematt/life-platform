@@ -1091,6 +1091,7 @@ from training.redline_rate import (  # noqa: E402,F401
     body_fat_tier,
     gated_target_lb_wk,
     protein_days_missed,
+    protein_floor_observed,
     protein_gate,
     protein_window,
     rate_schedule_step,

@@ -106,7 +106,7 @@ def _adherence(protein_missed_7d: Optional[int], intake_adherence_pct: Optional[
     need = int(_tripwire("protein_floor_missed")["threshold_days"])
     why: list[str] = []
     if protein_missed_7d is not None and protein_missed_7d >= need:
-        why.append(f"protein floor missed {protein_missed_7d} of 7 days (tripwire: {need})")
+        why.append(f"protein floor missed on {protein_missed_7d} measured days of the trailing 7 (tripwire: {need})")  # #6430
     if intake_adherence_pct is not None and intake_adherence_pct < INTAKE_ADHERENCE_MIN_PCT:
         why.append(f"intake in band on {intake_adherence_pct:g} % of logged days (heuristic floor {INTAKE_ADHERENCE_MIN_PCT:g} %)")
     return {"name": "adherence", "state": "slow" if why else "ok", "detail": "; ".join(why) or "adherence holding"}
