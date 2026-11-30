@@ -209,6 +209,16 @@ LEDGER: dict[str, dict] = {
         "gate). Path-filtered to charter / engine-template / skill / coach-prompt changes, so it bills only on those "
         "merges; lands under the ci (or dev-session) caller class. Estimate: ~$0.30 a run (8 cases: 5 training, 3 food)",
     ),
+    "structured_forecast": _row(
+        owner="lambdas/coach/structured_round.py",
+        attribution=NONE,
+        note="#6408: the weekly structured prediction round — ONE Sonnet call a week (two if the first reply is refused), "
+        "built dark: no host Lambda or schedule yet, so no LambdaFunction dimension exists and the row is not per-feature "
+        "gateable here. Its ceiling is the owner's $0.75 a month (2026-11-29), which is under this ledger's $1 floor, so "
+        "the PRODUCER enforces it: structured_prediction_policy.MONTHLY_ALLOWANCE_USD against the cost recorded on the "
+        "month's own round rows, with a refused round recorded as missed. Measured: $0.035 a round (5,730 tok in / "
+        "1,217 out), about $0.15 a month",
+    ),
     "nutrition_critics": _row(
         owner="lambdas/health/nutrition_critics_ai.py",
         attribution=SHARED,

@@ -59,6 +59,7 @@ _FORMAT = "reads entries_count to detect the export FORMAT (diary vs summary), n
 RAW_MARK_OWNERS = {
     "lambdas/coach/grading_quality.py": "defines is_zero_entry_day, the stub half nutrition_logging.is_stub delegates to (#5552)",
     "lambdas/coach/lead_daily_read.py": "tells the lead a stub day was not logged, then the partial case via nutrition_logging",
+    "lambdas/coach/structured_round.py": "a synthetic stampless probe row asks nutrition_logging how it classifies one (fail closed); real rows go through complete_logs (#6408)",
     "lambdas/content/engagement_core.py": "names entries_count in a projection; the logged-day test is nutrition_logging.is_stub",
     "lambdas/emails/freshness_checker_lambda.py": "a field-presence spot check on the newest row (is the field there), not a day rule",
     "lambdas/ingestion/ingestion_validator.py": _WRITER,
@@ -84,6 +85,8 @@ INTAKE_READERS_WITHOUT_THE_RULE = {
     "lambdas/coach/dispute_docket.py": _REGISTRY,
     "lambdas/coach/prediction_emission.py": _REGISTRY,
     "lambdas/coach/public_brief.py": _REGISTRY,
+    "lambdas/coach/structured_registry.py": _REGISTRY
+    + " (the Method 2 question registry; the round reads food through complete_logs, #6408)",
     "lambdas/common/food_log_state.py": "the ARRIVAL half of the definition (was an export received), which nutrition_logging.day_state calls",
     "lambdas/common/macrofactor_fields.py": "the declaration of the stored field names (#4580)",
     "lambdas/content/brief_editorial.py": _SEAM + " (daily_brief_lambda.gather_daily_data)",
