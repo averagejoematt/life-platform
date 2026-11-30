@@ -52,6 +52,24 @@ def protein_days_missed(grams_by_day: list[Any] | None) -> tuple[int | None, int
     return (sum(1 for g in grams if not hit(g)) if grams else None), len(grams)
 
 
+def partial_days_note(partial: dict[str, Any] | None) -> str:
+    """'' or '; N partial day(s) left out (dates) — <the rule's label>' (#6430): an excluded day is named, never silent."""
+    p = partial or {}
+    days = list(p.get("days") or [])
+    if not days:
+        return ""
+    return f"; {len(days)} partial day{'s' if len(days) != 1 else ''} left out ({', '.join(days)}) — {p.get('rule')}"
+
+
+def protein_floor_observed(missed: int, measured: int | None, input_states: dict[str, Any] | None = None) -> str:
+    """THE `protein_floor_missed` observed line (#6430): misses over MEASURED days, 'N of M measured days'. The 7 was a
+    literal, so 3 misses over 5 logged days read 'of 7' and an unlogged day looked like a miss. The partial-day
+    exclusion rides on the input's status (`input_states['protein_days_missed_7d']['partial_days']`)."""
+    partial = ((input_states or {}).get("protein_days_missed_7d") or {}).get("partial_days")
+    of = f"of {measured} measured days" if measured is not None else "days (measured count not supplied)"
+    return f"{missed} {of} below floor{partial_days_note(partial)}"
+
+
 def protein_window(target_date: str, today: str) -> dict[str, str]:
     """THE protein-gate window (#4161): the 7 COMPLETED Pacific days ending the earlier of the day before
     `target_date` and yesterday — MacroFactor lands ~24 h late, so today is never complete. The plan's

@@ -928,13 +928,6 @@ def _best_by_overlap(candidates: list[RoutineSpec], performed: dict[str, Any]) -
     return scored[0][1], "date_overlap"
 
 
-def _pushed(ir: RoutineSpec) -> bool:
-    """#6382: a routine that reached Hevy (`hevy_routine_id` set) and is not archived. The date fallback matched an
-    unpushed draft (graded at 50 %) and called a day `ambiguous` across three archived routines. Filtered here, after
-    `routine_repo.list_by_date_range` (which returns every status), so the repo's listing contract is unchanged."""
-    return bool(str(getattr(ir, "hevy_routine_id", "") or "").strip()) and str(getattr(ir, "status", "") or "").lower() != "archived"
-
-
 def resolve_routine_for_workout(performed: dict[str, Any]) -> tuple[RoutineSpec | None, str | None, list[RoutineSpec]]:
     """THE routine<->workout matcher (#4177) — the one derivation every adherence reader shares.
 
@@ -943,10 +936,13 @@ def resolve_routine_for_workout(performed: dict[str, Any]) -> tuple[RoutineSpec 
       1. ``hevy_routine_id`` — the workout carries the Hevy routine id it was started from;
          reverse the id-map to our routine_id. Immune to the UTC-date keying bug, and to
          the day the session was actually done (a routine dated D performed on D-1 still
-         resolves to ITS routine).
+         resolves to ITS routine). Hevy reuses a routine id across cycles, so the answer is
+         the routine committed to it most recently BEFORE the workout started (#6422,
+         ``routine_repo.routine_for_hevy_id_at``), not the id's latest link for all time.
       2. ``date_single`` — no id link; exactly one routine was pushed for the workout's
-         Pacific calendar day. "Pushed" is enforced (#6382, ``_pushed``): a draft that never
-         reached Hevy, or an archived routine, is not a candidate — a day with none is ad_hoc.
+         Pacific calendar day. "Pushed" is enforced in the repo listing (#6382,
+         ``list_by_date_range(pushed_only=True)``): a draft that never reached Hevy, or an
+         archived routine, is not a candidate — a day with none is ad_hoc.
       3. ``date_overlap`` — several routines for that day; the one whose programmed
          template-ids best overlap what was performed (``_best_by_overlap``; a tie or a
          zero overlap resolves to nothing rather than a guess, ADR-104).
@@ -969,15 +965,13 @@ def resolve_routine_for_workout(performed: dict[str, Any]) -> tuple[RoutineSpec 
 
     hevy_rid = str(performed.get("routine_id") or "").strip()
     if hevy_rid:
-        rid = routine_repo.lookup_routine_id(hevy_rid)
-        if rid:
-            ir = routine_repo.get_current(rid)
-            if ir:
-                match_method = "hevy_routine_id"
+        ir = routine_repo.routine_for_hevy_id_at(hevy_rid, performed.get("start_time"))  # #6422: the one pushed before it
+        if ir:
+            match_method = "hevy_routine_id"
 
     if ir is None and pac_date:
         # #6382: only a routine he was SHOWN — pushed to Hevy and not archived; a draft or an archived plan is never a match
-        candidates = [c for c in routine_repo.list_by_date_range(pac_date, pac_date) if _pushed(c)]
+        candidates = routine_repo.list_by_date_range(pac_date, pac_date, pushed_only=True)
         if len(candidates) == 1:
             ir, match_method = candidates[0], "date_single"
         elif len(candidates) > 1:
