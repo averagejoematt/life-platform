@@ -283,12 +283,14 @@ def test_ai_cost_for_a_month_of_tokens_reads_what_it_read_at_list_price(monkeypa
 
 
 def test_the_token_alarm_bar_is_the_dollar_bar_at_the_billed_output_rate():
-    """cdk synth reads PRICES through scripts/budget_ceilings. The routed output rate is Sonnet
-    4.6's billed $16.50, so the token bar is the same dollar bar in fewer tokens. The Budgets
-    backstop amount and the ceiling do not read the price table at all."""
+    """cdk synth reads PRICES through scripts/budget_ceilings. The routed output rate is the dearest
+    routed model's billed rate: Opus 4.6 at $27.50 since the integrated weekly assessment routes it
+    (#6419, merged 2026-11-30; Sonnet 4.6's $16.50 before), so the token bar is the same dollar bar in
+    fewer tokens. The Budgets backstop amount and the ceiling do not read the price table at all."""
     import budget_ceilings
 
-    assert budget_ceilings.routed_output_usd_per_mtok() == bc.PRICES["sonnet"]["out"] == 16.50
+    assert "claude-opus-4-6" in budget_ceilings.routed_models()
+    assert budget_ceilings.routed_output_usd_per_mtok() == bc.PRICES["opus"]["out"] == 27.50
     spend_bar = round(budget_ceilings.base_ceiling_usd() * budget_ceilings.narrowest_rung_fraction(), 2)
-    assert int(round(spend_bar / budget_ceilings.routed_output_usd_per_mtok() * 1_000_000, -3)) == 1_390_000
+    assert int(round(spend_bar / budget_ceilings.routed_output_usd_per_mtok() * 1_000_000, -3)) == 834_000
     assert budget_ceilings.budget_amount_usd() == cg.MONTHLY_CEILING == 215.0

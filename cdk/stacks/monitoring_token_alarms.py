@@ -145,6 +145,11 @@ AI_TOKENS_VARIANCE_BAR = int(round(lognormal_upper_bound(AI_TOKENS_DAILY_MAX_ROL
 # (1.48x), so it adds no token crossing; the 10-01 and 10-18 episodes cleared the dollar bar at list
 # price and clear it by more at the billed one.
 #
+# 2026-11-30 (#6419 x #6409): the integrated weekly assessment routes Opus 4.6, so the dearest ROUTED
+# output rate is Opus's billed $27.50 and the token bar is 834,000 (the same $22.93). Against the replay:
+# the 10-01 runaway (940,414 tokens, a real incident the dollar bar also paged) now crosses the token bar
+# too; the largest day that stayed under the dollar bar (10-26, ~637,000) is still under it.
+#
 # Replay at the 10-24 bars (5-minute LifePlatform/AI Sums, 2026-09-02..10-24, read-only get-metric-statistics,
 # validated against describe-alarm-history to within 5 minutes): both bars page on the same two episodes as the
 # variance bars did — the 10-01 day ($36.59 rolling peak, 940,414 tokens) and the 10-18 dev-session day
@@ -169,7 +174,7 @@ _BUDGET = _budget_ceilings()
 AI_SPEND_BUDGET_BAR_USD = round(_BUDGET.base_ceiling_usd() * _BUDGET.narrowest_rung_fraction(), 2)  # 22.93
 AI_TOKENS_BUDGET_BAR = int(
     round(AI_SPEND_BUDGET_BAR_USD / _BUDGET.routed_output_usd_per_mtok() * 1_000_000, -3)
-)  # 1,390,000 (#6409: at $16.50/1M)
+)  # 834,000 (#6409 at the billed rate; Opus 4.6 routed since #6419: $27.50/1M)
 
 AI_DAILY_SPEND_THRESHOLD_USD = max(AI_SPEND_VARIANCE_BAR_USD, AI_SPEND_BUDGET_BAR_USD)
 AI_TOKENS_PLATFORM_DAILY_THRESHOLD = max(AI_TOKENS_VARIANCE_BAR, AI_TOKENS_BUDGET_BAR)
@@ -256,7 +261,8 @@ def add_token_alarms(scope, topic, digest) -> None:
         to_digest=True,
     )
 
-    # Platform-level total (no dims). 2026-11-29 (#6409): 1,529,000 → 1,390,000, the same dollar bar at the
+    # Platform-level total (no dims). 2026-11-30: 834,000 once Opus 4.6 is routed (#6419; top of this module).
+    # 2026-11-29 (#6409): 1,529,000 → 1,390,000, the same dollar bar at the
     # output rate the account is billed (list x the inference-profile premium). 2026-10-27 (#4517): 459,000 → 1,529,000, the budget bar re-priced
     # at the ROUTED output rate, not the dearest PRICES row (top of this module). 2026-10-24 (#4517):
     # 337,000 → 459,000, the budget bar in output tokens; the variance bar stays as its floor. 2026-10-01 (#4517): 250000 →
