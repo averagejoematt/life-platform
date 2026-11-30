@@ -73,6 +73,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from common.pacific_time import PACIFIC, parse_day_key
+from health import medication_record
 
 from intelligence.evidence_core import (
     _COMPOSITE_CITES,
@@ -89,6 +90,7 @@ from intelligence.evidence_core import (
     CONFLICT_KCAL,
     CONTEXT_EVENT_POINTS,
     DOMAINS,
+    EVENT_KINDS,
     FDR_ALPHA,
     HISTORY_ID,
     HISTORY_MIN_EPISODE_START,
@@ -104,6 +106,7 @@ from intelligence.evidence_core import (
     MIN_PRIOR_WEEKS,
     MIN_WEEK_DAYS,
     MIN_WEEKDAY_N,
+    NEVER_PUBLIC_SOURCES,
     POINTS_ANOMALY,
     POINTS_COMPOSITE,
     POINTS_CROSS_HISTORY,
@@ -139,6 +142,7 @@ from intelligence.evidence_core import (
     _Known,
     _period,
     _r,
+    event_class,
     filter_as_of,
     food_day_state,
     min_complete_food_days,
@@ -150,6 +154,7 @@ from intelligence.evidence_sections import (
     _domains_day,
     _domains_week,
     _exclusion,
+    _goals,
     _history,
     _relationships,
     _stored,
@@ -252,7 +257,8 @@ def _trend_topics(K: _Known, T: Mapping[str, Any], S: Mapping[str, Any]) -> list
         i14 = S["S.intake_14d"]
         if i14["n"] >= 5 and i14["protein_mean_g"] and K.protein_floor and i14["protein_mean_g"] < K.protein_floor:
             sig.append("protein under the charter floor on complete days")
-        if i14["n"] >= 5 and i14["kcal_mean"] and K.kcal_target and i14["kcal_mean"] < 0.85 * K.kcal_target:
+        k_t = i14["kcal_mean_in_target_period"]
+        if i14["n_in_target_period"] >= 5 and k_t and K.kcal_target and k_t < 0.85 * K.kcal_target:
             sig.append("logged calories more than 15% under target on complete days")
         if (T["T.lean_share"].get("lean_share_pct") or 0) >= 30:
             sig.append("bioimpedance assigns 30% or more of the loss to fat-free mass")
@@ -394,9 +400,10 @@ def _apply_memory(K: _Known, topics: list[dict]) -> list[dict]:
 
 
 def _suppress_history(K: _Known, H: dict) -> None:
-    """The loss-episode history is stated once, then again only when it materially changes (the
-    number of stored episodes, or how many were still running at this week of the cycle) or after
-    `HISTORY_RESTATE_DAYS`. `communicate` says which; the item itself is always in a week package."""
+    """The loss-episode history is stated once, then again only when it materially changes — the number of
+    stored episodes changes, or this cycle passes a milestone against them (outlasting the median earlier
+    episode, then the longest) — or after `HISTORY_RESTATE_DAYS`. The weekly drift in how many earlier
+    episodes were still running does not reopen it. `communicate` says which; the item is always in a week package."""
     item = H.get("H.loss_episodes")
     if not item or "signature" not in item:
         return
@@ -526,7 +533,7 @@ def check_invariants(package: Mapping[str, Any]) -> list[str]:
     return bad
 
 
-_ITEM_SECTIONS = ("context", "domains", "trends", "analogues", "conflicts", "streaks", "history", "stored")
+_ITEM_SECTIONS = ("context", "domains", "trends", "analogues", "conflicts", "goals", "streaks", "history", "stored")
 
 
 def items_of(package: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -576,6 +583,9 @@ def _context(K: _Known, scope: str) -> tuple[dict, list[dict]]:
             "date": e["date"],
             "through": e["through"],
             "in_period": in_period,
+            "interpretive": e["interpretive"],
+            "recorded": e["recorded"],
+            **({k: e[k] for k in ("date_precision", "regime") if k in e}),
             "excludes": affected,
             "n": 1,
             "window": f"{e['date']}..{e['through']}",
@@ -584,7 +594,7 @@ def _context(K: _Known, scope: str) -> tuple[dict, list[dict]]:
             "sources": list(e["sources"]),
             **({"as_of_uncertain": True} if e["uncertain"] else {}),
         }
-        if in_period:
+        if in_period and e["interpretive"] and e["recorded"]:  # a routine or derived event never makes a period material
             topics.append(
                 _topic(
                     f"context:{e['id'][8:]}",
@@ -596,15 +606,20 @@ def _context(K: _Known, scope: str) -> tuple[dict, list[dict]]:
                     level=e["kind"],
                 )
             )
-    meds = [r for r in K.rows["clinical"] if str(r.get("sk", "")).startswith("MED#")]
+    meds = K.med_rows
     if meds:
         status: dict[str, int] = {}
         for r in meds:
             key = str(r.get("status") or "unstated").lower()
             status[key] = status.get(key, 0) + 1
+        undated = sum(1 for r in meds if not medication_record.is_dated(r))
+        note = f"{undated} medication record(s) with no known start date: recorded context, not a dated event; no date is inferred"
         ctx["C.medications"] = {
-            "what": "medication records on file by status (names are in the clinical record, not here)",
+            "what": "medication records on file by status (names and doses are in the clinical record, not here)",
             "by_status": dict(sorted(status.items())),
+            "dated": len(meds) - undated,
+            "undated": undated,
+            **({"undated_note": note} if undated else {}),
             "n": len(meds),
             "window": "on file at as_of",
             "confidence": "recorded",
@@ -629,12 +644,14 @@ def build_package(inputs: EvidenceInputs, scope: str, as_of: Any) -> dict:
         A = _analogues(K)
         dom, dom_topics = _domains_day(K)
         Kc: dict[str, Any] = {}
+        G: dict[str, Any] = {}
         H: dict[str, Any] = {}
         Q: dict[str, Any] = {}
     else:
         A = {}
         dom, dom_topics = _domains_week(K, T)
         Kc, H, Q = _conflicts(K, T["T.weight_rate"]), _history(K), _stored(K)
+        G = _goals(K)
         _suppress_history(K, H)
     ctx, ctx_topics = _context(K, scope)
     topics = ctx_topics + list(dom_topics) + _rule_topics(K, scope, dom, dom_topics, T, S, A, Kc, H)
@@ -673,6 +690,7 @@ def build_package(inputs: EvidenceInputs, scope: str, as_of: Any) -> dict:
         "analogues": A,
         "streaks": S,
         "conflicts": Kc,
+        "goals": G,
         "history": H,
         "stored": Q,
         "said_before": said,
@@ -744,6 +762,24 @@ def build_evidence(
     return build_package(inputs, scope, at)
 
 
+def public_eligible(item_id: str, item: Mapping[str, Any]) -> bool:
+    """May this item enter a public-eligible view? Only at a publishable registry tier, and NEVER when it comes from
+    the clinical record or is a medication item or event, whatever tier the registry gives that source."""
+    if (
+        set(item.get("sources") or ()) & NEVER_PUBLIC_SOURCES
+        or str(item.get("kind", "")).startswith("medication")
+        or item_id == "C.medications"
+    ):
+        return medication_record.PUBLIC_ELIGIBLE
+    return item.get("privacy") in ("public", "owner_published")
+
+
+def public_eligible_items(package: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """THE SEAM for a public-eligible view (the structured-prediction lane, #6408): the items of this owner-private
+    package that a public surface or a public prediction may read. The package itself stays private."""
+    return {iid: item for iid, item in items_of(package).items() if public_eligible(iid, item)}
+
+
 def package_bytes(package: Mapping[str, Any]) -> bytes:
     """The canonical serialisation: sorted keys, no whitespace, UTF-8. Same inputs, same bytes."""
     return json.dumps(package, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -785,6 +821,7 @@ __all__ = [
     "CONFLICT_KCAL",
     "CONTEXT_EVENT_POINTS",
     "DOMAINS",
+    "EVENT_KINDS",
     "EvidenceInputs",
     "EvidenceState",
     "FDR_ALPHA",
@@ -802,6 +839,7 @@ __all__ = [
     "MIN_PRIOR_WEEKS",
     "MIN_WEEKDAY_N",
     "MIN_WEEK_DAYS",
+    "NEVER_PUBLIC_SOURCES",
     "POINTS_ANOMALY",
     "POINTS_COMPOSITE",
     "POINTS_CROSS_HISTORY",
@@ -836,6 +874,7 @@ __all__ = [
     "check_invariants",
     "content_hash",
     "estimated_tokens",
+    "event_class",
     "filter_as_of",
     "food_day_state",
     "items_of",
@@ -843,6 +882,8 @@ __all__ = [
     "min_complete_food_days",
     "package_bytes",
     "privacy_of",
+    "public_eligible",
+    "public_eligible_items",
     "said_now",
     "snapshot",
     "verify_snapshot",
