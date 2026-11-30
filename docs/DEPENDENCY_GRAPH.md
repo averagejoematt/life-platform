@@ -101,9 +101,9 @@ f-string schedule resolved through module constants; `constructed` = built from 
 
 ## 2. DynamoDB Partitions (ADR-077 census)
 
-### cross_phase (26)
+### cross_phase (27)
 
-`benchmarks`, `calibration`, `checkin_intake_pairs`, `chronicling`, `clinical`, `coach_corrections`, `coach_recommendations`, `coach_vision`, `dexa`, `effect_fits`, `eyeball_estimate`, `fitness_tests`, `genome`, `labs`, `may_tracker`, `milestones`, `nutrition_titration`, `progress_photos`, `public_corrections`, `recall_embeddings`, `research_findings`, `subscribers`, `supplements`, `training_constraints`, `training_reference`, `weight_episodes`
+`benchmarks`, `calibration`, `checkin_intake_pairs`, `chronicling`, `clinical`, `coach_corrections`, `coach_recommendations`, `coach_vision`, `dexa`, `effect_fits`, `eyeball_estimate`, `fitness_tests`, `genome`, `labs`, `may_tracker`, `milestones`, `nutrition_titration`, `progress_photos`, `public_corrections`, `recall_embeddings`, `research_findings`, `structured_predictions`, `subscribers`, `supplements`, `training_constraints`, `training_reference`, `weight_episodes`
 
 ### experiment_scoped (38)
 
@@ -119,7 +119,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 
 ## 3. Consumer Edges (module → partition)
 
-811 edges from the two-pass AST sweep (#2805 mechanism). Directions:
+812 edges from the two-pass AST sweep (#2805 mechanism). Directions:
 `read` (query/get/seam call), `write` (put/update/delete), `unknown` (partition
 reference outside a recognized call). Site resolution is counted in §6 — a partition
 built from a runtime variable is tagged dynamic in the model, never guessed.
@@ -231,6 +231,7 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `sick_days` | sick_day_checker.py, tools_sick_days.py | sick_day_checker.py, tools_sick_days.py |
 | `state_of_matthew` | — | site_api_foresight.py |
 | `strava` | enrichment_lambda.py | ai_expert_analyzer_lambda.py, cardio_hr_store.py, enrichment_lambda.py, intelligence_common.py, labelled_facts.py, monthly_digest_lambda.py, recap_data.py, site_api_autonomic.py, site_api_nutrition.py, site_api_physical.py, site_api_pulse.py, site_api_training.py, site_api_vitals_depth.py, site_stats_refresh_lambda.py, strava_lambda.py, tools_benchmark.py, tools_correlation.py, tools_health.py, tools_nutrition.py, tools_training.py, vacation_fund.py |
+| `structured_predictions` | — | — |
 | `subscribers` | canary_lambda.py, delete_user_data_lambda.py, email_subscriber_lambda.py | canary_lambda.py, delete_user_data_lambda.py, email_subscriber_lambda.py, site_api_social.py, site_api_social_engage.py, site_api_social_ladder.py, subscriber_onboarding_lambda.py, weekly_digest_lambda.py |
 | `supplements` | habitify_lambda.py | habitify_lambda.py, site_api_nutrition.py, site_api_protocols.py |
 | `temptations` | — | site_api_mind.py |
@@ -603,7 +604,7 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1413 total · 1015 resolved · 398 dynamic (unresolvable at AST time, tagged — never guessed)
+- Edge sites: 1414 total · 1016 resolved · 398 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
 - Alarms: 155 literal-named declarations across three idioms, 4 composite; routing digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 27 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
@@ -621,7 +622,7 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 
 | Surface | Count | Registry |
 |---------|-------|----------|
-| ai_features | 30 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
+| ai_features | 31 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
 | alarms | 155 | this model's alarms plane (CDK AST) |
 | emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
 | schedules | 98 | this model's schedules plane (CDK AST) |
