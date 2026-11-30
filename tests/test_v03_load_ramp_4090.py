@@ -570,7 +570,10 @@ def test_4408_the_wire_pulldown_is_held_under_its_rpe_9_10_sets():
     history, _ = _wire_history()
     tid = MOVEMENTS["lat_pulldown"]["hevy_template_id_hint"]
     row = load_ramp.v03_floor(tid, history, WIRE_WEIGHTS, 313.7, as_of="2026-09-29", week=1, slot=MODERATE_SLOT)
-    assert row["floor_kg"] == pytest.approx(160 * LB, abs=0.01) and row["ramp"]["hold"]["achieved"]["rpe"] == 9.0
+    assert row["ramp"]["hold"]["held_kg"] == pytest.approx(160 * LB, abs=0.01) and row["ramp"]["hold"]["achieved"]["rpe"] == 9.0
+    # #6373 (owner ruling R2, 2026-11-29): the load is based on the LAST exposures, never above the latest performed load —
+    # on 09-25 he moved 140 x 10 @ 7.5 after that 160 @ 9/10, so the floor is 140, not the cycle's best (R2 rule 1)
+    assert row["floor_kg"] == pytest.approx(140 * LB, abs=0.01) and row["ramp"]["recent"]["applies"] is True
 
 
 def test_4408_the_hold_is_at_the_sets_rep_floor_never_a_heavier_lower_rep_load():
@@ -725,8 +728,9 @@ def test_4408_generator_planner_and_chat_gate_read_one_held_number():
         gate = prescription_gate(custom, movements=MOVEMENTS, history_index=history, weight_index=WIRE_WEIGHTS)
     assert gate["verdict"] == "clean", gate["audit"]
     assert gate["load_floors"]["movements"][BENCH]["floor_kg"] == _top(ideal, BENCH)
-    # #5058: 160 x 8 @ 9 sits AT the charter compounds ceiling (RPE 9), so the pulldown holds its own 160 (155 at the pre-charter 8)
-    assert gate["load_floors"]["movements"]["lat_pulldown"]["floor_kg"] == _top(ideal, "lat_pulldown") == pytest.approx(160 * LB, abs=0.01)
+    # #6373 (R2 rule 1): the pulldown's latest exposure is 140 x 10 @ 7.5 (09-25) — the one number all three read is 140, not the
+    # 160 x 8 @ 9/10 of 09-23 (the #5058 hold it used to read)
+    assert gate["load_floors"]["movements"]["lat_pulldown"]["floor_kg"] == _top(ideal, "lat_pulldown") == pytest.approx(140 * LB, abs=0.01)
 
 
 # ── #4397: the ramp's cap is rep-aware — a volume day never carries his 5-rep weight ─────────────
@@ -763,9 +767,13 @@ def test_4397_volume_squat_week_1_and_week_6_sit_under_the_rep_table():
     assert rc["applies"] is True and rc["binds"] is True and rc["governed_by"] == "rep_cap"
     assert (rc["target_reps"], rc["rpe_ceiling"], rc["rir"], rc["pct_of_band_e1rm"]) == (10, 9, 1, 73.2)
     assert rc["ramp_top_kg"] == pytest.approx(190 * LB, abs=0.01)
-    assert w6["floor_kg"] == pytest.approx(165 * LB, abs=0.01) == rc["cap_kg"] and w6["floor_kg"] <= e1rm * 0.732
+    assert w6["ramp"]["recent"]["before_kg"] == pytest.approx(165 * LB, abs=0.01) == rc["cap_kg"] and rc["cap_kg"] <= e1rm * 0.732
+    # #6372 (owner ruling R2): 165 x 8–12 was never performed — the latest 8–12 exposure is 135 x 10 @ 7.5 (09-28), so R2
+    # caps the week-6 ramp there; the ramp's rep table above is the re-entry arithmetic, unchanged
+    assert w6["floor_kg"] == pytest.approx(135 * LB, abs=0.01) and w6["ramp"]["recent"]["applies"] is True
     assert w6["ramp"]["top_kg"] == w6["floor_kg"] and w6["ramp"]["pct_of_band_e1rm"] < 73.2
-    assert "capped at 73.2% of your band e1RM" in load_ramp.render_ramp_cue(w6) and "10 reps at RPE <= 9" in load_ramp.render_ramp_cue(w6)
+    # #6372: the chat line names the rule that set the load — R2's latest exposure, not the ramp's rep table it capped
+    assert "last exposures" in load_ramp.render_ramp_cue(w6) and "135 lb x 10/10/10/10 @ RPE 7.5" in load_ramp.render_ramp_cue(w6)
     # the ramp binds at week 3 (70 %), the rep table from week 4 (75 % > 73.2 %)
     assert (
         _squat_wire(3, VOLUME_SLOT)["ramp"]["rep_cap"]["binds"] is False and _squat_wire(4, VOLUME_SLOT)["ramp"]["rep_cap"]["binds"] is True
@@ -775,7 +783,8 @@ def test_4397_volume_squat_week_1_and_week_6_sit_under_the_rep_table():
 def test_4397_mutation_control_without_the_rep_cap_week_6_volume_is_his_5_rep_weight():
     with patch.object(load_ramp, "_apply_rep_cap", lambda *_a: None):
         w6 = _squat_wire(6, VOLUME_SLOT)
-    assert w6["floor_kg"] == pytest.approx(190 * LB, abs=0.01) and "rep_cap" not in w6["ramp"]
+    # the ramp's own number, before R2's cap at the latest performed 8–12 load (#6372)
+    assert w6["ramp"]["recent"]["before_kg"] == pytest.approx(190 * LB, abs=0.01) and "rep_cap" not in w6["ramp"]
 
 
 def _bench_after_layoff(week, slot):
