@@ -49,10 +49,23 @@ ADMIN_PRINCIPAL_ARN_PATTERNS = (
 #: What the export role may do with the key — the S3 multipart-upload pair, nothing else.
 EXPORT_ROLE_KEY_ACTIONS = ("kms:GenerateDataKey", "kms:Decrypt")
 
+#: See add_recovery_export_key: the deploy role's boundary denies kms:PutKeyPolicy, so KMS's lock-out check must be skipped.
+BYPASS_POLICY_LOCKOUT_SAFETY_CHECK = True
+
 
 def add_recovery_export_key(scope) -> kms.Key:
-    """Create the key and its alias on `scope` (OperationalStack: us-west-2, the bucket's region, as KMS requires)."""
-    return kms.Key(
+    """Create the key and its alias on `scope` (OperationalStack: us-west-2, the bucket's region, as KMS requires).
+
+    BYPASS_POLICY_LOCKOUT_SAFETY_CHECK (#6352, 2026-11-30): KMS refuses to create a key whose policy would not let
+    the CREATING principal change it later. The creator here is the CloudFormation execution role, whose permissions
+    boundary (infra/iam/cdk-cfn-exec-boundary.boundary.json, DenyKeyDestruction) deliberately denies
+    kms:PutKeyPolicy, so the first deploy failed with "The new key policy will not allow you to update the key
+    policy in the future". Skipping that check grants nothing: the key stays administrable by the account root
+    statement through IAM (the two admin identities), and stays out of CloudFormation's reach, which is the
+    intent. The policy is static by design (see the module docstring); a future policy change is made by an admin,
+    not by a stack update.
+    """
+    key = kms.Key(
         scope,
         "RecoveryExportKey",
         alias=RECOVERY_EXPORT_KEY_ALIAS,
@@ -78,6 +91,8 @@ def add_recovery_export_key(scope) -> kms.Key:
             ]
         ),
     )
+    key.node.default_child.bypass_policy_lockout_safety_check = BYPASS_POLICY_LOCKOUT_SAFETY_CHECK
+    return key
 
 
 def grant_export_use(key: kms.Key, fn) -> None:
