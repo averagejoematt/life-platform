@@ -102,6 +102,15 @@ def _ex(destination, reason, gated_by=None):
 # ("it's internal") is not a reason; each says WHERE the text lands and WHY that
 # destination does not need a registered grounding surface.
 EXEMPTIONS: dict[str, dict[str, str]] = {
+    # — the structured prediction round (#6408): numbers, not prose —
+    "lambdas/coach/structured_round.py": _ex(
+        INTERNAL_INPUT,
+        "the forecaster's reply carries no prose to ground: structured_round.validate_answers accepts, per question, three "
+        "finite quantiles or one probability inside the question's bounds and refuses the whole reply otherwise, and "
+        "question_row stores only those numbers. The rows are scored by code (structured_resolver) and are served "
+        "nowhere while structured_prediction_policy.PUBLIC_LIVE is off; when a page is approved it reads allowlisted "
+        "fields only (public_view), none of which is model-written text.",
+    ),
     # — the Story Desk (#4531) —
     "lambdas/content/story_questions.py": _ex(
         OWNER_EMAIL,
