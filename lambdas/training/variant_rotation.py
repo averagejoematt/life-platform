@@ -60,7 +60,7 @@ import logging
 from decimal import Decimal
 from typing import Any
 
-from training import kb_entry
+from training import kb_entry, movement_catalog
 from training.week_floors import WEEKLY_FAMILY_FLOORS, family_members
 
 logger = logging.getLogger(__name__)
@@ -244,8 +244,6 @@ def _unavailable(key: str, entry: dict[str, Any], missing: list[str]) -> str | N
 def _refusal(
     key: str, entry: dict[str, Any] | None, sig: tuple[Any, ...], catalog: dict[str, Any], ceiling: int, missing: list[str]
 ) -> str | None:
-    from training import movement_catalog
-
     if entry is None:
         return "not in the movement catalog"
     if not int(entry.get("sessions") or 0):
@@ -649,10 +647,23 @@ def swaps(rotation: dict[str, Any] | None, catalog_movements: dict[str, Any] | N
     return out
 
 
+def pinned_variants(variants_by_role: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """The PINNED slots' served movements out of a week's variants — the template week's own (#6384): a pinned slot's
+    progression (the kettlebell slot's entry, `kb_entry`) is not a rotation."""
+    out: dict[str, dict[str, str]] = {}
+    for s in slots():
+        served = (variants_by_role.get(s["role"]) or {}).get(s["incumbent"]) if s["pinned"] else None
+        if served:
+            out.setdefault(s["role"], {})[s["incumbent"]] = served
+    return out
+
+
 def volume_check(catalog_movements: dict[str, Any], variants_by_role: dict[str, dict[str, str]], skill_ceiling: int = 2) -> dict[str, Any]:
-    """The rotated week (`week_volume` with every role's variants) against the template week: `unchanged`, and what `moved`."""
+    """The rotated week (`week_volume` with every role's variants) against the template week: `unchanged`, and what `moved`.
+    A PINNED slot's served movement is the template's own (#6384): the kettlebell slot's entry progression is not a rotation,
+    so the kettlebell deadlift's owner-ruled glutes credit (volume only) never reads as a rotation moving the week's counts."""
     rotated = week_volume(catalog_movements, variants_by_role, skill_ceiling)
-    template = week_volume(catalog_movements, {}, skill_ceiling)
+    template = week_volume(catalog_movements, pinned_variants(variants_by_role), skill_ceiling)
     moved = [k for k in ("total_sets", "sets_by_muscle", "floors", "bands") if rotated[k] != template[k]]
     return {"unchanged": not moved, "moved": moved, "total_sets": rotated["total_sets"], "template_total_sets": template["total_sets"]}
 
@@ -720,7 +731,7 @@ def week_volume(catalog_movements: dict[str, Any], variants_by_role: dict[str, d
         total += int(rx["total_sets"])
         for e in rx["exposures"]:
             k = e.get("movement_key") or ""
-            muscle = (catalog_movements.get(k) or {}).get("primary_muscle") or "unresolved"
+            muscle = movement_catalog.credited_muscle(catalog_movements.get(k)) or "unresolved"  # #6384: a volume credit counts
             by_muscle[muscle] = by_muscle.get(muscle, 0) + len(e["sets"])
             by_movement[k] = by_movement.get(k, 0) + len(e["sets"])
     counts = volume_floors.movement_counts(by_muscle, by_movement)

@@ -111,7 +111,12 @@ def test_the_logged_weekly_count_credits_a_lift_through_the_library_never_other(
     library -> unplaced, never guessed."""
     # #5861 fix round 13: the example is the kettlebell high pull (the kettlebell deadlift has no Hevy template until its own
     # is created — it no longer logs under Sumo Deadlift D20D7BBE, so that id belongs to no library movement)
-    assert CAT0["kettlebell_high_pull"]["primary_muscle"] == "other"
+    # #6384 sweep (2026-11-29): the catalog now carries the library's glutes; Hevy's own label (what this count must never read)
+    # is still `other`
+    from training.muscle_volume import HEVY_MUSCLE_GROUP
+
+    assert HEVY_MUSCLE_GROUP[CAT0["kettlebell_high_pull"]["hevy_primary_muscle_group"]][1] == "other"
+    assert CAT0["kettlebell_high_pull"]["primary_muscle_source"] == "exercise_library.target:glutes (#6384 sweep)"
     rec = [{"date": "2026-11-12", "exercises": [_ex("9B13BA4B", [(35, 8, 8.0), (35, 8, 8.0)])]}]
     hard = fm.hard_sets_by_muscle(rec, fm.library_index(LIB0), as_of="2026-11-13")
     assert hard.get("glutes") == 2 and hard.get("back") == 1.0 and "other" not in hard and "unplaced" not in hard

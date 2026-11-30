@@ -56,7 +56,8 @@ RUBRIC_BASENAME = "panel_rubric.json"
 BY_CODE = "code"
 BY_JUDGE = "judge"
 
-# ── title classifiers (the catalog's primary_muscle mislabels a few: shrugs read `back`, a Pallof press `shoulders`) ──
+# ── title classifiers. Since the #6384 sweep the catalog's primary_muscle agrees with every core title below; two gaps stay:
+# the planner has no traps key (a shrug reads `back`), and a carry the library grades `full_body` is held at Hevy's label ──
 _SIDE_REAR_DELT = re.compile(r"lateral raise|rear delt|reverse fly|face pull", re.I)
 _DELT = re.compile(r"lateral raise|rear delt|reverse fly|face pull|shoulder press|overhead press|upright row|arnold", re.I)
 _TRAPS = re.compile(r"shrug", re.I)

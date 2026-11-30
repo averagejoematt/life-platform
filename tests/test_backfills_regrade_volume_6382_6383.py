@@ -101,3 +101,21 @@ def test_the_volume_apply_writes_only_the_total():
     (u,) = t.updates
     assert u["UpdateExpression"] == "SET total_volume_kg = :v" and u["ExpressionAttributeValues"] == {":v": Decimal("400.0")}
     assert json.dumps(sorted(u)) == json.dumps(sorted(["Key", "UpdateExpression", "ConditionExpression", "ExpressionAttributeValues"]))
+
+
+def test_the_pre_6384_catalog_drops_the_volume_credit_and_restores_the_pre_6025_template():
+    """The 2026-11-29 step's reverse: no volume-only credit, and the kettlebell deadlift reads Hevy's Sumo Deadlift id again
+    (the regrade attributes the #6025 template move to this step). Synthetic entries; the ids are public Hevy template ids."""
+    cat = {
+        "movements": {
+            "kettlebell_deadlift": {
+                "title": "Deadlift (Kettlebell)",
+                "hevy_template_id_hint": "6c4e54c2-c4b8-4e42-b712-e4f879d57d80",
+                "primary_muscle": "other",
+                "volume_credit": {"primary": "glutes", "secondary": ["hamstrings"]},
+            }
+        }
+    }
+    old = regrade._pre_6384(cat)["movements"]["kettlebell_deadlift"]
+    assert (old["hevy_template_id_hint"], old["title"]) == ("D20D7BBE", "Sumo Deadlift") and "volume_credit" not in old
+    assert cat["movements"]["kettlebell_deadlift"]["volume_credit"]["primary"] == "glutes"  # the input is never mutated
