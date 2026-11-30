@@ -188,6 +188,27 @@ excluded.
 the 30-day trailing max — **owner** (same brief), checked against **owner history** (the 2026-10-10
 row); "an inconclusive device result also excludes" — **population** convention, made conservative.
 
+**Regime lifecycle (#6407, owner rulings 2026-11-29; `lambdas/health/hr_regime_lifecycle.py`, read today only by
+the evidence package).** Beside the marker rules above, which it does not change: (1) *entry* — a regime opens on the
+date of a marker, or of a dated medication start, stop or dose change the owner marked `changes_hr_baseline` (never
+inferred; an undated event opens nothing); (2) *extension* — an opening event inside an open regime moves the exit to
+its date + 14 days, and the exit never passes entry + 42 days (`REGIME_MAX_DAYS`): at the cap the regime is `capped`,
+and a later event of the same chain is listed as `events_after_cap` and opens no new regime while it falls within 14
+days of the capped exit or of the previous such event; the cap is an operational safeguard and never resumes a
+comparison by itself; (3) *exit and the first baseline day* (`clean_from`) — the day after the exit; for a capped
+regime, the day after the last opening event's own 14-day window; once the owner records the end
+(`hr_regime_ended`, never inferred), the day after that record; (4) *minimum observations* — the new baseline is
+`reliable` at 14 usable observations counted from that first day (`REGIME_MIN_BASELINE_N`); (5) *before that* — on a
+day inside the regime the state is `in_regime` (not comparable with any baseline). After it, under 14 observations: a
+capped regime the owner has not ended is `unresolved_owner_review` from the first day after it (cause `cap`: "n of
+14 observations clear of them; comparison not resumed; needs your review") — it has no `forming` phase; otherwise the
+state is `forming` ("n of 14 observations; no comparison can be made yet") until 28 days after the first baseline day
+(`REGIME_FORMING_MAX_DAYS`), then `unresolved_owner_review` (cause `stalled`). `forming` and
+`unresolved_owner_review` are insufficient evidence, never "no change", and the clock alone resolves neither: the
+state becomes `reliable` only at 14 usable observations from the first baseline day (which the owner's recorded end
+can bring forward for a capped regime). Provenance: 14-day window **owner**; 42, 14 and 28
+**hand-set**. This is stricter than `baseline_values` above, which counts the window's own days as baseline; the
+readiness model is unchanged.
 **Reproduction (2026-10-18):** the served GREEN 70.9 read the 2026-10-17 row: HRV 7d 61.1 / 30d 53.5
 over 2026-09-18..10-17 (straddling the marker; the 7d mean held 10-11's 136.92 ms). Under this model
 that window is cut to 2026-10-11..10-17, 10-11 is excluded, n = 6, mean 48.5 ms — and the date is in
