@@ -165,6 +165,7 @@ def test_a_reading_is_placed_on_its_own_pacific_day():
     assert additive.reading_pacific_day("2026-11-17 01:30:00 +0000") == "2026-11-16"
     assert additive.reading_pacific_day("2026-07-01 23:59:00 -0700") == "2026-07-01"  # PDT
     assert additive.reading_pacific_day("2026-11-17 03:00:00") == "2026-11-16"  # no offset: UTC, as parse_date_str keys it
+    assert additive.reading_pacific_day("2026-05-02") == "2026-05-02"  # date-only: its own day, never UTC-midnight-shifted
     assert additive.reading_pacific_day("") is None
 
 

@@ -229,7 +229,10 @@ def reading_pacific_day(ts):
 
     The HAE form is normalised to ISO ('T', '-08:00') and parsed by THE parser (`pacific_date_of`); a
     stamp with no offset is read as UTC — the same rule `parse_date_str` keys the UTC-day row by."""
-    s = (ts or "").strip().replace(" ", "T", 1)
+    s = (ts or "").strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return s  # a date-only reading names its own day (parse_date_str's date-only rule)
+    s = s.replace(" ", "T", 1)
     if len(s) >= 24 and s[-5] in "+-" and s[-3] != ":":
         s = s[:-2] + ":" + s[-2:]
     return pacific_date_of(s.replace(" ", "")) if s else None
