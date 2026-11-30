@@ -519,17 +519,6 @@ def hevy_links(hevy_routine_id: str) -> list[str]:
         page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
 
 
-def _instant(value):
-    """An ISO-8601 instant as an aware datetime (a bare one is UTC; `Z` is read on every Python), or None."""
-    from datetime import datetime, timezone
-
-    try:
-        dt = datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-
 def routine_for_hevy_id_at(hevy_routine_id: str, at: str | None) -> RoutineSpec | None:
     """The platform routine committed to this Hevy routine most recently at or before `at` (a workout's start) — #6422.
 
@@ -539,6 +528,8 @@ def routine_for_hevy_id_at(hevy_routine_id: str, at: str | None) -> RoutineSpec 
     answer, with no further read (every single-routine id). Otherwise the other PLATFORM# links are read and the
     latest one pushed by `at` wins; a `superseded` routine (#6371: it linked to another routine's Hevy id and wrote
     nothing) never does. No such link — or no readable `at` — is the latest routine, exactly as before."""
+    from common.pacific_time import parse_iso_utc as _instant  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
     latest_rid = lookup_routine_id(hevy_routine_id)
     latest = get_current(latest_rid) if latest_rid else None
     start, pushed = _instant(at), _instant(getattr(latest, "hevy_pushed_at", None))
