@@ -380,6 +380,7 @@ def _tripwire_states(
     *,
     protein_days_missed_7d: int | None,
     readiness_low_streak_days: int | None,
+    protein_days_measured_7d: int | None = None,  # #6430: the misses are over MEASURED days ('N of M measured')
     anchor_lift_drop_pct: float | None,
     anchor_lift_drop_sessions: int | None,
     pain_flag_sites: list[str] | None,
@@ -454,9 +455,8 @@ def _tripwire_states(
     if protein_days_missed_7d is None:
         out.append(_missing("protein_floor_missed", "no intake rollup for the trailing 7d"))
     else:
-        out.append(
-            _row("protein_floor_missed", floor_days_state(protein_days_missed_7d), f"{protein_days_missed_7d} of 7 days below floor")
-        )
+        obs = owner_redlines.protein_floor_observed(protein_days_missed_7d, protein_days_measured_7d, input_states)
+        out.append(_row("protein_floor_missed", floor_days_state(protein_days_missed_7d), obs))
 
     t = by_id["readiness_floor"]
     if readiness_low_streak_days is None:
@@ -988,6 +988,7 @@ def constraint_block(
 
     tripwires = _tripwire_states(
         protein_days_missed_7d=protein_days_missed_7d,
+        protein_days_measured_7d=protein_days_measured_7d,
         readiness_low_streak_days=readiness_low_streak_days,
         anchor_lift_drop_pct=anchor_lift_drop_pct,
         anchor_lift_drop_sessions=anchor_lift_drop_sessions,

@@ -4,10 +4,16 @@
 `shoulders` and a linear leg press `other` — and eight readers (adherence `per_muscle`, the
 generator, the week commitments, ...) credited the wrong muscle. The builder now takes the library's reviewed target for
 each entry `LIBRARY_TARGET_MUSCLE` names, so the library is the one source and a rebuild keeps it.
+
+The 2026-11-29 sweep (owner ruling on #6014) extends that to every generated / coach_added entry whose library target maps
+to a planner muscle unambiguously; anything ambiguous is HELD at Hevy's label and named in `_provenance.library_muscle.held`.
+The same evening's muscle-credit rulings: the farmers walk credits traps, then forearms and core; the kettlebell deadlift's
+sets count toward glutes and hamstrings for volume only, never as the hinge anchor.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import sys
@@ -22,10 +28,22 @@ for p in (REPO, REPO / "lambdas", REPO / "deploy"):
 import build_movement_catalog as bmc  # noqa: E402
 from training import movement_catalog as mc  # noqa: E402
 
-CATALOG = json.loads((REPO / "config" / "movement_catalog.json").read_text())["movements"]
+RAW = json.loads((REPO / "config" / "movement_catalog.json").read_text())
+CATALOG = RAW["movements"]
 LIBRARY = json.loads((REPO / "config" / "exercise_library.json").read_text())["movements"]
+TARGETS = bmc.load_library_targets(CATALOG)  # catalog key -> the joined library row's target (selection_engine.key_index)
 
 WANT = {"cable_pallof_press": "abs", "pallof_press": "abs", "linear_leg_press": "quadriceps"}
+#: The sweep's specimens (2026-11-29), one per kind of correction: a pattern-named `other` entry, a lunge Hevy files under
+#: hamstrings, a delt-head split, a shrug, a mislabelled pull, a coach_added entry.
+SWEPT = {
+    "tricep_pushdown": "triceps",
+    "db_reverse_lunge": "quadriceps",
+    "rear_delt_fly": "shoulders",
+    "seated_shrugs": "back",
+    "ring_inverted_rows": "back",
+    "sled_push": "quadriceps",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -45,20 +63,39 @@ def test_the_mislabelled_movements_carry_the_librarys_muscle():
         assert e["volume_muscle"] == bmc._volume_label(muscle), key
 
 
-def test_the_farmers_walk_reads_the_librarys_ruling_not_a_guess():
-    """The library rules a carry is graded against no single muscle (`full_body`); the catalog says so (`other`) with its
-    source named, rather than the issue's implied single muscle — changing that is an owner call, not a mapping."""
-    e = CATALOG["farmers_walk"]
+def test_the_farmers_walk_credits_traps_then_grip_and_core_by_owner_ruling():
+    """Owner ruling B3 (#5318), restated 2026-11-29 on #6014: the carry replaced the shrug — traps first, then forearms and
+    core. The planner has no traps row; Hevy's own traps row credits Back, so the planner key is `back`. The ruling wins over
+    the library's `full_body` (no single muscle)."""
     assert LIBRARY["farmers_walk"]["target"]["primary"] == "full_body"
-    assert (e["primary_muscle"], e["primary_muscle_source"]) == ("other", "exercise_library.target:full_body (#6384)")
+    for key in ("farmers_walk", "farmers_walk_8d414b80"):  # his custom 'Farmers Walk' too: the library's canonical is farmers_walk
+        e = CATALOG[key]
+        assert (e["primary_muscle"], e["volume_muscle"], e["ruled_secondary_muscles"]) == ("back", "Back", ["forearms", "abs"]), key
+        assert e["primary_muscle_source"].startswith("owner_ruling:traps (owner ruling B3 (#5318)"), key
+        assert e["anchor_family"] is None and mc.anchor_family(e) is None, key  # a carry is never a row or pull anchor
+        assert e["secondary_muscles"] == [], key  # Hevy's own, kept: the exercise library reads them, so the ruling never moves it
 
 
-def test_the_kettlebell_deadlift_stays_out_of_every_muscle_count_by_design():
-    """#5774's kettlebell slot never moves a weekly muscle count and is never the hinge anchor; crediting the library's glutes
-    makes the anchor rule file it under the hinge family and refuses the served week (test_library_guarantees_5780 g4)."""
+def test_the_kettlebell_deadlift_credits_glutes_for_volume_only_and_is_never_the_hinge_anchor():
+    """Owner ruling 2026-11-29: glutes and hamstrings for VOLUME, kept out of the hinge-anchor family. `primary_muscle` stays
+    `other` (what the pools, the rotation signature and `anchor_family` read); `volume_credit` is what the tallies count."""
     e = CATALOG["kettlebell_deadlift"]
+    assert (e["primary_muscle"], e["anchor_family"]) == ("other", None) and mc.anchor_family(e) is None
+    assert {k: e["volume_credit"][k] for k in ("primary", "secondary")} == {"primary": "glutes", "secondary": ["hamstrings"]}
+    assert mc.credited_muscle(e) == "glutes"
     assert "kettlebell_deadlift" not in bmc.LIBRARY_TARGET_MUSCLE
-    assert (e["primary_muscle"], e["anchor_family"]) == ("other", None) and "primary_muscle_source" not in e
+
+
+def test_mutation_control_a_glutes_primary_would_make_the_kettlebell_deadlift_the_hinge_anchor():
+    """Why the credit is volume-only: the same entry with glutes as its PRIMARY muscle files under the hinge family (the
+    #5774 kettlebell slot would then compete for the deadlift/RDL anchor — `test_library_guarantees_5780` g4)."""
+    assert mc.anchor_family(dict(CATALOG["kettlebell_deadlift"], primary_muscle="glutes")) == "hinge"
+
+
+def test_credited_muscle_is_the_primary_unless_a_volume_credit_names_one():
+    assert mc.credited_muscle({"primary_muscle": "chest"}) == "chest"
+    assert mc.credited_muscle({"primary_muscle": "other", "volume_credit": {"primary": "glutes"}}) == "glutes"
+    assert mc.credited_muscle(None) is None and mc.credited_muscle({}) is None
 
 
 def test_every_override_is_the_librarys_answer_and_its_anchor_follows_the_rule():
@@ -68,16 +105,77 @@ def test_every_override_is_the_librarys_answer_and_its_anchor_follows_the_rule()
         assert e.get("anchor_family") == mc.anchor_family(e), key
 
 
-def _meta(tid, title, group):
-    return {"id": tid, "title": title, "type": "weight_reps", "primary_muscle_group": group, "equipment": "machine", "is_custom": True}
+# ── the 2026-11-29 sweep ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_sweep_specimens_carry_the_librarys_muscle():
+    for key, muscle in SWEPT.items():
+        e = CATALOG[key]
+        assert (e["primary_muscle"], e["primary_muscle_source"]) == (muscle, f"exercise_library.target:{TARGETS[key]} (#6384 sweep)"), key
+        assert e["primary_muscle"] not in e["secondary_muscles"], key
+
+
+def test_no_entry_the_builder_owns_disagrees_with_the_library_silently():
+    """Every generated / coach_added entry joined to a library row either agrees with the library's (mapped) target, or is
+    HELD with its reason in `_provenance.library_muscle.held`, or is an owner ruling. Nothing in between."""
+    held = RAW["_provenance"]["library_muscle"]["held"]
+    silent = []
+    for key, e in CATALOG.items():
+        target = TARGETS.get(key)
+        if not target or bmc._kind(e) == "preserve" or key in bmc.OWNER_MUSCLE_RULINGS:
+            continue
+        planner = bmc.LIBRARY_TARGET_TO_PLANNER.get(target)
+        agrees = planner == e["primary_muscle"] or (planner is None and e["primary_muscle"] == "other")
+        if not agrees and key not in held:
+            silent.append((key, e["primary_muscle"], target))
+    assert silent == []
+
+
+def test_the_held_list_is_the_plan_over_the_committed_catalog_and_names_each_ambiguity():
+    """The provenance is the builder's own plan, re-derived — and every hold names one of the three ambiguities."""
+    apply, held = bmc.library_muscle_plan(copy.deepcopy(CATALOG), TARGETS)
+    assert apply == {} and held == RAW["_provenance"]["library_muscle"]["held"]  # applied entries now agree: a fixed point
+    for key, why in held.items():
+        assert any(code in why for code in ("moves anchor family", *bmc.HELD_TARGETS.values(), *bmc.HELD_KEYS.values())), key
+
+
+def test_the_sweep_never_moves_an_anchor_family():
+    """An applied sweep entry's anchor family is the one Hevy's label gave it: moving a movement into (or out of) an anchor
+    family is a programming ruling, so the sweep holds it instead (the named leg press is the one reviewed exception)."""
+    from training.muscle_volume import HEVY_MUSCLE_GROUP
+
+    for key, e in CATALOG.items():
+        if not str(e.get("primary_muscle_source") or "").startswith("exercise_library.target:") or key in bmc.LIBRARY_TARGET_MUSCLE:
+            continue
+        hevy = HEVY_MUSCLE_GROUP.get(str(e.get("hevy_primary_muscle_group") or "other"), (None, "other"))[1]
+        assert e["anchor_family"] == mc.anchor_family(dict(e, primary_muscle=hevy)), key
+
+
+def test_mutation_control_without_the_anchor_hold_the_military_press_becomes_an_overhead_press_anchor(monkeypatch):
+    """`military_press` is held (Hevy `other`, library front delts): with the anchor rule switched off the sweep would make it
+    an overhead-press anchor — the hold, not a missing mapping, is what keeps it out."""
+    assert "moves anchor family None -> overhead_press" in RAW["_provenance"]["library_muscle"]["held"]["military_press"]
+    monkeypatch.setattr(bmc, "anchor_family", lambda entry: None)
+    apply, _ = bmc.library_muscle_plan(copy.deepcopy(CATALOG), TARGETS)
+    assert apply.get("military_press") == "front_delts"
+
+
+def _meta(tid, title, group, kind="weight_reps"):
+    return {"id": tid, "title": title, "type": kind, "primary_muscle_group": group, "equipment": "machine", "is_custom": True}
+
+
+def _hist(*rows):
+    hist = {"workouts": 1, "first": "2026-01-01", "last": "2026-01-02", "templates": {}}
+    for tid, title in rows:
+        hist["templates"][tid] = {"sessions": 2, "first_done": "2026-01-01", "last_done": "2026-01-02", "names": {title: 2}}
+    return hist
 
 
 def test_a_rebuild_keeps_the_correction():
     """A regenerated (hevy_history) entry is rebuilt from Hevy's label on every run — the override is applied after, so the
     library's muscle wins every time; a kept curated entry is corrected the same way."""
     tid = "CB2D3813-D5B7-4C2E-A85E-6508C4A18D8B"
-    hist = {"workouts": 1, "first": "2026-01-01", "last": "2026-01-02", "templates": {}}
-    hist["templates"][tid] = {"sessions": 2, "first_done": "2026-01-01", "last_done": "2026-01-02", "names": {"Linear Leg Press": 2}}
+    hist = _hist((tid, "Linear Leg Press"))
     current = {
         "movements": {
             "cable_pallof_press": dict(CATALOG["cable_pallof_press"], primary_muscle="shoulders", provenance="hand_curated", reviewed=True)
@@ -91,10 +189,31 @@ def test_a_rebuild_keeps_the_correction():
     assert again["movements"]["linear_leg_press"]["primary_muscle"] == "quadriceps"
 
 
+def test_a_rebuild_keeps_the_sweep_and_its_holds():
+    """Synthetic generated entries through the whole builder, twice: a pattern-named `other` entry takes the library muscle;
+    one whose library muscle would make it an anchor, a `full_body` one and a hand-curated one keep their label."""
+    rows = [("AAAA0001", "Rope Pushdown Thing"), ("AAAA0002", "Wide Lat Pulldown Thing"), ("AAAA0003", "Odd Complex")]
+    meta = {
+        "AAAA0001": _meta("AAAA0001", "Rope Pushdown Thing", "other"),
+        "AAAA0002": _meta("AAAA0002", "Wide Lat Pulldown Thing", "other"),
+        "AAAA0003": _meta("AAAA0003", "Odd Complex", "biceps"),
+    }
+    curated = {"movements": {"my_curl": {"title": "My Curl", "primary_muscle": "biceps", "provenance": "hand_curated", "reviewed": True}}}
+    targets = {"rope_pushdown_thing": "triceps", "wide_lat_pulldown_thing": "back", "odd_complex": "full_body", "my_curl": "forearms"}
+    one = bmc.build_catalog(curated, _hist(*rows), meta, library_targets=targets)
+    two = bmc.build_catalog({"movements": one["movements"]}, _hist(*rows), meta, library_targets=targets)
+    for built in (one, two):
+        mv = built["movements"]
+        assert mv["rope_pushdown_thing"]["primary_muscle"] == "triceps"
+        assert (mv["wide_lat_pulldown_thing"]["primary_muscle"], mv["wide_lat_pulldown_thing"]["anchor_family"]) == ("other", None)
+        assert mv["odd_complex"]["primary_muscle"] == "biceps" and mv["my_curl"]["primary_muscle"] == "biceps"
+        assert set(built["_provenance"]["library_muscle"]["held"]) == {"wide_lat_pulldown_thing", "odd_complex"}
+    assert one == two
+
+
 def test_mutation_control_without_the_layer_the_hevy_label_returns():
     tid = "CB2D3813-D5B7-4C2E-A85E-6508C4A18D8B"
-    hist = {"workouts": 1, "first": "2026-01-01", "last": "2026-01-02", "templates": {}}
-    hist["templates"][tid] = {"sessions": 2, "first_done": "2026-01-01", "last_done": "2026-01-02", "names": {"Linear Leg Press": 2}}
+    hist = _hist((tid, "Linear Leg Press"))
     entry = bmc.generated_entry(tid, hist["templates"][tid], _meta(tid, "Linear Leg Press", "other"))
     assert entry["primary_muscle"] == "other"  # what Hevy says; only the override layer corrects it
 
@@ -106,8 +225,13 @@ def test_an_override_with_no_library_target_refuses_rather_than_doing_nothing():
         bmc.apply_library_muscles({"linear_leg_press": dict(CATALOG["linear_leg_press"])}, {"linear_leg_press": "tibialis"})
 
 
-def test_adherence_per_muscle_credits_the_library_muscle():
-    """The first reader the issue names: a programmed Pallof press and linear leg press credit abs and quadriceps."""
+def test_an_owner_ruling_with_an_unmapped_muscle_refuses(monkeypatch):
+    monkeypatch.setitem(bmc.OWNER_MUSCLE_RULINGS, "farmers_walk", {"primary": "tibialis", "ruling": "x"})
+    with pytest.raises(SystemExit):
+        bmc.apply_library_muscles({"farmers_walk": dict(CATALOG["farmers_walk"])}, {})
+
+
+def _graded(keys_sets: dict[str, tuple[int, int]]) -> dict:
     from health import adherence_calc
     from training.routine_ir import ExerciseBlock, RoutineSpec, Set
 
@@ -115,12 +239,83 @@ def test_adherence_per_muscle_credits_the_library_muscle():
         routine_id="r",
         target_date="2026-11-19",
         archetype="lower",
-        exercises=[ExerciseBlock(movement_key=k, sets=[Set(), Set()]) for k in ("cable_pallof_press", "linear_leg_press")],
+        exercises=[ExerciseBlock(movement_key=k, sets=[Set() for _ in range(p)]) for k, (p, _) in keys_sets.items()],
     )
     performed = {
         "exercises": [
-            {"exercise_template_id": CATALOG["cable_pallof_press"]["hevy_template_id_hint"], "sets": [{}, {}]},
-            {"exercise_template_id": CATALOG["linear_leg_press"]["hevy_template_id_hint"], "sets": [{}]},
+            {"exercise_template_id": CATALOG[k]["hevy_template_id_hint"], "sets": [{} for _ in range(d)]} for k, (_, d) in keys_sets.items()
         ]
     }
-    assert adherence_calc.calculate_adherence(ir, performed)["per_muscle"] == {"abs": 100.0, "quadriceps": 50.0}
+    return adherence_calc.calculate_adherence(ir, performed)["per_muscle"]
+
+
+def test_adherence_per_muscle_credits_the_library_muscle():
+    """The first reader the issue names: a programmed Pallof press and linear leg press credit abs and quadriceps."""
+    assert _graded({"cable_pallof_press": (2, 2), "linear_leg_press": (2, 1)}) == {"abs": 100.0, "quadriceps": 50.0}
+
+
+def test_adherence_per_muscle_credits_the_owner_rulings():
+    """The farmers walk's sets count toward back (traps); the kettlebell deadlift's toward glutes, not `other`."""
+    assert _graded({"farmers_walk": (2, 2), "kettlebell_deadlift": (2, 1)}) == {"back": 100.0, "glutes": 50.0}
+
+
+def test_the_exercise_library_reads_hevys_label_back_never_the_sweeps_answer():
+    """The library is built FROM the catalog: a swept or owner-ruled entry gives the library Hevy's own label (its audit says
+    what Hevy filed), so the sweep never feeds the library its own answer. Lane E's three named entries are read as written
+    (the library's 0.4.2 build). `tests/test_exercise_library_additions_5861.py` holds the committed library byte-identical."""
+    import build_exercise_library as bel
+
+    assert bel._hevy_label(CATALOG["db_reverse_lunge"]) == "hamstrings" != CATALOG["db_reverse_lunge"]["primary_muscle"]
+    assert bel._hevy_label(CATALOG["farmers_walk"]) == "other"
+    assert bel._hevy_label(CATALOG["cable_pallof_press"]) == "abs"  # named: fed back on purpose
+    assert bel._hevy_label(CATALOG["barbell_bench_press"]) == CATALOG["barbell_bench_press"]["primary_muscle"]
+    assert LIBRARY["db_reverse_lunge"]["target"]["audit"]["from"] == "hamstrings"
+
+
+def _hevy_labels(movements: dict, keep=lambda key, e: False) -> dict:
+    """The catalog with every sweep / owner-ruled entry back on Hevy's label and no volume credit (`keep` spares some)."""
+    from training.muscle_volume import HEVY_MUSCLE_GROUP
+
+    out = copy.deepcopy(movements)
+    for key, e in out.items():
+        if keep(key, e):
+            continue
+        source = str(e.get("primary_muscle_source") or "")
+        if source.endswith("(#6384 sweep)") or source.startswith("owner_ruling:"):
+            label, planner = HEVY_MUSCLE_GROUP.get(str(e.get("hevy_primary_muscle_group") or "other"), (None, "other"))
+            e.update(primary_muscle=planner, volume_muscle=label)
+        e.pop("volume_credit", None)
+    return out
+
+
+def test_mutation_control_the_weeks_tallies_move_by_the_farmers_walk_alone():
+    """The re-pinned weekly tallies (`program_structure.weekly_sets_by_muscle`: back 10 -> 12 in tests/test_program_session_
+    4064_4147, test_v03_load_ramp_4090, test_volume_floors_5053): with ONLY the farmers walk back on Hevy's `other`, every
+    group returns to its pre-#6384 count; the sweep and the kettlebell credit move nothing in the template week."""
+    from training import program_structure as ps
+
+    def sets(movements):
+        return {g: v["sets"] for g, v in ps.weekly_sets_by_muscle(movements).items()}
+
+    now = sets(CATALOG)
+    farmers_off = sets(_hevy_labels(CATALOG, keep=lambda key, e: not key.startswith("farmers_walk")))
+    assert (
+        now["back"] == 12
+        and farmers_off["back"] == 10
+        and {g: n for g, n in now.items() if g != "back"} == {g: n for g, n in farmers_off.items() if g != "back"}
+    )
+    assert sets(_hevy_labels(CATALOG, keep=lambda key, e: key.startswith("farmers_walk"))) == now  # the sweep + credit: no move
+
+
+def test_mutation_control_the_rotated_week_moves_by_the_kettlebell_credit_alone():
+    """The re-pinned rotation templates (tests/test_variant_rotation_5075, test_rotation_family_floors_5759): the week that
+    serves the kettlebell deadlift differs from the swing's template week ONLY by its volume credit — drop the credit and the
+    pre-#6384 assertion (rotated week == the bare template week) holds again."""
+    from training import variant_rotation as vr
+
+    served = {"lower_volume": {"kettlebell_swing": "kettlebell_deadlift"}}
+    assert vr.week_volume(CATALOG, served) != vr.week_volume(CATALOG, {})
+    no_credit = copy.deepcopy(CATALOG)
+    no_credit["kettlebell_deadlift"].pop("volume_credit")
+    assert vr.week_volume(no_credit, served) == vr.week_volume(no_credit, {})
+    assert vr.volume_check(CATALOG, served)["unchanged"]  # the pinned slot is the template's own: never a refused rotation

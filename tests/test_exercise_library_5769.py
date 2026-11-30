@@ -76,9 +76,13 @@ def test_every_movement_catalog_template_is_in_the_library():
         if v.get("hevy_template_id_hint") and str(v["hevy_template_id_hint"]).upper() not in TIDS
     ]
     # #5861 fix round 13 (owner ruling 2026-11-14): the kettlebell deadlift no longer logs under Hevy's Sumo Deadlift; it has its
-    # own custom template now. The catalog (today's path) still carries the Sumo hint until the driver reconciles it; the library
-    # has RELEASED that id (deploy/exercise_library_templates.json).
-    assert missing == [("kettlebell_deadlift", "D20D7BBE")]
+    # own custom template now, and the library has RELEASED the Sumo id (deploy/exercise_library_templates.json). #6025 (owner
+    # ruling 2026-11-29): the catalog's hint is that custom template too, so every catalog template is in the library.
+    assert missing == []
+    assert (
+        str(CATALOG["movements"]["kettlebell_deadlift"]["hevy_template_id_hint"]).upper()
+        == str(MV["kettlebell_deadlift"]["template_id"]).upper()
+    )
     assert MV["kettlebell_deadlift"]["template_id"] and str(MV["kettlebell_deadlift"]["template_id"]).upper() != "D20D7BBE"
 
 

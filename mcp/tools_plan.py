@@ -43,7 +43,7 @@ import logging
 import re
 from typing import Any, Optional
 
-from common.pacific_time import pacific_today
+from common.pacific_time import pacific_today, shift_day_key
 
 from mcp import plan_call_scope, plan_summary  # #5313 one read per plan call + the write deadline; #5803 the summary view
 from mcp.core import LAYER_UNKNOWN
@@ -553,24 +553,41 @@ def _between_dxa_lean(target_date: str, dxa: list[dict[str, Any]] | None, dxa_st
     return {**between_dxa_read(rows, dxa, target_date), "input_status": status, "dxa_read": dxa_state}
 
 
-def _protein_days_7d(end_date: str) -> tuple[int | None, int | None]:
+class ProteinCount(tuple):
+    """`(missed, measured)` — unpacks as the pair every caller reads; `.partial` carries the #6430 partial-day
+    exclusion (`health.nutrition_logging.partial_intake_days`): which window days the rule left out, and why."""
+
+    partial: dict[str, Any] | None
+
+    def __new__(cls, missed: int | None, measured: int | None, partial: dict[str, Any] | None = None):
+        self = super().__new__(cls, (missed, measured))
+        self.partial = partial
+        return self
+
+
+def _protein_days_7d(end_date: str) -> ProteinCount:
     """(days below the owner's protein floor, days measured) over THE protein-gate window for a plan on
     `end_date` (#4161: `owner_redlines.protein_window` — the 7 COMPLETED days ending the day before the
     plan and never after yesterday, the same window the nutrition critics' deficit advocate reads).
 
     Counts only days MacroFactor logged — an unlogged day is not a missed day, it is an
     unmeasured one, and the measured count travels with the answer so 0-of-2 is never
-    read as 0-of-7 (ADR-104).
+    read as 0-of-7 (ADR-104). A PARTIAL day (#6430 — logged calories under the labelled
+    heuristic's share of his own trailing median, read over the rule's reference window) is
+    unmeasured too: it is neither a miss nor a measured day, and `.partial` names it. The two
+    rules compose: a day is measured only when #6401 calls it complete AND #6430 does not.
     """
+    from health import nutrition_logging as nl
     from training import owner_redlines
 
     from mcp.tools_nutrition import tool_get_nutrition
 
     win = owner_redlines.protein_window(end_date, pacific_today())
-    res = tool_get_nutrition({"view": "summary", "start_date": win["start"], "end_date": win["end"]}) or {}
+    ref_start = shift_day_key(win["end"], -(int(nl.PARTIAL_DAY_RULE["reference_days"]) - 1))
+    res = tool_get_nutrition({"view": "summary", "start_date": ref_start, "end_date": win["end"]}) or {}
     if isinstance(res, dict) and res.get("error"):
         if _NO_DATA_ERROR.search(str(res.get("error"))):
-            return None, None  # "No MacroFactor data" is an empty window, not a broken read
+            return ProteinCount(None, None)  # "No MacroFactor data" is an empty window, not a broken read
         raise RuntimeError(f"get_nutrition returned an error: {str(res.get('error'))[:160]}")
     # LIVE SHAPE (2026-09-20): the summary view returns `daily_breakdown`, not `daily_rows`. The
     # first deployed stage-2 run read the wrong key and reported protein UNKNOWN on a week with
@@ -578,16 +595,38 @@ def _protein_days_7d(end_date: str) -> tuple[int | None, int | None]:
     if res and "daily_breakdown" not in res and "daily_rows" not in res:
         # #4072: a non-empty return with neither key is a shape change, not an empty week.
         raise InputShapeError(f"get_nutrition summary carried neither daily_breakdown nor daily_rows (keys: {sorted(res)[:12]})")
-    # #6401: a partly imported or summary-only day is unmeasured, never a day under the floor — only a COMPLETE
-    # day's protein is read (`log_state`, health.nutrition_logging.day_state; a row without it is read as before).
+    rows = [r for r in (res.get("daily_breakdown") or res.get("daily_rows") or []) if isinstance(r, dict)]
+    window = [r for r in rows if win["start"] <= str(r.get("date") or "")[:10] <= win["end"]]
+
+    # #6401: only a COMPLETE day's intake is read (`log_state`, health.nutrition_logging.day_state; a row without it
+    # is read as before) — a partly imported, summary-only or completeness-unknown day is unmeasured, never a miss.
+    def whole(r: dict[str, Any]) -> bool:
+        return r.get("log_state", nl.DAY_COMPLETE) == nl.DAY_COMPLETE
+
+    # #6430, composed with #6401: the heuristic's median is read over complete days, and it judges complete days only
+    kcal = {str(r.get("date") or "")[:10]: r.get("calories_kcal") for r in rows if whole(r)}
+    partial = nl.partial_intake_days(kcal, [str(r.get("date") or "")[:10] for r in window])
+    # #4161: THE count, shared with the nutrition critics — an excluded day reads as unlogged (None), never as a miss
     missed, measured = owner_redlines.protein_days_missed(
-        [
-            r.get("protein_g")
-            for r in (res.get("daily_breakdown") or res.get("daily_rows") or [])
-            if r.get("log_state", "complete") == "complete"
-        ]
+        [r.get("protein_g") if whole(r) and r.get("date") not in partial["days"] else None for r in window]
     )
-    return (missed, measured) if measured else (None, None)  # #4161: THE count, shared with the nutrition critics
+    return ProteinCount(missed, measured, partial) if measured else ProteinCount(None, None, partial)
+
+
+def _protein_read(target_date: str, status: dict[str, dict[str, Any]]) -> tuple[int | None, int | None]:
+    """(missed, measured) for stage 1, its input status written into `status` — extracted from
+    `tool_plan_next_session` (#6430, the #4880 function-length ratchet). The partial-day exclusion
+    (#6430) rides on the status as `partial_days`, so the tripwire row and `inputs` both show it."""
+    from training.plan_engine import ABSENT, READ_FAILED, input_status
+
+    pair, status["protein_days_missed_7d"] = _read("protein_days_missed_7d", _protein_days_7d, target_date)
+    missed, measured = pair or (None, None)
+    if missed is None and status["protein_days_missed_7d"]["state"] != READ_FAILED:
+        status["protein_days_missed_7d"] = input_status(ABSENT, "no MacroFactor day with protein logged in the trailing 7 days")
+    partial = getattr(pair, "partial", None)
+    if partial and partial.get("days"):
+        status["protein_days_missed_7d"]["partial_days"] = partial
+    return missed, measured
 
 
 def _weight_of(reference: Any, ref_status: dict[str, Any]) -> tuple[float | None, dict[str, Any]]:
@@ -732,10 +771,7 @@ def tool_plan_next_session(args):
             )
         )
 
-    protein_pair, status["protein_days_missed_7d"] = _read("protein_days_missed_7d", _protein_days_7d, target_date)
-    protein_missed, protein_measured = protein_pair or (None, None)
-    if protein_missed is None and status["protein_days_missed_7d"]["state"] != READ_FAILED:
-        status["protein_days_missed_7d"] = st(ABSENT, "no MacroFactor day with protein logged in the trailing 7 days")
+    protein_missed, protein_measured = _protein_read(target_date, status)
 
     # #4166: the protein gate's body-fat tier reads the latest DXA — a failed read is reported, never "no scan"
     from mcp.shared_quantities import dxa_scans as _dxa_scans, loss_rate_lb_wk
@@ -932,6 +968,7 @@ def tool_plan_next_session(args):
         "target_date": target_date,
         "constraint_block": block,
         "protein_days_measured_7d": protein_measured,
+        "protein_partial_days_7d": status["protein_days_missed_7d"].get("partial_days"),  # #6430: named, never silent
         "how_to_use": (
             "Stage 1 is the deterministic constraint block. `constraint_block.session` is the NEXT UNDONE session "
             f"of the v{plan_engine.program_structure.PROGRAM_VERSION} sequence (its position, and the completed session that advanced it, #4110) with its prescription — "

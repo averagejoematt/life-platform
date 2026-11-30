@@ -101,7 +101,7 @@ test("the trend index lists the watch's measures under Training", () => {
   const html = D.trendIndexHTML(BASE, { pulse: PULSE, vitals: VITALS });
   assert.match(html, /\?m=energy">Active energy \(watch\) · 640 kcal/);
   assert.match(html, /\?m=vo2max">VO2 max · 33\.3 ml\/kg\/min/);
-  assert.match(html, /Steps \(wrist strap, else phone and watch\)/);
+  assert.match(html, /Steps \(phone and watch, else wrist strap\)/);
 });
 
 const INSTRUMENTS = [

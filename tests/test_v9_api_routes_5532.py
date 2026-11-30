@@ -216,8 +216,9 @@ def test_steps_resolve_per_day_through_metric_truth_and_name_the_source_that_ans
     from common import metric_truth
 
     apple = [
-        {"sk": "DATE#2026-10-28", "date": "2026-10-28", "steps": 6400},
-        {"sk": "DATE#2026-10-29", "date": "2026-10-29", "steps": 5100},  # Whoop said 0 that day: Apple answers
+        # #6432: after the watch's first day the Apple candidate is the Pacific-day total
+        {"sk": "DATE#2026-10-28", "date": "2026-10-28", "steps_pacific_day": 6400},
+        {"sk": "DATE#2026-10-29", "date": "2026-10-29", "steps_pacific_day": 5100},  # Whoop said 0 that day: Apple answers
     ]
     q = _query_for({"whoop": _whoop_rows(), "apple_health": apple})
     body = _body(series.handle_series(_event(metric="steps", **{"from": "2026-10-27", "to": "2026-10-30"}), query=q, today=TODAY))

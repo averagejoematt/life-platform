@@ -41,6 +41,7 @@ from training import (
     variant_rotation,
     warmup_sets,
 )
+from training.movement_catalog import credited_muscle
 from training.rep_scheme import round_to_implement_kg
 from training.routine_generator import (
     LAYOFF_DAYS_DEFAULT,
@@ -433,7 +434,7 @@ def full_body_routines(
 
     budget_used: dict[str, int] = {}
     for b in blocks:
-        muscle = catalog.get("movements", {}).get(b.movement_key, {}).get("primary_muscle") or "unknown"
+        muscle = credited_muscle(catalog.get("movements", {}).get(b.movement_key)) or "unknown"  # #6384: a volume credit counts
         budget_used[muscle] = budget_used.get(muscle, 0) + warmup_sets.working_set_count(b.sets)
     rationale.append(f"{total_sets} sets over {len(blocks)} movements (~{est_minutes} min) + {warmups['warmup_sets']} warm-up set(s)")
 

@@ -275,7 +275,10 @@ def incomplete_days(items) -> list:
 # EVIDENCE (the stored `macrofactor` partition, read 2026-11-29: 235 day rows, 2025-11-24 .. 2026-11-28):
 #   * 208 diary rows (`entries_count` > 0) with no partial mark. Among the newest 65 days, whole days include short
 #     diaries (a handful of entries) and days well under the usual total, so NEITHER a calorie floor NOR an
-#     entry-count floor separates a partial import from a day he ate little, and none is used;
+#     entry-count floor separates a partial import from a day he ate little, and THIS definition (`day_state`) uses
+#     none. The #6430 partial-day rule below (`PARTIAL_DAY_RULE`) is a separate, labelled calorie HEURISTIC layered
+#     on top in the plan, coach-packet, fuel-loop and critics reads: there a day is read only when it is complete
+#     here AND the heuristic does not flag it, and each exclusion keeps its own label;
 #   * 2 diary rows carry `partial_at_export` (the export was created on the row's own day, before noon): one or two
 #     entries each — the breakfast of a day still being lived;
 #   * 3 diary rows written before #5519 carry no flag but were imported on their own Pacific day
@@ -298,7 +301,7 @@ def incomplete_days(items) -> list:
 #     ruling 2026-11-29, reversing the earlier default that treated it as complete): it is NOT counted toward the
 #     complete-day minimum, any mean or any adherence figure, and is worded "completeness unknown" where shown. Only
 #     the writer's explicit flag (`partial_at_export`) or a stamp is "other reliable evidence"; no heuristic (entry
-#     count, calorie total) promotes it. Every stored row carries `ingested_at` (read 2026-11-29: 0 of 235 without
+#     count, calorie total — the #6430 rule included, which only ever EXCLUDES a day) promotes it. Every stored row carries `ingested_at` (read 2026-11-29: 0 of 235 without
 #     one), so this decides hand-built and legacy rows only.
 #   * CONFIRMED vs INFERRED (`day_basis`, below): only export metadata confirms anything. The writer's flag confirms a
 #     partial day; an export made after the day ended confirms the export saw the whole day. Everything else is an
@@ -539,3 +542,77 @@ def uncounted_words(rec) -> str:
         return BASIS_WORDS[BASIS_UNKNOWN]
     confirmed = isinstance(rec, dict) and rec.get(PARTIAL_AT_EXPORT_FIELD)
     return BASIS_WORDS[BASIS_PARTIAL_CONFIRMED if confirmed else BASIS_PARTIAL_INFERRED]
+
+
+# ── #6430: the partial-day rule — a labelled HEURISTIC over his own logged record ──────────────────────────────────
+#: A logged day whose calories sit under `fraction_of_median` of his median logged day over the trailing
+#: `reference_days` is an unfinished log, not a day eaten: it is left out of every floor count and every average the
+#: plan and the critics read, and the output names it. The fraction is derived from his own MacroFactor record
+#: (2026-08-20 .. 2026-11-28, read 2026-11-29): each logged day's calories over the trailing median fell into two
+#: clusters far apart — the whole days, and the two partial exports in that span (#5954) — and 0.25 sits in the gap.
+#: It is not a population number, and it is re-read from his record whenever the rule is revisited.
+#: Composed with #6401 (`day_state`): the consumers hand it COMPLETE days only (`complete_logs` / `log_state`), so
+#: its median is over whole days and it can only take a complete day OUT; a partial, missing or completeness-unknown
+#: day is already excluded under #6401's own wording and is never relabelled by this heuristic.
+PARTIAL_DAY_RULE: dict[str, Any] = {
+    "id": "partial_intake_day",
+    "kind": "heuristic",
+    "fraction_of_median": 0.25,
+    "reference_days": 28,
+    "min_reference_days": 7,
+    "issue": "#6430",
+}
+
+
+def partial_day_label(rule: Optional[dict] = None) -> str:
+    r = rule or PARTIAL_DAY_RULE
+    return (
+        f"heuristic ({r['issue']}): a logged day under {r['fraction_of_median'] * 100:g}% of his median logged calories over "
+        f"the trailing {r['reference_days']} days reads as an unfinished log and is left out of the floors and averages — "
+        "derived from his own record, not a population number"
+    )
+
+
+def partial_day_threshold(reference_kcal: Iterable[Any]) -> dict:
+    """The rule's threshold from the reference window's logged calories (one value per logged day; None/0 = unlogged).
+
+    `evaluated` False below `min_reference_days` logged days: no day is called partial on too thin a record (the
+    days are counted as logged, exactly as before #6430, and the output says the rule did not run)."""
+    vals = [v for v in (_num(x) for x in reference_kcal or ()) if v is not None and v > 0]
+    out = {"evaluated": False, "n_reference": len(vals), "median_kcal": None, "threshold_kcal": None, "rule": partial_day_label()}
+    if len(vals) < int(PARTIAL_DAY_RULE["min_reference_days"]):
+        return out
+    vals.sort()
+    mid = len(vals) // 2
+    median = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+    return {
+        **out,
+        "evaluated": True,
+        "median_kcal": round(median),
+        "threshold_kcal": round(median * PARTIAL_DAY_RULE["fraction_of_median"]),
+    }
+
+
+def is_partial_day(kcal: Any, threshold: Optional[dict]) -> bool:
+    """True when a LOGGED day's calories sit under the evaluated threshold; an unlogged day is unmeasured, never partial."""
+    k = _num(kcal)
+    if not threshold or not threshold.get("evaluated") or k is None:
+        return False
+    return k < float(threshold["threshold_kcal"])
+
+
+def partial_intake_days(kcal_by_day: dict, days: Iterable[str], threshold: Optional[dict] = None) -> dict:
+    """`{days, threshold...}` — which of `days` the rule marks partial. `kcal_by_day` is the reference window
+    (`{day: kcal}`, `reference_days` long, ending the last judged day); the threshold is read from it unless given."""
+    th = threshold if threshold is not None else partial_day_threshold(kcal_by_day.values())
+    return {**th, "days": [d for d in days if is_partial_day(kcal_by_day.get(d), th)]}
+
+
+def drop_partial_days(rows: Optional[list], days: Iterable[str]) -> tuple:
+    """(the MacroFactor rows less every partial day among `days`, the exclusion) — the rule over the rows' own logged
+    calories (`total_calories_kcal`), so the caller fetches the reference window. A dropped day reads as unlogged in
+    every series built from the rows: unmeasured, never a floor miss or a low mean. None rows -> (None, None)."""
+    if rows is None:
+        return None, None
+    partial = partial_intake_days({row_date(r): r.get("total_calories_kcal") for r in rows if isinstance(r, dict)}, list(days))
+    return [r for r in rows if not (isinstance(r, dict) and row_date(r) in partial["days"])], partial
