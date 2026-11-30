@@ -80,7 +80,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from training import effort_ceilings, in_block_variant, program_conflicts, program_v03, program_v04, recent_aerobic, variant_rotation
+from training import (
+    effort_ceilings,
+    in_block_variant,
+    movement_catalog,
+    program_conflicts,
+    program_v03,
+    program_v04,
+    recent_aerobic,
+    variant_rotation,
+)
 from training.accessory_check import CARDIO_NAME_HINTS, accessory_rotation, classify_movement  # noqa: F401 — re-exported (#5069 split)
 from training.movement_resolver import resolve_movement as _resolve_movement  # noqa: F401 — #6014: moved out, same entrypoint
 from training.program_v03 import BLOCK_CALENDAR  # noqa: F401 — v0.3 history; `load_ramp.block_1_start()` reads it (#4107)
@@ -974,9 +983,14 @@ def planned_session(
     Only meaningful when the program is ACTIVE; the caller (`plan_engine`) reports the
     JSON grid instead when it is not.
     """
-    from training import session_sequence
+    from training import live_sequence, session_sequence
 
-    entry = session_sequence.next_session(day, block_workouts, deload_records)
+    # #6390: the SAME live week rule the generator applies (`routine_generator._schedule_entry_for_date`) — a short / dip week's
+    # skipped roles — so stage 1, the pre-draft and the draft serve one session for the date. None unless the library is live.
+    skip, lib = live_sequence.cron_skip(block_workouts)
+    entry = session_sequence.next_session(day, block_workouts, deload_records, skip=skip)
+    if entry is not None and skip is not None and entry.get("source") == "session_sequence":
+        entry = live_sequence.cron_entry(entry, day, block_workouts, lib)
     if entry is None:
         grid = dict(_SCHEDULE[str(_day(day).weekday())])
         entry = {
@@ -1081,7 +1095,7 @@ def _week_tallies(catalog_movements: dict[str, Any], skill_ceiling: int = 2) -> 
     for role in SESSION_SEQUENCE["session_roles"]:
         rx = session_prescription_for_role(role, catalog_movements=catalog_movements, skill_ceiling=skill_ceiling)
         for e in rx["exposures"]:
-            muscle = (catalog_movements.get(e.get("movement_key") or "") or {}).get("primary_muscle") or "unresolved"
+            muscle = movement_catalog.credited_muscle(catalog_movements.get(e.get("movement_key") or "")) or "unresolved"
             by_muscle[muscle] = by_muscle.get(muscle, 0) + len(e["sets"])
             sessions_by_muscle.setdefault(muscle, set()).add(role)
     return by_muscle, sessions_by_muscle

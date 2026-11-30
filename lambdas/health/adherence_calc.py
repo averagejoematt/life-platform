@@ -13,7 +13,8 @@ Output:
     "per_muscle": {muscle: pct},
     "movements": [{movement_key, programmed_sets, performed_sets, pct, intensity}],
     "missing": [movement_keys],
-    "extra":   [exercise_template_ids],
+    "extra":   [exercise_template_ids],      # never a template a `substitutions` link placed in a slot
+    "substitutions": [{slot, template_id, movement_key, basis}],  # #6379, `adherence_lift_swap`
     "sets_adherence":      {...},   # #3714 — the set-count dimension, named
     "intensity_adherence": {...},   # #3714 — the RPE-ceiling dimension
     "as_prescribed":       {...},   # #3714 — the AND of the two, never their average
@@ -124,7 +125,7 @@ from common.repo_config import config_dir
 from training import effort_ceilings
 from training.cardio_menu import SWAP_EFFORT_NOT_LOGGED, SWAP_MET, SWAP_NOT_MET  # #5796: a swap's three states, one rule
 from training.intensity_prescription import grade_sets, resolve_ceiling
-from training.movement_catalog import canonical_key
+from training.movement_catalog import canonical_key, credited_muscle
 from training.program_structure import classify_movement
 from training.routine_ir import RoutineSpec
 
@@ -727,6 +728,29 @@ def _working(sets: Any) -> int:
     return n
 
 
+def _lift_substitutions(
+    programmed: list[dict[str, Any]], performed_by_tid: dict[str, int], catalog: dict[str, Any], registry: dict[str, Any], cache: dict
+) -> dict[str, dict[str, Any]]:
+    """#6379: {slot template id: link} — `adherence_lift_swap.link` over this module's own catalog lookups. A pair the
+    registry's `split` map records (#5773, owner-ruled distinct) is never linked."""
+    from health import adherence_lift_swap
+
+    alias_titles = registry.get("titles", {})
+    never = frozenset(
+        frozenset({str(tid).upper(), str(_ir_movement_to_template(catalog, str((info or {}).get("was_alias_of") or ""), cache)).upper()})
+        for tid, info in (registry.get("split") or {}).items()
+    )
+    return adherence_lift_swap.link(
+        programmed,
+        performed_by_tid,
+        catalog,
+        lambda k: _catalog_entry_for(k, catalog),
+        lambda k: _movement_title_for_classification(k, catalog, alias_titles),
+        lambda k: _kind_of(k, catalog, alias_titles),
+        never,
+    )
+
+
 def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str, Any]:
     catalog = _load_catalog()
     cache = _load_template_cache()
@@ -790,8 +814,10 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
     per_muscle_programmed: dict[str, int] = {}
     per_muscle_performed: dict[str, int] = {}
     muscle_of: dict[str, str] = {}
+    subs = _lift_substitutions(programmed, performed_by_tid, catalog, alias_registry, cache)  # #6379: a same-purpose swap fills its slot
     for p in programmed:
-        performed_sets = performed_by_tid.get(p["template_id"], 0)
+        src = (subs.get(p["template_id"]) or {}).get("template_id", p["template_id"])  # the substitute's sets, when linked
+        performed_sets = performed_by_tid.get(src, 0)
         pct = round(min(1.0, performed_sets / p["sets"]) * 100, 1) if p["sets"] else 0.0
         kind = _kind_of(p["movement_key"], catalog, alias_titles)
         intensity = grade_sets(
@@ -800,7 +826,7 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
             (
                 _cardio_sets_with_note_rpe(performed_exs_by_tid.get(p["template_id"], []))
                 if kind == KIND_CARDIO
-                else performed_sets_by_tid.get(p["template_id"], [])
+                else performed_sets_by_tid.get(src, [])
             ),
             progression=p["progression"],
             tolerance_rpe=limits.get("tolerance_rpe"),  # #5058: within the charter's tolerance is never a breach
@@ -816,7 +842,8 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
                 # #5008 C4: the counts above include warm-ups (#3714, unchanged); these are the working-set twins the
                 # self-added-volume report reads, so a warm-up is never "programmed" or "added" volume
                 "programmed_working_sets": p["working_sets"],
-                "performed_working_sets": performed_working_by_tid.get(p["template_id"], 0),
+                "performed_working_sets": performed_working_by_tid.get(src, 0),
+                **({"substituted_by": subs[p["template_id"]]} if p["template_id"] in subs else {}),
                 "pct": pct,
                 "intensity": intensity,
                 "kind": kind,  # #5058: lifting and cardio are graded apart
@@ -831,14 +858,14 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
                 ),
             }
         )
-        muscle = _catalog_entry_for(p["movement_key"], catalog).get("primary_muscle", "unknown")
+        muscle = credited_muscle(_catalog_entry_for(p["movement_key"], catalog)) or "unknown"  # #6384: a volume credit counts
         muscle_of[p["movement_key"]] = muscle
         per_muscle_programmed[muscle] = per_muscle_programmed.get(muscle, 0) + p["sets"]
         per_muscle_performed[muscle] = per_muscle_performed.get(muscle, 0) + performed_sets
 
     missing = [m["movement_key"] for m in movements if m["performed_sets"] == 0]
     programmed_tids = {p["template_id"] for p in programmed if p["template_id"]}
-    extra = [tid for tid in performed_by_tid if tid not in programmed_tids]
+    extra = [tid for tid in performed_by_tid if tid not in programmed_tids and tid not in {s["template_id"] for s in subs.values()}]
 
     per_muscle = {
         muscle: round(min(1.0, per_muscle_performed.get(muscle, 0) / max(1, sets)) * 100, 1)
@@ -872,6 +899,7 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
         "movements": movements,
         "missing": missing,
         "extra": extra,
+        "substitutions": list(subs.values()),  # #6379: each lifting slot a same-purpose exercise was done in place of
     }
 
 
@@ -908,9 +936,13 @@ def resolve_routine_for_workout(performed: dict[str, Any]) -> tuple[RoutineSpec 
       1. ``hevy_routine_id`` — the workout carries the Hevy routine id it was started from;
          reverse the id-map to our routine_id. Immune to the UTC-date keying bug, and to
          the day the session was actually done (a routine dated D performed on D-1 still
-         resolves to ITS routine).
+         resolves to ITS routine). Hevy reuses a routine id across cycles, so the answer is
+         the routine committed to it most recently BEFORE the workout started (#6422,
+         ``routine_repo.routine_for_hevy_id_at``), not the id's latest link for all time.
       2. ``date_single`` — no id link; exactly one routine was pushed for the workout's
-         Pacific calendar day.
+         Pacific calendar day. "Pushed" is enforced in the repo listing (#6382,
+         ``list_by_date_range(pushed_only=True)``): a draft that never reached Hevy, or an
+         archived routine, is not a candidate — a day with none is ad_hoc.
       3. ``date_overlap`` — several routines for that day; the one whose programmed
          template-ids best overlap what was performed (``_best_by_overlap``; a tie or a
          zero overlap resolves to nothing rather than a guess, ADR-104).
@@ -933,14 +965,13 @@ def resolve_routine_for_workout(performed: dict[str, Any]) -> tuple[RoutineSpec 
 
     hevy_rid = str(performed.get("routine_id") or "").strip()
     if hevy_rid:
-        rid = routine_repo.lookup_routine_id(hevy_rid)
-        if rid:
-            ir = routine_repo.get_current(rid)
-            if ir:
-                match_method = "hevy_routine_id"
+        ir = routine_repo.routine_for_hevy_id_at(hevy_rid, performed.get("start_time"))  # #6422: the one pushed before it
+        if ir:
+            match_method = "hevy_routine_id"
 
     if ir is None and pac_date:
-        candidates = routine_repo.list_by_date_range(pac_date, pac_date)
+        # #6382: only a routine he was SHOWN — pushed to Hevy and not archived; a draft or an archived plan is never a match
+        candidates = routine_repo.list_by_date_range(pac_date, pac_date, pushed_only=True)
         if len(candidates) == 1:
             ir, match_method = candidates[0], "date_single"
         elif len(candidates) > 1:

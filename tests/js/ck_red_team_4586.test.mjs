@@ -854,7 +854,7 @@ test("round 3 B-12: a running count's partial today is said as today so far, out
 
 test("round 3 B-10: the trend index says whose step count it prints", () => {
   const src = { pulse: load("pulse_history"), nutrition: load("nutrition_overview"), training: load("training_overview") };
-  assert.match(D.trendIndexHTML("/next/v8/", src, EDITION.as_of), />Steps \(wrist strap, else phone and watch\) · [\d,]+ <span>/);
+  assert.match(D.trendIndexHTML("/next/v8/", src, EDITION.as_of), />Steps \(phone and watch, else wrist strap\) · [\d,]+ <span>/);
   assert.doesNotMatch(D.MEASURES.steps.about, /as my phone and watch counted them/, "the old line named the wrong device first");
 });
 

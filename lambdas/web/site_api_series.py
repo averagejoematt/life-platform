@@ -47,7 +47,7 @@ from typing import Any, Callable
 from common import metric_truth
 from common.pacific_time import pacific_today, parse_day_key, shift_day_key
 from experiment.measurable_metrics import METRIC_SOURCES
-from health.nutrition_logging import is_partial_export
+from health.nutrition_logging import RULE_FIELDS, incomplete_in, is_partial_export
 from ingestion.source_registry import SOURCE_REGISTRY
 from privacy.field_tiers import is_publishable, tier_of
 
@@ -103,15 +103,15 @@ SERIES: dict[str, SeriesSpec] = {
 }
 
 #: The attributes a behavioral source's row needs for the logging-gap test, beside the value.
-_GAP_FIELDS = ("entries_count", "food_log", "_format", "partial_at_export")
+_GAP_FIELDS = ("_format", *RULE_FIELDS)  # #6401: every attribute the complete-day rule reads
 
 
 def publishable(spec: SeriesSpec) -> bool:
     """May this key appear on a public surface? Every source the value can come from must pass."""
     sources = metric_truth.sources_for(spec.resolver) if spec.resolver else (spec.source,)
     if spec.resolver:
-        facet = metric_truth.metric_truth(spec.resolver)
-        return all(is_publishable(tier_of(src, facet["field_by_source"][src])) for src in sources)
+        fields = metric_truth.fields_by_source(spec.resolver)  # #6432: every period's field, all must be publishable
+        return all(is_publishable(tier_of(src, f)) for src in sources for f in fields[src])
     return is_publishable(tier_of(spec.source, spec.field))
 
 
@@ -177,7 +177,9 @@ def series_days(spec: SeriesSpec, start: str, end: str, *, query: Callable = _qu
     else:
         projection = ("date", spec.field) + (_GAP_FIELDS if spec.behavioral else ())
         values = {}
-        for row in query(spec.source, start, end, projection=projection):
+        rows = list(query(spec.source, start, end, projection=projection))
+        judge = incomplete_in(rows)  # #6401: the one window read (a stub is already a gap above)
+        for row in rows:
             d = _row_day(row)
             if not d:
                 continue
@@ -185,7 +187,7 @@ def series_days(spec: SeriesSpec, start: str, end: str, *, query: Callable = _qu
                 gaps.add(d)
                 continue
             v = _num(row.get(spec.field))
-            if spec.behavioral and is_partial_export(row):  # #5954: the one predicate
+            if spec.behavioral and (is_partial_export(row) or judge(row)):  # #5954: the one predicate
                 if v is not None and (d not in partials or v > partials[d]):
                     partials[d] = v
                 continue

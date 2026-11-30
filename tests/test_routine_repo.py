@@ -54,11 +54,15 @@ def test_put_versioned_refuses_overwrite_on_conditional_failure():
 
 
 def test_upsert_id_map_writes_both_directions():
-    table = _mock_table()
-    with patch.object(repo, "_table", table):
+    """#6381: both rows in ONE transaction (the half-written map is what let a stale HEVY# row survive)."""
+    from tests.hevy_identity_fakes import FakeDdb, PagedTable
+
+    table = PagedTable()
+    ddb = FakeDdb(table)
+    with patch.object(repo, "_table", table), patch.object(repo, "_ddb", ddb):
         repo.upsert_id_map("r-1", "abc12345")
-    sks = [c.kwargs["Item"]["sk"] for c in table.put_item.call_args_list]
-    assert "PLATFORM#r-1" in sks and "HEVY#abc12345" in sks
+    (tx,) = ddb.meta.client.transactions
+    assert sorted(i["sk"] for i in tx) == ["HEVY#abc12345", "PLATFORM#r-1"]
 
 
 def test_lookup_round_trip():

@@ -1088,3 +1088,44 @@ def _jsonable(week: dict[str, Any]) -> dict[str, Any]:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def week_lines(week: dict[str, Any]) -> list[str]:
+    """Every morning's live lines (`live_fit`), in order — what the week SAYS."""
+    return [str(ln) for s in week.get("sessions") or [] for ln in (s.get("live_fit") or [])]
+
+
+def stated_short(week: dict[str, Any], muscle: str) -> bool:
+    """Owner ruling R1 (2026-11-29, #6365): a target no programmed morning has room for is said, never forced — True when the
+    week's `short this week:` line names `muscle` (`live_volume.short_line`)."""
+    from training import live_volume
+
+    return live_volume.stated_short(week_lines(week), muscle)
+
+
+def said_short(week: dict[str, Any], muscle: str, lib: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """Owner ruling R1: `stated_short`, or a morning's 75-minute fit line that names a DROPPED movement training `muscle`
+    (`time (live): … <key> dropped …`) — the day-level way a shortfall is said."""
+    import re
+
+    from training import live_volume
+
+    if stated_short(week, muscle):
+        return True
+    for ln in week_lines(week):
+        if ln.startswith("time (live)"):
+            for key in re.findall(r"(\w+) dropped", ln):
+                if live_volume.landmark_muscle(key, catalog, lib) == muscle:
+                    return True
+    return False
+
+
+def band_at_floor(week: dict[str, Any]) -> bool:
+    """Owner ruling 2026-11-29 ("Band wins, 19 is fine"): the week's side+rear-delt sets sit at or under the charter band's low
+    end, so no side/rear set could give — shoulders over MAV is then the ruled outcome, not a misallocation."""
+    from training import volume_floors
+    from training.training_charter import charter_value
+
+    members = set(volume_floors.FLOOR_MOVEMENTS["side_rear_delts"])
+    sets = sum(int(x.get("working_sets") or 0) for s in week.get("sessions") or [] for x in s.get("lifts") or [] if x.get("key") in members)
+    return sets <= int(charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0])

@@ -70,6 +70,9 @@ SCHEDULE AND DEAD-MAN (the registry — `JOB` below is the one declaration)
   BREACHING, so it goes red at the close of the 02:00–03:00Z bucket in BOTH cases — and the
   bucket's SampleCount tells them apart: 1 (Sum 0) is a run that crashed, 0 is a run that never
   happened. Before #4568 a crash emitted nothing and the two read the same.
+  #6334: every start claims its target date first (`mcp/predraft_claim.py`) — a redelivery of the same start exits
+  `duplicate` (no legs, NO datapoint: the holder emits it); a different start (the Hevy ingest trigger at the same
+  :00) waits for the holder, then runs.
 
 THE READ SIDE
   `predraft_for(target_date)` is what `plan_next_session` stage 1 attaches as `predraft`, so
@@ -292,6 +295,7 @@ def _mark_draft(
     before: dict[str, int] | None = None,
     owner_ids: frozenset[str] = frozenset(),
     plan_source: str = "charter",
+    state: dict[str, Any] | None = None,
 ) -> None:
     """Stamp the marker on EVERY routine the draft just persisted (ideal + its floor / re-entry
     siblings — `_action_draft` writes all of them), each as its next version, before stage 2 (see
@@ -337,11 +341,52 @@ def _mark_draft(
                 "seam": "program_v04.build_session" if plan_source == "v04" else "plan_engine._scheduled_session",
                 "charter_version": (ir.inputs_snapshot or {}).get("charter_version"),  # #5085: the version that drafted it
                 "plan_source": plan_source,  # #5080: which engine this draft is (`charter`, or the frozen `v04` revert)
+                "state": state,  # #6376: the deload / disruption state it was drafted under — a change makes it stale
             },
         }
         ir.parent_version = ir.version
         ir.version = int(ir.version) + 1
         put_versioned(ir)
+
+
+STATE_CHANGED = "state_changed"
+
+
+def _state_of(session: dict[str, Any] | None, mode: dict[str, Any] | None) -> dict[str, Any]:
+    """#6376: what a draft must match to stay current — the served session's deload flag and the disruption phase."""
+    return {"deload": bool((session or {}).get("deload")), "disruption": str((mode or {}).get("phase") or "off")}
+
+
+def _drafted_state(ir: Any) -> dict[str, Any] | None:
+    """The state a pre-draft was made under, or None for a draft from before #6376 (not judged)."""
+    return ((getattr(ir, "inputs_snapshot", None) or {}).get(MARKER) or {}).get("state")
+
+
+def _archive_state_changed(ir: Any, run_at: str, now: dict[str, Any]) -> dict[str, Any]:
+    """Archive one pre-draft whose deload / disruption state no longer holds (the sweep's archive shape, a named reason)."""
+    from training.routine_repo import put_versioned
+
+    snap = dict(getattr(ir, "inputs_snapshot", None) or {})
+    was = _drafted_state(ir)
+    snap[MARKER] = {**(snap.get(MARKER) or {}), "archived": {"at": run_at, "reason": STATE_CHANGED, "was": was, "now": now}}
+    ir.inputs_snapshot, ir.status = snap, "archived"
+    ir.parent_version, ir.version = int(ir.version), int(ir.version) + 1
+    put_versioned(ir)
+    return {"routine_id": ir.routine_id, "was": was, "now": now}
+
+
+def _week_gate(ir: Any) -> str | None:
+    """#6393: the week-commitment commit gate (`week_commitments.commit_refusal`) on a waiting pre-draft — its refusal message,
+    or None when it would commit. Fail-soft here (stage 1 must answer): an unreadable check is not a refusal; commit itself
+    still fails closed."""
+    try:
+        from training import week_commitments
+
+        hit = week_commitments.commit_refusal(ir, lambda msg, **kw: {"error": msg, **kw})
+        return str(hit["error"])[:300] if hit else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"predraft_for: the week gate could not run ({type(e).__name__}: {e})")
+        return None
 
 
 def _disruption(target_date: str) -> dict[str, Any]:
@@ -694,6 +739,10 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         out["other_routines_on_date"] = [
             {"routine_id": r.routine_id, "archetype": _routine_role(r)[0], "session_role": _routine_role(r)[1]} for r in others
         ]
+    changed = [r for r in mine if _drafted_state(r) not in (None, _state_of(session, mode))]
+    if changed:  # #6376: a deload recorded or disruption switched since the draft — it is archived and the slot redrafted
+        out["archived_state_changed"] = [_archive_state_changed(r, run_at, _state_of(session, mode)) for r in changed]
+        mine = [r for r in mine if r not in changed]
     done = [r for r in mine if _red_teamed(r)]
     if done:
         r = done[0]
@@ -741,6 +790,7 @@ def run(target_date: str | None = None) -> dict[str, Any]:
             {r.routine_id: int(r.version) for r in existing},
             frozenset(r.routine_id for r in others),
             "v04" if v04_built else "charter",
+            _state_of(session, mode),
         )
 
     out["shadow"] = _shadow(target, switch, session, routine_id, run_at, v04_built)
@@ -848,12 +898,34 @@ def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
         from mcp.predraft_ingest import lambda_entry as ingest_entry
 
         return ingest_entry(event)
+    from common.pacific_time import pacific_today, shift_day_key
+
+    from mcp import predraft_claim as pc
+
+    asked = (event or {}).get("target_date")
+    target = asked or shift_day_key(pacific_today(), JOB["target_offset_days"])
+    claim = pc.take(target, pc.ON_DEMAND if asked else pc.SCHEDULED)  # #6334: one run per target date, before any write
+    if claim["state"] == pc.DUPLICATE:  # no sweep, no draft, no legs, no dead-man datapoint — the holder answers for the night
+        result = pc.duplicate_result(target, claim, job=JOB["name"])
+        logger.info("%s", summary_line(result, None))
+        logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
+        return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    try:
+        result = _claimed_run(target, claim)
+    finally:
+        pc.release(target, claim)
+    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+
+
+def _claimed_run(target: str, claim: dict[str, Any]) -> dict[str, Any]:
+    """The scheduled run's body, under the #6334 claim: the tracker leg, the pre-draft, the other legs, the dead-man."""
     tracker = _may_tracker_leg()  # #5073: the newest completed week's tracker row; fail-soft, never the outcome
     try:
-        result = run((event or {}).get("target_date"))
+        result = run(target)
     except Exception as e:  # noqa: BLE001 — reported by name; the dead-man reads the 0
         logger.exception("nightly pre-draft failed")
         result = {"job": JOB["name"], "outcome": FAILED, "error": f"{type(e).__name__}: {e}"[:300]}
+    result["claim"] = claim
     result["may_tracker"] = tracker
     result["fitness_battery"] = _fitness_battery_leg()  # #5078: upcoming|due|overdue|missed + FitnessBatteryMissed; never the outcome
     result["calibration"] = _calibration_leg()  # #5061: the tape/photo dead-man witness; fail-soft, never the outcome
@@ -862,12 +934,13 @@ def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
     print(emf_line(result.get("outcome") or FAILED))
     logger.info("%s", summary_line(result, _charter_version()))  # #5199: FIRST and compact — the detail line below is clipped
     logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
-    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    return result
 
 
 # ── read side: what plan_next_session stage 1 shows the evening chat ────────────────────
-def predraft_for(target_date: str) -> dict[str, Any]:
-    """The nightly pre-draft waiting for `target_date`, or an honest statement that none is."""
+def predraft_for(target_date: str, state: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The nightly pre-draft waiting for `target_date`, or an honest statement that none is. `state` (#6376): the served
+    session's current deload / disruption state — a draft made under another state is `stale_state`, never `ready`."""
     mine = [r for r in _routines_for(target_date) if _is_primary(r) and getattr(r, "status", None) != "archived"]
     if not mine:
         return {
@@ -899,8 +972,30 @@ def predraft_for(target_date: str) -> dict[str, Any]:
                 "not review or commit it; build the session the sequence now serves. The next pre-draft run archives it."
             ),
         }
+    if state is not None and _drafted_state(r) not in (None, state):
+        return {
+            **base,
+            "status": "stale_state",
+            "drafted_under": _drafted_state(r),
+            "now": state,
+            "how_to_use": (
+                "This pre-draft was built before a deload was recorded or disruption mode changed — do not review or commit it; "
+                "draft the session again (manage_hevy_routine draft). The next pre-draft run archives it."
+            ),
+        }
     if not _red_teamed(r):
         return {**base, "status": "drafted_not_red_teamed", "how_to_use": "Run stage 2 on this routine_id before anything else."}
+    refused = _week_gate(r)
+    if refused:  # #6393: the engine's own draft fails its own commit gate — never offered as "ready" to arbitrate
+        return {
+            **base,
+            "status": "gate_refused",
+            "gate": refused,
+            "how_to_use": (
+                "The engine's own pre-draft FAILS its commit gate (" + refused + "). Do not present it to Matthew as an option or "
+                "repair it silently in chat: say once what fails, then redraft (manage_hevy_routine draft) and run stage 2 again."
+            ),
+        }
     summary = _critics_summary(rec)
     how = (
         "A draft for this date was built and red-teamed overnight — REVIEW it rather than building a new one: "
@@ -921,7 +1016,12 @@ def attach_to_stage_1(out: dict[str, Any], target_date: str) -> None:
     """Put `predraft` on a stage-1 payload and, when a red-teamed draft is waiting, lead `how_to_use`
     with it. A failed read is reported `unreadable`, never as "no pre-draft" (ADR-104)."""
     try:
-        pre = predraft_for(target_date)
+        session = ((out or {}).get("constraint_block") or {}).get("session") or {}
+        try:
+            mode = _disruption(target_date)
+        except Exception:  # noqa: BLE001 — an unread disruption state is not a change; the deload flag is still compared
+            mode = {}
+        pre = predraft_for(target_date, _state_of(session, mode) if session else None)
     except Exception as e:  # noqa: BLE001 — stage 1 must still answer; the read's failure is named
         pre = {"status": "unreadable", "target_date": target_date, "error": f"{type(e).__name__}: {e}"[:200]}
     out["predraft"] = pre

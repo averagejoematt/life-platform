@@ -180,6 +180,8 @@ def cap_lines(blocks: list[Any]) -> list[str]:
             t
         ):
             return 9
+        if t.startswith(g.ADDED_HEAD):
+            return 5  # owner ruling R1 (#6365): a fill's name line outlasts the cue and the fallback
         return 1 if t.startswith("If taken") else 0
 
     cut = 0

@@ -825,6 +825,14 @@ COVERAGE = {
         "Operator email on a weekly rhythm; a missing Sunday issue is noticed by its reader (Matthew).",
     ),
     "monthly-digest": (CENSUS, "2026-07-19", "Operator email on a monthly rhythm; a missing first-Monday issue is noticed by its reader."),
+    "life-platform-data-export": (
+        CENSUS,
+        "2026-11-29",
+        "#6352: one run on the first of the month starts the whole-table export; a period that long is outside what a "
+        "CloudWatch no-invocations alarm can evaluate. A run that fails raises into the function's error alarm, and each "
+        "run raises if the export before it left no completion manifest (operational/recovery_posture.py).",
+        "life-platform-data-export-errors",
+    ),
     "milestone-digest": (
         CENSUS,
         "2026-07-26",

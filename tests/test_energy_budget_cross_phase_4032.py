@@ -60,6 +60,7 @@ from health import tdee as _tdee_core  # noqa: E402
 import mcp.core as core  # noqa: E402
 import mcp.tools_health as th  # noqa: E402
 import mcp.tools_nutrition as tn  # noqa: E402
+from tests.food_fixture_stamps import after_day  # noqa: E402
 
 _REAL_RESOLVE_AGE = _tdee_core.resolve_age  # captured once, so a re-pin never wraps a pin
 
@@ -179,6 +180,7 @@ def _macrofactor_day(date: str, kcal: float) -> dict:
         "total_protein_g": 150.0,
         "total_fiber_g": 25.0,
         "food_log": [{"time": "12:00", "food_name": "lunch", "calories_kcal": kcal, "protein_g": 150.0}],
+        "ingested_at": after_day(date),  # #6401: an unstamped food row is of unknown completeness, not counted
     }
 
 

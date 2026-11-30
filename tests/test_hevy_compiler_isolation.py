@@ -30,6 +30,8 @@ _ALLOWED_FILES = {
     # exercise_template_id to prove the recommended-branch push actually works.
     os.path.join(ROOT, "tests", "test_hevy_restamp.py"),
     os.path.join(ROOT, "tests", "test_tools_hevy_routine.py"),
+    # #6371/#6386: the in-memory Hevy behind urlopen_with_retry stores and returns the wire shape.
+    os.path.join(ROOT, "tests", "hevy_identity_fakes.py"),
     # adherence_calc reads template ids from Hevy responses — read-only, allowed.
     os.path.join(ROOT, "lambdas", "health", "adherence_calc.py"),
     # #3928 — the prescribed-vs-performed readback module. Same shape as adherence_calc: it READS
@@ -53,6 +55,15 @@ _ALLOWED_FILES = {
     os.path.join(ROOT, "tests", "test_volume_response_5801.py"),
     # #5861 FIX4: asserts the sample wire carries real template ids (the nightly job's lookup), read-only
     os.path.join(ROOT, "tests", "test_programming_fix4_5861.py"),
+    # #6382/#6379/#6383/#6384 — inbound Hevy workouts as wire-shaped fixtures for the read side (adherence, the stored
+    # volume, the catalog's per-muscle credit), as test_adherence_calc does; none constructs a write body.
+    os.path.join(ROOT, "tests", "test_adherence_pushed_and_lift_swap_6382_6379.py"),
+    # #6422 — RAW Hevy workout fixtures for the time-aware Hevy-id resolver (the read side, as the #6382 suite above).
+    os.path.join(ROOT, "tests", "test_adherence_time_aware_hevy_id_6422.py"),
+    # #6441 — the same RAW workout fixtures, read by the stall check's prescription lookup (read side; no write body).
+    os.path.join(ROOT, "tests", "test_stall_reused_hevy_id_6441.py"),
+    os.path.join(ROOT, "tests", "test_stored_total_volume_per_hand_6383.py"),
+    os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
 }
 
 _KEY = "exercise_template_id"

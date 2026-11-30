@@ -10,7 +10,7 @@
 
 ## Threat model (top-3 realistic threats)
 
-1. **API key / OAuth token leak** — `ai-keys` / `site-api-ai-key`, Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
+1. **API key / OAuth token leak** — vendor API keys (Hevy, Todoist, Notion, google-tts … and, until the owner revokes them, the two retired Anthropic keys in `ai-keys` / `site-api-ai-key`), Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
 2. **Public AI endpoint abuse** — `/api/ask` and `/api/board_ask` hit by a bot, racking up Anthropic charges.
 3. **Account compromise** — AWS root or matthew-admin credentials leaked or phished.
 
@@ -44,7 +44,7 @@ Lower-probability but mentioned in ADR-053/055/057:
 - ✅ **`life-platform/*` namespace** — 28 secrets live in us-west-2 (`aws secretsmanager list-secrets`, count re-read 2026-10-17; the reconciled inventory is `docs/SECRETS_MAP.md`)
 - ✅ **15-min in-Lambda caching** via `secret_cache.py` — reduces SM API calls ~90%
 - ✅ **mcp-api-key auto-rotates** every 90 days via `lambdas/operational/key_rotator_lambda.py` (`life-platform-key-rotator`; rotation enabled, 90-day rule, live-verified 2026-10-17)
-- ⚠️ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — NO programmatic rotation** — manual at console.anthropic.com (Anthropic doesn't expose a rotation API); runtime inference is Bedrock/IAM (ADR-062), so these are fallback paths
+- ✅ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — retired (#6351)**: no code path reads either secret and no role is granted either; inference is Bedrock/IAM (ADR-062), and a Bedrock failure fails loudly — there is no key to fall back to. Residual until the owner acts: both keys are still valid at Anthropic and both secrets still exist; revoke the keys, then schedule the deletions
 - ⚠️ **OAuth tokens (Whoop, Strava, Withings; Garmin retired 2026-10-11, #4640)** — auto-refreshed on use; manual fallback ~180 days
 - ✅ **No tokens in CloudWatch logs** — confirmed via grep of recent log streams
 
@@ -100,7 +100,7 @@ See `docs/DISASTER_RECOVERY.md`. Summary:
   unrecomputable data; everything else rebuilds from it plus git. The replica is versioned,
   public-access-blocked, `RETAIN`, carries its own delete-protection Deny, and does **not**
   replicate delete markers, so a delete on the source does not propagate. Asserted by the
-  infra drift sentinel (`deploy/drift_sentinel.py` → `deploy/sentinel_replication.py`, on the remediation-agent's cron cadence).
+  infra drift sentinel (`deploy/drift_sentinel.py` → `deploy/sentinel_replication.py`, on the remediation-agent's cron cadence; since #6349 also from its own workflow, `drift-sentinel.yml`, on the same days).
 - ⚠️ **Nothing outside `raw/` is replicated, and the backup is in the SAME ACCOUNT** — it
   survives a regional failure and the primary bucket's destruction, not an account-level
   compromise. `aws organizations list-accounts` shows one account, so cross-account has no
@@ -155,8 +155,8 @@ API never returns a value or an expiry) and `grep -rn 'secrets\.' .github/`.
 | Secret | Set / last rotated | Read by | Least scope | Could `GITHUB_TOKEN` replace it? |
 |---|---|---|---|---|
 | `RECONCILE_PUSH_TOKEN` | 2026-08-30 | `ci-cd.yml` `reconcile` (checkout `token:`, falls back to `github.token`) | fine-grained, this repo only, Contents: read-and-write | **No.** The `main-required-fast-lane` ruleset's bypass actor is a `User` (#2198); `GITHUB_TOKEN` authenticates as `github-actions[bot]`, which that bypass does not match |
-| `GH_BILLING_TOKEN` | 2026-07-26 | `remediation-agent.yml` → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
-| `GH_POSTURE_TOKEN` | **not set** (absent from the secrets list) | `remediation-agent.yml` → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. While it is absent, the posture surfaces report `unavailable`, never green |
+| `GH_BILLING_TOKEN` | 2026-07-26 | `remediation-agent.yml` and `drift-sentinel.yml` (#6349) → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
+| `GH_POSTURE_TOKEN` | **not set** (absent from the secrets list) | `remediation-agent.yml` and `drift-sentinel.yml` (#6349) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. While it is absent, the posture surfaces report `unavailable`, never green |
 | `DEPLOY_GATE_JANITOR_TOKEN` | 2026-08-30 | **nothing** — its only reader, `deploy-gate-janitor.yml`, was deleted by #4497 | — | Not needed at all. **Owner act: delete the secret** and revoke the PAT |
 | `CONTENT_FILTER_JSON` | 2026-08-12 | `ci-lint` content-filter channel | — (vocabulary, not a token) | n/a |
 

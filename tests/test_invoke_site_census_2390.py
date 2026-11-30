@@ -102,6 +102,15 @@ def _ex(destination, reason, gated_by=None):
 # ("it's internal") is not a reason; each says WHERE the text lands and WHY that
 # destination does not need a registered grounding surface.
 EXEMPTIONS: dict[str, dict[str, str]] = {
+    # — the structured prediction round (#6408): numbers, not prose —
+    "lambdas/coach/structured_round.py": _ex(
+        INTERNAL_INPUT,
+        "the forecaster's reply carries no prose to ground: structured_round.validate_answers accepts, per question, three "
+        "finite quantiles or one probability inside the question's bounds and refuses the whole reply otherwise, and "
+        "question_row stores only those numbers. The rows are scored by code (structured_resolver) and are served "
+        "nowhere while structured_prediction_policy.PUBLIC_LIVE is off; when a page is approved it reads allowlisted "
+        "fields only (public_view), none of which is model-written text.",
+    ),
     # — the Story Desk (#4531) —
     "lambdas/content/story_questions.py": _ex(
         OWNER_EMAIL,
@@ -122,6 +131,13 @@ EXEMPTIONS: dict[str, dict[str, str]] = {
     "lambdas/emails/weekly_digest_lambda.py": _ex(
         OWNER_EMAIL,
         "SES to EMAIL_RECIPIENT only; the DDB write is a send-log. No reader surface reads it.",
+    ),
+    "lambdas/intelligence/weekly_assessment.py": _ex(
+        OWNER_EMAIL,
+        "the integrated weekly assessment (#6395, built dark) — sent only by the Sunday sender, SES to EMAIL_RECIPIENT only; the "
+        "one row it leaves (email_log#weekly_assessment) is the mail's own log and no /api/ route, MCP tool or page reads it "
+        "(tests/test_weekly_assessment_6395.py sweeps for it). Held to its own fail-closed check all the same: "
+        "`weekly_assessment.check` refuses any number that is not a number of the evidence item cited for that statement.",
     ),
     "lambdas/emails/monday_compass_lambda.py": _ex(
         OWNER_EMAIL,

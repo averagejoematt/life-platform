@@ -26,6 +26,7 @@ from ai.model_routing import model_for  # #4770: the one model registry
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target, resolved per call
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 
@@ -278,6 +279,11 @@ def ex_hevy(recs):
     }
 
 
+#: The days each monthly window covers (`gather_all`: current = today-30 .. today-1). #6401: the base of the
+#: complete-day minimum below.
+MONTH_WINDOW_DAYS = 30
+
+
 def ex_macrofactor(recs, profile=None):
     """Extract MacroFactor nutrition summary.
 
@@ -287,6 +293,12 @@ def ex_macrofactor(recs, profile=None):
     """
     if not recs:
         return None
+    # #6401: averages and hit rates are over COMPLETE days only (`nutrition_logging.day_state`): a partly imported or
+    # summary-only row is not a day's intake. Under a majority of the window's stored days they are withheld.
+    rows_in_window = len(recs)
+    whole = nutrition_logging.complete_logs(recs)
+    withheld = len(whole) < nutrition_logging.min_complete_days(MONTH_WINDOW_DAYS)
+    recs = [] if withheld else whole
     prot_target = PROTEIN_TARGET_G
     cal_target = target_kcal()
     cals = [float(r["total_calories_kcal"]) for r in recs if "total_calories_kcal" in r]
@@ -304,7 +316,10 @@ def ex_macrofactor(recs, profile=None):
         "calorie_target": cal_target,
         "protein_target": prot_target,
         "days_logged": days_logged,
-        "days_in_window": len(recs),
+        "complete_days": len(whole),
+        "averages_withheld": withheld,
+        "min_complete_days": nutrition_logging.min_complete_days(MONTH_WINDOW_DAYS),
+        "days_in_window": rows_in_window,
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
         "calorie_hit_rate": round(sum(1 for c in cals if c <= cal_target) / len(cals) * 100) if (cals and cal_target) else None,
         "protein_hit_rate_n": len(prots),

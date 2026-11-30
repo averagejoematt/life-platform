@@ -115,6 +115,16 @@ def is_zero_entry_day(rec: Any) -> bool:
     return n <= 0 and not rec.get("food_log")
 
 
+def readable_rows(records: Any) -> list:
+    """`records` without the food days that yield NO reading for the grader (#6401): a zero-entry day (above), a
+    partly imported one, or a diary row no export has reached since its day ended. The rule is
+    ``health.nutrition_logging.readable_rows`` — the one complete-day definition, applied to the window; a row of
+    any other source passes through untouched."""
+    from health.nutrition_logging import readable_rows as _readable  # noqa: PLC0415 — health imports this module lazily too
+
+    return _readable(records)
+
+
 def _row_day(rec: dict) -> str:
     return str(rec.get("date") or str(rec.get("sk") or "").replace("DATE#", ""))[:10]
 

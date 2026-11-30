@@ -87,7 +87,8 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
             from mcp.tools_plan import _protein_days_7d
 
             read = _protein_days_7d
-        missed, measured = read(target_date)
+        pair = read(target_date)
+        missed, measured = pair
     except Exception as e:  # noqa: BLE001 — unknown, never clear
         logger.warning("green block: protein read failed: %s", e)
         return {"id": GREEN_TRIPWIRE, "state": "unknown", "detail": f"protein read failed ({type(e).__name__})"}
@@ -99,6 +100,7 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
         "state": "tripped" if tripped else "clear",
         "missed": int(missed),
         "measured": measured,
+        "partial_days": getattr(pair, "partial", None),  # #6430: a partial log is left out, and named
         "threshold_days": int(t["threshold_days"]),
         "provenance": t["provenance"],
     }
@@ -109,7 +111,7 @@ def green_withheld_reason(trip: dict[str, Any]) -> str | None:
     from training import green_block
 
     if trip.get("id") in green_block.GREEN_BLOCKED_BY and trip.get("state") == "tripped":
-        return f"protein floor missed {trip['missed']} of 7"
+        return f"protein floor missed {trip['missed']} of {trip.get('measured')} measured days"  # #6430: never 'of 7'
     return None
 
 
@@ -295,16 +297,11 @@ def apply_gate(
     return structured
 
 
-def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | None, str | None], dict]) -> dict[str, Any]:
-    """`_action_draft`'s #5000 step on the ideal routine: read the constraint and the tripwire, run the
-    adaptation (`adapt(constraint, green_withheld)`), append the cardio block, stamp the reads on the
-    snapshot. Returns the payload keys plus `adaptation` (the structured branches). No ideal → no-op."""
-    if ideal is None:
-        return {"adaptation": {}, "standing_constraint": None, "green_block": None, "cardio_block": None}
-    constraint = read_standing_constraint(target_date)
-    protein = protein_tripwire(target_date)
-    withheld = green_withheld_reason(protein)
-    adaptation = adapt(constraint, withheld)
+def append_cardio(ideal: Any, target_date: str, constraint: dict[str, Any] | None, archetype: str | None = None) -> tuple[Any, dict]:
+    """(the appended block or None, pick) — the day's cardio block (`cardio_block`, from the charter's menu) APPENDED to
+    `ideal` after its last lift, the session shape refreshed, the level pass run and the session block's low-energy line
+    synced. The ONE placement both the engine draft (`gate_draft`) and the chat draft (`plan_cardio_pick.place_custom_cardio`,
+    #6380) use. `archetype` overrides the routine's own (a chat draft's is its program slot's). Fail-soft throughout."""
     layer = None
     try:
         from mcp import shared_quantities
@@ -322,9 +319,8 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
     from training import live_program
 
     live = live_program.cardio_context(ideal)  # #5861: None in shadow
-    cardio, pick = cardio_block(
-        target_date, getattr(ideal, "archetype", "") or "", constraint, layer=layer, cardio_index=cardio_index, previous=previous, live=live
-    )
+    arch = archetype or getattr(ideal, "archetype", "") or ""
+    cardio, pick = cardio_block(target_date, arch, constraint, layer=layer, cardio_index=cardio_index, previous=previous, live=live)
     if live is not None:
         ideal.rationale = list(getattr(ideal, "rationale", None) or []) + list((pick or {}).get("live") or [])
         from training.live_shape import walk_note
@@ -345,6 +341,20 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
         # the session block went on exercise 1 in `adapt`, before this cardio existed: its low-energy line follows the cardio
         # the session now has (lint L3) — on the draft itself, not only after stage 2's re-stamp (#6367)
         session_block.sync_low_energy(ideal)
+    return cardio, pick
+
+
+def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | None, str | None], dict]) -> dict[str, Any]:
+    """`_action_draft`'s #5000 step on the ideal routine: read the constraint and the tripwire, run the
+    adaptation (`adapt(constraint, green_withheld)`), append the cardio block, stamp the reads on the
+    snapshot. Returns the payload keys plus `adaptation` (the structured branches). No ideal → no-op."""
+    if ideal is None:
+        return {"adaptation": {}, "standing_constraint": None, "green_block": None, "cardio_block": None}
+    constraint = read_standing_constraint(target_date)
+    protein = protein_tripwire(target_date)
+    withheld = green_withheld_reason(protein)
+    adaptation = adapt(constraint, withheld)
+    cardio, pick = append_cardio(ideal, target_date, constraint)
     summary = {k: constraint.get(k) for k in ("id", "active_from", "memory_read")} if constraint else None
     green = {**protein, "withheld": bool(withheld)}
     ideal.inputs_snapshot = {**(ideal.inputs_snapshot or {}), "standing_constraint": summary, "green_block": green, "cardio_pick": pick}

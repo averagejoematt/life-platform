@@ -25,19 +25,23 @@ import functools
 from typing import Any
 
 from training import (
+    gym_stations,
     in_block_variant,
     lift_note,
     live_load,
     live_session,
     load_ramp,
     program_structure,
+    re_entry_session,
     routine_generator as _rg,
     rpe_calibration,
     selection_engine,
+    session_shape,
     session_time,
     variant_rotation,
     warmup_sets,
 )
+from training.movement_catalog import credited_muscle
 from training.rep_scheme import round_to_implement_kg
 from training.routine_generator import (
     LAYOFF_DAYS_DEFAULT,
@@ -48,7 +52,6 @@ from training.routine_generator import (
     _enforce_load_floors,
     _floor_half_kg,
     _fmt_load,
-    _make_re_entry,
     _new_routine_id,
     _now_iso,
     _portfolio_guard,
@@ -245,6 +248,7 @@ def _fit_session_shape(
     survives is flagged, never cut from the anchors."""
     shape = program_structure.enforce_session_shape(blocks, load_catalog.get("movements") or {})
     rationale += [f"session shape: {a}" for a in shape["actions"]]
+    rationale += gym_stations.station_lines(rx["exposures"])  # #6392: every pair the gym station rule unpaired, said once
     t = rx.get("time_trim") or {}
     if t.get("dropped_accessories"):
         rationale.append(
@@ -259,6 +263,9 @@ def _fit_session_shape(
     # ceiling, accessories first; then the live fit's and the fatigue model's lines. Shadow: nothing changes, `shape` returns.
     live_session.annotate_blocks(blocks, rx)
     shape = live_session.fit_routine(blocks, rx, int(caps["session_minutes"]), load_catalog.get("movements") or {}, rationale, shape)
+    if gym_stations.station_lines(rx["exposures"]):  # #6392 "then trim": what the 75-minute fit took once a superset split is NAMED
+        lines = (rx.get(live_session.MARK) or {}).get("lines") or []
+        rationale += [f"then trim ({gym_stations.RULING}): {ln[len('time (live): '):]}" for ln in lines if ln.startswith("time (live): ")]
     rationale += live_session.rationale_lines(rx)
     return shape
 
@@ -327,10 +334,14 @@ def _prescription(
         accessory_variants=rotation["variants"],
         measured_minutes=session_time.role_median_minutes(block_workouts, day_entry["session_role"]),  # #5799
     )
+    # #6392: the charter's slot pairs as the rotation serves them — a pair needing two fixed gym stations unpairs BEFORE the live
+    # pass (its time fit then counts the real rests), and again after it (a live swap can move a member onto a second station)
+    session_shape.unpair_station_clashes(rx["exposures"], catalog=movements, record=rx.get("supersets"))
     # #5861 L3/L6: LIVE only — equipment and pain on every exposure, then the fatigue model; in shadow it returns rx itself
     # #5861 FIX5: the served day's week plan (`live_sequence`, carried on the entry) and the session set cap, read under live only
     set_cap = (week_cfg or {}).get("session_set_ceiling")
     rx = live_session.for_live_draft(rx, rotation, inputs, block_workouts, movements, week=day_entry.get("live_week"), set_cap=set_cap)
+    session_shape.unpair_station_clashes(rx["exposures"], catalog=movements, record=rx.get("supersets"))
     return in_block, rotation, rx
 
 
@@ -423,7 +434,7 @@ def full_body_routines(
 
     budget_used: dict[str, int] = {}
     for b in blocks:
-        muscle = catalog.get("movements", {}).get(b.movement_key, {}).get("primary_muscle") or "unknown"
+        muscle = credited_muscle(catalog.get("movements", {}).get(b.movement_key)) or "unknown"  # #6384: a volume credit counts
         budget_used[muscle] = budget_used.get(muscle, 0) + warmup_sets.working_set_count(b.sets)
     rationale.append(f"{total_sets} sets over {len(blocks)} movements (~{est_minutes} min) + {warmups['warmup_sets']} warm-up set(s)")
 
@@ -503,5 +514,5 @@ def full_body_routines(
     ideal.sibling_routine_id = floor.routine_id
     result = [ideal, floor]
     if inputs.days_since_last_workout >= week_cfg.get("re_entry_days_threshold", 7):
-        result.append(_make_re_entry(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id))
+        result.append(re_entry_session.role_re_entry(inputs, archetype, rx, catalog, ideal.routine_id, deload))  # #6378: the role
     return result

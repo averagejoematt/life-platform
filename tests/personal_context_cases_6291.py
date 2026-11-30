@@ -30,7 +30,7 @@ import contextlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Callable, Optional
 from unittest import mock
@@ -298,7 +298,11 @@ def synthetic_store() -> list[dict]:
     for k, day in enumerate(_days(span)):
         rows.append({"pk": U + "withings", "sk": f"DATE#{day}", "date": day, "weight_lbs": Decimal(str(round(290 - 0.1 * k, 1)))})
         if k % 7:
-            rows.append({"pk": U + "macrofactor", "sk": f"DATE#{day}", "date": day, "total_calories_kcal": Decimal("1900")})
+            # #6401: a stored food row carries its import stamp after its day (an unstamped one is not counted)
+            stamp = (date.fromisoformat(day) + timedelta(days=1)).isoformat() + "T12:00:00Z"
+            rows.append(
+                {"pk": U + "macrofactor", "sk": f"DATE#{day}", "date": day, "total_calories_kcal": Decimal("1900"), "ingested_at": stamp}
+            )
         rows.append({"pk": U + "whoop", "sk": f"DATE#{day}", "date": day, "kilojoule": Decimal(str(round(2500 * 4.184, 1)))})
     rows.append(
         {

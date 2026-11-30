@@ -7,7 +7,7 @@ thrice-repeated failure class: a Lambda handler that calls
 ``cloudwatch:PutMetricData``. The emit is caught fail-soft (a WARNING), so the
 telemetry silently never lands and any alarm built on that metric can never
 clear. It has now bitten four handlers:
-  - ai-expert-analyzer      (fixed — needs_ai_keys grant)
+  - ai-expert-analyzer      (fixed — needs_ai grant)
   - coach-state-updater     (fixed — explicit CloudWatchMetrics statement)
   - coach-prediction-evaluator (#1196 — this change)
   - site-api-ai             (#1196 — found by THIS gate on its first run)
@@ -25,7 +25,7 @@ The guard is fully DERIVED (no hand-maintained baseline to drift):
 
 Shared modules that emit (ai_calls / bedrock_client / retry_utils / …) are NOT
 wired as a source_file; they ride inside every bundle and their emits only fire
-on the AI code path, which is granted via ``needs_ai_keys`` on the host role.
+on the AI code path, which is granted via ``needs_ai`` on the host role.
 This gate deliberately scopes to wired handlers that emit directly — the exact
 shape of all four incidents.
 """

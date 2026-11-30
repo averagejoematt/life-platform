@@ -5522,3 +5522,244 @@ STRUCTURAL_HAND_PROOFS["structural::test_public_method_v3_6224.py"] = {
     ),
     "proved_on": "2026-11-27",
 }
+
+# #6407 — the stored loss-episode regain / outcome / confidence fields restate the segmentation (owner ruling
+# 2026-11-29): no reader names the regain fields outside the writer and health.weight_episode_fields, and the one
+# reader (get_benchmark view=episodes) shows rows through for_display with the qualifier.
+STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
+    "gate_name": "test_weight_episode_fields_6407.py",
+    "command": "python3 -m pytest tests/test_weight_episode_fields_6407.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Two plants in the REAL mcp/tools_benchmark.py, ONE AT A TIME, each restored from a pre-mutation copy: M1 a "
+        'function appended that reads `row["regain_180d_lb"]` directly; M2 the episodes view hands out the stored rows '
+        '(`"episodes": episodes`) instead of `for_display(e)`.'
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 5 passed. M1 1 failed (test_only_the_writer_and_the_display_rule_name_the_"
+        "regain_fields). M2 1 failed (test_the_episodes_view_presents_no_unqualified_outcome). REVERTED 5 passed."
+    ),
+    "scope": (
+        "Python under lambdas/ and mcp/ that names the stored regain field or its correctly named alias, and the "
+        "get_benchmark episodes view's output. NOT SEEN: a reader that copies whole stored rows without naming a field "
+        "(a generic row dumper), front-end code, and prose that restates the old statistic from memory."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6351 — no code path, Lambda environment or role reaches a legacy Anthropic API key. A structural gate by its sweeps of
+# lambdas/, mcp/, cdk/stacks/, deploy/, scripts/, .github/ and infra/iam/, plus every role-policy builder called for its
+# resources (owner approval 2026-11-29, rationalisation review gate 2, "protect before pruning").
+STRUCTURAL_HAND_PROOFS["structural::test_no_legacy_anthropic_key_path_6351.py"] = {
+    "gate_name": "test_no_legacy_anthropic_key_path_6351.py",
+    "command": "python3 -m pytest tests/test_no_legacy_anthropic_key_path_6351.py -q -p no:cacheprovider   # baseline 6 passed",
+    "mutation": (
+        "Four plants in REAL committed files, one at a time, each restored from the in-memory original and the whole "
+        "working-tree diff compared byte-for-byte against a pre-mutation copy afterwards (identical): M1 a `_secret_arn(...)` "
+        "for the legacy main key secret appended to the canary role's Secrets resources in "
+        "cdk/stacks/role_policies_operational.py; M2 an entry keyed by the old site-api key env-var name added to a site-api "
+        "environment in cdk/stacks/serve_stack.py; M3 a `URL = ...` assignment of the vendor Messages endpoint added inside "
+        "lambdas/emails/weekly_digest_lambda.py's model call; M4 one DescribeSecret resource in "
+        "infra/iam/github-actions-remediation-role.permissions.json renamed to the site-api key secret. (The planted "
+        "literals are described, not quoted: this file is inside the gate's own scan surface.)"
+    ),
+    "observed": (
+        "2026-11-29, #6351 lane. BASELINE 6 passed. M1 test_no_role_policy_grants_a_legacy_anthropic_key_secret failed, "
+        "naming role_policies_operational.operational_canary and the action. M2 "
+        "test_no_cdk_stack_source_names_a_legacy_secret_or_its_env_var failed. M3 "
+        "test_no_runtime_module_reaches_the_vendor_api_or_names_a_legacy_key failed. M4 "
+        "test_no_script_workflow_or_iam_document_names_a_legacy_secret failed. REVERTED 6 passed."
+    ),
+    "scope": (
+        "Role policies: every argument-free public builder in cdk/stacks/role_policies*.py, called. CDK sources and runtime "
+        "modules (lambdas/, mcp/, mcp_server.py, mcp_bridge.py, remediation/, deploy/, scripts/, qa/): non-docstring string "
+        "constants, f-string fragments included. Text: deploy *.sh/*.json, scripts *.sh/*.command, .github *.yml, infra "
+        "*.json. NOT SEEN: comments and docstrings (history is allowed there); deploy/archive and the cdk staging copies; "
+        "tests/ and docs/ (KNOWN_SECRETS still lists both secrets until the owner deletes them); a name assembled at run "
+        "time from parts; the synthesized templates themselves (cdk synth restages the bundle in-tree, #3025) and the "
+        "LIVE role policies, which are deploy-iam's and the post-deploy access check's to show."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6352 — backup recoverability: a structural gate since it walks lambdas/, mcp/, deploy/, scripts/ and setup/ for a
+# delete call that names an object version (the delete Deny now covers versions for the two admin principals; the
+# sweep is the evidence that nothing in the repo relied on the gap).
+STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
+    "gate_name": "test_backup_recoverability_6352.py",
+    "command": "python3 -m pytest tests/test_backup_recoverability_6352.py -q -p no:cacheprovider   # baseline 11 passed",
+    "mutation": (
+        "Eleven mutations of REAL committed files, one at a time, each reverted from a scratch copy: M1 's3:DeleteObjectVersion' "
+        "removed from deploy/bucket_policy.json's ProtectDataFromDeployScripts Action list; M2 a new scripts/ module planted "
+        "whose one function calls s3.delete_object(Bucket=..., Key='raw/x', VersionId='v'); M3 the ddb-export-expire-400d "
+        "rule's Expiration changed from 400 to 4000 days in deploy/s3_lifecycle.json; M4 BRIEF_SENT_LOG_TERMS in "
+        "cdk/stacks/monitoring_recovery_alarms.py changed to the single lower-case term ('sent: ',), which a dry run's "
+        "'would have sent:' line satisfies; M5 the backups/ddb-export/* resource removed from the Deny statement in "
+        "deploy/bucket_policy.json; M6 's3:PutObjectAcl' added back to the export role's S3 statement in "
+        "cdk/stacks/role_policies_operational.py; M7 'kms:PutKeyPolicy' added to the recovery key's Deny in "
+        "cdk/stacks/recovery_export_key.py (the lock-out shape); M8 that key's removal policy changed to DESTROY; M9 the "
+        "export's EXPORT_KMS_KEY_ARN pointed back at the table key in cdk/stacks/operational_stack.py; M10 the "
+        "one-export-a-month check in lambdas/operational/recovery_posture.py disabled (`if not force:` -> `if False:`); M11 a forced run given the "
+        "ordinary month token (`client_token(month, None)`)."
+    ),
+    "observed": (
+        "2026-11-29, #6352 lane. BASELINE 9 passed (8 before the key test was added, for M1-M6). M1 1 failed (test_delete_deny_covers_versions_for_the_same_principals_"
+        "and_nothing_else_changed). M2 1 failed (test_no_code_path_deletes_an_object_version, naming the planted file and "
+        "line). M3 1 failed (test_export_prefix_agrees_across_code_role_and_lifecycle_and_is_neither_public_nor_replicated). "
+        "M4 1 failed (test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal). M5 1 failed (the M1 test). M6 1 "
+        "failed (the M3 test). M7 and M8 1 failed each (test_recovery_key_is_retained_rotated_and_guarded_like_the_bucket). "
+        "M9 1 failed (test_schedule_row_handler_branch_and_canary_wiring). M10 1 failed "
+        "(test_one_export_a_month_however_the_runs_are_spaced). M11 1 failed (test_concurrent_invocations_collapse_into_one_export). "
+        "REVERTED 11 passed (the baseline grew 8 -> 11 as the key, month and concurrency tests were added)."
+    ),
+    "scope": (
+        "The committed bucket policy, lifecycle and replication JSON; the export call's arguments and the previous-export and "
+        "PITR checks against a fake client on boto3's call shapes; the schedule row, handler branch and canary wiring as "
+        "source text; the two alarms' descriptions and signal names by AST. NOT SEEN: the live bucket policy, lifecycle and "
+        "replication configuration (config-drift and the drift sentinel read those); whether the export role's KMS and S3 "
+        "grants are sufficient (only the first real export proves that); whether CloudFormation can create the key under the cfn-exec boundary; the synthesized CloudFormation template; a version "
+        "delete made by hand with the CLI."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6407 — the deterministic evidence package is an owner-private artefact built dark: no module under lambdas/ or mcp/
+# imports it without being listed as a reader, and no public-pipeline module can reach it through any import chain.
+STRUCTURAL_HAND_PROOFS["structural::test_evidence_package_boundary_6407.py"] = {
+    "gate_name": "test_evidence_package_boundary_6407.py",
+    "command": "python3 -m pytest tests/test_evidence_package_boundary_6407.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Two plants in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: a function appended that "
+        "lazily imports `intelligence.evidence_package` — M1 in lambdas/web/site_api_data.py (a public-pipeline module), M2 in "
+        "lambdas/emails/brief_trial.py (a module not listed as a reader)."
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 2 passed. M1 2 failed (the sweep names ['web.site_api_data']; the planted-graph test "
+        "sees the extra importer). M2 2 failed (names ['emails.brief_trial']). REVERTED 2 passed, tree clean."
+    ),
+    "scope": (
+        "Static imports (module-level and in-function) of the five evidence modules across lambdas/ and mcp/, and their "
+        "transitive closure from every web.* and content.* module. NOT SEEN: a dynamic import (importlib, __import__), a "
+        "reader outside lambdas/ and mcp/ (scripts/, deploy/), and a consumer that is handed a built package as data."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6395 — the ONE integrated weekly assessment behind its switch row: nothing public reads its row or its modules, its
+# checks refuse what they say they refuse, the switch fails off, one send a week, and "said" is written only after a send.
+STRUCTURAL_HAND_PROOFS["structural::test_weekly_assessment_6395.py"] = {
+    "gate_name": "test_weekly_assessment_6395.py",
+    "command": (
+        "python3 -m pytest tests/test_weekly_assessment_6395.py tests/test_evidence_render_6395.py -q -p no:cacheprovider -n 4"
+        "   # baseline 25 passed"
+    ),
+    "mutation": (
+        "Twelve changes in REAL tracked files, ONE AT A TIME, each restored from an in-memory copy. M1 a constant naming the "
+        "row's partition appended to lambdas/web/site_api_data.py. M2 `_pair_sign` in intelligence/weekly_assessment.py "
+        "returning 0 (a spelled-out direction never read). M3 `weekly_assessment_mail.switch_mode` reading any non-empty value "
+        "as live. M4 the call loop allowed a third call. M5 `weekly_what_changed_send.switch_live` returning True. M6 "
+        "evidence_render.citable_ids keeping a history item that is not to be restated. M8 the row written inside `prepare`, "
+        "before the send. M9 the rendering's conflicts section emptied. M11 the send's ledger write skipped (a crash after the "
+        "send would then send again). M12 the rendering's goals section emptied. M13 the food-export limit removed from the "
+        "prompt. M14 the calorie target's effective date dropped from the target line."
+    ),
+    "observed": (
+        "2026-11-29, #6395 lane, final tree (shadow trial removed, switch row, goal facts wired). BASELINE 25 passed. M1 1 "
+        "failed (the public sweep). M2 2 failed. M3 2 failed (a non-'live' value turned the weekly on). M4 2 failed. M5 2 failed "
+        "(the golden Sunday digests). M6 3 failed. M8 1 failed. M9 1 failed. M11 2 failed (the retry sent the weekly again). "
+        "M12 2 failed. M13 1 failed. M14 1 failed. REVERTED 25 passed, tree as before. (An earlier record on this branch "
+        "proved fifteen mutations of the built-dark and shadow versions; both were removed by owner ruling the same day.)"
+    ),
+    "scope": (
+        "The deterministic checks on synthetic packages, the two-call bound, each fallback trigger, the switch row (absent, "
+        "unreadable or any value but 'live' is off), the switch-off Sunday email by digest, one send a week across a crash "
+        "and retry, the one row and when it is written, the goal facts and the target's effective period in the prompt, the "
+        "two interpretive limits, and a text sweep of lambdas/web, lambdas/content, mcp, www/src and site for the row's name "
+        "or the two module names. NOT SEEN: a statement that cites the right items with the right numbers and reasons badly "
+        "between them; a public reader that builds the partition name at run time; the mail as SES delivers it."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+STRUCTURAL_HAND_PROOFS["structural::test_nutrition_day_state_one_source_6401.py"] = {
+    "gate_name": "test_nutrition_day_state_one_source_6401.py",
+    "command": "python3 -m pytest tests/test_nutrition_day_state_one_source_6401.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Three plants in REAL committed modules, one at a time, each reverted with git checkout and the three files' md5 read "
+        "before and after (e3bae85a…, 3f87d034…, b888b8e4…, byte-identical): M1 a bare intake read appended to "
+        'lambdas/emails/sunday_what_changed.py (`_M1 = {"k": "total_calories_kcal"}`), a module that does not name the '
+        "shared definition; M2 a private completeness rule appended to lambdas/emails/monthly_digest_render.py (a function "
+        'returning `r.get("partial_at_export")`); M3 lambdas/emails/monthly_digest_lambda.py made to drop the shared rule '
+        "(`nutrition_logging.complete_logs` -> `list`, `nutrition_logging.min_complete_days(...)` -> `16`, the import line "
+        "deleted) while it still reads both totals. M4, the control: both field names appended to "
+        "lambdas/emails/sunday_what_changed.py in a COMMENT only."
+    ),
+    "observed": (
+        "2026-11-29, #6401 lane. BASELINE 2 passed. M1 1 failed (test_every_food_day_reader_goes_through_the_one_definition, "
+        "naming lambdas/emails/sunday_what_changed.py: reads ['total_calories_kcal'] without health.nutrition_logging). M2 1 "
+        "failed (the same test, naming lambdas/emails/monthly_digest_render.py: reads a raw completeness mark "
+        "['partial_at_export']). M3 1 failed (the same test, naming lambdas/emails/monthly_digest_lambda.py: reads both totals "
+        "without health.nutrition_logging). M4 2 passed, as designed (a comment is not a read). REVERTED 2 passed. A first, "
+        "weaker form of M3 SURVIVED and is recorded: renaming only the module alias (`nutrition_logging` -> `nl_removed`) left "
+        "a call spelled `.complete_logs(` in the file, and the guard reads that name as use of the shared rule."
+    ),
+    "scope": (
+        "Every .py file under lambdas/ and mcp/, read as tokens: the exact string literals 'partial_at_export', "
+        "'entries_count', 'total_calories_kcal', 'total_protein_g' and the identifier names. NOT SEEN: a module that names "
+        "the shared definition and ignores it; a function merely NAMED like one of the shared functions (the recorded "
+        "survivor); a completeness rule written in numbers on values another module handed over; a field name that arrives "
+        "as data (generic metric series); anything outside lambdas/ and mcp/."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6408 — structured predictions, method 2, built dark: the switch is off and nothing schedules the round; a filed row
+# and a resolved row cannot be overwritten; a reply is filed whole or not at all; method 1 grading is unchanged and
+# never reads the method 2 partition; an open blinded row reaches the owner only through owner_view.
+STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
+    "gate_name": "test_structured_predictions_6408.py",
+    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 52 passed, 1 skipped",
+    "mutation": (
+        "Thirty-four plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a line "
+        "naming the method 2 partition appended to mcp/tools_coach_intelligence.py; M2 ROUND_LIVE = True; M3 the partition "
+        "added to coach_prediction_evaluator._fetch_predictions' list; M4 structured_round.put_new's ConditionExpression "
+        "removed; M5 structured_resolver.write_resolution's `#s = :open` condition removed; M6 the weight question's "
+        "`blinded` set False; M7 owner_view made to return every row unchanged; M8 _evaluate_all forced to "
+        "beats_null=True; M9 validate_answers' 'not answered' findings removed; M10 resolve_row's wait-until-void_from "
+        "branch disabled; M11 the partition branch removed from PublicationTable.query; M12 `answer` added to "
+        "PUBLIC_SEALED_FIELDS; M13 the resolver's nutrition wait removed; M14 the nonce and commitment removed from "
+        "question_row; M15 the daily questions re-classed `none`; M16 PUBLIC_LIVE = True; M17 build_questions' nutrition "
+        "readiness check removed; M18 a line naming the partition appended to operational/public_archive.py; M19 the "
+        "owner_rows branch removed from mcp/tools_data._get_latest; M20 MIN_ROUNDS_FOR_REPORT = 1; M21 is_sealed "
+        "weakened to `blinded and status == open`; M22 the resolver's source-availability branch removed; M23 "
+        "complete_food_days made to keep partial days; M24 build_questions made to require only the designated "
+        "reference; M25 scored_rows' shakedown test removed; M26 family_pairs' segment test removed; M27 skill's "
+        "zero-loss floor weakened to `ref < 0`; M28 allowance_spent made to return False; M29 partition_classified made "
+        "to accept any class; M30 site_api_structured._view made to return a stored row raw; M31 the structured term "
+        "removed from emit_grading_liveness's reset; M32 zero_change's centring removed; M33 the commitment's "
+        "four-decimal number form removed; M34 source_reporting made to accept any recorded success."
+    ),
+    "observed": (
+        "2026-11-29, #6408 lane, third pass (after the owner's second review). BASELINE 49 passed. Failed tests per plant: "
+        "M1 1, M2 2, M3 1, M4 1, M5 1, M6 5, M7 4, M8 1 (the method 1 golden), M9 2, M10 3, M11 1, M12 5, M13 1, M14 6, "
+        "M15 1, M16 3, M17 1, M18 2, M19 1, M20 1, M21 1, M22 1, M23 1, M24 1, M25 2, M26 1, M27 2, M28 1, M29 1, M30 2, "
+        "M31 1, M32 1, M33 1, M34 1. Every plant redded the suite. REVERTED 49 passed. Earlier passes the same day: "
+        "eleven plants (ten redded; one SURVIVED, a redundant `d <= as_of` filter in structured_references.usable, "
+        "recorded and still redundant), then twenty (all redded). Second pass the same day, after the owner's three "
+        "observations (the file then 52 passed, 1 skipped): M35 the create-only round claim before the model call "
+        "disabled in structured_round.run -> 1 failed (the interleaved second run called the model); M36 "
+        "structured_resolver.source_reporting compares the UTC date of last_success_ts again -> 1 failed (03:00 UTC is "
+        "the window's last Pacific evening); M37 structured_scoring.resample_rounds no longer truncates the final block "
+        "-> 1 failed (an odd sample resampled one round too many); M38 the stampless-row probe removed from "
+        "structured_round.nutrition_ready -> 1 failed. Each restored; REVERTED 52 passed, 1 skipped."
+    ),
+    "scope": (
+        "The method 2 modules under lambdas/coach/structured_*.py, lambdas/common/structured_prediction_policy.py and "
+        "lambdas/web/site_api_structured.py, the evaluator's hand-off and gauge, the Site API's read door, "
+        "mcp/tools_data.get_latest, and the set of files under lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, "
+        ".github/, cdk/ and config/ that name the partition. NOT SEEN: a reader that builds the partition key from "
+        "runtime values without naming the source (only get_latest is known to), the two owner-only whole-table exports "
+        "(not gated, by the owner's decision), the real nutrition complete-day rule (PR #6406 is not on this base: a "
+        "stand-in complete_logs is used here; once it is, the readiness test asserts the real rule excludes a stampless row), and the live table (nothing is filed while the switch is off)."
+    ),
+    "proved_on": "2026-11-29",
+}

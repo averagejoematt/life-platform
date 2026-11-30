@@ -34,6 +34,8 @@ from health import (
 )
 from training import training_charter as tc  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 WEEK = "2026-10-26"  # the Monday a Friday 2026-10-23 run decides for
 PREV = "2026-10-19"
 BAND = {"floor_lb_wk": 3.0, "ceiling_lb_wk": 3.5, "source": "charter rate band", "guidance_capped": False}
@@ -308,7 +310,7 @@ def test_a_day_under_the_dark_day_line_is_not_a_complete_log():
 
     from mcp import titration_leg as tl
 
-    rows = [{"date": "2026-10-20", "total_calories_kcal": 300}, {"date": "2026-10-21", "total_calories_kcal": 1900}]
+    rows = [stamped({"date": "2026-10-20", "total_calories_kcal": 300}), stamped({"date": "2026-10-21", "total_calories_kcal": 1900})]
     assert tl.complete_days(rows, 600, macro_value) == {"2026-10-21"}
     assert tl.complete_days(rows, None, macro_value) is None and tl.complete_days(None, 600, macro_value) is None
 
@@ -598,7 +600,7 @@ def test_gather_counts_complete_days_and_withholds_a_mismatched_trend_window(mon
     monkeypatch.setattr(steps_resolver, "steps_range", lambda *a, **k: {"summary": {"mean_steps": 12500}})
     monkeypatch.setattr(tools_nutrition, "expenditure_reconciliation", lambda end: {})
     days = [f"2026-10-{d:02d}" for d in range(9, 23)]  # 14 completed days ending 10-22
-    rows = [{"date": d, "total_calories_kcal": 300 if d == "2026-10-20" else 1900} for d in days]
+    rows = [stamped({"date": d, "total_calories_kcal": 300 if d == "2026-10-20" else 1900}) for d in days]  # #6401: stamped
     monkeypatch.setattr(core, "query_source", lambda src, lo, hi: [r for r in rows if lo <= r["date"] <= hi])
     g = tl.gather("2026-10-23")
     assert (g["complete_log_days"], g["complete_days_trailing"], g["trend_lb_wk"]) == (6, 13, 4.0)

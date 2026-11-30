@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from boto3.dynamodb.conditions import Key
 from common.macrofactor_fields import latest_day_condition  # #5431: intake reads bounded at the Pacific today
 from common.metric_truth import (
-    metric_truth as _metric_truth_facet,  # #6271: the steps resolver's per-source field, for the projection
+    fields_by_source as resolved_steps_fields,  # #6271/#6432: the steps resolver's per-source fields, for the projection
     steps_by_date as resolved_steps_by_date,  # #4630 — the ONE steps resolver
     steps_sources_by_date as resolved_steps_sources_by_date,  # #4980 — whose count it is
 )
@@ -785,9 +785,13 @@ def pulse_history(*, _g) -> dict:
     # #6271: the two step sources carry only what is read off them here — the date, the steps resolver's field and (Apple
     # Health) the active energy — not every whole Apple Health day since genesis (~1.9 MB of DynamoDB JSON per uncached
     # read, the largest single read of an uncached /api/edition).
-    _steps_field = _metric_truth_facet("steps")["field_by_source"]
-    garmin_items = _query_source("garmin", EXPERIMENT_START, today, projection=("date", _steps_field["garmin"]))
-    ah_items = _query_source("apple_health", EXPERIMENT_START, today, projection=("date", _steps_field["apple_health"], _ACTIVE_KCAL_FIELD))
+    # #6432: every field the facet reads across its dated periods (Apple's UTC `steps` before the switch,
+    # its Pacific-day total after), so a range that crosses the switch sees both sides.
+    _steps_fields = resolved_steps_fields("steps")
+    garmin_items = _query_source("garmin", EXPERIMENT_START, today, projection=("date", *_steps_fields["garmin"]))
+    ah_items = _query_source(
+        "apple_health", EXPERIMENT_START, today, projection=("date", *_steps_fields["apple_health"], _ACTIVE_KCAL_FIELD)
+    )
 
     # Index by date
     whoop_by_date = {}
@@ -800,8 +804,8 @@ def pulse_history(*, _g) -> dict:
         d = w.get("sk", "").replace("DATE#", "")[:10]
         if d and w.get("weight_lbs"):
             withings_by_date[d] = w
-    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — Whoop's
-    # step_count, else Apple Health, else Garmin at >=1000, which still drops the phantom
+    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — dated precedence,
+    # #6432: Apple Health first from 2026-10-18, Whoop first before; Garmin last at >=1000, which still drops the phantom
     # ~298 partial-sync record). Raw whoop_items, NOT whoop_by_date: a day whose recovery
     # is not yet scored can still carry the wrist's count.
     steps_rows = {"whoop": whoop_items, "apple_health": ah_items, "garmin": garmin_items}

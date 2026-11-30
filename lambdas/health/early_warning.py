@@ -36,6 +36,8 @@ from typing import Any, Callable, Mapping, Optional
 
 from common.digest_utils import safe_float
 
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
+
 logger = logging.getLogger(__name__)
 
 SOURCE = "early_warning_flag"
@@ -373,7 +375,10 @@ def gather(fetch_range: Callable[[str, str, str], list], as_of: str, s: Mapping[
         out["weights"] = {d: w for r in rows if (d := _row_day(r)) and (w := _num(r.get("weight_lbs"))) is not None}
 
     def food() -> None:
-        out["food_kcal"] = {d: _num(r.get("total_calories_kcal")) for r in fetch_range("macrofactor", start, as_of) if (d := _row_day(r))}
+        # #6401: a partial or summary-only row is a gap day (None), whatever calories it carries
+        rows = fetch_range("macrofactor", start, as_of)
+        judge = nutrition_logging.incomplete_in(rows)
+        out["food_kcal"] = {d: (None if judge(r) else _num(r.get("total_calories_kcal"))) for r in rows if (d := _row_day(r))}
 
     def steps() -> None:
         from common import metric_truth  # noqa: PLC0415

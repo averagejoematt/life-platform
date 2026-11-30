@@ -233,9 +233,13 @@ RAW = {
         "2026-07-31": {"sleep_score": 60, "sleep_duration_hours": 6.0, "recovery_score": 50, "hrv": 40},
     },
     "apple_health": {},
+    # #6401: a weekly mean needs 4 complete days, so the synthetic pair appears twice (same means, same shares)
     "macrofactor": {
-        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200},
-        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150},
+        # #6401: each carries an import stamp after its day, as stored rows do
+        "2026-07-28": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-29T12:00:00Z"},
+        "2026-07-29": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-07-30T12:00:00Z"},
+        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-31T12:00:00Z"},
+        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-08-01T12:00:00Z"},
     },
     "habitify": {"2026-07-30": {"completion_pct": 0.8}, "2026-07-31": {"completion_pct": 0.6}},
     "strava": {
@@ -347,7 +351,7 @@ def test_gather_all_nutrition_hit_rates_use_the_ten_percent_calorie_grace(monkey
     nu = partner.gather_all()["nutrition"]
     assert nu["calories_avg"] == 2050.0
     assert nu["protein_avg"] == 175.0
-    assert nu["days_logged"] == 2
+    assert nu["days_logged"] == 4  # #6401: complete days
     assert nu["cal_hit_rate"] == 50  # 1700 <= 1800*1.1; 2400 is not
     assert nu["prot_hit_rate"] == 50  # 200 >= 190; 150 is not
     assert nu["cal_target"] == 1800

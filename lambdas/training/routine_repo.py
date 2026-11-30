@@ -12,8 +12,11 @@ ID map:
   sk: HEVY#<hevy_routine_id>        (reverse lookup)
 
 Writes are versioned; bump version + write a new VERSION#<n> item, then
-update VERSION#current. The id-map write is conditional (no overwrite) so
-two concurrent first-push attempts can't collide.
+update VERSION#current. The id-map write (#6381) is ONE transaction over both rows, and
+HEVY#<id> names the LATEST routine committed to that Hevy routine (a stale commit cannot
+overwrite a newer one: `committed_at` orders them). It used to be two conditional puts,
+first-link-wins, whose second half failed silently — so a Hevy routine reused by a later
+platform routine kept grading its workouts against the first one.
 """
 
 from __future__ import annotations
@@ -174,6 +177,12 @@ def stamp_progression_basis(ir: RoutineSpec) -> RoutineSpec:
         return ir
 
 
+#: A predecessor in one of these states does not hand its Hevy link to a re-draft: an archived routine was renamed
+#: `[archived …]`, and a superseded one (#6371) pointed at ANOTHER routine's Hevy routine — carrying either would
+#: aim the next commit at a routine that is not this one's.
+_NO_CARRY_STATUSES = ("archived", "superseded")
+
+
 def draft_versioned(ir: RoutineSpec) -> RoutineSpec:
     """Persist a DRAFT idempotently (#3115) — the entry point every drafting path uses.
 
@@ -200,7 +209,7 @@ def draft_versioned(ir: RoutineSpec) -> RoutineSpec:
         return _record_rotation(put_versioned(ir))
     ir.parent_version = int(existing.version)
     ir.version = int(existing.version) + 1
-    if existing.status != "archived":
+    if existing.status not in _NO_CARRY_STATUSES:
         ir.hevy_routine_id = ir.hevy_routine_id or existing.hevy_routine_id
         ir.hevy_updated_at = ir.hevy_updated_at or existing.hevy_updated_at
         ir.hevy_folder_id = ir.hevy_folder_id or existing.hevy_folder_id
@@ -222,23 +231,67 @@ def _record_rotation(ir: RoutineSpec) -> RoutineSpec:
     return ir
 
 
-def list_by_date_range(start_date: str, end_date: str, limit: int = 100) -> list[RoutineSpec]:
-    """Query the date-sorted index partition (cheap), then GetItem each
-    current-version pointer. Replaces an earlier Scan that hit the whole
-    table and missed records when Limit cut off the page before the matches.
-    """
+def index_rows(start_date: str, end_date: str, cap: int) -> tuple[list[dict], bool]:
+    """The `routine_index` rows in [start_date, end_date], date order, walked across pages (#6388) — at most `cap`
+    of them. Returns `(rows, truncated)`; `truncated` is True only when a row past the cap exists (one extra row is
+    read to know). A single Query with `Limit` used to be the whole read, and a filter applied after it saw only the
+    first page: November listed 5 drafts of 30."""
     from boto3.dynamodb.conditions import Key
 
-    resp = _table.query(
-        KeyConditionExpression=Key("pk").eq(INDEX_PK) & Key("sk").between(f"DATE#{start_date}", f"DATE#{end_date}#￿"),
-        Limit=limit,
-    )
+    rows: list[dict] = []
+    page: dict = {}
+    while len(rows) <= cap:
+        # the key condition stays a literal keyword of the call: the platform model's AST sweep reads the partition there (#2845)
+        resp = _table.query(
+            KeyConditionExpression=Key("pk").eq(INDEX_PK) & Key("sk").between(f"DATE#{start_date}", f"DATE#{end_date}#￿"),
+            Limit=cap + 1 - len(rows),
+            **page,
+        )
+        rows.extend(resp.get("Items", []))
+        if not resp.get("LastEvaluatedKey"):
+            break
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
+    return rows[:cap], len(rows) > cap
+
+
+def _routine_ids(rows: list[dict]) -> list[str]:
     rids: list[str] = []
-    for idx in resp.get("Items", []):
+    for idx in rows:
         rid = idx.get("routine_id")
         if rid and rid not in rids:
             rids.append(rid)
-    return [ir for ir in _current_many(rids) if ir]
+    return rids
+
+
+def is_pushed(ir: RoutineSpec) -> bool:
+    """#6382: a routine he was SHOWN — it reached Hevy (`hevy_routine_id` set) and is not archived. A draft that never
+    left the platform, or an archived plan, is not one."""
+    return bool(str(getattr(ir, "hevy_routine_id", "") or "").strip()) and str(getattr(ir, "status", "") or "").lower() != "archived"
+
+
+def _maybe_pushed(row: dict) -> bool:
+    """The index row's own say, lenient: a row written before the index carried a field keeps its routine for the IR check."""
+    return (
+        not ("hevy_routine_id" in row and not str(row["hevy_routine_id"] or "").strip())
+        and str(row.get("status") or "").lower() != "archived"
+    )
+
+
+def list_by_date_range(start_date: str, end_date: str, limit: int = 100, pushed_only: bool = False) -> list[RoutineSpec]:
+    """Query the date-sorted index partition (cheap), then GetItem each
+    current-version pointer. Replaces an earlier Scan that hit the whole
+    table and missed records when Limit cut off the page before the matches.
+    The first `limit` routines in date order; `index_rows` pages the Query.
+
+    `pushed_only` (#6382, opt-in; the default returns every status, as every other caller reads it) keeps only the
+    routines `is_pushed` names — on Hevy and not archived. The filter runs BEFORE the `limit` cut, over every index row
+    in the range up to `LIST_SCAN_CAP` (#6388's rule), first on the index row, then on the current routine.
+    """
+    if not pushed_only:
+        rows, _ = index_rows(start_date, end_date, limit)
+        return [ir for ir in _current_many(_routine_ids(rows)) if ir]
+    rows, _ = index_rows(start_date, end_date, LIST_SCAN_CAP)
+    return [ir for ir in _current_many(_routine_ids([r for r in rows if _maybe_pushed(r)])) if ir and is_pushed(ir)][:limit]
 
 
 def _current_many(rids: list[str]) -> list[RoutineSpec | None]:
@@ -331,15 +384,28 @@ def stale_draft_census(
     }
 
 
+#: How many index rows one `list` walks before it stops and says so (#6388). A bound on the read, not on the answer:
+#: the filters run over everything walked and only then is the page cut at `limit`.
+LIST_SCAN_CAP = 1000
+
+
 def list_for_tool(args: dict) -> dict:
     """#3772: the `manage_hevy_routine list` payload — date range plus `status` / `older_than_days` filters.
-    Lives beside the listing it filters (and out of the 1000-line tool module)."""
+    Lives beside the listing it filters (and out of the 1000-line tool module).
+
+    #6388: the filters run BEFORE the `limit` cut, over every index row in the range (paged), and `truncated` says
+    whether anything matched past the cut — the old read took the first `limit` rows of ANY status and filtered
+    after, so a status filter silently returned a fraction of the matches."""
     start = args.get("start_date") or args.get("date") or "2026-05-31"
     end = args.get("end_date") or args.get("date") or start
-    items = list_by_date_range(start, end, limit=int(args.get("limit") or 50))
+    limit = int(args.get("limit") or 50)
+    status_filter = (args.get("status") or "").strip().lower()
+    rows, scan_truncated = index_rows(start, end, LIST_SCAN_CAP)
+    if status_filter:  # the index row carries the status `put_versioned` wrote; the current IR re-checks it below
+        rows = [r for r in rows if not r.get("status") or str(r["status"]).lower() == status_filter]
+    items = [ir for ir in _current_many(_routine_ids(rows)) if ir]
     # #3772: `status` and `older_than_days` filters, so orphaned drafts can be listed at all
     # (a draft the #3765 soft-timeout left behind was invisible to every caller).
-    status_filter = (args.get("status") or "").strip().lower()
     if status_filter:
         items = [ir for ir in items if (ir.status or "").lower() == status_filter]
     older = args.get("older_than_days")
@@ -348,9 +414,14 @@ def list_for_tool(args: dict) -> dict:
 
         cutoff = shift_day_key(pacific_today(), -int(older))  # #3609: no hand-rolled fromisoformat
         items = [ir for ir in items if str(ir.created_at or "")[:10] and str(ir.created_at or "")[:10] <= cutoff]
+    matched = len(items)
+    items = items[:limit]
     return {
         "status": "ok",
         "count": len(items),
+        # #6388: True when the answer is cut — more matches than `limit`, or the walk stopped at LIST_SCAN_CAP rows
+        "truncated": scan_truncated or matched > limit,
+        "matched": matched,
         "filters": {k: v for k, v in (("status", status_filter or None), ("older_than_days", older)) if v is not None},
         "routines": [
             {
@@ -368,29 +439,57 @@ def list_for_tool(args: dict) -> dict:
     }
 
 
-def upsert_id_map(routine_id: str, hevy_routine_id: str) -> None:
-    """Persist platform <-> Hevy id mapping. Conditional on neither side present."""
+def upsert_id_map(routine_id: str, hevy_routine_id: str, committed_at: str | None = None) -> dict:
+    """Persist the platform <-> Hevy id mapping — both rows in ONE transaction (#6381).
+
+    PLATFORM#<routine_id> names the routine's Hevy routine; HEVY#<hevy_routine_id> names the LATEST platform routine
+    committed to it, ordered by `committed_at` (the commit's push time, ISO-8601 UTC): an older commit arriving late
+    is refused with `RoutineConflict` rather than overwriting the newer link, and that refusal is the only one.
+
+    Returns what the write did — `{"status": "created"|"unchanged"|"repointed", "previous_routine_id": …}` — so a
+    caller REPORTS a repoint (a Hevy routine changing hands) instead of it happening in silence. Any other DynamoDB
+    error raises: the callers surface it in their result (`routine_identity.link_id_map`), never "already present".
+    """
+    from datetime import datetime, timezone
+
+    committed_at = committed_at or datetime.now(timezone.utc).isoformat()
+    previous = lookup_routine_id(hevy_routine_id)
+    # `_ddb.meta.client` is the RESOURCE's client: boto3 serializes plain Python values on it (TransformationInjector), so the
+    # Item and the condition values go in RAW — pre-serializing them sent {"M": {"S": …}} and DynamoDB refused every write
+    # ("Incorrect operand type … M", live 2026-11-29 on the #6371 backfill and on every commit's id-map write)
+
+    def _put(item: dict, **cond) -> dict:
+        return {"Put": {"TableName": TABLE_NAME, "Item": dict(item), **cond}}
+
+    platform_row = {"pk": ID_MAP_PK, "sk": f"PLATFORM#{routine_id}", "hevy_routine_id": hevy_routine_id, "routine_id": routine_id}
+    hevy_row = {"pk": ID_MAP_PK, "sk": f"HEVY#{hevy_routine_id}", "routine_id": routine_id, "hevy_routine_id": hevy_routine_id}
+    hevy_row["committed_at"] = committed_at
+    if previous and previous != routine_id:
+        hevy_row["previous_routine_id"] = previous
+    client = _ddb.meta.client
     try:
-        _table.put_item(
-            Item={
-                "pk": ID_MAP_PK,
-                "sk": f"PLATFORM#{routine_id}",
-                "hevy_routine_id": hevy_routine_id,
-                "routine_id": routine_id,
-            },
-            ConditionExpression="attribute_not_exists(pk) AND attribute_not_exists(sk)",
+        client.transact_write_items(
+            TransactItems=[
+                _put(platform_row),
+                _put(
+                    hevy_row,
+                    ConditionExpression="attribute_not_exists(sk) OR attribute_not_exists(committed_at) OR committed_at <= :c",
+                    ExpressionAttributeValues={":c": committed_at},
+                ),
+            ]
         )
-        _table.put_item(
-            Item={
-                "pk": ID_MAP_PK,
-                "sk": f"HEVY#{hevy_routine_id}",
-                "routine_id": routine_id,
-                "hevy_routine_id": hevy_routine_id,
-            },
-            ConditionExpression="attribute_not_exists(pk) AND attribute_not_exists(sk)",
-        )
-    except _ddb.meta.client.exceptions.ConditionalCheckFailedException as e:
-        raise RoutineConflict(f"id-map already present for routine_id={routine_id} / hevy={hevy_routine_id}") from e
+    except client.exceptions.TransactionCanceledException as e:
+        raise RoutineConflict(
+            f"id-map NOT written: Hevy routine {hevy_routine_id} is already linked to a routine committed after "
+            f"{committed_at} (routine_id={routine_id} lost the order)"
+        ) from e
+    status = "created" if not previous else ("unchanged" if previous == routine_id else "repointed")
+    return {
+        "status": status,
+        "routine_id": routine_id,
+        "hevy_routine_id": hevy_routine_id,
+        "previous_routine_id": hevy_row.get("previous_routine_id"),
+    }
 
 
 def lookup_hevy_id(routine_id: str) -> str | None:
@@ -403,3 +502,44 @@ def lookup_routine_id(hevy_routine_id: str) -> str | None:
     resp = _table.get_item(Key={"pk": ID_MAP_PK, "sk": f"HEVY#{hevy_routine_id}"})
     item = resp.get("Item")
     return item.get("routine_id") if item else None
+
+
+def hevy_links(hevy_routine_id: str) -> list[str]:
+    """Every platform routine whose PLATFORM# row names this Hevy routine (#6422) — HEVY# keeps only the latest, the
+    PLATFORM# rows keep them all. One paged Query over the id-map's PLATFORM# rows (a small partition), matched here."""
+    from boto3.dynamodb.conditions import Key
+
+    rids: list[str] = []
+    page: dict = {}
+    while True:
+        resp = _table.query(KeyConditionExpression=Key("pk").eq(ID_MAP_PK) & Key("sk").begins_with("PLATFORM#"), **page)
+        rids += [str(r["routine_id"]) for r in resp.get("Items", []) if r.get("hevy_routine_id") == hevy_routine_id and r.get("routine_id")]
+        if not resp.get("LastEvaluatedKey"):
+            return rids
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
+
+
+def routine_for_hevy_id_at(hevy_routine_id: str, at: str | None) -> RoutineSpec | None:
+    """The platform routine committed to this Hevy routine most recently at or before `at` (a workout's start) — #6422.
+
+    Hevy reuses a routine id across cycles (a98f6295: a June routine, then a September one), and HEVY#<id> names only
+    the latest, so a June workout graded against September's plan. Each routine's `hevy_pushed_at` is the instant its
+    commit handed `upsert_id_map` as `committed_at`. When the latest routine was pushed at or before `at` it is the
+    answer, with no further read (every single-routine id). Otherwise the other PLATFORM# links are read and the
+    latest one pushed by `at` wins; a `superseded` routine (#6371: it linked to another routine's Hevy id and wrote
+    nothing) never does. No such link — or no readable `at` — is the latest routine, exactly as before."""
+    from common.pacific_time import parse_iso_utc as _instant  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    latest_rid = lookup_routine_id(hevy_routine_id)
+    latest = get_current(latest_rid) if latest_rid else None
+    start, pushed = _instant(at), _instant(getattr(latest, "hevy_pushed_at", None))
+    if latest is None or start is None or pushed is None or pushed <= start:
+        return latest
+    earlier = [
+        (when, ir)
+        for ir in _current_many([r for r in hevy_links(hevy_routine_id) if r != latest_rid])
+        if ir and ir.status != "superseded" and ir.hevy_routine_id == hevy_routine_id
+        for when in [_instant(ir.hevy_pushed_at)]
+        if when is not None and when <= start
+    ]
+    return max(earlier, key=lambda pair: pair[0])[1] if earlier else latest

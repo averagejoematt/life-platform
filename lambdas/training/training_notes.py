@@ -78,7 +78,8 @@ NOTES_SOURCE = "training_notes"
 SOURCE_LABEL = "training_feedback_loop"
 RAW_SOURCE = "hevy"  # never written — provenance guard target
 # 1.1.0 = per-block merge + calibration + readiness join (#3817); 1.2.0 = owner_request (#5573); 1.3.0 = pain severity (#5800)
-ALGO_VERSION = "note-extractor@1.3.0"
+# 1.4.0 = owner_request reads a form CONCERN with no ask as form_guidance (#5573, the 11-20 / 11-25 misses)
+ALGO_VERSION = "note-extractor@1.4.0"
 
 # ── Frozen taxonomy (Phase 0 lock, brief §5) ──
 # AMENDED 2026-09-19 (#3817): `calibration` joins the lock. The amendment is dated and

@@ -39,18 +39,19 @@ def test_library_is_schema_valid():
 
 def test_library_ships_approved_and_versioned():
     """Owner approval 2026-11-14 (scripts/approve_exercise_library.py): approved with its day at 0.4.0; every later data
-    change is an owner-ruled, versioned line after it (0.4.1: #6014, owner ruling 2026-11-15). Rollback is status back to
+    change is an owner-ruled, versioned line after it (0.4.1: #6014, owner ruling 2026-11-15; 0.4.2: #6379, his notes under
+    the owner-ruled inventory rule). Rollback is status back to
     proposed — that copy is shadow."""
     from training import selection_engine as se
 
-    assert (LIB["status"], LIB.get("approved_on"), LIB["version"]) == ("approved", "2026-11-14", "0.4.1")
+    assert (LIB["status"], LIB.get("approved_on"), LIB["version"]) == ("approved", "2026-11-14", "0.4.2")
     assert re.match(r"^\d+\.\d+\.\d+$", LIB["version"])
     assert LIB["change_log"][0]["version"] == "0.1.0"
     versions = [x["version"] for x in LIB["change_log"]]
     approval = LIB["change_log"][versions.index("0.4.0")]
     assert approval["date"] == "2026-11-14" and approval["what"].startswith("approved: status proposed -> approved")
     after = LIB["change_log"][versions.index("0.4.0") + 1 :]
-    assert [x["version"] for x in after] == ["0.4.1"] and all("owner ruling" in x["by"] for x in after)
+    assert [x["version"] for x in after] == ["0.4.1", "0.4.2"] and all("owner ruling" in x["by"] for x in after)
     assert se.mode(LIB) == se.MODE_LIVE and se.mode(LIB | {"status": "proposed"}) == se.MODE_SHADOW
 
 
@@ -75,9 +76,13 @@ def test_every_movement_catalog_template_is_in_the_library():
         if v.get("hevy_template_id_hint") and str(v["hevy_template_id_hint"]).upper() not in TIDS
     ]
     # #5861 fix round 13 (owner ruling 2026-11-14): the kettlebell deadlift no longer logs under Hevy's Sumo Deadlift; it has its
-    # own custom template now. The catalog (today's path) still carries the Sumo hint until the driver reconciles it; the library
-    # has RELEASED that id (deploy/exercise_library_templates.json).
-    assert missing == [("kettlebell_deadlift", "D20D7BBE")]
+    # own custom template now, and the library has RELEASED the Sumo id (deploy/exercise_library_templates.json). #6025 (owner
+    # ruling 2026-11-29): the catalog's hint is that custom template too, so every catalog template is in the library.
+    assert missing == []
+    assert (
+        str(CATALOG["movements"]["kettlebell_deadlift"]["hevy_template_id_hint"]).upper()
+        == str(MV["kettlebell_deadlift"]["template_id"]).upper()
+    )
     assert MV["kettlebell_deadlift"]["template_id"] and str(MV["kettlebell_deadlift"]["template_id"]).upper() != "D20D7BBE"
 
 
