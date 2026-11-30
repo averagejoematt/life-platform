@@ -263,14 +263,35 @@ def _routine_ids(rows: list[dict]) -> list[str]:
     return rids
 
 
-def list_by_date_range(start_date: str, end_date: str, limit: int = 100) -> list[RoutineSpec]:
+def is_pushed(ir: RoutineSpec) -> bool:
+    """#6382: a routine he was SHOWN — it reached Hevy (`hevy_routine_id` set) and is not archived. A draft that never
+    left the platform, or an archived plan, is not one."""
+    return bool(str(getattr(ir, "hevy_routine_id", "") or "").strip()) and str(getattr(ir, "status", "") or "").lower() != "archived"
+
+
+def _maybe_pushed(row: dict) -> bool:
+    """The index row's own say, lenient: a row written before the index carried a field keeps its routine for the IR check."""
+    return (
+        not ("hevy_routine_id" in row and not str(row["hevy_routine_id"] or "").strip())
+        and str(row.get("status") or "").lower() != "archived"
+    )
+
+
+def list_by_date_range(start_date: str, end_date: str, limit: int = 100, pushed_only: bool = False) -> list[RoutineSpec]:
     """Query the date-sorted index partition (cheap), then GetItem each
     current-version pointer. Replaces an earlier Scan that hit the whole
     table and missed records when Limit cut off the page before the matches.
     The first `limit` routines in date order; `index_rows` pages the Query.
+
+    `pushed_only` (#6382, opt-in; the default returns every status, as every other caller reads it) keeps only the
+    routines `is_pushed` names — on Hevy and not archived. The filter runs BEFORE the `limit` cut, over every index row
+    in the range up to `LIST_SCAN_CAP` (#6388's rule), first on the index row, then on the current routine.
     """
-    rows, _ = index_rows(start_date, end_date, limit)
-    return [ir for ir in _current_many(_routine_ids(rows)) if ir]
+    if not pushed_only:
+        rows, _ = index_rows(start_date, end_date, limit)
+        return [ir for ir in _current_many(_routine_ids(rows)) if ir]
+    rows, _ = index_rows(start_date, end_date, LIST_SCAN_CAP)
+    return [ir for ir in _current_many(_routine_ids([r for r in rows if _maybe_pushed(r)])) if ir and is_pushed(ir)][:limit]
 
 
 def _current_many(rids: list[str]) -> list[RoutineSpec | None]:
@@ -481,3 +502,44 @@ def lookup_routine_id(hevy_routine_id: str) -> str | None:
     resp = _table.get_item(Key={"pk": ID_MAP_PK, "sk": f"HEVY#{hevy_routine_id}"})
     item = resp.get("Item")
     return item.get("routine_id") if item else None
+
+
+def hevy_links(hevy_routine_id: str) -> list[str]:
+    """Every platform routine whose PLATFORM# row names this Hevy routine (#6422) — HEVY# keeps only the latest, the
+    PLATFORM# rows keep them all. One paged Query over the id-map's PLATFORM# rows (a small partition), matched here."""
+    from boto3.dynamodb.conditions import Key
+
+    rids: list[str] = []
+    page: dict = {}
+    while True:
+        resp = _table.query(KeyConditionExpression=Key("pk").eq(ID_MAP_PK) & Key("sk").begins_with("PLATFORM#"), **page)
+        rids += [str(r["routine_id"]) for r in resp.get("Items", []) if r.get("hevy_routine_id") == hevy_routine_id and r.get("routine_id")]
+        if not resp.get("LastEvaluatedKey"):
+            return rids
+        page = {"ExclusiveStartKey": resp["LastEvaluatedKey"]}
+
+
+def routine_for_hevy_id_at(hevy_routine_id: str, at: str | None) -> RoutineSpec | None:
+    """The platform routine committed to this Hevy routine most recently at or before `at` (a workout's start) — #6422.
+
+    Hevy reuses a routine id across cycles (a98f6295: a June routine, then a September one), and HEVY#<id> names only
+    the latest, so a June workout graded against September's plan. Each routine's `hevy_pushed_at` is the instant its
+    commit handed `upsert_id_map` as `committed_at`. When the latest routine was pushed at or before `at` it is the
+    answer, with no further read (every single-routine id). Otherwise the other PLATFORM# links are read and the
+    latest one pushed by `at` wins; a `superseded` routine (#6371: it linked to another routine's Hevy id and wrote
+    nothing) never does. No such link — or no readable `at` — is the latest routine, exactly as before."""
+    from common.pacific_time import parse_iso_utc as _instant  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    latest_rid = lookup_routine_id(hevy_routine_id)
+    latest = get_current(latest_rid) if latest_rid else None
+    start, pushed = _instant(at), _instant(getattr(latest, "hevy_pushed_at", None))
+    if latest is None or start is None or pushed is None or pushed <= start:
+        return latest
+    earlier = [
+        (when, ir)
+        for ir in _current_many([r for r in hevy_links(hevy_routine_id) if r != latest_rid])
+        if ir and ir.status != "superseded" and ir.hevy_routine_id == hevy_routine_id
+        for when in [_instant(ir.hevy_pushed_at)]
+        if when is not None and when <= start
+    ]
+    return max(earlier, key=lambda pair: pair[0])[1] if earlier else latest

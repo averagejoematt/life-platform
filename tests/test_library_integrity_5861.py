@@ -372,11 +372,11 @@ def test_the_kettlebell_deadlift_left_the_sumo_deadlift_template():
     assert "D20D7BBE" in inputs.released_ids(inputs.load_templates())
 
 
-CATALOG_DISAGREES_TODAY = {"kettlebell_deadlift"}
-"""A movement-catalog key whose Hevy template hint is NOT the template its joined library movement logs under. The catalog
-(today's live path, with `kb_entry.ENTRY_TEMPLATE_ID`) still writes the kettlebell deadlift as Sumo Deadlift D20D7BBE; the
-library logs it under its own new template. Reconciling the catalog changes today's path, so it is the driver's step, not
-this lane's. Pinned: a second disagreement is red."""
+CATALOG_DISAGREES_TODAY: set[str] = set()
+"""A movement-catalog key whose Hevy template hint is NOT the template its joined library movement logs under. Until #6025
+(owner ruling 2026-11-29) the catalog and `kb_entry.ENTRY_TEMPLATE_ID` wrote the kettlebell deadlift as Sumo Deadlift
+D20D7BBE while the library logged it under his own 'Deadlift (Kettlebell)' template; both now name that template, so the
+set is empty. Pinned: any disagreement is red."""
 
 
 def _catalog_disagreements(lib: dict, cat: dict) -> set[str]:

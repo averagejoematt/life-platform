@@ -509,6 +509,12 @@ def operational_canary() -> list[iam.PolicyStatement]:
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
+            # #6352: read whether point-in-time recovery is still on (operational/recovery_posture.py). Read-only.
+            sid="ReadPitrStatus",
+            actions=["dynamodb:DescribeContinuousBackups"],
+            resources=[TABLE_ARN],
+        ),
+        iam.PolicyStatement(
             sid="KMS",
             # DDB table uses CMK — canary needs decrypt + generate for PutItem/GetItem
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
@@ -797,10 +803,40 @@ def operational_key_rotator() -> list[iam.PolicyStatement]:
 
 
 def operational_data_export() -> list[iam.PolicyStatement]:
-    """Data export: reads all DDB items, writes JSON/CSV to S3 exports/."""
+    """Data export: reads all DDB items, writes JSON/CSV to S3 exports/.
+
+    #6352: also starts the monthly whole-table export (operational/recovery_posture.py). DynamoDB writes the export
+    with the CALLER's permissions, on the export prefix only. Its documentation names three S3 actions; the third,
+    s3:PutObjectAcl, is deliberately NOT granted: the bucket is BucketOwnerEnforced, so an object ACL has no effect,
+    and the IAM gate forbids the action. The first real export is the proof — if DynamoDB refuses for the missing
+    ACL permission it is added back as a deliberate owner-reviewed change (docs/DISASTER_RECOVERY.md records which).
+    The KMS statement the base already carries (Decrypt + GenerateDataKey on the TABLE's key) stays: DynamoDB reads
+    a customer-key table through the caller's permission on that key (its export documentation: "This permission is
+    given through the IAM User/Role that triggers the export job"). The export itself is encrypted under a separate
+    recovery key, granted to this role in cdk/stacks/recovery_export_key.py.
+    """
     return _operational_base(
         ddb_actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
         needs_s3_write=["exports/*"],
+        extra_statements=[
+            iam.PolicyStatement(
+                sid="StartTableSnapshot",
+                actions=["dynamodb:ExportTableToPointInTime"],
+                resources=[TABLE_ARN],
+            ),
+            iam.PolicyStatement(
+                # The next month's run looks for the previous export's completion manifest. Listing only, this prefix only.
+                sid="ListTableSnapshots",
+                actions=["s3:ListBucket"],
+                resources=[BUCKET_ARN],
+                conditions={"StringLike": {"s3:prefix": ["backups/ddb-export/*"]}},
+            ),
+            iam.PolicyStatement(
+                sid="WriteTableSnapshot",
+                actions=["s3:PutObject", "s3:AbortMultipartUpload"],
+                resources=_s3("backups/ddb-export/*"),
+            ),
+        ],
     )
 
 

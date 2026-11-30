@@ -49,7 +49,8 @@ def _floor_target():
 
 
 def _steps_score(cfg, steps):
-    _raw, details = ce.compute_movement_raw({"apple": {"steps": steps}}, cfg)
+    # #6432: the writer sets the UTC-day `steps` AND the Pacific-day total the steps resolver reads (synthetic: equal)
+    _raw, details = ce.compute_movement_raw({"apple": {"steps": steps, "steps_pacific_day": steps}}, cfg)
     return details["daily_steps"]
 
 

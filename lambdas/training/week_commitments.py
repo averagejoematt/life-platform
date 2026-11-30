@@ -47,6 +47,7 @@ import re
 from typing import Any, Callable
 
 from training import week_floors
+from training.movement_catalog import credited_muscle
 
 ISSUE = "#5774"
 ERROR_CODE = "WEEK_COMMITMENT"
@@ -317,7 +318,7 @@ def _band(c: dict[str, Any], served: list[dict[str, Any]], catalog: dict[str, An
     by_muscle: dict[str, int] = {}
     by_movement: dict[str, int] = {}
     for s in served:
-        muscle = (catalog.get(s["key"]) or {}).get("primary_muscle") or "unresolved"
+        muscle = credited_muscle(catalog.get(s["key"])) or "unresolved"  # #6384: a volume credit counts
         by_muscle[muscle] = by_muscle.get(muscle, 0) + int(s["sets"])
         by_movement[s["key"]] = by_movement.get(s["key"], 0) + int(s["sets"])
     row = volume_floors.charter_band_rows(volume_floors.movement_counts(by_muscle, by_movement)).get(BAND)
