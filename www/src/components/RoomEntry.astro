@@ -8,7 +8,8 @@
 import { recordHeadline } from "../lib/calibration.js";
 import { docketEntries } from "../lib/docket.js";
 import { ROOM_MARKER, roomAll, roomEnabled, roomPublic } from "../lib/room.js";
-import { loadCalibration, loadCoachRoom } from "../lib/snapshot.js";
+import { latestEdition, loadCalibration, loadCoachRoom, loadStructured } from "../lib/snapshot.js";
+import { liveRecord, roomEntryWords } from "../lib/structured.js";
 import { href } from "../lib/url.js";
 import VersusGuess from "./VersusGuess.astro";
 
@@ -17,10 +18,26 @@ const head = on ? recordHeadline(await loadCalibration()) : null;
 const docketOpen = on && roomAll() ? docketEntries(await loadCoachRoom()).length > 0 : false;
 const pub = on && roomPublic();
 const room = { [ROOM_MARKER]: "entry" };
+// #6408: while the structured prediction record (method 2) is public, this entry no longer leads with the coaches
+// against a guess. It presents method 1 as a preserved earlier experiment with documented limitations and links to the
+// full record (coordinator decision under the owner's ruling). Dark (no structured.json): null, bytes unchanged.
+const m2: any = on && pub ? liveRecord(await loadStructured()) : null;
+const m1 = m2 ? roomEntryWords(m2, (await latestEdition())?.start_date, m2.since) : null;
 ---
 
-{
-  on && (
+{m1 && (
+  <section class="section" {...room} data-structured-room style="border-top:1px solid var(--ink)">
+    <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
+      <p class="label">{m1.label}</p>
+      <p class="serif" style="font-size:18px;line-height:1.5;max-width:70ch">{m1.text}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px">
+        <a class="btn ghost sm" href={href("/system/ledger/")}>{m1.recordLink}</a>
+        <a class="btn ghost sm" href={href("/system/calibration/")}>{m1.checkedLink}</a>
+      </div>
+    </div>
+  </section>
+)}{
+  on && !m1 && (
     <section class="section" {...room} style="border-top:1px solid var(--ink)">
       <div class="wrap" style="display:flex;flex-direction:column;gap:14px;max-width:900px">
         <p class="label">{pub ? "The coaches, graded" : "The Coaching Room · private build, not published"}</p>

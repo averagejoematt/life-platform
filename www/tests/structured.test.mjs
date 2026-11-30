@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { earlierBlock, homeBand, isSealed, ledgerRounds, liveRecord, systemBlock } from "../src/lib/structured.js";
+import { earlierBlock, homeBand, isSealed, ledgerRounds, liveRecord, roomEntryWords, systemBlock } from "../src/lib/structured.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../content/fixtures/structured.json", import.meta.url), "utf8"));
 
@@ -52,4 +52,12 @@ test("method 1 disclosures render only with their rebuilt figures", () => {
   assert.equal(earlierBlock(fixture, "6 September 2026", "4 January 2027").disclosures.length, 2);
   const pending = { ...fixture, method_1: { state: "figures_pending" } };
   assert.equal(earlierBlock(pending, null, null).disclosures.length, 0);
+});
+
+test("the Coaching Room entry presents method 1 as preserved, with no hit-rate headline", () => {
+  const w = roomEntryWords(fixture, "2026-09-06", fixture.since);
+  assert.match(w.label, /earlier experiment \(method 1\), preserved/);
+  assert.match(w.text, /preserved in full with its documented methodological limitations/);
+  assert.doesNotMatch(`${w.label} ${w.text}`, /\d+ of \d+|right\b.*guess|better than a guess/);
+  assert.equal(roomEntryWords(null, null, null), null);
 });

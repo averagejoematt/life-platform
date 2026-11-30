@@ -12,6 +12,8 @@
 // better / worse / the same; the earlier experiment (method 1) is presented as preserved with its limitations, never
 // by its hit rate; a sealed question shows its question, its resolution day and its commitment only.
 
+import { dayInWords } from "./format.js";
+
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 const rounds = (n) => `${n} weekly round${n === 1 ? "" : "s"}`;
@@ -134,4 +136,20 @@ function questionLine(q) {
   const res = q.resolution || {};
   const outcome = q.status === "void" ? `void (${res.void_reason || "no reason served"})` : q.status === "resolved" && isNum(res.value) ? `resolved at ${res.value}` : "open";
   return { id: q.question_id, text: q.question, sealed: false, answer, outcome, resolves: q.resolves_from || null, nonce: q.commitment_nonce || null };
+}
+
+/** The Coaching Room's entry on /system/ while the method 2 record is public (coordinator decision 2026-11-29 under the
+ *  owner's ruling): method 1 as a preserved earlier experiment with its documented limitations, a link to the full
+ *  record, and no hit-rate headline. */
+export function roomEntryWords(doc, startDay, cutoverDay) {
+  const d = liveRecord(doc);
+  if (!d) return null;
+  const from = startDay ? dayInWords(startDay) : null;
+  const to = cutoverDay ? dayInWords(cutoverDay) : null;
+  return {
+    label: "The coaches' predictions · an earlier experiment (method 1), preserved",
+    text: `From ${from || "the start"} to ${to || "the change of method"} the coaches' predictions were drawn from their written commentary and graded right or wrong. That experiment is preserved in full with its documented methodological limitations. It is no longer how this experiment is measured, it is not comparable with method 2, and it is never added to it.`,
+    recordLink: "The full historical record →",
+    checkedLink: "How the earlier experiment's forecasts were checked",
+  };
 }
