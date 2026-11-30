@@ -47,6 +47,7 @@ from mcp import (
     tools_coach_packet as tcp,  # noqa: E402
     tools_plan as tp,  # noqa: E402
 )
+from tests.food_fixture_stamps import stamped  # noqa: E402
 
 TARGET = "2026-11-30"  # the plan's day
 TODAY = "2026-11-30"  # pinned: the window is the 7 completed days 11-23..11-29
@@ -168,16 +169,18 @@ def _mf_rows(shape) -> list[dict]:
     for d, v in sorted(_week(shape).items()):
         g = 10.0 if v["calories_kcal"] == PARTIAL else 100.0  # the floors' fields: a partial log misses all three
         rows.append(
-            {
-                "sk": f"DATE#{d}",
-                "date": d,
-                "total_calories_kcal": v["calories_kcal"],
-                "total_protein_g": v["protein_g"],
-                "total_fat_g": g,
-                "total_carbs_g": g * 2,
-                "total_fiber_g": g / 2,
-                "entries_count": 1 if v["calories_kcal"] == PARTIAL else 10,
-            }
+            stamped(  # #6401: a stored row carries its import stamp; an unstamped food row is of unknown completeness
+                {
+                    "sk": f"DATE#{d}",
+                    "date": d,
+                    "total_calories_kcal": v["calories_kcal"],
+                    "total_protein_g": v["protein_g"],
+                    "total_fat_g": g,
+                    "total_carbs_g": g * 2,
+                    "total_fiber_g": g / 2,
+                    "entries_count": 1 if v["calories_kcal"] == PARTIAL else 10,
+                }
+            )
         )
     return rows
 
@@ -276,3 +279,83 @@ def test_a_thin_record_calls_no_day_partial():
         pair = tp._protein_days_7d(TARGET)
     assert pair.partial["evaluated"] is False and pair.partial["days"] == []
     assert tuple(pair) == (1, 6), "below min_reference_days the day is counted as logged, exactly as before"
+
+
+# ── 5. composed with #6401: a day is read only when the export says complete AND the heuristic keeps it ───────────
+def _stored(day: str, kcal: float, protein: float, **extra) -> dict:
+    """A stored MacroFactor diary row; stamped after its day (complete under #6401) unless `extra` says otherwise."""
+    g = 10.0 if kcal == PARTIAL else 100.0
+    row = {
+        "sk": f"DATE#{day}",
+        "date": day,
+        "total_calories_kcal": kcal,
+        "total_protein_g": protein,
+        "total_fat_g": g,
+        "total_carbs_g": g * 2,
+        "total_fiber_g": g / 2,
+        "entries_count": 1 if kcal == PARTIAL else 10,
+        **extra,
+    }
+    return row if extra.get("unstamped") is not None else stamped(row)
+
+
+def _composed_rows() -> list[dict]:
+    rows = [_stored(d, WHOLE, HIT) for d in _history()]
+    rows += [
+        _stored(WINDOW[0], WHOLE, MISS),  # stamped, normal: counted (a miss)
+        _stored(WINDOW[1], WHOLE, HIT),  # stamped, normal: counted
+        _stored(WINDOW[2], PARTIAL, 10.0),  # stamped complete, under the heuristic's threshold: out, #6430's label
+        _stored(WINDOW[3], WHOLE, MISS, unstamped=True),  # no import stamp, normal calories: out as completeness unknown
+        _stored(WINDOW[4], WHOLE, HIT),
+        _stored(WINDOW[5], PARTIAL, 10.0, partial_at_export=True),  # the writer's flag: out as #6401 partial, not relabelled
+        _stored(WINDOW[6], WHOLE, MISS),
+    ]
+    return [{k: v for k, v in r.items() if k != "unstamped"} for r in rows]
+
+
+def _cross_phase(rows):
+    def q(source, start, end):
+        return [r for r in rows if start <= r["date"] <= end] if source == "macrofactor" else []
+
+    return q
+
+
+def test_composed_the_plan_count_reads_only_complete_days_the_heuristic_keeps():
+    rows = _composed_rows()
+    assert nl.day_state(rows[-5]) == nl.DAY_COMPLETE, "the heuristic-partial day is complete by its export metadata"
+    assert nl.day_basis(rows[-4]) == nl.BASIS_UNKNOWN and nl.basis_words(nl.BASIS_UNKNOWN) == "completeness unknown"
+    with (
+        patch("mcp.tools_plan.pacific_today", return_value=TODAY),
+        patch("mcp.tools_nutrition.query_source_cross_phase", side_effect=_cross_phase(rows)),
+    ):
+        pair = tp._protein_days_7d(TARGET)
+    assert tuple(pair) == (2, 4), "measured = the four stamped normal days; the unknown, partial and heuristic days are out"
+    assert pair.partial["days"] == [WINDOW[2]], "only the stamped-complete low day carries the heuristic's exclusion"
+    assert "heuristic" in pair.partial["rule"] and "his own record" in pair.partial["rule"]
+
+
+def test_composed_the_fuel_loop_floors_read_only_complete_days_the_heuristic_keeps():
+    rows = _composed_rows()
+    out = fuel_loop.read_trigger(TODAY, protein_reader=lambda d: (2, 4), rows_reader=lambda s, e: [r for r in rows if s <= r["date"] <= e])
+    assert out["partial_days"]["days"] == [WINDOW[2]]
+    for macro in fuel_loop.FLOOR_MACROS:
+        assert (out["macros"][macro]["measured"], out["macros"][macro]["missed"]) == (4, 0), macro
+
+
+def test_composed_the_coach_packet_keeps_each_exclusion_under_its_own_label():
+    rows = _composed_rows()
+    with (
+        patch("mcp.tools_plan.pacific_today", return_value=TODAY),
+        patch("mcp.tools_nutrition.query_source_cross_phase", side_effect=_cross_phase(rows)),
+    ):
+        value, _ = tcp._nutrition(WINDOW[6])
+    daily = {r["date"]: r for r in value["daily"]}
+    assert daily[WINDOW[2]]["log_state"] == nl.DAY_COMPLETE and daily[WINDOW[2]].get("partial") is True
+    assert daily[WINDOW[3]]["log_state"] == nl.DAY_UNKNOWN and "partial" not in daily[WINDOW[3]]
+    assert daily[WINDOW[5]]["log_state"] == nl.DAY_PARTIAL and "partial" not in daily[WINDOW[5]]
+    assert daily[WINDOW[0]]["log_state"] == nl.DAY_COMPLETE and "partial" not in daily[WINDOW[0]]
+    assert value["partial_days"]["days"] == [WINDOW[2]]
+    assert value["complete_days"] == 5, "#6401's own count: the heuristic day is complete by its export metadata"
+    assert value["calories_kcal"]["average"] == WHOLE and value["calories_kcal"]["partial_days_excluded"] == 1
+    assert value["protein_g"]["average"] == FLOOR and value["protein_g"]["vs_target"]["n"] == 4
+    assert "less 1 day the partial-day heuristic (#6430) left out" in value["averages_over"]

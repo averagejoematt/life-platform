@@ -412,9 +412,9 @@ def _extract_metric_series(records, metric):
     from a list of DynamoDB records, sorted by date.
     """
     series = []
-    for rec in records:
+    for rec in grading_quality.readable_rows(records):
         # #5533 (c): an unlogged day is no reading; nor is a row the metric's reading rule excludes (a Hevy plan, a load-free session)
-        val = None if grading_quality.is_zero_entry_day(rec) or not row_is_reading(rec, metric) else _safe_float(rec, metric)
+        val = None if not row_is_reading(rec, metric) else _safe_float(rec, metric)
         if val is not None:
             date_str = rec.get("date") or (rec.get("sk", "").replace("DATE#", ""))
             if date_str:

@@ -190,6 +190,7 @@ def nutrition_last_log_absence(today):
 # ══════════════════════════════════════════════════════════════════════════════
 
 from emails.weekly_digest_extractors import (  # noqa: E402
+    complete_days_rows,
     compute_4week_trends,
     compute_banister,
     compute_sleep_debt,
@@ -208,6 +209,7 @@ from emails.weekly_digest_extractors import (  # noqa: E402
     ex_whoop_sleep,
     ex_withings,
     hit_bar,
+    over_complete_days,
     todoist_avg_per_day_cell,
 )
 
@@ -1360,7 +1362,7 @@ def build_html(data, commentary, profile):
         mp = p.get("macrofactor") or {}
         nu_rows += row(
             "Avg Calories",
-            f'{fmt(m.get("calories_avg"), " kcal")} (target {m.get("calorie_target")})',
+            f'{fmt(m.get("calories_avg"), " kcal")}{over_complete_days(m)} (target {m.get("calorie_target")})',
             delta_html(m.get("calories_avg"), mp.get("calories_avg"), " kcal", invert=True),
             highlight=True,
         )
@@ -1373,12 +1375,12 @@ def build_html(data, commentary, profile):
             n = m.get(n_key)
             if n is None:
                 return ""
-            return f' <span style="font-size:11px;color:#888;">(n={n} of {m.get("days_logged", 0)} logged)</span>'
+            return f' <span style="font-size:11px;color:#888;">(n={n} of {m.get("complete_days", m.get("days_logged", 0))} complete days)</span>'
 
         nu_rows += row("Calorie Hit Rate", hit_bar(m.get("calorie_hit_rate")) + _hit_n("calorie_hit_n"))
         nu_rows += row(
             "Avg Protein",
-            f'{fmt(m.get("protein_avg_g"), "g")} (target {m.get("protein_target")}g)',
+            f'{fmt(m.get("protein_avg_g"), "g")}{over_complete_days(m)} (target {m.get("protein_target")}g)',
             delta_html(m.get("protein_avg_g"), mp.get("protein_avg_g"), "g"),
         )
         nu_rows += row("Protein Hit Rate", hit_bar(m.get("protein_hit_rate"), "#2980b9") + _hit_n("protein_hit_n"))
@@ -1388,7 +1390,7 @@ def build_html(data, commentary, profile):
             nu_rows += row("Avg Carbs", fmt(m["carbs_avg_g"], "g"))
         if m.get("fiber_avg_g"):
             nu_rows += row("Avg Fiber", fmt(m["fiber_avg_g"], "g"))
-        nu_rows += row("Days Logged", str(m.get("days_logged", 0)))
+        nu_rows += complete_days_rows(m, row, mp)  # #6401: the count is COMPLETE days, both weeks
     else:
         # #2387 (ADR-104): the unlogged week is stated in ONE line (dates from the source's own records), never elided
         _ab = data.get("nutrition_absence") or {}

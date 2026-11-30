@@ -80,7 +80,11 @@ from common.pacific_time import pacific_now, pacific_today  # #2811: THE Pacific
 from experiment import experiment_gates, prereg_effect  # #1371: the arming-threshold registry · #3552: the min_effect facet
 from experiment.phase_filter import source_reads_cross_phase  # ADR-058 (#5518: the load's filter is sealed_hypotheses's)
 from experiment.phase_taxonomy import forbidden_provenance  # #3915: the calibration ledger carries no provenance
-from health import eating_window, habit_pct_public  # #5099: THE eating window; 2026-11-06: the public habit_pct
+from health import (  # #5099: THE eating window; 2026-11-06: the public habit_pct
+    eating_window,
+    habit_pct_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.calorie_target import target_phrase  # #5095: the ONE calorie target
 from training import session_count  # #5387: THE session count + THE Zone 2 computation, per day
 
@@ -414,7 +418,7 @@ def build_data_narrative(data, registry=None):
             # #4630: no per-source steps column — Garmin's count is the resolver's last fallback below.
 
         # MacroFactor
-        mf = next((i for i in data.get("macrofactor", []) if i.get("date") == date), {})
+        mf = nutrition_logging.intake_day(next((i for i in data.get("macrofactor", []) if i.get("date") == date), {})) or {}  # #6401
         if mf:
             row["calories"] = safe_float(mf, "total_calories_kcal")
             row["protein_g"] = safe_float(mf, "total_protein_g")

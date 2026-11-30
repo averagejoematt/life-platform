@@ -349,21 +349,25 @@ def _last_sessions(target_date: str) -> dict[str, Any]:
 
 
 def _without_partial_days(rows: list[dict[str, Any]], partial: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """(the packet window's rows less its partial days, the exclusion — None when no day is partial) (#6430).
+    """(the packet window's COMPLETE rows less its partial days, the exclusion — None when no day is partial) (#6430).
 
     The threshold is the protein read's (`tools_plan._protein_days_7d(...).partial`, over the rule's reference window),
-    applied to this window's own rows, so the packet's averages and the plan's floor count leave out the same days."""
+    applied to this window's own rows, so the packet's averages and the plan's floor count leave out the same days.
+    Composed with #6401: only a row whose `log_state` is complete (a row without one is read as before) is read or
+    judged — a partial, missing or completeness-unknown day is already out under #6401's own label, never this one's."""
     from health import nutrition_logging as nl
 
+    whole = [r for r in rows if r.get("log_state", nl.DAY_COMPLETE) == nl.DAY_COMPLETE]
     if not partial or not partial.get("evaluated"):
-        return rows, None
-    days = [r.get("date") for r in rows if nl.is_partial_day(r.get("calories_kcal"), partial)]
-    return [r for r in rows if r.get("date") not in days], ({**partial, "days": days} if days else None)
+        return whole, None
+    days = [r.get("date") for r in whole if nl.is_partial_day(r.get("calories_kcal"), partial)]
+    return [r for r in whole if r.get("date") not in days], ({**partial, "days": days} if days else None)
 
 
 def _complete_average(rows: list[dict[str, Any]], field: str, res: dict[str, Any], partial: dict[str, Any] | None) -> dict[str, Any]:
-    """`{average, vs_target}` — the tool's own figures, or (a partial day in the window, #6430) re-derived over the
-    complete days with the tool's target, so a half-logged day never drags a mean the coach quotes."""
+    """`{average, vs_target}` — the tool's own figures (complete days only, #6401), or (a partial day in the window,
+    #6430) re-derived over the complete days the heuristic kept, with the tool's target, so a half-logged day never
+    drags a mean the coach quotes."""
     avg, cmp_ = (res.get("daily_averages") or {}).get(field), (res.get("target_comparison") or {}).get(field)
     if not partial:
         return {"average": avg, "vs_target": cmp_}
@@ -373,6 +377,16 @@ def _complete_average(rows: list[dict[str, Any]], field: str, res: dict[str, Any
         t = cmp_["target"]
         cmp_ = {**cmp_, "average": avg, "gap": round(avg - t, 1), "pct_of_target": round(avg / t * 100, 1), "n": len(vals)}
     return {"average": avg, "vs_target": cmp_ if avg is not None else None, "partial_days_excluded": len(partial["days"])}
+
+
+def _averages_over(res: dict[str, Any], partial: dict[str, Any] | None) -> Any:
+    """The tool's `averages_over` (#6401: "N complete days of the 7 in the window"), plus — when the #6430 heuristic
+    left complete days out of the re-derived means — how many, so the sentence quoted beside a mean stays true."""
+    over = (res.get("period") or {}).get("averages_over")
+    k = len((partial or {}).get("days") or ())
+    if not over or not k:
+        return over
+    return f"{over}, less {k} day{'s' if k != 1 else ''} the partial-day heuristic (#6430) left out"
 
 
 def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
@@ -394,6 +408,8 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
     value = {
         "window": {"start": start, "end": target_date},
         "days_logged": (res.get("period") or {}).get("days_with_data"),
+        "complete_days": (res.get("period") or {}).get("complete_days"),  # #6401: the complete days in the window
+        "averages_over": _averages_over(res, partial),  # say this beside either average
         "calories_kcal": _complete_average(rows, "calories_kcal", res, partial),
         "protein_g": _complete_average(rows, "protein_g", res, partial),
         "protein_floor_g": owner_redlines.REDLINES["protein_floor_g"]["value"],
@@ -407,7 +423,9 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
                 "weekday": pacific_weekday(r.get("date")),  # #5274
                 "calories_kcal": r.get("calories_kcal"),
                 "protein_g": r.get("protein_g"),
-                **({"partial": True} if r.get("date") in (partial or {}).get("days", ()) else {}),
+                "log_state": r.get("log_state"),  # #6401: complete | partial | missing | unknown — only complete is read
+                "log_state_basis": r.get("log_state_basis"),  # confirmed by export metadata, or inferred from timing
+                **({"partial": True} if r.get("date") in (partial or {}).get("days", ()) else {}),  # #6430 heuristic
             }
             for r in res["daily_breakdown"]
         ],

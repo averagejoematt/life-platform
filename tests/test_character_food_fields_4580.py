@@ -23,6 +23,8 @@ from health.calorie_target import target_kcal  # noqa: E402
 from health.character_engine import compute_nutrition_raw  # noqa: E402
 from training.training_charter import charter_value  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "character_sheet.json")
 
 ROW_2026_10_17 = {
@@ -41,6 +43,7 @@ ROW_2026_10_17 = {
     "total_meals": Decimal("1"),
     "total_snacks": Decimal("4"),
     "food_log": [{"food_name": "Morning Smoothies", "time": "07:30", "calories_kcal": Decimal("80"), "protein_g": Decimal("0")}],
+    "ingested_at": "2026-10-18T12:00:00Z",  # #6401: imported after the day ended (an unstamped row is not counted)
 }
 
 # date, total_calories_kcal, total_protein_g, meals_above_30g_protein — stored rows 2026-10-04..10-17.
@@ -61,8 +64,8 @@ _DAYS = [
     ("2026-10-17", "1561", "133", "1"),
 ]
 ROWS_14D = [
-    {"date": d, "total_calories_kcal": Decimal(c), "total_protein_g": Decimal(p), "meals_above_30g_protein": Decimal(m)}
-    for d, c, p, m in _DAYS
+    stamped({"date": d, "total_calories_kcal": Decimal(c), "total_protein_g": Decimal(p), "meals_above_30g_protein": Decimal(m)})
+    for d, c, p, m in _DAYS  # #6401: stamped, as every stored row is
 ]
 
 

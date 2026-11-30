@@ -939,7 +939,9 @@ def _get_energy_expenditure(args):
         mf_7d = query_source_cross_phase("macrofactor", d7_start, end_date)
     except Exception:
         mf_7d = []
-    _logged = [float(i["total_calories_kcal"]) for i in mf_7d if i.get("total_calories_kcal") not in (None, "")]
+    from health.nutrition_logging import complete_logs  # #6401: COMPLETE food days only (local: the module header is line-cited)
+
+    _logged = [float(i["total_calories_kcal"]) for i in complete_logs(mf_7d) if i.get("total_calories_kcal") not in (None, "")]
     intake_avg = round(sum(_logged) / len(_logged), 1) if _logged else None
     _wt_trend_start = (_end_dt - timedelta(days=14)).strftime("%Y-%m-%d")
     try:

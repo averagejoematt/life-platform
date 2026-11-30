@@ -958,7 +958,7 @@ def assemble_data(yesterday_str, profile):
     whoop = fetch_date("whoop", yesterday_str)
     sleep = normalize_whoop_sleep(whoop)
     apple = fetch_date("apple_health", yesterday_str)
-    macrofactor = fetch_date("macrofactor", yesterday_str)
+    macrofactor = nutrition_logging.intake_day(fetch_date("macrofactor", yesterday_str))  # #6401: complete days only
     strava = fetch_date("strava", yesterday_str)
     habitify = fetch_date("habitify", yesterday_str)
     whoop_today = fetch_date("whoop", today.isoformat())

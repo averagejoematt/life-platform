@@ -728,11 +728,13 @@ DATA = {
     "dates": DATES,
 }
 ADVICE = {"readable": True, "decisions_this_week": 1, "decisions_last_week": 0, "ask_answers_this_week": {}, "open_decision": None}
-# Digests of what main renders for the synthetic week above (taken on origin/main before this change).
+# Digests of what main renders for the synthetic week above (taken on origin/main before this change). Re-taken at
+# the #6401 merge: the Sunday food lines now state complete days and withhold a week-on-week food mean when the
+# complete-day count is not known (#6401's intended wording); the subject is unchanged.
 GOLDEN_SUNDAY = {
     "subject": "6ca86e511bc95aae6922339e744a73cc23b918688929e6641755185d608dd07b",
-    "text": "36c675a14a4544fc45e37859d91b33656ced90ed0e4e0d42f7d8e8d18df434bb",
-    "html": "f7c358d6f817c64c39aa6b0e24f710771208d138ccd7529e77b9e112586f6a79",
+    "text": "3082c3fa08b5dc5054aebb53604707bbe61c2a1187810845c8ee65784c57f826",
+    "html": "ce7720245f066093c8a563ec525789b6ebb698925b08d32d478f27fb6451d0eb",
 }
 
 

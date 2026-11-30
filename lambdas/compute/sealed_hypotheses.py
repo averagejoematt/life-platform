@@ -128,13 +128,14 @@ def due_for_window_grade(hyp: dict, today: str, genesis: str = EXPERIMENT_START_
 
 def without_unlogged_days(data: dict) -> tuple[dict, list[str]]:
     """``data`` with every zero-entry food row removed (rule 3), and the days removed."""
-    from coach.grading_quality import is_zero_entry_day
+    from health.nutrition_logging import incomplete_in  # #6401: stubs AND partial days — the one complete-day definition
 
     food = data.get(FOOD_SOURCE) or []
-    dropped = sorted({_day(r.get("date") or str(r.get("sk", "")).replace("DATE#", "")) for r in food if is_zero_entry_day(r)})
+    is_incomplete = incomplete_in(food)
+    dropped = sorted({_day(r.get("date") or str(r.get("sk", "")).replace("DATE#", "")) for r in food if is_incomplete(r)})
     if not dropped:
         return data, []
-    return {**data, FOOD_SOURCE: [r for r in food if not is_zero_entry_day(r)]}, dropped
+    return {**data, FOOD_SOURCE: [r for r in food if not is_incomplete(r)]}, dropped
 
 
 def regime_marker(hyp: dict) -> str | None:

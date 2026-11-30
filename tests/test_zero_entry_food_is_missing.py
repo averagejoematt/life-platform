@@ -21,6 +21,8 @@ from coach import (
 )
 from health.character_engine import compute_nutrition_raw  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 _CONFIG = os.path.join(os.path.dirname(__file__), "..", "config", "character_sheet.json")
 
 
@@ -34,6 +36,7 @@ def _row(day: str, kcal, protein, entries) -> dict:
         "total_calories_kcal": Decimal(str(kcal)),
         "total_protein_g": Decimal(str(protein)),
         "food_log": [{"food": "x"}] if entries else [],
+        "ingested_at": after_day(day),  # #6401: stored rows carry an import stamp
     }
 
 
