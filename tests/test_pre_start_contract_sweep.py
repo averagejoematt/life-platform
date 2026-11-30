@@ -49,6 +49,8 @@ from web import (  # noqa: E402
     site_api_vitals as vitals,
 )
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 FUTURE_GENESIS_DAYS = 2  # the real reset window: constants regenerate ~2 days ahead
 
 
@@ -193,7 +195,8 @@ def _stub_table(monkeypatch, records):
 
 
 def _mf(date, kcal=2000, protein=150):
-    return {"sk": f"DATE#{date}", "total_calories_kcal": kcal, "total_protein_g": protein}
+    # #6401: stamped after its day, as stored rows are (an unstamped food row is of unknown completeness)
+    return {"sk": f"DATE#{date}", "total_calories_kcal": kcal, "total_protein_g": protein, "ingested_at": after_day(date)}
 
 
 def test_observatory_week_genesis_day_prev_window_never_manufactured(monkeypatch):

@@ -44,6 +44,8 @@ from decimal import Decimal
 import pytest
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 
+from tests.food_fixture_stamps import stamped  # #6401
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 if LAMBDAS not in sys.path:
@@ -304,8 +306,10 @@ def rec(source, date_str, **fields):
 
 
 def as_range(source, by_date):
-    """{date: record} exactly as `query_range` hands it back (already d2f'd)."""
-    return {d: rec(source, d, **f) for d, f in by_date.items()}
+    """{date: record} exactly as `query_range` hands it back (already d2f'd). A food row carries its import stamp
+    after its day, as stored rows do (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    out = {d: rec(source, d, **f) for d, f in by_date.items()}
+    return {d: stamped(r, d) for d, r in out.items()} if source == "macrofactor" else out
 
 
 def hevy_adherence_row(day, movements, extra=None, status="matched"):

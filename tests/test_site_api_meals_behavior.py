@@ -55,6 +55,8 @@ import pytest
 from web import site_api_common as sac, site_api_meals as meals
 from web.window_registry import INTENSIVE, REGISTRY
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clock
 # ──────────────────────────────────────────────────────────────────────────────
@@ -148,8 +150,9 @@ class FakeSources:
 
 
 def mf(date: str, *food_log, **fields) -> dict:
-    """A MacroFactor day record keyed the way the real partition keys it."""
-    rec = {"pk": "USER#matthew#SOURCE#macrofactor", "sk": f"DATE#{date}", **fields}
+    """A MacroFactor day record keyed the way the real partition keys it, stamped as an import made after its day
+    ended (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    rec = stamped({"pk": "USER#matthew#SOURCE#macrofactor", "sk": f"DATE#{date}", **fields}, date)
     if food_log:
         rec["food_log"] = list(food_log)
     return rec

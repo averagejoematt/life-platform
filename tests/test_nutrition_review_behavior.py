@@ -229,8 +229,13 @@ def _avg_row(html):
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+#: #6401: a synthetic import stamp after every fixture day here (all in June 2026) — an export that saw each whole day.
+#: An unstamped food row is of unknown completeness and is not counted (owner ruling 2026-11-29).
+STAMP_AFTER_FIXTURE_DAYS = "2026-07-01T12:00:00Z"
+
+
 def _mf_day(cal=None, protein=None, carbs=None, fat=None, fiber=None, micro=None, food_log=None, **extra):
-    rec = {}
+    rec = {"ingested_at": STAMP_AFTER_FIXTURE_DAYS}
     if cal is not None:
         rec["total_calories_kcal"] = cal
     if protein is not None:

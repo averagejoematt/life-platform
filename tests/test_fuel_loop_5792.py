@@ -41,6 +41,7 @@ from health import weekly_menu as wm  # noqa: E402
 from training import food_panel, owner_redlines, plan_engine, training_charter as tc  # noqa: E402
 
 from mcp import fuel_loop as fl, tools_todoist  # noqa: E402
+from tests.food_fixture_stamps import stamped  # noqa: E402
 
 TODAY = "2026-10-25"  # a Sunday: the window is 2026-10-26..2026-11-01, one ISO week; the claim week is 2026-W43
 WEEK = "2026-10-26"
@@ -134,7 +135,8 @@ def _rows(fat, fibre, start="2026-10-18", n=7):
     """Synthetic MacroFactor day rows over the protein-gate window (the 7 completed days ending yesterday)."""
     from common.pacific_time import shift_day_key
 
-    return [{"date": shift_day_key(start, i), "total_fat_g": fat, "total_fiber_g": fibre} for i in range(n)]
+    # #6401: stamped after each day, as stored rows are (an unstamped food row is of unknown completeness)
+    return [stamped({"date": shift_day_key(start, i), "total_fat_g": fat, "total_fiber_g": fibre}) for i in range(n)]
 
 
 class Harness:

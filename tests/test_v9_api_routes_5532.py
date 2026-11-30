@@ -116,7 +116,15 @@ def _whoop_rows():
 
 def _mf_rows():
     return [
-        {"sk": "DATE#2026-10-27", "date": "2026-10-27", "total_calories_kcal": 1810, "total_protein_g": 171, "entries_count": 9},
+        # #6401: a stored diary row carries its import stamp (an unstamped food row is of unknown completeness)
+        {
+            "sk": "DATE#2026-10-27",
+            "date": "2026-10-27",
+            "total_calories_kcal": 1810,
+            "total_protein_g": 171,
+            "entries_count": 9,
+            "ingested_at": "2026-10-28T12:00:00Z",
+        },
         {
             "sk": "DATE#2026-10-28",
             "date": "2026-10-28",
@@ -131,6 +139,7 @@ def _mf_rows():
             "total_calories_kcal": 0,
             "total_protein_g": 0,
             "entries_count": 2,
+            "ingested_at": "2026-10-30T12:00:00Z",
         },  # an honest logged zero
         {
             "sk": "DATE#2026-10-30",

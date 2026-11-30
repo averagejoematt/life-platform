@@ -173,7 +173,7 @@ def logged_protein_series(rows) -> list:
     return _nl.protein_series(logged_rows(rows))
 
 
-def nutrition_record(rows: list, today: str) -> dict:
+def nutrition_record(rows: list, today: str, judged: bool = False) -> dict:
     """The prompt-facing logging record: `nutrition_logging.logging_record` plus the
     protein average (with its 95% CI) over the same window.
 
@@ -181,8 +181,12 @@ def nutrition_record(rows: list, today: str) -> dict:
     log: it is dropped before the count, the latest-log date and the protein average, so a coach is never
     told a stub's 15 g was eaten or that a stub day was logged (the owner's Journey/Day acceptance review,
     2026-11-02: "30 logged days this month, every one of them" counted three stubs). The grader has read
-    such a day as missing since #5552; this makes the coaches' inputs read it the same way."""
-    rows = logged_rows(rows)
+    such a day as missing since #5552; this makes the coaches' inputs read it the same way.
+
+    `judged=True` (#6401): the rows were already judged complete days by the serving route, from the stored rows'
+    own marks (`nutrition_logging.day_state`), and carry none of those marks — the served-fact gate rebuilding the
+    record from what the site serves. They are not judged a second time."""
+    rows = list(rows or ()) if judged else logged_rows(rows)
     rec = _nl.logging_record(rows, today)
     series = _nl.protein_series(rows)
     # Deliberately ONE protein figure (the served window's `avg_protein_g`, with its CI).
@@ -229,12 +233,14 @@ def served_run_facts(data: Optional[dict] = None, *, table=None, today: Optional
             _run["facts"] = {**_run["facts"], "weight": w}
         return _run["facts"]
     rows = supplied if supplied is not None else fetch_macrofactor_window(table, today)
+    # #6401: rows a serving route already judged complete (the served-fact gate's rebuild) are not judged again
+    judged = supplied is not None and bool(data.get("macrofactor_window_judged"))
     facts = {
         "data_through": data_through(data),
         "weight": weight_fact(data),
-        "nutrition": nutrition_record(rows, today) if rows is not None else None,
+        "nutrition": nutrition_record(rows, today, judged=judged) if rows is not None else None,
         # #5613: the gate's series reads stubs as missing — the same rows nutrition_record counted.
-        "protein_series": logged_protein_series(rows) if rows is not None else [],
+        "protein_series": (_nl.protein_series(list(rows)) if judged else logged_protein_series(rows)) if rows is not None else [],
         # #4189: the note is read for TODAY (Pacific) — the brief runs after the morning it
         # was written — not for `data_through`, which is the previous data day.
         "morning_note": morning_note_fact(table, today),

@@ -24,6 +24,8 @@ from content import recap_data  # noqa: E402
 
 
 def _facts(monkeypatch, *, computed=None, mf=None, strava=None, hevy=None):
+    if mf is not None:  # #6401: a stored food row carries its import stamp (an unstamped one is not counted)
+        mf = {"ingested_at": "2026-09-28T12:00:00Z", **mf}
     days = {"computed_metrics": computed, "macrofactor": mf, "strava": strava}
     monkeypatch.setattr(recap_data, "_get_day", lambda table, source, date: days.get(source))
     monkeypatch.setattr(recap_data, "_query_prefix", lambda table, source, prefix: (hevy or []) if source == "hevy" else [])

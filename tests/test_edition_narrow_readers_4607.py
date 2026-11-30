@@ -47,6 +47,8 @@ from web import (  # noqa: E402
 )
 from web.prediction_reason import metric_words  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 _WIRE_DIR = os.path.join(_REPO, "tests", "fixtures", "edition_wire_4582")
 _PREFIX = common.USER_PREFIX
 
@@ -118,7 +120,9 @@ def _macrofactor_rows():
     ]
     for r in rows:
         r.update(pk=f"{_PREFIX}macrofactor", phase="experiment")
-    return rows
+    # #6401: every other row carries the import stamp a stored row carries (an export after its day ended); an
+    # unstamped food row is of unknown completeness and is not counted.
+    return [stamped(r) for r in rows]
 
 
 def _act(sid, day, hhmm, sport, device, **fields):

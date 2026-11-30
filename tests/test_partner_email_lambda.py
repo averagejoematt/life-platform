@@ -235,10 +235,11 @@ RAW = {
     "apple_health": {},
     # #6401: a weekly mean needs 4 complete days, so the synthetic pair appears twice (same means, same shares)
     "macrofactor": {
-        "2026-07-28": {"total_calories_kcal": 1700, "total_protein_g": 200},
-        "2026-07-29": {"total_calories_kcal": 2400, "total_protein_g": 150},
-        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200},
-        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150},
+        # #6401: each carries an import stamp after its day, as stored rows do
+        "2026-07-28": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-29T12:00:00Z"},
+        "2026-07-29": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-07-30T12:00:00Z"},
+        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-31T12:00:00Z"},
+        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-08-01T12:00:00Z"},
     },
     "habitify": {"2026-07-30": {"completion_pct": 0.8}, "2026-07-31": {"completion_pct": 0.6}},
     "strava": {

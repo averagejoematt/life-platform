@@ -41,6 +41,8 @@ from coach import (
 from coach.grading_quality import is_zero_entry_day  # noqa: E402
 from health import nutrition_logging as nl  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 TODAY = "2026-11-02"
 STUBS = ("2026-10-28", "2026-10-29", "2026-10-30")
 FIXTURE = os.path.join(_REPO, "tests", "fixtures", "macrofactor_window_2026_11_02_5613.json")
@@ -61,7 +63,9 @@ def frozen_pacific_today(monkeypatch):
 def _real_rows() -> list:
     rows = json.load(open(FIXTURE, encoding="utf-8"))["rows"]
     # The shape `fetch_macrofactor_window` returns: boto3 Decimals.
-    return [{k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
+    # #6401: each row carries an import stamp after its day, as stored rows do (an unstamped food row is of unknown
+    # completeness and is not counted); the archived rows predate the stamp's projection into this fixture.
+    return [stamped({k: (Decimal(str(v)) if isinstance(v, float) else v) for k, v in r.items()}) for r in rows]
 
 
 def _facts(series: list, rows: list) -> dict:

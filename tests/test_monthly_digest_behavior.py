@@ -76,6 +76,8 @@ from experiment.phase_filter import with_phase_filter  # noqa: E402
 from fakes import FakeDdbTable  # noqa: E402
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clocks
 #
@@ -300,7 +302,7 @@ def _strava_day(acts, miles, secs, elev=0, date_str="2026-07-04"):
 def _row_for(source, date_str, **fields):
     rec = {"pk": f"USER#{m.USER_ID}#SOURCE#{source}", "sk": f"DATE#{date_str}", "date": date_str}
     rec.update(fields)
-    return rec
+    return stamped(rec) if source == "macrofactor" else rec  # #6401: stored food rows carry an import stamp
 
 
 PROFILE = {
@@ -587,7 +589,7 @@ def test_the_monthly_strength_summary_reports_the_volume_it_computed():
 
 
 def _mf(cal=None, protein=None):
-    rec = {}
+    rec = {"ingested_at": "2026-01-01T12:00:00Z"}  # #6401: a stamped row (an unstamped food row is not counted)
     if cal is not None:
         rec["total_calories_kcal"] = cal
     if protein is not None:
