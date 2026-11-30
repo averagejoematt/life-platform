@@ -87,6 +87,7 @@ from operational.canary_lanes import (  # #2051: one registry decides what gates
     lane_for_result,
     lane_summary,
 )
+from operational.recovery_posture import pitr_enabled  # #6352: recovery posture, metric only
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
 try:
@@ -696,6 +697,15 @@ def is_gate_recheck(event: Any) -> bool:
     return isinstance(event, dict) and event.get(RECHECK_EVENT_KEY) is True
 
 
+def report_recovery_posture() -> None:
+    """#6352: recovery posture, not a round-trip. A metric and a log line only — it joins no lane, so it can neither
+    gate a deploy nor roll one back (a rollback cannot re-enable point-in-time recovery)."""
+    pitr_ok, pitr_msg = pitr_enabled(dynamodb.meta.client, TABLE_NAME)
+    print(f"  PITR: {'✅' if pitr_ok else '❌'} {pitr_msg}")
+    if not pitr_ok:
+        emit("CanaryPitrFail", 1)
+
+
 # ── Handler ────────────────────────────────────────────────────────────────────
 
 
@@ -756,6 +766,8 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
             print(f"  S3:   {'✅' if s3_ok else '❌'} {s3_msg}")
             emit("CanaryS3Pass" if s3_ok else "CanaryS3Fail", 1)
             emit("CanaryLatencyS3_ms", s3_ms, "Milliseconds")
+
+            report_recovery_posture()
 
         # ── MCP check ───────────────────────────────────────────────────────────
         mcp_ok, mcp_msg, mcp_ms = check_mcp(canary_ts)

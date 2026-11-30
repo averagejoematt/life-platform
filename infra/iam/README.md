@@ -893,6 +893,14 @@ python3 deploy/verify_oidc_iam.py --strict     # deploy-role: CLEAN (or only the
 > out-of-band change, and it is red on purpose: a boundary that reported green while absent
 > would be the exact class of instrument this repo keeps finding (#3200, #3318).
 
+> **PENDING APPLY — one more protected prefix (#6352, 2026-11-29).** `backups/ddb-export/*` (the
+> monthly table export) joined `deploy/bucket_policy.json`'s delete Deny, and the boundary derives
+> its protected prefixes from that file, so the committed JSON gained one resource line. Until the
+> owner runs the `create-policy-version … --set-as-default` command in "Apply" below,
+> `python3 deploy/verify_oidc_iam.py --strict` reports `[DRIFT] …:permissions-boundary-document`
+> on the three cfn-exec roles and nothing else (measured 2026-11-29 in the implementing worktree).
+> The change only adds a Deny; no deploy depends on it.
+
 **What it is.** One customer-managed policy, `cdk-cfn-exec-boundary`, attached as the
 **permissions boundary** on the three regional CDK execution roles. Those roles carry
 `AdministratorAccess` (CDK bootstrap default) and are what CloudFormation acts as; since

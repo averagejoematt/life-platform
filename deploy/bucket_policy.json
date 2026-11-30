@@ -34,7 +34,10 @@
       "Sid": "ProtectDataFromDeployScripts",
       "Effect": "Deny",
       "Principal": "*",
-      "Action": "s3:DeleteObject",
+      "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+      ],
       "Resource": [
         "arn:aws:s3:::matthew-life-platform/raw/*",
         "arn:aws:s3:::matthew-life-platform/config/*",
@@ -49,7 +52,8 @@
         "arn:aws:s3:::matthew-life-platform/blog/*",
         "arn:aws:s3:::matthew-life-platform/mcp-audit/*",
         "arn:aws:s3:::matthew-life-platform/datadrops-archive/*",
-        "arn:aws:s3:::matthew-life-platform/claude-memory-backup/*"
+        "arn:aws:s3:::matthew-life-platform/claude-memory-backup/*",
+        "arn:aws:s3:::matthew-life-platform/backups/ddb-export/*"
       ],
       "Condition": {
         "ArnLike": {

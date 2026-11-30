@@ -102,6 +102,20 @@
       "Filter": {"Prefix": "backups/forensic/journal-privacy-20261104/"},
       "Expiration": {"Date": "2027-05-03T00:00:00Z"},
       "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+    },
+    {
+      "ID": "ddb-export-expire-400d",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "backups/ddb-export/"},
+      "Expiration": {"Days": 400},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 7},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7}
+    },
+    {
+      "ID": "ddb-export-clean-delete-markers",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "backups/ddb-export/"},
+      "Expiration": {"ExpiredObjectDeleteMarker": true}
     }
   ]
 }

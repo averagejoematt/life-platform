@@ -151,10 +151,6 @@ ON_DEMAND: dict[str, dict] = {
         "since": "2026-09-23",
         "reason": "SES receipt rule on an inbound reply (#2821); last invocation 2026-02-27 — fires only when someone writes in.",
     },
-    "life-platform-data-export": {
-        "since": "2026-09-23",
-        "reason": "no enabled schedule (sentinel_events.py records its targetless out-of-IaC rule, #3279); last invocation 2026-03-05.",
-    },
     "progress-viewer": {
         "since": "2026-09-23",
         "reason": "owner-only progress-photo viewer (#4024, deployed 2026-09-22); zero invocations yet by design.",

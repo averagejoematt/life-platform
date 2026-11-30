@@ -39,6 +39,7 @@
         "s3:BypassGovernanceRetention"
       ],
       "Resource": [
+        "arn:aws:s3:::matthew-life-platform/backups/ddb-export/*",
         "arn:aws:s3:::matthew-life-platform/blog/*",
         "arn:aws:s3:::matthew-life-platform/buddy/*",
         "arn:aws:s3:::matthew-life-platform/claude-memory-backup/*",

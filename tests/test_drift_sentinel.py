@@ -63,6 +63,21 @@ def test_bucket_policy_drift_when_a_prefix_is_dropped(monkeypatch):
     assert any(r.endswith("/raw/*") for r in res["missing_prefixes"])
 
 
+def test_bucket_policy_drift_when_the_version_delete_action_is_dropped(monkeypatch):
+    """#6352: the declared Deny names s3:DeleteObjectVersion; a live policy that still denies
+    s3:DeleteObject on every prefix but lost the version action is drift, not clean."""
+    assert "s3:DeleteObjectVersion" in ds._protect_actions(_src_policy())
+    weakened = json.loads(json.dumps(_src_policy()))
+    for st in weakened["Statement"]:
+        if st.get("Sid") == "ProtectDataFromDeployScripts":
+            st["Action"] = "s3:DeleteObject"
+    monkeypatch.setattr(ds, "_client", lambda *a, **k: _FakeS3(weakened))
+    res = ds.check_bucket_policy()
+    assert res["status"] == "drift"
+    assert res["missing_prefixes"] == []
+    assert res["missing_actions"] == ["s3:DeleteObjectVersion"]
+
+
 def test_bucket_policy_drift_when_statement_missing(monkeypatch):
     stripped = {
         "Version": "2012-10-17",

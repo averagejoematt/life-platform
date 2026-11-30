@@ -859,13 +859,9 @@ _PENDING_PERMISSIONS_APPLY: dict[str, str] = {
     # `deploy/verify_oidc_iam.py --strict` reported CLEAN across all 17 targets. Removed here per the same #2824 rule.
     # 2026-11-29: the #6223 remediation-role entry (QaArchiveScreenshotWrite) was applied with the permissions-only
     # put-role-policy after #6344 merged; `deploy/verify_oidc_iam.py --strict` reported CLEAN (17/17). Removed here.
-    "github-actions-remediation-role": (
-        "2026-11-29 (#6351): SecretsDescribe narrowed — the two legacy Anthropic key secrets leave the "
-        "secretsmanager:DescribeSecret resource list with remediation/agent.py's MANUAL_ROTATION_SECRETS (a removal, "
-        "no new access). Apply after merge with `aws iam put-role-policy --role-name github-actions-remediation-role "
-        "--policy-name remediation-permissions --policy-document "
-        "file://infra/iam/github-actions-remediation-role.permissions.json`; delete this entry then."
-    ),
+    # 2026-11-30: the #6351 remediation-role entry (SecretsDescribe narrowed: the two legacy Anthropic key secrets
+    # left the DescribeSecret list) was applied with the permissions-only put-role-policy after #6362 merged;
+    # `deploy/verify_oidc_iam.py --strict` reported CLEAN (17/17). Removed here.
 }
 
 

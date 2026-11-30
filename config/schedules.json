@@ -357,6 +357,13 @@
       "facing": "internal",
       "purpose": "near-real-time AWS spend estimator + budget-tier setter."
     },
+    "life-platform-data-export#MonthlyTableSnapshot": {
+      "function": "life-platform-data-export",
+      "stack": "LifePlatformOperational",
+      "expression": "cron(0 3 1 * ? *)",
+      "facing": "internal",
+      "purpose": "#6352: monthly whole-table DynamoDB export to backups/ddb-export/ (the copy older than PITR's 35 days)"
+    },
     "life-platform-data-reconciliation": {
       "function": "life-platform-data-reconciliation",
       "stack": "LifePlatformOperational",
