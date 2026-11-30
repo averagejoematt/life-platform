@@ -110,8 +110,8 @@ def publishable(spec: SeriesSpec) -> bool:
     """May this key appear on a public surface? Every source the value can come from must pass."""
     sources = metric_truth.sources_for(spec.resolver) if spec.resolver else (spec.source,)
     if spec.resolver:
-        facet = metric_truth.metric_truth(spec.resolver)
-        return all(is_publishable(tier_of(src, facet["field_by_source"][src])) for src in sources)
+        fields = metric_truth.fields_by_source(spec.resolver)  # #6432: every period's field, all must be publishable
+        return all(is_publishable(tier_of(src, f)) for src in sources for f in fields[src])
     return is_publishable(tier_of(spec.source, spec.field))
 
 

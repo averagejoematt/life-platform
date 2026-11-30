@@ -65,8 +65,8 @@ file at /var/task, which shadows the layer copy harmlessly.
 """
 
 import re
-from datetime import date
-from typing import Any, cast
+from datetime import date, timedelta
+from typing import Any, Optional, cast
 
 # #1677: the CLOSED platforms' entries + their `inbound_mode` value, kept in a sibling
 # (one registry, spliced in below) — see source_registry_closed_social.py.
@@ -3029,6 +3029,12 @@ def catalog_entries() -> list:
 #                      Which mode a metric uses is the OWNER's ruling (#4975 gate:owner, after
 #                      the #4974 dual-wear agreement study) — never set one without his words.
 #   backup           — primary_backup only: the fallback source (must be in fallback_order)
+#   effective_from   — OPTIONAL (#6432), an ISO day: the facet's truth_source / fallback_order /
+#                      ruling apply from this DATE# day on; a day before it resolves through
+#   before           — {truth_source, fallback_order, ruling[, field_by_source]}: the earlier period's precedence
+#                      (and, optionally, the stored field each source carried the metric in then).
+#                      Same set of sources as fallback_order (so the fetch set never depends on
+#                      the date); every other facet key is shared by both periods
 #
 # steps: HELD on #4644 Q4. Built on the recommended answer "4: yes — Whoop when both devices
 # have a count": the phone delivers roughly 0.27-0.62 of the wrist's count on days it is not
@@ -3052,15 +3058,49 @@ WATCH_BLEND_RULING = (
 )
 METRIC_TRUTH_BLEND_STATES = ("never", "pending", "active")
 
+# #6432: the apple_health field holding the PACIFIC calendar day's step total (written by
+# ingestion.health_auto_export_additive; every other apple_health day field keeps the UTC frame, #3677).
+APPLE_PACIFIC_STEPS_FIELD = "steps_pacific_day"
+
+#: #6432: the first full day the Apple Watch was worn — the day after `watch_first_day` (owner ruling 2026-11-29).
+STEPS_APPLE_FIRST_FULL_DAY = (
+    date.fromisoformat(SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"]) + timedelta(days=1)
+).isoformat()
+
 METRIC_TRUTH: dict[str, dict[str, Any]] = {
+    # #6432 — owner ruling 2026-11-29: "Apple step counts should be source of truth now I have an
+    # Apple Watch." From `effective_from` Apple Health (HealthKit's merged phone + watch count)
+    # answers and Whoop is the fallback; a day BEFORE it resolves through `before` — the #4644 Q4
+    # order — so pre-watch history is never rewritten with phone-only counts.
+    # The Apple field from the switch is `steps_pacific_day`, the PACIFIC-day total
+    # (health_auto_export_additive.PACIFIC_STEPS_FIELD): `steps` is the UTC-day sum (#3677 keeps the
+    # apple_health frame UTC), which runs 16:00/17:00 Pacific to 16:00/17:00 Pacific and puts every
+    # evening walk on the next day's row. A post-switch row without the Pacific field (not yet
+    # recomputed) has no Apple candidate, so Whoop answers it — never a UTC-day count. Before the
+    # switch the Apple fallback keeps reading `steps`, unchanged.
+    # `effective_from` is the watch's first FULL day worn: the day after the registry's
+    # `watch_first_day`. The first watch reading is 18:54 Pacific on watch_first_day, so that day's
+    # Apple count is mostly the phone's (owner ruling 2026-11-29: switch on the first full day).
     "steps": {
-        "truth_source": "whoop",
+        "truth_source": "apple_health",
         "unit": "count/day",
-        "fallback_order": ("whoop", "apple_health", "garmin"),
-        "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
+        "fallback_order": ("apple_health", "whoop", "garmin"),
+        "field_by_source": {"whoop": "step_count", "apple_health": APPLE_PACIFIC_STEPS_FIELD, "garmin": "steps"},
         "min_by_source": {"whoop": 1, "apple_health": 1, "garmin": 1000},
         "overlap_rule": "first_positive_else_first_zero",
-        "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        "ruling": (
+            "owner ruling 2026-11-29 (#6432): 'Apple step counts should be source of truth now I have an Apple Watch' — "
+            "measured over 43 days with both devices on UTC-day Apple rows: Apple Health a median 212 steps/day below Whoop, "
+            "median ratio 0.95, higher on 20 of 43 days; on PACIFIC-day Apple totals from the first full day worn "
+            "(2026-10-18..2026-11-28, 42 days): a median 344 below, median ratio 0.96, higher on 17 of 42"
+        ),
+        "effective_from": STEPS_APPLE_FIRST_FULL_DAY,
+        "before": {
+            "truth_source": "whoop",
+            "fallback_order": ("whoop", "apple_health", "garmin"),
+            "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
+            "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        },
     },
     # vo2_max (#4976): the Apple Watch's estimate from now on, Garmin's stored estimates for the
     # history before it (the direct Garmin feed is retired, #4640 — its rows stay and stay
@@ -3162,6 +3202,29 @@ def _validate_metric_truth() -> None:
         elif "backup" in facet:
             raise ValueError(f"METRIC_TRUTH[{metric!r}]: `backup` is only meaningful in mode primary_backup")
         _validate_dual_wear(metric, facet, order, mode)
+        _validate_period(metric, facet, order)
+
+
+def _validate_period(metric: str, facet: dict, order: tuple) -> None:
+    """#6432: a dated precedence switch — `effective_from` and `before` go together, and the
+    earlier order covers exactly the same sources (the fetch set is date-free)."""
+    if ("effective_from" in facet) != ("before" in facet):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `effective_from` and `before` go together")
+    if "before" not in facet:
+        return
+    eff = facet["effective_from"]
+    if not (isinstance(eff, str) and len(eff) == 10 and eff[4] == "-" and eff[7] == "-"):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: effective_from must be an ISO day, got {eff!r}")
+    before = facet["before"]
+    if not {"truth_source", "fallback_order", "ruling"} <= set(before) <= {"truth_source", "fallback_order", "ruling", "field_by_source"}:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `before` carries truth_source, fallback_order, ruling (+ optional field_by_source)")
+    if "field_by_source" in before and set(before["field_by_source"]) != set(facet["field_by_source"]):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.field_by_source must name the same sources as field_by_source")
+    b_order = tuple(before["fallback_order"])
+    if not b_order or b_order[0] != before["truth_source"]:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must start with before.truth_source")
+    if len(set(b_order)) != len(b_order) or set(b_order) != set(order):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must be the same sources as fallback_order")
 
 
 def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> None:
@@ -3183,12 +3246,18 @@ def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> No
 _validate_metric_truth()
 
 
-def metric_truth(metric: str) -> dict:
+def metric_truth(metric: str, day: Optional[str] = None) -> dict:
     """The truth facet for `metric` (a copy — callers cannot mutate the registry).
+
+    `day` (ISO, optional, #6432): for a facet with a dated precedence switch, a day before its
+    `effective_from` gets the `before` period's truth_source / fallback_order / ruling. No day
+    means the current precedence (the facet as written).
 
     Raises KeyError for a metric with no facet: a resolver asked about an unresolved
     metric must fail loudly rather than guess a source."""
     facet = METRIC_TRUTH[metric]
+    if day and "before" in facet and str(day)[:10] < facet["effective_from"]:
+        facet = {**facet, **facet["before"]}
     return {
         **facet,
         "fallback_order": tuple(facet["fallback_order"]),

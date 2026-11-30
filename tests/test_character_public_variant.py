@@ -50,7 +50,11 @@ def _public_inputs(i, d):
         "date": d,
         "sleep": {"sleep_duration_hours": 6.0 + (i % 5) * 0.5, "sleep_efficiency_percentage": 80 + (i % 7) * 2},
         # #6293: Movement and Metabolic judged too, so the cross-pillar variance (which reads judged pillars only) runs
-        "apple": {"steps": 7000 + (i % 4) * 1000, "blood_glucose_time_in_range_pct": 85 + (i % 5)},
+        "apple": {
+            "steps": 7000 + (i % 4) * 1000,
+            "steps_pacific_day": 7000 + (i % 4) * 1000,
+            "blood_glucose_time_in_range_pct": 85 + (i % 5),
+        },
         "whoop": {"resting_heart_rate": 56 + (i % 3)},
         "bp_data": {"systolic": 116 + (i % 4), "diastolic": 75},
         "habit_scores": {

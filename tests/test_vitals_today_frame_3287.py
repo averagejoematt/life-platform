@@ -54,6 +54,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_REPO, "lambdas"))
 
 from common.pacific_time import PACIFIC  # noqa: E402
+from ingestion import source_registry  # noqa: E402
 from ingestion.source_registry import day_key_frame_for  # noqa: E402
 from web import (  # noqa: E402
     site_api_common as common,
@@ -104,6 +105,7 @@ def _ah_record(day, steps, water_ml=2400):
         "sk": f"DATE#{day}",
         "date": day,
         "steps": steps,
+        source_registry.APPLE_PACIFIC_STEPS_FIELD: steps,  # #6432: the writer sets both (synthetic: equal here)
         "water_intake_ml": water_ml,
         "active_energy_kcal": 430,
         "updated_at": f"{day}T00:12:04+00:00",
@@ -216,9 +218,12 @@ def test_the_registry_truth_facet_still_decides_the_source(now):
     source preference, and the frame disclosed is the WINNER's."""
     out = vitals_resolver.resolve_vitals(_both_days_table(now, with_garmin=True), "USER#matthew#SOURCE#", now=now)
     assert (out["steps_source"], out["steps"], out["steps_as_of"]) == ("apple_health", PACIFIC_DAY_STEPS, _pt(now))
-    assert out["steps_as_of_frame"] == "utc"
+    switch = source_registry.METRIC_TRUTH["steps"]["effective_from"]
+    assert out["steps_as_of_frame"] == ("utc" if _pt(now) < switch else "pacific")  # #6432: the Pacific-day field
     out = vitals_resolver.resolve_vitals(_both_days_table(now, with_garmin=True, with_whoop=True), "USER#matthew#SOURCE#", now=now)
-    assert (out["steps_source"], out["steps"], out["steps_as_of"]) == ("whoop", 9100, _pt(now))
+    # #6432: Whoop first before the dated switch, Apple Health first from it — the facet's call for THAT day
+    want = ("whoop", 9100) if _pt(now) < switch else ("apple_health", PACIFIC_DAY_STEPS)
+    assert (out["steps_source"], out["steps"], out["steps_as_of"]) == (*want, _pt(now))
 
 
 def test_the_scan_window_was_not_narrowed():
@@ -359,7 +364,9 @@ def test_the_served_pulse_never_dates_a_glyph_past_its_own_page(monkeypatch, now
     assert mv["as_of"] <= p["date"], f"the page is dated {p['date']} and the movement glyph claims {mv['as_of']} — the #3287 contradiction"
     assert mv["value"] == PACIFIC_DAY_STEPS
     assert mv["state"] == "green", "the Pacific day's real total is above the 8,000 target — the partial is what read red"
-    assert mv["as_of_frame"] == "utc", "the frame must travel to the consumer or the date reads as Pacific"
+    # #6432: from the steps switch Apple Health answers with its Pacific-day total, so the frame travels as "pacific"
+    want_frame = "utc" if _pt(now) < source_registry.METRIC_TRUTH["steps"]["effective_from"] else "pacific"
+    assert mv["as_of_frame"] == want_frame, "the frame must travel to the consumer or the date reads in the wrong calendar"
 
 
 @pytest.mark.parametrize("now", PT_EVENING_WINDOW, ids=_IDS[1:])
