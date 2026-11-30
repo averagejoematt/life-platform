@@ -44,7 +44,10 @@ SWITCH_OFF = "off"
 SWITCH_HYBRID = "hybrid"  # render the hybrid block above the current brief, and record the send
 SWITCH_MEASURE = "measure"  # current render, unchanged; record the send only (the comparison arm)
 SWITCH_COMPACT = "compact"  # #6240: the compact brief REPLACES the whole email (content.brief_compact); explicit only
-SWITCH_VALUES = (SWITCH_OFF, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_COMPACT)
+# #6394: the deterministic daily exception note (intelligence.daily_note). A separate exact word, so `compact` stays
+# byte for byte what it is; on a quiet day this variant sends NO email. Selecting it is the owner's own switch write.
+SWITCH_NOTE = "exception_note"
+SWITCH_VALUES = (SWITCH_OFF, SWITCH_HYBRID, SWITCH_MEASURE, SWITCH_COMPACT, SWITCH_NOTE)
 LINKED_VARIANTS = (SWITCH_HYBRID, SWITCH_COMPACT)  # the formats that show recommendations, so carry the response link
 
 NOTHING_NEW = "Nothing new needs you today."

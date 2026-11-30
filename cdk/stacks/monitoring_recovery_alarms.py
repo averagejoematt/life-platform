@@ -30,8 +30,10 @@ from aws_cdk import (
     aws_logs as logs,
 )
 
-#: The two lines daily_brief_lambda logs one statement after an accepted SES send (main brief, sick-day brief).
-BRIEF_SENT_LOG_TERMS = ("Sent: ", "Recovery brief sent: ")
+#: The lines daily_brief_lambda logs for a run that did its job: one statement after an accepted SES send (main
+#: brief, sick-day brief), or the run marker of an INTENTIONAL no-send (#6394: the daily exception note on a quiet
+#: day logs `emails.brief_trial.RUN_SUPPRESSED`; silence on purpose is a successful run, not a missed brief).
+BRIEF_SENT_LOG_TERMS = ("Sent: ", "Recovery brief sent: ", "MORNING-BRIEF-RUN outcome=suppressed")
 
 LT = cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD
 
