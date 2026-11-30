@@ -5621,3 +5621,25 @@ STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
     ),
     "proved_on": "2026-11-29",
 }
+
+# #6407 — the deterministic evidence package is an owner-private artefact built dark: no module under lambdas/ or mcp/
+# imports it without being listed as a reader, and no public-pipeline module can reach it through any import chain.
+STRUCTURAL_HAND_PROOFS["structural::test_evidence_package_boundary_6407.py"] = {
+    "gate_name": "test_evidence_package_boundary_6407.py",
+    "command": "python3 -m pytest tests/test_evidence_package_boundary_6407.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Two plants in REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy: a function appended that "
+        "lazily imports `intelligence.evidence_package` — M1 in lambdas/web/site_api_data.py (a public-pipeline module), M2 in "
+        "lambdas/emails/brief_trial.py (a module not listed as a reader)."
+    ),
+    "observed": (
+        "2026-11-29, #6407 lane. BASELINE 2 passed. M1 2 failed (the sweep names ['web.site_api_data']; the planted-graph test "
+        "sees the extra importer). M2 2 failed (names ['emails.brief_trial']). REVERTED 2 passed, tree clean."
+    ),
+    "scope": (
+        "Static imports (module-level and in-function) of the five evidence modules across lambdas/ and mcp/, and their "
+        "transitive closure from every web.* and content.* module. NOT SEEN: a dynamic import (importlib, __import__), a "
+        "reader outside lambdas/ and mcp/ (scripts/, deploy/), and a consumer that is handed a built package as data."
+    ),
+    "proved_on": "2026-11-29",
+}
