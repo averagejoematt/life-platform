@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Mapping, Optional
 
 from common import stats_core
-from health import tdee as tdee_core, weight_trend
+from health import hr_regime_lifecycle, tdee as tdee_core, weight_trend
 
 from intelligence.evidence_core import (
     _EXCL,
@@ -26,6 +26,8 @@ from intelligence.evidence_core import (
     DOMAINS,
     FDR_ALPHA,
     HISTORY_MIN_EPISODE_START,
+    INTAKE_AT_TARGET_PCT,
+    KCAL_PER_G_PROTEIN,
     KEY_LIFTS,
     MAX_EXCLUDED_WEEK_DAYS,
     METRICS,
@@ -343,6 +345,8 @@ def _streaks(K: _Known) -> dict:
     days14 = [D - timedelta(days=i) for i in range(14)]
     kc = [v["kcal"][d] for d in days14 if d in v["kcal"]]
     pr = [v["prot"][d] for d in days14 if d in v["prot"]]
+    since = K.kcal_target_since  # intake against the target only over the days it was in effect
+    kc_t = [v["kcal"][d] for d in days14 if d in v["kcal"] and since and d.isoformat() >= since]
     S["S.intake_14d"] = {
         "what": "complete food days in the 14 days to the data day (the shared day-state rule)",
         "n": len(kc),
@@ -351,6 +355,9 @@ def _streaks(K: _Known) -> dict:
         "kcal_mean": _r(sum(kc) / len(kc), 0) if kc else None,
         "protein_mean_g": _r(sum(pr) / len(pr), 0) if pr else None,
         "kcal_target": K.kcal_target,
+        "kcal_target_effective_from": since,
+        "kcal_mean_in_target_period": _r(sum(kc_t) / len(kc_t), 0) if kc_t else None,
+        "n_in_target_period": len(kc_t),
         "protein_floor_g": K.protein_floor,
         "food_days": {s: sum(1 for d in days14 if K.food_state.get(d) == s) for s in ("complete", "partial", "missing")},
         "privacy": privacy_of(("macrofactor", None), ("nutrition_titration", None)),
@@ -477,7 +484,150 @@ def _conflicts(K: _Known, wr: Mapping[str, Any]) -> dict:
         in_conflict=bool(abs(watch - implied) >= CONFLICT_KCAL),
         resolvable_from_data=False,
     )
+    if K.kcal_target:  # the same cross-check at the TARGET instead of the logged intake, beside the observed loss
+        item.update(
+            kcal_target=K.kcal_target,
+            loss_at_target_vs_watch_expenditure_lb_wk=_r((watch - K.kcal_target) * 7.0 / tdee_core.KCAL_PER_LB_FAT, 1),
+            loss_at_target_vs_scale_implied_expenditure_lb_wk=_r((implied - K.kcal_target) * 7.0 / tdee_core.KCAL_PER_LB_FAT, 1),
+        )
     return {"K.energy_balance": item}
+
+
+def _goals(K: _Known) -> dict:
+    """The numerical goals and the arithmetic between them, computed here so that a model reads the results and
+    never redoes the sums (week scope). Each fact is its own item; one that lacks an input is
+    `insufficient_evidence` with the reason. Assumptions are named parameters (`KCAL_PER_G_PROTEIN`,
+    `INTAKE_AT_TARGET_PCT`, the advisory `protein_share_advisory_pct`), stated in the item and not argued. The loss the target
+    would imply against each expenditure estimate is on `K.energy_balance`, beside the observed loss. The plan
+    band for weight is not here: its figures are never emitted."""
+    D = K.D
+    days = [D - timedelta(days=i) for i in range(6, -1, -1)]
+    window = f"{days[0].isoformat()}..{D.isoformat()}"
+    kc = [K.v["kcal"][d] for d in days if d in K.v["kcal"]]
+    need = min_complete_food_days(7)
+    enough = len(kc) >= need
+    mean = sum(kc) / len(kc) if kc else None
+    target, floor = K.kcal_target, K.protein_floor
+    food = {s: sum(1 for d in days if K.food_state.get(d) == s) for s in ("complete", "partial", "missing")}
+    thin = f"{len(kc)} complete food day(s) of 7; minimum {need}; missing food is not evidence of what was eaten"
+    # adherence is judged only over the days the target was IN EFFECT (owner ruling 2026-11-29), not from its decision
+    eff = [d for d in days if K.kcal_target_since and d.isoformat() >= K.kcal_target_since]
+    kc_t = [K.v["kcal"][d] for d in eff if d in K.v["kcal"]]
+    need_t = min_complete_food_days(len(eff)) if eff else need
+    enough_t = bool(eff) and len(kc_t) >= need_t
+    mean_t = sum(kc_t) / len(kc_t) if kc_t else None
+    period = f"{eff[0].isoformat()}..{D.isoformat()}" if eff else None
+    thin_t = (
+        f"{len(kc_t)} complete food day(s) of {len(eff)} in the target's effective period ({period}); minimum {need_t}; "
+        "missing food is not evidence of what was eaten"
+        if eff
+        else "the target in force took effect after this week"
+    )
+
+    def item(what: str, sources: list, **fields: Any) -> dict:
+        base = {"what": what, "n": len(kc), "window": window, "sources": sources, "privacy": privacy_of(*((s, None) for s in sources))}
+        return {**base, **fields}
+
+    def lacking(what: str, sources: list, why: str) -> dict:
+        return item(what, sources, state=_INSUFF, confidence="insufficient", why=why)
+
+    G: dict[str, Any] = {}
+    what = "the calorie target in force, where it comes from and what it is being compared with"
+    if target:
+        G["G.calorie_target"] = item(
+            what,
+            ["nutrition_titration", "macrofactor"],
+            state=_NO,
+            confidence="recorded",
+            kcal_target=target,
+            provenance=f"the weekly titration record {K.kcal_target_row}",
+            decided_on=K.kcal_target_decided_on,
+            effective_from=K.kcal_target_since,
+            applies_from=K.kcal_target_since,
+            applies_through=D.isoformat(),
+            effective_period_in_week=period,
+            complete_food_days_compared=len(kc_t),
+            food_days=food,
+            comparison_reliable=enough_t,
+            **({} if enough_t else {"limitation": thin_t}),
+            **({"next_target": {k: K.kcal_target_next[k] for k in ("kcal", "decided_on", "effective_from")}} if K.kcal_target_next else {}),
+        )
+    else:
+        G["G.calorie_target"] = lacking(what, ["nutrition_titration"], "no titration record readable at as_of carries a calorie target")
+    what = "mean logged intake on complete days against the calorie target"
+    if not target or mean_t is None or not enough_t:
+        G["G.intake_vs_target"] = lacking(what, ["macrofactor", "nutrition_titration"], thin_t if target else "no calorie target on record")
+    else:
+        diff = mean_t - target
+        pct = 100.0 * diff / target
+        G["G.intake_vs_target"] = item(
+            what,
+            ["macrofactor", "nutrition_titration"],
+            state=_NO,
+            confidence=_confidence(len(kc_t), need),
+            n=len(kc_t),
+            window=period,
+            mean_intake_kcal=_r(mean_t, 0),
+            kcal_target=target,
+            difference_kcal=_r(diff, 0),
+            difference_pct=_r(pct, 0),
+            relation="at" if abs(pct) <= INTAKE_AT_TARGET_PCT else "under" if diff < 0 else "over",
+            at_means_within_pct=INTAKE_AT_TARGET_PCT,
+        )
+    what = "the protein floor as calories and as a share of calories, at the mean intake and at the target"
+    if not floor:
+        G["G.protein_floor_share"] = lacking(what, ["computed_metrics"], "no protein floor on record")
+    else:
+        floor_kcal = floor * KCAL_PER_G_PROTEIN
+        G["G.protein_floor_share"] = item(
+            what,
+            ["computed_metrics", "macrofactor", "nutrition_titration"],
+            state=_NO if (enough or target) else _INSUFF,
+            confidence=_confidence(len(kc), need) if enough else "recorded" if target else "insufficient",
+            protein_floor_g=floor,
+            kcal_per_g_protein=KCAL_PER_G_PROTEIN,
+            protein_floor_kcal=_r(floor_kcal, 0),
+            share_of_target_pct=_r(100.0 * floor_kcal / target, 0) if target else None,
+            share_of_mean_intake_pct=_r(100.0 * floor_kcal / mean, 0) if enough and mean else None,
+            mean_intake_kcal=_r(mean, 0) if enough else None,
+            **({} if enough else {"limitation": thin}),
+            **(
+                {}
+                if (enough or target)
+                else {"why": "neither a calorie target nor enough complete food days to express the floor as a share"}
+            ),
+        )
+    what = "the protein floor as a share of calories at the target and at current intake: arithmetic only"
+    if not floor or not target:
+        G["G.floor_and_target"] = lacking(
+            what, ["computed_metrics", "nutrition_titration"], "needs both a protein floor and a calorie target on record"
+        )
+    else:
+        floor_kcal = floor * KCAL_PER_G_PROTEIN
+        at_target = 100.0 * floor_kcal / target
+        at_intake = 100.0 * floor_kcal / mean if enough and mean else None
+        ref = K.protein_share_advisory_pct
+
+        def versus(share: Optional[float]) -> Optional[str]:
+            if share is None:
+                return None
+            return f"{'above' if round(share) > ref else 'at or below'} the advisory reference of {ref:g}%"
+
+        G["G.floor_and_target"] = item(
+            what,
+            ["computed_metrics", "nutrition_titration", "macrofactor"],
+            state=_NO,
+            confidence="recorded",
+            protein_floor_kcal=_r(floor_kcal, 0),
+            floor_share_of_target_pct=_r(at_target, 0),
+            floor_share_of_mean_intake_pct=_r(at_intake, 0),
+            fits_within_target=bool(at_target <= 100.0),  # feasibility is the share of calories at or under 100%, nothing else
+            advisory_reference_pct=ref,
+            at_target_vs_advisory_reference=versus(at_target),
+            at_intake_vs_advisory_reference=versus(at_intake),
+            advisory_reference_note="a configurable comparison figure; it does not decide whether the floor fits the target",
+        )
+    return G
 
 
 # ── personal history: the stored loss episodes, in the form their validation supports ────────────
@@ -541,7 +691,14 @@ def _history(K: _Known) -> dict:
             "What would make this one sustainable past the point where earlier ones stopped?"
         ),
     )
-    item["signature"] = f"{len(eps)}:{longer}"
+    # The signature is what `communicate` is judged on. It moves only when the number of stored episodes changes or
+    # this cycle passes a MILESTONE against them (it outlasts the median earlier episode, then the longest). The
+    # count of episodes still running drifts down most weeks; it is stated in the item and is NOT in the signature,
+    # or the history would be restated every week.
+    median_w, longest_w = statistics.median(weeks), max(weeks)
+    milestone = "past_longest" if week_now > longest_w else "past_median" if week_now > median_w else "within_median"
+    item["milestone"] = milestone
+    item["signature"] = f"{len(eps)}:{milestone}"
     return {"H.loss_episodes": item}
 
 
@@ -614,6 +771,16 @@ def _exclusion(K: _Known, name: str, days: Iterable[date]) -> Optional[dict]:
         if (e["affects"] == "all" or (e["affects"] == "hr" and hr)) and wanted & set(e["days"]):
             return e
     return None
+
+
+def _unsettled(state: Optional[Mapping[str, Any]]) -> bool:
+    """A heart-rate baseline that may not be compared against: forming, or waiting on the owner's review."""
+    return state is not None and state["state"] in (hr_regime_lifecycle.BASELINE_FORMING, hr_regime_lifecycle.BASELINE_UNRESOLVED)
+
+
+def _baseline_view(state: Mapping[str, Any]) -> dict:
+    keys = ("state", "n", "needed", "regime_entry", "regime_exit", "cause", "ended_by_owner")
+    return {k: state[k] for k in keys if k in state}
 
 
 def _steps_weekday(K: _Known, D: date) -> tuple[Optional[float], int, Optional[float]]:
@@ -706,8 +873,16 @@ def _domains_day(K: _Known) -> tuple[dict, list[dict]]:
             if name == "kcal":
                 p = K.base("prot", D, v["prot"].get(D))
                 item["protein_g"] = {"v": p["v"], "med28": p["med28"], "n": p["n28"]}
-            if b["z"] is None or b["med28"] is None:
-                state, reason = _INSUFF, f"baseline has {b['n28']} values; minimum {MIN_BASE_N}"
+            forming = K.hr_baseline_state(name, anchor)
+            if forming and forming["state"] != hr_regime_lifecycle.BASELINE_RELIABLE:
+                item["baseline_state"] = _baseline_view(forming)
+            if b["z"] is None or b["med28"] is None or _unsettled(forming):
+                state = _INSUFF
+                reason = (
+                    forming["wording"]
+                    if forming and "wording" in forming and forming["state"] != hr_regime_lifecycle.BASELINE_RELIABLE
+                    else f"baseline has {b['n28']} values; minimum {MIN_BASE_N}"
+                )
             elif abs(b["z"]) >= Z_DEVIATION and abs(value - b["med28"]) >= ABS_FLOOR.get(name, 0.0):
                 state, points = _SIG, POINTS_DEVIATION_STRONG if abs(b["z"]) >= Z_STRONG and name != "kcal" else POINTS_DEVIATION
                 text = f"{label} {b['v']} against a 28-day median of {b['med28']} (n={b['n28']}, robust z {b['z']:+.1f})"
@@ -775,6 +950,7 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
             item["as_of_uncertain"] = True
         state, reason, points, text = _NO, None, 0, ""
         ev = _exclusion(K, name, days)
+        forming = K.hr_baseline_state(name, D + timedelta(days=1))
         if this[2] > MAX_EXCLUDED_WEEK_DAYS and ev is not None:
             state, reason = (
                 _EXCL,
@@ -782,13 +958,17 @@ def _domains_week(K: _Known, trends: Mapping[str, Any]) -> tuple[dict, list[dict
             )
             item.update(confidence="not_interpreted", excluded_by=ev["id"])
             item.pop("week_mean")
-        elif this[0] is None or this[1] < need:
-            state, reason = _INSUFF, f"{this[1]} usable day(s) of 7; minimum {need}" + (
-                "; missing food is not evidence of what was eaten" if name == "kcal" else ""
+        elif this[0] is None or this[1] < need or len(prior) < MIN_PRIOR_WEEKS or _unsettled(forming):
+            short = this[0] is None or this[1] < need
+            state, reason = _INSUFF, (
+                f"{this[1]} usable day(s) of 7; minimum {need}"
+                + ("; missing food is not evidence of what was eaten" if name == "kcal" else "")
+                if short
+                else f"{len(prior)} earlier usable week(s); minimum {MIN_PRIOR_WEEKS}"
             )
-            item["confidence"] = "insufficient"
-        elif len(prior) < MIN_PRIOR_WEEKS:
-            state, reason = _INSUFF, f"{len(prior)} earlier usable week(s); minimum {MIN_PRIOR_WEEKS}"
+            if forming is not None and _unsettled(forming):
+                reason = f"{forming['wording']} ({reason})"
+                item["baseline_state"] = _baseline_view(forming)
             item["confidence"] = "insufficient"
         else:
             vals = [b[0] for b in prior]
