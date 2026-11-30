@@ -12,9 +12,10 @@ The fixture is the WIRE: field-projected copies of six live DynamoDB days (read-
               walks inside the longer Garmin walk -> the #4068 de-dup removes them.
   2026-10-18  Whoop's cycle still open (no cycle_end, #5002) -> `partial_day`.
 
-#6432: from 2026-10-17 the Apple candidate is the Pacific-day `steps_pacific_day`, which these rows
-(captured before it existed) do not carry — so on 10-17 and 10-18 Whoop answers as the FALLBACK and
-the UTC-day `steps` is never a candidate. That is exactly the stored state before the recomputation.
+#6432: from 2026-10-18 (the first full day the watch was worn) the Apple candidate is the Pacific-day
+`steps_pacific_day`, which these rows (captured before it existed) do not carry — so on 10-18 Whoop
+answers and the UTC-day `steps` is never a candidate (the stored state before the recomputation).
+10-17 is before the switch: Whoop first, the phone's UTC-day count its loser, as ruled in #4644 Q4.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ REAL_DAYS = (
     ("2026-10-01", 3420, "whoop", None, 8510.61),
     ("2026-10-05", 9057, "whoop", None, 1255.0),
     ("2026-10-14", 17739, "whoop", None, 13157.82),
-    ("2026-10-17", 17866, "whoop", "fallback", None),  # #6432: no Pacific-day Apple field on this row
+    ("2026-10-17", 17866, "whoop", None, 13856.0),  # #6432: the day before the switch — the #4644 Q4 order
     ("2026-10-18", 6436, "whoop", "partial_day", None),
 )
 
@@ -146,7 +147,7 @@ def test_whoop_is_a_steps_source_with_its_own_field():
     facet = metric_truth.metric_truth(metric_truth.STEPS, "2026-10-16")  # before the #6432 switch
     assert facet["truth_source"] == "whoop" and facet["field_by_source"]["whoop"] == "step_count"
     assert "pending" not in facet["ruling"]
-    assert "whoop" in metric_truth.metric_truth(metric_truth.STEPS, "2026-10-17")["fallback_order"]  # the fallback after it
+    assert "whoop" in metric_truth.metric_truth(metric_truth.STEPS, "2026-10-18")["fallback_order"]  # the fallback after it
 
 
 # ── no second derivation ──────────────────────────────────────────────────────────────
@@ -185,8 +186,7 @@ def test_steps_range_resolves_every_day_including_absent_ones():
     s = out["summary"]
     assert s["days"] == 6 and s["days_measured"] == 3
     assert s["mean_steps"] == round((17739 + 17866 + 6436) / 3)
-    # #6432: 10-17 is Whoop as the fallback (no Pacific-day Apple field on the captured row)
-    assert s["wins_by_source"] == {"whoop": 3} and s["degraded_days"] == {"no_source": 3, "partial_day": 1, "fallback": 1}
+    assert s["wins_by_source"] == {"whoop": 3} and s["degraded_days"] == {"no_source": 3, "partial_day": 1}
     assert "Whoop" in out["rule"] and "DERIVED" in out["rule"]
 
 

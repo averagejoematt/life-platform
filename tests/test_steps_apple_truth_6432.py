@@ -28,8 +28,8 @@ from ingestion import (
     source_registry as sr,  # noqa: E402
 )
 
-SWITCH = "2026-10-17"
-EVE = "2026-10-16"
+SWITCH = "2026-10-18"
+EVE = "2026-10-17"
 PAC = additive.PACIFIC_STEPS_FIELD
 
 
@@ -52,14 +52,16 @@ def _rows(day: str, whoop=None, apple=None, garmin=None, apple_utc=None) -> dict
 
 def test_the_switch_is_the_watch_first_day_and_the_field_is_the_pacific_total():
     facet = sr.METRIC_TRUTH["steps"]
-    assert facet["effective_from"] == SWITCH == sr.SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"]
+    # The first FULL day worn: the day after watch_first_day (owner ruling 2026-11-29).
+    assert facet["effective_from"] == SWITCH == sr.STEPS_APPLE_FIRST_FULL_DAY
+    assert sr.SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"] == "2026-10-17"
     assert facet["truth_source"] == "apple_health" and facet["fallback_order"][:2] == ("apple_health", "whoop")
     assert facet["field_by_source"]["apple_health"] == PAC == "steps_pacific_day"
     assert facet["before"]["fallback_order"] == ("whoop", "apple_health", "garmin")
     assert facet["before"]["field_by_source"]["apple_health"] == "steps"
     ruling = facet["ruling"]
     assert "2026-11-29" in ruling and "212" in ruling and "0.95" in ruling and "20 of 43" in ruling
-    assert "375" in ruling and "0.96" in ruling and "17 of 43" in ruling  # the Pacific-day agreement
+    assert "344" in ruling and "0.96" in ruling and "17 of 42" in ruling  # the Pacific-day agreement, from the switch
 
 
 def test_both_sides_of_the_switch():
@@ -151,7 +153,7 @@ def test_the_public_words_name_both_periods():
 
     steps = next(i for i in instruments.instruments() if i["measure"] == "Steps")
     assert steps["answers"].startswith("The phone and Apple Watch first; when it has none, Whoop")
-    assert steps["answers"].endswith("Before 17 October 2026, Whoop first.")
+    assert steps["answers"].endswith("Before 18 October 2026, Whoop first.")
     assert mt.steps_label().startswith("Apple Health, else Whoop") and "before it Whoop" in mt.steps_label()
 
 

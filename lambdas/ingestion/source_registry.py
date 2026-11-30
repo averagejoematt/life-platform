@@ -65,7 +65,7 @@ file at /var/task, which shadows the layer copy harmlessly.
 """
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional, cast
 
 # #1677: the CLOSED platforms' entries + their `inbound_mode` value, kept in a sibling
@@ -3062,6 +3062,11 @@ METRIC_TRUTH_BLEND_STATES = ("never", "pending", "active")
 # ingestion.health_auto_export_additive; every other apple_health day field keeps the UTC frame, #3677).
 APPLE_PACIFIC_STEPS_FIELD = "steps_pacific_day"
 
+#: #6432: the first full day the Apple Watch was worn — the day after `watch_first_day` (owner ruling 2026-11-29).
+STEPS_APPLE_FIRST_FULL_DAY = (
+    date.fromisoformat(SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"]) + timedelta(days=1)
+).isoformat()
+
 METRIC_TRUTH: dict[str, dict[str, Any]] = {
     # #6432 — owner ruling 2026-11-29: "Apple step counts should be source of truth now I have an
     # Apple Watch." From `effective_from` Apple Health (HealthKit's merged phone + watch count)
@@ -3073,8 +3078,9 @@ METRIC_TRUTH: dict[str, dict[str, Any]] = {
     # evening walk on the next day's row. A post-switch row without the Pacific field (not yet
     # recomputed) has no Apple candidate, so Whoop answers it — never a UTC-day count. Before the
     # switch the Apple fallback keeps reading `steps`, unchanged.
-    # `effective_from` is the watch's first day (the registry's `watch_first_day`): the first watch
-    # readings are the evening of that Pacific day.
+    # `effective_from` is the watch's first FULL day worn: the day after the registry's
+    # `watch_first_day`. The first watch reading is 18:54 Pacific on watch_first_day, so that day's
+    # Apple count is mostly the phone's (owner ruling 2026-11-29: switch on the first full day).
     "steps": {
         "truth_source": "apple_health",
         "unit": "count/day",
@@ -3085,10 +3091,10 @@ METRIC_TRUTH: dict[str, dict[str, Any]] = {
         "ruling": (
             "owner ruling 2026-11-29 (#6432): 'Apple step counts should be source of truth now I have an Apple Watch' — "
             "measured over 43 days with both devices on UTC-day Apple rows: Apple Health a median 212 steps/day below Whoop, "
-            "median ratio 0.95, higher on 20 of 43 days; on PACIFIC-day Apple totals (2026-10-17..2026-11-28, 43 days): "
-            "a median 375 below, median ratio 0.96, higher on 17 of 43"
+            "median ratio 0.95, higher on 20 of 43 days; on PACIFIC-day Apple totals from the first full day worn "
+            "(2026-10-18..2026-11-28, 42 days): a median 344 below, median ratio 0.96, higher on 17 of 42"
         ),
-        "effective_from": SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"],
+        "effective_from": STEPS_APPLE_FIRST_FULL_DAY,
         "before": {
             "truth_source": "whoop",
             "fallback_order": ("whoop", "apple_health", "garmin"),

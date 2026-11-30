@@ -29,7 +29,7 @@ study); every facet on main is on `primary`.
 
 Dated precedence (#6432). A facet may switch precedence on a day (`effective_from`, with the
 earlier period's order — and, optionally, its fields — under `before`): steps are Apple Health's
-Pacific-day total first from the watch's first day, Whoop first (and Apple's UTC-day `steps`) before it. `resolve` picks the period from the day
+Pacific-day total first from the watch's first FULL day worn, Whoop first (and Apple's UTC-day `steps`) before it. `resolve` picks the period from the day
 it is resolving (`resolve_by_date` passes it; a single-day call reads it off the rows), so no
 reader decides which period it is in.
 
