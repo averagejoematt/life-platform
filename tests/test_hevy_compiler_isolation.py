@@ -58,6 +58,8 @@ _ALLOWED_FILES = {
     # #6382/#6379/#6383/#6384 — inbound Hevy workouts as wire-shaped fixtures for the read side (adherence, the stored
     # volume, the catalog's per-muscle credit), as test_adherence_calc does; none constructs a write body.
     os.path.join(ROOT, "tests", "test_adherence_pushed_and_lift_swap_6382_6379.py"),
+    # #6422 — RAW Hevy workout fixtures for the time-aware Hevy-id resolver (the read side, as the #6382 suite above).
+    os.path.join(ROOT, "tests", "test_adherence_time_aware_hevy_id_6422.py"),
     os.path.join(ROOT, "tests", "test_stored_total_volume_per_hand_6383.py"),
     os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
 }
