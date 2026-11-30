@@ -55,6 +55,8 @@ def _ingestion_base(
     s3_prefix: str = None,
     ddb_actions: list[str] = None,
     extra_secret_actions: list[str] = None,
+    secret_exact: bool = False,
+    read_only_secrets: list[str] = None,
     extra_s3_read: list[str] = None,
     extra_s3_write: list[str] = None,
     extra_statements: list[iam.PolicyStatement] = None,
@@ -64,6 +66,11 @@ def _ingestion_base(
     delete_pks: list[str] = None,
 ) -> list[iam.PolicyStatement]:
     """Build standard ingestion role policies.
+
+    #6350: `secret_exact=True` grants `secret_name` as `name-??????` (that secret only) instead of
+    `name*` (that secret and every sibling sharing the prefix). `read_only_secrets` names any
+    further secret the handler reads; each is exact and GetSecretValue-only, in its own
+    `SecretsReadOnly` statement, so `extra_secret_actions` never reaches it.
 
     #5545: `metric_namespaces` conditions the CloudWatchMetrics grant. The default is what the
     shared ingestion framework reaches in every source: `common.item_size_guard`
@@ -158,9 +165,20 @@ def _ingestion_base(
             iam.PolicyStatement(
                 sid="Secrets",
                 actions=secret_actions,
-                resources=[_secret_arn(secret_name)],
+                resources=[_secret_arn(secret_name, exact=secret_exact)],
             )
         )
+        # #6350: a second secret the handler only READS gets its own GetSecretValue-only
+        # statement, so `extra_secret_actions` (the UpdateSecret opt-in) never reaches it.
+        # Always exact-named: a companion secret is by construction a sibling of another name.
+        if read_only_secrets:
+            stmts.append(
+                iam.PolicyStatement(
+                    sid="SecretsReadOnly",
+                    actions=["secretsmanager:GetSecretValue"],
+                    resources=[_secret_arn(name, exact=True) for name in read_only_secrets],
+                )
+            )
 
     # DLQ
     stmts.append(
@@ -387,10 +405,19 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
 
     #3599: + experiment-cycle (and ONLY that parameter) — this handler bundles
     `content.insight_writer`, whose write-time stamp falls back to the SSM cycle read.
+
+    #6350: the secret grant names `life-platform/hevy` exactly (`hevy-??????`). Until then it was
+    the prefix `hevy*`, which also matched `life-platform/hevy-write` — and the daily
+    template-index rebuild really did read the write key through it (it borrowed
+    `hevy_write_client.list_templates`). That walk now runs on the read key
+    (`hevy_common.fetch_exercise_templates_page`), so this role reads ONE secret on every path:
+    poll, reconcile, index rebuild, note re-extraction. GetSecretValue only — a static API key,
+    nothing is written back.
     """
     return _ingestion_base(
         "hevy",
         secret_name="life-platform/hevy",
+        secret_exact=True,
         s3_prefix="raw/hevy/*",
         # #412: adherence_calc reads the movement catalog + resolved template cache from S3 to map movements → Hevy template ids.
         # #3764: + the template INDEX, which this function now rebuilds daily. It reads the
@@ -426,7 +453,7 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
 
 
 def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
-    """Journal enrichment uses ai-keys for Haiku enrichment, no raw S3 write.
+    """Journal enrichment calls Bedrock (IAM auth, ADR-062) for Haiku enrichment, no raw S3 write.
 
     #1756 (the #1574 diary-reaction trigger, Option A — inline in this pipeline, no new
     Lambda): the enrichment pass now also produces the coach reaction to a V3-consented
@@ -450,11 +477,6 @@ def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         iam.PolicyStatement(
@@ -511,7 +533,7 @@ def ingestion_journal_enrichment() -> list[iam.PolicyStatement]:
 def ingestion_social_enrichment() -> list[iam.PolicyStatement]:
     """Social-post enrichment (#1671, epic #1668): Haiku extraction over ingested
     inbound-social posts (youtube …), written back in place. Same least-privilege shape as
-    journal enrichment — DDB read/write to enrich the SAME record, ai-keys + Bedrock for
+    journal enrichment — DDB read/write to enrich the SAME record, Bedrock for
     Haiku (ADR-062), no raw S3 write (the ingestion Lambda already archived the post).
 
     #1675 (the #1574 reaction mechanism extended to this channel, Option A — inline in
@@ -540,11 +562,6 @@ def ingestion_social_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         iam.PolicyStatement(
@@ -611,19 +628,33 @@ def ingestion_eightsleep() -> list[iam.PolicyStatement]:
     # #499: eightsleep_lambda.save_secret() calls secretsmanager.update_secret()
     # directly (OAuth token writeback), and ingestion_framework's
     # enable_secret_writeback=True path does too — verified at
-    # lambdas/ingestion/eightsleep_lambda.py:203-204. UpdateSecret is opt-in
+    # lambdas/ingestion/eightsleep_lambda.py (save_secret). UpdateSecret is opt-in
     # and scoped to this Lambda's own life-platform/eightsleep secret only.
+    #
+    # #6350: the function reads TWO secrets, and both are named exactly. Until then the one
+    # prefix `eightsleep*` carried both, which hid the second read (nothing named it) and put
+    # UpdateSecret on it as well:
+    #   life-platform/eightsleep         GetSecretValue + UpdateSecret — account login + the token
+    #                                    cache, rewritten on every re-login (get_secret/save_secret
+    #                                    and ingestion_framework's writeback).
+    #   life-platform/eightsleep-client  GetSecretValue ONLY — the app client id/secret, read by
+    #                                    _get_es_client_creds() on every login() (there is no
+    #                                    refresh endpoint, so every token expiry is a login).
+    # Dropping the second grant fails SOFT: the read is caught, login() posts empty client
+    # credentials, the vendor answers 401 and the auth breaker latches for 24h.
     return _ingestion_base(
         "eightsleep",
         secret_name="life-platform/eightsleep",
+        secret_exact=True,
         extra_secret_actions=["secretsmanager:UpdateSecret"],
+        read_only_secrets=["life-platform/eightsleep-client"],
         # #5513: the only delete is the auth-breaker clear (AUTH_FAILURE row) in this source's own partition.
         delete_pks=[_source_pk("eightsleep")],
     )
 
 
 def ingestion_activity_enrichment() -> list[iam.PolicyStatement]:
-    """Activity enrichment uses ai-keys for Haiku enrichment, no raw S3 write."""
+    """Activity enrichment calls Bedrock (IAM auth, ADR-062) for Haiku enrichment, no raw S3 write."""
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
@@ -634,11 +665,6 @@ def ingestion_activity_enrichment() -> list[iam.PolicyStatement]:
             sid="KMS",
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
-        ),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/ai-keys")],
         ),
         _bedrock_statement(),  # ADR-062: AI-calling enrichment role → Bedrock invoke
         # #3563: the only non-email role in the measured set. No live denial is on

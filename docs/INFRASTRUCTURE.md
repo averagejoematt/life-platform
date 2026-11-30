@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-11-29 (v8.6.0 — 108 Lambdas, 29 active secrets, 98 MCP tools, ~151 alarms)
+> Last updated: 2026-11-30 (v8.6.0 — 108 Lambdas, 29 active secrets, 98 MCP tools, ~151 alarms)
 
 ---
 
@@ -172,13 +172,13 @@ All under prefix `life-platform/`. No values stored in this doc — access via A
 | `strava` | OAuth | Auto-refreshed by Lambda |
 | `withings` | OAuth | Auto-refreshed by Lambda |
 | `garmin` | Session | garth OAuth tokens. Garmin is paused (ADR-074); AWS shows this secret in its deletion window since 2026-10-12, though `tests/test_secret_references.py` `KNOWN_SECRETS` still lists it — see the PR note on that drift |
-| `ai-keys` | JSON bundle | `anthropic_api_key` + `mcp_api_key` (90-day auto-rotation) |
+| `ai-keys` | JSON bundle | **Retired (#6351) — no reader, no grant.** The legacy Anthropic key (`anthropic_api_key`); inference is Bedrock/IAM (ADR-062). Awaiting owner revocation + deletion. (This row used to list an `mcp_api_key` field too. No code reads one from here — the MCP bearer token is read from `mcp-api-key`, below; #6351 did not open the secret to see whether a stale copy is stored.) |
 | `ingestion-keys` | JSON bundle | `notion_api_key` + `todoist_api_key` + `habitify_api_key` + `dropbox_app_key` + `health_auto_export_api_key`. COST-B pattern — single secret, per-service key fields. The `health_auto_export_api_key` field is the webhook's cutover FALLBACK only since #5513 (c) (primary: `hae-webhook`); it leaves the bundle in the follow-up. Now the **sole** source for Notion + Dropbox creds after the dedicated secrets were soft-deleted 2026-05-17. |
 | `hae-webhook` | JSON | `health_auto_export_api_key` only — the internet-facing HAE webhook's bearer token, split out of `ingestion-keys` by #5513 (c) so a leaked webhook role reads one token, not five services' keys. **Owner-provisioned** (a copy of the bundle value; the phone app's token does not change). Until it exists the webhook falls back to the bundle field and logs `hae_auth_key_fallback`; the follow-up removes the fallback, the role's bundle grant and the bundle field. +$0.40/month. |
 | `habitify` | API key | Dedicated Habitify API token. Also present in `ingestion-keys` — see ADR-014 for governing principle. |
 | `todoist` | API key | Todoist API token used by MCP write tools (TD-23). |
-| `mcp-api-key` | Rotation target | MCP server bearer token consumed by `ai-keys`. 90-day auto-rotation via `life-platform-key-rotator`. |
-| `site-api-ai-key` | API key | Subscriber validation key for site-api-ai Lambda (ADR-041). |
+| `mcp-api-key` | Rotation target | MCP server bearer token, read directly by `life-platform-mcp`, the canary and qa-smoke. 90-day auto-rotation via `life-platform-key-rotator`. |
+| `site-api-ai-key` | API key | **Retired (#6351) — no reader, no grant.** The site API's legacy Anthropic key; subscriber tokens moved to `subscriber-token-secret` in #106. Awaiting owner revocation + deletion. |
 
 **Soft-deleted (30-day recovery window):**
 - `life-platform/notion` — deleted 2026-05-17 (consumer migrated to `ingestion-keys`)

@@ -171,7 +171,7 @@ No Glacier or deep-archive tier is in use today. Could be added if compliance de
 ### Secrets
 - **Auto-refreshed on use**: OAuth (Whoop, Withings, Strava, Garmin, Eight Sleep) — rewritten on every successful ingestion
 - **Auto-rotated 90d**: `life-platform/mcp-api-key` via key-rotator Lambda
-- **Manual rotation 90d**: `life-platform/ai-keys` (Anthropic), `life-platform/site-api-ai-key` (Anthropic)
+- **Retired, never rotated again (#6351)**: `life-platform/ai-keys`, `life-platform/site-api-ai-key` (legacy Anthropic keys — no reader, no grant; revoke at Anthropic, then delete)
 - **Manual rotation 180d**: Notion, Habitify, Dropbox, Eight Sleep client
 - **Manual rotation 365d**: Todoist
 - Staleness alerts: OAuth >60d, manual-rotation >120d (freshness checker, P2.6)

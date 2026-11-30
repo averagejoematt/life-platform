@@ -198,6 +198,7 @@ def line_suffix(p: dict[str, Any]) -> str:
     """The draft rationale's words for a live pick's hold/rotation and repetition ("" for a shadow pick)."""
     rot, rep = p.get("rotation") or {}, p.get("repeat") or {}
     out = f" — {rot.get('action')}: {rot.get('reason') or rot.get('trigger') or rot.get('why')}" if rot else ""
+    out += f" — same station first: {p['station_first']['why']}" if p.get("station_first") else ""  # #6392 (station_first)
     return out + (f" — {rep['code']}: {rep['why']}" if rep.get("code") else "")
 
 
