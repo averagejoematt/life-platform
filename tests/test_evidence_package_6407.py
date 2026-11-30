@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from health import nutrition_logging
+from ingestion.source_registry import APPLE_PACIFIC_STEPS_FIELD as APPLE_PACIFIC
 from intelligence import evidence_claim_check as cc, evidence_core as core, evidence_package as ep, evidence_reads as er
 
 PT = ZoneInfo("America/Los_Angeles")
@@ -68,10 +69,13 @@ def make_rows(days: int = DAYS, seed: int = 7) -> dict:
             }
         )
         nxt = d + dt.timedelta(days=1)
+        apple_steps = 9000 + rnd.uniform(-900, 900)
         rows["apple_health"].append(
             {
                 "sk": key,
-                "steps": 9000 + rnd.uniform(-900, 900),
+                "steps": apple_steps,
+                # #6432: from the switch Apple answers with its Pacific-day total; the fixture keeps both equal.
+                APPLE_PACIFIC: apple_steps,
                 "active_calories": 700,
                 "basal_calories": 2100,
                 "watch_last_reading_epoch_apple": 1,
@@ -308,7 +312,7 @@ def test_a_sick_day_excludes_every_domain_and_is_material(rows):
     rows["sick_days"].append(
         {"sk": f"DATE#{LAST.isoformat()}", "date": LAST.isoformat(), "reason": SECRET_REASON, "logged_at": _iso(LAST, 20, 0)}
     )
-    row_for(rows, "apple_health", LAST)["steps"] = 500  # would be a large deviation on an ordinary day
+    row_for(rows, "apple_health", LAST).update({"steps": 500, APPLE_PACIFIC: 500})  # would be a large deviation on an ordinary day
     pkg = build(rows, LAST)
     assert pkg["verdict"]["state"] == "material_contextual_event"
     assert topic(pkg, "dev:steps")["state"] == "excluded_from_interpretation" and topic(pkg, "dev:steps")["points"] == 0
@@ -428,12 +432,16 @@ def test_a_live_build_lists_only_the_stores_that_keep_no_arrival_time(rows):
 
 # ── steps come through the one resolver ───────────────────────────────────────────────────────────
 def test_the_step_count_is_the_resolvers_and_names_the_source_that_answered(rows):
-    apple = row_for(rows, "apple_health", LAST)["steps"]
+    apple = row_for(rows, "apple_health", LAST)[APPLE_PACIFIC]
     before = build(rows, LAST)["domains"]["D.steps"]
     assert before["v"] == round(apple) and before["sources"] == ["apple_health"] and before["privacy"] == "public"
-    row_for(rows, "whoop", LAST)["step_count"] = 12345  # the registry's truth source has a count for the day
+    # #6432: Apple's Pacific-day total is the truth source from the switch; a Whoop count does not displace it.
+    row_for(rows, "whoop", LAST)["step_count"] = 12345
+    assert build(rows, LAST)["domains"]["D.steps"]["v"] == round(apple)
+    # Without Apple's Pacific-day total the registry's fallback, Whoop, answers.
+    del row_for(rows, "apple_health", LAST)[APPLE_PACIFIC]
     after = build(rows, LAST)["domains"]["D.steps"]
-    assert after["v"] == 12345 and after["sources"] == ["apple_health", "whoop"]
+    assert after["v"] == 12345 and "whoop" in after["sources"]
     assert set(er.WINDOWED) >= {"whoop", "apple_health", "garmin"} and not set(er.WINDOWED) & set(er.WHOLE)
     assert set(er.WINDOWED) | set(er.WHOLE) == set(ep.SOURCES)
 
@@ -464,12 +472,12 @@ def test_emitted_relationships_carry_n_window_family_and_are_associative(rows):
 
 
 def test_an_analogue_needs_five_earlier_occurrences(rows):
-    row_for(rows, "apple_health", LAST)["steps"] = 20000
+    row_for(rows, "apple_health", LAST).update({"steps": 20000, APPLE_PACIFIC: 20000})
     pkg = build(rows, LAST)
     a = pkg["analogues"]["A.high_steps"]
     assert a["kind"] == "descriptive" and a["n"] >= ep.MIN_ANALOGUES and a["followed_by"]["dW_next"]["n"] >= ep.MIN_ANALOGUES
     short = make_rows(days=36)
-    row_for(short, "apple_health", START + dt.timedelta(days=36))["steps"] = 20000
+    row_for(short, "apple_health", START + dt.timedelta(days=36)).update({"steps": 20000, APPLE_PACIFIC: 20000})
     b = build(short, START + dt.timedelta(days=36))["analogues"]["A.high_steps"]
     assert b["confidence"] == "insufficient" and "followed_by" not in b
 
