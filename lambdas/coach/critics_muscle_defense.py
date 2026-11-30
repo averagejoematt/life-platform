@@ -62,7 +62,7 @@ def build_muscle_defense_packet(
             _flag(
                 "protein_days_missed_7d",
                 "change",
-                f"{protein_days_missed_7d} of the trailing 7 days below the {floor_g} g floor (threshold {prot_t['threshold_days']}) — {prot_t['action']}",
+                f"{protein_days_missed_7d} of {protein_days_measured_7d} measured days below the {floor_g} g floor (threshold {prot_t['threshold_days']}) — {prot_t['action']}",
                 provenance=prot_t["provenance"],
                 field="session.total_sets",
                 to="hold",
