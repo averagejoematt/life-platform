@@ -258,12 +258,7 @@ def _apply_one(ir: Any, m: "re.Match[str]", to: Any) -> tuple[bool, str | None]:
         ex.notes = _swapped_cardio_note(ir, ex)
         return True, None
     if attr == "weight_lbs":
-        from training.rep_scheme import load_step_kg
-
-        kg = load_step_kg(float(to) / _LBS_PER_KG)  # #5428: a load he can put on the bar, never an unrounded kg
-        for s in ex.sets:
-            if (getattr(s, "type", "normal") or "normal") != "warmup" and getattr(s, "weight_kg", None) is not None:
-                s.weight_kg = kg
+        _set_top_load(ex, float(to) / _LBS_PER_KG)
         return True, None
     if attr == "reps":
         for s in ex.sets:
@@ -282,11 +277,40 @@ def _apply_one(ir: Any, m: "re.Match[str]", to: Any) -> tuple[bool, str | None]:
         if n > current:
             # #4161: MAX_ADDED_SETS = 0 is structural — a set_count ABOVE the draft is an addition, refused by name
             return False, f"refused: no critic adds sets (set_count {current} -> {n}; MAX_ADDED_SETS={MAX_ADDED_SETS}, #4161)"
+        if current == n:
+            return False, f"already {n} working set(s): nothing to cut"  # never reported applied when nothing moved
         while working_set_count(ex.sets) > n:
             last = max(i for i, st in enumerate(ex.sets) if not is_warmup(st))
             ex.sets.pop(last)
         return working_set_count(ex.sets) == n, None
     return False, "unreachable"
+
+
+def _set_top_load(ex: Any, to_kg: float) -> None:
+    """#6374, IN PLACE: a critic's `weight_lbs` change sets the TOP set — the heaviest working set and every set carried at
+    it (straight sets are all top sets). A back-off keeps its −10 % relation to the NEW top (`program_structure.EXPOSURES
+    ["heavy"]["back_off_pct"]`, the generator's own scheme) and is never raised by it: the lower of its load and the new
+    top's back-off load, so one already under that is left alone. A drop-set row is kept as written unless it would sit over
+    the new top. It wrote one load on every working set before: 225/205/205 with to=215 became 215/215/215 — the back-offs
+    went UP 10 lb and drop rows were flattened, and the floor clamp only raises, so nothing put them back."""
+    from training.rep_scheme import heavy_back_off_scheme, load_step_kg
+
+    kg = load_step_kg(to_kg)  # #5428: a load he can put on the bar, never an unrounded kg
+    work = [s for s in ex.sets if (getattr(s, "type", "normal") or "normal") != "warmup" and getattr(s, "weight_kg", None) is not None]
+    top = max((float(s.weight_kg) for s in work), default=None)
+    if top is None:
+        return
+    scheme = heavy_back_off_scheme()
+    pct = float(scheme["back_off_pct"]) if scheme.get("status") == "ok" else 10.0
+    back_off = load_step_kg(kg * (100.0 - pct) / 100.0)  # the generator's own back-off off this top (215 -> 195, never 190)
+    for s in work:
+        w = float(s.weight_kg)
+        if w >= top - 0.05:
+            s.weight_kg = kg
+        elif (getattr(s, "type", "normal") or "normal") == "dropset":
+            s.weight_kg = min(w, kg)
+        else:
+            s.weight_kg = min(w, back_off)
 
 
 def _swapped_cardio_note(ir: Any, ex: Any) -> str:

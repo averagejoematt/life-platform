@@ -29,9 +29,10 @@ from typing import Optional, Union
 
 from training import cardio_model
 
-GRAMMAR_VERSION = "hevy-note-grammar@1.6.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
+GRAMMAR_VERSION = "hevy-note-grammar@1.7.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
 # 1.5.0: re-grade #6 (2026-11-08) — one layoff line, plain load-rule line 4, intervals at steady + 2 (see each builder);
-# 1.6.0: owner ruling 2026-11-10 — a first session back after a long layoff (`FIRST_RETURN_RE`)
+# 1.6.0: owner ruling 2026-11-10 — a first session back after a long layoff (`FIRST_RETURN_RE`);
+# 1.7.0: #6429 — a familiar-pattern lift's stale-PREVIOUS reason (`familiar_reason_line`), never a layoff's gap words
 
 Rpe = Union[float, int, tuple[float, float], list[float]]
 
@@ -412,6 +413,26 @@ def stale_reason_line(word: str, gap: Optional[str]) -> str:
     """A stale PREVIOUS (§3.3) more than one step from the row: `Lighter: first time in 2 years.` (`gap_text`), never
     `New: replaces …`, which is only for a lift with no PREVIOUS at all."""
     return f"{word}: first time in {gap}." if gap else f"{word}: back after a break."
+
+
+# #6429: a lift whose PATTERN the live engine ruled familiar (`live_load.familiar_keys`: a pattern logged in the last
+# `familiar_days`, or rule 5's first session back) is never a layoff return, however old its own PREVIOUS. The composer
+# records it on `inputs_snapshot["lift_notes"][key]` under this key; the linter reads it there (L14 does not apply).
+FAMILIAR_PATTERN_KEY = "familiar_pattern"
+# on a phone line each (`PHONE_CHARS`) with either delta word, so the lift's fallback line still fits its 4-line budget
+_FAMILIAR_KITS = {"dumbbell": "on dumbbells", "barbell": "on a barbell", "cable": "on the cable", "machine": "on a machine"}
+
+
+def is_familiar_pattern(record: object) -> bool:
+    """The ONE predicate the composer writes and the linter reads: this lift's note record says familiar pattern."""
+    return isinstance(record, dict) and record.get(FAMILIAR_PATTERN_KEY) is True
+
+
+def familiar_reason_line(word: str, equipment: Optional[str]) -> str:
+    """A stale PREVIOUS more than a step from the row on a familiar-pattern lift (#6429): `Lighter: a move you train, on
+    dumbbells.` — why the row is not his old load, without reading as a layoff (no gap words, so `FIRST_RETURN_RE` never
+    matches it); `Lighter: a move you train, new variant.` on any other implement."""
+    return f"{word}: a move you train, {_FAMILIAR_KITS.get(str(equipment or ''), 'new variant')}."
 
 
 # #5083/#5075: a rotated accessory's one reason — the exercise it stands in for, by its Hevy title

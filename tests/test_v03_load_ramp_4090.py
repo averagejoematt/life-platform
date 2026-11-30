@@ -274,7 +274,7 @@ def test_weekly_hard_sets_per_muscle_sit_inside_the_redline_ranges():
         lo, hi = row["range"]
         # #5069: the shoulders+arms day (owner ruling 5) puts delts and arms over v0.4's 4–6 by design — a floor for them now
         assert lo <= row["sets"] and (row["sets"] <= hi or not row["band_top_binds"]), (group, row)
-    assert week["back"]["sets"] == 10 and week["delts"]["sets"] == 15  # #5318: the shrug's 2 back sets became the carry
+    assert week["back"]["sets"] == 12 and week["delts"]["sets"] == 15  # #5318: the carry took the shrug's 2; #6384: it credits back
     # the five-day week sits in v0.5's 60–75 (#4503 OD4) with no 🟢 tail
     total = sum(
         program_structure.session_prescription_for_role(r)["total_sets"] for r in program_structure.SESSION_SEQUENCE["session_roles"]
@@ -286,9 +286,9 @@ def test_weekly_hard_sets_per_muscle_sit_inside_the_redline_ranges():
 def test_mutation_control_the_pre_4090_shape_breaks_delts():
     """#4090's fix, re-applied to the five-day split (#5069): pulldown at 3 sets on both upper days put back at 14 — over
     the 8–12 top — while the shoulders+arms day's shrug held back at 12. Since #5318 (owner ruling B3) that day's 2 back sets
-    are a farmer's carry (Hevy files it `other`), so the pre-4090 3-set pulldown reaches the top exactly (12) and one more
-    pulldown set a day (4) is what crosses it (14). Delts are no longer the tell: their 4–6 top stopped binding when ruling 5
-    added the aesthetic day."""
+    are a farmer's carry, and since #6384 (B3 restated 2026-11-29: traps, which the planner counts as back) they count as back
+    again — so the pre-4090 3-set pulldown is over the top (14), and one more pulldown set a day (4) is further over (16).
+    Delts are no longer the tell: their 4–6 top stopped binding when ruling 5 added the aesthetic day."""
     upper_heavy = program_structure.SESSION_TEMPLATES["upper_heavy"]
     upper_volume = program_structure.SESSION_TEMPLATES["upper_volume"]
     with (
@@ -296,13 +296,13 @@ def test_mutation_control_the_pre_4090_shape_breaks_delts():
         patch.dict(upper_volume, {"anchor_sets": {}}),
     ):
         week = program_structure.weekly_sets_by_muscle(MOVEMENTS)
-    assert week["back"]["sets"] == 12 == week["back"]["range"][1]
+    assert week["back"]["sets"] == 14 > week["back"]["range"][1] and week["back"]["band_top_binds"]
     with (
         patch.dict(upper_heavy, {"anchor_sets": {"vertical_pull": 4}, "accessories": ["cable_tricep_pushdown", "db_lateral_raise"]}),
         patch.dict(upper_volume, {"anchor_sets": {"vertical_pull": 4}}),
     ):
         week = program_structure.weekly_sets_by_muscle(MOVEMENTS)
-    assert week["back"]["sets"] == 14 > week["back"]["range"][1] and week["back"]["band_top_binds"]
+    assert week["back"]["sets"] == 16 > week["back"]["range"][1] and week["back"]["band_top_binds"]
 
 
 # ── 7. the planner carries the same loads ────────────────────────────────────
@@ -323,8 +323,9 @@ def test_plan_next_session_2026_09_24_carries_week_1_ramp_loads():
     assert session["session_role"] == "upper_heavy"
     assert session["loads"]["status"] == "applied" and session["loads"]["week"] == 1
     back = session["weekly_sets_by_muscle"]["back"]
-    # #5069 added the shoulders+arms day's shrug (12, 3x); #5318 (ruling B3) made it a carry, which Hevy files `other`
-    assert (back["sets"], back["range"], back["frequency_per_wk"]) == (10, [8, 12], 2)
+    # #5069 added the shoulders+arms day's shrug (12, 3x); #5318 (ruling B3) made it a carry, which Hevy files `other`; #6384
+    # (B3 restated 2026-11-29): the carry credits traps — the planner's back — so the shrug's 12 and 3x are back
+    assert (back["sets"], back["range"], back["frequency_per_wk"]) == (12, [8, 12], 3)
     ideal = _generate()[0]
     assert set(HEAVY_ANCHORS) <= {e["movement_key"] for e in session["prescription"]["exposures"]}
     for e in session["prescription"]["exposures"]:
@@ -570,7 +571,10 @@ def test_4408_the_wire_pulldown_is_held_under_its_rpe_9_10_sets():
     history, _ = _wire_history()
     tid = MOVEMENTS["lat_pulldown"]["hevy_template_id_hint"]
     row = load_ramp.v03_floor(tid, history, WIRE_WEIGHTS, 313.7, as_of="2026-09-29", week=1, slot=MODERATE_SLOT)
-    assert row["floor_kg"] == pytest.approx(160 * LB, abs=0.01) and row["ramp"]["hold"]["achieved"]["rpe"] == 9.0
+    assert row["ramp"]["hold"]["held_kg"] == pytest.approx(160 * LB, abs=0.01) and row["ramp"]["hold"]["achieved"]["rpe"] == 9.0
+    # #6373 (owner ruling R2, 2026-11-29): the load is based on the LAST exposures, never above the latest performed load —
+    # on 09-25 he moved 140 x 10 @ 7.5 after that 160 @ 9/10, so the floor is 140, not the cycle's best (R2 rule 1)
+    assert row["floor_kg"] == pytest.approx(140 * LB, abs=0.01) and row["ramp"]["recent"]["applies"] is True
 
 
 def test_4408_the_hold_is_at_the_sets_rep_floor_never_a_heavier_lower_rep_load():
@@ -725,8 +729,9 @@ def test_4408_generator_planner_and_chat_gate_read_one_held_number():
         gate = prescription_gate(custom, movements=MOVEMENTS, history_index=history, weight_index=WIRE_WEIGHTS)
     assert gate["verdict"] == "clean", gate["audit"]
     assert gate["load_floors"]["movements"][BENCH]["floor_kg"] == _top(ideal, BENCH)
-    # #5058: 160 x 8 @ 9 sits AT the charter compounds ceiling (RPE 9), so the pulldown holds its own 160 (155 at the pre-charter 8)
-    assert gate["load_floors"]["movements"]["lat_pulldown"]["floor_kg"] == _top(ideal, "lat_pulldown") == pytest.approx(160 * LB, abs=0.01)
+    # #6373 (R2 rule 1): the pulldown's latest exposure is 140 x 10 @ 7.5 (09-25) — the one number all three read is 140, not the
+    # 160 x 8 @ 9/10 of 09-23 (the #5058 hold it used to read)
+    assert gate["load_floors"]["movements"]["lat_pulldown"]["floor_kg"] == _top(ideal, "lat_pulldown") == pytest.approx(140 * LB, abs=0.01)
 
 
 # ── #4397: the ramp's cap is rep-aware — a volume day never carries his 5-rep weight ─────────────
@@ -763,9 +768,13 @@ def test_4397_volume_squat_week_1_and_week_6_sit_under_the_rep_table():
     assert rc["applies"] is True and rc["binds"] is True and rc["governed_by"] == "rep_cap"
     assert (rc["target_reps"], rc["rpe_ceiling"], rc["rir"], rc["pct_of_band_e1rm"]) == (10, 9, 1, 73.2)
     assert rc["ramp_top_kg"] == pytest.approx(190 * LB, abs=0.01)
-    assert w6["floor_kg"] == pytest.approx(165 * LB, abs=0.01) == rc["cap_kg"] and w6["floor_kg"] <= e1rm * 0.732
+    assert w6["ramp"]["recent"]["before_kg"] == pytest.approx(165 * LB, abs=0.01) == rc["cap_kg"] and rc["cap_kg"] <= e1rm * 0.732
+    # #6372 (owner ruling R2): 165 x 8–12 was never performed — the latest 8–12 exposure is 135 x 10 @ 7.5 (09-28), so R2
+    # caps the week-6 ramp there; the ramp's rep table above is the re-entry arithmetic, unchanged
+    assert w6["floor_kg"] == pytest.approx(135 * LB, abs=0.01) and w6["ramp"]["recent"]["applies"] is True
     assert w6["ramp"]["top_kg"] == w6["floor_kg"] and w6["ramp"]["pct_of_band_e1rm"] < 73.2
-    assert "capped at 73.2% of your band e1RM" in load_ramp.render_ramp_cue(w6) and "10 reps at RPE <= 9" in load_ramp.render_ramp_cue(w6)
+    # #6372: the chat line names the rule that set the load — R2's latest exposure, not the ramp's rep table it capped
+    assert "last exposures" in load_ramp.render_ramp_cue(w6) and "135 lb x 10/10/10/10 @ RPE 7.5" in load_ramp.render_ramp_cue(w6)
     # the ramp binds at week 3 (70 %), the rep table from week 4 (75 % > 73.2 %)
     assert (
         _squat_wire(3, VOLUME_SLOT)["ramp"]["rep_cap"]["binds"] is False and _squat_wire(4, VOLUME_SLOT)["ramp"]["rep_cap"]["binds"] is True
@@ -775,7 +784,8 @@ def test_4397_volume_squat_week_1_and_week_6_sit_under_the_rep_table():
 def test_4397_mutation_control_without_the_rep_cap_week_6_volume_is_his_5_rep_weight():
     with patch.object(load_ramp, "_apply_rep_cap", lambda *_a: None):
         w6 = _squat_wire(6, VOLUME_SLOT)
-    assert w6["floor_kg"] == pytest.approx(190 * LB, abs=0.01) and "rep_cap" not in w6["ramp"]
+    # the ramp's own number, before R2's cap at the latest performed 8–12 load (#6372)
+    assert w6["ramp"]["recent"]["before_kg"] == pytest.approx(190 * LB, abs=0.01) and "rep_cap" not in w6["ramp"]
 
 
 def _bench_after_layoff(week, slot):

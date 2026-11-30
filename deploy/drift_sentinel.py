@@ -459,10 +459,11 @@ def check_oidc_iam():
 
 
 def check_bucket_policy():
-    """The live bucket policy must still Deny s3:DeleteObject on every protected prefix.
+    """The live bucket policy must still Deny every declared delete action on every protected prefix.
 
     Source of truth: deploy/bucket_policy.json's `ProtectDataFromDeployScripts` statement.
-    A dropped statement or a missing prefix (data no longer delete-protected) is loud."""
+    A dropped statement, a missing prefix or a missing action (#6352: `s3:DeleteObjectVersion`,
+    without which a version can still be destroyed permanently) is loud."""
     try:
         with open(os.path.join(_ROOT, "deploy", "bucket_policy.json")) as f:
             expected_pol = json.load(f)
@@ -480,9 +481,11 @@ def check_bucket_policy():
     if not live:
         return {"status": "drift", "detail": "no ProtectDataFromDeployScripts Deny found live", "missing_prefixes": sorted(expected)}
     missing = sorted(expected - live)
+    missing_actions = sorted(_protect_actions(expected_pol) - _protect_actions(live_pol))
     return {
-        "status": "drift" if missing else "clean",
+        "status": "drift" if (missing or missing_actions) else "clean",
         "missing_prefixes": missing,
+        "missing_actions": missing_actions,
         "expected_count": len(expected),
         "live_count": len(live),
     }
@@ -503,6 +506,16 @@ def _protect_prefixes(policy):
         res = st.get("Resource")
         res = [res] if isinstance(res, str) else (res or [])
         out.update(res)
+    return out
+
+
+def _protect_actions(policy):
+    """The actions the delete-protection Deny statement names (#6352)."""
+    out: set[str] = set()
+    for st in policy.get("Statement", []):
+        if st.get("Sid") == "ProtectDataFromDeployScripts" and st.get("Effect") == "Deny":
+            actions = st.get("Action")
+            out.update([actions] if isinstance(actions, str) else (actions or []))
     return out
 
 
