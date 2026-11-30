@@ -1118,3 +1118,14 @@ def said_short(week: dict[str, Any], muscle: str, lib: dict[str, Any], catalog: 
                 if live_volume.landmark_muscle(key, catalog, lib) == muscle:
                     return True
     return False
+
+
+def band_at_floor(week: dict[str, Any]) -> bool:
+    """Owner ruling 2026-11-29 ("Band wins, 19 is fine"): the week's side+rear-delt sets sit at or under the charter band's low
+    end, so no side/rear set could give — shoulders over MAV is then the ruled outcome, not a misallocation."""
+    from training import volume_floors
+    from training.training_charter import charter_value
+
+    members = set(volume_floors.FLOOR_MOVEMENTS["side_rear_delts"])
+    sets = sum(int(x.get("working_sets") or 0) for s in week.get("sessions") or [] for x in s.get("lifts") or [] if x.get("key") in members)
+    return sets <= int(charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0])

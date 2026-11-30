@@ -66,8 +66,13 @@ def _no_template_cache_read(monkeypatch):
 
 
 def _no_id_link(monkeypatch, candidates):
-    monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
-    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b: list(candidates))
+    """The day's routines in the wire fake, written through the real `put_versioned`: the filter under test is the repo's
+    own (`list_by_date_range(pushed_only=True)`, #6382 box 2), not a stand-in for it."""
+    from tests.hevy_identity_fakes import install_store
+
+    install_store(monkeypatch)
+    for c in candidates:
+        routine_repo.put_versioned(c)
 
 
 def test_a_draft_and_an_archived_routine_on_the_date_are_never_matched(monkeypatch):

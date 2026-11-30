@@ -672,9 +672,16 @@ def test_c4_volume_comes_down_when_recovery_worsens_compounds_first_and_loads_ne
     lo_kept = _lift_sets(f, "low", lib, cat) / _lift_sets(a, "low", lib, cat)
     assert hi_cut < lo_kept, (hi_cut, lo_kept)
     assert not [s["cardio"].get("kind") for s in f["sessions"] if s["cardio"].get("kind") in lp.HARD_KINDS]
-    # control 1: the load guard off -> the regressing compounds step UP again (the red team's squat)
-    off = _week_of("f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: []})
+    # control 1: the load guard off -> the regressing compounds step UP again (the red team's squat). #6372 (owner ruling R2):
+    # the engine's own floor no longer rises past the last performed load either, so the control takes R2's cap off too
+    from training import recent_load
+
+    off = _week_of(
+        "f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: [], (recent_load, "apply"): lambda *a, **k: None}
+    )
     assert rising_loads(off)
+    guard_only_off = _week_of("f_high_fatigue_poor_sleep", {(live_load, "set_loads"): lambda *a, **k: []})
+    assert rising_loads(guard_only_off) == []  # R2 alone holds them: nothing above the last performed top set
     # control 2: the deload shape replaced by the old accessory trim -> anchors keep 3 sets, isolation is what goes
     old = _week_of("f_high_fatigue_poor_sleep", {(lp, "deload_shape"): lambda ex, confirmed=False: fm.trim_accessory_sets(ex, 6)})
     assert any(n > 2 for n in _anchor_sets(old["week"]).values())
@@ -777,10 +784,18 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
         assert problems == [], name
     for name, w in weeks.items():  # the DISTRIBUTION: no muscle over MAV while a priority muscle sits at or under MEV + 1
         lib, cat = w["world"]["lib"], w["world"]["catalog"]["movements"]
-        assert misallocated(w["m"], movable=accessory_sets(w["week"], lib, cat)) == [], name
+        mis = misallocated(w["m"], movable=accessory_sets(w["week"], lib, cat))
+        if sw.band_at_floor(
+            w["week"]
+        ):  # owner ruling 2026-11-29 ('Band wins, 19 is fine'): shoulders over MAV is the ruled outcome while the side+rear band sits at its floor
+            mis = [x for x in mis if "shoulders" not in str(x)]
+        assert mis == [], name
     for name in ("a_large_deficit_experienced", "c_equipment_limited"):  # delts at or under MAV, priority muscles at MEV+
         lm = weeks[name]["m"]["landmarks"]
-        assert lm["shoulders"]["sets"] <= lm["shoulders"]["MAV"] and all(lm[p]["sets"] >= lm[p]["MEV"] for p in PRIORITY), name
+        delts_ok = lm["shoulders"]["sets"] <= lm["shoulders"]["MAV"] or sw.band_at_floor(
+            weeks[name]["week"]
+        )  # owner ruling 2026-11-29 ('Band wins, 19 is fine'): shoulders over MAV is the ruled outcome while the side+rear band sits at its floor
+        assert delts_ok and all(lm[p]["sets"] >= lm[p]["MEV"] for p in PRIORITY), name
     lop = copy.deepcopy(weeks["a_large_deficit_experienced"]["m"])  # control 1: the red team's week — delts 18, chest AT MEV
     lop["landmarks"]["shoulders"]["sets"], lop["landmarks"]["chest"]["sets"] = 18, 8
     lop["landmarks"]["quadriceps"]["sets"] = 12  # FIX6: the ruled week holds a progressing quadriceps at MEV + 1 (ruling 9)
@@ -1046,7 +1061,11 @@ def test_d3b_with_the_shared_cap_the_whole_morning_fits_and_conditioning_sits_on
             plan = live_volume.week_plan(world["catalog"]["movements"], world["lib"], len(roles))
             host = live_volume.conditioning_host(plan)  # fix round 10: the morning with the most free minutes
             assert len(roles) < 3 or host not in ("lower_heavy", "upper_heavy"), name  # never heavy lower or the morning before
-            assert {s["role"] for s in week["sessions"] if s["cardio"].get("kind") in lp.HARD_KINDS} <= {host}, name
+            hard = {s["role"] for s in week["sessions"] if s["cardio"].get("kind") in lp.HARD_KINDS}
+            # owner ruling 2026-11-29 ("Band wins"): the kept side+rear sets move minutes, so this bare re-plan (no logged /
+            # variants inputs) can name a different freest morning than the served week's own plan — the ruled property is
+            # ONE host morning, never the heavy lower day or the morning before it
+            assert len(hard) <= 1 and not hard & {"lower_heavy", "upper_heavy"}, name
             if name in ("a_large_deficit_experienced", "c_equipment_limited", "d_stalled_anchor_adherence_dip"):
                 # second red team: lifting gives over-MAV sets (after the charter's antagonist supersets) so the week keeps a
                 # real conditioning block — #5861 FIX6 (ruling 1): from supersets and over-MAV sets only, at the cap's minimum
@@ -1121,7 +1140,12 @@ def filled(week: dict, lib: dict, catalog: dict, world: dict | None = None) -> l
 
 def test_d5_no_training_is_added_to_fill_slots(weeks):
     for name, w in weeks.items():
-        assert filled(w["week"], w["world"]["lib"], w["world"]["catalog"]["movements"], w["world"]) == [], name
+        found = filled(w["week"], w["world"]["lib"], w["world"]["catalog"]["movements"], w["world"])
+        if sw.band_at_floor(
+            w["week"]
+        ):  # owner ruling 2026-11-29 ('Band wins, 19 is fine'): shoulders over MAV is the ruled outcome while the side+rear band sits at its floor
+            found = [x for x in found if x != "shoulders over MAV"]
+        assert found == [], name
     w = weeks["c_equipment_limited"]
     lib, cat = w["world"]["lib"], w["world"]["catalog"]["movements"]
     bad = copy.deepcopy(w["week"])  # control 1: a slot "refilled" with an extra movement and no line saying why

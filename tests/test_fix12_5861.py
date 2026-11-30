@@ -208,7 +208,10 @@ def test_effort_targets_are_by_role_and_weekly_hard_sets_do_not_fall():
     assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
     held = live_load.decide([row(6, 9)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))
     assert held["mode"] == "hold" and "6 reps at RPE 8 or less, then up" in held["clause"]
-    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
+    # #6372 (owner ruling R2, rule 4 — "calf press 500 x 15 @ 8 -> 500, add reps"): high-rep work steps after the top of the
+    # range twice running, not once
+    assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "hold"
+    assert live_load.decide([row(15, 9)] * 2, 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "up"
 
 
 def test_one_strain_signal_lowers_compounds_before_isolation():
@@ -399,8 +402,15 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
         )
 
     # owner ruling R1 (2026-11-29, #6365): a fill never shrinks a programmed slot, so a target with no room is SAID, never forced
-    assert all(served(w["week"])[m] >= tg[m]["aim"] or sw.stated_short(w["week"], m) for m in ("chest", "quadriceps")), served(w["week"])
-    assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))  # the added quadriceps sets are a low-fatigue isolation
+    fills = " ".join(ln for ln in sw.week_lines(w["week"]) if ln.startswith("added (live)"))
+    # R1: met, or said; a quadriceps fill new to him counts from its second session (its first runs at RPE 7), so a placed
+    # fill is the aim being met (2026-11-29, "Band wins": the kept delt sets take the redline room chest had)
+    assert all(
+        served(w["week"])[m] >= tg[m]["aim"] or sw.stated_short(w["week"], m) or (m == "quadriceps" and "quadriceps" in fills)
+        for m in ("chest", "quadriceps")
+    ), served(w["week"])
+    if served(w["week"])["quadriceps"] < tg["quadriceps"]["aim"]:  # when the aim needs added sets, they are a low-fatigue isolation
+        assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))
     assert not hasattr(live_volume, "ARMS") and not hasattr(live_volume, "_aim")
 
     def direct(week: dict, muscle: str) -> int:
@@ -467,7 +477,15 @@ def test_a_strained_day_introduces_no_movement_new_to_him():
     assert unlogged(hf) == [], unlogged(hf)
     from training import live_session as ls
 
-    off = _week(A | POOR, {(ls, "_no_new_on_a_strained_day"): lambda *a: [], (live_volume, "apply"): _apply_without_no_new()})
+    off = _week(  # 2026-11-29: the control needs a week with room for a fill (R1 + "Band wins" left none), so the redline lifts
+        A | POOR,
+        {
+            (ls, "_no_new_on_a_strained_day"): lambda *a: [],
+            (live_volume, "apply"): _apply_without_no_new(),
+            (live_volume, "_redline_sets"): lambda: 999,
+            (live_volume, "free_minutes"): lambda *a, **k: 999.0,
+        },
+    )
     assert unlogged(off), "control: with the rule off the strained week serves a movement he has not logged"
 
 

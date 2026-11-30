@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
-Last updated: 2026-11-29 (v8.6.0 — 98 tools, 105-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 149 alarms, 10 CDK stacks deployed).
+Last updated: 2026-11-30 (v8.6.0 — 98 tools, 105-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 151 alarms, 10 CDK stacks deployed).
 
 > **v4 "The Measured Life" front-end is live** (ADR-071) — `averagejoematt.com` is a static S3 + CloudFront site over the unchanged engine, with **Home + five doors** (v5 IA): the cockpit (`/cockpit/`, live data), the data (`/data/`, the evidence archive — old `/evidence/*` slugs 301), the coaching, the protocols, and the story (`/story/`, the writing hub); the pre-v4 site is preserved verbatim at `/legacy`. Shared code ships **bundled inside every function** (#781/ADR-131 — the shared layer is retired; see [CONVENTIONS.md §1](CONVENTIONS.md)). **172 ADRs** (ADR-001 → ADR-174 — full index auto-generated in [DECISIONS.md](DECISIONS.md)). The count line above is auto-maintained by `deploy/sync_doc_metadata.py` (pre-commit hook) — edit `PLATFORM_FACTS` there, not by hand.
 
@@ -85,7 +85,7 @@ The life platform is a personal health intelligence system built on AWS. It inge
 | ACM Certificate | TLS | us-east-1 — `averagejoematt.com` + all subdomains (DNS-validated via Route 53) |
 | SES Receipt Rule Set | Inbound email routing | `life-platform-inbound` (active) — rule `insight-capture` routes `insight@aws.mattsusername.com` → S3 |
 | SES Configuration Set | Outbound delivery telemetry | `life-platform-emails` wired to `daily-brief`, `weekly-digest`, `monthly-digest`, `partner-weekly-email` |
-| CloudWatch | Alarms + logs | **~149 metric alarms**. Per-Lambda `ingestion-error-*` first-error alarms are retired across ingestion (2026-05-29), compute + email (#790/ADR-116, 2026-07-07 — 48 alarms) in favour of the shared `life-platform-ingestion-dlq` digest path (`life-platform-ingestion-dlq-messages` + `life-platform-dlq-depth-warning`). |
+| CloudWatch | Alarms + logs | **~151 metric alarms**. Per-Lambda `ingestion-error-*` first-error alarms are retired across ingestion (2026-05-29), compute + email (#790/ADR-116, 2026-07-07 — 48 alarms) in favour of the shared `life-platform-ingestion-dlq` digest path (`life-platform-ingestion-dlq-messages` + `life-platform-dlq-depth-warning`). |
 | CDK | Infrastructure as Code | `cdk/` — 10 stacks. CDK owns all Lambda IAM roles + every EventBridge schedule rule (the count is `model/platform_model.json` `meta.counts.schedules` — read it there, it is not restated here so a branch adding a schedule cannot strand it between the committed and the regenerated model; the live account holds more rules than CDK declares). Stacks: `core_stack`, `ingestion_stack`, `email_stack`, `compute_stack`, `mcp_stack`, `operational_stack`, `serve_stack` (public serving path: site-api + site-api-ai — #793, split via `cdk refactor` 2026-07-08), `web_stack`, `monitoring_stack`, `backup_stack` (DIL-027/#3042 — the `raw/` cross-region replica bucket + replication role, **us-east-2**; the only stack outside us-west-2 other than `web_stack`'s us-east-1). |
 | CloudTrail | Audit logging | `life-platform-trail` → S3. Data events enabled for `s3://matthew-life-platform/raw/` and `s3://matthew-life-platform/uploads/`. |
 | AWS Budget | Cost guardrail | **$215/mo all-in cap** (ADR-063; base $75 -> $85 -> $150 -> $215, surge-to-$252 rule per ADR-133), alerts at 50%/70%/85%/100%. Enforced via `cost_governor_lambda` (every 8h) → SSM `/life-platform/budget-tier` → `budget_guard.py` gates AI features by AUDIENCE band (ADR-125; ground truth = `_FEATURE_CUTOFF`): 1=internal/dev AI (ensemble, chronicle editor, the coherence/reader-truth/visual QA passes), 2=reader narratives (coach commentary, State of Matthew, chronicle, nudges), 3=hard cutoff — the public ask endpoints and the daily brief's AI, the two surfaces that degrade LAST, enforced in `bedrock_client.invoke()`. |
@@ -204,9 +204,9 @@ Later phases (B–E): MCP tools + rules-based recommender, the `/mind/` page, th
 
 ### Failure handling
 
-DLQ coverage: every async-invoked Lambda routes terminal failures to `life-platform-ingestion-dlq` EXCEPT these, whose CDK construct passes no DLQ at all — `life-platform-delete-user-data`, `life-platform-dlq-consumer`, `life-platform-mcp-warmer`, `life-platform-remediation-dispatcher`, `telegram-coach-worker` (#3500 owns closing the gap; the set is derived from CDK and diffed against this sentence by `scripts/doc_facts_infra.py`). Alarm actions route to SNS `life-platform-alerts`.
+DLQ coverage: every async-invoked Lambda routes terminal failures to `life-platform-ingestion-dlq` EXCEPT these, whose CDK construct passes no DLQ at all — `life-platform-data-export` (scheduled since #6352; a DLQ re-drive would start a second monthly export, so its failures go to its own error alarm), `life-platform-delete-user-data`, `life-platform-dlq-consumer`, `life-platform-mcp-warmer`, `life-platform-remediation-dispatcher`, `telegram-coach-worker` (#3500 owns closing the gap; the set is derived from CDK and diffed against this sentence by `scripts/doc_facts_infra.py`). Alarm actions route to SNS `life-platform-alerts`.
 
-CloudWatch carries **~149 metric alarms** (CDK-declared; the count is auto-discovered by `deploy/sync_doc_metadata.py` and the inventory is regenerated into `docs/MONITORING.md`).
+CloudWatch carries **~151 metric alarms** (CDK-declared; the count is auto-discovered by `deploy/sync_doc_metadata.py` and the inventory is regenerated into `docs/MONITORING.md`).
 
 Additional safeguards — one per line so each cadence is a checkable claim (`scripts/doc_facts_infra.py` diffs both the
 `rate(...)` literal and the prose interval against the CDK schedule):
@@ -344,11 +344,11 @@ Each Lambda has a **dedicated, least-privilege IAM role**, all CDK-managed. No s
 Role categories (counts are deliberately not stated — they are the per-stack `role_policies_*.py` modules in `cdk/stacks/` and the functions in `model/platform_model.json`):
 - **Ingestion roles:** DDB write, S3 write, Secrets read, SQS DLQ (`role_policies_ingestion.py`)
 - **MCP role:** DDB CRUD + S3 `config/*` + `raw/matthew/cgm_readings/*` + `life-platform/todoist` read
-- **Email/digest roles:** DDB read/write, ai-keys, SES, S3 write (`role_policies_email.py`)
-- **Compute roles:** DDB read/write, ai-keys (`role_policies_compute.py`)
-- **Coach Intelligence roles:** DDB read/write on COACH#/ENSEMBLE#/NARRATIVE# partitions, S3 read on config/coaches/*, ai-keys
+- **Email/digest roles:** DDB read/write, Bedrock invoke, SES, S3 write (`role_policies_email.py`)
+- **Compute roles:** DDB read/write, Bedrock invoke (`role_policies_compute.py`)
+- **Coach Intelligence roles:** DDB read/write on COACH#/ENSEMBLE#/NARRATIVE# partitions, S3 read on config/coaches/*, Bedrock invoke
 - **Operational roles:** scoped per function (`role_policies_operational.py`)
-- **Site API role:** DDB primarily read-only (`GetItem, Query`) + limited `PutItem` for interactive features (votes, follows, checkins), `kms:Decrypt`, S3 `site/config/*`, Secrets read (`site-api-ai-key` only) — **NO Scan**
+- **Site API role:** DDB primarily read-only (`GetItem, Query`) + limited `PutItem` for interactive features (votes, follows, checkins), `kms:Decrypt`, S3 `site/config/*`, Secrets read (`subscriber-token-secret`, `ritual-token-secret`, `ip-hash-salt` — no AI key, #6351) — **NO Scan**
 - **`dynamodb:Scan` is granted, deliberately, to exactly three operational roles** (`cdk/stacks/role_policies_operational.py`, re-exported by the `role_policies.py` facade): `life-platform-data-export` and `life-platform-data-reconciliation` (whole-table reads are their job) and `life-platform-delete-user-data` (it must find every item belonging to a user). No serving, ingest, compute or coach role has it. The un-audited fallback branch in `lambda_helpers.py` also lists Scan, but no deployed function reaches it — every function passes either `custom_policies=` or an explicit `role=`.
 - No role has cross-account permissions
 
@@ -368,7 +368,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | ~~`life-platform/garmin`~~ | **DELETED** — retired #4640; deletion window began 2026-10-12, no longer listed live |
 | `life-platform/eightsleep` | Eight Sleep Lambda — username + password |
 | `life-platform/eightsleep-client` | Eight Sleep Lambda — client credential alongside user creds |
-| `life-platform/ai-keys` | Legacy direct-API fallback across the intelligence/email Lambdas — Anthropic API key (Bedrock/IAM is the primary path, ADR-062) |
+| `life-platform/ai-keys` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the legacy Anthropic API key |
 | `life-platform/ingestion-keys` | Notion, Todoist, Habitify, Dropbox, HAE webhook — COST-B bundle (sole source for Dropbox) |
 | `life-platform/habitify` | Habitify Lambda — dedicated key (ADR-014) |
 | `life-platform/todoist` | MCP write tools — Todoist API token (TD-23, added to MCP IAM 2026-05-02) |
@@ -376,7 +376,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | `life-platform/hevy` | Hevy ingestion — read API key (ADR-060) |
 | `life-platform/hevy-write` | MCP routine tools — Hevy write key |
 | `life-platform/mcp-api-key` | MCP Key Rotator — bearer token (90-day auto-rotation) |
-| `life-platform/site-api-ai-key` | Site API Lambda — dedicated Anthropic key (R17-04, isolated from main ai-keys) |
+| `life-platform/site-api-ai-key` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the site API's dedicated Anthropic key (R17-04) |
 | `life-platform/site-api-origin-secret` | CloudFront ↔ site-api origin verification header (CDK-injected) |
 | `life-platform/subscriber-token-secret` | Site API — HMAC signing for subscriber tokens |
 | `life-platform/ritual-token-secret` | Site API + `evening-nudge` — HMAC signing for ritual links |

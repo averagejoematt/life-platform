@@ -142,7 +142,9 @@ def test_mutation_control_without_the_constraint_no_gate_is_written(monkeypatch)
 def test_a_tripped_protein_tripwire_omits_the_green_branch_under_the_gate(monkeypatch):
     ir, structured, _, _ = _redraft(monkeypatch)
     first = ir.exercises[0].notes
-    assert f"No 🟢 this week — protein floor missed {HAND['first_exercise_gate']['green_withheld_with_count']}." in first
+    assert (
+        f"No 🟢 this week — protein floor missed {HAND['first_exercise_gate']['green_withheld_with_count']} measured days." in first
+    )  # #6430
     assert all(b["green"].get("withheld") for b in structured["exercises"].values())
 
 
@@ -152,7 +154,7 @@ def test_a_tripped_protein_tripwire_omits_the_green_branch_without_the_constrain
     ir, structured, _, _ = _redraft(monkeypatch, day="2026-10-05", protein_missed=6)
     notes = "\n".join(e.notes for e in ir.exercises)
     assert "🟢" not in notes and "protein" not in notes
-    assert structured["green_withheld"] == "protein floor missed 6 of 7"
+    assert structured["green_withheld"] == "protein floor missed 6 of 7 measured days"  # #6430: of the MEASURED days
     assert all(b["green"].get("withheld") for b in structured["exercises"].values())
     assert all(b["green"]["rpe_cap"] == b["yellow"]["rpe_cap"] for b in structured["exercises"].values())
     _, clear, _, _ = _redraft(monkeypatch, day="2026-10-05", protein_missed=2)

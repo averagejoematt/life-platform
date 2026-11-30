@@ -22,6 +22,7 @@ This module does NOT import the facade; no import cycle.
 import json
 from concurrent.futures import ThreadPoolExecutor
 
+from ai import voice_fidelity_core  # #5521: the method note is built next to the chance calculation
 from boto3.dynamodb.conditions import Key
 from coach import (
     classification_review,  # owner ruling 2026-11-03: a disputed verdict is out of every verified count, disclosed
@@ -1006,7 +1007,7 @@ def handle_voice_fidelity(event, *, _g):
 
     Monthly, a 3-judge Haiku panel reads a blinded sample of each coach's own real
     recent output (board answers, brief narratives — no synthetic foils) and guesses
-    which of the 8 operational coaches wrote it. voice_fidelity_harness.py does the
+    which coach on the current roster wrote it. voice_fidelity_harness.py does the
     actual sampling + panel + deterministic scoring (voice_fidelity_core.score_run);
     this endpoint only serves the pre-computed, cumulative scoreboard it persists at
     VOICEFIDELITY#scoreboard/latest — the same "measure the platform's own honesty
@@ -1035,16 +1036,7 @@ def handle_voice_fidelity(event, *, _g):
                 "verdict": board.get("verdict", "insufficient_data"),
                 "run_month": board.get("run_month"),
                 "updated_at": board.get("updated_at"),
-                "disclosure": (
-                    "Self-measured: a 3-judge Haiku panel reads a blinded sample of each coach's own real "
-                    "recent output and guesses which of the 8 coaches wrote it — no attribution shown. "
-                    "Accuracy is scored deterministically against ground truth, never an LLM's opinion of "
-                    '"does this sound right." Chance accuracy at an 8-coach roster is 12.5% — a coach '
-                    "scoring near chance is confusable with the rest of the team, not genuinely distinct. "
-                    "The tally accumulates across every cycle and is never reset at a restart — a "
-                    "cross-phase measurement of whether the coaches sound distinct, not a claim about the "
-                    "live cycle."
-                ),
+                "disclosure": voice_fidelity_core.disclosure(board),  # #5521: from the served roster and chance
             },
             cache_seconds=3600,
         )

@@ -101,7 +101,6 @@ class ComputeStack(Stack):
             # at 115/256MB — it needed TIME, not memory).
             timeout_seconds=600,
             memory_mb=256,
-            environment={"AI_SECRET_NAME": "life-platform/ai-keys"},
             custom_policies=rp.intelligence_ai_expert(),
             **shared,
         )
@@ -529,7 +528,6 @@ class ComputeStack(Stack):
             timeout_seconds=300,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_failure_pattern(),
@@ -549,9 +547,6 @@ class ComputeStack(Stack):
             # schedule: config/schedules.json (#4284) — Sunday 3:00 PM PT (22:00 UTC)
             timeout_seconds=120,
             memory_mb=512,
-            environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
-            },
             custom_policies=rp.compute_challenge_generator(),
             **shared,
         )
@@ -581,7 +576,6 @@ class ComputeStack(Stack):
             timeout_seconds=90,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),
@@ -597,7 +591,6 @@ class ComputeStack(Stack):
             timeout_seconds=60,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_state_updater(),
@@ -662,7 +655,6 @@ class ComputeStack(Stack):
             timeout_seconds=300,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),  # same permissions as orchestrator
@@ -703,7 +695,6 @@ class ComputeStack(Stack):
             timeout_seconds=600,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_voice_fidelity_harness(),
@@ -724,7 +715,6 @@ class ComputeStack(Stack):
             timeout_seconds=600,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),
@@ -750,7 +740,6 @@ class ComputeStack(Stack):
             timeout_seconds=30,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_state_updater(),

@@ -5546,6 +5546,82 @@ STRUCTURAL_HAND_PROOFS["structural::test_weight_episode_fields_6407.py"] = {
     "proved_on": "2026-11-29",
 }
 
+# #6351 — no code path, Lambda environment or role reaches a legacy Anthropic API key. A structural gate by its sweeps of
+# lambdas/, mcp/, cdk/stacks/, deploy/, scripts/, .github/ and infra/iam/, plus every role-policy builder called for its
+# resources (owner approval 2026-11-29, rationalisation review gate 2, "protect before pruning").
+STRUCTURAL_HAND_PROOFS["structural::test_no_legacy_anthropic_key_path_6351.py"] = {
+    "gate_name": "test_no_legacy_anthropic_key_path_6351.py",
+    "command": "python3 -m pytest tests/test_no_legacy_anthropic_key_path_6351.py -q -p no:cacheprovider   # baseline 6 passed",
+    "mutation": (
+        "Four plants in REAL committed files, one at a time, each restored from the in-memory original and the whole "
+        "working-tree diff compared byte-for-byte against a pre-mutation copy afterwards (identical): M1 a `_secret_arn(...)` "
+        "for the legacy main key secret appended to the canary role's Secrets resources in "
+        "cdk/stacks/role_policies_operational.py; M2 an entry keyed by the old site-api key env-var name added to a site-api "
+        "environment in cdk/stacks/serve_stack.py; M3 a `URL = ...` assignment of the vendor Messages endpoint added inside "
+        "lambdas/emails/weekly_digest_lambda.py's model call; M4 one DescribeSecret resource in "
+        "infra/iam/github-actions-remediation-role.permissions.json renamed to the site-api key secret. (The planted "
+        "literals are described, not quoted: this file is inside the gate's own scan surface.)"
+    ),
+    "observed": (
+        "2026-11-29, #6351 lane. BASELINE 6 passed. M1 test_no_role_policy_grants_a_legacy_anthropic_key_secret failed, "
+        "naming role_policies_operational.operational_canary and the action. M2 "
+        "test_no_cdk_stack_source_names_a_legacy_secret_or_its_env_var failed. M3 "
+        "test_no_runtime_module_reaches_the_vendor_api_or_names_a_legacy_key failed. M4 "
+        "test_no_script_workflow_or_iam_document_names_a_legacy_secret failed. REVERTED 6 passed."
+    ),
+    "scope": (
+        "Role policies: every argument-free public builder in cdk/stacks/role_policies*.py, called. CDK sources and runtime "
+        "modules (lambdas/, mcp/, mcp_server.py, mcp_bridge.py, remediation/, deploy/, scripts/, qa/): non-docstring string "
+        "constants, f-string fragments included. Text: deploy *.sh/*.json, scripts *.sh/*.command, .github *.yml, infra "
+        "*.json. NOT SEEN: comments and docstrings (history is allowed there); deploy/archive and the cdk staging copies; "
+        "tests/ and docs/ (KNOWN_SECRETS still lists both secrets until the owner deletes them); a name assembled at run "
+        "time from parts; the synthesized templates themselves (cdk synth restages the bundle in-tree, #3025) and the "
+        "LIVE role policies, which are deploy-iam's and the post-deploy access check's to show."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6352 — backup recoverability: a structural gate since it walks lambdas/, mcp/, deploy/, scripts/ and setup/ for a
+# delete call that names an object version (the delete Deny now covers versions for the two admin principals; the
+# sweep is the evidence that nothing in the repo relied on the gap).
+STRUCTURAL_HAND_PROOFS["structural::test_backup_recoverability_6352.py"] = {
+    "gate_name": "test_backup_recoverability_6352.py",
+    "command": "python3 -m pytest tests/test_backup_recoverability_6352.py -q -p no:cacheprovider   # baseline 11 passed",
+    "mutation": (
+        "Eleven mutations of REAL committed files, one at a time, each reverted from a scratch copy: M1 's3:DeleteObjectVersion' "
+        "removed from deploy/bucket_policy.json's ProtectDataFromDeployScripts Action list; M2 a new scripts/ module planted "
+        "whose one function calls s3.delete_object(Bucket=..., Key='raw/x', VersionId='v'); M3 the ddb-export-expire-400d "
+        "rule's Expiration changed from 400 to 4000 days in deploy/s3_lifecycle.json; M4 BRIEF_SENT_LOG_TERMS in "
+        "cdk/stacks/monitoring_recovery_alarms.py changed to the single lower-case term ('sent: ',), which a dry run's "
+        "'would have sent:' line satisfies; M5 the backups/ddb-export/* resource removed from the Deny statement in "
+        "deploy/bucket_policy.json; M6 's3:PutObjectAcl' added back to the export role's S3 statement in "
+        "cdk/stacks/role_policies_operational.py; M7 'kms:PutKeyPolicy' added to the recovery key's Deny in "
+        "cdk/stacks/recovery_export_key.py (the lock-out shape); M8 that key's removal policy changed to DESTROY; M9 the "
+        "export's EXPORT_KMS_KEY_ARN pointed back at the table key in cdk/stacks/operational_stack.py; M10 the "
+        "one-export-a-month check in lambdas/operational/recovery_posture.py disabled (`if not force:` -> `if False:`); M11 a forced run given the "
+        "ordinary month token (`client_token(month, None)`)."
+    ),
+    "observed": (
+        "2026-11-29, #6352 lane. BASELINE 9 passed (8 before the key test was added, for M1-M6). M1 1 failed (test_delete_deny_covers_versions_for_the_same_principals_"
+        "and_nothing_else_changed). M2 1 failed (test_no_code_path_deletes_an_object_version, naming the planted file and "
+        "line). M3 1 failed (test_export_prefix_agrees_across_code_role_and_lifecycle_and_is_neither_public_nor_replicated). "
+        "M4 1 failed (test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal). M5 1 failed (the M1 test). M6 1 "
+        "failed (the M3 test). M7 and M8 1 failed each (test_recovery_key_is_retained_rotated_and_guarded_like_the_bucket). "
+        "M9 1 failed (test_schedule_row_handler_branch_and_canary_wiring). M10 1 failed "
+        "(test_one_export_a_month_however_the_runs_are_spaced). M11 1 failed (test_concurrent_invocations_collapse_into_one_export). "
+        "REVERTED 11 passed (the baseline grew 8 -> 11 as the key, month and concurrency tests were added)."
+    ),
+    "scope": (
+        "The committed bucket policy, lifecycle and replication JSON; the export call's arguments and the previous-export and "
+        "PITR checks against a fake client on boto3's call shapes; the schedule row, handler branch and canary wiring as "
+        "source text; the two alarms' descriptions and signal names by AST. NOT SEEN: the live bucket policy, lifecycle and "
+        "replication configuration (config-drift and the drift sentinel read those); whether the export role's KMS and S3 "
+        "grants are sufficient (only the first real export proves that); whether CloudFormation can create the key under the cfn-exec boundary; the synthesized CloudFormation template; a version "
+        "delete made by hand with the CLI."
+    ),
+    "proved_on": "2026-11-29",
+}
+
 # #6407 — the deterministic evidence package is an owner-private artefact built dark: no module under lambdas/ or mcp/
 # imports it without being listed as a reader, and no public-pipeline module can reach it through any import chain.
 STRUCTURAL_HAND_PROOFS["structural::test_evidence_package_boundary_6407.py"] = {
