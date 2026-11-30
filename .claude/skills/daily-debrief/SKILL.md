@@ -250,6 +250,9 @@ Matthew authors at night and trains the next morning with zero chance to adjust.
 - Before programming any core/carry/finisher, read the ACTUAL exercise list of the last
   2-3 sessions via `get_workout_detail` (not `get_muscle_volume` — it hides
   Pallof/carries). Don't repeat the same anti-movement pattern on consecutive days.
+- **Present tomorrow's plan as the plan card** (coach-session, "How the plan reads to him: the plan card", owner ruling
+  2026-11-29): one verdict line, one table with a why-it-changed column only where it changed, at most three "worth knowing",
+  one fine-print line, one question. No gate, critic, conformance or tripwire narration.
 - When Matthew's happy with the plan: `manage_hevy_routine` **`draft`** (the engine authors
   the loads: progression, stall steps, ceilings, cardio dose, warm-ups; #5055) →
   **`plan_next_session(routine_id=<the draft>, detail="summary")` — the red team (#3752)** → `dry_run`
@@ -261,8 +264,9 @@ Matthew authors at night and trains the next morning with zero chance to adjust.
     without it the call is refused (`DEPARTURE_REASON_REQUIRED`). The reason is recorded on
     the routine and in its spec-ledger row, so say it plainly and tell Matthew you are
     departing and why.
-  - Read every verdict in `critics.verdicts` and say which metric and number each critic
-    pointed at. A **`veto`** blocks commit (`CRITIC_VETO`): redraft against the reason
+  - Read every verdict in `critics.verdicts` (what he SEES of it is the plan card — coach-session's "How the plan reads to
+    him", owner ruling 2026-11-29: a critic reaches him only as a changed row and its plain reason; the metric and number are
+    given in full when he asks). A **`veto`** blocks commit (`CRITIC_VETO`): redraft against the reason
     (substitute the flagged movement, drop the to-failure set, warm one axial pattern) and
     run stage 2 again. A **`change`** is already applied to the draft — `dry_run` shows
     the revised body; do not re-apply it by hand. `model: {paused: …}` on a verdict means
