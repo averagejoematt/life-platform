@@ -32,20 +32,20 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
-    "a_large_deficit_experienced": "7f2827b5b5b10d72",
+    "a_large_deficit_experienced": "f5b248414c552ff3",
     "b_shoulder_flag_low_recovery": "ad631de9b35db625",
-    "c_equipment_limited": "7f2827b5b5b10d72",
-    "d_stalled_anchor_adherence_dip": "6e9f0c44a32dd81f",
+    "c_equipment_limited": "f5b248414c552ff3",
+    "d_stalled_anchor_adherence_dip": "6c1a34a6687277e8",
     "e_short_week": "42372f68d3525bc1",
-    "f_high_fatigue_poor_sleep": "0bd966af66c094e9",
+    "f_high_fatigue_poor_sleep": "4ce55cbe1c1cc4f5",
 }
 PINNED_BEFORE_6384 = {
-    "a_large_deficit_experienced": "e828efca824b15b4",
+    "a_large_deficit_experienced": "849f875e19ca220c",
     "b_shoulder_flag_low_recovery": "50970ff1f7245821",
-    "c_equipment_limited": "e828efca824b15b4",
-    "d_stalled_anchor_adherence_dip": "87644a161b4901de",
+    "c_equipment_limited": "849f875e19ca220c",
+    "d_stalled_anchor_adherence_dip": "355906729d1890df",
     "e_short_week": "42372f68d3525bc1",
-    "f_high_fatigue_poor_sleep": "c4d8502303612cda",
+    "f_high_fatigue_poor_sleep": "57c863eefaee7ba2",
 }
 """The #6014 pins, before #6384 moved five of them on purpose (see `test_the_6384_pin_move_is_the_pallof_label_and_nothing_else`)."""
 """Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agree because today's path ignores the
@@ -56,7 +56,11 @@ so the rollback path serves it too. With that pin removed the previous pins (482
 exercise library's reviewed target) instead of Hevy's `shoulders` label, so the charter's core pool admits it as listed. The
 pool grows by one member, so the lower_volume core slot's week-4 rotation lands one member later (Side Bend -> Torso Rotation
 instead of Torso Rotation -> Cable Twist). Nothing else served changes. With the two Pallof entries put back to `shoulders`,
-the pre-#6384 pins (`PINNED_BEFORE_6384`) come back exactly."""
+the pre-#6384 pins (`PINNED_BEFORE_6384`) come back exactly.
+#6372/#6373 (owner rulings R2/R2a, 2026-11-29) moved (a), (c), (d) and (f) ON PURPOSE: the engine's v0.3 floor — which the
+rollback path serves — is never above the movement's last performed load for the slot (`recent_load.apply`). With that one
+step replaced by a no-op, the #6384 pins (7f2827b5b5b10d72, ad631de9b35db625, 6e9f0c44a32dd81f, 0bd966af66c094e9 …) come back
+exactly; `PINNED_BEFORE_6384` is likewise R2-inclusive (computed on the combined tree, 2026-11-29)."""
 
 
 def test_the_proposed_drafts_serve_exactly_what_the_base_tree_served():

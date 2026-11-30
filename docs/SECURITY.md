@@ -10,7 +10,7 @@
 
 ## Threat model (top-3 realistic threats)
 
-1. **API key / OAuth token leak** — `ai-keys` / `site-api-ai-key`, Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
+1. **API key / OAuth token leak** — vendor API keys (Hevy, Todoist, Notion, google-tts … and, until the owner revokes them, the two retired Anthropic keys in `ai-keys` / `site-api-ai-key`), Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
 2. **Public AI endpoint abuse** — `/api/ask` and `/api/board_ask` hit by a bot, racking up Anthropic charges.
 3. **Account compromise** — AWS root or matthew-admin credentials leaked or phished.
 
@@ -44,7 +44,7 @@ Lower-probability but mentioned in ADR-053/055/057:
 - ✅ **`life-platform/*` namespace** — 28 secrets live in us-west-2 (`aws secretsmanager list-secrets`, count re-read 2026-10-17; the reconciled inventory is `docs/SECRETS_MAP.md`)
 - ✅ **15-min in-Lambda caching** via `secret_cache.py` — reduces SM API calls ~90%
 - ✅ **mcp-api-key auto-rotates** every 90 days via `lambdas/operational/key_rotator_lambda.py` (`life-platform-key-rotator`; rotation enabled, 90-day rule, live-verified 2026-10-17)
-- ⚠️ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — NO programmatic rotation** — manual at console.anthropic.com (Anthropic doesn't expose a rotation API); runtime inference is Bedrock/IAM (ADR-062), so these are fallback paths
+- ✅ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — retired (#6351)**: no code path reads either secret and no role is granted either; inference is Bedrock/IAM (ADR-062), and a Bedrock failure fails loudly — there is no key to fall back to. Residual until the owner acts: both keys are still valid at Anthropic and both secrets still exist; revoke the keys, then schedule the deletions
 - ⚠️ **OAuth tokens (Whoop, Strava, Withings; Garmin retired 2026-10-11, #4640)** — auto-refreshed on use; manual fallback ~180 days
 - ✅ **No tokens in CloudWatch logs** — confirmed via grep of recent log streams
 

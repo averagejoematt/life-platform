@@ -101,6 +101,9 @@ PROGRESS_VIEWER_READ_PARTITIONS = (
 )
 
 
+#: #5513 (b): the food-delivery ingestion role's one partition.
+FOOD_DELIVERY_PARTITIONS = ("USER#matthew#SOURCE#food_delivery",)
+
 #: #5543: the signup role's one partition (the subscriber list).
 SUBSCRIBER_ONBOARDING_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
 
@@ -119,7 +122,7 @@ def site_api() -> list[iam.PolicyStatement]:
     Yael directive: never expose MCP endpoint publicly — this is a
     separate, minimal-permission Lambda.
     WEB-WCT: Added S3 site/config/* read for /api/current_challenge endpoint.
-    R17-04: Added dedicated Secrets read for life-platform/site-api-ai-key (isolated from main ai-keys).
+    R17-04 gave this role a dedicated Anthropic key secret; #6351 removed the grant with its last reader (Bedrock/IAM, ADR-062).
     BL-02: Added S3 dashboard/* and generated/* read for /api/labs (clinical.json) and health check (public_stats.json).
     BL-02: Added S3 findings/* write for /api/submit_finding (generated/ until #3559; reader_input/ since).
     #1781: codified 3 permissions that were live-only (out-of-band console grants,
@@ -211,11 +214,6 @@ def site_api() -> list[iam.PolicyStatement]:
                 f"{BUCKET_ARN}/reader_input/findings/*",
                 f"{BUCKET_ARN}/reader_input/board_questions/*",
             ],
-        ),
-        iam.PolicyStatement(
-            sid="AiKeySecret",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/site-api-ai-key")],
         ),
         iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #106 (2026-05-30): HMAC signing key for subscriber tokens.
@@ -447,11 +445,6 @@ def site_api_ai() -> list[iam.PolicyStatement]:
             resources=[f"{BUCKET_ARN}/generated/qa_archive/text/*"],
         ),
         iam.PolicyStatement(
-            sid="AiKeySecret",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/site-api-ai-key")],
-        ),
-        iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #106 (2026-05-30): HMAC signing key for subscriber tokens.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/subscriber-token-secret")],
@@ -590,7 +583,6 @@ def mcp_server() -> list[iam.PolicyStatement]:
             actions=["secretsmanager:GetSecretValue"],
             resources=[
                 _secret_arn("life-platform/mcp-api-key"),
-                _secret_arn("life-platform/ai-keys"),
                 # TD-23 (2026-05-02): MCP write tools for Todoist read this secret
                 # via mcp/tools_todoist.py:22. Without it, all create/update/close
                 # Todoist tools fail with AccessDeniedException.
@@ -820,10 +812,15 @@ def food_delivery_ingestion() -> list[iam.PolicyStatement]:
         dead ARN and an owner-run narrowing may drop it.
     """
     return [
+        # #5513 (b), owner approval 2026-11-29: BatchWriteItem carries DeleteRequests and is authorised by its own
+        # action alone, so unconditioned it let this role delete any item in any partition — the class #5910 closed
+        # for DeleteItem. Every table call the handler makes (food_delivery_lambda.py: the query, the batch writer,
+        # the month/summary puts) targets PK = USER#matthew#SOURCE#food_delivery, so all four actions are scoped to it.
         iam.PolicyStatement(
             sid="DynamoDB",
             actions=["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:GetItem", "dynamodb:Query"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(FOOD_DELIVERY_PARTITIONS),
         ),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
         iam.PolicyStatement(
@@ -922,11 +919,6 @@ def subscriber_onboarding() -> list[iam.PolicyStatement]:
             actions=["ses:SendEmail", "ses:SendRawEmail"],
             # #3568: + the site identity — onboarding is reader mail.
             resources=[SES_IDENTITY, SES_SITE_IDENTITY],
-        ),
-        iam.PolicyStatement(
-            sid="SecretsRead",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/ai-keys*"],
         ),
         iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #3044: HMAC key minting the signed unsubscribe link (common/unsubscribe_token.py).
