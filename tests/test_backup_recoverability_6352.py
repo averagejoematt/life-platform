@@ -402,13 +402,19 @@ def test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal():
 
     # brief: the filter's two terms are the two lines the handler logs right after an accepted send
     src = _read("cdk/stacks/monitoring_recovery_alarms.py")
-    assert 'BRIEF_SENT_LOG_TERMS = ("Sent: ", "Recovery brief sent: ")' in src
+    assert 'BRIEF_SENT_LOG_TERMS = ("Sent: ", "Recovery brief sent: ", "MORNING-BRIEF-RUN outcome=suppressed")' in src
+    # #6394: the third term is the run marker of an intentional no-send, read from the module that logs it
+    assert 'RUN_SUPPRESSED = RUN_MARKER + " outcome=suppressed"' in _read("lambdas/emails/brief_trial.py")
+    assert 'RUN_MARKER = "MORNING-BRIEF-RUN"' in _read("lambdas/emails/brief_trial.py")
     brief = _read("lambdas/emails/daily_brief_lambda.py")
     assert 'logger.info("Sent: " + subject)' in brief
     assert 'logger.info(f"Recovery brief sent: {_sb_subject}")' in brief
     # ...and a dry run's line must not satisfy either term (filter patterns are case-sensitive)
     dry = "[DRY_RUN] would have sent: subject (10 bytes)"
     assert not any(term in dry for term in ("Sent: ", "Recovery brief sent: "))
+    # ...nor a dry run of a quiet day, nor a failed run's marker
+    for line in ("[DRY_RUN] would have sent nothing: suppressed (no_meaningful_change)", "MORNING-BRIEF-RUN outcome=failed reason=render"):
+        assert not any(term in line for term in ("Sent: ", "Recovery brief sent: ", "MORNING-BRIEF-RUN outcome=suppressed"))
     assert "TreatMissingData.BREACHING" in src, "a day with no send line is the failure, so missing data must breach"
 
 
