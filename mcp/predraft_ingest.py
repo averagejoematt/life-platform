@@ -17,6 +17,9 @@ WHAT AN INGEST-TRIGGERED RUN DOES
     2. credited → `nightly_predraft.run(tomorrow)`, unchanged: the same sweep (whose `sequence_done`
        reason archives a pre-draft of the slot just performed), the same idempotency and ownership
        rules (`exists`, resume, `skipped_owner_routine`), the same never-commit contract.
+  #6334: the run takes the per-target-date claim (`mcp/predraft_claim.py`) after the credit gate: started beside
+  the 19:00 PT run (the hourly poll lands at :00, 2026-11-17/18/19/21) it waits for that run, then runs; a
+  redelivered invoke of the same workouts exits `duplicate`.
   It emits NO `PredraftOutcome` datapoint and runs none of the scheduled run's legs (tracker, battery,
   calibration, titration): the 19:00 PT schedule stays, as the fallback and as the run the
   `nightly-predraft-missing` dead-man watches — an ingest run must never mask that run's absence.
@@ -64,7 +67,16 @@ def _gate_and_run(ids: list[str], target: str) -> dict[str, Any]:
             "outcome": NOT_CREDITED,
             "reason": "no ingested workout is credited as a program session (off-program, content mismatch, or not yet readable)",
         }
-    return {**npd.run(target), "credited_workout_ids": hit}
+    from mcp import predraft_claim as pc
+
+    claim = pc.take(target, pc.ingest_start(ids))  # #6334: never beside the 19:00 PT run — after it, on fresh reads
+    if claim["state"] == pc.DUPLICATE:
+        return pc.duplicate_result(target, claim, credited_workout_ids=hit)
+    try:
+        res = npd.run(target)  # outcome + claim lead the record: the log line is clipped at 4000 chars, inside `session`
+        return {"outcome": res.get("outcome"), "claim": claim, **res, "credited_workout_ids": hit}
+    finally:
+        pc.release(target, claim)
 
 
 def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
