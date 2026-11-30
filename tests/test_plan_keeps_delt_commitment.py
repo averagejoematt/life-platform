@@ -22,7 +22,7 @@ for p in (str(REPO), str(REPO / "lambdas")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from training import live_volume  # noqa: E402
+from training import live_commitments  # noqa: E402
 
 
 def _row(role, key, sets):
@@ -41,13 +41,13 @@ WEEK = [
 
 def test_a_band_member_at_the_floor_is_never_removed_or_trimmed():
     fp = next(r for r in WEEK if r["key"] == "face_pull")
-    assert not live_volume._commitment_allows(fp, WEEK, fp["sets"])  # whole: 14 - 3 = 11 < 14
-    assert not live_volume._commitment_allows(fp, WEEK, 1)  # one set: 13 < 14
+    assert not live_commitments.allows(fp, WEEK, fp["sets"])  # whole: 14 - 3 = 11 < 14
+    assert not live_commitments.allows(fp, WEEK, 1)  # one set: 13 < 14
 
 
 def test_control_a_non_member_or_a_week_with_room_may_give():
     push = next(r for r in WEEK if r["key"] == "cable_tricep_pushdown")
-    assert live_volume._commitment_allows(push, WEEK, push["sets"])
+    assert live_commitments.allows(push, WEEK, push["sets"])
     roomy = WEEK + [_row("upper_volume", "band_pullaparts", 3)]  # 17
     fp = next(r for r in roomy if r["key"] == "face_pull")
-    assert live_volume._commitment_allows(fp, roomy, 3)  # 17 - 3 = 14, still inside the band
+    assert live_commitments.allows(fp, roomy, 3)  # 17 - 3 = 14, still inside the band

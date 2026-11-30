@@ -358,7 +358,7 @@ def test_ruling_9_total_shoulder_volume_is_not_forced_over_mav():
     band_sets = sum(r["sets"] for r in plan["rows"] if str(r["key"]) in members)
     over = plan["counts"]["shoulders"] > LANDMARKS["muscles"]["shoulders"]["MAV"]
     assert not over or band_sets <= charter_value("volume_priorities.sets_per_wk.side_rear_delts")[0], (plan["counts"], band_sets)
-    with patch.object(lvol, "_commitment_allows", lambda r, rows, n: True):  # control: the band guard off -> back at or under MAV
+    with patch("training.live_commitments.allows", lambda r, rows, n: True):  # control: the band guard off -> back at or under MAV
         assert lvol.week_plan(CAT0, copy.deepcopy(LIB0), 5)["counts"]["shoulders"] <= LANDMARKS["muscles"]["shoulders"]["MAV"]
 
 

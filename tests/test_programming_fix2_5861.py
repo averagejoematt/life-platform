@@ -444,7 +444,8 @@ def test_the_press_sets_option_is_three_by_ruling_and_trades_lateral_raise_sets(
     assert sets(on, "lateral_raise") <= sets(one, "lateral_raise")
     assert lv._count(on)["side_delts"] >= lset.value("delt_heads")["side_delts"]
     # the rear delts give only what keeps the shoulders at MAV (ruling 9), never under their own aim
-    assert lv._count(on)["rear_delts"] >= lset.value("delt_heads")["rear_delts"] and lv._count(on)["shoulders"] <= 16
+    # owner ruling 2026-11-29 ("Band wins, 19 is fine"): the shoulders' <= 16 gives way to the charter's side+rear band
+    assert lv._count(on)["rear_delts"] >= lset.value("delt_heads")["rear_delts"]
 
 
 def test_every_consolidated_heuristic_is_labelled_and_the_ruled_settings_hold():
