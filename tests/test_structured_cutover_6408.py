@@ -104,6 +104,7 @@ def test_the_door_stamps_every_live_outcome_but_the_committed_switch_off(monkeyp
     assert DOOR.handle_event(table, {}, today_fn=lambda: ROUND) == {"status": "off", "reason": "committed_switch_off"}
     assert table.calls == [], "committed off: no read, no write, nothing is due"
     live = T._live(monkeypatch)
+    monkeypatch.setattr(POL, "FIRST_ROUND_DAY", ROUND)
     asked = RND.prepare(ROUND, T.readings)["asked"]
     run = lambda tbl, **kw: RND.run(tbl, invoke=T.Invoke(T._reply_from(asked)), readings=T.readings, **live, **kw)  # noqa: E731
     out = DOOR.handle_event(table, {}, today_fn=lambda: ROUND, run=run)
@@ -115,6 +116,33 @@ def test_the_door_stamps_every_live_outcome_but_the_committed_switch_off(monkeyp
     # the runtime switch off is stamped too: the dead-man then WARNs instead of reporting a run that never happened
     off = DOOR.handle_event(T.Table(), {}, today_fn=lambda: ROUND, run=lambda tbl, **kw: RND.run(tbl, switch=lambda: False, **kw))
     assert off == {"status": "off", "reason": "runtime_switch_off"}
+
+
+def test_turning_the_switches_on_early_never_files_a_scored_round_before_the_first_round_day(monkeypatch):
+    """Owner 2026-11-30: enabling must not create an early scored round. A live run dated before FIRST_ROUND_DAY (or
+    with no first day committed) is refused before any read and writes nothing; the agreed Monday files."""
+    live = T._live(monkeypatch)
+    asked = RND.prepare(ROUND, T.readings)["asked"]
+    calls = []
+
+    def run(tbl, **kw):
+        calls.append(kw["today"])
+        return RND.run(tbl, invoke=T.Invoke(T._reply_from(asked)), readings=T.readings, **live, **kw)
+
+    earlier = (datetime.strptime(ROUND, "%Y-%m-%d") - timedelta(days=7)).strftime("%Y-%m-%d")  # the Monday before
+    for first in (None, ROUND):
+        monkeypatch.setattr(POL, "FIRST_ROUND_DAY", first)
+        table = T.Table()
+        day = ROUND if first is None else earlier
+        assert DOOR.handle_event(table, {}, today_fn=lambda d=day: d, run=run) == {
+            "status": "refused",
+            "reason": "before_first_round_day",
+        }
+        assert table.calls == [] and calls == [], "refused before any read: no round, no claim, no stamp"
+    table = T.Table()
+    assert DOOR.handle_event(table, {}, today_fn=lambda: ROUND, run=run)["status"] == "filed" and calls == [ROUND]
+    # a dry run of an earlier Monday is unaffected (it never files)
+    assert DOOR.handle_event(T.Table(), {"dry_run": True, "today": earlier}, run=run)["status"] != "refused"
 
 
 # ── the dead-man ─────────────────────────────────────────────────────────────────────────────────

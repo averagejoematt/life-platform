@@ -13,6 +13,10 @@ The stamp is written whatever the outcome EXCEPT the committed switch being off 
 written, exactly as ``public_forecast`` does. A stamp is overwritten by a second run of the same day; it holds counts
 and statuses only, never an answer.
 
+NEVER EARLY. With ``ROUND_LIVE`` on, a scheduled or manual live run dated before ``FIRST_ROUND_DAY`` is refused before
+any read and writes nothing (``before_first_round_day``), so turning the switches on ahead of the agreed Monday cannot
+file a scored round early. A dry run is not affected.
+
 A DRY RUN (``{"mode": "structured_round", "dry_run": true, "today": "YYYY-MM-DD"}``) prepares the round for any
 Monday, calls the model when ``invoke`` is allowed, writes NOTHING (no round, no claim, no stamp) and returns counts
 only — never the answers. ``today`` without ``dry_run`` is refused before any read: a live round is only ever today's.
@@ -84,6 +88,11 @@ def handle_event(table: Any, event: dict, *, today_fn: Optional[Callable[[], str
 
         today_fn = pacific_today
     today = today_fn()
+    if POL.ROUND_LIVE and (POL.FIRST_ROUND_DAY is None or today < str(POL.FIRST_ROUND_DAY)):
+        # The first scored round is FIRST_ROUND_DAY (owner 2026-11-30: enabling the switches must never file an early
+        # scored round). Before it nothing is read, filed or stamped; the dead-man judges no Monday before it either.
+        logger.info("[structured_round_door] %s: refused, before the first round day %s", today, POL.FIRST_ROUND_DAY)
+        return {"status": "refused", "reason": "before_first_round_day"}
     result = run(table, today=today, persist=True)
     if result.get("reason") != "committed_switch_off":  # committed off: nothing is due, nothing is stamped
         stamp(table, today, result)
