@@ -39,7 +39,7 @@ from stacks.role_policies_base import (
 
 # ═════════════════════════════════════════════════════════════════════════
 # EMAIL STACK — 8 Lambdas
-# Pattern: DDB read, S3 config (board_of_directors.json), ai-keys, SES send, DLQ
+# Pattern: DDB read, S3 config (board_of_directors.json), Bedrock, SES send, DLQ
 # ═════════════════════════════════════════════════════════════════════════
 
 
@@ -49,7 +49,10 @@ def _email_base(
     extra_statements: list[iam.PolicyStatement] = None,
     metric_namespaces: tuple = (NS_COMPUTE,),
 ) -> list[iam.PolicyStatement]:
-    """Build standard email Lambda policies: DDB read, S3 config, ai-keys, SES, DLQ.
+    """Build standard email Lambda policies: DDB read, S3 config, Bedrock, SES, DLQ.
+
+    #6351: the base grants NO secret. It used to carry the legacy Anthropic key secret for every
+    email role; a Secrets statement now exists only for a role that names `extra_secrets`.
 
     #5545: `metric_namespaces` are the namespaces OTHER than LifePlatform/AI (which the
     telemetry statement carries) that the handler's import closure writes — by default
@@ -74,10 +77,16 @@ def _email_base(
             resources=_s3("config/*"),
         ),
         _charter_twin_list(),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn(s) for s in ["life-platform/ai-keys"] + (extra_secrets or [])],
+        *(
+            [
+                iam.PolicyStatement(
+                    sid="Secrets",
+                    actions=["secretsmanager:GetSecretValue"],
+                    resources=[_secret_arn(s) for s in extra_secrets],
+                )
+            ]
+            if extra_secrets
+            else []
         ),
         # ADR-062: all email Lambdas call AI → grant Bedrock invoke.
         _bedrock_statement(),
@@ -128,7 +137,7 @@ def _experiment_cycle_read() -> iam.PolicyStatement:
 
 
 def email_daily_brief() -> list[iam.PolicyStatement]:
-    """Daily brief: DDB read, S3 config, ai-keys, SES, writes dashboard/ + buddy/ + site/ to S3.
+    """Daily brief: DDB read, S3 config, Bedrock, SES, writes dashboard/ + buddy/ + site/ to S3.
     Risk-7: also emits ComputePipelineStaleness metric to CloudWatch.
     site/public_stats.json written via site_writer.py for averagejoematt.com.
     Coach Intelligence: invokes coach-computation-engine, coach-narrative-orchestrator, coach-state-updater.
@@ -176,7 +185,7 @@ def email_daily_brief() -> list[iam.PolicyStatement]:
 
 
 def email_weekly_digest() -> list[iam.PolicyStatement]:
-    """Weekly digest: DDB read, S3 config, ai-keys, SES, writes clinical.json to S3.
+    """Weekly digest: DDB read, S3 config, Bedrock, SES, writes clinical.json to S3.
 
     #753: scoped ListBucket on mcp-audit/* — the "N MCP mutations this week" line
     aggregates the write-audit trail from object KEYS alone (tool name is embedded
@@ -197,12 +206,12 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
 
 
 def email_monthly_digest() -> list[iam.PolicyStatement]:
-    """Monthly digest: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Monthly digest: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
 def email_nutrition_review() -> list[iam.PolicyStatement]:
-    """Nutrition review: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Nutrition review: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
@@ -315,7 +324,7 @@ def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
 
 
 def email_wednesday_chronicle() -> list[iam.PolicyStatement]:
-    """Wednesday chronicle: DDB read, S3 config, ai-keys, SES, writes blog/* + site/journal/* to S3.
+    """Wednesday chronicle: DDB read, S3 config, Bedrock, SES, writes blog/* + site/journal/* to S3.
     site/journal/posts/week-{nn}/index.html + site/journal/posts.json written via publish_to_journal.
     """
     # editorial/* = atmospheric cover art (Part II, fail-soft, kill-switch off); pexels = image API key.
@@ -343,12 +352,12 @@ def email_wednesday_chronicle() -> list[iam.PolicyStatement]:
 
 
 def email_weekly_plate() -> list[iam.PolicyStatement]:
-    """Weekly Plate: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Weekly Plate: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
 def email_monday_compass() -> list[iam.PolicyStatement]:
-    """Monday Compass: DDB read, S3 config, ai-keys, todoist, SES.
+    """Monday Compass: DDB read, S3 config, Bedrock, todoist, SES.
 
     #2178: the lambda now fetches the real Todoist token (life-platform/todoist)
     instead of a hardcoded None — grant GetSecretValue on it or the fetch is a
@@ -423,7 +432,7 @@ def email_ai_review_pack() -> list[iam.PolicyStatement]:
 
 
 def email_partner() -> list[iam.PolicyStatement]:
-    """Partner weekly email: DDB read, S3 config, ai-keys, SES + the recipient
+    """Partner weekly email: DDB read, S3 config, Bedrock, SES + the recipient
     SSM parameter (the address is PII, kept out of the repo)."""
     return _email_base() + [
         iam.PolicyStatement(

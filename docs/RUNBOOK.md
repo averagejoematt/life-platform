@@ -471,8 +471,8 @@ All secrets are stored in AWS Secrets Manager under `life-platform/` prefix. See
 | `life-platform/strava` | strava-data-ingestion | OAuth2; auto-refresh on expires_at |
 | `life-platform/garmin` | (none — retired #4640) | dormant; owner-attended delete |
 | `life-platform/eightsleep` + `/eightsleep-client` | eightsleep-data-ingestion | User creds + client ID |
-| `life-platform/ai-keys` | the few direct-API readers (`grep -rl life-platform/ai-keys lambdas/`) — most inference is Bedrock/IAM (ADR-062) | Anthropic API key, fallback path |
-| `life-platform/site-api-ai-key` | life-platform-site-api, life-platform-site-api-ai | Isolated Anthropic key for public site |
+| `life-platform/ai-keys` | (none — retired #6351; all inference is Bedrock/IAM, ADR-062) | legacy Anthropic API key; owner revokes it at Anthropic, then schedules the deletion |
+| `life-platform/site-api-ai-key` | (none — retired #6351) | legacy Anthropic API key for the site API; same owner-attended revoke + delete |
 | `life-platform/mcp-api-key` | life-platform-mcp, canary, qa-smoke, key-rotator | HMAC bearer; 90-day auto-rotation |
 | `life-platform/todoist` | life-platform-mcp (write tools) | Dedicated; bundle still used by ingestion |
 | `life-platform/habitify` | habitify-data-ingestion | API key |
@@ -1541,7 +1541,7 @@ aws lambda update-function-configuration --function-name <function> \
 ```
 (CDK owns the environment — the next `cdk deploy` reverts this, so it is a stopgap; the durable change is one edit in `model_routing.py`.)
 
-**Anthropic credit balance** — check at [console.anthropic.com/settings/billing](https://console.anthropic.com/settings/billing). This only matters for the few direct-API readers of `life-platform/ai-keys` (see `docs/SECRETS_ROTATION.md`); Bedrock inference bills through AWS. A direct-API caller returns `[AI_UNAVAILABLE]` when credits are exhausted — site API now filters this to show "Check back soon" instead of raw sentinel.
+**Anthropic credit balance** — not an operational dependency. Every model call is Bedrock through `ai.bedrock_client` (ADR-062) and bills through AWS; no function reads an Anthropic API key (#6351), so an exhausted Anthropic balance changes nothing. A Bedrock outage or a tier-3 budget stop surfaces as `[AI_UNAVAILABLE]`, which the site API renders as "Check back soon".
 
 ---
 
