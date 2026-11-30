@@ -199,7 +199,9 @@ HELD_KEYS: dict[str, str] = {"kettlebell_swing": "#5774 design: the kettlebell s
 
 #: Owner rulings on a movement's muscle credit, in the library's vocabulary (mapped through `LIBRARY_TARGET_TO_PLANNER`). They
 #: win over the library. `volume_only` writes a `volume_credit` (`training.movement_catalog.credited_muscle`: the weekly set
-#: tallies count it) and leaves `primary_muscle` — so the selection pools, the rotation signature and `anchor_family` — alone.
+#: tallies count it) and counts the entry `other` for `primary_muscle` — so the selection pools, the rotation signature and
+#: `anchor_family` never see the credited muscle (#6442: a generated entry arrives on Hevy's label and is relabelled `other`;
+#: one already `other`, the curated kettlebell deadlift, is left as written).
 #: A ruling's secondaries are recorded (`ruled_secondary_muscles` / `volume_credit.secondary`); no planner tally reads a
 #: secondary today, and Hevy's own `secondary_muscles` stay — the exercise library reads those, so a ruling never moves it.
 
@@ -220,6 +222,15 @@ OWNER_MUSCLE_RULINGS: dict[str, dict[str, Any]] = {
         "primary": "glutes",
         "secondary": ["hamstrings"],
         "ruling": "owner ruling 2026-11-29 on #6014: glutes and hamstrings for volume only, never the hinge anchor",
+    },
+    # #6442: his barbell sumo deadlifts log under Hevy's Sumo Deadlift (D20D7BBE, filed under glutes). Generated from history,
+    # so Hevy's glutes label would put it in the hinge family; volume_only counts it `other` there (see apply_owner_ruling).
+    "sumo_deadlift": {
+        "volume_only": True,
+        "primary": "glutes",
+        "secondary": ["hamstrings"],
+        "ruling": "owner ruling 2026-11-29 on #6384 (PR #6440's blast radius): glutes and hamstrings for volume, never the "
+        "deadlift/RDL anchor — the kettlebell deadlift's treatment",
     },
 }
 
@@ -323,6 +334,10 @@ def apply_owner_ruling(entry: dict[str, Any], key: str, ruling: dict[str, Any]) 
         raise SystemExit(f"#6384: the owner ruling on {key} names an unmapped muscle ({muscles})")
     planner, secondary = LIBRARY_TARGET_TO_PLANNER[ruling["primary"]], [LIBRARY_TARGET_TO_PLANNER[m] for m in ruling.get("secondary", [])]
     if ruling.get("volume_only"):
+        if entry.get("primary_muscle") != "other":  # #6442: a Hevy label (a generated entry's) would fill slots and anchor
+            hevy_secondary = list(entry.get("secondary_muscles") or [])
+            _relabel(entry, "other", f"owner_ruling:volume_only ({ruling['ruling']})")
+            entry["secondary_muscles"] = hevy_secondary  # Hevy's, kept: the exercise library reads them
         entry["volume_credit"] = {"primary": planner, "secondary": secondary, "source": ruling["ruling"]}
         return
     hevy_secondary = list(entry.get("secondary_muscles") or [])
