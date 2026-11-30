@@ -90,9 +90,11 @@ def test_the_floor_is_reached_in_at_most_six_weeks_from_any_base():
 
 def test_degraded_days_are_excluded_and_counted():
     """Mutation: count the open-cycle day (a floor, still accruing) or a no-source day as a measured one."""
-    out = _real("2026-10-19")  # window 10-05..10-18: 10-18 is partial_day
-    assert out["excluded_days"]["partial_day"] == 1 and out["days_counted"] == 3
-    assert out["trailing_avg"] == round((9057 + 17739 + 17866) / 3)
+    # window 10-05..10-18. Before #6432 10-18 was Whoop's open cycle (partial_day); from the switch
+    # Apple Health answers 10-18 with a closed UTC-day count, so it is measured, not excluded.
+    out = _real("2026-10-19")
+    assert out["excluded_days"]["partial_day"] == 0 and out["days_counted"] == 4
+    assert out["trailing_avg"] == round((9057 + 17739 + 17866 + 4719.36) / 4)
     one = _real("2026-09-21")  # one measured day (a fallback source) in 14 -> no baseline: hold, invent no level
     assert one["days_counted"] == 1 and one["state"] == "holding" and "no_baseline" in one["held_by"] and one["today_target"] is None
 

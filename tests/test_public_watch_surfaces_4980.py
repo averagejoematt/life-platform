@@ -141,7 +141,9 @@ def test_device_agreement_names_the_instruments_from_the_registry(monkeypatch):
     body, _ = _agreement_body(monkeypatch, 4)
     by = {r["measure"]: r for r in body["instruments"]}
     assert set(by) == {"Steps", "VO2 max", "Resting heart rate", "Sleep", "Heart-rate variability"}
-    assert by["Steps"]["answers"].startswith("Whoop first")  # METRIC_TRUTH steps: whoop, then apple_health
+    # METRIC_TRUTH steps (#6432): apple_health, then whoop — and before the switch, Whoop first
+    assert by["Steps"]["answers"].startswith("The phone and Apple Watch first; when it has none, Whoop")
+    assert by["Steps"]["answers"].endswith("Before 18 October 2026, Whoop first.")
     assert "never combined" in by["Heart-rate variability"]["other"]  # blend "never"
     assert "kept private" in by["Resting heart rate"]["other"]
 

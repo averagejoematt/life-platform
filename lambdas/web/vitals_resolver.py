@@ -224,8 +224,8 @@ def resolve_vitals(table, user_prefix, now=None):
             out["sleep_as_of"] = day
             break
 
-    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — Whoop's
-    # step_count, else Apple Health, else Garmin), recent days only, newest day Pacific has
+    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — dated precedence,
+    # #6432: Apple Health first from 2026-10-18, Whoop first before), recent days only, newest day Pacific has
     # reached. apple_health's DATE# names a UTC day, so the newest key in this range is a
     # partial next-UTC-day record for ~7h every evening; the scan still fetches it,
     # `reached_in_pacific` refuses to let it win, and the Pacific day's record is served

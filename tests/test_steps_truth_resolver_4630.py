@@ -125,15 +125,18 @@ def test_by_date_resolves_each_day_and_takes_the_per_source_max():
 
 def test_resolver_reads_the_registry_facet_not_its_own_list():
     facet = reg.metric_truth("steps")
-    assert mt.steps_sources() == facet["fallback_order"] == ("whoop", "apple_health", "garmin")
-    assert facet["truth_source"] == "whoop" and facet["overlap_rule"] == "first_positive_else_first_zero"
+    # #6432: apple_health first from the dated switch; the #4644 Q4 order before it
+    assert mt.steps_sources() == facet["fallback_order"] == ("apple_health", "whoop", "garmin")
+    assert facet["truth_source"] == "apple_health" and facet["overlap_rule"] == "first_positive_else_first_zero"
+    early = reg.metric_truth("steps", "2026-10-01")
+    assert early["fallback_order"] == ("whoop", "apple_health", "garmin") and early["truth_source"] == "whoop"
     src = open(os.path.join(ROOT, "lambdas", "common", "metric_truth.py")).read()
     for literal in ('"whoop"', '"apple_health"', '"garmin"', '"step_count"'):
         assert literal not in src, f"the resolver names {literal} — the precedence belongs in METRIC_TRUTH"
 
 
 def test_facet_refuses_a_malformed_truth(monkeypatch):
-    monkeypatch.setitem(reg.METRIC_TRUTH, "steps", dict(reg.METRIC_TRUTH["steps"], fallback_order=("apple_health", "whoop")))
+    monkeypatch.setitem(reg.METRIC_TRUTH, "steps", dict(reg.METRIC_TRUTH["steps"], fallback_order=("whoop", "apple_health", "garmin")))
     with pytest.raises(ValueError, match="truth_source"):
         reg._validate_metric_truth()
 

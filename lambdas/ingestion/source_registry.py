@@ -66,7 +66,7 @@ file at /var/task, which shadows the layer copy harmlessly.
 
 import re
 from datetime import date
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 # #1677: the CLOSED platforms' entries + their `inbound_mode` value, kept in a sibling
 # (one registry, spliced in below) — see source_registry_closed_social.py.
@@ -3029,6 +3029,11 @@ def catalog_entries() -> list:
 #                      Which mode a metric uses is the OWNER's ruling (#4975 gate:owner, after
 #                      the #4974 dual-wear agreement study) — never set one without his words.
 #   backup           — primary_backup only: the fallback source (must be in fallback_order)
+#   effective_from   — OPTIONAL (#6432), an ISO day: the facet's truth_source / fallback_order /
+#                      ruling apply from this DATE# day on; a day before it resolves through
+#   before           — {truth_source, fallback_order, ruling}: the earlier period's precedence.
+#                      Same set of sources as fallback_order (so the fetch set never depends on
+#                      the date); every other facet key is shared by both periods
 #
 # steps: HELD on #4644 Q4. Built on the recommended answer "4: yes — Whoop when both devices
 # have a count": the phone delivers roughly 0.27-0.62 of the wrist's count on days it is not
@@ -3053,14 +3058,34 @@ WATCH_BLEND_RULING = (
 METRIC_TRUTH_BLEND_STATES = ("never", "pending", "active")
 
 METRIC_TRUTH: dict[str, dict[str, Any]] = {
+    # #6432 — owner ruling 2026-11-29: "Apple step counts should be source of truth now I have an
+    # Apple Watch." From `effective_from` Apple Health (HealthKit's merged phone + watch count)
+    # answers and Whoop is the fallback; a day BEFORE it resolves through `before` — the #4644 Q4
+    # order — so pre-watch history is never rewritten with phone-only counts.
+    # Why 2026-10-18 and not the registry's `watch_first_day` (2026-10-17): the first watch
+    # reading in the raw drops is the EVENING of 17 Oct Pacific, which falls on the 18 Oct UTC day,
+    # and apple_health DATE# keys are UTC days (`day_key_frame`). The stored DATE#2026-10-17
+    # apple_health row carries no watch reading (no *_apple field); DATE#2026-10-18 is the first
+    # that does. The resolver compares stored DATE# keys, so the switch is the first row the watch
+    # contributed to.
     "steps": {
-        "truth_source": "whoop",
+        "truth_source": "apple_health",
         "unit": "count/day",
-        "fallback_order": ("whoop", "apple_health", "garmin"),
+        "fallback_order": ("apple_health", "whoop", "garmin"),
         "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
         "min_by_source": {"whoop": 1, "apple_health": 1, "garmin": 1000},
         "overlap_rule": "first_positive_else_first_zero",
-        "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        "ruling": (
+            "owner ruling 2026-11-29 (#6432): 'Apple step counts should be source of truth now I have an Apple Watch' — "
+            "measured over 43 days with both devices: Apple Health a median 212 steps/day below Whoop, median ratio 0.95, "
+            "higher on 20 of 43 days"
+        ),
+        "effective_from": "2026-10-18",
+        "before": {
+            "truth_source": "whoop",
+            "fallback_order": ("whoop", "apple_health", "garmin"),
+            "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        },
     },
     # vo2_max (#4976): the Apple Watch's estimate from now on, Garmin's stored estimates for the
     # history before it (the direct Garmin feed is retired, #4640 — its rows stay and stay
@@ -3162,6 +3187,27 @@ def _validate_metric_truth() -> None:
         elif "backup" in facet:
             raise ValueError(f"METRIC_TRUTH[{metric!r}]: `backup` is only meaningful in mode primary_backup")
         _validate_dual_wear(metric, facet, order, mode)
+        _validate_period(metric, facet, order)
+
+
+def _validate_period(metric: str, facet: dict, order: tuple) -> None:
+    """#6432: a dated precedence switch — `effective_from` and `before` go together, and the
+    earlier order covers exactly the same sources (the fetch set is date-free)."""
+    if ("effective_from" in facet) != ("before" in facet):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `effective_from` and `before` go together")
+    if "before" not in facet:
+        return
+    eff = facet["effective_from"]
+    if not (isinstance(eff, str) and len(eff) == 10 and eff[4] == "-" and eff[7] == "-"):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: effective_from must be an ISO day, got {eff!r}")
+    before = facet["before"]
+    if set(before) != {"truth_source", "fallback_order", "ruling"}:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `before` carries exactly truth_source, fallback_order, ruling")
+    b_order = tuple(before["fallback_order"])
+    if not b_order or b_order[0] != before["truth_source"]:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must start with before.truth_source")
+    if len(set(b_order)) != len(b_order) or set(b_order) != set(order):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must be the same sources as fallback_order")
 
 
 def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> None:
@@ -3183,12 +3229,18 @@ def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> No
 _validate_metric_truth()
 
 
-def metric_truth(metric: str) -> dict:
+def metric_truth(metric: str, day: Optional[str] = None) -> dict:
     """The truth facet for `metric` (a copy — callers cannot mutate the registry).
+
+    `day` (ISO, optional, #6432): for a facet with a dated precedence switch, a day before its
+    `effective_from` gets the `before` period's truth_source / fallback_order / ruling. No day
+    means the current precedence (the facet as written).
 
     Raises KeyError for a metric with no facet: a resolver asked about an unresolved
     metric must fail loudly rather than guess a source."""
     facet = METRIC_TRUTH[metric]
+    if day and "before" in facet and str(day)[:10] < facet["effective_from"]:
+        facet = {**facet, **facet["before"]}
     return {
         **facet,
         "fallback_order": tuple(facet["fallback_order"]),

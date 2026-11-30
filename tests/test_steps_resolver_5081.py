@@ -10,7 +10,8 @@ The fixture is the WIRE: field-projected copies of six live DynamoDB days (read-
   2026-10-14  wrist 17,739 vs phone 13,157.82 (the #4628 delivered sum); one Garmin walk.
   2026-10-17  the watch's second day: wrist 17,866 vs phone 13,856; three Strava walks, two WHOOP
               walks inside the longer Garmin walk -> the #4068 de-dup removes them.
-  2026-10-18  Whoop's cycle still open (no cycle_end, #5002) -> `partial_day`.
+  2026-10-18  the first day of the #6432 switch: the phone and watch (4,719.36) answer, Whoop (6,436,
+              its cycle still open) is the loser — before #6432 this day was Whoop's `partial_day`.
 """
 
 from __future__ import annotations
@@ -45,13 +46,13 @@ def _day(d: str) -> dict:
 
 
 REAL_DAYS = (
-    # (day, steps, winner, degraded, the loser's value)
+    # (day, steps, winner, degraded, the loser's value) — the loser is the other device
     ("2026-09-20", 3463, "apple_health", "fallback", None),
     ("2026-10-01", 3420, "whoop", None, 8510.61),
     ("2026-10-05", 9057, "whoop", None, 1255.0),
     ("2026-10-14", 17739, "whoop", None, 13157.82),
     ("2026-10-17", 17866, "whoop", None, 13856.0),
-    ("2026-10-18", 6436, "whoop", "partial_day", 4719.36),
+    ("2026-10-18", 4719, "apple_health", None, 6436.0),  # #6432: Apple Health first from 2026-10-18
 )
 
 
@@ -65,7 +66,9 @@ def test_real_days_resolve_to_one_named_winner():
         if got != (steps, winner, degraded, "measured"):
             bad.append(f"{day}: {got}")
         losers = [(lo["source"], round(float(lo["value"]), 2), round(float(lo["delta_vs_winner"]), 2)) for lo in r["losers"]]
-        want = [] if loser_value is None else [("apple_health", round(loser_value, 2), round(loser_value - steps, 2))]
+        loser = "whoop" if winner == "apple_health" else "apple_health"
+        winner_value = float(r["candidates"][winner]) if r["candidates"].get(winner) is not None else steps
+        want = [] if loser_value is None else [(loser, round(loser_value, 2), round(loser_value - winner_value, 2))]
         if losers != want:
             bad.append(f"{day}: losers {losers} != {want}")
         if set(r["candidates"]) != set(metric_truth.steps_sources()):
@@ -137,9 +140,10 @@ def test_watch_slot_reported_and_still_true():
 
 
 def test_whoop_is_a_steps_source_with_its_own_field():
-    facet = metric_truth.metric_truth(metric_truth.STEPS)
+    facet = metric_truth.metric_truth(metric_truth.STEPS, "2026-10-17")  # before the #6432 switch
     assert facet["truth_source"] == "whoop" and facet["field_by_source"]["whoop"] == "step_count"
     assert "pending" not in facet["ruling"]
+    assert "whoop" in metric_truth.metric_truth(metric_truth.STEPS, "2026-10-18")["fallback_order"]  # the fallback after it
 
 
 # ── no second derivation ──────────────────────────────────────────────────────────────
@@ -149,7 +153,7 @@ def test_resolver_delegates_the_pick_to_metric_truth(monkeypatch):
     """Mutation: re-implement the precedence here instead of calling the registry-driven resolver."""
     seen = []
     orig = metric_truth.resolve_steps
-    monkeypatch.setattr(metric_truth, "resolve_steps", lambda rows: (seen.append(rows), orig(rows))[1])
+    monkeypatch.setattr(metric_truth, "resolve_steps", lambda rows, day=None: (seen.append(rows), orig(rows, day))[1])
     sr.resolve_daily_steps("2026-10-14", _day("2026-10-14"))
     assert seen and set(seen[0]) <= set(metric_truth.steps_sources())
     src = (ROOT / "lambdas" / "training" / "steps_resolver.py").read_text()
@@ -177,8 +181,8 @@ def test_steps_range_resolves_every_day_including_absent_ones():
     assert by["2026-10-14"]["steps"] == 17739 and by["2026-10-14"]["derived"][sr.DERIVED_KEY]["status"] == "read"
     s = out["summary"]
     assert s["days"] == 6 and s["days_measured"] == 3
-    assert s["mean_steps"] == round((17739 + 17866 + 6436) / 3)
-    assert s["wins_by_source"] == {"whoop": 3} and s["degraded_days"] == {"no_source": 3, "partial_day": 1}
+    assert s["mean_steps"] == round((17739 + 17866 + 4719.36) / 3)  # 2026-10-18: Apple Health from the #6432 switch
+    assert s["wins_by_source"] == {"whoop": 2, "apple_health": 1} and s["degraded_days"] == {"no_source": 3}
     assert "Whoop" in out["rule"] and "DERIVED" in out["rule"]
 
 

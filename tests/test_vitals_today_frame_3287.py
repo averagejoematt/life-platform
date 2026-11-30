@@ -54,6 +54,7 @@ _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_REPO, "lambdas"))
 
 from common.pacific_time import PACIFIC  # noqa: E402
+from ingestion import source_registry  # noqa: E402
 from ingestion.source_registry import day_key_frame_for  # noqa: E402
 from web import (  # noqa: E402
     site_api_common as common,
@@ -218,7 +219,10 @@ def test_the_registry_truth_facet_still_decides_the_source(now):
     assert (out["steps_source"], out["steps"], out["steps_as_of"]) == ("apple_health", PACIFIC_DAY_STEPS, _pt(now))
     assert out["steps_as_of_frame"] == "utc"
     out = vitals_resolver.resolve_vitals(_both_days_table(now, with_garmin=True, with_whoop=True), "USER#matthew#SOURCE#", now=now)
-    assert (out["steps_source"], out["steps"], out["steps_as_of"]) == ("whoop", 9100, _pt(now))
+    # #6432: Whoop first before the dated switch, Apple Health first from it — the facet's call for THAT day
+    switch = source_registry.METRIC_TRUTH["steps"]["effective_from"]
+    want = ("whoop", 9100) if _pt(now) < switch else ("apple_health", PACIFIC_DAY_STEPS)
+    assert (out["steps_source"], out["steps"], out["steps_as_of"]) == (*want, _pt(now))
 
 
 def test_the_scan_window_was_not_narrowed():
