@@ -32,6 +32,14 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
+    "a_large_deficit_experienced": "720a4951e3976437",
+    "b_shoulder_flag_low_recovery": "8cb0df9500bacb27",
+    "c_equipment_limited": "720a4951e3976437",
+    "d_stalled_anchor_adherence_dip": "256d49fbcdf07059",
+    "e_short_week": "c57475b2302ce1a6",
+    "f_high_fatigue_poor_sleep": "614bb5c53e2ccdc8",
+}
+PINNED_BEFORE_6025 = {
     "a_large_deficit_experienced": "f5b248414c552ff3",
     "b_shoulder_flag_low_recovery": "ad631de9b35db625",
     "c_equipment_limited": "f5b248414c552ff3",
@@ -39,6 +47,7 @@ PINNED = {
     "e_short_week": "42372f68d3525bc1",
     "f_high_fatigue_poor_sleep": "4ce55cbe1c1cc4f5",
 }
+"""The pins before #6025 moved every one of them on purpose (see `test_the_6025_pin_move_is_the_kb_template_and_nothing_else`)."""
 PINNED_BEFORE_6384 = {
     "a_large_deficit_experienced": "849f875e19ca220c",
     "b_shoulder_flag_low_recovery": "50970ff1f7245821",
@@ -60,32 +69,97 @@ the pre-#6384 pins (`PINNED_BEFORE_6384`) come back exactly.
 #6372/#6373 (owner rulings R2/R2a, 2026-11-29) moved (a), (c), (d) and (f) ON PURPOSE: the engine's v0.3 floor — which the
 rollback path serves — is never above the movement's last performed load for the slot (`recent_load.apply`). With that one
 step replaced by a no-op, the #6384 pins (7f2827b5b5b10d72, ad631de9b35db625, 6e9f0c44a32dd81f, 0bd966af66c094e9 …) come back
-exactly; `PINNED_BEFORE_6384` is likewise R2-inclusive (computed on the combined tree, 2026-11-29)."""
+exactly; `PINNED_BEFORE_6384` is likewise R2-inclusive (computed on the combined tree, 2026-11-29).
+#6025 (owner ruling 2026-11-29 on #6014) moved every pin ON PURPOSE: the kettlebell slot's entry logs under his own Hevy
+template 'Deadlift (Kettlebell)' instead of Sumo Deadlift D20D7BBE — the served title, the compiled template id and the slot's
+rationale line change, and a synthetic sumo log no longer counts as an entry exposure. With the catalog hint, the title and
+`kb_entry`'s template put back, `PINNED_BEFORE_6025` (the previous pins) come back exactly; with the Pallof press also put
+back, `PINNED_BEFORE_6384`. The same evening's #6384 muscle sweep and the farmers-walk / kettlebell-deadlift credit rulings
+move NO pin (`test_the_2026_11_29_muscle_changes_move_no_served_week`)."""
 
 
 def test_the_proposed_drafts_serve_exactly_what_the_base_tree_served():
     assert sw.served_digest("proposed") == PINNED
 
 
-def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
-    """Mutation control for the #6384 re-pin: put the Pallof press back under Hevy's `shoulders` label and every digest
-    returns to its pre-#6384 value, so the Pallof correction is the ONLY thing that moved what the week serves."""
+def _catalog_patched(mutate):
+    """Every catalog read the drafted week makes (the generator's `_load_json`, the template resolver's cache) sees `mutate`."""
     import copy
 
-    from training import routine_generator as rg
+    from training import hevy_template_cache as htc, routine_generator as rg
 
     real = rg._load_json
 
-    def hevy_label(name):
-        data = real(name)
-        if name == "movement_catalog.json":
-            data = copy.deepcopy(data)
-            for key in ("cable_pallof_press", "pallof_press"):
-                data["movements"][key]["primary_muscle"] = "shoulders"
+    def edited(data):
+        data = copy.deepcopy(data)
+        mutate(data["movements"])
         return data
 
-    with patch.object(rg, "_load_json", hevy_label):
-        assert sw.served_digest("proposed") == PINNED_BEFORE_6384
+    def load(name):
+        return edited(real(name)) if name == "movement_catalog.json" else real(name)
+
+    return [patch.object(rg, "_load_json", load), patch.dict(htc._mem_cache, {"_catalog": edited(real("movement_catalog.json"))})]
+
+
+def _pre_6025(mv):
+    mv["kettlebell_deadlift"].update(hevy_template_id_hint="D20D7BBE", title="Sumo Deadlift")
+
+
+def _pre_6025_kb_entry():
+    """`kb_entry` as it read before #6025: Sumo Deadlift's id and title (and the note that named it Hevy's)."""
+    from training import kb_entry
+
+    note, exposures = kb_entry.note, kb_entry.exposures
+    return [
+        patch.object(kb_entry, "ENTRY_TEMPLATE_ID", "D20D7BBE"),
+        patch.object(kb_entry, "ENTRY_TITLE", "Sumo Deadlift"),
+        patch.object(kb_entry, "note", lambda n: note(n).replace("logged as his Hevy", "logged as Hevy's")),
+        patch.object(kb_entry, "exposures", lambda w, d, template_ids=("D20D7BBE",): exposures(w, d, template_ids)),
+    ]
+
+
+def _digest_with(patches):
+    with ExitStack() as stack:
+        for p in patches:
+            stack.enter_context(p)
+        return sw.served_digest("proposed")
+
+
+def test_the_6025_pin_move_is_the_kb_template_and_nothing_else():
+    """Mutation control for the #6025 re-pin: put the kettlebell deadlift back on Sumo Deadlift's template (catalog + kb_entry)
+    and every digest returns to its pre-#6025 value, so the template is the ONLY thing that moved what the week serves."""
+    assert _digest_with(_catalog_patched(_pre_6025) + _pre_6025_kb_entry()) == PINNED_BEFORE_6025
+
+
+def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
+    """Mutation control for the #6384 re-pin: put the Pallof press back under Hevy's `shoulders` label (and the kettlebell
+    deadlift back on Sumo Deadlift, #6025) and every digest returns to its pre-#6384 value, so the Pallof correction is the
+    ONLY other thing that moved what the week serves."""
+
+    def hevy_label(mv):
+        _pre_6025(mv)
+        for key in ("cable_pallof_press", "pallof_press"):
+            mv[key]["primary_muscle"] = "shoulders"
+
+    assert _digest_with(_catalog_patched(hevy_label) + _pre_6025_kb_entry()) == PINNED_BEFORE_6384
+
+
+def test_the_2026_11_29_muscle_changes_move_no_served_week():
+    """The #6384 sweep, the farmers-walk ruling and the kettlebell deadlift's volume credit: put every swept entry back on
+    Hevy's label, the farmers walk back to `other`, and drop the credit — the served weeks are exactly the pins. The muscle
+    changes move what is COUNTED (per_muscle, the week's tallies), never what is SERVED here."""
+    from training.muscle_volume import HEVY_MUSCLE_GROUP
+
+    def hevy_labels(mv):
+        for key, e in mv.items():
+            if str(e.get("primary_muscle_source") or "").startswith(("exercise_library.target:", "owner_ruling:")):
+                if key in ("cable_pallof_press", "pallof_press", "linear_leg_press"):
+                    continue  # lane E's named three: pinned above
+                label, planner = HEVY_MUSCLE_GROUP.get(str(e.get("hevy_primary_muscle_group") or "other"), (None, "other"))
+                e.update(primary_muscle=planner, volume_muscle=label)
+            e.pop("volume_credit", None)
+
+    assert _digest_with(_catalog_patched(hevy_labels)) == PINNED
 
 
 def _poisoned():

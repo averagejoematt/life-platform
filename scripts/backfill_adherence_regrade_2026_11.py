@@ -7,8 +7,11 @@ Three fixes change what `health.adherence_calc.derive_adherence` stores on a wor
     was graded against a never-pushed draft, 09-27 was `ambiguous` across three archived routines.
   * #6379 — a same-purpose lift done in place of a missing slot fills the slot (`adherence_lift_swap`): the pec-deck
     sessions read `missing` + `extra` for one movement.
-  * #6384 — the catalog's primary muscle for the Pallof press and the linear leg press is the exercise library's
-    (`per_muscle` credited `shoulders` / `other`).
+  * #6384 (+ #6025) — the catalog's primary muscle is the exercise library's (`per_muscle` credited Hevy's label: the Pallof press
+    `shoulders`, the linear leg press `other`, and — the 2026-11-29 sweep — every generated entry whose library target maps
+    unambiguously); the farmers walk credits traps (`back`) and the kettlebell deadlift's sets count toward glutes (owner
+    rulings 2026-11-29 on #6014); and the kettlebell deadlift's slot reads only his own 'Deadlift (Kettlebell)' template, so
+    a sumo deadlift logged under Hevy's Sumo Deadlift no longer fills it (#6025).
 
 For every live workout row the script re-derives adherence from the row's RAW Hevy payload (`raw_ref`, S3 — the same
 input ingestion graded) four times, switching the fixes on one at a time, so each change is attributed to the fix that
@@ -48,6 +51,7 @@ sys.path.insert(0, os.path.join(ROOT, "lambdas"))
 
 HEVY_PK = f"USER#{os.environ.get('USER_ID', 'matthew')}#SOURCE#hevy"
 STEPS = ("#6382", "#6379", "#6384")
+PRE_6025_KB_TEMPLATE = ("D20D7BBE", "Sumo Deadlift")  # the kettlebell deadlift's template before #6025 (Hevy's Sumo Deadlift)
 COMPARED = ("status", "matched_routine_id", "match_method", "overall_pct", "missing", "extra", "per_muscle", "verdict", "substitutions")
 
 
@@ -109,11 +113,17 @@ def fixes(on: int) -> Iterator[None]:
 
 
 def _pre_6384(catalog: dict[str, Any]) -> dict[str, Any]:
-    """The catalog as it read before #6384: an overridden entry's muscle is Hevy's own label again."""
+    """The catalog as it read before #6384: an overridden entry's muscle is Hevy's own label again (the named entries, the
+    2026-11-29 sweep and the owner's farmers-walk ruling all record `primary_muscle_source`), and no volume-only credit. The
+    same evening's #6025 template move rides this step too: the kettlebell deadlift reads Sumo Deadlift's id again."""
     from training.muscle_volume import HEVY_MUSCLE_GROUP
 
     out = json.loads(json.dumps(catalog))
+    kb = (out.get("movements") or {}).get("kettlebell_deadlift")
+    if kb:
+        kb["hevy_template_id_hint"], kb["title"] = PRE_6025_KB_TEMPLATE
     for e in (out.get("movements") or {}).values():
+        e.pop("volume_credit", None)  # the kettlebell deadlift's owner-ruled glutes/hamstrings credit
         if e.pop("primary_muscle_source", None):
             label, planner = HEVY_MUSCLE_GROUP.get(str(e.get("hevy_primary_muscle_group") or "other"), (None, "other"))
             e["primary_muscle"], e["volume_muscle"] = planner, label
