@@ -205,6 +205,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from training import recent_load
 from training.rep_scheme import load_step_kg
 
 ISSUE = "#4090"
@@ -271,8 +272,10 @@ def _floor_half_kg(kg: float) -> float:
 
 
 def band_e1rm_kg(best_kg: float, reps: list[int] | None) -> float:
-    """Epley e1RM of the anchor set. No reps recorded -> the load itself (the conservative read)."""
-    r = max([int(x) for x in (reps or []) if x] or [0])
+    """Epley e1RM of the anchor set. No reps recorded -> the load itself (the conservative read). #6372 (owner ruling R2,
+    rule 4): reps past `recent_load.E1RM_MAX_REPS` (12) are read AT 12 — Epley is not extrapolated from a 15–21-rep set
+    (500 x 15 read 750, and 71 % of it prescribed 535 against a best of 500)."""
+    r = min(max([int(x) for x in (reps or []) if x] or [0]), recent_load.E1RM_MAX_REPS)
     return float(best_kg) * (1 + r / 30.0) if r > 0 else float(best_kg)
 
 
@@ -324,7 +327,14 @@ def slot_of(sets: list[Any] | None, intensity_or_tag: str | None) -> dict[str, A
     if rng is None:
         return None
     intensity = str(intensity_or_tag or "").split(":")[-1] or None
-    return {"min_reps": rng[0], "target_reps": (rng[0] + rng[1]) // 2, "rpe_ceiling": slot_rpe_ceiling(intensity), "intensity": intensity}
+    # #6372: `max_reps` — the recent base (`recent_load.exposures`) never reads another slot's work as this slot's exposure
+    return {
+        "min_reps": rng[0],
+        "target_reps": (rng[0] + rng[1]) // 2,
+        "rpe_ceiling": slot_rpe_ceiling(intensity),
+        "intensity": intensity,
+        "max_reps": rng[1],
+    }
 
 
 def rpe_adjusted_e1rm_kg(weight_kg: float, reps: int, rpe: float) -> float:
@@ -417,7 +427,10 @@ def achieved_hold(
             if w <= 0 or r < min_reps or i == cal_index:
                 continue
             rpe = st.get("rpe")
-            if rpe is None:
+            if r > recent_load.E1RM_MAX_REPS:
+                # #6372 (R2 rule 4): no e1RM from a set past 12 reps — high-rep work holds its load and progresses by reps
+                e1, basis, held = None, "high_rep_load", w
+            elif rpe is None:
                 # no RPE logged: read AT the ceiling (#4397 — through the same rep table as the cap). At or
                 # past the target reps that is the load itself; between the rep floor and the target it is
                 # what the table allows for the target, so a 6-rep set never holds an 8-rep slot at its load.
@@ -726,6 +739,9 @@ def v03_floor(
         slot,
     )
     _apply_achieved_floor(ramped, template_id, history_index, weight_index, current_weight_lb, as_of, tolerance_days, slot)
+    # #6372/#6373 (owner ruling R2): in the OD1 hold tier the load IS the movement's last exposures; an anchor serves re-entry
+    # only, never above the latest performed load — the LAST step, so nothing above it can put the anchor back
+    recent_load.apply(ramped, template_id, history_index, as_of=as_of, slot=slot, days_since_last_workout=days_since_last_workout)
     basis = ramped.get("basis") or {}
     ramped["anchor_band"] = (ramped.get("fallback_detail") or {}).get("anchor_band") or (ramped.get("band") if basis else None)
     ramped["anchor_date"] = basis.get("date")
@@ -955,6 +971,8 @@ def render_ramp_cue(floor: dict[str, Any]) -> str:
     r = (floor or {}).get("ramp") or {}
     if not r or not floor.get("floor_kg"):
         return ""
+    if recent_load.applied(floor):  # #6372/#6373: the last exposures set it, not the ramp or the hold
+        return str(recent_load.cue(floor))
     caps = r.get("exposure_caps")
     capped = (
         f"Exposure {caps['exposure']} of 3 after a {caps['gap_days']}-day gap: RPE <= {caps['rpe_max']}, reps <= {caps['reps_max']} (OD1). "
@@ -967,6 +985,8 @@ def render_ramp_cue(floor: dict[str, Any]) -> str:
         moved = f"{_fmt_load(float(a['weight_kg']))} x {a['reps']}" + (f" @ RPE {a['rpe']:g}" if a.get("rpe") is not None else "")
         if a["rpe_basis"] == "absent":
             why = "no RPE logged, so held at the load itself"
+        elif a["rpe_basis"] == "high_rep_load":
+            why = f"more than {recent_load.E1RM_MAX_REPS} reps, so held at the load itself (no e1RM read past 12 reps)"
         else:
             why = f"what that allows for {a['target_reps']} reps at RPE <= {a['rpe_ceiling']} (RPE-adjusted e1RM {_fmt_load(float(a['e1rm_rpe_adjusted']))})"
         return (

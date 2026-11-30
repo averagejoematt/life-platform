@@ -113,7 +113,9 @@ def test_the_single_leg_slot_serves_its_pools_single_leg_member_every_phase_and_
     template = vr.week_volume(CATALOG, {})
     for week in range(FIRST_ROTATED_WEEK, 4 * block_weeks() + 1, vr.rotate_every_weeks()):
         plan = vr.plan(_entry(week), CATALOG, role="*", rows=[], missing=[])
-        assert plan["volume_check"]["unchanged"] and vr.week_volume(CATALOG, plan["variants_by_role"]) == template, week
+        pinned = vr.week_volume(CATALOG, vr.pinned_variants(plan["variants_by_role"]))  # #6384: the pinned slots are the template's
+        assert plan["volume_check"]["unchanged"] and vr.week_volume(CATALOG, plan["variants_by_role"]) == pinned, week
+        assert pinned["total_sets"] == template["total_sets"] == 75, week
         assert plan["variants_by_role"]["lower_heavy"]["leg_press"] == "bulgarian_split_squat_dumbbell", week
 
 

@@ -168,7 +168,9 @@ def test_ruling_6_the_press_takes_three_sets_from_the_lateral_raises(weeks):
     plan = live_volume.week_plan(cat, LIB0, 5)
     assert any("from the lateral raises" in ln for ln in plan["lines"])  # the ruling: the laterals pay first
     alt = live_volume.press_trade_alternative(cat, LIB0)  # the owner's alternative (the rear-delt surplus pays), reported
-    assert all(v["side_delts"] >= live_settings.value("delt_heads")["side_delts"] and v["shoulders"] <= 16 for v in alt.values())
+    # owner ruling 2026-11-29 ("Band wins, 19 is fine"): the alternative keeps the side-delt aim; total shoulders may pass 16
+    # where the charter's side+rear band needs every set (see test_programming_fix4_5861 ruling 9)
+    assert all(v["side_delts"] >= live_settings.value("delt_heads")["side_delts"] for v in alt.values())
     one = _week("a_large_deficit_experienced", settings={"press_sets": 1})["week"]  # control: the charter's one set
     assert next(x for x in _lifts(one, "shoulders_arms") if "press" in x["key"])["working_sets"] == 1
 

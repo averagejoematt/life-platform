@@ -67,7 +67,9 @@ def test_cdk_function_names_discovered(ops):
 
 def test_granted_secrets_discovered(ops):
     granted = ops.cdk_granted_secrets()
-    assert "life-platform/ai-keys" in granted
+    assert "life-platform/mcp-api-key" in granted
+    # #6351: the two legacy Anthropic key secrets are granted to no role.
+    assert not {"life-platform/ai-keys", "life-platform/site-api-ai-key"} & granted
     assert all(g.startswith("life-platform/") for g in granted)
 
 
