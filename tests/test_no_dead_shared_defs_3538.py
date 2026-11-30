@@ -96,6 +96,12 @@ ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
     "lambdas/health/grounded_intake_facts.py:build_facts": (
         "#6212/#6291: the all-three-facts entry point of the grounded nutrition and body-composition facts. #6291 wires the module through ONE importer (coach/personal_context.py, behind the coach-context switch, still off), which calls intake_fact and scan_fact directly because the home-scale fact (scale_fact) has no stored series read yet. Pinned by tests/test_grounded_intake_facts_6212.py. Delete this entry when a reader calls build_facts (or delete build_facts if scale_fact stays unread)."
     ),
+    "lambdas/intelligence/evidence_claim_check.py:check_claims": (
+        "#6407: the deterministic claim check, built once and DARK beside the evidence package — the weekly assessment lane is its first caller. Exercised by tests/test_evidence_package_6407.py; no production caller on the live surface as of 2026-11-29, by design (the generator ships dark). Remove this entry in the PR that wires the weekly lane to it."
+    ),
+    "lambdas/intelligence/evidence_render.py:citable_ids": (
+        "#6394/#6395: the one compact rendering is shared byte for byte by the daily exception note (#6420) and the weekly integrated assessment (#6419); its caller is lambdas/intelligence/weekly_assessment.py in #6419, which the daily note does not need. Delete this entry in whichever of the two PRs lands second (the scan then flags the entry as dead)."
+    ),
     "lambdas/research/hypotheses.py:prompt_interpretations": (
         "#6292 (owner ruling 2026-11-26, 'Later, explicitly reviewed hypotheses may be made available as attributed, uncertain interpretations - not facts'): the default-off prompt seam. NOTHING may call it until that ruling gets its own reviewed change; tests/test_personal_hypotheses_6292.py asserts it returns [] and that no module in lambdas/, mcp/ or scripts/ calls it. Delete this entry when that change wires a caller."
     ),

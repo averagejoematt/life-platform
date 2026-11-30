@@ -25,14 +25,24 @@ EVIDENCE_MODULES = frozenset(
         "intelligence.evidence_claim_check",
     }
 )
-#: Modules outside those that may import them. Each is an owner-private reader, added by the PR that made it one.
+#: Modules outside those that may import them. #6394 adds the daily exception note: the pure note and the
+#: daily-brief glue that builds a package, renders the note and stores the snapshot on the private run row.
 ALLOWED_IMPORTERS: frozenset = frozenset(
     {
         "intelligence.evidence_render",  # #6395: the one compact rendering of a package for a model
+        "intelligence.daily_note",  # #6394: the deterministic daily exception note (dark)
+        "emails.brief_note_trial",  # #6394: the daily-brief glue that builds, renders and stores the snapshot (dark)
         "intelligence.weekly_assessment",  # #6395: the integrated weekly assessment (dark)
         "emails.weekly_assessment_mail",  # #6395: the owner's Sunday mail that carries it (dark)
     }
 )
+#: Owner-private modules that read a package as a dict WITHOUT importing the generator; the public pipeline may
+#: not reach these either. None today: the compact rendering imports the generator, so the closure covers it.
+PRIVATE_CONSUMERS: frozenset = frozenset()
+#: #6394: the stored snapshot lives on the brief's private run row. The one public-pipeline module that touches
+#: that partition spends a TOKEN# row and stamps an answer on a SEND# row; it may never read one back.
+RUN_ROW_PARTITION = "brief_trial"
+RUN_ROW_WEB_MODULE = "site_api_brief_response.py"
 #: The public publishing pipeline: never a reader, directly or through another module.
 PUBLIC_ROOT_PACKAGES = ("web.", "content.")
 
@@ -72,7 +82,7 @@ def _closure(graph: dict[str, set[str]], roots: list[str]) -> set[str]:
 def _offenders(graph: dict[str, set[str]]) -> tuple[set[str], set[str]]:
     importers = {m for m, deps in graph.items() if deps & EVIDENCE_MODULES and m not in EVIDENCE_MODULES}
     public_roots = [m for m in graph if m.startswith(PUBLIC_ROOT_PACKAGES)]
-    public = {m for m in public_roots if _closure(graph, [m]) & EVIDENCE_MODULES}
+    public = {m for m in public_roots if _closure(graph, [m]) & (EVIDENCE_MODULES | PRIVATE_CONSUMERS)}
     return importers - ALLOWED_IMPORTERS, public
 
 
@@ -84,6 +94,33 @@ def test_the_evidence_package_is_dark_and_unreachable_from_the_public_pipeline()
     unlisted, public = _offenders(graph)
     assert not unlisted, f"modules import the owner-private evidence package without being listed as a reader: {sorted(unlisted)}"
     assert not public, f"a public-pipeline module can reach the owner-private evidence package: {sorted(public)}"
+    assert PRIVATE_CONSUMERS <= set(graph), "the private consumers were not found — vacuous guard"
+    assert not _run_row_readers(), f"a public-pipeline module can read the private run row: {_run_row_readers()}"
+
+
+def _run_row_readers(sources: dict | None = None) -> list:
+    """Public-pipeline files that name the run-row partition and could return a stored row: any file but the
+    answer door, or the answer door reading a SEND# row or asking an update to return attributes of one."""
+    if sources is None:
+        roots = [ROOT / "lambdas" / "web", ROOT / "lambdas" / "content"]
+        sources = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for r in roots for p in r.rglob("*.py")}
+    assert any(n.endswith(RUN_ROW_WEB_MODULE) for n in sources), "the answer door was not found — vacuous guard"
+    bad = []
+    for name, src in sources.items():
+        if f"SOURCE#{RUN_ROW_PARTITION}" not in src and "trial_pk(" not in src:
+            continue
+        if not name.endswith(RUN_ROW_WEB_MODULE):
+            bad.append(name)
+            continue
+        for call in ast.walk(ast.parse(src)):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+                continue
+            text = ast.unparse(call)
+            if "SEND#" not in text and "evidence" not in text:
+                continue
+            if call.func.attr in ("get_item", "query", "scan", "batch_get_item") or "ReturnValues" in text:
+                bad.append(f"{name}:{call.lineno}")
+    return bad
 
 
 def test_the_sweep_can_fail():
@@ -93,3 +130,11 @@ def test_the_sweep_can_fail():
     graph["web.site_api_fake"] = {"coach.fake_bridge"}
     unlisted, public = _offenders(graph)
     assert unlisted == {"emails.fake_reader", "coach.fake_bridge"} and public == {"web.site_api_fake"}
+    graph["content.fake_writer"] = {"intelligence.evidence_render"}
+    assert "content.fake_writer" in _offenders(graph)[1], "the compact rendering is private too: it imports the generator"
+    door = "lambdas/web/" + RUN_ROW_WEB_MODULE
+    reads = 'def f(table):\n    return table.get_item(Key={"pk": "USER#matthew#SOURCE#brief_trial", "sk": "SEND#" + day})\n'
+    assert _run_row_readers({door: reads}) == [door + ":2"]
+    assert _run_row_readers({door: "x = 1\n", "lambdas/web/other.py": 'PK = "USER#matthew#SOURCE#brief_trial"\n'}) == [
+        "lambdas/web/other.py"
+    ]

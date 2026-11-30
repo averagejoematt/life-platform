@@ -60,6 +60,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 | `life-platform-canary` | operational_stack | `rate(4 hours)` | table |
 | `life-platform-coherence-sentinel` | operational_stack | `cron(45 11 ? * * *)` (America/Los_Angeles, not UTC) | table |
 | `life-platform-cost-governor` | operational_stack | `cron(0 1/8 * * ? *)` (America/Los_Angeles, not UTC) | table |
+| `life-platform-data-export` | operational_stack | `cron(0 3 1 * ? *)` (America/Los_Angeles, not UTC) | table |
 | `life-platform-data-reconciliation` | operational_stack | `cron(30 0 ? * MON *)` (America/Los_Angeles, not UTC) | table |
 | `life-platform-delete-user-data` | operational_stack | `cron(0 1 ? * MON *)` (America/Los_Angeles, not UTC) | table |
 | `life-platform-dlq-consumer` | operational_stack | `rate(6 hours)` | table |
@@ -96,7 +97,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 | `whoop-data-ingestion` | ingestion_stack | `cron(0 5,9,13,17,21 * * ? *)` (America/Los_Angeles, not UTC) + `cron(20 11 * * ? *)` (America/Los_Angeles, not UTC) + `cron(30 10 * * ? *)` (America/Los_Angeles, not UTC) | table, table, table |
 | `withings-data-ingestion` | ingestion_stack | `cron(5 7,10,14,17 * * ? *)` (America/Los_Angeles, not UTC) | table |
 
-**Unscheduled lambdas (28)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-recommendation-writer`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-data-export`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-remediation-dispatcher`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
+**Unscheduled lambdas (27)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-recommendation-writer`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-remediation-dispatcher`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
 
 ## 2. DynamoDB Partitions (ADR-077 census)
 
@@ -290,7 +291,7 @@ traced through the stack, the factory body under that call's own arguments, or t
 helper the alarm variable is handed to. `via-composite` = the member routes nowhere
 itself; its composite does. `unresolved` is stated, never guessed.
 
-Routing: digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 — of 153 alarms (4 composite)
+Routing: digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 — of 155 alarms (4 composite)
 
 | Alarm | Stack | Kind | Routing | Via | Audience |
 |-------|-------|------|---------|-----|----------|
@@ -329,6 +330,7 @@ Routing: digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent
 | `cost-metric-drift-sustained` | operational_stack | metric | digest | declaration |  |
 | `daily-brief-duration-high` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `daily-brief-no-invocations-24h` | monitoring_stack | metric | urgent | factory:_alarm |  |
+| `daily-brief-not-sent-24h` | monitoring_recovery_alarms | metric | urgent | declaration |  |
 | `daily-debrief-no-invocations-24h` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `email-subscriber-errors` | web_stack | metric | urgent | helper:add_web_alarms |  |
 | `expert-gate-infra-hold` | monitoring_silence_alarms | metric | digest | declaration |  |
@@ -379,6 +381,7 @@ Routing: digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent
 | `life-platform-canary-anthropic-failure` | operational_stack | metric | digest | factory:_canary_alarm |  |
 | `life-platform-canary-ddb-failure` | operational_stack | metric | digest+paging | factory:_canary_alarm |  |
 | `life-platform-canary-mcp-failure` | operational_stack | metric | digest | factory:_canary_alarm |  |
+| `life-platform-canary-pitr-disabled` | operational_stack | metric | digest | factory:_canary_alarm |  |
 | `life-platform-canary-s3-failure` | operational_stack | metric | digest+paging | factory:_canary_alarm |  |
 | `life-platform-canary-subscribe-cleanup-failure` | operational_stack | metric | digest | factory:_canary_alarm |  |
 | `life-platform-canary-subscribe-residue` | operational_stack | metric | digest | factory:_canary_alarm |  |
@@ -600,11 +603,11 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1410 total · 1013 resolved · 397 dynamic (unresolvable at AST time, tagged — never guessed)
-- Schedules: 80 resolved · 0 dynamic of 80 scheduled lambdas (108 lambdas total)
-- Alarms: 153 literal-named declarations across three idioms, 4 composite; routing digest 109 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 27 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
+- Edge sites: 1412 total · 1014 resolved · 398 dynamic (unresolvable at AST time, tagged — never guessed)
+- Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
+- Alarms: 155 literal-named declarations across three idioms, 4 composite; routing digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 27 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
-- Schedules: 97 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
+- Schedules: 98 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
 - Record families referenced in code but outside the SOURCE_CLASS census (7): `brief_trial`, `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
 - Scope cuts: field-level edges wait on the #2797 per-field wiring registry · privacy tiers list only the registry's NON-default entries — an unlisted source/field is public by field_tiers.py's stated omission rule; field-level rows exist only where the registry declares them (withings today)
 
@@ -619,9 +622,9 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 | Surface | Count | Registry |
 |---------|-------|----------|
 | ai_features | 30 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
-| alarms | 153 | this model's alarms plane (CDK AST) |
+| alarms | 155 | this model's alarms plane (CDK AST) |
 | emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
-| schedules | 97 | this model's schedules plane (CDK AST) |
+| schedules | 98 | this model's schedules plane (CDK AST) |
 | secrets | 31 | `tests/test_secret_references.py::KNOWN_SECRETS` |
 
 Scope cut (#3447 leg d, the alarms scope-cut pattern applied to secrets): `secrets` counts CODE REFERENCES (KNOWN_SECRETS, scanned lambdas/+mcp/ source only), never the live billable Secrets Manager estate — the two have already drifted (28 registry vs 26 live, 2026-09-02); a secret referenced only from `deploy/` (e.g. `life-platform/github-billing`, live+billed) is invisible to this count. `scripts/monthly_close.py` emits a read-only registry-vs-estate reconciliation at close.

@@ -158,7 +158,8 @@ def test_priority_muscles_aim_above_mev_and_naming_others_raises_them():
     naming back + glutes raises both. Control (the red team's M7): the priority aim at MEV -> fewer chest + quadriceps sets."""
     base = _week(A)
     h = base["hard"]
-    assert all(h[m] > LANDMARKS[m]["MEV"] for m in ("chest", "quadriceps")), h
+    # owner rulings R1 + 2026-11-29 "Band wins": a priority aim no morning has room for is SAID, never forced
+    assert all(h[m] > LANDMARKS[m]["MEV"] or sw.stated_short(base["week"], m) for m in ("chest", "quadriceps")), h
     assert all(h[m] >= LANDMARKS[m]["MEV"] for m in ("biceps", "triceps")), h
     other_w = _week(A, settings={"priority_muscles": ["back", "glutes"]})
     other = other_w["hard"]
