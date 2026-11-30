@@ -67,7 +67,7 @@ from common.pacific_time import pacific_weekday, shift_day_key
 
 from training.walking_volume import derived_steps_estimate, walking_minutes_for_day
 
-STEPS_RESOLVER_VERSION = "steps-resolver@1.0.0"
+STEPS_RESOLVER_VERSION = "steps-resolver@1.1.0"
 
 # The non-measured inputs a caller may hand in beside the facet's sources.
 STRAVA = "strava"
@@ -133,8 +133,8 @@ def resolve_daily_steps(day: str, rows_by_source: Mapping[str, Any]) -> dict[str
     (the day's Strava rows) and `hevy` (the day's Hevy workout rows) feed only the DERIVED block.
     Pure — no AWS, no clock."""
     measured_rows = {s: rows_by_source[s] for s in metric_truth.steps_sources() if s in rows_by_source}
-    res = metric_truth.resolve_steps(measured_rows)
-    facet = metric_truth.metric_truth(metric_truth.STEPS)
+    res = metric_truth.resolve_steps(measured_rows, day)
+    facet = metric_truth.metric_truth(metric_truth.STEPS, day)  # #6432: the day's precedence period
     steps = res.count
     losers = [
         {"source": s, "value": v, "delta_vs_winner": (None if res.value is None else round(v - res.value, 2))}

@@ -27,6 +27,12 @@ the ONE function every reader already goes through, so a mode change is a regist
 Which mode a metric gets is the owner's ruling (#4975 gate:owner, after the #4974 agreement
 study); every facet on main is on `primary`.
 
+Dated precedence (#6432). A facet may switch precedence on a day (`effective_from`, with the
+earlier period's order — and, optionally, its fields — under `before`): steps are Apple Health's
+Pacific-day total first from the watch's first FULL day worn, Whoop first (and Apple's UTC-day `steps`) before it. `resolve` picks the period from the day
+it is resolving (`resolve_by_date` passes it; a single-day call reads it off the rows), so no
+reader decides which period it is in.
+
 Dual wear (#4979). `dual_wear` is the ONE place a second instrument's value for a resolved
 metric is read: every source in the facet's `fallback_order` AND every `companions` source,
 each labelled, plus the blend the facet's `blend` state allows. The owner ruled 2026-10-23
@@ -88,8 +94,17 @@ class Resolution:
 
 
 def sources_for(metric: str) -> tuple[str, ...]:
-    """The source ids a caller must fetch for `metric`, in precedence order."""
+    """The source ids a caller must fetch for `metric`, in the CURRENT precedence order (a dated
+    switch's earlier period covers the same sources — the registry validator holds that)."""
     return tuple(metric_truth(metric)["fallback_order"])
+
+
+def fields_by_source(metric: str) -> dict[str, tuple[str, ...]]:
+    """Every stored field each source carries `metric` in, across the facet's periods (#6432) — what a
+    projected fetch must ask for so a range that crosses a dated switch still sees each side's field."""
+    current = metric_truth(metric)
+    earlier = (current.get("before") or {}).get("field_by_source") or {}
+    return {src: tuple(dict.fromkeys((fld, earlier.get(src, fld)))) for src, fld in current["field_by_source"].items()}
 
 
 def _num(raw: Any) -> Optional[float]:
@@ -113,14 +128,15 @@ def _num(raw: Any) -> Optional[float]:
     return None
 
 
-def source_value(metric: str, source: str, row: Optional[Mapping[str, Any]]) -> Optional[float]:
+def source_value(metric: str, source: str, row: Optional[Mapping[str, Any]], day: Optional[str] = None) -> Optional[float]:
     """`source`'s usable value for `metric` on one stored row, or None.
 
     0 is kept (a zero REPORT — see `resolve`); a negative value, a non-number, or a positive
-    value below the source's `min_by_source` floor (Garmin's ~298 partial-sync row) is None."""
+    value below the source's `min_by_source` floor (Garmin's ~298 partial-sync row) is None.
+    The field read is the one the facet names for `day`'s period (#6432; default: the row's own day)."""
     if not row:
         return None
-    facet = metric_truth(metric)
+    facet = metric_truth(metric, day or _row_date(row))
     fld = facet["field_by_source"].get(source)
     if fld is None:
         return None
@@ -141,8 +157,20 @@ def _why_skipped(facet: Mapping[str, Any], rows: Mapping[str, Any], candidates: 
     return f"{src} (no usable {facet['field_by_source'][src]})"
 
 
-def resolve(metric: str, rows: Mapping[str, Optional[Mapping[str, Any]]]) -> Resolution:
+def _rows_day(rows: Mapping[str, Optional[Mapping[str, Any]]]) -> Optional[str]:
+    """The DATE# day the rows handed to `resolve` belong to (the first row that names one)."""
+    for row in rows.values():
+        if isinstance(row, Mapping) and (d := _row_date(row)):
+            return d
+    return None
+
+
+def resolve(metric: str, rows: Mapping[str, Optional[Mapping[str, Any]]], day: Optional[str] = None) -> Resolution:
     """Resolve one day of `metric` from `{source_id: stored DATE# row or None}`.
+
+    `day` picks the precedence period for a facet with a dated switch (#6432, the registry's
+    `effective_from` / `before`); absent, it is read off the rows themselves (their `date` / `sk`),
+    and rows that name no day get the current precedence.
 
     The overlap rule is the facet's `first_positive_else_first_zero`: the first source in
     `fallback_order` with a POSITIVE value wins. Only when no source has one does a zero
@@ -150,9 +178,10 @@ def resolve(metric: str, rows: Mapping[str, Optional[Mapping[str, Any]]]) -> Res
     is a reading, not an absence (#1658), while a device that reports 0 on a day another
     device counted steps never zeroes the day. The losers ride in `candidates` so a reader
     (or the reproduce command) can show what lost and by how much."""
-    facet = metric_truth(metric)
+    day = day or _rows_day(rows)
+    facet = metric_truth(metric, day)
     order = facet["fallback_order"]
-    candidates: dict[str, Optional[float]] = {src: source_value(metric, src, rows.get(src)) for src in order}
+    candidates: dict[str, Optional[float]] = {src: source_value(metric, src, rows.get(src), day) for src in order}
     mode = facet.get("mode", "primary")
     if mode == "primary_backup":
         return _resolve_primary_backup(metric, facet, rows, candidates)
@@ -250,7 +279,7 @@ def resolve_by_date(metric: str, rows_by_source: Mapping[str, Iterable[Mapping[s
     out: dict[str, Resolution] = {}
     for d in dates:
         day_rows: dict[str, Optional[Mapping[str, Any]]] = {src: per_source[src].get(d) for src in per_source}
-        out[d] = resolve(metric, day_rows)
+        out[d] = resolve(metric, day_rows, d)
     return out
 
 
@@ -295,9 +324,9 @@ def steps_sources() -> tuple[str, ...]:
     return sources_for(STEPS)
 
 
-def resolve_steps(rows: Mapping[str, Optional[Mapping[str, Any]]]) -> Resolution:
-    """One day's steps from `{source_id: row}`."""
-    return resolve(STEPS, rows)
+def resolve_steps(rows: Mapping[str, Optional[Mapping[str, Any]]], day: Optional[str] = None) -> Resolution:
+    """One day's steps from `{source_id: row}` (`day`: see `resolve`)."""
+    return resolve(STEPS, rows, day)
 
 
 def steps_by_date(rows_by_source: Mapping[str, Iterable[Mapping[str, Any]]]) -> dict[str, int]:
@@ -319,9 +348,16 @@ def steps_series(rows_by_source: Mapping[str, Iterable[Mapping[str, Any]]]) -> l
 
 
 def steps_label() -> str:
-    """Human label for the precedence, derived from the facet (e.g. for a 'source' caption)."""
-    order = sources_for(STEPS)
-    return ", else ".join(source_label(s) for s in order)
+    """Human label for the precedence, derived from the facet (e.g. for a 'source' caption).
+
+    With a dated switch (#6432) the earlier period's order is named too, so a caption over a
+    range that crosses the switch says whose count each side is."""
+    facet = metric_truth(STEPS)
+    label = ", else ".join(source_label(s) for s in facet["fallback_order"])
+    if "before" not in facet:
+        return label
+    earlier = ", else ".join(source_label(s) for s in facet["before"]["fallback_order"])
+    return f"{label} (from {facet['effective_from']}; before it {earlier})"
 
 
 # ── dual wear: both instruments labelled, the ruled blend (#4979) ────────────────
@@ -370,8 +406,9 @@ def _companion_value(raw: Any) -> Optional[float]:
 def dual_wear(metric: str, rows: Mapping[str, Optional[Mapping[str, Any]]]) -> DualWear:
     """`metric` on one day from `{source_id: stored DATE# row or None}` — every truth source
     and every companion, labelled; the blend per the facet's `blend` state."""
-    facet = metric_truth(metric)
-    truth = resolve(metric, rows)
+    day = _rows_day(rows)
+    facet = metric_truth(metric, day)
+    truth = resolve(metric, rows, day)
     labels, units = facet["labels"], facet["companion_units"]
     readings = [
         Reading(src, labels.get(src) or source_label(src), facet["field_by_source"][src], truth.candidates.get(src), facet["unit"], "truth")
