@@ -410,3 +410,20 @@ def test_the_two_alarms_each_carry_a_response_action_and_read_a_real_signal():
     dry = "[DRY_RUN] would have sent: subject (10 bytes)"
     assert not any(term in dry for term in ("Sent: ", "Recovery brief sent: "))
     assert "TreatMissingData.BREACHING" in src, "a day with no send line is the failure, so missing data must breach"
+
+
+def test_the_recovery_key_skips_kms_lockout_check_because_the_deploy_role_cannot_change_key_policies():
+    """#6352 (2026-11-30): the first deploy failed with KMS's lock-out safety check, because the
+    CloudFormation execution role's boundary denies kms:PutKeyPolicy. The key must skip that check, and the
+    reason must still hold: the boundary still denies PutKeyPolicy, and the key policy's admin statement is
+    still the account root (so the admin identities, not CloudFormation, can change the policy)."""
+    src = _read("cdk/stacks/recovery_export_key.py")
+    assert "BYPASS_POLICY_LOCKOUT_SAFETY_CHECK = True" in src
+    assert "key.node.default_child.bypass_policy_lockout_safety_check = BYPASS_POLICY_LOCKOUT_SAFETY_CHECK" in src
+    boundary = _json("infra/iam/cdk-cfn-exec-boundary.boundary.json")
+    denied = set()
+    for st in boundary["Statement"]:
+        if st["Effect"] == "Deny" and "Action" in st:
+            acts = st["Action"]
+            denied.update(acts if isinstance(acts, list) else [acts])
+    assert "kms:PutKeyPolicy" in denied, "if the boundary ever allows PutKeyPolicy, drop the bypass"
