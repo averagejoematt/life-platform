@@ -65,13 +65,7 @@ CENSUS = REPO_ROOT / "deploy" / "generated" / "pk_family_census.json"
 # `gate_census_enforcement.NOT_APPLICABLE_REASONS` carries: a registry-shaped name in a
 # test file is expanded entry-by-entry by the census's family-3 walk into one phantom
 # verdict-less gate per row. This dict holds EXEMPTIONS FROM a gate, not gates.
-UNDOCUMENTED_FAMILY_REASONS: dict[str, str] = {
-    # #6408, 2026-11-29. TEMPORARY, and to be deleted by the commit that adds the rows: the partition is classified
-    # (CROSS_PHASE, owner decision) in this change, its three docs/SCHEMA.md rows are written and waiting as a patch for
-    # the owner to commit (docs/ is outside what a lane's commit helper stages), and the partition holds no row and
-    # cannot be written to (the method's committed switch is off).
-    "structured_predictions": "classified by owner decision 2026-11-29; its SCHEMA.md rows are a prepared patch the owner commits — delete this entry with them (#6408)",
-}
+UNDOCUMENTED_FAMILY_REASONS: dict[str, str] = {}
 
 
 def _schema_text() -> str:
