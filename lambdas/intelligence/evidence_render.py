@@ -20,7 +20,9 @@ materially changes interpretation"). `CATEGORIES` names the seven and
   exclusions          every domain that was not assessed, with the reason;
   conflicts           every conflict item, in full;
   uncertainty         confidence, intervals, relationship status and the as-of-uncertain mark;
-  goals_constraints   the objective, the charter figures in force and the plan-band state.
+  goals_constraints   the objective, the charter figures in force, the plan-band state, and the goal facts
+                      (`G.` items: the calorie target with its effective period, intake against it, the
+                      protein floor as a share of calories), each computed once by the package.
 
 WHAT IS DROPPED, deliberately: privacy tiers and source lists (bookkeeping), the history item's
 `signature` and its `regain_statistics` note (owner ruling 2026-11-29: no regain statistic is shown or
@@ -40,7 +42,7 @@ from typing import Any, Mapping, Optional
 
 from intelligence.evidence_package import SCOPES, EvidenceState, items_of
 
-RENDER_VERSION = "evidence_render/1"
+RENDER_VERSION = "evidence_render/2"  # /2: the goals section (the G. items) is rendered
 
 #: The seven categories the rendering must preserve, each with the section headings that carry it.
 CATEGORIES: dict[str, tuple[str, ...]] = {
@@ -50,7 +52,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "exclusions": ("NOT ASSESSED",),
     "conflicts": ("CONFLICTING SOURCES",),
     "uncertainty": ("RELATIONSHIPS", "DATA COMPLETENESS"),
-    "goals_constraints": ("OBJECTIVE AND CONSTRAINTS",),
+    "goals_constraints": ("OBJECTIVE AND CONSTRAINTS", "GOALS AND THE ARITHMETIC BETWEEN THEM"),
 }
 
 #: Keys that are bookkeeping, or that a ruling keeps from a model.
@@ -121,6 +123,10 @@ def render(package: Mapping[str, Any], scope: Optional[str] = None) -> str:
     ctx = package.get("context") or {}
     events = {k: v for k, v in ctx.items() if k.startswith("C.event.")}
     out += _section("OBJECTIVE AND CONSTRAINTS", [item_line(k, v) for k, v in ctx.items() if k not in events])
+    out += _section(
+        "GOALS AND THE ARITHMETIC BETWEEN THEM (computed by rule; interpret them, never recompute them)",
+        [item_line(k, v) for k, v in (package.get("goals") or {}).items()],
+    )
     out += _section(
         "RECORDED EVENTS (the record says that each happened, never what it means)",
         [item_line(k, v) for k, v in events.items()] or ["none recorded in or standing over this period"],

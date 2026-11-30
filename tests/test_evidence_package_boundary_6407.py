@@ -32,6 +32,8 @@ ALLOWED_IMPORTERS: frozenset = frozenset(
         "intelligence.evidence_render",  # #6395: the one compact rendering of a package for a model
         "intelligence.daily_note",  # #6394: the deterministic daily exception note (dark)
         "emails.brief_note_trial",  # #6394: the daily-brief glue that builds, renders and stores the snapshot (dark)
+        "intelligence.weekly_assessment",  # #6395: the integrated weekly assessment (dark)
+        "emails.weekly_assessment_mail",  # #6395: the owner's Sunday mail that carries it (dark)
     }
 )
 #: Owner-private modules that read a package as a dict WITHOUT importing the generator; the public pipeline may

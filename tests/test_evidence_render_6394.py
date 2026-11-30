@@ -1,7 +1,8 @@
 """tests/test_evidence_render_6394.py — ONE compact rendering serves both scopes and keeps what changes a reading.
 
 `lambdas/intelligence/evidence_render.py` is the weekly lane's file (#6395), carried here BYTE FOR BYTE so both
-lanes hold identical bytes and the weekly outputs stay reproducible under `evidence_render/1`. The renderer takes
+lanes hold identical bytes and the weekly outputs stay reproducible under `evidence_render/2` (#6395 added the goals
+section). The renderer takes
 its scope from the package, so the daily lane's day rendering is the same module with no second variant.
 
 Owner requirement (2026-11-29): the rendering "must preserve: material contextual events; relevant historical
@@ -139,7 +140,7 @@ def test_both_versions_lead_every_rendering_and_one_module_serves_both_scopes():
         assert text.splitlines()[0].startswith(f"EVIDENCE schema={ep.SCHEMA} render={er.RENDER_VERSION} scope={scope} ")
         assert er.render(copy.deepcopy(package)) == text and len(text) < 0.8 * len(ep.package_bytes(package))
         assert "privacy=" not in text
-    assert er.RENDER_VERSION == "evidence_render/1" and ep.SCHEMA == "evidence_package/1"
+    assert er.RENDER_VERSION == "evidence_render/2" and ep.SCHEMA == "evidence_package/1"
     with pytest.raises(ValueError):
         er.render(week, "day")
 
