@@ -32,6 +32,14 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
+    "a_large_deficit_experienced": "e12b667c4a7e0513",
+    "b_shoulder_flag_low_recovery": "215fe3de555c8329",
+    "c_equipment_limited": "e12b667c4a7e0513",
+    "d_stalled_anchor_adherence_dip": "2b2d387dfc91b4d6",
+    "e_short_week": "b0ee6455d21957bf",
+    "f_high_fatigue_poor_sleep": "614bb5c53e2ccdc8",
+}
+PINNED_BEFORE_6460 = {
     "a_large_deficit_experienced": "720a4951e3976437",
     "b_shoulder_flag_low_recovery": "8cb0df9500bacb27",
     "c_equipment_limited": "720a4951e3976437",
@@ -39,6 +47,7 @@ PINNED = {
     "e_short_week": "c57475b2302ce1a6",
     "f_high_fatigue_poor_sleep": "614bb5c53e2ccdc8",
 }
+"""The pins before #6460 moved five of them on purpose (see `test_the_6460_pin_move_is_the_retired_step_and_nothing_else`)."""
 PINNED_BEFORE_6025 = {
     "a_large_deficit_experienced": "f5b248414c552ff3",
     "b_shoulder_flag_low_recovery": "ad631de9b35db625",
@@ -66,6 +75,11 @@ exercise library's reviewed target) instead of Hevy's `shoulders` label, so the 
 pool grows by one member, so the lower_volume core slot's week-4 rotation lands one member later (Side Bend -> Torso Rotation
 instead of Torso Rotation -> Cable Twist). Nothing else served changes. With the two Pallof entries put back to `shoulders`,
 the pre-#6384 pins (`PINNED_BEFORE_6384`) come back exactly.
+#6460 (owner ruling 2026-11-30, decision 9: the in-session load step retired everywhere) moved (a)-(e) ON PURPOSE: the rollback
+path no longer writes the session block's load rule, a held top-of-range lift's "on later sets" step (now `Same load: all sets
+to N reps, then up.`) or a carry's set-2 step (now `Both RPE 7 or less → heavier next time.`), and the cue lines those steps had
+crowded out of the phone budget come back (a prep or sheet cue). (f), a red-readiness week, carried no step. With the three
+builders and exercise 1's budget put back (`_pre_6460`), `PINNED_BEFORE_6460` (the previous pins) come back exactly.
 #6372/#6373 (owner rulings R2/R2a, 2026-11-29) moved (a), (c), (d) and (f) ON PURPOSE: the engine's v0.3 floor — which the
 rollback path serves — is never above the movement's last performed load for the slot (`recent_load.apply`). With that one
 step replaced by a no-op, the #6384 pins (7f2827b5b5b10d72, ad631de9b35db625, 6e9f0c44a32dd81f, 0bd966af66c094e9 …) come back
@@ -118,6 +132,47 @@ def _pre_6025_kb_entry():
     ]
 
 
+def _pre_6460():
+    """The note builders as they wrote before #6460 (owner ruling 2026-11-30, decision 9, retired the in-session load step
+    everywhere): the session block's load rule (`rule_lines`), a held top-of-range lift's step on later sets (`held_top_line`)
+    and a carry's set-2 step (`carry_adjust_line`) — verbatim from the pre-#6460 grammar."""
+    from training import hevy_note_grammar as g
+
+    def rule_lines(mode):
+        return list(g.LOAD_RULE_LINES) if mode == "ex1" else list(g.OTHER_LIFTS_RULE_LINES) if mode == "others" else []
+
+    def held_top_line(
+        rep_hi, *, working_sets=2, row_lb=None, stack=False, per_hand=False, step_lb=None, next_step_lb=None, small_step_lb=None
+    ):
+        hi = g.fmt_num(rep_hi)
+        if int(working_sets or 0) < 2:
+            return f"{g.SAME_LOAD}: {hi} reps again → {g._step_text(next_step_lb or step_lb or 5, per_hand)} next session."
+        lo_rpe, hi_rpe = g.fmt_num(g.ONE_STEP_RPE[0]), g.fmt_num(g.ONE_STEP_RPE[1])
+        one = float(step_lb or 5)
+        head = f"{g.SET_1_HEAD}{hi} reps at RPE"
+        if stack:
+            return f"{head} {hi_rpe} or less → next plate on later sets."
+        if row_lb is not None and float(row_lb) < g.SMALL_LOAD_LB:
+            return f"{head} {hi_rpe} or less → {g._step_text(small_step_lb or one, per_hand)} on later sets."
+        return f"{head} 7 or less → {g._step_text(2 * one, per_hand)} on later sets; {lo_rpe}–{hi_rpe} → {g._step_text(one, per_hand)}."
+
+    def carry_adjust_line(step_lb):
+        return f"Set 1 at RPE 7 or less: {g._step_text(2 * float(step_lb or 5), True)}."
+
+    def ex1_room():  # exercise 1's budget measured under the block as it then stood (#6460 holds the same number)
+        block = session_block.render(max(g.SESSION_DAYS, key=len), session_block.compounds_band(), session_block.step_lb())
+        return min(g.LIFT_MAX_LINES, g.EX1_MAX_LINES - 1 - g.phone_lines(block))
+
+    from training import lift_note, session_block
+
+    return [
+        patch.object(g, "rule_lines", rule_lines),
+        patch.object(g, "held_top_line", held_top_line),
+        patch.object(g, "carry_adjust_line", carry_adjust_line),
+        patch.object(lift_note, "_ex1_room", ex1_room),
+    ]
+
+
 def _digest_with(patches):
     with ExitStack() as stack:
         for p in patches:
@@ -128,7 +183,7 @@ def _digest_with(patches):
 def test_the_6025_pin_move_is_the_kb_template_and_nothing_else():
     """Mutation control for the #6025 re-pin: put the kettlebell deadlift back on Sumo Deadlift's template (catalog + kb_entry)
     and every digest returns to its pre-#6025 value, so the template is the ONLY thing that moved what the week serves."""
-    assert _digest_with(_catalog_patched(_pre_6025) + _pre_6025_kb_entry()) == PINNED_BEFORE_6025
+    assert _digest_with(_catalog_patched(_pre_6025) + _pre_6025_kb_entry() + _pre_6460()) == PINNED_BEFORE_6025
 
 
 def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
@@ -141,7 +196,14 @@ def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
         for key in ("cable_pallof_press", "pallof_press"):
             mv[key]["primary_muscle"] = "shoulders"
 
-    assert _digest_with(_catalog_patched(hevy_label) + _pre_6025_kb_entry()) == PINNED_BEFORE_6384
+    assert _digest_with(_catalog_patched(hevy_label) + _pre_6025_kb_entry() + _pre_6460()) == PINNED_BEFORE_6384
+
+
+def test_the_6460_pin_move_is_the_retired_step_and_nothing_else():
+    """Mutation control for the #6460 re-pin: put the three retired in-session step builders back (and exercise 1's budget as
+    it was measured beside them) and every digest returns to its pre-#6460 value, so the retired step and the cue room it had
+    taken are the ONLY things that moved what the rollback path serves."""
+    assert _digest_with(_pre_6460()) == PINNED_BEFORE_6460
 
 
 def test_the_2026_11_29_muscle_changes_move_no_served_week():

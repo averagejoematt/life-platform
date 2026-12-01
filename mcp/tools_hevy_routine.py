@@ -836,13 +836,8 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
     # AFTER `_new_routine_id` and BEFORE `draft_versioned`, so the persisted draft carries it.
     cardio_cues = attach_custom_cardio_notes(ir, target_date)
     ir.inputs_snapshot["cardio_cues"] = cardio_cues
-    # #5005 slot tags (the commit gate checks the engine's floors), #5049 the warm-up climb, #5057 the stall rule's step
+    # #5005 slot tags, #6460 the engine's safety pass, #5049 warm-ups, #5057 the step, #5428 the notes and the session block
     finished = finish_custom_draft(ir, catalog, args)
-    # #5428: the chat path gets the SAME three-line session block as `draft` (the 10-25 routine shipped with none);
-    # after the program slot, so the session line reads the slot's role
-    from training import session_block
-
-    session_block.place_on_first(ir)
     draft_versioned(ir)
     resp = {
         "status": "drafted_custom",
@@ -852,7 +847,7 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
         "exercise_count": len(blocks),
         "total_sets": total_sets,
         "cardio_cues": cardio_cues,
-        **finished,  # warmup_sets, program_slot, step_due
+        **finished,  # warmup_sets, program_slot, step_due, cardio_block, safety_pass (#6460: the one line the chat says)
         "warnings": warnings + replaced_note_warnings(ir) + lift_note_warnings(ir),  # #5312, #5428
         **resolved_titles(walk),  # #6375: every non-exact title resolution, requested -> resolved
         "note": "Run action=dry_run with this routine_id to preview the exact Hevy "

@@ -19,7 +19,6 @@ import copy
 import json
 import logging
 import os
-import re
 from typing import Any, Callable
 
 from training import hevy_compiler, hevy_note_grammar as g, hevy_note_lint as lint
@@ -108,37 +107,32 @@ def test_the_originals_fixture_carries_no_private_text():
 # ── the owner's rulings, structurally ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_session_block_is_three_lines_with_no_safety_line():
-    """Owner 2026-10-27 ~04:50Z: no chest-pain / dizziness / 911 line; the low-energy option is back."""
+def test_the_session_block_is_two_lines_with_no_safety_line_and_no_step():
+    """Owner 2026-10-27 ~04:50Z: no chest-pain / dizziness / 911 line; the low-energy option is back (R7). Owner 2026-11-30
+    (decision 9, #6460): the in-session load rule (R3) is retired everywhere — the block is the session line and the
+    low-energy line in every mode, and the old wording survives only as what `is_in_session_step` recognises."""
     block = g.session_block("Upper volume", (8, 9))
-    assert block.split("\n") == ["Upper volume · RPE 8–9 on big lifts", g.LOW_ENERGY_LINE, *g.LOAD_RULE_LINES]
-    # re-grade #3: a one-set exercise 1 has no later set to step, so its block carries no load rule
-    assert g.session_block("Shoulders + arms", (8, 9), ex1_working_sets=1, others_multi=False).split("\n") == [
-        "Shoulders + arms · RPE 8–9 on big lifts",
-        g.LOW_ENERGY_LINE,
-    ]
-    # re-grade #4: the session's multi-set lifts still get it, addressed to them (dropping it left them with no rule)
-    assert g.session_block("Shoulders + arms", (8, 9), ex1_working_sets=1).split("\n")[2:] == list(g.OTHER_LIFTS_RULE_LINES)
-    assert g.OTHER_LIFTS_RULE_LINES[0].startswith("Other lifts: top reps at RPE 7 or less → +10 lb on later sets")
+    assert block.split("\n") == ["Upper volume · RPE 8–9 on big lifts", g.LOW_ENERGY_LINE]
+    for sets, others in ((1, False), (1, True), (3, True)):
+        assert g.session_block("Shoulders + arms", (8, 9), ex1_working_sets=sets, others_multi=others).split("\n") == [
+            "Shoulders + arms · RPE 8–9 on big lifts",
+            g.LOW_ENERGY_LINE,
+        ]
+        assert g.rule_lines(g.rule_mode(sets, others)) == []
     assert g.phone_lines(block) <= g.SESSION_BLOCK_MAX_LINES
     for word in ("Chest pain", "dizziness", "faint", "911", "heartbeat"):
         assert word not in block
         assert all(word not in e["note"] for r in GOLDEN for e in r["exercises"]), word
-    # R3's safeguard as §5's step (re-grade #5: "+5 lb max" was two steps on a 30-lb dumbbell), a stack's plate at any load;
-    # re-grade #6 (2026-11-08): the same meaning in plain words, one line of at most 80 characters (two phone lines)
-    assert g.LOAD_RULE_LINES[1] == "Dumbbells under 40 lb or a machine: next step only. One load change per lift."
-    assert len(g.LOAD_RULE_LINES[1]) <= 2 * g.PHONE_CHARS and "Stack:" not in g.LOAD_RULE_LINE
-    # re-grade #2: RPE 7.5 and 8.5 each sit in a branch; no pins. Re-grade #3: two if/then lines, a unit on every step,
-    # no "per hand" (a dumbbell row is already per hand), a stack's step is its next plate
-    assert "7.5–8.5 → +5 lb" in g.LOAD_RULE_LINE and "a machine: next step only" in g.LOAD_RULE_LINE and "per hand" not in g.LOAD_RULE_LINE
-    assert "pin" not in g.LOAD_RULE_LINE and len(g.LOAD_RULE_LINES) == 2
-    assert all(g.phone_lines(ln) <= 2 for ln in g.LOAD_RULE_LINES) and not re.search(r"\+\d+(?:\.\d)?(?![\d.]| lb)", g.LOAD_RULE_LINE)
+    # the retired wording is recognised (to strip and to lint), never written
+    assert all(
+        g.is_in_session_step(ln) for ln in (*g.LOAD_RULE_LINES, *g.OTHER_LIFTS_RULE_LINES, "Set 1 at RPE 7 or less: +10 lb per hand.")
+    )
+    assert not any(g.is_in_session_step(ln) for ln in (g.LOW_ENERGY_LINE, g.CARRY_NEXT_LINE, "Step due: +5 lb, 10s were RPE 8 twice."))
     for r in GOLDEN:
-        # a session whose only cardio is a hard kind (10-23 tempo, 10-25 intervals) promises no easy cardio; the 10-25
-        # Shoulders + arms opens on a one-set press, so no load rule
+        # a session whose only cardio is a hard kind (10-23 tempo, 10-25 intervals) promises no easy cardio
         low = g.LOW_ENERGY_HARD_CARDIO_LINE if r["date"] in ("2026-10-23", "2026-10-25") else g.LOW_ENERGY_LINE
-        rule = list(g.OTHER_LIFTS_RULE_LINES) if r["date"] == "2026-10-25" else list(g.LOAD_RULE_LINES)
-        assert r["exercises"][0]["note"].split("\n\n", 1)[0].split("\n")[1:] == [low, *rule], r["date"]
+        assert r["exercises"][0]["note"].split("\n\n", 1)[0].split("\n")[1:] == [low], r["date"]
+        assert not any(g.is_in_session_step(ln) for e in r["exercises"] for ln in e["note"].split("\n")), r["date"]
 
 
 def test_the_warm_up_text_is_one_prep_cue_per_family():
@@ -161,7 +155,9 @@ def test_the_grammar_builders():
     assert g.cardio_line1("Recumbent", "L11/L12", 8, hard=True) == "Recumbent · L11/L12 · hard RPE 8 (a few words)"
     assert g.carry_line1((8, 9)) == "RPE 8–9 · pick the load per hand"
     assert g.carry_line1((8, 9), 60) == "RPE 8–9 · 60 lb per hand to start" and g.CARRY_LINE1_RE.match(g.carry_line1((8, 9), 60))
-    assert g.carry_adjust_line(5) == "Set 1 at RPE 7 or less: +10 lb per hand." and g.CARRY_ADJUST_RE.match(g.carry_adjust_line(5))
+    # #6460 (owner ruling 2026-11-30): a carry adjusts session to session, never set 1 -> set 2
+    assert g.carry_adjust_line(5) == "Both RPE 7 or less → heavier next time." and g.CARRY_ADJUST_RE.match(g.carry_adjust_line(5))
+    assert g.held_top_line(15) == "Same load: all sets to 15 reps, then up." and g.HELD_TOP_RE.match(g.held_top_line(15, stack=True))
     # re-grade #4: the feeler's result rule; #5: its step is the lift's one step today ("no more")
     assert g.pick_load_line() == "W at RPE 5 or less → one step, no more."
     assert (
@@ -169,7 +165,8 @@ def test_the_grammar_builders():
         and g.phone_lines(g.pick_load_line(step_text="+5 lb per hand")) == 1
     )
     assert g.pick_load_line(rows_loaded=False) == "W set: up to 8 easy reps, find the load."
-    # re-grade #3: the held-top reason IS the load rule on this lift's set 1 (one timeline), in its implement's step
+    # re-grades #3/#4 wrote the held-top reason as the load rule on set 1; #6460 (owner ruling 2026-11-30) retired every
+    # in-session step, so a multi-set lift says what moves it session to session, whatever the implement
     held = {
         "stack": g.held_top_line(15, stack=True),
         "small": g.held_top_line(15, row_lb=30, per_hand=True, step_lb=5),
@@ -177,12 +174,12 @@ def test_the_grammar_builders():
         "one set": g.held_top_line(10, working_sets=1, next_step_lb=5),
     }
     assert held == {
-        # re-grade #4: in the load rule's own timeline words ("on later sets" today; "next session" on a one-set lift)
-        "stack": "Set 1: 15 reps at RPE 8.5 or less → next plate on later sets.",
-        "small": "Set 1: 15 reps at RPE 8.5 or less → +5 lb per hand on later sets.",
-        "fixed": "Set 1: 10 reps at RPE 7 or less → +10 lb on later sets; 7.5–8.5 → +5 lb.",
+        "stack": "Same load: all sets to 15 reps, then up.",
+        "small": "Same load: all sets to 15 reps, then up.",
+        "fixed": "Same load: all sets to 10 reps, then up.",
         "one set": "Same load: 10 reps again → +5 lb next session.",
     }
+    assert not any(g.is_in_session_step(x) for x in held.values())
     assert all(g.REASON_RE.match(x) and g.HELD_TOP_RE.match(x) for x in held.values()) and not any(
         g.HELD_TOP_RE.match(x)
         for x in ("Same load: hit 15 again to move it up.", "Same load to start: 15 reps on set 1 at RPE 8.5 or less → next plate.")
@@ -302,7 +299,7 @@ MUTATIONS: list[tuple[str, str, Mut, str]] = [
     (
         "the retired safety line back in the session block",
         "2026-10-26",
-        _note(0, lambda n: n.replace(g.LOAD_RULE_LINE, g.LOAD_RULE_LINE + "\n" + SAFETY_LINE_RETIRED)),
+        _note(0, lambda n: n.replace(g.LOW_ENERGY_LINE, g.LOW_ENERGY_LINE + "\n" + SAFETY_LINE_RETIRED, 1)),
         "L3",
     ),
     # L4 — text agrees with the rows
@@ -388,8 +385,6 @@ MUTATIONS: list[tuple[str, str, Mut, str]] = [
     ("a 10+ rep barbell compound with one W row", "2026-10-13", _rows(1, lambda r: r[1:]), "L15"),
 ]
 
-OLD_LOAD_RULE = "Top reps at RPE 7 or less → +10 lb (2 pins) on later sets; at RPE 8 → +5 lb (1 pin). Under 40 lb: +5 max. Once per lift."
-
 
 def _previous_full(i: int, lb: float, reps: float, rpe: float, note_fn: Callable[[str], str] | None = None) -> Mut:
     def m(rt: dict[str, Any]) -> None:
@@ -433,7 +428,7 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
     (
         "pins on a dumbbell lift",
         "2026-10-26",
-        _note(0, lambda n: n.replace("+10 lb on later sets", "+10 lb (2 pins) on later sets")),
+        _append(0, "Add 2 pins when it moves fast."),
         "L11",
         "'pins'",
     ),
@@ -445,11 +440,28 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
         "'later sets'",
     ),
     (
-        "the load rule on a one-set exercise 1",
-        "2026-10-25",
-        _note(0, lambda n: n.replace(g.LOW_ENERGY_HARD_CARDIO_LINE, g.LOW_ENERGY_HARD_CARDIO_LINE + "\n" + g.LOAD_RULE_LINE)),
+        "the retired in-session load rule back on the block (#6460, owner ruling 2026-11-30)",
+        "2026-10-26",
+        _note(0, lambda n: n.replace(g.LOW_ENERGY_LINE, g.LOW_ENERGY_LINE + "\n" + g.LOAD_RULE_LINE, 1)),
         "L3",
-        "heads a one-set exercise 1",
+        "carries the in-session load rule",
+    ),
+    (
+        "the retired rule addressed to the other lifts (#6460)",
+        "2026-10-25",
+        _note(
+            0,
+            lambda n: n.replace(g.LOW_ENERGY_HARD_CARDIO_LINE, g.LOW_ENERGY_HARD_CARDIO_LINE + "\n" + "\n".join(g.OTHER_LIFTS_RULE_LINES)),
+        ),
+        "L3",
+        "carries the in-session load rule",
+    ),
+    (
+        "a lift's own in-session step (#6460: the retired held-top form)",
+        "2026-10-26",
+        _append(1, "Set 1: 12 reps at RPE 7 or less → +10 lb on later sets; 7.5–8.5 → +5 lb."),
+        "L11",
+        "an in-session load step",
     ),
     ("exercise 1's effort twice", "2026-10-26", _note(0, lambda n: n.replace("\n\n", "\n\nRPE 8–9\n", 1)), "L6", "repeats the session"),
     (
@@ -460,6 +472,13 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
         "contradicts the load rule",
     ),
     ("a carry with no adjust rule", "2026-10-25", _note(5, lambda n: n.replace(g.carry_adjust_line(5) + "\n", "")), "L4", "no adjust rule"),
+    (
+        "a carry's retired set-2 step (#6460)",
+        "2026-10-25",
+        _note(5, lambda n: n.replace(g.carry_adjust_line(5), "Set 1 at RPE 7 or less: +10 lb per hand.")),
+        "L11",
+        "an in-session load step",
+    ),
     ("a carry with a last load and no start", "2026-10-25", _previous(5, 60.0), "L4", "names no start"),
     (
         "easy interval minutes with no talk words",
@@ -481,13 +500,6 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
         _note(6, lambda n: n.replace("; can't talk → reps at L12.", ".")),
         "L9",
         "can't talk",
-    ),
-    (
-        "the old load rule's RPE 8.5 gap",
-        "2026-10-26",
-        _note(0, lambda n: n.replace(g.LOAD_RULE_LINE, OLD_LOAD_RULE)),
-        "L3",
-        "session block",
     ),
     ("metres on a carry", "2026-10-25", _append(5, "Walk 60 m."), "L11", "names metres"),
     (
@@ -532,13 +544,6 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
         "bare minute",
     ),
     # re-grade #4 (lint 1.3.0)
-    (
-        "no load rule for a one-set exercise 1's other lifts",
-        "2026-10-25",
-        _note(0, lambda n: n.replace("\n" + "\n".join(g.OTHER_LIFTS_RULE_LINES), "")),
-        "L3",
-        "no load rule for the session's multi-set lifts",
-    ),
     (
         "a feeler W line with no result rule",
         "2026-10-26",
@@ -607,11 +612,11 @@ REGRADE_2_MUTATIONS: list[tuple[str, str, Mut, str, str]] = [
         "not the standard's `Same load all sets",
     ),
     (
-        "the old load-rule line 4",
+        "the old load-rule line 4 (any retired rule line is the in-session rule, #6460)",
         "2026-10-26",
-        _note(0, lambda n: n.replace(g.LOAD_RULE_LINES[1], "Under 40 lb: one step. Stack: next plate at any load. Once per lift.")),
+        _note(0, lambda n: n.replace(g.LOW_ENERGY_LINE, g.LOW_ENERGY_LINE + "\n" + g.LOAD_RULE_LINES[0] + "\nUnder 40 lb: one step.", 1)),
         "L3",
-        "load rule lines are not the standard's",
+        "carries the in-session load rule",
     ),
     (
         "intervals at steady + 1 (before the 2026-11-08 ruling)",

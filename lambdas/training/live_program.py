@@ -515,13 +515,13 @@ def annotate(blocks: list[Any], rx: dict[str, Any]) -> None:
     capped effort (a first session back, a new pattern, the second lift, a deload shape, a joint flag) on its own Hevy note."""
     if not is_live(rx):
         return
-    from training import live_balance, live_load, live_session as ls, session_block
+    from training import live_load, live_session as ls
 
     guard = {d["key"]: d for d in (rx.get(ls.MARK) or {}).get("load_guard") or []}
     by_key = {e.get("movement_key"): e for e in rx.get("exposures") or []}
     for b in blocks:
         e = by_key.get(b.movement_key) or {}
-        d, cap = guard.get(b.movement_key), e.get("live_effort")
+        d = guard.get(b.movement_key)
         clause = d.get("clause") if d else None
         work = [st for st in b.sets if str(getattr(st, "type", "") or "normal") != "warmup"]
         loaded = bool(work) and all(getattr(st, "weight_kg", None) for st in work)
@@ -530,25 +530,40 @@ def annotate(blocks: list[Any], rx: dict[str, Any]) -> None:
             hi = max((int(getattr(st, "rep_range_end", 0) or 0) for st in work), default=0)
             clause = f"Same load: all sets to {hi} reps, then up." if hi else None
         line = live_load.effort_line(e) if e and e.get("intensity") != "carry" else None  # the role's own effort (effort_targets)
-        if cap and e.get("intensity") == "carry":  # fix round 12: a hold day caps the carry too — its own line 1 grammar
-            b.notes = _cap_carry(b.notes or "", int(cap))
-        elif cap or line:
-            b.notes = _cap_effort(b.notes or "", int(cap or 0), clause, line)
-        elif clause:
-            b.notes = session_block.add_reason(b.notes, clause)
+        cap_note(b, e, clause, line)
         b.notes = live_load.start_line(b.notes or "", e.get("live_start")) if not loaded else b.notes  # fix round 14 (B9)
-        b.notes = live_balance.assess_note(live_balance.one_effort(b.notes), str(e.get("live_assess") or ""))
-        stop = str(e.get("live_stop") or "")
-        if stop and e.get("intensity") == "carry":  # fix round 14: a held carry's stop line takes its posture cue's place (budget)
-            from training import hevy_note_grammar as g
-
-            b.notes = "\n".join(stop if ln == g.CARRY_CUE else ln for ln in (b.notes or "").split("\n"))
-        b.notes = live_balance.assess_note(b.notes, stop)  # the in-set stop line under a pain flag
+        stop_note(b, e)
     from training import live_safety
 
-    rx[ls.MARK].setdefault("lines", []).extend(live_safety.no_step(blocks, rx))
-    live_safety.coherent_effort(blocks, rx)
-    rx[ls.MARK]["lines"] += live_safety.cap_lines(blocks)
+    rx[ls.MARK].setdefault("lines", []).extend(live_safety.finish_notes(blocks, rx))
+
+
+def cap_note(b: Any, e: dict[str, Any], clause: str | None, line: str | None = None) -> None:
+    """IN PLACE on one block's note: its exposure's effort cap (`live_effort`; a carry's own line 1) or the role's own effort
+    `line`, and `clause` as the one reason. The engine's `annotate` and the chat's draft (`live_custom`, #6460) both run it."""
+    from training import session_block
+
+    cap = e.get("live_effort")
+    if cap and e.get("intensity") == "carry":  # fix round 12: a hold day caps the carry too — its own line 1 grammar
+        b.notes = _cap_carry(b.notes or "", int(cap))
+    elif cap or line:
+        b.notes = _cap_effort(b.notes or "", int(cap or 0), clause, line)
+    elif clause:
+        b.notes = session_block.add_reason(b.notes, clause)
+
+
+def stop_note(b: Any, e: dict[str, Any]) -> None:
+    """IN PLACE on one block's note: one effort target (`live_balance.one_effort`), the pain assess line (`live_assess`) and the
+    in-set stop line under a pain flag (`live_stop`; on a carry it takes the posture cue's place). Both drafts run it (#6460)."""
+    from training import live_balance
+
+    b.notes = live_balance.assess_note(live_balance.one_effort(b.notes), str(e.get("live_assess") or ""))
+    stop = str(e.get("live_stop") or "")
+    if stop and e.get("intensity") == "carry":  # fix round 14: a held carry's stop line takes its posture cue's place (budget)
+        from training import hevy_note_grammar as g
+
+        b.notes = "\n".join(stop if ln == g.CARRY_CUE else ln for ln in (b.notes or "").split("\n"))
+    b.notes = live_balance.assess_note(b.notes, stop)  # the in-set stop line under a pain flag
 
 
 # ── 5. cardio ─────────────────────────────────────────────────────────────────

@@ -1,24 +1,23 @@
-"""session_block.py — the three-line session block that heads exercise 1's Hevy note (#5428, Lane A).
+"""session_block.py — the session block that heads exercise 1's Hevy note (#5428, Lane A).
 
 THE STANDARD (HEVY_NOTE_STANDARD §3.1, owner rulings of 2026-10-27, latest wins)
 
-Exercise 1's Pinned Routine Note opens with exactly three lines, then a blank line, then the
-lift's own note:
+Exercise 1's Pinned Routine Note opens with two lines, then a blank line, then the lift's own note:
 
     Upper volume · RPE 8–9 on big lifts
     Low energy → first 2 lifts + easy cardio.
-    Top reps at RPE 7 or less → +10 lb on sets left; 7.5–8.5 → +5. Under 40 lb: +5 max. Dumbbells per hand. Once per lift.
 
 (#5428 re-grade #2, 2026-10-31: a session whose only cardio is a hard kind reads `Low energy → first 2 lifts + cardio, no
-hard efforts.` — `cardio_kinds_of` — and the load rule closed the RPE 7.5 / 8.5 gap, dropped pins and "later sets".)
+hard efforts.` — `cardio_kinds_of`.) The third line, R3's in-session load rule (`Top reps at RPE 7 or less → +10 lb on later
+sets; …`), is RETIRED everywhere (#6460, owner ruling 2026-11-30 decision 9, after the 2026-11-14 ruling took it off the
+engine): no writer here can print it. `split` still recognises the old four-line block, so a stored note is re-placed clean.
 
 No safety or medical line, no daily gate, no Whoop-band header, no bookkeeping (protein, rate,
 badges), no provenance (`inputs_current_through`, the loaded-lifting streak) and no critics'
 verdict block. Those stay STORED on the routine (`inputs_snapshot`) and in the dry-run and chat.
 
-None of the three lines is clinical, so they are code text, but every number in them is the charter's:
-the session line's RPE is the compounds band (`effort_ceilings.class_bands`) and one pin is the plate step
-(`progression.gain_rule.step_lb`) — never a typed copy (tests/test_training_charter_derivation_5068.py).
+Neither line is clinical, so they are code text, but every number in them is the charter's: the session line's RPE is the
+compounds band (`effort_ceilings.class_bands`) — never a typed copy (tests/test_training_charter_derivation_5068.py).
 
 The same module carries the one plain clause a critic's APPLIED change writes on the exercise it
 changed (standard §3.8: `2 sets today: first time in 5 weeks.`) — no issue numbers, no critic or
@@ -39,7 +38,7 @@ from training import hevy_note_grammar
 # one text.
 LOW_ENERGY_LINE = hevy_note_grammar.LOW_ENERGY_LINE
 LOW_ENERGY_LINES = hevy_note_grammar.LOW_ENERGY_LINES
-# The load rule (R3). The step is the charter's plate step (`progression.gain_rule.step_lb`), read, never typed here.
+# The RETIRED load rule (R3; #6460): its head stays so `split` still recognises — and re-places clean — an old four-line block.
 LOAD_RULE_HEAD = hevy_note_grammar.LOAD_RULE_HEAD
 LIGHT_LOAD_LB = hevy_note_grammar.SMALL_LOAD_LB  # R3's panel safeguard: under this load a 2-pin jump is too large a share
 
@@ -52,11 +51,6 @@ def step_lb(read: Callable[..., Any] | None = None) -> Any:
         return (read or charter_value)("progression.gain_rule.step_lb")
     except Exception:  # noqa: BLE001 — the rule then names pins only
         return None
-
-
-def load_rule_line(step: Any, other_lifts: bool = False) -> str:
-    """`Top reps at RPE 7 or less → +10 lb on sets left; 7.5–8.5 → +5. Under 40 lb: +5 max. Dumbbells per hand. Once per lift.`"""
-    return hevy_note_grammar.load_rule_line(float(step) if step else None, other_lifts=other_lifts)
 
 
 # ‹Day› by the program's session role first (`inputs_snapshot.calendar.session_role`), then the archetype.
@@ -107,13 +101,12 @@ def session_line(day: str, band: Any) -> str:
 def render(
     day: str, band: Any, step: Any, cardio_kinds: list[str] | None = None, ex1_working_sets: int = 2, others_multi: bool = True
 ) -> str:
-    """The block, newline-joined: the session line, the low-energy line (`cardio_kinds`, `cardio_kinds_of`), then the
-    load rule's two lines (`hevy_note_grammar.rule_mode`): as written when exercise 1 has 2+ working sets; addressed to
-    `Other lifts:` when exercise 1 has one and another lift has 2+ (#5428 re-grade #4 — dropping it left the session with
-    no in-session rule); none when no lift can step."""
+    """The block, newline-joined: the session line and the low-energy line (`cardio_kinds`, `cardio_kinds_of`). No load
+    rule in any mode (#6460, owner ruling 2026-11-30 decision 9: the in-session step is retired everywhere —
+    `hevy_note_grammar.rule_lines` is empty); `step`, `ex1_working_sets` and `others_multi` stay for the callers."""
+    del step
     head = [session_line(day, band), hevy_note_grammar.low_energy_line(cardio_kinds)]
-    mode = hevy_note_grammar.rule_mode(ex1_working_sets, others_multi)
-    return "\n".join(head + ([load_rule_line(step, other_lifts=mode == "others")] if mode else []))
+    return "\n".join(head + hevy_note_grammar.rule_lines(hevy_note_grammar.rule_mode(ex1_working_sets, others_multi)))
 
 
 def steppable(ex: Any) -> bool:
@@ -170,12 +163,8 @@ def render_for(ir: Any, band: Any = None, read: Callable[..., Any] | None = None
     day = day_label(cal.get("session_role"), getattr(ir, "archetype", None))
     exercises = getattr(ir, "exercises", None) or []
     first, others = rule_args(exercises)
-    out = render(day, band if band is not None else compounds_band(read), step_lb(read), cardio_kinds_of(exercises), first, others)
-    if "live_session" in ((getattr(ir, "inputs_snapshot", None) or {}).get("session_prescription") or {}):
-        from training.live_safety import block_rule  # #5861 fix round 12: a LIVE draft carries no in-session load rule
-
-        out = block_rule(out)
-    return out
+    # #5861 fix round 12 took the in-session load rule off a LIVE draft; #6460 (owner ruling 2026-11-30) off every draft
+    return render(day, band if band is not None else compounds_band(read), None, cardio_kinds_of(exercises), first, others)
 
 
 def split(note: str | None) -> tuple[str, str]:
@@ -281,12 +270,11 @@ def why_note_for(ir: Any, fallback: str) -> str:
 
 
 def conform_block(block: str, ir: Any) -> str:
-    """`block`'s session line, with the low-energy line and the load rule this routine calls for."""
+    """`block`'s session line, with the low-energy line this routine calls for (no load rule: #6460)."""
     exercises = getattr(ir, "exercises", None) or []
     lines = block.strip().split("\n")
     mode = hevy_note_grammar.rule_mode(*rule_args(exercises)) if exercises else None
-    rule = load_rule_line(step_lb(), other_lifts=mode == "others").split("\n") if mode else []
-    return "\n".join([lines[0], hevy_note_grammar.low_energy_line(cardio_kinds_of(exercises))] + rule)
+    return "\n".join([lines[0], hevy_note_grammar.low_energy_line(cardio_kinds_of(exercises))] + hevy_note_grammar.rule_lines(mode))
 
 
 # ── a critic's applied change, as one plain clause on the exercise it changed (standard §3.8) ──────────

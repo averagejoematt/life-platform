@@ -64,7 +64,7 @@ REGRADE_CARDIO = ("Cycling: RPE 5–7 is not the talk table's row for 'short phr
 # tests/test_hevy_note_regrade2_5428.py): the old load rule, "+ easy cardio" over a hill-only session, "find the load" over rows that carry a load, `New: replaces …`
 # over a PREVIOUS, and a held load whose PREVIOUS reached the top of its range at RPE <= 8.5 with no reason
 REGRADE_2 = (
-    "the low-energy line, the load rule",
+    "carries the in-session load rule",  # lint 1.1.0 read the old rule's form; 1.8.0 (#6460) reads any in-session rule as retired
     # re-grade #3 (lint 1.2.0): exercise 1's effort printed twice; a hold reason against the load rule
     "repeats the session line's effort",
     "the reason contradicts the load rule",
