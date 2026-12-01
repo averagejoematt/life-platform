@@ -342,9 +342,10 @@ def _get_meal_timing(args):
     """
     start_date, end_date = _nutrition_default_range(args)
 
-    items = query_source_cross_phase("macrofactor", start_date, end_date)
+    raw = query_source_cross_phase("macrofactor", start_date, end_date)
+    items, excluded_days = nutrition_logging.complete_logs(raw), nutrition_logging.incomplete_days(raw)  # #6401: whole days
     if not items:
-        return {"error": "No MacroFactor data for range.", "start_date": start_date, "end_date": end_date}
+        return {"error": "No complete MacroFactor day for range.", "start_date": start_date, "end_date": end_date}
 
     def t2d(t):
         if not t:
@@ -486,7 +487,7 @@ def _get_meal_timing(args):
         )
 
     return {
-        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n},
+        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n, "days_excluded_incomplete": excluded_days},
         "eating_window": {
             "avg_first_bite": d2hm(avg_fb),
             "avg_last_bite": d2hm(avg_lb),

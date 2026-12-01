@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from experiment import experiment_design, lift_outcomes
+from health import nutrition_logging  # #6401: the one complete-food-day rule
 
 from mcp.config import EXPERIMENTS_PK, logger
 from mcp.experiment_metrics import _extract_metric
@@ -188,7 +189,7 @@ def run_design_analysis(
         fld = metric_field or field
         if lift_outcomes.is_lift_metric(fld):  # #6209: baseline days from the snapshot, the rest against its references
             return lift_outcomes.read_series(query_source, src, fld, windows, start, end, snapshot)
-        items = metric_query(src, start, end)
+        items = nutrition_logging.readable_rows(metric_query(src, start, end))  # #6401: a partial food day is no reading
         if src == "whoop":
             items = [normalize_whoop_sleep(i) for i in items]
         out = {}
