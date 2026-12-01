@@ -66,7 +66,9 @@ def test_every_item_ships_off():
     # its before/after was read on the live record (one day page changes). Every other computed item stays off.
     # 2026-11-29 (owner, "correct contradictory calorie-target references"): DAY_PAGE_MAINTENANCE_DATED is on — before/after
     # read live: only days.json food.tdee/tdee_as_of change (the maintenance figure is dated, and absent before its date).
-    activated = {nc.DAY_PAGE_PARTIAL_LABELLED, nc.DAY_PAGE_MAINTENANCE_DATED}
+    # 2026-11-30 (owner): PARTIAL_EXPORT_EXCLUDED is on after #6406 — before/after read live: the deficit reads' intake mean
+    # 1,191 -> 1,390 kcal/day (two partial exports dropped), deficit refused both ways; the critics unchanged.
+    activated = {nc.DAY_PAGE_PARTIAL_LABELLED, nc.DAY_PAGE_MAINTENANCE_DATED, nc.PARTIAL_EXPORT_EXCLUDED}
     assert COMMITTED == {k: (k in nc.LABELLING or k in activated) for k in nc.SWITCHES}, COMMITTED
     assert COMMITTED and all(COMMITTED[k] is True for k in nc.LABELLING)
     assert all(COMMITTED[k] is False for k in nc.COMPUTED if k not in activated)

@@ -75,7 +75,12 @@ SWITCHES: dict[str, bool] = {
     OWNER_TARGET_LAYERS: True,
     BRIEF_TILE_LAYERS: True,
     OVERSHOOT_OPTION_LAYERS: True,
-    PARTIAL_EXPORT_EXCLUDED: False,
+    # ON (owner, 2026-11-30, "continue the newly unblocked #6195 work"; #6406 merged the canonical day rule). Before/after
+    # read live (14-day window to 2026-11-30): the public deficit read and the MCP deficit tool drop two partial-export
+    # rows (2026-11-21, 80 kcal; 2026-11-28, 110 kcal), so the stated measured intake moves 1,191 -> 1,390 kcal/day; the
+    # deficit is refused as implausible both ways. The critics already drop partial days (#6430): no change there. No
+    # target, cut-off, floor, grade or prescription moves.
+    PARTIAL_EXPORT_EXCLUDED: True,
     # ON (owner, 2026-11-29, "correct contradictory calorie-target references"): day pages printed the window's MacroFactor
     # maintenance figure (2,619, last reported 2026-10-26) undated on every day, while /data/nutrition/ served a formula
     # estimate dated today (3,442). Before/after read on the live API with the switch flipped: days.json only — 84 of 85
