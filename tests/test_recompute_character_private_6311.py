@@ -764,6 +764,7 @@ def test_approval_requires_the_exact_plan_id():
 def test_apply_cli_refuses_without_the_exact_approval_before_any_backup_or_write(
     seeded, tmp_path, monkeypatch, approved, live_id, expect_apply
 ):
+    monkeypatch.setattr(T, "APPLY_DISABLED", False)  # #6329: the CLI apply is off at rest; its logic stays tested for a re-enable
     store, plan = seeded
     path = _plan_path(plan, tmp_path)
     pid = plan["plan_id"]
@@ -1107,6 +1108,7 @@ def test_a_failed_backup_put_stops_the_apply_with_zero_writes_and_no_local_expor
 
 
 def test_a_failed_backup_put_through_the_cli_exits_non_zero_with_zero_writes(seeded, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(T, "APPLY_DISABLED", False)  # #6329: see the approval test above
     store, plan = seeded
     path = _plan_path(plan, tmp_path)
 
