@@ -437,7 +437,9 @@ def test_one_call_when_the_checks_pass_and_the_claims_list_is_the_prose():
     out = run(pkg, invoke)
     assert out["mode"] == wa.MODE_MODEL and out["calls"] == 1 and len(invoke.bodies) == 1 and out["fallback_reason"] is None
     assert invoke.bodies[0]["model_name"] == "claude-opus-4-6" == out["model"]
-    assert out["input_tokens"] == 3000 and out["output_tokens"] == 900 and out["cost_usd"] == pytest.approx(3000 * 5e-6 + 900 * 25e-6)
+    assert (
+        out["input_tokens"] == 3000 and out["output_tokens"] == 900 and out["cost_usd"] == pytest.approx(3000 * 5.50e-6 + 900 * 27.50e-6)
+    )  # billed Opus 4.6 rates (#6409: list x 1.10)
     assert (out["schema"], out["package_schema"], out["render_version"]) == (wa.SCHEMA, ep.SCHEMA, er.RENDER_VERSION)
     assert out["content_hash"] == ep.content_hash(pkg)
     claims = wa.claims_of(out["assessment"])

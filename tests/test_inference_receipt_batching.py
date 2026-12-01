@@ -212,9 +212,12 @@ _UNPRICED_ID = "meta.llama3-70b-instruct-v1:0"
 # Governor prices as of this writing (lambdas/operational/cost_governor_lambda.py
 # _PRICES["sonnet"] + _AI_SAFETY_BUFFER) — hand-copied here deliberately so this test
 # fails loudly if either drifts, rather than silently tracking a moving target.
-_SONNET_IN, _SONNET_OUT, _SONNET_CR, _SONNET_CW = 3.00, 15.00, 0.30, 3.75
-_TITAN_IN = 0.02  # #1384, published Titan Text Embeddings V2 rate
-_BUFFER = 1.15
+# #6409: the Sonnet row is what the account is charged (list $3 / $15 / $0.30 / $3.75 x the 10%
+# us. inference-profile premium) and the buffer is the margin over THAT (1.15 / 1.10). The
+# product is what it was at list x 1.15, so every expected dollar below is unchanged.
+_SONNET_IN, _SONNET_OUT, _SONNET_CR, _SONNET_CW = 3.30, 16.50, 0.33, 4.125
+_TITAN_IN = 0.02  # #1384, published Titan Text Embeddings V2 rate (no profile variant, no premium)
+_BUFFER = 1.15 / 1.10
 
 _TOKENS = {
     (_SONNET_ID, "InputTokenCount"): 1000.0,
