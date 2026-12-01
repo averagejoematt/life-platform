@@ -399,3 +399,31 @@ def test_the_feed_keeps_the_historical_note_verbatim_with_the_disclosure_and_lea
     assert R.corrections_by_url({"weeks": []}) == {}
     with pytest.raises(SystemExit):
         R.corrections_by_url({"corrections": None})
+
+
+# ── #6224 item 2: a STORED record is held to the same site text rules as a proposal ─────────────────────────────────
+@pytest.mark.parametrize("field", ["published_said", "record_shows", "evidence"])
+def test_a_stored_record_the_site_build_would_refuse_is_not_served(field):
+    """``new_proposal`` refuses an ISO date in a statement; a record edited in storage afterwards used to pass
+    ``validate`` and be served. It now fails closed: ``validate`` raises, ``public_view`` leaves it out and logs why."""
+    clean = _approved()
+    assert CC.validate(dict(clean)) and len(CC.public_view([dict(clean)])) == 1  # the clean counterexample still serves
+    tampered = dict(clean)
+    tampered[field] = tampered[field] + " Recorded on 2026-11-23."
+    with pytest.raises(CC.CorrectionError, match="site build would refuse"):
+        CC.validate(dict(tampered))
+    logged = []
+    assert CC.public_view([tampered], log=logged.append) == []
+    assert logged and "withheld" in logged[0] and field in logged[0]
+
+
+def test_the_coach_extraction_prompt_carries_no_plan_quantity_example():
+    """#6224 item 3: the example once said 'a protein target of 190 g' while the plan root's floor is 170 g; a prompt
+    example must not state a plan quantity at all."""
+    import re
+
+    from coach import coach_extraction_prompt as P
+
+    text = " ".join(str(v) for k, v in vars(P).items() if isinstance(v, str) and not k.startswith("__"))
+    assert "190 g" not in text
+    assert not re.search(r"protein target of \d+\s?g", text)

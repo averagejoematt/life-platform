@@ -656,12 +656,16 @@ def test_the_live_door_is_green_and_names_the_open_weeks():
     assert "week 7 skipped" in c.message and "week 8 drafted 2026-10-28, not approved" in c.message and "week 9" in c.message
 
 
-def test_HISTORY_the_27_day_gap_after_week_6_would_have_alarmed_on_its_eleventh_day():
+def test_HISTORY_the_27_day_gap_after_week_6_is_intentional_editorial_inactivity_not_a_failure():
+    """Owner, 2026-11-30: "an intentionally pending editorial decision should not constitute an operational failure …
+    I should not need to publish a chapter to maintain healthy operational status." The 27-day gap after week 6 was a
+    draft held for his approval: every later week carried an editorial state, so the door is quiet by choice. It used
+    to red on day 11; it now passes and names what is waiting. Serving faults still red (the mutations below)."""
     as_of = {wk: at for wk, at in _PUBLISHED_AT.items() if wk <= 6}
     c = _door("2026-10-28T03:00:00", doc=_chapters_doc(through_week=8, published=as_of))
     assert c.passed is True, c.message  # 9.9 days: inside the limit
     c = _door("2026-10-29T06:00:00", doc=_chapters_doc(through_week=8, published=as_of))
-    assert c.passed is False and "days old (limit 10)" in c.message and "week 8 drafted" in c.message, c.message
+    assert c.passed is True and "intentional editorial inactivity" in c.message and "week 8 drafted" in c.message, c.message
 
 
 def test_MUTATION_a_week_served_with_no_state_or_no_reason_reds_by_name():

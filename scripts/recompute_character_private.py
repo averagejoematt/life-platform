@@ -999,6 +999,10 @@ def live_store(writable: bool, s3_writable: bool = False) -> LiveStore:
     return LiveStore(table, boto3.client("s3", region_name=region), os.environ["S3_BUCKET"], writable=writable, s3_writable=s3_writable)
 
 
+#: #6329: the CLI plan apply (and its --from-date/--limit resume) refuses until the replay is key-order independent.
+APPLY_DISABLED = True
+
+
 def main(argv: list) -> int:
     import recompute_character_private_apply as A  # the write half (module-size split, #1665)
 
@@ -1051,6 +1055,19 @@ def main(argv: list) -> int:
         print(json.dumps(result, indent=1))
         return 0 if result["ok"] else 1
     if args.apply:
+        # #6329 (owner, 2026-11-30, at rest): the plan apply and its resume are DISABLED. The replay depends on stored
+        # map key order, so a phased or resumed apply cannot reproduce its approved plan and a rollback cannot be
+        # re-applied. Rollback (above), dry run, --verify, --preflight and the probe stay available: they are the
+        # legitimate recovery and read paths. Re-enabling needs the order-independent replay #6329 describes, with its
+        # end-to-end test, and an explicit owner decision to write history again; flip APPLY_DISABLED in that PR.
+        if APPLY_DISABLED:
+            print(
+                "REFUSED: the private recompute apply and resume are disabled (#6329): the replay depends on stored map key "
+                "order, so an apply cannot reproduce its approved plan. --rollback, the dry run, --verify and --preflight "
+                "still work. Stored rows are unchanged.",
+                file=sys.stderr,
+            )
+            return 6
         if not args.plan_in:
             ap.error("--apply needs --plan-in (the approved plan)")
         plan = A.load_plan(args.plan_in)

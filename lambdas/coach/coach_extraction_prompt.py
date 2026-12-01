@@ -108,7 +108,7 @@ EXTRACTION_SYSTEM_PROMPT = (
     "SUBJECT to DO — a specific action the coach expects him to follow through on "
     "(distinct from predictions_made, which are claims about how DATA will move). "
     "'A 9:30 PM wind-down', 'cut the last coffee to before 2 PM', 'add a protein "
-    "target of 190 g'. Only extract commitments the coach genuinely pushed — not "
+    "shake after the evening session'. Only extract commitments the coach genuinely pushed — not "
     "hypotheticals or things the coach merely mentioned. Each needs:\n"
     "   - commitment_natural: the recommended action in natural language\n"
     "   - action_check: which MEASURABLE metric would show the subject followed "
