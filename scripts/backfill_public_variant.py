@@ -106,6 +106,18 @@ def raw_histories(recs: list) -> dict:
     return character_public.public_histories(recs)
 
 
+def canonical_order(obj: Any) -> Any:
+    """``obj`` with every map's keys sorted, recursively (lists keep their order) — #6329, as the private tool's
+    ``recompute_character_private.canonical_order``. A stored map comes back in the order it was written (the engine's,
+    or sorted after a restore from a sort_keys export), and the engine reads some maps by iteration order (a verbatim
+    pillar's ``pillar_drivers`` lists and ties, an event's ``top_driver``): the replay reads every row in one order."""
+    if isinstance(obj, dict):
+        return {k: canonical_order(obj[k]) for k in sorted(obj)}
+    if isinstance(obj, list):
+        return [canonical_order(v) for v in obj]
+    return obj
+
+
 def item_digest(item: dict, exclude: tuple = (PUBLIC,)) -> str:
     """sha256 over an item's canonical JSON, the ``public`` attribute excluded: the method-1 fields' fingerprint."""
     body = {k: v for k, v in (item or {}).items() if k not in exclude}
@@ -188,7 +200,9 @@ def replay_character(records: dict, engagement: dict, habit_scores: dict, config
     """{date: {"public": block-as-stored, "transitions": ..., "presence": ..., "fidelity": [...]}} oldest first.
 
     ``records`` holds every VISIBLE stored method-1 record by date (floats). The public chain lives in its own map: a
-    date's previous state and history are the PUBLIC views of the same records method 1's chain read."""
+    date's previous state and history are the PUBLIC views of the same records method 1's chain read. Every input is
+    read in ``canonical_order``, so the result does not depend on the stored map key order (#6329)."""
+    records, engagement, habit_scores = canonical_order(records), canonical_order(engagement), canonical_order(habit_scores)
     public_records: dict[str, dict] = {}  # date -> a stored-shape record carrying only the public block
     out: dict[str, dict] = {}
     for d in sorted(records):

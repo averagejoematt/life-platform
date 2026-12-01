@@ -36,7 +36,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lambdas"))
 from ai.bedrock_batch import BATCH_DISCOUNT, MIN_RECORDS_PER_JOB  # noqa: E402
-from ai.bedrock_client import _PRICES, estimate_cost_usd  # noqa: E402
+from ai.bedrock_client import _PRICES, estimate_cost_usd, recorded_cost_match_error  # noqa: E402
 
 NAMESPACE = "LifePlatform/AI"
 REGION = os.environ.get("AWS_REGION", "us-west-2")
@@ -122,14 +122,16 @@ def _fetch(cw, features, start, end):
 
 def _back_solve_model(row) -> str:
     """The model whose price reproduces the emitted cost from this feature's own
-    token counts is the model it used. Mixed → 'mixed'."""
+    token counts is the model it used. Mixed → 'mixed'. The metric was priced at list
+    until #6409 and at list x the profile premium after, so a model matches anywhere in
+    that band (`bedrock_client.recorded_cost_match_error`)."""
     usage = {"input_tokens": row["in"], "output_tokens": row["out"]}
     best, best_err = "mixed", _MODEL_MATCH_TOL
     for name in _PRICES:
         est = estimate_cost_usd(usage, name)
         if row["cost"] <= 0:
             continue
-        err = abs(est - row["cost"]) / row["cost"]
+        err = recorded_cost_match_error(row["cost"], usage, name) if est > 0 else float("inf")
         if err < best_err:
             best, best_err = name, err
     return best

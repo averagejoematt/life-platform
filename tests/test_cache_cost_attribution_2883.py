@@ -129,8 +129,9 @@ def test_cache_tokens_from_the_wire_are_priced_into_estimated_cost(monkeypatch):
     costs = _cost_datapoints(calls)
     assert costs, "invoke() emitted no EstimatedCostUSD at all"
 
-    in_out_only = (12 * 1.00 + 87 * 5.00) / 1e6
-    expected = (12 * 1.00 + 87 * 5.00 + 100_000 * 0.10 + 4_096 * 1.25) / 1e6
+    # #6409: Haiku at the rates the account is charged (list x the 10% profile premium).
+    in_out_only = (12 * 1.10 + 87 * 5.50) / 1e6
+    expected = (12 * 1.10 + 87 * 5.50 + 100_000 * 0.11 + 4_096 * 1.375) / 1e6
     for m in costs:
         assert abs(m["Value"] - expected) < 1e-12
     # And it is not a rounding difference: cache pricing is 34x the in+out legs here.
@@ -149,8 +150,10 @@ def test_one_hour_ttl_writes_price_at_the_one_hour_rate(monkeypatch):
         "output_tokens": 0,
     }
     calls = _run_invoke(monkeypatch, usage)
-    expected = (4_000 * 1.25 + 6_000 * 2.00) / 1e6
-    flat_5m_rate = 10_000 * 1.25 / 1e6
+    # #6409: the Haiku rates the account is charged — list $1.25 (5m) and $2.00 (1h) per 1M,
+    # x the 10% us. inference-profile premium.
+    expected = (4_000 * 1.375 + 6_000 * 2.20) / 1e6
+    flat_5m_rate = 10_000 * 1.375 / 1e6
     for m in _cost_datapoints(calls):
         assert abs(m["Value"] - expected) < 1e-12
     assert expected > flat_5m_rate  # the old arithmetic under-counted

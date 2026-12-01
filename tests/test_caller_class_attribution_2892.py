@@ -163,10 +163,10 @@ def test_undimensioned_aggregate_still_emits_unchanged(monkeypatch):
     md = _emit(monkeypatch)
     bare = [m for m in md if m["MetricName"] == "EstimatedCostUSD" and not m.get("Dimensions")]
     assert len(bare) == 1
-    assert bare[0]["Value"] == pytest.approx(1.0)  # 1M haiku input @ $1/M
+    assert bare[0]["Value"] == pytest.approx(1.10)  # 1M haiku input @ $1.10/M: list $1 x the profile premium (#6409)
     # And the per-feature series the attribution table reads is untouched.
     per_fn = [m for m in md if m["MetricName"] == "EstimatedCostUSD" and "LambdaFunction" in _dims(m)]
-    assert len(per_fn) == 1 and per_fn[0]["Value"] == pytest.approx(1.0)
+    assert len(per_fn) == 1 and per_fn[0]["Value"] == pytest.approx(1.10)
 
 
 def test_class_value_matches_the_bare_total_exactly(monkeypatch):
