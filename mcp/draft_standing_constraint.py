@@ -297,11 +297,15 @@ def apply_gate(
     return structured
 
 
-def append_cardio(ideal: Any, target_date: str, constraint: dict[str, Any] | None, archetype: str | None = None) -> tuple[Any, dict]:
+def append_cardio(
+    ideal: Any, target_date: str, constraint: dict[str, Any] | None, archetype: str | None = None, serve_baseline: bool = True
+) -> tuple[Any, dict]:
     """(the appended block or None, pick) — the day's cardio block (`cardio_block`, from the charter's menu) APPENDED to
     `ideal` after its last lift, the session shape refreshed, the level pass run and the session block's low-energy line
     synced. The ONE placement both the engine draft (`gate_draft`) and the chat draft (`plan_cardio_pick.place_custom_cardio`,
-    #6380) use. `archetype` overrides the routine's own (a chat draft's is its program slot's). Fail-soft throughout."""
+    #6380) use. `archetype` overrides the routine's own (a chat draft's is its program slot's). `serve_baseline` (#6477): the
+    engine draft may serve the fixed-workload treadmill test when due; the chat draft passes False — never a chat draft.
+    Fail-soft throughout."""
     layer = None
     try:
         from mcp import shared_quantities
@@ -333,7 +337,7 @@ def append_cardio(ideal: Any, target_date: str, constraint: dict[str, Any] | Non
         try:
             from training.routine_generator import attach_cardio_cues
 
-            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer)
+            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer, serve_baseline=serve_baseline)  # #6477
         except Exception as e:  # noqa: BLE001 — the block keeps the note cardio_block wrote
             logger.warning("cardio block: level pass failed: %s", e)
         from training import session_block

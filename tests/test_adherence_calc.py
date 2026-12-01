@@ -785,7 +785,10 @@ def test_5374_adherence_grades_the_performed_shape_against_the_prescribed_one():
     assert grade["status"] == "same_shape" and grade["minutes_delta"] == 0
     assert grade["performed"]["top_level"] == 18 and grade["prescribed"]["top_level"] == hard
     assert grade["top_level_delta"] == 18 - hard
-    assert out["as_prescribed_by_kind"]["cardio"]["verdict"] == "unknown"  # the RPE half is still unread: never folded in
+    # #6477 (owner ruling 5, 2026-11-30): the settings he writes are effort evidence — his interval ride peaks above the
+    # served hard level, so the unlogged-RPE block is met by its settings (before the ruling: `unknown`)
+    cardio = out["as_prescribed_by_kind"]["cardio"]
+    assert cardio["verdict"] == "yes" and cardio["effort_evidence"]["cycling"]["source"] == "settings"
     # every absence is named
     blank = calculate_adherence(_ir_5374(note), {"exercises": [_ride_5374("")]})
     assert blank["as_prescribed_by_kind"]["cardio"]["shape"]["cycling"]["status"] == "performed_unread"
