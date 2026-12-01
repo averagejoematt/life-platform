@@ -42,7 +42,10 @@ stored sheet's own per-component measurements (the compute's record of what the 
 under the step's config. That is the only reading that changes the METHOD and nothing else: a re-read of the raw
 partitions today would also change the measurements (late data, backfills, the food-delivery modifier reads the
 current streak), and those are not method changes. Chain state (EMA history, levels, XP, streaks, the shield, the
-headline) is carried day to day from the step's OWN previous replayed record, from the experiment genesis.
+headline) is carried day to day from the step's OWN previous replayed record, from the experiment genesis. A step
+replayed in two parts over a mixed-method history (``recompute_character_private_mixed``) starts its second part at the
+boundary with ``inputs["chain_seed"]`` (the first part's records, read as previous days from ``inputs["chain_start"]``,
+never emitted).
 """
 
 from __future__ import annotations
@@ -314,13 +317,16 @@ def replay(spec: dict, inputs: dict) -> dict:
     rebuild = tuple(spec.get("rebuild") or ())
     loader = spec.get("loader", "legacy")
     rel_mode = spec.get("relationships", "verbatim")
-    replayed: dict = {}
+    # #6329: a step replayed in two parts (a mixed-method history) seeds its second part with the first part's records,
+    # which are chain state only: read as previous days from chain_start (the genesis), never emitted
+    replayed: dict = dict(inputs.get("chain_seed") or {})
+    chain_start = inputs.get("chain_start") or start
     transitions: dict = {}  # the receipt is built from the in-memory record (full precision), as the compute builds it
     applied: dict = {}  # date -> the raw-input effects this step applied
     notes: list = []
 
     def view(d: str) -> Optional[dict]:
-        return replayed.get(d) if d >= start else None  # pre-genesis rows are pilot-phase: invisible to the chain
+        return replayed.get(d) if d >= chain_start else None  # pre-genesis rows are pilot-phase: invisible to the chain
 
     d = start
     while d <= end:
@@ -392,6 +398,7 @@ def replay(spec: dict, inputs: dict) -> dict:
         "uninstrumented_pillars": list(getattr(ce, "UNINSTRUMENTED_PILLARS", ())),
     }
     applied = {d: v for d, v in applied.items() if v}
+    replayed = {k: v for k, v in replayed.items() if k >= start}  # the seed is not this run's output
     if spec.get("emit") != "items":
         return {"meta": meta, "notes": notes, "effects_applied": applied, "records": {k: strip_transitions(v) for k, v in replayed.items()}}
     return {"meta": meta, "notes": notes, "effects_applied": applied, **emit_items(ce, config, replayed, transitions, inputs)}

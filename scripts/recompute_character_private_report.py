@@ -291,6 +291,12 @@ OWNER_GATE = (
 )
 
 
+def _method_history_lines(mh: Optional[dict]) -> list:
+    import recompute_character_private_mixed as M  # the mixed-method history (#6329)
+
+    return M.summary_lines(mh)
+
+
 def summary_md(plan: dict, preliminary: bool = False) -> str:
     c, a, ev = plan["counts"], plan["accounting"], plan["events"]
     lines = [
@@ -359,6 +365,7 @@ def summary_md(plan: dict, preliminary: bool = False) -> str:
         "it, skips rows already holding their planned value and writes the rest; if any exported row is neither its "
         "pre-image nor its planned value it writes nothing and directs to --rollback <that export> --apply.",
         "",
+        *_method_history_lines(plan.get("method_history")),
         "## Controls",
         f"- tree_switch_residual (must be 0): {a['ladder_totals'].get('tree_switch_residual', {}).get('attributes', 'n/a')} attributes",
         f"- final_switch_residual (must be 0): {a['ladder_totals'].get('final_switch_residual', {}).get('attributes', 'n/a')} attributes",

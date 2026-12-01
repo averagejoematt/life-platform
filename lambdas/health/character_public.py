@@ -315,6 +315,14 @@ def public_view_for_chain(record: Any) -> Optional[dict[str, Any]]:
     return character_privacy.public_view(record)
 
 
+def _sorted_maps(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _sorted_maps(obj[k]) for k in sorted(obj)}
+    if isinstance(obj, list):
+        return [_sorted_maps(v) for v in obj]
+    return obj
+
+
 def compute_public_variant(
     method1: dict[str, Any],
     prev_public: Optional[dict[str, Any]],
@@ -337,7 +345,10 @@ def compute_public_variant(
     ``engagement``     the public presence (``public_presence``)
     ``habit_method``   the day's habit_scores.scoring_method as the compute saw it (None: no habit score)
     """
-    m1 = character_engine._from_decimal(method1)
+    # #6329: the method-1 record read in one canonical (sorted) key order, so the live compute's in-memory record and
+    # the backfill's stored or restored copy of it give the same public drivers (the engine's driver selection follows
+    # the component map's order: the no_data list and a tie between equally ranked components).
+    m1 = _sorted_maps(character_engine._from_decimal(method1))
     date = m1["date"]
     cfg = public_config(config)
     pre: dict[str, Any] = {}
