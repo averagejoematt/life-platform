@@ -11,6 +11,7 @@ WHERE THE ROWS LIVE. A partition of their own, with a sort-key family of their o
   ``USER#matthew#SOURCE#structured_predictions`` / ``ROUND#<round day>#Q#<question id>``      one answer per question
   ``USER#matthew#SOURCE#structured_predictions`` / ``ROUND#<round day>#Q#<id>#ERRATUM#<ts>``  a data or code fault, appended
   ``USER#matthew#SOURCE#structured_predictions`` / ``CLAIM#ROUND#<round day>``                 the run that may call the model
+  ``USER#matthew#SOURCE#structured_predictions`` / ``RUN#<day>``                              the scheduled run's outcome (dead-man)
 
 The claim row is written create-only by the run that is about to call the model, so two near-simultaneous runs of
 one round day (an async retry, a manual invoke beside the schedule) cannot both pay for an answer: the second finds
@@ -59,6 +60,9 @@ from typing import Any, Mapping
 #: The committed switch. Turning it on is the owner's act (one reviewed line) after he has approved the final
 #: registry, the evidence rules and the public presentation. ``tests/test_structured_predictions_6408.py`` pins it off.
 ROUND_LIVE = False
+#: The first Monday a round is due — committed in the same reviewed change that turns ``ROUND_LIVE`` on (the cut-over
+#: runbook). The dead-man (``operational.public_brief_qa.check_round_liveness``) judges no Monday before it. None while off.
+FIRST_ROUND_DAY = None
 #: The runtime switch (fail closed; only "on" files). Not created by this change.
 SWITCH_PARAM = "/life-platform/structured-predictions"
 
@@ -73,6 +77,7 @@ ROUND_SK_PREFIX = "ROUND#"
 QUESTION_TAG = "#Q#"
 ERRATUM_TAG = "#ERRATUM#"
 CLAIM_SK_PREFIX = "CLAIM#"
+RUN_SK_PREFIX = "RUN#"
 
 OPEN = "open"
 RESOLVED = "resolved"
@@ -270,6 +275,12 @@ def round_sk(round_day: str) -> str:
 def claim_sk(round_day: str) -> str:
     """The create-only marker of the one run allowed to call the model for ``round_day``."""
     return f"{CLAIM_SK_PREFIX}{round_sk(round_day)}"
+
+
+def run_sk(day: str) -> str:
+    """The scheduled run's outcome stamp for ``day`` (``coach.structured_round_door.stamp``): counts and statuses only,
+    read by the dead-man ``operational.public_brief_qa.check_round_liveness``. Not a ``ROUND#`` key: no count or public read sees it."""
+    return f"{RUN_SK_PREFIX}{day}"
 
 
 def question_sk(round_day: str, question_id: str) -> str:

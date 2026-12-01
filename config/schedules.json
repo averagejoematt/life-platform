@@ -107,6 +107,14 @@
       "facing": "internal",
       "purpose": "Owner ruling 2026-11-09 (third, E): the weekly public-safe coaching brief (coach.public_brief); dark until public_brief_policy.PUBLICATION_LIVE"
     },
+    "coach-history-summarizer#StructuredRound": {
+      "function": "coach-history-summarizer",
+      "stack": "LifePlatformCompute",
+      "expression": "cron(30 9 ? * MON *)",
+      "enabled": false,
+      "facing": "internal",
+      "purpose": "#6408: the weekly structured prediction round, method 2 (coach.structured_round_door); ships disabled, enabled at cut-over with structured_prediction_policy.ROUND_LIVE and SSM /life-platform/structured-predictions"
+    },
     "coach-memoir": {
       "function": "coach-memoir",
       "stack": "LifePlatformCompute",

@@ -2,10 +2,11 @@
 // System — three depths on one page (Stage 3 `#system`). Depth 1 plain English; depth 2 the
 // record, from the edition's one producer; depth 3 the sources and methods.
 import Base from "../../layouts/Base.astro";
+import StructuredSystem from "../../components/StructuredSystem.astro"; // #6408: method 2, renders only while its record is public
 import CommentaryFeature from "../../components/CommentaryFeature.astro"; // the Coaching Room (CR2): renders nothing unless CR2 is on
 import RoomEntry from "../../components/RoomEntry.astro"; // the Coaching Room (CR1): renders nothing unless WEB_ROOM=1
 import { dayInWords, domainWords, kOfN } from "../../lib/format.js";
-import { loadAll, latestEdition, loadCalibration } from "../../lib/snapshot.js";
+import { loadAll, latestEdition, loadCalibration, loadStructured } from "../../lib/snapshot.js";
 import { coachLead } from "../../lib/calibration.js";
 import { roomPublic } from "../../lib/room.js";
 import VersusGuess from "../../components/VersusGuess.astro";
@@ -13,6 +14,7 @@ import OwnWords from "../../components/OwnWords.astro";
 import FourParts from "../../components/FourParts.astro"; // the four parts of the experiment; this door holds the AI
 import { href, pathOf } from "../../lib/url.js";
 import { PERSONA_DISCLOSURE } from "../../lib/chapter_corrections.js"; // #6177
+import { liveRecord } from "../../lib/structured.js";
 
 const all = await loadAll();
 const edition = await latestEdition();
@@ -35,6 +37,12 @@ if (roomPublic()) {
   }
 }
 const leadOf = (id: string) => (cal ? coachLead(cal, id) : null);
+// #6408 (approved page proposal B): while the structured prediction record is public, Depth 2 holds two labelled
+// records — method 2 first, then method 1 preserved with its disclosures — and no hit rate is its headline (the count
+// as graded moves to the ledger page). Dark (no structured.json): null, and this page is byte-identical.
+const structured = liveRecord(await loadStructured());
+const m2Since = structured?.since ? dayInWords(structured.since) : null;
+const m1Start = edition?.start_date ? dayInWords(edition.start_date) : null;
 // In his own words (2026-11-14, sprint II): the site's narrator is the platform; the one long piece of first-person
 // writing he has published is the essay on how this is built. A pull-quote from it stands on the engineering door —
 // ONLY sentences the published essay's body carries verbatim (checked at build; a sentence the essay no longer holds
@@ -147,19 +155,19 @@ const steps = [
 
   <a href={href("/system/ledger/")} class="hair" style="display:block;text-decoration:none;border-bottom:1px solid var(--ink)">
     <div class="wrap between" style="padding:16px var(--pad)">
-      <b style="font-size:15px">↓ Depth 2 · The ledger — the coaches' predictions, graded, beside a simple guess</b>
+      <b style="font-size:15px">{structured && "↓ Depth 2 · The ledger — two records: structured predictions, and the earlier experiment preserved"}{!structured && (<>↓ Depth 2 · The ledger — the coaches' predictions, graded, beside a simple guess</>)}</b>
       <span class="mono muted" style="font-size:12px">for the follower who wants receipts</span>
     </div>
   </a>
 
   <section class="section">
     <div class="wrap" style="display:flex;flex-direction:column;gap:16px;max-width:900px">
-      <p class="label">Depth 2 of 3 · the headline, from one producer</p>
-      {cal && <VersusGuess record={null} />}
+      <p class="label">Depth 2 of 3 · the headline, from one producer</p>{structured && <StructuredSystem doc={structured} since={m2Since} start={m1Start} />}
+      {!structured && cal && <VersusGuess record={null} />}
       {/* his own verdict on the AI (owner ruling 2026-11-15): beside the checked comparison, never in place of it */}
-      {cal && <OwnWords id="ai_verdict" class="system-words" note="My judgement on one day, beside the count above. The count is the measurement; this is what it was like to use." />}
+      {!structured && cal && <OwnWords id="ai_verdict" class="system-words" note="My judgement on one day, beside the count above. The count is the measurement; this is what it was like to use." />}
       {
-        record ? (
+        structured ? null : record ? (
           <>
             <h2 style={cal ? "font-size:22px;margin-top:10px" : "font-size:36px"}>{cal ? `The ledger as graded now: ${record.count_text || kOfN(record.right, record.decided)}` : record.count_text || kOfN(record.right, record.decided)}</h2>
             <p class="muted" style="font-size:14px">As graded now: every call the ledger holds a right-or-wrong grade for today, with its recorded corrections applied and none re-verified. The re-verified comparison against a guess is above.</p>

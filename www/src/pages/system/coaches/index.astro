@@ -8,7 +8,8 @@ import { coachLead, verdictWords } from "../../../lib/calibration.js";
 import { askTally, coachRecordWords, floorDays, kindWords } from "../../../lib/editorial.js";
 import { featureMeta } from "../../../lib/feature.js";
 import { dayInWords } from "../../../lib/format.js";
-import { loadAll, loadCalibration, loadCoachRoom } from "../../../lib/snapshot.js";
+import { loadAll, loadCalibration, loadCoachRoom, loadStructured } from "../../../lib/snapshot.js";
+import { liveRecord } from "../../../lib/structured.js"; // #6408: method 2 — the per-coach record is labelled closed
 import { loadEditorial } from "../../../lib/editorial_data.js";
 import { roomPublic } from "../../../lib/room.js";
 import { href } from "../../../lib/url.js";
@@ -47,6 +48,12 @@ const status = ed.edition ? [ed.edition.day_n != null ? `Day ${ed.edition.day_n}
 const park = { rec: coachRecordWords(lead("sleep_coach")), dir: kindWords(kinds("sleep_coach"), "direction", verdictWords), num: kindWords(kinds("sleep_coach"), "number", verdictWords, { guessOf: false }) };
 const reyes = coachRecordWords(lead("physical_coach"), { short: true });
 const webb = coachRecordWords(lead("nutrition_coach"), { short: true });
+// #6408 (approved page proposal D): while the structured prediction record is public, each per-coach record is labelled
+// method 1 and closed, and the page says in one sentence that one forecaster makes the predictions now. Dark: "" / null.
+const m2: any = liveRecord(await loadStructured());
+const cutover = m2?.since ? dayInWords(m2.since) : null;
+const m1Closed = cutover ? ` (method 1, closed ${cutover})` : "";
+const oneForecaster = cutover ? `Since ${cutover} predictions are made by one forecaster, not by each coach. The coaches still read the data and speak in their own voices.` : null;
 ---
 
 <Base title="The coaches" top="system" status={status}>
@@ -57,7 +64,7 @@ const webb = coachRecordWords(lead("nutrition_coach"), { short: true });
         <h1 class="ed-h1">The coaches</h1>
         <p class="ed-dek">
           Eight AI coaches, software built with Claude, not people, read his data and say what they expect to happen. Three of them are the ones you meet first in the story. Most of what they write isn't published; what they predicted and asked for is, and so is whether it came true.
-        </p>
+        </p>{oneForecaster && <p class="ed-dek" data-one-forecaster>{oneForecaster}</p>}
         <section class="ed-coach" data-coach="sleep_coach">
           <h2>Lisa Park</h2>
           <p class="role">Sleep</p>
@@ -72,7 +79,7 @@ const webb = coachRecordWords(lead("nutrition_coach"), { short: true });
                 <li>What she reads, per her page: “sleep architecture, timing, and recovery”.</li>
                 <li>Deep-sleep calls graded wrong on 3, 8, 9 and 26 October 2026; none graded right as of 24 November 2026. Her 2 November call was due on 23 November and was still ungraded on 24 November.</li>
                 <li>As of 24 November 2026, her 17 September call carries a platform note, added on 15 November: the grade tests the direction, not the mechanism.</li>
-                {park.rec && <li data-coach-record>As of {asOf}: {park.rec}.{park.dir && park.num && ` Direction calls ${park.dir}; number calls ${park.num}.`}</li>}
+                {park.rec && <li data-coach-record>As of {asOf}: {park.rec}{m1Closed}.{park.dir && park.num && ` Direction calls ${park.dir}; number calls ${park.num}.`}</li>}
                 {asks("sleep_coach") && <li>Asks, as of {roomAsOf}: {asks("sleep_coach")}; what Matt did: not recorded.</li>}
               </ul>
             </div>
@@ -94,7 +101,7 @@ const webb = coachRecordWords(lead("nutrition_coach"), { short: true });
                 <li>His words of 25 September: graded right (weight 313.1 lb on 25 September to 306.1 lb on 9 October).</li>
                 <li>Only DEXA scan on the record as of 24 November 2026: 30 March 2026.</li>
                 <li>Protein asks, as of 24 November 2026: graded not met on 16 and 19 November; due 26 and 30 November.{asks("physical_coach") && ` Asks overall, as of ${roomAsOf}: ${asks("physical_coach")}; what Matt did: not recorded.`}</li>
-                {reyes && <li data-coach-record>As of {asOf}: {reyes}.</li>}
+                {reyes && <li data-coach-record>As of {asOf}: {reyes}{m1Closed}.</li>}
               </ul>
             </div>
           </details>
@@ -114,7 +121,7 @@ const webb = coachRecordWords(lead("nutrition_coach"), { short: true });
                 <li>Call of 16 September, protein to trend down over 14 days: 215 g on 16 September to 141 g on 30 September; first graded wrong on 30 September, then right on 9 November (a corrected grade; the original is kept).</li>
                 <li>Protein asks graded not met when they fell due on 19 and 23 November 2026.{asks("nutrition_coach") && ` Asks overall, as of ${roomAsOf}: ${asks("nutrition_coach")}; what Matt did: not recorded.`}</li>
                 {floor && weekEnd && <li>Protein floor met on {floor.met} of {floor.logged} logged days in the seven days to {dayInWords(weekEnd).replace(/ \d{4}$/, "")} (homepage).</li>}
-                {webb && <li data-coach-record>As of {asOf}: {webb}.</li>}
+                {webb && <li data-coach-record>As of {asOf}: {webb}{m1Closed}.</li>}
               </ul>
             </div>
           </details>

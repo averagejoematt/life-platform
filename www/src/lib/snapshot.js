@@ -189,6 +189,20 @@ export async function loadCalibration() {
   return _calibration;
 }
 
+let _structured;
+/** The structured prediction record, method 2 (#6408): structured.json is written by the producer ONLY while
+ *  /api/calibration serves a live `method_2` block (never while its switch is off) or on a private WEB_STRUCTURED=1
+ *  fixture export. Absent = null = every method 2 section renders nothing (never an error). */
+export async function loadStructured() {
+  if (_structured !== undefined) return _structured;
+  try {
+    _structured = JSON.parse(await readFile(join(SNAPSHOT_DIR, "structured.json"), "utf8"));
+  } catch {
+    _structured = null;
+  }
+  return _structured;
+}
+
 let _coachRoom = null;
 /** The Coaching Room's coach profiles (CR2, built dark): written ONLY on a WEB_ROOM=1 export, read only by room pieces,
  *  which render nothing with the switch off. Throws when absent — re-export with WEB_ROOM=1. */

@@ -837,6 +837,7 @@ def _write_data_files(out_dir: str, data_files: dict, files: dict) -> None:
         }
     elif os.path.exists(fc_path):
         os.remove(fc_path)  # an export with no forecast over a directory that had one leaves no forecast file behind
+    __import__("publish_snapshot_structured").write(out_dir, data_files, files, _dump)  # #6408: only while method 2 is public
 
 
 ABSENT_JOURNEY = {
@@ -1045,16 +1046,17 @@ def log(msg: str) -> None:
 
 
 def attach_own_words_and_forecasts(data_files: dict, mode: str, fixtures_dir: str, get) -> None:
-    """Two data files resolved from public routes (kept out of publish_snapshot.py's size ceiling):
-    ``own_words`` (scripts/publish_snapshot_own_words.py — always written, absent when the route did not answer) and
-    ``forecasts`` (scripts/publish_snapshot_forecasts.py, #6170 — set only when there is a forecast to show: none while
-    the stream is dark; a WEB_FORECAST=1 fixture export). A malformed forecasts file is a schema error."""
+    """Data files from public routes (out of publish_snapshot.py's size ceiling): ``own_words`` (always written, absent
+    when the route did not answer), ``forecasts`` (#6170) and ``structured`` (#6408, method 2) — each of the last two
+    only when there is one to show (none while dark; WEB_FORECAST=1 / WEB_STRUCTURED=1 fixtures). Malformed: schema error."""
     from publish_snapshot_forecasts import resolve
     from publish_snapshot_own_words import resolve as resolve_own_words
+    from publish_snapshot_structured import attach as attach_structured
 
     data_files["own_words"] = resolve_own_words(mode, fixtures_dir, get, log)
     try:
         forecasts = resolve(mode, fixtures_dir, get, log)
+        attach_structured(data_files, mode, fixtures_dir, get, log)
     except ValueError as exc:
         raise SchemaError(str(exc)) from exc
     if forecasts is not None:

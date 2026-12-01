@@ -1580,6 +1580,10 @@ def lambda_handler(event, context):
         from coach import public_brief
 
         return public_brief.handle_event(table, event)  # today= only with dry_run; stamps the cycle's run for its dead-man
+    if event.get("mode") == "structured_round":  # #6408: the weekly structured prediction round, its own Monday schedule
+        from coach import structured_round_door
+
+        return structured_round_door.handle_event(table, event)  # today= only with dry_run; stamps RUN#<day> for its dead-man
 
     try:
         coach_ids = event.get("coach_ids", ALL_COACH_IDS)

@@ -573,11 +573,14 @@ def test_it_ships_off_and_nothing_schedules_it():
     assert phase_taxonomy.classify(POL.PARTITION_PK, f"ROUND#{ROUND}") == phase_taxonomy.CROSS_PHASE
     assert phase_taxonomy.never_touch(phase_taxonomy.CROSS_PHASE) and not phase_taxonomy.is_wipeable(phase_taxonomy.CROSS_PHASE)
     assert not phase_taxonomy.should_phase_stamp(POL.PARTITION_PK, f"ROUND#{ROUND}#Q#x") and RND.partition_classified() is True
-    for rel in ("config/schedules.json", "cdk/stacks/compute_stack.py", "cdk/stacks/email_stack.py", "cdk/stacks/role_policies_compute.py"):
-        path = os.path.join(_REPO, rel)
-        if os.path.exists(path):
-            text = open(path, encoding="utf-8").read()
-            assert "structured_round" not in text and "structured-predictions" not in text and "structured_predictions" not in text, rel
+    # #6408 cut-over PR: the round's schedule row exists and ships DISABLED; it is the only schedule that names the round
+    rows = json.load(open(os.path.join(_REPO, "config", "schedules.json"), encoding="utf-8"))["schedules"]
+    named = {k: v for k, v in rows.items() if "structured" in json.dumps(v)}
+    assert (
+        set(named) == {"coach-history-summarizer#StructuredRound"} and named["coach-history-summarizer#StructuredRound"]["enabled"] is False
+    )
+    email = open(os.path.join(_REPO, "cdk", "stacks", "email_stack.py"), encoding="utf-8").read()
+    assert "structured_round" not in email and "structured-predictions" not in email and "structured_predictions" not in email
 
 
 def test_every_lock_must_open_before_a_round_is_filed(monkeypatch):
@@ -1053,6 +1056,11 @@ def test_a_sealed_row_never_appears_in_the_built_public_ledger(monkeypatch):
 #: Everything outside lambdas/ and mcp/ that may name the partition, and why (the same rule as PARTITION_READERS).
 OTHER_NAMERS = {
     "scripts/structured_round_shakedown.py": "the rehearsal: read-only source reads, refuses an open round, writes outside the repo",
+    "config/schedules.json": "the round's own schedule row, shipped disabled (#6408 cut-over PR)",
+    "cdk/stacks/compute_stack.py": "builds that schedule row on coach-history-summarizer (mode structured_round)",
+    "cdk/stacks/role_policies_compute.py": "the summarizer's read of the round's runtime switch (text: a comment)",
+    "scripts/publish_snapshot_structured.py": "the static build's data file: /api/calibration method_2 as served, re-checked for sealed answers",
+    "www/src/lib/structured.js": "the pages' words around that data file (text: names the sealing rule it mirrors)",
     "scripts/gate_census_proofs.py": "this gate's own mutation record (text only)",
     "scripts/ai_budget_ledger.py": "the feature's AI budget ledger row (text only)",
 }
@@ -1310,7 +1318,7 @@ def test_a_sealed_row_never_leaves_through_the_method_2_public_read(monkeypatch)
 
 def test_a_public_reader_of_the_partition_must_go_through_the_gate():
     """Fails the build the moment a module under lambdas/web/ names the partition or its policy without using the
-    allowlisted view — and the one that exists is in no route table."""
+    allowlisted view — and the one that exists has no route of its own (it joins /api/calibration only while public)."""
     readers = []
     for root, _dirs, files in os.walk(os.path.join(_REPO, "lambdas", "web")):
         for name in files:
@@ -1498,6 +1506,9 @@ PARTITION_READERS = {
     "lambdas/coach/structured_references.py": "the references: pure, reads no row (names the producer in its notes)",
     "lambdas/ai/budget_guard.py": "the feature's budget band (a comment names the policy module); reads no row",
     "lambdas/experiment/phase_taxonomy.py": "the partition's class (CROSS_PHASE); reads no row",
+    "lambdas/coach/structured_round_door.py": "the Lambda door: runs the round, stamps RUN#<day> with counts only",
+    "lambdas/operational/public_brief_qa.py": "the Monday dead-men: the round's reads the RUN# stamp and the round row's status only",
+    "lambdas/coach/coach_history_summarizer.py": "the host: dispatches {mode: structured_round} to the door; reads no row (asserted below)",
 }
 #: The owner-facing surfaces that show OPEN predictions today (all read ``COACH#<id>`` / ``PREDICTION#`` or the two
 #: sibling ledgers). None may come to read the method 2 partition except through ``owner_rows``.
@@ -1534,6 +1545,10 @@ def test_no_owner_facing_reader_reaches_the_partition_except_through_the_owner_v
     assert found == set(PARTITION_READERS), sorted(found ^ set(PARTITION_READERS))
     for rel in OWNER_FACING_SURFACES:
         assert os.path.exists(os.path.join(_REPO, rel)), f"{rel} moved: re-point this enumeration"
+        if rel == "lambdas/coach/coach_history_summarizer.py":  # the round's host: the dispatch is its only mention
+            lines = [ln for ln in open(os.path.join(_REPO, rel), encoding="utf-8") if any(n in ln for n in needles)]
+            assert len(lines) == 3 and all("structured_round_door" in ln or '"structured_round"' in ln for ln in lines), lines
+            continue
         assert rel not in found, rel
     # the detector is not blind: it finds the producer by the partition's own name
     assert POL.SOURCE_NAME in open(os.path.join(_REPO, "lambdas/common/structured_prediction_policy.py"), encoding="utf-8").read()

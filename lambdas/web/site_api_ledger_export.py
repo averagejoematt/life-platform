@@ -84,7 +84,7 @@ from coach import (
 from common import journal_silence, prediction_publication
 from common.pacific_time import pacific_date_of, pacific_today
 
-from web import claim_sourcing, correction_history, prediction_reason, site_api_calls, verification_fields
+from web import claim_sourcing, correction_history, prediction_reason, site_api_calls, site_api_structured, verification_fields
 from web.site_api_coach_ledger import (
     _CALIB_COACH_NAMES,
     _PREDICTION_PROJECTION_FIELDS,
@@ -290,7 +290,7 @@ def export_items(rows_by_short: dict[str, list], genesis: str | None = EXPERIMEN
                 continue  # a diary claim's shape, never a coach's call
             if not coach_record.counts_this_cycle(row, genesis):
                 continue
-            items.append(export_item(short_id, row, dark))
+            items.append(site_api_structured.ledger_label(export_item(short_id, row, dark)))  # #6408: "1" once public
     items.sort(key=lambda i: (str(i.get("logged_date") or ""), str(i.get("prediction_id") or "")), reverse=True)
     return items
 
