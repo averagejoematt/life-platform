@@ -198,7 +198,8 @@ def test_draft_custom_builds_ir_lb_to_kg_count_and_supersets():
                 "superset_id": 1,
                 "sets": [{"weight_lbs": 15, "rep_range_start": 15, "rep_range_end": 15, "count": 3}],
             },
-            {"movement_key": "reverse_pec_deck", "superset_id": 1, "sets": [{"reps": 15, "count": 3}]},
+            # #6457: the pec deck is its own fixed station — a superset with the cable stack would unpair (gym station rule)
+            {"movement_key": "reverse_pec_deck", "sets": [{"reps": 15, "count": 3}]},
             {"movement_key": "cable_tricep_pushdown", "superset_id": 1, "sets": [{"weight_lbs": 60, "reps": 12, "count": 3}]},
         ],
     }
@@ -228,9 +229,9 @@ def test_draft_custom_builds_ir_lb_to_kg_count_and_supersets():
     incline = next(b for b in ir.exercises if b.movement_key == "incline_db_press")
     assert [st.type for st in incline.sets] == ["warmup", "normal", "normal", "normal"]
 
-    # superset id preserved across the tri-set
-    triset = [b for b in ir.exercises if b.superset_id == 1]
-    assert {b.movement_key for b in triset} == {"db_lateral_raise", "reverse_pec_deck", "cable_tricep_pushdown"}
+    # superset id preserved across a pair that fits one station (dumbbells travel to the cable stack; #6457)
+    pair = [b for b in ir.exercises if b.superset_id == 1]
+    assert {b.movement_key for b in pair} == {"db_lateral_raise", "cable_tricep_pushdown"}
 
     # reverse_pec_deck has no weight, just reps — #5428: and no load on file, so the chat path's note composer gives it the
     # pick-load form (the 10-25 A-grade shape): one no-load W row of 8 ahead of the authored rows, and its W line
