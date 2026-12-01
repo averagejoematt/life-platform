@@ -238,6 +238,9 @@ def validate(item: Any) -> dict:
         raise CorrectionError("unknown kind")
     for f, limit in (("published_said", MAX_STATEMENT), ("record_shows", MAX_STATEMENT), ("evidence", MAX_EVIDENCE)):
         _no_persona_signoff(_text(item.get(f), f, limit), f)
+        # #6224 item 2: a STORED record gets the same site text rules a proposal does (new_proposal), so a record the
+        # site build would refuse is never served; public_view leaves it out and logs it rather than failing the build.
+        _renders_on_the_site(item[f], f)
     approvals = item.get("approvals")
     if not isinstance(approvals, list) or not approvals:
         raise CorrectionError("not approved: no approval is recorded on it")
