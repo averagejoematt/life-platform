@@ -476,7 +476,7 @@ def full_body_routines(
         rationale=rationale,
         caps=caps,
     )
-    attach_cardio_cues(ideal, catalog=catalog, cardio_index=note_indexes[2], whoop_index=note_indexes[3])
+    attach_cardio_cues(ideal, catalog=catalog, cardio_index=note_indexes[2], whoop_index=note_indexes[3], serve_baseline=True)  # #6477
 
     # The Minimum Viable Session (§3): anchors only, top set + one back-off, ~25 min.
     # Resolved at skill tier 1 — the floor has always been machine/DB-only for the version
