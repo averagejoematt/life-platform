@@ -333,7 +333,7 @@ def append_cardio(ideal: Any, target_date: str, constraint: dict[str, Any] | Non
         try:
             from training.routine_generator import attach_cardio_cues
 
-            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer)
+            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer, serve_baseline=True)  # #6477: the test, when due
         except Exception as e:  # noqa: BLE001 — the block keeps the note cardio_block wrote
             logger.warning("cardio block: level pass failed: %s", e)
         from training import session_block

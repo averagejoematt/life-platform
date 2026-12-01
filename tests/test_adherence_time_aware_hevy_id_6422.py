@@ -179,7 +179,10 @@ def test_the_backfill_regrades_the_june_workout_against_the_june_routine_and_nam
     with script.memoized_reads():
         grades = script.regrade(_workout("2026-06-18T15:00:00Z"))
         sept = script.regrade(_workout("2026-09-09T15:00:00Z", tids=(LAT_PULLDOWN,)))
-    assert [g["matched_routine_id"] for g in grades] == ["r-sept"] * 4 + ["r-june"], "steps v0..#6384 read the latest link"
+    # v0..#6384 read the latest link; #6422 and every later step (#6477) the June routine
+    assert [g["matched_routine_id"] for g in grades] == ["r-sept"] * 4 + ["r-june"] * (
+        len(grades) - 4
+    ), "steps v0..#6384 read the latest link"
     assert "#6422" in script.attribute([script.summary(g) for g in grades])
     assert {g["matched_routine_id"] for g in sept} == {"r-sept"}, "the September workout keeps its routine at every step"
     assert routine_repo.routine_for_hevy_id_at.__name__ == "routine_for_hevy_id_at", "the step switch is restored"

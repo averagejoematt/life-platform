@@ -16,10 +16,15 @@ Four fixes change what `health.adherence_calc.derive_adherence` stores on a work
   * #6422 — a workout started from a Hevy routine grades against the platform routine committed to that Hevy id most
     recently BEFORE the workout began (`routine_repo.routine_for_hevy_id_at`), not the id's latest link for all time:
     Hevy reused one id for a June and a September routine, and the repaired map (#6381) named September for both.
+  * #6477 (owner ruling 5, 2026-11-30) — a cardio block's ride-scoped heart rate and the settings he writes are effort
+    evidence (`training.cardio_effort.evidence`; a note RPE overrides). The step re-derives each row's cardio-HR join
+    read-only (`cardio_hr_store.derive`: it now carries `ride_hr`, the fixed ride-scoped WHOOP join) and grades with it;
+    the heart-rate anchor is read from the same re-derived rows (`exercise_history.cardio_sessions`), so a historical row
+    is judged against the anchor that stood on its own date. `cardio_verdict` is the field this step moves.
 
 For every live workout row the script re-derives adherence from the row's RAW Hevy payload (`raw_ref`, S3 — the same
-input ingestion graded) five times, switching the fixes on one at a time, so each change is attributed to the fix that
-made it: `v0` (all off) -> `+#6382` -> `+#6379` -> `+#6384` -> `+#6422` (= the code as merged). It prints a per-workout
+input ingestion graded) six times, switching the fixes on one at a time, so each change is attributed to the fix that
+made it: `v0` (all off) -> `+#6382` -> `+#6379` -> `+#6384` -> `+#6422` -> `+#6477` (= the code as merged). It prints a per-workout
 before/after diff of the stored record against the fixed grade, with the attribution, and separately counts rows whose
 stored record already differs from `v0` (code that changed since that row was graded — the apply refreshes those too).
 
@@ -32,8 +37,10 @@ push time since #6422) and the links they chose between; `--apply` still skips t
 is passed, so the resolved routine is read in the dry-run before it is written.
 
 Dry-run by default — reads only (the Hevy partition, the id map, the routine rows, S3 raw payloads, the S3 template
-cache). `--apply` writes ONLY the `adherence` attribute on each changed row (owner-approved 2026-11-29); the driver runs
-it from main after the merge (and after #6381 for the lane-A rows).
+cache, and since #6477 the Strava and WHOOP partitions the cardio-HR join reads). `--apply` writes ONLY the `adherence`
+attribute on each changed row (owner-approved 2026-11-29); the driver runs it from main after the merge (and after #6381
+for the lane-A rows). `--write-cardio-hr` (with `--apply`; NOT covered by the 2026-11-29 approval — the owner's call)
+also writes the re-derived `cardio_hr` on rows whose join changed, so the stored row carries the `ride_hr` it was graded on.
 
     python3 scripts/backfill_adherence_regrade_2026_11.py                  # dry-run: every changed row, attributed
     python3 scripts/backfill_adherence_regrade_2026_11.py --since 2026-09-01
@@ -55,9 +62,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lambdas"))
 
 HEVY_PK = f"USER#{os.environ.get('USER_ID', 'matthew')}#SOURCE#hevy"
-STEPS = ("#6382", "#6379", "#6384", "#6422")
+STEPS = ("#6382", "#6379", "#6384", "#6422", "#6477")
 PRE_6025_KB_TEMPLATE = ("D20D7BBE", "Sumo Deadlift")  # the kettlebell deadlift's template before #6025 (Hevy's Sumo Deadlift)
-COMPARED = ("status", "matched_routine_id", "match_method", "overall_pct", "missing", "extra", "per_muscle", "verdict", "substitutions")
+COMPARED = (
+    "status",
+    "matched_routine_id",
+    "match_method",
+    "overall_pct",
+    "missing",
+    "extra",
+    "per_muscle",
+    "verdict",
+    "cardio_verdict",
+    "substitutions",
+)
 
 
 def summary(adh: dict[str, Any] | None) -> dict[str, Any]:
@@ -72,6 +90,7 @@ def summary(adh: dict[str, Any] | None) -> dict[str, Any]:
         "extra": sorted(str(x).upper() for x in a.get("extra") or []),
         "per_muscle": a.get("per_muscle") or {},
         "verdict": (a.get("as_prescribed") or {}).get("verdict"),
+        "cardio_verdict": ((a.get("as_prescribed_by_kind") or {}).get("cardio") or {}).get("verdict"),
         "substitutions": sorted(f"{s.get('slot')}<-{s.get('movement_key')}" for s in a.get("substitutions") or []),
     }
 
@@ -100,11 +119,14 @@ def _plain(v: Any) -> Any:
 def fixes(on: int) -> Iterator[None]:
     """The first `on` of `STEPS` switched on (0 = the pre-fix grade, len(STEPS) = the code as merged)."""
     from health import adherence_calc as ac
-    from training import routine_repo as rr
+    from training import cardio_effort as ce, routine_repo as rr
 
     saved = (rr.list_by_date_range, ac._lift_substitutions, ac._load_catalog, rr.routine_for_hevy_id_at)
+    arms = (ce._hr_arm, ce._settings_arm)
     lister, real_catalog = saved[0], saved[2]()
     try:
+        if on < 5:  # pre-#6477: an RPE was the only effort evidence (owner ruling 2026-11-11)
+            ce._hr_arm = ce._settings_arm = lambda *a, **k: None
         if on < 1:  # pre-#6382: the date fallback listed every status
             rr.list_by_date_range = lambda s, e, limit=100, pushed_only=False: lister(s, e, limit)
         if on < 2:
@@ -118,6 +140,7 @@ def fixes(on: int) -> Iterator[None]:
         yield
     finally:
         rr.list_by_date_range, ac._lift_substitutions, ac._load_catalog, rr.routine_for_hevy_id_at = saved
+        ce._hr_arm, ce._settings_arm = arms
 
 
 def _latest_link(rr: Any, hevy_routine_id: str) -> Any:
@@ -166,15 +189,41 @@ def multi_linked(table: Any) -> dict[str, list[str]]:
     return {h: sorted(r) for h, r in links.items() if len(r) > 1}
 
 
-def regrade(raw: dict[str, Any]) -> list[dict[str, Any]]:
-    """[v0, +#6382, …, +#6422] grades for one raw workout (the last is the merged code's grade, full record kept)."""
+def regrade(raw: dict[str, Any], cardio_hr: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """[v0, +#6382, …, +#6477] grades for one raw workout (the last is the merged code's grade, full record kept).
+    `cardio_hr` is the row's re-derived cardio-HR join (#6477)."""
     from health import adherence_calc as ac
 
     out = []
     for on in range(len(STEPS) + 1):
         with fixes(on):
-            out.append(ac.derive_adherence(raw))
+            out.append(ac.derive_adherence(raw, cardio_hr))
     return out
+
+
+def fresh_joins(table: Any, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any] | None]:
+    """sk -> the row's cardio-HR join re-derived by the merged code (read-only: the Strava and WHOOP partitions), or the
+    stored one when the row has no cardio block to join."""
+    from training import cardio_hr_store
+
+    user = HEVY_PK.split("#")[1]
+    return {r["sk"]: cardio_hr_store.derive(table, user, r) or r.get("cardio_hr") for r in rows}
+
+
+@contextlib.contextmanager
+def reference_from(rows: list[dict[str, Any]], joins: dict[str, dict[str, Any] | None]) -> Iterator[None]:
+    """#6477: the heart-rate anchor read from the same re-derived rows (`exercise_history.cardio_sessions`), never the
+    live store's stale `cardio_hr` — each workout is judged against the anchor that stood on its own date."""
+    from training import cardio_effort as ce
+    from training.exercise_history import cardio_sessions
+
+    sessions = [s for r in rows for _, s in cardio_sessions({**r, "cardio_hr": joins.get(r["sk"])})]
+    saved = ce.load_reference_sessions
+    try:
+        ce.load_reference_sessions = lambda today=None: sessions
+        yield
+    finally:
+        ce.load_reference_sessions = saved
 
 
 @contextlib.contextmanager
@@ -202,10 +251,23 @@ def memoized_reads() -> Iterator[None]:
 def plan(table: Any, s3: Any, since: str | None, until: str | None = None) -> list[dict[str, Any]]:
     """Every live workout row whose stored adherence differs from the merged code's grade, with its attribution."""
     from boto3.dynamodb.conditions import Key
+    from common.pacific_time import shift_day_key
+    from training.cardio_effort import REFERENCE_LOOKBACK_DAYS
 
-    window = Key("sk").between(f"DATE#{since or ''}", f"DATE#{until}#~" if until else "DATE#~")
+    # #6477: the anchor's rows start REFERENCE_LOOKBACK_DAYS before the window, so the first workout has its own anchor
+    lead = shift_day_key(since, -REFERENCE_LOOKBACK_DAYS) if since else ""
+    window = Key("sk").between(f"DATE#{lead}", f"DATE#{until}#~" if until else "DATE#~")
     cond = Key("pk").eq(HEVY_PK) & (window if since or until else Key("sk").begins_with("DATE#"))
-    rows = [r for r in _query_all(table, KeyConditionExpression=cond) if "#WORKOUT#" in str(r.get("sk")) and not r.get("tombstoned_reason")]
+    every = [
+        r for r in _query_all(table, KeyConditionExpression=cond) if "#WORKOUT#" in str(r.get("sk")) and not r.get("tombstoned_reason")
+    ]
+    rows = [r for r in every if not since or str(r["sk"])[5:15] >= since]
+    joins = fresh_joins(table, every)
+    with reference_from(every, joins):
+        return _plan_rows(table, s3, rows, joins)
+
+
+def _plan_rows(table: Any, s3: Any, rows: list[dict[str, Any]], joins: dict[str, dict[str, Any] | None]) -> list[dict[str, Any]]:
     conflicts = multi_linked(table)
     out = []
     for row in rows:
@@ -214,7 +276,7 @@ def plan(table: Any, s3: Any, since: str | None, until: str | None = None) -> li
             continue
         payload = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
         raw = payload.get("workout", payload) if isinstance(payload, dict) else payload
-        grades = regrade(raw)
+        grades = regrade(raw, joins.get(row["sk"]))
         fixed, stored = grades[-1], summary(row.get("adherence"))
         sums = [summary(g) for g in grades]
         hid = str(raw.get("routine_id") or "")
@@ -229,6 +291,10 @@ def plan(table: Any, s3: Any, since: str | None, until: str | None = None) -> li
                 "graded": bool(row.get("adherence")),  # a row ingested before #412 has no stored grade at all
                 "lane_a": conflicts.get(hid) if fixed and fixed.get("match_method") == "hevy_routine_id" else None,
                 "record": fixed,
+                "cardio_hr": joins.get(row["sk"]),
+                "cardio_hr_changed": bool(joins.get(row["sk"]))
+                and json.dumps(_plain(joins.get(row["sk"])), sort_keys=True, default=str)
+                != json.dumps(_plain(row.get("cardio_hr")), sort_keys=True, default=str),
             }
         )
     return out
@@ -264,18 +330,24 @@ def _multi(r: dict[str, Any]) -> str:
     return f"  MULTI-LINKED: resolves to {(r['record'] or {}).get('matched_routine_id')} of {r['lane_a']}"
 
 
-def apply(table: Any, rows: list[dict[str, Any]], include_lane_a: bool, include_ungraded: bool = False) -> int:
+def apply(
+    table: Any, rows: list[dict[str, Any]], include_lane_a: bool, include_ungraded: bool = False, write_cardio_hr: bool = False
+) -> int:
     from common.numeric import floats_to_decimal
 
     n = 0
     for r in rows:
         if not r["changes"] or r["record"] is None or (r["lane_a"] and not include_lane_a) or (not r["graded"] and not include_ungraded):
             continue
+        sets, values = ["adherence = :a"], {":a": floats_to_decimal(r["record"])}
+        if write_cardio_hr and r.get("cardio_hr_changed"):
+            sets.append("cardio_hr = :c")  # #6477: the join the grade read (owner approval required: --write-cardio-hr)
+            values[":c"] = floats_to_decimal(r["cardio_hr"])
         table.update_item(
             Key={"pk": HEVY_PK, "sk": r["sk"]},
-            UpdateExpression="SET adherence = :a",
+            UpdateExpression="SET " + ", ".join(sets),
             ConditionExpression="attribute_exists(sk)",
-            ExpressionAttributeValues={":a": floats_to_decimal(r["record"])},
+            ExpressionAttributeValues=values,
         )
         n += 1
     return n
@@ -292,6 +364,11 @@ def main(argv: list[str] | None = None) -> int:
         help="also write rows on a Hevy id linked to >1 routine (resolved by push time, #6422)",
     )
     ap.add_argument("--include-ungraded", action="store_true", help="also grade rows ingested before #412 (no stored grade)")
+    ap.add_argument(
+        "--write-cardio-hr",
+        action="store_true",
+        help="#6477: with --apply, also write the re-derived cardio_hr on the changed rows (owner approval required)",
+    )
     args = ap.parse_args(argv)
 
     import boto3
@@ -304,7 +381,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         print("\ndry-run — nothing written (pass --apply)")
         return 0
-    print(f"\nwrote adherence on {apply(table, rows, args.include_lane_a_dependent, args.include_ungraded)} rows")
+    n = apply(table, rows, args.include_lane_a_dependent, args.include_ungraded, args.write_cardio_hr)
+    print(f"\nwrote adherence on {n} rows")
     return 0
 
 

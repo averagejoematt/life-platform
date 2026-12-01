@@ -1013,7 +1013,7 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     # the eleven is cardio), so this is a no-op on a pure lifting day; it is the SAME call
     # the `draft_custom` path needs, wired here so the generator path can never diverge
     # from it.
-    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index)
+    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index, serve_baseline=True)  # #6477
 
     floor = _make_floor(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id)
     ideal.sibling_routine_id = floor.routine_id

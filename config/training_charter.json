@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.53.0",
+  "version": "1.54.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -365,6 +365,13 @@
       "by": "owner ruling 2026-11-23 on #5067 (tape-measurement and progress-photo cadence)",
       "what": "calibration.tape_and_photos.every_weeks 2 -> 4: a tape measurement and a progress-photo set are due every four weeks. Owner's reasons: a monthly cadence is more sustainable, still gives useful longitudinal body-size and visual observations, frequent tape and photo readings carry substantial measurement variability, and neither method establishes a change in skeletal muscle or lean tissue. dead_man_missed_cycles stays 2, so the dead-man is two missed four-week cycles. Nothing is backdated and no cycle is marked done: the last-logged dates are the stored rows' own, the missed history stays as it was, and the calibration-deadman alarm clears only when a real entry is logged. Progress photos stay private. The DEXA cadence (calibration.dexa) is separate and unchanged; tape and photos do not substitute for a scan.",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "by": "owner ruling 5, 2026-11-30 (recorded on epic #6014; #6477)",
+      "what": "Cardio effort evidence. Heart rate over the block and the machine settings he writes count as effort evidence; a note RPE is optional and overrides. This supersedes the 2026-11-11 ruling that heart rate is not effort evidence until a baseline exists. cardio_menu.effort_evidence states the order (a logged RPE, else the block's ride-scoped heart rate against the served kind's band, else his written settings against the served block's, met when the settings and the duration reach the served dose; no evidence of any kind is never met) and cardio_menu.placement.counting_rule clause (2) reads it. The heart-rate band is a platform heuristic anchored on his own heart rate at the easy effort on the same kind of machine until the fixed-workload test is on record, then personalised from it. calibration.fitness_tests.tests.treadmill_20min_fixed gains serve_every_days [14, 21]: the fixed-workload treadmill test is served as the cardio block of an easy treadmill day every 2 to 3 weeks between batteries, and its minutes-10-to-20 heart rate is the baseline series. The setting, the window, the battery cadence and every other rule are unchanged.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
   "governing_goal": {
@@ -724,7 +731,19 @@
       "never_consecutive": "the same hard shape",
       "rule": "conditioning 2x/wk (one tempo-or-hills, one intervals), every other block easy; the recumbent for a conditioning block the day after a heavy lower session, or after a heavy walking weekend; never the same hard shape on consecutive days",
       "missed_reoffers_per_wk": 1,
-      "counting_rule": "a week's conditioning counts (1) every block he PERFORMED as a hard kind, (2) a block he did on another machine than the one served when his own note logs an RPE at or above the served kind's band (a swap at the prescribed effort counts; a swap with no logged effort is not evidence), and (3) a missed offer beyond missed_reoffers_per_wk: an offered hard block (a routine pushed to Hevy) with no hard block performed that day is re-offered at most that many times a week, every later miss is dropped for the week (owner ruling 2026-11-08, #5505)"
+      "counting_rule": "a week's conditioning counts (1) every block he PERFORMED as a hard kind, (2) a block he did on another machine than the one served when its effort evidence (effort_evidence: a logged RPE, else the block's heart rate against the served kind's band) reaches the served kind (a swap at the prescribed effort counts; a swap with no evidence of any kind is not evidence), and (3) a missed offer beyond missed_reoffers_per_wk: an offered hard block (a routine pushed to Hevy) with no hard block performed that day is re-offered at most that many times a week, every later miss is dropped for the week (owner ruling 2026-11-08, #5505; clause (2) evidence: owner ruling 5, 2026-11-30, #6477)"
+    },
+    "effort_evidence": {
+      "order": [
+        "a logged RPE (the set row, else his note) overrides everything below",
+        "else heart rate over the block (the ride-scoped wearable join, never a whole-session average) against the served kind's band",
+        "else the machine settings his note writes (level, speed, incline) against the served block's: met when the settings and the duration reach the served dose (on the machine it was served on only)",
+        "no RPE, no heart rate, no settings: not met (its own row, never folded into a miss)"
+      ],
+      "duration_first": "a block shorter than the served minutes is not met, whatever the effort",
+      "hr_band": "anchored on his own heart rate at the easy effort on the same kind of machine (a ride sits under an incline walk at the same RPE), stepping per RPE point of the served kind's menu band (a block average: intervals weight their hard and easy minutes, hills their climb and descent); a platform heuristic until the fixed-workload treadmill test is on record, then personalised from its minutes-10-to-20 heart rate",
+      "read_by": "training.cardio_effort.evidence: the one predicate the week's conditioning count and the adherence grade both read",
+      "provenance": "owner ruling 5, 2026-11-30 (epic #6014), superseding the 2026-11-11 ruling; the band's step and anchor rule: platform-chosen, pending the baseline"
     },
     "movement_minutes": "gym cardio minutes count toward the daily steps/movement goal (steps.gym_cardio_minutes_count_toward_movement)"
   },
@@ -1424,6 +1443,11 @@
           "window_from_s": 600,
           "window_to_s": 1200,
           "regime_bound": true,
+          "serve_every_days": [
+            14,
+            21
+          ],
+          "served_as": "between batteries, the cardio block of an easy treadmill day the menu placed (never a conditioning slot, never a block an author named), due every 2 to 3 weeks after the last performed test (owner ruling 5, 2026-11-30, #6477)",
           "setting": {
             "speed_mph": 3.2,
             "incline_pct": 3.5,

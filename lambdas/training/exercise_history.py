@@ -130,6 +130,7 @@ _HISTORY_INDEX_NAMES = {
     "#rid": "hevy_routine_id",
     "#st": "start_time",
     "#et": "end_time",
+    "#chr": "cardio_hr",  # #6477: the block's ride-scoped heart rate (effort evidence) — ~1.5% of the partition's bytes
 }
 _HISTORY_INDEX_PROJECTION = ", ".join(_HISTORY_INDEX_NAMES)
 
@@ -209,32 +210,7 @@ def load_history_indexes(
                 # the reps filter below, which would otherwise discard it silently.
                 block_seconds = block_secs_by_pos.get(pos, 0.0)
                 if block_seconds > 0:
-                    block_meters = sum(_to_float(s.get("distance_m")) for s in sets_raw)
-                    # #5010: owner-marked setup lines ("📌 seat 7, level 11 warm-up") are not this
-                    # ride's level — the cardio cue parses the session text only; setup is tagged.
-                    ride_note, setup_note = split_setup(ex.get("notes") or ex.get("note") or "")
-                    cardio.setdefault(tid, []).append(
-                        {
-                            "date": workout_date,
-                            "name": ex.get("name") or "",
-                            # the live wire field is `notes`, plural, on the EXERCISE
-                            "note": ride_note,
-                            **({"setup_note": setup_note} if setup_note else {}),
-                            # #5076: the routine he performed, so the menu reads the kind it prescribed for an empty-note ride
-                            **({"hevy_routine_id": str(item["hevy_routine_id"])} if item.get("hevy_routine_id") else {}),
-                            "duration_sec": block_seconds,
-                            # #5796: the effort on the set row when Hevy carries one (read before his note)
-                            **(
-                                {"set_rpe": max(rpes)}
-                                if (rpes := [_to_float(s["rpe"]) for s in sets_raw if s.get("rpe") is not None])
-                                else {}
-                            ),
-                            "distance_m": block_meters if block_meters > 0 else None,
-                            "session_start": item.get("start_time"),
-                            "session_end": item.get("end_time"),
-                            "sibling_block_seconds": [v for k, v in block_secs_by_pos.items() if k != pos and v > 0],
-                        }
-                    )
+                    cardio.setdefault(tid, []).append(_cardio_session(item, pos, ex, block_secs_by_pos))
                 # #5373: a load is compared and progressed in the movement's CURRENT unit — a two-dumbbell carry logged as the
                 # TOTAL before 2026-10-27 is halved to the per-hand number the owner logs now, so a 140 total never reads as a
                 # 140-lb per-hand floor. `day` is the session's Pacific date (the DATE# key of the row).
@@ -276,6 +252,68 @@ def load_history_indexes(
         cardio[tid].sort(key=lambda s: s["date"], reverse=True)
     _annotate_calibration(index, start)
     return index, cardio
+
+
+def _cardio_session(item: dict[str, Any], pos: int, ex: dict[str, Any], block_secs_by_pos: dict[int, float]) -> dict[str, Any]:
+    """One cardio-index session (#3700) for the duration-bearing block at `pos` of a stored Hevy row."""
+    workout_date = item.get("date") or ""
+    sets_raw = ex.get("sets") or []
+    block_seconds = block_secs_by_pos.get(pos, 0.0)
+    block_meters = sum(_to_float(s.get("distance_m")) for s in sets_raw)
+    # #5010: owner-marked setup lines ("📌 seat 7, level 11 warm-up") are not this
+    # ride's level — the cardio cue parses the session text only; setup is tagged.
+    ride_note, setup_note = split_setup(ex.get("notes") or ex.get("note") or "")
+    return {
+        "date": workout_date,
+        "name": ex.get("name") or "",
+        # the live wire field is `notes`, plural, on the EXERCISE
+        "note": ride_note,
+        **({"setup_note": setup_note} if setup_note else {}),
+        # #5076: the routine he performed, so the menu reads the kind it prescribed for an empty-note ride
+        **({"hevy_routine_id": str(item["hevy_routine_id"])} if item.get("hevy_routine_id") else {}),
+        "duration_sec": block_seconds,
+        # #5796: the effort on the set row when Hevy carries one (read before his note)
+        **({"set_rpe": max(rpes)} if (rpes := [_to_float(s["rpe"]) for s in sets_raw if s.get("rpe") is not None]) else {}),
+        "distance_m": block_meters if block_meters > 0 else None,
+        "session_start": item.get("start_time"),
+        "session_end": item.get("end_time"),
+        "sibling_block_seconds": [v for k, v in block_secs_by_pos.items() if k != pos and v > 0],
+        **_block_hr_fields(item, pos, ex),
+    }
+
+
+def cardio_sessions(item: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """(template id, cardio-index session) for every duration-bearing block of one stored Hevy row — the loader's own
+    shape, for a reader that holds rows rather than the index (#6477: the adherence regrade's heart-rate reference)."""
+    secs = {i: sum(_to_float(s.get("duration_sec")) for s in (ex.get("sets") or [])) for i, ex in enumerate(item.get("exercises") or [])}
+    return [
+        (str(ex["template_id"]), _cardio_session(item, pos, ex, secs))
+        for pos, ex in enumerate(item.get("exercises") or [])
+        if ex.get("template_id") and secs.get(pos, 0.0) > 0
+    ]
+
+
+def _block_hr_fields(item: dict[str, Any], pos: int, ex: dict[str, Any]) -> dict[str, Any]:
+    """#6477: what the effort evidence and the ride-scoped join read for one cardio block — its modality, its minutes
+    placed by block order (`cardio_hr.block_windows`), its stored ride-scoped heart rate (`cardio_hr.ride_hr`) and, on a
+    ~20-minute walk, the fixed-workload window's mean (`cardio_hr.final_window`). Absent fields stay absent."""
+    from training import cardio_hr
+
+    out: dict[str, Any] = {}
+    modality = cardio_hr.cardio_modality(ex)
+    if modality:
+        out["modality"] = modality
+    w = next((w for w in cardio_hr.block_windows(item) if w["index"] == pos), None)
+    if w is not None:
+        out["block_start"], out["block_end"] = w["start"].isoformat(), w["end"].isoformat()
+    stored = cardio_hr.block_for(item, pos) or {}
+    ride = stored.get("ride_hr") if isinstance(stored.get("ride_hr"), dict) else None
+    if ride and ride.get("avg_hr") is not None:
+        out["ride_hr"] = {"avg_hr": _to_float(ride["avg_hr"]), "status": ride.get("status"), "scope": ride.get("scope")}
+    fw = stored.get("final_window") if isinstance(stored.get("final_window"), dict) else None
+    if fw and fw.get("state") == "joined" and fw.get("mean_hr") is not None:
+        out["final_window_hr"] = _to_float(fw["mean_hr"])
+    return out
 
 
 def _annotate_calibration(index: dict[str, list[dict[str, Any]]], start: str) -> None:

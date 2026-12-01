@@ -69,7 +69,7 @@ from common.strava_read_seam import START_WINDOW_MIN
 
 from training import walking_volume
 
-CARDIO_HR_VERSION = "cardio-hr@1.2.0"
+CARDIO_HR_VERSION = "cardio-hr@1.3.0"  # 1.3.0: #6477 `ride_hr` — the ride-scoped WHOOP join per block
 
 HR_COVERAGE_MIN = 0.5
 COVERAGE_PROVENANCE = {
@@ -330,8 +330,40 @@ def join_workout(
             row.update(join_block(w["start"], w["end"], acts))
             if modality == "walking" and abs(row["duration_s"] - FINAL_WINDOW_BLOCK_S) <= FINAL_WINDOW_BLOCK_S * FINAL_WINDOW_TOLERANCE:
                 row["final_window"] = final_window(w["start"], w["end"], acts)
+        if w is not None and whoop_workouts is not None:
+            row["ride_hr"] = ride_hr(workout, i, w, whoop_workouts, modality)
         blocks.append(row)
     return {"version": CARDIO_HR_VERSION, "blocks": blocks, "threshold": {"hr_coverage_min": HR_COVERAGE_MIN, **COVERAGE_PROVENANCE}}
+
+
+def ride_hr(
+    workout: Mapping[str, Any], index: int, w: Mapping[str, Any], whoop_workouts: Iterable[Mapping[str, Any]], modality: Optional[str]
+) -> dict[str, Any]:
+    """#6477: the block's RIDE-SCOPED heart rate — `cardio_progression.join_whoop_hr` (the one ride-scoped join) over
+    the session window, the block's placed minutes and its modality. `avg_hr` is None on every refusal (the status says
+    which); a whole-session average is never substituted. This is the heart rate the effort evidence reads
+    (`training.cardio_effort`), stored on the row so the adherence grade and the week's count read the same number."""
+    from training.cardio_progression import join_whoop_hr
+
+    exercises = list(workout.get("exercises") or [])
+    siblings = [_block_seconds(e) for j, e in enumerate(exercises) if j != index and _block_seconds(e) > 0]
+    j = join_whoop_hr(
+        workout.get("start_time"),
+        workout.get("end_time"),
+        _block_seconds(exercises[index]),
+        [dict(r) for r in whoop_workouts or []],
+        sibling_block_seconds=siblings,
+        block_window=(w["start"].isoformat(), w["end"].isoformat()),
+        modality=modality,
+    )
+    return {
+        "avg_hr": j.get("average_heart_rate"),
+        "status": j.get("status"),
+        "scope": j.get("scope"),
+        "whoop_workout_id": j.get("workout_id"),
+        "sport_name": j.get("sport_name"),
+        "reason": j.get("reason"),
+    }
 
 
 def block_for(workout: Mapping[str, Any], exercise_index: int) -> Optional[Mapping[str, Any]]:
