@@ -37,7 +37,7 @@ REGISTRY_PATH = os.path.join(MCP_DIR, "registry.py")
 # Expected tool count range — update when consolidating or adding tools
 EXPECTED_MIN_TOOLS = 50  # #395 ER-04 prune (2026-07-08): registry cut 143 -> 60 against 30d usage telemetry
 EXPECTED_MAX_TOOLS = (
-    97  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
+    98  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
     # +1 audit_coach_dossier (#1387); +1 manage_diary_claims (#1841) — deliberate additions.
     # +5 (#3668): describe_platform_surfaces + get_platform_surface (the index and the waiter — TWO tools
     # covering 59 unreachable owner-relevant endpoints, deliberately NOT 59 tools, because an oversized
@@ -98,6 +98,9 @@ EXPECTED_MAX_TOOLS = (
     # +1 (#6294): get_development_profile — owner rulings 2026-11-26: a private per-domain development profile (status,
     # basis, evidence, not-observed, his last view, the disagreement call; no roll-up). A READ over stores other tools
     # already read; ONE tool, no actions, writes nothing.
+    # +1 (#6484): manage_weekly_checkin — owner design approval 2026-11-30 (C1-C3): the Sunday check-in's read, its live
+    # preview and his yes/no answer (a WRITE that binds a yes into next week). Owner-only and never published, so not a
+    # `view` on get_may_tracker (a read verb); ONE tool with three actions, not three tools.
 )
 
 

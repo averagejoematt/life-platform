@@ -2073,6 +2073,15 @@ UNREGISTERED_PARTITIONS: dict[str, dict[str, str]] = {
             "TIER_OWNER_ONLY; its liveness is its producer's, not a vendor's."
         ),
     },
+    "weekly_checkin": {
+        "dated": "2026-11-30",
+        "reason": (
+            "The Sunday-morning check-in (WEEK#<sunday>) and his yes/no answer (DECISION#<sunday>), written by "
+            "training/weekly_checkin_store from the nightly predraft's Saturday leg (mcp/weekly_checkin_leg.py) and the "
+            "owner's MCP tool (mcp/tools_weekly_checkin.py), #6484. DERIVED from registered sources; the leg carries its own "
+            "dead-man (weekly_checkin_store.deadman_row in the calibration block). TIER_OWNER_ONLY."
+        ),
+    },
     "nutrition_titration": {
         "dated": "2026-11-10",
         "reason": (

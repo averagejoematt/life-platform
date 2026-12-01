@@ -430,15 +430,18 @@ def read(table: Any, today: str) -> dict[str, Any]:
     `training.fitness_tests` (the program's own week), carried here so the owner channel has ONE prompt path —
     and the weekly calorie titration's dead-man row (#5096, `health.titration`: no decision for the week), and the
     dated prompt to write the post-deadline plan with its dead-man (#5130, `training.phase_after_may`), and the dated
-    travel-food-kit prompt before the late-December trip with its dead-man (#5104, `health.travel_food`)."""
+    travel-food-kit prompt before the late-December trip with its dead-man (#5104, `health.travel_food`), and the Sunday
+    check-in's dead-man row (#6484, `training.weekly_checkin_store`: no check-in built for the newest Sunday)."""
     from common.constants import EXPERIMENT_START_DATE
     from health import titration, travel_food
 
-    from training import fitness_tests, phase_after_may
+    from training import fitness_tests, phase_after_may, weekly_checkin_store
 
     block = compute(today, table_readers(table), anchor=EXPERIMENT_START_DATE)
     block["kinds"][fitness_tests.CALIBRATION_KIND] = fitness_tests.calibration_row_from_table(table, today)
     block["kinds"][titration.CALIBRATION_KIND] = titration.calibration_row_from_table(table, today)
+    # #6484: the Sunday check-in's dead-man — no WEEK#<sunday> row for the newest Sunday once armed (the Saturday run failed)
+    block["kinds"][weekly_checkin_store.CALIBRATION_KIND] = weekly_checkin_store.calibration_row_from_table(table, today)
     block["kinds"][phase_after_may.CALIBRATION_KIND] = phase_after_may.calibration_row(today)
     block["kinds"][travel_food.CALIBRATION_KIND] = travel_food.calibration_row(today)
     return block

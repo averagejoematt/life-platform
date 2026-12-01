@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.53.0",
+  "version": "1.54.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -364,6 +364,13 @@
       "date": "2026-11-23",
       "by": "owner ruling 2026-11-23 on #5067 (tape-measurement and progress-photo cadence)",
       "what": "calibration.tape_and_photos.every_weeks 2 -> 4: a tape measurement and a progress-photo set are due every four weeks. Owner's reasons: a monthly cadence is more sustainable, still gives useful longitudinal body-size and visual observations, frequent tape and photo readings carry substantial measurement variability, and neither method establishes a change in skeletal muscle or lean tissue. dead_man_missed_cycles stays 2, so the dead-man is two missed four-week cycles. Nothing is backdated and no cycle is marked done: the last-logged dates are the stored rows' own, the missed history stays as it was, and the calibration-deadman alarm clears only when a real entry is logged. Progress photos stay private. The DEXA cadence (calibration.dexa) is separate and unchanged; tape and photos do not substitute for a scan.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "by": "owner design approval 2026-11-30 (late evening) on #6014: design C, the Sunday-morning transformation check-in (C1 YES, C2 YES, C3 AMENDED 'protect muscle, keep pace'); #6484",
+      "what": "New block weekly_checkin: the Sunday read over data through Saturday (the 28-day least-squares pace against the band with its own tolerance, 'behind' on two consecutive Sundays, an intake lever only with the 14-day titration rate on the same side), the first-match rules (data gap, lean risk as amended, behind, hold), at most two levers for his yes or no, and its dead-man. tolerance_band_share is a heuristic (labelled; re-tuned at the block retro). titration_via_checkin ships false: the titration engine keeps applying its own step until the check-in is live and proven and he turns the switch on. No existing number, band, floor or prescription changes.",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
@@ -1885,6 +1892,37 @@
         "source": "whoop",
         "reads": "the night's respiratory rate minus the mean of the baseline nights before it"
       }
+    }
+  },
+  "weekly_checkin": {
+    "rule": "owner design approval 2026-11-30 on #6014 (design C; C3 amended 'protect muscle, keep pace'): ONE owner-only read every Sunday morning over data through Saturday, built on the Saturday night run and on file by 07:00 Pacific; at most max_levers lever changes, each answered yes or no; no answer = no change; each accepted lever is a one-week trial reported (performed, not committed) the next Sunday; never a deload; never published (training.weekly_checkin)",
+    "pace": {
+      "window_days": 28,
+      "estimator": "the shared least-squares loss rate (mcp.shared_quantities.loss_rate_from_rows, water weeks excluded) over the window_days ending Saturday",
+      "tolerance": "the larger of the slope's own standard error and tolerance_band_share x the band width; 'above' or 'below' only when the band edge lies outside rate +/- tolerance (training.pace)",
+      "tolerance_band_share": 0.25,
+      "tolerance_label": "heuristic (ADR-105): a platform design choice, neither population-derived nor his own variance; re-tuned at the block retro"
+    },
+    "behind_consecutive_sundays": 2,
+    "data_gap": {
+      "min_weighins_7d": 4,
+      "min_weighins_14d": 10,
+      "min_complete_food_logs_7d": 5,
+      "label": "heuristic (design C3 rule 1)"
+    },
+    "lean_risk": {
+      "food_under_served_floor_days_7d": 3,
+      "protein_floor_days_min": 5,
+      "anchors_down_min": 2,
+      "name_maintenance_after_sundays": 3,
+      "eat_to_floor": "lifting days only, and never when the projected effect (the lifting days' shortfall to the served floor / nutrition.titration.kcal_per_lb_wk) would take the pace below the band's top edge: pace stays the target; muscle protection trims only the excess speed"
+    },
+    "max_levers": 2,
+    "titration_via_checkin": false,
+    "titration_via_checkin_rule": "false = today's behaviour: the titration engine applies its own step (health.titration). true = the step is proposal-only: the weekly decision is recorded as a hold carrying the proposed step, and only his yes on the Sunday check-in applies it. Turned on only by his ruling, once the check-in is live and proven",
+    "dead_man": {
+      "armed_from": "2026-12-06",
+      "rule": "no check-in row for the Sunday by the Sunday 09:00 Pacific sweep -> the calibration dead-man row (training.calibration_cadence) alerts"
     }
   }
 }

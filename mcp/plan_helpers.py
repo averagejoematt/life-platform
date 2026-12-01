@@ -213,6 +213,16 @@ def _may_tracker(target_date: str) -> dict[str, Any]:
     return may_tracker.latest_completed_row(table, target_date)
 
 
+def _weekly_checkin(target_date: str) -> dict[str, Any]:
+    """#6484: the newest Sunday check-in on or before `target_date` and his answer (`weekly_checkin_store.latest`) — so
+    the session packet, the plan and the pre-draft all carry the same Sunday read and this week's accepted trials."""
+    from training import weekly_checkin_store
+
+    from mcp.config import table
+
+    return weekly_checkin_store.latest(table, target_date)
+
+
 def _response_protocol() -> dict[str, Any] | None:
     """#5126: the ONE early-warning owner and its protocol (`coach.response_protocol.current`), or None (fail-soft)."""
     from coach import response_protocol
@@ -262,6 +272,7 @@ def coach_context_for(
             published=False,
             response_protocol=_response_protocol(),
             day_mode=_day_mode(target_date),
+            weekly_checkin=_weekly_checkin(target_date),
         )
     except Exception as e:  # noqa: BLE001
         logger.warning("[#5071] coach context could not be assembled: %s", type(e).__name__)

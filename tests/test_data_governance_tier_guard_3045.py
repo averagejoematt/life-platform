@@ -165,6 +165,8 @@ ROW_MAP: list[dict] = [
     {"key": "coach_vision", "pattern": r"^Coach vision observations", "requirements": [("source", "coach_vision", OO)], "claims": []},
     # #5073: the May tracker — the target date and band are owner-only by ruling; no public projection, so no `claims`.
     {"key": "may_tracker", "pattern": r"^May tracker", "requirements": [("source", "may_tracker", OO)], "claims": []},
+    # #6484: the Sunday check-in — owner-only by the 2026-11-30 design approval; no public projection, so no `claims`.
+    {"key": "weekly_checkin", "pattern": r"^Weekly check-in", "requirements": [("source", "weekly_checkin", OO)], "claims": []},
     # #5078: the fitness test battery — feeds the owner-only May tracker; no public projection, so no `claims`.
     {"key": "fitness_tests", "pattern": r"^Fitness test battery", "requirements": [("source", "fitness_tests", OO)], "claims": []},
     # #5096: the weekly calorie titration decision — its inputs carry the owner-only band; no public projection, so no `claims`.
