@@ -787,6 +787,19 @@ PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
         "tests/test_walking_volume_3930.py::test_no_overlap_or_thin_coverage_is_unknown_never_zero and "
         "::test_the_0925_treadmill_replays_joined_on_the_live_fixture (the live-row fixture).",
     ),
+    # #6478 (2026-11-30): the packet's `deviations_last_session` — the last session's off-script choices.
+    "hevy::mcp/coach_packet_deviations.py::read": (
+        "2026-11-30",
+        "#6478: reads through `tools_strength._read_hevy_all_phases` (the ONE sanctioned cross-phase Hevy read, itself a "
+        "residue seam) and keys only `sk` (the DATE#<day>#WORKOUT#<id> filter), `date`, `start_time`, `title`, the stored "
+        "`adherence` block the writer embeds from `adherence_calc.derive_adherence` (status, matched_routine_id, movements, "
+        "missing, extra) and the normalized `exercises[].template_id/name/sets[]` that `hevy_common._normalize_exercise` / "
+        "`_normalize_set` write. A drift can only HIDE a deviation, never invent one: no `adherence.status == matched` reads "
+        "`absent` with the status named; a renamed template or load key leaves the sets unmatched or their loads None, so no "
+        "load, set or added-exercise item is produced; skipped slots come only from the stored `missing`. VERIFIED by "
+        "tests/test_session_deviations_6478.py::test_a_writer_side_key_drift_hides_a_deviation_and_never_invents_one and "
+        "::test_packet_is_absent_with_a_reason_when_the_last_day_has_no_routine_or_no_session.",
+    ),
     # #5187 (2026-10-22): the breakfast nudge reads the apple_health day row's `_rd_protein_hae` map.
     "apple_health::lambdas/emails/protein_nudge_runner.py::read": (
         "2026-10-22",

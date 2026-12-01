@@ -254,7 +254,7 @@ def _attach_adherence(rec: dict, raw_workout: dict) -> None:
     try:
         from health import adherence_calc
 
-        adh = adherence_calc.derive_adherence(raw_workout)
+        adh = adherence_calc.derive_adherence(raw_workout, rec.get("cardio_hr"))  # #6477: the block HR is effort evidence
         if adh:
             rec["adherence"] = adh
             logger.info("hevy adherence %s: status=%s pct=%s", rec.get("workout_uid"), adh.get("status"), adh.get("overall_pct"))
@@ -731,8 +731,9 @@ def lambda_handler(event: dict, context: Any) -> dict:
                         # to GET /v1/workouts/{id} separately (per OpenAPI shape).
                         archive_raw(wid, ev)
                         rec = normalize_workout(ev)  # accepts {workout:{...}} wrapper
-                        _attach_adherence(rec, ev.get("workout") or ev)  # #412 pushed-vs-performed (guarded, pre-write)
                         cardio_hr_store.attach(_table, USER_ID, rec)  # #4412 cardio block ↔ wearable HR (guarded, pre-write)
+                        # #412 pushed-vs-performed (guarded, pre-write) — after the HR join: #6477 reads its block heart rate
+                        _attach_adherence(rec, ev.get("workout") or ev)
                         write_normalized(rec)
                         _derive_training_notes(rec)  # on-ingest note-signal projection (guarded)
                         written.append(rec)
