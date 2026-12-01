@@ -182,6 +182,18 @@ def stub_readers(monkeypatch):
         "open_corrections_for",
         lambda table, **kw: [{"sk": "CORRECTION#2026-09-20#abcd1234", "error_class": "other", "item_ref": {"surface": "chat_coaching"}}],
     )
+    # #6478: deviations_last_session reads Hevy + the routine through its own seams (test_session_deviations_6478.py drives
+    # them). Here, one measured session performed as prescribed.
+    from mcp import coach_packet_deviations as cpd
+
+    monkeypatch.setattr(
+        cpd,
+        "deviations_last_session",
+        lambda d: (
+            {"session": {"date": "2026-09-22", "weekday": "Tue"}, "deviations": [], "not_shown": 0, "question": None},
+            input_status("measured"),
+        ),
+    )
 
 
 # #5078: one battery as the store's reader returns it (decimals_to_float of the BATTERY# item).
@@ -567,7 +579,7 @@ def test_morning_note_is_measured_with_the_four_words_the_day_and_the_pt_instant
     assert v["written_at_pt"].endswith("PT") and "written_at" not in v
     expected = {k: val for k, val in mn.coach_fact(dict(MORNING_NOTE_ROW)).items() if k != "state"}
     assert v == expected, "the packet must carry coach_fact's shape verbatim"
-    assert out["packet_version"] == "coach-session-packet@1.14.0"
+    assert out["packet_version"] == "coach-session-packet@1.15.0"
 
 
 def test_morning_note_no_row_is_absent_and_a_failed_read_is_read_failed(stub_readers, monkeypatch):
