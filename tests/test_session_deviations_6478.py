@@ -194,6 +194,26 @@ def test_an_unprogrammed_walk_on_a_day_with_no_cardio_prescribed_is_not_a_deviat
     assert out["deviations"] == []
 
 
+def test_a_writer_side_key_drift_hides_a_deviation_and_never_invents_one():
+    """The #2847 seam disposition (ledgers/pair_seam_residue.py): the ramp session with the writer's `template_id` or
+    `weight_kg` renamed yields NO item, never a fabricated skip or load. Mutation: derive skipped slots from unmatched
+    sets instead of the stored `missing`, or default a missing load to 0."""
+    ir, done, adh = _ramp_session()
+    renamed_tid = {
+        **done,
+        "exercises": [{**{k: v for k, v in e.items() if k != "template_id"}, "tid": e["template_id"]} for e in done["exercises"]],
+    }
+    renamed_load = {
+        **done,
+        "exercises": [
+            {**e, "sets": [{**{k: v for k, v in st.items() if k != "weight_kg"}, "w": st["weight_kg"]} for st in e["sets"]]}
+            for e in done["exercises"]
+        ],
+    }
+    for drifted in (renamed_tid, renamed_load):
+        assert sd.read(ir, drifted, adh, TMAP, charter_get=_cg)["deviations"] == []
+
+
 def test_the_rule_says_a_deviation_is_never_the_next_prescription():
     """Mutation: soften the rule the skills quote (owner ruling 1, 2026-11-30)."""
     assert "never the next prescription" in sd.RULE and "#6468" in sd.RULE
