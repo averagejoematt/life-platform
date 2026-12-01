@@ -70,21 +70,13 @@ def test_effort_limits_are_read_from_the_charter_not_typed():
 
 # ── the four bases ────────────────────────────────────────────────────────────────
 def test_floor_raise_a_self_raised_load_under_the_ceiling_is_the_next_floor():
-    """#6468 RE-PIN (owner ruling 1, 2026-11-30: performed sets above the prescription never set the next load or floor).
-    PINNED_BEFORE_6468: basis `floor_raise`, next load 160, "floor 160 lb: you raised it on 10-18" — exactly the retired
-    behaviour. A self-raised load above the prescription on file is read AT the prescription (`off_script.read_sets`) and holds
-    it — 160 x 8 reads as 155 x 8, short of the top of 8-12. Mutation control: the
-    same sets with NO prescription on file (nothing can be read as off script) -> the old pin comes back exactly."""
     # 10-18 lat pulldown: prescribed 155, he did 160 x 8 at RPE 8 / 8 / 8.5
     hist = [_session("2026-10-18", 160, [8, 8, 8], [8, 8, 8.5], prescribed_lb=155)]
     out = lp.next_prescription(hist, current_kg=_kg(155), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
-    assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(155))
-    assert out["reason"].startswith("hold 155 lb: 0 of 2 top sets"), out["reason"]
+    assert out["basis"] == lp.BASIS_FLOOR_RAISE
+    assert out["next_load_kg"] == pytest.approx(_kg(160))
+    assert "floor 160 lb" in out["reason"] and "you raised it" in out["reason"] and "10-18" in out["reason"]
     assert out["charter_version"] == tc.charter_version()
-    unknown = [_session("2026-10-18", 160, [8, 8, 8], [8, 8, 8.5])]  # mutation: no prescription on file
-    old = lp.next_prescription(unknown, current_kg=_kg(155), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
-    assert old["basis"] == lp.BASIS_FLOOR_RAISE and old["next_load_kg"] == pytest.approx(_kg(160))
-    assert "floor 160 lb" in old["reason"] and "you carried it" in old["reason"] and "10-18" in old["reason"]
 
 
 def test_hold_one_top_of_range_exposure_is_not_two():
@@ -137,25 +129,36 @@ def test_the_rpe_is_a_veto_a_top_of_range_set_above_the_ceiling_does_not_count()
 
 
 def test_breach_a_raised_load_above_ceiling_plus_tolerance_is_never_a_floor():
-    """#6468 RE-PIN (owner ruling 1): with the prescription on file a raised load is read AT the prescription, never as a floor
-    (hold the prescription); PINNED_BEFORE_6468 was the breach reason and, AT ceiling + tolerance, `floor_raise` — the
-    retired behaviour. The breach rule itself is unchanged where no prescription is on file (the mutation control)."""
+    """#6468 RE-PIN (owner ruling 1 as refined 2026-11-30, charter 1.54.0 `progression.self_raised_load`). PINNED_BEFORE_6468,
+    with a prescription on file: one breach set vetoed the whole session ("a breach, not a floor", hold 85), and a raised set AT
+    ceiling + tolerance was a floor. Now each set above the prescription is judged on its own: a GRIND (over the RPE ceiling —
+    the tolerance does not admit it) never counts and never sets a floor, a CLEAN set counts at most one step over the
+    prescription. Mutation control: the same sets with no prescription on file (nothing is off script) -> the old pins exactly."""
     lim = lp.effort_limits()["compound"]
     over = lim["limit_rpe"] + 0.5  # above the ceiling + the charter's tolerance
     hist = [_session("2026-10-18", 90, [10, 10], [lim["ceiling_rpe"], over], prescribed_lb=85)]
     out = lp.next_prescription(hist, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
-    assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(85))
-    assert out["reason"].startswith("hold 85 lb:") and "floor" not in out["reason"], out["reason"]
-    edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]], prescribed_lb=85)]
+    assert out["basis"] == lp.BASIS_FLOOR_RAISE and out["next_load_kg"] == pytest.approx(_kg(90)), out  # the clean set, one step
+    grind = [_session("2026-10-18", 90, [10, 10], [over, over], prescribed_lb=85)]
+    out = lp.next_prescription(grind, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
+    assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(85)), out  # grinds never count
+    edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]], prescribed_lb=85)]  # over the ceiling: a grind
     assert lp.next_prescription(edge, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)["basis"] == lp.BASIS_HOLD
-    # mutation control: no prescription on file -> PINNED_BEFORE_6468 exactly
+    # mutation control: no prescription on file -> PINNED_BEFORE_6468
     hist = [_session("2026-10-18", 90, [10, 10], [lim["ceiling_rpe"], over])]
     out = lp.next_prescription(hist, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
     assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(85))
     assert "a breach, not a floor" in out["reason"]
-    # AT ceiling + tolerance is within (the charter's overage rule), so the raise stands
     edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]])]
     assert lp.next_prescription(edge, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)["basis"] == lp.BASIS_FLOOR_RAISE
+
+
+def test_a_clean_raise_moves_the_floor_one_step_never_to_the_raised_load():
+    """#6468 (charter 1.54.0): a clean set 15 lb over the prescription is strength evidence — the floor moves ONE step toward
+    it (155 -> 160), never to it (170)."""
+    hist = [_session("2026-10-18", 170, [8, 8], [8, 8.5], prescribed_lb=155)]
+    out = lp.next_prescription(hist, current_kg=_kg(155), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
+    assert out["basis"] == lp.BASIS_FLOOR_RAISE and out["next_load_kg"] == pytest.approx(_kg(160), abs=0.01), out
 
 
 def test_the_tolerance_is_the_charters_not_a_literal(monkeypatch):
@@ -302,9 +305,7 @@ def test_a_session_whose_only_overages_are_self_raised_reads_progressed():
 
 
 def test_the_next_draft_raises_the_10_18_self_raised_loads():
-    """The 10-18 sets as the generator's history. #6468 RE-PIN (owner ruling 1): PINNED_BEFORE_6468 was "the next draft's floor
-    is the load he raised to" (`floor_raise` to the raised load) — the retired behaviour; with the prescription on file the
-    next draft holds the prescribed load. Mutation control: the prescription dropped -> the old pin, exactly."""
+    """The 10-18 sets as the generator's history: the next draft's floor is the load he raised to."""
     fx = _fixture()
     perf = {e["title"]: e for e in fx["workout"]["exercises"]}
     rows = {"Lat Pulldown (Cable)": (155, (8, 12), lp.CLASS_COMPOUND), "Bicep Curl (Dumbbell)": (25, (8, 15), lp.CLASS_ISOLATION)}
@@ -313,10 +314,8 @@ def test_the_next_draft_raises_the_10_18_self_raised_loads():
         out = lp.next_prescription(
             [{"date": "2026-10-18", "sets": sets, "prescribed_kg": _kg(rx_lb)}], current_kg=_kg(rx_lb), rep_range=rep_range, cls=cls
         )
-        assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(rx_lb)), (title, out)
-        old = lp.next_prescription([{"date": "2026-10-18", "sets": sets}], current_kg=_kg(rx_lb), rep_range=rep_range, cls=cls)
-        assert old["basis"] == lp.BASIS_FLOOR_RAISE, (title, old)
-        assert old["next_load_kg"] == pytest.approx(max(s["weight_kg"] for s in sets))
+        assert out["basis"] == lp.BASIS_FLOOR_RAISE, (title, out)
+        assert out["next_load_kg"] == pytest.approx(max(s["weight_kg"] for s in sets))
 
 
 # ── the wiring ────────────────────────────────────────────────────────────────────

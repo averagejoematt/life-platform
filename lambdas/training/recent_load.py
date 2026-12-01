@@ -88,14 +88,14 @@ def _lb(kg: float) -> str:
     return f"{lb:.0f} lb" if abs(lb - round(lb)) < 0.05 else f"{lb:.1f} lb"
 
 
-def _working(session: dict[str, Any]) -> list[dict[str, Any]]:
+def _working(session: dict[str, Any], min_reps: int | None = None) -> list[dict[str, Any]]:
     """The loaded working sets of one session, in order (warm-ups and the #5797 calibration set are not read; #6468, owner
     ruling 1: nor a set above the load the routine prescribed — `off_script.read_sets`)."""
     from training.off_script import read_sets
 
     cal = (session.get("calibration") or {}).get("set_index")
     out = []
-    for i, st in read_sets(session.get("sets"), session.get("prescribed_kg")):
+    for i, st in read_sets(session.get("sets"), session.get("prescribed_kg"), rep_lo=min_reps, step=_f(session.get("prescribed_step_kg"))):
         if i == cal or str(st.get("type") or "normal").lower() in ("warmup", "warm_up", "warm-up"):
             continue
         if (_f(st.get("weight_kg")) or 0) > 0 and int(_f(st.get("reps")) or 0) > 0:
@@ -111,7 +111,7 @@ def e1rm_kg(weight_kg: float, reps: int, rpe: float | None) -> float | None:
 
 
 def _exposure(session: dict[str, Any], min_reps: int, max_reps: int | None) -> dict[str, Any] | None:
-    work = _working(session)
+    work = _working(session, min_reps)
     qual = [st for st in work if int(_f(st.get("reps")) or 0) >= min_reps]
     if not qual:
         return None

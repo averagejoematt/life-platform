@@ -4,8 +4,9 @@ Ruling 6, the load step: the charter's gain rule governs — a step needs TWO co
 its RPE LOGGED at or under target. The live engine's one-exposure step and its "unlogged RPE passes" are retired; the #6403/R2
 high-rep wait and the R2a grind step-down stay as ruled.
 
-Ruling 1, off-script sets: a set performed ABOVE the prescription (heavier than the prescribed load, a ramp or exploration set,
-an extra pyramid set) never sets the next load, holds a load, or raises a floor — in the live model (`live_load.on_script`), in
+Ruling 1, off-script sets (refined 2026-11-30 after the live before/after; charter 1.54.0 `progression.self_raised_load`): a
+CLEAN set above the prescription moves the next load at most one implement step toward it; a GRIND above it (under the rep
+floor, over the RPE ceiling) never counts; an inconsistent log holds at the prescription — in the live model (`live_load.on_script`), in
 the engine floor (`recent_load`, `load_ramp.achieved_hold`, `routine_generator.band_matched_best`) and in the gain-rule audit
 (`load_progression`), which no longer reads the volume day as the heavy slot's exposure (sc-5).
 """
@@ -126,14 +127,43 @@ def test_an_above_prescription_grind_does_not_move_the_live_floor():
     assert "under 4 reps" not in d["why"]
 
 
-def test_every_set_above_the_prescription_is_read_at_the_prescription():
-    """He did at least what was prescribed: the day counts, read AT the prescription — never at his heavier load, and a set under
-    the floor in it is not read as a miss."""
+def test_a_clean_set_above_reads_one_step_over_and_a_grind_is_not_read():
+    """Charter 1.54.0: a CLEAN set above the prescription (rep floor met, RPE logged at or under the ceiling) is read at most one
+    implement step over it; a GRIND above it (over the ceiling) is not read at all."""
     rows = [row("2026-01-08", (140, 10, 8), (140, 6, 9.5), rx_lb=120), row("2026-01-01", (120, 10, 8), rx_lb=120)]
-    read = live_load.on_script(rows, 8)
+    read = live_load.on_script(rows, 8, "machine")
     assert [r["date"] for r in read] == ["2026-01-08", "2026-01-01"]
-    assert [(round(s["kg"] / LB), s["reps"]) for s in read[0]["sets"]] == [(120, 10)]
-    assert lb_of(decide(rows, 8, 12, "machine")) == 120
+    assert [(round(s["kg"] / LB), s["reps"]) for s in read[0]["sets"]] == [(125, 10)]
+    assert lb_of(decide(rows, 8, 12, "machine")) == 125
+    grinds = [row("2026-01-08", (140, 6, 9.5), (140, 10, None), rx_lb=120), row("2026-01-01", (120, 10, 8), rx_lb=120)]
+    assert [r["date"] for r in live_load.on_script(grinds, 8, "machine")] == ["2026-01-01"]  # nothing clean: no exposure
+
+
+def test_the_owner_example_a_clean_raise_moves_one_step():
+    """The ruling's own shape on synthetic numbers (deadlift 245 x 5 @ 8.5 against 230 -> about 235): working at the
+    prescription minus one step, then clean sets 15 lb over it -> the next load is ONE step over the prescription."""
+    a = row("2026-01-08", (195, 5, 8), (215, 5, 8.5), (215, 5, 8.5), role="lower_heavy", rx_lb=200)
+    b = row("2026-01-01", (195, 6, 8), (195, 6, 8), role="lower_heavy", rx_lb=200)
+    d = decide([a, b], 4, 6, "barbell", target_rpe=8.0)
+    assert lb_of(d) == 205, d  # not 195 (the on-script set), not 215 (the raised load)
+
+
+def test_an_inconsistent_log_holds_at_the_prescription():
+    """Heuristic (`off_script.INCONSISTENT_LOAD_RATIO`): one session's sets at the same reps and RPE at loads more than 1.5x
+    apart cannot tell what he lifted — it reads AT the prescription, and it is never one of the gain rule's two sessions.
+    With no prescription on file it is not read. Control: a 1.4x spread is an ordinary pyramid, read as logged."""
+    from training import off_script as osc
+
+    bad = row("2026-01-08", (55, 15, 7.5), (55, 15, 7.5), (110, 15, 7.5), role="lower_heavy", rx_lb=100)
+    good = row("2026-01-01", (100, 15, 7.5), (100, 15, 7.5), role="lower_heavy", rx_lb=100)
+    assert osc.inconsistent(bad["sets"], "kg") and not osc.inconsistent(good["sets"], "kg")
+    read = live_load.on_script([bad, good], 8, "machine")
+    assert read[0]["unreliable"] and {round(s["kg"] / LB) for s in read[0]["sets"]} == {100}
+    d = decide([bad, good], 8, 15, "machine")
+    assert (d["mode"], lb_of(d)) == ("hold", 100), d  # topped twice, but the inconsistent session is not evidence
+    assert live_load.on_script([{k: v for k, v in bad.items() if k != "rx_kg"}], 8, "machine") == []
+    pyramid = row("2026-01-08", (80, 12, 8), (110, 12, 8))  # 1.375x: an ordinary pyramid
+    assert not osc.inconsistent(pyramid["sets"], "kg") and osc.INCONSISTENT_LOAD_RATIO == 1.5
 
 
 def _session(date: str, *sets: tuple[float, int, float | None], rx_lb: float | None = None) -> dict:
@@ -154,13 +184,16 @@ def test_an_above_prescription_grind_never_raises_the_engine_floor():
     assert round(best["best_kg"] / LB) == 240, best
 
 
-def test_achieved_hold_never_holds_from_an_above_prescription_set():
+def test_achieved_hold_never_holds_from_a_grind_and_a_clean_raise_only_one_step():
     from training import load_ramp
 
-    idx = {"TID": [_session("2026-01-08", (265, 5, 8), (240, 5, 8), rx_lb=245)]}
     slot = {"min_reps": 4, "target_reps": 5, "rpe_ceiling": 9}
-    a = load_ramp.achieved_hold("TID", idx, {"2026-01-08": 250.0}, 250.0, slot=slot, as_of="2026-01-10", since="2026-01-01")
-    assert a is not None and round(a["weight_kg"] / LB) == 240, a
+    grind = {"TID": [_session("2026-01-08", (265, 5, 9.5), (240, 5, 8), rx_lb=245)]}
+    a = load_ramp.achieved_hold("TID", grind, {"2026-01-08": 250.0}, 250.0, slot=slot, as_of="2026-01-10", since="2026-01-01")
+    assert a is not None and round(a["weight_kg"] / LB) == 240, a  # the grind is never held from
+    clean = {"TID": [_session("2026-01-08", (265, 5, 8), (240, 5, 8), rx_lb=245)]}
+    a = load_ramp.achieved_hold("TID", clean, {"2026-01-08": 250.0}, 250.0, slot=slot, as_of="2026-01-10", since="2026-01-01")
+    assert a is not None and round(a["weight_kg"] / LB) == 250, a  # the clean raise: one step over the prescription, never 265
 
 
 # ── sc-5: one model — the audit's heavy slot never reads the volume day ─────────────────────────────────────────────────────
@@ -217,6 +250,7 @@ def test_prescription_join_is_time_aware():
     assert off_script.prescribed_kg(pmap, "T", "2026-01-02", "ABC1") == 60  # a template-keyed block, warm-ups not read
     assert off_script.prescribed_kg(pmap, "H", "2026-01-05", "TID1") == 50
     assert off_script.prescribed_kg(pmap, "H", "2026-01-09", "TID1") == 55
+    assert abs(off_script.prescribed_step_kg(pmap, "H", "2026-01-09", "TID1") - 5 * LB) < 1e-9  # no equipment: the charter's step
     assert off_script.prescribed_kg(pmap, "A", "2026-01-09", "TID1") is None
     idx = {"TID1": [{"date": "2026-01-09", "hevy_routine_id": "H", "sets": []}]}
     assert off_script.stamp(idx, pmap) == 1 and idx["TID1"][0]["prescribed_kg"] == 55

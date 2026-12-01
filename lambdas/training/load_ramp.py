@@ -412,7 +412,10 @@ def achieved_hold(
         lbs = nearest_bodyweight(d, weight_index, tol)
         if lbs is None or (band_key(lbs) != band and not any_band):
             continue
-        read = off_script.read_sets(s.get("sets"), s.get("prescribed_kg"))  # #6468 (owner ruling 1): never an off-script set
+        # #6468 (charter 1.54.0): a grind above the prescription is never held from; a clean one at most one step over it
+        read = off_script.read_sets(
+            s.get("sets"), s.get("prescribed_kg"), rep_lo=min_reps, ceiling_rpe=ceiling, step=s.get("prescribed_step_kg")
+        )
         work = [st for _i, st in read if float(st.get("weight_kg") or 0) > 0]
         if work:
             last_rpe = work[-1].get("rpe")

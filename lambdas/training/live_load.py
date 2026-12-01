@@ -130,7 +130,9 @@ def history(
             ]
             if sets:
                 rx = off_script.prescribed_kg(prescribed, w.get("hevy_routine_id"), day, tid)
-                out.setdefault(tid, []).append({"date": day, "role": role, "sets": sets} | ({"rx_kg": rx} if rx is not None else {}))
+                step = off_script.prescribed_step_kg(prescribed, w.get("hevy_routine_id"), day, tid)
+                extra = {"rx_kg": rx, "rx_step_kg": step} if rx is not None else {}
+                out.setdefault(tid, []).append({"date": day, "role": role, "sets": sets} | extra)
     for rows in out.values():
         rows.sort(key=lambda r: r["date"], reverse=True)
     return out
@@ -146,10 +148,11 @@ def same_role(rows: list[dict[str, Any]], role: str, target_date: str, rep_lo: i
 
     since = shift_day_key(target_date, -int(cfg.value("history_days")))
     out = []
-    for r in on_script(rows, rep_lo):
-        if not since <= r["date"] < target_date:
+    for r in rows:
+        read = on_script([r], rep_lo)  # the band test reads the exposure as the load models do; the row itself is returned
+        if not read or not since <= r["date"] < target_date:
             continue
-        reps = _top(r)["reps"]
+        reps = _top(read[0])["reps"]
         if (role and r["role"] == role) or (not role and not r["role"] and rep_lo - 1 <= reps <= max(rep_hi, rep_lo)):
             out.append(r)
     return sorted(out, key=lambda r: (r["date"], bool(r["role"])), reverse=True)
@@ -160,33 +163,45 @@ def _top(r: dict[str, Any]) -> dict[str, Any]:
     return max(r["sets"], key=lambda s: (s["kg"], s["reps"]))
 
 
-def on_script(rows: list[dict[str, Any]], rep_lo: int) -> list[dict[str, Any]]:
-    """OWNER RULING 1 (2026-11-30, #6468): his off-script sets never become the pattern. Each exposure keeps only the sets that
-    can be its reference, and the rest ride on `off_script` (read by nothing that sets a load):
+def on_script(
+    rows: list[dict[str, Any]], rep_lo: int, equipment: str | None = None, ceilings: tuple[Any, Any] | None = None
+) -> list[dict[str, Any]]:
+    """OWNER RULING 1 (2026-11-30, charter 1.54.0 `progression.self_raised_load`, #6468): his off-script sets never become the
+    pattern. Each exposure is read through `off_script.read_sets` — the ONE rule the engine's readers use too:
 
-      * a set ABOVE the load the routine prescribed (`rx_kg`, `off_script.is_off_script`) is never read;
-      * of the rest, the reference is `off_script.reference_kg` (the rule `load_progression` reads too): the heaviest set that
-        met the slot's rep floor — a heavier set under the floor (a ramp or exploration set: 200 x 5 over 160 x 10s) is not
-        read; with no set at the floor (a real miss) the working load is, so the under-the-floor rule still sees the miss.
+      * a set at or under the prescription (`rx_kg`) as logged;
+      * a CLEAN set above it (the rep floor, RPE logged at or under the ceiling — `ceilings` = (the lift's class ceiling, its
+        last set's), default the compounds' ceiling) at no more than the prescription plus one implement step (`rx_step_kg`,
+        else the step of `equipment`): the next load moves at most one step toward it;
+      * a GRIND above it (under the floor, over the ceiling, no RPE) not at all — an exposure of nothing else is dropped;
+      * an INCONSISTENT log (`off_script.inconsistent`, a heuristic) AT the prescription, marked `unreliable` (never one of the
+        gain rule's two sessions), or — with no prescription — dropped.
 
-    An exposure whose every set was above the prescription is read AT the prescription (`off_script.read_sets`: he did at least
-    that), its sets under the rep floor dropped — so going off script never reads as a miss either. Idempotent; pure."""
-    from training.off_script import read_sets, reference_kg
+    Of what is read, the reference is `off_script.reference_kg`: the heaviest set that met the slot's rep floor (a heavier ramp
+    set under it is not read); with none at the floor (a real miss) the working load, so the under-the-floor rule still sees
+    the miss. The rest ride on `off_script` (read by nothing that sets a load). Idempotent; pure."""
+    from training import off_script as osc
 
     out = []
     for r in rows:
         if "off_script" in r:
             out.append(r)
             continue
-        pairs = read_sets(r["sets"], r.get("rx_kg"), "kg")
-        if any("off_script_kg" in s for _i, s in pairs):  # every set above the prescription: read AT it, floor-meeting sets only
-            pairs = [(i, s) for i, s in pairs if s["reps"] >= rep_lo]
+        rx, (ceiling, last_ceiling) = r.get("rx_kg"), (ceilings or (None, None))
+        step = r.get("rx_step_kg") or (osc.step_kg(rx, equipment) if rx else None)
+        pairs = osc.read_sets(r["sets"], rx, "kg", rep_lo=rep_lo, ceiling_rpe=ceiling, last_set_ceiling_rpe=last_ceiling, step=step)
         if not pairs:
             continue
-        ref = float(reference_kg([(s["kg"], s["reps"]) for _i, s in pairs], rep_lo) or 0)
+        ref = float(osc.reference_kg([(s["kg"], s["reps"]) for _i, s in pairs], rep_lo) or 0)
         pairs = [(i, s) for i, s in pairs if s["kg"] <= ref + 0.2]
         kept = {i for i, _s in pairs}
-        out.append(r | {"sets": [s for _i, s in pairs], "off_script": [s for i, s in enumerate(r["sets"]) if i not in kept]})
+        unreliable = any(str(s.get("read_at") or "").endswith("inconsistent log") for _i, s in pairs)
+        sets = [{k: v for k, v in s.items() if k in ("kg", "reps", "rpe")} for _i, s in pairs]
+        out.append(
+            r
+            | {"sets": sets, "off_script": [s for i, s in enumerate(r["sets"]) if i not in kept]}
+            | ({"unreliable": True} if unreliable else {})
+        )
     return out
 
 
@@ -259,7 +274,9 @@ def earned(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:
     under the target). One topped exposure holds."""
     need = int(_gain_rule().get("consecutive_same_type_exposures") or 2)
     run = rows[:need]
-    return len(run) == need and all(_same_load(_top(r)["kg"], _top(rows[0])["kg"]) and topped(r, rep_hi, target_rpe) for r in run)
+    return len(run) == need and all(
+        not r.get("unreliable") and _same_load(_top(r)["kg"], _top(rows[0])["kg"]) and topped(r, rep_hi, target_rpe) for r in run
+    )
 
 
 def _gain_rule() -> dict[str, Any]:
@@ -340,6 +357,7 @@ def decide(
     layoff_days: int | None = None,
     top_set: bool = False,
     excused: Any = (),
+    ceilings: tuple[Any, Any] | None = None,
 ) -> dict[str, Any] | None:
     """One lift's load: {kg, mode: up|hold|down, why, clause} from its same-role exposures (most recent first, the NEWEST is the
     reference, read ON SCRIPT — `on_script`, owner ruling 1), or None (no exposure in the window: the engine's own load stands).
@@ -349,7 +367,7 @@ def decide(
     (the day's or the lift's reason: a slump, a strained day, a pain flag, a first session back) stops it. `layoff_days`: a first
     session back after `long_layoff_days`+ starts `long_layoff_pct` under the last load (rule 5). `excused`: dates of exposures
     that are never a failed exposure at a held step (a deload day, a red-recovery day — `held_step`). Pure."""
-    rows = on_script(rows, rep_lo)  # owner ruling 1: an off-script set is never the reference (idempotent)
+    rows = on_script(rows, rep_lo, equipment, ceilings)  # owner ruling 1 (charter 1.54.0): read on script (idempotent)
     if not rows:
         return None
     target_rpe = step_rpe() if target_rpe is None else target_rpe
@@ -836,15 +854,27 @@ def set_loads(
             # #6372 (owner ruling R2, rule 1): an accessory's load is its LAST exposures, whatever day they fell on — one 8–15
             # slot on every role, so the role key read a 5-week-old lower-heavy 410 x 21 over last week's 500 x 15 calf press
             mine = [r | {"role": lift_role} for r in mine]
-        rows = same_role(mine, lift_role, target_date, lo, hi)
+        ceilings = lift_ceilings(entry)  # #6468 (charter 1.54.0): an above-prescription set is clean at or under these
+        rows = on_script(same_role(mine, lift_role, target_date, lo, hi), lo, entry.get("equipment"), ceilings)
         if not rows and hold_all:  # a hold day holds a lift with no same-role exposure at its latest load of any role
-            rows = same_role([r | {"role": ""} for r in hist.get(tid) or []], "", target_date, 0, 99)
+            rows = on_script(same_role([r | {"role": ""} for r in hist.get(tid) or []], "", target_date, 0, 99), 0, None, ceilings)
         flag = e.get("live_load") or {}
         hold = "first session back" if e.get("live_first_back") else (str(flag.get("why") or "held") if flag.get("hold") else hold_all)
         gap = int((mark.get("layoff") or {}).get("gap_days") or 0) if e.get("live_first_back") else None
         target = step_rpe(e)  # the role's working RPE (`effort_targets`), or the lift's own cap
         shaped = any(x.get("kind") == "top" for x in e.get("sets") or [])
-        d = decide(rows, lo, hi, entry.get("equipment"), hold=hold, target_rpe=target, layoff_days=gap, top_set=shaped, excused=excused)
+        d = decide(
+            rows,
+            lo,
+            hi,
+            entry.get("equipment"),
+            hold=hold,
+            target_rpe=target,
+            layoff_days=gap,
+            top_set=shaped,
+            excused=excused,
+            ceilings=ceilings,
+        )
         if d is None:
             if hold and not unloaded:  # fix round 12: a LOADED lift held for a reason says it with no same-role exposure too
                 out.append({"key": b.movement_key, "kg": None, "mode": "hold", "why": hold, "clause": f"Same load: {hold}."})
@@ -873,6 +903,15 @@ def set_loads(
     if load_floors is not None:  # rule 7: the note composer drops the re-entry cap and layoff line on a familiar pattern
         load_floors["live_familiar"] = sorted(familiar_keys(rx) or ())
     return out
+
+
+def lift_ceilings(entry: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    """(set ceiling, last set ceiling) of a lift's class (`load_progression.grading_limits`' ceilings, charter #5058): a compound
+    reads the compounds' high end on every set; an isolation movement's last set reads its own band's (owner ruling 1, 1.54.0)."""
+    from training import load_progression as lp
+
+    cls = lp.movement_class(entry)
+    return lp.set_ceiling(cls, False)["ceiling_rpe"], lp.set_ceiling(cls, True)["ceiling_rpe"]
 
 
 _AUDIT_ONLY = ("next_reps", "from_load_kg", "trigger", "step_kind", "rounded_from_kg", "smallest_real_step_lb", "step_rep_cost")

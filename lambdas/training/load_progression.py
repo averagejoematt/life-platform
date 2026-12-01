@@ -197,13 +197,15 @@ def working_sets(sets: Iterable[dict[str, Any]] | None) -> list[dict[str, Any]]:
 def top_sets(session: dict[str, Any], cls: str, limits: dict[str, Any], rep_lo: int | None = None) -> dict[str, Any]:
     """The session's REFERENCE load and every working set carried at it, each with its ceiling.
 
-    #6468 (owner ruling 1, 2026-11-30): read ON SCRIPT — a set above the routine's prescribed load (`prescribed_kg`, stamped by
-    `off_script.stamp`) is never read, and with the slot's `rep_lo` the reference is `off_script.reference_kg` (the heaviest
-    set that met the rep floor; a heavier ramp set under it is not read) — the one rule the live model reads too. Without
-    `rep_lo`, the heaviest on-script load (as before)."""
+    #6468 (owner ruling 1, charter 1.54.0 `self_raised_load`): read through `off_script.read_sets` against the routine's
+    prescribed load (`prescribed_kg`, stamped by `off_script.stamp`) — a grind above it never read, a clean set above it read at
+    most one implement step over it, an inconsistent log at it — and with the slot's `rep_lo` the reference is
+    `off_script.reference_kg` (the heaviest set that met the rep floor) — the one rule the live model reads too. Without
+    `rep_lo`, the heaviest load read."""
     from training.off_script import on_script_sets, reference_kg
 
-    work = working_sets(on_script_sets(session))
+    lim = set_ceiling(cls, False, limits)["ceiling_rpe"], set_ceiling(cls, True, limits)["ceiling_rpe"]
+    work = working_sets(on_script_sets(session, rep_lo=rep_lo, ceiling_rpe=lim[0], last_set_ceiling_rpe=lim[1]))
     if not work:
         return {"load_kg": None, "sets": []}
     pairs = [(float(s["weight_kg"]), int(_num(s.get("reps")) or 0)) for s in work]
