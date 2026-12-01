@@ -130,19 +130,9 @@ two. If any exported row is neither (something else wrote it since), it writes n
 ``--rollback OUT/export_<plan_id>.json --apply``. Completing is safe because the state is proven to be the plan's own
 partial state against the one verified pre-image; anything else is a state the plan was not approved for.
 
-KEY ORDER (#6329). A stored map comes back in the order it was written: the engine's for a row the nightly wrote, sorted
-for a row restored from the (sort_keys) pre-image. The engine's driver selection followed that order (a verbatim
-pillar's ``pillar_drivers`` no_data list and its ties, an event's ``top_driver``), so a restored row re-derived another
-plan id and the 2026-11-27 phased apply could not pass its second approval. Every row the plan reads is now put in
-``canonical_order`` and the child's inputs are written with sorted keys. The engine is unchanged (its tie-break is shared
-by the frozen trees, so changing it would be a method change and move the tree controls); the public variant reads its
-method-1 record in the same sorted order (``character_public.compute_public_variant``), so the live compute and the
-backfill agree. The plan is a function of the stored VALUES.
-
-A MIXED-METHOD HISTORY (#6329 stage 2). Rows the final engine already wrote (a contiguous tail, from the first stored
-sheet carrying the final ``ENGINE_VERSION``) are replayed by every ladder step under the final method, chained from that
-step's replay of the rows before them — ``recompute_character_private_mixed`` (rule, fidelity and residual; the plan's
-``method_history``).
+KEY ORDER AND A MIXED-METHOD HISTORY (#6329). Every stored row is read in ``canonical_order`` (why: its docstring), so
+the plan is a function of the stored values; rows the final engine already wrote are replayed as
+``recompute_character_private_mixed`` describes (the plan's ``method_history``).
 """
 
 from __future__ import annotations
