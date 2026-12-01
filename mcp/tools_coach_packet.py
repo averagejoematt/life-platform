@@ -77,6 +77,11 @@ import the counting / estimating primitives themselves):
                            corrections from every owner-facing surface (`OWNER_FACING_SURFACES`: the brief and
                            chat), plus every surface-wide one, bounded (`PROMPT_MEMORY_MAX_PER_COACH`) and
                            newest-first: the same rows the daily brief and the Telegram chat read. OWNER-ONLY.
+  deviations_last_session  `mcp.coach_packet_deviations.deviations_last_session` -> `training.session_deviations.read` (#6478) — the
+                           last session's off-script choices against the routine it was graded on (load above the prescription,
+                           a ramp to a heavier top set, effort past the ceiling, added sets or exercises, cardio far past the dose,
+                           a skipped slot), at most 3, each with a one-line why from the charter. OWNER-ONLY; never the next
+                           prescription (owner ruling 1, 2026-11-30).
 
 WEEKDAYS (#5274)
 
@@ -99,7 +104,9 @@ from typing import Any
 from common.pacific_time import pacific_today, pacific_weekday, shift_day_key
 from training.routine_title import ROUTINE_INDEX_LOOKBACK_DAYS as _ROUTINE_INDEX_LOOKBACK_DAYS
 
-PACKET_VERSION = "coach-session-packet@1.14.0"  # 1.14.0 #6149: open_corrections (what the owner already corrected this coach on); 1.13.0 #5576: training_phase (current phase, next phase, closest unmet gate + value); 1.12.0 #5573: note_requests (the owner's Hevy-note requests + their replies); 1.11.0 #5501: lift_history (the pre-flight exercise history + notes on the packet); 1.10.0 #5274: weekday on not_credited[] / advanced_by / steps_ramp / de-dup removed[] / morning_note / fitness latest; 1.9.0 #5274: a Pacific `weekday` beside every date; 1.8.0 #5078: fitness_tests; 1.7.0 #5061: calibration_cadence (tape / photos / DEXA due dates); 1.6.0 #5059: guidance_freshness (reference only); 1.5.0 #5082: steps_ramp; 1.4.0 #5081: steps_7d; 1.3.0 #4189: morning_note field; 1.2.0 #4313: today; 1.1.0 #4312: block_position.next_session.not_credited / credit_rule; last-session rows carry sequence_credit
+from mcp.coach_packet_deviations import SOURCE as _DEVIATIONS_SOURCE
+
+PACKET_VERSION = "coach-session-packet@1.15.0"  # 1.15.0 #6478: deviations_last_session (the last session's off-script choices, owner-only); 1.14.0 #6149: open_corrections (what the owner already corrected this coach on); 1.13.0 #5576: training_phase (current phase, next phase, closest unmet gate + value); 1.12.0 #5573: note_requests (the owner's Hevy-note requests + their replies); 1.11.0 #5501: lift_history (the pre-flight exercise history + notes on the packet); 1.10.0 #5274: weekday on not_credited[] / advanced_by / steps_ramp / de-dup removed[] / morning_note / fitness latest; 1.9.0 #5274: a Pacific `weekday` beside every date; 1.8.0 #5078: fitness_tests; 1.7.0 #5061: calibration_cadence (tape / photos / DEXA due dates); 1.6.0 #5059: guidance_freshness (reference only); 1.5.0 #5082: steps_ramp; 1.4.0 #5081: steps_7d; 1.3.0 #4189: morning_note field; 1.2.0 #4313: today; 1.1.0 #4312: block_position.next_session.not_credited / credit_rule; last-session rows carry sequence_credit
 # Long enough that each performed type is found once a block is running (a v0.4 role recurs
 # weekly; an Engine day twice a week), bounded so the read stays one Hevy query.
 LAST_SESSION_LOOKBACK_DAYS = 28
@@ -163,6 +170,7 @@ SOURCES: dict[str, str] = {
         "every owner-facing surface (OWNER_FACING_SURFACES) plus the surface-wide ones, newest-first, bounded at "
         "PROMPT_MEMORY_MAX_PER_COACH — the same rows the daily brief and the Telegram chat read; owner-only"
     ),
+    "deviations_last_session": _DEVIATIONS_SOURCE,
 }
 # #6149: the coach this packet serves, in the ledger's id form (`log_coach_correction` stores the bare id).
 PACKET_COACH = "training"
@@ -645,6 +653,13 @@ def _open_corrections(target_date: str) -> tuple[Any, dict[str, Any]]:
     return value, _st(MEASURED)
 
 
+def _deviations_last_session(target_date: str) -> tuple[Any, dict[str, Any]]:
+    """#6478: the last session's off-script choices — `coach_packet_deviations` reads, `session_deviations` decides."""
+    from mcp.coach_packet_deviations import deviations_last_session
+
+    return deviations_last_session(target_date)
+
+
 def _wrap(fn):
     """A reader that returns (value, status) and may raise -> (value, status) that never raises."""
 
@@ -752,6 +767,7 @@ READERS = {
     "note_requests": _note_requests,
     "training_phase": _training_phase,
     "open_corrections": _open_corrections,
+    "deviations_last_session": _deviations_last_session,
 }
 
 
@@ -798,7 +814,9 @@ def tool_get_coach_session_packet(args):
             "then record it (its own how_to_answer says how). `training_phase` (#5576) is the computed phase: name it, the next "
             "phase and its closest unmet gate with the gate's value (a private threshold stays private) — never a phase of your own. "
             "`open_corrections` (#6149) is what Matthew has ALREADY corrected this coach on: do not repeat any of those errors, "
-            "and do not recite a correction back to him unprompted."
+            "and do not recite a correction back to him unprompted. `deviations_last_session` (#6478) is what he did off script last "
+            "session: ask its `question` once, explain its `why` after he answers, record his reason; a deviation is never the "
+            "next prescription."
         ),
         "_disclaimer": (
             "For personal health tracking only. Not medical advice. Descriptive of Matthew's own n=1 history. "
