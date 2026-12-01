@@ -391,9 +391,12 @@ def test_a_scheduled_row_does_not_red_the_daily_sweep_but_an_overdue_one_does(tm
     """The dead-man's verdict, not just the state: SCHEDULED rows are excluded from the
     never-run exit (3) — otherwise adding the launch checkpoints would have redded the daily
     workflow every day for a month, and a gate that reds while nothing is wrong gets muted."""
-    report, overdue, never = oc.due_report(date.today())
-    scheduled = [n for n in oc.CALENDAR if oc.status(oc.CALENDAR[n], date.today())["state"] == oc.SCHEDULED]
-    assert scheduled, "the launch checkpoints are the live instance of this state"
+    # Pinned to the adoption day: the launch checkpoints were SCHEDULED then; the last one came due 2026-12-01, so
+    # `date.today()` stopped having a live instance and redded main at 00:00Z that day.
+    day = oc.ADOPTED
+    report, overdue, never = oc.due_report(day)
+    scheduled = [n for n in oc.CALENDAR if oc.status(oc.CALENDAR[n], day)["state"] == oc.SCHEDULED]
+    assert scheduled, "the launch checkpoints are the instance of this state on the adoption day"
     for name in scheduled:
         assert name not in never and name not in overdue
         assert name in report, "a scheduled row must still be VISIBLE in the sweep, just not red"
