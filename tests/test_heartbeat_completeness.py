@@ -816,7 +816,11 @@ COVERAGE = {
         "Its Monday public-brief schedule (2026-11-09 E) is NOT waived (2026-11-12): handle_event stamps "
         "COACH#public_brief/RUN#<cycle> with each coach's outcome, and the nightly qa-smoke leg public_brief_liveness "
         "(operational/public_brief_qa.py) FAILs when the stamp is missing after the Monday deadline, the run errored or "
-        "a coach was held/errored without a sanctioned reason.",
+        "a coach was held/errored without a sanctioned reason. Its Monday structured prediction round (#6408, row "
+        "coach-history-summarizer#StructuredRound, shipped disabled) is NOT waived either: the round door stamps "
+        "RUN#<day> in the method's partition, and the nightly qa-smoke leg prediction_round_liveness "
+        "(operational/public_brief_qa.check_round_liveness) FAILs on no stamp after the Monday deadline, not_filed, "
+        "refused or error once ROUND_LIVE is committed on (OK while off by commit).",
         "qa-smoke-failures",
     ),
     "weekly-digest": (

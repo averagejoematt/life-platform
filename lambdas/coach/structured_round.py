@@ -579,6 +579,11 @@ def default_readings(table: Any) -> Callable:
     return read
 
 
+#: The runtime switch's name as a literal in the module that reads it, so the grant lockstep can check it against the
+#: host role (#2824); ``tests/test_structured_cutover_6408.py`` pins it equal to ``POL.SWITCH_PARAM``.
+SWITCH_PARAM = "/life-platform/structured-predictions"
+
+
 # ── 1. the switches ──────────────────────────────────────────────────────────────────────────────
 def runtime_switch_on(get_parameter: Optional[Callable] = None) -> bool:
     """True only when SSM ``SWITCH_PARAM`` reads ``on``. Absent, unreadable or anything else is OFF."""
@@ -587,7 +592,7 @@ def runtime_switch_on(get_parameter: Optional[Callable] = None) -> bool:
             import boto3
 
             get_parameter = boto3.client("ssm", region_name="us-west-2").get_parameter
-        value = str(((get_parameter(Name=POL.SWITCH_PARAM) or {}).get("Parameter") or {}).get("Value") or "")
+        value = str(((get_parameter(Name=SWITCH_PARAM) or {}).get("Parameter") or {}).get("Value") or "")
         return value.strip() == "on"
     except Exception as e:  # noqa: BLE001 — an unreadable switch is off
         logger.info("[structured_round] switch unreadable (%s) — off", type(e).__name__)

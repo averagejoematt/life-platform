@@ -52,6 +52,13 @@ from common.pacific_time import parse_day_key  # THE calendar-day parse (#3741/#
 NARRATIVE_WEEKDAYS = (0, 3)  # Monday, Thursday
 _WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
+#: #6408: the day the long per-coach narratives stop for good (Pacific YYYY-MM-DD), or None while they run. ONE
+#: constant read by the producer (``is_narrative_day`` -> the brief's v2 loop and the ensemble fan-out) and by every
+#: consumer that expects a narrative row (the ENSEMBLE#digest dead-man, the evaluator's GradableShare composition
+#: gauge), so no dead-man pages for a narrative that was retired on purpose. Set ONLY by the narrative-retirement
+#: change, after the structured prediction method (method 2) has filed and resolved live (the #6408 cut-over runbook).
+RETIRED_ON: Optional[str] = None
+
 # What `fan_out_ensemble` reports when an off day skipped the fan-out.
 OFF_CADENCE_REASON = "off_cadence"
 
@@ -65,9 +72,16 @@ def _as_date(day) -> date:
     return parsed
 
 
+def retired(day, retired_on: Optional[str] = None) -> bool:
+    """True on and after ``RETIRED_ON`` (#6408): the narratives have stopped for good. False while it is None."""
+    when = RETIRED_ON if retired_on is None else retired_on
+    return bool(when) and _as_date(day) >= _as_date(when)
+
+
 def is_narrative_day(day) -> bool:
-    """True when the long per-coach narratives are written on `day` (YYYY-MM-DD or date)."""
-    return _as_date(day).weekday() in NARRATIVE_WEEKDAYS
+    """True when the long per-coach narratives are written on `day` (YYYY-MM-DD or date). Never on or after
+    ``RETIRED_ON``."""
+    return _as_date(day).weekday() in NARRATIVE_WEEKDAYS and not retired(day)
 
 
 def last_narrative_day(day) -> date:

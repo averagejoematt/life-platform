@@ -1192,6 +1192,7 @@ def check_steps():
         ("planning_loop_liveness", lambda: planning_loop_qa.check_planning_loop_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #5761
         ("public_brief_liveness", lambda: public_brief_qa.check_public_brief_liveness(table, Check, CONTENT_TRUTH, pt_now)),
         ("public_forecast_liveness", lambda: public_brief_qa.check_public_forecast_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #6156
+        ("prediction_round_liveness", lambda: public_brief_qa.check_round_liveness(table, Check, CONTENT_TRUTH, pt_now)),  # #6408
         # the Monday brief's one manual input: MacroFactor's export age, WARN from Saturday while an upload can still land
         (
             "macrofactor_export_age",
