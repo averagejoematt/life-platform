@@ -483,10 +483,17 @@ def check_chapter_door(
         parts.append(f"program week(s) the door serves with no state or no reason: {'; '.join(unexplained)}")
     if age is None:
         parts.append(f"no program week has a published chapter across {len(doc['weeks'])} served week(s)")
-    elif age > DOOR_STALE_DAYS:
-        parts.append(f"the newest published chapter is {age:.0f} days old (limit {DOOR_STALE_DAYS}) — the Story door has gone stale")
     if parts:
         c.fail(". ".join(parts) + "." + note + " Approve or retire the held draft, or check /aws/lambda/wednesday-chronicle.")
+    elif age is not None and age > DOOR_STALE_DAYS:
+        # Owner, 2026-11-30: an intentionally pending editorial decision is not an operational failure. Every week
+        # after the newest chapter is served with a recognised editorial state (held for his decision, retired,
+        # skipped with a reason, or pending), so the door is quiet by choice, not broken. Serving faults still fail
+        # above: an unrecognised state, a reasonless skip, or no published chapter at all.
+        c.ok(
+            f"newest published chapter {age:.0f} days old — intentional editorial inactivity, not a failure: every later "
+            f"week is served with an editorial state.{note}"
+        )
     else:
         c.ok(f"newest published chapter {age:.1f} days old (limit {DOOR_STALE_DAYS}); every elapsed week served with a state.{note}")
     return [c]

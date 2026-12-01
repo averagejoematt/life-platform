@@ -470,3 +470,36 @@ def test_sender_roles_carry_the_new_grants():
     for name, body in bodies.items():
         assert "cloudwatch:PutMetricData" in body, f"{name} lacks the PutMetricData grant"
     assert "life-platform/budget-tier" in bodies["email_chronicle_sender"], "chronicle sender lacks the budget-tier SSM read"
+
+
+# ── owner 2026-11-30: an intentionally pending editorial decision is not an operational failure ──────────────────────
+def _row(status, sk="DATE#2026-11-24", **kw):
+    return {"pk": "USER#matthew#SOURCE#chronicle", "sk": sk, "week_number": 12, "status": status, **kw}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [_row("draft"), _row("retired"), _row("published", delivered_at="2026-11-25T00:00:00Z", delivery_decision="no-send")],
+    ids=["draft-awaiting-approval", "retired-by-owner", "published-no-send"],
+)
+def test_an_editorial_hold_is_a_sanctioned_datapoint(monkeypatch, row):
+    result, cw_mock = _run_chronicle(monkeypatch, ddb_items=[row], tier=0)
+    assert result["skipped"] is True
+    assert _emitted(cw_mock) == [("ChroniclePaused", 1.0)]
+
+
+def test_genuine_failures_still_page(monkeypatch):
+    """No row at all (generation died), an already-delivered week with nothing new, and a total send failure stay 0."""
+    _r, cw = _run_chronicle(monkeypatch, ddb_items=[], tier=0)
+    assert _emitted(cw) == [("ChronicleSent", 0.0)]
+    _r, cw = _run_chronicle(monkeypatch, ddb_items=[_row("published", delivered_at="2026-11-25T00:00:00Z")], tier=0)
+    assert _emitted(cw) == [("ChronicleSent", 0.0)]
+    _r, cw = _run_chronicle(
+        monkeypatch, ddb_items=[_published_installment()], tier=0, subscribers=[{"email": "a@example.org", "email_hash": "h"}], ses_ok=False
+    )
+    assert _emitted(cw) == [("ChronicleSent", 0.0)]
+
+
+def test_a_failed_hold_read_fails_toward_paging(monkeypatch):
+    monkeypatch.setattr(cel.table, "query", mock.MagicMock(side_effect=RuntimeError("ddb down")))
+    assert cel._editorial_hold() is None
