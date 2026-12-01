@@ -92,7 +92,9 @@ def composite_method(snap: dict, d: str) -> Optional[str]:
 
 def run_replays(snap: dict, config: dict, run_ts: str, order_fix: bool = True) -> tuple:
     """#6224: ``order_fix=False`` is the PRIVACY-ONLY recompute — the stored habit inputs as the compute saw them, no
-    timing ("order") correction — so the owner can approve the privacy change on its own."""
+    timing ("order") correction — so the owner can approve the privacy change on its own. The replays read the snapshot
+    in ``canonical_order`` (#6329): the plan does not depend on the stored map key order."""
+    snap = B.canonical_order(snap)
     char = B.replay_character(snap["sheets"], snap["engagement"], snap["habit_scores"], config, run_ts, order_fix=order_fix)
     receipts = {}
     for d, r in char.items():
