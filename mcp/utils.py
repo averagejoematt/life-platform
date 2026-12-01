@@ -158,6 +158,7 @@ _ERROR_CODE_SPECS: dict[str, tuple[str, str]] = {
     "SUBTRACT_ONLY_VIOLATION": (KIND_POLICY, "Commit refused: a set under its floor or a conditional up-branch (#3927/#3971)."),
     "CRITIC_VETO": (KIND_POLICY, "Commit refused: a stage-2 critic's veto stands (#3752)."),
     "WEEK_COMMITMENT": (KIND_POLICY, "Commit refused: the program week misses a concession-ledger weekly commitment (#5774)."),
+    "STATION_SUPERSET": (KIND_POLICY, "Commit refused: a superset needs two fixed gym stations (#6392/#6457)."),
     "HEVY_ROUTINE_DELETED": (KIND_POLICY, "Commit refused: the routine's Hevy copy was deleted in the app (#4066)."),
     "HEVY_CONFLICT": (KIND_POLICY, "Write refused: Hevy's copy was edited in the app since the platform last saw it."),
     "HEVY_ROUTINE_TAKEN": (KIND_POLICY, "Commit refused: the Hevy routine with this title belongs to another platform routine (#6371)."),
@@ -327,6 +328,10 @@ _DEFAULT_SUGGESTIONS: dict[str, list[str]] = {
     "WEEK_COMMITMENT": [
         "Draft so the program week serves the commitment the error names (the engine's session, or a draft_custom day that carries it), then commit that routine_id.",
         "The week is read from what is served — the routines committed this program week, this draft, and the plan for the rest — so a departure counts toward and against it.",
+    ],
+    "STATION_SUPERSET": [
+        "Re-draft the session (manage_hevy_routine draft_custom unpairs a two-station superset itself, each member keeping its own rest; the engine's draft never pairs one), then run stage 2 and commit that routine_id.",
+        "There is no override for this gate: a superset is run on one station (two moves on the same cable stack; dumbbells with a bench) or not at all.",
     ],
     "HEVY_ROUTINE_DELETED": [
         "Draft a new routine (manage_hevy_routine draft), red-team it (plan_next_session with routine_id), then commit that new routine_id.",

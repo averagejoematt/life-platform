@@ -259,6 +259,10 @@ Reading the red team (debrief-specific; what he SEES of it is still only the pla
   shows the revised body, so do not re-apply it by hand. `model: {paused: …}` means the
   deterministic layer alone decided at this budget tier: say so, it is not a critic's
   approval.
+- **A superset holds one gym station** (#6392, owner ruling "same station first, then trim"; #6457 on every writer).
+  `draft_custom` unpairs a superset whose two members need two fixed stations and gives each its own rest back; say its
+  `station_rule.say` line to him once, in those words. `commit` REFUSES (`STATION_SUPERSET`) any routine that still carries
+  one, whatever wrote it; there is no override.
 - `prescription_gate` on the commit result is the second named refusal
   (`SUBTRACT_ONLY_VIOLATION`); it is purely deterministic, so "the model disagreed" is
   never the explanation.

@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.53.0",
+  "version": "1.54.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -364,6 +364,13 @@
       "date": "2026-11-23",
       "by": "owner ruling 2026-11-23 on #5067 (tape-measurement and progress-photo cadence)",
       "what": "calibration.tape_and_photos.every_weeks 2 -> 4: a tape measurement and a progress-photo set are due every four weeks. Owner's reasons: a monthly cadence is more sustainable, still gives useful longitudinal body-size and visual observations, frequent tape and photo readings carry substantial measurement variability, and neither method establishes a change in skeletal muscle or lean tissue. dead_man_missed_cycles stays 2, so the dead-man is two missed four-week cycles. Nothing is backdated and no cycle is marked done: the last-logged dates are the stored rows' own, the missed history stays as it was, and the calibration-deadman alarm clears only when a real entry is logged. Progress photos stay private. The DEXA cadence (calibration.dexa) is separate and unchanged; tape and photos do not substitute for a scan.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "by": "owner rulings 2026-11-30 on #6014 (review decisions 1 and 6) and on #6468 (ruling 1 refined after the PR #6483 live before/after)",
+      "what": "progression.self_raised_load is rewritten to owner ruling 1: going off script never becomes the pattern. A CLEAN set above the prescription (heavier than the prescribed load, at or over the slot's rep floor, RPE logged at or under the movement's effort ceiling) is strength evidence: the next load may move up by at most one implement step toward it, never to it (deadlift 245 x 5 at RPE 8.5 against a 230 prescription -> about 235, not 225 and not 245). A GRIND above the prescription (under the rep floor, over the effort ceiling, or with no RPE logged) never counts: it never sets a load, a floor, a band anchor or an achieved hold. A session whose sets for a movement disagree implausibly holds the next load at the prescription until a clean session sets it. The old rule (a self-raised load at or under the ceiling plus the overage tolerance became the next floor) is retired for loads; adherence grading of a raised set (`progressed`) is unchanged. progression.gain_rule is unchanged: the code now applies it as written (two consecutive same-type exposures at the top of the range, each with RPE logged at or under the ceiling — owner decision 6).",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
@@ -795,8 +802,10 @@
       "provenance": "platform default (#5796), pending his ruling"
     },
     "self_raised_load": {
-      "rule": "a load the owner raised himself, logged at or under the movement's effort ceiling (an overage within `effort_ceilings.overage_tolerance_rpe` is not a breach), becomes the next floor and is graded `progressed` — a named state, never folded into an adherence percentage",
-      "above_the_ceiling": "a raised load logged above the ceiling plus the tolerance is a breach and never becomes a floor"
+      "rule": "owner ruling 1 (2026-11-30): a set the owner performed ABOVE the prescribed load never becomes the pattern. A CLEAN raised set (at or over the slot's rep floor, RPE logged at or under the movement's effort ceiling) is strength evidence: the next load, floor, band anchor and achieved hold may move up by at most ONE implement step toward it, never to it. It is still graded `progressed` in adherence, a named state, never folded into an adherence percentage",
+      "grind": "a raised set under the rep floor, over the effort ceiling (the overage tolerance does not admit it) or with no RPE logged is a grind: it never counts and never sets a load, a floor, a band anchor or an achieved hold",
+      "inconsistent_log": "a session whose sets for one movement disagree implausibly (the same reps and RPE at loads far apart — the engine's heuristic `off_script.INCONSISTENT_LOAD_RATIO`) is unreliable for load-setting: the next load holds at the prescription until a clean session sets it",
+      "applied_by": "training.off_script.read_sets, the one rule the live load model and the engine floor read (#6468)"
     },
     "ceiling_tier": {
       "compounds": "the high end of `effort_ceilings.by_movement_class.compounds_rpe` (`effort_ceilings.ceiling_is`, #5058)",

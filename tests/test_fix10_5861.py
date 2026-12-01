@@ -64,8 +64,13 @@ def test_a_pain_flagged_lift_never_steps_up():
     assert any(ln.startswith("load (live): Bench Press (Barbell)") and " — hold: shoulder flag" in ln for ln in _lines(w))
     assert not any("Bench Press (Barbell)" in ln for ln in _ups(w))
     decide = live_load.decide
-    off = _week(FIX9["n1_one_morning_knee_shoulder"], {(live_load, "decide"): lambda *a, **k: decide(*a, **(k | {"hold": None}))})
-    assert any("Bench Press (Barbell)" in ln for ln in _ups(off))
+    unheld = {(live_load, "decide"): lambda *a, **k: decide(*a, **(k | {"hold": None}))}
+    off = _week(FIX9["n1_one_morning_knee_shoulder"], unheld)
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was "the flagged bench steps up again" — on ONE topped
+    # session, the retired step. Off, the bench now waits on the gain rule's second session (the flag no longer names the hold).
+    assert any(ln.startswith("load (live): Bench Press (Barbell)") and " — hold: the top once" in ln for ln in _lines(off))
+    one = {(live_load, "earned"): lambda r, hi, t: live_load.topped(r[0], hi, t)}  # mutation: the retired one-exposure step
+    assert any("Bench Press (Barbell)" in ln for ln in _ups(_week(FIX9["n1_one_morning_knee_shoulder"], unheld | one)))
 
 
 # ── 3. unreviewed movements never enter a pain route ─────────────────────────────────────────────────────────────────────────
@@ -108,8 +113,13 @@ def test_a_joint_flag_reaches_every_lift_loading_that_joint_and_the_muscle_keeps
     old = _week(FIX10["r5_garage_hip_knee"], {(live_pain, "hit"): wide})
     assert "deadlift_barbell" not in {x["key"] for s in old["week"]["sessions"] for x in s["lifts"]}
     assert old["hard"].get("quadriceps", 0) < w["hard"].get("quadriceps", 0)
-    off = _week(FIX10["r5_garage_hip_knee"], {(live_pain, "scope"): lambda flag, light, tid: "lift"})
-    assert any("Deadlift (Barbell)" in ln for ln in _ups(off))
+    lift_only = {(live_pain, "scope"): lambda flag, light, tid: "lift"}
+    off = _week(FIX10["r5_garage_hip_knee"], lift_only)
+    # #6468 RE-PIN (owner ruling 6): PINNED_BEFORE_6468 was "the deadlift steps up again" on one topped session (retired); the
+    # flag scoped away, the deadlift now waits on the gain rule's second session instead of the hip flag.
+    assert any(ln.startswith("load (live): Deadlift (Barbell)") and " — hold: the top once" in ln for ln in _lines(off))
+    one = {(live_load, "earned"): lambda r, hi, t: live_load.topped(r[0], hi, t)}  # mutation: the retired one-exposure step
+    assert any("Deadlift (Barbell)" in ln for ln in _ups(_week(FIX10["r5_garage_hip_knee"], lift_only | one)))
 
 
 def test_the_low_back_is_the_spinal_load_case_of_the_one_joint_rule():

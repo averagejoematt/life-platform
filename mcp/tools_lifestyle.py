@@ -13,6 +13,7 @@ from common.numeric import floats_to_decimal  # bundled shared module: canonical
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from experiment import experiment_overlap  # #6210
 from experiment.phase_taxonomy import experiment_stamp_for  # #3513: the class-gated, date-derived write-time stamp
+from health import nutrition_logging  # #6401: the one complete-food-day rule
 from ingestion.source_registry import raw_date_key  # bundled shared module: the X-9 raw/ layout facts (#2278)
 from training.training_charter import charter_value  # #5056
 
@@ -1057,8 +1058,8 @@ def tool_get_experiment_results(args):
     during_data = {}
     for src in sources_needed:
         try:
-            before_items = _query_metric_source(src, before_start, before_end)
-            during_items = _query_metric_source(src, during_start, during_end)
+            before_items = nutrition_logging.readable_rows(_query_metric_source(src, before_start, before_end))  # #6401
+            during_items = nutrition_logging.readable_rows(_query_metric_source(src, during_start, during_end))
             before_data[src] = before_items
             during_data[src] = during_items
         except Exception as e:
