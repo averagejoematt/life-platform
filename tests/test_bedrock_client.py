@@ -196,10 +196,10 @@ def test_every_mapped_model_prices_by_an_explicit_row_never_the_unknown_default(
 @pytest.mark.parametrize(
     "profile,key,in_rate,out_rate,cache_read",
     [
-        ("us.anthropic.claude-sonnet-5", "sonnet-5", 2.00, 10.00, 0.20),
-        ("us.anthropic.claude-opus-5", "opus-5", 5.00, 25.00, 0.50),
-        ("us.anthropic.claude-opus-5-5", "opus-5-5", 4.00, 20.00, 0.20),
-        ("us.anthropic.claude-fable-5-1", "fable-5-1", 10.00, 50.00, 0.25),
+        ("us.anthropic.claude-sonnet-5", "sonnet-5", 2.20, 11.00, 0.22),
+        ("us.anthropic.claude-opus-5", "opus-5", 5.50, 27.50, 0.55),
+        ("us.anthropic.claude-opus-5-5", "opus-5-5", 4.40, 22.00, 0.22),
+        ("us.anthropic.claude-fable-5-1", "fable-5-1", 11.00, 55.00, 0.275),
     ],
 )
 def test_claude_5_family_prices_at_its_own_rates_not_its_family_row(profile, key, in_rate, out_rate, cache_read):
@@ -207,7 +207,11 @@ def test_claude_5_family_prices_at_its_own_rates_not_its_family_row(profile, key
     Rates read from https://platform.claude.com/docs/en/about-claude/pricing on
     2026-09-26 (Sonnet 5's $2/$10 made permanent; Fable 5.1 / Opus 5.5 cache reads at
     0.025x / 0.05x base). Chokepoint AND governor must agree — they are the two halves
-    of CostMetricDriftRatio (#2883)."""
+    of CostMetricDriftRatio (#2883).
+
+    #6409: the parameters are the rates the account is CHARGED — those list rates x the
+    10% us. inference-profile premium ($2/$10 -> $2.20/$11, and so on). The list rates
+    themselves are pinned to their source in tests/test_inference_profile_prices_6409.py."""
     from operational import cost_governor_lambda as cg
 
     assert bc.price_key_for(profile) == key
@@ -216,18 +220,22 @@ def test_claude_5_family_prices_at_its_own_rates_not_its_family_row(profile, key
     assert bc._price_for(profile) is cg._price_for(profile), "one registry object, both halves"
 
 
-def test_todays_live_models_price_exactly_as_before_4275():
-    """The governor's month-end projection must NOT move with this change. Today's
-    Bedrock ModelIds (the ones `list_metrics` returns) and the batch/embedding ids all
-    still land on the same family rows at the same numbers."""
+def test_todays_live_models_land_on_their_family_rows_at_the_billed_rates():
+    """Today's Bedrock ModelIds (the ones `list_metrics` returns) and the batch/embedding
+    ids land on the same family rows #4275 pinned. The numbers are the rates the account is
+    charged since #6409 (list x the 10% profile premium on the Claude rows; Titan has no
+    profile variant). What #4275 protected with this test — that the governor's month-end
+    projection does not move — is now held by
+    test_inference_profile_prices_6409.py::test_ai_cost_for_a_month_of_tokens_reads_what_it_read_at_list_price:
+    the governor's buffer was restated so price x buffer is unchanged."""
     from operational import cost_governor_lambda as cg
 
     pinned = {
-        "us.anthropic.claude-haiku-4-5-20251001-v1:0": ("haiku", 1.00, 5.00, 0.10, 1.25),
-        "us.anthropic.claude-sonnet-4-6": ("sonnet", 3.00, 15.00, 0.30, 3.75),
-        "us.anthropic.claude-sonnet-4-5-20250929-v1:0": ("sonnet", 3.00, 15.00, 0.30, 3.75),
-        "us.anthropic.claude-fable-5": ("fable", 10.00, 50.00, 1.00, 12.50),
-        "us.anthropic.claude-opus-4-8": ("opus", 5.00, 25.00, 0.50, 6.25),
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0": ("haiku", 1.10, 5.50, 0.11, 1.375),
+        "us.anthropic.claude-sonnet-4-6": ("sonnet", 3.30, 16.50, 0.33, 4.125),
+        "us.anthropic.claude-sonnet-4-5-20250929-v1:0": ("sonnet", 3.30, 16.50, 0.33, 4.125),
+        "us.anthropic.claude-fable-5": ("fable", 11.00, 55.00, 1.10, 13.75),
+        "us.anthropic.claude-opus-4-8": ("opus", 5.50, 27.50, 0.55, 6.875),
         "amazon.titan-embed-text-v2:0": ("titan", 0.02, 0.00, 0.00, 0.00),
     }
     for model_id, (key, in_rate, out_rate, cache_read, cache_write) in pinned.items():
