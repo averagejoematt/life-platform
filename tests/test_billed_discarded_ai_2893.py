@@ -295,9 +295,10 @@ def test_a_truncated_response_is_metered_at_the_chokepoint(chokepoint):
     assert any("Dimensions" in m for m in trunc)
     assert any("Dimensions" not in m for m in trunc)
 
-    # Haiku: 2200 in @ $1/M + 800 out @ $5/M = $0.0062. The dollars ARE the finding.
+    # Haiku: 2200 in @ $1.10/M + 800 out @ $5.50/M = $0.00682 — the rates the account is charged
+    # (list $1 / $5 x the 10% us. inference-profile premium, #6409). The dollars ARE the finding.
     cost = [m for m in emitted if m["MetricName"] == "TruncatedCostUSD"][0]["Value"]
-    assert cost == pytest.approx(0.0062, abs=1e-6)
+    assert cost == pytest.approx(0.00682, abs=1e-6)
 
 
 def test_a_normal_response_emits_no_truncation_metric(chokepoint):

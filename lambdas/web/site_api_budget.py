@@ -264,6 +264,21 @@ def _residual_split(points) -> dict:
     }
 
 
+def _receipt_note(unpriced_clause: str, base_ceiling_usd: float, ceiling_usd: float, surge_clause: str, ceiling_window) -> str:
+    """The receipt's one-paragraph method note: what a dollar on it is made of (#6409)."""
+    return (
+        "Every Claude call routes through one audited chokepoint (ADR-062). "
+        "Costs are estimated from token metrics (including cache read/write) x the "
+        "price this account is charged before tax (the model's list price plus the 10% "
+        f"US inference-profile premium), x{_AI_SAFETY_BUFFER:.3f} — the same math and the "
+        f"same safety buffer the budget governor enforces.{unpriced_clause} Sales tax is not "
+        f"in these figures; it is billed as its own line. The ${base_ceiling_usd:.0f} "
+        f"base ceiling (${ceiling_usd:.0f} in effect{surge_clause}) covers the WHOLE "
+        "platform, tax included, not just AI."
+        f"{_ceiling_window_clause(ceiling_window)}"
+    )
+
+
 def inference_receipt() -> dict:
     """GET /api/inference_receipt — today's AI calls + month-to-date, priced."""
     try:
@@ -463,8 +478,9 @@ def inference_receipt() -> dict:
             # token-only emitter, or a window that predates the cost metric) — that
             # publishes as null, an honest gap, not as free.
             cost_points = series.get(qid_map[("feature", fn, "cost")], [])
-            # The chokepoint emits UNBUFFERED list-price dollars. The x1.15 governor
-            # buffer is applied here for the same reason #1997 applies it per model row:
+            # The chokepoint emits UNBUFFERED dollars at the account's inference-profile
+            # price (#6409; list price until then). The governor's safety buffer is
+            # applied here for the same reason #1997 applies it per model row:
             # every dollar figure this endpoint displays must be on one scale, or the
             # feature column and the model column cannot be compared or summed.
             cost_month = round(_split(cost_points)[0] * _AI_SAFETY_BUFFER, 4) if cost_points else None
@@ -557,15 +573,7 @@ def inference_receipt() -> dict:
                 "'unknown' row. Neither is dropped or reassigned."
             ),
         }
-        note = (
-            "Every Claude call routes through one audited chokepoint (ADR-062). "
-            "Costs are estimated from token metrics (including cache read/write) x "
-            "list prices, x1.15 — the same math and the same x1.15 safety buffer the "
-            f"budget governor enforces.{unpriced_clause} The ${base_ceiling_usd:.0f} "
-            f"base ceiling (${ceiling_usd:.0f} in effect{surge_clause}) covers the WHOLE "
-            "platform, not just AI."
-            f"{_ceiling_window_clause(ceiling_window)}"
-        )
+        note = _receipt_note(unpriced_clause, base_ceiling_usd, ceiling_usd, surge_clause, ceiling_window)
         return _ok(
             {
                 "as_of": now.isoformat(timespec="seconds"),
@@ -617,7 +625,8 @@ def inference_receipt() -> dict:
 #     inferred anywhere. A withholding reason that misstates the system's own
 #     capability is the same ADR-104 failure as a flattering number.
 #   * The limits that ARE real, and are stated in the payload instead: the dollars
-#     are a self-metered estimate against list prices, not the billed figure
+#     are a self-metered estimate at the account's pre-tax inference-profile price
+#     (#6409; list price before it), not the billed figure
 #     (reconciled to the native AWS/Bedrock meter by CostMetricDriftRatio, #2883),
 #     and a row is a LAMBDA — several budget_guard features can share one, which is
 #     why scripts/ai_budget_ledger.py gives those rows monthly_budget_usd=None.
@@ -932,7 +941,8 @@ def receipts() -> dict:
                 "Per-feature dollars are published on the inference receipt. They are "
                 "self-metered at the inference chokepoint (ADR-062) — each call priced "
                 "from its own token usage and its resolved model, then emitted per Lambda "
-                "— so they are an estimate against list prices, not the billed figure; the "
+                "— so they are an estimate at the pre-tax price this account is charged, not "
+                "the billed figure, which also carries sales tax; the "
                 "governor reconciles them against the native AWS/Bedrock meter every 8 "
                 "hours and alarms if the ratio leaves the #2883 drift bar. One row is one "
                 "Lambda, and several budget-guard features can share a Lambda, so a row is "

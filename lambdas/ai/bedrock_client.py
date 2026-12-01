@@ -364,21 +364,45 @@ _REMEDIATION_WORKFLOW_MARKER = "remediation"
 # `usage.cache_creation` breakdown). Without the second rate a 1h write meters at
 # 62.5% of what it costs.
 #
-# #4275: every rate here is the Anthropic LIST price, which is what this table has always
-# carried (ADR-062: "Bedrock Claude pricing ≈ direct API"). Two facts a reader should
-# hold: (a) the AWS Pricing API (`aws pricing get-products --service-code AmazonBedrock`,
-# regionCode=us-west-2, 1,052 rows on 2026-09-26) lists only Claude 2.x / 3 / Instant —
-# the current models are Marketplace-billed and absent from it, so the list price is the
-# best VERIFIABLE number; (b) Anthropic's pricing page states that on Bedrock the
-# REGIONAL `us.` profiles this platform invokes carry a 10% premium over `global.` for
-# 4.5+ models, which no row here includes — the governor's `_AI_SAFETY_BUFFER` (1.15) is
-# what covers it, and re-pricing the rows the platform runs on today would move the
-# month-end projection, which is a ceiling decision (ADR-133), not a model-map fix.
-# `PRICE_PROVENANCE` records the source and the date each row was last read against it.
-PRICES = {
+# #6409: WHAT A ROW IS. Three things were one remembered number here; they are now three names.
+#   `LIST_PRICES`      the model's list price: Anthropic's published rate, which is also what AWS
+#                      bills through a `global.` inference profile.
+#   `PROFILE_PREMIUM`  the 10% AWS adds for the in-region / `us.` geographic inference profiles
+#                      `_MODEL_MAP` resolves every Claude name to. It applies to every billed token
+#                      leg (input, output, cache read, both cache-write TTLs) of the rows in
+#                      `PROFILE_PREMIUM_ROWS`, and to nothing else (Titan and the Converse-family
+#                      rows have no profile variant: their list rate IS the in-region rate).
+#   `PRICES`           what this account is charged before tax: list x premium. This is the table
+#                      every consumer prices with (`estimate_cost_usd`, the governor's `_ai_cost`,
+#                      the public receipt, `scripts/budget_ceilings`, the batch estimate).
+# TAX IS NOT IN ANY ROW (`PRICES_INCLUDE_TAX`). Sales tax is billed as its own Cost Explorer
+# service line ("Tax"), which the cost governor already reads on the non-AI side of its
+# month-to-date total (`_non_ai_daily_series` drops only the Bedrock service lines). A rate here
+# that carried tax would count the tax on inference twice. Anything that wants a billed-with-tax
+# figure applies the tax at the reporting layer, from the bill's own Tax line.
+#
+# `PRICES` stays a LITERAL, deliberately: `scripts/budget_ceilings.py` reads it with
+# `ast.literal_eval` at cdk-synth time (the token alarm's bar) and the governor's packaging
+# fallback is AST-compared to it. `tests/test_inference_profile_prices_6409.py` holds
+# PRICES == LIST_PRICES x premium for every row and leg, and holds BOTH tables to the recorded
+# AWS Price List API read in `tests/fixtures/bedrock_pricing_6409/` (the `global` rows against
+# LIST_PRICES, the `us_profile` rows against PRICES).
+#
+# Verified on the bill, not only on the price list: Cost Explorer UnblendedCost / UsageQuantity for
+# October 2026 gives $1.10 / $5.50 / $0.11 / $1.375 per 1M for Haiku 4.5, $3.30 / $16.50 / $0.33 /
+# $4.125 (and $6.60 for a 1h cache write) for Sonnet 4.6 and $5.50 / $27.50 for Opus 4.6, on token
+# quantities that match the AWS/Bedrock CloudWatch counts to the token.
+#
+# A caller that passes a `global.` profile id by hand is billed at list and metered here at
+# list x premium: 10% high, the conservative direction. No route does (`ai/model_routing.py`).
+PROFILE_PREMIUM = 1.10
+PROFILE_PREMIUM_ROWS = ("fable-5-1", "opus-5-5", "opus-5", "haiku-5-5", "sonnet-5-5", "sonnet-5", "fable", "opus", "sonnet", "haiku")
+PRICES_INCLUDE_TAX = False
+
+LIST_PRICES = {
     # ── Claude 5 family (#4275): explicit rows BEFORE the family rows they would
-    # otherwise fall into. Sonnet 5 would have metered at Sonnet 4.6's $3/$15 (1.5x its
-    # real $2/$10 — the introductory price Anthropic made permanent); Fable 5.1 and
+    # otherwise fall into. Sonnet 5 would have metered at Sonnet 4.6's rate (1.5x its
+    # real $2/$10 list — the introductory price Anthropic made permanent); Fable 5.1 and
     # Opus 5.5 carry cache-read rates (0.025x / 0.05x base) the family rows (0.1x) cannot
     # express, so a caching Fable 5.1 workload metered on the "fable" row would over-count
     # its reads 4x.
@@ -386,10 +410,11 @@ PRICES = {
     "opus-5-5": {"in": 4.00, "out": 20.00, "cache_read": 0.20, "cache_write": 5.00, "cache_write_1h": 8.00},
     "opus-5": {"in": 5.00, "out": 25.00, "cache_read": 0.50, "cache_write": 6.25, "cache_write_1h": 10.00},
     # #4770: Claude 5.5 Haiku / Sonnet, ahead of "sonnet-5" and the family rows they would
-    # otherwise fall into ("haiku" would meter Haiku 5.5 at 10x). Rates UNVERIFIED — see
-    # PRICE_PROVENANCE; cache legs at the standard 0.1x / 1.25x / 2x of input.
+    # otherwise fall into ("haiku" would meter Haiku 5.5 at 10x). #6409: read against the AWS
+    # Price List API on 2026-11-29 — Sonnet 5.5's cache read is 0.05x base ($0.10), not the
+    # 0.1x ($0.20) this row assumed while it was unverified.
     "haiku-5-5": {"in": 0.10, "out": 0.50, "cache_read": 0.01, "cache_write": 0.125, "cache_write_1h": 0.20},
-    "sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "cache_write": 2.50, "cache_write_1h": 4.00},
+    "sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_read": 0.10, "cache_write": 2.50, "cache_write_1h": 4.00},
     "sonnet-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "cache_write": 2.50, "cache_write_1h": 4.00},
     # ── Family rows: Fable 5 · Opus 4.5–4.8 · Sonnet 4.5/4.6 · Haiku 4.5.
     "fable": {"in": 10.00, "out": 50.00, "cache_read": 1.00, "cache_write": 12.50, "cache_write_1h": 20.00},
@@ -416,6 +441,37 @@ PRICES = {
     "qwen3-32b": {"in": 0.15, "out": 0.60, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
     "nova-micro": {"in": 0.035, "out": 0.14, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
 }
+
+# What the account is charged per 1M tokens, before tax: LIST_PRICES x the profile premium on the
+# rows that carry it. Same keys, same order as LIST_PRICES (the first-match consumers above depend
+# on the order). Edit LIST_PRICES first, then this; the #6409 test names any cell that disagrees.
+PRICES = {
+    "fable-5-1": {"in": 11.00, "out": 55.00, "cache_read": 0.275, "cache_write": 13.75, "cache_write_1h": 22.00},
+    "opus-5-5": {"in": 4.40, "out": 22.00, "cache_read": 0.22, "cache_write": 5.50, "cache_write_1h": 8.80},
+    "opus-5": {"in": 5.50, "out": 27.50, "cache_read": 0.55, "cache_write": 6.875, "cache_write_1h": 11.00},
+    "haiku-5-5": {"in": 0.11, "out": 0.55, "cache_read": 0.011, "cache_write": 0.1375, "cache_write_1h": 0.22},
+    "sonnet-5-5": {"in": 2.20, "out": 11.00, "cache_read": 0.11, "cache_write": 2.75, "cache_write_1h": 4.40},
+    "sonnet-5": {"in": 2.20, "out": 11.00, "cache_read": 0.22, "cache_write": 2.75, "cache_write_1h": 4.40},
+    "fable": {"in": 11.00, "out": 55.00, "cache_read": 1.10, "cache_write": 13.75, "cache_write_1h": 22.00},
+    "opus": {"in": 5.50, "out": 27.50, "cache_read": 0.55, "cache_write": 6.875, "cache_write_1h": 11.00},
+    "sonnet": {"in": 3.30, "out": 16.50, "cache_read": 0.33, "cache_write": 4.125, "cache_write_1h": 6.60},
+    "haiku": {"in": 1.10, "out": 5.50, "cache_read": 0.11, "cache_write": 1.375, "cache_write_1h": 2.20},
+    "titan": {"in": 0.02, "out": 0.00, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
+    "gpt-oss-120b": {"in": 0.15, "out": 0.60, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
+    "gpt-oss-20b": {"in": 0.07, "out": 0.30, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
+    "qwen3-32b": {"in": 0.15, "out": 0.60, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
+    "nova-micro": {"in": 0.035, "out": 0.14, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
+}
+
+
+def profile_premium_for(row_key: str) -> float:
+    """The inference-profile multiplier on a `PRICES` row: `PROFILE_PREMIUM` or 1.0 (#6409).
+
+    A `PRICES` cell is the `LIST_PRICES` cell x this, rounded to a millionth of a dollar per 1M
+    tokens (3.00 x 1.10 is 3.3000000000000003 in floating point; the published rate is $3.30)."""
+    return PROFILE_PREMIUM if row_key in PROFILE_PREMIUM_ROWS else 1.0
+
+
 # Back-compat alias: ~8 modules/scripts/tests already read `_PRICES` from here.
 _PRICES = PRICES
 _DEFAULT_PRICE = PRICES["fable"]
@@ -425,45 +481,70 @@ _DEFAULT_PRICE = PRICES["fable"]
 # ~8 consumers index them by leg. This is the audit trail the rows lacked: a row with no
 # source is a remembered number, and remembered numbers are how Titan was metered at
 # 500x (#2883). `tests/test_bedrock_client.py` asserts every PRICES key has an entry.
-_ANTHROPIC_PRICING_DOC = "https://platform.claude.com/docs/en/about-claude/pricing"
+# Until #6409 the Claude rows cited Anthropic's pricing page
+# (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-09-26), which publishes
+# the list rate only. #6409: the Claude rows and Titan were re-read on 2026-11-29 against the AWS Price List API
+# (`aws pricing get-products`, service codes AmazonBedrockFoundationModels and AmazonBedrock,
+# regionCode us-west-2). It lists the current models now, which it did not on 2026-09-26, and it
+# publishes the global and the in-region / us. profile rate as separate rows. The read is recorded
+# in tests/fixtures/bedrock_pricing_6409/. The Converse-family rows were not re-read here.
+_AWS_PRICE_LIST_API = "https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_GetProducts.html"
+_PRICE_LIST_READ_ON = "2026-11-29"
 PRICE_PROVENANCE = {
-    "fable-5-1": {"source": _ANTHROPIC_PRICING_DOC, "verified_on": "2026-09-26", "note": "cache read 0.025x base (page footnote 1)"},
-    "opus-5-5": {"source": _ANTHROPIC_PRICING_DOC, "verified_on": "2026-09-26", "note": "cache read 0.05x base (page footnote 2)"},
-    "opus-5": {"source": _ANTHROPIC_PRICING_DOC, "verified_on": "2026-09-26", "note": "same rates as the Opus 4.5-4.8 family row"},
+    "fable-5-1": {
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Fable 5.1; cache read 0.025x base. List and us. profile rows both read",
+    },
+    "opus-5-5": {
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Opus 5.5; cache read 0.05x base. List and us. profile rows both read",
+    },
+    "opus-5": {
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Opus 5; same rates as the Opus 4.5-4.8 family row",
+    },
     "haiku-5-5": {
-        "source": "https://aws.amazon.com/bedrock/pricing/",
-        "verified_on": "2026-10-10",
-        "note": "UNVERIFIED (#4770): $0.10/$0.50 from the #4768 research (docs/AI_MODEL_STRATEGY.md, marked †: the AWS "
-        "page did not render, figures from AWS doc fragments + trackers); cache legs assumed at 0.1x/1.25x/2x. Re-read "
-        "before #4772 routes spend here. No route uses it today, so no metered dollar depends on it yet",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Haiku 5.5: $0.10/$0.50 list, cache legs 0.1x/1.25x/2x, as #4770 assumed. No route uses it and the account cannot call it "
+        "(AccessDenied on 2026-11-29), so no metered dollar depends on it yet",
     },
     "sonnet-5-5": {
-        "source": "https://aws.amazon.com/bedrock/pricing/",
-        "verified_on": "2026-10-10",
-        "note": "UNVERIFIED (#4770): $2/$10 from the #4768 research (†, as haiku-5-5); cache legs assumed at "
-        "0.1x/1.25x/2x. Re-read before #4775. No route uses it today",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Sonnet 5.5: $2/$10 list as #4770 assumed; cache read is 0.05x base ($0.10), corrected from the assumed 0.1x. "
+        "No route uses it and the account cannot call it (AccessDenied on 2026-11-29)",
     },
     "sonnet-5": {
-        "source": _ANTHROPIC_PRICING_DOC,
-        "verified_on": "2026-09-26",
-        "note": "introductory $2/$10 made the standard price (page footnote 3); the scheduled 2026-09-01 rise to $3/$15 did not occur",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Sonnet 5: the introductory $2/$10 list is the standard price",
     },
-    "fable": {"source": _ANTHROPIC_PRICING_DOC, "verified_on": "2026-09-26", "note": "Fable 5"},
+    "fable": {"source": _AWS_PRICE_LIST_API, "verified_on": _PRICE_LIST_READ_ON, "note": "Fable 5"},
     "opus": {
-        "source": _ANTHROPIC_PRICING_DOC,
-        "verified_on": "2026-09-26",
-        "note": "Opus 4.5-4.8. Opus 4.1 and earlier list at $15/$75 and are not in _MODEL_MAP",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Opus 4.5-4.8, all four read at the same rates; Opus 4.6 confirmed on the October 2026 bill. Opus 4.1 and earlier list "
+        "at $15/$75 and are not in _MODEL_MAP",
     },
-    "sonnet": {"source": _ANTHROPIC_PRICING_DOC, "verified_on": "2026-09-26", "note": "Sonnet 4.5 / 4.6"},
+    "sonnet": {
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Sonnet 4.5 / 4.6, both read at the same rates; Sonnet 4.6 confirmed on the October 2026 bill, 1h cache write included",
+    },
     "haiku": {
-        "source": _ANTHROPIC_PRICING_DOC,
-        "verified_on": "2026-09-26",
-        "note": "Haiku 4.5. Haiku 3.5 (claude-3-5-haiku-20241022, still in _MODEL_MAP) lists at $0.80/$4 and is OVER-metered by this row — the conservative direction",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "Haiku 4.5, confirmed on the October 2026 bill. Haiku 3.5 (claude-3-5-haiku-20241022, still in _MODEL_MAP) is billed at "
+        "$0.80/$4 with no profile premium and is OVER-metered by this row — the conservative direction; nothing routes to it",
     },
     "titan": {
-        "source": "https://aws.amazon.com/bedrock/pricing/ — Amazon Titan Text Embeddings V2",
-        "verified_on": "2026-08-30",
-        "note": "#1384/#2883: input-only $0.02/1M, measured against real cost 2026-08-30",
+        "source": _AWS_PRICE_LIST_API,
+        "verified_on": _PRICE_LIST_READ_ON,
+        "note": "#1384/#2883: Titan Text Embeddings V2, input-only $0.02/1M (published per 1K tokens); no profile variant, so no premium",
     },
     # #4776: every row below is UNVERIFIED (†) — the figures come from the issue's own table and
     # docs/AI_MODEL_STRATEGY.md §2 (the AWS pricing page did not render for that research; AWS doc
@@ -634,6 +715,25 @@ def estimate_cost_usd(usage: dict, model_id: str) -> float:
         + write_5m * p["cache_write"]
         + write_1h * p.get("cache_write_1h", p["cache_write"])
     ) / 1_000_000.0
+
+
+def recorded_cost_match_error(recorded_usd: float, usage: dict, row_key: str) -> float:
+    """How far a RECORDED `EstimatedCostUSD` sits from what `row_key` would have metered for
+    `usage`, as a fraction of the recorded figure (#6409). 0.0 is a match.
+
+    For the scripts that back-solve a model from the metric (`scripts/ai_spend_attribution`,
+    `scripts/batch_feasibility`). A datapoint written before #6409 was priced at LIST; one
+    written after is priced at list x the profile premium; a window that spans the change
+    sums both. So the match is against the whole band between the two, not one point.
+    """
+    recorded_usd = float(recorded_usd)
+    if recorded_usd <= 0:
+        return float("inf")
+    at_billed = estimate_cost_usd(usage, row_key)
+    at_list = at_billed / profile_premium_for(row_key)
+    if at_list <= recorded_usd <= at_billed:
+        return 0.0
+    return min(abs(recorded_usd - at_list), abs(recorded_usd - at_billed)) / recorded_usd
 
 
 def _emit_usage_metrics(usage: dict, model_id: str, cost_scale: float = 1.0) -> None:
