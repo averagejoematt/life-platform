@@ -64,6 +64,8 @@ _ALLOWED_FILES = {
     os.path.join(ROOT, "tests", "test_stall_reused_hevy_id_6441.py"),
     os.path.join(ROOT, "tests", "test_stored_total_volume_per_hand_6383.py"),
     os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
+    # #6477 — RAW performed workouts graded by adherence_calc for the cardio effort evidence (read side; no write body).
+    os.path.join(ROOT, "tests", "test_cardio_effort_evidence_6477.py"),
 }
 
 _KEY = "exercise_template_id"

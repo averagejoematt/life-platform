@@ -346,17 +346,15 @@ def load_reference_sessions(today: str | None = None) -> list[dict[str, Any]] | 
     """Every cardio-index session of the last `REFERENCE_LOOKBACK_DAYS` (`exercise_history.load_history_indexes`, the
     same sessions the week's count reads), once per Pacific day per process. None when the read failed (fail-soft: the
     heart-rate arm then has no anchor and decides nothing)."""
-    from common.pacific_time import pacific_today
+    from common.pacific_time import pacific_today, parse_day_key
 
     key = str(today or pacific_today())[:10]
     if key in _SESSIONS_CACHE:
         return _SESSIONS_CACHE[key]
     try:
-        from datetime import date
-
         from training.exercise_history import load_history_indexes
 
-        cardio = load_history_indexes(lookback_days=REFERENCE_LOOKBACK_DAYS, today=date.fromisoformat(key))[1]
+        cardio = load_history_indexes(lookback_days=REFERENCE_LOOKBACK_DAYS, today=parse_day_key(key))[1]
     except Exception:  # noqa: BLE001 — a projection; the heart-rate arm degrades to no anchor
         return None
     out = [s for sessions in cardio.values() for s in sessions or []]
