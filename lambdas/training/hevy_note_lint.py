@@ -36,11 +36,12 @@ from training import hevy_note_grammar as g
 
 logger = logging.getLogger(__name__)
 
-LINT_VERSION = "hevy-note-lint@1.7.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
+LINT_VERSION = "hevy-note-lint@1.8.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
 # 1.5.0: the 2026-11-08 re-grade #6 classes (a pick-load compound with no load, a W step on a capped lift, the one layoff
 # line, intervals at steady + 2 with a two-way one-level escape) — see each rule's comment; 1.6.0: L14 / L15, the owner's
 # 2026-11-10 ruling (an easy first session back after a long layoff; a 10+ rep barbell compound climbs two W rows); 1.7.0:
-# #6429 — L14 skips a lift the composer recorded as a familiar pattern (`hevy_note_grammar.is_familiar_pattern`)
+# #6429 — L14 skips a lift the composer recorded as a familiar pattern (`hevy_note_grammar.is_familiar_pattern`); 1.8.0: #6460
+# (owner ruling 2026-11-30, decision 9) — an in-session load step anywhere on the wire is a problem (L3 on the block, L11 on a lift)
 MODE_ENV = "HEVY_NOTE_LINT_MODE"
 MODES = ("off", "warn", "enforce")
 DEFAULT_MODE = "warn"
@@ -63,8 +64,8 @@ RULES = {
     "minutes; intervals: easy = hard − 2 on every other minute with its talk words, an escape checked as rep 1 ends (full "
     "sentences the reps one level up; can't talk the reps one level down, still over the easy level)",
     "L10": "an After line exactly when a Hevy block follows the cardio",
-    "L11": "per hand on dumbbell and carry loads only; no pins on a dumbbell; no 'later sets' on a one-set lift; a carry row "
-    "is whole steps and its note names no metres; no speed off the treadmill",
+    "L11": "per hand on dumbbell and carry loads only; no pins on a dumbbell; no in-session load step on any lift (retired "
+    "2026-11-30); a carry row is whole steps and its note names no metres; no speed off the treadmill",
     "L12": "exercise 1 opens with the session block; nothing truncated",
     "L13": "the first dumbbell compound at 50 lb per hand or more has a W row",
     "L14": "a first session back after a long layoff (its reason names 'first time in ‹gap›') runs line 1 at the charter's "
@@ -167,12 +168,7 @@ def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["Lin
         out.append(Problem("L7", "session line", f"{len(lines[0])} chars > {g.SESSION_LINE_MAX_CHARS}"))
     is_test = lines[0].startswith(g.TEST_DAY + " · ")
     low = g.low_energy_line(cardio_kinds(rt) if rt is not None else None)
-    ex1_sets = len(_working(rt.exercises[0].rows)) if rt is not None and rt.exercises else 2
-    others = any(_steppable(e) for e in rt.exercises[1:]) if rt is not None else True
-    mode = g.rule_mode(ex1_sets, others)
-    fits = mode == "ex1"
-    # #5861 fix round 12: a LIVE draft carries no in-session load rule at all (double progression, each lift's own line)
-    want_rule = [] if (rt is not None and rt.live) else g.rule_lines(mode)
+    # #5861 fix round 12 took the in-session load rule off a LIVE draft; #6460 (owner ruling 2026-11-30, decision 9) off every one
     if is_test:
         if lines != [lines[0]]:
             out.append(Problem("L3", "session block", f"is {len(lines)} line(s); a test day's block is its session line"))
@@ -181,24 +177,9 @@ def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["Lin
         if lines[1] != low and not (lines[1] == g.LOW_ENERGY_LIFTS_LINE and not (cardio_kinds(rt) if rt is not None else [])):
             # "+ easy cardio" over a session whose only cardio is intervals promises a block it lacks
             out.append(Problem("L3", "session block", f"the low-energy line for this session's cardio is {low!r}"))
-        if lines[2:] != want_rule:
-            if mode == "others" and not lines[2:]:
-                # #5428 re-grade #4: dropping the rule for a one-set exercise 1 left the session with no in-session rule
-                out.append(Problem("L3", "session block", "no load rule for the session's multi-set lifts ('Other lifts: …')"))
-            elif not fits and lines[2:] and not lines[2].startswith(g.OTHER_LIFTS_HEAD):
-                out.append(Problem("L3", "session block", "the load rule heads a one-set exercise 1 (no later set to step)"))
-            else:
-                out.append(
-                    Problem(
-                        "L3",
-                        "session block",
-                        "the load rule lines are not the standard's (the session line, the low-energy line, the load rule)",
-                    )
-                )
+        out.extend(_block_rule_problems(lines[2:]))
     else:
-        out.append(
-            Problem("L3", "session block", f"is {len(lines)} line(s); the grammar is the session line, the low-energy line, the load rule")
-        )
+        out.append(Problem("L3", "session block", f"is {len(lines)} line(s); the grammar is the session line and the low-energy line"))
     if g.phone_lines(session) > g.SESSION_BLOCK_MAX_LINES:
         out.append(Problem("L7", "session block", f"{g.phone_lines(session)} phone lines > {g.SESSION_BLOCK_MAX_LINES}"))
     if g.phone_lines(note) > g.EX1_MAX_LINES:
@@ -209,6 +190,16 @@ def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["Lin
                 f"exercise 1 note is {g.phone_lines(note)} phone lines > {g.EX1_MAX_LINES}: its set rows leave the first screen",
             )
         )
+
+
+def _block_rule_problems(extra: list[str]) -> list[Problem]:
+    """L3 past the block's two lines (#6460, owner ruling 2026-11-30 decision 9): the retired in-session load rule, by name,
+    else any other extra line."""
+    if any(g.is_in_session_step(ln) for ln in extra):
+        return [Problem("L3", "session block", f"carries the in-session load rule ({g.IN_SESSION_STEP_RULING})")]
+    return (
+        [Problem("L3", "session block", "is more than the standard's two lines (the session line, the low-energy line)")] if extra else []
+    )
 
 
 def _steppable(ex: LintExercise) -> bool:
@@ -297,7 +288,7 @@ def _lint_previous(ex: LintExercise, lines: list[str], where: str, out: list[Pro
                 "L4",
                 where,
                 f"the reason contradicts the load rule or leaves its timeline open: {reasons[0]!r} (PREVIOUS's top reps at RPE <= 8.5 "
-                f"earn the step: say it as set 1 → the step on later sets)",
+                f"earn a step: say what moves it, 'Same load: all sets to {g.fmt_num(hi)} reps, then up.')",
             )
         )
     if held_top and not reasons:
@@ -509,6 +500,12 @@ def _lint_set_words(ex: LintExercise, note: str, where: str, out: list[Problem])
     own_lines = "\n".join(ln for ln in note.split("\n") if not ln.startswith(g.OTHER_LIFTS_HEAD))  # addressed to the others
     if ex.kind not in ("cardio", "mobility") and len(_working(ex.rows)) <= 1 and _LATER_SETS_RE.search(own_lines):
         out.append(Problem("L11", where, "'later sets' on a lift with one working set"))
+    # #6460 (owner ruling 2026-11-30, decision 9): no in-session load step on any lift (the block's own is L3's)
+    from training import session_block
+
+    step = next((ln for ln in session_block.split(note)[1].split("\n") if g.is_in_session_step(ln)), None)
+    if step:
+        out.append(Problem("L11", where, f"an in-session load step {step.strip()!r} ({g.IN_SESSION_STEP_RULING})"))
 
 
 def _lint_intervals(m: "re.Match[str]", lines: list[str], clock: list[str], where: str, out: list[Problem]) -> None:

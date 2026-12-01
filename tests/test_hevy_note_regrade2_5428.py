@@ -133,11 +133,16 @@ def _lint(ir: RoutineSpec) -> lint.LintResult:
     return lint.lint_wire(body, ir, catalog=CATALOG)
 
 
+# #6460 (owner ruling 2026-11-30, decision 9): the in-session step is retired, so the held-top reason says what moves it
+HELD_TOP_TAIL = "(PREVIOUS's top reps at RPE <= 8.5 earn a step: say what moves it, 'Same load: all sets to 15 reps, then up.')"
+# lint 1.8.0 (#6460): any in-session load rule on the block is one L3 problem, whatever its form or its exercise 1
+RETIRED_RULE = "L3 session block: carries the in-session load rule (" + g.IN_SESSION_STEP_RULING + ")"
+
 # ── the stored draft fails, by class ─────────────────────────────────────────────────────────────────────────────────
 
 OLD_DRAFT_PROBLEMS = [
     "L3 session block: the low-energy line for this session's cardio is 'Low energy → first 2 lifts + cardio, no hard efforts.'",
-    "L3 session block: the load rule heads a one-set exercise 1 (no later set to step)",
+    RETIRED_RULE,  # lint 1.1.0 read it as "the load rule heads a one-set exercise 1"; 1.8.0 (#6460) as the retired rule
     "L6 [1] Shoulder Press (Dumbbell): exercise 1 repeats the session line's effort ('RPE 8–9')",
     "L11 [1] Shoulder Press (Dumbbell): 'pins' on a dumbbell lift (a step is lb per hand)",
     "L11 [1] Shoulder Press (Dumbbell): 'later sets' on a lift with one working set",
@@ -176,8 +181,7 @@ def test_MUTATION_the_10_lint_rules_read_the_stored_draft_clean(monkeypatch):
     monkeypatch.setattr(lint, "_lint_carry", lambda *a, **k: None)
     monkeypatch.setattr(lint, "cardio_kinds", lambda rt: [])
     monkeypatch.setattr(lint, "_session_effort", lambda session: None)
-    monkeypatch.setattr(g, "rule_mode", lambda *a: "ex1")
-    monkeypatch.setattr(g, "rule_lines", lambda mode: [DRAFT["exercises"][0]["stored_note"].split("\n")[2]])
+    monkeypatch.setattr(lint, "_block_rule_problems", lambda extra: [])  # 1.0.0 had the rule; #6460 retired it (lint 1.8.0)
     monkeypatch.setattr(g, "PICK_LOAD_RESULT_RE", __import__("re").compile("W set"))
     ir = stored_ir()
     for key in ir.inputs_snapshot[lint.PREVIOUS_LOADS_KEY].values():
@@ -208,7 +212,7 @@ ROUND_1_NOTES = {
     ),
 }
 ROUND_1_PROBLEMS = [
-    "L3 session block: the load rule heads a one-set exercise 1 (no later set to step)",
+    RETIRED_RULE,  # re-grade #3 read it as the load rule on a one-set exercise 1; #6460 retired the rule everywhere
     "L6 [1] Shoulder Press (Dumbbell): exercise 1 repeats the session line's effort ('RPE 8–9')",
     "L4 [2] Lateral Raise (Machine): the W line gives its test no result rule: 'W set: up to 8 easy reps, test the load.'",
     # owner ruling 2026-11-10 (lint 1.6.0, L14): the lateral raise, 2 years off, at the hard band with no lighter W row
@@ -216,9 +220,9 @@ ROUND_1_PROBLEMS = [
     "layoff band RPE 6–7",
     "L14 [2] Lateral Raise (Machine): a first session back after a long layoff has no W row lighter than the work",
     "L4 [3] Rear Delt Reverse Fly (Machine): the reason contradicts the load rule or leaves its timeline open: 'Same load: hit 15 "
-    "again to move it up.' (PREVIOUS's top reps at RPE <= 8.5 earn the step: say it as set 1 → the step on later sets)",
+    "again to move it up.' " + HELD_TOP_TAIL,
     "L4 [5] Triceps Rope Pushdown: the reason contradicts the load rule or leaves its timeline open: 'Same load: hit 15 again to "
-    "move it up.' (PREVIOUS's top reps at RPE <= 8.5 earn the step: say it as set 1 → the step on later sets)",
+    "move it up.' " + HELD_TOP_TAIL,
     "L4 [6] Farmers Walk: a carry with no adjust rule after set 1",
     "L4 [6] Farmers Walk: a carry with his last load on file (60 lb per hand) names no start",
     # lint 1.5.0 (re-grade #6, owner ruling 2026-11-08): steady + 1 is now the wrong hard level, and `L12 2 min` sets two
@@ -281,18 +285,18 @@ ROUND_2_NOTES = {
     ),
 }
 ROUND_2_PROBLEMS = [
-    "L3 session block: no load rule for the session's multi-set lifts ('Other lifts: …')",
+    # (re-grade #4 read this round's block as missing its 'Other lifts' rule; #6460 retired the rule, so the block is right)
     "L4 [2] Lateral Raise (Machine): the W line gives its test no result rule: 'W set: up to 8 easy reps, test the load.'",
     # owner ruling 2026-11-10 (lint 1.6.0, L14): the lateral raise, 2 years off, at the hard band with no lighter W row
     "L14 [2] Lateral Raise (Machine): a first session back after a long layoff reads 'RPE 8–9, last set RPE 9–10', over the "
     "layoff band RPE 6–7",
     "L14 [2] Lateral Raise (Machine): a first session back after a long layoff has no W row lighter than the work",
     "L4 [3] Rear Delt Reverse Fly (Machine): the reason contradicts the load rule or leaves its timeline open: 'Same load to start: "
-    "15 reps on set 1 at RPE 8.5 or less → next plate.' (PREVIOUS's top reps at RPE <= 8.5 earn the step: say it as set 1 → the "
-    "step on later sets)",
+    "15 reps on set 1 at RPE 8.5 or less → next plate.' " + HELD_TOP_TAIL,
     "L4 [5] Triceps Rope Pushdown: the reason contradicts the load rule or leaves its timeline open: 'Same load to start: 15 reps on "
-    "set 1 at RPE 8.5 or less → next plate.' (PREVIOUS's top reps at RPE <= 8.5 earn the step: say it as set 1 → the step on "
-    "later sets)",
+    "set 1 at RPE 8.5 or less → next plate.' " + HELD_TOP_TAIL,
+    # #6460 (lint 1.8.0): the carry's set-2 step is the retired in-session step
+    "L11 [6] Farmers Walk: an in-session load step 'Set 1 at RPE 7 or less: +10 lb per hand.' (" + g.IN_SESSION_STEP_RULING + ")",
     "L4 [6] Farmers Walk: the carry's start load is in the note but not on its rows",
     "L9 [7] Cycling: interval levels L11/L12: the hard level is his steady level + 2 (owner ruling 2026-11-08)",
     "L9 [7] Cycling: interval clock sets a level and the rep length side by side ('L12 2 min')",
@@ -312,15 +316,11 @@ def test_the_round_3_rendering_fails_the_round_4_rules(monkeypatch, _pre_ruling_
 # round 4 (re-grade #4's fixes), graded B by blind re-grade #5 — it must fail the round-5 rules: its limits line gave a
 # 30-lb dumbbell two steps (+5 lb against §5's 2.5) with no stack-vs-under-40 precedence, and its feeler line left a
 # second step open under "Once per lift"
+# (#6460: the limits line itself is retired with the in-session rule, so only the feeler line is replayed here)
 ROUND_3_CHANGED = {
-    "db_shoulder_press": (
-        "Dumbbells under 40 lb or a machine: next step only. One load change per lift.",
-        "Under 40 lb: +5 lb max. Stack: next plate. Once per lift.",
-    ),
     "lateral_raise_machine": ("W at RPE 5 or less → one step, no more.", "W set at RPE 5 or less → next plate."),
 }
 ROUND_3_PROBLEMS = [
-    "L3 session block: the load rule lines are not the standard's (the session line, the low-energy line, the load rule)",
     "L4 [2] Lateral Raise (Machine): the W line gives its test no result rule: 'W set at RPE 5 or less → next plate.'",
     # owner ruling 2026-11-10 (lint 1.6.0, L14): the lateral raise, 2 years off, at the hard band with no lighter W row
     "L14 [2] Lateral Raise (Machine): a first session back after a long layoff reads 'RPE 8–9, last set RPE 9–10', over the "
@@ -341,13 +341,9 @@ def test_the_round_4_rendering_fails_the_round_5_rules(monkeypatch, _pre_ruling_
     assert _lint(ir).lines() == ROUND_3_PROBLEMS, _lint(ir).lines()
 
 
-SESSION = (
-    "Shoulders + arms · RPE 8–9 on big lifts\nLow energy → first 2 lifts + cardio, no hard efforts.\n"
-    # re-grade #4: the press has one set, but the session's multi-set lifts still get the in-session rule, addressed to them
-    "Other lifts: top reps at RPE 7 or less → +10 lb on later sets; 7.5–8.5 → +5 lb.\n"
-    # re-grade #6 (2026-11-08): line 4 in plain words (was "Under 40 lb: one step. Stack: next plate at any load. Once per lift.")
-    "Dumbbells under 40 lb or a machine: next step only. One load change per lift."
-)
+# re-grades #4 and #6 addressed the in-session rule to the other lifts and put its limits in plain words; #6460 (owner ruling
+# 2026-11-30, decision 9) retired it everywhere: the block is the session line and the low-energy line
+SESSION = "Shoulders + arms · RPE 8–9 on big lifts\nLow energy → first 2 lifts + cardio, no hard efforts."
 NEW_NOTES = {
     "db_shoulder_press": SESSION
     + "\n\nOne set: 10 reps at RPE 9 or less two sessions running → +5 lb per hand.\nBreathe out on the press.",
@@ -355,12 +351,12 @@ NEW_NOTES = {
     # and a W row at half the 35-lb work (was `RPE 8–9, last set RPE 9–10` / `Lighter: first time in 2 years.` / the feeler
     # AT the start load with `W at RPE 5 or less → one step, no more.`)
     "lateral_raise_machine": "RPE 6–7\nSame load all sets: first time in 2 years.",
-    # the load rule's own step on this lift, in the rule's own timeline words
-    "reverse_pec_deck": "RPE 8–9, last set RPE 9–10\nSet 1: 15 reps at RPE 8.5 or less → next plate on later sets.",
+    # what moves it, session to session (#6460: was the load rule's own step on set 1, "on later sets")
+    "reverse_pec_deck": "RPE 8–9, last set RPE 9–10\nSame load: all sets to 15 reps, then up.",
     "seated_incline_curl_dumbbell": "RPE 8–9, last set RPE 9–10",
-    "triceps_rope_pushdown": "RPE 8–9, last set RPE 9–10\nSet 1: 15 reps at RPE 8.5 or less → next plate on later sets.",
+    "triceps_rope_pushdown": "RPE 8–9, last set RPE 9–10\nSame load: all sets to 15 reps, then up.",
     "farmers_walk": (
-        "RPE 8–9 · 60 lb per hand to start\nTall, ribs down, bells off your legs.\nSet 1 at RPE 7 or less: +10 lb per hand.\n"
+        "RPE 8–9 · 60 lb per hand to start\nTall, ribs down, bells off your legs.\nBoth RPE 7 or less → heavier next time.\n"
         "Steps go in the yards box."
     ),
     # owner ruling 2026-11-08 (re-grade #6): hard = steady + 2; the rep length before its level; the escape names the
