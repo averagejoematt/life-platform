@@ -384,6 +384,7 @@ _SHARE_PCT_FIELDS = frozenset(
         "completion_pct",
         "compliance_pct",
         "deep_pct",
+        "first_pct",  # #6408: method 1's share of graded calls right as first graded (a disclosure figure, 0-100)
         "food_only_avg_pct",
         "gynoid_fat_pct",
         "habit_completion_pct",
@@ -395,6 +396,7 @@ _SHARE_PCT_FIELDS = frozenset(
         "lymphocyte_pct",
         "meaningful_pct",
         "micronutrient_avg_pct",
+        "now_pct",  # #6408: method 1's share of graded calls right as graded now (a disclosure figure, 0-100)
         "p_reach_30_ceiling_pct",
         "p_reach_30_ci95_pct",
         "p_reach_30_pct",

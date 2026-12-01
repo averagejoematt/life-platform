@@ -15,7 +15,7 @@ import { NARRATOR_BYLINE } from "../lib/narrator.js";
 import { headline, weeklyBars } from "../lib/chart.js";
 import { readingWords, scaleWords, weeklySpark } from "../lib/spark.js";
 import { chapterCount, chapterMeta, chapterWindow, dayInWords, nextChapter, domainWords, num, kOfN, clip, heldCallWords } from "../lib/format.js";
-import { connectedTo, loadAll, loadSeries, latestEdition, dayLine, loadCalibration, loadJourney, loadLab } from "../lib/snapshot.js";
+import { connectedTo, loadAll, loadSeries, latestEdition, dayLine, loadCalibration, loadJourney, loadLab, loadStructured } from "../lib/snapshot.js";
 import { labEnabled } from "../lib/lab.js";
 import { fourParts, labVerdicts } from "../lib/standing.js";
 import { lineCounts, theLine } from "../lib/theline.js";
@@ -26,6 +26,8 @@ import { loadEditorial } from "../lib/editorial_data.js";
 import { PATH, PATH_CHAPTERS, progressLine } from "../lib/editorial.js";
 import { editionFor, editionReading } from "../lib/chapter_editions.js";
 import { loadChapterEditions } from "../lib/snapshot.js";
+import StructuredBand from "../components/StructuredBand.astro"; // #6408: the coaches band, method 2, only while its record is public
+import { homeBand } from "../lib/structured.js";
 
 const all = await loadAll();
 const edition = await latestEdition();
@@ -39,6 +41,10 @@ const week = ok("week");
 const portrait = ok("portrait") || {};
 const lines: any[] = (ok("coach_lines")?.lines || []).slice(0, 3);
 const startDate: string | null = today?.start_date || edition?.start_date || null;
+// #6408 (approved page proposal A): while the structured prediction record is public the coaches band asks the method
+// 2 question and links the earlier experiment; dark (no structured.json) it is null and the band is unchanged.
+const _m2: any = await loadStructured();
+const m2Band = homeBand(_m2, _m2?.since ? dayInWords(_m2.since, { short: true }) : null);
 // "So far", in one line above the fold (2026-11-14): on a phone the first screen carried the premise and no progress.
 // Day, pounds, chapters, the coaches against a guess — each carried from the edition / the room's verified lead.
 let soFarLead: ReturnType<typeof verifiedLead> = null;
@@ -539,13 +545,13 @@ const standing: Standing[] = [
   <section class="section inv" id="coaches">
     <div class="wrap" style="display:flex;flex-wrap:wrap;gap:40px 56px;align-items:flex-start">
       <div style="flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:18px">
-        {/* #5615: the record is every checked call since day one, not a week — the label says so */}
+        {/* #5615: the record is every checked call since day one, not a week — the label says so */}{m2Band && <StructuredBand band={m2Band} />}{!m2Band && (<>
         <span class="label">The coaches' record{startDate ? `, since ${dayInWords(startDate, { short: true })}` : ", this cycle"}</span>
         <h2 style="color:var(--paper)">Are the AI coaches better than a guess?</h2>
         <p class="serif" style="font-size:18px;line-height:1.5;color:var(--inkmuted);max-width:56ch">
           Every coach forecast is written down with a date, then graded by code against the same readings as a guess that nothing changes. Code grades them. I can't.
         </p>
-        <VersusGuess record={record ? { right: record.right, decided: record.decided } : null} inverse links={false} />
+        <VersusGuess record={record ? { right: record.right, decided: record.decided } : null} inverse links={false} /></>)}
       </div>
       <div style="flex:1 1 320px;min-width:0">
         {

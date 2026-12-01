@@ -5711,3 +5711,55 @@ STRUCTURAL_HAND_PROOFS["structural::test_nutrition_day_state_one_source_6401.py"
     ),
     "proved_on": "2026-11-29",
 }
+
+# #6408 — structured predictions, method 2, built dark: the switch is off and nothing schedules the round; a filed row
+# and a resolved row cannot be overwritten; a reply is filed whole or not at all; method 1 grading is unchanged and
+# never reads the method 2 partition; an open blinded row reaches the owner only through owner_view.
+STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
+    "gate_name": "test_structured_predictions_6408.py",
+    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 52 passed, 1 skipped",
+    "mutation": (
+        "Thirty-four plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a line "
+        "naming the method 2 partition appended to mcp/tools_coach_intelligence.py; M2 ROUND_LIVE = True; M3 the partition "
+        "added to coach_prediction_evaluator._fetch_predictions' list; M4 structured_round.put_new's ConditionExpression "
+        "removed; M5 structured_resolver.write_resolution's `#s = :open` condition removed; M6 the weight question's "
+        "`blinded` set False; M7 owner_view made to return every row unchanged; M8 _evaluate_all forced to "
+        "beats_null=True; M9 validate_answers' 'not answered' findings removed; M10 resolve_row's wait-until-void_from "
+        "branch disabled; M11 the partition branch removed from PublicationTable.query; M12 `answer` added to "
+        "PUBLIC_SEALED_FIELDS; M13 the resolver's nutrition wait removed; M14 the nonce and commitment removed from "
+        "question_row; M15 the daily questions re-classed `none`; M16 PUBLIC_LIVE = True; M17 build_questions' nutrition "
+        "readiness check removed; M18 a line naming the partition appended to operational/public_archive.py; M19 the "
+        "owner_rows branch removed from mcp/tools_data._get_latest; M20 MIN_ROUNDS_FOR_REPORT = 1; M21 is_sealed "
+        "weakened to `blinded and status == open`; M22 the resolver's source-availability branch removed; M23 "
+        "complete_food_days made to keep partial days; M24 build_questions made to require only the designated "
+        "reference; M25 scored_rows' shakedown test removed; M26 family_pairs' segment test removed; M27 skill's "
+        "zero-loss floor weakened to `ref < 0`; M28 allowance_spent made to return False; M29 partition_classified made "
+        "to accept any class; M30 site_api_structured._view made to return a stored row raw; M31 the structured term "
+        "removed from emit_grading_liveness's reset; M32 zero_change's centring removed; M33 the commitment's "
+        "four-decimal number form removed; M34 source_reporting made to accept any recorded success."
+    ),
+    "observed": (
+        "2026-11-29, #6408 lane, third pass (after the owner's second review). BASELINE 49 passed. Failed tests per plant: "
+        "M1 1, M2 2, M3 1, M4 1, M5 1, M6 5, M7 4, M8 1 (the method 1 golden), M9 2, M10 3, M11 1, M12 5, M13 1, M14 6, "
+        "M15 1, M16 3, M17 1, M18 2, M19 1, M20 1, M21 1, M22 1, M23 1, M24 1, M25 2, M26 1, M27 2, M28 1, M29 1, M30 2, "
+        "M31 1, M32 1, M33 1, M34 1. Every plant redded the suite. REVERTED 49 passed. Earlier passes the same day: "
+        "eleven plants (ten redded; one SURVIVED, a redundant `d <= as_of` filter in structured_references.usable, "
+        "recorded and still redundant), then twenty (all redded). Second pass the same day, after the owner's three "
+        "observations (the file then 52 passed, 1 skipped): M35 the create-only round claim before the model call "
+        "disabled in structured_round.run -> 1 failed (the interleaved second run called the model); M36 "
+        "structured_resolver.source_reporting compares the UTC date of last_success_ts again -> 1 failed (03:00 UTC is "
+        "the window's last Pacific evening); M37 structured_scoring.resample_rounds no longer truncates the final block "
+        "-> 1 failed (an odd sample resampled one round too many); M38 the stampless-row probe removed from "
+        "structured_round.nutrition_ready -> 1 failed. Each restored; REVERTED 52 passed, 1 skipped."
+    ),
+    "scope": (
+        "The method 2 modules under lambdas/coach/structured_*.py, lambdas/common/structured_prediction_policy.py and "
+        "lambdas/web/site_api_structured.py, the evaluator's hand-off and gauge, the Site API's read door, "
+        "mcp/tools_data.get_latest, and the set of files under lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, "
+        ".github/, cdk/ and config/ that name the partition. NOT SEEN: a reader that builds the partition key from "
+        "runtime values without naming the source (only get_latest is known to), the two owner-only whole-table exports "
+        "(not gated, by the owner's decision), the real nutrition complete-day rule (PR #6406 is not on this base: a "
+        "stand-in complete_logs is used here; once it is, the readiness test asserts the real rule excludes a stampless row), and the live table (nothing is filed while the switch is off)."
+    ),
+    "proved_on": "2026-11-29",
+}

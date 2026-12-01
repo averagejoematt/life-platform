@@ -1147,10 +1147,10 @@
     }
   ],
   "cost_surface": {
-    "ai_features": 30,
+    "ai_features": 31,
     "alarms": 155,
     "emf_namespaces": 34,
-    "schedules": 98,
+    "schedules": 99,
     "secrets": 31
   },
   "edges": [
@@ -1586,6 +1586,13 @@
       "lambda": null,
       "module": "lambdas/common/send_ledger.py",
       "partition": "email_log",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/common/structured_prediction_policy.py",
+      "partition": "structured_predictions",
       "via": "pk"
     },
     {
@@ -7094,6 +7101,13 @@
           "key": "coach-history-summarizer#PublicBrief",
           "resolution": "table",
           "tz": "America/Los_Angeles"
+        },
+        {
+          "enabled": false,
+          "expr": "cron(30 9 ? * MON *)",
+          "key": "coach-history-summarizer#StructuredRound",
+          "resolution": "table",
+          "tz": "America/Los_Angeles"
         }
       ],
       "stack": "compute_stack",
@@ -8497,23 +8511,23 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 811,
+      "edges": 812,
       "lambdas": 108,
       "mcp_tool_modules": 47,
       "mcp_tools": 98,
-      "partitions": 128,
+      "partitions": 129,
       "privacy_fields_owner_only": 69,
       "privacy_fields_owner_published": 11,
       "privacy_sources_owner_only": 27,
       "privacy_sources_owner_published": 3,
       "scheduled_lambdas": 81,
-      "schedules": 98
+      "schedules": 99
     },
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 398,
-        "sites_resolved": 1015,
-        "sites_total": 1413
+        "sites_resolved": 1016,
+        "sites_total": 1414
       },
       "schedule_resolution": {
         "dynamic": 0,
@@ -9175,6 +9189,11 @@
       "privacy_tier": "owner_only",
       "stale_hours": null
     },
+    "structured_predictions": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "public"
+    },
     "subscribers": {
       "class": "cross_phase",
       "ingestion": false,
@@ -9603,6 +9622,15 @@
       "expr": "cron(0 9 ? * MON *)",
       "lambda": "coach-history-summarizer",
       "local": "09:00",
+      "resolution": "table",
+      "stack": "compute_stack",
+      "tz": "America/Los_Angeles",
+      "utc": null
+    },
+    {
+      "expr": "cron(30 9 ? * MON *)",
+      "lambda": "coach-history-summarizer",
+      "local": "09:30",
       "resolution": "table",
       "stack": "compute_stack",
       "tz": "America/Los_Angeles",
