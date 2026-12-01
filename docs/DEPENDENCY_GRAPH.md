@@ -604,7 +604,7 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1414 total · 1016 resolved · 398 dynamic (unresolvable at AST time, tagged — never guessed)
+- Edge sites: 1415 total · 1017 resolved · 398 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
 - Alarms: 155 literal-named declarations across three idioms, 4 composite; routing digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 27 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
