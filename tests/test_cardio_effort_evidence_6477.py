@@ -409,3 +409,26 @@ def test_the_regrade_step_switches_the_hr_and_settings_arms_and_restores_them():
     with script.fixes(len(script.STEPS)):
         assert cardio_effort.evidence("tempo", hr=hot, reference=_ref())["state"] == "met"
     assert cardio_effort._hr_arm.__name__ == "_hr_arm" and cardio_effort._settings_arm.__name__ == "_settings_arm"
+
+
+# ── a chat draft never carries the fixed-workload test (#6380's shared placement, #6458's draft_custom) ───────────────
+def test_the_chat_draft_placement_never_serves_the_baseline(monkeypatch):
+    import inspect
+
+    from mcp import draft_standing_constraint as dcg, plan_cardio_pick
+
+    seen = {}
+
+    def capture(ir, target_date, constraint, archetype=None, serve_baseline=True):
+        seen["serve_baseline"] = serve_baseline
+        return None, {}
+
+    monkeypatch.setattr(dcg, "append_cardio", capture)
+    monkeypatch.setattr(dcg, "read_standing_constraint", lambda d: None)
+    lift = ExerciseBlock(movement_key="db_lateral_raise", sets=[Set(reps=12, weight_kg=7)])
+    ir = RoutineSpec(routine_id="r-6477-chat", target_date="2026-11-20", archetype="upper", exercises=[lift])
+    plan_cardio_pick.place_custom_cardio(ir, "2026-11-20", {}, CATALOG["movements"])
+    assert seen == {"serve_baseline": False}
+    # the engine draft keeps the default: the test is served there when due
+    monkeypatch.undo()
+    assert inspect.signature(dcg.append_cardio).parameters["serve_baseline"].default is True
