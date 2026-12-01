@@ -206,7 +206,15 @@ def test_prescription_join_is_time_aware():
         {"hevy_routine_id": "H", "target_date": "2026-01-08", "exercises": [{"movement_key": "lift", "sets": [{"weight_kg": 55}]}]},
         {"hevy_routine_id": "A", "target_date": "2026-01-08", "status": "archived", "exercises": [{"movement_key": "lift", "sets": []}]},
     ]
+    items.append(
+        {
+            "hevy_routine_id": "T",
+            "target_date": "2026-01-02",
+            "exercises": [{"movement_key": "tmpl:abc1", "sets": [{"weight_kg": 40, "type": "warmup"}, {"weight_kg": 60}]}],
+        }
+    )
     pmap = off_script.prescription_map(items, movements)
+    assert off_script.prescribed_kg(pmap, "T", "2026-01-02", "ABC1") == 60  # a template-keyed block, warm-ups not read
     assert off_script.prescribed_kg(pmap, "H", "2026-01-05", "TID1") == 50
     assert off_script.prescribed_kg(pmap, "H", "2026-01-09", "TID1") == 55
     assert off_script.prescribed_kg(pmap, "A", "2026-01-09", "TID1") is None

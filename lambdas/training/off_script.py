@@ -55,7 +55,9 @@ def prescribed_loads(exercises: Iterable[Any], movements: dict[str, Any]) -> dic
     out: dict[str, float] = {}
     for ex in exercises or []:
         get = ex.get if isinstance(ex, dict) else (lambda k, _e=ex: getattr(_e, k, None))
-        tid = str((movements.get(str(get("movement_key") or "")) or {}).get("hevy_template_id_hint") or "").upper()
+        key = str(get("movement_key") or "")
+        hint = (movements.get(key) or {}).get("hevy_template_id_hint") or (key[len("tmpl:") :] if key.startswith("tmpl:") else "")
+        tid = str(hint or "").upper()  # a committed routine names some blocks by template (`tmpl:<id>`)
         if not tid:
             continue
         for s in get("sets") or []:
@@ -172,21 +174,30 @@ def load_failsoft(table: Any, start: str, movements: dict[str, Any] | None = Non
             from training.logging_conventions import catalog_movements
 
             movements = catalog_movements()
-        rows: list[dict[str, Any]] = []
+        rows: dict[str, dict[str, Any]] = {}
         kwargs: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(INDEX_PK) & Key("sk").gte(f"DATE#{start}")}
         while True:
             resp = table.query(**kwargs)
-            rows += [r for r in resp.get("Items", []) if str(r.get("hevy_routine_id") or "").strip()]
+            rows |= {
+                str(r["routine_id"]): r
+                for r in resp.get("Items", [])
+                if str(r.get("hevy_routine_id") or "").strip() and r.get("routine_id")
+            }
             if not resp.get("LastEvaluatedKey"):
                 break
             kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-        rids = sorted({str(r["routine_id"]) for r in rows if r.get("routine_id")})
 
         def _current(rid: str) -> dict[str, Any] | None:
-            return table.get_item(Key={"pk": _pk(rid), "sk": "VERSION#current"}).get("Item")
+            item = table.get_item(Key={"pk": _pk(rid), "sk": "VERSION#current"}).get("Item")
+            row = rows[rid]  # the index row names the Hevy routine and the day even when the pointer's copy does not
+            return item and {
+                **item,
+                "hevy_routine_id": item.get("hevy_routine_id") or row.get("hevy_routine_id"),
+                "target_date": row.get("target_date") or item.get("target_date"),
+            }
 
-        with ThreadPoolExecutor(max_workers=max(1, min(len(rids), 8))) as pool:
-            items = [i for i in pool.map(_current, rids) if i]
+        with ThreadPoolExecutor(max_workers=max(1, min(len(rows), 8))) as pool:
+            items = [i for i in pool.map(_current, sorted(rows)) if i]
         return prescription_map(items, movements or {})
     except Exception as e:  # noqa: BLE001 — fail-soft: no prescription on file is the rep-floor rule alone
         logger.warning("off-script: prescription read failed (%s) — no set is read as off script this run", type(e).__name__)
