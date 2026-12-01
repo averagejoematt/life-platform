@@ -699,9 +699,14 @@ def test_c4b_the_load_model_holds_and_steps_down_by_evidence_only():
         "role": "upper_heavy",
         "sets": [{"kg": kg, "reps": reps, "rpe": rpe}] * 3,
     }  # noqa: E731
-    assert live_load.decide([row(6, 8)], 4, 6, "barbell")["mode"] == "up"
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was `decide([row(6, 8)]) == "up"` — ONE topped session, the
+    # retired step. The charter's gain rule needs two topped sessions with RPE logged at or under target.
+    assert live_load.decide([row(6, 8)], 4, 6, "barbell")["mode"] == "hold"
+    assert live_load.decide([row(6, 8), row(6, 8)], 4, 6, "barbell")["mode"] == "up"
+    with patch.object(live_load, "earned", lambda r, hi, t: live_load.topped(r[0], hi, t)):  # mutation: the retired rule
+        assert live_load.decide([row(6, 8)], 4, 6, "barbell")["mode"] == "up", "PINNED_BEFORE_6468 comes back"
     assert live_load.decide([row(5, 9)], 4, 6, "barbell")["mode"] == "hold"
-    assert live_load.decide([row(6, 8)], 4, 6, "barbell", hold="recovery first")["mode"] == "hold"
+    assert live_load.decide([row(6, 8), row(6, 8)], 4, 6, "barbell", hold="recovery first")["mode"] == "hold"
     under = [row(3, 10), row(3, 9), row(6, 9)]
     assert live_load.decide(under, 4, 6, "barbell", hold="recovery first")["mode"] == "down"
     with patch.dict(live_settings.HEURISTICS["below_floor_exposures"], {"value": 9}):  # control: no evidence ever enough -> hold

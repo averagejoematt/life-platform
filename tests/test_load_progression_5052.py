@@ -129,15 +129,36 @@ def test_the_rpe_is_a_veto_a_top_of_range_set_above_the_ceiling_does_not_count()
 
 
 def test_breach_a_raised_load_above_ceiling_plus_tolerance_is_never_a_floor():
+    """#6468 RE-PIN (owner ruling 1 as refined 2026-11-30, charter 1.54.0 `progression.self_raised_load`). PINNED_BEFORE_6468,
+    with a prescription on file: one breach set vetoed the whole session ("a breach, not a floor", hold 85), and a raised set AT
+    ceiling + tolerance was a floor. Now each set above the prescription is judged on its own: a GRIND (over the RPE ceiling —
+    the tolerance does not admit it) never counts and never sets a floor, a CLEAN set counts at most one step over the
+    prescription. Mutation control: the same sets with no prescription on file (nothing is off script) -> the old pins exactly."""
     lim = lp.effort_limits()["compound"]
     over = lim["limit_rpe"] + 0.5  # above the ceiling + the charter's tolerance
     hist = [_session("2026-10-18", 90, [10, 10], [lim["ceiling_rpe"], over], prescribed_lb=85)]
     out = lp.next_prescription(hist, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
+    assert out["basis"] == lp.BASIS_FLOOR_RAISE and out["next_load_kg"] == pytest.approx(_kg(90)), out  # the clean set, one step
+    grind = [_session("2026-10-18", 90, [10, 10], [over, over], prescribed_lb=85)]
+    out = lp.next_prescription(grind, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
+    assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(85)), out  # grinds never count
+    edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]], prescribed_lb=85)]  # over the ceiling: a grind
+    assert lp.next_prescription(edge, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)["basis"] == lp.BASIS_HOLD
+    # mutation control: no prescription on file -> PINNED_BEFORE_6468
+    hist = [_session("2026-10-18", 90, [10, 10], [lim["ceiling_rpe"], over])]
+    out = lp.next_prescription(hist, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
     assert out["basis"] == lp.BASIS_HOLD and out["next_load_kg"] == pytest.approx(_kg(85))
     assert "a breach, not a floor" in out["reason"]
-    # AT ceiling + tolerance is within (the charter's overage rule), so the raise stands
-    edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]], prescribed_lb=85)]
+    edge = [_session("2026-10-18", 90, [10], [lim["limit_rpe"]])]
     assert lp.next_prescription(edge, current_kg=_kg(85), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)["basis"] == lp.BASIS_FLOOR_RAISE
+
+
+def test_a_clean_raise_moves_the_floor_one_step_never_to_the_raised_load():
+    """#6468 (charter 1.54.0): a clean set 15 lb over the prescription is strength evidence — the floor moves ONE step toward
+    it (155 -> 160), never to it (170)."""
+    hist = [_session("2026-10-18", 170, [8, 8], [8, 8.5], prescribed_lb=155)]
+    out = lp.next_prescription(hist, current_kg=_kg(155), rep_range=(8, 12), cls=lp.CLASS_COMPOUND)
+    assert out["basis"] == lp.BASIS_FLOOR_RAISE and out["next_load_kg"] == pytest.approx(_kg(160), abs=0.01), out
 
 
 def test_the_tolerance_is_the_charters_not_a_literal(monkeypatch):

@@ -155,7 +155,17 @@ def test_no_athlete_loses_load_without_evidence_or_oscillates(name):
     ath: list = []
     rows = _run(name, athlete=ath)
     assert sim.falls_without_evidence(rows) == {}, name
-    assert sim.oscillations(rows) == {}, name
+    if name == "gain":
+        # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was {} — under the retired one-session step the gaining
+        # lifter's row reached 65 a session earlier and was never reverted. Under the gain rule it steps a session later, stalls
+        # three sessions at 65 (no rep gained, no RPE shed: #6015's stall), reverts ONCE, and is retried only after two topped
+        # sessions at 60 at RPE 7 or less (`stalled_at`) — an earned retry, not a ratchet. Pinned exactly; nothing else moves.
+        # Mutation control: the one-session step put back -> {} (the old pin).
+        assert sim.oscillations(rows) == {("one_arm_db_row", "upper_heavy"): [60.0, 65.0, 65.0, 65.0, 60.0, 60.0, 65.0, 65.0]}, name
+        old = _run(name, patches={(live_load, "earned"): lambda r, hi, t: live_load.topped(r[0], hi, t)})
+        assert sim.oscillations(old) == {}, "PINNED_BEFORE_6468 comes back"
+    else:
+        assert sim.oscillations(rows) == {}, name
     assert _windows(sim.step_downs(rows)) == [], name
     assert max(sim.floor_runs(ath[0]).values(), default=0) <= 2, (name, sim.floor_runs(ath[0]))
     loads = sim.role_loads(rows)
@@ -207,7 +217,17 @@ def test_a_real_decline_steps_down_within_two_exposures(name):
     assert max(runs.values(), default=0) <= 2, (name, runs)
     bench = sim.role_loads(rows)[("barbell_bench_press", "upper_heavy")]
     assert min(bench[:5]) < max(bench[:2]), (name, bench)  # stepped down inside the four-week decline
-    assert sim.falls_without_evidence(rows) == {} and sim.step_downs(rows), name
+    assert sim.falls_without_evidence(rows) == {}, name
+    if name == "d3_rpe10":
+        # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 also required an under-the-floor step-down here — but
+        # the RPE-10 lifter only reached his floor because the retired reps-alone step had climbed his loads first. RPE 10
+        # logged on everything now never earns a step, so no lift reaches the floor at all (no run to step down from), and the
+        # bench is still lighter inside the decline (above). Mutation control: the retired step put back -> the old pin.
+        assert runs == {} and not sim.step_downs(rows), (name, runs)
+        old = _run(name, patches={(live_load, "earned"): lambda r, hi, t: all(x["reps"] >= hi for x in r[0]["sets"])})
+        assert sim.step_downs(old), "PINNED_BEFORE_6468 comes back"
+    else:
+        assert sim.step_downs(rows), name
     if name == "d3_honest":
         frozen: list = []
         _run(name, patches={(live_load, "below_floor"): lambda *a: False}, athlete=frozen)
@@ -228,10 +248,14 @@ def test_unreliable_rpe_is_effort_unknown_and_never_a_step_down():
     assert live_load.effort_unknown([row(5, None), row(6, None)])
     assert live_load.decide([row(5, None), row(5, None)], 4, 6, "barbell")["mode"] == "hold"
     topped = [row(6, 10), row(5, 10)]
-    assert live_load.decide(topped, 4, 6, "barbell")["mode"] == "up"  # reps reached the top: it progresses on reps alone
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was "up — it progresses on reps alone", the retired
+    # effort-unknown step. A step now needs RPE LOGGED at or under target, twice: the RPE-10 lifter holds; effort still never
+    # moves him down (below). Mutation control: the retired reps-alone, one-session step put back -> "up" (the old pin).
+    assert live_load.decide(topped, 4, 6, "barbell")["mode"] == "hold"
+    assert live_load.decide([row(6, None), row(6, None)], 4, 6, "barbell")["mode"] == "hold"
     assert live_load.decide([row(3, None), row(3, None)], 4, 6, "barbell")["mode"] == "down"  # reps under the floor, no RPE
-    with patch.object(live_load, "effort_unknown", lambda rows: False):  # control
-        assert live_load.decide(topped, 4, 6, "barbell")["mode"] == "hold"
+    with patch.object(live_load, "earned", lambda r, hi, t: all(x["reps"] >= hi for x in r[0]["sets"])):
+        assert live_load.decide(topped, 4, 6, "barbell")["mode"] == "up", "PINNED_BEFORE_6468 comes back"
 
 
 def test_a_step_down_needs_two_exposures_under_the_floor_and_no_hold_blocks_it():

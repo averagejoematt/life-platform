@@ -329,14 +329,16 @@ def band_matched_best(
             out["sessions_other_band"] += 1
             continue
         out["sessions_in_band"] += 1
-        top = float(s.get("top_weight_kg") or 0)
+        from training.off_script import session_top
+
+        top, sets = session_top(s)  # #6468 (owner ruling 1): the band best is never a set above the prescription
         if top <= 0:
             continue
         if best is None or top > best["weight_kg"]:
             best = {
                 "date": str(s.get("date") or ""),
                 "weight_kg": top,
-                "reps": [int(x.get("reps") or 0) for x in (s.get("sets") or []) if float(x.get("weight_kg") or 0) >= top - 1e-9],
+                "reps": [int(x.get("reps") or 0) for x in sets if float(x.get("weight_kg") or 0) >= top - 1e-9],
                 "bodyweight_lb": round(float(lbs), 1),
             }
 

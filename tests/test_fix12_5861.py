@@ -205,9 +205,15 @@ def test_effort_targets_are_by_role_and_weekly_hard_sets_do_not_fall():
     }  # noqa: E731
     heavy_e, acc_e = {"kind": "anchor", "intensity": "heavy"}, {"kind": "accessory", "intensity": "accessory"}
     assert live_load.step_rpe(heavy_e) == 8 and live_load.step_rpe(acc_e) == 9 and live_load.step_rpe(heavy_e | {"live_effort": 7}) == 7
-    assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was one topped session -> "up", and the held clause
+    # "6 reps at RPE 8 or less, then up" — both the retired one-session step. Two topped sessions now earn it, and the clause
+    # says so. Mutation control: the one-session step put back -> "up" on one row.
+    assert live_load.decide([row(6, 8)] * 2, 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
+    assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "hold"
+    with patch.object(live_load, "earned", lambda r, hi, t: live_load.topped(r[0], hi, t)):
+        assert live_load.decide([row(6, 8)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))["mode"] == "up"
     held = live_load.decide([row(6, 9)], 4, 6, "barbell", target_rpe=live_load.step_rpe(heavy_e))
-    assert held["mode"] == "hold" and "6 reps at RPE 8 or less, then up" in held["clause"]
+    assert held["mode"] == "hold" and "6 reps at RPE 8 or less two sessions running, then up" in held["clause"]
     # #6372 (owner ruling R2, rule 4 — "calf press 500 x 15 @ 8 -> 500, add reps"): high-rep work steps after the top of the
     # range twice running, not once
     assert live_load.decide([row(15, 9)], 8, 15, "machine", target_rpe=live_load.step_rpe(acc_e))["mode"] == "hold"
@@ -268,10 +274,19 @@ def test_a_week_not_trained_logs_nothing_and_floor_runs_read_the_logged_reps():
     full = sim.Scripted()
     sim.simulate(A, 2, full)
     assert [d for d in full.done if d["date"] in week1]  # control: a trained week is in the record
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): the scripted athlete logs no RPE, so it never earns a step now (an unlogged RPE
+    # is not evidence); PINNED_BEFORE_6468 read the floor runs over 4 weeks, where the retired reps-alone step had climbed its
+    # loads to the floor's edge. Over 8 weeks the noise alone reaches the floor and the two counts differ. Mutation control:
+    # the retired step put back -> the 4-week counts differ again (the old pin).
     noisy = sim.Scripted(noise=[2, -2, 1, -2, 2, 0, -1, 1, -2, 2, 0, -1])
-    sim.simulate(A, 4, noisy)
+    sim.simulate(A, 8, noisy)
     assert any(d["reps"] != d["true_reps"] for d in noisy.done)
     assert sim.floor_runs(noisy) != sim.floor_runs(noisy, field="true_reps")
+    lenient = lambda r, hi, t: all(x["reps"] >= hi for x in r[0]["sets"])  # noqa: E731 — the retired reps-alone, one-session step
+    with patch.object(live_load, "earned", lenient):
+        old = sim.Scripted(noise=[2, -2, 1, -2, 2, 0, -1, 1, -2, 2, 0, -1])
+        sim.simulate(A, 4, old)
+    assert sim.floor_runs(old) != sim.floor_runs(old, field="true_reps")
     honest = sim.Physiological()
     sim.simulate(A, 2, honest)
     assert all(d["reps"] == d["true_reps"] for d in honest.done)

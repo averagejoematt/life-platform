@@ -310,7 +310,15 @@ def test_live_high_rep_work_waits_for_the_top_twice():
     up = live_load.decide(twice, 8, 15, "machine", target_rpe=9)
     assert up["mode"] == "up" and round(up["kg"] / LB) == 505, up
     eight = [{"date": "2026-11-23", "role": "upper_volume", "sets": [{"kg": 100 * LB, "reps": 12, "rpe": 8}] * 3}]
-    assert live_load.decide(eight, 8, 12, "machine", target_rpe=9)["mode"] == "up"  # <= 12 reps: one exposure, as before
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was `up` — "<= 12 reps: one exposure", the retired
+    # one-exposure step. Every lift now needs the gain rule's two topped sessions; the high-rep line above keeps its own words.
+    assert live_load.decide(eight, 8, 12, "machine", target_rpe=9)["why"] == "the top once: twice running first"
+    eight_twice = eight + [{"date": "2026-11-16", "role": "upper_volume", "sets": [{"kg": 100 * LB, "reps": 12, "rpe": 8.5}] * 3}]
+    assert live_load.decide(eight_twice, 8, 12, "machine", target_rpe=9)["mode"] == "up"
+    from unittest.mock import patch
+
+    with patch.object(live_load, "earned", lambda r, hi, t: live_load.topped(r[0], hi, t)):  # mutation: the retired rule back
+        assert live_load.decide(eight, 8, 12, "machine", target_rpe=9)["mode"] == "up", "PINNED_BEFORE_6468 comes back"
 
 
 # ── #6374: a critic's weight change ───────────────────────────────────────────────────────────────────────────────────

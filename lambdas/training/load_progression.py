@@ -18,9 +18,11 @@ Per movement, `next_prescription` returns `{next_load_kg, next_reps, basis, reas
   * `hold`        — the rule has nothing to add (or a refusal — a deload the owner applied —
                     holds the load); the reason says how far the trigger is.
   * `floor_raise` — he carried a load above the engine's load, logged at or under the
-                    effort ceiling (an overage within `overage_tolerance_rpe` is not a breach):
-                    that load is the next FLOOR. A raised load above ceiling + tolerance is a
-                    breach and is never a floor.
+                    effort ceiling (an overage within `overage_tolerance_rpe` is not a breach),
+                    for at least the slot's rep floor: that load is the next FLOOR. A raised load
+                    above ceiling + tolerance is a breach and is never a floor. #6468 (owner
+                    ruling 1, 2026-11-30): only an ON-SCRIPT load — a set above the load the
+                    routine prescribed (`off_script`) is never read, so it never raises a floor.
   * `step`        — the top set reached the top of the slot's rep range on the last
                     `consecutive_same_type_exposures` same-type exposures, each at or under the
                     ceiling (the RPE is a veto only, no tolerance; an unlogged RPE is not
@@ -60,6 +62,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from training.logging_conventions import AS_LOGGED, load_label  # #5373: per-hand vs total-carried, named on every load
+from training.recent_load import E1RM_MAX_REPS
 from training.rep_scheme import LB_IN_KG
 from training.training_charter import charter_value, charter_version
 
@@ -191,19 +194,30 @@ def working_sets(sets: Iterable[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return out
 
 
-def top_sets(session: dict[str, Any], cls: str, limits: dict[str, Any]) -> dict[str, Any]:
-    """The heaviest load in one session and every working set carried at it, each with its ceiling."""
-    work = working_sets(session.get("sets"))
+def top_sets(session: dict[str, Any], cls: str, limits: dict[str, Any], rep_lo: int | None = None) -> dict[str, Any]:
+    """The session's REFERENCE load and every working set carried at it, each with its ceiling.
+
+    #6468 (owner ruling 1, charter 1.54.0 `self_raised_load`): read through `off_script.read_sets` against the routine's
+    prescribed load (`prescribed_kg`, stamped by `off_script.stamp`) — a grind above it never read, a clean set above it read at
+    most one implement step over it, an inconsistent log at it — and with the slot's `rep_lo` the reference is
+    `off_script.reference_kg` (the heaviest set that met the rep floor) — the one rule the live model reads too. Without
+    `rep_lo`, the heaviest load read."""
+    from training.off_script import on_script_sets, reference_kg
+
+    lim = set_ceiling(cls, False, limits)["ceiling_rpe"], set_ceiling(cls, True, limits)["ceiling_rpe"]
+    work = working_sets(on_script_sets(session, rep_lo=rep_lo, ceiling_rpe=lim[0], last_set_ceiling_rpe=lim[1]))
     if not work:
         return {"load_kg": None, "sets": []}
-    top = max(float(s["weight_kg"]) for s in work)
+    pairs = [(float(s["weight_kg"]), int(_num(s.get("reps")) or 0)) for s in work]
+    top = float(reference_kg(pairs, rep_lo) if rep_lo else max(kg for kg, _r in pairs))
+    kept = [s for s in work if float(s["weight_kg"]) <= top + LOAD_TOLERANCE_KG]
     rows = []
-    for i, s in enumerate(work):
+    for i, s in enumerate(kept):
         if float(s["weight_kg"]) < top - LOAD_TOLERANCE_KG:
             continue
-        c = set_ceiling(cls, i == len(work) - 1, limits)
+        c = set_ceiling(cls, i == len(kept) - 1, limits)
         rows.append({"reps": int(_num(s.get("reps")) or 0), "rpe": _num(s.get("rpe")), **c})
-    return {"load_kg": top, "sets": rows, "last_rpe": _num(work[-1].get("rpe"))}
+    return {"load_kg": top, "sets": rows, "last_rpe": _num(kept[-1].get("rpe"))}
 
 
 def step_kg(load_kg: float, rule: dict[str, Any]) -> float | None:
@@ -243,23 +257,33 @@ def _unlogged(t: dict[str, Any]) -> bool:
 
 
 def _same_type(
-    sessions: list[dict[str, Any]] | None, exposure: str | None, rep_lo: int, cls: str, limits: dict[str, Any]
+    sessions: list[dict[str, Any]] | None,
+    exposure: str | None,
+    rep_lo: int,
+    cls: str,
+    limits: dict[str, Any],
+    rep_hi: int | None = None,
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """The exposures that count for this slot, most recent first.
+    """The exposures that count for this slot, most recent first, each read on script (`top_sets`, `rep_lo`).
 
     A session tagged with its exposure counts when the tag matches. An untagged one (the
-    `exercise_history` index carries no slot) counts when its top load was moved for at
+    `exercise_history` index carries no slot) counts when its reference load was moved for at
     least the slot's bottom reps — the #4408 hold's own test — so a heavy day's 5-rep
-    top set never becomes a volume slot's floor."""
+    top set never becomes a volume slot's floor — and (#6468, sc-5) when its first set at that load ran no more than the slot's
+    top + 1 (`recent_load`'s own test) on a strength slot (a top of `E1RM_MAX_REPS` or less), so a volume day's 10s are never the
+    heavy slot's last exposure (the audit said "hold 110: top sets 11-23 at 95" beside the live model's 110 on one draft)."""
     out = []
     for s in sessions or []:
         if exposure and s.get("exposure") and s.get("exposure") != exposure:
             continue
-        t = top_sets(s, cls, limits)
+        t = top_sets(s, cls, limits, rep_lo)
         if not t["load_kg"]:
             continue
-        if not (exposure and s.get("exposure")) and not any(r["reps"] >= rep_lo for r in t["sets"]):
-            continue
+        if not (exposure and s.get("exposure")):
+            if not any(r["reps"] >= rep_lo for r in t["sets"]):
+                continue
+            if rep_hi is not None and int(rep_hi) <= E1RM_MAX_REPS and t["sets"][0]["reps"] > int(rep_hi) + 1:
+                continue  # another slot's work (a high-rep slot past 12 has no higher-rep sibling day: R2 rule 4 reads it)
         out.append((s, t))
     return out
 
@@ -270,7 +294,9 @@ def _same_type(
 def top_set(session: dict[str, Any]) -> dict[str, Any]:
     """The exposure's top set: the FIRST working set at the session's heaviest load — the set
     `stall_detector.top_working_set` reads — as `{load_kg, reps, rpe}` (None values when none)."""
-    work = working_sets(session.get("sets"))
+    from training.off_script import on_script_sets
+
+    work = working_sets(on_script_sets(session))  # #6468: never a set above the prescription
     if not work:
         return {"load_kg": None, "reps": None, "rpe": None}
     top = max(float(s["weight_kg"]) for s in work)
@@ -407,7 +433,7 @@ def next_prescription(
         return out
     rep_lo, rep_hi = int(rep_range[0]), int(rep_range[1])
     out["rep_range"] = [rep_lo, rep_hi]  # #6372: `fit_step` (R2 rule 3) judges a step against the slot's range
-    exposures = _same_type(sessions, exposure, rep_lo, cls, limits)
+    exposures = _same_type(sessions, exposure, rep_lo, cls, limits, rep_hi)
     if not exposures:
         out["reason"] = f"hold: no performed session of this movement for {rep_lo}+ reps on record"
         return out
@@ -450,6 +476,12 @@ def next_prescription(
         out.update(stalled)
         return out
 
+    if load > cur + LOAD_TOLERANCE_KG and last_top["sets"][0]["reps"] < rep_lo:
+        # #6468: a load moved under the slot's rep floor is no floor (the reference fell back to the working load of a miss)
+        out["reason"] = (
+            f"hold {_lb(cur or load, load_convention)}: {_lb(load, load_convention)} on {_day(last.get('date'))} was under {rep_lo} reps"
+        )
+        return out
     if load > cur + LOAD_TOLERANCE_KG:
         if breach is not None:
             out["reason"] = (

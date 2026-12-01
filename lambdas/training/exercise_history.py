@@ -275,6 +275,7 @@ def load_history_indexes(
     for tid in cardio:
         cardio[tid].sort(key=lambda s: s["date"], reverse=True)
     _annotate_calibration(index, start)
+    _annotate_prescriptions(index, today)
     return index, cardio
 
 
@@ -287,6 +288,19 @@ def _annotate_calibration(index: dict[str, list[dict[str, Any]]], start: str) ->
     from training import rpe_calibration
 
     rpe_calibration.annotate(index, rpe_calibration.load_marks_failsoft(_table(), start))
+
+
+def _annotate_prescriptions(index: dict[str, list[dict[str, Any]]], today: date) -> None:
+    """#6468 (owner ruling 1, 2026-11-30): stamp `prescribed_kg` — the load the routine he performed prescribed — on each
+    session, here in the ONE loader so the generator, the planner and the chat gate read the same prescriptions; every load
+    reader then skips a set above it (`off_script`). Only when a session carries a Hevy routine id (nothing else can join),
+    over `off_script.LOOKBACK_DAYS`; fail-soft (`off_script.load_failsoft`: {} stamps nothing)."""
+    if not any(s.get("hevy_routine_id") for sessions in index.values() for s in sessions):
+        return
+    from training import off_script
+
+    start = (today - timedelta(days=off_script.LOOKBACK_DAYS)).isoformat()
+    off_script.stamp(index, off_script.load_failsoft(_table(), start))
 
 
 CARRY_INDEX_PREFIX = "carry:"

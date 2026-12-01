@@ -230,7 +230,12 @@ def test_a_workout_with_no_role_in_its_title_takes_its_role_from_its_content():
     assert live_load.decide(got, 6, 10, "cable", target_rpe=9)["mode"] == "hold"  # 9 reps: the reps climb first
     blind = live_load.history([heavy, volume, tie], {"PULL"})["PULL"]  # control: no content read, the old band test
     old = [r for r in blind if not r["role"] and r["sets"][0]["reps"] <= 10]
-    assert live_load.decide(old, 6, 10, "cable", target_rpe=9)["mode"] == "up", "control: the heavy day reads a 10-rep set"
+    # #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was `mode == "up"` — the one-exposure step, retired. The
+    # control still shows the heavy day reading the volume day's 10-rep set: that set tops the 6-10 range, which is now the
+    # FIRST of the two topped sessions the gain rule needs (a hold that names it), never the "reps first" of the 9-rep heavy day.
+    assert live_load.decide(old, 6, 10, "cable", target_rpe=9)["why"] == "the top once: twice running first", "control: reads a 10"
+    with patch.object(live_load, "earned", lambda rows, hi, t: live_load.topped(rows[0], hi, t)):  # mutation: one exposure steps
+        assert live_load.decide(old, 6, 10, "cable", target_rpe=9)["mode"] == "up", "PINNED_BEFORE_6468 comes back"
 
 
 # ── 5. B5: the slump's third ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -265,9 +270,12 @@ def test_the_slump_takes_about_a_third_of_the_accessory_sets_and_says_exactly_wh
 def test_after_a_step_down_a_lift_with_no_rpe_climbs_back_when_the_reps_reach_the_top():
     """The second final check (A2, the no-RPE half): sim10's `norpe_noise` deadlift stepped 190 -> 175 and sat there six weeks.
     The cause is the harness's noise, not the model: its one global noise counter met a week of 25-30 exercises, a multiple of
-    the 5-step cycle, so the deadlift drew -2 reps in 7 of 8 weeks — a constant under-log, logged 175 x 4 every week. The model
-    steps the reduced load up as soon as the LOGGED reps reach the top, with no RPE (reps alone decide). Control: the
-    effort-unknown rule off (RPE required to step) -> it holds."""
+    the 5-step cycle, so the deadlift drew -2 reps in 7 of 8 weeks — a constant under-log, logged 175 x 4 every week.
+
+    #6468 RE-PIN (owner ruling 6, 2026-11-30): PINNED_BEFORE_6468 was "steps the reduced load up as soon as the LOGGED reps reach
+    the top, with no RPE (reps alone decide)" — the unlogged-RPE pass and the one-exposure step, both retired. The step now
+    needs two topped sessions with RPE LOGGED at or under target: the no-RPE lifter holds, and the same reps with RPE 8 logged
+    twice climb back. Mutation control: the retired rule put back (unlogged passes, one exposure) -> the old pin, 180."""
     rows = [
         {"date": "2026-12-08", "role": "lower_heavy", "sets": [{"kg": 175 * KG, "reps": 6, "rpe": None}]},
         {"date": "2026-12-01", "role": "lower_heavy", "sets": [{"kg": 175 * KG, "reps": 5, "rpe": None}]},
@@ -275,14 +283,17 @@ def test_after_a_step_down_a_lift_with_no_rpe_climbs_back_when_the_reps_reach_th
         {"date": "2026-11-17", "role": "lower_heavy", "sets": [{"kg": 190 * KG, "reps": 3, "rpe": None}]},
     ]
     assert live_load.decide(rows[2:], 4, 6, "barbell", target_rpe=8)["mode"] == "down"  # the two-exposure rule, unchanged
-    up = live_load.decide(rows, 4, 6, "barbell", target_rpe=8, top_set=True)
-    assert up["mode"] == "up" and round(up["kg"] / KG) == 180, up
+    held = live_load.decide(rows, 4, 6, "barbell", target_rpe=8, top_set=True)
+    assert held["mode"] == "hold" and round(held["kg"] / KG) == 175 and held["why"] == "no RPE logged at the top", held
     assert live_load.decide(rows[1:], 4, 6, "barbell", target_rpe=8)["mode"] == "hold"  # 5 reps: the reps climb first
-    needs_rpe = lambda r, hi, target, unknown: all(
-        x["reps"] >= hi and x["rpe"] is not None and x["rpe"] <= target for x in r["sets"]
-    )  # noqa: E731
-    with patch.object(live_load, "topped", needs_rpe):  # control: a step that needs a logged RPE never comes for this lifter
-        assert live_load.decide(rows, 4, 6, "barbell", target_rpe=8)["mode"] == "hold", "control: RPE required -> no step"
+    logged = [r | {"sets": [s | {"rpe": 8.0} for s in r["sets"]]} for r in rows]
+    logged[1]["sets"][0]["reps"] = 6  # the top twice, RPE 8 logged both times
+    up = live_load.decide(logged, 4, 6, "barbell", target_rpe=8, top_set=True)
+    assert up["mode"] == "up" and round(up["kg"] / KG) == 180, up
+    lenient = lambda r, hi, target: all(x["reps"] >= hi and (x["rpe"] is None or x["rpe"] <= target) for x in r["sets"])  # noqa: E731
+    with patch.object(live_load, "topped", lenient), patch.object(live_load, "earned", lambda r, hi, t: lenient(r[0], hi, t)):
+        old = live_load.decide(rows, 4, 6, "barbell", target_rpe=8)  # mutation: the retired rule -> PINNED_BEFORE_6468
+    assert old["mode"] == "up" and round(old["kg"] / KG) == 180, old
 
 
 # ── 7. H4: the swing's readiness ────────────────────────────────────────────────────────────────────────────────────────────
@@ -519,7 +530,7 @@ def _lifter(e1rm_lb: float, weeks: int, start: tuple[float, int, float], equipme
 
     from common.pacific_time import shift_day_key
 
-    rows = _rows(start)
+    rows = _rows(start, start)  # #6468 (owner ruling 6): the step is earned by TWO topped sessions — the seed is two
     out = []
     for i in range(weeks):
         d = live_load.decide(rows, rep_lo, rep_hi, equipment, target_rpe=8)
@@ -551,7 +562,14 @@ def test_a_step_up_is_held_and_built_never_undone_by_one_hard_first_exposure():
     assert set(loads[3:]) == {60} and all(m == "hold" for *_, m in seq[4:]), seq  # ... and the stalled load is not retried
     with patch.object(live_load, "held_step", lambda *a, **k: None):  # control: the rule off -> the bounce
         old = [lb for lb, *_ in _lifter(e1, 12, (60, 6, 8.0))]
-    assert old[:6] == [65, 60, 65, 60, 65, 60], old
+    # #6468 RE-PIN (owner ruling 6): PINNED_BEFORE_6468 was [65, 60, 65, 60, 65, 60] — back at 60 the retired one-exposure step
+    # went straight up again. The bounce still returns; each return to 60 now waits for its second topped session.
+    assert old[:6] == [65, 60, 60, 65, 60, 60], old
+    with (
+        patch.object(live_load, "held_step", lambda *a, **k: None),
+        patch.object(live_load, "earned", lambda r, hi, t: live_load.topped(r[0], hi, t)),
+    ):  # mutation: the one-exposure step put back -> the old pin
+        assert [lb for lb, *_ in _lifter(e1, 12, (60, 6, 8.0))][:6] == [65, 60, 65, 60, 65, 60]
     gaining = _lifter(e1 * 1.03, 12, (60, 6, 8.0))  # a lifter 3 % stronger than the 60 x 6 says: holds and builds, never bounces
     assert [lb for lb, *_ in gaining][:4] == [65, 65, 65, 65] and "down" not in [m for *_, m in gaining], gaining
 
@@ -579,11 +597,15 @@ def test_a_too_heavy_step_reverts_a_stall_reverts_once_and_d7_is_unchanged_off_a
     assert building["mode"] == "hold" and round(building["kg"] / KG) == 65, building
     two = live_load.decide(_rows((65, 4, 9.0), (65, 4, 9.0), up), 4, 6, "dumbbell", target_rpe=8)
     assert two["mode"] == "hold" and two["why"] == "new load: reps first", two  # two of three: still held
-    after = _rows((60, 6, 8.0), (65, 4, 9.0), (65, 4, 9.0), (65, 4, 9.0), up)
+    # #6468 (owner ruling 6): the lower load's step needs two topped sessions there — one alone holds ("the top once")
+    once = live_load.decide(_rows((60, 6, 8.0), (65, 4, 9.0), (65, 4, 9.0), (65, 4, 9.0), up), 4, 6, "dumbbell", target_rpe=8)
+    assert once["why"] == "the top once: twice running first", once
+    after = _rows((60, 6, 8.0), (60, 6, 8.0), (65, 4, 9.0), (65, 4, 9.0), (65, 4, 9.0), up)
     held = live_load.decide(after, 4, 6, "dumbbell", target_rpe=8)
     assert held["mode"] == "hold" and held["why"] == "stalled at 65 lb: 6 reps at RPE 7 first", held
     after[0]["sets"][0]["rpe"] = 7.0
     assert live_load.decide(after, 4, 6, "dumbbell", target_rpe=8)["mode"] == "up"  # stronger: retried
+    assert live_load.stalled_at(after, 65 * KG, 4, 6, 8, "dumbbell")
     assert live_load.held_step(_rows((65, 4, 9.0), (65, 5, 8.5)), 4, 6, 8, "dumbbell") is None  # not raised: D7 as before
     assert live_load.decide(_rows((65, 4, 9.0), (65, 5, 8.5)), 4, 6, "dumbbell", target_rpe=8)["mode"] == "down"
     assert live_load.held_step(_rows((70, 4, 9.0), up), 4, 6, 8, "dumbbell") is None  # two steps at once: not the engine's step
