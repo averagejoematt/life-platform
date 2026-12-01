@@ -33,6 +33,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lambdas"))
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("S3_BUCKET", "test-bucket")  # the mcp package's config (the titration leg's parity test)
+os.environ.setdefault("USER_ID", "matthew")
+os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 
 from training import (
     weekly_checkin as wc,  # noqa: E402
@@ -666,3 +669,20 @@ def test_a_gym_only_day_did_not_walk_the_offer():
     offer = {"state": sgw.WALK, "walk_minutes": 30}
     (row,) = sgw.attribution([day], {day: 8000}, {day: offer}, {day: sgw.performed_minutes(day, [], hevy)})
     assert row["verdict"] == sgw.WALK_SHORT
+
+
+def test_the_titration_leg_with_the_switch_off_passes_decide_through_unchanged(monkeypatch):
+    from health import titration
+
+    from mcp import titration_leg
+
+    stepped = {"week": "2026-11-30", "action": "down", "step_kcal": -150, "base_kcal": 1600, "new_target_kcal": 1450}
+    stepped.update(reason_code="step_down", reason="x")
+    monkeypatch.setattr(titration_leg, "gather", lambda today: {"cfg": {}})
+    monkeypatch.setattr(titration_leg, "history_has", lambda table, week: False)  # no table read in a unit test
+    monkeypatch.setattr(titration, "decide", lambda **kw: dict(stepped))
+    off = titration_leg.run("2026-11-27", dry_run=True)
+    assert off["decision"] == stepped and off["action"] == "down" and off["step_kcal"] == -150
+    monkeypatch.setattr(titration, "via_checkin", lambda reader=None: True)
+    on = titration_leg.run("2026-11-27", dry_run=True)
+    assert on["action"] == "hold" and on["decision"]["proposed"]["action"] == "down"
