@@ -321,3 +321,48 @@ def test_a_dropped_lift_and_a_ride_never_misplace_the_caps():
     notes = _notes(ir)
     assert "Pain past" not in notes["lat_pulldown"] and live_safety.stop_line(5.0) in notes["cable_tricep_pushdown"].split("\n")
     assert notes["cycling"] == _notes(clean)["cycling"], notes["cycling"]
+
+
+def test_the_pain_pass_runs_before_the_station_rule_so_a_routed_pair_is_unpaired():
+    """Order (#6460 on top of #6457): the pain pass re-points a lift BEFORE the gym station rule judges the supersets. The
+    authored pair — a dumbbell curl with the pushdown, one fixed station — is fine; the pain rule routes the curl to the
+    machine curl, which with the pushdown needs two fixed stations, so the station rule must unpair them (each its own rest).
+    Control: the station rule run first sees the clean authored pair and leaves the two-station superset on the routine."""
+    from training import live_pain, superset_stations
+
+    from mcp import draft_custom_session as dcs
+
+    real = live_program.apply_joint_rule
+
+    def route_the_curl(rx, ctx, rotation, flags):  # the joint rule's route for the curl, as `live_pain.serve_route` writes it
+        lines = real(rx, ctx, rotation, flags)
+        rx["exposures"] = [
+            live_pain.serve_route(e, "bicep_curl_machine", flags[0], "pain_free_variant") if e["movement_key"] == "db_curl" else e
+            for e in rx["exposures"]
+        ]
+        return lines
+
+    pair = [
+        {**_lift("db_curl", 30, 2, 10, 15), "superset_id": 1, "rest_seconds": 0},
+        {**_lift("cable_tricep_pushdown", 50, 2, 10, 15), "superset_id": 1, "rest_seconds": 90},
+    ]
+    overlay, workouts = _pain(INCLINE_TID, "wrist pain 5/10")
+    with patch.object(live_program, "apply_joint_rule", route_the_curl):
+        ir, out = _draft(pair, overlay, workouts)
+    assert [b.movement_key for b in ir.exercises][:2] == ["bicep_curl_machine", "cable_tricep_pushdown"]
+    assert all(b.superset_id is None for b in ir.exercises) and superset_stations.clashes(ir) == []
+    assert out["station_rule"]["status"] == "unpaired" and out["station_rule"]["say"], out["station_rule"]
+    assert "Swapped" in out["safety_pass"]["say"]
+
+    def station_first(ir, catalog, args, history_reader=None):  # control: the passes in the wrong order
+        from mcp import chat_safety
+
+        dcs.stamp_program_slot(ir)
+        stations = dcs.apply_station_rule(ir, catalog)
+        index, _ = dcs._history_failsoft(history_reader)
+        safety = chat_safety.plan_safety(ir, catalog, index)
+        return {"station_rule": stations, "safety_pass": chat_safety.finish_safety(ir, safety)}
+
+    with patch.object(live_program, "apply_joint_rule", route_the_curl), patch.object(dcs, "_finish", station_first):
+        bad, _ = _draft(pair, overlay, workouts)
+    assert superset_stations.clashes(bad), "station rule first: the routed two-station pair survives"

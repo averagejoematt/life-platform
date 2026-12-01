@@ -73,8 +73,11 @@ THE OVERRIDE
   cap off except by naming a number.
 
 LIMITS
-  The dollars are this module's own estimate (`bedrock_client.estimate_cost_usd`), which
-  runs below the bill. CloudWatch shows a datapoint a minute or two after it is written,
+  The dollars are this module's own estimate (`bedrock_client.estimate_cost_usd`): tokens
+  at the price the account is charged before tax (list x the inference-profile premium,
+  #6409). Sales tax, about a tenth more, is not in them. Until #6409 the estimate used list
+  price, so the same work now counts about 10% more toward every figure here and the caps
+  bind that much sooner; the cap numbers themselves did not change. CloudWatch shows a datapoint a minute or two after it is written,
   so another session's last minutes may be missing from a read. If the FIRST read fails,
   the per-run cap still applies and the failure is printed; if a later re-read fails, the
   last good figures are kept. Under pytest the cap is off unless a test opts in, so a

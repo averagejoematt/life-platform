@@ -291,7 +291,8 @@ def for_live_draft(
         lines += _reps_follow_the_movement(out, ctx) + live_volume.pair_anchors(out, plan)
         tids = {live_load.tid_of(e.get("movement_key"), catalog, lib, ctx["idx"]) for e in out["exposures"]}
         anchors = _anchor_tids(catalog)
-        hist = live_load.history(block_workouts, (tids | anchors) - {""}, _anchor_roles(catalog, ctx.get("in_block")))
+        rx_loads = _prescriptions(inputs, block_workouts, target, catalog)  # #6468 (owner ruling 1): what each routine prescribed
+        hist = live_load.history(block_workouts, (tids | anchors) - {""}, _anchor_roles(catalog, ctx.get("in_block")), rx_loads)
         slump = live_load.slump(hist, anchors, fatigue_model.in_deficit(getattr(inputs, "weights_by_day", None)), target)
         if slump:
             hold_all = "slump week"
@@ -784,3 +785,19 @@ def annotate_blocks(blocks: list[Any], rx: dict[str, Any]) -> None:
     from training import live_safety
 
     live_safety.cap_lines(blocks)  # fix round 12: the set-count clause never takes a note past four phone lines
+
+
+def _prescriptions(inputs: Any, block_workouts: Any, target: str, catalog: dict[str, Any]) -> dict[str, Any]:
+    """#6468 (owner ruling 1, 2026-11-30): the load each pushed routine in the window prescribed, by Hevy routine id
+    (`off_script.load_failsoft`), so a set he performed above it is never a load reference. `inputs.prescribed_loads` injects
+    it; with no workout naming its Hevy routine there is nothing to join and nothing is read. Fail-soft: {}."""
+    given = getattr(inputs, "prescribed_loads", None)
+    if given is not None:
+        return dict(given)
+    if not any(isinstance(w, dict) and w.get("hevy_routine_id") for w in block_workouts or []):
+        return {}
+    from common.pacific_time import shift_day_key
+
+    from training import off_script, routine_repo
+
+    return off_script.load_failsoft(routine_repo._table, shift_day_key(target, -off_script.LOOKBACK_DAYS), catalog)

@@ -330,12 +330,34 @@ def lift_note_warnings(ir: Any) -> list[str]:
     ]
 
 
+def apply_station_rule(ir: Any, catalog: dict[str, Any]) -> dict[str, Any]:
+    """#6457: the gym station rule (#6392) on the chat's supersets, IN PLACE — a superset whose members need two fixed
+    stations is unpaired and each member's own rest comes back (`superset_stations.unpair_blocks`, over the engine's own
+    `session_shape` passes; a lone member is cleared too). Each line goes on the rationale; the record is
+    `inputs_snapshot.station_rule`, and `say` is the plain sentence the chat tells him. Runs after the slot tags (the
+    rests read the exposure type off them). Fail-soft: a failed pass is named, and the commit gate still refuses the pair."""
+    try:
+        from training import superset_stations
+
+        rows = superset_stations.unpair_blocks(list(ir.exercises or []), catalog)
+    except Exception as e:  # noqa: BLE001 — named on the draft, never a lost draft; commit refuses what is left
+        logger.warning(f"draft_custom: station pass failed ({e}); supersets as authored")
+        record: dict[str, Any] = {"status": "failed", "error": f"{type(e).__name__}: {e}"[:200]}
+        ir.inputs_snapshot["station_rule"] = record
+        return record
+    ir.rationale.extend(r["line"] for r in rows)
+    record = {"status": "unpaired" if rows else "clean", "unpaired": rows, "say": [r["say"] for r in rows if r.get("say")]}
+    ir.inputs_snapshot["station_rule"] = {**record, "rule": superset_stations.RULE}
+    return record
+
+
 def finish_custom_draft(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_reader=None) -> dict[str, Any]:
     """The draft_custom passes that run after the content-derived id and before `draft_versioned`,
-    in order — the slot tags (#5005), the engine's live pain pass (#6460, `chat_safety.plan_safety`), the warm-up climb (#5049),
-    the stall rule's step (#5057), and the lift-note composer with its 'If taken' lines (#5428, #6460), then the engine's
-    cardio block (#6380, `plan_cardio_pick.place_custom_cardio`), and last the session block, the recovery branches and the
-    live note pass (#6460, `chat_safety.finish_safety`) — returned as the response's `warmup_sets` / `program_slot` /
+    in order — the slot tags (#5005), the engine's live pain pass (#6460, `chat_safety.plan_safety`), the gym station rule
+    (#6457 — after the pain pass, so a swapped lift that makes a two-station pair is unpaired), the warm-up climb (#5049), the
+    stall rule's step (#5057), and the lift-note composer with its 'If taken' lines (#5428, #6460), then the engine's cardio
+    block (#6380, `plan_cardio_pick.place_custom_cardio`), and last the session block, the recovery branches and the live note
+    pass (#6460, `chat_safety.finish_safety`) — returned as the response's `warmup_sets` / `program_slot` / `station_rule` /
     `step_due` / `cardio_block` / `safety_pass` fields. One history read serves the pain pass, the step and the composer, and
     one block-workouts read the slot tags and the pain pass (`plan_call_scope`)."""
     from mcp import plan_call_scope
@@ -351,6 +373,7 @@ def _finish(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_read
     program_slot = stamp_program_slot(ir)
     index, failed = _history_failsoft(history_reader)
     safety = chat_safety.plan_safety(ir, catalog, index)  # #6460: before the warm-ups climb to a held load
+    stations = apply_station_rule(ir, catalog)  # #6457: after the pain pass — a routed lift can make a two-station pair
     warmups = attach_draft_warmups(ir, catalog, args)
     if failed:
         logger.warning(f"draft_custom: history read failed ({failed}); step and note composer read no PREVIOUS")
@@ -365,6 +388,7 @@ def _finish(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_read
     return {
         "warmup_sets": (warmups or {}).get("warmup_sets", 0),
         "program_slot": program_slot,
+        "station_rule": stations,
         "step_due": steps,
         "cardio_block": cardio,
         "safety_pass": chat_safety.finish_safety(ir, safety),
