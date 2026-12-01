@@ -15,6 +15,7 @@ import ast
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 from datetime import datetime, timedelta, timezone
@@ -385,3 +386,39 @@ def test_the_guard_writes_nothing_and_runs_no_remediation():
     src = open(os.path.join(REPO, "scripts", "check_public_copies.py"), encoding="utf-8").read()
     for verb in ("put_object", "delete_object", "copy_object", "create_invalidation(", "lambda_client", ".invoke("):
         assert verb not in src, f"the guard must stay read-only; found {verb!r}"
+
+
+# ── rule H (#6223): every public family has an owner and a control ───────────────────────────────────────────────────
+def test_every_public_family_carries_a_control():
+    """The set, not the instance: a new anonymous-read grant needs both a PUBLIC_RESOURCES line and a disposition."""
+    assert set(G.FAMILY_CONTROLS) == set(G.PUBLIC_RESOURCES)
+    for glob, control in G.FAMILY_CONTROLS.items():
+        assert control[0] in {"rules", "source", "record", "static"}, glob
+        if control[0] == "static":
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", control[1]), glob
+
+
+def test_rule_h_flags_a_new_object_in_a_static_family_and_passes_the_clean_case():
+    from datetime import datetime as _dt, timezone as _tz
+
+    def obj(key, day):
+        return {"Key": key, "LastModified": _dt.fromisoformat(day + "T12:00:00").replace(tzinfo=_tz.utc), "Size": 10}
+
+    clean = [
+        obj("generated/covers/the-book.jpg", "2026-07-05"),
+        obj("generated/board_answers/a.json", "2026-07-04"),
+        obj("generated/moments/card.png", "2026-11-30"),  # a source-controlled family may be written any day
+        obj("generated/qa_archive/screenshots/x.png", "2026-11-30"),  # not anonymously readable: not rule H's
+    ]
+    assert G.family_issues(clean) == []
+    late = clean + [obj("generated/covers/new-book.jpg", "2026-11-30")]
+    hits = G.family_issues(late)
+    assert len(hits) == 1 and hits[0][:2] == ("generated", "H") and "declared static on 2026-07-05" in hits[0][2]
+
+
+def test_rule_h_reports_a_public_key_no_family_claims(monkeypatch):
+    monkeypatch.setitem(G.PUBLIC_RESOURCES, "generated/newfamily/*", "a grant added without a disposition")
+    from datetime import datetime as _dt, timezone as _tz
+
+    hits = G.family_issues([{"Key": "generated/newfamily/a.json", "LastModified": _dt(2026, 11, 30, tzinfo=_tz.utc), "Size": 1}])
+    assert hits and "no family in FAMILY_CONTROLS claims" in hits[0][2]
