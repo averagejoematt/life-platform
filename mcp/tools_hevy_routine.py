@@ -41,7 +41,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from common.pacific_time import pacific_today  # #2798: target_date is a Pacific-day WRITE KEY
-from training import commit_binding, week_commitments  # #4066: the commit is bound to the red-teamed routine; #5774
+from training import commit_binding, superset_stations, week_commitments  # #4066 binding; #6457 gym stations; #5774
 from training.warmup_sets import working_set_count  # #5049: the set ceilings count working sets
 
 from mcp.draft_custom_session import custom_args_refusal, finish_custom_draft, lift_note_warnings  # #5005 #5049 #5057 #5055 #5428
@@ -956,6 +956,7 @@ def _action_dry_run(args: dict[str, Any]) -> dict[str, Any]:
         # #3971 box 1 — dry_run REPORTS what commit will refuse on: the derived load
         # floors and every find_conditional_up hit, before anything reaches Hevy.
         "prescription_audit": prescription_gate(ir),
+        "station_rule": superset_stations.audit(ir),  # #6457: a two-station superset commit refuses, previewed here
         # #5083: each charter field and where it shows; #5428: the session block heads exercise 1 when there is no WHY line
         "render_check": hevy_render.render_check(body, session_note=why or session_block.block_of(ir), ir=ir),
     }
@@ -1019,8 +1020,11 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
     # provenance; `floor`/`re_entry` are exempt by design and say so. The audit is stamped
     # into inputs_snapshot so the stored IR records what ran (box 4's readback).
     gate = prescription_gate(ir)
-    # #4172: message AND suggestions derived from the violations; #5774: then the week fails stage 1 on a ledger commitment
-    if refused := _gate_refusal(gate, mcp_error) or week_commitments.commit_refusal(ir, mcp_error):
+    # #4172: message AND suggestions derived from the violations; #5774: then the week fails stage 1 on a ledger commitment;
+    # #6457: and a superset still on two fixed gym stations, whatever wrote it — no override (the #4066 one is the binding's)
+    if refused := (
+        _gate_refusal(gate, mcp_error) or week_commitments.commit_refusal(ir, mcp_error) or superset_stations.commit_refusal(ir, mcp_error)
+    ):
         return refused
     # #4066: the commit must be the routine stage 2 verdicted, unchanged since — or an explicit owner override.
     binding_refusal, binding_line, binding_warnings = commit_binding.preflight(ir, args, mcp_error)

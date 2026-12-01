@@ -20,6 +20,8 @@ without his approval) — and say it on the rationale with `clash`'s line: `sess
 draft's post-pass over the charter's slot pairs as served (`full_body_session._prescription`), and the live full-body
 anchor pairs (`live_volume._pair_anchors`, via `mark_clash`). The charter's pairs stay by slot upstream, so the rotation's
 week arithmetic (`variant_rotation.volume_check`) is unchanged; the time an unpaired pair costs is the draft's time fit's.
+#6457: every OTHER writer too — the chat's `draft_custom` unpairs through `superset_stations.unpair_blocks`, and
+`manage_hevy_routine commit` refuses a routine that still carries a two-station superset (`superset_stations.commit_refusal`).
 
 Owner ruling 2026-11-29 on #6392, "same station first, then trim" (`RULING`): FIRST the live selection prefers, as a tie-break,
 a pair-slot pick that keeps the pair on one station (`station_first.prefer`); THEN a pair still on two stations unpairs and the
