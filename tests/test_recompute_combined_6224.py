@@ -467,6 +467,7 @@ def test_the_private_apply_refuses_without_the_exact_approved_plan_id(private, t
         raise AssertionError("the refusal must come before any store is opened")
 
     monkeypatch.setattr(T, "live_store", no_store)
+    monkeypatch.setattr(T, "APPLY_DISABLED", False)  # #6329: the CLI apply is off at rest; its approval logic stays tested
     out = str(tmp_path / "apply")
     assert T.main(["--out", out, "--apply", "--plan-in", plan_path]) == 4
     assert T.main(["--out", out, "--apply", "--plan-in", plan_path, "--approved-plan-id", "0" * 16]) == 4
