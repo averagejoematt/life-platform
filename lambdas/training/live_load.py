@@ -7,17 +7,20 @@ AND a volume day: 160 -> 140 -> 125 -> 160 on real data), a collapse under unrel
 185 -> 105 in five weeks) and a cascade of six 10% cuts in one week on a lifter losing 0.5% a week. Round 9 replaces all of
 them with ONE model, keyed by SESSION ROLE (a heavy day and a volume day are two lifts, even on one template):
 
-  1. DOUBLE PROGRESSION, UP. The load is the lift's last same-role top load. When every set at that load reached the top of the
-     rep range (at or under the target RPE, or with effort unknown), it steps up one implement step; otherwise it HOLDS and the
-     reps climb. Nothing else moves a load up. A HOLD (a slump, a strained or deload-recommended day, a pain flag on the lift, a
-     first session back) blocks only this step up.
+  1. DOUBLE PROGRESSION, UP — THE CHARTER'S GAIN RULE (owner ruling 6, 2026-11-30, #6468). The load is the lift's last
+     same-role ON-SCRIPT reference (`on_script`, owner ruling 1: never a set above the prescription, never a ramp set over the
+     working sets). It steps up one implement step only when the last TWO consecutive same-role exposures at that load each had
+     every set at the top load reach the top of the rep range with RPE LOGGED at or under the target (`earned`); one topped
+     exposure holds, and an unlogged RPE is never evidence. Otherwise it HOLDS and the reps climb. Nothing else moves a load up.
+     A HOLD (a slump, a strained or deload-recommended day, a pain flag on the lift, a first session back) blocks only this step.
   2. DOWN, BELOW THE FLOOR (fix round 10, the ninth red team). The top set under the rep range's FLOOR in the last
      `below_floor_exposures` same-role exposures in a row -> down at least `step_down_pct`, and as far as the last exposure says
      reaches the floor with two in reserve (`floor_load`). Nothing blocks it: a hold may stop a step up, never a step down for reps
      under the floor, so a real decline is answered within two exposures and a lift never grinds under its floor for weeks. RPE
      never triggers it (it only sizes the step, read clamped like the slump's decline read).
-  3. EFFORT UNKNOWN. RPE missing on every set, or >= 9.5 on every set: the step up rides on reps alone (rule 1); effort can never
-     move a load down on its own (rule 2 reads reps only).
+  3. EFFORT UNKNOWN. RPE missing on every set, or >= 9.5 on every set: effort can never move a load down on its own (rule 2 reads
+     reps only), and — owner ruling 6 retired the "reps alone" step up — it never earns a step up either (rule 1 needs RPE
+     logged at or under the target, twice).
   4. SYSTEMIC SLUMP — THE ONE PERFORMANCE SIGNAL (fix round 11, the tenth red team: rep noise voted twice). Each anchor's
      same-role e1RM is read by ONE rule (`fatigue_model.declined`: the latest two exposures both under the median of the earlier
      ones by more than the noise band). Four or more anchors declined together (or, in a deficit, half or more): every load
@@ -104,9 +107,13 @@ def content_role(w: dict[str, Any], anchor_roles: dict[str, set[str]] | None) ->
     return best[0][0] if best and (len(best) == 1 or best[0][1] > best[1][1]) else ""
 
 
-def history(workouts: Any, tids: set[str], anchor_roles: dict[str, set[str]] | None = None) -> dict[str, list[dict[str, Any]]]:
-    """Template id -> its logged exposures, most recent first: {date, role, sets: [{kg, reps, rpe}]} (working sets with a load).
-    A workout whose title names no role takes its role from its content (`content_role`)."""
+def history(
+    workouts: Any, tids: set[str], anchor_roles: dict[str, set[str]] | None = None, prescribed: dict[str, Any] | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """Template id -> its logged exposures, most recent first: {date, role, sets: [{kg, reps, rpe}], rx_kg?} (working sets with a
+    load). A workout whose title names no role takes its role from its content (`content_role`). `prescribed` (#6468,
+    `off_script.load_failsoft`): the load the routine he performed prescribed rides each exposure as `rx_kg` (`on_script`)."""
+    from training import off_script
     from training.fatigue_model import session_role
 
     out: dict[str, list[dict[str, Any]]] = {}
@@ -122,7 +129,8 @@ def history(workouts: Any, tids: set[str], anchor_roles: dict[str, set[str]] | N
                 if str(s.get("type") or "normal") != "warmup" and s.get("weight_kg") and s.get("reps")
             ]
             if sets:
-                out.setdefault(tid, []).append({"date": day, "role": role, "sets": sets})
+                rx = off_script.prescribed_kg(prescribed, w.get("hevy_routine_id"), day, tid)
+                out.setdefault(tid, []).append({"date": day, "role": role, "sets": sets} | ({"rx_kg": rx} if rx is not None else {}))
     for rows in out.values():
         rows.sort(key=lambda r: r["date"], reverse=True)
     return out
@@ -138,7 +146,7 @@ def same_role(rows: list[dict[str, Any]], role: str, target_date: str, rep_lo: i
 
     since = shift_day_key(target_date, -int(cfg.value("history_days")))
     out = []
-    for r in rows:
+    for r in on_script(rows, rep_lo):
         if not since <= r["date"] < target_date:
             continue
         reps = _top(r)["reps"]
@@ -148,7 +156,38 @@ def same_role(rows: list[dict[str, Any]], role: str, target_date: str, rep_lo: i
 
 
 def _top(r: dict[str, Any]) -> dict[str, Any]:
+    """The exposure's reference set: its heaviest set by load (then reps) — over the ON-SCRIPT sets once `on_script` read it."""
     return max(r["sets"], key=lambda s: (s["kg"], s["reps"]))
+
+
+def on_script(rows: list[dict[str, Any]], rep_lo: int) -> list[dict[str, Any]]:
+    """OWNER RULING 1 (2026-11-30, #6468): his off-script sets never become the pattern. Each exposure keeps only the sets that
+    can be its reference, and the rest ride on `off_script` (read by nothing that sets a load):
+
+      * a set ABOVE the load the routine prescribed (`rx_kg`, `off_script.is_off_script`) is never read;
+      * of the rest, the reference is `off_script.reference_kg` (the rule `load_progression` reads too): the heaviest set that
+        met the slot's rep floor — a heavier set under the floor (a ramp or exploration set: 200 x 5 over 160 x 10s) is not
+        read; with no set at the floor (a real miss) the working load is, so the under-the-floor rule still sees the miss.
+
+    An exposure whose every set was above the prescription is read AT the prescription (`off_script.read_sets`: he did at least
+    that), its sets under the rep floor dropped — so going off script never reads as a miss either. Idempotent; pure."""
+    from training.off_script import read_sets, reference_kg
+
+    out = []
+    for r in rows:
+        if "off_script" in r:
+            out.append(r)
+            continue
+        pairs = read_sets(r["sets"], r.get("rx_kg"), "kg")
+        if any("off_script_kg" in s for _i, s in pairs):  # every set above the prescription: read AT it, floor-meeting sets only
+            pairs = [(i, s) for i, s in pairs if s["reps"] >= rep_lo]
+        if not pairs:
+            continue
+        ref = float(reference_kg([(s["kg"], s["reps"]) for _i, s in pairs], rep_lo) or 0)
+        pairs = [(i, s) for i, s in pairs if s["kg"] <= ref + 0.2]
+        kept = {i for i, _s in pairs}
+        out.append(r | {"sets": [s for _i, s in pairs], "off_script": [s for i, s in enumerate(r["sets"]) if i not in kept]})
+    return out
 
 
 def e1rm(r: dict[str, Any]) -> float:
@@ -206,11 +245,27 @@ def floor_load(r: dict[str, Any], rep_lo: int) -> float:
     return read_e1rm(r) / (1 + (rep_lo + 3.0) / 30.0)
 
 
-def topped(r: dict[str, Any], rep_hi: int, target_rpe: float, unknown: bool) -> bool:
-    """Rule 1: every set at the exposure's top load reached the top of the range, at or under the target RPE (or effort unknown)."""
+def topped(r: dict[str, Any], rep_hi: int, target_rpe: float) -> bool:
+    """Rule 1: every set at the exposure's top load reached the top of the range with its RPE LOGGED at or under the target.
+    Owner ruling 6 (2026-11-30) retired the old pass for an unlogged RPE (and for effort unknown): absence is not evidence."""
     load = _top(r)["kg"]
     at = [s for s in r["sets"] if s["kg"] >= load - 0.2]
-    return all(s["reps"] >= rep_hi for s in at) and (unknown or all(s["rpe"] is None or s["rpe"] <= target_rpe for s in at))
+    return all(s["reps"] >= rep_hi and s["rpe"] is not None and s["rpe"] <= target_rpe for s in at)
+
+
+def earned(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:
+    """OWNER RULING 6 (2026-11-30, #6468) — the charter's gain rule (`progression.gain_rule`): a step needs the last TWO
+    consecutive same-role exposures (most recent first) at one load, each `topped` (the top of the range, RPE logged at or
+    under the target). One topped exposure holds."""
+    need = int(_gain_rule().get("consecutive_same_type_exposures") or 2)
+    run = rows[:need]
+    return len(run) == need and all(_same_load(_top(r)["kg"], _top(rows[0])["kg"]) and topped(r, rep_hi, target_rpe) for r in run)
+
+
+def _gain_rule() -> dict[str, Any]:
+    from training.load_progression import gain_rule
+
+    return gain_rule()
 
 
 def declining(rows: list[dict[str, Any]]) -> bool:
@@ -228,7 +283,7 @@ def slump(hist: dict[str, list[dict[str, Any]]], anchor_tids: set[str], deficit:
     since = shift_day_key(target_date, -int(cfg.value("history_days")))
     judged, down = 0, []
     for tid in sorted(anchor_tids):
-        rows = [r for r in hist.get(tid) or [] if since <= r["date"] < target_date]
+        rows = [r for r in on_script(hist.get(tid) or [], 0) if since <= r["date"] < target_date]  # ruling 1: never an off-script set
         if len(rows) < 3:
             continue
         rows = [r for r in rows if r["role"] == rows[0]["role"]]
@@ -287,12 +342,14 @@ def decide(
     excused: Any = (),
 ) -> dict[str, Any] | None:
     """One lift's load: {kg, mode: up|hold|down, why, clause} from its same-role exposures (most recent first, the NEWEST is the
-    reference), or None (no exposure in the window: the engine's own load stands). Two rules (module doc 1-2): DOWN when the top
-    set sat under the floor in the last two exposures — first, so nothing blocks it; UP at the top of the range at or under
-    `target_rpe` (the lift's own effort cap when it has one: the capped deadlift steps up after an easy top set) unless `hold`
+    reference, read ON SCRIPT — `on_script`, owner ruling 1), or None (no exposure in the window: the engine's own load stands).
+    Two rules (module doc 1-2): DOWN when the top set sat under the floor in the last two exposures — first, so nothing blocks it;
+    UP when the last two exposures at one load each topped the range with RPE logged at or under `target_rpe` (`earned`, owner
+    ruling 6; the lift's own effort cap when it has one: the capped deadlift steps up after two easy top sets) unless `hold`
     (the day's or the lift's reason: a slump, a strained day, a pain flag, a first session back) stops it. `layoff_days`: a first
     session back after `long_layoff_days`+ starts `long_layoff_pct` under the last load (rule 5). `excused`: dates of exposures
     that are never a failed exposure at a held step (a deload day, a red-recovery day — `held_step`). Pure."""
+    rows = on_script(rows, rep_lo)  # owner ruling 1: an off-script set is never the reference (idempotent)
     if not rows:
         return None
     target_rpe = step_rpe() if target_rpe is None else target_rpe
@@ -327,17 +384,9 @@ def decide(
             "why": f"first session back after {layoff_days} days off",
             "clause": f"Lighter today: first session back after {layoff_days} days off.",
         }
-    if not hold and topped(rows[0], rep_hi, target_rpe, effort_unknown(rows)) and _high_rep_wait(rows, rep_hi, target_rpe):
-        # #6372 (owner ruling R2, rule 4): high-rep work progresses by reps — one session at 13+ reps is not the evidence for a
-        # load step; the top of the range twice running at the same load is (the charter's gain rule). Calf 500 x 15 @ 8 holds.
-        which = "top set" if top_set else "all sets"
-        return {
-            "kg": last,
-            "mode": "hold",
-            "why": "high-rep work: the top twice first",
-            "clause": f"Same load: {which} to {rep_hi} reps, then up.",
-        }
-    if not hold and topped(rows[0], rep_hi, target_rpe, effort_unknown(rows)):
+    if not hold and topped(rows[0], rep_hi, target_rpe) and not earned(rows, rep_hi, target_rpe):
+        return _wait_for_second(rows, rep_hi, target_rpe, top_set)
+    if not hold and earned(rows, rep_hi, target_rpe):
         up = _step_up(last, equipment)
         easy = target_rpe - float(cfg.value("step_up_hold_rpe_over"))
         rpe = _top(rows[0])["rpe"]
@@ -352,8 +401,8 @@ def decide(
         return {
             "kg": up,
             "mode": "up",
-            "why": f"{rep_hi} reps reached",
-            "clause": f"Heavier: {rep_hi} reps reached.",
+            "why": f"{rep_hi} reps reached two sessions running",
+            "clause": f"Heavier: {rep_hi} reps reached two sessions running.",
         }
     fit = effort_fit(rows, rep_lo, target_rpe, equipment, rep_hi=rep_hi, excused=excused)
     if fit is not None:
@@ -366,13 +415,9 @@ def decide(
         which = "top set" if top_set else "all sets"
         return {"kg": last, "mode": "hold", "why": "new load: reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
     at = [st for st in rows[0]["sets"] if st["kg"] >= top["kg"] - 0.2]
-    if all(st["reps"] >= rep_hi for st in at):  # the top of the range reached, at too high an effort for the lift's target
-        return {
-            "kg": last,
-            "mode": "hold",
-            "why": f"the top at RPE {target_rpe:g} first",
-            "clause": f"Same load: {rep_hi} reps at RPE {target_rpe:g} or less, then up.",
-        }
+    if all(st["reps"] >= rep_hi for st in at):  # the top of the range reached, at too high an effort (or none logged)
+        why = f"the top at RPE {target_rpe:g} first" if all(st["rpe"] is not None for st in at) else "no RPE logged at the top"
+        return {"kg": last, "mode": "hold", "why": why, "clause": twice_clause(rep_hi, target_rpe)}
     # fix round 12: every held lift says what moves it (the one load rule, on the lift's own note)
     which = "top set" if top_set else "all sets"  # `top_set`: a top set + back-offs — the top set alone earns the step
     return {"kg": last, "mode": "hold", "why": "reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
@@ -392,22 +437,32 @@ def _r2a_step_down(rows: list[dict[str, Any]], equipment: str | None) -> dict[st
         return None
     last = _top(rows[0])["kg"]
     kg = _floor_to_implement(last * (1 - float(cfg.value("step_down_pct")) / 100.0), equipment)
-    if kg >= last - 1e-6:
+    if not _lighter(kg, last):
         return None
     why = "two hard sessions at this load, reps not improving"
     return {"kg": kg, "mode": "down", "why": why, "clause": f"Lighter today: {why}."}
 
 
-def _high_rep_wait(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> bool:
-    """#6372 (R2 rule 4): the newest exposure topped the range at more than `recent_load.E1RM_MAX_REPS` reps, and the one before
-    it did not top it at the same load — so the step waits for a second session at the top."""
+def twice_clause(rep_hi: int, target_rpe: float) -> str:
+    """The one-reason line of a lift that waits on the gain rule's evidence (owner ruling 6): what moves it, in full."""
+    return f"Same load: {rep_hi} reps at RPE {target_rpe:g} or less two sessions running, then up."
+
+
+def _wait_for_second(rows: list[dict[str, Any]], rep_hi: int, target_rpe: float, top_set: bool) -> dict[str, Any]:
+    """OWNER RULING 6: the newest exposure topped the range, the one before it did not (or not at this load) — the step waits
+    for a second. High-rep work (#6372, owner ruling R2 rule 4: over `recent_load.E1RM_MAX_REPS` reps) keeps its own line."""
     from training.recent_load import E1RM_MAX_REPS
 
-    if _top(rows[0])["reps"] <= E1RM_MAX_REPS:
-        return False
-    return not (
-        len(rows) > 1 and _same_load(_top(rows[1])["kg"], _top(rows[0])["kg"]) and topped(rows[1], rep_hi, target_rpe, effort_unknown(rows))
-    )
+    last = _top(rows[0])["kg"]
+    if _top(rows[0])["reps"] > E1RM_MAX_REPS:
+        which = "top set" if top_set else "all sets"
+        return {
+            "kg": last,
+            "mode": "hold",
+            "why": "high-rep work: the top twice first",
+            "clause": f"Same load: {which} to {rep_hi} reps, then up.",
+        }
+    return {"kg": last, "mode": "hold", "why": "the top once: twice running first", "clause": twice_clause(rep_hi, target_rpe)}
 
 
 def _fit_due(rows: list[dict[str, Any]], rep_lo: int, target_rpe: float) -> bool:
@@ -454,8 +509,8 @@ def effort_fit(
         return None
     top = _top(rows[0])
     kg = _floor_to_implement(e1rm(rows[0]) / (1 + (rep_lo + 10.0 - target_rpe) / 30.0), equipment)
-    if kg >= top["kg"] - 1e-6:
-        return None
+    if not _lighter(kg, top["kg"]):
+        return None  # #6468: the implement's own load (110 lb = 49.895 kg against a logged 49.9) is not a lighter one
     why = f"{top['reps']} reps at RPE {top['rpe']:g} last time"
     if state == "stalled":
         why = f"{top['reps']} reps at RPE {top['rpe']:g}, {int(cfg.value('step_up_hold_exposures'))} sessions at this load"
@@ -465,6 +520,13 @@ def effort_fit(
         "why": why,
         "clause": f"Lighter: {top['reps']} reps was RPE {top['rpe']:g} last time; this load is RPE {target_rpe:g} for {rep_lo}.",
     }
+
+
+def _lighter(kg: float, than: float) -> bool:
+    """`kg` is a LIGHTER load than `than` on the lb grid the note prints (`_lb`) — never a float residue of the kg<->lb round
+    trip: a logged 49.9 kg is 110 lb, and the implement's 110 lb (49.895 kg) is the same load (IR 28fae6c3 printed a "Lighter"
+    clause at an unchanged 110)."""
+    return float(_lb(kg)) < float(_lb(than))
 
 
 def _same_load(a: float, b: float) -> bool:
@@ -516,7 +578,7 @@ def held_step(
         return None  # no exposure before this load in the window: not known to be the engine's step
     prev = rows[len(run)]
     p = _top(prev)["kg"]
-    if not (p < load - 0.5 and load <= _step_up(p, equipment) + 0.5 and topped(prev, rep_hi, target_rpe, effort_unknown(rows))):
+    if not (p < load - 0.5 and load <= _step_up(p, equipment) + 0.5 and topped(prev, rep_hi, target_rpe)):
         return None
     counted = [r for r in run if r["date"] not in excused]
     if any(_fits(r, rep_lo, target_rpe) for r in counted[1:]):
@@ -799,7 +861,7 @@ def set_loads(
         if row is not None:
             row["floor_kg"] = d["kg"]
             row["live_load"] = rec
-            row["progression"] = {**(row.get("progression") or {}), "basis": d["mode"], "changes": [], "live_guard": True}
+            row["progression"] = one_model(row.get("progression"), d)
         t = rec["last"]
         mark.setdefault("lines", []).append(
             f"load (live): {entry.get('title') or b.movement_key} {_lb(d['kg'])} lb — {d['mode']}: {d['why']} (last "
@@ -811,6 +873,17 @@ def set_loads(
     if load_floors is not None:  # rule 7: the note composer drops the re-entry cap and layoff line on a familiar pattern
         load_floors["live_familiar"] = sorted(familiar_keys(rx) or ())
     return out
+
+
+_AUDIT_ONLY = ("next_reps", "from_load_kg", "trigger", "step_kind", "rounded_from_kg", "smallest_real_step_lb", "step_rep_cost")
+
+
+def one_model(prog: dict[str, Any] | None, d: dict[str, Any]) -> dict[str, Any]:
+    """#6468 (sc-5: the gain-rule audit said "hold 110: top sets 11-23 at 95" beside this model's load on the same draft): under
+    live the floor row's progression record IS this model's decision — its basis, its load, its ONE reason. The engine audit's
+    own verdict fields go; its context (class, convention, range, charter version) stays."""
+    keep = {k: v for k, v in (prog or {}).items() if k not in _AUDIT_ONLY}
+    return keep | {"basis": d["mode"], "next_load_kg": d["kg"], "reason": f"{d['mode']}: {d['why']}", "changes": [], "live_guard": True}
 
 
 def tid_of(key: Any, movements: dict[str, Any], lib: dict[str, Any] | None, idx: dict[str, Any] | None = None) -> str:

@@ -205,7 +205,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from training import recent_load
+from training import off_script, recent_load
 from training.rep_scheme import load_step_kg
 
 ISSUE = "#4090"
@@ -412,7 +412,8 @@ def achieved_hold(
         lbs = nearest_bodyweight(d, weight_index, tol)
         if lbs is None or (band_key(lbs) != band and not any_band):
             continue
-        work = [st for st in s.get("sets") or [] if float(st.get("weight_kg") or 0) > 0]
+        read = off_script.read_sets(s.get("sets"), s.get("prescribed_kg"))  # #6468 (owner ruling 1): never an off-script set
+        work = [st for _i, st in read if float(st.get("weight_kg") or 0) > 0]
         if work:
             last_rpe = work[-1].get("rpe")
             by_date[d] = {
@@ -421,7 +422,7 @@ def achieved_hold(
                 "best": None,
             }
         cal_index = (s.get("calibration") or {}).get("set_index")
-        for i, st in enumerate(s.get("sets") or []):
+        for i, st in read:
             w, r = float(st.get("weight_kg") or 0), int(st.get("reps") or 0)
             # #5797: a calibration set's RPE is a PREDICTION and its reps run to the first slow rep — not a set to hold from
             if w <= 0 or r < min_reps or i == cal_index:

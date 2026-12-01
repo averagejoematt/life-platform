@@ -89,10 +89,13 @@ def _lb(kg: float) -> str:
 
 
 def _working(session: dict[str, Any]) -> list[dict[str, Any]]:
-    """The loaded working sets of one session, in order (warm-ups and the #5797 calibration set are not read)."""
+    """The loaded working sets of one session, in order (warm-ups and the #5797 calibration set are not read; #6468, owner
+    ruling 1: nor a set above the load the routine prescribed — `off_script.read_sets`)."""
+    from training.off_script import read_sets
+
     cal = (session.get("calibration") or {}).get("set_index")
     out = []
-    for i, st in enumerate(session.get("sets") or []):
+    for i, st in read_sets(session.get("sets"), session.get("prescribed_kg")):
         if i == cal or str(st.get("type") or "normal").lower() in ("warmup", "warm_up", "warm-up"):
             continue
         if (_f(st.get("weight_kg")) or 0) > 0 and int(_f(st.get("reps")) or 0) > 0:
