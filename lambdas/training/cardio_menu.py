@@ -38,7 +38,7 @@ from typing import Any
 
 from training import training_charter
 
-CARDIO_MENU_VERSION = "cardio-menu@1.2.0"  # 1.2.0: #5796 three-state swaps (effort not logged on its own); 1.1.0: #5505 counting (swaps at the logged effort, missed offers past the re-offer allowance)
+CARDIO_MENU_VERSION = "cardio-menu@1.3.0"  # 1.3.0: #6477 effort evidence (RPE, else HR, else settings: cardio_effort); 1.2.0: #5796 three-state swaps (effort not logged on its own); 1.1.0: #5505 counting (swaps at the logged effort, missed offers past the re-offer allowance)
 
 KINDS = ("incline_treadmill_walk", "easy", "tempo", "hills", "intervals")
 HARD = ("tempo", "hills", "intervals")
@@ -317,7 +317,8 @@ def logged_rpe(note: str | None) -> float | None:
 
 SWAP_MET, SWAP_EFFORT_NOT_LOGGED, SWAP_NOT_MET = "met", "done_effort_not_logged", "not_met"
 """#5796 (owner ruling 2026-11-11): the three states of a swap. `done_effort_not_logged` is NEVER met: it is reported on
-its own, apart from `not_met`, by both readers."""
+its own, apart from `not_met`, by both readers. #6477: it now means NO evidence of any kind (no RPE, no ride-scoped heart
+rate, no settings) — `training.cardio_effort.NO_EVIDENCE`."""
 
 
 def swap_counts(
@@ -326,35 +327,31 @@ def swap_counts(
     performed_minutes: int | None = None,
     served_minutes: int | None = None,
     set_rpe: float | None = None,
+    *,
+    hr: dict[str, Any] | None = None,
+    reference: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """#5505's counting rule for a block done on another machine than the one served (owner ruling 2026-11-08) — the ONE
     rule both readers apply: the week's conditioning count (`kind_of_performed`, `swap_state`) and the session's
     adherence grade (`health.adherence_calc`, #5796).
 
-    The effort is the RPE on the set row when Hevy carries one (`set_rpe`), else the one his note logs (`logged_rpe`).
-    Three states (owner ruling 2026-11-11): `met` — the effort is logged at or above the served kind's band floor
-    (`wire_band`) and the duration is complete; `done_effort_not_logged` — the duration is complete and no effort is
-    logged (never met, never `not_met`: its own state); `not_met` — shorter than served, or logged under the floor, or a
-    served block with no band. The duration is complete when the swap ran at least the served minutes; a reader with no
-    served minutes (the conditioning count) cannot check it and reads it as complete. Heart rate is not effort evidence
-    until a baseline exists (owner ruling 2026-11-11). `{state, counts, logged_rpe, rpe_source, rpe_floor, reason}`."""
-    rpe = float(set_rpe) if set_rpe is not None else logged_rpe(note)
-    source = "set_row" if set_rpe is not None else ("note" if rpe is not None else None)
-    band = wire_band(str(served_kind)) if served_kind in KINDS else None
-    out: dict[str, Any] = {"counts": False, "logged_rpe": rpe, "rpe_source": source, "rpe_floor": band[0] if band else None}
-    if performed_minutes is not None and served_minutes is not None and performed_minutes < served_minutes:
-        return {**out, "state": SWAP_NOT_MET, "reason": f"{performed_minutes} min is shorter than the served {served_minutes} min"}
-    if rpe is None:
-        return {
-            **out,
-            "state": SWAP_EFFORT_NOT_LOGGED,
-            "reason": "duration complete, no RPE logged — effort not logged is never met (#5505)",
-        }
-    if band is None:
-        return {**out, "state": SWAP_NOT_MET, "reason": f"the served block names no kind with an RPE band ({served_kind!r})"}
-    if rpe < band[0]:
-        return {**out, "state": SWAP_NOT_MET, "reason": f"logged RPE {rpe:g} is under the served {served_kind} band's floor {band[0]}"}
-    return {**out, "state": SWAP_MET, "counts": True, "reason": f"logged RPE {rpe:g} meets the served {served_kind} band (floor {band[0]})"}
+    #6477 (owner ruling 5, 2026-11-30 — supersedes the 2026-11-11 "heart rate is not effort evidence"): the effort is
+    `training.cardio_effort.evidence` — a logged RPE (the set row, else his note) overrides; else the block's ride-scoped
+    heart rate (`hr`) against the served kind's band, anchored on `reference` (a heuristic until the fixed-workload
+    baseline exists); a swap's settings are another machine's dial and are never compared. `met` counts; `not_met` is
+    shorter than served or under the band; `done_effort_not_logged` is no evidence at all (never met). A reader with no
+    served minutes reads the duration as complete. `{state, counts, logged_rpe, rpe_source, rpe_floor, source, reason, …}`."""
+    from training import cardio_effort
+
+    return cardio_effort.evidence(
+        served_kind,
+        note=note,
+        set_rpe=set_rpe,
+        hr=hr,
+        reference=reference,
+        performed_minutes=performed_minutes,
+        served_minutes=served_minutes,
+    )
 
 
 def _minutes(session: dict[str, Any]) -> int | None:
@@ -374,7 +371,8 @@ def swap_state(machine_key: str, session: dict[str, Any]) -> str | None:
     note, set_rpe = session.get("note"), session.get("set_rpe")
     if kind_of_performed(machine_key, note, session.get("served_kind"), None, set_rpe) in HARD:
         return None
-    return str(swap_counts(str(swap), note, _minutes(session), None, set_rpe)["state"])
+    rule = swap_counts(str(swap), note, _minutes(session), None, set_rpe, hr=session.get("ride_hr"), reference=session.get("hr_reference"))
+    return str(rule["state"])
 
 
 def effort_not_logged_rows(
@@ -392,7 +390,14 @@ def effort_not_logged_rows(
 
 
 def kind_of_performed(
-    machine_key: str, note: str | None, served_kind: str | None = None, swap_kind: str | None = None, set_rpe: float | None = None
+    machine_key: str,
+    note: str | None,
+    served_kind: str | None = None,
+    swap_kind: str | None = None,
+    set_rpe: float | None = None,
+    *,
+    hr: dict[str, Any] | None = None,
+    reference: dict[str, Any] | None = None,
 ) -> str:
     """The menu kind a performed block was, read from its machine, its own note and the routine it was served.
 
@@ -405,7 +410,10 @@ def kind_of_performed(
     `swap_kind` (#5505, owner ruling 2026-11-08): the HARD kind the same routine served on ANOTHER machine. It counts
     when he did the block on this machine at the prescribed effort — his note logs an RPE at or above the kind's band
     (`wire_band`, `swap_counts` — the one rule); a swap with no logged effort stays the machine's easy kind (an incline
-    walk instead of a bike tempo is not the tempo). `set_rpe` (#5796): the RPE on the block's set row, read first."""
+    walk instead of a bike tempo is not the tempo). `set_rpe` (#5796): the RPE on the block's set row, read first.
+    #6477: `hr` (the block's ride-scoped heart rate) and `reference` (its anchor) are the swap's other evidence
+    (`cardio_effort.evidence`); a note RPE still overrides. #6470: his own structured ride (an interval or a ladder he
+    wrote) names its kind through `cardio_note.shape_of`."""
     from training import cardio_note
 
     text = cardio_note.strip_negated(note)  # #5312: "No intervals" never names intervals
@@ -418,7 +426,7 @@ def kind_of_performed(
         return "tempo"
     if served_kind in KINDS and not _EASY_ONLY_WORD.search(text) and fits_machine(served_kind, machine_key):
         return str(served_kind)
-    if swap_kind in HARD and swap_counts(str(swap_kind), text, set_rpe=set_rpe)["counts"]:
+    if swap_kind in HARD and swap_counts(str(swap_kind), text, set_rpe=set_rpe, hr=hr, reference=reference)["counts"]:
         return str(swap_kind)
     if machine_key == TREADMILL:
         return "incline_treadmill_walk"
@@ -787,7 +795,8 @@ def history_context(
     plus every MISSED offer beyond the charter's `missed_reoffers_per_wk` (a missed hard block is re-offered that many
     times a week, every later miss is dropped). `routines` are this week's routine records; None = not read, so
     `counted_kinds` is the performed kinds alone (the pre-#5505 count, never a guessed miss). #5796:
-    `effort_not_logged_kinds` are the week's swaps done with no effort logged — never in `counted_kinds`, never a miss."""
+    `effort_not_logged_kinds` are the week's swaps done with no effort logged — never in `counted_kinds`, never a miss.
+    #6477: each session carries `hr_reference` (`with_hr_reference`), the anchor its heart rate is judged against."""
     from common.pacific_time import parse_day_key
 
     from training import cardio_note
@@ -799,6 +808,7 @@ def history_context(
     by_machine: dict[str, list[dict[str, Any]]] = {k: [] for k in cardio_note.MACHINES}
     for tid, key in by_tid.items():
         by_machine[key] = list((cardio_index or {}).get(tid) or [])
+    by_machine = with_hr_reference(by_machine)
     before = cardio_note.week_kinds(by_machine, "0000-00-00", target_date)
     yday = cardio_note.week_kinds(by_machine, yesterday, target_date)
     week = cardio_note.week_kinds(by_machine, week_start, target_date)
@@ -819,6 +829,22 @@ def history_context(
         "prior_day_kind": yday[-1] if yday else None,
         "last_tempo_or_hills": next((k for k in reversed(before) if k in ("tempo", "hills")), None),
     }
+
+
+def with_hr_reference(by_machine: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
+    """#6477: a copy whose sessions each carry `hr_reference` — `cardio_effort.hr_reference` over every machine's sessions
+    dated before it, on the block's own modality, so a block is judged against the anchor that stood that day (the
+    adherence grade reads the same)."""
+    from training import cardio_effort
+
+    every = [s for sessions in by_machine.values() for s in sessions or []]
+    out: dict[str, list[dict[str, Any]]] = {}
+    for key, sessions in by_machine.items():
+        out[key] = [
+            {**s, "hr_reference": cardio_effort.hr_reference(every, str(s.get("date") or ""), s.get("modality"))} if s.get("ride_hr") else s
+            for s in sessions
+        ]
+    return out
 
 
 # ── the dose ──────────────────────────────────────────────────────────────────────────

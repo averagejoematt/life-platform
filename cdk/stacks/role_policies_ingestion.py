@@ -422,7 +422,15 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
         # #412: adherence_calc reads the movement catalog + resolved template cache from S3 to map movements → Hevy template ids.
         # #3764: + the template INDEX, which this function now rebuilds daily. It reads the
         # previous copy (to refuse a shrink that would mean a partial walk) and writes the new one.
-        extra_s3_read=["config/movement_catalog.json", "config/hevy_template_cache.json", "config/hevy_template_index.json"],
+        # #6477 — OWNER-REQUIRED (additive IAM + cdk deploy LifePlatformIngestion): + raw/hevy/* READ. The hourly cardio-HR
+        # rejoin re-grades a row's adherence from its raw payload when the block's heart rate lands (owner ruling 5); until
+        # the grant is deployed that re-grade fails soft (AccessDenied is logged, the cardio_hr write still lands).
+        extra_s3_read=[
+            "config/movement_catalog.json",
+            "config/hevy_template_cache.json",
+            "config/hevy_template_index.json",
+            "raw/hevy/*",
+        ],
         extra_s3_write=["config/hevy_template_index.json"],
         # #5545: + AI (training-notes Haiku tail), Compute (insight_writer -> compute_metadata), HevyRoutine
         # (TemplateIndexRebuilt) and IngestReconciliation (the hevy provider diff).

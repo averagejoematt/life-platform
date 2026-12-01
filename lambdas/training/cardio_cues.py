@@ -116,6 +116,32 @@ def _plan_audit(hist: dict[str, Any], audits: list[dict[str, Any]], placed: list
     }
 
 
+def _baseline_due(exercises: list[Any], hist: dict[str, Any], target_date: str) -> dict[str, Any] | None:
+    """#6477 (owner ruling 5): the fixed-workload treadmill test's due state when it is due on this draft day and the
+    routine carries no fitness test already (a battery day serves it in its own order), else None."""
+    from training import cardio_baseline, cardio_menu
+    from training.fitness_tests import FITNESS_TEST_TAG_PREFIX
+
+    if not target_date or any(str(getattr(e, "rationale_tag", "") or "").startswith(FITNESS_TEST_TAG_PREFIX) for e in exercises):
+        return None
+    walks = (hist.get("by_machine") or {}).get(cardio_menu.TREADMILL)
+    if not walks:
+        return None  # his treadmill history was not read: never "no test on record"
+    state = cardio_baseline.due(walks, target_date)
+    return state if state["due"] else None
+
+
+def _serve_baseline(ex: Any, key: str, kind: str, baseline: dict[str, Any], audits: list[dict[str, Any]]) -> bool:
+    """#6477 (owner ruling 5): an EASY treadmill block the menu placed (never a conditioning slot, never an authored one)
+    becomes the fixed-workload test (`cardio_baseline.serve`) on a draft day it is due; its reason goes on the audit."""
+    from training import cardio_baseline, cardio_menu
+
+    if key != cardio_menu.TREADMILL or kind not in cardio_menu.EASY or not cardio_baseline.serve(ex):
+        return False
+    audits.append({"movement_key": key, "kind": "fitness_test", "test": cardio_baseline.TEST_ID, "why": baseline["reason"]})
+    return True
+
+
 def attach_cardio_cues(
     spec: Any,
     catalog: dict[str, Any] | None = None,
@@ -123,6 +149,7 @@ def attach_cardio_cues(
     whoop_index: dict[str, list] | None = None,
     aerobic_block: dict[str, Any] | None = None,
     routines_this_week: list[Any] | None = None,
+    serve_baseline: bool = False,
 ) -> int:
     """Write the prescription-first note onto every cardio block of a RoutineSpec (#3700, #5048).
 
@@ -213,7 +240,7 @@ def attach_cardio_cues(
     replaced: list[dict[str, Any]] = []
     audits: list[dict[str, Any]] = []
     placed: list[str] = []
-    stamped = 0
+    stamped, baseline = 0, (_baseline_due(exercises, hist, target_date) if serve_baseline else None)  # #6477 `_serve_baseline`
     for ex in targets:
         key = str(getattr(ex, "movement_key", "") or "")
         index = next(i for i, e in enumerate(exercises) if e is ex)
@@ -241,6 +268,9 @@ def attach_cardio_cues(
                 previous=previous,
             )
             kind, why = pick["kind"], pick["why"]
+        if baseline and not authored and _serve_baseline(ex, key, kind, baseline, audits):
+            baseline, stamped = None, stamped + 1  # one test per routine
+            continue
         note, audit = cardio_note.compose(
             movement_key=key,
             minutes=minutes,

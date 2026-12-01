@@ -1,8 +1,10 @@
 """#5505 — the session's adherence grade and the week's conditioning count read a cardio machine swap through ONE rule.
 
 Owner rulings: 2026-11-08 on #5505 (a substituted block at the prescribed effort counts) and 2026-11-11 on #5796 (an
-unlogged swap never counts as met; heart rate is not effort evidence until a post-2026-10-10 baseline exists; the effort is
-the RPE on the cardio set row, else the "RPE _" line of the cardio note). The rule is `cardio_menu.swap_counts`. Its two
+unlogged swap never counts as met; the effort is the RPE on the cardio set row, else the "RPE _" line of the cardio note).
+Owner ruling 5 (2026-11-30, #6477) superseded "heart rate is not effort evidence": the block's ride-scoped heart rate (the
+wearable join, `cardio_hr.ride_hr`) now is — `tests/test_cardio_effort_evidence_6477.py` covers it. A heart rate typed into
+the note or carried on the set row is still not that measurement, so the case below stays no evidence. The rule is `cardio_menu.swap_counts`. Its two
 readers are `health.adherence_calc` (`as_prescribed_by_kind.cardio`) and `cardio_menu.swap_state` / `kind_of_performed`
 (the weekly count). Each case grades ONE synthetic swap session in BOTH readers and asserts they agree. The mutation
 (`swap_counts` forced to `not_met`) moves both readers, which shows there is no second copy of the rule.
@@ -71,7 +73,7 @@ CASES = {
     "met on the set row's RPE": ("", float(FLOOR), {}, "yes", cardio_menu.SWAP_MET, True),
     "unlogged": ("3.1 mph / 5 incline", None, {}, cardio_menu.SWAP_EFFORT_NOT_LOGGED, cardio_menu.SWAP_EFFORT_NOT_LOGGED, False),
     "the unfilled prompt": ("RPE _", None, {}, cardio_menu.SWAP_EFFORT_NOT_LOGGED, cardio_menu.SWAP_EFFORT_NOT_LOGGED, False),
-    # heart rate in the note AND on the set row: neither is effort evidence (owner ruling 2026-11-11)
+    # heart rate in the note AND on the set row: neither is the block's measured (ride-scoped) heart rate (#6477)
     "heart rate only": (
         "avg HR 150 bpm, zone 4",
         None,
@@ -147,14 +149,15 @@ def _regrade_script():
 
 def test_the_regrade_attributes_the_swap_regrade_to_the_5796_step_and_compares_the_cardio_verdict():
     script = _regrade_script()
-    assert script.STEPS[-1] == "#5796" and "cardio_verdict" in script.COMPARED
+    assert "#5796" in script.STEPS and "cardio_verdict" in script.COMPARED
+    k = script.STEPS.index("#5796")  # #6477's step follows it; this fixture carries no heart rate, so it moves nothing
     for note, after in ((f"RPE {FLOOR}", "yes"), ("", cardio_menu.SWAP_EFFORT_NOT_LOGGED)):
         grades = []
         for on in range(len(script.STEPS) + 1):
             with script.fixes(on):
                 grades.append({"as_prescribed_by_kind": {"cardio": _adherence(_swap(note))}})
         sums = [script.summary(g) for g in grades]
-        assert [s["cardio_verdict"] for s in sums] == ["no"] * len(script.STEPS) + [after], note
+        assert [s["cardio_verdict"] for s in sums] == ["no"] * (k + 1) + [after] * (len(script.STEPS) - k), note
         assert script.attribute(sums) == ["#5796"], note
     assert adherence_calc._swap_credit.__name__ == "_swap_credit", "the step switch is restored"
     assert adherence_calc._cardio_sets_with_note_rpe.__name__ == "_cardio_sets_with_note_rpe"

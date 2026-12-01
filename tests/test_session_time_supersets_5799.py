@@ -227,7 +227,8 @@ def test_the_adherence_record_stores_the_measured_minutes_beside_the_estimate(mo
     )
     monkeypatch.setattr(adherence_calc, "resolve_routine_for_workout", lambda performed: (ir, "hevy_routine_id", []))
     monkeypatch.setattr(adherence_calc, "_load_catalog", lambda: {"movements": MOVEMENTS})
-    monkeypatch.setattr(adherence_calc, "calculate_adherence", lambda ir, performed: {"overall_pct": 100.0})
+    # #6477: the stored cardio-HR join is the third argument (the block heart rate is effort evidence)
+    monkeypatch.setattr(adherence_calc, "calculate_adherence", lambda ir, performed, cardio_hr=None: {"overall_pct": 100.0})
     st = adherence_calc.derive_adherence(_workout(100, [_lift(18), _timed(20)]))["session_time"]
     assert st["lifting_minutes"] == 80.0 and st["over_ceiling"] is True and st["session_role"] == "upper_volume"
     assert st["estimate_minutes"] == session_shape.routine_minutes(ir.exercises, MOVEMENTS)["lifting_minutes"]

@@ -121,6 +121,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from common.pacific_time import pacific_date_of
 from common.repo_config import config_dir
 from training import effort_ceilings
 from training.cardio_menu import SWAP_EFFORT_NOT_LOGGED, SWAP_MET, SWAP_NOT_MET  # #5796: a swap's three states, one rule
@@ -128,6 +129,8 @@ from training.intensity_prescription import grade_sets, resolve_ceiling
 from training.movement_catalog import canonical_key, credited_muscle
 from training.program_structure import classify_movement
 from training.routine_ir import RoutineSpec
+
+from health import adherence_effort
 
 logger = logging.getLogger("adherence_calc")
 
@@ -548,6 +551,7 @@ def _as_prescribed_by_kind(
             if subs:
                 out[kind]["substituted_by"] = subs
             out[kind]["reasons"] += _uncounted_swap_reasons(mine, extra_shapes)
+            adherence_effort.fold_verdict(out[kind], mine)  # #6477 (owner ruling 5): HR / settings evidence an unlogged block
             if not_logged:
                 # #5796 (owner ruling 2026-11-11): the work was done, the effort was not logged — its own verdict, never
                 # `yes` and never folded into `no` (a block that failed on its own still reads `no`)
@@ -580,7 +584,11 @@ def _swap_credit(m: dict[str, Any], extra_shapes: dict[str, dict[str, Any]] | No
     swap: dict[str, Any] = ((extra_shapes or {}).get(key) if key else None) or {}
     state = (swap.get("counting") or {}).get("state")
     if state == SWAP_MET and isinstance(swap.get("intensity"), dict):
-        return str(key), {**m, "performed_sets": m["programmed_sets"], "intensity": swap["intensity"]}, state
+        return (
+            str(key),
+            {**m, "performed_sets": m["programmed_sets"], "intensity": swap["intensity"], "effort": swap.get("counting")},
+            state,
+        )
     if state == SWAP_EFFORT_NOT_LOGGED:
         return str(key), {**m, "performed_sets": m["programmed_sets"]}, state
     return None
@@ -635,6 +643,7 @@ def _extra_cardio_shapes(
     catalog: dict[str, Any],
     alias_titles: dict[str, str],
     tolerance_rpe: float | None = None,
+    effort: tuple[dict[int, dict[str, Any]], Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """#5374: the cardio blocks he performed that the routine did not program, read rather than dropped into `extra`.
 
@@ -670,14 +679,23 @@ def _extra_cardio_shapes(
         performed = _performed_cardio_shape(exs, key)
         note, minutes = _performed_note_minutes(exs)
         set_rpes = [float(st["rpe"]) for ex in exs for st in ex.get("sets") or [] if st.get("rpe") is not None]
-        rule = cardio_menu.swap_counts(p.get("served_kind"), note, minutes, p.get("minutes"), max(set_rpes) if set_rpes else None)
+        hr = adherence_effort.block_hr(exs, effort[0]) if effort else None
+        unlogged = not set_rpes and cardio_menu.logged_rpe(note) is None
+        rule = cardio_menu.swap_counts(
+            p.get("served_kind"),
+            note,
+            minutes,
+            p.get("minutes"),
+            max(set_rpes) if set_rpes else None,
+            hr=hr,  # #6477: the swap's ride-scoped heart rate is evidence when no RPE is logged (owner ruling 5)
+            reference=effort[1].get(hr.get("modality")) if effort and hr and unlogged else None,
+        )
         out[key] = {
             **wrist_clock.grade(cardio_note.clock_of(p["notes"], p.get("minutes")), performed),
             "substituted_for": gone["movement_key"],
             "template_id": tid,
             "counts_as_performed": rule["counts"],
-            "counting": {k: rule[k] for k in ("state", "logged_rpe", "rpe_source", "rpe_floor", "reason")}
-            | {"served_kind": p.get("served_kind")},
+            "counting": adherence_effort.summary(rule) | {"served_kind": p.get("served_kind")},
         }
         if rule["counts"]:
             ceiling = p["ceiling"]
@@ -699,6 +717,16 @@ def _extra_cardio_shapes(
         read = {k: v for k, v in wrist_clock.grade(None, performed).items() if k != "status"}
         out[key] = {**read, "status": "unprogrammed", "template_id": tid}
     return out
+
+
+def _in_place_effort(p: dict[str, Any], exs: list[dict[str, Any]], hr_by_ex: dict[int, dict[str, Any]], reference: Any) -> dict[str, Any]:
+    """#6477: `{"effort": …}` for a programmed cardio block he performed on its own machine (`adherence_effort.in_place`),
+    `{}` when he did not perform it."""
+    if not exs:
+        return {}
+    note, minutes = _performed_note_minutes(exs)
+    rule = adherence_effort.in_place(p, exs, note, minutes, adherence_effort.block_hr(exs, hr_by_ex), reference)
+    return {"effort": adherence_effort.summary(rule)}
 
 
 def _session_verdict(by_kind: dict[str, Any], whole: dict[str, Any]) -> dict[str, Any]:
@@ -751,7 +779,9 @@ def _lift_substitutions(
     )
 
 
-def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str, Any]:
+def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any], cardio_hr: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`cardio_hr` (#6477) is the workout's stored cardio-HR join (`training.cardio_hr.join_workout`): its ride-scoped heart
+    rate per block is effort evidence when no RPE is logged (owner ruling 5, `adherence_effort`)."""
     catalog = _load_catalog()
     cache = _load_template_cache()
     alias_registry = _load_template_aliases()  # #3929's one registry — aliases AND titles read from it
@@ -810,6 +840,8 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
         performed_sets_by_tid.setdefault(tid, []).extend(ex_sets)
         performed_working_by_tid[tid] = performed_working_by_tid.get(tid, 0) + _working(ex_sets)
 
+    hr_by_ex = adherence_effort.ride_hr_by_exercise(performed, cardio_hr)
+    reference = adherence_effort.Reference(pacific_date_of(performed.get("start_time")))
     movements: list[dict[str, Any]] = []
     per_muscle_programmed: dict[str, int] = {}
     per_muscle_performed: dict[str, int] = {}
@@ -851,7 +883,8 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
                     {
                         "shape": _cardio_shape(
                             p["notes"], performed_exs_by_tid.get(p["template_id"], []), p.get("minutes"), p["movement_key"]
-                        )
+                        ),
+                        **_in_place_effort(p, performed_exs_by_tid.get(p["template_id"], []), hr_by_ex, reference),
                     }
                     if kind == KIND_CARDIO
                     else {}
@@ -877,7 +910,14 @@ def calculate_adherence(ir: RoutineSpec, performed: dict[str, Any]) -> dict[str,
 
     intensity_adherence = _intensity_rollup(movements)
     extra_cardio = _extra_cardio_shapes(
-        movements, programmed, performed_exs_by_tid, extra, catalog, alias_titles, tolerance_rpe=limits.get("tolerance_rpe")
+        movements,
+        programmed,
+        performed_exs_by_tid,
+        extra,
+        catalog,
+        alias_titles,
+        tolerance_rpe=limits.get("tolerance_rpe"),
+        effort=(hr_by_ex, reference),
     )
     by_kind = _as_prescribed_by_kind(movements, muscle_of, extra_cardio)
 
@@ -1010,7 +1050,7 @@ def _session_time(performed: dict[str, Any], ir: RoutineSpec | None) -> dict[str
         return None
 
 
-def derive_adherence(raw_workout: dict[str, Any]) -> dict[str, Any] | None:
+def derive_adherence(raw_workout: dict[str, Any], cardio_hr: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """On-ingest deviation readback (#412): match a performed Hevy workout to the plan
     that was pushed for it, and compute programmed-vs-performed adherence.
 
@@ -1027,7 +1067,10 @@ def derive_adherence(raw_workout: dict[str, Any]) -> dict[str, Any] | None:
       • None                                                          — unexpected error (logged, non-fatal)
 
     ad_hoc / ambiguous deliberately omit every pct / movement field so nothing downstream
-    can render a fabricated number (ADR-104)."""
+    can render a fabricated number (ADR-104).
+
+    `cardio_hr` (#6477): the same workout's cardio-HR join, when the caller has it (ingest attaches it first; the hourly
+    rejoin re-grades with the fresh one) — the block heart rate the effort evidence reads."""
     try:
         from common.pacific_time import pacific_date_of
 
@@ -1056,7 +1099,7 @@ def derive_adherence(raw_workout: dict[str, Any]) -> dict[str, Any] | None:
             "matched_routine_id": getattr(ir, "routine_id", None),
             "match_method": match_method,
             "routine_target_date": getattr(ir, "target_date", None),
-            **calculate_adherence(ir, performed),
+            **calculate_adherence(ir, performed, cardio_hr),
             "session_time": _session_time(performed, ir),  # #5799: measured lifting minutes vs the estimate and the ceiling
         }
     except Exception as e:  # noqa: BLE001 — deviation is a projection; never break ingestion

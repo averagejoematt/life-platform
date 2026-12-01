@@ -397,6 +397,52 @@ def _fmt_duration(duration_sec: Any) -> str:
 
 
 # ── the Whoop join ────────────────────────────────────────────────────────────────────
+# #6477: a WHOOP sport name -> the block modality it measured (`training.cardio_hr.cardio_modality`'s words). A sport
+# not listed (weightlifting, stretching, a whole gym session) names no machine and decides nothing.
+SPORT_MODALITY = {"cycling": "cycling", "spin": "cycling", "spinning": "cycling", "walking": "walking", "hiking": "walking"}
+DEDICATED_SPAN_MAX = 1.25  # a workout this much longer than the block is a whole-session record, never ride-scoped
+WINDOW_COVERAGE_MIN = 0.5  # #4068's same-minutes convention (`training.cardio_hr.HR_COVERAGE_MIN`)
+
+
+def sport_modality(sport_name: Any) -> str | None:
+    return SPORT_MODALITY.get(str(sport_name or "").strip().lower())
+
+
+def _dedup(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each WHOOP workout once: one that crosses midnight sits in two date partitions (`workout_id`)."""
+    seen: set[str] = set()
+    out = []
+    for w in rows or []:
+        wid = str(w.get("workout_id") or "") or f"{w.get('start_time')}|{w.get('end_time')}"
+        if wid not in seen:
+            seen.add(wid)
+            out.append(w)
+    return out
+
+
+def _window(block_window: tuple[Any, Any] | None) -> tuple[float, float] | None:
+    if not block_window:
+        return None
+    b0, b1 = parse_iso_utc(block_window[0]), parse_iso_utc(block_window[1])
+    return (b0.timestamp(), b1.timestamp()) if b0 and b1 and b1 > b0 else None
+
+
+def _covers(win: tuple[float, float] | None, ws: float, we: float, block: float) -> bool:
+    """True when a ride-scoped workout covers at least `WINDOW_COVERAGE_MIN` of the block's placed minutes."""
+    if win is None or (we - ws) > DEDICATED_SPAN_MAX * block:
+        return False
+    return max(0.0, min(we, win[1]) - max(ws, win[0])) >= WINDOW_COVERAGE_MIN * block
+
+
+def whoop_candidates(whoop_index: dict[str, list[dict[str, Any]]] | None, day: Any) -> list[dict[str, Any]]:
+    """#6477: the WHOOP workouts that can overlap a Hevy session on Pacific `day` — that date's partition AND the next
+    (a WHOOP workout is filed under its UTC date; an evening session is the next UTC day), each workout once."""
+    from common.pacific_time import shift_day_key
+
+    d = str(day or "")[:10]
+    if not parse_day_key(d):
+        return []
+    return _dedup(list((whoop_index or {}).get(d) or []) + list((whoop_index or {}).get(shift_day_key(d, 1)) or []))
 
 
 def join_whoop_hr(
@@ -406,6 +452,8 @@ def join_whoop_hr(
     whoop_workouts: list[dict[str, Any]] | None,
     tolerance: float = HR_DURATION_TOLERANCE,
     sibling_block_seconds: list[Any] | None = None,
+    block_window: tuple[Any, Any] | None = None,
+    modality: str | None = None,
 ) -> dict[str, Any]:
     """Average HR for THIS cardio block, or a named refusal. Never a substitute number.
 
@@ -432,6 +480,18 @@ def join_whoop_hr(
     deliberately NOT used as a fallback: over a two-hour session that is a number about
     barbells, and calling it HR-at-level would be the exact ADR-104 violation this issue
     was filed against.
+
+    #6477 — WHY IT MATCHED 1 RIDE IN 11, and the three fixes (the join, not its refusal rule):
+      * the candidates were the WHOOP rows of the Hevy row's PACIFIC date, but a WHOOP workout sits under its UTC
+        date, so every evening session (after 16:00 PT) looked in the wrong partition. `whoop_candidates` reads the
+        Hevy date AND the next one, each workout once (`workout_id`);
+      * a watch started late or stopped early missed the 10% duration rule though it measured the ride.
+        `block_window` (the block's minutes placed by block order, `training.cardio_hr.block_windows`) admits a
+        workout that covers at least `HR_COVERAGE_MIN` of the block and is ride-scoped (no longer than
+        `DEDICATED_SPAN_MAX` x the block — a whole-session record never qualifies);
+      * two equal-length blocks (a 30-min ride and a 30-min walk) refused both. `modality` (`cycling` / `walking`)
+        drops a workout whose own sport names the OTHER machine, and a workout whose sport names this block's is never
+        a sibling collision.
     """
     block = _num(block_seconds)
     out: dict[str, Any] = {
@@ -457,9 +517,10 @@ def join_whoop_hr(
     siblings = [s for s in (_num(x) or 0.0 for x in (sibling_block_seconds or [])) if s > 0]
     lo = start.timestamp() - HR_WINDOW_SLACK_SEC
     hi = end.timestamp() + HR_WINDOW_SLACK_SEC
+    win = _window(block_window)
     matches: list[dict[str, Any]] = []
     sibling_collisions = 0
-    for w in whoop_workouts:
+    for w in _dedup(whoop_workouts):
         hr = _num(w.get("average_heart_rate"))
         ws, we = parse_iso_utc(w.get("start_time")), parse_iso_utc(w.get("end_time"))
         if not ws or not we:
@@ -470,9 +531,12 @@ def join_whoop_hr(
         if ws.timestamp() < lo or we.timestamp() > hi:
             continue
         dur = we.timestamp() - ws.timestamp()
-        if dur <= 0 or abs(dur - block) > tolerance * block:
+        sport = sport_modality(w.get("sport_name"))
+        if dur <= 0 or (modality and sport and sport != modality):
             continue
-        if any(abs(dur - s) <= tolerance * s for s in siblings):
+        if abs(dur - block) > tolerance * block and not _covers(win, ws.timestamp(), we.timestamp(), block):
+            continue
+        if not (modality and sport == modality) and any(abs(dur - s) <= tolerance * s for s in siblings):
             sibling_collisions += 1
             continue
         matches.append(
@@ -507,6 +571,21 @@ def join_whoop_hr(
     out["scope"] = "ride"
     out["status"] = "ok"
     return out
+
+
+def session_hr(s: dict[str, Any], whoop_index: dict[str, list[dict[str, Any]]] | None) -> dict[str, Any]:
+    """`join_whoop_hr` for one cardio-index session (`exercise_history.load_history_indexes`): its session window, its
+    block window and modality (#6477) and the WHOOP workouts of its date and the next (`whoop_candidates`)."""
+    win = (s.get("block_start"), s.get("block_end")) if s.get("block_start") and s.get("block_end") else None
+    return join_whoop_hr(
+        s.get("session_start"),
+        s.get("session_end"),
+        s.get("duration_sec"),
+        whoop_candidates(whoop_index, s.get("date")),
+        sibling_block_seconds=s.get("sibling_block_seconds"),
+        block_window=win,
+        modality=s.get("modality"),
+    )
 
 
 # ── facts ─────────────────────────────────────────────────────────────────────────────
@@ -574,13 +653,7 @@ def cardio_facts(
         if spd is None:
             excluded["no_distance"] = excluded.get("no_distance", 0) + 1
             continue
-        hr = join_whoop_hr(
-            s.get("session_start"),
-            s.get("session_end"),
-            s.get("duration_sec"),
-            (whoop_index or {}).get(str(s.get("date") or "")) or [],
-            sibling_block_seconds=s.get("sibling_block_seconds"),
-        )
+        hr = session_hr(s, whoop_index)
         series.append(
             {
                 "date": s.get("date"),
@@ -605,13 +678,7 @@ def cardio_facts(
     last_rx = prescribed_level_of(last, last_level)
     if last_rx is not None:
         last_level = {**last_level, "level": last_rx["base_level"], "status": PRESCRIBED_STATUS}
-    last_hr = join_whoop_hr(
-        last.get("session_start"),
-        last.get("session_end"),
-        last.get("duration_sec"),
-        (whoop_index or {}).get(str(last.get("date") or "")) or [],
-        sibling_block_seconds=last.get("sibling_block_seconds"),
-    )
+    last_hr = session_hr(last, whoop_index)
     return {
         "sessions_count": len(sessions),
         "modality": "cardio",

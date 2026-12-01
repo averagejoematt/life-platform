@@ -56,7 +56,15 @@ def _performed(kind: str, live: dict[str, Any]) -> list[dict[str, Any]]:
             d = str(s.get("date") or "")[:10]
             if not d or d >= str(live.get("target_date") or "9999"):
                 continue
-            k = cardio_menu.kind_of_performed(key, s.get("note"), s.get("served_kind"), s.get("served_swap_kind"), s.get("set_rpe"))
+            k = cardio_menu.kind_of_performed(
+                key,
+                s.get("note"),
+                s.get("served_kind"),
+                s.get("served_swap_kind"),
+                s.get("set_rpe"),
+                hr=s.get("ride_hr"),
+                reference=s.get("hr_reference"),
+            )
             if k != kind:
                 continue
             rpe = s.get("set_rpe") if s.get("set_rpe") is not None else cardio_menu.logged_rpe(s.get("note"))
