@@ -13,7 +13,8 @@ The consensus defects, each now a lint rule with a negative control in tests/tes
      more.` The capped exposure holds its load, so the W step line leaves.
   3. (3/4) the escape `can't talk → 1 min at L12` could not be parsed mid-rep; owner ruling: hard = steady + 2.
   4. (3/4) "No jumps" worded three ways; one line now: `Same load all sets: ‹gap›.`
-  5. (2/4) load-rule line 4 was shorthand; plain words, same meaning.
+  5. (2/4) load-rule line 4 was shorthand; plain words, same meaning. (#6460, owner ruling 2026-11-30: the whole in-session
+     rule is retired; the `recomposed` snapshots carry the session-to-session forms, `graded` stays as the panel read it.)
 
 Offline: no Hevy, no AWS, no AI (the catalog is the repo's config copy).
 """
@@ -55,11 +56,8 @@ def _note(d: dict[str, Any], which: str, key: str) -> str:
 
 def test_the_graded_wire_fails_with_every_regrade_6_class():
     got = {d["routine_id"][:8]: _lint(d, "graded").lines() for d in DRAFTS}
-    # 5: the old line 4 on every session block
-    assert all(
-        "L3 session block: the load rule lines are not the standard's (the session line, the low-energy line, the load rule)" in v
-        for v in got.values()
-    ), got
+    # 5: the old line 4 on every session block — read since #6460 (lint 1.8.0) as the retired in-session rule itself
+    assert all("L3 session block: carries the in-session load rule (" + g.IN_SESSION_STEP_RULING + ")" in v for v in got.values()), got
     # 4: every "No jumps" wording, by its own L1 message
     retired = "banned (retired layoff wording ('No jumps'; the line is 'Same load all sets: ‹gap›.')): 'No jumps'"
     assert sum(p.endswith(retired) for v in got.values() for p in v) == 7, got
@@ -155,10 +153,13 @@ def test_MUTATION_the_calf_raise_with_its_w_step_line_back_fails():
     )
 
 
-def test_the_session_block_line_4_is_plain_words_on_every_draft():
+def test_the_session_block_carries_no_load_rule_on_any_recomposed_draft():
+    """Re-grade #6 put line 4 in plain words; #6460 (owner ruling 2026-11-30, decision 9) retired the whole in-session rule:
+    the recomposed block is the session line and the low-energy line, while the graded wire still shows the old line 4."""
     for d in DRAFTS:
         block = d["recomposed"][0]["notes"].split("\n\n", 1)[0].split("\n")
-        assert block[-1] == g.LOAD_RULE_LIMITS == "Dumbbells under 40 lb or a machine: next step only. One load change per lift."
+        assert len(block) == 2 and block[1] in g.LOW_ENERGY_LINES, block
+        assert not any(g.is_in_session_step(ln) for ex in d["recomposed"] for ln in ex["notes"].split("\n"))
         assert g.phone_lines("\n".join(block)) <= g.SESSION_BLOCK_MAX_LINES
         assert "Under 40 lb: one step. Stack: next plate at any load. Once per lift." in d["graded"][0]["notes"]
 

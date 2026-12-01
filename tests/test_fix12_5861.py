@@ -249,8 +249,16 @@ def test_no_served_week_prints_an_in_session_load_step(caplog):
         assert steps(w["week"]) == [], (name, steps(w["week"]))
         assert sw.lint_problems(w["week"]) == [], (name, sw.lint_problems(w["week"]))
     assert not hasattr(live_load, "r3_eligible") and not hasattr(live_safety, "r3_lines")
-    off = _week(A, {(live_safety, "no_step"): lambda blocks, rx: []})  # control: the in-session lines left in
-    assert steps(off["week"]) and any("CONTRADICTION" in p for p in sw.lint_problems(off["week"]))
+    from training import hevy_note_grammar as g
+
+    def retired(mode):  # the pre-#6460 `rule_lines` (owner ruling 2026-11-30: no grammar builder writes the step now)
+        return list(g.LOAD_RULE_LINES) if mode == "ex1" else list(g.OTHER_LIFTS_RULE_LINES) if mode == "others" else []
+
+    # control: the in-session lines written again (the retired rule) and left in
+    off = _week(A, {(live_safety, "no_step"): lambda blocks, rx: [], (live_safety, "block_rule"): lambda b: b, (g, "rule_lines"): retired})
+    # (the lift-level held-top step left the composer with #6460, so the block's rule is what comes back — and the note lint
+    # names it, lint 1.8.0)
+    assert steps(off["week"]) and any("in-session load rule" in p for p in sw.lint_problems(off["week"], ("L3", "L11")))
 
 
 # ── 5. the simulator and the step-down limits ────────────────────────────────────────────────────────────────────────────────

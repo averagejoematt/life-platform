@@ -499,7 +499,10 @@ def _ex1_room() -> int:
 
     longest = max(hevy_note_grammar.SESSION_DAYS, key=len)
     block = session_block.render(longest, session_block.compounds_band(), session_block.step_lb())
-    return min(hevy_note_grammar.LIFT_MAX_LINES, hevy_note_grammar.EX1_MAX_LINES - 1 - hevy_note_grammar.phone_lines(block))
+    # #6460: the in-session rule left the block (owner ruling 2026-11-30), but exercise 1 keeps the budget it had beside it, so
+    # the engine's composed notes do not move with the ruling — widening §7's exercise-1 budget is its own decision
+    held = hevy_note_grammar.phone_lines(hevy_note_grammar.LOAD_RULE_LINE)
+    return min(hevy_note_grammar.LIFT_MAX_LINES, hevy_note_grammar.EX1_MAX_LINES - 1 - hevy_note_grammar.phone_lines(block) - held)
 
 
 def _cue_for(family: str | None, entry: dict[str, Any], lines: list[str], room: int, sheet_cue: str = "") -> str:
