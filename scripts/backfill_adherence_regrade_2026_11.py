@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """backfill_adherence_regrade_2026_11.py — re-grade the stored Hevy adherence with the 2026-11-29 fixes (lane E, #6422).
 
-Four fixes change what `health.adherence_calc.derive_adherence` stores on a workout row:
+Five fixes change what `health.adherence_calc.derive_adherence` stores on a workout row:
 
   * #6382 — the date fallback matches only a routine that reached Hevy and is not archived (`routine_repo.
     list_by_date_range(pushed_only=True)`): the 11-19 session was graded against a never-pushed draft, 09-27 was
@@ -16,10 +16,17 @@ Four fixes change what `health.adherence_calc.derive_adherence` stores on a work
   * #6422 — a workout started from a Hevy routine grades against the platform routine committed to that Hevy id most
     recently BEFORE the workout began (`routine_repo.routine_for_hevy_id_at`), not the id's latest link for all time:
     Hevy reused one id for a June and a September routine, and the repaired map (#6381) named September for both.
+  * #5796 (#5505, owner rulings 2026-11-08 and 2026-11-11) — a cardio machine swap paired with the missing programmed
+    block is graded under the ONE counting rule the weekly conditioning count reads (`cardio_menu.swap_counts`): met at
+    the logged RPE (set row, else his note), `done_effort_not_logged` with no RPE, never met on heart rate; and a
+    programmed cardio block reads the RPE his note logs. Merged 2026-11-11 (PR #5809); rows graded before it, and every
+    row lane E did not rewrite, still carry the carve-out's cardio `no`. Last in the order so the lane-E indices stand.
 
 For every live workout row the script re-derives adherence from the row's RAW Hevy payload (`raw_ref`, S3 — the same
-input ingestion graded) five times, switching the fixes on one at a time, so each change is attributed to the fix that
-made it: `v0` (all off) -> `+#6382` -> `+#6379` -> `+#6384` -> `+#6422` (= the code as merged). It prints a per-workout
+input ingestion graded) six times, switching the fixes on one at a time, so each change is attributed to the fix that
+made it: `v0` (all off) -> `+#6382` -> `+#6379` -> `+#6384` -> `+#6422` -> `+#5796` (= the code as merged). The compared
+fields include the CARDIO verdict (`as_prescribed_by_kind.cardio`): on a lifting day the session verdict is the lifting
+one, so a cardio-only change was invisible to the diff and never written. It prints a per-workout
 before/after diff of the stored record against the fixed grade, with the attribution, and separately counts rows whose
 stored record already differs from `v0` (code that changed since that row was graded — the apply refreshes those too).
 
@@ -55,9 +62,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lambdas"))
 
 HEVY_PK = f"USER#{os.environ.get('USER_ID', 'matthew')}#SOURCE#hevy"
-STEPS = ("#6382", "#6379", "#6384", "#6422")
+STEPS = ("#6382", "#6379", "#6384", "#6422", "#5796")
 PRE_6025_KB_TEMPLATE = ("D20D7BBE", "Sumo Deadlift")  # the kettlebell deadlift's template before #6025 (Hevy's Sumo Deadlift)
-COMPARED = ("status", "matched_routine_id", "match_method", "overall_pct", "missing", "extra", "per_muscle", "verdict", "substitutions")
+COMPARED = (
+    "status",
+    "matched_routine_id",
+    "match_method",
+    "overall_pct",
+    "missing",
+    "extra",
+    "per_muscle",
+    "verdict",
+    "cardio_verdict",
+    "substitutions",
+)
 
 
 def summary(adh: dict[str, Any] | None) -> dict[str, Any]:
@@ -72,6 +90,7 @@ def summary(adh: dict[str, Any] | None) -> dict[str, Any]:
         "extra": sorted(str(x).upper() for x in a.get("extra") or []),
         "per_muscle": a.get("per_muscle") or {},
         "verdict": (a.get("as_prescribed") or {}).get("verdict"),
+        "cardio_verdict": ((a.get("as_prescribed_by_kind") or {}).get("cardio") or {}).get("verdict"),  # #5796
         "substitutions": sorted(f"{s.get('slot')}<-{s.get('movement_key')}" for s in a.get("substitutions") or []),
     }
 
@@ -82,7 +101,7 @@ def diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, tuple[Any, 
 
 
 def attribute(grades: list[dict[str, Any]]) -> list[str]:
-    """The fixes whose step changed the grade: `grades` is [v0, +#6382, …, +#6422] as `summary` dicts. Pure."""
+    """The fixes whose step changed the grade: `grades` is [v0, +#6382, …, +#5796] as `summary` dicts. Pure."""
     return [STEPS[i] for i in range(min(len(STEPS), len(grades) - 1)) if diff(grades[i], grades[i + 1])]
 
 
@@ -103,6 +122,7 @@ def fixes(on: int) -> Iterator[None]:
     from training import routine_repo as rr
 
     saved = (rr.list_by_date_range, ac._lift_substitutions, ac._load_catalog, rr.routine_for_hevy_id_at)
+    swap_saved = (ac._swap_credit, ac._cardio_sets_with_note_rpe)
     lister, real_catalog = saved[0], saved[2]()
     try:
         if on < 1:  # pre-#6382: the date fallback listed every status
@@ -115,9 +135,13 @@ def fixes(on: int) -> Iterator[None]:
             ac._load_catalog = lambda: real_catalog
         if on < 4:  # pre-#6422: the Hevy id's latest link, whenever the workout was done
             rr.routine_for_hevy_id_at = lambda h, at: _latest_link(rr, h)
+        if on < 5:  # pre-#5796: a paired swap is read, never credited, and a cardio block's note RPE is not read
+            ac._swap_credit = lambda *a, **k: None
+            ac._cardio_sets_with_note_rpe = lambda exs: [st for ex in exs for st in ex.get("sets") or []]
         yield
     finally:
         rr.list_by_date_range, ac._lift_substitutions, ac._load_catalog, rr.routine_for_hevy_id_at = saved
+        ac._swap_credit, ac._cardio_sets_with_note_rpe = swap_saved
 
 
 def _latest_link(rr: Any, hevy_routine_id: str) -> Any:
@@ -167,7 +191,7 @@ def multi_linked(table: Any) -> dict[str, list[str]]:
 
 
 def regrade(raw: dict[str, Any]) -> list[dict[str, Any]]:
-    """[v0, +#6382, …, +#6422] grades for one raw workout (the last is the merged code's grade, full record kept)."""
+    """[v0, +#6382, …, +#5796] grades for one raw workout (the last is the merged code's grade, full record kept)."""
     from health import adherence_calc as ac
 
     out = []
@@ -179,7 +203,7 @@ def regrade(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
 @contextlib.contextmanager
 def memoized_reads() -> Iterator[None]:
-    """The routine-repo reads and the S3 template cache are identical across the four grades of one workout (and across
+    """The routine-repo reads and the S3 template cache are identical across the grades of one workout (and across
     workouts): read each once per run. Read-only either way."""
     import functools
 
