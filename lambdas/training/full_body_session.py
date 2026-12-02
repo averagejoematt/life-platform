@@ -25,6 +25,7 @@ import functools
 from typing import Any
 
 from training import (
+    generator_inputs,
     gym_stations,
     in_block_variant,
     lift_note,
@@ -216,15 +217,18 @@ def _compose_notes(
     inputs: GeneratorInputs,
     rotation: dict[str, Any] | None = None,
     deload: bool = False,
-    red_day: bool = False,
+    accessories_dropped: bool = False,
 ) -> dict[str, Any]:
     """#5428: every lift note composed from what the passes decided (`lift_note.compose_blocks`) — the inputs_snapshot record.
     #5083: a rotated accessory's note names the exercise it replaces (`variant_rotation.swaps`). #5771: each lift's ranked
     same-stimulus fallback (`selection_engine.note_fallbacks`) — on the wire once the library is approved, recorded either way.
     #5797 (owner ruling 2026-11-11): then the RPE calibration line on a due non-barbell exposure (`rpe_calibration`) —
     never on a deload or a red day; it outranks the fallback line; its marks and the calibration report ride the record.
-    #6497: the form follow-up's one-line cue rides the lift's next note after a form note (`_form_note_cues`)."""
+    #6497: the form follow-up's one-line cue rides the lift's next note after a form note (`_form_note_cues`).
+    #6461 (safety-13): a red day is the day's OWN tier (red band) — this parameter used to be `red_day` and was handed the autoreg
+    accessory drop, which a live draft never makes, so the calibration set was never skipped on a red-band morning."""
     target_date = inputs.target_date
+    red_day = inputs.recovery_tier == "red" or accessories_dropped
     movements = load_catalog.get("movements") or {}
     fb = selection_engine.note_fallbacks(rotation, [str(b.movement_key) for b in blocks], movements)
     record = lift_note.compose_blocks(
@@ -385,7 +389,7 @@ def full_body_routines(
         f"week grid source={resolved_week.source} ({resolved_week.detail})",
         f"archetype={archetype}; program=v{program_structure.PROGRAM_VERSION}; session_role={role}; autoreg={autoreg:.2f} (recovery={inputs.recovery_tier}, acwr={inputs.acwr_flag})",
     ]
-    rationale.append(_sequence_line(day_entry))
+    rationale += [*generator_inputs.rationale_lines(inputs), _sequence_line(day_entry)]  # #6461: what each input was read from
     rationale += live_session.rotation_lines(rotation)  # #5861 L6: live drops the pool lines the selection replaced
     if deload and rx.get("deload_trim"):
         t = rx["deload_trim"]
@@ -528,6 +532,6 @@ def full_body_routines(
     )
     ideal.sibling_routine_id = floor.routine_id
     result = [ideal, floor]
-    if inputs.days_since_last_workout >= week_cfg.get("re_entry_days_threshold", 7):
+    if (inputs.days_since_last_workout or 0) >= week_cfg.get("re_entry_days_threshold", 7):  # #6461: None = unread, no layoff
         result.append(re_entry_session.role_re_entry(inputs, archetype, rx, catalog, ideal.routine_id, deload))  # #6378: the role
     return result

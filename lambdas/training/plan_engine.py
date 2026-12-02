@@ -130,12 +130,15 @@ ENGINE_VERSION = "plan-engine@1.11.0"  # #5052: the block carries `progression` 
 #                keys it is known to carry; the error class travels with it.
 # `not_read`   — no reader is wired for this input on this path (named, never implied).
 # `not_supplied` — a pure caller passed neither a value nor a status (the pre-#4072 contract).
+# `forward_dated` — (#6461, sc-12) the reader returned a value dated BEFORE the day asked for (a readiness score for a
+#                session whose morning has not happened: the latest morning stands in, and says so — never `measured`).
 MEASURED = "measured"
 ABSENT = "absent"
 READ_FAILED = "read_failed"
 NOT_READ = "not_read"
 NOT_SUPPLIED = "not_supplied"
-INPUT_STATES = (MEASURED, ABSENT, READ_FAILED, NOT_READ, NOT_SUPPLIED)
+FORWARD_DATED = "forward_dated"
+INPUT_STATES = (MEASURED, ABSENT, READ_FAILED, NOT_READ, NOT_SUPPLIED, FORWARD_DATED)
 
 # The engine inputs a status is reported for, and the tripwire each one feeds (if any).
 ENGINE_INPUTS = (

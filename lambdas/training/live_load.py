@@ -631,16 +631,18 @@ def stalled_at(
     )
 
 
-def excused_days(deload_records: Any, rows_by_tid: dict[str, list[dict[str, Any]]] | None) -> list[str]:
+def excused_days(deload_records: Any, rows_by_tid: dict[str, list[dict[str, Any]]] | None, red_days: Any = None) -> list[str]:
     """#6015: the exposure dates a recorded deload covers (`deload_word.active_record` — the owner's word is the only way a
-    deload applies). Never a failed exposure at a held step. A red-recovery day is not recorded per date anywhere the draft reads,
-    so it reaches `decide(excused=...)` only from a caller that has it (#6015 follow-up)."""
-    if not deload_records:
-        return []
-    from training import deload_word
-
+    deload applies). Never a failed exposure at a held step. #6461 (safety-13): and the exposure dates that fell on a red-band
+    Whoop morning (`red_days`, read per date by `training.generator_inputs` — the caller that has them): a poor set on a
+    red-band morning is the morning's, not the load's."""
     days = {r["date"] for rows in (rows_by_tid or {}).values() for r in rows}
-    return sorted(d for d in days if deload_word.active_record(deload_records, d))
+    out = {d for d in days if d in set(red_days or ())}
+    if deload_records:
+        from training import deload_word
+
+        out |= {d for d in days if deload_word.active_record(deload_records, d)}
+    return sorted(out)
 
 
 def previous_clause(d: dict[str, Any], rows: list[dict[str, Any]], all_rows: list[dict[str, Any]], kind: str, day: str) -> str | None:
