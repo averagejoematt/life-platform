@@ -1660,7 +1660,7 @@ TOOLS = {
                     "start_date": {"type": "string", "description": "List action: range start (YYYY-MM-DD)."},
                     "end_date": {"type": "string", "description": "List action: range end (YYYY-MM-DD)."},
                     "limit": {"type": "integer", "default": 50, "description": "Max items returned by list."},
-                    "recovery_tier": {"type": "string", "description": "green | yellow | red; overrides the yellow default."},
+                    "recovery_tier": {"type": "string", "description": "green | yellow | red; overrides the Whoop tier the draft reads."},
                     "acwr_flag": {"type": "string", "description": "safe | caution | high | very_high."},
                     "volume_7d": {"type": "object", "description": "Optional map of muscle->sets completed in last 7d."},
                     "days_since_last_workout": {"type": "integer"},

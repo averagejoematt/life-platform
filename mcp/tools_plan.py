@@ -1136,6 +1136,13 @@ def _recovery_tier_and_status(readiness: dict, read_status: dict[str, Any], st) 
     from training.plan_engine import ABSENT, MEASURED, READ_FAILED
 
     recovery_tier = _recovery_tier(readiness)
+    if recovery_tier in ("green", "yellow", "red") and readiness.get("is_forward_dated") and read_status["state"] != READ_FAILED:
+        # #6461 (sc-12): a plan for a morning that has not happened reads the LATEST morning — `get_readiness_score` says so
+        # (`is_forward_dated`, `staleness_warning`, `date`); the status carries it instead of calling it `measured`.
+        from training.plan_engine import FORWARD_DATED
+
+        why = readiness.get("staleness_warning") or f"the score is from {readiness.get('date')}, before the requested day"
+        return recovery_tier, st(FORWARD_DATED, why, as_of=readiness.get("date"), requested=readiness.get("requested_date"))
     if recovery_tier == "re-baselining" and read_status["state"] != READ_FAILED:
         # #4999: a measured state, not a tier — the HR regime marker's window is open.
         note = (readiness.get("hr_regime") or {}).get("note") or "HR-derived tiers are re-baselining after an HR regime marker"

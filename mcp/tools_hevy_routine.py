@@ -112,21 +112,25 @@ def _make_resolver():
 
 
 def _generator_inputs(args: dict[str, Any]):
-    """#4410: every draft path (chat, floor, re-entry, the nightly pre-draft) reads the aerobic minutes
-    from `mcp.shared_quantities.z2_minutes_7d` — None when unread, never a hard-coded or caller-typed 0."""
-    from training.routine_generator import GeneratorInputs
+    """Every draft path (chat, floor, re-entry, the nightly pre-draft and its shadow) builds its inputs through THE shared
+    reader (`training.generator_inputs`, #6461): the real Whoop morning, sleep, ACWR, 7-day volume, days since the last
+    workout, red-band mornings and stop line — each labelled — over `mcp.core.query_source_range`. A value the caller passes
+    explicitly wins and is recorded as passed. #4410: the aerobic minutes from `mcp.shared_quantities.z2_minutes_7d`."""
+    from training import generator_inputs
 
+    from mcp.core import query_source_range
     from mcp.shared_quantities import z2_minutes_7d
 
     target_date = args.get("target_date") or pacific_today()
-    return GeneratorInputs(
-        target_date=target_date,
-        recovery_tier=args.get("recovery_tier", "yellow"),
-        acwr_flag=args.get("acwr_flag", "safe"),
-        volume_7d=args.get("volume_7d") or {},
+    overrides = {
+        k: args[k] for k in ("recovery_tier", "acwr_flag", "volume_7d", "days_since_last_workout") if args.get(k) not in (None, "", {})
+    }
+    return generator_inputs.build(
+        target_date,
+        generator_inputs.gather(target_date, query_source_range),
         z2_minutes_7d=z2_minutes_7d(target_date),
-        days_since_last_workout=int(args.get("days_since_last_workout") or 2),
         add_load_enabled=False,  # never permitted from chat; SSM-gated only
+        overrides=overrides,
         deload_records=args.get("deload_records"),  # #5070: injected when the caller read the store; None = read once, fail-soft
         disruption_records=args.get("disruption_records"),  # #5088: the same contract for his disruption-mode records
     )
@@ -1181,7 +1185,7 @@ def _action_re_entry(args: dict[str, Any]) -> dict[str, Any]:
     from training.routine_repo import draft_versioned  # #3115
 
     inputs = _generator_inputs(args)  # add_load_enabled is already False on every chat path
-    inputs.days_since_last_workout = max(inputs.days_since_last_workout, 7)
+    inputs.days_since_last_workout = max(inputs.days_since_last_workout or 0, 7)
     routines = generate_routines(inputs)
     re_entry = next((r for r in routines if r.variant == "re_entry"), None)
     if not re_entry:
