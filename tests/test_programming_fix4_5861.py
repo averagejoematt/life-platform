@@ -240,10 +240,17 @@ def stepping(week: dict) -> list[str]:
 def test_no_lift_carries_an_in_session_load_step(weeks):
     """Fourth red team: the session rule ("Top reps at RPE 7 or less → +10 lb on later sets") headed exercise 1 on deload days,
     stall resets and pain cuts — undoing the cut it sat under. The ninth red team: it is a second progression system next to
-    "Same load: build to 12 reps". Fix round 10: no note carries it. Control: the rule left in -> back on the notes."""
+    "Same load: build to 12 reps". Fix round 10: no note carries it. Control: the rule written again (the R3 block the owner
+    retired everywhere on 2026-11-30, #6460 — no grammar builder writes it now) and left in -> back on the notes."""
+    from training import hevy_note_grammar as g
+
     for key, w in weeks.items():
         assert stepping(w["week"]) == [], key
-    off = {(lsafe, "no_step"): lambda blocks, rx: [], (lsafe, "block_rule"): lambda block: block}
+
+    def retired(mode):  # the pre-#6460 `rule_lines`: what every builder wrote before the ruling
+        return list(g.LOAD_RULE_LINES) if mode == "ex1" else list(g.OTHER_LIFTS_RULE_LINES) if mode == "others" else []
+
+    off = {(lsafe, "no_step"): lambda blocks, rx: [], (lsafe, "block_rule"): lambda block: block, (g, "rule_lines"): retired}
     assert stepping(_week("f_high_fatigue_poor_sleep", off)["week"])
 
 
