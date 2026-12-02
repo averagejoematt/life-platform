@@ -97,6 +97,7 @@ def summarise(result: dict[str, Any], charter_version: Any = None) -> dict[str, 
         "fuel_loop": _pick(r.get("fuel_loop"), ("outcome", "iso_week", "fired", "claimed", "error")),  # #5792
         "weekly_checkin": _pick(r.get("weekly_checkin"), ("outcome", "sunday", "rule", "levers", "error")),  # #6484
         "claim": _pick(r.get("claim"), ("state", "start", "held_by", "waited_s")),  # #6334: which start ran, or why it did not
+        "commit_check": _pick(r.get("commit_check"), ("committable_unchanged", "codes", "degraded")),  # #6459: commit takes it as is?
         "charter_version": _scalar(charter_version),
     }
     if r.get("error"):

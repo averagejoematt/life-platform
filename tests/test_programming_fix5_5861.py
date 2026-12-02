@@ -331,15 +331,23 @@ def test_the_short_weeks_input_in_production_is_the_charters_travel_windows():
 # ── 6. the kettlebell deadlift as filler ─────────────────────────────────────
 def test_no_kettlebell_hinge_slot_under_live_gates_open_or_not():
     """Rulings #2/#6/#7 (fix round 8): no KB hinge slot — the swing stays gated and optional, never filling a hinge slot, not
-    even with its gate open."""
+    even with its gate open. #6459 re-pin (was: no kettlebell movement at all — the week the commit gate refuses on the
+    kettlebell commitment): while that commitment is armed its own slot serves the KB deadlift entry (`kb_entry`) on the
+    lower-volume morning, gate open or not — never the swing, never in a hinge slot. Control: the switch off -> none serves."""
+    from training import week_floors
+
     kb = {"kettlebell_deadlift", kb_entry.TARGET}
+
+    def served(week: dict) -> list:
+        return [(s["role"], x["key"]) for s in week["sessions"] for x in s["lifts"] if x["key"] in kb]
+
     a = _week("a_large_deficit_experienced")["week"]
-    assert not kb & {x["key"] for x in _lifts(a)}
+    assert served(a) == [("lower_volume", kb_entry.ENTRY)], served(a)
     swing = _week("a_large_deficit_experienced", {(se, "locked_gates"): lambda entry, lib: []})["week"]
-    assert not kb & {x["key"] for x in _lifts(swing)}
-    # control: the slot's removal off (and the stacking limit that would drop it as a third spine-loading lift) -> it serves
-    back = _week("a_large_deficit_experienced", {(lvol, "_kb_slot"): lambda e: False, (lp, "avoid_stacking"): lambda *a: []})["week"]
-    assert kb & {x["key"] for x in _lifts(back)}
+    assert kb_entry.TARGET not in {k for _r, k in served(swing)}, served(swing)
+    # control: the commitment's switch off -> the rulings' removal stands
+    off = _week("a_large_deficit_experienced", {(week_floors, "kettlebell_enforced"): lambda on, status: None})["week"]
+    assert not served(off)
     kbr = LIB0["movements"]["kettlebell_deadlift"]["hypertrophy"][0]
     assert kbr["tier"] == "B" and any("load ceiling low" in b for b in kbr["basis"])  # one bell: the rubric's cap, not C
 

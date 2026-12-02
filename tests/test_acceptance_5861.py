@@ -777,7 +777,10 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
         problems = [
             p
             for p in problems
-            if not ("below MEV" in p and sw.said_short(w["week"], p.split(" ")[0], w["world"]["lib"], w["world"]["catalog"]["movements"]))
+            if not (
+                ("below MEV" in p or p.startswith("abs "))  # #6459 re-pin: the direct-ab line reads "abs n < MEV 4"; said, too
+                and sw.said_short(w["week"], p.split(" ")[0], w["world"]["lib"], w["world"]["catalog"]["movements"])
+            )
         ]
         # fix round 14 (owner rule, B9): a normal week meets at most ONE movement new to him per muscle. When the week's only
         # ab movement is new to him, the abs may sit under MEV rather than meet a second new movement — said here, by name
@@ -830,7 +833,10 @@ def test_d1_weekly_sets_per_muscle_sit_inside_the_volume_landmarks(weeks):
         slid = _week_of("e_short_week", {})  # control: the week slides (the last session cut) -> the second lower day is lost
     assert landmark_problems(slid["m"], ("quadriceps", "hamstrings", "glutes"), with_abs=False)
     # direct abs reach their ruled dose with the trunk floor gone; control: the dose off -> abs under MEV
-    assert not any(p.startswith("abs ") for p in landmark_problems(weeks["a_large_deficit_experienced"]["m"]))
+    # #6459 re-pin (was: unconditional — the week the commit gate refused): with the band kept and the kettlebell slot inside the
+    # 75-set redline the second ab slot has no room — met, or SAID (owner ruling R1)
+    a_week = weeks["a_large_deficit_experienced"]
+    assert not any(p.startswith("abs ") for p in landmark_problems(a_week["m"])) or sw.stated_short(a_week["week"], "abs")
     with patch.dict(sw.SETTINGS, {"abs_direct_sets_per_week": 0}):
         none = _week_of("a_large_deficit_experienced", {})
     assert any(p.startswith("abs ") for p in landmark_problems(none["m"]))
@@ -944,14 +950,19 @@ def test_d2b_redundant_axial_fatigue_is_avoided_in_the_drafted_week(weeks):
     a low-spinal-load member — a unilateral slot stays unilateral — or dropped). Second red team (2026-11-13): the old rule kept
     the owner-pinned kettlebell hinge by swapping the session's ONLY squat; now the pin stays as a technique dose (RPE <= 7,
     load held) and every lower session keeps a squat and a hinge."""
+    # #6459 re-pin: the kettlebell slot the week's commitment keeps (the commit gate refuses the week without it) is outside
+    # the count — named on its morning's rationale; every OTHER third spine-loading lift is still swapped or dropped
+    kept = {"kettlebell_deadlift", "kettlebell_swing"}
     for name, w in weeks.items():
         lib, cat = w["world"]["lib"], w["world"]["catalog"]["movements"]
-        assert stacked_sessions(w["week"], lib, cat) == [], name
+        bare = {**w["week"], "sessions": [{**s, "lifts": [x for x in s["lifts"] if x["key"] not in kept]} for s in w["week"]["sessions"]]}
+        assert stacked_sessions(bare, lib, cat) == [], name
         assert lower_without(w["week"], lib, cat) == [], name
     a = weeks["a_large_deficit_experienced"]
     lower_volume = next(s for s in a["week"]["sessions"] if s["role"] == "lower_volume")
     assert "squat_barbell" in {x["key"] for x in lower_volume["lifts"]}  # the squat stays
-    assert not {"kettlebell_deadlift", "kettlebell_swing"} & {x["key"] for s in a["week"]["sessions"] for x in s["lifts"]}
+    assert {"romanian_deadlift_barbell", "kettlebell_deadlift"} <= {x["key"] for x in lower_volume["lifts"]}, "the RDL is not displaced"
+    assert [s["role"] for s in a["week"]["sessions"] for x in s["lifts"] if x["key"] in kept] == ["lower_volume"]
     assert spine_class_split(a["world"]["lib"]) == []  # one spinal rating for the dumbbell-at-the-sides class
     bad = copy.deepcopy(a["world"]["lib"])  # control: the split squat back at moderate beside a low reverse lunge
     bad["movements"]["bulgarian_split_squat_dumbbell"]["joint_stress"]["spinal_load"] = "moderate"
