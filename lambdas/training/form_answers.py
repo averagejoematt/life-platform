@@ -95,8 +95,8 @@ _PAIN_ANSWER = (
 _ANSWERS: dict[str, dict[str, Any]] = {
     "seated_calf_raise": {
         "check": "a full one-second pause in the bottom stretch on every rep, with no bounce out of it",
-        "feel": "A deep stretch at the bottom and a strong burn low in the calf, just above the heel — that low spot is "
-        "the soleus, the muscle a bent-knee calf raise trains most.",
+        "feel": "A deep stretch at the bottom and a strong burn in the lower half of the calf, below and beside the main "
+        "bulge — the soleus, which a bent-knee calf raise trains most — not in the narrow cord just above the heel.",
         "stop": "Stop if the pain is sharp, or sits in the tendon at the back of the heel rather than the muscle; a hot burn "
         "in the calf is normal. To go lighter: take a plate off and keep the bottom pause.",
         "cues": [
@@ -107,8 +107,9 @@ _ANSWERS: dict[str, dict[str, Any]] = {
         "note_cue": "Up onto the big toe, hold the top.",
         "symptoms": {
             "feel_location": {
-                "answer": "Feeling it low, just above the foot, is exactly what this machine is meant to do: with the knees "
-                "bent, the soleus — the calf muscle low above the heel — does most of the work.",
+                "answer": "Feeling it in the lower half of the calf is exactly what this machine is meant to do: with the knees "
+                "bent, the soleus — below and beside the main calf bulge — does most of the work (the narrow cord just above "
+                "the heel is the Achilles tendon, and is not where the burn should be).",
             },
             "range": {
                 "answer": "A full rep on this machine is heels as low as they go with a one-second pause, then up onto the big "
@@ -156,17 +157,18 @@ _ANSWERS: dict[str, dict[str, Any]] = {
         "note_cue": "Elbows forward, shoulder-width.",
         "symptoms": {
             "elbows_flare": {
-                "answer": "Some outward drift is normal on this lift: aim for elbows about shoulder-width and pointing mostly "
-                "forward, and only change something if they swing out to point at the side walls.",
+                "answer": "A little outward drift is normal, but elbows pointing out to the side walls is more than you want: go "
+                "a plate lighter and think 'elbows forward', about shoulder-width; if they still flare, it is usually overhead "
+                "shoulder mobility, so work one arm at a time or take a shorter stretch.",
                 "cues": [
                     "Rope attachment, staggered stance, lean forward slightly so the cable runs along your forearms.",
                     "Elbows forward, about shoulder-width — think 'elbows forward' at the bottom, where they drift most.",
-                    "If they still swing out to point at the side walls, take a plate off and step a little further from the cable.",
+                    "If they still flare, work one arm at a time, or stop the stretch just short of where they drift out.",
                 ],
             },
             "not_feeling_target": {
-                "answer": "You're engaging it right if the hardest point is the deep stretch behind your head and the burn is "
-                "in the back of the upper arm; if it's in the shoulders or lower back, go lighter and keep the elbows still.",
+                "answer": "You're engaging it right if you feel the strongest stretch behind your head at the bottom and the "
+                "burn in the back of the upper arm; if it's in the shoulders or lower back, go lighter and keep the elbows still.",
             },
         },
     },

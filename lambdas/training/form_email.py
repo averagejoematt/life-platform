@@ -44,8 +44,7 @@ def _styles() -> dict[str, str]:
         {
             "title": "font-size:20px;font-weight:700;line-height:1.3;margin:0 0 14px;color:#111827;",
             "quote": "font-size:13px;line-height:1.45;color:#6b7280;margin:0 0 16px;padding-left:10px;border-left:3px solid #e5e7eb;",
-            "flag": "font-size:14px;line-height:1.45;margin:0 0 14px;padding:8px 12px;background:#fffbeb;border-left:3px solid #d97706;"
-            "color:#78350f;",
+            "flag": "font-size:14px;line-height:1.45;margin:4px 0 14px;padding:8px 12px;background:#f3f4f6;border-radius:6px;color:#374151;",
             "li": "font-size:15px;line-height:1.5;margin:0 0 8px;",
             "hevy": "font-size:14px;line-height:1.45;margin:0 0 10px;padding:8px 12px;background:#f3f4f6;border-radius:6px;",
             "btn": "display:block;padding:12px 14px;margin:0 0 8px;border:1px solid #d1d5db;border-radius:8px;text-decoration:none;"
@@ -108,13 +107,16 @@ def _frame(body: str, preheader: str, s: dict[str, str]) -> str:
 
 
 def _answers_html(answered: list[tuple[dict, dict]], s: dict[str, str]) -> str:
-    out = ""
-    for i, (row, ans) in enumerate(answered):
-        style = s["lead"] if i == 0 else s["p"] + "font-weight:600;"
-        out += f'<p data-answer="{_esc(ans["symptom"])}" style="{style}">{_esc(ans["answer"])}</p>'
-        out += (
-            f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">You wrote, {_esc(short_day(row.get("date")))}: {_quote(row)}</p>'
-        )
+    """The newest note's answer LEADS (the first thing an 8 am phone shows), its note quoted beneath it. Each older note due
+    the same morning follows as its own block — the note FIRST, then its answer — so no answer sits under the other note."""
+    (row, ans), rest = answered[0], answered[1:]
+    day = _esc(short_day(row.get("date")))
+    out = f'<p data-answer="{_esc(ans["symptom"])}" style="{s["lead"]}">{_esc(ans["answer"])}</p>'
+    out += f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">You wrote, {day}: {_quote(row)}</p>'
+    for row, ans in rest:
+        out += f'<p style="{s["h"]}">Your earlier note, {_esc(short_day(row.get("date")))}</p>'
+        out += f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">{_quote(row)}</p>'
+        out += f'<p data-answer="{_esc(ans["symptom"])}" style="{s["p"]}font-weight:600;">{_esc(ans["answer"])}</p>'
     return out
 
 
@@ -148,10 +150,10 @@ def render_group(group: list[dict], rows: list[dict], allowlist: dict, library: 
     head = "Form follow-up" + (f" · {short_day(today)}" if today else "")
     body = f'<p style="{s["head"]}">{_esc(head)}</p><p style="{s["title"]}">{_esc(exercise)}</p>'
     body += _answers_html(answered, s)
-    rep = repeat_line(newest, rows)
+    body += _plan_html(top, s)
+    rep = repeat_line(newest, rows)  # a fact, not a warning: neutral, after the plan
     if rep:
         body += f'<p data-repeat="" style="{s["flag"]}">{_esc(rep)} It is on the list for your next coach session.</p>'
-    body += _plan_html(top, s)
     links = form_video_library.links_for(exercise, str(newest.get("template_id") or ""), allowlist, library)
     if links:
         body += f'<p style="{s["h"]}">Watch</p>' + "".join(_link_html(lk, exercise, s) for lk in links)

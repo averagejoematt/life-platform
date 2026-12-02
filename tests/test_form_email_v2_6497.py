@@ -82,7 +82,7 @@ def test_the_elbow_question_is_answered_in_the_first_sentence():
     """Before: the first line was his own note; 'elbows flaring' sat only in a generic fault list."""
     mail = ff.render(ELBOWS, [ELBOWS], _allowlist(), _library())
     first = _first_sentence(mail)
-    assert first.startswith("Some outward drift is normal on this lift"), first
+    assert first.startswith("A little outward drift is normal"), first
     assert "shoulder-width" in first and "side walls" in first
 
 
@@ -161,7 +161,9 @@ def test_two_notes_on_one_lift_due_the_same_morning_are_one_email_answering_both
     mail = ff.render(groups[0], [ENGAGE, ELBOWS], _allowlist(), _library())
     assert mail["subject"] == f"Form follow-up: {OTE} (your 25 Nov + 29 Nov notes)"
     assert mail["symptoms"] == ["elbows_flare", "not_feeling_target"]  # each note answered, newest first
-    assert mail["text"].index("Some outward drift") < mail["text"].index("You're engaging it right")
+    assert mail["text"].index("A little outward drift") < mail["text"].index("You're engaging it right")
+    text = mail["text"]  # the older note's quote sits ABOVE its own answer, never under the other note's (persona QA)
+    assert text.index("Your earlier note, 25 Nov") < text.index("engaging it correctly") < text.index("You're engaging it right")
 
 
 def test_the_grouping_switch_restores_one_email_per_note(monkeypatch):
@@ -242,7 +244,7 @@ def test_send_due_mails_one_html_email_per_exercise_with_a_text_twin():
     )
     assert out["due"] == 3 and out["sent"] == 2 and len(ses.sent) == 2
     body = ses.sent[0]["Content"]["Simple"]["Body"]
-    assert body["Html"]["Data"].startswith("<!DOCTYPE html>") and "Some outward drift" in body["Text"]["Data"]
+    assert body["Html"]["Data"].startswith("<!DOCTYPE html>") and "A little outward drift" in body["Text"]["Data"]
     rows = {r["date"]: r for r in t.items.values()}
     assert all(rows[d]["followup_email"]["status"] == "sent" for d in ("2026-11-29", "2026-11-25", "2026-11-27"))
     assert rows["2026-11-27"]["status"] == "answered" and rows["2026-11-27"]["channel"] == "email"
