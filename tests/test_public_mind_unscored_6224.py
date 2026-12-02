@@ -484,6 +484,7 @@ def walks() -> dict:
         "mind_scored": ("--state", "low", "--now", now, "--fd", "early", "--mind-scored"),
         "published": ("--state", "low", "--now", now, "--fd", "early", "--published"),
         "scores_live": ("--state", "low", "--now", now, "--fd", "early", "--scores-live"),
+        "scores_pending": ("--state", "low", "--now", now, "--fd", "early", "--scores-pending"),
     }
     with ThreadPoolExecutor(max_workers=int(os.environ.get("RESTRAINT_WALK_WORKERS", "4"))) as pool:
         futures = {k: pool.submit(_walk, *a) for k, a in runs.items()}
@@ -567,9 +568,9 @@ def test_the_dry_run_manifest_takes_before_from_the_served_public_block(historie
 def test_no_public_body_carries_an_overall_level_xp_or_composite_while_pending(walks):
     """Owner ruling 2026-11-26: until the corrected recompute, no public route presents the overall level, tier, XP, XP
     debt or composite as an authoritative value — it serves the "being recalculated" state."""
-    assert character_privacy.PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE is True
-    for k in ("early", "late", "high"):
-        assert walks[k]["overall"] == {}, (k, walks[k]["overall"])
+    # #6329 (owner, 2026-12-02): the verified recompute is applied and the switch is OFF in production. The pending
+    # state stays proven by forcing it on: it is what a rollback of the public apply returns every reader to.
+    assert walks["scores_pending"]["overall"] == {}, walks["scores_pending"]["overall"]
 
 
 def test_must_fail_control_with_the_switch_off_the_overall_values_return(walks):
@@ -578,7 +579,8 @@ def test_must_fail_control_with_the_switch_off_the_overall_values_return(walks):
     assert walks["scores_live"]["mind"] == {}, "Mind stays unscored whatever the switch says"
 
 
-def test_a_pending_view_keeps_the_verbatim_raw_scores_and_nothing_chain_carried(histories):
+def test_a_pending_view_keeps_the_verbatim_raw_scores_and_nothing_chain_carried(histories, monkeypatch):
+    monkeypatch.setattr(character_privacy, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", True)  # #6329: proven forced on
     _, _, pub, _ = histories
     d = _days()[-1]
     view = character_privacy.public_sheet({"sk": f"DATE#{d}", "date": d, "public": pub[d]})
