@@ -349,7 +349,8 @@ def for_live_draft(
         ),  # fix round 10: the morning with the most free minutes
         "week_skip": list(skip),
         "hist": hist,
-        "excused_days": live_load.excused_days(getattr(inputs, "deload_records", None), hist),  # #6015
+        # #6015 a recorded deload; #6461 a red-band morning (the reader's `red_days`) — never a failed exposure at a held step
+        "excused_days": live_load.excused_days(getattr(inputs, "deload_records", None), hist, getattr(inputs, "red_days", None)),
         "hold_all": hold_all,
         "layoff": (ctx or {}).get("layoff"),
         "plan_rows": plan_rows if ctx is not None else {},

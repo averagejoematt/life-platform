@@ -700,7 +700,7 @@ def _assess_inputs(inputs: Any, block_workouts: list[dict[str, Any]] | None, lib
         "workouts": block_workouts,
         "lib": lib,
         "as_of": as_of,
-        "readiness": getattr(inputs, "recovery_tier", None),
+        "readiness": _readiness(inputs),  # #6461: a tier the reader did not measure is unknown, never the yellow default's 'ok'
         "acwr": getattr(inputs, "acwr_flag", None),  # #5861 L6: the autoreg key (`high` / `very_high`), one HR-derived vote
         "sleep_hours": getattr(inputs, "sleep_hours", None),
         "cardio_load": getattr(inputs, "cardio_load", None)
@@ -708,6 +708,12 @@ def _assess_inputs(inputs: Any, block_workouts: list[dict[str, Any]] | None, lib
         "landmarks": block_model.load_landmarks(),
         "planned_per_week": len(program_structure.SPLIT_ROLES),
     }
+
+
+def _readiness(inputs: Any) -> str | None:
+    from training.generator_inputs import tier_for_fatigue  # #6461: the reader's own rule (import-light: on use only)
+
+    return tier_for_fatigue(inputs)
 
 
 def strained_inputs(inputs: Any, block_workouts: list[dict[str, Any]] | None, lib: Any) -> bool:
