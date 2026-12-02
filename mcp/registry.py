@@ -230,6 +230,7 @@ from mcp.tools_todoist import PRIORITY_DESCRIPTION, close_todoist_task, create_t
 from mcp.tools_training import tool_get_acwr_status, tool_get_training
 from mcp.tools_training_notes import tool_get_exercise_notes
 from mcp.tools_training_phase import MANAGE_TRAINING_PHASE_DESCRIPTION, MANAGE_TRAINING_PHASE_INPUT, tool_manage_training_phase  # #5575
+from mcp.tools_weekly_checkin import MANAGE_WEEKLY_CHECKIN_DESCRIPTION, MANAGE_WEEKLY_CHECKIN_INPUT, tool_manage_weekly_checkin  # #6484
 
 # Vacation fund tracker ($1/workout-mile since experiment start).
 
@@ -376,6 +377,14 @@ TOOLS = {
     "get_may_tracker": {
         "fn": tool_get_may_tracker,
         "schema": {"name": "get_may_tracker", "description": GET_MAY_TRACKER_DESCRIPTION, "inputSchema": GET_MAY_TRACKER_INPUT},
+    },
+    "manage_weekly_checkin": {  # #6484: the owner-only Sunday check-in — read, preview, his yes/no answer
+        "fn": tool_manage_weekly_checkin,
+        "schema": {
+            "name": "manage_weekly_checkin",
+            "description": MANAGE_WEEKLY_CHECKIN_DESCRIPTION,
+            "inputSchema": MANAGE_WEEKLY_CHECKIN_INPUT,
+        },
     },
     "manage_training_phase": {  # #5575: the computed phase — status, the owner's veto and override
         "fn": tool_manage_training_phase,

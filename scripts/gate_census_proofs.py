@@ -5785,3 +5785,34 @@ GUARD_PROOFS["guard::scripts/verify_form_video_library.py"] = {
     ),
     "proved_on": "2026-12-01",
 }
+
+# #6484 — the Sunday check-in: the owner-only import sweep of lambdas/web + lambdas/emails, the first-match rules, the
+# C3 pace guard, the two-Sunday 'behind', the two-lever cap and the dead-man's place in the calibration block.
+STRUCTURAL_HAND_PROOFS["structural::test_weekly_checkin_6484.py"] = {
+    "gate_name": "test_weekly_checkin_6484.py",
+    "command": "python3 -m pytest tests/test_weekly_checkin_6484.py -q -p no:cacheprovider   # baseline 65 passed",
+    "mutation": (
+        "Six plants, ONE AT A TIME, each restored from a pre-mutation copy with its md5 read before and after "
+        "(lambdas/training/weekly_checkin.py 0fbd56d3…, lambdas/training/calibration_cadence.py 78dbc218…, byte-identical): "
+        "M1 an untracked lambdas/emails/_census_probe_6484.py carrying `from training import weekly_checkin`; M2 the C3 "
+        "pace guard removed in weekly_checkin.lean_levers (`elif effect > excess:` -> `elif False:`); M3 'behind' on one "
+        "Sunday (`below_before + 1 >= need` -> `>= 1`); M4 the lever cap removed from ladder_levers and from evaluate; M5 "
+        "the weekly_checkin dead-man row dropped from calibration_cadence.read; M6 eat-to-the-floor bound to every day "
+        '(`"days": "lifting"` -> `"all"`).'
+    ),
+    "observed": (
+        "2026-11-30, #6484 lane. BASELINE 65 passed. M1 1 failed (test_no_published_surface_imports_the_check_in). M2 3 "
+        "failed (the withheld-guard test, the guard-boundary test, the anchors-at-an-in-band-pace test). M3 1 failed "
+        "(test_behind_needs_two_consecutive_sundays). M4 3 failed (the ladder test, the <= 2 levers sweep, the answer test). "
+        "M5 1 failed (test_the_dead_man_rides_the_calibration_block_and_the_alert_path). M6 1 failed (the lifting-days "
+        "eat-to-floor test). REVERTED 65 passed."
+    ),
+    "scope": (
+        "lambdas/web/ and lambdas/emails/ on disk (os.walk, every .py): a line-anchored import of weekly_checkin, "
+        "weekly_checkin_store, weekly_checkin_leg or tools_weekly_checkin; the pure rules over fixtures; the store over a fake "
+        "table; the calibration block's source. NOT SEEN: a published module handed a check-in row as an argument by an "
+        "unswept caller (the coach-context assembly is a sanctioned owner-only reader), a dynamic import by string, a "
+        "variable-built pk, the live table, and whether the Saturday run actually fires (the dead-man's job)."
+    ),
+    "proved_on": "2026-11-30",
+}
