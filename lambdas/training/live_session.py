@@ -248,25 +248,8 @@ def for_live_draft(
 
         lib = se.load_library_failsoft() or {}
         target = str(getattr(inputs, "target_date", "") or "")
-        sig: dict[str, Any] = fatigue_model.movement_signals(block_workouts, as_of=target) if block_workouts else {}
-        n_hurt = fatigue_model.THRESHOLDS["discomfort_sessions"]["value"]
-        from training import live_pain, live_safety
-
-        hurts = {tid for tid, v in sig.items() if v.get("discomfort_sessions", 0) >= n_hurt} - live_pain.low_discomfort(block_workouts)
-        light = {tid for tid, v in sig.items() if v.get("light_sessions", 0) + v.get("discomfort_sessions", 0) >= n_hurt} - hurts
-        ctx = {
-            "lib": lib,
-            "catalog": catalog,
-            "idx": se.key_index(lib, catalog),
-            "overlay": se.load_overlay_failsoft(),
-            "ceiling": SKILL_CEILING,
-            "role": rx.get("session_role"),
-            "discomfort": hurts,
-            "light_discomfort": light,
-            "target_date": target,
-            "mild_pain": live_safety.mild_pain_tids(block_workouts),
-            "pain_notes": live_safety.latest_notes(block_workouts),
-        } | _week_ctx(week, inputs)
+        ctx, sig = pain_context(lib, catalog, block_workouts, target, rx.get("session_role"))
+        ctx |= _week_ctx(week, inputs)
         from training import in_block_variant
 
         ctx["in_block"] = in_block_variant.performed_in_block(block_workouts, catalog, target)  # a guest anchor's variant
@@ -308,7 +291,8 @@ def for_live_draft(
         lines += _reps_follow_the_movement(out, ctx) + live_volume.pair_anchors(out, plan)
         tids = {live_load.tid_of(e.get("movement_key"), catalog, lib, ctx["idx"]) for e in out["exposures"]}
         anchors = _anchor_tids(catalog)
-        hist = live_load.history(block_workouts, (tids | anchors) - {""}, _anchor_roles(catalog, ctx.get("in_block")))
+        rx_loads = _prescriptions(inputs, block_workouts, target, catalog)  # #6468 (owner ruling 1): what each routine prescribed
+        hist = live_load.history(block_workouts, (tids | anchors) - {""}, _anchor_roles(catalog, ctx.get("in_block")), rx_loads)
         slump = live_load.slump(hist, anchors, fatigue_model.in_deficit(getattr(inputs, "weights_by_day", None)), target)
         if slump:
             hold_all = "slump week"
@@ -373,6 +357,35 @@ def for_live_draft(
     rate = live_rulings.rate_line(inputs, out.get("fatigue"), out.get("session_role"))
     out[MARK] = {"issue": ISSUE, "lines": lines + ([rate] if rate else []), **extra}
     return out
+
+
+def pain_context(
+    lib: dict[str, Any], catalog: dict[str, Any], block_workouts: list[dict[str, Any]] | None, target: str, role: Any
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(ctx, the fatigue model's per-template signals): the context the pain rule and the session fit read — the library join,
+    the private overlay (the #5806 pain class), the repeated-discomfort and light-discomfort templates (`fatigue_model`), the
+    mild-pain templates and each template's latest note (`live_safety`). ONE builder for the engine draft (`for_live_draft`)
+    and the chat's draft (`live_custom`, #6460), so both read a pain note the same way."""
+    from training import fatigue_model, live_pain, live_safety, selection_engine as se
+
+    sig: dict[str, Any] = fatigue_model.movement_signals(block_workouts, as_of=target) if block_workouts else {}
+    n_hurt = fatigue_model.THRESHOLDS["discomfort_sessions"]["value"]
+    hurts = {tid for tid, v in sig.items() if v.get("discomfort_sessions", 0) >= n_hurt} - live_pain.low_discomfort(block_workouts)
+    light = {tid for tid, v in sig.items() if v.get("light_sessions", 0) + v.get("discomfort_sessions", 0) >= n_hurt} - hurts
+    ctx = {
+        "lib": lib,
+        "catalog": catalog,
+        "idx": se.key_index(lib, catalog),
+        "overlay": se.load_overlay_failsoft(),
+        "ceiling": SKILL_CEILING,
+        "role": role,
+        "discomfort": hurts,
+        "light_discomfort": light,
+        "target_date": target,
+        "mild_pain": live_safety.mild_pain_tids(block_workouts),
+        "pain_notes": live_safety.latest_notes(block_workouts),
+    }
+    return ctx, sig
 
 
 def _reps_follow_the_movement(rx: dict[str, Any], ctx: dict[str, Any]) -> list[str]:
@@ -772,3 +785,19 @@ def annotate_blocks(blocks: list[Any], rx: dict[str, Any]) -> None:
     from training import live_safety
 
     live_safety.cap_lines(blocks)  # fix round 12: the set-count clause never takes a note past four phone lines
+
+
+def _prescriptions(inputs: Any, block_workouts: Any, target: str, catalog: dict[str, Any]) -> dict[str, Any]:
+    """#6468 (owner ruling 1, 2026-11-30): the load each pushed routine in the window prescribed, by Hevy routine id
+    (`off_script.load_failsoft`), so a set he performed above it is never a load reference. `inputs.prescribed_loads` injects
+    it; with no workout naming its Hevy routine there is nothing to join and nothing is read. Fail-soft: {}."""
+    given = getattr(inputs, "prescribed_loads", None)
+    if given is not None:
+        return dict(given)
+    if not any(isinstance(w, dict) and w.get("hevy_routine_id") for w in block_workouts or []):
+        return {}
+    from common.pacific_time import shift_day_key
+
+    from training import off_script, routine_repo
+
+    return off_script.load_failsoft(routine_repo._table, shift_day_key(target, -off_script.LOOKBACK_DAYS), catalog)

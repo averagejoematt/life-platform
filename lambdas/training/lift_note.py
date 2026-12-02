@@ -499,7 +499,10 @@ def _ex1_room() -> int:
 
     longest = max(hevy_note_grammar.SESSION_DAYS, key=len)
     block = session_block.render(longest, session_block.compounds_band(), session_block.step_lb())
-    return min(hevy_note_grammar.LIFT_MAX_LINES, hevy_note_grammar.EX1_MAX_LINES - 1 - hevy_note_grammar.phone_lines(block))
+    # #6460: the in-session rule left the block (owner ruling 2026-11-30), but exercise 1 keeps the budget it had beside it, so
+    # the engine's composed notes do not move with the ruling — widening §7's exercise-1 budget is its own decision
+    held = hevy_note_grammar.phone_lines(hevy_note_grammar.LOAD_RULE_LINE)
+    return min(hevy_note_grammar.LIFT_MAX_LINES, hevy_note_grammar.EX1_MAX_LINES - 1 - hevy_note_grammar.phone_lines(block) - held)
 
 
 def _cue_for(family: str | None, entry: dict[str, Any], lines: list[str], room: int, sheet_cue: str = "") -> str:
@@ -545,6 +548,15 @@ def fit_fallback(lines: list[str], cue: str, names: list[str] | None, room: int)
     return cue, ""
 
 
+def _form_cue(form_cues: dict[str, dict[str, str]] | None, tid: str | None, previous: dict[str, Any] | None) -> str:
+    """#6497: the form follow-up's cue for this lift, only on its NEXT session after the note — Hevy's PREVIOUS (his last
+    session before this one) is on or before the note's day; once he has trained it since, the cue is spent. "" otherwise."""
+    fc = (form_cues or {}).get(str(tid or "")) or {}
+    if not fc.get("cue") or str((previous or {}).get("date") or "") > str(fc.get("date") or ""):
+        return ""
+    return str(fc["cue"])
+
+
 def catalog_entry(key: str, catalog_movements: dict[str, Any] | None) -> dict[str, Any]:
     """The catalog entry for `key`; a `tmpl:<id>` key resolves through the entries' `hevy_template_id_hint` (the linter's
     rule, `hevy_note_lint.entry_for`, so the composer and the linter grade the same movement)."""
@@ -564,6 +576,7 @@ def compose_blocks(
     authored: dict[str, dict[str, str]] | None = None,
     fallbacks: dict[str, list[str]] | None = None,
     familiar: set[str] | None = None,
+    form_cues: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Rewrite every lift block's note to the standard, IN PLACE, after every load and warm-up pass. Returns the
     `inputs_snapshot` record: `previous_loads` (Hevy's PREVIOUS, for the linter) and `lift_notes` (per movement: the
@@ -593,7 +606,11 @@ def compose_blocks(
 
     `fallbacks` (`selection_engine.note_fallbacks`, #5771: served key -> ranked same-stimulus Hevy titles, unavailable ones
     never named) gives a lift its LAST line, `If taken: X, then Y.`, when it fits the budget (`fit_fallback`: it yields
-    before the breathing cue and an anchor's sheet cue, after the prep clause). A carry keeps its own four-line grammar."""
+    before the breathing cue and an anchor's sheet cue, after the prep clause). A carry keeps its own four-line grammar.
+
+    `form_cues` (`form_followup.note_cues`, #6497: Hevy template id -> {cue, date}) puts the top cue of the form follow-up
+    email on the lift's NEXT note after his form note — in the anchor sheet cue's slot (`_form_cue`), so it rides beside
+    the family cue and never displaces it, and an author's own cue or an anchor's sheet cue still wins."""
     from training.exercise_history import previous_load
 
     movements = (load_floors or {}).get("movements") or {}
@@ -667,7 +684,8 @@ def compose_blocks(
         body = [x for x in (line1, lead, line2, own.get("conditional"), pick_line) if x]  # #5782: the caller's if-then
         cue = own.get("line") or ""
         room = _ex1_room() if index == 0 else hevy_note_grammar.LIFT_MAX_LINES
-        sheet_cue = "" if cue else form_cue_sheets.anchor_note_cue(key, entry)  # #5817: an author's own cue wins
+        # #5817: an author's own cue wins; #6497: else the form note's cue on the lift's next session after the note
+        sheet_cue = "" if cue else (form_cue_sheets.anchor_note_cue(key, entry) or _form_cue(form_cues, tid, previous))
         if family and family not in seen_families:
             cue = cue or _cue_for(family, entry, body, room, sheet_cue)
             seen_families.add(family)

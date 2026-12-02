@@ -321,6 +321,8 @@ SOURCE_CLASS: dict[str, str] = {
     # rolling window of RAW_TIMESERIES inputs; each row is self-contained, and a reset hiding earlier weeks would cut the trend.
     "nutrition_titration": CROSS_PHASE,  # #5096: the weekly calorie titration decision (WEEK#<monday>) — a decision
     # trail the next week's step reads (spacing, consecutive reads); like may_tracker it spans the campaign.
+    "weekly_checkin": CROSS_PHASE,  # #6484: the Sunday check-in (WEEK#<sunday>) + his answer (DECISION#<sunday>) — a
+    # decision trail the next Sundays read (two-Sunday 'behind', three-Sunday lean risk, the trial report); like may_tracker.
     "may_tracker": CROSS_PHASE,  # #5073: the weekly May tracker row (WEEK#<monday>) — a trajectory toward a
     # dated target that spans the whole campaign; every row is recomputable from its RAW inputs, but a
     # reset that hid the earlier weeks would cut the trend the two-weeks-running triggers read.
@@ -475,6 +477,10 @@ SOURCE_CLASS: dict[str, str] = {
     "public_forecast": EXPERIMENT_SCOPED,  # #6156: the platform's forecast rule — deterministic number calls from
     # public series (coach/public_forecast.py), sk PREDICTION#pred_<cycle>_forecast_<rule> + RUN#<cycle>, graded by the
     # same evaluator as diary_claims. EXPERIMENT_SCOPED for the same reason: a forecast is about THIS run's calendar.
+    "structured_predictions": CROSS_PHASE,  # #6408 (owner decision 2026-11-29): structured predictions, method 2
+    # (coach/structured_round.py) — sk ROUND#<round day>, ROUND#<round day>#Q#<question id>, and appended #ERRATUM#<ts>
+    # rows. CROSS_PHASE: a filed prediction is a pre-registration, so a restart alone never voids, tags or hides it;
+    # only its own resolution, void and erratum mechanisms (coach/structured_resolver.py) touch a filed row.
     "ai_analysis": EXPERIMENT_SCOPED,
     "decisions": EXPERIMENT_SCOPED,
     "rewards": EXPERIMENT_SCOPED,

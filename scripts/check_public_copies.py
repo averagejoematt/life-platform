@@ -48,6 +48,10 @@ THE RULES
      excerpt and its share kit carry the edition's summary, and the nightly archive (once built after the redirect)
      archives the redirect, not the first edition. No served edition (the switch off, or none approved) = nothing to
      check. Keys and chapter ids only — content.legacy_chapter_addresses.copy_issues.
+  H  every public family has an owner and a control (#6223, owner re-scope 2026-11-29/30; no publisher manifest):
+     each glob in PUBLIC_RESOURCES carries a disposition in FAMILY_CONTROLS — the rules above, a control at its
+     source, a write-once public record, or "static since <day>". A family declared static fails when an object in it
+     is newer than that day (a new copy nobody classified); a public key no family claims is reported.
   E  a retired legacy installment stays retired (#6148): at every slug in RETIRED_INSTALLMENTS the served object, the
      archive member and the committed file under site/ are each no larger than the "no longer available" stub. Three
      full pages sat at such slugs until their quarantine on 2026-11-22, and site/ syncs legacy/ with no exclusion, so a
@@ -162,6 +166,32 @@ PUBLIC_RESOURCES = {
     "generated/assets/images/og-*": "share-card images, redrawn daily from current data — " + NOT_A_COPY,
     "generated/assets/images/editorial/*": "illustration — " + NOT_A_COPY,
     "generated/covers/*": "book covers — " + NOT_A_COPY,
+}
+#: Rule H (#6223): who controls each public family. "rules" = the copies rules named; "source" = a control at the
+#: producer, so what the API withholds never reaches the family; "record" = a write-once public record by design;
+#: "static" = no producer writes it any more — a newer object fails rule H until it is classified.
+FAMILY_CONTROLS = {
+    "site/*": ("rules", "A B C D E (root, preview, legacy, retired)"),
+    "generated/archive/*": ("rules", "A B C E G"),
+    "generated/podcast/*": ("rules", "F"),
+    "generated/panelcast/*": ("rules", "F"),
+    "generated/journal/posts.json": ("rules", "G"),
+    "generated/journal/posts/week-*": ("rules", "D G"),
+    "generated/public_stats.json": ("source", "the claim screen and source provenance at write (#6338)"),
+    "generated/pulse.json": ("source", "the claim screen and source provenance at write (#6338)"),
+    "generated/data/character_stats.json": ("source", "character_privacy.public_sheet at write; public scores suppressed (#6224)"),
+    "generated/moments/*": (
+        "source",
+        "og_moments.py draws only served /api/* payloads; a card whose record left /api/wrong is retired (#4404)",
+    ),
+    "generated/assets/images/og-*": (
+        "source",
+        "og_image_lambda.py redraws from served /api/* values; what the API withholds it cannot draw",
+    ),
+    "generated/assets/images/editorial/*": ("record", "illustrations kept by owner ruling 2026-11-23"),
+    "generated/experiments/prereg/*": ("record", "write-once preregistrations, public by design (#1980 seal)"),
+    "generated/covers/*": ("static", "2026-07-05", "book covers, last written July 2026"),
+    "generated/board_answers/*": ("static", "2026-07-04", "one reader-AI answer cache from July; retires with the reader write paths"),
 }
 #: Every S3 origin path in cdk/stacks/web_stack.py, classified.
 ORIGIN_PATHS = {
@@ -753,6 +783,28 @@ def fresh_snapshot(dest: str) -> str:
     return dest
 
 
+# ── rule H: every public family has an owner and a control (#6223) ──────────────────────────────────────────────────
+def family_issues(listing: list[dict]) -> list[tuple[str, str, str]]:
+    """A key under a public glob no family claims, or an object newer than its static family's declared day."""
+    out = []
+    for o in listing:
+        key = o["Key"]
+        glob = next((g for g in PUBLIC_RESOURCES if fnmatch.fnmatchcase(key, g)), None)
+        if glob is None:
+            continue  # not anonymously readable (deploy/bucket_policy.json grants only PUBLIC_RESOURCES)
+        control = FAMILY_CONTROLS.get(glob)
+        if control is None:
+            out.append(("generated", "H", f"{key}: public under {glob}, which no family in FAMILY_CONTROLS claims"))
+        elif control[0] == "static":
+            mtime = o["LastModified"]
+            day = mtime.date().isoformat() if hasattr(mtime, "date") else str(mtime)[:10]
+            if day > control[1]:
+                out.append(
+                    ("generated", "H", f"{key}: written {day}, after {glob} was declared static on {control[1]} — classify or retire it")
+                )
+    return out
+
+
 # ── the run ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 def evaluate(
     listing, archive_blob, snapshot_dir, mode, now, fetch_key=None, live_get=live_json, owned=None, site_dir=SITE_DIR, read_index=None
@@ -767,6 +819,7 @@ def evaluate(
         lambda k: json.loads(_read_or_exit(fetch_key or (lambda u: http_get(s3_object_url(u))), k, "audio index"))
     )
     violations += audio_issues(listing, index_reader)
+    violations += family_issues(listing)
     keys = {o["Key"] for o in listing}
     orphan_keys = {k for ks in facts["orphans"].values() for k in ks}
     fetch_key = fetch_key or (lambda k: http_get(s3_object_url(k)))

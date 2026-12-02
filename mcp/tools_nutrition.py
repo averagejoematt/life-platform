@@ -342,9 +342,10 @@ def _get_meal_timing(args):
     """
     start_date, end_date = _nutrition_default_range(args)
 
-    items = query_source_cross_phase("macrofactor", start_date, end_date)
+    raw = query_source_cross_phase("macrofactor", start_date, end_date)
+    items, excluded_days = nutrition_logging.complete_logs(raw), nutrition_logging.incomplete_days(raw)  # #6401: whole days
     if not items:
-        return {"error": "No MacroFactor data for range.", "start_date": start_date, "end_date": end_date}
+        return {"error": "No complete MacroFactor day for range.", "start_date": start_date, "end_date": end_date}
 
     def t2d(t):
         if not t:
@@ -486,7 +487,7 @@ def _get_meal_timing(args):
         )
 
     return {
-        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n},
+        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n, "days_excluded_incomplete": excluded_days},
         "eating_window": {
             "avg_first_bite": d2hm(avg_fb),
             "avg_last_bite": d2hm(avg_lb),
@@ -541,7 +542,8 @@ def _get_nutrition_summary(args):
 
     daily_rows = []
     for item in sorted(items, key=lambda x: x.get("date", "")):  # `.get`: a row with no date must not KeyError the tool
-        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0)}
+        # #6401 `log_state`: complete | partial | missing. Every row is returned; only complete rows are averaged below.
+        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0), **nutrition_logging.log_fields(item)}
         for db_field, out_field in MACRO_FIELDS:
             v = item.get(db_field)
             if v is not None:
@@ -557,12 +559,13 @@ def _get_nutrition_summary(args):
             row["fiber_per_1000kcal"] = round(fib / (cal / 1000), 1)
         daily_rows.append(row)
 
-    # Period averages
+    whole_rows = [r for r in daily_rows if r["log_state"] == nutrition_logging.DAY_COMPLETE]  # #6401
+
     def field_n(field):
-        return sum(1 for r in daily_rows if field in r)
+        return sum(1 for r in whole_rows if field in r)
 
     def avg(field):
-        vals = [r[field] for r in daily_rows if field in r]
+        vals = [r[field] for r in whole_rows if field in r]
         return round(sum(vals) / len(vals), 1) if vals else None
 
     averages = {out: avg(out) for _, out in MACRO_FIELDS}
@@ -597,7 +600,8 @@ def _get_nutrition_summary(args):
             }
 
     return {
-        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": len(daily_rows)},
+        # #6401: + complete_days / partial_days / averages_basis / averages_below_minimum — what the averages cover
+        "period": {"start_date": start_date, "end_date": end_date, **nutrition_logging.period_fields(daily_rows, start_date, end_date)},
         "daily_averages": averages,
         "target_comparison": target_comparison,
         "daily_breakdown": daily_rows,
@@ -630,7 +634,10 @@ def _get_macro_targets(args):
     # #3931: the impossibility check needs the measured intake, so it is averaged BEFORE
     # the budget is built. A day MacroFactor could not total carries no rollup and is
     # absent from this mean (ADR-104) — it is not a zero-calorie day.
-    _logged = [float(i["total_calories_kcal"]) for i in items if i.get("total_calories_kcal") not in (None, "")]
+    # #6401: COMPLETE days only (`nutrition_logging.day_state`) — a partly imported row is not a day's intake.
+    _logged = [
+        float(i["total_calories_kcal"]) for i in nutrition_logging.complete_logs(items) if i.get("total_calories_kcal") not in (None, "")
+    ]
     _intake_avg = round(sum(_logged) / len(_logged), 1) if _logged else None
 
     # #5095: the graded target is the ONE calorie target (health.calorie_target — the number scoring,
@@ -672,6 +679,9 @@ def _get_macro_targets(args):
         hit_prot = prot_day["hit"]
         floors_day = macro_floors.evaluate_day(item)
         hit_fiber = floors_day["fibre"]["met"]  # ONE fibre hit: the charter floor (#5102)
+        log_state = nutrition_logging.day_state(item)
+        if log_state != nutrition_logging.DAY_COMPLETE:  # #6401: listed with its state, not graded — never a miss
+            hit_cal = hit_prot = hit_fiber = None
         for axis, hit in (("calorie", hit_cal), ("protein", hit_prot), ("fiber", hit_fiber)):
             if hit is not None:
                 measured_days[axis] += 1
@@ -680,6 +690,7 @@ def _get_macro_targets(args):
         daily_rows.append(
             {
                 "date": item.get("date", ""),
+                **nutrition_logging.log_fields(item),
                 "calories_kcal": round(cal, 0) if cal is not None else None,
                 "calories_pct": round(cal / calorie_target * 100, 1) if (cal is not None and calorie_target) else None,
                 "protein_g": round(prot, 1) if prot is not None else None,

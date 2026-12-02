@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.53.0",
+  "version": "1.56.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -365,6 +365,27 @@
       "by": "owner ruling 2026-11-23 on #5067 (tape-measurement and progress-photo cadence)",
       "what": "calibration.tape_and_photos.every_weeks 2 -> 4: a tape measurement and a progress-photo set are due every four weeks. Owner's reasons: a monthly cadence is more sustainable, still gives useful longitudinal body-size and visual observations, frequent tape and photo readings carry substantial measurement variability, and neither method establishes a change in skeletal muscle or lean tissue. dead_man_missed_cycles stays 2, so the dead-man is two missed four-week cycles. Nothing is backdated and no cycle is marked done: the last-logged dates are the stored rows' own, the missed history stays as it was, and the calibration-deadman alarm clears only when a real entry is logged. Progress photos stay private. The DEXA cadence (calibration.dexa) is separate and unchanged; tape and photos do not substitute for a scan.",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "by": "owner rulings 2026-11-30 on #6014 (review decisions 1 and 6) and on #6468 (ruling 1 refined after the PR #6483 live before/after)",
+      "what": "progression.self_raised_load is rewritten to owner ruling 1: going off script never becomes the pattern. A CLEAN set above the prescription (heavier than the prescribed load, at or over the slot's rep floor, RPE logged at or under the movement's effort ceiling) is strength evidence: the next load may move up by at most one implement step toward it, never to it (deadlift 245 x 5 at RPE 8.5 against a 230 prescription -> about 235, not 225 and not 245). A GRIND above the prescription (under the rep floor, over the effort ceiling, or with no RPE logged) never counts: it never sets a load, a floor, a band anchor or an achieved hold. A session whose sets for a movement disagree implausibly holds the next load at the prescription until a clean session sets it. The old rule (a self-raised load at or under the ceiling plus the overage tolerance became the next floor) is retired for loads; adherence grading of a raised set (`progressed`) is unchanged. progression.gain_rule is unchanged: the code now applies it as written (two consecutive same-type exposures at the top of the range, each with RPE logged at or under the ceiling — owner decision 6).",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.55.0",
+      "date": "2026-11-30",
+      "by": "owner ruling 5, 2026-11-30 (recorded on epic #6014; #6477)",
+      "what": "Cardio effort evidence. Heart rate over the block and the machine settings he writes count as effort evidence; a note RPE is optional and overrides. This supersedes the 2026-11-11 ruling that heart rate is not effort evidence until a baseline exists. cardio_menu.effort_evidence states the order (a logged RPE, else the block's ride-scoped heart rate against the served kind's band, else his written settings against the served block's, met when the settings and the duration reach the served dose; no evidence of any kind is never met) and cardio_menu.placement.counting_rule clause (2) reads it. The heart-rate band is a platform heuristic anchored on his own heart rate at the easy effort on the same kind of machine until the fixed-workload test is on record, then personalised from it. calibration.fitness_tests.tests.treadmill_20min_fixed gains serve_every_days [14, 21]: the fixed-workload treadmill test is served as the cardio block of an easy treadmill day every 2 to 3 weeks between batteries, and its minutes-10-to-20 heart rate is the baseline series. The setting, the window, the battery cadence and every other rule are unchanged.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.56.0",
+      "date": "2026-11-30",
+      "by": "owner design approval 2026-11-30 (late evening) on #6014: design C, the Sunday-morning transformation check-in (C1 YES, C2 YES, C3 AMENDED 'protect muscle, keep pace'); #6484",
+      "what": "New block weekly_checkin (1.56.0; 1.55.0 is reserved for #6480, cardio effort): the Sunday read over data through Saturday (the 28-day least-squares pace against the band with its own tolerance, 'behind' on two consecutive Sundays, an intake lever only with the 14-day titration rate on the same side), the first-match rules (data gap, lean risk as amended, behind, hold), at most two levers for his yes or no, and its dead-man. tolerance_band_share is a heuristic (labelled; re-tuned at the block retro). titration_via_checkin ships false: the titration engine keeps applying its own step until the check-in is live and proven and he turns the switch on. No existing number, band, floor or prescription changes.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
   "governing_goal": {
@@ -724,7 +745,19 @@
       "never_consecutive": "the same hard shape",
       "rule": "conditioning 2x/wk (one tempo-or-hills, one intervals), every other block easy; the recumbent for a conditioning block the day after a heavy lower session, or after a heavy walking weekend; never the same hard shape on consecutive days",
       "missed_reoffers_per_wk": 1,
-      "counting_rule": "a week's conditioning counts (1) every block he PERFORMED as a hard kind, (2) a block he did on another machine than the one served when his own note logs an RPE at or above the served kind's band (a swap at the prescribed effort counts; a swap with no logged effort is not evidence), and (3) a missed offer beyond missed_reoffers_per_wk: an offered hard block (a routine pushed to Hevy) with no hard block performed that day is re-offered at most that many times a week, every later miss is dropped for the week (owner ruling 2026-11-08, #5505)"
+      "counting_rule": "a week's conditioning counts (1) every block he PERFORMED as a hard kind, (2) a block he did on another machine than the one served when its effort evidence (effort_evidence: a logged RPE, else the block's heart rate against the served kind's band) reaches the served kind (a swap at the prescribed effort counts; a swap with no evidence of any kind is not evidence), and (3) a missed offer beyond missed_reoffers_per_wk: an offered hard block (a routine pushed to Hevy) with no hard block performed that day is re-offered at most that many times a week, every later miss is dropped for the week (owner ruling 2026-11-08, #5505; clause (2) evidence: owner ruling 5, 2026-11-30, #6477)"
+    },
+    "effort_evidence": {
+      "order": [
+        "a logged RPE (the set row, else his note) overrides everything below",
+        "else heart rate over the block (the ride-scoped wearable join, never a whole-session average) against the served kind's band",
+        "else the machine settings his note writes (level, speed, incline) against the served block's: met when the settings and the duration reach the served dose (on the machine it was served on only)",
+        "no RPE, no heart rate, no settings: not met (its own row, never folded into a miss)"
+      ],
+      "duration_first": "a block shorter than the served minutes is not met, whatever the effort",
+      "hr_band": "anchored on his own heart rate at the easy effort on the same kind of machine (a ride sits under an incline walk at the same RPE), stepping per RPE point of the served kind's menu band (a block average: intervals weight their hard and easy minutes, hills their climb and descent); a platform heuristic until the fixed-workload treadmill test is on record, then personalised from its minutes-10-to-20 heart rate",
+      "read_by": "training.cardio_effort.evidence: the one predicate the week's conditioning count and the adherence grade both read",
+      "provenance": "owner ruling 5, 2026-11-30 (epic #6014), superseding the 2026-11-11 ruling; the band's step and anchor rule: platform-chosen, pending the baseline"
     },
     "movement_minutes": "gym cardio minutes count toward the daily steps/movement goal (steps.gym_cardio_minutes_count_toward_movement)"
   },
@@ -795,8 +828,10 @@
       "provenance": "platform default (#5796), pending his ruling"
     },
     "self_raised_load": {
-      "rule": "a load the owner raised himself, logged at or under the movement's effort ceiling (an overage within `effort_ceilings.overage_tolerance_rpe` is not a breach), becomes the next floor and is graded `progressed` — a named state, never folded into an adherence percentage",
-      "above_the_ceiling": "a raised load logged above the ceiling plus the tolerance is a breach and never becomes a floor"
+      "rule": "owner ruling 1 (2026-11-30): a set the owner performed ABOVE the prescribed load never becomes the pattern. A CLEAN raised set (at or over the slot's rep floor, RPE logged at or under the movement's effort ceiling) is strength evidence: the next load, floor, band anchor and achieved hold may move up by at most ONE implement step toward it, never to it. It is still graded `progressed` in adherence, a named state, never folded into an adherence percentage",
+      "grind": "a raised set under the rep floor, over the effort ceiling (the overage tolerance does not admit it) or with no RPE logged is a grind: it never counts and never sets a load, a floor, a band anchor or an achieved hold",
+      "inconsistent_log": "a session whose sets for one movement disagree implausibly (the same reps and RPE at loads far apart — the engine's heuristic `off_script.INCONSISTENT_LOAD_RATIO`) is unreliable for load-setting: the next load holds at the prescription until a clean session sets it",
+      "applied_by": "training.off_script.read_sets, the one rule the live load model and the engine floor read (#6468)"
     },
     "ceiling_tier": {
       "compounds": "the high end of `effort_ceilings.by_movement_class.compounds_rpe` (`effort_ceilings.ceiling_is`, #5058)",
@@ -1424,6 +1459,11 @@
           "window_from_s": 600,
           "window_to_s": 1200,
           "regime_bound": true,
+          "serve_every_days": [
+            14,
+            21
+          ],
+          "served_as": "between batteries, the cardio block of an easy treadmill day the menu placed (never a conditioning slot, never a block an author named), due every 2 to 3 weeks after the last performed test (owner ruling 5, 2026-11-30, #6477)",
           "setting": {
             "speed_mph": 3.2,
             "incline_pct": 3.5,
@@ -1885,6 +1925,37 @@
         "source": "whoop",
         "reads": "the night's respiratory rate minus the mean of the baseline nights before it"
       }
+    }
+  },
+  "weekly_checkin": {
+    "rule": "owner design approval 2026-11-30 on #6014 (design C; C3 amended 'protect muscle, keep pace'): ONE owner-only read every Sunday morning over data through Saturday, built on the Saturday night run and on file by 07:00 Pacific; at most max_levers lever changes, each answered yes or no; no answer = no change; each accepted lever is a one-week trial reported (performed, not committed) the next Sunday; never a deload; never published (training.weekly_checkin)",
+    "pace": {
+      "window_days": 28,
+      "estimator": "the shared least-squares loss rate (mcp.shared_quantities.loss_rate_from_rows, water weeks excluded) over the window_days ending Saturday",
+      "tolerance": "the larger of the slope's own standard error and tolerance_band_share x the band width; 'above' or 'below' only when the band edge lies outside rate +/- tolerance (training.pace)",
+      "tolerance_band_share": 0.25,
+      "tolerance_label": "heuristic (ADR-105): a platform design choice, neither population-derived nor his own variance; re-tuned at the block retro"
+    },
+    "behind_consecutive_sundays": 2,
+    "data_gap": {
+      "min_weighins_7d": 4,
+      "min_weighins_14d": 10,
+      "min_complete_food_logs_7d": 5,
+      "label": "heuristic (design C3 rule 1)"
+    },
+    "lean_risk": {
+      "food_under_served_floor_days_7d": 3,
+      "protein_floor_days_min": 5,
+      "anchors_down_min": 2,
+      "name_maintenance_after_sundays": 3,
+      "eat_to_floor": "lifting days only, and never when the projected effect (the lifting days' shortfall to the served floor / nutrition.titration.kcal_per_lb_wk) would take the pace below the band's top edge: pace stays the target; muscle protection trims only the excess speed"
+    },
+    "max_levers": 2,
+    "titration_via_checkin": false,
+    "titration_via_checkin_rule": "false = today's behaviour: the titration engine applies its own step (health.titration). true = the step is proposal-only: the weekly decision is recorded as a hold carrying the proposed step, and only his yes on the Sunday check-in applies it. Turned on only by his ruling, once the check-in is live and proven",
+    "dead_man": {
+      "armed_from": "2026-12-06",
+      "rule": "no check-in row for the Sunday by the Sunday 09:00 Pacific sweep -> the calibration dead-man row (training.calibration_cadence) alerts"
     }
   }
 }

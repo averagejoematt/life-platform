@@ -22,6 +22,9 @@ behaviour) and says so by name in the result — it never costs the draft.
 
 #5049: the same module gives the chat draft the warm-up climb the generator writes
 (`attach_draft_warmups`, over `training.warmup_sets` — one rule table for both paths).
+
+#6460: and the engine's live safety pass, its 'If taken' lines, the session block and the recovery branches
+(`mcp.chat_safety`, over `training.live_custom`) — no in-session step line on any chat routine.
 """
 
 from __future__ import annotations
@@ -262,21 +265,37 @@ def _without_session_block(note: str | None) -> str:
     return "\n".join(ln for ln in own.split("\n") if not session_block.SESSION_LINE_RE.match(ln.strip()) and ln.strip() not in labels)
 
 
+def _engine_fallback_wins(own: dict[str, str], names: list[str] | None) -> dict[str, str]:
+    """#6460: an author's copied `If taken: …` line (kept as the cue slot by `lift_note.authored_lines`) yields to the engine's
+    ranked fallback names for that lift, so the note never carries two; with no engine names the author's line stands."""
+    from training import hevy_note_grammar as g
+
+    if names and g.FALLBACK_RE.match(str(own.get("line") or "")):
+        return {k: v for k, v in own.items() if k != "line"}
+    return own
+
+
 def compose_custom_notes(
-    ir: Any, catalog: dict[str, Any], index: dict[str, list] | None, step_rows: list[dict[str, Any]] | None
+    ir: Any,
+    catalog: dict[str, Any],
+    index: dict[str, list] | None,
+    step_rows: list[dict[str, Any]] | None,
+    fallbacks: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """#5428: the chat draft's lift notes, composed to the Hevy note standard by the SAME composer the generator runs
     (`lift_note.compose_blocks`) — effort first, one reason, one cue. The author's own lines that already read as the
     standard are kept (`lift_note.authored_lines`: an effort line, one clean reason or cue); everything else the author
     wrote is kept on `inputs_snapshot.lift_notes[...].detail`, and each rewritten note is listed in
     `inputs_snapshot.lift_notes_replaced` for the response's warnings. Cardio, mobility and timed blocks are untouched
-    (the cardio composer owns them). Fail-soft: a composer error leaves the authored notes and says so."""
+    (the cardio composer owns them). #6460: `fallbacks` (`chat_safety.custom_fallbacks`) gives each lift the engine's 'If taken'
+    line (`selection_engine.note_fallbacks`). Fail-soft: a composer error leaves the authored notes and says so."""
     try:
         from training import lift_note
 
         lifts = [b for b in ir.exercises or [] if not lift_note._skip(b)]
         before = {id(b): str(b.notes or "") for b in lifts}
         authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(_without_session_block(b.notes))) for b in lifts}
+        authored = {k: _engine_fallback_wins(v, (fallbacks or {}).get(k)) for k, v in authored.items()}
         record = lift_note.compose_blocks(
             list(ir.exercises or []),
             catalog,
@@ -284,6 +303,7 @@ def compose_custom_notes(
             history_index=index or {},
             target_date=ir.target_date,
             authored=authored,
+            fallbacks=fallbacks,
         )
         ir.inputs_snapshot.update(record)
         ir.inputs_snapshot["lift_notes_replaced"] = [
@@ -310,27 +330,69 @@ def lift_note_warnings(ir: Any) -> list[str]:
     ]
 
 
+def apply_station_rule(ir: Any, catalog: dict[str, Any]) -> dict[str, Any]:
+    """#6457: the gym station rule (#6392) on the chat's supersets, IN PLACE — a superset whose members need two fixed
+    stations is unpaired and each member's own rest comes back (`superset_stations.unpair_blocks`, over the engine's own
+    `session_shape` passes; a lone member is cleared too). Each line goes on the rationale; the record is
+    `inputs_snapshot.station_rule`, and `say` is the plain sentence the chat tells him. Runs after the slot tags (the
+    rests read the exposure type off them). Fail-soft: a failed pass is named, and the commit gate still refuses the pair."""
+    try:
+        from training import superset_stations
+
+        rows = superset_stations.unpair_blocks(list(ir.exercises or []), catalog)
+    except Exception as e:  # noqa: BLE001 — named on the draft, never a lost draft; commit refuses what is left
+        logger.warning(f"draft_custom: station pass failed ({e}); supersets as authored")
+        record: dict[str, Any] = {"status": "failed", "error": f"{type(e).__name__}: {e}"[:200]}
+        ir.inputs_snapshot["station_rule"] = record
+        return record
+    ir.rationale.extend(r["line"] for r in rows)
+    record = {"status": "unpaired" if rows else "clean", "unpaired": rows, "say": [r["say"] for r in rows if r.get("say")]}
+    ir.inputs_snapshot["station_rule"] = {**record, "rule": superset_stations.RULE}
+    return record
+
+
 def finish_custom_draft(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_reader=None) -> dict[str, Any]:
     """The draft_custom passes that run after the content-derived id and before `draft_versioned`,
-    in order — the slot tags (#5005), the warm-up climb (#5049), the stall rule's step (#5057), and the
-    lift-note composer (#5428), then the engine's cardio block (#6380, `plan_cardio_pick.place_custom_cardio`) — returned as
-    the response's `warmup_sets` / `program_slot` / `step_due` / `cardio_block` fields. One history read serves the step and
-    the composer."""
+    in order — the slot tags (#5005), the engine's live pain pass (#6460, `chat_safety.plan_safety`), the gym station rule
+    (#6457 — after the pain pass, so a swapped lift that makes a two-station pair is unpaired), the warm-up climb (#5049), the
+    stall rule's step (#5057), and the lift-note composer with its 'If taken' lines (#5428, #6460), then the engine's cardio
+    block (#6380, `plan_cardio_pick.place_custom_cardio`), and last the session block, the recovery branches and the live note
+    pass (#6460, `chat_safety.finish_safety`) — returned as the response's `warmup_sets` / `program_slot` / `station_rule` /
+    `step_due` / `cardio_block` / `safety_pass` fields. One history read serves the pain pass, the step and the composer, and
+    one block-workouts read the slot tags and the pain pass (`plan_call_scope`)."""
+    from mcp import plan_call_scope
+
+    with plan_call_scope.scope(plan_call_scope.BLOCK_WORKOUTS):
+        return _finish(ir, catalog, args, history_reader)
+
+
+def _finish(ir: Any, catalog: dict[str, Any], args: dict[str, Any], history_reader=None) -> dict[str, Any]:
+    from mcp import chat_safety
+
     ir.inputs_snapshot["departure_reason"] = departure_reason(args)  # #5055: on the IR, so the spec-ledger row carries it
     program_slot = stamp_program_slot(ir)
-    warmups = attach_draft_warmups(ir, catalog, args)
     index, failed = _history_failsoft(history_reader)
+    safety = chat_safety.plan_safety(ir, catalog, index)  # #6460: before the warm-ups climb to a held load
+    stations = apply_station_rule(ir, catalog)  # #6457: after the pain pass — a routed lift can make a two-station pair
+    warmups = attach_draft_warmups(ir, catalog, args)
     if failed:
         logger.warning(f"draft_custom: history read failed ({failed}); step and note composer read no PREVIOUS")
         ir.inputs_snapshot["step_due"] = {"status": "failed", "error": failed}
         steps: list[dict[str, Any]] = []
     else:
         steps = attach_step_due(ir, catalog, write_notes=False, index=index)
-    compose_custom_notes(ir, catalog, index, steps)
+    compose_custom_notes(ir, catalog, index, steps, chat_safety.custom_fallbacks(ir, catalog, safety))
     from mcp.plan_cardio_pick import place_custom_cardio  # #6380: the engine's cardio block, after the lifts are final
 
     cardio = place_custom_cardio(ir, ir.target_date, args, catalog)
-    return {"warmup_sets": (warmups or {}).get("warmup_sets", 0), "program_slot": program_slot, "step_due": steps, "cardio_block": cardio}
+    return {
+        "warmup_sets": (warmups or {}).get("warmup_sets", 0),
+        "program_slot": program_slot,
+        "station_rule": stations,
+        "step_due": steps,
+        "cardio_block": cardio,
+        "safety_pass": chat_safety.finish_safety(ir, safety),
+    }
 
 
 MIN_REASON_CHARS = 12

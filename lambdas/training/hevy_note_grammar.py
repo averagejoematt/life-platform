@@ -9,12 +9,16 @@ the checker cannot drift apart.
 What a note is FOR (standard §1): Hevy already shows, per set row, the prescribed load × reps and
 the PREVIOUS column, and it shows every note in full. So a note never restates the rows. A lift
 note is the effort first, then at most one reason and one cue. Exercise 1's note opens with the
-three-line session block. Length is scroll, so budgets are counted in phone lines.
+session block (the session line and the low-energy line). Length is scroll, so budgets are counted in phone lines.
 
 Owner rulings this module encodes (dated in the standard §0):
   * 2026-10-27 R1/R2, then 2026-10-27 ~04:50Z: no medical, ECG or safety text on the wire. The
-    session block is the session line, the low-energy option and the load rule — nothing else.
-  * 2026-10-27 R3: the load rule (+10 lb at RPE <= 7, +5 lb at RPE 8, +5 max under 40 lb, once).
+    session block is the session line and the low-energy option — nothing else (the load rule retired, below).
+  * 2026-10-27 R3: the load rule (+10 lb at RPE <= 7, +5 lb at RPE 8, +5 max under 40 lb, once) — RETIRED: the
+    2026-11-14 ruling took the in-session step off the engine, and the 2026-11-30 ruling (decision 9, #6460) retires it
+    everywhere. No builder here writes an in-session step: the block is the session line and the low-energy line, a held
+    top-of-range lift says what moves it next (`held_top_line`), a carry adjusts next session (`carry_adjust_line`). The
+    old wording stays below only so readers can RECOGNISE it (`is_in_session_step`) — to strip it, and to lint it.
   * 2026-10-27 ~04:50Z: warm-up text is at most one prep-movement cue per compound family (the
     #5049 table: band pull-aparts / hip hinges / ankle and hip mobility). No general warm-up block.
 
@@ -29,10 +33,11 @@ from typing import Optional, Union
 
 from training import cardio_model
 
-GRAMMAR_VERSION = "hevy-note-grammar@1.7.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
+GRAMMAR_VERSION = "hevy-note-grammar@1.8.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
 # 1.5.0: re-grade #6 (2026-11-08) — one layoff line, plain load-rule line 4, intervals at steady + 2 (see each builder);
 # 1.6.0: owner ruling 2026-11-10 — a first session back after a long layoff (`FIRST_RETURN_RE`);
-# 1.7.0: #6429 — a familiar-pattern lift's stale-PREVIOUS reason (`familiar_reason_line`), never a layoff's gap words
+# 1.7.0: #6429 — a familiar-pattern lift's stale-PREVIOUS reason (`familiar_reason_line`), never a layoff's gap words;
+# 1.8.0: #6460 (owner ruling 2026-11-30, decision 9) — the in-session load step retired everywhere (`is_in_session_step`)
 
 Rpe = Union[float, int, tuple[float, float], list[float]]
 
@@ -211,14 +216,29 @@ OTHER_LIFTS_RULE_LINES = tuple(load_rule_line(charter_step_lb(), other_lifts=Tru
 
 
 def rule_lines(mode: Optional[str]) -> list[str]:
-    return list(LOAD_RULE_LINES) if mode == "ex1" else list(OTHER_LIFTS_RULE_LINES) if mode == "others" else []
+    """The load-rule lines a session block carries: none, in every mode (#6460, owner ruling 2026-11-30 decision 9 — the
+    in-session step is retired everywhere; double progression, session to session, is the one progression rule)."""
+    del mode
+    return []
+
+
+IN_SESSION_STEP_RULING = "owner ruling 2026-11-30 (decision 9, #6460): the in-session load step is retired everywhere"
+_IN_SESSION_STEP_RE = re.compile(r"on later sets|: \+\d+(?:\.\d+)? lb per hand")  # a lift's own step, and a carry's set-2 step
+
+
+def is_in_session_step(line: str) -> bool:
+    """A RETIRED in-session load-step line (#6460): the session block's rule (its if/then, addressed to exercise 1 or to the
+    other lifts, and its limits line), a lift's own "on later sets" step, or a carry's set-2 step. The one recogniser the
+    stripper (`live_safety.no_step`) and the linter read."""
+    s = (line or "").strip()
+    return bool(_IN_SESSION_STEP_RE.search(s)) or s.startswith((LOAD_RULE_HEAD, OTHER_LIFTS_HEAD)) or s == LOAD_RULE_LIMITS
 
 
 def session_block(
     day: str, big_lift_rpe: Rpe, cardio_kinds: Optional[list[str]] = None, ex1_working_sets: int = 2, others_multi: bool = True
 ) -> str:
-    """The block that heads exercise 1 (followed by a blank line, then exercise 1's own note): the session line, the
-    low-energy line, then the load rule's two lines in the form `rule_mode` picks."""
+    """The block that heads exercise 1 (followed by a blank line, then exercise 1's own note): the session line and the
+    low-energy line. The load rule's lines are retired (#6460: `rule_lines` is empty in every mode)."""
     head = [session_line(day, big_lift_rpe), low_energy_line(cardio_kinds)]
     return "\n".join(head + rule_lines(rule_mode(ex1_working_sets, others_multi)))
 
@@ -328,24 +348,18 @@ def held_top_line(
     next_step_lb: Optional[float] = None,
     small_step_lb: Optional[float] = None,
 ) -> str:
-    """A held load whose PREVIOUS reached the top of the range at RPE <= 8.5 (#5428): ONE timeline, the load rule's.
-
-    Re-grade #3: the reason IS the load rule applied to this lift's set 1, in its implement's step (a stack: the next
-    plate; under SMALL_LOAD_LB: one step; else two steps at RPE 7 or less, one at 7.5–8.5). Re-grade #4: it names its
-    timeline in the rule's own words ("on later sets" — today) and opens on set 1, not "Same load to start"; a one-set
-    lift has no later set, so it names the gain rule's step "next session" (`next_step_lb`)."""
+    """A held load whose PREVIOUS reached the top of the range at RPE <= 8.5 (#5428): it says what moves it, session to
+    session. A multi-set lift: `Same load: all sets to 15 reps, then up.` (double progression's words). A one-set lift: the
+    gain rule's step "next session" (`next_step_lb`). Re-grades #3/#4's in-session form (`Set 1: 15 reps at RPE 7 or less →
+    +10 lb on later sets; …`) is retired (#6460, owner ruling 2026-11-30 decision 9); the implement keywords stay in the
+    signature for the composer that passes them."""
     hi = fmt_num(rep_hi)
     if int(working_sets or 0) < 2:
         return f"{SAME_LOAD}: {hi} reps again → {_step_text(next_step_lb or step_lb or 5, per_hand)} next session."
-    lo_rpe, hi_rpe = fmt_num(ONE_STEP_RPE[0]), fmt_num(ONE_STEP_RPE[1])
-    one = float(step_lb or 5)
-    head = f"{SET_1_HEAD}{hi} reps at RPE"
-    if stack:
-        return f"{head} {hi_rpe} or less → next plate on later sets."
-    if row_lb is not None and float(row_lb) < SMALL_LOAD_LB:
-        # under 40 lb: ONE step of the implement's own size (§5: 2.5 lb on a dumbbell under 50) — re-grade #5
-        return f"{head} {hi_rpe} or less → {_step_text(small_step_lb or one, per_hand)} on later sets."
-    return f"{head} 7 or less → {_step_text(2 * one, per_hand)} on later sets; {lo_rpe}–{hi_rpe} → {_step_text(one, per_hand)}."
+    # #6460 (owner ruling 2026-11-30, decision 9): the in-session step is retired everywhere, so a multi-set lift's reason is
+    # double progression's own words — the live engine's (`live_load.decide`), accepted by HELD_TOP_RE — whatever the implement
+    del row_lb, stack, small_step_lb
+    return f"{SAME_LOAD}: all sets to {hi} reps, then up."
 
 
 SET_1_HEAD = "Set 1: "
@@ -356,7 +370,7 @@ HELD_TOP_RE = re.compile(
     r"^(?:Set 1: \d+ reps at RPE .* on later sets|Same load: \d+ reps again → .* next session\."
     # #5861 fix round 11: the live load model's held-top reasons (`live_load.decide`) — each names what moves it or why it waits
     r"|Same load: (?:recovery first|slump week|first session back|[a-z ]+ flag|(?:all sets|top set) to \d+ reps, then up|still under \d+ reps after \d+ step-downs"
-    r"|\d+ reps at RPE [\d.]+ or less, then up)\.$)"
+    r"|\d+ reps at RPE [\d.]+ or less(?: two sessions running)?, then up)\.$)"  # #6468: the gain rule's second session
 )
 # #5428 re-grade #3: a one-set exercise 1 carries no load rule (nothing to step today), so its note names the gain rule's
 # next-session step instead — the live branch on the lift that most needs one
@@ -546,10 +560,17 @@ def carry_line1(rpe: Rpe, start_lb: Optional[float] = None) -> str:
     return f"RPE {fmt_rpe(rpe)} · pick the load per hand"
 
 
+CARRY_NEXT_LINE = "Both RPE 7 or less → heavier next time."
+"""A carry's one adjust rule (#5861 fix round 12; every writer since #6460): session to session, never in-session — the note's
+start load is his last logged carry load, so a heavier pair next time is what the next note starts from."""
+
+
 def carry_adjust_line(step_lb: Optional[float]) -> str:
-    """The carry's one adjust rule after set 1 (re-grade #3): `Set 1 at RPE 7 or less: +10 lb per hand.` — two steps,
-    the load rule's RPE <= 7 branch; anything harder stays."""
-    return f"Set 1 at RPE 7 or less: {_step_text(2 * float(step_lb or 5), True)}."
+    """The carry's one adjust rule: `CARRY_NEXT_LINE`. Re-grade #3's in-session form (`Set 1 at RPE 7 or less: +10 lb per
+    hand.`) is retired with every in-session step (#6460, owner ruling 2026-11-30 decision 9); `step_lb` stays in the
+    signature for its callers."""
+    del step_lb
+    return CARRY_NEXT_LINE
 
 
 CARRY_ADJUST_RE = re.compile(

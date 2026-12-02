@@ -77,6 +77,11 @@ import the counting / estimating primitives themselves):
                            corrections from every owner-facing surface (`OWNER_FACING_SURFACES`: the brief and
                            chat), plus every surface-wide one, bounded (`PROMPT_MEMORY_MAX_PER_COACH`) and
                            newest-first: the same rows the daily brief and the Telegram chat read. OWNER-ONLY.
+  deviations_last_session  `mcp.coach_packet_deviations.deviations_last_session` -> `training.session_deviations.read` (#6478) — the
+                           last session's off-script choices against the routine it was graded on (load above the prescription,
+                           a ramp to a heavier top set, effort past the ceiling, added sets or exercises, cardio far past the dose,
+                           a skipped slot), at most 3, each with a one-line why from the charter. OWNER-ONLY; never the next
+                           prescription (owner ruling 1, 2026-11-30).
 
 WEEKDAYS (#5274)
 
@@ -99,7 +104,9 @@ from typing import Any
 from common.pacific_time import pacific_today, pacific_weekday, shift_day_key
 from training.routine_title import ROUTINE_INDEX_LOOKBACK_DAYS as _ROUTINE_INDEX_LOOKBACK_DAYS
 
-PACKET_VERSION = "coach-session-packet@1.14.0"  # 1.14.0 #6149: open_corrections (what the owner already corrected this coach on); 1.13.0 #5576: training_phase (current phase, next phase, closest unmet gate + value); 1.12.0 #5573: note_requests (the owner's Hevy-note requests + their replies); 1.11.0 #5501: lift_history (the pre-flight exercise history + notes on the packet); 1.10.0 #5274: weekday on not_credited[] / advanced_by / steps_ramp / de-dup removed[] / morning_note / fitness latest; 1.9.0 #5274: a Pacific `weekday` beside every date; 1.8.0 #5078: fitness_tests; 1.7.0 #5061: calibration_cadence (tape / photos / DEXA due dates); 1.6.0 #5059: guidance_freshness (reference only); 1.5.0 #5082: steps_ramp; 1.4.0 #5081: steps_7d; 1.3.0 #4189: morning_note field; 1.2.0 #4313: today; 1.1.0 #4312: block_position.next_session.not_credited / credit_rule; last-session rows carry sequence_credit
+from mcp.coach_packet_deviations import SOURCE as _DEVIATIONS_SOURCE
+
+PACKET_VERSION = "coach-session-packet@1.15.0"  # 1.15.0 #6478: deviations_last_session (the last session's off-script choices, owner-only); 1.14.0 #6149: open_corrections (what the owner already corrected this coach on); 1.13.0 #5576: training_phase (current phase, next phase, closest unmet gate + value); 1.12.0 #5573: note_requests (the owner's Hevy-note requests + their replies); 1.11.0 #5501: lift_history (the pre-flight exercise history + notes on the packet); 1.10.0 #5274: weekday on not_credited[] / advanced_by / steps_ramp / de-dup removed[] / morning_note / fitness latest; 1.9.0 #5274: a Pacific `weekday` beside every date; 1.8.0 #5078: fitness_tests; 1.7.0 #5061: calibration_cadence (tape / photos / DEXA due dates); 1.6.0 #5059: guidance_freshness (reference only); 1.5.0 #5082: steps_ramp; 1.4.0 #5081: steps_7d; 1.3.0 #4189: morning_note field; 1.2.0 #4313: today; 1.1.0 #4312: block_position.next_session.not_credited / credit_rule; last-session rows carry sequence_credit
 # Long enough that each performed type is found once a block is running (a v0.4 role recurs
 # weekly; an Engine day twice a week), bounded so the read stays one Hevy query.
 LAST_SESSION_LOOKBACK_DAYS = 28
@@ -163,6 +170,7 @@ SOURCES: dict[str, str] = {
         "every owner-facing surface (OWNER_FACING_SURFACES) plus the surface-wide ones, newest-first, bounded at "
         "PROMPT_MEMORY_MAX_PER_COACH — the same rows the daily brief and the Telegram chat read; owner-only"
     ),
+    "deviations_last_session": _DEVIATIONS_SOURCE,
 }
 # #6149: the coach this packet serves, in the ledger's id form (`log_coach_correction` stores the bare id).
 PACKET_COACH = "training"
@@ -349,21 +357,25 @@ def _last_sessions(target_date: str) -> dict[str, Any]:
 
 
 def _without_partial_days(rows: list[dict[str, Any]], partial: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """(the packet window's rows less its partial days, the exclusion — None when no day is partial) (#6430).
+    """(the packet window's COMPLETE rows less its partial days, the exclusion — None when no day is partial) (#6430).
 
     The threshold is the protein read's (`tools_plan._protein_days_7d(...).partial`, over the rule's reference window),
-    applied to this window's own rows, so the packet's averages and the plan's floor count leave out the same days."""
+    applied to this window's own rows, so the packet's averages and the plan's floor count leave out the same days.
+    Composed with #6401: only a row whose `log_state` is complete (a row without one is read as before) is read or
+    judged — a partial, missing or completeness-unknown day is already out under #6401's own label, never this one's."""
     from health import nutrition_logging as nl
 
+    whole = [r for r in rows if r.get("log_state", nl.DAY_COMPLETE) == nl.DAY_COMPLETE]
     if not partial or not partial.get("evaluated"):
-        return rows, None
-    days = [r.get("date") for r in rows if nl.is_partial_day(r.get("calories_kcal"), partial)]
-    return [r for r in rows if r.get("date") not in days], ({**partial, "days": days} if days else None)
+        return whole, None
+    days = [r.get("date") for r in whole if nl.is_partial_day(r.get("calories_kcal"), partial)]
+    return [r for r in whole if r.get("date") not in days], ({**partial, "days": days} if days else None)
 
 
 def _complete_average(rows: list[dict[str, Any]], field: str, res: dict[str, Any], partial: dict[str, Any] | None) -> dict[str, Any]:
-    """`{average, vs_target}` — the tool's own figures, or (a partial day in the window, #6430) re-derived over the
-    complete days with the tool's target, so a half-logged day never drags a mean the coach quotes."""
+    """`{average, vs_target}` — the tool's own figures (complete days only, #6401), or (a partial day in the window,
+    #6430) re-derived over the complete days the heuristic kept, with the tool's target, so a half-logged day never
+    drags a mean the coach quotes."""
     avg, cmp_ = (res.get("daily_averages") or {}).get(field), (res.get("target_comparison") or {}).get(field)
     if not partial:
         return {"average": avg, "vs_target": cmp_}
@@ -373,6 +385,16 @@ def _complete_average(rows: list[dict[str, Any]], field: str, res: dict[str, Any
         t = cmp_["target"]
         cmp_ = {**cmp_, "average": avg, "gap": round(avg - t, 1), "pct_of_target": round(avg / t * 100, 1), "n": len(vals)}
     return {"average": avg, "vs_target": cmp_ if avg is not None else None, "partial_days_excluded": len(partial["days"])}
+
+
+def _averages_over(res: dict[str, Any], partial: dict[str, Any] | None) -> Any:
+    """The tool's `averages_over` (#6401: "N complete days of the 7 in the window"), plus — when the #6430 heuristic
+    left complete days out of the re-derived means — how many, so the sentence quoted beside a mean stays true."""
+    over = (res.get("period") or {}).get("averages_over")
+    k = len((partial or {}).get("days") or ())
+    if not over or not k:
+        return over
+    return f"{over}, less {k} day{'s' if k != 1 else ''} the partial-day heuristic (#6430) left out"
 
 
 def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
@@ -394,6 +416,8 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
     value = {
         "window": {"start": start, "end": target_date},
         "days_logged": (res.get("period") or {}).get("days_with_data"),
+        "complete_days": (res.get("period") or {}).get("complete_days"),  # #6401: the complete days in the window
+        "averages_over": _averages_over(res, partial),  # say this beside either average
         "calories_kcal": _complete_average(rows, "calories_kcal", res, partial),
         "protein_g": _complete_average(rows, "protein_g", res, partial),
         "protein_floor_g": owner_redlines.REDLINES["protein_floor_g"]["value"],
@@ -407,7 +431,9 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
                 "weekday": pacific_weekday(r.get("date")),  # #5274
                 "calories_kcal": r.get("calories_kcal"),
                 "protein_g": r.get("protein_g"),
-                **({"partial": True} if r.get("date") in (partial or {}).get("days", ()) else {}),
+                "log_state": r.get("log_state"),  # #6401: complete | partial | missing | unknown — only complete is read
+                "log_state_basis": r.get("log_state_basis"),  # confirmed by export metadata, or inferred from timing
+                **({"partial": True} if r.get("date") in (partial or {}).get("days", ()) else {}),  # #6430 heuristic
             }
             for r in res["daily_breakdown"]
         ],
@@ -627,6 +653,13 @@ def _open_corrections(target_date: str) -> tuple[Any, dict[str, Any]]:
     return value, _st(MEASURED)
 
 
+def _deviations_last_session(target_date: str) -> tuple[Any, dict[str, Any]]:
+    """#6478: the last session's off-script choices — `coach_packet_deviations` reads, `session_deviations` decides."""
+    from mcp.coach_packet_deviations import deviations_last_session
+
+    return deviations_last_session(target_date)
+
+
 def _wrap(fn):
     """A reader that returns (value, status) and may raise -> (value, status) that never raises."""
 
@@ -734,6 +767,7 @@ READERS = {
     "note_requests": _note_requests,
     "training_phase": _training_phase,
     "open_corrections": _open_corrections,
+    "deviations_last_session": _deviations_last_session,
 }
 
 
@@ -780,7 +814,9 @@ def tool_get_coach_session_packet(args):
             "then record it (its own how_to_answer says how). `training_phase` (#5576) is the computed phase: name it, the next "
             "phase and its closest unmet gate with the gate's value (a private threshold stays private) — never a phase of your own. "
             "`open_corrections` (#6149) is what Matthew has ALREADY corrected this coach on: do not repeat any of those errors, "
-            "and do not recite a correction back to him unprompted."
+            "and do not recite a correction back to him unprompted. `deviations_last_session` (#6478) is what he did off script last "
+            "session: ask its `question` once, explain its `why` after he answers, record his reason; a deviation is never the "
+            "next prescription."
         ),
         "_disclaimer": (
             "For personal health tracking only. Not medical advice. Descriptive of Matthew's own n=1 history. "
@@ -796,4 +832,4 @@ def tool_get_coach_session_packet(args):
         out["coaching_context"] = pilot
     from mcp.plan_helpers import attach_coach_context  # #5071: the pre-flight call carries the guidance, the charter and the May tracker
 
-    return attach_coach_context(out, target_date, packet=out)
+    return attach_coach_context(out, target_date, packet=out, with_checkin=True)  # #6484: the Sunday bullet leads the plan card

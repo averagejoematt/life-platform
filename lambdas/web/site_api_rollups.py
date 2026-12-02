@@ -9,6 +9,7 @@ from common import (
     stats_core,  # #3549: the ONE sanctioned interval for a served proportion (ADR-105)
 )
 from common.digest_utils import filter_day_rows
+from health.nutrition_logging import MIN_COMPLETE_DAYS_OF_7 as _MIN_FOOD_DAYS, complete_logs  # #6401: THE food-day definition
 
 from web.site_api_common import (
     EXPERIMENT_BASELINE_WEIGHT_LBS,
@@ -479,6 +480,19 @@ def _mind_week(_query_source, start_date: str, end_date: str, ip: bool) -> tuple
     return summary, f"{len(items)} journal entries this week"
 
 
+def _food_highlight(avg_protein: float, n: int, enough: bool) -> dict:
+    """The rollup's protein tile (#6401): a weekly mean is stated only "over N complete days", and only from the minimum."""
+    if not enough:
+        return {"label": "Avg Protein", "value": "not stated", "detail": f"a weekly average needs {_MIN_FOOD_DAYS} complete days"}
+    return {"label": "Avg Protein", "value": f"{round(avg_protein)}g/day", "detail": f"over {n} complete days"}
+
+
+def _food_notable(avg_protein: float, n: int, enough: bool) -> str:
+    if not enough:
+        return f"{n} complete day{'s' if n != 1 else ''} of food data this week; a weekly average needs {_MIN_FOOD_DAYS}"
+    return f"Protein averaged {round(avg_protein)}g/day over {n} complete days this week"
+
+
 def observatory_week(qs: dict = None, *, _g) -> dict:
     """GET /api/observatory_week?domain=sleep[&date=YYYY-MM-DD] — 7-day domain summary.
 
@@ -623,8 +637,8 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 notable = "No sleep data in the window yet"
 
         elif domain == "nutrition":
-            items = _query_source("macrofactor", start_date, end_date, include_pilot=ip)
-            prev_items = _query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else []
+            items = complete_logs(_query_source("macrofactor", start_date, end_date, include_pilot=ip))  # #6401: complete days only
+            prev_items = complete_logs(_query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else [])
 
             cals = [
                 float(i.get("total_calories_kcal") or i.get("calories") or 0)
@@ -653,19 +667,19 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 _complete_days = 6
             # ADR-104 (#948/#1977): same week-over-week rule as sleep — no prior week in
             # the cycle, no comparison claim; a tied (rounded) delta is 'flat', not 'down'.
-            _has_wow = bool(cals and prev_cals)
+            _enough, _has_wow = len(cals) >= _MIN_FOOD_DAYS, min(len(cals), len(prev_cals)) >= _MIN_FOOD_DAYS  # #6401
             _delta = round(avg_cal - prev_avg_cal) if _has_wow else None
             summary = {
                 "primary": {
-                    "label": "Avg Calories",
-                    "value": round(avg_cal) if cals else None,
+                    "label": f"Avg calories over {len(cals)} complete days" if _enough else "Avg calories",
+                    "value": round(avg_cal) if _enough else None,
                     "unit": "kcal",
                     "delta": _delta,
-                    "delta_label": f"vs {round(prev_avg_cal)} last week" if _has_wow else "",
+                    "delta_label": f"vs {round(prev_avg_cal)} over {len(prev_cals)} complete days last week" if _has_wow else "",
                     "trend": ("up" if _delta > 0 else "down" if _delta < 0 else "flat") if _has_wow else "flat",
                     "sparkline": [round(c) for c in cals],
                 },
-                "highlight": {"label": "Avg Protein", "value": f"{round(avg_protein)}g/day", "detail": ""},
+                "highlight": _food_highlight(avg_protein, len(proteins), _enough),
                 "lowlight": {
                     "label": "Days logged",
                     "value": f"{len(cals)}/{_complete_days}",
@@ -673,7 +687,7 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 },
                 "current_day_pending": True,
             }
-            notable = f"Protein averaged {round(avg_protein)}g/day this week"
+            notable = _food_notable(avg_protein, len(cals), _enough)
 
         elif domain == "training":
             items = filter_day_rows(_query_source("whoop", start_date, end_date, include_pilot=ip))  # #3442: day strain only

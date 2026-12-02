@@ -574,7 +574,8 @@ def _protein_days_7d(end_date: str) -> ProteinCount:
     unmeasured one, and the measured count travels with the answer so 0-of-2 is never
     read as 0-of-7 (ADR-104). A PARTIAL day (#6430 — logged calories under the labelled
     heuristic's share of his own trailing median, read over the rule's reference window) is
-    unmeasured too: it is neither a miss nor a measured day, and `.partial` names it.
+    unmeasured too: it is neither a miss nor a measured day, and `.partial` names it. The two
+    rules compose: a day is measured only when #6401 calls it complete AND #6430 does not.
     """
     from health import nutrition_logging as nl
     from training import owner_redlines
@@ -596,11 +597,18 @@ def _protein_days_7d(end_date: str) -> ProteinCount:
         raise InputShapeError(f"get_nutrition summary carried neither daily_breakdown nor daily_rows (keys: {sorted(res)[:12]})")
     rows = [r for r in (res.get("daily_breakdown") or res.get("daily_rows") or []) if isinstance(r, dict)]
     window = [r for r in rows if win["start"] <= str(r.get("date") or "")[:10] <= win["end"]]
-    kcal = {str(r.get("date") or "")[:10]: r.get("calories_kcal") for r in rows}
+
+    # #6401: only a COMPLETE day's intake is read (`log_state`, health.nutrition_logging.day_state; a row without it
+    # is read as before) — a partly imported, summary-only or completeness-unknown day is unmeasured, never a miss.
+    def whole(r: dict[str, Any]) -> bool:
+        return r.get("log_state", nl.DAY_COMPLETE) == nl.DAY_COMPLETE
+
+    # #6430, composed with #6401: the heuristic's median is read over complete days, and it judges complete days only
+    kcal = {str(r.get("date") or "")[:10]: r.get("calories_kcal") for r in rows if whole(r)}
     partial = nl.partial_intake_days(kcal, [str(r.get("date") or "")[:10] for r in window])
-    # #4161: THE count, shared with the nutrition critics — a partial day reads as unlogged (None), never as a miss
+    # #4161: THE count, shared with the nutrition critics — an excluded day reads as unlogged (None), never as a miss
     missed, measured = owner_redlines.protein_days_missed(
-        [None if r.get("date") in partial["days"] else r.get("protein_g") for r in window]
+        [r.get("protein_g") if whole(r) and r.get("date") not in partial["days"] else None for r in window]
     )
     return ProteinCount(missed, measured, partial) if measured else ProteinCount(None, None, partial)
 

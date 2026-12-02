@@ -1,8 +1,8 @@
 # Life Platform — Cost Tracker
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-02 (live posture snapshot re-read from Cost Explorer + SSM; the November close row is NOT yet appended — see the snapshot)
 
-Last updated: 2026-11-22 (v8.6.0)
+Last updated: 2026-12-02 (v8.6.0)
 
 > The Secrets rate-card row and the `Last updated` line above are **sync-owned literals**
 > (`deploy/sync_doc_metadata.py` RULES): a hand-edit must keep the rule's exact phrasing or
@@ -33,6 +33,27 @@ Last updated: 2026-11-22 (v8.6.0)
 > below and re-stamp.
 
 ---
+
+## Live posture snapshot — 2026-12-02
+
+Re-verified 2026-12-02T02:16Z from live Cost Explorer (unblended, `aws ce get-cost-and-usage`
+grouped by SERVICE, MONTHLY) and SSM (`/life-platform/budget-tier`, `/life-platform/budget-breakdown`
+computed 2026-12-02T01:00:40Z):
+
+| Fact | Value |
+|------|-------|
+| Tier | **0** (all AI runs) since 2026-11-30T17:00 Pacific (the month rollover) |
+| Ceiling | **$215** base (surge inactive); `episodic_premise_violations` empty |
+| October 2026, closed | **$218.99** — Sonnet 4.6 $101.57 + Haiku 4.5 $50.57 (AI $152.14) · CloudWatch $26.46 · Tax $20.68 · Secrets Manager $12.34 · S3 $2.17 · DynamoDB $1.38 · Cost Explorer API $1.35 · KMS $1.10 |
+| November 2026 (CE period final; Bedrock books a day late, so it carries Bedrock usage 10-31..11-29) | **$183.12** — Haiku 4.5 $59.46 + Sonnet 4.6 $42.91 + Opus 4.6 $1.67 + Bedrock other $0.67 (AI $104.71) · CloudWatch $29.63 · Tax $16.90 · Secrets Manager $12.36 · DynamoDB $6.24 · S3 $5.75 · WAF $3.05 · Cost Explorer API $1.58 · KMS $1.28 |
+| December MTD (governor) | $1.74 at 01:00Z on 12-02; projected $51.86 (governor, one day in — not a forecast of record) |
+
+**The November close row is deliberately not appended yet.** `scripts/monthly_close.py` (print-only,
+run 2026-12-02) exits 1 with six problems: two AI budget-ledger rows over budget (`visual_ai_qa`
+$24.89 vs $3.58 and `reader_truth_qa` $14.07 vs $9.72 — the Gate 1 changes of 2026-11-29 cut the
+former's per-deploy path), $6.53 of unclaimed named dimensions, no `unknown` datapoint, two billed
+secrets with no registry row (`life-platform/github-billing`, `life-platform/progress-token-secret`),
+and a signal-ledger merger 8.4 days stale. The row is appended once those are named or fixed.
 
 ## Live posture snapshot — 2026-10-17
 
@@ -99,7 +120,8 @@ Three layers — `lambdas/ai/budget_guard.py`, `lambdas/operational/cost_governo
 2. **cost-governor** — runs **every 8h** (`cron(0 0/8 * * ? *)`).
    Cadence history: was hourly → 4h (2026-06-08) → 8h (2026-06-16), both CE-self-cost trims.
    Estimates near-real-time spend (Cost Explorer non-AI + Bedrock per-model token
-   metrics × price, +15% buffer), projects month-end from trailing-7d burn, and writes a
+   metrics × the account's inference-profile price, +4.5% buffer — see "What the ceiling
+   is measured in" below), projects month-end from trailing-7d burn, and writes a
    **tier** to SSM `/life-platform/budget-tier` + the full projection breakdown to
    `/life-platform/budget-breakdown`. Alerts on tier change. Emits
    `LifePlatform/Budget::BudgetTier` every run — the tier-residence history used below.
@@ -135,6 +157,64 @@ Three layers — `lambdas/ai/budget_guard.py`, `lambdas/operational/cost_governo
    just projection (the projection may escalate at most one tier above actual).
 
 Budget email: `awsdev@mattsusername.com`
+
+### What the ceiling is measured in (#6409, 2026-11-29)
+
+The ceiling and its bands are **all-AWS billed spend for the calendar month, tax included**
+— not AI alone and not pre-tax. The same is true of the AWS Budgets backstop (a cost budget
+with no cost-type override tracks unblended cost with tax, for the whole account). The
+governor builds its month-to-date figure on that basis from two halves:
+
+| Half | Source | Premium | Tax |
+|------|--------|---------|-----|
+| non-AI | Cost Explorer `UnblendedCost`, every service line except the Bedrock ones | n/a | **included** — the `Tax` line is one of those services and is the tax on the whole bill, inference too (booked on day 1 of the month, growing as the month does) |
+| AI | AWS/Bedrock token counts × `ai.bedrock_client.PRICES` × safety buffer | **in the price** | not included (it is already in the non-AI half) |
+
+**Inference prices.** `PRICES` is what this account is charged before tax: the model's list
+price (`LIST_PRICES`) × the 10% premium of the `us.` inference profiles every Claude call
+goes through (`PROFILE_PREMIUM`). Per 1M tokens, input / output / cache read / 5-minute
+cache write: Haiku 4.5 $1.10 / $5.50 / $0.11 / $1.375 · Sonnet 4.6 $3.30 / $16.50 / $0.33 /
+$4.125 · Opus 4.6 $5.50 / $27.50 / $0.55 / $6.875. Source: AWS Price List API, us-west-2,
+read 2026-11-29 (recorded in `tests/fixtures/bedrock_pricing_6409/`), and the same unit
+prices on the October 2026 bill. Until #6409 the table held list price.
+
+**What that changed, and what it did not.** The tiers never ran on the self-metered
+figure: the governor prices AWS's own token counts. At list price it multiplied them by a
+1.15 buffer, which already exceeded the 10% premium, so its AI figure read about 4% ABOVE
+the pre-tax Bedrock bill and the tiers did not trip late. With the premium now in the
+table the buffer is restated as the margin alone (1.15 ÷ 1.10 = 1.045), so the governor's
+AI figure, the projection and the tier dates are unchanged. What did read low — by the
+10% premium — is the self-metered `LifePlatform/AI::EstimatedCostUSD` and everything on
+it: the dev-session caps ($5 a run, $10 a day, $60 a month), the `ai-daily-spend-high`
+alarm and the per-feature receipt rows. Those now count the premium, so the same work
+reaches each of those bars about 10% sooner; the bars themselves did not move. The
+`ai-tokens-platform-daily-total` alarm is the one synthesized value that moved: it is the
+same $22.93 in output tokens at the dearest ROUTED model's billed rate. With Sonnet 4.6 the
+dearest that was 1,390,000 ($16.50 instead of $15); the integrated weekly assessment routes
+Opus 4.6 (#6419), so the deployed bar is 834,000 at $27.50 (1,529,000 → 834,000, Monitoring
+deploy 2026-12-01).
+
+October 2026 usage, reconciled (Cost Explorer books Bedrock one day late, so its
+10-02..11-01 days are the 10-01..10-31 usage):
+
+| Step | USD | Note |
+|------|-----|------|
+| Self-metered `EstimatedCostUSD`, at list | 118.02 | what the chokepoint recorded |
+| + calls that bypassed the chokepoint's meter | 2.08 | AWS token counts × list = 120.11 (1.8%) |
+| + inference-profile premium, 10% | 12.01 | AWS token counts × profile price = 132.12 |
+| + cache-TTL and non-Claude rows | 0.36 | 1-hour cache writes priced at the 5-minute rate ($0.13); four trial models ($0.19); rounding |
+| = Bedrock billed, before tax | 132.48 | token quantities on the bill match AWS's counts to the token |
+| + tax on that | ≈ 13.8 | the account's October tax was 10.43% of usage ($20.68 on $198.31); Cost Explorer does not split tax by service |
+
+To turn a self-metered figure recorded **before** this change into a billed one, multiply
+by about 1.12 (pre-tax) and then by the month's tax ratio. For a figure recorded **after**
+it, the premium is already inside: multiply by about 1.02, then tax. Applying the old
+factor to a new figure counts the premium twice.
+
+Two known gaps against the billed basis, both lenient and both left as they are: the
+projection does not add tax on the days still to come (the `Tax` line sits on day 1, so
+the trailing 7-day rate leaves it out — about 10% of the remaining days' spend), and the
+`Tax` line lags like everything else in Cost Explorer.
 
 ## Tier residence — a decided posture, not an invisible steady state
 
@@ -192,8 +272,10 @@ At each month rollover, append a row to Monthly Actuals with three facts:
    ```
 
    Record the `dev-session + ci` share in the Notes column. This is the self-emitted
-   metric, so the absolute dollars under-count (see the guardrails note on
-   `CostMetricDriftRatio`) — the **share** is the fact worth recording, and it is what
+   metric: since #6409 it is priced at the account's pre-tax inference-profile rate, so
+   it runs about 2% under the pre-tax Bedrock bill (calls that bypass the meter) and
+   carries no tax; before #6409 it also left out the 10% premium (see "What the ceiling
+   is measured in"). The **share** is the fact worth recording, and it is what
    the governor's month-end projection now runs on: `prod-cron + remediation` recur and
    get extrapolated over the days remaining, `ci + dev-session` do not. Tier decisions
    are unchanged and still ride TOTAL spend — a dev-heavy month is still a real bill,
@@ -325,6 +407,7 @@ Decisions where cost was a factor in the design:
 
 | Date | Decision | Cost Impact | Outcome |
 |------|----------|-------------|---------|
+| 2026-11-29 | **The price table carries the account's inference-profile prices (#6409, owner approval)**: list price × the 10% `us.` profile premium, as two named values; tax stays out of the table because the governor reads it from Cost Explorer's own `Tax` line. The governor's AI buffer is restated 1.15 → 1.15 ÷ 1.10 so the premium is not counted twice | $0 — metering only; no model, route or ceiling changed | Self-metered dollars (`EstimatedCostUSD`, dev-session caps, daily-spend alarm, receipt rows) rise 10% to meet the pre-tax bill. Tier arithmetic, the projection and the AWS Budgets amount are unchanged. The token alarm's bar moves 1,529,000 → 1,390,000 at Sonnet 4.6, and → 834,000 once Opus 4.6 is routed (#6419; deployed 2026-12-01). |
 | 2026-11-29 | **AI vision review weekly + on demand, not per deploy; the qa-smoke prose judge nightly, not after every deploy (#6340, owner ruling; supersedes #3251's per-deploy vision, option C1)**: the three deploy workflows (`ci-cd.yml`, `site-deploy.yml`, `web-preview-deploy.yml`) run the deterministic sweep on every push/schedule and report the AI skip (`--ai-qa-skipped`); `--ai-qa --ai-qa-max-tier 1` runs only on an `ai_qa=true` dispatch. `ci-cd.yml`'s smoke step invokes `life-platform-qa-smoke` with `skip_ai`, so `reader_truth:verdict` reports ⏸ before any Bedrock call; the scheduled nightly still runs the judge. Why: the catch record held no AI-vision catch — the 2026-08-27 one `docs/PROPORTIONALITY.md` credited to vision was the reader-truth prose judge's — while the deterministic sweep is what failed the red sweep steps; and the deploy-triggered qa-smoke path had put the prose judge back on the per-deploy path #3251 took it off. | Removes the per-deploy AI runs counted in #6340 for the 30 days to 2026-11-27: ~473 tier-1 vision runs and 304 of 333 qa-smoke prose-judge invocations. Dollar effect NOT measured here — read it from the issue's seven-day live proof. | Deterministic QA and every rollback unchanged; the Sunday full-surface vision pass and the daily CI reader-truth leg (`visual-qa.yml`) unchanged. **To re-propose per-deploy vision:** a recorded AI-vision-only catch (a defect the vision judge flagged that no deterministic check and no prose judge did). |
 | 2026-09-01 | **The two daily prose-truth judges diffed and BOTH KEPT — complementarity measured, not assumed (#3369)**: the nightly qa-smoke leg (`qa_check_reader_truth.py`, Aug $3.33) and the daily visual-qa CI leg (`--reader-truth`, Aug $4.65) share one rubric (`reader_truth_qa.py`) but their surfaced claim sets over 10 paired days (2026-08-22 → 08-31, n=10 runs per leg, zero budget pauses in either) overlap at 3 of 30 day-level (page, category) claims (10%) on the 4 pages both judge — and on note inspection all 3 nominal matches are different sentences (the CI leg flagged the home "logs gone quiet N days" arithmetic; the Lambda flagged the "Day-1 weigh-in / 90 days" design-copy class), so substantive claim overlap in the window is 0. The divergence is structural, not stochastic: 6/10 of the Lambda leg's claims sit on surfaces the CI leg cannot see (5 `/api/*` payloads + the frozen journal artifacts), 258/287 (90%) of the CI leg's sit on the ~64 rendered pages the Lambda never fetches, the text sources differ (static-HTML tag-strip vs Playwright innerText — JS-rendered content is CI-only), and the channels differ (nightly alarm/digest between deploys vs CI advisory issue) | $0 (declined the ≤$3.33/mo merge — the diff shows ~$8/mo buying measured non-duplication) | Do not re-flag the pair as duplication in a future cost review without a NEW claim-set diff showing material overlap. Evidence: the #3369 PR (10× visual-qa `report.json` `truth_findings` vs qa-smoke CloudWatch reader-truth lines, same window). |
 | 2026-08-31 | **Brief shared day-context cache prefix (#3367) measured and REJECTED**: ~2,318 common tokens/call across the 7 Sonnet coach calls (clears the 1,024 floor) but worth only ~$1.5/mo at post-#2888 rates — the $4–6/mo premise rested on the 36/day mean (3 outlier days inflate it; steady median 25) and the stale pre-#2888 4.7% cache-hit baseline (actually ~18% since 08-24). The commons sit MID-prompt behind per-coach voice headers, so capture is an M-effort restructure of 7 templates + the byte-exact input-gate contracts | $0 (avoided ~M effort for ~$1.5/mo) | Do not re-propose above ~$2/mo without new measurement. |

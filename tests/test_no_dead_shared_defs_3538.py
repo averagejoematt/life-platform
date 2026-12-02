@@ -93,6 +93,12 @@ LIVE_DIRS = ("lambdas", "mcp", "deploy", "scripts", "cdk")
 # request_validator.validate_source (deploy/dedup_source_records.py). That they ride in
 # the bundle unused at RUNTIME is a packaging question (#781), not a dead-code one.
 ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
+    "lambdas/coach/structured_resolver.py:file_erratum": (
+        "the append-only correction of a data or code fault on a resolved row. #6408, built dark (owner direction 2026-11-29: no live filing, no public page yet). Called by the method 2 report and page build that follows his final approval; until then pinned by tests/test_structured_predictions_6408.py. Delete this entry when that build calls it."
+    ),
+    "lambdas/common/structured_prediction_policy.py:verify_commitment": (
+        "the check of a released blinded answer against its filing-day commitment. #6408, built dark (owner direction 2026-11-29: no live filing, no public page yet). Called by the method 2 report and page build that follows his final approval; until then pinned by tests/test_structured_predictions_6408.py. Delete this entry when that build calls it."
+    ),
     "lambdas/health/grounded_intake_facts.py:build_facts": (
         "#6212/#6291: the all-three-facts entry point of the grounded nutrition and body-composition facts. #6291 wires the module through ONE importer (coach/personal_context.py, behind the coach-context switch, still off), which calls intake_fact and scan_fact directly because the home-scale fact (scale_fact) has no stored series read yet. Pinned by tests/test_grounded_intake_facts_6212.py. Delete this entry when a reader calls build_facts (or delete build_facts if scale_fact stays unread)."
     ),

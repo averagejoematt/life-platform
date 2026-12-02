@@ -5679,3 +5679,140 @@ STRUCTURAL_HAND_PROOFS["structural::test_weekly_assessment_6395.py"] = {
     ),
     "proved_on": "2026-11-29",
 }
+
+STRUCTURAL_HAND_PROOFS["structural::test_nutrition_day_state_one_source_6401.py"] = {
+    "gate_name": "test_nutrition_day_state_one_source_6401.py",
+    "command": "python3 -m pytest tests/test_nutrition_day_state_one_source_6401.py -q -p no:cacheprovider   # baseline 2 passed",
+    "mutation": (
+        "Three plants in REAL committed modules, one at a time, each reverted with git checkout and the three files' md5 read "
+        "before and after (e3bae85a…, 3f87d034…, b888b8e4…, byte-identical): M1 a bare intake read appended to "
+        'lambdas/emails/sunday_what_changed.py (`_M1 = {"k": "total_calories_kcal"}`), a module that does not name the '
+        "shared definition; M2 a private completeness rule appended to lambdas/emails/monthly_digest_render.py (a function "
+        'returning `r.get("partial_at_export")`); M3 lambdas/emails/monthly_digest_lambda.py made to drop the shared rule '
+        "(`nutrition_logging.complete_logs` -> `list`, `nutrition_logging.min_complete_days(...)` -> `16`, the import line "
+        "deleted) while it still reads both totals. M4, the control: both field names appended to "
+        "lambdas/emails/sunday_what_changed.py in a COMMENT only."
+    ),
+    "observed": (
+        "2026-11-29, #6401 lane. BASELINE 2 passed. M1 1 failed (test_every_food_day_reader_goes_through_the_one_definition, "
+        "naming lambdas/emails/sunday_what_changed.py: reads ['total_calories_kcal'] without health.nutrition_logging). M2 1 "
+        "failed (the same test, naming lambdas/emails/monthly_digest_render.py: reads a raw completeness mark "
+        "['partial_at_export']). M3 1 failed (the same test, naming lambdas/emails/monthly_digest_lambda.py: reads both totals "
+        "without health.nutrition_logging). M4 2 passed, as designed (a comment is not a read). REVERTED 2 passed. A first, "
+        "weaker form of M3 SURVIVED and is recorded: renaming only the module alias (`nutrition_logging` -> `nl_removed`) left "
+        "a call spelled `.complete_logs(` in the file, and the guard reads that name as use of the shared rule."
+    ),
+    "scope": (
+        "Every .py file under lambdas/ and mcp/, read as tokens: the exact string literals 'partial_at_export', "
+        "'entries_count', 'total_calories_kcal', 'total_protein_g' and the identifier names. NOT SEEN: a module that names "
+        "the shared definition and ignores it; a function merely NAMED like one of the shared functions (the recorded "
+        "survivor); a completeness rule written in numbers on values another module handed over; a field name that arrives "
+        "as data (generic metric series); anything outside lambdas/ and mcp/."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6408 — structured predictions, method 2, built dark: the switch is off and nothing schedules the round; a filed row
+# and a resolved row cannot be overwritten; a reply is filed whole or not at all; method 1 grading is unchanged and
+# never reads the method 2 partition; an open blinded row reaches the owner only through owner_view.
+STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
+    "gate_name": "test_structured_predictions_6408.py",
+    "command": "python3 -m pytest tests/test_structured_predictions_6408.py -q -p no:cacheprovider   # baseline 52 passed, 1 skipped",
+    "mutation": (
+        "Thirty-four plants in the REAL tracked files, ONE AT A TIME, each restored from a pre-mutation copy. M1 a line "
+        "naming the method 2 partition appended to mcp/tools_coach_intelligence.py; M2 ROUND_LIVE = True; M3 the partition "
+        "added to coach_prediction_evaluator._fetch_predictions' list; M4 structured_round.put_new's ConditionExpression "
+        "removed; M5 structured_resolver.write_resolution's `#s = :open` condition removed; M6 the weight question's "
+        "`blinded` set False; M7 owner_view made to return every row unchanged; M8 _evaluate_all forced to "
+        "beats_null=True; M9 validate_answers' 'not answered' findings removed; M10 resolve_row's wait-until-void_from "
+        "branch disabled; M11 the partition branch removed from PublicationTable.query; M12 `answer` added to "
+        "PUBLIC_SEALED_FIELDS; M13 the resolver's nutrition wait removed; M14 the nonce and commitment removed from "
+        "question_row; M15 the daily questions re-classed `none`; M16 PUBLIC_LIVE = True; M17 build_questions' nutrition "
+        "readiness check removed; M18 a line naming the partition appended to operational/public_archive.py; M19 the "
+        "owner_rows branch removed from mcp/tools_data._get_latest; M20 MIN_ROUNDS_FOR_REPORT = 1; M21 is_sealed "
+        "weakened to `blinded and status == open`; M22 the resolver's source-availability branch removed; M23 "
+        "complete_food_days made to keep partial days; M24 build_questions made to require only the designated "
+        "reference; M25 scored_rows' shakedown test removed; M26 family_pairs' segment test removed; M27 skill's "
+        "zero-loss floor weakened to `ref < 0`; M28 allowance_spent made to return False; M29 partition_classified made "
+        "to accept any class; M30 site_api_structured._view made to return a stored row raw; M31 the structured term "
+        "removed from emit_grading_liveness's reset; M32 zero_change's centring removed; M33 the commitment's "
+        "four-decimal number form removed; M34 source_reporting made to accept any recorded success."
+    ),
+    "observed": (
+        "2026-11-29, #6408 lane, third pass (after the owner's second review). BASELINE 49 passed. Failed tests per plant: "
+        "M1 1, M2 2, M3 1, M4 1, M5 1, M6 5, M7 4, M8 1 (the method 1 golden), M9 2, M10 3, M11 1, M12 5, M13 1, M14 6, "
+        "M15 1, M16 3, M17 1, M18 2, M19 1, M20 1, M21 1, M22 1, M23 1, M24 1, M25 2, M26 1, M27 2, M28 1, M29 1, M30 2, "
+        "M31 1, M32 1, M33 1, M34 1. Every plant redded the suite. REVERTED 49 passed. Earlier passes the same day: "
+        "eleven plants (ten redded; one SURVIVED, a redundant `d <= as_of` filter in structured_references.usable, "
+        "recorded and still redundant), then twenty (all redded). Second pass the same day, after the owner's three "
+        "observations (the file then 52 passed, 1 skipped): M35 the create-only round claim before the model call "
+        "disabled in structured_round.run -> 1 failed (the interleaved second run called the model); M36 "
+        "structured_resolver.source_reporting compares the UTC date of last_success_ts again -> 1 failed (03:00 UTC is "
+        "the window's last Pacific evening); M37 structured_scoring.resample_rounds no longer truncates the final block "
+        "-> 1 failed (an odd sample resampled one round too many); M38 the stampless-row probe removed from "
+        "structured_round.nutrition_ready -> 1 failed. Each restored; REVERTED 52 passed, 1 skipped."
+    ),
+    "scope": (
+        "The method 2 modules under lambdas/coach/structured_*.py, lambdas/common/structured_prediction_policy.py and "
+        "lambdas/web/site_api_structured.py, the evaluator's hand-off and gauge, the Site API's read door, "
+        "mcp/tools_data.get_latest, and the set of files under lambdas/, mcp/, scripts/, deploy/, qa/, www/, site/, "
+        ".github/, cdk/ and config/ that name the partition. NOT SEEN: a reader that builds the partition key from "
+        "runtime values without naming the source (only get_latest is known to), the two owner-only whole-table exports "
+        "(not gated, by the owner's decision), the real nutrition complete-day rule (PR #6406 is not on this base: a "
+        "stand-in complete_logs is used here; once it is, the readiness test asserts the real rule excludes a stampless row), and the live table (nothing is filed while the switch is off)."
+    ),
+    "proved_on": "2026-11-29",
+}
+
+# #6497 — the form-video library verifier: the only way a URL enters config/form_video_library.json (YouTube oEmbed: the
+# video exists, its channel is on the approved allowlist, its title contains the entry's title_match; exit 1 on any miss).
+GUARD_PROOFS["guard::scripts/verify_form_video_library.py"] = {
+    "gate_name": "scripts/verify_form_video_library.py",
+    "command": "python3 -m pytest tests/test_form_email_v2_6497.py -q -k verifier -p no:warnings   # baseline 2 passed",
+    "mutation": (
+        "Four plants in the real tracked file, ONE AT A TIME, each restored from a byte copy (md5 9f7e726e… before and "
+        "after): V1 the author_url (channel) check → `if False and …`; V2 the title_match check → `if False and …`; V3 the "
+        "allowlist check → `if False and …`; V4 main's `return 1 if bad else 0` → `return 0`."
+    ),
+    "observed": (
+        "2026-12-01, the #6497 lane. V1 1 failed / 1 passed; V2 1 failed / 1 passed; V3 1 failed / 1 passed; V4 1 failed / "
+        "1 passed. RESTORED 2 passed. LIVE read-only run against YouTube oEmbed: 45 PASS, 0 failure(s)."
+    ),
+    "scope": (
+        "Each library video's oEmbed record against its stored channel_url (on the allowlist) and title_match, and the exit "
+        "code. NOT SEEN: whether the video's content is good coaching (a human chose each entry), and videos that change "
+        "after verified_on (re-run the script to re-check)."
+    ),
+    "proved_on": "2026-12-01",
+}
+
+# #6484 — the Sunday check-in: the owner-only import sweep of lambdas/web + lambdas/emails, the first-match rules, the
+# C3 pace guard, the two-Sunday 'behind', the two-lever cap and the dead-man's place in the calibration block.
+STRUCTURAL_HAND_PROOFS["structural::test_weekly_checkin_6484.py"] = {
+    "gate_name": "test_weekly_checkin_6484.py",
+    "command": "python3 -m pytest tests/test_weekly_checkin_6484.py -q -p no:cacheprovider   # baseline 65 passed",
+    "mutation": (
+        "Six plants, ONE AT A TIME, each restored from a pre-mutation copy with its md5 read before and after "
+        "(lambdas/training/weekly_checkin.py 0fbd56d3…, lambdas/training/calibration_cadence.py 78dbc218…, byte-identical): "
+        "M1 an untracked lambdas/emails/_census_probe_6484.py carrying `from training import weekly_checkin`; M2 the C3 "
+        "pace guard removed in weekly_checkin.lean_levers (`elif effect > excess:` -> `elif False:`); M3 'behind' on one "
+        "Sunday (`below_before + 1 >= need` -> `>= 1`); M4 the lever cap removed from ladder_levers and from evaluate; M5 "
+        "the weekly_checkin dead-man row dropped from calibration_cadence.read; M6 eat-to-the-floor bound to every day "
+        '(`"days": "lifting"` -> `"all"`).'
+    ),
+    "observed": (
+        "2026-11-30, #6484 lane. BASELINE 65 passed. M1 1 failed (test_no_published_surface_imports_the_check_in). M2 3 "
+        "failed (the withheld-guard test, the guard-boundary test, the anchors-at-an-in-band-pace test). M3 1 failed "
+        "(test_behind_needs_two_consecutive_sundays). M4 3 failed (the ladder test, the <= 2 levers sweep, the answer test). "
+        "M5 1 failed (test_the_dead_man_rides_the_calibration_block_and_the_alert_path). M6 1 failed (the lifting-days "
+        "eat-to-floor test). REVERTED 65 passed."
+    ),
+    "scope": (
+        "lambdas/web/ and lambdas/emails/ on disk (os.walk, every .py): a line-anchored import of weekly_checkin, "
+        "weekly_checkin_store, weekly_checkin_leg or tools_weekly_checkin; the pure rules over fixtures; the store over a fake "
+        "table; the calibration block's source. NOT SEEN: a published module handed a check-in row as an argument by an "
+        "unswept caller (the coach-context assembly is a sanctioned owner-only reader), a dynamic import by string, a "
+        "variable-built pk, the live table, and whether the Saturday run actually fires (the dead-man's job)."
+    ),
+    "proved_on": "2026-11-30",
+}

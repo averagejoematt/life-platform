@@ -40,6 +40,8 @@ import pytest
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the module actually calls
 from public_variant_fixtures import public_habitify  # noqa: E402 — 2026-11-06: habit_pct counts public habits
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 for _p in (os.path.join(LAMBDAS, "compute"), LAMBDAS):
@@ -666,7 +668,10 @@ DAY = "2026-08-01"
 
 
 def _data(fields_by_source, day=DAY):
-    return {src: [{"date": day, **fields}] for src, fields in fields_by_source.items()}
+    out = {src: [{"date": day, **fields}] for src, fields in fields_by_source.items()}
+    if "macrofactor" in out:  # #6401: a stored food row carries its import stamp (an unstamped one is not counted)
+        out["macrofactor"] = [stamped(r) for r in out["macrofactor"]]
+    return out
 
 
 class TestVocabularyIsMeasurable:
@@ -692,6 +697,7 @@ class TestVocabularyIsMeasurable:
         days = [(date(2026, 8, 1) + timedelta(days=i)).isoformat() for i in range(7)]
         act = {"strava_id": "s", "sport_type": "Walk", "start_date": "T", "elapsed_time_seconds": 1800, "zone2_seconds": 600}
         data = {src: [{"date": d, **fields} for d in days] for src, fields in WRITER_TRUTH.items()}
+        data["macrofactor"] = [stamped(r) for r in data["macrofactor"]]  # #6401: stored food rows carry a stamp
         data["strava"] = [
             {"date": d, **WRITER_TRUTH["strava"], "activities": [dict(act, strava_id=f"s{i}", start_date=f"{d}T16:00:00Z")]}
             for i, d in enumerate(days)

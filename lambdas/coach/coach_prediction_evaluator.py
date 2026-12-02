@@ -40,7 +40,6 @@ pending/confirming) are skipped. Learning log uses put_item (upsert).
 import json
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -168,10 +167,6 @@ _cw = boto3.client("cloudwatch", region_name=_REGION)  # #727: grading-liveness 
 LIVENESS_NAMESPACE = "LifePlatform/Predictions"
 _LAST_DECIDED_PK = "EVALUATOR#coach_prediction"
 _LAST_DECIDED_SK = "STATE#last_decided"
-# Emitted when the marker has never been written (grading has produced nothing in
-# this experiment cycle). Any value >= the 14-day alarm threshold works; 999 reads
-# unambiguously as "never" in a dashboard without pretending to be a real day count.
-_NEVER_DECIDED_DAYS = 999
 
 
 # =============================================================================
@@ -182,21 +177,13 @@ _NEVER_DECIDED_DAYS = 999
 from common.numeric import decimals_to_float as _decimal_to_float  # noqa: E402,F401
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 
-
-def _scalar_to_decimal(val):
-    """Coerce a SCALAR numeric value to a 6-dp Decimal for DynamoDB writes.
-
-    Distinct contract from numeric.floats_to_decimal (#1207): this coerces a
-    single value via float() (accepting ints/str), rounds to 6 dp, and returns
-    None on None/unparseable input — it is NOT a recursive structure walker, so
-    it is deliberately not consolidated into the canonical helper.
-    """
-    if val is None:
-        return None
-    try:
-        return Decimal(str(round(float(val), 6)))
-    except Exception:
-        return None
+from coach.evaluator_helpers import (  # noqa: E402,F401  (#6408: moved verbatim; still read off this module by name)
+    _NEVER_DECIDED_DAYS,
+    _days_since,
+    _narratives_retired,
+    _scalar_to_decimal,
+    _slugify,
+)
 
 
 def _safe_float(item, field, default=None):
@@ -207,12 +194,6 @@ def _safe_float(item, field, default=None):
         except (TypeError, ValueError):
             return default
     return default
-
-
-def _slugify(text):
-    """Create a URL-safe slug from text for LEARNING# sort keys."""
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower().strip())
-    return slug[:60].strip("-")
 
 
 # =============================================================================
@@ -412,9 +393,9 @@ def _extract_metric_series(records, metric):
     from a list of DynamoDB records, sorted by date.
     """
     series = []
-    for rec in records:
+    for rec in grading_quality.readable_rows(records):
         # #5533 (c): an unlogged day is no reading; nor is a row the metric's reading rule excludes (a Hevy plan, a load-free session)
-        val = None if grading_quality.is_zero_entry_day(rec) or not row_is_reading(rec, metric) else _safe_float(rec, metric)
+        val = None if not row_is_reading(rec, metric) else _safe_float(rec, metric)
         if val is not None:
             date_str = rec.get("date") or (rec.get("sk", "").replace("DATE#", ""))
             if date_str:
@@ -1400,18 +1381,6 @@ def _write_last_decided_date(today_str):
         logger.warning("[liveness] write last-decided marker failed (non-fatal): %s", e)
 
 
-def _days_since(today_str, prior_str):
-    """Whole days between two YYYY-MM-DD strings (>= 0), or the never sentinel if
-    prior is missing/unparseable."""
-    if not prior_str:
-        return _NEVER_DECIDED_DAYS
-    try:
-        d = (datetime.strptime(today_str, "%Y-%m-%d") - datetime.strptime(prior_str, "%Y-%m-%d")).days
-        return max(0, d)
-    except (ValueError, TypeError):
-        return _NEVER_DECIDED_DAYS
-
-
 def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0):
     """#727: emit the scientific-liveness metrics EVERY run (even a zero run — the
     whole point is that a metric must be present daily for the stall alarm to have
@@ -1436,7 +1405,10 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
     """
     decided_count = int(stats.get("confirmed", 0)) + int(stats.get("refuted", 0))
 
-    if decided_count > 0:
+    # #6408 (owner decision 2026-11-29): a method 2 RESOLUTION also resets the grading-stalled gauge, so the one
+    # existing alarm keeps watching "is anything being decided" after cut-over. DecidedCount stays method 1 only.
+    # Inert until the method is live: structured_resolved is 0 while structured_prediction_policy.ROUND_LIVE is off.
+    if decided_count > 0 or int(stats.get("structured_resolved", 0) or 0) > 0:
         _write_last_decided_date(today_str)
         days_since = 0
     else:
@@ -1459,7 +1431,8 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
             {"MetricName": "DaysSinceLastDecided", "Value": float(days_since), "Unit": "Count"},
             {"MetricName": "UngradeablePendingCount", "Value": float(ungradeable_count), "Unit": "Count"},
         ]
-        if gradable_share is not None:
+        # #6408: after the narratives retire the method 1 corpus only drains; the share stands down (helper's note).
+        if gradable_share is not None and not _narratives_retired(today_str):
             metric_data.append({"MetricName": "GradableShare", "Value": gradable_share, "Unit": "None"})
         _cw.put_metric_data(Namespace=LIVENESS_NAMESPACE, MetricData=metric_data)
         logger.info(
@@ -1570,12 +1543,24 @@ def lambda_handler(event: dict, context) -> dict:
         except Exception as e:
             logger.error("Dispute-docket resolution failed (non-fatal): %s", e)
 
+        # #6408: structured predictions (method 2) are resolved AFTER and APART from the pass above, from each row's
+        # own frozen rule, in a partition _fetch_predictions never reads — so nothing here can change a method 1
+        # grade, and a resolution here counts toward none of the method 1 statistics or liveness gauges below.
+        # Off (no read) while structured_prediction_policy.ROUND_LIVE is off. Fail-soft.
+        structured_stats = {}
+        try:
+            from coach import structured_resolver
+
+            structured_stats = structured_resolver.resolve_due(table, today_str)
+        except Exception as e:
+            logger.error("Structured-prediction resolution failed (non-fatal): %s", e)
+
         # #727: scientific-liveness — emit decided/gradable counts + the
         # days-since-last-decided gauge EVERY run (the stall alarm needs a daily
         # datapoint). gradable_count is the evaluable predictions found this run.
         liveness = {}
         try:
-            liveness = emit_grading_liveness(stats, len(predictions), today_str, ungradeable_count=len(ungradeable))
+            liveness = emit_grading_liveness({**stats, **structured_stats}, len(predictions), today_str, ungradeable_count=len(ungradeable))
         except Exception as e:
             logger.error("Grading-liveness emit failed (non-fatal): %s", e)
         # #5518: the pre-registration dead-man — a failed scan emits nothing, and the alarm hears the silence.
@@ -1598,6 +1583,7 @@ def lambda_handler(event: dict, context) -> dict:
             "commitment_stats": commitment_stats,
             "stance_refresh_stats": stance_refresh_stats,
             "docket_stats": docket_stats,
+            "structured_stats": structured_stats,
             "liveness": liveness,
             "evaluations": evaluations,
         }

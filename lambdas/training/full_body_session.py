@@ -72,6 +72,18 @@ def _carry_stride(target_date: str) -> dict[str, Any]:
     return load_stride_failsoft(target_date)
 
 
+def _form_note_cues(inputs: GeneratorInputs) -> dict[str, dict[str, str]]:
+    """#6497: {Hevy template id: {cue, date}} from his recent form notes (`form_followup.note_cues`) — a `form_note_rows`
+    attribute on the inputs injects the rows (a test, a replay); absent, they are read here, fail-soft ({} on a failed read:
+    the notes carry no form cue, as before)."""
+    from training import form_followup
+
+    rows = getattr(inputs, "form_note_rows", None)
+    if rows is not None:
+        return form_followup.note_cues(rows, inputs.target_date)
+    return form_followup.note_cues_failsoft(inputs.target_date)
+
+
 def _blocks_from_prescription(
     rx: dict[str, Any],
     catalog: dict[str, Any],
@@ -201,7 +213,7 @@ def _compose_notes(
     load_catalog: dict[str, Any],
     load_floors: dict[str, Any],
     history_index: dict[str, list],
-    target_date: str,
+    inputs: GeneratorInputs,
     rotation: dict[str, Any] | None = None,
     deload: bool = False,
     red_day: bool = False,
@@ -210,7 +222,9 @@ def _compose_notes(
     #5083: a rotated accessory's note names the exercise it replaces (`variant_rotation.swaps`). #5771: each lift's ranked
     same-stimulus fallback (`selection_engine.note_fallbacks`) — on the wire once the library is approved, recorded either way.
     #5797 (owner ruling 2026-11-11): then the RPE calibration line on a due non-barbell exposure (`rpe_calibration`) —
-    never on a deload or a red day; it outranks the fallback line; its marks and the calibration report ride the record."""
+    never on a deload or a red day; it outranks the fallback line; its marks and the calibration report ride the record.
+    #6497: the form follow-up's one-line cue rides the lift's next note after a form note (`_form_note_cues`)."""
+    target_date = inputs.target_date
     movements = load_catalog.get("movements") or {}
     fb = selection_engine.note_fallbacks(rotation, [str(b.movement_key) for b in blocks], movements)
     record = lift_note.compose_blocks(
@@ -222,6 +236,7 @@ def _compose_notes(
         rotations=variant_rotation.swaps(rotation, movements),
         fallbacks=fb["by_key"] if fb.get("render") else None,
         **({"familiar": set(load_floors["live_familiar"])} if "live_familiar" in (load_floors or {}) else {}),  # #5861 round 9, live
+        form_cues=_form_note_cues(inputs),  # #6497: the form follow-up's cue on the lift's next note after a form note
     )
     ctx = {"deload": deload, "red_day": red_day, "load_floors": load_floors, "history_index": history_index, "target_date": target_date}
     cal = rpe_calibration.mark_session(blocks, movements, note_record=record, context=ctx)
@@ -421,7 +436,7 @@ def full_body_routines(
     # #5428: the Hevy note is composed LAST, from what every load and warm-up pass decided — the effort, at most one
     # reason (a row more than one step from PREVIOUS, or a scheme change), at most one cue; the passes' own text is kept
     # on inputs_snapshot["lift_notes"], never on the wire
-    note_record = _compose_notes(blocks, load_catalog, load_floors, history_index, inputs.target_date, rotation, deload, drop_accessories)
+    note_record = _compose_notes(blocks, load_catalog, load_floors, history_index, inputs, rotation, deload, drop_accessories)
     caps = {
         "total_sets": week_cfg["session_set_ceiling"],
         "session_minutes": week_cfg["session_minutes_ceiling"],
@@ -476,7 +491,7 @@ def full_body_routines(
         rationale=rationale,
         caps=caps,
     )
-    attach_cardio_cues(ideal, catalog=catalog, cardio_index=note_indexes[2], whoop_index=note_indexes[3])
+    attach_cardio_cues(ideal, catalog=catalog, cardio_index=note_indexes[2], whoop_index=note_indexes[3], serve_baseline=True)  # #6477
 
     # The Minimum Viable Session (§3): anchors only, top set + one back-off, ~25 min.
     # Resolved at skill tier 1 — the floor has always been machine/DB-only for the version

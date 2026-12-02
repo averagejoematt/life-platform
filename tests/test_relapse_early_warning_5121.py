@@ -34,6 +34,8 @@ sys.path.insert(0, str(ROOT / "lambdas"))
 from health import early_warning as ew  # noqa: E402
 from training import training_charter as tc  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 
 @pytest.fixture(autouse=True)
 def _public_charter_only(monkeypatch):
@@ -263,7 +265,11 @@ def test_a_pre_5121_marker_and_a_cadence_signal_count_together():
 
 def _rows_by_source():
     w = [{"pk": "USER#matthew#SOURCE#withings", "sk": f"DATE#{d}", "date": d, "weight_lbs": v} for d, v in LIVE_WEIGHTS.items()]
-    mf = [{"sk": f"DATE#{d}", "date": d, "total_calories_kcal": v, "entries_count": 5} for d, v in LIVE_KCAL.items()]
+    # #6401: stored food rows carry an import stamp after their day (an unstamped one is of unknown completeness)
+    mf = [
+        {"sk": f"DATE#{d}", "date": d, "total_calories_kcal": v, "entries_count": 5, "ingested_at": after_day(d)}
+        for d, v in LIVE_KCAL.items()
+    ]
     hevy = [
         {"sk": f"DATE#{d}#WORKOUT#w{i}", "date": d, "source_workout_id": f"w{i}", "title": "Foundation"}
         for i, d in enumerate(LIVE_SESSIONS)

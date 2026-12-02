@@ -285,14 +285,14 @@ def test_the_minimum_session_label_falls_back_to_the_session_line():
 
 
 def test_every_role_session_block_is_the_grammar():
-    """#5428: each program role's WHY is the standard's session block (the session line, the low-energy line, the load
-    rule's two lines since re-grade #3), line 1 within its 60 chars."""
+    """#5428: each program role's WHY is the standard's session block (the session line and the low-energy line — the load
+    rule retired everywhere, #6460, owner ruling 2026-11-30), line 1 within its 60 chars."""
     from training import hevy_note_grammar as g
 
     for block in _ROLE_WHY.values():
         lines = block.split("\n")
         assert g.SESSION_LINE_RE.match(lines[0]) and len(lines[0]) <= g.SESSION_LINE_MAX_CHARS, block
-        assert lines[1:] == [g.LOW_ENERGY_LINE, *g.LOAD_RULE_LINES], block
+        assert lines[1:] == [g.LOW_ENERGY_LINE], block
 
 
 def test_the_doc_table_is_the_machine_table():

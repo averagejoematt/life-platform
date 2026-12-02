@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
-Last updated: 2026-11-30 (v8.6.0 — 98 MCP tools, 105-module package, 108 Lambdas, 20 data sources)
+Last updated: 2026-12-02 (v8.6.0 — 99 MCP tools, 110-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
@@ -724,6 +724,50 @@ never the legacy report, keeping the verified alerts. The SEND# row carries `fal
 the log carries `MORNING-BRIEF-COMPACT-FALLBACK`; the Lambda raises after every write, so
 `life-platform-daily-brief-errors` / `slo-daily-brief-delivery` record it, and the DIL-025 replay guard refuses the
 async retry (no second email).
+
+### The daily exception note (#6394, owner decision 2026-11-29) — same switch, LIVE since 2026-11-30
+
+`exception_note` REPLACES the whole email with a deterministic note built from the day's evidence package
+(`lambdas/intelligence/daily_note.py`; no model call), and **on a quiet day sends no email at all**. Intentional
+silence is a successful run. Nothing in the repository writes the switch. It was written `exception_note` at
+2026-11-30T16:21Z (owner pre-approval of 2026-11-29), after the evidence generator, the note and the dead-man term
+below were merged and deployed; the first scheduled run sent at 18:04Z that day and met every first-run check
+(#6394). Read the live value, roll back, or re-select it:
+
+```bash
+aws dynamodb get-item --region us-west-2 --table-name life-platform --key '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"}}'
+# Rollback (no deploy; the next run sends the compact brief):
+aws dynamodb put-item --region us-west-2 --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"compact"}}'
+# Re-select the note:
+aws dynamodb put-item --region us-west-2 --table-name life-platform --item '{"pk":{"S":"USER#matthew#SOURCE#brief_trial"},"sk":{"S":"SWITCH#format"},"value":{"S":"exception_note"}}'
+```
+
+**Verify a run** (any day): exactly one `MORNING-BRIEF-RUN` line for it in `/aws/lambda/daily-brief` with
+`variant=exception_note` and no `outcome=failed`; the `SEND#<data day>` row with `format_version: exception-note-v1`,
+`evidence_hash` and `evidence_gz`; on `sent` a `Sent: ` line; `daily-brief-not-sent-24h`,
+`daily-brief-no-invocations-24h` and `life-platform-daily-brief-errors` OK; `/api/status` "Daily brief" fresh.
+
+Every real run logs exactly one line beginning `MORNING-BRIEF-RUN`: `outcome=sent`, `outcome=suppressed
+reason=<class>`, or `outcome=failed reason=<class>`. A dry run, and a run a duplicate guard turned away, log none.
+The `SEND#<data day>` row is written for a sent and a suppressed run alike (`suppressed`, `reason_class`, `verdict`,
+`score`, `evidence_hash`); a suppressed run also writes the send-ledger row with `outcome: suppressed`, so the replay
+guard does not re-run the day and the status page reads the run as one that happened.
+
+**The delivery dead-man counts a suppressed run as success.** `daily-brief-not-sent-24h` (#6352) counts three log
+terms: the two "sent" lines and `MORNING-BRIEF-RUN outcome=suppressed`
+(`cdk/stacks/monitoring_recovery_alarms.py::BRIEF_SENT_LOG_TERMS`, deployed 2026-11-30). Keep the third term for as
+long as the note can be selected; removing it makes every quiet day raise the alarm. `daily-brief-no-invocations-24h` and the Errors alarms need no
+change: a suppressed run is an invocation and raises nothing; a failed one sends the short notice and raises.
+
+A sick day under this variant gets the note (the event is acknowledged and nothing is compared), not the recovery
+email. A chapter draft never opens a note by itself; it rides along as one line in a note open for another reason, at
+most weekly. Read a run's stored evidence back with `emails.brief_note_trial.load_snapshot(row)`. The stored bytes are
+removed 120 days after their data day (the row, with its hash and verdict, is kept). No other variant builds the
+evidence package.
+
+**Operational and verified** (the bar before the superseded producer is retired): seven consecutive daily runs under
+`exception_note` with no `outcome=failed` marker, at least one sent and one suppressed run, and the delivery alarms
+quiet.
 
 ## The public forecast stream — its two switches (#6156)
 

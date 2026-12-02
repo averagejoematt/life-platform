@@ -138,7 +138,10 @@ def check_ensemble_digest_liveness(table, check_cls, partition, pt_now):
     now_utc = pt_now().astimezone(timezone.utc)
     due = _due_dates(now_utc)
     if not due:
-        c.ok("no ensemble-digest cycle is due yet (pre-genesis window)")
+        if narrative_cadence.retired(now_utc.astimezone(timezone.utc).date()):  # #6408: retired on purpose, not a hole
+            c.ok(f"no ensemble-digest cycle is due: the coach narratives were retired on {narrative_cadence.RETIRED_ON}")
+        else:
+            c.ok("no ensemble-digest cycle is due yet (pre-genesis window)")
         return [c]
 
     try:

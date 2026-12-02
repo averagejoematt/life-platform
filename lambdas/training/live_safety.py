@@ -19,7 +19,8 @@ WHY IT EXISTS. A fourth independent red team (2026-11-12) graded the engine B- (
      live: the engine's in-session load-step lines are dropped from every note. The bounded in-session step fix round 11 wrote
      back is OFF and deleted (owner ruling 2026-11-14: off until the progression simulation models it and its instructions are
      validated). A carry has no rep range for double progression to read, so its in-session adjust line becomes a
-     next-session one (`CARRY_NEXT_LINE`).
+     next-session one (`CARRY_NEXT_LINE`). #6460 (owner ruling 2026-11-30, decision 9): retired EVERYWHERE — no grammar
+     builder writes the step any more, and the chat's draft (`live_custom`) runs `no_step` too, over whatever its author typed.
   4. ONE EFFORT ACROSS THE SESSION (`coherent_effort`, `big_lift_conflicts`). "Lower heavy · RPE 7 on big lifts" sat two lines
      above a deadlift's own "RPE 8–9": the guard read one lift at a time.
   5. THE STOP LINE (`symptom_text`, `lifting_day_symptom`). A second wording preset (`symptom_line: "extended"`) adds "heart
@@ -33,6 +34,8 @@ from __future__ import annotations
 
 import re
 from typing import Any
+
+from training.hevy_note_grammar import CARRY_NEXT_LINE as _CARRY_NEXT_LINE
 
 ISSUE = "#5861"
 HEURISTIC = "heuristic"
@@ -128,15 +131,11 @@ def pain_limit(entry: dict[str, Any] | None, ctx: dict[str, Any]) -> tuple[str, 
 
 
 # ── 3. one load rule in the notes ────────────────────────────────────────────
-_LATER_SETS = re.compile(r"on later sets|: \+\d+(?:\.\d+)? lb per hand")  # a carry's in-session step too
-
-
 def _step_line(line: str) -> bool:
-    """An in-session load-step line: the session block's rule (its if/then and its limits) or a lift's own "on later sets"."""
+    """An in-session load-step line (`hevy_note_grammar.is_in_session_step`, the one recogniser since #6460)."""
     from training import hevy_note_grammar as g
 
-    s = line.strip()
-    return bool(_LATER_SETS.search(s)) or s.startswith((g.LOAD_RULE_HEAD, g.OTHER_LIFTS_HEAD)) or s == g.LOAD_RULE_LIMITS
+    return g.is_in_session_step(line)
 
 
 def block_rule(block: str) -> str:
@@ -144,14 +143,16 @@ def block_rule(block: str) -> str:
     return "\n".join(ln for ln in (block or "").split("\n") if not _step_line(ln))
 
 
-CARRY_NEXT_LINE = "Both RPE 7 or less → heavier next time."
-"""A carry's one adjust rule under live (fix round 12): session to session, never in-session — the note's start load is his last
-logged carry load, so a heavier pair next time is what the next note starts from. Accepted by `hevy_note_grammar.CARRY_ADJUST_RE`."""
+CARRY_NEXT_LINE = _CARRY_NEXT_LINE
+"""A carry's one adjust rule (fix round 12): session to session, never in-session — `hevy_note_grammar.CARRY_NEXT_LINE`, which
+every carry note writes since #6460 (owner ruling 2026-11-30 decision 9). Accepted by `hevy_note_grammar.CARRY_ADJUST_RE`."""
 
 
 def no_step(blocks: list[Any], rx: dict[str, Any]) -> list[str]:
-    """IN PLACE, live only (module doc 3): no in-session load step on any lift — the session block's rule and every lift's own
-    "on later sets" line go; a carry's in-session adjust line becomes `CARRY_NEXT_LINE`. Returns the rationale line."""
+    """IN PLACE (module doc 3): no in-session load step on any lift — the session block's rule and every lift's own "on later
+    sets" line go; a carry's in-session adjust line becomes `CARRY_NEXT_LINE`. The engine's live draft and the chat's draft
+    (#6460) both run it; since #6460 no grammar builder writes a step, so what it strips is legacy or authored text. Returns the
+    rationale line."""
     from training import hevy_note_grammar as g, session_block as sb
 
     dropped = 0
@@ -164,6 +165,15 @@ def no_step(blocks: list[Any], rx: dict[str, Any]) -> list[str]:
         dropped += len(lines) - len(kept) + (block or "").count("\n") - (new or "").count("\n")
         b.notes = new + ("\n\n" + "\n".join(kept) if kept else "") if new else "\n".join(kept)
     return [f"one load rule (live): {dropped} in-session load-step line(s) dropped — double progression only"] if dropped else []
+
+
+def finish_notes(blocks: list[Any], rx: dict[str, Any]) -> list[str]:
+    """IN PLACE, the last note pass of a live draft — the engine's (`live_program.annotate`) and the chat's (`live_custom`,
+    #6460): no in-session load step (`no_step`), one effort across the session (`coherent_effort`), every lift note inside its
+    phone budget (`cap_lines`). Returns the rationale lines."""
+    lines = no_step(blocks, rx)
+    coherent_effort(blocks, rx)
+    return lines + cap_lines(blocks)
 
 
 def cap_lines(blocks: list[Any]) -> list[str]:

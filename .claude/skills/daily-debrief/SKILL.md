@@ -8,11 +8,11 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, TodoWrite, mcp__life-platfor
 
 Run the nightly coaching debrief: review what training actually happened today, then (if
 tomorrow is a training day) author tomorrow's session so it's ready before Matthew wakes,
-drives to the gym, and has zero chance to adjust. Condensed from
-`docs/coaching/COACH_SESSION.md` — that file stays the full source with the complete
-persona, board-lens, and authoring-rubric detail; this command carries over its
-load-bearing parts (§1 freshness paranoia, §2 thread-as-hypothesis, notes-completeness
-cross-check) and adds the post-workout review emphasis this mode is for. See also
+drives to the gym, and has zero chance to adjust. The coaching protocol has ONE source,
+the coach-session skill (`.claude/skills/coach-session/SKILL.md`, #5086). This command
+adds the post-workout review this mode is for and POINTS at coach-session for the plan
+card and the authoring rules rather than carrying its own copy: two copies had drifted
+apart (spec storage, the up-branch rule; #6474 ux-13). See also
 `docs/coaching/CHAT_MODES.md` for the route-the-takeaways contract this command uses.
 
 ## Arguments: $ARGUMENTS
@@ -28,12 +28,11 @@ earlier). Empty runs both, in order, as the standard nightly ritual.
 Read `TRAINING_CALIBRATION.md`, `TRAINING_PROGRAM.md`, and `PROVEN_BLUEPRINT.md` from
 the S3 owner prefix before reasoning about anything (owner-private since #3043 —
 `aws s3 cp s3://matthew-life-platform/config/coaching/<name> -`). If authoring is in
-scope, also read the matching `docs/coaching/routines/<type>/` spec for what was last
-built and the progression currently in play — that index has been stale since 2026-09-19
-(#4079), so for anything committed after that, also read
+scope, also read the latest committed spec of that type at
 `config/coaching/routine_specs/<type>/<routine_id>.json` (same `aws s3 cp` pattern) for
-the latest committed state; every routine 2026-09-21 onward was back-filled there by
-`deploy/backfill_routine_specs.py`. Do not fall back to a generic routine or generic
+what was last built and the progression in play: `commit` writes it there itself
+(`mcp/routine_spec_ledger.py`, #4079). The `docs/coaching/routines/` index has been stale
+since 2026-09-19 and is not where specs live. Do not fall back to a generic routine or generic
 coaching — these three docs are how Matthew is calibrated and what's actually being run.
 
 Persona: training coach, peer-to-peer (Matthew has lifted for years — skip the basics).
@@ -79,7 +78,7 @@ source; nothing in it is a second computation.
 - Today's session logged AFTER the packet was read is not in it — re-call the packet (not
   the individual tools) once the workout has synced.
 
-### 1. FRESHNESS & COMPLETENESS FIRST (carries over verbatim from COACH_SESSION.md §1)
+### 1. FRESHNESS & COMPLETENESS FIRST (coach-session §1)
 
 Before trusting any computed number: `get_freshness_status`, and verify completeness —
 does today's session actually appear in the volume/recovery aggregations, not just the
@@ -93,7 +92,7 @@ fetch discrepancy — NOT a clean session. Flag it and re-pull; never report "no
 / clean" off empty notes. General rule: a tool's empty/green result is a HYPOTHESIS to
 verify by direct read, not a fact to assert.
 
-### 2. CONTINUITY (carries over from COACH_SESSION.md §2)
+### 2. CONTINUITY (coach-session §2)
 
 `get_coach_thread` (training domain) to pick up prior positions, what was said would be
 tried, open predictions. Treat the thread's narrative flags as HYPOTHESES to verify
@@ -103,7 +102,7 @@ accepting it.
 
 ### 3. POST-WORKOUT REVIEW — what was JUST done, not just what's next
 
-This is the part `daily-debrief` adds beyond COACH_SESSION.md's night-before framing:
+This is the part `daily-debrief` adds beyond coach-session's night-before framing:
 review today's actual session before looking ahead at all.
 
 - `get_workout_detail` for today's session(s) — read the real exercise list and notes,
@@ -141,6 +140,18 @@ review today's actual session before looking ahead at all.
   call the aerobic base "starved" off one source.
 - Say what actually happened, plainly: did the session hit the intent, where did it
   diverge, what does that change (if anything) about tomorrow.
+- **Off script → ask once, explain once (owner ruling 1, 2026-11-30).** The packet's
+  `deviations_last_session` lists at most three off-script choices from his last session
+  (a load above the prescription, a ramp to a heavier top set, effort past the ceiling,
+  added sets or exercises, cardio far past the dose, a skipped slot), each with what
+  happened and a one-line why. When it has any: ask him ONE curious question about the
+  first, the packet's `question` or your words for it, in one line; after he answers,
+  explain its science in two or three plain sentences; never scold, never re-argue. Record
+  his reason with `log_decision` (prescribed as `decision`, `followed=false`, his words
+  verbatim as `override_reason`, `source="mcp"`, and NO `note`, which would publish it).
+  **A deviation is never the next prescription**: it never sets the next load, floor, set
+  count or cardio dose (the engine half is #6468). The full rule and its edge cases are
+  coach-session's "When he went off script" section.
 - Close the loop on any open prediction from the coach thread (`get_coach_thread`) —
   did it hold up against what actually happened today?
 - Route takeaways per the CHAT_MODES.md contract: a genuine pattern worth tracking →
@@ -205,84 +216,62 @@ Give a curated read, not a template — every call visibly shaped by calories, r
 lifts, recovery, aerobic load, and notes. No reflexive "flush": name what each easy
 session BUILDS; legs get a periodized progression slot, not perpetual recovery.
 
-### 5. BUILD IT RIGHT FOR THE NIGHT BEFORE (carries over from COACH_SESSION.md §5)
+### 5. BUILD IT FOR THE NIGHT BEFORE: coach-session is the one copy
 
-Matthew authors at night and trains the next morning with zero chance to adjust. So:
+Matthew authors at night and trains the next morning with zero chance to adjust. The
+authoring rules live in coach-session (`.claude/skills/coach-session/SKILL.md`) and
+nowhere else; follow these sections there rather than a copy here:
 
-- **Author tier-agnostic.** Never hard-stamp one night's recovery tier into the
-  prescription, and never write tier branches (GREEN / YELLOW / RED, Whoop bands, emoji)
-  into a Hevy note (#5428, `docs/coaching/HEVY_NOTE_STANDARD.md`): the one branch on the
-  wire is the session block's `Low energy → first 2 lifts + easy cardio.` (owner ruling
-  2026-10-27). A note never restates the set rows (Hevy shows load × reps and PREVIOUS);
-  dry-run until `render_check.note_lint.problems == []`.
-- **Autoregulation is subtract-only, and it has a FLOOR (#3927 — owner ruling
-  2026-09-19, §7 of TRAINING_CALIBRATION.md).** Carried verbatim from
-  `training.routine_generator.SUBTRACT_ONLY_RULE`, which is the same sentence the cron
-  generator writes into the routine:
-  > Autoregulation is subtract-only. The prescribed load IS the floor: take it down on
-  > the day if you have to, never up, and never wait to be asked to progress. A load
-  > below one already achieved at this bodyweight band, with no layoff, is a bug — not
-  > conservatism.
+- **"0. The ORDER contract"**, steps 3 and 4: `manage_hevy_routine` **`draft`** is the
+  default (the engine authors the loads: progression, stall steps, ceilings, cardio dose,
+  warm-ups; #5055) → `plan_next_session(routine_id=<the draft>, detail="summary")`, the
+  red team (#3752) → `dry_run` with an "inputs current through X" line → `commit`.
+  `draft_custom` is for a deliberate departure only and REQUIRES a `departure_reason`
+  (`DEPARTURE_REASON_REQUIRED` without one). Never pass a title; it is auto-rendered.
+- **"How the plan reads to him: the plan card"** (owner ruling 2026-11-29): every
+  tomorrow's-plan reply is the card. No gate, critic, conformance or tripwire narration.
+- **"When he went off script"**: the one deviation question, its place on the card, and
+  the rule that a deviation is never the next prescription.
+- **"5. Build it for the night before"**: tier-agnostic authoring, the Hevy note rules,
+  no up-branch and no in-session step line (owner ruling 9, 2026-11-30), how he logs,
+  finishers, overrides, and the commit. `commit` itself records the spec in S3
+  (`config/coaching/routine_specs/<type>/<routine_id>.json`, `mcp/routine_spec_ledger.py`):
+  read its `routine_spec` result back as the proof. There is no file to save and no git
+  commit to ask him for.
 
-  In practice, when you write a load into a cue:
-  - Derive it, don't feel it. `prescription_floor(template_id, …)` in
-    `lambdas/training/routine_generator.py` returns the best load that movement has
-    actually carried at his CURRENT 10-lb bodyweight band, out of the Hevy partition.
-    The number you prescribe is `>=` that floor. Full stop.
-  - The ONLY sanctioned way below it is a layoff: `>=` the re-entry threshold
-    (7d) since the last logged session, which applies the documented 10–15% detraining
-    discount and says so in the cue. No layoff, no discount — a lower number with no
-    layoff is the bug, not caution.
-  - **Never write a conditional UP-branch.** Not "if set 1 is ≤7.5 go 80", not "GREEN
-    only: a 2nd set at 185", not "climb toward 175 if set 1 is 4+ RIR". Progression is
-    never his job to trigger mid-set at 5am — if the platform knows he hit 80, the
-    prescription says 80. Down-branches are the sanctioned form ("drop to 40x10 if set 1
-    exceeds the cap"). `recovery_authoring.find_conditional_up(text)` is the detector,
-    and `audit_prescription(exercises, routine_notes, floors)` reds on both classes.
-    **Since #3971 this is a GATE, not a reminder:** `dry_run` reports the audit in
-    `prescription_audit`, and `commit` REFUSES with `SUBTRACT_ONLY_VIOLATION` on any
-    conditional up-branch or any working set under its floor, naming the clause or the
-    set and the floor's provenance. There is no chat-side override — fix the draft and
-    re-`draft`. `floor` / `re_entry` variants are exempt and say so in the result.
-- Lower the GREEN ceiling / raise floors for week-position (consecutive training days),
-  deep deficit, and novel-pattern tendons — green recovery does not clear a
-  3-sessions-in tendon.
-- Before programming any core/carry/finisher, read the ACTUAL exercise list of the last
-  2-3 sessions via `get_workout_detail` (not `get_muscle_volume` — it hides
-  Pallof/carries). Don't repeat the same anti-movement pattern on consecutive days.
-- **Present tomorrow's plan as the plan card** (coach-session, "How the plan reads to him: the plan card", owner ruling
-  2026-11-29): one verdict line, one table with a why-it-changed column only where it changed, at most three "worth knowing",
-  one fine-print line, one question. No gate, critic, conformance or tripwire narration.
-- When Matthew's happy with the plan: `manage_hevy_routine` **`draft`** (the engine authors
-  the loads: progression, stall steps, ceilings, cardio dose, warm-ups; #5055) →
-  **`plan_next_session(routine_id=<the draft>, detail="summary")` — the red team (#3752)** → `dry_run`
-  (show him the compiled preview, with an "inputs current through X" line so he can
-  trust it) → `commit`. **Never pass a title** — it's auto-rendered from
-  `Phase - Type - N - Y`.
-  - **`draft_custom` is for a deliberate departure only**, never the default route. It
-    REQUIRES a `departure_reason` (one line: why this session leaves the engine's draft);
-    without it the call is refused (`DEPARTURE_REASON_REQUIRED`). The reason is recorded on
-    the routine and in its spec-ledger row, so say it plainly and tell Matthew you are
-    departing and why.
-  - Read every verdict in `critics.verdicts` (what he SEES of it is the plan card — coach-session's "How the plan reads to
-    him", owner ruling 2026-11-29: a critic reaches him only as a changed row and its plain reason; the metric and number are
-    given in full when he asks). A **`veto`** blocks commit (`CRITIC_VETO`): redraft against the reason
-    (substitute the flagged movement, drop the to-failure set, warm one axial pattern) and
-    run stage 2 again. A **`change`** is already applied to the draft — `dry_run` shows
-    the revised body; do not re-apply it by hand. `model: {paused: …}` on a verdict means
-    the deterministic layer alone decided at this budget tier — say so; it is not an
-    approval by a critic that ran.
-  - Read `prescription_gate` on the commit result the same way. `SUBTRACT_ONLY_VIOLATION`
-    (#3971) is the second named refusal on this path; unlike a critic veto it is purely
-    deterministic, so "the model disagreed" is never the explanation.
-  - The historian's packet carries the #3717 attestation with `OWNER-ATTESTED, NOT
-    MEASURED` on it. Whenever you cite a band the attestation covers, say that the
-    measured figure is a floor and the attested minutes are his statement, not a record.
-  - A routine committed without stage 2 carries a `not red-teamed` warning in its
-    result. That is the honest state — never describe such a plan as reviewed.
-- After commit: log the decision to the training coach thread, save the routine spec to
-  `docs/coaching/routines/<type>/` (README convention + annotation standard — see that
-  README before creating a new file), and remind Matthew to `git commit` the spec.
+The rule the cron generator writes into every routine, carried verbatim from
+`training.routine_generator.SUBTRACT_ONLY_RULE` (#3927, owner ruling 2026-09-19):
+
+> Autoregulation is subtract-only. The prescribed load IS the floor: take it down on
+> the day if you have to, never up, and never wait to be asked to progress. A load
+> below one already achieved at this bodyweight band, with no layoff, is a bug — not
+> conservatism.
+
+"Never up" is also why a note carries no conditional up-branch and no step line: if the
+platform knows he earned a heavier load, the prescription already says it, and `commit`
+refuses an up-branch (`SUBTRACT_ONLY_VIOLATION`, #3971).
+
+Reading the red team (debrief-specific; what he SEES of it is still only the plan card):
+
+- A **`veto`** in `critics.verdicts` blocks commit (`CRITIC_VETO`): redraft against the
+  reason (substitute the flagged movement, drop the to-failure set, warm one axial
+  pattern) and run stage 2 again. A **`change`** is already applied to the draft; `dry_run`
+  shows the revised body, so do not re-apply it by hand. `model: {paused: …}` means the
+  deterministic layer alone decided at this budget tier: say so, it is not a critic's
+  approval.
+- **A superset holds one gym station** (#6392, owner ruling "same station first, then trim"; #6457 on every writer).
+  `draft_custom` unpairs a superset whose two members need two fixed stations and gives each its own rest back; say its
+  `station_rule.say` line to him once, in those words. `commit` REFUSES (`STATION_SUPERSET`) any routine that still carries
+  one, whatever wrote it; there is no override.
+- `prescription_gate` on the commit result is the second named refusal
+  (`SUBTRACT_ONLY_VIOLATION`); it is purely deterministic, so "the model disagreed" is
+  never the explanation.
+- The historian's packet carries the #3717 attestation marked `OWNER-ATTESTED, NOT
+  MEASURED`: when you cite a band it covers, say the measured figure is a floor and the
+  attested minutes are his statement, not a record.
+- A routine committed without stage 2 carries a `not red-teamed` warning. That is the
+  honest state; never describe such a plan as reviewed.
+- After commit, log the decision to the training coach thread.
 
 Hard rule, carried over verbatim: never hand Matthew the standard routine. This is
 programmed from his data, his progress, his goals, his weight-loss trajectory, and his

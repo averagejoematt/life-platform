@@ -60,8 +60,14 @@ _ALLOWED_FILES = {
     os.path.join(ROOT, "tests", "test_adherence_pushed_and_lift_swap_6382_6379.py"),
     # #6422 — RAW Hevy workout fixtures for the time-aware Hevy-id resolver (the read side, as the #6382 suite above).
     os.path.join(ROOT, "tests", "test_adherence_time_aware_hevy_id_6422.py"),
+    # #5505 — RAW Hevy cardio-swap workout fixtures graded by both readers (the read side, as the #6382 suite above).
+    os.path.join(ROOT, "tests", "test_adherence_cardio_swap_one_predicate_5505.py"),
+    # #6441 — the same RAW workout fixtures, read by the stall check's prescription lookup (read side; no write body).
+    os.path.join(ROOT, "tests", "test_stall_reused_hevy_id_6441.py"),
     os.path.join(ROOT, "tests", "test_stored_total_volume_per_hand_6383.py"),
     os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
+    # #6477 — RAW performed workouts graded by adherence_calc for the cardio effort evidence (read side; no write body).
+    os.path.join(ROOT, "tests", "test_cardio_effort_evidence_6477.py"),
 }
 
 _KEY = "exercise_template_id"

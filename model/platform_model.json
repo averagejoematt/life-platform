@@ -1147,10 +1147,10 @@
     }
   ],
   "cost_surface": {
-    "ai_features": 30,
+    "ai_features": 31,
     "alarms": 155,
     "emf_namespaces": 34,
-    "schedules": 98,
+    "schedules": 99,
     "secrets": 31
   },
   "edges": [
@@ -1586,6 +1586,13 @@
       "lambda": null,
       "module": "lambdas/common/send_ledger.py",
       "partition": "email_log",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/common/structured_prediction_policy.py",
+      "partition": "structured_predictions",
       "via": "pk"
     },
     {
@@ -3479,6 +3486,13 @@
       "via": "pk"
     },
     {
+      "direction": "write",
+      "lambda": null,
+      "module": "lambdas/health/titration.py",
+      "partition": "nutrition_titration",
+      "via": "pk"
+    },
+    {
       "direction": "read",
       "lambda": "dropbox-poll",
       "module": "lambdas/ingestion/dropbox_poll_lambda.py",
@@ -4722,6 +4736,13 @@
       "lambda": null,
       "module": "lambdas/training/walking_volume.py",
       "partition": "training_constraints",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/training/weekly_checkin.py",
+      "partition": "weekly_checkin",
       "via": "pk"
     },
     {
@@ -6043,6 +6064,13 @@
     {
       "direction": "read",
       "lambda": "life-platform-mcp",
+      "module": "mcp/coach_packet_deviations.py",
+      "partition": "hevy",
+      "via": "fixed-seam"
+    },
+    {
+      "direction": "read",
+      "lambda": "life-platform-mcp",
       "module": "mcp/coach_packet_today.py",
       "partition": "hevy",
       "via": "fixed-seam"
@@ -7092,6 +7120,13 @@
         {
           "expr": "cron(0 9 ? * MON *)",
           "key": "coach-history-summarizer#PublicBrief",
+          "resolution": "table",
+          "tz": "America/Los_Angeles"
+        },
+        {
+          "enabled": false,
+          "expr": "cron(30 9 ? * MON *)",
+          "key": "coach-history-summarizer#StructuredRound",
           "resolution": "table",
           "tz": "America/Los_Angeles"
         }
@@ -8497,23 +8532,23 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 811,
+      "edges": 815,
       "lambdas": 108,
-      "mcp_tool_modules": 47,
-      "mcp_tools": 98,
-      "partitions": 128,
+      "mcp_tool_modules": 48,
+      "mcp_tools": 99,
+      "partitions": 130,
       "privacy_fields_owner_only": 69,
       "privacy_fields_owner_published": 11,
-      "privacy_sources_owner_only": 27,
+      "privacy_sources_owner_only": 28,
       "privacy_sources_owner_published": 3,
       "scheduled_lambdas": 81,
-      "schedules": 98
+      "schedules": 99
     },
     "coverage": {
       "edge_sites": {
-        "sites_dynamic": 398,
-        "sites_resolved": 1015,
-        "sites_total": 1413
+        "sites_dynamic": 399,
+        "sites_resolved": 1020,
+        "sites_total": 1419
       },
       "schedule_resolution": {
         "dynamic": 0,
@@ -9175,6 +9210,11 @@
       "privacy_tier": "owner_only",
       "stale_hours": null
     },
+    "structured_predictions": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "public"
+    },
     "subscribers": {
       "class": "cross_phase",
       "ingestion": false,
@@ -9241,6 +9281,11 @@
       "method": "Open-Meteo API pull, 2x daily",
       "privacy_tier": "public",
       "stale_hours": null
+    },
+    "weekly_checkin": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "owner_only"
     },
     "weekly_correlations": {
       "class": "experiment_scoped",
@@ -9463,7 +9508,8 @@
       "state_of_mind": "owner_only",
       "strava": "owner_only",
       "supplements": "owner_only",
-      "training_constraints": "owner_only"
+      "training_constraints": "owner_only",
+      "weekly_checkin": "owner_only"
     },
     "tiers": {
       "0": "public",
@@ -9603,6 +9649,15 @@
       "expr": "cron(0 9 ? * MON *)",
       "lambda": "coach-history-summarizer",
       "local": "09:00",
+      "resolution": "table",
+      "stack": "compute_stack",
+      "tz": "America/Los_Angeles",
+      "utc": null
+    },
+    {
+      "expr": "cron(30 9 ? * MON *)",
+      "lambda": "coach-history-summarizer",
+      "local": "09:30",
       "resolution": "table",
       "stack": "compute_stack",
       "tz": "America/Los_Angeles",

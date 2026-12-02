@@ -62,6 +62,8 @@ from compute import sealed_hypotheses  # noqa: E402
 from experiment.phase_filter import PHASE_FILTER_EXPRESSION  # noqa: E402
 from prereg_fixture_series import fixture_series  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 # premerge-gate: 5518: the synthetic pre-registration is built by the seeder's own build_hypotheses over config/user_goals.json (a reset-regenerated artifact) — a goals change that broke the visibility contract must red BEFORE the merge, not after.
 GENESIS = EXPERIMENT_START_DATE
 EVE = (date.fromisoformat(GENESIS) - timedelta(days=1)).isoformat()
@@ -318,7 +320,7 @@ def _window_data(under_target_weight: float, over_target_weight: float, *, after
         in_window = i < 30
         under = i % 2 == 0
         kcal = 1400 if under else 1900
-        row = {"date": d, "total_calories_kcal": kcal, "entries_count": 5}
+        row = {"date": d, "total_calories_kcal": kcal, "entries_count": 5, "ingested_at": after_day(d)}  # #6401: stamped
         if d in zero_entry:
             row = {"date": d, "total_calories_kcal": 80, "entries_count": 0}
         food.append(row)

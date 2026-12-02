@@ -70,6 +70,9 @@ SCHEDULE AND DEAD-MAN (the registry — `JOB` below is the one declaration)
   BREACHING, so it goes red at the close of the 02:00–03:00Z bucket in BOTH cases — and the
   bucket's SampleCount tells them apart: 1 (Sum 0) is a run that crashed, 0 is a run that never
   happened. Before #4568 a crash emitted nothing and the two read the same.
+  #6334: every start claims its target date first (`mcp/predraft_claim.py`) — a redelivery of the same start exits
+  `duplicate` (no legs, NO datapoint: the holder emits it); a different start (the Hevy ingest trigger at the same
+  :00) waits for the holder, then runs.
 
 THE READ SIDE
   `predraft_for(target_date)` is what `plan_next_session` stage 1 attaches as `predraft`, so
@@ -868,6 +871,15 @@ def _titration_leg() -> dict[str, Any]:
     return nightly_leg()
 
 
+def _weekly_checkin_leg() -> dict[str, Any]:
+    """#6484: the Sunday check-in, built on the Saturday run (after the titration leg, whose record it reads); fail-soft."""
+    try:
+        from mcp.weekly_checkin_leg import nightly_leg
+    except Exception as e:  # noqa: BLE001 — an import failure is named on the result, never raised into the pre-draft
+        return {"outcome": "failed", "error": type(e).__name__}
+    return nightly_leg()
+
+
 def _fuel_loop_leg() -> dict[str, Any]:
     """#5792: a tripped protein/fat/fibre floor -> the window's menu + one Todoist prep task; fail-soft, never the outcome."""
     try:
@@ -895,21 +907,44 @@ def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
         from mcp.predraft_ingest import lambda_entry as ingest_entry
 
         return ingest_entry(event)
+    from common.pacific_time import pacific_today, shift_day_key
+
+    from mcp import predraft_claim as pc
+
+    asked = (event or {}).get("target_date")
+    target = asked or shift_day_key(pacific_today(), JOB["target_offset_days"])
+    claim = pc.take(target, pc.ON_DEMAND if asked else pc.SCHEDULED)  # #6334: one run per target date, before any write
+    if claim["state"] == pc.DUPLICATE:  # no sweep, no draft, no legs, no dead-man datapoint — the holder answers for the night
+        result = pc.duplicate_result(target, claim, job=JOB["name"])
+        logger.info("%s", summary_line(result, None))
+        logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
+        return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    try:
+        result = _claimed_run(target, claim)
+    finally:
+        pc.release(target, claim)
+    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+
+
+def _claimed_run(target: str, claim: dict[str, Any]) -> dict[str, Any]:
+    """The scheduled run's body, under the #6334 claim: the tracker leg, the pre-draft, the other legs, the dead-man."""
     tracker = _may_tracker_leg()  # #5073: the newest completed week's tracker row; fail-soft, never the outcome
     try:
-        result = run((event or {}).get("target_date"))
+        result = run(target)
     except Exception as e:  # noqa: BLE001 — reported by name; the dead-man reads the 0
         logger.exception("nightly pre-draft failed")
         result = {"job": JOB["name"], "outcome": FAILED, "error": f"{type(e).__name__}: {e}"[:300]}
+    result["claim"] = claim
     result["may_tracker"] = tracker
     result["fitness_battery"] = _fitness_battery_leg()  # #5078: upcoming|due|overdue|missed + FitnessBatteryMissed; never the outcome
     result["calibration"] = _calibration_leg()  # #5061: the tape/photo dead-man witness; fail-soft, never the outcome
     result["titration"] = _titration_leg()  # #5096: the coming week's calorie titration record; never the outcome
+    result["weekly_checkin"] = _weekly_checkin_leg()  # #6484: Saturday builds Sunday's check-in; never the outcome
     result["fuel_loop"] = _fuel_loop_leg()  # #5792: the kitchen intervention a tripped floor names; never the outcome
     print(emf_line(result.get("outcome") or FAILED))
     logger.info("%s", summary_line(result, _charter_version()))  # #5199: FIRST and compact — the detail line below is clipped
     logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
-    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    return result
 
 
 # ── read side: what plan_next_session stage 1 shows the evening chat ────────────────────

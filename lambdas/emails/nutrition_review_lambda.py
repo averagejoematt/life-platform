@@ -135,6 +135,7 @@ from emails.nutrition_week import (  # noqa: F401 — #6245: the complete-day ru
     build_summary_table,
     compute_weekly_summary,
     day_completeness,
+    day_completeness_basis,
     last_arrival_of,
     review_subject,
 )
@@ -363,6 +364,7 @@ def extract_daily_nutrition(mf_data, supplements=None, habitify=None, last_arriv
             "foods": foods,
             # #6245: a partial or entry-less day is shown as what it is and never averaged as a day's intake
             "completeness": day_completeness(date_str, rec, last_arrival_day),
+            "completeness_basis": day_completeness_basis(date_str, rec, last_arrival_day),  # #6401: confirmed or inferred
         }
         days.append(day)
     return days

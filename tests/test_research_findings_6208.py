@@ -209,7 +209,7 @@ def test_record_writes_one_head_with_a_valid_id_and_reads_newly_discovered(table
     [
         (_src(resolved_title=""), "unverified"),
         (_src(verified_on=None), "unverified"),
-        (_src(verified_on="2026-12-01"), "future"),
+        (_src(verified_on="2099-12-01"), "future"),  # far future: a calendar date goes stale (main red 2026-12-01 00:00Z)
         (_src(id="abc"), "malformed"),
         (_src(id_kind="doi", id="not-a-doi"), "malformed"),
         (_src(id_kind="url", id="https://example.org"), "id_kind"),
@@ -1032,7 +1032,7 @@ def test_verifier_refuses_a_mismatch_a_retraction_or_a_missing_record(body, need
 def test_verifier_checks_a_guideline_page_title_and_refuses_an_off_list_host():
     rfv = _verifier()
     page = '<html><head><title>Evening light and sleep onset guideline | NICE</title><meta name="description" content="Evening light advice."></head></html>'
-    text = lambda url: (200, page)  # noqa: E731
+    text = lambda url: (200, page)
     ok_args = ["--guideline-url", "https://www.nice.org.uk/guidance/ng000", "--title", "Evening light and sleep onset guideline",
                "--design", "clinical_guideline", "--review-depth", "full_text", "--claim", CLAIM, "--supported-by", "full_text_read",
                "--supports-note", "Synthetic: the guideline's evening light section."]  # fmt: skip

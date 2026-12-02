@@ -214,6 +214,16 @@ RULINGS: tuple[Ruling, ...] = (
         "has no other copy).",
     ),
     Ruling(
+        "config/form_video_library.json",
+        HAND_OWNED,
+        "#6497 (owner feedback 2026-12-01: direct links, not search queries): the verified per-exercise form videos the form "
+        "follow-up email links — each URL checked with YouTube oEmbed (exists, channel on form_video_channel_allowlist.json, "
+        "title names the exercise) and stamped verified_on by scripts/verify_form_video_library.py, a repo-side check that "
+        "never runs in a Lambda. Hand-curated; read by lambdas/training/form_video_library.py from the bundle "
+        "(deploy/build_bundle.py stages it), the repo file locally. No writer in lambdas/mcp; a change is a reviewed PR. "
+        "Public content, so a twin upload is harmless (and not needed: the Lambda reads its bundled copy).",
+    ),
+    Ruling(
         "config/evidence_source_allowlist.json",
         HAND_OWNED,
         "#5778: the allow-listed source set for the exercise library's per-block evidence review (channels, study designs "

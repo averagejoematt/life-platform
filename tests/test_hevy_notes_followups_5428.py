@@ -275,12 +275,14 @@ def test_the_chat_draft_notes_are_composed_to_the_standard():
         # no PREVIOUS on file for the press template: the author's load stands, his coach's own cue is kept as the cue
         # (its RPE 8–9 is the session line's — re-grade #3 prints it once)
         "db_shoulder_press": "Exhale through the press.",
-        # PREVIOUS 15 x 15 on 10-04 is within one step of the row: no reason, nothing the rows show
-        "db_lateral_raise": "RPE 8–9, last set RPE 9–10",
+        # PREVIOUS 15 x 15 on 10-04 is within one step of the row: no reason, nothing the rows show. #6460: every lift now
+        # names the engine's ranked fallback last (`selection_engine.note_fallbacks`, the library being approved)
+        "db_lateral_raise": "RPE 8–9, last set RPE 9–10\nIf taken: Lateral Raise (Machine).",
         # no load authored, none on file: the pick-load form (one no-load W row of 8)
-        "reverse_pec_deck": "RPE 8–9, last set RPE 9–10\nW set: up to 8 easy reps, find the load.",
-        "seated_incline_curl_dumbbell": "RPE 8–9, last set RPE 9–10",
-        "triceps_rope_pushdown": "RPE 8–9, last set RPE 9–10",
+        "reverse_pec_deck": "RPE 8–9, last set RPE 9–10\nW set: up to 8 easy reps, find the load.\n"
+        "If taken: Rear Delt Reverse Fly (Cable), then Face Pull.",
+        "seated_incline_curl_dumbbell": "RPE 8–9, last set RPE 9–10\nIf taken: Behind the Back Curl (Cable).",
+        "triceps_rope_pushdown": "RPE 8–9, last set RPE 9–10\nIf taken: Triceps Kickback (Dumbbell), then Tricep Pushaway.",
     }
     head = notes["db_shoulder_press"].split("\n")[:2]  # exercise 1 opens with the one session block (lane A)
     # its low-energy line follows the cardio the session now carries (#6380's placed block; lint L3)
@@ -301,7 +303,7 @@ def test_before_and_after_a_chat_path_note():
     raise_ = next(b for b in ir.exercises if b.movement_key == "db_lateral_raise")
     before = CHAT_10_25[1]["notes"]
     assert banned_hits([before]) == ["sets of"]
-    assert raise_.notes == "RPE 8–9, last set RPE 9–10" and not banned_hits([raise_.notes])
+    assert raise_.notes == "RPE 8–9, last set RPE 9–10\nIf taken: Lateral Raise (Machine)." and not banned_hits([raise_.notes])  # #6460
 
 
 def test_mutation_control_without_the_composer_the_chat_notes_fail_the_scan():

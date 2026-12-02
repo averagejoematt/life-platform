@@ -277,6 +277,33 @@ def shape_of(note: str | None) -> str:
     clock = wrist_clock.parse_note(text)
     if clock["status"] == "shaped":
         return {"intervals": "intervals", "hills": "hill"}.get(clock["family"], "flat")
+    return _structured_shape(text)
+
+
+LADDER_MIN_LEVELS = 3
+"""#6470: a timed-blocks ride over at least this many levels with no level carrying it (a ladder or a pyramid,
+"level 10 for 5, level 12 for 5, level 14 for 5") is the bike's hill: levels up, then down. Two levels is a change of
+pace, not a hill. PLATFORM-CHOSEN, not a charter value."""
+
+
+def _structured_shape(text: str) -> str:
+    """#6470: the shape his own multi-level prose names, read by THE parser `#6398`/`#6391` already use
+    (`cardio_progression.level_shape`) — one parser, so the kind count and the level reader never disagree.
+
+    `intervals` for a level sequence he repeats ("Level 10 for 5 mins, level 12 for 5 mins … repeat 3"); `hill` for a ramp
+    stated on the clock ("up every minute to level 20 from 10") and a ladder or pyramid of timed blocks with no dominant level. A steady ride
+    with surges ("mostly level 12 with some 15"), a ride with a dominant level, or one level is flat."""
+    from training.cardio_progression import level_shape
+
+    shape = level_shape(text)
+    if not shape:
+        return "flat"
+    if shape["form"] == "intervals" and (shape["repeats"] or len(shape["level_minutes"]) >= 2):
+        return "intervals"
+    if shape["form"] == "ramp" and shape["step"]:
+        return "hill"  # a stated climb ("up every minute"), never the word "ramp" in prose about the week's walking
+    if shape["form"] == "blocks" and shape["dominant_level"] is None and len(shape["levels"]) >= LADDER_MIN_LEVELS:
+        return "hill"
     return "flat"
 
 
@@ -375,7 +402,15 @@ def week_rows(sessions_by_machine: dict[str, list[dict[str, Any]]] | None, week_
         for s in sessions or []:
             d = str(s.get("date") or "")[:10]
             if week_start <= d < target_date:
-                kind = cardio_menu.kind_of_performed(key, s.get("note"), s.get("served_kind"), s.get("served_swap_kind"), s.get("set_rpe"))
+                kind = cardio_menu.kind_of_performed(
+                    key,
+                    s.get("note"),
+                    s.get("served_kind"),
+                    s.get("served_swap_kind"),
+                    s.get("set_rpe"),
+                    hr=s.get("ride_hr"),
+                    reference=s.get("hr_reference"),
+                )
                 rows.append((d, kind))
     rows.sort()
     return rows

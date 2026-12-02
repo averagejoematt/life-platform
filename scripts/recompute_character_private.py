@@ -129,6 +129,10 @@ value is skipped, a row holding its pre-image is written conditionally — when 
 two. If any exported row is neither (something else wrote it since), it writes nothing and STOPS, directing to
 ``--rollback OUT/export_<plan_id>.json --apply``. Completing is safe because the state is proven to be the plan's own
 partial state against the one verified pre-image; anything else is a state the plan was not approved for.
+
+KEY ORDER AND A MIXED-METHOD HISTORY (#6329). Every stored row is read in ``canonical_order`` (why: its docstring), so
+the plan is a function of the stored values; rows the final engine already wrote are replayed as
+``recompute_character_private_mixed`` describes (the plan's ``method_history``).
 """
 
 from __future__ import annotations
@@ -549,12 +553,28 @@ def visible(item: Any) -> bool:
     return isinstance(item, dict) and not item.get("tombstone") and item.get("phase", EXPERIMENT_PHASE_CURRENT) == EXPERIMENT_PHASE_CURRENT
 
 
+def canonical_order(obj: Any) -> Any:
+    """``obj`` with every map's keys in sorted order, recursively (lists keep their order) — #6329.
+
+    DynamoDB hands a map back in the order it was written: the engine's order for a row the nightly compute wrote, sorted
+    for a row restored from the (sort_keys) pre-image export. The engine reads some stored maps by iteration order — a
+    pillar taken verbatim from the stored row reaches ``pillar_drivers``, whose ``no_data`` list follows the component
+    map's order and whose top/dragging ties keep the first-listed component (a stable sort), and an event's
+    ``top_driver`` is ``max`` over the same map. So every stored row the plan reads is put in this one canonical order
+    first, and the plan (its id, every planned item and digest) is a function of the stored VALUES only."""
+    if isinstance(obj, dict):
+        return {k: canonical_order(obj[k]) for k in sorted(obj)}
+    if isinstance(obj, list):
+        return [canonical_order(v) for v in obj]
+    return obj
+
+
 def _dated(items: list, keep: Callable = lambda i: True) -> dict:
-    return {day_of(i): i for i in items if keep(i) and SK_DATE.match(str(i.get("sk", "")))}
+    return {day_of(i): canonical_order(i) for i in items if keep(i) and SK_DATE.match(str(i.get("sk", "")))}
 
 
 def load_snapshot(store: Any, start: str, end: Optional[str]) -> dict:
-    """Every stored row the plan reads (raw Decimal items), read-only."""
+    """Every stored row the plan reads (raw Decimal items, every map in ``canonical_order``), read-only."""
     hi = f"DATE#{end or '9999-12-31'}~"
     lo = f"DATE#{shift(start, -28)}"
     sheets_all = _dated(store.query(SHEET_PK, lo, hi))
@@ -570,9 +590,9 @@ def load_snapshot(store: Any, start: str, end: Optional[str]) -> dict:
         "receipts": {d: i for d, i in _dated(store.query(RECEIPT_PK, lo, hi), visible).items() if start <= d <= end},
         "engagement": _dated(store.query(PFX + "engagement_state", lo, hi), visible),
         "habit_scores": _dated(store.query(PFX + "habit_scores", lo, hi)),
-        "baselines": store.get(PFX + "personal_baselines", "SNAPSHOT#LATEST"),
-        "fits": [i for i in store.query(PFX + "effect_fits", "FIT#", "FIT#~")],
-        "challenges": store.query(PFX + "challenges", "CHALLENGE#", "CHALLENGE#~"),
+        "baselines": canonical_order(store.get(PFX + "personal_baselines", "SNAPSHOT#LATEST")),
+        "fits": [canonical_order(i) for i in store.query(PFX + "effect_fits", "FIT#", "FIT#~")],
+        "challenges": [canonical_order(i) for i in store.query(PFX + "challenges", "CHALLENGE#", "CHALLENGE#~")],
     }
     return snap
 
@@ -664,19 +684,26 @@ def run_step(spec: dict, inputs_path: str, workdir: str, trees: dict, name: str)
         return json.load(fh)
 
 
-def run_ladder(inputs: dict, workdir: str, trees: dict, ladder: tuple = LADDER, plan_spec: Optional[dict] = None) -> dict:
-    """{step name: result} for every ladder step (the last one emits the planned items) + an independent plan run."""
-    inputs_path = os.path.join(workdir, "inputs.json")
-    with open(inputs_path, "w", encoding="utf-8") as fh:
-        json.dump(inputs, fh)
+def run_ladder(
+    inputs: dict, workdir: str, trees: dict, ladder: tuple = LADDER, plan_spec: Optional[dict] = None, boundary: Optional[str] = None
+) -> dict:
+    """{step name: result} for every ladder step (the last one emits the planned items) + an independent plan run.
+
+    ``boundary``: the first final-method row of a mixed history — each step then runs in two parts
+    (``recompute_character_private_mixed.run_two_part``). The child reads every map in canonical order (#6329)."""
+    import recompute_character_private_mixed as M
+
+    def run(spec: dict, inputs_path: str, name: str) -> dict:
+        return run_step(spec, inputs_path, workdir, trees, name)
+
     results = {}
     for i, (name, _cause, spec) in enumerate(ladder):
         s = dict(spec)
         if i == len(ladder) - 1:
             s["emit"] = "items"
-        results[name] = run_step(s, inputs_path, workdir, trees, name)
+        results[name] = M.run_two_part(run, s, inputs, workdir, name, boundary)
     if plan_spec is not None:
-        results["_plan_again"] = run_step(dict(plan_spec, emit="items"), inputs_path, workdir, trees, "plan_again")
+        results["_plan_again"] = M.run_two_part(run, dict(plan_spec, emit="items"), inputs, workdir, "plan_again", boundary)
     return results
 
 
@@ -874,6 +901,7 @@ def dry_run(
     planned_at: Optional[str] = None,
     raw_effects: Optional[dict] = None,
 ) -> dict:
+    import recompute_character_private_mixed as M  # the mixed-method history (#6329)
     import recompute_character_private_report as R  # the reports (module-size split, #1665)
 
     planned_at = planned_at or datetime.now(timezone.utc).isoformat()
@@ -887,7 +915,9 @@ def dry_run(
     else:
         snap["raw_effects"] = collect_raw_effects(store, snap) if uses_effects else {"effects": {}, "reads": {}}
     inputs = child_inputs(snap)
-    results = run_ladder(inputs, work, trees, ladder, plan_spec=ladder[-1][2])
+    final_version = M.final_engine_version(trees["new"])
+    boundary = M.method_boundary(snap["sheets"], final_version)  # a mixed-method history (#6329 stage 2)
+    results = run_ladder(inputs, work, trees, ladder, plan_spec=ladder[-1][2], boundary=boundary)
     plan_result = results[ladder[-1][0]]
     if canonical(plan_result["sheet_attrs"]) != canonical(results["_plan_again"]["sheet_attrs"]) or canonical(
         plan_result["receipt_attrs"]
@@ -975,6 +1005,12 @@ def dry_run(
             "source": snap["raw_effects"].get("source"),
         },
         "mood_labels": R.mood_report(stored_f, planned_f, ladder_f),
+        "method_history": M.method_history(
+            snap["sheets"],
+            final_version,
+            boundary,
+            M.tail_fidelity(lambda sp, p, n: run_step(sp, p, work, trees, n), inputs, work, boundary, stored_engine),
+        ),
     }
     R.check_final_state(plan["ladder_states"], plan["planned_states"])  # every field, composite included; else refuse
     plan["stress_days"]["accounting"] = R.check_stress_days(plan["stress_days"], rows)  # distinct, 46 + 1, all written
@@ -997,6 +1033,10 @@ def live_store(writable: bool, s3_writable: bool = False) -> LiveStore:
     region = os.environ["AWS_DEFAULT_REGION"]
     table = boto3.resource("dynamodb", region_name=region).Table(os.environ["TABLE_NAME"])
     return LiveStore(table, boto3.client("s3", region_name=region), os.environ["S3_BUCKET"], writable=writable, s3_writable=s3_writable)
+
+
+#: #6329: the CLI plan apply (and its --from-date/--limit resume) refuses until the replay is key-order independent.
+APPLY_DISABLED = False
 
 
 def main(argv: list) -> int:
@@ -1051,6 +1091,19 @@ def main(argv: list) -> int:
         print(json.dumps(result, indent=1))
         return 0 if result["ok"] else 1
     if args.apply:
+        # #6329 (owner, 2026-11-30, at rest): the plan apply and its resume are DISABLED. The replay depends on stored
+        # map key order, so a phased or resumed apply cannot reproduce its approved plan and a rollback cannot be
+        # re-applied. Rollback (above), dry run, --verify, --preflight and the probe stay available: they are the
+        # legitimate recovery and read paths. Re-enabling needs the order-independent replay #6329 describes, with its
+        # end-to-end test, and an explicit owner decision to write history again; flip APPLY_DISABLED in that PR.
+        if APPLY_DISABLED:
+            print(
+                "REFUSED: the private recompute apply and resume are disabled (#6329): the replay depends on stored map key "
+                "order, so an apply cannot reproduce its approved plan. --rollback, the dry run, --verify and --preflight "
+                "still work. Stored rows are unchanged.",
+                file=sys.stderr,
+            )
+            return 6
         if not args.plan_in:
             ap.error("--apply needs --plan-in (the approved plan)")
         plan = A.load_plan(args.plan_in)

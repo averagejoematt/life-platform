@@ -8,6 +8,7 @@ import operator
 from datetime import datetime, timedelta
 
 from boto3.dynamodb.conditions import Key
+from common import structured_prediction_policy as SPP  # #6408
 from common.inferred_fields import relabel_row  # #6286
 from common.macrofactor_fields import latest_day_condition, latest_sk_ceiling  # #5431: intake reads bounded at the Pacific today
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
@@ -164,6 +165,8 @@ def _get_latest(args):
         )
         response = table.query(**kwargs)
         items = decimal_to_float(response.get("Items", []))
+        if SPP.is_partition(pk):  # #6408: this read takes any source name and no DATE# prefix — a sealed answer stays sealed
+            items = SPP.owner_rows(items)
         result[source] = _strip_tier2(source, items[0]) if items else None
     return result
 

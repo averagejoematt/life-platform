@@ -56,7 +56,7 @@ from typing import Any
 
 from coach.critics import deterministic_verdict, reconcile
 from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
-from training import owner_redlines
+from training import owner_redlines, pace as _pace
 from training.training_charter import charter_value
 
 from health import (
@@ -329,6 +329,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
     p_missed, p_measured = _protein7_counts(inputs)
     target = _served_target(weight, p_missed, p_measured, inputs)
     loss = _loss_rate(inputs)
+    pos = _pace.served(loss, target, (inputs.get("loss_rate") or {}).get("rate_se_lb_wk"))  # #6471: THE pace comparison, a tolerance
     intake14 = _logged(_series(inputs, "intake_kcal_by_day"))
     mean14 = _mean(intake14)
     weeks = inputs.get("weeks_since_genesis")
@@ -351,6 +352,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
             "rate_band_floor_pct_bodyweight_per_wk": ((target or {}).get("band") or {}).get("floor_pct_bodyweight_per_wk"),
             "rate_band_ceiling_pct_bodyweight_per_wk": ((target or {}).get("band") or {}).get("ceiling_pct_bodyweight_per_wk"),
             "rate_band_high_lb_wk": (target or {}).get("high_lb_wk"),
+            "loss_rate_14d_tolerance_lb_wk": pos["tolerance_lb_wk"],  # #6471: max(the 14-day slope's SE, the charter share)
             "mean_intake_kcal_14d": mean14,
             "prescribed_band_kcal": [lo, hi],
             "weeks_since_genesis": weeks,
@@ -392,7 +394,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
                     provenance=sched_prov,
                 )
             )
-        elif loss < tgt:
+        elif pos["position"] == _pace.BELOW:
             if mean14 is not None and mean14 > hi:
                 flags.append(
                     _flag(
@@ -418,7 +420,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
                         to="adherence_audit",
                     )
                 )
-        elif loss > cap:
+        elif pos["position"] == _pace.ABOVE:
             flags.append(
                 _flag(
                     "loss_rate_14d_lb_wk",
@@ -432,7 +434,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
                 _flag(
                     "loss_rate_14d_lb_wk",
                     "info",
-                    f"losing {loss} lb/wk, on the schedule ({tgt} target, {cap} cap at {weight:.0f} lb; {n_str})",
+                    f"losing {loss} lb/wk, on the schedule ({tgt} target, {cap} cap at {weight:.0f} lb; {n_str}; within tolerance)",
                     provenance=sched_prov,
                 )
             )

@@ -16,8 +16,8 @@ from common.metric_truth import resolved_metric, resolved_rows, sources_for  # #
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device duplicates removed at the read
 from experiment.measurable_metrics import METRIC_SOURCES, base_metric, row_is_reading
 from experiment.phase_filter import with_phase_filter
+from health.nutrition_logging import readable_rows  # #6401: stubs (#5552) and partial days — the one definition
 
-from coach.grading_quality import is_zero_entry_day
 from coach.prediction_emission import point_tolerance_from_series
 
 logger = logging.getLogger(__name__)
@@ -96,9 +96,9 @@ def window_readings(table, user_id, metric_key, start, end):
         return None
     try:
         out = []
-        for item in source_items(table, user_id, source, start, end):
-            # #5533 (c): an unlogged day is no reading; nor is a row the metric's reading rule excludes
-            val = None if is_zero_entry_day(item) or not row_is_reading(item, base) else item.get(base)
+        for item in readable_rows(source_items(table, user_id, source, start, end)):
+            # #5533 (c): an unlogged day is no reading (#6401: `readable_rows`); nor is a row the metric's reading rule excludes
+            val = None if not row_is_reading(item, base) else item.get(base)
             if val is None:
                 continue
             try:

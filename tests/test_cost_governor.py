@@ -701,6 +701,10 @@ def test_emit_token_alarm_window_gauge_never_raises_on_put_failure(gov, monkeypa
 def test_cost_metric_drift_ratio_compares_ai_only_not_whole_bill_2883(gov, monkeypatch):
     fake_cw = _RecordingCW()
     monkeypatch.setattr(gov, "_cw", fake_cw)
+    # The sample is dated 2026-08-18, when the buffer was 1.15 over LIST price. #6409 moved
+    # the 10% profile premium into the price and restated the buffer as the margin alone, so
+    # the sample is replayed under the buffer it was taken with.
+    monkeypatch.setattr(gov, "_AI_SAFETY_BUFFER", gov._AI_BUFFER_OVER_LIST_PRICE)
 
     non_ai = 39.62
     ai = 71.19  # buffered (as returned by _ai_cost — already × _AI_SAFETY_BUFFER)
@@ -767,6 +771,7 @@ def test_drift_warning_fires_at_the_acceptance_bar_not_at_1_5(gov, monkeypatch):
     monkeypatch.setattr(gov, "_cw", fake_cw)
     rec = _RecordingLogger()
     monkeypatch.setattr(gov, "logger", rec)
+    monkeypatch.setattr(gov, "_AI_SAFETY_BUFFER", gov._AI_BUFFER_OVER_LIST_PRICE)  # the dated sample's buffer (#6409)
 
     ai = 71.19  # buffered; unbuffered 61.90 → ratio 61.90/45.32 ≈ 1.366 (> 1.15, < 1.5)
     gov._emit_metrics(110.81, projected=120.0, tier=1, self_reported_mtd=45.32, ai=ai)
@@ -782,6 +787,7 @@ def test_drift_warning_silent_below_the_bar(gov, monkeypatch):
     monkeypatch.setattr(gov, "_cw", fake_cw)
     rec = _RecordingLogger()
     monkeypatch.setattr(gov, "logger", rec)
+    monkeypatch.setattr(gov, "_AI_SAFETY_BUFFER", gov._AI_BUFFER_OVER_LIST_PRICE)  # the dated sample's buffer (#6409)
 
     # unbuffered 61.90 vs self-reported 56.00 → ratio ≈ 1.105 < 1.15
     gov._emit_metrics(110.81, projected=120.0, tier=1, self_reported_mtd=56.00, ai=71.19)

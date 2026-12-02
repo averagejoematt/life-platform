@@ -329,14 +329,16 @@ def band_matched_best(
             out["sessions_other_band"] += 1
             continue
         out["sessions_in_band"] += 1
-        top = float(s.get("top_weight_kg") or 0)
+        from training.off_script import session_top
+
+        top, sets = session_top(s)  # #6468 (owner ruling 1): the band best is never a set above the prescription
         if top <= 0:
             continue
         if best is None or top > best["weight_kg"]:
             best = {
                 "date": str(s.get("date") or ""),
                 "weight_kg": top,
-                "reps": [int(x.get("reps") or 0) for x in (s.get("sets") or []) if float(x.get("weight_kg") or 0) >= top - 1e-9],
+                "reps": [int(x.get("reps") or 0) for x in sets if float(x.get("weight_kg") or 0) >= top - 1e-9],
                 "bodyweight_lb": round(float(lbs), 1),
             }
 
@@ -1013,7 +1015,7 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     # the eleven is cardio), so this is a no-op on a pure lifting day; it is the SAME call
     # the `draft_custom` path needs, wired here so the generator path can never diverge
     # from it.
-    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index)
+    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index, serve_baseline=True)  # #6477
 
     floor = _make_floor(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id)
     ideal.sibling_routine_id = floor.routine_id

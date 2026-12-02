@@ -67,9 +67,8 @@ GRADED_TREADMILL_HILL = (
     "Treadmill · today 2.8 mph, 6% → 10% · RPE 5–7 (short phrases)\n"
     "⌚ ride clock: 6% to min 6 · +1% every 2 min to min 14 · down the same to min 22 · 6% to the end"
 )
-SESSION = (  # the load rule as re-grade #3 (2026-10-31) left it: two lines, a unit on every step
-    "Lower heavy · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio.\n"
-    "Top reps at RPE 7 or less → +10 lb on later sets; 7.5–8.5 → +5 lb.\nDumbbells under 40 lb or a machine: next step only. One load change per lift."
+SESSION = (  # the session block since #6460 (owner ruling 2026-11-30): the in-session load rule re-grade #3 shaped is retired
+    "Lower heavy · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio."
 )
 TARGET = "2026-10-30"  # routine 81fe18c0's day; be80e308 / dde23e6b were 10-29
 

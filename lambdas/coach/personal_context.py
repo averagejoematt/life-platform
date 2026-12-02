@@ -29,6 +29,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
+
 try:  # the worker's own logger (#3283 / #5106): these lines reach the same CloudWatch stream as before the move
     from common.platform_logger import get_logger
 
@@ -284,7 +286,7 @@ def intake_fact(table, day: str) -> Optional[dict]:
     lo = shift_day_key(day, -(gif.WINDOW_MAX_DAYS - 1))
     intake = {
         str(r["sk"])[len(DATE_PREFIX) :]: _num(r.get("total_calories_kcal"))
-        for r in _day_rows(table, "macrofactor", lo, day, SERIES_QUERY_LIMIT)
+        for r in nutrition_logging.complete_logs(_day_rows(table, "macrofactor", lo, day, SERIES_QUERY_LIMIT))  # #6401
         if _num(r.get("total_calories_kcal")) is not None
     }
     expenditure = {

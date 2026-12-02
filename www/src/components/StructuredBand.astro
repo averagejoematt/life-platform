@@ -1,0 +1,19 @@
+---
+// The homepage coaches band while the structured prediction record (method 2, #6408) is public (approved page
+// proposal A): the method 2 question, its status line and the link to the earlier experiment. SELF-GATING: the page
+// renders this only when structured.json exists; every word is lib/structured.js, every figure the snapshot's.
+import { href } from "../lib/url.js";
+
+interface Props {
+  band: any;
+}
+const { band } = Astro.props;
+---
+
+<span class="label">{band.label}</span>
+<h2 style="color:var(--paper)">{band.title}</h2>
+<p class="serif" style="font-size:18px;line-height:1.5;color:var(--inkmuted);max-width:56ch">{band.lede}</p>
+<div data-structured-band style="display:flex;flex-direction:column;gap:10px">
+  <p style="font-weight:700;color:var(--paper)">{band.status}</p>
+  <p style="color:var(--inkmuted)">{band.earlier} <a href={href("/system/ledger/")} style="color:inherit;font-weight:700">{band.earlierLink}</a></p>
+</div>

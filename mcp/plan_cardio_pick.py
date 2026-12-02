@@ -135,7 +135,10 @@ def place_custom_cardio(ir: Any, target_date: str, args: dict[str, Any], movemen
 
             role = ((ir.inputs_snapshot or {}).get("calendar") or {}).get("session_role")
             arch = (program_structure.SESSION_TEMPLATES.get(str(role)) or {}).get("archetype") or ir.archetype
-            block, pick = dcg.append_cardio(ir, target_date, dcg.read_standing_constraint(target_date), archetype=arch)
+            # #6477: a chat draft never carries the fixed-workload test (the engine's draft serves it when due)
+            block, pick = dcg.append_cardio(
+                ir, target_date, dcg.read_standing_constraint(target_date), archetype=arch, serve_baseline=False
+            )
             ir.inputs_snapshot["cardio_pick"] = pick
             rec = {"placed": block is not None, **({"movement_key": block.movement_key} if block is not None else {"pick": pick})}
         except Exception as e:  # noqa: BLE001 — named, never a lost draft
