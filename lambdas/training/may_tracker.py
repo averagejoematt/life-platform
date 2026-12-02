@@ -22,13 +22,15 @@ already owns it — this module arranges and compares, it does not count:
   running    the run gate through `training.run_onramp.gate_state` (#5090): closed / prep / held / open,
              lb to the prep and to the gate, and the walking weeks met / needed.
 
-Then the TRIGGERS — each names its LEVER (the review's calibration table): the rate below the
+Then the TRIGGERS — each names its LEVER (the review's calibration table): the 28-day pace (#6484: `training.pace`,
+the comparison the weekly check-in and the nutrition critics share — a tolerance, never a bare edge) below the
 floor two weeks running -> steps or food; above the ceiling -> the nutrition review; an anchor
 down two weeks -> fatigue / under-eating before adding work; the steps floor missed -> the walk
 prescription (#5758: the trigger names each day it fired on with the walk the plan offered — read back from the
 drafted routine, `training.step_gap_walk` — beside the walking minutes performed); a priority muscle below its floor
 two weeks -> a slot. A trigger whose input is not
-measured is listed under `unevaluated`, never read as green (ADR-104).
+measured is listed under `unevaluated`, never read as green (ADR-104). Since #6484 the tracker NAMES a lever but never
+asks for one: the asks fold into the Sunday check-in (`asked_via`), owner design approval 2026-11-30 (C2).
 
 PRIVACY. The target date and the band are owner-only by ruling (no May countdown on any published
 surface). The row is stored at `USER#matthew#SOURCE#may_tracker / WEEK#<monday>` (Tier owner-only,
@@ -44,7 +46,7 @@ from __future__ import annotations
 import datetime as _dt
 from typing import Any, Iterable, Mapping, Optional
 
-TRACKER_VERSION = "may-tracker@1.1.0"  # 1.1.0 (#5758): the steps trigger names its days, the walk offered vs performed
+TRACKER_VERSION = "may-tracker@1.2.0"  # 1.2.0 (#6484): the rate triggers read the 28-day pace (training.pace) + asked_via; 1.1.0 (#5758): the steps trigger names its days
 SOURCE = "may_tracker"
 PK = f"USER#matthew#SOURCE#{SOURCE}"
 SK_PREFIX = "WEEK#"
@@ -172,10 +174,24 @@ def weight_section(
         "band": view,
         # Below the landing weight his landing schedule, not the band, is the target (`rate_band.governs`).
         "band_position_week": (view or {}).get("position") if counted and (view or {}).get("governs") else None,
+        # #6484/#6471: THE pace position the triggers read — the 28-day rate through `training.pace` (the check-in's and
+        # the critics' comparison), with the slope's own error or the charter's share of the band width as tolerance.
+        "pace_4wk": _pace_4wk(r4, rate_4wk, view),
         "guidance": {"state": g.get("state"), "capped": bool((view or {}).get("guidance_capped"))},
         "target": target_projection(sunday, w, r4, view),
     }
     return out
+
+
+def _pace_4wk(r4: Optional[float], rate_4wk: Optional[Mapping[str, Any]], view: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """The 28-day pace against the band (`training.pace.position`); `position` None when the rate is unmeasured or
+    provisional, or the band does not govern (below the landing weight)."""
+    from training import pace
+
+    if r4 is None or view is None or (rate_4wk or {}).get("provisional") or not view.get("governs"):
+        return {"position": None, "source": "training.pace over the 28-day rate", "version": pace.PACE_VERSION}
+    got = pace.position(r4, view["floor_lb_wk"], view["ceiling_lb_wk"], se_lb_wk=(rate_4wk or {}).get("rate_se_lb_wk"))
+    return {**got, "source": "training.pace over the 28-day rate"}
 
 
 def target_projection(sunday: str, weight: Optional[float], rate_4wk: Optional[float], band: Optional[Mapping[str, Any]]) -> dict[str, Any]:
@@ -446,12 +462,19 @@ def running_gate_section(
 # ── triggers ────────────────────────────────────────────────────────────────────
 
 
+# #6484 (owner design approval 2026-11-30, C2): the tracker names a lever; it no longer ASKS for one — every lever ask
+# folds into the Sunday check-in (`training.weekly_checkin`), at most two, each his yes or no.
+ASKED_VIA = "the Sunday check-in (training.weekly_checkin): at most two levers, each his yes or no; nothing changes without it"
+
+
 def _trigger(tid: str, level: str, condition: str, evidence: Any) -> dict[str, Any]:
-    return {"id": tid, "level": level, "condition": condition, "lever": LEVERS[tid], "evidence": evidence}
+    return {"id": tid, "level": level, "condition": condition, "lever": LEVERS[tid], "evidence": evidence, "asked_via": ASKED_VIA}
 
 
 def _pos(row: Optional[Mapping[str, Any]]) -> Optional[str]:
-    return ((row or {}).get("weight") or {}).get("band_position_week")
+    """#6484: the 28-day pace position (`weight.pace_4wk`, training.pace) — the one comparison the check-in shares.
+    A row stored before 1.2.0 carries none, so its prior week reads as unevaluated, never as a position."""
+    return (((row or {}).get("weight") or {}).get("pace_4wk") or {}).get("position")
 
 
 def evaluate_triggers(row: Mapping[str, Any], prior: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
@@ -463,15 +486,15 @@ def evaluate_triggers(row: Mapping[str, Any], prior: Optional[Mapping[str, Any]]
     pos, prev = _pos(row), _pos(prior)
     if pos is None:
         governs = (((row.get("weight") or {}).get("band")) or {}).get("governs")
-        why = "below the landing weight the landing schedule governs" if governs is False else "no counted weekly rate this week"
+        why = "below the landing weight the landing schedule governs" if governs is False else "no measured 28-day pace this week"
         unevaluated.append({"id": "rate_band", "why": why})
     elif pos == "below" and prev == "below":
         fired.append(
-            _trigger("rate_below_floor", AMBER, "the weekly rate sat below the band floor two weeks running", {"this": pos, "prior": prev})
+            _trigger("rate_below_floor", AMBER, "the 28-day pace sat below the band floor two weeks running", {"this": pos, "prior": prev})
         )
     elif pos == "above":
         level = RED if prev == "above" else AMBER
-        fired.append(_trigger("rate_above_ceiling", level, "the weekly rate is above the band ceiling", {"this": pos, "prior": prev}))
+        fired.append(_trigger("rate_above_ceiling", level, "the 28-day pace is above the band ceiling", {"this": pos, "prior": prev}))
 
     anchors = ((row.get("anchors") or {}).get("anchors")) or {}
     prior_anchors = (((prior or {}).get("anchors") or {}).get("anchors")) or {}

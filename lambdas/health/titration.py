@@ -440,6 +440,78 @@ def _stepped(out: Dict[str, Any], c: Mapping[str, Any], reason: str, detail: str
     return _with_band(out, c)
 
 
+PROPOSED = "proposed_via_checkin"  # #6484: a step held as a proposal for his yes on the Sunday check-in
+CHECKIN_SWITCH_PATH = "weekly_checkin.titration_via_checkin"
+
+
+def via_checkin(charter_reader: Optional[CharterReader] = None) -> bool:
+    """#6484 (owner design approval 2026-11-30, C2): True only when the charter's switch is literally ``true`` — the step
+    becomes proposal-only through the Sunday check-in. Absent, unreadable or anything else = today's behaviour."""
+    try:
+        return (charter_reader or _default_charter_reader)(CHECKIN_SWITCH_PATH) is True
+    except Exception as e:  # noqa: BLE001 — an unreadable switch is today's behaviour, never a silent change
+        logger.warning("[titration] check-in switch unreadable (%s) — the engine keeps its own step", type(e).__name__)
+        return False
+
+
+def as_proposal(decision: Mapping[str, Any], c: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """#6484: a stepped decision recorded as a HOLD carrying the step as ``proposed`` (his yes on the check-in applies it,
+    ``apply_proposal``). A hold is returned unchanged. The record keeps the base target, so the resolver serves no change
+    until he says yes; the position and the out-of-band reads stay, so the next week's run reads the same history."""
+    if decision.get("action") not in (UP, DOWN):
+        return dict(decision)
+    out = dict(decision)
+    out["proposed"] = {k: decision.get(k) for k in ("action", "step_kcal", "new_target_kcal", "reason_code", "reason", "kcal")}
+    out.update(action=HOLD, step_kcal=0, new_target_kcal=decision.get("base_kcal"), reason_code=PROPOSED)
+    out["reason"] = f"proposed through the Sunday check-in, not applied: {decision.get('reason')}"
+    return _with_band(out, c if c is not None else settings())
+
+
+def apply_proposal(table: Any, week: str, approved_on: str, c: Optional[Mapping[str, Any]] = None) -> str:
+    """#6484: his YES on the check-in applies the week's proposed step: the record becomes the stepped decision it held
+    (``approved_via`` the check-in). ``applied``, ``no_proposal`` (no record, or not a proposal), or ``already_applied``.
+    One conditional update — a second yes never steps twice. Raises on any other failure (the answer path names it)."""
+    rec = read_record(table, week)
+    prop = (rec or {}).get("proposed")
+    if not rec or rec.get("reason_code") != PROPOSED or not isinstance(prop, Mapping):
+        return "already_applied" if rec and rec.get("approved_via") else "no_proposal"
+    target, step = _num(prop.get("new_target_kcal")), _num(prop.get("step_kcal"))
+    if target is None or step is None or prop.get("action") not in (UP, DOWN):
+        return "no_proposal"
+    stepped = {"action": prop["action"], "step_kcal": int(step), "new_target_kcal": int(target)}
+    stepped.update(reason_code=prop.get("reason_code") or f"step_{prop['action']}", reason=prop.get("reason"))
+    stepped = _with_band(stepped, c if c is not None else settings())
+    fields = {
+        "action": stepped["action"],
+        "step_kcal": stepped["step_kcal"],
+        "new_target_kcal": stepped["new_target_kcal"],
+        "kcal": stepped["kcal"],
+        "band_low": stepped.get("band_low"),
+        "band_high": stepped.get("band_high"),
+        "reason_code": stepped["reason_code"],
+        "reason": str(stepped.get("reason") or ""),
+        "approved_on": approved_on,
+        "approved_via": "weekly_checkin",
+    }
+    fields = {k: v for k, v in fields.items() if v is not None}
+    names = {f"#f{i}": k for i, k in enumerate(fields)}
+    values = {f":v{i}": v for i, v in enumerate(fields.values())}
+    try:
+        table.update_item(
+            Key={"pk": TITRATION_PK, "sk": f"{TITRATION_SK_PREFIX}{week}"},
+            UpdateExpression="SET " + ", ".join(f"{n} = :v{i}" for i, n in enumerate(names)),
+            ConditionExpression="#rc = :proposed AND attribute_not_exists(#via)",
+            ExpressionAttributeNames={**names, "#rc": "reason_code", "#via": "approved_via"},
+            ExpressionAttributeValues=_to_ddb({**values, ":proposed": PROPOSED}),
+        )
+    except Exception as e:  # noqa: BLE001 — only the conditional failure is "already applied"; anything else propagates
+        if "ConditionalCheckFailed" in type(e).__name__ or "ConditionalCheckFailed" in str(e):
+            return "already_applied"
+        raise
+    _CACHE.pop(week, None)
+    return "applied"
+
+
 def _with_band(out: Dict[str, Any], c: Mapping[str, Any]) -> Dict[str, Any]:
     """``kcal`` (the resolver's field) = the new target; the calorie band = ``calorie_target.titrated_band`` (owner
     ruling 2026-11-13, #5794): the charter's band when the target has not moved, else [max(base, any-day floor),

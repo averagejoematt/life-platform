@@ -184,15 +184,21 @@ def offers_by_date(routines: Optional[Iterable[Any]]) -> Optional[dict[str, dict
 
 
 def performed_minutes(day: str, strava_items: Optional[list], hevy_rows: Optional[list]) -> Optional[float]:
-    """His walking minutes that day — the walking layer's ONE definition (`walking_volume.walking_minutes_for_day`,
-    Hevy treadmill blocks + Strava walks, counted once in time). None when either source was unread or neither has a
-    record (unknown, never 0)."""
+    """His OUTSIDE walking minutes that day — the walk the offer asks for, outside the gym session. The walking layer's
+    ONE definition (`walking_volume.walking_minutes_for_day`: Hevy treadmill blocks + Strava walks, counted once in time)
+    LESS its Hevy share: #6472 (2026-11-30 review, transform-4) — the in-session treadmill block was credited against an
+    offer made for a walk outside the session, so a gym-only day read `walked_the_offer_still_below`. A WHOOP walk
+    recorded inside a Hevy session stays de-duplicated as before (it is the same block). None when either source was
+    unread or neither has a record (unknown, never 0)."""
     if strava_items is None or hevy_rows is None:
         return None
     s = [r for r in strava_items if _day(r) == day]
     h = [r for r in hevy_rows if _day(r) == day]
     got = walking_volume.walking_minutes_for_day(day=day, strava_items=s, hevy_workouts=h)
-    return None if got is None else float(got["minutes"])
+    if got is None:
+        return None
+    in_session = float((got.get("by_source") or {}).get("hevy") or 0.0)
+    return round(max(0.0, float(got["minutes"]) - in_session), 1)
 
 
 def _verdict(offer: Optional[Mapping[str, Any]], performed: Optional[float]) -> str:

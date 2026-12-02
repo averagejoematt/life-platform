@@ -24,6 +24,11 @@ BAND DESCRIPTION (#5099): after a `written` outcome whose band differs from the 
 rewrites the Habitify calorie-band habit's description through `health.band_description` (vendor id from the registry's
 `calories_in_band` core flag; fail-soft, logged as one line; the record is already on file whatever it returns).
 
+THE CHECK-IN SWITCH (#6484, owner design approval 2026-11-30, C2): with the charter's
+`weekly_checkin.titration_via_checkin` literally true, a stepped decision is written as a HOLD carrying the step as
+`proposed` (`titration.as_proposal`), and only his yes on the Sunday check-in applies it (`titration.apply_proposal`).
+The switch ships false: until he turns it on this leg behaves exactly as before.
+
 DRY RUN (the post-deploy proof, no write): from a checkout with read-only AWS credentials,
   python3 -c "import sys; sys.path[:0]=['lambdas','.']; import json; from mcp import titration_leg as t; print(json.dumps(t.run(dry_run=True), indent=1, default=str))"
 prints the decision the coming week would get, whatever the weekday. Logs keys, actions and codes only. The
@@ -182,6 +187,8 @@ def run(today: Optional[str] = None, *, dry_run: bool = False) -> Dict[str, Any]
         return {"outcome": "exists", "week": titration.target_week(today)}
     inputs = gather(today)
     decision = titration.decide(**inputs)
+    if titration.via_checkin():  # #6484: the charter switch (default off) — a step is held as his check-in proposal
+        decision = titration.as_proposal(decision, inputs.get("cfg"))
     out = {
         "week": decision["week"],
         "action": decision["action"],
