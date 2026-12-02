@@ -481,6 +481,13 @@ def _scores_live() -> None:
     CP.PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE = False
 
 
+def _scores_pending() -> None:
+    """#6224's containment state, forced on: what a rollback of the public apply returns every reader to."""
+    from health import character_privacy as CP
+
+    CP.PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE = True
+
+
 def walk(
     ungated: bool = False,
     frozen: bool = False,
@@ -488,6 +495,7 @@ def walk(
     fd_public: bool = False,
     mind_scored: bool = False,
     scores_live: bool = False,
+    scores_pending: bool = False,
 ) -> dict:
     if not frozen:
         jw.FROZEN = datetime.now(timezone.utc)  # the base rows are dated relative to this; the real clock, not a frozen one
@@ -503,6 +511,8 @@ def walk(
         _mind_scored()
     if scores_live:
         _scores_live()
+    if scores_pending:
+        _scores_pending()
     L = jw._wire("gaps")
     if OLDER.get("leak"):  # after the wiring (it re-imports the readers): the per-block rule off
         from health import character_privacy as _cp
@@ -657,6 +667,7 @@ if __name__ == "__main__":
             fd_public="--fd-public" in sys.argv,
             mind_scored="--mind-scored" in sys.argv,
             scores_live="--scores-live" in sys.argv,
+            scores_pending="--scores-pending" in sys.argv,
         )
     finally:
         sys.stdout = _real_stdout

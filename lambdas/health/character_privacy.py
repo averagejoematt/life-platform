@@ -154,7 +154,7 @@ def is_not_scored(pillar: Any) -> bool:
 # The per-pillar RAW scores of the four pillars whose inputs are all public (sleep, movement, nutrition, metabolic) stay:
 # they are verbatim copies, not chain results. Mind is not scored whatever this says. ONLY a verified recompute flips it
 # (``scripts/backfill_public_variant.py`` applied, read back and route-walked, by the owner) — never a deploy alone.
-PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE = True
+PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE = False
 PENDING_STATUS = "recalculating"
 PENDING_NOTE = "Being recalculated: the overall level, XP and composite are being worked out again under the corrected public method."
 # The record keys a pending view does not carry (each is carried through the contaminated chain).
