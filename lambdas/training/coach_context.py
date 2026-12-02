@@ -51,7 +51,7 @@ from typing import Any, Iterable, Optional
 
 from training.logging_conventions import CONVENTIONS_LINE  # #5373: the one line both conventions are stated in
 
-CONTEXT_VERSION = "coach-context@1.9.0"  # 1.9.0 #5501: a packet call carrying lift_history satisfies the exercise pre-flight members; 1.8.1 #5373: the conventions line states the one-hand carry rule (owner 2026-10-27) and the dated read of the older totals; 1.8.0 #5373: logging_conventions (steps on a carry, per-hand vs total load); 1.7.0 #5122: day_mode (the whole-day disruption mode + the lapse offer, owner channel); 1.6.0 #5126: response_protocol (the ONE early-warning owner, owner channel); 1.5.0 #5111: lab_followup (the next draw, owner channel); 1.4.0 #5200: the May tracker read on every caller path + not_supplied_reason; 1.3.0 #5111: lab_priorities (owner channel, seam only); 1.1.0 #5059: clinical_guidance.freshness (owner channel, reference only); 1.2.0 #5090: run_gate
+CONTEXT_VERSION = "coach-context@1.10.0"  # 1.10.0 #6484: the Sunday check-in (owner channel) + tracker levers asked only there; 1.9.0 #5501: a packet call carrying lift_history satisfies the exercise pre-flight members; 1.8.1 #5373: the conventions line states the one-hand carry rule (owner 2026-10-27) and the dated read of the older totals; 1.8.0 #5373: logging_conventions (steps on a carry, per-hand vs total load); 1.7.0 #5122: day_mode (the whole-day disruption mode + the lapse offer, owner channel); 1.6.0 #5126: response_protocol (the ONE early-warning owner, owner channel); 1.5.0 #5111: lab_followup (the next draw, owner channel); 1.4.0 #5200: the May tracker read on every caller path + not_supplied_reason; 1.3.0 #5111: lab_priorities (owner channel, seam only); 1.1.0 #5059: clinical_guidance.freshness (owner channel, reference only); 1.2.0 #5090: run_gate
 
 # ── the order contract, as data ───────────────────────────────────────────────────────────
 ORDER: tuple[str, ...] = ("pre_flight", "plan_next_session", "manage_hevy_routine draft")
@@ -83,6 +83,7 @@ SRC_TRACKER = "the May tracker (#5073)"
 SRC_MAY = "config/training_charter.json governing_goal.target_date (owner-only)"
 SRC_RUN_GATE = "training.run_onramp.gate_state (the May tracker's running_gate, #5090)"
 SRC_LOGGING = "training.logging_conventions.CONVENTIONS_LINE (the owner's rules, #5373)"
+SRC_CHECKIN = "the Sunday check-in (#6484: USER#matthew#SOURCE#weekly_checkin via training.weekly_checkin_store)"
 
 NOT_SUPPLIED = "not_supplied"
 _VALUE_CHARS = 160  # one packet value in the text block is clipped here; the dict keeps it whole
@@ -231,12 +232,46 @@ def _tracker_rows(tr: dict[str, Any]) -> list[tuple[str, Any]]:
         ("steps", _tracker_steps(row)),
         ("status", trig.get("status")),
     ]
-    out += [(f"trigger {t.get('id')} ({t.get('level')})", f"{t.get('condition')} -> {t.get('lever')}") for t in trig.get("fired") or []]
+    # #6484 (C2): the tracker NAMES a lever; the ask itself is the Sunday check-in's — never put to him from here
+    out += [
+        (f"trigger {t.get('id')} ({t.get('level')})", f"{t.get('condition')} -> {t.get('lever')} (asked only through the Sunday check-in)")
+        for t in trig.get("fired") or []
+    ]
     if trig.get("unevaluated"):
         out.append(("unevaluated", ", ".join(str(u.get("id")) for u in trig["unevaluated"])))
     if tr.get("detail"):
         out.append(("note", tr["detail"]))
     return out
+
+
+def checkin_section(envelope: Any, target_date: str) -> dict[str, Any]:
+    """#6484: the newest Sunday check-in for the owner channel — `weekly_checkin_store.latest`'s `{state, row, decision}`
+    envelope, or None (not read). `ask` is True while its levers wait for his yes/no in the week it covers: then the
+    plan card's first "worth knowing" bullet is `bullet`, verbatim. `accepted_trials` are this week's yeses and what
+    each binds (the walk prompts, the cardio setting, the protein / eat-to-floor days, a titration step)."""
+    if envelope is None:
+        return {"source": SRC_CHECKIN, "state": NOT_SUPPLIED, "detail": "this caller read no Sunday check-in"}
+    state = envelope.get("state")
+    if state != "measured" or not envelope.get("row"):
+        detail = envelope.get("error") if state == "read_failed" else envelope.get("detail")
+        return {"source": SRC_CHECKIN, "state": "read_failed" if state == "read_failed" else "absent", "detail": detail}
+    from training import weekly_checkin_store  # noqa: PLC0415 — lazy, keeps the module import-light
+
+    row, decision = envelope["row"], envelope.get("decision")
+    sunday = str(row.get("sunday"))
+    in_week = sunday <= str(target_date)[:10] <= weekly_checkin_store.wc.shift(sunday, 7)
+    return {
+        "source": SRC_CHECKIN,
+        "state": "measured",
+        "sunday": sunday,
+        "rule": row.get("rule"),
+        "bullet": row.get("bullet"),
+        "levers": [{"n": lv.get("n"), "id": lv.get("id"), "text": lv.get("text")} for lv in row.get("levers") or []],
+        "answered": decision is not None,
+        "ask": bool(row.get("levers")) and decision is None and in_week,
+        "accepted_trials": weekly_checkin_store.accepted_trials(envelope),
+        "how_to_answer": "his reply ('yes 1, no 2', 'yes', 'no') goes to manage_weekly_checkin action='answer' with his words verbatim",
+    }
 
 
 def run_gate(tracker: Any) -> dict[str, Any]:
@@ -324,6 +359,7 @@ def assemble(
     packet_reason: Optional[str] = None,
     response_protocol: Optional[dict[str, Any]] = None,
     day_mode: Optional[dict[str, Any]] = None,
+    weekly_checkin: Any = None,
 ) -> dict[str, Any]:
     """The planning context for `target_date`: a dict for code and ``text`` for a prompt.
 
@@ -353,6 +389,8 @@ def assemble(
         "lab_followup": None if published else lab_followup,  # #5111: the next draw's date + state (training.lab_priorities.read)
         "response_protocol": None if published else response_protocol,  # #5126: coach.response_protocol.view (owner channel)
         "day_mode": None if published else day_mode,  # #5122: training.life_disruption.mode (owner channel)
+        # #6484: the Sunday check-in — owner-only by the 2026-11-30 approval; a published context never carries it
+        "weekly_checkin": None if published else checkin_section(weekly_checkin, target_date),
         "not_supplied": sorted(k for k, s in sections.items() if s.get("state") == NOT_SUPPLIED),
         # #5373: the owner's two Hevy logging conventions in one line, so no coach asks "what's in each hand" or reads a carry's
         # step count as a distance. A rule, no value — safe on a published prompt too.
@@ -361,6 +399,13 @@ def assemble(
     out["not_supplied_reason"] = {k: sections[k].get("detail") for k in out["not_supplied"]}  # #5200: each absence says why
     out["text"] = render(out)
     return out
+
+
+def _checkin_summary(sec: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if not sec:
+        return None
+    keys = ("state", "sunday", "rule", "bullet", "ask", "answered", "accepted_trials", "how_to_answer", "detail")
+    return {k: sec.get(k) for k in keys if sec.get(k) is not None}
 
 
 def summary(ctx: dict[str, Any]) -> dict[str, Any]:
@@ -378,6 +423,7 @@ def summary(ctx: dict[str, Any]) -> dict[str, Any]:
         "lab_followup": (ctx.get("lab_followup") or {}).get("line"),
         "response_owner": (ctx.get("response_protocol") or {}).get("owner"),  # #5126
         "day_mode": (ctx.get("day_mode") or {}).get("scope"),  # #5122
+        "weekly_checkin": _checkin_summary(ctx.get("weekly_checkin")),  # #6484
         "lapse_offered": bool((ctx.get("day_mode") or {}).get("lapse_offer")),  # #5122
         "order": ctx.get("order"),
         "text": ctx.get("text"),
@@ -510,6 +556,13 @@ def render(ctx: dict[str, Any]) -> str:
     rp = None if ctx["published"] else ctx.get("response_protocol")
     if rp and rp.get("line"):  # #5126: the ONE coach who answers an early-warning signal, and its protocol
         parts.append([f"EARLY-WARNING RESPONSE (owner-only) [{rp.get('source')}]", f"- {rp['line']}"])
+    wk = None if ctx["published"] else ctx.get("weekly_checkin")
+    if wk and wk.get("state") == "measured":  # #6484: the Sunday read, and this week's accepted trials
+        lines = [f"SUNDAY CHECK-IN (owner-only) [{wk['source']}; {wk['sunday']}]", f"- {wk.get('bullet')}"]
+        if wk.get("ask"):
+            lines.append("- Unanswered: this bullet is the plan card's first 'worth knowing' line, verbatim, until he answers.")
+        lines += [f"- This week's trial: {t.get('short')} {t.get('binds')}" for t in wk.get("accepted_trials") or []]
+        parts.append(lines)
     dm = None if ctx["published"] else ctx.get("day_mode")
     if dm and dm.get("lines"):  # #5122: the whole-day mode and the lapse offer; nothing when the day is off
         parts.append([f"DAY MODE (owner-only) [{dm.get('source')}]"] + [f"- {ln}" for ln in dm["lines"]])

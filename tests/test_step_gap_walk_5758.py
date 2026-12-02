@@ -229,7 +229,8 @@ def test_without_the_builders_reads_the_trigger_still_names_its_days():
 def test_performed_minutes_are_the_walking_layers_and_unknown_when_a_source_is_unread():
     day = MON
     hevy = [{"date": day, "exercises": [{"name": "Treadmill", "sets": [{"duration_sec": 1800, "type": "normal"}]}]}]
-    assert sgw.performed_minutes(day, [], hevy) == 30.0  # a 30-min Hevy treadmill block is 30 walking minutes
+    # #6472: a 30-min in-session Hevy treadmill block is NOT a walk outside the session — 0 outside minutes, a record exists
+    assert sgw.performed_minutes(day, [], hevy) == 0.0
     other_day = [{**hevy[0], "date": shift_day_key(day, 1)}]
     assert sgw.performed_minutes(day, [], other_day) is None  # no record that day: unknown, never 0
     assert sgw.performed_minutes(day, None, hevy) is None and sgw.performed_minutes(day, [], None) is None

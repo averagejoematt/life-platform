@@ -322,6 +322,11 @@ SOURCE_TIERS: dict[str, int] = {
     # so the row takes that tier whole. Declared before the first row exists (ADR-154's ordering).
     # Readers: the owner's MCP tool `get_may_tracker` and the coach-context assembly (#5071).
     "may_tracker": TIER_OWNER_ONLY,
+    # #6484: the Sunday-morning check-in (WEEK#<sunday>) and his yes/no answer (DECISION#<sunday>) — the pace against the
+    # owner-only band, the habits, the strength and recovery reads, and the levers proposed to him. Owner-only by the
+    # design approval of 2026-11-30 (never published), so the row takes that tier whole. Declared before the first row
+    # exists (ADR-154's ordering). Readers: the owner's MCP tool `manage_weekly_checkin` and the coach-context assembly.
+    "weekly_checkin": TIER_OWNER_ONLY,
     # #5078: the fitness test battery (BATTERY#<date>) — his walk and bike distances, hang time and pull-up
     # assistance, trended toward the owner-only May target. Feeds the May tracker, so it takes that tier.
     # Declared before the first row exists (ADR-154's ordering). Readers: get_exercise_notes

@@ -321,6 +321,8 @@ SOURCE_CLASS: dict[str, str] = {
     # rolling window of RAW_TIMESERIES inputs; each row is self-contained, and a reset hiding earlier weeks would cut the trend.
     "nutrition_titration": CROSS_PHASE,  # #5096: the weekly calorie titration decision (WEEK#<monday>) — a decision
     # trail the next week's step reads (spacing, consecutive reads); like may_tracker it spans the campaign.
+    "weekly_checkin": CROSS_PHASE,  # #6484: the Sunday check-in (WEEK#<sunday>) + his answer (DECISION#<sunday>) — a
+    # decision trail the next Sundays read (two-Sunday 'behind', three-Sunday lean risk, the trial report); like may_tracker.
     "may_tracker": CROSS_PHASE,  # #5073: the weekly May tracker row (WEEK#<monday>) — a trajectory toward a
     # dated target that spans the whole campaign; every row is recomputable from its RAW inputs, but a
     # reset that hid the earlier weeks would cut the trend the two-weeks-running triggers read.

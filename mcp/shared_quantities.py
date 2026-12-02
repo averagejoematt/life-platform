@@ -84,7 +84,7 @@ from typing import Any, Callable
 
 from common.pacific_time import pacific_today, shift_day_key
 from health.tdee import MIN_TREND_DAYS
-from health.weight_trend import _ols_slope
+from health.weight_trend import _ols_slope, ols_slope_se
 from training import walking_volume
 
 from mcp import core as _core
@@ -364,6 +364,7 @@ def loss_rate_from_rows(
     pts = [(d, w) for d, w in _weighins(rows) if start <= d <= end]
     out: dict[str, Any] = {
         "rate_lb_wk": None,
+        "rate_se_lb_wk": None,  # #6484: the least-squares slope's standard error (lb/wk); None under three weigh-ins
         "provisional": True,
         "window": {"start": start, "end": end, "days": window_days},
         "water_weeks_excluded_through": water_through,
@@ -386,6 +387,8 @@ def loss_rate_from_rows(
         out["reason"] = "degenerate window (every weigh-in on one day)"
         return out
     out["rate_lb_wk"] = round(-slope * 7.0, 2)
+    se = ols_slope_se(xs, [w for _, w in pts])  # #6484: the slope's own uncertainty — the pace tolerance's first term
+    out["rate_se_lb_wk"] = None if se is None else round(se * 7.0, 3)
     out["provisional"] = span < MIN_TREND_DAYS
     if out["provisional"]:
         out["reason"] = f"weigh-ins span {span} day(s), under the {MIN_TREND_DAYS}-day minimum — reported, not argued from"

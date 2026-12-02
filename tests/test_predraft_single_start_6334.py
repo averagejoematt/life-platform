@@ -138,7 +138,14 @@ class _World:
         stack.enter_context(patch.object(npd, "_note_lint", return_value={"state": "off"}))
         stack.enter_context(patch.object(npd, "coach_context_brief", return_value={}))
         stack.enter_context(patch.object(npd, "_charter_version", return_value=None))
-        for leg in ("_may_tracker_leg", "_fitness_battery_leg", "_calibration_leg", "_titration_leg", "_fuel_loop_leg"):
+        for leg in (
+            "_may_tracker_leg",
+            "_fitness_battery_leg",
+            "_calibration_leg",
+            "_titration_leg",
+            "_weekly_checkin_leg",
+            "_fuel_loop_leg",
+        ):
             stack.enter_context(patch.object(npd, leg, return_value={}))
         stack.enter_context(patch.object(npd, "_block_record", return_value=[]))
         stack.enter_context(patch.object(predraft_ingest, "credited_ids", side_effect=lambda ids, rows, day: list(ids)))

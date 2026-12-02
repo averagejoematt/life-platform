@@ -291,6 +291,12 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
         READ_BEFORE_WRITE,
         "#5575: veto/override read PHASE#STATE first; a replayed veto finds nothing pending and a replayed override is not forward — both refused",
     ),
+    "manage_weekly_checkin": (
+        READ_BEFORE_WRITE,
+        "#6484: answer reads WEEK#<sunday>, then a conditional put on DECISION#<sunday> (attribute_not_exists) — a replayed "
+        "answer returns `exists` and writes nothing; its titration yes is a conditional update (reason_code = proposed AND no "
+        "approved_via), so the step is never applied twice. read/preview write nothing",
+    ),
     "delete_platform_memory": (DETERMINISTIC_KEY, "delete of a caller-named (category, key); a second delete removes nothing"),
     "end_experiment": (DETERMINISTIC_KEY, "sets terminal fields on the caller-named experiment row; converging, not appending"),
     "evaluate_prediction": (DETERMINISTIC_KEY, "grades the caller-named prediction row in place; the grade is a function of the row"),

@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-02 (live posture snapshot re-read from Cost Explorer + SSM; the November close row is NOT yet appended — see the snapshot)
 
-Last updated: 2026-11-22 (v8.6.0)
+Last updated: 2026-12-01 (v8.6.0)
 
 > The Secrets rate-card row and the `Last updated` line above are **sync-owned literals**
 > (`deploy/sync_doc_metadata.py` RULES): a hand-edit must keep the rule's exact phrasing or

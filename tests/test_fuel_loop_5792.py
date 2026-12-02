@@ -337,6 +337,7 @@ def test_the_nightly_predraft_carries_the_leg_and_its_summary():
         patch.object(npd, "_fitness_battery_leg", return_value={}),
         patch.object(npd, "_calibration_leg", return_value={}),
         patch.object(npd, "_titration_leg", return_value={}),
+        patch.object(npd, "_weekly_checkin_leg", return_value={}),
         patch("mcp.fuel_loop.nightly_leg", return_value=leg),
     ):
         body = json.loads(npd.lambda_entry({})["body"])

@@ -832,4 +832,4 @@ def tool_get_coach_session_packet(args):
         out["coaching_context"] = pilot
     from mcp.plan_helpers import attach_coach_context  # #5071: the pre-flight call carries the guidance, the charter and the May tracker
 
-    return attach_coach_context(out, target_date, packet=out)
+    return attach_coach_context(out, target_date, packet=out, with_checkin=True)  # #6484: the Sunday bullet leads the plan card
