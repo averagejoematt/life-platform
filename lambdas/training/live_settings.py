@@ -127,8 +127,8 @@ HEURISTICS: dict[str, dict[str, Any]] = {
     "implausible_rpe": {
         "value": 9.5,
         "group": "progression",
-        "basis": "RPE missing on every set, or >= 9.5 on every set, is EFFORT UNKNOWN: the step up rides on reps alone; a load "
-        "moves down only on reps under the floor, never on effort",
+        "basis": "RPE missing on every set, or >= 9.5 on every set, is EFFORT UNKNOWN: it never earns a step up (owner ruling 6: "
+        "RPE logged at or under target, twice); a load moves down only on reps under the floor, never on effort",
         "retune": "block retro: RPE calibration report (rpe_calibration)",
     },
     "slump_anchors": {

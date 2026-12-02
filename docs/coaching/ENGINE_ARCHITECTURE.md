@@ -201,26 +201,37 @@ cut for cardio, and no cardio fills minutes lifting leaves on any other morning 
 Keyed by SESSION ROLE (a heavy day and a volume day are two lifts, even on one Hevy template) and, on the heavy lower day, by
 LEAD STATE (a lead progresses from its own lead days, never from the capped second-lift day before it):
 
-1. **Double progression.** The load is the last same-role top load (an exposure in the last `history_days`; a full-body guest
-   reads its partner role's). When every set at that load reached the top of the rep range at or under the role's working RPE
-   (`effort_targets`; or with effort unknown), it steps up one implement step; otherwise it holds and the reps climb — and the
-   lift's note says what moves it (`Same load: all sets to 12 reps, then up.`). With no same-role exposure in the window the
-   engine's own ramp load stands.
+1. **Double progression — the charter's gain rule** (owner ruling 6, 2026-11-30, #6468). The load is the last same-role
+   ON-SCRIPT reference (an exposure in the last `history_days`; a full-body guest reads its partner role's). Owner ruling 1
+   (charter 1.54.0 `progression.self_raised_load`; `on_script`, `off_script.read_sets` — the one rule the engine floor reads
+   too): against the load the routine he performed prescribed, a CLEAN set above it (rep floor met, RPE logged at or under the
+   class ceiling) is read at most one implement step over it, so the next load moves at most one step toward it; a GRIND above
+   it (under the floor, over the ceiling, no RPE) is never read; an inconsistent log (same reps and RPE at loads more than
+   `off_script.INCONSISTENT_LOAD_RATIO` apart — a heuristic) is read at the prescription and is never one of the gain rule's
+   two sessions. The reference is the heaviest set read that met the slot's rep floor — a ramp set over the working sets is
+   not the held load.
+   It steps up one implement step only when the last TWO consecutive same-role exposures at that load each had every set at
+   the top load reach the top of the rep range with RPE LOGGED at or under the role's working RPE (`effort_targets`,
+   `earned`); one topped exposure holds (`Same load: 12 reps at RPE 9 or less two sessions running, then up.`), and an
+   unlogged RPE is never evidence. Otherwise it holds and the reps climb — and the lift's note says what moves it
+   (`Same load: all sets to 12 reps, then up.`). With no same-role exposure in the window the engine's own ramp load stands.
+   Under live the floor row's progression record is this decision (`one_model`): one model, one reason in the IR.
 2. **Down, under the floor** (`below_floor`, fix round 10): the top set under the rep range's floor in the last
    `below_floor_exposures` same-role exposures AT THE CURRENT LOAD — down at least `step_down_pct`, as far as the last exposure
    says reaches the floor with three in reserve (`floor_load`), never more than `step_down_max_pct`. NOTHING blocks it: a
    slump, strain, pain or first-back hold stops only a step up. Fix round 12: after a step-down the count starts again (two
    fresh exposures at the new load), and after `step_downs_per_window` step-downs inside the window the lift is HELD and
    flagged — the load is no longer the likely cause.
-3. **Effort unknown** (`effort_unknown`): no RPE logged, or every logged set at `implausible_rpe`+ — the step up rides on reps
-   alone; a load moves down only on reps under the floor, never on effort.
+3. **Effort unknown** (`effort_unknown`): no RPE logged, or every logged set at `implausible_rpe`+ — it never earns a step up
+   (rule 1 needs RPE logged at or under target, twice); a load moves down only on reps under the floor, never on effort.
 4. **Systemic slump — the ONE performance signal** (`slump`): `slump_anchors` or more anchors declining together (each read by
    `fatigue_model.declined`: the latest two same-role exposures both more than 5 % under the median of the earlier ones; in a
    deficit, half of them) — no load steps up, non-priority accessories lose about a third of their sets (`slump_accessory_cut`),
    and it is the fatigue model's one `strength` vote (no separate effort-drift vote); a lift under its floor still steps down.
 5. **First session back** (owner ruling #10): `layoff_days`+ with no session — each lift's first session back runs at
    `first_back_rpe` at its last same-role load, no step; after `long_layoff_days`+ it starts `long_layoff_pct` under it.
-6. **The capped deadlift** (ruling 5): an ordinary lift of this model — up at the top of its range at or under its cap.
+6. **The capped deadlift** (ruling 5): an ordinary lift of this model — up after two sessions at the top of its range at or
+   under its cap.
 7. **Novelty, three rules** (`mark_novelty`): a NEW pattern (none logged in `familiar_days`) runs one exposure at
    `new_pattern_rpe`; a FAMILIAR pattern (a biomechanically similar swap included) works at normal effort with no re-entry cap
    (the note composer's OD1 cap and layoff line are dropped for it under live); the layoff rule is rule 5.
@@ -322,7 +333,7 @@ library builder writes `programming_settings` from the same table.
 | `step_downs_per_window` | `2` | progression | fix round 12 (the final review: a stalled deadlift ran 190, 170, 155, 140, 125, 110, 100): each step-down needs two fresh exposures under the floor at the NEW load, and after two step-downs inside the history window the lift is HELD and flagged — the load is no longer the likely cause (technique, recovery, the movement itself) | block retro: every flagged lift — what the cause turned out to be |
 | `step_up_hold_rpe_over` | charter `effort_ceilings.overage_tolerance_rpe` | progression | #6015 (owner ruling 2026-11-16, hold-and-build): after the engine's own one-step raise, an exposure at the new load at or over the rep floor and at most this many RPE over the lift's working target is a normal first exposure — the load HOLDS and the reps build; more than this over is a too-heavy step and the effort fit reverts it. READ from the charter at every use (`training_charter.charter_value`): the charter's own tolerance for a set over its line, so a charter change moves this rule | block retro: reps and RPE at the first exposures after each step up; reverts per lift |
 | `step_up_hold_exposures` | charter `progression.stall_rule.consecutive_exposures` | progression | #6015: a held load whose last this-many exposures (an excused date skipped: a recorded deload day, `live_load.excused_days`) all missed, the newest with no rep gained and no RPE shed since the first, is a STALL — the effort fit then reverts it, and that load is not retried inside `history_days` until the top of the range comes `step_up_hold_rpe_over` under target. READ from the charter at every use (`training_charter.charter_value`): the charter's own stall count — the first exposure at a new load plus the two-exposure evidence every reduction needs (`below_floor_exposures`) | block retro: held loads that later reached the top vs those reverted; reverted loads retried and held |
-| `implausible_rpe` | `9.5` | progression | RPE missing on every set, or >= 9.5 on every set, is EFFORT UNKNOWN: the step up rides on reps alone; a load moves down only on reps under the floor, never on effort | block retro: RPE calibration report (rpe_calibration) |
+| `implausible_rpe` | `9.5` | progression | RPE missing on every set, or >= 9.5 on every set, is EFFORT UNKNOWN: it never earns a step up (owner ruling 6: RPE logged at or under target, twice); a load moves down only on reps under the floor, never on effort | block retro: RPE calibration report (rpe_calibration) |
 | `slump_anchors` | `4` | progression | four or more anchors declining together (or, in a deficit, at least half of them) is systemic — sleep, recovery or the deficit, not the lifts: no load steps UP and non-priority accessory volume comes down about a third (a lift under its floor still steps down) | block retro: anchor e1RM across the block vs sleep and loss rate |
 | `slump_accessory_cut` | `0.34` | progression | the slump's volume answer: about a third of the session's non-priority accessory sets (fix round 14: a slot at 2 goes whole once every slot is at 2); anchors, priority accessories and the carry keep theirs | block retro: recovery markers in the weeks after a slump hold |
 | `effort_targets` | `{'heavy_compound': [8, 9], 'deadlift': [8, 8], 'heavy_lower_other': [8, 8], 'volume_compound': [9, 9], 'accessory': [9, 10]}` | progression | owner ruling 2026-11-14 (fix round 12: not RPE 9 on everything): each role's [top RPE of a working set, top RPE of the LAST set]. A heavy-day barbell or dumbbell anchor (squat, bench, the heavy row) works at RPE 8 and only its last set may reach 9; the deadlift beside the squat stays at 8 throughout (owner ruling 5: never both maximal), and so does every other compound on the heavy lower morning (a split squat, a lunge: `heavy_lower_other`, amended A1(f)); a volume-day compound works at 8-9; machine and isolation accessories at 8-9 with the last set 9-10 (low systemic cost, where proximity to failure pays). The load steps up when the top of the range is reached at or under the role's working RPE. Recovery-aware: ONE strain signal (the fatigue model's) holds every compound at RPE 8 — the last-set allowance goes — before isolation changes; two or more hold isolation at 8 too; an anchor's top set never goes under `hard_rpe` unless a deload is confirmed. Practitioner consensus, not a measurement | block retro: logged RPE against the prescribed RPE by role; anchor e1RM trend; weekly hard sets per muscle |
