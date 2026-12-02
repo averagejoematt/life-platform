@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ROOT / "config" / "form_video_library.json"
-ALLOWLIST = ROOT / "config" / "form_video_channel_allowlist.json"
+CHANNELS_FILE = ROOT / "config" / "form_video_channel_allowlist.json"
 OEMBED = "https://www.youtube.com/oembed?format=json&url="
 
 
@@ -44,8 +44,9 @@ def oembed(url: str, timeout: float = 15.0) -> dict | None:
         return None
 
 
-def check_video(video: dict, allowed: set[str], fetch=oembed) -> tuple[bool, str, dict | None]:
-    """(ok, reason, oEmbed record) for one library video."""
+def check_video(video: dict, allowed: set[str], fetch=None) -> tuple[bool, str, dict | None]:
+    """(ok, reason, oEmbed record) for one library video. `fetch` defaults to the live `oembed` (a test passes a fake)."""
+    fetch = fetch or oembed
     ch = str(video.get("channel_url") or "").lower()
     if ch not in allowed:
         return False, f"channel {ch!r} is not on the allowlist", None
@@ -64,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stamp", action="store_true", help="re-stamp oembed_title + verified_on when every video passes")
     args = ap.parse_args(argv)
     lib = json.loads(LIBRARY.read_text())
-    allowed = {str(c["url"]).lower() for c in json.loads(ALLOWLIST.read_text())["channels"]}
+    allowed = {str(c["url"]).lower() for c in json.loads(CHANNELS_FILE.read_text())["channels"]}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     bad = 0
     for key, entry in lib["exercises"].items():

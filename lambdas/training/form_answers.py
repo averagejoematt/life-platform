@@ -301,11 +301,6 @@ def patterns() -> tuple[str, ...]:
     return tuple(_ANSWERS)
 
 
-def note_cue_for(title: str) -> str:
-    """The short cue the lift's next Hevy note carries after a form note, or "" when the movement has no entry."""
-    return str((_ANSWERS.get(pattern_for(title) or "") or {}).get("note_cue") or "")
-
-
 def _sheet(title: str) -> dict[str, Any] | None:
     from training import form_cue_sheets, selection_cue_sheets
 

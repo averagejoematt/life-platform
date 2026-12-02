@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 from training import form_followup as ff  # noqa: E402
 
+TODAY, NOW = "2026-11-30", "2026-11-30T16:00:00Z"
 OTE, OTE_TID = "Overhead Triceps Extension (Cable)", "B5EFBF9C"
 CALF, CALF_TID = "Seated Calf Raise", "062AB91A"
 RDF, RDF_TID = "Chest Supported Reverse Fly (Dumbbell)", "B582299E"
@@ -61,6 +62,16 @@ ELBOWS = _row("2026-11-29", OTE, OTE_TID, "still not sure im doing this right - 
 ENGAGE = _row("2026-11-25", OTE, OTE_TID, "still isnt obvious to me if im engaging it correctly")
 CALF_LOW = _row("2026-11-20", CALF, CALF_TID, "form still not good - feel it more the very lower part just above the foot")
 CALF_FULL = _row("2026-11-27", CALF, CALF_TID, "doesnt feel im doing the movement fully", opened="2026-11-28T00:00:12Z")
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock(monkeypatch):
+    """#2376: every call here passes its day and instant; any path that would default one reads THESE constants instead of
+    the wall clock (the Pacific day and the UTC instant `form_followup` stamps with)."""
+    from common import pacific_time
+
+    monkeypatch.setattr(pacific_time, "pacific_today", lambda *a, **k: TODAY)
+    monkeypatch.setattr(ff, "_now_z", lambda: NOW)
 
 
 def _allowlist():
@@ -361,3 +372,38 @@ def test_the_cue_is_spent_once_he_has_trained_the_lift_since_the_note_and_absent
     assert "Elbows forward" not in {b.movement_key: b.notes for b in _routine(later, cues).exercises}["ote_cable"]
     plain = {b.movement_key: b.notes for b in _routine(HISTORY, None).exercises}
     assert "Elbows forward" not in plain["ote_cable"] and "big toe" not in plain["seated_calf"]
+
+
+# ── 7. the verifier: the only way a URL gets into the library ───────────────────────────────────────────────────────
+def _verifier():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import verify_form_video_library
+
+    return verify_form_video_library
+
+
+RP = "https://www.youtube.com/@RenaissancePeriodization"
+CANDIDATE = {"url": "https://www.youtube.com/watch?v=abc", "channel_url": RP, "title_match": "Overhead Triceps Extension"}
+LIVE = {"title": "Cable Overhead Triceps Extension", "author_url": RP}
+
+
+def test_the_verifier_passes_a_live_matching_video_and_fails_each_way_one_can_be_wrong():
+    v, allowed = _verifier(), {c["url"].lower() for c in _allowlist()["channels"]}
+    other = "https://www.youtube.com/@someoneelse"
+    assert v.check_video(CANDIDATE, allowed, fetch=lambda u: LIVE)[0]
+    assert not v.check_video(CANDIDATE, allowed, fetch=lambda u: None)[0]  # removed, private or a bad id
+    assert not v.check_video(CANDIDATE, allowed, fetch=lambda u: dict(LIVE, author_url=other))[0]  # another channel's video
+    assert not v.check_video(CANDIDATE, allowed, fetch=lambda u: dict(LIVE, title="Leg Press"))[0]  # not this exercise
+    assert not v.check_video(dict(CANDIDATE, channel_url=other), allowed, fetch=lambda u: dict(LIVE, author_url=other))[0]
+    assert not v.check_video(dict(CANDIDATE, title_match=""), allowed, fetch=lambda u: LIVE)[0]  # no title_match, no pass
+
+
+def test_the_verifier_exits_1_on_any_failure_and_0_when_every_record_matches(monkeypatch):
+    v, lib = _verifier(), _library()
+    recorded = {
+        x["url"]: {"title": x["oembed_title"], "author_url": x["oembed_author_url"]} for e in lib["exercises"].values() for x in e["videos"]
+    }
+    monkeypatch.setattr(v, "oembed", lambda url, timeout=15.0: recorded.get(url))
+    assert v.main([]) == 0  # offline: the stored oEmbed records satisfy the live check's own rules
+    monkeypatch.setattr(v, "oembed", lambda url, timeout=15.0: None)
+    assert v.main([]) == 1
