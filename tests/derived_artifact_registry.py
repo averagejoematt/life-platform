@@ -462,6 +462,15 @@ ARTIFACTS: dict[str, dict] = {
             "because it names committed config paths in a module that also writes."
         ),
     ),
+    "scripts/verify_form_video_library.py": _excluded(
+        "scripts/verify_form_video_library.py",
+        reason=(
+            "#6497: the oEmbed verifier for config/form_video_library.json, a HAND-OWNED file (config_ownership_audit "
+            "ruling) curated one video at a time. Its default run only reads and reports; `--stamp` re-dates the "
+            "verification fields of entries a human already chose, it never derives the library from repo state, so "
+            "there is nothing to drift-gate. Discovery sees it because it names a committed config path and can write."
+        ),
+    ),
     "deploy/doc_alarm_inventory.py": _excluded(
         "deploy/doc_alarm_inventory.py",
         reason=(

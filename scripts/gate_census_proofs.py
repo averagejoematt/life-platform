@@ -5764,6 +5764,28 @@ STRUCTURAL_HAND_PROOFS["structural::test_structured_predictions_6408.py"] = {
     "proved_on": "2026-11-29",
 }
 
+# #6497 — the form-video library verifier: the only way a URL enters config/form_video_library.json (YouTube oEmbed: the
+# video exists, its channel is on the approved allowlist, its title contains the entry's title_match; exit 1 on any miss).
+GUARD_PROOFS["guard::scripts/verify_form_video_library.py"] = {
+    "gate_name": "scripts/verify_form_video_library.py",
+    "command": "python3 -m pytest tests/test_form_email_v2_6497.py -q -k verifier -p no:warnings   # baseline 2 passed",
+    "mutation": (
+        "Four plants in the real tracked file, ONE AT A TIME, each restored from a byte copy (md5 9f7e726e… before and "
+        "after): V1 the author_url (channel) check → `if False and …`; V2 the title_match check → `if False and …`; V3 the "
+        "allowlist check → `if False and …`; V4 main's `return 1 if bad else 0` → `return 0`."
+    ),
+    "observed": (
+        "2026-12-01, the #6497 lane. V1 1 failed / 1 passed; V2 1 failed / 1 passed; V3 1 failed / 1 passed; V4 1 failed / "
+        "1 passed. RESTORED 2 passed. LIVE read-only run against YouTube oEmbed: 45 PASS, 0 failure(s)."
+    ),
+    "scope": (
+        "Each library video's oEmbed record against its stored channel_url (on the allowlist) and title_match, and the exit "
+        "code. NOT SEEN: whether the video's content is good coaching (a human chose each entry), and videos that change "
+        "after verified_on (re-run the script to re-check)."
+    ),
+    "proved_on": "2026-12-01",
+}
+
 # #6484 — the Sunday check-in: the owner-only import sweep of lambdas/web + lambdas/emails, the first-match rules, the
 # C3 pace guard, the two-Sunday 'behind', the two-lever cap and the dead-man's place in the calibration block.
 STRUCTURAL_HAND_PROOFS["structural::test_weekly_checkin_6484.py"] = {

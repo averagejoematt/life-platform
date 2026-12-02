@@ -285,6 +285,9 @@ def bundled_extra_paths(repo_root=REPO_ROOT):
     catalog = os.path.join(repo_root, "config", "challenges_catalog.json")
     if os.path.isfile(catalog):
         paths.append("config/challenges_catalog.json")
+    form_videos = os.path.join(repo_root, "config", "form_video_library.json")
+    if os.path.isfile(form_videos):
+        paths.append("config/form_video_library.json")
     redirects_map = os.path.join(repo_root, "redirects.map")
     if os.path.isfile(redirects_map):
         paths.append("redirects.map")
@@ -354,6 +357,13 @@ def stage_tree(out_dir):
         shutil.copy2(catalog, os.path.join(cfg_out, "challenges_catalog.json"))
     else:
         print("⚠️  config/challenges_catalog.json missing — catalog sentences may be over-blanked by the gate", file=sys.stderr)
+    # #6497: the verified form-video library ships in the bundle, so the form follow-up email (alert-digest Lambda) links
+    # specific videos without a new S3 grant. Absent, the email falls back to labelled channel searches (fail-soft).
+    form_videos = os.path.join(REPO_ROOT, "config", "form_video_library.json")
+    if os.path.isfile(form_videos):
+        shutil.copy2(form_videos, os.path.join(cfg_out, "form_video_library.json"))
+    else:
+        print("⚠️  config/form_video_library.json missing — the form follow-up email will link channel searches", file=sys.stderr)
     # #1430: redirects.map for qa_smoke_lambda's weekly legacy-redirect spot-check
     # (lambdas/redirect_spotcheck.py searches alongside its own module first, same
     # pattern as food_vocabulary.json above).

@@ -560,6 +560,8 @@ _C = {
     # a short label, never a raw URL, so a phone never breaks it mid-date (the text part keeps the full URL)
     "link": "color:#1d4ed8;text-decoration:underline;",
 }
+# the owner-email card palette, shared with the form follow-up email (`training.form_email`, #6497) so the two read as one inbox
+CARD_STYLES = _C
 
 
 def render_html(view: CompactView, today_short: str) -> str:

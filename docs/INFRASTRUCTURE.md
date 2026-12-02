@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-12-01 (v8.6.0 — 108 Lambdas, 29 active secrets, 99 MCP tools, ~151 alarms)
+> Last updated: 2026-12-02 (v8.6.0 — 108 Lambdas, 29 active secrets, 99 MCP tools, ~151 alarms)
 
 ---
 
