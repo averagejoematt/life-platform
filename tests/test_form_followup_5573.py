@@ -201,7 +201,9 @@ def test_the_allowlist_is_an_owner_approved_list_of_channel_pages_only():
         assert c["name"] and c["why"], c
 
 
-def test_the_email_for_the_11_27_note_carries_sheet_repeat_and_only_allowlisted_links():
+def test_the_email_for_the_11_27_note_carries_answer_repeat_and_only_allowlisted_links():
+    """v2 (#6497): the answer to the note leads, then the cues; the note is still quoted verbatim, the repeat called out,
+    and every link is a verified video on an allow-listed channel or a labelled search of one (test_form_email_v2_6497)."""
     t = FakeTable()
     _raise_all(t, [n for n in FORM_NOTES if n[1] == CALF[0]])
     rows = nr.read_rows(t)
@@ -209,20 +211,18 @@ def test_the_email_for_the_11_27_note_carries_sheet_repeat_and_only_allowlisted_
     mail = ff.render(row, rows, _allowlist())
     assert mail["subject"] == "Form follow-up: Seated Calf Raise (your 27 Nov note)"
     body = mail["text"]
-    assert '"Still not sure on form doesnt feel im doing the movement fully"' in body  # verbatim
+    assert "Still not sure on form doesnt feel im doing the movement fully" in body  # verbatim
     assert nr.GENERAL_GUIDANCE_LABEL in body and "not an assessment of your form" in body
-    assert fcs.sheet_for("Seated Calf Raise") is None  # no form sheet: the email falls back to the selection sheet
-    sheet = ff.sheet_for("Seated Calf Raise")
-    assert sheet is not None and sheet["feels_right"] in body and sheet["common_fault"] in body
-    assert sum(1 for c in sheet["cues"] if c in body) >= 2
-    assert "third form note on Seated Calf Raise since 13 Nov" in body and "flagged for your next coach session" in body
+    assert fcs.sheet_for("Seated Calf Raise") is None and ff.sheet_for("Seated Calf Raise") is not None  # the selection sheet
+    assert body.index("A full rep on this machine") < body.index("Still not sure on form")  # the answer before the quote
+    assert "third form note on Seated Calf Raise since 13 Nov" in body and "next coach session" in body
     handles = {urlparse(c["url"]).path for c in _allowlist()["channels"]}
-    links = [w for w in body.split() if w.startswith("http")]
+    links = [w.strip("()") for w in body.split() if w.strip("(").startswith("http")]
     assert links and len(links) <= ff.MAX_LINKS
     for link in links:
         u = urlparse(link)
-        assert u.netloc == "www.youtube.com" and "/" + u.path.split("/")[1] in handles, link
-    assert "approved list" in body and "strike any channel" in body  # labelled, and still his to strike
+        assert u.netloc == "www.youtube.com", link
+        assert "/" + u.path.split("/")[1] in handles or u.path in ("/watch", "/shorts"), link
 
 
 def test_a_movement_with_no_sheet_still_gets_its_email_and_says_so():
@@ -234,7 +234,7 @@ def test_a_movement_with_no_sheet_still_gets_its_email_and_says_so():
         "subtype": "form_guidance",
     }
     body = ff.render(row, [row], _allowlist())["text"]
-    assert "no cue sheet" in body.lower() and "coach session" in body
+    assert "can't answer this note" in body and "coach session" in body
 
 
 # ── 4. sending: once per note, the next morning, dry run sends nothing ──────────────────────
@@ -256,21 +256,30 @@ def _send(t, ses, today, dry_run=False):
     )
 
 
-def test_one_email_per_note_the_next_morning_and_never_twice():
+def test_one_email_per_exercise_the_next_morning_and_never_twice(monkeypatch):
+    """v2 (#6497): the two calf notes due the same morning share one email (each answered in it); the 11-09 note is before
+    the note-day cutoff and is never mailed retroactively. `FORM_FOLLOWUP_GROUPING=note` restores one email per note."""
     t = FakeTable()
-    _raise_all(t, FORM_NOTES[-3:], now=NOW)  # 11-20 calf, 11-25 triceps, 11-27 calf — raised after the ruling
-    _raise_all(t, FORM_NOTES[:1], now="2026-11-10T03:00:00Z")  # raised before the ruling: never mailed retroactively
+    _raise_all(t, FORM_NOTES[-3:], now=NOW)  # 11-20 calf, 11-25 triceps, 11-27 calf
+    _raise_all(t, FORM_NOTES[:1], now="2026-11-10T03:00:00Z")  # 11-09: before the cutoff day, never mailed retroactively
     ses = FakeSES()
     first = _send(t, ses, "2026-11-30")
-    assert first["sent"] == 3 and len(ses.sent) == 3
+    assert first["due"] == 3 and first["sent"] == 2 and len(ses.sent) == 2
     subjects = sorted(m["Content"]["Simple"]["Subject"]["Data"] for m in ses.sent)
-    assert subjects[0].startswith("Form follow-up: Overhead Triceps Extension (Cable)")
+    assert subjects == [
+        "Form follow-up: Overhead Triceps Extension (Cable) (your 25 Nov note)",
+        "Form follow-up: Seated Calf Raise (your 20 Nov + 27 Nov notes)",
+    ]
     again = _send(t, ses, "2026-12-01")
-    assert again["sent"] == 0 and len(ses.sent) == 3
+    assert again["sent"] == 0 and len(ses.sent) == 2
     calf = {r["date"]: r for r in _calf_rows(t)}
-    assert calf["2026-11-27"]["followup_email"]["status"] == "sent"
-    assert calf["2026-11-27"]["status"] == nr.STATUS_ANSWERED  # the email carried a sheet: answered, channel email
+    assert calf["2026-11-27"]["followup_email"]["status"] == "sent" and calf["2026-11-20"]["followup_email"]["status"] == "sent"
+    assert calf["2026-11-27"]["status"] == nr.STATUS_ANSWERED  # the email answered it: answered, channel email
     assert calf["2026-11-27"]["channel"] in (nr.CHANNEL_EMAIL, nr.CHANNEL_PACKET)
+    monkeypatch.setenv(ff.GROUPING_SWITCH, "note")
+    t2 = FakeTable()
+    _raise_all(t2, FORM_NOTES[-3:], now=NOW)
+    assert _send(t2, FakeSES(), "2026-11-30")["sent"] == 3
 
 
 def test_a_note_written_today_waits_for_tomorrow_morning():
