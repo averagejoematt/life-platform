@@ -686,3 +686,18 @@ def test_the_titration_leg_with_the_switch_off_passes_decide_through_unchanged(m
     monkeypatch.setattr(titration, "via_checkin", lambda reader=None: True)
     on = titration_leg.run("2026-11-27", dry_run=True)
     assert on["action"] == "hold" and on["decision"]["proposed"]["action"] == "down"
+
+
+def test_only_the_session_packet_reads_the_check_in():
+    """The bullet leads the plan card, which the session packet carries (coach-session skill); stage 1 and the pre-draft
+    keep their pinned read set (tests/test_stage1_reads_5813.py), so no other caller asks for the read."""
+    import ast as _ast
+
+    calls = []
+    for rel in ("mcp/tools_coach_packet.py", "mcp/tools_plan.py", "mcp/plan_helpers.py"):
+        for node in _ast.walk(_ast.parse((ROOT / rel).read_text())):
+            if isinstance(node, _ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "attach_coach_context":
+                kw = {k.arg: k.value for k in node.keywords}
+                calls.append((rel, isinstance(kw.get("with_checkin"), _ast.Constant) and kw["with_checkin"].value is True))
+    assert ("mcp/tools_coach_packet.py", True) in calls
+    assert [c for c in calls if c[1]] == [("mcp/tools_coach_packet.py", True)]

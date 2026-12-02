@@ -252,8 +252,11 @@ def coach_context_for(
     packet: dict[str, Any] | None = None,
     constraint_block: dict[str, Any] | None = None,
     packet_reason: str | None = None,
+    with_checkin: bool = False,
 ) -> dict[str, Any]:
-    """The full context dict (owner channel), or ``{"state": "read_failed", ...}``."""
+    """The full context dict (owner channel), or ``{"state": "read_failed", ...}``. ``with_checkin`` (#6484): read the
+    Sunday check-in — only the session packet does (its bullet leads the plan card); stage 1 and the pre-draft keep
+    their pinned read set (tests/test_stage1_reads_5813.py) and state the section as not read."""
     try:
         from training import coach_context, lab_priorities
 
@@ -272,7 +275,7 @@ def coach_context_for(
             published=False,
             response_protocol=_response_protocol(),
             day_mode=_day_mode(target_date),
-            weekly_checkin=_weekly_checkin(target_date),
+            weekly_checkin=_weekly_checkin(target_date) if with_checkin else None,
         )
     except Exception as e:  # noqa: BLE001
         logger.warning("[#5071] coach context could not be assembled: %s", type(e).__name__)
@@ -287,12 +290,15 @@ def attach_coach_context(
     packet: dict[str, Any] | None = None,
     constraint_block: dict[str, Any] | None = None,
     packet_reason: str | None = None,
+    with_checkin: bool = False,
 ) -> dict[str, Any]:
     """Put ``coach_context`` (the compact summary + its text block) on a tool payload and lead its
-    ``how_to_use`` with the May-terms instruction. Returns ``out``."""
+    ``how_to_use`` with the May-terms instruction. Returns ``out``. ``with_checkin``: see ``coach_context_for``."""
     from training import coach_context
 
-    ctx = coach_context_for(target_date, packet=packet, constraint_block=constraint_block, packet_reason=packet_reason)
+    ctx = coach_context_for(
+        target_date, packet=packet, constraint_block=constraint_block, packet_reason=packet_reason, with_checkin=with_checkin
+    )
     out["coach_context"] = ctx if ctx.get("state") == "read_failed" else coach_context.summary(ctx)
     if "how_to_use" in out:
         out["how_to_use"] = f"{EXPLAIN_IN_MAY_TERMS} {out['how_to_use']}"

@@ -100,7 +100,13 @@ def _num(v: Any) -> Optional[float]:
 
 
 def _day(day: str) -> _dt.date:
-    return _dt.date.fromisoformat(str(day)[:10])
+    """#3609: the platform's one day-key parser (`common.pacific_time.parse_day_key`); a malformed key raises."""
+    from common.pacific_time import parse_day_key
+
+    d = parse_day_key(str(day)[:10])
+    if d is None:
+        raise ValueError(f"not a day key: {day!r}")
+    return d
 
 
 def shift(day: str, days: int) -> str:
