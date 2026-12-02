@@ -208,6 +208,28 @@ def test_control_a_week_with_a_kettlebell_elsewhere_keeps_the_plans_removal():
     assert "kettlebell_deadlift" not in [e.get("movement_key") for e in out["exposures"]] and not lines, lines
 
 
+def test_a_fatigue_reduced_band_member_is_not_grown_back_and_the_check_calls_it_sanctioned(no_week):
+    """#6461 made readiness real: a strained read's own set reduction is sanctioned. A band member the fatigue model reduced
+    (`live_reduced`) is never grown back by the hold, and the pre-draft's commit check records the band refusal that reduction
+    causes under `sanctioned` — committable, no alarm. Control: the same shortfall with no fatigue mark is a failure."""
+    from mcp import predraft_commit_check as pcc
+
+    rx, out, routines = _band_week()
+    for e in out["exposures"]:
+        if e.get("movement_key") in ("lateral_raise_machine", "db_rear_delt_rows"):
+            e["live_reduced"] = 1  # what `for_live_draft` stamps after the fatigue model takes a set
+    lc.hold(out, rx, _rotation("upper_heavy"), _ctx(routines))
+    assert _sets(out, "lateral_raise_machine") == 2, "a sanctioned fatigue reduction is never grown back"
+    ir = _shim("upper_heavy", out)
+    ir.version, ir.inputs_snapshot["load_floors"] = 1, {"status": "applied", "movements": {}}
+    ir.inputs_snapshot["session_prescription"] = {"exposures": out["exposures"]}
+    rec = pcc.check(ir)
+    assert rec["committable_unchanged"] is True and rec["sanctioned"] and not rec["codes"], rec
+    for e in ir.inputs_snapshot["session_prescription"]["exposures"]:
+        e.pop("live_reduced", None)
+    assert "WEEK_COMMITMENT" in pcc.check(ir)["codes"], "control: without the fatigue mark the same shortfall fails"
+
+
 def test_a_deload_day_is_not_held_and_says_so():
     rx, out, routines = _kb_week()
     out["deload"] = True
@@ -405,6 +427,7 @@ def _gate_offenders(week: dict) -> list[tuple[str, str, str]]:
     (profile, what refused — a week commitment id, SUBTRACT_ONLY_VIOLATION or STATION_SUPERSET, the message)."""
     from training import superset_stations
 
+    from mcp import predraft_commit_check as pcc
     from mcp.hevy_prescription_gate import prescription_gate, refusal_message
 
     def err(msg, **kw):
@@ -416,9 +439,10 @@ def _gate_offenders(week: dict) -> list[tuple[str, str, str]]:
         earlier = committed[:i]
         where = f"{ir.target_date} {ir.inputs_snapshot['calendar']['session_role']}"
         week_hit = wc.commit_refusal(ir, err, lister=lambda a, b, e=earlier: list(e))
-        out += [
-            (week["profile"], c, f"{where}: {week_hit['error'][:240]}") for c in (week_hit or {}).get("detail", {}).get("blocking") or []
-        ]
+        blocking = (week_hit or {}).get("detail", {}).get("blocking") or []
+        if pcc.fatigue_sanctioned(ir, blocking, earlier):  # #6461: a strained read's own set reduction is sanctioned, never a failure
+            blocking = [c for c in blocking if c != "side_rear_delt_band"]
+        out += [(week["profile"], c, f"{where}: {week_hit['error'][:240]}") for c in blocking]
         floors = refusal_message(prescription_gate(ir, history_index={}, weight_index={}))
         out += [(week["profile"], "SUBTRACT_ONLY_VIOLATION", f"{where}: {floors[:240]}")] if floors else []
         station = superset_stations.commit_refusal(ir, err)
@@ -477,9 +501,12 @@ def test_every_synthetic_profiles_engine_drafts_pass_the_commit_gate_unmodified_
 
 
 def test_mutation_control_without_the_hold_a_synthetic_week_is_refused():
-    """Must-fail control: the same weeks drafted with the hold switched off — the gate refuses at least one morning, so the
-    fixture above can fail (it is not green by construction of the harness)."""
-    weeks = _synthetic_weeks({(lc, "hold"): lambda *a, **k: []})
+    """Must-fail control: the same weeks drafted with the three construction points switched off — the hold, the plan's
+    kettlebell slot (`kb_slot_needed`) and the band guard on the press trade (`allows`) — the gate refuses at least one
+    morning (the pre-#6459 engine), so the fixture above can fail (it is not green by construction of the harness)."""
+    weeks = _synthetic_weeks(
+        {(lc, "hold"): lambda *a, **k: [], (lc, "kb_slot_needed"): lambda lib: False, (lc, "allows"): lambda r, rows, n: True}
+    )
     offenders = [o for week in weeks.values() for o in _gate_offenders(week) if (o[0], o[1]) not in KNOWN]
     assert offenders, "the harness never exercises a refusal — the fixture would be green whatever the generator did"
 

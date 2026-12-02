@@ -16,7 +16,8 @@ gate reads them (`week_routines`, ONE patch point). `hold` runs inside the live 
   1. RESTORE — a template exposure of this morning that a live pass dropped (the plan's kettlebell-slot removal, a trim) comes
      back when it cures a blocking row and is servable (no locked gate, not `not_for_you_now`). Said: `commitment (live): …`.
   2. SIZE — the side/rear-delt band short of its floor grows this morning's band members one set at a time (the slot cap
-     holds); over its ceiling, it trims them (never under the slot minimum). Said.
+     holds; a member the fatigue model reduced on a strained read is never grown back — that reduction is sanctioned, and the
+     pre-draft's commit check records the refusal it causes as such); over its ceiling, it trims them. Said.
   3. PROTECT — each exposure is stamped `live_protected`: the fewest working sets the week still passes with (a cumulative
      greedy over the gate's own predicate; monotone, so any trim that keeps every stamp keeps the verdict). The session set
      ceiling (`live_volume.fit_sets`) and the 75-minute fit (`live_volume.time_fit`) never take an exposure under its stamp.
@@ -215,7 +216,8 @@ def _size(out: dict, judge: Any, rec: dict, ctx: dict) -> tuple[dict, list[str]]
             break
         n, lo, hi = band
         grow = n < lo
-        pool = [e for e in members if (len(e["sets"]) < hi_sets if grow else len(e["sets"]) > lo_sets)]
+        # a set the fatigue model took (`live_reduced`, a strained read) is a sanctioned reduction — never grown back here
+        pool = [e for e in members if (len(e["sets"]) < hi_sets and not e.get("live_reduced") if grow else len(e["sets"]) > lo_sets)]
         if not pool:
             break
         e = min(pool, key=lambda x: (len(x["sets"]), ex.index(x))) if grow else max(pool, key=lambda x: (len(x["sets"]), ex.index(x)))
