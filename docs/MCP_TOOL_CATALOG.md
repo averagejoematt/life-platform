@@ -21,7 +21,7 @@
 
 ---
 
-## All 98 Tools — by module
+## All 99 Tools — by module
 
 | Module | Tools |
 |---|---|
@@ -30,6 +30,7 @@
 | `mcp/tools_coach_intelligence.py` | 5 |
 | `mcp/tools_coach_vision.py` | 1 |
 | `mcp/tools_may_tracker.py` | 1 |
+| `mcp/tools_weekly_checkin.py` | 1 |
 | `mcp/tools_training_phase.py` | 1 |
 | `mcp/tools_training.py` | 2 |
 | `mcp/tools_health.py` | 3 |
@@ -109,6 +110,12 @@
 | Tool | Key Params | Description |
 |------|-----------|-------------|
 | `get_may_tracker` | weeks= | OWNER-ONLY. The weekly May tracker (#5073): for each completed Monday-Sunday week, the loss rate vs the charter band (lb/wk AND % of bodyweight), weeks to the target date and the projected weight there, waist, steps vs the floor and target, the four core anchors' e1RM trends, priority-muscle weekly sets, fitness tests and the distance to the running gate — every value labelled measured / absent / read_failed with its source — plus AMBER/RED triggers, each naming the lever to pull. Computed live from the sanctioned reads; `stored` says whether the nightly row is current. Never quoted on the site or in an email. |
+
+### mcp.tools_weekly_checkin (`mcp/tools_weekly_checkin.py`)
+
+| Tool | Key Params | Description |
+|------|-----------|-------------|
+| `manage_weekly_checkin` | action=, answer=, sunday=, saturday= | OWNER-ONLY. The Sunday-morning transformation check-in (#6484): ONE weekly read over data through Saturday — the 28-day pace against the band (shown as in / above / below, never a weight), steps, food, protein, strength, recovery and body composition — and AT MOST TWO lever changes for his yes or no. action='read' (default): the newest Sunday's check-in, his answer if recorded, and `bullet` — the ONE plan-card line ('Week read: … Proposed: ① … ② … Reply yes/no'). action='answer': pass his reply VERBATIM as `answer`; it is recorded once and each yes binds into next week (a no or no answer changes nothing). action='preview': computes the coming Sunday's check-in live, writes nothing. Never proposes a deload; never quoted on the site or in an email. |
 
 ### mcp.tools_training_phase (`mcp/tools_training_phase.py`)
 
