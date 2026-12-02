@@ -292,13 +292,17 @@ def steps_by_day(profile: dict[str, Any]) -> dict[str, int]:
 
 # ── the offline harness ──────────────────────────────────────────────────────
 @contextlib.contextmanager
-def offline(lib: dict[str, Any], hidx: dict[str, Any], weight_lb: float, as_of: str, ov: dict[str, Any] | None) -> Iterator[None]:
-    """Every read the draft path makes, answered from the injected world; restored on exit."""
+def offline(
+    lib: dict[str, Any], hidx: dict[str, Any], weight_lb: float, as_of: str, ov: dict[str, Any] | None, week: list[Any] | None = None
+) -> Iterator[None]:
+    """Every read the draft path makes, answered from the injected world; restored on exit. `week` (#6459): the routines
+    committed so far this program week — what the live hold (`live_commitments.week_routines`) reads, like the commit gate."""
     from unittest.mock import patch
 
     from training import (
         exercise_library as xl,
         full_body_session as fbs,
+        live_commitments as lc,
         routine_generator as rg,
         selection_engine as se,
         training_charter as tc,
@@ -314,6 +318,7 @@ def offline(lib: dict[str, Any], hidx: dict[str, Any], weight_lb: float, as_of: 
         patch.object(se, "load_overlay_failsoft", lambda: ov),
         patch.object(rg, "_load_note_indexes", lambda *a, **k: (hidx, weights, {}, {})),
         patch.object(fbs, "_carry_stride", lambda d: None),
+        patch.object(lc, "week_routines", lambda day: list(week or [])),
     ]
     se._LIB_CACHE.clear()
     se._LIB_CACHE.update(lib=lib, at=float("inf"))
@@ -530,7 +535,8 @@ def generate_week(
         short_line = (plan or {}).get("line") or (
             f"short week (slide): {days} of {len(_all_roles())} sessions — the sequence slides" if days < len(_all_roles()) else None
         )
-    with offline(world["lib"], hidx, p["bodyweight_lb"], p["as_of"], world["overlay"]):
+    committed: list[Any] = []  # #6459: each drafted morning, committed as drafted — the week the next morning's hold reads
+    with offline(world["lib"], hidx, p["bodyweight_lb"], p["as_of"], world["overlay"], committed):
         for n, (role, day) in enumerate(zip(roles, p["days"][: len(roles)]), start=1):
             entry = _entry(role, p["position"]["week"], p["position"]["block"], n, prev)
             if plan:
@@ -546,6 +552,8 @@ def generate_week(
             ideal = out[0]
             cardio = _cardio(ideal, p, day, cardio_index)
             sessions.append(_session(ideal, role, day, catalog["movements"], cardio))
+            committed.append(copy.deepcopy(ideal))
+            committed[-1].status, committed[-1].hevy_pushed_at = "active", f"{day}T12:00:00Z"
             done = (
                 perform(sessions[-1], day, role)
                 if perform
@@ -554,6 +562,7 @@ def generate_week(
             record.append(done)  # the next morning's draft reads this session as done
             prev = {"session_role": role, "date": day, "title": role, "was": "synthetic"}
     out = {"profile": p["name"], "label": p.get("label"), "story": p.get("story"), "mode": mode, "sessions": sessions}
+    out["committed"] = committed  # #6459: each morning's routine as drafted (outside the served digest), for the gate's checks
     out["live_switch"] = switch_line(world["lib"])
     from training import cardio_model
 
@@ -1081,7 +1090,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _jsonable(week: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in week.items() if k != "sessions"} | {
+    return {k: v for k, v in week.items() if k not in ("sessions", "committed")} | {
         "sessions": [{k: v for k, v in s.items() if k != "rationale"} for s in week["sessions"]]
     }
 

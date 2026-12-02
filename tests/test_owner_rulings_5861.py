@@ -177,25 +177,45 @@ def test_ruling_6_the_press_takes_three_sets_from_the_lateral_raises(weeks):
 
 # ── ruling 7 (and #2/#6 of fix round 8): no KB hinge slot; the swing never fills a hinge slot ─────────────────────────────────
 def test_ruling_7_no_kb_hinge_slot_and_no_make_up(weeks):
+    """#6459 re-pin (was: no kettlebell movement in any live week — exactly the week the commit gate refuses, WEEK_COMMITMENT
+    kettlebell, 11-17 and 11-24): while the week's kettlebell commitment is armed the KB slot stays, ONLY in its own lower-volume
+    slot (never a hinge slot, never a make-up on another morning) and never the gated swing. Control: the commitment's switch
+    off (`kb_slot_needed` False) -> the rulings' removal stands, in the plan and in every drafted week."""
+    from training import live_commitments
+
     for name, w in weeks.items():
-        keys = {x["key"] for x in _lifts(w["week"])}
-        assert not keys & {"kettlebell_deadlift", "kettlebell_swing"}, name
+        kb = [
+            (s["role"], x["key"])
+            for s in w["week"]["sessions"]
+            for x in s["lifts"]
+            if x["key"] in {"kettlebell_deadlift", "kettlebell_swing"}
+        ]
+        assert all(role == "lower_volume" and key == "kettlebell_deadlift" for role, key in kb), (name, kb)
     cat = weeks["a_large_deficit_experienced"]["world"]["catalog"]["movements"]
-    assert not any(r["slot"] == "kettlebell_swing" for r in live_volume.week_plan(cat, LIB0, 5)["rows"])
-    with patch.object(live_volume, "_kb_slot", lambda e: False):  # control: the slot kept in the plan
-        assert any(r["slot"] == "kettlebell_swing" for r in live_volume.week_plan(cat, LIB0, 5)["rows"])
+    assert [r["role"] for r in live_volume.week_plan(cat, LIB0, 5)["rows"] if r["slot"] == "kettlebell_swing"] == ["lower_volume"]
+    from training import week_floors
+
+    with patch.object(week_floors, "kettlebell_enforced", lambda on, status: None):  # control: the gate's switch off -> removed
+        assert not live_commitments.kb_slot_needed(LIB0)
+        assert not any(r["slot"] == "kettlebell_swing" for r in live_volume.week_plan(cat, LIB0, 5)["rows"])
+        off = _week("a_large_deficit_experienced")
+        assert not {x["key"] for x in _lifts(off["week"])} & {"kettlebell_deadlift", "kettlebell_swing"}
 
 
 # ── ruling #8 (fix round 8): ~4 direct ab sets, spread ─────────────────────────────────────────────────────────────────────
 def test_ruling_8_four_direct_ab_sets_spread_over_the_week(weeks):
     a = weeks["a_large_deficit_experienced"]
-    assert a["m"]["hard_sets"].get("abs", 0) >= 4
+    # #6459 re-pin (was: >= 4 unconditionally — measured in the week the commit gate refused: the band two sets short after the
+    # press trade, no kettlebell slot). With the band kept (owner 2026-11-29, "Band wins"), ruling 6's press sets and the
+    # kettlebell slot inside the 75-set redline, the second ab slot has no room: met, or SAID (owner ruling R1)
+    assert a["m"]["hard_sets"].get("abs", 0) >= 4 or sw.stated_short(a["week"], "abs"), a["m"]["hard_sets"].get("abs")
     days = [
         s["role"]
         for s in a["week"]["sessions"]
         if any(live_volume.landmark_muscle(x["key"], a["world"]["catalog"]["movements"], a["world"]["lib"]) == "abs" for x in s["lifts"])
     ]
-    assert len(days) >= 2, days  # spread, not one slot of four
+    # spread, not one slot of four — #6459 re-pin: or the week SAYS the abs are short (one ab slot left, the line above)
+    assert len(days) >= 2 or sw.stated_short(a["week"], "abs"), days
     none = _week("a_large_deficit_experienced", settings={"abs_direct_sets_per_week": 0})  # control: the ruling's dose off
     assert none["m"]["hard_sets"].get("abs", 0) < 4
 
