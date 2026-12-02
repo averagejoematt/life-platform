@@ -115,7 +115,7 @@ def _answers_html(answered: list[tuple[dict, dict]], s: dict[str, str]) -> str:
     out += f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">You wrote, {day}: {_quote(row)}</p>'
     for row, ans in rest:
         out += f'<p style="{s["h"]}">Your earlier note, {_esc(short_day(row.get("date")))}</p>'
-        out += f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">{_quote(row)}</p>'
+        out += f'<p data-note="{_esc(row.get("date"))}" style="{s["quote"]}">You wrote: {_quote(row)}</p>'
         out += f'<p data-answer="{_esc(ans["symptom"])}" style="{s["p"]}font-weight:600;">{_esc(ans["answer"])}</p>'
     return out
 

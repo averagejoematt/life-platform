@@ -95,10 +95,11 @@ _PAIN_ANSWER = (
 _ANSWERS: dict[str, dict[str, Any]] = {
     "seated_calf_raise": {
         "check": "a full one-second pause in the bottom stretch on every rep, with no bounce out of it",
-        "feel": "A deep stretch at the bottom and a strong burn in the lower half of the calf, below and beside the main "
-        "bulge — the soleus, which a bent-knee calf raise trains most — not in the narrow cord just above the heel.",
+        "feel": "A deep stretch at the bottom and a strong burn in the lower half of the calf (the soleus, which a bent-knee "
+        "calf raise trains most).",
         "stop": "Stop if the pain is sharp, or sits in the tendon at the back of the heel rather than the muscle; a hot burn "
-        "in the calf is normal. To go lighter: take a plate off and keep the bottom pause.",
+        "in the calf is normal. To go lighter: take a plate off and keep the bottom pause; if the tendon just feels dull, "
+        "shorten the bottom stretch.",
         "cues": [
             "Pad snug on the lower thighs, the balls of the feet on the edge, heels free.",
             "Lower until the heels are as low as they go and pause one second — no bounce.",
@@ -158,12 +159,12 @@ _ANSWERS: dict[str, dict[str, Any]] = {
         "symptoms": {
             "elbows_flare": {
                 "answer": "A little outward drift is normal, but elbows pointing out to the side walls is more than you want: go "
-                "a plate lighter and think 'elbows forward', about shoulder-width; if they still flare, it is usually overhead "
-                "shoulder mobility, so work one arm at a time or take a shorter stretch.",
+                "a plate lighter and think 'elbows forward', about shoulder-width.",
                 "cues": [
                     "Rope attachment, staggered stance, lean forward slightly so the cable runs along your forearms.",
                     "Elbows forward, about shoulder-width — think 'elbows forward' at the bottom, where they drift most.",
-                    "If they still flare, work one arm at a time, or stop the stretch just short of where they drift out.",
+                    "If they still flare — often an overhead shoulder-mobility limit — work one arm at a time, or stop the "
+                    "stretch just short of where they drift out.",
                 ],
             },
             "not_feeling_target": {
