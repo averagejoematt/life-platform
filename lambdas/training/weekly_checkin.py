@@ -170,7 +170,7 @@ def steps_split(days: Optional[list[Mapping[str, Any]]], floor: Optional[float])
     out: dict[str, Any] = {"state": ABSENT, "floor": floor}
     groups: dict[str, list[int]] = {"weekday": [], "weekend": []}
     for d in days:
-        n = d.get("steps")
+        n = d.get("steps")  # steps-truth: a steps_resolver day (already resolved), not a source row
         if n is None or d.get("date") is None:
             continue
         groups["weekend" if _day(d["date"]).weekday() >= 5 else "weekday"].append(int(n))
@@ -421,7 +421,7 @@ def lean_levers(inputs: Mapping[str, Any], read: Mapping[str, Any], cfg: Mapping
 def _rung1(inputs: Mapping[str, Any], cfg: Mapping[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[dict[str, str]]]:
     from training import steps_nudge  # noqa: PLC0415 — the evening nudge's one walk sizing (gap / cadence, rounded up)
 
-    st = inputs.get("steps") or {}
+    st = inputs.get("steps") or {}  # steps-truth: the check-in input block (steps_split output), not a row
     if st.get("state") != MEASURED or not st.get("weekday_days_measured"):
         return None, _fact("rung1_unknown", "Weekday steps were not measured, so the walk rung is not read.", ABSENT)
     if st["weekday_days_at_floor"] >= st["weekday_days_measured"] or st.get("floor") is None:
@@ -468,7 +468,7 @@ def _rung4(
     t = inputs.get("titration") or {}
     if not cfg.get("titration_via_checkin"):
         return None, _fact("intake_direct", "Intake: the titration engine decides its own step this week (the check-in switch is off).")
-    st = inputs.get("steps") or {}
+    st = inputs.get("steps") or {}  # steps-truth: the check-in input block (steps_split output), not a row
     if st.get("state") != MEASURED or st.get("days_measured") != 7 or st.get("days_at_floor") != 7:
         return None, _fact("intake_withheld", "Intake step withheld: steps were not at the floor on all 7 days (feet before fork).")
     if read.get("rate14_position") != _pace.BELOW:
@@ -595,7 +595,7 @@ def _unknowns(inputs: Mapping[str, Any]) -> list[dict[str, str]]:
 def _context_facts(inputs: Mapping[str, Any]) -> list[dict[str, str]]:
     """Facts that never trigger a rule on their own: the body scan (noise-banded), the tape due line, steps split."""
     out = []
-    st = inputs.get("steps") or {}
+    st = inputs.get("steps") or {}  # steps-truth: the check-in input block (steps_split output), not a row
     if st.get("state") == MEASURED:
         out.append(
             _fact(
