@@ -1,6 +1,6 @@
 # Life Platform — Cost Tracker
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-02 (live posture snapshot re-read from Cost Explorer + SSM; the November close row is NOT yet appended — see the snapshot)
 
 Last updated: 2026-11-22 (v8.6.0)
 
@@ -33,6 +33,27 @@ Last updated: 2026-11-22 (v8.6.0)
 > below and re-stamp.
 
 ---
+
+## Live posture snapshot — 2026-12-02
+
+Re-verified 2026-12-02T02:16Z from live Cost Explorer (unblended, `aws ce get-cost-and-usage`
+grouped by SERVICE, MONTHLY) and SSM (`/life-platform/budget-tier`, `/life-platform/budget-breakdown`
+computed 2026-12-02T01:00:40Z):
+
+| Fact | Value |
+|------|-------|
+| Tier | **0** (all AI runs) since 2026-11-30T17:00 Pacific (the month rollover) |
+| Ceiling | **$215** base (surge inactive); `episodic_premise_violations` empty |
+| October 2026, closed | **$218.99** — Sonnet 4.6 $101.57 + Haiku 4.5 $50.57 (AI $152.14) · CloudWatch $26.46 · Tax $20.68 · Secrets Manager $12.34 · S3 $2.17 · DynamoDB $1.38 · Cost Explorer API $1.35 · KMS $1.10 |
+| November 2026 (CE period final; Bedrock books a day late, so it carries Bedrock usage 10-31..11-29) | **$183.12** — Haiku 4.5 $59.46 + Sonnet 4.6 $42.91 + Opus 4.6 $1.67 + Bedrock other $0.67 (AI $104.71) · CloudWatch $29.63 · Tax $16.90 · Secrets Manager $12.36 · DynamoDB $6.24 · S3 $5.75 · WAF $3.05 · Cost Explorer API $1.58 · KMS $1.28 |
+| December MTD (governor) | $1.74 at 01:00Z on 12-02; projected $51.86 (governor, one day in — not a forecast of record) |
+
+**The November close row is deliberately not appended yet.** `scripts/monthly_close.py` (print-only,
+run 2026-12-02) exits 1 with six problems: two AI budget-ledger rows over budget (`visual_ai_qa`
+$24.89 vs $3.58 and `reader_truth_qa` $14.07 vs $9.72 — the Gate 1 changes of 2026-11-29 cut the
+former's per-deploy path), $6.53 of unclaimed named dimensions, no `unknown` datapoint, two billed
+secrets with no registry row (`life-platform/github-billing`, `life-platform/progress-token-secret`),
+and a signal-ledger merger 8.4 days stale. The row is appended once those are named or fixed.
 
 ## Live posture snapshot — 2026-10-17
 
