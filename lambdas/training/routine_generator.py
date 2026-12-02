@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 from common.repo_config import config_dir
 
-from training import program_conflicts, program_structure  # #3755 the program as data; #4080 its catalog_gaps() audit
+from training import generator_inputs, program_conflicts, program_structure  # #3755 the program as data; #6461 the readiness record
 from training.band_reference import band_key  # #3927: ONE definition of a bodyweight band
 from training.cardio_cues import attach_cardio_cues  # #3700/#5048: the cardio note pass, re-exported for its callers
 from training.lift_note import compose_blocks, render_floor_cue  # noqa: F401 — #5428: the note composer; the floor line moved (chat only)
@@ -773,7 +773,8 @@ def _build_inputs_snapshot(inputs: GeneratorInputs, landmarks: dict[str, Any], c
         # generation, not computed on demand, because the failure is silent by nature: the
         # session comes out fine, just without the lift the program said was an anchor.
         "program_catalog_gaps": program_conflicts.catalog_gaps((catalog.get("movements") or {}).keys()),
-    }
+        # #6461: and, when THE reader built the inputs, what each readiness input was read from (`generator_inputs`)
+    } | ({"readiness_inputs": vars(inputs)["readiness_inputs"]} if vars(inputs).get("readiness_inputs") else {})
 
 
 def _load_note_indexes(
@@ -891,9 +892,9 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
 
     autoreg = _autoreg_multiplier(inputs.recovery_tier, inputs.acwr_flag)
     z2_ok = _portfolio_guard(inputs.z2_minutes_7d, week_cfg.get("z2_floor_minutes", 90))
-    rationale: list[str] = []
-    rationale.append(f"week grid source={resolved_week.source} ({resolved_week.detail})")
+    rationale: list[str] = [f"week grid source={resolved_week.source} ({resolved_week.detail})"]
     rationale.append(f"archetype={archetype}; autoreg={autoreg:.2f} (recovery={inputs.recovery_tier}, acwr={inputs.acwr_flag})")
+    rationale += generator_inputs.rationale_lines(inputs)  # #6461: what each readiness input was read from, or that it was not
     if day_entry.get("session_role"):
         rationale.append(f"session_role={day_entry['session_role']}")
     if day_entry.get("optional"):
@@ -1022,7 +1023,7 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     floor.sibling_routine_id = ideal.routine_id
 
     result = [ideal, floor]
-    if inputs.days_since_last_workout >= week_cfg.get("re_entry_days_threshold", 7):
+    if (inputs.days_since_last_workout or 0) >= week_cfg.get("re_entry_days_threshold", 7):  # #6461: None = unread, no layoff
         result.append(_make_re_entry(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id))
     return result
 
