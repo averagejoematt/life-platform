@@ -24,7 +24,7 @@ from typing import Any
 
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 _ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth", 10: "tenth"}
-FOOTER_CADENCE = "One email per exercise, the morning after your note (your ruling, 29 Nov). Reply in a coach session to go further."
+FOOTER_CADENCE = "One email per exercise, the morning after your note (your ruling, 1 Dec). Reply in a coach session to go further."
 
 
 def short_day(day: str) -> str:
