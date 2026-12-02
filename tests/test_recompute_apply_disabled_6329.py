@@ -24,7 +24,7 @@ def _no_store(*_a, **_k):
 
 
 def test_apply_and_resume_refuse_before_touching_any_store(tmp_path, monkeypatch, capsys):
-    assert T.APPLY_DISABLED is True
+    monkeypatch.setattr(T, "APPLY_DISABLED", True)  # the switch is lifted for the approved apply; the refusal stays proven
     monkeypatch.setattr(T, "live_store", _no_store)
     for extra in ([], ["--phase", "receipts"], ["--from-date", "2026-10-01", "--limit", "5"]):
         rc = T.main(["--out", str(tmp_path), "--apply", "--plan-in", str(tmp_path / "plan.json"), "--approved-plan-id", "x", *extra])

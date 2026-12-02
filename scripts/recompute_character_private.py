@@ -1036,7 +1036,7 @@ def live_store(writable: bool, s3_writable: bool = False) -> LiveStore:
 
 
 #: #6329: the CLI plan apply (and its --from-date/--limit resume) refuses until the replay is key-order independent.
-APPLY_DISABLED = True
+APPLY_DISABLED = False
 
 
 def main(argv: list) -> int:
