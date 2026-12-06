@@ -25,7 +25,10 @@ THE VERDICTS
 ------------
 ``stall``        the prescription asked for MORE (load or reps climbed across the
                  window) and the performed top-set e1RM did not follow, flat
-                 inside its own noise band. Names both numbers in ``reason``.
+                 inside its own noise band. Names both numbers in ``reason``. Under the
+                 engine's rep RANGES (#6463) it also needs a session that ``missed`` the
+                 range's bottom at the asked load: a load step with reps back to the bottom
+                 is the double progression's own flat e1RM, and in-range reps meet the ask.
 ``progressing``  net e1RM rose beyond that lift's own session-to-session noise.
 ``regressing``   net e1RM fell beyond it.
 ``step_due``     (#5057) the top set's load × reps is identical on the last 3
@@ -87,6 +90,11 @@ MATCH_UNREADABLE = "unreadable"
 # #5052: he carried MORE than the prescribed load, logged at or under the charter effort limit for the movement
 # (`training.load_progression`) — progress, not a deviation. Only when the caller supplies the limit.
 MATCH_PROGRESSED = "progressed"
+# #6463: a RANGED prescription (engine sets carry ``reps=None`` + ``rep_range_start/end``) performed at the prescribed
+# load with a working set at that load BELOW the range's bottom — he fell short of the ask. A set anywhere inside
+# the range meets it, so in-range rep variation is never a miss (and never, by itself, a stall). A fixed-rep
+# prescription keeps its pre-#6463 two states (``as_prescribed`` / ``deviated``) unchanged.
+MATCH_MISSED = "missed"
 
 # ── Thresholds (every one is a window or an n, never a verdict) ───────────────
 MIN_SESSIONS = 3  # two deltas is the floor for any personal noise scale
@@ -107,6 +115,12 @@ class SessionPoint:
     that day asked for. Both prescription fields ``None`` means there was no plan
     on file to diff against — which is itself a reason the detector may not call a
     stall, never a licence to fall back on performed data alone.
+
+    #6463: an engine-prescribed set carries a rep RANGE, not a rep count (``reps=None``,
+    ``rep_range_start/end``). ``prescribed_rep_lo``/``prescribed_rep_hi`` carry it, read only when
+    ``prescribed_reps`` is None — a fixed-rep prescription grades exactly as before. ``min_reps_at_load``
+    is the fewest reps on any performed working set at the top load (4, 4, 3 -> 3), the set a ranged
+    prescription is missed on; None reads the top set's ``reps``.
     """
 
     date: str
@@ -116,10 +130,38 @@ class SessionPoint:
     prescribed_load_kg: float | None = None
     prescribed_reps: int | None = None
     progression_limit_rpe: float | None = None  # #5052: the charter effort limit; None = the pre-#5052 three states
+    prescribed_rep_lo: int | None = None  # #6463: the ranged prescription's bottom (read only when prescribed_reps is None)
+    prescribed_rep_hi: int | None = None  # #6463: its top
+    min_reps_at_load: int | None = None  # #6463: fewest reps on a performed working set at the top load
+
+    def ranged(self) -> bool:
+        """#6463: the prescription is a rep range (no fixed rep count on file, a bottom on file)."""
+        return self.prescribed_reps is None and self.prescribed_rep_lo is not None
+
+    def ask_reps(self) -> int | None:
+        """The reps the prescription asks for at minimum: the fixed count, else the range's bottom."""
+        if self.prescribed_reps is not None:
+            return int(self.prescribed_reps)
+        return int(self.prescribed_rep_lo) if self.prescribed_rep_lo is not None else None
+
+    def ask_label(self) -> str:
+        """``"6"`` for a fixed count, ``"4–6"`` for a range."""
+        if not self.ranged():
+            return str(int(self.prescribed_reps or 0))
+        lo = int(self.prescribed_rep_lo or 0)
+        hi = int(self.prescribed_rep_hi) if self.prescribed_rep_hi is not None else lo
+        return str(lo) if hi == lo else f"{lo}–{hi}"
+
+    def under_floor(self) -> bool:
+        """#6463: a ranged prescription, and a performed working set at the top load under the range's bottom."""
+        if not self.ranged() or self.reps is None:
+            return False
+        fewest = int(self.min_reps_at_load) if self.min_reps_at_load is not None else int(self.reps)
+        return min(fewest, int(self.reps)) < int(self.prescribed_rep_lo or 0)
 
     def match(self) -> str:
-        """as_prescribed | progressed | deviated | unreadable — the per-session diff verdict."""
-        if self.prescribed_load_kg is None or self.prescribed_reps is None:
+        """as_prescribed | progressed | missed | deviated | unreadable — the per-session diff verdict."""
+        if self.prescribed_load_kg is None or self.ask_reps() is None:
             return MATCH_UNREADABLE
         if self.load_kg is None or self.reps is None:
             return MATCH_UNREADABLE
@@ -128,11 +170,23 @@ class SessionPoint:
             and self.rpe is not None
             and float(self.load_kg) > float(self.prescribed_load_kg) + LOAD_TOLERANCE_KG
             and float(self.rpe) <= float(self.progression_limit_rpe)
+            # #6463: under a range, a heavier set under its bottom is a grind, not a clean raise (the charter's
+            # `progression.self_raised_load`: "at or over the slot's rep floor") — it grades `deviated` below
+            and not self.under_floor()
         ):
             return MATCH_PROGRESSED
         load_same = abs(float(self.load_kg) - float(self.prescribed_load_kg)) <= LOAD_TOLERANCE_KG
-        reps_same = int(self.reps) == int(self.prescribed_reps)
-        return MATCH_AS_PRESCRIBED if (load_same and reps_same) else MATCH_DEVIATED
+        if not self.ranged():
+            reps_same = int(self.reps) == int(self.prescribed_reps or 0)
+            return MATCH_AS_PRESCRIBED if (load_same and reps_same) else MATCH_DEVIATED
+        # #6463: a ranged prescription. At the prescribed load, any working set under the bottom is a miss;
+        # every set inside the range meets it; a top set past the top is more than was asked (deviated).
+        if not load_same:
+            return MATCH_DEVIATED
+        if self.under_floor():
+            return MATCH_MISSED
+        hi = int(self.prescribed_rep_hi) if self.prescribed_rep_hi is not None else int(self.prescribed_rep_lo or 0)
+        return MATCH_AS_PRESCRIBED if int(self.reps) <= hi else MATCH_DEVIATED
 
 
 # ── Small numeric helpers (kept local so the module stays import-light) ───────
@@ -215,7 +269,9 @@ def diff_prescribed_vs_performed(
     every branch is directly fixture-testable.
 
     Returns ``{movement_key: {template_id, prescribed_load_kg, prescribed_reps,
-    performed_load_kg, performed_reps, performed_rpe, match}}``. A movement the
+    prescribed_rep_range, performed_load_kg, performed_reps, performed_min_reps_at_load,
+    performed_rpe, match}}``. ``prescribed_rep_range`` (#6463) is ``[bottom, top]`` when the
+    prescription is the engine's rep range (``reps=None``), None for a fixed-rep prescription. A movement the
     routine prescribed and he never performed is reported with performed values None
     and ``match: "unreadable"`` — absence is absence, never compliance (ADR-104).
 
@@ -230,19 +286,26 @@ def diff_prescribed_vs_performed(
     for block in getattr(ir, "exercises", []) or []:
         key = getattr(block, "movement_key", "") or ""
         tid = tmap.get(key) or (key[len("tmpl:") :] if key.startswith("tmpl:") else None)
+        psets = getattr(block, "sets", []) or []
         prescribed = top_working_set(
             [
                 {"type": getattr(s, "type", "normal"), "weight_kg": getattr(s, "weight_kg", None), "reps": getattr(s, "reps", None)}
-                for s in (getattr(block, "sets", []) or [])
+                for s in psets
             ]
         )
-        did = top_working_set(performed_by_tid.get(str(tid), [])) if tid else {"weight_kg": None, "reps": None, "rpe": None}
+        rep_range = None
+        if prescribed["weight_kg"] is None:  # #6463: no fixed-rep set — read the engine's ranged prescription
+            prescribed, rep_range = _ranged_prescription(psets)
+        performed = performed_by_tid.get(str(tid), []) if tid else []
+        did = top_working_set(performed) if tid else {"weight_kg": None, "reps": None, "rpe": None}
         row = {
             "template_id": tid,
             "prescribed_load_kg": prescribed["weight_kg"],
             "prescribed_reps": prescribed["reps"],
+            "prescribed_rep_range": list(rep_range) if rep_range else None,
             "performed_load_kg": did["weight_kg"],
             "performed_reps": did["reps"],
+            "performed_min_reps_at_load": _fewest_reps_at(performed, did["weight_kg"]),
             "performed_rpe": did["rpe"],
             "progression_limit_rpe": (limit_for or {}).get(key),
         }
@@ -251,8 +314,44 @@ def diff_prescribed_vs_performed(
     return out
 
 
+def _ranged_prescription(psets: list[Any]) -> tuple[dict[str, Any], tuple[int, int] | None]:
+    """#6463: the top prescribed load of a ranged block and the rep range of the sets AT that load.
+
+    ``top_working_set`` needs a rep count and an engine set has none (``reps=None``, ``rep_range_start/end``), which is
+    why 207 of 208 block rows read unreadable. The load is the heaviest working set's; the range is
+    ``load_ramp._rep_range_of`` (the one IR rep-range reader) over the sets at that load, so a lighter back-off set's
+    own range never widens the top set's. ``({weight_kg: None, ...}, None)`` when nothing is readable."""
+    from training.load_ramp import _rep_range_of
+
+    none: dict[str, Any] = {"weight_kg": None, "reps": None, "rpe": None}
+    work = [s for s in psets if str(getattr(s, "type", "normal") or "normal").strip().lower() not in _WARMUP_TYPES]
+    loads = [w for w in (_num(getattr(s, "weight_kg", None)) for s in work) if w is not None]
+    if not loads:
+        return none, None
+    top = max(loads)
+    rng = _rep_range_of([s for s in work if abs((_num(getattr(s, "weight_kg", None)) or -1e9) - top) <= LOAD_TOLERANCE_KG])
+    if rng is None:
+        return none, None
+    return {"weight_kg": top, "reps": None, "rpe": None}, rng
+
+
+def _fewest_reps_at(sets: Iterable[dict[str, Any]], load_kg: float | None) -> int | None:
+    """Fewest reps on a performed working set at ``load_kg`` (the top load), or None."""
+    if load_kg is None:
+        return None
+    reps = []
+    for s in sets or []:
+        if not isinstance(s, dict) or str(s.get("type") or s.get("set_type") or "normal").strip().lower() in _WARMUP_TYPES:
+            continue
+        w, r = _num(s.get("weight_kg")), _num(s.get("reps"))
+        if w is not None and r is not None and abs(w - float(load_kg)) <= LOAD_TOLERANCE_KG:
+            reps.append(int(r))
+    return min(reps) if reps else None
+
+
 def session_point_from_diff(date: str, row: dict[str, Any]) -> SessionPoint:
     """Lift one ``diff_prescribed_vs_performed`` row into a detector input."""
+    rng = row.get("prescribed_rep_range") or None
     return SessionPoint(
         date=date,
         load_kg=row.get("performed_load_kg"),
@@ -261,6 +360,9 @@ def session_point_from_diff(date: str, row: dict[str, Any]) -> SessionPoint:
         prescribed_load_kg=row.get("prescribed_load_kg"),
         prescribed_reps=row.get("prescribed_reps"),
         progression_limit_rpe=row.get("progression_limit_rpe"),
+        prescribed_rep_lo=int(rng[0]) if rng else None,
+        prescribed_rep_hi=int(rng[-1]) if rng else None,
+        min_reps_at_load=row.get("performed_min_reps_at_load"),
     )
 
 
@@ -301,12 +403,13 @@ def _rpe_block(points: list[SessionPoint]) -> dict[str, Any] | None:
 def _prescription_summary(points: list[SessionPoint]) -> dict[str, Any]:
     matches = [p.match() for p in points]
     readable = [p for p in points if p.match() != MATCH_UNREADABLE]
-    prescriptions = {(round(float(p.prescribed_load_kg or 0), 2), int(p.prescribed_reps or 0)) for p in readable}
+    prescriptions = {(round(float(p.prescribed_load_kg or 0), 2), p.ask_label()) for p in readable}
     performed = {(round(float(p.load_kg or 0), 2), int(p.reps or 0)) for p in readable}
     return {
         "sessions_compared": len(points),
         "as_prescribed": matches.count(MATCH_AS_PRESCRIBED),
         "progressed": matches.count(MATCH_PROGRESSED),
+        "missed": matches.count(MATCH_MISSED),
         "deviated": matches.count(MATCH_DEVIATED),
         "unreadable": matches.count(MATCH_UNREADABLE),
         "prescription_varied": len(prescriptions) > 1,
@@ -319,7 +422,7 @@ def _fixed_prescription_label(points: list[SessionPoint]) -> str:
     p = next((q for q in points if q.match() != MATCH_UNREADABLE), None)
     if p is None:
         return "an unreadable prescription"
-    return f"{round(float(p.prescribed_load_kg or 0), 2)} kg × {int(p.prescribed_reps or 0)}"
+    return f"{round(float(p.prescribed_load_kg or 0), 2)} kg × {p.ask_label()}"
 
 
 def _as_session(p: SessionPoint) -> dict[str, Any]:
@@ -328,7 +431,8 @@ def _as_session(p: SessionPoint) -> dict[str, Any]:
         "date": p.date,
         "sets": [{"weight_kg": p.load_kg, "reps": p.reps, "rpe": p.rpe}],
         "prescribed_kg": p.prescribed_load_kg,
-        "prescribed_reps": p.prescribed_reps,
+        "prescribed_reps": p.ask_reps(),  # #6463: a range's bottom — under it he fell short of the ask
+        "missed_floor": p.match() == MATCH_MISSED,  # #6463: a set at the load under the bottom (4, 4, 3 at 4–6)
     }
 
 
@@ -412,12 +516,21 @@ def assess_stall(
 
     # 3. He did exactly what the platform prescribed, and the prescription never moved.
     #    e1RM is constant BY CONSTRUCTION here; the series is the prescription read back.
-    if presc["deviated"] == 0 and presc["progressed"] == 0 and presc["unreadable"] == 0 and not presc["prescription_varied"]:
+    if (
+        presc["deviated"] == 0
+        and presc["missed"] == 0
+        and presc["progressed"] == 0
+        and presc["unreadable"] == 0
+        and not presc["prescription_varied"]
+    ):
         label = _fixed_prescription_label(pts)
         reason = (
             f"Every one of these {len(pts)} sessions was performed exactly as prescribed, at a fixed "
             f"{label}. At fixed load × fixed reps e1RM is constant by construction, so this window "
             f"carries no stall signal — the series is the prescription read back."
+            if not any(p.ranged() for p in pts)
+            else f"Every one of these {len(pts)} sessions met its prescription, a fixed {label}: each top set landed inside "
+            "the range at the prescribed load. Reps moving inside a prescribed range is the plan being done, never a stall."
         )
         if rpe is not None:
             reason += (
@@ -462,17 +575,22 @@ def assess_stall(
     if readable:
         first_ask, last_ask = readable[0], readable[-1]
         asked_more = float(last_ask.prescribed_load_kg or 0) > float(first_ask.prescribed_load_kg or 0) + LOAD_TOLERANCE_KG or int(
-            last_ask.prescribed_reps or 0
-        ) > int(first_ask.prescribed_reps or 0)
+            last_ask.ask_reps() or 0
+        ) > int(first_ask.ask_reps() or 0)
 
-    if readable and presc["prescription_varied"] and asked_more:
+    # #6463: under a ranged prescription a flat e1RM after a climb is the double progression's own shape (load up,
+    # reps back to the bottom), so the stall needs a MISS on file — a set under the range's bottom at the asked load.
+    ranged_unmissed = any(p.ranged() for p in readable) and presc["missed"] == 0
+    if readable and presc["prescription_varied"] and asked_more and not ranged_unmissed:
         first_ask, last_ask = readable[0], readable[-1]
         reason = (
             f"The prescription climbed from {round(float(first_ask.prescribed_load_kg or 0), 2)} kg × "
-            f"{int(first_ask.prescribed_reps or 0)} to {round(float(last_ask.prescribed_load_kg or 0), 2)} kg × "
-            f"{int(last_ask.prescribed_reps or 0)}, and the performed estimated 1RM did not follow — net "
+            f"{first_ask.ask_label()} to {round(float(last_ask.prescribed_load_kg or 0), 2)} kg × "
+            f"{last_ask.ask_label()}, and the performed estimated 1RM did not follow — net "
             f"{round(net, 1)} lb across {len(usable)} sessions, inside its own ±{round(band, 1)} lb noise band."
         )
+        if presc["missed"]:
+            reason += f" {presc['missed']} of {len(pts)} sessions fell under the prescribed range's bottom at the prescribed load."
         if rpe is not None and rpe["direction"] == "rising":
             reason += (
                 f" Self-reported RPE rose {rpe['first']} → {rpe['last']} over the same window, which corroborates "
@@ -483,7 +601,13 @@ def assess_stall(
 
     return _out(
         VERDICT_UNKNOWN,
-        f"Estimated 1RM is flat (net {round(net, 1)} lb, inside its own ±{round(band, 1)} lb noise band), but the "
-        f"prescription never asked for more across this window ({presc['deviated']} of {len(pts)} sessions deviated "
-        "from it). A flat series under a prescription that did not climb is not a stall — it is the plan being held.",
+        (
+            f"Estimated 1RM is flat (net {round(net, 1)} lb, inside its own ±{round(band, 1)} lb noise band), but the "
+            f"prescription never asked for more across this window ({presc['deviated']} of {len(pts)} sessions deviated "
+            "from it). A flat series under a prescription that did not climb is not a stall — it is the plan being held."
+            if not ranged_unmissed or not asked_more
+            else f"Estimated 1RM is flat (net {round(net, 1)} lb, inside its own ±{round(band, 1)} lb noise band) while the "
+            "ranged prescription climbed, but no session fell under the range's bottom at the prescribed load — a load step "
+            "with reps back to the bottom of the range is the double progression's own shape, not a stall."
+        ),
     )
