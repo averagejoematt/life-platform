@@ -256,8 +256,8 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
         "reason": "The infra drift sentinel's own home: the only scheduled check of the backup configuration "
         "(raw/ replication, the bucket-policy delete-protection Deny, S3 lifecycle). Its own cadence dead-man "
         "runs INSIDE the sentinel, so a cron that stops firing takes the dead-man with it and nothing else "
-        "says so. Until the remediation workflow's sentinel step is removed (#6349) the row above also covers "
-        "that step; after it, this row is the only watcher of the sentinel's schedule.",
+        "says so. The remediation workflow's sentinel step was removed at the #6349 cut-over, so this row is "
+        "the only watcher of the sentinel's schedule.",
     },
     "golden-brief-eval.yml": {
         "watched": True,

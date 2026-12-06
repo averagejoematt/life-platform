@@ -269,6 +269,17 @@ RETIREMENTS = {
         "record": "source_registry `mastodon`: owner Q39 2026-10-17 (#4644) 'no — retire the three schedules'.",
         "feed": "mastodon",
     },
+    "drift-sentinel-parallel-week": {
+        "what": "the drift sentinel's temporary second home: the `Infra drift sentinel` step in `remediation-agent.yml`, the "
+        "`DRIFT_REPORT_LANE` report lane, `deploy/sentinel_parallel.py` and the comparison step in `drift-sentinel.yml`",
+        "story": 6349,
+        "status": "retired",
+        "date": "2026-12-05",
+        "record": "#6349 owner comment: 'Parallel comparison complete (3 days) ... both report the same 21 checks every day' "
+        "(2026-11-30, 12-02, 12-04); 'Next: remove the duplicate drift step from remediation-agent.yml'. The removal is the "
+        "PROPORTIONALITY row's stated removal condition (demote_by 2026-12-14).",
+        "posture_row": True,
+    },
 }
 
 ADDS_ONLY = {

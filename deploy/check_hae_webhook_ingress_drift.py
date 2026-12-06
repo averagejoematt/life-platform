@@ -16,8 +16,8 @@ This is a thin, focused CLI wrapper around `deploy.drift_sentinel.check_hae_webh
 (the logic lives there so the full weekly sweep and this narrow gate share one
 implementation — see drift_sentinel.py section 10). Deliberately its own
 scheduled workflow rather than riding inside the weekly sweep's
-`continue-on-error` step (.github/workflows/remediation-agent.yml): that step
-triages, it doesn't gate. Mirrors the config-drift.yml pattern — read-only,
+`continue-on-error` step (.github/workflows/remediation-agent.yml, where it ran until
+#6349 moved it to drift-sentinel.yml): that step triaged, it didn't gate. Mirrors the config-drift.yml pattern — read-only,
 scheduled, and BLOCKING.
 
 Usage:

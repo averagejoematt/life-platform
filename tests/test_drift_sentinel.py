@@ -1944,18 +1944,19 @@ def test_unreadable_alert_list_also_reaches_the_triage_path(monkeypatch):
     assert "codeql_alerts" in sig["flagging"]
 
 
-def test_remediation_workflow_grants_security_events_read():
-    """#2578 root cause (b): the workflow declares an explicit `permissions:` block,
+def test_sentinel_workflow_grants_security_events_read():
+    """#2578 root cause (b): the sentinel's workflow (drift-sentinel.yml since #6349)
+    declares an explicit `permissions:` block,
     which zeroes every unlisted scope. Without `security-events: read` the built-in
     GITHUB_TOKEN cannot GET /code-scanning/alerts, so the check is dark no matter what
     the code does. Asserted against the live YAML, not a fixture."""
     yaml = pytest.importorskip("yaml")  # same guard as test_push_trigger_globs_match_workflows (#3100)
 
-    path = os.path.join(_ROOT, ".github", "workflows", "remediation-agent.yml")
+    path = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
     with open(path) as f:
         wf = yaml.safe_load(f)
     assert wf["permissions"].get("security-events") == "read", (
-        "remediation-agent.yml must grant `security-events: read` — drift_sentinel."
+        "drift-sentinel.yml must grant `security-events: read` — drift_sentinel."
         "check_codeql_alerts reads GET /code-scanning/alerts (#2578)"
     )
 
@@ -2252,7 +2253,9 @@ def test_sentinel_cadence_paginates_list_objects_v2():
 # `EXPECTED_WEEKDAYS == {0, 2, 4}` — and passed for weeks while the workflow's own run
 # guard said `date -u +%u == 1` (Mondays only). It pinned two of the three encodings and
 # was blind to the one that decided behaviour. These tests derive instead of pinning.
-_WORKFLOW = os.path.join(_ROOT, ".github", "workflows", "remediation-agent.yml")
+# #6349: the sentinel and its cadence source moved to its own workflow.
+_WORKFLOW = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
+_CRON_LITERAL = 'cron: "50 19 * * 1,3,5"'
 
 
 def _workflow_text():
@@ -2271,14 +2274,14 @@ def test_changing_the_cron_moves_the_expectation(tmp_path):
     """NEGATIVE CONTROL: mutate the cron and the derived set MUST move. A test that only
     asserted the constant would pass unchanged here — which is how #3508 survived."""
     text = _workflow_text()
-    assert 'cron: "35 17 * * 1,3,5"' in text, "the cron literal moved — re-point this control"
+    assert _CRON_LITERAL in text, "the cron literal moved — re-point this control"
     mondays_only = tmp_path / "mondays.yml"
-    mondays_only.write_text(text.replace('cron: "35 17 * * 1,3,5"', 'cron: "45 14 * * 1"'), encoding="utf-8")
+    mondays_only.write_text(text.replace(_CRON_LITERAL, 'cron: "45 14 * * 1"'), encoding="utf-8")
     assert scad.workflow_cron_weekdays(str(mondays_only)) == frozenset({0})
     assert scad.workflow_cron_weekdays(str(mondays_only)) != scad.EXPECTED_WEEKDAYS
 
     weekdays = tmp_path / "weekdays.yml"
-    weekdays.write_text(text.replace('cron: "35 17 * * 1,3,5"', 'cron: "45 14 * * 1-5"'), encoding="utf-8")
+    weekdays.write_text(text.replace(_CRON_LITERAL, 'cron: "45 14 * * 1-5"'), encoding="utf-8")
     assert scad.workflow_cron_weekdays(str(weekdays)) == frozenset({0, 1, 2, 3, 4})
 
 
@@ -2309,13 +2312,14 @@ def test_the_workflow_guard_asks_the_module_and_carries_no_weekday_literal():
 def test_the_workflow_step_gate_does_not_re_state_the_cron():
     """A THIRD copy of the cadence. The step's `if:` used to read
     `github.event.schedule == '35 17 * * 1,3,5'` — editing the cron would have silently
-    disabled the sentinel step entirely, with no test and no log line to say so."""
+    disabled the sentinel step entirely, with no test and no log line to say so. The
+    step now lives in drift-sentinel.yml (#6349), which has no other trigger to exclude,
+    so it carries no `if:` at all."""
     text = _workflow_text()
     step = text[text.index("- name: Infra drift sentinel") :]
-    step = step[: step.index("- name: Run remediation agent")]
     executable = "\n".join(ln for ln in step.splitlines() if not ln.lstrip().startswith("#"))
     assert "github.event.schedule" not in executable, "the step gate re-states the cron literal (#3508)"
-    assert "if: github.event_name != 'repository_dispatch'" in executable
+    assert "repository_dispatch" not in executable
 
 
 def test_the_remediation_role_can_read_the_stacks_it_now_checks():

@@ -35,23 +35,10 @@ permissions:
   contents: write                   # push remediation branches
   pull-requests: write              # open PRs (uses the built-in GITHUB_TOKEN — no PAT)
   id-token: write                   # AWS OIDC
-  actions: read                     # drift sentinel's GitHub leg (#1320/#1544): read
-                                    # /actions/runs (push-run liveness) + the production
-                                    # environment. Administration-read surfaces (rulesets,
-                                    # vulnerability-alerts) are NOT grantable to GITHUB_TOKEN
-                                    # and fail soft to a needs-owner line unless the
-                                    # GH_POSTURE_TOKEN fine-grained PAT secret is added.
-                                    # Also drives the GitHub-quota leg's (#1334, #1453)
-                                    # `gh run list` top-consuming-workflows proxy — the
-                                    # billing-usage endpoint itself needs a `user`-scoped
-                                    # PAT this token doesn't have, and fails soft without it.
-  security-events: read             # #2578: GET /code-scanning/alerts is 403 without this.
-                                    # An explicit permissions block zeroes every unlisted
-                                    # scope, so drift_sentinel.check_codeql_alerts reported
-                                    # "API unavailable" on 3/3 runs since #1902 shipped it
-                                    # while 7 open alerts sat 13-14 days un-triaged on main.
-                                    # The check now fails CLOSED, so a future regression
-                                    # here reds the sentinel instead of going quiet.
+  actions: read                     # the agent's own `gh run list` of failed main runs
+                                    # (remediation/agent.py, the ci_failures signal). The
+                                    # drift sentinel's GitHub leg and its `security-events:
+                                    # read` scope moved with it to drift-sentinel.yml (#6349).
 
 concurrency:
   group: remediation
@@ -110,55 +97,10 @@ jobs:
           git config user.name "remediation-agent"
           git config user.email "awsdev@mattsusername.com"
 
-      # Read-only "live infra vs. code" drift sweep (#394), on the schedule cron's own
-      # day set. Runs BEFORE the agent so its findings (drift-log/latest.json) are
-      # ingested into the same curated report. No new always-on infra — it's a step in
-      # this existing workflow, and CloudFormation drift-detection API calls are free.
-      # Non-gating (continue-on-error).
-      #
-      # #3508: this `if:` used to re-state the cron literal
-      # (`github.event.schedule == '45 14 * * 1,3,5'`), which is a THIRD copy of the
-      # cadence fact and one that silently disables the whole step the moment the cron is
-      # edited. It now only says what it means — an urgent-alarm dispatch is a triage run,
-      # not a sweep — and the run-day decision belongs entirely to the guard below.
-      - name: Infra drift sentinel
-        if: github.event_name != 'repository_dispatch'
-        continue-on-error: true
-        env:
-          AWS_REGION: us-west-2
-          S3_BUCKET: matthew-life-platform
-          # GitHub-side leg (#1320/#1544): GET-only gh api asserts of documented GitHub
-          # config + main-push run liveness. GITHUB_TOKEN covers commits/runs/environment;
-          # GH_POSTURE_TOKEN is the OPTIONAL owner-supplied fine-grained PAT (repo perms
-          # Administration:read + Actions:read + Contents:read) that unlocks the
-          # rulesets + vulnerability-alerts surfaces — empty until Matthew adds the
-          # secret; the sentinel fails soft to a labeled needs-owner line without it.
-          # The same two vars drive the GitHub-quota sub-check (#1334, #1453): `gh run
-          # list` for the top-consuming-workflows proxy (needs actions: read, granted
-          # above) and an attempted billing-usage call that fails soft — the built-in
-          # token lacks the `user` scope billing endpoints require.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GH_POSTURE_TOKEN: ${{ secrets.GH_POSTURE_TOKEN }}
-          # #1613: user-scoped PAT for the billing USAGE endpoint (the legacy
-          # /settings/billing/actions is 410 Gone). Durable copy lives at
-          # Secrets Manager life-platform/github-billing; _gh_api_json prefers
-          # this var over the ambient token. Empty → billing leg fails soft.
-          GH_BILLING_TOKEN: ${{ secrets.GH_BILLING_TOKEN }}
-        run: |
-          # #3508: the run-day set has exactly ONE source — the `schedule.cron` above,
-          # parsed by deploy/sentinel_cadence.py. This guard used to hardcode
-          # `date -u +%u == 1` ("keep the sentinel weekly by running only on Mondays")
-          # while sentinel_cadence.EXPECTED_WEEKDAYS said Mon/Wed/Fri, so every Wed and
-          # Fri report carried a permanent false "sentinel cadence gap" and a real
-          # sentinel death on a Monday was indistinguishable from the designed silence.
-          # Changing the cadence is now a one-line edit to the cron above; nothing else
-          # encodes it. A manual dispatch always runs.
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || python3 deploy/sentinel_cadence.py --should-run-today; then
-            python3 deploy/drift_sentinel.py
-          else
-            echo "drift sentinel skipped: today is not in the schedule cron's day set"
-          fi
+      # The infra drift sentinel used to run here as a step (#394). It has its own
+      # workflow now, .github/workflows/drift-sentinel.yml (#6349), which writes the
+      # drift-log/latest.json record the agent below reads. That run fires after this one,
+      # so the agent reads the previous run day's record.
 
       - name: Run remediation agent
         env:

@@ -88,13 +88,10 @@ Output: a findings record written to s3://<bucket>/drift-log/{latest,<date>}.jso
 ingest it into its curated report — and a loud human summary to stdout. A clean week
 reports explicitly clean; it is never silent.
 
-This runs as a STEP in an existing scheduled workflow (the remediation agent, on its
-schedule cron's day set) with the remediation role's read-only access — NO new always-on
-infrastructure. Since #6349 it ALSO runs from its own workflow,
-`.github/workflows/drift-sentinel.yml`, on the same days: a parallel week, after which
-the remediation step is removed. That run writes its record under `drift-log/standalone/`
-(`DRIFT_REPORT_LANE`, see `deploy/sentinel_parallel.py`, which also holds the one-command
-comparison of the two records).
+This runs from its own scheduled workflow, `.github/workflows/drift-sentinel.yml`, on that
+workflow's schedule cron's day set, with the remediation role's read-only access — NO
+always-on infrastructure. Until #6349 it was a step inside the remediation agent's
+workflow; after a parallel week of matching reports that step was removed.
 
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
@@ -817,10 +814,11 @@ from sentinel_quota import (  # noqa: E402,F401
 #       so every code-scanning GET went out on a billing-scoped user PAT. Now uses
 #       `_gh_api_result` (the #1320 classified GET) via `_codeql_api`, which also
 #       retries on the ambient token when the posture PAT is scope-gapped.
-#   (b) PERMISSION — .github/workflows/remediation-agent.yml declares an explicit
-#       `permissions:` block, which zeroes every unlisted scope. It never granted
-#       `security-events: read`, which GET /code-scanning/alerts requires, so even
-#       the built-in GITHUB_TOKEN 403'd. Granted in that workflow by this change.
+#   (b) PERMISSION — the sentinel's workflow (remediation-agent.yml then;
+#       drift-sentinel.yml since #6349) declares an explicit `permissions:` block,
+#       which zeroes every unlisted scope. It never granted `security-events: read`,
+#       which GET /code-scanning/alerts requires, so even the built-in GITHUB_TOKEN
+#       403'd. Granted in that workflow by this change.
 #   (c) FAIL-SOFT — an unreadable list returned `status: "error"`, and `error` is
 #       NOT `drift`: `remediation/drift_report.as_signal` only emits a needs-human
 #       triage signal for `drift`, and only checks whose own status is `drift` land
@@ -1128,18 +1126,11 @@ def _summary(status, checks):
 
 
 def persist(record):
-    # #6349: `DRIFT_REPORT_LANE` (set only by drift-sentinel.yml during the parallel week)
-    # moves both keys under drift-log/<lane>/ so the two runs of a day never overwrite
-    # each other. Unset, the keys are the canonical pair they always were. Resolved
-    # BEFORE the client so a bad lane writes nothing rather than the canonical keys.
-    from sentinel_parallel import report_keys  # noqa: PLC0415
-
-    dated_key, latest_key = report_keys(record["date"])
     s3 = _client("s3")
     body = json.dumps(record, indent=2, default=str).encode()
-    for key in (dated_key, latest_key):
+    for key in (f"drift-log/{record['date']}.json", "drift-log/latest.json"):
         s3.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/json")
-    return f"s3://{BUCKET}/{latest_key}"
+    return f"s3://{BUCKET}/drift-log/latest.json"
 
 
 def print_summary(record):
