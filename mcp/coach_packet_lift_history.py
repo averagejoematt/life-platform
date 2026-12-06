@@ -153,14 +153,16 @@ def _history(tid: str, target_date: str) -> dict[str, Any]:
 
 
 def _notes(tid: str) -> dict[str, Any]:
+    from training.pain_read_safety import LIFT_LINE
+
     from mcp.tools_training_notes import tool_get_exercise_notes
 
     try:
         res = tool_get_exercise_notes({"template_id": tid}) or {}
     except Exception as e:  # noqa: BLE001
-        return {"state": "read_failed", "error": f"{type(e).__name__}: {e}"[:200]}
+        return {"state": "read_failed", "error": f"{type(e).__name__}: {e}"[:200], "pain_context": LIFT_LINE}  # #6466
     if res.get("error"):
-        return {"state": "read_failed", "error": str(res.get("error"))[:200]}
+        return {"state": "read_failed", "error": str(res.get("error"))[:200], "pain_context": LIFT_LINE}  # #6466
     timeline = res.get("timeline") or []
     latest = timeline[-1] if timeline else None
     return {

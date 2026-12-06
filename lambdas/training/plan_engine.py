@@ -90,6 +90,7 @@ from training import (
     disruption,
     load_progression,
     owner_redlines,
+    pain_read_safety,
     program_structure,
     recent_aerobic,
     redline_rate,
@@ -620,12 +621,13 @@ def _tripwire_states(
         row["evidence"] = pain_evidence_scope
         row["layer_status"] = pain_layer_status
         out.append(row)
-    else:
-        row = _row("pain_flag_named_site", "clear", [])
+    else:  # #6466: `clear` only when every movement's notes were READ — an unread one is `unknown`, named
+        row = _row("pain_flag_named_site", *pain_read_safety.row_state(pain_evidence_scope))
         row["layer_status"] = pain_layer_status
         if pain_evidence_scope:
             row["evidence"] = pain_evidence_scope
         out.append(row)
+    pain_read_safety.stamp(out[-1], pain_evidence_scope)  # #6466: the unread movements ride on the pain row, whatever its state
 
     # #5802: weight_stall_with_adherence is nutrition_critics' ONE evaluation (`health.tripwire_readers.stall_from_block`
     # maps its decisions_offered record) — the engine computes no stall of its own, it reads that one.
@@ -1146,18 +1148,9 @@ def constraint_block(
                     if failed_reads
                     else None
                 ),
-                # #4051: the pain row's evidence set, named out loud. An empty one is the
-                # defect this issue is about, so it is a sentence in `honesty`, not a key
-                # a reader has to go looking for.
-                (
-                    None
-                    if _evidence_scope_read(pain_evidence_scope)
-                    else (
-                        "the pain tripwire examined NO movements — "
-                        + str((pain_evidence_scope or {}).get("reason") or "the caller stated no pain-evidence scope")
-                        + " (#4051)"
-                    )
-                ),
+                # #4051: the pain row's evidence set, named out loud — an empty one, or (#6466) one with unread movements,
+                # is a sentence in `honesty`, not a key a reader has to go looking for.
+                pain_read_safety.honesty_line(pain_evidence_scope, _evidence_scope_read(pain_evidence_scope)),
                 # #4036: a dismissal is an owner OVERRIDE of a safety flag. It is named out
                 # loud, with his words and the date, whether it currently holds or has been
                 # superseded by a later note on the same site.
