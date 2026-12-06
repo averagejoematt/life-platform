@@ -307,24 +307,25 @@ def test_each_long_tool_has_a_p90_alarm_at_60pct_of_its_own_deadline(capsys):
     expected = {t: round(tool_deadlines.ALARM_FRACTION * tool_deadlines.LONG_SECS * 1000) for t in tool_deadlines.long_tools()}
     assert literal == expected
     tree = ast.parse(_MCP_STACK.read_text(encoding="utf-8"))
-    alarmed = {}  # tool -> alarm_name, from each `cloudwatch.Alarm(..., alarm_name=<literal>, **_tool_duration_alarm_props(<tool>))`
+    alarmed = {}  # tool -> (statistic, threshold key) for each Alarm on ToolDuration{ToolName}
+    namespaces = set()
     for call in ast.walk(tree):
         if not (isinstance(call, ast.Call) and getattr(call.func, "attr", None) == "Alarm"):
             continue
-        spread = [k.value for k in call.keywords if k.arg is None]
-        if spread and isinstance(spread[0], ast.Call) and getattr(spread[0].func, "id", None) == "_tool_duration_alarm_props":
-            name = next(k.value.value for k in call.keywords if k.arg == "alarm_name")
-            alarmed[spread[0].args[0].value] = name
-    assert set(alarmed) == set(expected), f"the alarmed tools drifted from the deadlines: {alarmed}"
-    props = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_tool_duration_alarm_props")
-    block = ast.get_source_segment(_MCP_STACK.read_text(encoding="utf-8"), props)
-    for needle in ('metric_name="ToolDuration"', 'dimensions_map={"ToolName": tool}', 'statistic="p90"', '"threshold": threshold_ms'):
-        assert needle in block, needle
+        kw = {k.arg: k.value for k in call.keywords}
+        metric = {k.arg: k.value for k in kw["metric"].keywords} if isinstance(kw.get("metric"), ast.Call) else {}
+        if ast.literal_eval(metric.get("metric_name", ast.Constant(None))) != "ToolDuration":
+            continue
+        tool = ast.literal_eval(metric["dimensions_map"])["ToolName"]
+        threshold = kw["threshold"]
+        assert isinstance(threshold, ast.Subscript) and threshold.value.id == "TOOL_DURATION_ALARM_MS", ast.dump(threshold)
+        alarmed[tool] = (ast.literal_eval(metric["statistic"]), ast.literal_eval(threshold.slice))
+        namespaces.add(ast.literal_eval(metric["namespace"]))
+    assert alarmed == {t: ("p90", t) for t in expected}, f"the alarmed tools drifted from the deadlines: {alarmed}"
     # the wire: the handler's EMF line carries that namespace / metric / dimension
     mcp_handler._emit_tool_metric("plan_next_session", 1234.5, success=True)
     line = json.loads([ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("{")][-1])
     cw = line["_aws"]["CloudWatchMetrics"][0]
     assert cw["Namespace"] == "LifePlatform/MCP" and cw["Dimensions"] == [["ToolName"]]
     assert "ToolDuration" in {m["Name"] for m in cw["Metrics"]} and line["ToolName"] == "plan_next_session"
-    namespace = re.search(r'namespace="([^"]+)"', block).group(1)
-    assert namespace == cw["Namespace"]
+    assert namespaces == {cw["Namespace"]}
