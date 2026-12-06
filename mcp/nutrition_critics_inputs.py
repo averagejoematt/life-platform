@@ -223,12 +223,20 @@ def already_logged(days: int = DECISIONS_LOOKBACK_DAYS) -> list[dict[str, Any]] 
     return [d for d in res["decisions"] if isinstance(d, dict) and d.get("source") == nutrition_critics.DECISION_SOURCE]
 
 
-def _pace_and_food_log(keys: list[str], intake: Any, logged_days: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """#6503: THE pace over the 28 days ending this block's own rate end (`completed_end`, the 14-day rate's end) and the
-    food-log gap over the series' last 7 days — both through `mcp.coach_pace` (the check-in's reads); None on a raise."""
+def _pace_and_food_log(
+    keys: list[str], intake: Any, logged_days: list[str], withings: Any, cap: Any, cap_read: bool
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """#6503: THE pace over the 28 days ending this block's own rate end (`completed_end`, the 14-day rate's end) from the
+    Withings rows this resolver already read, and the food-log gap over the series' last 7 days — both through
+    `mcp.coach_pace` (the check-in's pace inputs and comparison; no read of its own, #5813); None on a raise."""
+    from training import weekly_checkin as wc
+
     from mcp import coach_pace
 
-    pace = _safe(coach_pace.read_at, shared_quantities.completed_end(keys[-1]))
+    end = shared_quantities.completed_end(keys[-1])
+    pace = None
+    if withings is not None:
+        pace = _safe(lambda: coach_pace.view(coach_pace.inputs_from_rows(withings, end, cap, band_readable=cap_read), wc.settings(), end))
     food = _safe(coach_pace.food_gap_from_series, keys, intake, logged_days, _safe(coach_pace.min_complete_food_logs))
     return pace, food
 
@@ -255,7 +263,8 @@ def resolve(
     hevy = _safe(query_source, "hevy", start, end_date)
     # the oldest weekly checkpoint (`end - 7`) reads its own 14-day trend, so weigh-ins reach back
     # LOSS_RATE_WINDOW_DAYS + 7 days; a 14-day fetch left it the week's own slope (#5100, live 10-20)
-    wt = _safe(query_source, "withings", shift_day_key(start, -shared_quantities.WEEK_DAYS), end_date)
+    # #6503: and THE pace's 28-day window (`coach_pace`) — the earlier of the two starts, still one read
+    wt = _safe(query_source, "withings", min(shift_day_key(start, -shared_quantities.WEEK_DAYS), shift_day_key(end_date, -34)), end_date)
     whoop = _safe(query_source, "whoop", start, end_date)  # #5802: the sleep tripwire's nights + the RHR stop line
     labs = _lab_draws()
     if labs is None:
@@ -265,7 +274,6 @@ def resolve(
             unresolved[name] = "partition read raised"
     intake, protein = macrofactor_series(mf, keys)
     trend = withings_trend(wt, keys)
-    pace, food_log = _pace_and_food_log(keys, intake, mf_logged)
     dn = day_n(end_date)
     walk_end = shared_quantities.completed_end(end_date)  # the week the plan reads, never a day in progress
     this_wk = _walking_hours(walk_end)
@@ -289,6 +297,7 @@ def resolve(
     except Exception:  # noqa: BLE001 — reported by name below; a broken read is not 'no cap'
         guidance_cap = None
         unresolved["guidance_cap"] = "the clinical guidance read failed — the rate cap could not be applied (report-only)"
+    pace, food_log = _pace_and_food_log(keys, intake, mf_logged, wt, guidance_cap, "guidance_cap" not in unresolved)
     inputs: dict[str, Any] = {
         "window_end": end_date,
         "partial_intake_days": partial,  # #6430: the days the partial-day rule left out of every series below

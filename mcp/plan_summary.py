@@ -141,12 +141,13 @@ def _small(v: Any) -> bool:
 def _verdict(v: dict[str, Any], changes: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One critic's verdict, compact: the word, the metric and number it argued from, the reason, the override."""
     from coach import critics
+    from training import deload_word
 
     out = {
         "critic": v.get("critic"),
         "verdict": v.get("verdict"),
         "shown_as": critics.display_verdict(v, changes),  # what the Hevy note prints (a no-op change reads `flag`)
-        "reason": _cap(critics.without_deload_proposal(v.get("reason"))),  # #6503: ruling 2 — never a deload proposal
+        "reason": _cap(deload_word.without_proposal(v.get("reason"))),  # #6503: ruling 2 — never a deload proposal
         "overridden": critics.is_overridden(v),
     }
     # the number it argued from, and the model's sentence — present only where the verdict carries one

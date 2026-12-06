@@ -784,15 +784,6 @@ def _match_movement(label: str, key: str, norm_top: dict[str, Any]) -> Any:
 
 
 # ── verdicts ──────────────────────────────────────────────────────────────────────────
-DELOAD_RECOMMENDED_SUFFIX = "; a deload is RECOMMENDED, not applied (owner-gated)"
-
-
-def without_deload_proposal(reason: Any) -> Any:
-    """#6503 (owner ruling 2, 2026-11-30: deloads owner-only, NO proposals): a verdict reason as an owner-facing view shows
-    it — the engine's internal deload recommendation removed. The stored verdict keeps it, for code."""
-    return reason.replace(DELOAD_RECOMMENDED_SUFFIX, "") if isinstance(reason, str) else reason
-
-
 def deterministic_verdict(packet: dict[str, Any]) -> dict[str, Any]:
     """The verdict the numbers alone support. Redline violation → veto; a `change`-grade
     flag → change; else approve. Owner-redline tripwires are `change` while #3753 is
@@ -835,7 +826,7 @@ def deterministic_verdict(packet: dict[str, Any]) -> dict[str, Any]:
     }
     # #5070: approve the draft as written; a recommendation travels beside the verdict and applies nothing
     if recs := [f for f in packet.get("flags", []) if f["severity"] == "recommend"]:
-        out["reason"] += DELOAD_RECOMMENDED_SUFFIX
+        out["reason"] += "; a deload is RECOMMENDED, not applied (owner-gated)"
         out["recommendation"] = {"metric": recs[0]["metric"], "reason": recs[0]["reason"], **recs[0]["proposed"]}
     return out
 

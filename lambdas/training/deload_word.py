@@ -301,6 +301,17 @@ def owner_view(rec: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"applied": bool(rec.get("applied")), "applied_on": rec.get("applied_on"), "rule": OWNER_RULE}
 
 
+# `coach.critics.deterministic_verdict` appends this to an approve that carries a deload recommendation (its own literal);
+# an owner-facing view strips it (tests/test_plan_card_truth_6503.py pins the two together).
+CRITIC_RECOMMENDED_SUFFIX = "; a deload is RECOMMENDED, not applied (owner-gated)"
+
+
+def without_proposal(reason: Any) -> Any:
+    """#6503: a verdict reason as an owner-facing view shows it — the engine's deload recommendation removed (ruling 2).
+    The stored verdict keeps it, for code."""
+    return reason.replace(CRITIC_RECOMMENDED_SUFFIX, "") if isinstance(reason, str) else reason
+
+
 # #6503 (coordinated with #6467, which owns the classifier): a pain note whose only named site is the grip, the hand or
 # the equipment is not a joint-pain trigger for the deload recommendation. The classifier still reads it `pain` and the
 # tripwire still lists it; only this input to the recommendation is narrowed. A note that also names a joint region

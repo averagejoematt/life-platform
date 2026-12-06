@@ -126,7 +126,9 @@ def place_custom_cardio(ir: Any, target_date: str, args: dict[str, Any], movemen
         rec: dict[str, Any] = {"placed": False, "removed_by_request": reason}
         from training import cardio_reason as cr
 
-        rec["cardio_reason"] = cr.make(cr.OWNER_OFF, "No cardio block today: left off at your request.", words=reason)  # #6503
+        # #6503: stage 2 serves this routine's reason (`cardio_reason.of_routine`) — his request, never an inferred one
+        why = cr.make(cr.OWNER_OFF, "No cardio block today: left off at your request.", words=reason)
+        ir.inputs_snapshot["cardio_pick"] = {"state": "removed_by_request", "reason": why}
         ir.rationale.append(f"cardio: left off by request ({NO_CARDIO_ARG}: {reason}) — the engine places one every session (#6380)")
     elif _carries_cardio(list(ir.exercises), movements):
         rec = {"placed": False, "reason": "the caller's draft carries a cardio block"}

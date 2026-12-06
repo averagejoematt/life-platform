@@ -233,3 +233,21 @@ def test_the_packet_reads_the_one_pace_never_the_14_day_loss_rate():
 
     assert "pace" in pkt.READERS and "loss_rate" not in pkt.READERS
     assert "pace" in pkt.SOURCES and "coach_pace" in pkt.SOURCES["pace"]
+
+
+def test_the_packet_food_log_reads_the_seven_completed_days_and_says_the_gap(monkeypatch):
+    """The window ends at the last COMPLETED day (MacroFactor lands a day late): a session planned on 12-02 for 12-03 reads
+    11-25..12-01, and two complete days with nothing since 11-28 is the gap line — the clock is frozen (#4848)."""
+    from mcp import shared_quantities, tools_coach_packet as pkt, tools_nutrition
+
+    monkeypatch.setattr(shared_quantities, "pacific_today", lambda: "2026-12-02")
+    seen = {}
+    rows = [
+        {"date": "2026-11-26", "log_state": "complete"},
+        {"date": "2026-11-27", "log_state": "complete"},
+        {"date": "2026-11-28", "log_state": "partial"},
+    ]
+    monkeypatch.setattr(tools_nutrition, "tool_get_nutrition", lambda a: (seen.update(a), {"daily_breakdown": rows})[1])
+    got = pkt._food_log("2026-12-03")
+    assert (seen["start_date"], seen["end_date"]) == ("2026-11-25", "2026-12-01")
+    assert got["state"] == "data_gap" and got["line"] == "food not logged since 2026-11-28 — log it"

@@ -236,7 +236,7 @@ def _tracker_rows(tr: dict[str, Any]) -> list[tuple[str, Any]]:
     out: list[tuple[str, Any]] = [
         ("week", f"{row.get('week_start')}..{row.get('week_end')} (charter v{row.get('charter_version')})"),
         (
-            "pace (28 days)",
+            f"pace (28 days ending {row.get('week_end')}, this stored week)",
             f"{rate.get('value')} lb/wk ({rate.get('pct_bodyweight_per_wk')}% of bodyweight); position {pace4.get('position')} "
             f"(tolerance {pace4.get('tolerance_lb_wk')} lb/wk, training.pace)",
         ),

@@ -8,8 +8,8 @@ WHY THIS EXISTS
   nothing logged for four: a data gap, not a finding.
 
 THE ONE PACE
-  `read(end)` is the Sunday check-in's own pace read, unchanged, over the 28 days ending `end` (the day before the
-  coached session): the Withings partition and the band through `mcp.weekly_checkin_leg._pace_inputs` (the shared
+  `read(target)` is the Sunday check-in's own pace read, unchanged, over the 28 days ending the last completed day
+  before the coached session (`read_at(end)` for an explicit end): the Withings partition and the band through `mcp.weekly_checkin_leg._pace_inputs` (the shared
   estimator `shared_quantities.loss_rate_from_rows`, `health.titration.band_for` with the clinical cap), and the
   comparison through `training.weekly_checkin.pace_read` -> `training.pace.position` (the tolerance: the slope's own
   standard error or the charter's share of the band width). Nothing here computes a rate or a position of its own; the
@@ -55,7 +55,7 @@ def view(inputs: dict[str, Any], cfg: dict[str, Any], end: str) -> dict[str, Any
         why = p28.get("reason") or ("no band could be read" if not inputs.get("band") else "the 28-day rate is provisional or unmeasured")
         line = f"28-day pace unknown ({why}) — say the pace is unknown, never quote a shorter window instead"
     else:
-        line = f"28-day pace {rate} lb/wk — {_words(pos)} ({lo}-{hi} lb/wk, tolerance ±{tol} lb/wk)"
+        line = f"28-day pace (ending {end}) {rate} lb/wk — {_words(pos)} ({lo}-{hi} lb/wk, tolerance ±{tol} lb/wk)"
     return {
         "window_days": got.get("window_days"),
         "window": p28.get("window") or {"end": end},
@@ -79,9 +79,30 @@ def view(inputs: dict[str, Any], cfg: dict[str, Any], end: str) -> dict[str, Any
     }
 
 
+def inputs_from_rows(rows: Any, end: str, cap: Any, *, band_readable: bool = True) -> dict[str, Any]:
+    """PURE: the check-in's pace inputs from Withings rows — the 28-day rate (C1), the 14-day confirmation and the band
+    (`health.titration.band_for` at the latest weigh-in, with the clinical cap). `mcp.weekly_checkin_leg._pace_inputs` and
+    the nutrition critics' resolver both build their pace through this, so there is one derivation."""
+    from health import titration
+
+    from mcp import shared_quantities as sq
+
+    pts = [p for p in sq._weighins(rows) if p[0] <= end]
+    band = titration.band_for(pts[-1][1] if pts else None, cap) if band_readable else None
+    return {
+        "pace28": sq.loss_rate_from_rows(rows, end, window_days=28),
+        "rate14": sq.loss_rate_from_rows(rows, end, window_days=sq.LOSS_RATE_WINDOW_DAYS),
+        "band": {k: band.get(k) for k in ("floor_lb_wk", "ceiling_lb_wk", "source", "guidance_capped")} if band else None,
+    }
+
+
 def read(target_date: str) -> dict[str, Any]:
-    """THE pace for a coached session on `target_date`: the 28 days ending the day before."""
-    return read_at(shift_day_key(target_date, -1))
+    """THE pace for a coached session on `target_date`: the 28 days ending the last COMPLETED day before it
+    (`shared_quantities.completed_end`: never a day in progress) — the same end the nutrition critics' block reads, so
+    the packet and the critics quote one figure."""
+    from mcp import shared_quantities
+
+    return read_at(shared_quantities.completed_end(shift_day_key(target_date, -1)))
 
 
 def read_at(end: str) -> dict[str, Any]:
@@ -110,9 +131,12 @@ def food_gap(daily: Any, need: Optional[float], end: Optional[str] = None) -> di
         return {**out, "state": "unknown", "line": None}
     if complete >= need:
         return {**out, "state": "complete", "line": None}
-    since = f"food not logged since {last}" if last and (end is None or last < end) else "food not fully logged in the last 7 days"
     if not last:
         since = "no food logged in the last 7 days"
+    elif end is None or last < end:
+        since = f"food not logged since {last}"
+    else:
+        since = "food not fully logged in the last 7 days"
     return {
         **out,
         "state": "data_gap",

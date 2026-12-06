@@ -443,12 +443,25 @@ def _nutrition(target_date: str) -> tuple[Any, dict[str, Any]]:
             for r in res["daily_breakdown"]
         ],
     }
-    from mcp import coach_pace  # #6503: the check-in's rule 1 — a food-log gap is said as a gap, never read as intake
-
-    value["food_log"] = coach_pace.food_gap(value["daily"], coach_pace.min_complete_food_logs(), target_date)
+    value["food_log"] = _food_log(target_date)  # #6503: the check-in's rule 1 — a food-log gap is said as a gap
     if not res["daily_breakdown"]:
         return value, _st(ABSENT, f"no MacroFactor day logged in {start}..{target_date}")
     return value, status
+
+
+def _food_log(target_date: str) -> dict[str, Any]:
+    """#6503: the food-log gap (`mcp.coach_pace.food_gap`) over the 7 days ending the last COMPLETED day before the session
+    — MacroFactor lands a day late, so a day still in progress or not yet uploaded is never counted as unlogged — read
+    through the same `get_nutrition` summary as `nutrition_7d`. A failed read is `unknown`, never a gap."""
+    from mcp import coach_pace, shared_quantities
+    from mcp.tools_nutrition import tool_get_nutrition
+    from mcp.tools_plan import _read
+
+    end = shared_quantities.completed_end(shift_day_key(target_date, -1))
+    res, _status = _read("food_log", tool_get_nutrition, {"view": "summary", "start_date": shift_day_key(end, -6), "end_date": end})
+    if not isinstance(res, dict) or "daily_breakdown" not in res:
+        return {"state": "unknown", "line": None, "window_end": end, "source": coach_pace.GAP_SOURCE}
+    return {**coach_pace.food_gap(res["daily_breakdown"], coach_pace.min_complete_food_logs(), end), "window_end": end}
 
 
 def _walking(target_date: str) -> tuple[Any, dict[str, Any]]:
