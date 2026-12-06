@@ -493,6 +493,10 @@ NOT_APPLICABLE: Dict[str, str] = {
     "by path; tests/test_one_layoff_ladder_6502.py moves only this block and watches every consumer move, and sweeps the "
     "consumer modules for a literal compared against a gap — a prose pattern for 10 / 21 / 90 days would key on every "
     "unrelated day count",
+    "progression.pain_lighter": "the pain cap at commit (owner ruling 2026-12-05, #6462, charter 1.58.0): read only through "
+    "mcp.hevy_prescription_gate.pain_cap_pct (no fallback literal; an absent or out-of-range value lowers no floor), pinned by "
+    "tests/test_pain_lighter_at_commit_6462.py, which moves only this value and watches the gate move; a prose pattern for "
+    "'30 %' would key on every unrelated percentage",
     "effort_ceilings.layoff_return_rpe": "the layoff-return band (owner ruling 2026-11-10, charter 1.41.0): read only through "
     "training.effort_ceilings.layoff_return_band (lift_note, session_block, the note linter's L14), pinned by "
     "tests/test_layoff_return_and_warmup_climb_5428.py; any `RPE lo–hi` copy on a code line is already a hit for the "
