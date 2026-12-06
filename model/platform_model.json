@@ -7124,7 +7124,6 @@
           "tz": "America/Los_Angeles"
         },
         {
-          "enabled": false,
           "expr": "cron(30 9 ? * MON *)",
           "key": "coach-history-summarizer#StructuredRound",
           "resolution": "table",

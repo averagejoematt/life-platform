@@ -232,7 +232,7 @@ def for_live_draft(
     `week`: the served day's week plan (`live_sequence.entry_week`, on the day entry); `set_cap` the session set ceiling."""
     if not is_live(rotation):
         return rx
-    from training import fatigue_model, live_load, live_program, live_sequence, live_settings, live_volume
+    from training import fatigue_model, live_commitments, live_load, live_program, live_sequence, live_settings, live_volume
 
     out = copy.deepcopy(rx)
     lines: list[str] = []
@@ -287,6 +287,7 @@ def for_live_draft(
             lines += [f"abs (live): {ln[len('abs: ') :]}" for ln in plan["lines"] if ln.startswith("abs: ")]
             lines += [ln for ln in plan["lines"] if ln.startswith(live_volume.SHORT_HEAD)]  # owner ruling R1: said, never forced
         lines += live_volume.apply(out, ctx, plan)
+        lines += live_commitments.hold(out, rx, rotation, ctx, protect=False)  # #6459: a slot the week commitment needs comes back
         lines += fit_exposures(out, rotation or {}, ctx) + _no_new_on_a_strained_day(out, rotation or {}, ctx)
         live_load.mark_novelty(out, ctx, block_workouts)
         lines += live_program.plan(out, rotation or {}, ctx, block_workouts)
@@ -313,6 +314,8 @@ def for_live_draft(
     for x, n in zip(out["exposures"], before):
         if len(x["sets"]) < n:
             x["live_reduced"] = n - len(x["sets"])
+    # #6459: the commit gate's week record holds the morning — restore, size, then stamp what no trim below may take
+    lines += live_commitments.hold(out, rx, rotation, ctx) if ctx is not None else []
     fat = out.get("fatigue") or {}
     strained = fat.get("state") in ("strained", "overreached")
     if strained or fat.get("strain_signals"):
@@ -751,6 +754,7 @@ def rationale_lines(rx: dict[str, Any]) -> list[str]:
         # owner ruling R1 (2026-11-29): every fill is NAMED on the rationale ("added (live)") and the week's unmet aims are said
         if ln.startswith(
             ("evidence (live): ", "loss rate (advisory", "priority (live): ", "moved (live): ", "abs (live): ", "added (live): ")
+            + ("commitment (live): ",)  # #6459: what the week commitment kept or sized, said
         )
         or ln.startswith("short this week: ")
     ]

@@ -377,7 +377,10 @@ REDLINES: dict[str, dict[str, Any]] = {
         "sets_per_muscle_wk_small": [4, 6],
         # #4503 OD4 (A, owner 2026-09-30): base 60–75, was v0.4's 50–65. The five-day week (#5069) sits inside it; the v0.4
         # lock that held the four-session week under it is lifted (ruling 6; history: `program_v04.BLOCK_LOCK`).
-        "total_hard_sets_wk": [60, 75],
+        # owner ruling 2026-12-02 on #6459 ("abs win"): the ceiling 75 -> 77, so the week keeps its 4 direct ab sets (ruling #8)
+        # beside the side/rear-delt band ('Band wins', 2026-11-29), ruling 6's press sets and the kettlebell slot. Every reader
+        # reads THIS value (`live_volume._redline_sets`, `live_volume._redline`, the sample-week harness).
+        "total_hard_sets_wk": [60, 77],
         # #5069: the charter's lifting minutes; #5318 (owner ruling A4, 2026-10-24): a ceiling only, no floor
         "session_minutes_ceiling": int(_charter_value("split.session_minutes.lifting_ceiling") or 0),
         "anchors_per_week": 2,

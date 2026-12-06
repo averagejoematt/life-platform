@@ -59,10 +59,10 @@ from typing import Any, Mapping
 
 #: The committed switch. Turning it on is the owner's act (one reviewed line) after he has approved the final
 #: registry, the evidence rules and the public presentation. ``tests/test_structured_predictions_6408.py`` pins it off.
-ROUND_LIVE = False
+ROUND_LIVE = True  # owner 2026-11-30: the first scored filing is Monday 2026-12-07
 #: The first Monday a round is due — committed in the same reviewed change that turns ``ROUND_LIVE`` on (the cut-over
 #: runbook). The dead-man (``operational.public_brief_qa.check_round_liveness``) judges no Monday before it. None while off.
-FIRST_ROUND_DAY = None
+FIRST_ROUND_DAY = "2026-12-07"
 #: The runtime switch (fail closed; only "on" files). Not created by this change.
 SWITCH_PARAM = "/life-platform/structured-predictions"
 
