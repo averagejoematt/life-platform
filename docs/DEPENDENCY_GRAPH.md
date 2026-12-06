@@ -293,7 +293,7 @@ traced through the stack, the factory body under that call's own arguments, or t
 helper the alarm variable is handed to. `via-composite` = the member routes nowhere
 itself; its composite does. `unresolved` is stated, never guessed.
 
-Routing: digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 — of 155 alarms (4 composite)
+Routing: digest 111 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 — of 156 alarms (4 composite)
 
 | Alarm | Stack | Kind | Routing | Via | Audience |
 |-------|-------|------|---------|-----|----------|
@@ -418,6 +418,7 @@ Routing: digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent
 | `permanence-errors` | operational_stack | metric | digest | constructor:create_platform_lambda |  |
 | `permanence-heartbeat` | operational_stack | metric | digest | declaration |  |
 | `prediction-gradable-share-low` | monitoring_prediction_alarms | metric | digest | declaration |  |
+| `predraft-not-committable` | mcp_stack | metric | digest | declaration |  |
 | `prereg-overdue` | monitoring_prediction_alarms | metric | digest | declaration |  |
 | `progress-viewer-errors` | web_stack | metric | urgent | helper:add_web_alarms |  |
 | `qa-paused-by-budget` | monitoring_stack | metric | digest | factory:_alarm |  |
@@ -608,7 +609,7 @@ Field-level rulings (only non-default fields are declared):
 
 - Edge sites: 1419 total · 1020 resolved · 399 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
-- Alarms: 155 literal-named declarations across three idioms, 4 composite; routing digest 110 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
+- Alarms: 156 literal-named declarations across three idioms, 4 composite; routing digest 111 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 28 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
 - Schedules: 99 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
 - Record families referenced in code but outside the SOURCE_CLASS census (7): `brief_trial`, `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
@@ -625,7 +626,7 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 | Surface | Count | Registry |
 |---------|-------|----------|
 | ai_features | 31 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
-| alarms | 155 | this model's alarms plane (CDK AST) |
+| alarms | 156 | this model's alarms plane (CDK AST) |
 | emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
 | schedules | 99 | this model's schedules plane (CDK AST) |
 | secrets | 31 | `tests/test_secret_references.py::KNOWN_SECRETS` |
