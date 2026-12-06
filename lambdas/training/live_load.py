@@ -894,6 +894,8 @@ def set_loads(
             row["floor_kg"] = d["kg"]
             row["live_load"] = rec
             row["progression"] = one_model(row.get("progression"), d)
+            if step := sanctioned_step_down(row):  # #6459: the reason the gate (and the chat path) honours, on the row
+                row["sanctioned_step_down"] = step
         t = rec["last"]
         mark.setdefault("lines", []).append(
             f"load (live): {entry.get('title') or b.movement_key} {_lb(d['kg'])} lb — {d['mode']}: {d['why']} (last "
@@ -914,6 +916,19 @@ def lift_ceilings(entry: dict[str, Any] | None) -> tuple[float | None, float | N
 
     cls = lp.movement_class(entry)
     return lp.set_ceiling(cls, False)["ceiling_rpe"], lp.set_ceiling(cls, True)["ceiling_rpe"]
+
+
+def sanctioned_step_down(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """THE one predicate (#6459, owner rulings R2/R2a 2026-11-29): a lift's floor row whose live load decision STEPPED IT DOWN —
+    the grind step-down (R2a), the under-floor step (rule 2), the effort fit's revert — carries a sanctioned load under the ramp
+    floor, exactly as a layoff discount is sanctioned. `{kg, reason, from_kg}`, or None (a hold or a step up sanctions nothing).
+    The generator records it on the row it writes (`set_loads`); the chat path's subtract-only gate
+    (`hevy_prescription_gate.derive_load_floors`) honours it from the same date's engine draft, so one decision binds both."""
+    d = (row or {}).get("live_load") or {}
+    if d.get("mode") != "down" or not d.get("kg"):
+        return None
+    last = (d.get("last") or {}).get("kg")
+    return {"kg": float(d["kg"]), "from_kg": last, "reason": f"live load model, sanctioned step-down: {d.get('why')}"}
 
 
 _AUDIT_ONLY = ("next_reps", "from_load_kg", "trigger", "step_kind", "rounded_from_kg", "smallest_real_step_lb", "step_rep_cost")

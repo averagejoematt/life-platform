@@ -535,3 +535,80 @@ def test_every_engine_working_load_sits_at_or_over_the_floor_the_gate_applies(sy
     top = next(s for s in b.sets if s.type != "warmup")
     top.weight_kg = float(rows[b.movement_key]["floor_kg"]) * 0.8
     assert prescription_gate(ir, history_index={}, weight_index={})["verdict"] == "refuse"
+
+
+# ── the chat path honours the live model's sanctioned step-down (owner rulings R2/R2a, 2026-11-29) ───────────────────────
+STEP_DAY = "2026-03-12"
+RAMP_KG, STEPPED_KG = 18.1437, 17.0097  # synthetic: a 40 lb ramp floor, the live model's 37.5 lb grind step-down
+
+
+def _engine_row(mode: str = "down") -> NS:
+    """The same date's engine draft, its floor row as `live_load.set_loads` writes it (the shape of the 12-02 upper-heavy row)."""
+    d = {"mode": mode, "kg": STEPPED_KG, "why": "two hard sessions at this load, reps not improving", "last": {"kg": RAMP_KG}}
+    row = {"floor_kg": STEPPED_KG, "live_load": d}
+    return NS(
+        routine_id="synthetic-engine",
+        source_action="cron_generated",
+        variant="ideal",
+        target_date=STEP_DAY,
+        inputs_snapshot={"calendar": {"session_role": "upper_heavy"}, "load_floors": {"movements": {"db_rear_delt_rows": row}}},
+    )
+
+
+def _chat_draft(kg: float) -> RoutineSpec:
+    sets = [Set(weight_kg=kg, reps=12, rep_range_start=8, rep_range_end=15) for _ in range(2)]
+    return RoutineSpec(
+        routine_id="synthetic-chat",
+        target_date=STEP_DAY,
+        archetype="upper",
+        source_action="draft_custom",
+        exercises=[ExerciseBlock(movement_key="db_rear_delt_rows", sets=sets, rationale_tag="accessory:horizontal_pull:accessory")],
+        inputs_snapshot={"calendar": {"session_role": "upper_heavy"}},
+    )
+
+
+@pytest.fixture
+def ramp_floor(monkeypatch):
+    """The ramp floor at 40 lb for the lift (the v0.3 rule off, the floor function answering the 12-02 number)."""
+    from training import routine_generator, routine_repo
+
+    from mcp import hevy_prescription_gate as hpg
+
+    monkeypatch.setattr(hpg, "v03_load_rule", lambda *a, **k: None)
+    monkeypatch.setattr(routine_generator, "prescription_floor", lambda *a, **k: {"status": "ok", "floor_kg": RAMP_KG, "best_kg": RAMP_KG})
+    engine: list = [_engine_row()]
+    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b, *x, **k: list(engine))
+    return engine
+
+
+def _gate(ir):
+    from mcp.hevy_prescription_gate import prescription_gate
+
+    return prescription_gate(ir, history_index={}, weight_index={STEP_DAY: 283.0})
+
+
+def test_a_chat_draft_carrying_the_engines_sanctioned_step_down_commits(ramp_floor):
+    """Failing-first (origin/main refuses it: the 2026-12-02 upper-heavy shape — the engine stepped DB Rear Delt Rows down for
+    two grinding sessions, R2a, and the chat path's recomputed ramp floor refused that load as SUBTRACT_ONLY)."""
+    gate = _gate(_chat_draft(STEPPED_KG))
+    assert gate["verdict"] == "clean", gate["audit"]
+    row = gate["load_floors"]["movements"]["db_rear_delt_rows"]
+    assert row["floor_kg"] == STEPPED_KG and "sanctioned step-down" in row["sanctioned_step_down"]["reason"]
+    assert row["sanctioned_step_down"]["ramp_floor_kg"] == RAMP_KG
+
+
+def test_control_an_unsanctioned_load_under_the_floor_is_still_refused(ramp_floor):
+    assert _gate(_chat_draft(15.0))["verdict"] == "refuse", "under the sanctioned load too"
+    ramp_floor[:] = [_engine_row(mode="hold")]  # the engine HELD the lift: nothing is sanctioned under the ramp floor
+    assert _gate(_chat_draft(STEPPED_KG))["verdict"] == "refuse"
+    ramp_floor[:] = []  # no engine draft that day
+    assert _gate(_chat_draft(STEPPED_KG))["verdict"] == "refuse"
+
+
+def test_the_generator_records_the_same_predicate_on_its_row():
+    from training import live_load
+
+    row = _engine_row().inputs_snapshot["load_floors"]["movements"]["db_rear_delt_rows"]
+    step = live_load.sanctioned_step_down(row)
+    assert step["kg"] == STEPPED_KG and step["from_kg"] == RAMP_KG
+    assert live_load.sanctioned_step_down({"live_load": {"mode": "up", "kg": 20.0}}) is None

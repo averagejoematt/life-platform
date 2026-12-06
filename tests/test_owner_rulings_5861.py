@@ -177,7 +177,7 @@ def test_ruling_6_the_press_takes_three_sets_from_the_lateral_raises(weeks):
 
 # ── ruling 7 (and #2/#6 of fix round 8): no KB hinge slot; the swing never fills a hinge slot ─────────────────────────────────
 def test_ruling_7_no_kb_hinge_slot_and_no_make_up(weeks):
-    """#6459 re-pin (was: no kettlebell movement in any live week — exactly the week the commit gate refuses, WEEK_COMMITMENT
+    """#6459 re-pin, owner ruling 2026-12-02 on #6459 ("keep the KB slot") (was: no kettlebell movement in any live week — exactly the week the commit gate refuses, WEEK_COMMITMENT
     kettlebell, 11-17 and 11-24): while the week's kettlebell commitment is armed the KB slot stays, ONLY in its own lower-volume
     slot (never a hinge slot, never a make-up on another morning) and never the gated swing. Control: the commitment's switch
     off (`kb_slot_needed` False) -> the rulings' removal stands, in the plan and in every drafted week."""
@@ -205,17 +205,15 @@ def test_ruling_7_no_kb_hinge_slot_and_no_make_up(weeks):
 # ── ruling #8 (fix round 8): ~4 direct ab sets, spread ─────────────────────────────────────────────────────────────────────
 def test_ruling_8_four_direct_ab_sets_spread_over_the_week(weeks):
     a = weeks["a_large_deficit_experienced"]
-    # #6459 re-pin (was: >= 4 unconditionally — measured in the week the commit gate refused: the band two sets short after the
-    # press trade, no kettlebell slot). With the band kept (owner 2026-11-29, "Band wins"), ruling 6's press sets and the
-    # kettlebell slot inside the 75-set redline, the second ab slot has no room: met, or SAID (owner ruling R1)
-    assert a["m"]["hard_sets"].get("abs", 0) >= 4 or sw.stated_short(a["week"], "abs"), a["m"]["hard_sets"].get("abs")
+    # #6459: with the band kept ('Band wins'), ruling 6's press sets and the kettlebell slot, the ab dose holds because the
+    # weekly ceiling is 77 (owner ruling 2026-12-02, "abs win") — never said short on a normal week
+    assert a["m"]["hard_sets"].get("abs", 0) >= 4 and not sw.stated_short(a["week"], "abs"), a["m"]["hard_sets"].get("abs")
     days = [
         s["role"]
         for s in a["week"]["sessions"]
         if any(live_volume.landmark_muscle(x["key"], a["world"]["catalog"]["movements"], a["world"]["lib"]) == "abs" for x in s["lifts"])
     ]
-    # spread, not one slot of four — #6459 re-pin: or the week SAYS the abs are short (one ab slot left, the line above)
-    assert len(days) >= 2 or sw.stated_short(a["week"], "abs"), days
+    assert len(days) >= 2, days  # spread, not one slot of four
     none = _week("a_large_deficit_experienced", settings={"abs_direct_sets_per_week": 0})  # control: the ruling's dose off
     assert none["m"]["hard_sets"].get("abs", 0) < 4
 

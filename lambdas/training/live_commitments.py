@@ -25,8 +25,8 @@ gate reads them (`week_routines`, ONE patch point). `hold` runs inside the live 
 `hold` runs twice: right after the plan's share (restore only — a restored slot then goes through every live pass: equipment,
 pain, novelty, effort) and after the fatigue model (restore, size, stamp). A slot it restored carries `live_kept`; the stacking
 limit (`live_program.avoid_stacking`) never drops it — on the lower-volume morning the kettlebell slot is the third
-spine-loading lift, and the commit gate refuses the week without it (the shape the owner approved on the 11-17 and 11-24
-departures). A short week (`week_skip`: 1-4 mornings) is not held: the gate reads the template for every role the week
+spine-loading lift, and the commit gate refuses the week without it (owner ruling 2026-12-02 on #6459, "keep the KB slot",
+superseding rulings #2/#6/#7 and the third red team's no-exemption line for this slot only). A short week (`week_skip`: 1-4 mornings) is not held: the gate reads the template for every role the week
 skips, which is not the week served, and ruling 3 holds a short week's delts and arms at MEV — the pre-draft's commit check
 names what the gate then refuses. A strained day restores no movement new to him (fix round 12's rule wins; the gate's
 refusal is then named). A deload day (the owner's recorded word) is not held — said. A week the gate cannot read
@@ -68,7 +68,8 @@ def allows(r: dict[str, Any], rows: list[dict[str, Any]], sets_off: int) -> bool
 def kb_slot_needed(lib: Any) -> bool:
     """#6459: the kettlebell slot stays in the live plan while the week's kettlebell commitment BLOCKS a week without one
     (`week_floors.kettlebell_enforced`, the gate's own switch: the library approved). Rulings #2/#6/#7 removed it under live and
-    the gate then refused every lower-volume week (11-17, 11-24); off the switch, the removal stands. Fail-open: False."""
+    the gate then refused every lower-volume week (11-17, 11-24); the owner ruling 2026-12-02 on #6459 ("keep the KB slot")
+    supersedes that removal while the switch is on. Off the switch, the removal stands. Fail-open: False."""
     try:
         from training import week_floors
 

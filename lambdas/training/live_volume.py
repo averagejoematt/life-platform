@@ -266,7 +266,8 @@ def day_rows(
 
 
 def _kb_slot(e: dict[str, Any]) -> bool:
-    """Owner rulings #2/#6/#7: no kettlebell hinge slot under live — the swing stays gated and optional, never a hinge filler."""
+    """Owner rulings #2/#6/#7: no kettlebell hinge slot under live — the swing stays gated and optional, never a hinge filler.
+    Superseded for the slot itself by owner ruling 2026-12-02 on #6459 ("keep the KB slot") while `kb_slot_needed` is on."""
     return str(e.get("slot") or "") == "kettlebell_swing"
 
 
@@ -451,6 +452,7 @@ def spend(
             (m for m in tg if m not in blocked and c[m] + 1e-9 < tg[m]["aim"]),
             # direct abs after a muscle's MEV hold (owner ruling #8: abs are flexible on short weeks; ruling 3 holds the arms at MEV)
             key=lambda m: (
+                not (m in FILL_FIRST and len(roles) >= 5),  # owner ruling 2026-12-02 on #6459 ("abs win"): a full week's ab dose first
                 m not in first,
                 c[m] + 1e-9 >= tg[m]["floor"],
                 m in FILL_FIRST,
@@ -908,7 +910,7 @@ def apply(rx: dict[str, Any], ctx: dict[str, Any], plan: dict[str, Any]) -> list
         if _kb_slot(e) and not live_commitments.kb_slot_needed(ctx.get("lib")):
             lines.append("no KB hinge slot (rulings #2/#6/#7: the swing stays gated and optional, never a hinge filler)")
             continue
-        if _kb_slot(e):  # #6459: the commit gate blocks a week without it — kept, and the stacking limit never drops it
+        if _kb_slot(e):  # #6459 (owner ruling 2026-12-02, keep the KB slot): kept; the stacking limit never drops it
             e["live_kept"] = ["kettlebell"]
         if full and e.get("kind") != "anchor":
             continue

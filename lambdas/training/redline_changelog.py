@@ -61,6 +61,9 @@ CHANGELOG_V2_TO_V3: list[str] = [
     "2026-11-13 (#5916, owner ruling): the walking heart-rate cap and target (OD2, 2026-09-30) are RETIRED. Easy walking is "
     "prescribed and judged by the talk test plus RPE (`walking_floor_hr_wk.easy_rpe_max`); heart rate stays a recorded "
     "measurement and is never graded against a fixed ceiling. The walking hours, the walk count and the walk-length lines are unchanged",
+    "2026-12-02 (#6459, owner ruling 'abs win'): `lifting_sessions_per_wk.total_hard_sets_wk` 60-75 -> 60-77. With the "
+    "side/rear-delt band kept at its floor ('Band wins', 2026-11-29), ruling 6's press sets and the kettlebell slot the week's "
+    "commitment keeps, the 75-set week had no room for the second direct ab slot; two more sets keep ruling #8's 4 ab sets",
 ]
 
 

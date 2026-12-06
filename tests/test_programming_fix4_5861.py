@@ -294,12 +294,12 @@ def test_the_week_never_passes_the_weekly_hard_set_redline(weeks):
     Control: a week one set over -> red."""
     from training import owner_redlines
 
-    assert int(owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1]) == 75
+    assert int(owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1]) == 77  # owner 2026-12-02 (#6459)
     for key, w in weeks.items():
         assert over_redline(w["week"]) == 0, key
-    one_over = copy.deepcopy(weeks[("a_large_deficit_experienced", False)]["week"])  # control: 76 must fail
+    one_over = copy.deepcopy(weeks[("a_large_deficit_experienced", False)]["week"])  # control: 78 must fail
     total = sum(x["working_sets"] for x in _lifts(one_over))
-    one_over["sessions"][0]["lifts"][0]["working_sets"] += 76 - total
+    one_over["sessions"][0]["lifts"][0]["working_sets"] += 78 - total
     assert over_redline(one_over) == 1
 
 

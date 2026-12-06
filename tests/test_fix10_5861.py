@@ -147,10 +147,14 @@ def test_the_low_back_is_the_spinal_load_case_of_the_one_joint_rule():
 def test_changing_the_priority_setting_changes_the_served_week():
     """The ninth red team: naming back + glutes as the priority changed nothing (73 sets, identical counts). Control: the same
     setting -> the same week."""
-    base = _week(PROFILES["a_large_deficit_experienced"])
-    other = _week(PROFILES["a_large_deficit_experienced"], settings={"priority_muscles": ["back", "glutes"]})
+    # #6459 re-pin (owner ruling 2026-12-02, "abs win"): the full week's ab dose now takes this profile's free minutes before a
+    # priority aim, so the priority setting is shown on the same week with the ab dose off — the minutes it leaves
+    z = {"abs_direct_sets_per_week": 0}
+    base = _week(PROFILES["a_large_deficit_experienced"], settings=z)
+    other = _week(PROFILES["a_large_deficit_experienced"], settings=z | {"priority_muscles": ["back", "glutes"]})
     assert other["hard"] != base["hard"]
-    assert _week(PROFILES["a_large_deficit_experienced"], settings={"priority_muscles": ["chest", "quadriceps"]})["hard"] == base["hard"]
+    same = _week(PROFILES["a_large_deficit_experienced"], settings=z | {"priority_muscles": ["chest", "quadriceps"]})
+    assert same["hard"] == base["hard"]
 
 
 def test_the_slump_trim_takes_non_priority_accessories_first():

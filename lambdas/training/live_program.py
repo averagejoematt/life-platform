@@ -343,8 +343,8 @@ def avoid_stacking(rx: dict[str, Any], ctx: dict[str, Any], rotation: dict[str, 
 
     cap = int(STACK_RULE["axial_per_session"]["value"])
     ex = rx["exposures"]
-    # #6459: a slot the week's commitment keeps (`live_commitments`: the commit gate refuses the week without it) is outside the
-    # count — it neither goes nor displaces an anchor (the lower-volume kettlebell slot beside the squat and the RDL)
+    # #6459 (owner ruling 2026-12-02, "keep the KB slot", superseding the third red team's no-exemption line for this slot): a
+    # slot the week's commitment keeps is outside the count — it neither goes nor displaces an anchor (lower volume's KB slot)
     axial = [e for e in ex if _axial(_entry(e.get("movement_key"), ctx)) and not e.get("live_kept")]
     if len(axial) <= cap:
         return []

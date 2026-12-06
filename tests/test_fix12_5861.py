@@ -445,7 +445,8 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
         for m in ("chest", "quadriceps")
     ), served(w["week"])
     if served(w["week"])["quadriceps"] < tg["quadriceps"]["aim"]:  # when the aim needs added sets, they are a low-fatigue isolation
-        assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))
+        # #6459 re-pin (owner ruling 2026-12-02, "abs win"): or the week SAYS quadriceps are short (the ab dose came first)
+        assert any("Leg Extension" in x["title"] for x in _lifts(w["week"])) or sw.stated_short(w["week"], "quadriceps")
     assert not hasattr(live_volume, "ARMS") and not hasattr(live_volume, "_aim")
 
     def direct(week: dict, muscle: str) -> int:
@@ -472,10 +473,13 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
     moved = [ln for ln in plan["lines"] if ln.startswith("moved: ")]
     assert all("stays at or over its aim" in ln for ln in moved)
     assert not any(ln.startswith("spend: time short") for ln in plan["lines"])  # no set is taken to buy a morning's minutes
-    # control: the priority aim at MEV (no priority above it) -> chest and quadriceps take fewer sets
+    # control: the priority aim at MEV (no priority above it) -> chest and quadriceps take fewer sets. #6459 re-pin (owner ruling
+    # 2026-12-02, "abs win"): the full week's ab dose takes this profile's free minutes first, so both weeks run with it off
+    z = {"abs_direct_sets_per_week": 0}
+    on = _week(A, settings=z)
     with patch.dict(live_settings.HEURISTICS["priority_aim_share"], {"value": 0.0}):
-        off = _week(A)
-    assert served(off["week"])["chest"] + served(off["week"])["quadriceps"] < served(w["week"])["chest"] + served(w["week"])["quadriceps"]
+        off = _week(A, settings=z)
+    assert served(off["week"])["chest"] + served(off["week"])["quadriceps"] < served(on["week"])["chest"] + served(on["week"])["quadriceps"]
 
 
 def test_a_priority_that_cannot_reach_its_aim_says_so_and_never_takes_the_conditioning_dose():

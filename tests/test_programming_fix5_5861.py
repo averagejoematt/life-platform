@@ -331,7 +331,7 @@ def test_the_short_weeks_input_in_production_is_the_charters_travel_windows():
 # ── 6. the kettlebell deadlift as filler ─────────────────────────────────────
 def test_no_kettlebell_hinge_slot_under_live_gates_open_or_not():
     """Rulings #2/#6/#7 (fix round 8): no KB hinge slot — the swing stays gated and optional, never filling a hinge slot, not
-    even with its gate open. #6459 re-pin (was: no kettlebell movement at all — the week the commit gate refuses on the
+    even with its gate open. #6459 re-pin, owner ruling 2026-12-02 ("keep the KB slot") (was: no kettlebell movement at all — the week the commit gate refuses on the
     kettlebell commitment): while that commitment is armed its own slot serves the KB deadlift entry (`kb_entry`) on the
     lower-volume morning, gate open or not — never the swing, never in a hinge slot. Control: the switch off -> none serves."""
     from training import week_floors
