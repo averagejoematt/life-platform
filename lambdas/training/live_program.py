@@ -237,10 +237,13 @@ def apply_joint_rule(rx: dict[str, Any], ctx: dict[str, Any], rotation: dict[str
     """IN PLACE: every exposure a flag reaches (`live_pain` module doc: one joint rule). `avoid`: routed — a reviewed pain-free
     member, else the muscle's reviewed route, else skipped (the muscle zero by design); `hold`: kept, its load held (no step up),
     RPE <= pain_rpe, the stop line. Returns the rationale lines."""
-    from training import live_pain, live_safety
+    from training import live_pain, live_safety, pain_return
 
     if not flags:
         return []
+    for f in flags:  # #6469: an `avoid` flag keeps its own lift out of every draft while it stands — recorded on the draft
+        if f["tier"] == "avoid":
+            pain_return.note(ctx, f"joint rule: {f['source']} flag", lib_id=f["movement_id"])
     lines: list[str] = []
     keep = []
     taken = {str(e.get("movement_key")) for e in rx["exposures"]}
@@ -251,6 +254,7 @@ def apply_joint_rule(rx: dict[str, Any], ctx: dict[str, Any], rotation: dict[str
             hit = ("hold", hit[1], hit[2])
         swap_of = _avoided_swap(e, ctx, flags)
         if swap_of:
+            pain_return.note(ctx, "joint rule: stood in for a flagged lift", key=e.get("movement_key"))
             lines.append(f"skipped (live): {entry.get('title') or e.get('movement_key')} — {swap_of}: the flagged pattern is off today")
             continue
         if not hit:
@@ -269,6 +273,7 @@ def apply_joint_rule(rx: dict[str, Any], ctx: dict[str, Any], rotation: dict[str
             )
             continue
         if tier == "avoid":  # #5861 FIX7: the pattern is off today — a pain-free same-family member first, else the muscle's route
+            pain_return.note(ctx, f"joint rule: {f['source']} flag on {f['title']}", key=e.get("movement_key"))
             new, how = live_pain.variant(e, ctx, rotation, taken, f["joints"]), "pain_free_variant"
             if not new:
                 new, how = live_pain.muscle_route(e, ctx, taken, f["joints"]), "muscle_route"

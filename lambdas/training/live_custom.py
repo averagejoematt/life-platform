@@ -178,6 +178,9 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     lines += live_rules.isolation_joint_cap(rx, ctx, flags)
     said = _apply(ir.exercises, rx, catalog, history, target) if flags else []
     ir.rationale.extend(lines)
+    from training import pain_return
+
+    pain_return.stamp(ir, ctx)  # #6469: what the chat's joint rule kept out for pain, on the draft (the routine index carries it)
     return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "rx": rx}
 
 
