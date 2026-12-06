@@ -41,7 +41,7 @@ used to hold a draft_custom routine to the 100 % best-load floor the generator n
 prescribes, so the two paths disagreed about the same session.
 
 #6462: a lift under an OPEN pain flag (the live joint rule's own reach over the fresh note layer) may go lighter than its
-floor — to the layoff ladder's re-entry rung under it, no deeper — and the row records why (`apply_pain_lighter`). Without a
+floor — up to the charter's `progression.pain_lighter.max_pct` under it (owner ruling 2026-12-05), no deeper — and the row records why (`apply_pain_lighter`). Without a
 flag a lighter load is still refused; a pain read that fails allows the same capped lighter load and says so.
 
 `floor` and `re_entry` variants are exempt BY DESIGN and say so in the result:
@@ -331,19 +331,36 @@ def _honour_step_down(floor: dict[str, Any], step: dict[str, Any] | None) -> dic
 # ── #6462: a lighter load for a pain note is sanctioned, never a violation ───────────────────────────────────────────────
 # The floor is a minimum against sandbagging; a lift under an OPEN pain flag is the one case where lighter is the point. The
 # sanction is the live joint rule's own reach (`live_program.joint_flags` over `live_session.pain_context`, the fresh note
-# layer of #6467, then `live_pain.hit`) — one predicate, never a second reading of a note. The depth is the layoff ladder's
-# re-entry rung (charter `layoff_ladder.reentry_lighter_pct`, through `layoff_tiers.reentry_load_kg`): the charter states no
-# pain-specific depth, so the gate reuses the one sanctioned "lighter" it has rather than invent one. A pain read that fails
+# layer of #6467, then `live_pain.hit`) — one predicate, never a second reading of a note. The depth is the owner's ruling of
+# 2026-12-05 on #6462, the charter's `progression.pain_lighter.max_pct` (30 % lighter than the floor at most; it does NOT reuse
+# the layoff ladder's 10 % re-entry rung), each floor rounded DOWN on the one 5-lb grid. A pain read that fails
 # allows the same capped lighter load (owner boundary on #6014: conservative is LIGHTER) and says so. The path only lowers a
 # minimum — it can never admit a heavier load — and it is recomputed at every gate run, so it lasts while the flag is open.
 PAIN_ISSUE = "#6462"
 PAIN_LINE = "lighter for a pain note on {site}; software allows it while the flag is open"
 PAIN_UNREAD = "pain notes could not be read"
-PAIN_UNREAD_LINE = PAIN_UNREAD + "; software allows a lighter load, no deeper than the re-entry rung"
-PAIN_CAP_RULE = (
-    "the layoff ladder's re-entry rung (charter layoff_ladder.reentry_lighter_pct, layoff_tiers.reentry_load_kg) — the "
-    "charter states no pain-specific depth, so the re-entry rung is the cap"
-)
+PAIN_UNREAD_LINE = PAIN_UNREAD + "; software allows a lighter load, no deeper than the charter's pain cap"
+PAIN_CAP_KEY = "progression.pain_lighter.max_pct"
+PAIN_CAP_RULE = "owner ruling 2026-12-05 (#6462), charter progression.pain_lighter.max_pct: up to that % lighter than the floor"
+
+
+def pain_cap_pct() -> float:
+    """The charter's pain cap, in percent. Raises KeyError when the charter does not state it: a depth is never invented."""
+    from training.training_charter import charter_value
+
+    got = charter_value(PAIN_CAP_KEY)
+    if isinstance(got, bool) or not isinstance(got, int | float) or not 0 < float(got) < 100:
+        raise KeyError(f"training charter {PAIN_CAP_KEY}: not found or out of range ({got!r})")
+    return float(got)
+
+
+def _pain_floor_kg(kg: float, cap_pct: float) -> float:
+    """`kg` less `cap_pct` %, rounded DOWN on the one 5-lb grid (`rep_scheme.load_step_kg`)."""
+    from training.rep_scheme import load_step_kg
+
+    return load_step_kg(float(kg) * (100.0 - cap_pct) / 100.0, down=True)
+
+
 PAIN_SITE_WORDS = {"spinal_load": "low back", "shear": "knee (shear)"}
 
 
@@ -404,9 +421,8 @@ def _restore_ramp_floor(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lighter_row(row: dict[str, Any], why: dict[str, Any]) -> dict[str, Any]:
-    """The row with its floors lowered to the re-entry rung under them (rounded DOWN on the one 5-lb grid), the reason on it."""
-    from training import layoff_tiers
-
+    """The row with its floors lowered by the charter's pain cap (rounded DOWN on the one 5-lb grid), the reason on it."""
+    cap = pain_cap_pct()
     top = float(row["floor_kg"])
     back = row.get("back_off_floor_kg")
     line = PAIN_LINE.format(site=why["site"]) if why.get("kind") == "open" else PAIN_UNREAD_LINE
@@ -415,19 +431,19 @@ def _lighter_row(row: dict[str, Any], why: dict[str, Any]) -> dict[str, Any]:
         "reason": line,
         "ramp_floor_kg": top,
         "ramp_back_off_floor_kg": float(back) if back else None,
-        "cap_pct": float(layoff_tiers.ladder()["reentry_lighter_pct"]),
+        "cap_pct": cap,
         "cap_rule": PAIN_CAP_RULE,
         "used": False,
     }
-    out = row | {"floor_kg": layoff_tiers.reentry_load_kg(top)[0], "pain_lighter": record}
+    out = row | {"floor_kg": _pain_floor_kg(top, cap), "pain_lighter": record}
     if back:
-        out["back_off_floor_kg"] = layoff_tiers.reentry_load_kg(float(back))[0]
+        out["back_off_floor_kg"] = _pain_floor_kg(float(back), cap)
     return out
 
 
 def apply_pain_lighter(floors: dict[str, Any], ir: Any, reach_fn: Any = None) -> dict[str, Any]:
     """`floors` with every pain-sanctioned movement's floor lowered (a NEW dict; a stored audit is never mutated). The reach is
-    read only when some movement carries a floor. A cap that cannot be read (the ladder) lowers nothing — a depth is never
+    read only when some movement carries a floor. A cap that cannot be read (the charter) lowers nothing — a depth is never
     invented; the strict floor stands and the record says why."""
     rows = {k: _restore_ramp_floor(dict(v or {})) for k, v in (floors.get("movements") or {}).items()}
     if not any(r.get("floor_kg") for r in rows.values()):
@@ -445,7 +461,7 @@ def apply_pain_lighter(floors: dict[str, Any], ir: Any, reach_fn: Any = None) ->
             continue
         try:
             rows[key] = _lighter_row(row, why)
-        except (KeyError, TypeError, ValueError) as e:  # the ladder unreadable: no depth is invented, the floor stands
+        except (KeyError, TypeError, ValueError) as e:  # the charter's cap unreadable: no depth is invented, the floor stands
             record["cap_error"] = f"{type(e).__name__}: {e}"[:200]
             continue
         record["sanctioned"].append(key)
@@ -535,7 +551,7 @@ def prescription_gate(ir: Any, *, pain_reach_fn: Any = None, **kw: Any) -> dict[
     would only invite the two derivations to disagree about the same routine.
 
     #6462: either way the floors then pass `apply_pain_lighter` — a lift under an open pain flag (or whose pain notes could
-    not be read) may go lighter than its floor, to the re-entry rung under it and no deeper. `pain_reach_fn`: injectable.
+    not be read) may go lighter than its floor, by the charter's pain cap at most. `pain_reach_fn`: injectable.
     """
     from training.routine_generator import SUBTRACT_ONLY_RULE
 
@@ -659,7 +675,7 @@ def refusal_message(gate: dict[str, Any] | None) -> str | None:
         + " | ".join(lines)
         + f" || Rule: {gate.get('rule')} || Fix the draft (re-run draft) and commit again — "
         "the gate is not overridable from chat (a lighter load is sanctioned only by an open pain note on the lift's joint, "
-        "to the re-entry rung under its floor, #6462)."
+        "by the charter's pain cap at most, #6462)."
     )
 
 

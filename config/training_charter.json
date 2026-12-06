@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.57.0",
+  "version": "1.58.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -392,6 +392,13 @@
       "date": "2026-12-02",
       "by": "owner ruling 2026-12-02 on #6461 (layoff thresholds: one ladder everywhere, 10 / 21 / 90 days); #6502",
       "what": "New block layoff_ladder, the ONE layoff ladder every training consumer reads (training.layoff_tiers is its reader; live_settings names it by path): under 10 days normal (a week off is just a week off); 10 to 20 days the same load at RPE 8 or less and no new patterns; 21 to 89 days the re-entry session, about 10 % lighter; 90 days and more the long-layoff ramp (OD1, unchanged inside). The 7-day re-entry trigger (training_week.re_entry_days_threshold) retires. Moves: the generators' re-entry variant (7 -> 21 days), the load floor's layoff discount (7 -> 10 days), the OD1 hold line (28 -> 20) and long line (more than 90 -> 90 and more), the live first-back dose at 21+ days (7.5 % -> 10 %). effort_ceilings.layoff_return_rule now names the ladder's long line. No other number, band, floor or prescription changes.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.58.0",
+      "date": "2026-12-05",
+      "by": "owner ruling 2026-12-05 on #6462 (a lighter load under an open pain note commits); #6462",
+      "what": "New progression.pain_lighter (max_pct 30): with an open pain note on a lift, the commit check allows a load up to 30 % lighter than the lift's normal floor; never heavier, it ends when the pain note closes, and the software states it in one line. It does not reuse the 10 % re-entry rung. No other number, band, floor or prescription changes.",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
@@ -866,6 +873,14 @@
       "provenance": "owner",
       "stated": "2026-10-18",
       "ruling": "owner-requested elite-panel training review 2026-10-18 (#5057)"
+    },
+    "pain_lighter": {
+      "max_pct": 30,
+      "rule": "owner ruling 2026-12-05 (#6462): with an open pain note on a lift (the live joint rule's reach over the fresh note layer), the commit check allows a load up to max_pct % lighter than the lift's normal floor (the top-set floor and the back-off floor each, rounded DOWN on the one 5-lb grid). It never allows heavier, it ends when the pain note closes, and the software states it in one line. It does not reuse the layoff ladder's re-entry rung. A pain read that fails allows the same capped lighter load and says so. Software safety behaviour, not a clinical conclusion. Read through mcp.hevy_prescription_gate only",
+      "applied_by": "mcp.hevy_prescription_gate.apply_pain_lighter",
+      "provenance": "owner",
+      "stated": "2026-12-05",
+      "ruling": "#6462"
     }
   },
   "rotation": {
