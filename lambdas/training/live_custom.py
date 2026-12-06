@@ -10,7 +10,8 @@ decision 9 — `hevy_note_grammar.is_in_session_step`).
 
 NOTHING HERE IS A RULE. Every judgement is the engine's own function, run over a proxy prescription built from the chat's
 blocks (one exposure per lift, its movement joined to the catalog — a `tmpl:<id>` block by its template id):
-  * `plan` (before the warm-ups and the notes): the pain context (`live_session.pain_context`, the engine's one builder), the
+  * `plan` (before the warm-ups and the notes): first the equipment check (`live_session._blocked` / `_replacement`, #6379),
+    then the pain context (`live_session.pain_context`, the engine's one builder), the
     joint flags (`live_program.joint_flags`), the joint rule (`live_program.apply_joint_rule` — `live_pain`'s reach and
     routes), the pain assess line (`live_balance.pain_assess`) and the isolation cap (`live_rules.isolation_joint_cap`);
   * `fallbacks`: `selection_engine.note_fallbacks`, one pass per rank — reviewed Hevy-standard items first, an unreviewed custom
@@ -34,6 +35,7 @@ from __future__ import annotations
 from typing import Any
 
 ISSUE = "#6460"
+ISSUE_EQUIPMENT = "#6379"
 LB_PER_KG = 1 / 0.45359237
 _KEY = "_custom_block"  # the proxy exposure's index into the chat's blocks (rides every copy the joint rule makes)
 _BLOCK = "_custom_block_id"  # set once the joint rule's outcome is on the blocks: the block object the exposure became
@@ -172,20 +174,58 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     target = str(getattr(ir, "target_date", "") or "")
     role = ((getattr(ir, "inputs_snapshot", None) or {}).get("calendar") or {}).get("session_role")
     ctx, _sig = live_session.pain_context(lib, catalog, workouts, target, role)
+    lines, said = _fit_equipment(ir.exercises, catalog, ctx, history, target, role)  # #6379: before the pain rule reads the lifts
     rx = proxy(list(ir.exercises or []), catalog, role)
     flags = live_program.joint_flags(ctx, workouts, set(ctx["discomfort"]) | set(ctx["light_discomfort"]))
-    lines = live_program.apply_joint_rule(rx, ctx, {}, flags)
+    lines += live_program.apply_joint_rule(rx, ctx, {}, flags)
     held = fresh_pain.hold_unread(rx, ctx)  # #6467: a lift whose pain notes could not be read is held, and says so
     lines += held + live_balance.pain_assess(rx, ctx, flags, workouts)
     lines += live_rules.isolation_joint_cap(rx, ctx, flags)
     ramped = _ramp_returns(ir.exercises, rx, catalog, ctx, workouts, target)  # #6469: before a drop moves the block indices
-    said = _apply(ir.exercises, rx, catalog, history, target) if flags or held else []
+    said += _apply(ir.exercises, rx, catalog, history, target) if flags or held else []
     said += ramped
     ir.rationale.extend(lines)
     from training import pain_return
 
     pain_return.stamp(ir, ctx)  # #6469: what the chat's joint rule kept out for pain, on the draft (the routine index carries it)
     return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "rx": rx}
+
+
+def _fit_equipment(
+    blocks: list[Any], catalog: dict[str, Any], ctx: dict[str, Any], history: dict[str, list] | None, target: str, role: Any
+) -> tuple[list[str], list[str]]:
+    """#6379, IN PLACE: an authored lift the gym cannot serve (`live_session._blocked`'s `equipment` code — the library's
+    home_gym availability, the one source the engine's session fit reads) is swapped for the engine's own replacement
+    (`live_session._replacement`: the anchor family's members, else the accessory's same-pattern, same-muscle library members)
+    that loads the lift's worst-rated joint no more than it did, re-pointed with the route's PREVIOUS; with none, the lift
+    leaves the routine. The chat path skipped this, so the pec deck the library holds at `unknown` was still authored and
+    pushed (11-23). Returns (the rationale lines, the lines the chat says)."""
+    from training import live_session as ls
+
+    taken = {str(e["movement_key"]) for e in proxy(blocks, catalog, role)["exposures"]}
+    lines: list[str] = []
+    said: list[str] = []
+    drop: set[int] = set()
+    for e in proxy(blocks, catalog, role)["exposures"]:
+        hit = ls._blocked(str(e["movement_key"]), ctx, e.get("kind") == "anchor")
+        if not hit or hit[0] != "equipment":
+            continue
+        old, b = str(e["movement_key"]), blocks[int(e[_KEY])]
+        worst = ls._worst_joint(ls._entry(old, ctx))
+        new = ls._replacement(e, "equipment", ctx, {}, taken, limit=(worst[0], worst[1] + 1) if worst else None)
+        if new:
+            taken.add(new)
+            load = _route_rows(b, new, catalog, history, target)
+            lines.append(f"swapped (live): {_title(old, catalog)} -> {_title(new, catalog)} — equipment: {hit[1]} ({ISSUE_EQUIPMENT})")
+            said.append(f"Swapped {_title(old, catalog)} for {_title(new, catalog)} ({_lb(load)}): the gym can't serve it ({hit[1]}).")
+        else:
+            drop.add(id(b))
+            lines.append(
+                f"skipped (live): {_title(old, catalog)} — equipment: {hit[1]}; no same-purpose lift is available ({ISSUE_EQUIPMENT})"
+            )
+            said.append(f"Dropped {_title(old, catalog)}: the gym can't serve it ({hit[1]}) and no same-purpose option is available.")
+    blocks[:] = [b for b in blocks if id(b) not in drop]
+    return lines, said
 
 
 def _ramp_returns(
