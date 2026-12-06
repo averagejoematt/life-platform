@@ -80,7 +80,7 @@ def test_a_routine_at_row_101_of_105_is_found_and_nothing_is_posted(monkeypatch)
 
 
 def test_the_walk_pages_without_the_write_throttle(monkeypatch):
-    """Pages after the first skip the 1 s write throttle (Hevy publishes no rate limit; a GET 429 is retried with backoff);
+    """Every page of the walk skips the 1 s write throttle (Hevy publishes no rate limit; a GET 429 is retried with backoff);
     the clock is still stamped, so the write after a walk keeps its interval."""
     hevy = install_hevy(monkeypatch)
     _account_of_105(hevy)
@@ -90,7 +90,7 @@ def test_the_walk_pages_without_the_write_throttle(monkeypatch):
     monkeypatch.setattr(wc, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda s: sleeps.append(s)))
     wc._reset_throttle_for_tests()
     assert wc.find_routine_by_title("nowhere") is None
-    assert len(_list_reads(hevy)) == 11 and len(sleeps) <= 1, sleeps
+    assert len(_list_reads(hevy)) == 11 and sleeps == [], sleeps
     wc._throttle()  # the next (write-path) request still waits its interval after the walk's last page
     assert sleeps[-1] == pytest.approx(1.0)
 
