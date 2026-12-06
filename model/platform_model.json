@@ -696,6 +696,18 @@
       "stack": "mcp_stack",
       "via": "declaration"
     },
+    "mcp-tool-duration-manage-hevy-routine": {
+      "kind": "metric",
+      "routing": "digest",
+      "stack": "mcp_stack",
+      "via": "declaration"
+    },
+    "mcp-tool-duration-plan-next-session": {
+      "kind": "metric",
+      "routing": "digest",
+      "stack": "mcp_stack",
+      "via": "declaration"
+    },
     "mcp-warmer-error": {
       "kind": "metric",
       "routing": "digest",
@@ -1154,7 +1166,7 @@
   ],
   "cost_surface": {
     "ai_features": 31,
-    "alarms": 156,
+    "alarms": 158,
     "emf_namespaces": 34,
     "schedules": 99,
     "secrets": 31
@@ -8537,9 +8549,9 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 156,
+      "alarms": 158,
       "alarms_by_routing": {
-        "digest": 111,
+        "digest": 113,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,
