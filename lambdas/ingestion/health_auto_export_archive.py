@@ -61,8 +61,11 @@ def save_cgm_readings_to_s3(s3_client, bucket, user_id, date_str, readings):
         existing = json.loads(resp["Body"].read())
     except s3_client.exceptions.NoSuchKey:
         pass
-    except Exception as e:
-        logger.warning("s3_read_cgm_readings %s: %s", s3_key, e)
+    except Exception as e:  # #4625: never merge onto an unread file — writing now would replace the day's readings
+        logger.error(
+            "s3_read_cgm_readings %s: %s — the day's file was NOT rewritten (raw payload archived; a later delivery merges)", s3_key, e
+        )
+        return 0
 
     # Deduplicate by timestamp
     existing_times = {r["time"] for r in existing}
@@ -90,8 +93,11 @@ def save_bp_readings_to_s3(s3_client, bucket, user_id, date_str, readings):
         existing = json.loads(resp["Body"].read())
     except s3_client.exceptions.NoSuchKey:
         pass
-    except Exception as e:
-        logger.warning("s3_read_bp_readings %s: %s", s3_key, e)
+    except Exception as e:  # #4625: never merge onto an unread file — writing now would replace the day's readings
+        logger.error(
+            "s3_read_bp_readings %s: %s — the day's file was NOT rewritten (raw payload archived; a later delivery merges)", s3_key, e
+        )
+        return 0
 
     existing_times = {r["time"] for r in existing}
     new_readings = [r for r in readings if r["time"] not in existing_times]
@@ -118,8 +124,11 @@ def save_state_of_mind_to_s3(s3_client, bucket, user_id, date_str, entries):
         existing = json.loads(resp["Body"].read())
     except s3_client.exceptions.NoSuchKey:
         pass
-    except Exception as e:
-        logger.warning("s3_read_state_of_mind %s: %s", s3_key, e)
+    except Exception as e:  # #4625: never merge onto an unread file — writing now would replace the day's readings
+        logger.error(
+            "s3_read_state_of_mind %s: %s — the day's file was NOT rewritten (raw payload archived; a later delivery merges)", s3_key, e
+        )
+        return 0
 
     # Deduplicate by timestamp
     existing_times = {e.get("time") for e in existing}
@@ -147,8 +156,11 @@ def save_workouts_to_s3(s3_client, bucket, user_id, date_str, workouts_list):
         existing = json.loads(resp["Body"].read())
     except s3_client.exceptions.NoSuchKey:
         pass
-    except Exception as e:
-        logger.warning("s3_read_workouts %s: %s", s3_key, e)
+    except Exception as e:  # #4625: never merge onto an unread file — writing now would replace the day's readings
+        logger.error(
+            "s3_read_workouts %s: %s — the day's file was NOT rewritten (raw payload archived; a later delivery merges)", s3_key, e
+        )
+        return 0
 
     # Deduplicate by workout id
     existing_ids = {w.get("id") for w in existing if w.get("id")}
