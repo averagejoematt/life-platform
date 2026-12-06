@@ -119,8 +119,8 @@ class EmailStack(Stack):
             custom_policies=rp.email_daily_brief(),
             **{**shared, "alerts_topic": None},
         )
-        # #6158/#6237: this role cannot write the recommendation record at all — like every role create_platform_lambda
-        # makes except the record's two writers (`lambda_helpers.recommendation_record_no_write`).
+        # #6158/#6237: like every role create_platform_lambda makes except the two named writers, this role carries the
+        # one no-write Deny on the coach record partition (see lambda_helpers).
 
         create_platform_lambda(
             self,
