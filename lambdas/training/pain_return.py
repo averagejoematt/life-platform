@@ -279,7 +279,8 @@ def _reference(rows: list[dict[str, Any]], all_rows: list[dict[str, Any]], pre: 
     got = next((r for r in rows or [] if r["date"] <= pre), None)
     if got is None:
         older = [r for r in all_rows or [] if str(r.get("date") or "") <= pre]
-        got = (on_script(older[:1], rep_lo, equipment) or [None])[0] if older else None
+        read = on_script(older[:1], rep_lo, equipment) if older else []
+        got = read[0] if read else None
     return got
 
 
