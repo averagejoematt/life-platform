@@ -120,7 +120,7 @@ def _notes_or_error(read: Any, tid: str) -> dict[str, Any] | None:
     try:
         return read({"template_id": tid, "lookback_days": PAIN_LOOKBACK_DAYS})
     except Exception as e:  # noqa: BLE001 — a failed read is reported on the row, never a failed stage 2
-        logger.warning("[#6466] pain notes read failed for drafted template %s: %s", tid, type(e).__name__)
+        logger.warning("[#6466] pain notes read failed for a drafted template: %s", type(e).__name__)
         return {"error": f"{type(e).__name__}: {e}"}
 
 
