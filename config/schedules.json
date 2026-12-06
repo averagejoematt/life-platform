@@ -111,7 +111,7 @@
       "function": "coach-history-summarizer",
       "stack": "LifePlatformCompute",
       "expression": "cron(30 9 ? * MON *)",
-      "enabled": false,
+      "enabled": true,
       "facing": "internal",
       "purpose": "#6408: the weekly structured prediction round, method 2 (coach.structured_round_door); ships disabled, enabled at cut-over with structured_prediction_policy.ROUND_LIVE and SSM /life-platform/structured-predictions"
     },

@@ -104,7 +104,18 @@ def test_a_high_fatigue_week_adds_no_cardio_and_its_mornings_end_when_the_work_i
     assert _cardio(hf) == [], _cardio(hf)
     assert len(_cardio(normal)) == 1 and _lines(normal, "cardio (live): ")  # the normal week's one block, with its reason
     assert any("purpose: the week's conditioning dose" in ln for ln in _lines(normal, "cardio (live): "))
-    assert all(b < a + 0.01 for a, b in zip(_minutes(normal), _minutes(hf))), (_minutes(normal), _minutes(hf))
+
+    # #6459 re-pin (was: every morning strictly no longer — the normal upper-heavy morning then carried the band one set short,
+    # the draft the commit gate refused): a normal morning whose 75-minute fit DROPPED a whole movement to keep the band's set
+    # (said on its time line) may end shorter than the strained one, which kept that movement after its compound back-offs went
+    def dropped_whole(i: int) -> bool:
+        lines = normal["week"]["sessions"][i].get("live_fit") or []
+        return any(ln.startswith("time (live)") and " dropped" in ln for ln in lines)
+
+    assert all(b < a + 0.01 or (dropped_whole(i) and b <= 75) for i, (a, b) in enumerate(zip(_minutes(normal), _minutes(hf)))), (
+        _minutes(normal),
+        _minutes(hf),
+    )
     assert sum(_minutes(hf)) <= sum(_minutes(normal)) - 30, (_minutes(normal), _minutes(hf))  # genuinely shorter, not refilled
     for s in hf["week"]["sessions"]:
         for x in s["lifts"]:
@@ -358,8 +369,9 @@ def test_every_loaded_lift_says_what_moves_it_and_the_carry_names_its_next_sessi
                 assert g.CARRY_ADJUST_RE.match(live_safety.CARRY_NEXT_LINE) and "+10 lb" not in note
             elif loaded:
                 assert sum(ln.startswith(heads) for ln in lines) == 1, (s["role"], x["key"], note)
-            else:
-                assert g.PICK_LOAD_OPEN_TAIL in note, (s["role"], x["key"], note)
+            else:  # #6459 re-pin: the start-point form (`live_load.start_line`) reads "find the working load." — the kettlebell slot
+                # kept for the week's commitment is the first unloaded lift of this week with a comparable movement on file
+                assert g.PICK_LOAD_OPEN_TAIL in note or "find the working load." in note, (s["role"], x["key"], note)
             assert g.phone_lines("\n".join(ln for ln in lines if ln and "·" not in ln and not ln.startswith("Low energy"))) <= 5
     decide = live_load.decide
 
@@ -433,7 +445,8 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
         for m in ("chest", "quadriceps")
     ), served(w["week"])
     if served(w["week"])["quadriceps"] < tg["quadriceps"]["aim"]:  # when the aim needs added sets, they are a low-fatigue isolation
-        assert any("Leg Extension" in x["title"] for x in _lifts(w["week"]))
+        # #6459 re-pin (owner ruling 2026-12-02, "abs win"): or the week SAYS quadriceps are short (the ab dose came first)
+        assert any("Leg Extension" in x["title"] for x in _lifts(w["week"])) or sw.stated_short(w["week"], "quadriceps")
     assert not hasattr(live_volume, "ARMS") and not hasattr(live_volume, "_aim")
 
     def direct(week: dict, muscle: str) -> int:
@@ -446,17 +459,27 @@ def test_a_priority_muscle_reaches_its_own_aim_and_no_arm_set_moves_for_it():
         base = sum(
             len(e["sets"]) for e in template if e["kind"] == "accessory" and live_volume.landmark_muscle(e["movement_key"], cat, lib) == arm
         )
-        assert direct(w["week"], arm) >= base and direct(none["week"], arm) >= base, (arm, base, direct(w["week"], arm))
+        # #6459 re-pin (was: unconditional — the week whose upper-heavy band sat one set short, refused at commit): the kept band set
+        # can push that morning past 75 minutes, and the ONE time fit then drops a whole 2-set accessory — said on its time line
+        said = lambda wk: sw.said_short(wk, arm, lib, cat)  # noqa: E731
+        assert (direct(w["week"], arm) >= base or said(w["week"])) and (direct(none["week"], arm) >= base or said(none["week"])), (
+            arm,
+            base,
+            direct(w["week"], arm),
+        )
         assert w["hard"][arm] >= LANDMARKS[arm]["MEV"]
     plan = live_volume.week_plan(w["world"]["catalog"]["movements"], w["world"]["lib"], 5)
     assert sum(r["sets"] for r in plan["rows"]) <= live_volume._redline_sets()
     moved = [ln for ln in plan["lines"] if ln.startswith("moved: ")]
     assert all("stays at or over its aim" in ln for ln in moved)
     assert not any(ln.startswith("spend: time short") for ln in plan["lines"])  # no set is taken to buy a morning's minutes
-    # control: the priority aim at MEV (no priority above it) -> chest and quadriceps take fewer sets
+    # control: the priority aim at MEV (no priority above it) -> chest and quadriceps take fewer sets. #6459 re-pin (owner ruling
+    # 2026-12-02, "abs win"): the full week's ab dose takes this profile's free minutes first, so both weeks run with it off
+    z = {"abs_direct_sets_per_week": 0}
+    on = _week(A, settings=z)
     with patch.dict(live_settings.HEURISTICS["priority_aim_share"], {"value": 0.0}):
-        off = _week(A)
-    assert served(off["week"])["chest"] + served(off["week"])["quadriceps"] < served(w["week"])["chest"] + served(w["week"])["quadriceps"]
+        off = _week(A, settings=z)
+    assert served(off["week"])["chest"] + served(off["week"])["quadriceps"] < served(on["week"])["chest"] + served(on["week"])["quadriceps"]
 
 
 def test_a_priority_that_cannot_reach_its_aim_says_so_and_never_takes_the_conditioning_dose():
@@ -589,8 +612,15 @@ def test_a_live_drafts_rotation_picks_never_change_what_the_proposed_path_serves
     leaky = Table(clean)
     for r in live_rot:  # control: the live picks written where the proposed path reads them
         vr.record({"ledger_writes": r.get("live_ledger_writes") or []}, leaky, "2026-11-16T00:00:00+00:00")
-    changed, _ = rotations("proposed", list(leaky.rows.values()))
-    assert served(changed) != served(before)
+    changed, changed_rot = rotations("proposed", list(leaky.rows.values()))
+    _, before_rot = rotations("proposed", clean)
+
+    def record(rots: list) -> list:
+        return [(s.get("slot_id"), s.get("variant"), s.get("source"), s.get("note")) for r in rots for s in r.get("slots") or []]
+
+    # #6459 re-pin: a leaked live HOLD (the phase before's pick again) is now recomputed by the proposed path (`_slot_plan`'s
+    # cycle-back rule), so the leak can leave the served week equal — it is still READ: the rotation record changes
+    assert served(changed) != served(before) or record(changed_rot) != record(before_rot)
 
 
 def test_the_settings_table_carries_the_effort_roles_and_no_in_session_switch():

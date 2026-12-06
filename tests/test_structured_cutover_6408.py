@@ -73,11 +73,12 @@ class Check:
 
 
 # ── the host, the door and the schedule row ──────────────────────────────────────────────────────
-def test_the_round_has_a_host_a_door_and_a_disabled_schedule_row():
+def test_the_round_has_a_host_a_door_and_a_schedule_row_enabled_with_the_committed_switch():
     rows = json.load(open(os.path.join(_REPO, "config", "schedules.json"), encoding="utf-8"))["schedules"]
     row = rows["coach-history-summarizer#StructuredRound"]
     assert row["function"] == "coach-history-summarizer" and row["stack"] == "LifePlatformCompute"
-    assert row["enabled"] is False, "the schedule ships disabled; the cut-over turns it on"
+    # the cut-over (owner 2026-11-30): the row is enabled in the same change that commits ROUND_LIVE and FIRST_ROUND_DAY
+    assert row["enabled"] is POL.ROUND_LIVE is True and POL.FIRST_ROUND_DAY == "2026-12-07"
     assert row["expression"] == f"cron({QA.ROUND_DUE_MINUTE_PT} {QA.ROUND_DUE_HOUR_PT} ? * MON *)"  # the dead-man's due time IS the row's
     host = open(os.path.join(_REPO, "lambdas", "coach", "coach_history_summarizer.py"), encoding="utf-8").read()
     assert 'event.get("mode") == "structured_round"' in host and "structured_round_door.handle_event(table, event)" in host
@@ -100,6 +101,7 @@ def test_the_door_refuses_a_live_backfill_and_a_dry_run_returns_counts_only(monk
 
 
 def test_the_door_stamps_every_live_outcome_but_the_committed_switch_off(monkeypatch):
+    monkeypatch.setattr(POL, "ROUND_LIVE", False)  # the committed-off path, still a supported state
     table = T.Table()
     assert DOOR.handle_event(table, {}, today_fn=lambda: ROUND) == {"status": "off", "reason": "committed_switch_off"}
     assert table.calls == [], "committed off: no read, no write, nothing is due"
@@ -155,6 +157,8 @@ def _judge(table, now, **kw):
 
 
 def test_the_dead_man_judges_nothing_while_off_and_each_outcome_once_on(monkeypatch):
+    monkeypatch.setattr(POL, "ROUND_LIVE", False)
+    monkeypatch.setattr(POL, "FIRST_ROUND_DAY", None)
     assert _judge(T.Table(), _now(ROUND, 23)).verdict == "ok" and "off by commit" in _judge(T.Table(), _now(ROUND, 23)).msg
     on = {"live": True, "first_day": ROUND}
     assert QA.round_due_day(_now(ROUND, 10, 29)()) == T._day(ROUND, -7) and QA.round_due_day(_now(ROUND, 10, 30)()) == ROUND

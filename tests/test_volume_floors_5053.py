@@ -122,7 +122,9 @@ def test_5162_the_ruled_trade_inside_75():
     9 sets; the 8 traded sets are lateral raises + face pulls; the calf and leg-curl trades are unchanged."""
     by_mv = program_structure._week_movement_sets(CATALOG)
     total = sum(program_structure.session_prescription_for_role(r, catalog_movements=CATALOG)["total_sets"] for r in ROLES)
-    assert total == owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1] == 75
+    assert total == 75  # the template week the #5162 trade was made inside
+    # the ceiling itself moved 75 -> 77 (owner ruling 2026-12-02 on #6459, "abs win"); the template still sits inside it
+    assert total <= owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1] == 77
     assert by_mv.get("machine_shoulder_press", 0) == 1
     assert (by_mv["db_lateral_raise"], by_mv["face_pull"], by_mv["reverse_pec_deck"]) == (6, 6, 2)  # were 2 / 2 / 2
     tmpl = program_structure.SESSION_TEMPLATES

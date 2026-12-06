@@ -171,9 +171,13 @@ def test_priority_muscles_aim_above_mev_and_naming_others_raises_them():
     # out-count anything. KNOWN GAP (reported, not asserted): the plan counts the template's leg press where the selection serves
     # a split squat, so on this synthetic week glutes are served half a set under their aim while the plan reads them at it
     assert other["glutes"] >= h["glutes"] - 0.5, (other, h)
+    # #6459 re-pin (owner ruling 2026-12-02, "abs win"): the ab dose now takes this profile's free minutes before a priority
+    # aim; the control compares the two aims on the same week with the ab dose off (the minutes a priority aim can use)
+    z = {"abs_direct_sets_per_week": 0}
+    h0 = _week(A, settings=z)["hard"]
     with patch.dict(live_settings.HEURISTICS["priority_aim_share"], {"value": 0.0}):
-        flat = _week(A)["hard"]
-    assert flat["chest"] + flat["quadriceps"] < h["chest"] + h["quadriceps"], (flat, h)
+        flat = _week(A, settings=z)["hard"]
+    assert flat["chest"] + flat["quadriceps"] < h0["chest"] + h0["quadriceps"], (flat, h0)
 
 
 # ── 5. the one spend step ─────────────────────────────────────────────────────────────────────────────────────────────────────

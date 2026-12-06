@@ -484,10 +484,16 @@ def _slot_plan(
         else slot["incumbent"]
     )
     computed = floor_pick(members, step, previous) if members else pick(pool, step, slot["offset"])
+    if step > 0 and len(pool) > 1 and computed == previous:  # #6459: floor_pick's rule for every pool — a boundary never cycles back
+        computed = pool[(pool.index(computed) + 1) % len(pool)]
     held = _ledger_variant(rows, block, slot["slot_id"], phase)
-    if held and held in pool:
+    # #6459: a recorded phase pick that repeats the phase before (the pool cycled back onto a pick the live selection served
+    # last phase — 2026-12-01, lower_volume.machine_crunch) is the boundary the commit gate refuses (#5759): recomputed, said
+    cycled = bool(held) and step > 0 and len(pool) > 1 and held == previous
+    if held and held in pool and not cycled:
         return {**base, "variant": held, "previous": previous, "source": "ledger", "note": None}
     note = f"the ledger's {held} has left the pool — recomputed for this draft; the row keeps what was served" if held else None
+    note = f"the ledger's {held} repeats the phase before (the pool cycled back) — rotated for this draft (#5759)" if cycled else note
     return {**base, "variant": computed, "previous": previous, "source": "computed", "note": note, "write": held is None}
 
 

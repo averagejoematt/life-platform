@@ -171,7 +171,8 @@ def test_the_week_is_planned_by_priority_and_no_non_priority_muscle_grows_over_m
     c = plan["counts"]
     assert all(c[m] >= marks[m]["MEV"] for m in ("chest", "quadriceps"))  # the ruled priority muscles
     assert c["side_delts"] >= lset.value("delt_heads")["side_delts"] and c["rear_delts"] >= lset.value("delt_heads")["rear_delts"]
-    assert c["abs"] == lset.defaults()["abs_direct_sets_per_week"]
+    # #6459: the band kept and the kettlebell slot in the plan — the ab dose holds under the 77-set ceiling (owner 2026-12-02)
+    assert c["abs"] == lset.defaults()["abs_direct_sets_per_week"], c["abs"]
     # the template's 3 + 3 gave first — unless the charter's side+rear band is at its floor (owner ruling 2026-11-29, "Band wins")
     from training import volume_floors
     from training.training_charter import charter_value

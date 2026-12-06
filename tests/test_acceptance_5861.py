@@ -944,14 +944,19 @@ def test_d2b_redundant_axial_fatigue_is_avoided_in_the_drafted_week(weeks):
     a low-spinal-load member — a unilateral slot stays unilateral — or dropped). Second red team (2026-11-13): the old rule kept
     the owner-pinned kettlebell hinge by swapping the session's ONLY squat; now the pin stays as a technique dose (RPE <= 7,
     load held) and every lower session keeps a squat and a hinge."""
+    # #6459 re-pin (owner ruling 2026-12-02, "keep the KB slot"): the kettlebell slot the week's commitment keeps (the commit gate refuses the week without it) is outside
+    # the count — named on its morning's rationale; every OTHER third spine-loading lift is still swapped or dropped
+    kept = {"kettlebell_deadlift", "kettlebell_swing"}
     for name, w in weeks.items():
         lib, cat = w["world"]["lib"], w["world"]["catalog"]["movements"]
-        assert stacked_sessions(w["week"], lib, cat) == [], name
+        bare = {**w["week"], "sessions": [{**s, "lifts": [x for x in s["lifts"] if x["key"] not in kept]} for s in w["week"]["sessions"]]}
+        assert stacked_sessions(bare, lib, cat) == [], name
         assert lower_without(w["week"], lib, cat) == [], name
     a = weeks["a_large_deficit_experienced"]
     lower_volume = next(s for s in a["week"]["sessions"] if s["role"] == "lower_volume")
     assert "squat_barbell" in {x["key"] for x in lower_volume["lifts"]}  # the squat stays
-    assert not {"kettlebell_deadlift", "kettlebell_swing"} & {x["key"] for s in a["week"]["sessions"] for x in s["lifts"]}
+    assert {"romanian_deadlift_barbell", "kettlebell_deadlift"} <= {x["key"] for x in lower_volume["lifts"]}, "the RDL is not displaced"
+    assert [s["role"] for s in a["week"]["sessions"] for x in s["lifts"] if x["key"] in kept] == ["lower_volume"]
     assert spine_class_split(a["world"]["lib"]) == []  # one spinal rating for the dumbbell-at-the-sides class
     bad = copy.deepcopy(a["world"]["lib"])  # control: the split squat back at moderate beside a low reverse lunge
     bad["movements"]["bulgarian_split_squat_dumbbell"]["joint_stress"]["spinal_load"] = "moderate"
