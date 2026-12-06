@@ -306,11 +306,19 @@ def test_each_long_tool_has_a_p90_alarm_at_60pct_of_its_own_deadline(capsys):
     literal = _alarm_ms_literal()
     expected = {t: round(tool_deadlines.ALARM_FRACTION * tool_deadlines.LONG_SECS * 1000) for t in tool_deadlines.long_tools()}
     assert literal == expected
-    src = _MCP_STACK.read_text(encoding="utf-8")
-    loop = re.search(r"for tool in \(([^)]*)\):", src)
-    assert loop and set(re.findall(r'"(\w+)"', loop.group(1))) == set(expected), "the alarm loop's tools drifted from the deadlines"
-    block = src[loop.end() : loop.end() + 2000]
-    for needle in ('metric_name="ToolDuration"', 'dimensions_map={"ToolName": tool}', 'statistic="p90"', "threshold=threshold_ms"):
+    tree = ast.parse(_MCP_STACK.read_text(encoding="utf-8"))
+    alarmed = {}  # tool -> alarm_name, from each `cloudwatch.Alarm(..., alarm_name=<literal>, **_tool_duration_alarm_props(<tool>))`
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and getattr(call.func, "attr", None) == "Alarm"):
+            continue
+        spread = [k.value for k in call.keywords if k.arg is None]
+        if spread and isinstance(spread[0], ast.Call) and getattr(spread[0].func, "id", None) == "_tool_duration_alarm_props":
+            name = next(k.value.value for k in call.keywords if k.arg == "alarm_name")
+            alarmed[spread[0].args[0].value] = name
+    assert set(alarmed) == set(expected), f"the alarmed tools drifted from the deadlines: {alarmed}"
+    props = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_tool_duration_alarm_props")
+    block = ast.get_source_segment(_MCP_STACK.read_text(encoding="utf-8"), props)
+    for needle in ('metric_name="ToolDuration"', 'dimensions_map={"ToolName": tool}', 'statistic="p90"', '"threshold": threshold_ms'):
         assert needle in block, needle
     # the wire: the handler's EMF line carries that namespace / metric / dimension
     mcp_handler._emit_tool_metric("plan_next_session", 1234.5, success=True)

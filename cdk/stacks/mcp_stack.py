@@ -45,6 +45,29 @@ TOOL_DURATION_ALARM_MS = {"manage_hevy_routine": 30000, "plan_next_session": 300
 WARMER_FUNCTION_NAME = "life-platform-mcp-warmer"
 
 
+def _tool_duration_alarm_props(tool):
+    """#6464: the shared shape of the `mcp-tool-duration-*` alarms — ToolDuration p90 over a day, at 60% of the tool's deadline."""
+    threshold_ms = TOOL_DURATION_ALARM_MS[tool]
+    return {
+        "alarm_description": (
+            f"#6464: LifePlatform/MCP ToolDuration p90 for {tool} over 1 day >= {threshold_ms} ms — 60% of its per-tool "
+            "deadline (mcp/tool_deadlines.py). Read the call's timing_ms (plan_next_session) or the commit's Hevy page walk "
+            "before raising the deadline; the deadline must stay under the client's 60 s."
+        ),
+        "metric": cloudwatch.Metric(
+            namespace="LifePlatform/MCP",
+            metric_name="ToolDuration",
+            dimensions_map={"ToolName": tool},
+            period=Duration.seconds(86400),
+            statistic="p90",
+        ),
+        "evaluation_periods": 1,
+        "threshold": threshold_ms,
+        "comparison_operator": cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        "treat_missing_data": cloudwatch.TreatMissingData.NOT_BREACHING,
+    }
+
+
 def _rule_arn(name):
     return f"arn:aws:events:{REGION}:{ACCT}:rule/{name}"
 
@@ -226,30 +249,22 @@ class McpStack(Stack):
         # #6464: a heavy training tool whose ToolDuration p90 reaches 60% of its own deadline is drifting back toward the
         # timeouts that froze it mid-write (p90 24-25 s against a 30 s cap, 2026-11-22..12-06). Daily p90 (a few calls a
         # day), missing = not breaching (no calls is not slow). Digest (ADR-050): a degradation signal, not a page.
-        # A literal tuple, so deploy/alarm_discovery.py counts and names both alarms (it cannot read a dict's keys).
-        for tool in ("manage_hevy_routine", "plan_next_session"):
-            threshold_ms = TOOL_DURATION_ALARM_MS[tool]
-            cloudwatch.Alarm(
-                self,
-                f"ToolDurationP90-{tool}",
-                alarm_name=f"mcp-tool-duration-{tool}",
-                alarm_description=(
-                    f"#6464: LifePlatform/MCP ToolDuration p90 for {tool} over 1 day >= {threshold_ms} ms — 60% of its "
-                    "per-tool deadline (mcp/tool_deadlines.py). Read the call's timing_ms (plan_next_session) or the commit's "
-                    "Hevy page walk before raising the deadline; the deadline must stay under the client's 60 s."
-                ),
-                metric=cloudwatch.Metric(
-                    namespace="LifePlatform/MCP",
-                    metric_name="ToolDuration",
-                    dimensions_map={"ToolName": tool},
-                    period=Duration.seconds(86400),
-                    statistic="p90",
-                ),
-                evaluation_periods=1,
-                threshold=threshold_ms,
-                comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-            ).add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+        # Two literal constructor calls, so deploy/alarm_discovery.py counts and names both and the per-alarm AST tests
+        # (which literal-eval every alarm_name) can read them; the shared shape is `_tool_duration_alarm_props`.
+        duration_manage_hevy_routine = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90ManageHevyRoutine",
+            alarm_name="mcp-tool-duration-manage-hevy-routine",
+            **_tool_duration_alarm_props("manage_hevy_routine"),
+        )
+        duration_manage_hevy_routine.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+        duration_plan_next_session = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90PlanNextSession",
+            alarm_name="mcp-tool-duration-plan-next-session",
+            **_tool_duration_alarm_props("plan_next_session"),
+        )
+        duration_plan_next_session.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── SLO-5: Warmer completeness alarm (R9 A+ hardening) ────────────────
         # Fires if the dedicated warmer Lambda errors on its daily run.
