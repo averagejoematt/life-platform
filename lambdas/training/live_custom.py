@@ -163,7 +163,7 @@ def _skipped_lift(block: Any) -> bool:
 def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None, history: dict[str, list] | None) -> dict[str, Any]:
     """The pre-note half, IN PLACE on `ir.exercises` (before the station rule, the warm-ups and the composer read them). Returns
     the record: `mode`, the engine's rationale `lines`, the chat's `say` lines, and `rx` (the proxy the note half reads)."""
-    from training import live_balance, live_program, live_rules, live_session, selection_engine as se
+    from training import fresh_pain, live_balance, live_program, live_rules, live_session, selection_engine as se
 
     lib = se.load_library_failsoft()
     mode = se.mode(lib)
@@ -174,9 +174,11 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     ctx, _sig = live_session.pain_context(lib, catalog, workouts, target, role)
     rx = proxy(list(ir.exercises or []), catalog, role)
     flags = live_program.joint_flags(ctx, workouts, set(ctx["discomfort"]) | set(ctx["light_discomfort"]))
-    lines = live_program.apply_joint_rule(rx, ctx, {}, flags) + live_balance.pain_assess(rx, ctx, flags, workouts)
+    lines = live_program.apply_joint_rule(rx, ctx, {}, flags)
+    held = fresh_pain.hold_unread(rx, ctx)  # #6467: a lift whose pain notes could not be read is held, and says so
+    lines += held + live_balance.pain_assess(rx, ctx, flags, workouts)
     lines += live_rules.isolation_joint_cap(rx, ctx, flags)
-    said = _apply(ir.exercises, rx, catalog, history, target) if flags else []
+    said = _apply(ir.exercises, rx, catalog, history, target) if flags or held else []
     ir.rationale.extend(lines)
     return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "rx": rx}
 

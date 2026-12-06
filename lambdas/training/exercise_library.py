@@ -657,7 +657,6 @@ def fallback_candidates(lib: dict[str, Any], key: str) -> list[tuple[str, str]]:
 
 # ── coded note signals (pure; feeds the PRIVATE overlay only — never the public library) ────────────────────────
 _NEGATION_RE = re.compile(r"(?:\bno|\bnot|\bwasn'?t|\bisn'?t|\bwithout|\bnever|\bzero)\s+(?:\w+\s+){0,2}$")
-_DISCOMFORT_RE = re.compile(r"\b(?:did\s*n[o']?t|didnt)\s+feel\s+(?:great|good|right)|\buncomfortable\b|\bdiscomfort\b|\bfelt off\b")
 _SWAP_RE = re.compile(r"\bswap(?:ped)?\b|\binstead\b|\bsubstitut\w*|\bin place of\b")
 _FORM_CHECK_RE = re.compile(r"\b(?:check|help with|double check|need)\b.{0,25}\bform\b")
 _EFFICACY_RE = re.compile(r"\befficacy\b|\btop tier\b|\beffective(?:ness)?\b")
@@ -674,29 +673,32 @@ def _word_hit(words: list[str], text: str, negatable: bool = False) -> bool:
     return False
 
 
-def note_signal_tags(text: str) -> list[str]:
+def note_signal_tags(text: str, signals: list | None = None) -> list[str]:
     """Pure. One Hevy exercise note -> sorted coded tags. NEVER returns note text.
 
-    Reuses the training_notes lexicons (joint regions, sentiment), matched as WHOLE WORDS. `pain_flag` is set only when
-    #5806's `training_notes_pain.pain_class` says `pain` (`PAIN_SOURCE_ID`, stamped on the overlay): a negated pain word,
-    a discomfort note or a form/equipment note is never a pain flag.
+    Reuses the training_notes lexicons (joint regions, sentiment), matched as WHOLE WORDS. The pain tags are the note layer's
+    RECORD class (`training_notes_pain.record_pain_class` — ONE classifier since #6467; `signals` are the stored record's when
+    the caller has them): `pain` -> `pain_flag` (`PAIN_SOURCE_ID`, stamped on the overlay), `discomfort` -> `joint_discomfort`,
+    `form_or_equipment` -> `form_or_equipment`. A negated pain word, a discomfort note or a form/equipment note is never a pain
+    flag, and a form/equipment note is never joint discomfort (#6467: the overlay read 'uncomfortable' beside a joint word as
+    joint discomfort when the layer read the same note as a set-up note).
     """
     from training.training_notes import _JOINT_REGIONS, _SENTIMENT_NEG, _SENTIMENT_POS, _strip_grip_modality
-    from training.training_notes_pain import DISCOMFORT, PAIN, pain_class
+    from training.training_notes_pain import DISCOMFORT, FORM_OR_EQUIPMENT, PAIN, record_pain_class
 
     t = " ".join(_strip_grip_modality((text or "").lower().replace("’", "'")).split())
     if not t:
         return []
     tags: set[str] = set()
     regions = [r for r in _JOINT_REGIONS if re.search(r"\b" + re.escape(r) + r"s?\b", t)]
-    # #5773: the pain class is #5806's deterministic rule (`training_notes_pain.pain_class`) — only `pain` is a pain flag;
-    # `discomfort` is coded as joint discomfort (an N=1 demotion, never an exclusion); `form_or_equipment` is neither.
-    cls = pain_class(text or "")
+    cls = record_pain_class({"note_raw": text or "", "signals": list(signals or [])})
     pain = cls == PAIN
     if pain:
         tags.add("pain_flag")
-    if (regions and _DISCOMFORT_RE.search(t)) or cls == DISCOMFORT:
+    if cls == DISCOMFORT:
         tags.add("joint_discomfort")
+    if cls == FORM_OR_EQUIPMENT:
+        tags.add("form_or_equipment")
     if pain or "joint_discomfort" in tags:
         tags.update(f"region:{r.replace(' ', '_')}" for r in regions)
     if _word_hit(_SENTIMENT_POS, t):
