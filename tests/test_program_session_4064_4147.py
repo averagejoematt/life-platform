@@ -955,7 +955,7 @@ def test_4503_od4_the_ceiling_is_20_base_24_with_green_and_the_bonus_role_is_gra
     assert program_structure.week_grid()["session_set_ceiling"] == green_block.BASE_SESSION_SET_CEILING == 20
     assert green_block.GREEN_SESSION_SET_CEILING == 24 and green_block.GREEN_BONUS_SETS_PER_SESSION == {"upper": 4, "lower": 3}
     assert green_block.GREEN_BONUS_SETS_PER_WEEK == 12
-    assert owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"] == [60, 75]
+    assert owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"] == [60, 77]  # 75 -> 77: owner 2026-12-02, #6459
     assert green_block.session_set_check(_blocks(20), "upper") == []
     assert green_block.session_set_check(_blocks(20, 4), "upper") == []  # 24 with 🟢
     assert green_block.session_set_check(_blocks(20, 4), "lower") == ["🟢 sets 4 exceed the lower session's +3 (OD4)"]

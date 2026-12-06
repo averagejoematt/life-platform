@@ -321,6 +321,35 @@ class McpStack(Stack):
         )
         predraft_missing_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # ── #6459: the pre-draft is committable UNCHANGED ─────────────────────────────
+        # mcp/predraft_commit_check.py runs every refusal `manage_hevy_routine commit` runs, in dry mode, on the night's
+        # pre-draft and emits PredraftNotCommittable{Job=nightly_predraft} = 1 when commit would refuse it (or stage 1's
+        # session lost a slot with no named reason), 0 when commit takes it as drafted; nothing when the check could not
+        # run. Its liveness is the pre-draft's dead-man above (same run), so missing data is NOT a breach. Digest: the chat
+        # then repairs the session as before — slower, never wrong.
+        predraft_not_committable_alarm = cloudwatch.Alarm(
+            self,
+            "PredraftNotCommittable",
+            alarm_name="predraft-not-committable",
+            alarm_description=(
+                "#6459: tonight's nightly pre-draft would be refused by its own commit gate (or drops a slot stage 1 served with "
+                "no reason named). The NIGHTLY_PREDRAFT_SUMMARY line in /aws/lambda/life-platform-mcp-warmer carries "
+                "commit_check.codes; the routine's nightly_predraft.commit_check marker carries every reason."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/HevyRoutine",
+                metric_name="PredraftNotCommittable",
+                dimensions_map={"Job": "nightly_predraft"},
+                period=Duration.seconds(86400),
+                statistic="Maximum",
+            ),
+            evaluation_periods=1,
+            threshold=1,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        predraft_not_committable_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
         # ── #5072: the weekly panel-rubric grade of the committed plan ──────────────────
         # The pre-draft idiom again: same function, constant input. mcp.handler dispatches
         # {"job": "panel_weekly_grade"} to mcp/panel_weekly_grade.py, whose JOB dict is the one

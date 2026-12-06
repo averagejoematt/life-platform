@@ -312,30 +312,39 @@ def _stretch(c: dict[str, Any], served: list[dict[str, Any]], lib: dict[str, Any
     )
 
 
-def _band(c: dict[str, Any], served: list[dict[str, Any]], catalog: dict[str, Any]) -> dict[str, Any]:
+def band_row(served: list[dict[str, Any]], catalog: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """THE side/rear-delt band reading (#6459: one rule, read by this gate AND by the weekly plan's `live_commitments.allows`):
+    the charter band row over `served` (`{key, sets}` rows) — `{member_sets, band, gap_to_floor}`, or None with no band."""
     from training import volume_floors
 
     by_muscle: dict[str, int] = {}
     by_movement: dict[str, int] = {}
     for s in served:
-        muscle = credited_muscle(catalog.get(s["key"])) or "unresolved"  # #6384: a volume credit counts
+        muscle = credited_muscle((catalog or {}).get(s["key"])) or "unresolved"  # #6384: a volume credit counts
         by_muscle[muscle] = by_muscle.get(muscle, 0) + int(s["sets"])
         by_movement[s["key"]] = by_movement.get(s["key"], 0) + int(s["sets"])
-    row = volume_floors.charter_band_rows(volume_floors.movement_counts(by_muscle, by_movement)).get(BAND)
+    return volume_floors.charter_band_rows(volume_floors.movement_counts(by_muscle, by_movement)).get(BAND)
+
+
+def _band(c: dict[str, Any], served: list[dict[str, Any]], catalog: dict[str, Any]) -> dict[str, Any]:
+    row = band_row(served, catalog)
     if not row:
         return _row(c, NOT_EVALUATED, f"no charter band {c['band']}")
     lo, hi = row["band"]
     inside = all(lo <= n <= hi for n in row["member_sets"])
-    return _row(c, MET if inside else BLOCK, f"{row['member_sets']} sets a week against the charter band [{lo}, {hi}]")
+    out = _row(c, MET if inside else BLOCK, f"{row['member_sets']} sets a week against the charter band [{lo}, {hi}]")
+    return out | {"member_sets": list(row["member_sets"]), "band": [lo, hi]}  # #6459: the numbers, for the generator's hold
 
 
-def _free_weight(c: dict[str, Any], served: list[dict[str, Any]], lib: Any, catalog: dict[str, Any], status: str | None) -> dict[str, Any]:
+def _free_weight(
+    c: dict[str, Any], served: list[dict[str, Any]], lib: Any, catalog: dict[str, Any], status: str | None, overlay: Any = ...
+) -> dict[str, Any]:
     """Owner ruling 2026-11-12 (board rec 4): a free-weight compound press, pull, squat and hinge every program week, anchors
     counting. It BLOCKS once the exercise library is approved (the selection then fills the slots) and WARNS before."""
     if not isinstance((lib or {}).get("movements"), dict):
         return _row(c, NOT_EVALUATED, "no exercise library on this bundle to read job / pattern from")
     if status == week_floors.LIBRARY_APPROVED:  # #6051: a planned anchor counts as what the live fit will serve in its place
-        served = live_anchor_swaps(served, lib, catalog)
+        served = live_anchor_swaps(served, lib, catalog, overlay)
     groups = week_floors.free_weight_compounds(served, lib, catalog)
     if status == week_floors.LIBRARY_APPROVED:  # #5861 L3: live only — the floor is a strength/competence floor
         groups = _with_bodyweight_pull(groups, served, lib, catalog)
@@ -423,11 +432,13 @@ def evaluate(
     library: Any = ...,
     days: dict[str, dict[str, Any]] | None = None,
     source: str = "the draft's rotation record",
+    overlay: Any = ...,
 ) -> dict[str, Any]:
     """Every `COMMITMENTS` row over the program week (`served_week`: the routines in `days`, the plan for every other
     session) on day `on`, and the stage-1 verdict: `fail` when any row blocks, `pass` when none does, `not_evaluated`
     when there is no week to read. `library`: the exercise library (read from config when not given) — its `status` arms
-    the kettlebell switch, its `length_bias` measures stretch."""
+    the kettlebell switch, its `length_bias` measures stretch. `overlay`: the private overlay `live_anchor_swaps` reads
+    (read when not given; #6459's generator reads it once for its many evaluations)."""
     rotation = rotation if isinstance(rotation, dict) else None
     by_id = {c["id"]: c for c in COMMITMENTS}
     if rotation is None or not catalog:
@@ -446,7 +457,7 @@ def evaluate(
             _corrective(by_id["corrective"], served, catalog),
             _stretch(by_id["stretch_position"], served, lib),
             _rotation(by_id["rotation"], rotation),
-            _free_weight(by_id["free_weight_compounds"], served, lib, catalog, status),
+            _free_weight(by_id["free_weight_compounds"], served, lib, catalog, status, overlay),
             _band(by_id["side_rear_delt_band"], served, catalog),
         ]
         verdict = "fail" if any(r["blocking"] for r in rows) else "pass"
@@ -603,6 +614,18 @@ def _catalog() -> dict[str, Any]:
     return dict(_load_json("movement_catalog.json").get("movements") or {})
 
 
+def week_record(ir: Any, routines: list[Any], catalog: dict[str, Any], library: Any = ..., overlay: Any = ...) -> dict[str, Any]:
+    """THE week the commit gate judges for `ir` — its rotation record, its program week, the routines committed that week
+    (`routines`, never `ir` itself) and the plan for the rest — through `evaluate`. `commit_refusal` refuses on it; #6459: the
+    live generator (`live_commitments`) holds its own draft to the same record before the draft is written. Raises."""
+    rot = rotation_for(ir, routines, catalog)
+    cal = _calendar(ir)
+    week = (cal["block"], cal["week"]) if cal["week"] is not None else _week_of_rotation(rot)
+    days = week_days(ir, routines, catalog, week)
+    src = f"draft {getattr(ir, 'routine_id', '?')}"
+    return evaluate(rot, catalog, on=getattr(ir, "target_date", None), library=library, days=days, source=src, overlay=overlay)
+
+
 def commit_refusal(ir: Any, err: Any, lister: Callable[[str, str], list[Any]] | None = None) -> dict[str, Any] | None:
     """`manage_hevy_routine commit`: the refusal when the program week this draft serves into fails stage 1, else None —
     any draft (engine, `draft_custom`, floor), the week read with the routines already committed. `err` is the caller's
@@ -615,11 +638,7 @@ def commit_refusal(ir: Any, err: Any, lister: Callable[[str, str], list[Any]] | 
     except Exception as e:  # noqa: BLE001 — like the prescription gate's index read: named, the week is this draft + the plan
         routines, read_error = [], f"{type(e).__name__}: {e}"[:200]
     try:
-        catalog = _catalog()
-        rot = rotation_for(ir, routines, catalog)
-        cal = _calendar(ir)
-        week = (cal["block"], cal["week"]) if cal["week"] is not None else _week_of_rotation(rot)
-        out = evaluate(rot, catalog, on=day, days=week_days(ir, routines, catalog, week), source=f"draft {getattr(ir, 'routine_id', '?')}")
+        out = week_record(ir, routines, _catalog())
         out["routines_read_error"] = read_error
     except Exception as e:  # noqa: BLE001 — fail CLOSED and legible: an unreadable week is never a passed one
         return err(

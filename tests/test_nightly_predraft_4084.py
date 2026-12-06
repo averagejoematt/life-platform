@@ -606,8 +606,9 @@ def test_a_draft_onto_an_archived_partition_is_marked_and_red_teamed_4568():
     ideal, floor = r.get_current(LIVE_IDEAL_4568), r.get_current(LIVE_FLOOR_4568)
     assert ideal.inputs_snapshot[npd.MARKER]["role"] == npd.PRIMARY and floor.inputs_snapshot[npd.MARKER]["role"] == npd.SIBLING
     assert (ideal.status, floor.status) == ("draft", "draft")
-    # v2 archived → v3 the draft → v4 the marker (→ v5 the critics, primary only)
-    assert (int(ideal.version), int(floor.version)) == (5, 4)
+    # v2 archived → v3 the draft → v4 the marker (→ v5 the critics, → v6 the #6459 commit-check stamp, primary only)
+    assert (int(ideal.version), int(floor.version)) == (6, 4)
+    assert "commit_check" in ideal.inputs_snapshot[npd.MARKER], "#6459: the dry-run verdict is on the audit row"
     assert out["_reader"] == "ready", "the evening chat's stage 1 must find the draft waiting"
 
 

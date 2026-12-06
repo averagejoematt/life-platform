@@ -34,7 +34,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from training import gym_stations, live_settings as cfg
+from training import gym_stations, live_commitments, live_settings as cfg
 
 ISSUE = "#5861"
 HEADS = ("front_delts", "side_delts", "rear_delts")
@@ -245,7 +245,8 @@ def day_rows(
     from training import program_structure as ps
 
     rx = ps.session_prescription_for_role(role, catalog_movements=catalog, in_block=in_block, accessory_variants=(variants or {}).get(role))
-    rows = [_row(role, e, catalog, lib) for e in rx["exposures"] if not _kb_slot(e)]
+    kb = live_commitments.kb_slot_needed(lib)  # #6459: the week's kettlebell commitment keeps the slot while it is armed
+    rows = [_row(role, e, catalog, lib) for e in rx["exposures"] if kb or not _kb_slot(e)]
     hi = int(cfg.value("slot_max_sets"))
     for r in rows:  # fix round 10: a template slot written at 4 sets is served at the slot cap (the calf slots)
         r["sets"] = min(r["sets"], hi) if r["kind"] == "accessory" and r["intensity"] != "carry" else r["sets"]
@@ -265,7 +266,8 @@ def day_rows(
 
 
 def _kb_slot(e: dict[str, Any]) -> bool:
-    """Owner rulings #2/#6/#7: no kettlebell hinge slot under live — the swing stays gated and optional, never a hinge filler."""
+    """Owner rulings #2/#6/#7: no kettlebell hinge slot under live — the swing stays gated and optional, never a hinge filler.
+    Superseded for the slot itself by owner ruling 2026-12-02 on #6459 ("keep the KB slot") while `kb_slot_needed` is on."""
     return str(e.get("slot") or "") == "kettlebell_swing"
 
 
@@ -290,7 +292,7 @@ def _press_trade(rows: list[dict[str, Any]], lib: dict[str, Any], source: str = 
     press["sets"] += extra
     gave = 0
     for r in sorted((r for r in rows if r["kind"] == "accessory" and source in str(r["key"])), key=lambda r: r["role"] != "shoulders_arms"):
-        while gave < extra and r["sets"] > int(cfg.value("slot_min_sets")):
+        while gave < extra and r["sets"] > int(cfg.value("slot_min_sets")) and live_commitments.allows(r, rows, 1):  # #6459: band
             r["sets"] -= 1
             gave += 1
     return [f"press: overhead press {press['sets']} sets, {gave} from the {source.replace('_', ' ')}s (ruling 6)"] if extra else []
@@ -450,6 +452,7 @@ def spend(
             (m for m in tg if m not in blocked and c[m] + 1e-9 < tg[m]["aim"]),
             # direct abs after a muscle's MEV hold (owner ruling #8: abs are flexible on short weeks; ruling 3 holds the arms at MEV)
             key=lambda m: (
+                not (m in FILL_FIRST and len(roles) >= 5),  # owner ruling 2026-12-02 on #6459 ("abs win"): a full week's ab dose first
                 m not in first,
                 c[m] + 1e-9 >= tg[m]["floor"],
                 m in FILL_FIRST,
@@ -695,7 +698,7 @@ def _surplus(rows: list[dict[str, Any]], tg: dict[str, dict[str, float]], prio: 
     """Surplus over the cap gives first: non-priority isolation, largest slot first, never under 2; a slot already at 2 goes whole
     when every muscle and head it trains stays at its aim (ruling 9: never force total shoulder volume)."""
     lo = int(cfg.value("slot_min_sets"))
-    from training import live_commitments  # owner ruling 2026-11-29: the week commitment's band members never give
+    # owner ruling 2026-11-29: the week commitment's band members never give (`live_commitments.allows`)
 
     def run() -> None:
         for m, t in tg.items():
@@ -904,9 +907,11 @@ def apply(rx: dict[str, Any], ctx: dict[str, Any], plan: dict[str, Any]) -> list
     keep = []
     for e in rx["exposures"]:
         slot = str(e.get("slot") or e.get("pattern") or e.get("movement_key"))
-        if _kb_slot(e):
+        if _kb_slot(e) and not live_commitments.kb_slot_needed(ctx.get("lib")):
             lines.append("no KB hinge slot (rulings #2/#6/#7: the swing stays gated and optional, never a hinge filler)")
             continue
+        if _kb_slot(e):  # #6459 (owner ruling 2026-12-02, keep the KB slot): kept; the stacking limit never drops it
+            e["live_kept"] = ["kettlebell"]
         if full and e.get("kind") != "anchor":
             continue
         if e.get("kind") != "anchor" and slot not in by_slot:
@@ -1001,6 +1006,11 @@ def _resize(e: dict[str, Any], n: int) -> None:
 
 
 # ── the one time fit ─────────────────────────────────────────────────────────
+def _held(e: Any) -> int:
+    """#6459: the working sets a week commitment needs this exposure to keep (`live_commitments.PROTECT`; 0 = none)."""
+    return int((e or {}).get("live_protected") or 0)
+
+
 def _work(b: Any) -> int:
     return sum(1 for s in b.sets if str(getattr(s, "type", "") or "normal") != "warmup")
 
@@ -1074,14 +1084,15 @@ def fit_sets(
     ex = rx["exposures"]
     before = sum(len(e.get("sets") or []) for e in ex)
     while sum(len(e.get("sets") or []) for e in ex) > int(cap):
+        free = [j for j, e in enumerate(ex) if len(e.get("sets") or []) > _held(e)]  # #6459: never under a week commitment's stamp
         items = [
             (e.get("kind") == "anchor", e.get("intensity") == "carry", _prio(e.get("movement_key"), catalog, lib), len(e.get("sets") or []))
-            for e in ex
+            for e in (ex[j] for j in free)
         ]
         nxt = next_cut(items)
         if nxt is None:
             break
-        i, how = nxt
+        i, how = free[nxt[0]], nxt[1]
         if how == "drop":
             ex.pop(i)
         else:
@@ -1127,13 +1138,14 @@ def _fit_to(
         # fix round 12: a slot the plan ADDED from free minutes goes first when the routine as written has none — a non-priority
         # fill before a priority one, the last added first — so a fill never costs a template set (a curl) its place
         fills = [b for b in blocks if str((kinds.get(b.movement_key) or {}).get("live_added") or "").startswith("fill_")]
+        fills = [b for b in fills if not _held(kinds.get(b.movement_key))]  # #6459: a fill a week commitment needs stays
         if fills:
             gone = min(reversed(fills), key=lambda b: _prio(b.movement_key, movements, lib))
             blocks.remove(gone)
             _unpair(blocks, getattr(gone, "superset_id", None))
             done.append(f"{gone.movement_key} (added from free minutes) dropped")
             continue
-        lifts = [i for i, b in enumerate(blocks) if b.movement_key in kinds]
+        lifts = [i for i, b in enumerate(blocks) if b.movement_key in kinds and _work(b) > _held(kinds[b.movement_key])]
         items = [
             (
                 kinds[blocks[i].movement_key].get("kind") == "anchor",

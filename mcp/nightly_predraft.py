@@ -42,6 +42,10 @@ WHAT A RUN DOES — nothing a chat turn could not already do, in the same order
      gated by `budget_guard` feature `plan_critics` INSIDE stage 2 (`tools_plan._model_allowed`):
      at a paused tier the deterministic layer still runs and the record says the model did
      not. The outcome carries `model_ran` so the chat never reads a paused run as red-teamed.
+  6. #6459 `_commit_check`: every refusal `commit` runs, in dry mode, on the routine stage 2 left (`predraft_commit_check`) —
+     `committable_unchanged` with its reasons, stamped on the marker (the audit row: `inputs_snapshot` sits outside the
+     red-team binding's content hash, so the verdict stays bound), carried in NIGHTLY_PREDRAFT_SUMMARY and emitted as
+     `PredraftNotCommittable` (alarm `predraft-not-committable`). An `exists` night judges the waiting draft again, unstamped.
 
 WHAT A RUN NEVER DOES
   Commit. Nothing here reaches `_action_commit`, `hevy_write_client.create_routine` or
@@ -747,6 +751,7 @@ def run(target_date: str | None = None) -> dict[str, Any]:
     if done:
         r = done[0]
         out.update(outcome=EXISTS, routine_id=r.routine_id, routine_version=int(r.version), critics=_critics_summary(_critics(r)))
+        out["commit_check"] = _commit_check(target, r.routine_id, stamp=False)  # #6459: the waiting draft, judged again tonight
         return out
 
     v04_built = None
@@ -809,8 +814,29 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         note_lint=_note_lint(target, routine_id),  # #5428: the drafted body, compiled and linted (compile only)
         committed=False,
         coach_context=coach_context_brief(target),  # #5071: the charter version + May frame the evening chat explains it in
+        commit_check=_commit_check(target, routine_id),  # #6459: would commit take the engine's own draft unchanged?
     )
     return out
+
+
+def _commit_check(target_date: str, routine_id: str, stamp: bool = True) -> dict[str, Any]:
+    """#6459: the commit gate's refusals, in dry mode, on the pre-draft as stage 2 left it (`predraft_commit_check`) — stamped on
+    its marker (the audit row) when `stamp`, and emitted as `PredraftNotCommittable` by `_claimed_run`. Never raises."""
+    from mcp import predraft_commit_check as pcc
+
+    try:
+        ir = next((r for r in _routines_for(target_date) if r.routine_id == routine_id), None)
+        if ir is None:
+            return {"committable_unchanged": None, "degraded": ["the drafted routine is not readable back"], "issue": "#6459"}
+        rec = pcc.check(ir)
+        if stamp:
+            try:
+                pcc.stamp(ir, rec, MARKER)
+            except Exception as e:  # noqa: BLE001 — the verdict still rides the summary and the metric
+                rec["stamp_error"] = f"{type(e).__name__}: {e}"[:200]
+        return rec
+    except Exception as e:  # noqa: BLE001 — unknown, named; never a pass and never the run's outcome
+        return {"committable_unchanged": None, "degraded": [f"{type(e).__name__}: {e}"[:200]], "issue": "#6459"}
 
 
 # ── the dead-man datapoint ──────────────────────────────────────────────────────────────
@@ -942,6 +968,10 @@ def _claimed_run(target: str, claim: dict[str, Any]) -> dict[str, Any]:
     result["weekly_checkin"] = _weekly_checkin_leg()  # #6484: Saturday builds Sunday's check-in; never the outcome
     result["fuel_loop"] = _fuel_loop_leg()  # #5792: the kitchen intervention a tripped floor names; never the outcome
     print(emf_line(result.get("outcome") or FAILED))
+    from mcp.predraft_commit_check import emf_line as commit_emf
+
+    if commit_line := commit_emf(result.get("commit_check"), JOB["metric_dimension"]):  # #6459: alarm `predraft-not-committable`
+        print(commit_line)
     logger.info("%s", summary_line(result, _charter_version()))  # #5199: FIRST and compact — the detail line below is clipped
     logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
     return result

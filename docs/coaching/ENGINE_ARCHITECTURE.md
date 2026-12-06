@@ -144,8 +144,13 @@ What the selection cannot see, because it ranks slots:
 - **One graded reducer** (`fatigue_model`, §6): readiness and ACWR are one vote among independent strain signals. A day whose
   inputs already read strained introduces NO movement new to him (`live_session._no_new_on_a_strained_day`, fix round 12): an
   accessory he has not logged in this block goes back to the movement its slot served last phase, else is not served.
+- **The week commitments, by construction** (`live_commitments.hold`, #6459): the commit gate's own week record
+  (`week_commitments.week_record` — the routines committed this program week, this draft, the plan for the rest) judges the
+  morning before it is written. A template slot a live pass dropped comes back when it cures a blocking commitment (never a
+  movement new to him on a strained day); the side/rear-delt band is sized on this morning's members; each exposure is stamped
+  `live_protected` with the fewest working sets the week still passes with. Not on a short week or a deload day.
 - **The session set ceiling** (`live_volume.fit_sets`) and **the 75-minute ceiling on the routine as written**, warm-ups
-  included (`live_volume.time_fit`) — both by the ONE trim order of §4b.
+  included (`live_volume.time_fit`) — both by the ONE trim order of §4b, never under an exposure's `live_protected` stamp.
 
 ## 4b. The weekly volume plan and the one time fit (`live_volume`)
 
@@ -170,13 +175,16 @@ the same for every morning of that week:
   OVER its own aim gives the set — never under its aim, never a muscle's last isolation slot of the week. Nothing is cut to make
   a priority look bigger. A priority muscle that still cannot reach its aim is SAID in one line with the trade named
   (`_priority_trade`): a lower-body priority never takes the conditioning dose's minutes — that trade is the owner's
-  (`hard_conditioning_doses` 0), never automatic. A set moves between muscles ONLY at the owner's 75-set weekly redline, from a
+  (`hard_conditioning_doses` 0), never automatic. A set moves between muscles ONLY at the owner's 77-set weekly redline (raised from 75 by owner ruling 2026-12-02, #6459: abs keep 4 sets), from a
   muscle that stays at or over its own aim, and the week names it (`_make_room`) — never to buy a morning's minutes, never for
   parity. An isolation slot grows before a compound accessory does; a fill is a movement he has logged in this block when one
   exists. The plan counts the warm-ups the routine will write (`plan_minutes`). Every template slot is served at the 3-set
   slot cap at most. The overhead press runs `press_sets` (ruling 6); its extra sets come off the lateral raises.
   `press_trade_alternative` reports the rear-delt alternative in numbers (not applied).
 - **No kettlebell hinge slot** (owner rulings #2/#6/#7): the swing stays gated and optional and never fills a hinge slot.
+  #6459: while the week's kettlebell commitment BLOCKS a week without one (`week_floors.kettlebell_enforced`: the library
+  approved), the kettlebell slot stays on the lower-volume morning as the rotation serves it (the KB deadlift entry,
+  `kb_entry`), and the stacking limit never drops it — the commit gate refused every lower-volume week without it.
 - **Short weeks** (`SHORT_WEEKS`, owner ruling #5; 1-5 declared mornings — WHICH days, `live_sequence.declared_days`; a bare
   count is read as consecutive days and says so; the week line names the usual anchors it leaves out): four mornings skip shoulders+arms; one to three are
   FULL-BODY mornings — the host role's anchors plus a partner role's named anchors, 4-6 movements at 2-3 working sets, never a
