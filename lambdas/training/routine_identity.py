@@ -88,10 +88,10 @@ PENDING_CLOCK_SKEW_SECONDS = 120
 
 
 def _epoch(iso: Any) -> float | None:
-    try:
-        return datetime.fromisoformat(str(iso or "").replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    when = parse_iso_utc(iso)
+    return when.timestamp() if when else None
 
 
 def _pending_reconcile(pending: dict, title: str) -> dict[str, Any] | None:

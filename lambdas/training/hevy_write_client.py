@@ -163,12 +163,10 @@ FIND_PAGE_SIZE = 10
 
 
 def _created_epoch(routine: dict[str, Any]) -> float | None:
-    from datetime import datetime
+    from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
 
-    try:
-        return datetime.fromisoformat(str(routine.get("created_at") or "").replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
+    when = parse_iso_utc(routine.get("created_at"))
+    return when.timestamp() if when else None
 
 
 def _norm_title(title: Any) -> str:
