@@ -495,6 +495,23 @@ def operational_cost_governor() -> list[iam.PolicyStatement]:
     ]
 
 
+# #5513: the canary's DynamoDB partitions, one per job (round trip, subscribe check, gate-recheck state).
+CANARY_ROUND_TRIP_PARTITIONS = ("CANARY#matthew",)
+CANARY_SUBSCRIBER_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
+CANARY_STATE_PARTITIONS = ("USER#system",)
+
+# #5513: delete-user-data writes only USER#* partitions, never a protected one except the two rows it owns there.
+DELETE_USER_DATA_WRITE_ACTIONS = ["dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:PutItem"]
+DELETE_USER_DATA_WRITE_PARTITIONS = ("USER#*",)
+DELETE_USER_DATA_PROTECTED_PARTITIONS = ("USER#matthew#*", "USER#admin#*", "USER#system", "USER#system#*")
+DELETE_USER_DATA_OWNED_PROTECTED_PARTITIONS = ("USER#matthew#SOURCE#subscribers", "USER#admin#SOURCE#deletion_log")
+
+
+def _leading_keys(partitions: tuple) -> dict:
+    """Every key in the request must match one of `partitions` (the condition shape role_policies_serve uses)."""
+    return {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": list(partitions)}}
+
+
 def operational_canary() -> list[iam.PolicyStatement]:
     """Canary: write-read-delete round-trip test on DDB + S3, optional MCP check, SES alert."""
     return [
@@ -505,8 +522,25 @@ def operational_canary() -> list[iam.PolicyStatement]:
             # assert ZERO synthetic source='canary' rows survive in the subscriber
             # partition after cleanup — a silent cleanup failure left a stray row
             # sitting 12 days (2026-07-21).
-            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:Query"],
+            # #5513: each verb reaches only the partition that uses it — before this, DeleteItem reached every
+            # partition in the table. The round trip lives in CANARY#matthew.
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_ROUND_TRIP_PARTITIONS),
+        ),
+        iam.PolicyStatement(
+            # #1954 subscribe check: COUNT the synthetic source='canary' rows, read one back, delete it (#5513 scope).
+            sid="DynamoDBSubscriberCheck",
+            actions=["dynamodb:Query", "dynamodb:GetItem", "dynamodb:DeleteItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_SUBSCRIBER_PARTITIONS),
+        ),
+        iam.PolicyStatement(
+            # Gate-recheck state USER#system / CANARY#last_state: read the previous failures, write this run's.
+            sid="DynamoDBCanaryState",
+            actions=["dynamodb:GetItem", "dynamodb:PutItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_STATE_PARTITIONS),
         ),
         iam.PolicyStatement(
             # #6352: read whether point-in-time recovery is still on (operational/recovery_posture.py). Read-only.
@@ -849,9 +883,20 @@ def operational_delete_user_data() -> list[iam.PolicyStatement]:
     """
     return [
         iam.PolicyStatement(
+            # Reads stay table-wide: finding a user's rows is a filtered Scan, which no key condition can scope.
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Scan", "dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:PutItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Scan"],
             resources=[TABLE_ARN],
+        ),
+        iam.PolicyStatement(
+            # #5513: writes and deletes reach USER#* partitions only. The protected owner, admin and system
+            # partitions are refused by an explicit Deny in operational_stack.py (DenyProtectedPartitionWrites;
+            # the policy-enumeration test stubs do not model iam.Effect), except the two rows this role owns
+            # there: the subscriber list and the deletion log.
+            sid="DynamoDBWriteUserPartitions",
+            actions=DELETE_USER_DATA_WRITE_ACTIONS,
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(DELETE_USER_DATA_WRITE_PARTITIONS),
         ),
         iam.PolicyStatement(
             sid="KMS",
