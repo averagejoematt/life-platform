@@ -7,21 +7,18 @@
 # OFF by owner ruling and due to be retired, and retiring it as written would have ended
 # these checks without anything saying so.
 #
-# PARALLEL WEEK. This is a relocation, not a second permanent check. Both homes run on
-# the same days until a week of matching reports; then the remediation step is removed
-# (a separate change, due by 2026-12-14 — the docs/PROPORTIONALITY.md row). Until then:
-#
-#   * this run writes its report under drift-log/standalone/ (DRIFT_REPORT_LANE below),
-#     so it never overwrites the remediation step's drift-log/{date}.json and
-#     drift-log/latest.json, which everything else still reads;
-#   * the last step prints a check-by-check comparison of the two reports for the day.
-#     The same comparison by hand: `python3 deploy/sentinel_parallel.py --date YYYY-MM-DD`.
+# It is now the sentinel's ONLY home. Both ran on the same days for a parallel week
+# (2026-11-30, 12-02, 12-04: the same 21 checks, matching verdicts, recorded on #6349),
+# and the remediation step was then removed. This run writes the canonical
+# drift-log/{date}.json and drift-log/latest.json that remediation/drift_report.py and
+# the cadence dead-man (deploy/sentinel_cadence.py) read. The day set has one source:
+# the schedule cron below, parsed by deploy/sentinel_cadence.py (#3508).
 #
 # The reports are NOT uploaded as artifacts (the repo is public; a workflow artifact is
 # downloadable by anyone signed in). The log carries check names and verdict words only,
 # which the sentinel step already prints.
 #
-# Read-only against AWS apart from that one report write, which the role could already
+# Read-only against AWS apart from that report write, which the role could always
 # make. Role: github-actions-remediation-role — the identity the step has always run
 # under. No new role, no IAM change.
 
@@ -29,15 +26,14 @@ name: Infra drift sentinel
 
 on:
   schedule:
-    # Mon/Wed/Fri, the SAME day set as remediation-agent.yml's cron. That cron is the one
-    # cadence source (deploy/sentinel_cadence.py parses it, #3508);
-    # tests/test_drift_sentinel.py fails if this day set differs from it.
+    # Mon/Wed/Fri. THIS cron is the sentinel's one cadence source: deploy/sentinel_cadence.py
+    # parses it for both the run guard below (--should-run-today) and the dead-man that
+    # grades the drift-log/ record set (#3508). Change the cadence here and nowhere else.
     #
-    # 19:50 UTC is 2h15m after the remediation run (17:35 UTC) on purpose: CloudFormation
-    # refuses a second drift detection on a stack while one is in progress, so two
-    # overlapping sweeps would each report stacks as "could not run". GitHub starts
-    # scheduled runs late, never early, and the remediation run's sentinel step takes
-    # minutes, so the gap absorbs an ordinary delay on either side.
+    # 19:50 UTC was chosen to sit 2h15m after remediation-agent.yml (17:35 UTC) while both
+    # ran a drift sweep (CloudFormation refuses a second drift detection on a stack while
+    # one is in progress). That workflow no longer runs one; the time is kept so the
+    # record the agent reads stays on the same footing as during the parallel week.
     - cron: "50 19 * * 1,3,5"
   workflow_dispatch: {}
 #
@@ -79,9 +75,8 @@ jobs:
           PINS=$(python3 scripts/ci_pins.py boto3 botocore pytest)
           pip install --quiet $PINS
 
-      # The same env and the same body as the "Infra drift sentinel" step in
-      # remediation-agent.yml, plus the report lane. Not `continue-on-error`: there is no
-      # later step here that must run regardless, so a sentinel that crashes reds the run.
+      # The step that ran inside remediation-agent.yml until #6349, moved here whole. Not
+      # `continue-on-error`: no later step must run regardless, so a crash reds the run.
       - name: Infra drift sentinel
         env:
           AWS_REGION: us-west-2
@@ -89,10 +84,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           # Optional owner-supplied PATs; each leg fails soft to a labeled line without
-          # its token (see remediation-agent.yml for what each unlocks).
+          # its token. GH_POSTURE_TOKEN (fine-grained, Administration/Actions/Contents:
+          # read) unlocks the rulesets + vulnerability-alerts surfaces (#1320/#1544);
+          # GH_BILLING_TOKEN (user-scoped) the billing-usage endpoint (#1613).
           GH_POSTURE_TOKEN: ${{ secrets.GH_POSTURE_TOKEN }}
           GH_BILLING_TOKEN: ${{ secrets.GH_BILLING_TOKEN }}
-          DRIFT_REPORT_LANE: standalone
         run: |
           # The run-day set has ONE source: deploy/sentinel_cadence.py (#3508). A manual
           # dispatch always runs.
@@ -102,11 +98,3 @@ jobs:
             echo "drift sentinel skipped: today is not in the schedule cron's day set"
           fi
 
-      - name: Compare with the remediation step's report (parallel week)
-        env:
-          AWS_REGION: us-west-2
-          S3_BUCKET: matthew-life-platform
-        run: |
-          # Read-only. Prints MATCH, MISMATCH or INCOMPLETE and never fails the run: a
-          # verdict that changed between the two runs is for a person to read, not a red.
-          python3 deploy/sentinel_parallel.py --report-only

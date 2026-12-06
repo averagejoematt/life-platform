@@ -477,8 +477,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/drift_sentinel.py": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "the sentinel's cadence leg stands in for remediation-agent.yml's schedule",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "names the workflow that runs it; the sentinel's cadence leg stands in for that workflow's schedule (#6349)",
     },
     "deploy/generate_review_bundle.py": {
         "clause": "C",
@@ -502,13 +502,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/sentinel_cadence.py": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "cadence freshness for the remediation-agent.yml schedule",
-    },
-    "deploy/sentinel_parallel.py": {
-        "clause": "C",
         "claim": ".github/workflows/drift-sentinel.yml",
-        "notes": "#6349: names drift-sentinel.yml and remediation-agent.yml as the two homes whose reports it keeps apart and compares; temporary, deleted at the cut-over",
+        "notes": "cadence freshness for the drift-sentinel.yml schedule, the sentinel's one cadence source since #6349",
     },
     "deploy/sentinel_github.py": {
         "clause": "C",
@@ -632,7 +627,9 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
 # C 30 -> 31 (2026-11-29, #6349): deploy/sentinel_parallel.py names drift-sentinel.yml and
 # remediation-agent.yml by path, the two workflows whose sentinel reports it keeps apart and
 # compares — registered, not reworded. Temporary: the row leaves with the module at the cut-over.
-MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 31}
+# C 31 -> 30 (2026-12-05, #6349 cut-over): deploy/sentinel_parallel.py deleted with the
+# remediation workflow's sentinel step; its row left with it.
+MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 30}
 
 
 def main() -> None:
