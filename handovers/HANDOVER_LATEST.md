@@ -265,6 +265,9 @@ One merged queue for all three lanes. Lines from the 26–27 Nov handover whose 
 - not-work — live schedule drift found by the D6 prep's integration test: `between-chronicle` is DISABLED live while `config/schedules.json` declares it ENABLED. The hold is deliberate (the between-chapters email, 25 Nov, issue 6244 closed); reconcile the declaration when the owner rules on releasing that email.
 
 **Owner's own actions (not-work — his)**
+- not-work — OWNER ACTION (from the HAE ingestion schema audit, 2026-12-05): Apple Watch HRV, resting HR and heart rate have been absent since 2026-11-13 (last payload 11-12 12:18 PT). The Health Auto Export heart automation on his phone stopped; the webhook is healthy. Whoop still covers readiness, but the Apple-only readers (watch_views, illness_triad, device_agreement) are blind. Fix and backfill steps: `~/dev/ajm-backlog-review/hae-schema-audit/FINDINGS_2026-12-05.md`. After his restart, verify the data arrives.
+- not-work — until the owner decides: the candidate monitoring fix for the gap above. The any-of `watch_heart` group in `source_registry` hae_datatypes stayed green for 23 days on walking HR alone; the proposal is separate 2-day stale bars for HRV and resting HR. Offered to him, no answer yet.
+- not-work — parked, not on main: the closed-unmerged `issue-6407-evidence-generator` worktree's `evidence_package.py` edit (PR #6415) is preserved only as patches in `~/dev/ajm-backlog-review/parked-worktrees-2026-12-06/`.
 - not-work — revoke the two legacy Anthropic keys after reading their last-used dates (#6351).
 - not-work — decide D6 (the remediation agent's retirement), the prepared change in hand; it is smaller than D6 planned (role and token stay).
 - not-work — upload the coach-session skill zip on the Desktop; answer the first Sunday check-in; define the May target picture privately; review the 43 held catalog entries.
