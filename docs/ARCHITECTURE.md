@@ -175,7 +175,7 @@ coaching / generation logic
 - **Shared modules (bundled, `lambdas/training/` + `lambdas/health/adherence_calc.py`):** `routine_ir`, `hevy_compiler`, `hevy_write_client`, `hevy_template_cache`, `routine_repo`, `routine_generator`, `adherence_calc`.
 - **Subtract-only autoregulation** until N≥30 readiness validation passes (PREREQS §C). Add-load SSM (`/life-platform/hevy/autoreg_add_load_enabled`) defaults `false`.
 - **Conflict guard:** GET-before-PUT compares `updated_at`; refuses to clobber in-app edits.
-- **Hevy API surprises:** no DELETE (archive = rename + folder-move), no webhooks (Phase 2 adherence polls `/v1/workouts/events`), no documented rate limits (client-side ≤1 req/s throttle).
+- **Hevy API surprises:** no DELETE (archive = rename + folder-move), no webhooks (Phase 2 adherence polls `/v1/workouts/events`), no documented rate limits (client-side ≤1 req/s throttle on writes; the paged routine lookup reads its pages unthrottled, #6465).
 
 ### Reading / Mind Pillar data layer (ADR-097, Phase A)
 
