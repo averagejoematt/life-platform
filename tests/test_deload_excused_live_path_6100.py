@@ -7,8 +7,9 @@ session sequence and never handed them on, so on the live path no deload date wa
 could count toward the stall that reverts a just-raised load. The red-band half was wired by #6461
 (`tests/test_real_readiness_inputs_6461.py::test_a_red_band_exposure_is_excused_in_the_live_draft_FAILS_ON_MAIN`).
 
-The fix reads the records ONCE in `generate_routines` (module grid only, where the sequence already read them) and keeps them on
-the inputs, so the sequence and the excusal read the same records.
+The fix: `live_session._deload_records` reads the records itself (fail-soft) when the inputs carry none, so the excusal sees
+the owner's recorded deloads on the production path. It lives in `live_session` rather than `generate_routines` because the
+generator sits at the module-size ceiling (#1665); the cost is a second fail-soft read per draft.
 
 Every value here is SYNTHETIC. Failing-first: `test_a_recorded_deload_is_excused_in_the_live_draft` is red on origin/main
 (the deload date is absent from `excused_days`); negative control: the same draft with no record excuses nothing.
@@ -61,7 +62,7 @@ def _generate_production(inputs, logged_tid: str | None, records: list, calls: l
 
 def test_a_recorded_deload_is_excused_in_the_live_draft_FAILS_ON_MAIN(monkeypatch):
     """A deload the owner recorded over the last logged session's date: that exposure is in the draft's history and in its
-    `excused_days`, with the records read once. Negative control: no record -> the same date is not excused."""
+    `excused_days`. Negative control: no record -> the same date is not excused."""
     from test_re_entry_role_6378 import _rows as block
 
     calls: list = []
@@ -80,7 +81,7 @@ def test_a_recorded_deload_is_excused_in_the_live_draft_FAILS_ON_MAIN(monkeypatc
     mark = _generate_production(inputs, tid, [record], calls)[0].inputs_snapshot["session_prescription"][live_session.MARK]
     assert day in [r["date"] for rows in mark["hist"].values() for r in rows]  # the exposure is in the draft's history
     assert day in mark["excused_days"], (day, mark["excused_days"])
-    assert len(calls) == 1, calls  # one read: the sequence and the excusal see the same records
+    assert len(calls) == 2, calls  # the sequence's read and the excusal's read, both of the same store
 
     calls = []
     inputs = _mcp_inputs(_reader(_world(DAY, morning=(85.0, 7.8))), DAY, monkeypatch)
@@ -92,4 +93,4 @@ def test_an_injected_record_set_is_not_re_read():
     """A caller that read the store itself (`deload_records` passed) is not read again — the injected list stands."""
     inputs = routine_generator.GeneratorInputs(target_date=DAY, deload_records=[{"start_date": DAY, "days": 1}])
     with patch.object(deload_word, "load_records_failsoft", side_effect=AssertionError("re-read")):
-        assert routine_generator._deload_records_for(inputs) == [{"start_date": DAY, "days": 1}]
+        assert live_session._deload_records(inputs) == [{"start_date": DAY, "days": 1}]
