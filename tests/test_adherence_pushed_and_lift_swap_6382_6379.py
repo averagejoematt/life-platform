@@ -95,6 +95,17 @@ def test_the_pushed_routine_beside_a_draft_is_the_single_match(monkeypatch):
     assert (adh["status"], adh["match_method"], adh["matched_routine_id"]) == ("matched", "date_single", "r-live")
 
 
+def test_only_the_pushed_routine_matches_beside_a_draft_and_an_archived_on_the_same_date(monkeypatch):
+    """All three on one Pacific day; the draft and the archived plan share the pushed one's movements, so an unfiltered
+    list would read the day ambiguous (a three-way overlap tie). Only the routine he was shown is a candidate."""
+    _no_id_link(
+        monkeypatch,
+        [_ir("r-draft", status="draft", hevy_id=None), _ir("r-arch", status="archived", hevy_id="h-old"), _ir("r-live")],
+    )
+    adh = adherence_calc.derive_adherence(_workout([_ex(INCLINE_DB), _ex(LAT_PULLDOWN)]))
+    assert (adh["status"], adh["match_method"], adh["matched_routine_id"]) == ("matched", "date_single", "r-live")
+
+
 def test_an_unverified_push_still_counts_as_shown(monkeypatch):
     _no_id_link(monkeypatch, [_ir("r-unv", status="unverified", hevy_id="h-unv")])
     assert adherence_calc.derive_adherence(_workout([_ex(INCLINE_DB)]))["matched_routine_id"] == "r-unv"
