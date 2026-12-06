@@ -10,8 +10,10 @@ No moto (repo convention). Two fakes, each at the WIRE, not at the function the 
     condition is evaluated before any item is written.
   * `FakeHevy` — an in-memory Hevy behind `urlopen_with_retry`: real `urllib.request.Request` objects in, the response
     shapes the Hevy API returns out (POST/PUT `{"routine": [ {...} ]}`, GET-by-id `{"routine": {...}}`, the paged
-    `{"page", "page_count", "routines"}` listing, `pageSize` capped at 10). Every write moves `updated_at`. Ids are
-    synthetic; the exercise titles are Hevy's public catalogue names.
+    `{"page", "page_count", "routines"}` listing, `pageSize` capped at 10; #6465: optionally listed folder by folder,
+    newest first within a folder, as Hevy lists them). Every write moves `updated_at`. Ids are synthetic; the exercise
+    titles are Hevy's public catalogue names. `PagedTable.put_item` refuses a pre-serialized or float value, as the
+    resource Table would.
 """
 
 from __future__ import annotations
@@ -35,6 +37,16 @@ class PagedTable(FakeTable):
         super().__init__()
         self.page_size = page_size
         self.queries: list[dict] = []
+
+    def put_item(self, Item, **kw):
+        """The RESOURCE Table serializes plain Python values itself — a pre-serialized `{"S": …}` would be stored as a map
+        (#6465's pending-push row goes through here; the same refusal the transaction client below makes)."""
+        for v in list(Item.values()) + list((kw.get("ExpressionAttributeValues") or {}).values()):
+            if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in _TYPE_KEYS:
+                raise ValueError(f"pre-serialized value {v!r} on the resource Table: it would be stored as a map")
+            if isinstance(v, float):
+                raise TypeError("Float types are not supported. Use Decimal types instead.")  # boto3's own refusal
+        return super().put_item(Item=Item, **kw)
 
     def query(self, **kw):
         self.queries.append(kw)
@@ -129,6 +141,36 @@ class FakeHevy:
         self._clock = 0
         self._ids = 0
         self.fail_next_put: object = None
+        #: #6465: the next POST creates the routine and THEN fails — `"timeout"` (a lost response) or an int HTTP status
+        #: (Hevy's 4xx-but-created quirk, 2026-05-31).
+        self.fail_next_post: object = None
+        #: #6465: list FOLDER BY FOLDER (in this folder order), newest first within a folder — the order Hevy lists
+        #: routines in. None keeps insertion order.
+        self.folder_order: list | None = None
+
+    def seed(self, n: int, folder_id: object, prefix: str = "seeded", start: int = 0) -> list[str]:
+        """`n` pre-existing routines in `folder_id`, created before anything the test POSTs (synthetic titles)."""
+        ids = []
+        for i in range(n):
+            rid = f"seed-{folder_id}-{start + i:04d}"
+            self.routines[rid] = {
+                "id": rid,
+                "title": f"{prefix} {folder_id} {start + i}",
+                "folder_id": folder_id,
+                "created_at": f"2026-01-01T00:{(start + i) // 60 % 60:02d}:{(start + i) % 60:02d}Z",
+                "updated_at": "2026-01-01T00:00:00Z",
+                "exercises": [],
+            }
+            ids.append(rid)
+        return ids
+
+    def listing(self) -> list[dict]:
+        items = list(self.routines.values())
+        if self.folder_order is None:
+            return items
+        rank = {f: i for i, f in enumerate(self.folder_order)}
+        newest_first = sorted(items, key=lambda r: str(r.get("created_at") or ""), reverse=True)
+        return sorted(newest_first, key=lambda r: rank.get(r.get("folder_id"), len(rank)))
 
     def _tick(self) -> str:
         self._clock += 1
@@ -174,11 +216,16 @@ class FakeHevy:
             if size > 10:
                 raise urllib.error.HTTPError(req.full_url, 400, "pageSize must be less than or equal to 10", {}, io.BytesIO(b"{}"))
             page = int(query.get("page", 1))
-            items = list(self.routines.values())
+            items = self.listing()
             return _Resp({"page": page, "page_count": max(1, -(-len(items) // size)), "routines": items[(page - 1) * size : page * size]})
         if path == "/v1/routines" and method == "POST":
             self._ids += 1
             rt = self._store(f"hv-{self._ids:04d}", body["routine"])
+            fail, self.fail_next_post = self.fail_next_post, None
+            if fail == "timeout":
+                raise TimeoutError("The read operation timed out")
+            if fail:
+                raise urllib.error.HTTPError(req.full_url, int(fail), "Bad Request", {}, io.BytesIO(b'{"error":"x"}'))
             return _Resp({"routine": [rt]})
         if path.startswith("/v1/routines/"):
             rid = path.rsplit("/", 1)[1]

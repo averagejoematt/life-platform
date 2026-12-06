@@ -272,4 +272,4 @@ def test_the_commit_checks_stations_before_the_binding_and_the_hevy_write():
     body = src[src.index("def _action_commit") :]
     body = body[: body.index("\ndef ")]
     assert body.index("superset_stations.commit_refusal(ir, mcp_error)") < body.index("commit_binding.preflight")
-    assert body.index("superset_stations.commit_refusal(ir, mcp_error)") < body.index("wc.create_routine")
+    assert body.index("superset_stations.commit_refusal(ir, mcp_error)") < body.index("ident.create_once")  # #6465: the create
