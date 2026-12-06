@@ -90,6 +90,9 @@ LIVE_FAMILIES = [
     ("USER#matthew#SOURCE#youtube", "DATE#2026-07-20#dQw4w9WgXcQ"),  # #1669 inbound social — suffixed sk
     ("BROADCAST_ORIGIN#youtube", "POST#dQw4w9WgXcQ"),  # #1670 outbound-broadcast ledger — SYSTEM_STATE
     ("USER#matthew#SOURCE#nutrition_review", "DATE#2026-02-28"),
+    ("USER#matthew#SOURCE#brief_trial", "SWITCH#format"),  # #6521 owner delivery switch — SYSTEM_STATE
+    ("USER#matthew#SOURCE#brief_trial", "SEND#2026-12-05"),  # #6521 per-send bookkeeping
+    ("USER#matthew#SOURCE#outbound_format", "SWITCH#nutrition_review"),  # #6521 owner delivery switch
     ("USER#matthew#SOURCE#platform_memory", "MEMORY#baseline_snapshot#2026-05-03"),
     ("USER#matthew#SOURCE#platform_memory", "MEMORY#failure_pattern#2026-03-09#0"),
     ("USER#matthew#SOURCE#platform_memory", "MEMORY#failure_patterns#2026-05-03"),
@@ -230,6 +233,8 @@ def test_unknown_pk_raises():
         ("food_delivery", pt.RAW_TIMESERIES),
         ("youtube", pt.RAW_TIMESERIES),  # #1669 inbound social — user-authored posts, like notion
         ("email_log", pt.SYSTEM_STATE),  # dec E
+        ("brief_trial", pt.SYSTEM_STATE),  # #6521 — owner switch + send bookkeeping survive a reset
+        ("outbound_format", pt.SYSTEM_STATE),  # #6521 — owner switch survives a reset
         ("journal_analysis", pt.SYSTEM_STATE),
         ("google_calendar", pt.SYSTEM_STATE),  # dead
         ("composite_scores", pt.SYSTEM_STATE),  # dead

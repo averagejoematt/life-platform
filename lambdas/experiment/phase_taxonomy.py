@@ -557,6 +557,14 @@ SOURCE_CLASS: dict[str, str] = {
     # unfiltered (the same reasoning as experiment_suggestions above); SYSTEM_STATE is the class the
     # phase machinery ignores entirely. Resolved rows self-expire via `ttl`; open rows never do.
     "pending_writes": SYSTEM_STATE,
+    # #6521: two owner-set delivery switches and their send bookkeeping. `brief_trial` (#6175/#6240/#6394,
+    # `emails/brief_trial.py`): SWITCH#format, the per-send TOKEN#/SEND# rows behind /api/brief_response,
+    # and the daily note's snapshots. `outbound_format` (#6245, `emails/nutrition_review_compact.py`):
+    # SWITCH#nutrition_review. Which format the owner reads his mail in is not a fact about any cycle — a
+    # reset must not flip his choice back — and the send rows are dedup/retention state like email_log.
+    # SYSTEM_STATE: kept across a reset, never tagged, never wiped (so no restart_intelligence_wipe entry).
+    "brief_trial": SYSTEM_STATE,
+    "outbound_format": SYSTEM_STATE,
     # #4182: /api/page_feedback rows (FEEDBACK#<content-hash>) — reader answers to "did this page make
     # sense? / what were you looking for?", read weekly by Matthew. Audience state about the SITE, not a
     # fact about the experiment — kept across resets like experiment_suggestions; never phase-filtered.
