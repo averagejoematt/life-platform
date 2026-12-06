@@ -139,7 +139,7 @@ def cardio_block(
     menu's choice under `menu`. Under a constraint that forbids HR prescriptions the note carries no HR.
     `previous` (`cardio_menu.previous_performed`) is the previous performed session: the recumbent serves a
     conditioning block only the day after the heavy lower session (owner ruling 2026-10-25 on #5076)."""
-    from training import cardio_menu, cardio_note, recent_aerobic
+    from training import cardio_menu, cardio_note, cardio_reason, recent_aerobic
     from training.routine_ir import ExerciseBlock, Set
 
     try:
@@ -160,14 +160,20 @@ def cardio_block(
         )
     except Exception as e:  # noqa: BLE001 — named, never a lost draft
         logger.warning("cardio block: pick failed: %s", e)
-        return None, {"state": "failed", "error": type(e).__name__}
+        return None, {
+            "state": "failed",
+            "error": type(e).__name__,
+            "reason": cardio_reason.unknown(f"the cardio pick failed: {type(e).__name__}"),
+        }
     from training import live_program
 
     if live is not None:  # #5861 second red team: the week-to-week progression reads his performed blocks (live only)
         live = {**live, "by_machine": hist["by_machine"], "target_date": target_date}
-    fitted, live_lines = live_program.cardio_fit(menu, live)  # shadow: (menu, [])
+    fitted, live_lines = live_program.cardio_fit(menu, live)  # shadow: (menu, []); live: the decision on live["cardio_reason"]
+    fit_reason = (live or {}).get("cardio_reason")  # #6503: the engine's own reason, structured (None in shadow)
     if fitted is None:
-        return None, {"state": "live_dropped", "live": live_lines}
+        reason = fit_reason or cardio_reason.unknown("the live fit dropped the block without recording a reason")
+        return None, {"state": "live_dropped", "live": live_lines, "reason": reason}
     menu = fitted
     key, kind = menu["machine"], menu["kind"]
     compose = lambda k, m: cardio_note.compose(  # noqa: E731 — one call shape, used twice below
@@ -198,7 +204,9 @@ def cardio_block(
         rationale_tag=f"cardio:{key}:menu:{audit['kind']}",
     )
     menu_out = {"kind": audit["kind"], "machine": key, "minutes": minutes, "why": menu["why"], "previous_session": previous}
-    return block, {**pick, "menu": menu_out, **({"live": live_lines} if live else {})}
+    # #6503: the served block's reason names the block as it ships (the no-push gate may have demoted the kind)
+    reason = cardio_reason.served(audit["kind"], minutes, key, capped_from=(fit_reason or {}).get("capped_from"))
+    return block, {**pick, "menu": menu_out, "reason": reason, **({"live": live_lines} if live else {})}
 
 
 def _catalog() -> dict[str, Any]:
@@ -368,6 +376,8 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
         "green_block": green,
         "cardio_block": {
             "appended": cardio is not None,
+            # #6503: the engine's own cardio reason — the plan card says `reason.line` verbatim, never an inferred one
+            "reason": (pick or {}).get("reason"),
             "pick": pick,
             # the gym cardio minutes the drafted routine adds to the day's steps/movement goal (#5076 -> #5056)
             "movement_minutes": (ideal.inputs_snapshot.get("cardio_plan") or {}).get("movement_minutes"),

@@ -105,6 +105,9 @@ def stub_readers(monkeypatch):
     monkeypatch.setattr(
         tools_benchmark, "_loss_rate_block", lambda d: {"rate_lb_wk": 2.1, "provisional": False, "window": {"start": "s", "end": "e"}}
     )
+    from mcp import coach_pace  # #6503: THE pace replaced the 14-day loss_rate field
+
+    monkeypatch.setattr(coach_pace, "read", lambda d: {"rate_lb_wk": 2.1, "position": "in", "line": "28-day pace", "read_errors": {}})
     monkeypatch.setattr(tools_plan, "_training_streaks", lambda d: {"active_day_streak": 9, "loaded_lifting_streak": 1})
     monkeypatch.setattr(
         tools_health, "tool_get_readiness_score", lambda a: {"readiness_score": 80.1, "label": "GREEN", "date": "2026-09-22"}
@@ -301,16 +304,14 @@ def test_walking_all_sources_unreadable_is_read_failed_and_empty_is_absent(stub_
     assert pkt._walking("2026-09-23")[1]["state"] == "absent"
 
 
-def test_loss_rate_block_error_branch_is_read_failed(stub_readers, monkeypatch):
-    """Mutation: read `_loss_rate_block`'s except-branch (no `window`) as an absent rate."""
-    from mcp import tools_benchmark
+def test_pace_read_errors_are_read_failed_and_an_unknown_position_is_absent(stub_readers, monkeypatch):
+    """Mutation: read a failed weigh-in/band read as an absent pace, or an unknown position as measured (#6503)."""
+    from mcp import coach_pace
 
-    monkeypatch.setattr(
-        tools_benchmark, "_loss_rate_block", lambda d: {"rate_lb_wk": None, "provisional": True, "reason": "ClientError: x"}
-    )
-    assert pkt._loss_rate("2026-09-23")[1] == {"state": "read_failed", "error": "ClientError: x"}
-    monkeypatch.setattr(tools_benchmark, "_loss_rate_block", lambda d: {"rate_lb_wk": None, "window": {}, "reason": "1 weigh-in"})
-    assert pkt._loss_rate("2026-09-23")[1]["state"] == "absent"
+    monkeypatch.setattr(coach_pace, "read", lambda d: {"position": None, "line": "unknown", "read_errors": {"weigh_ins": "ClientError"}})
+    assert pkt._pace("2026-09-23")[1] == {"state": "read_failed", "error": "weigh_ins: ClientError"}
+    monkeypatch.setattr(coach_pace, "read", lambda d: {"position": None, "line": "28-day pace unknown", "read_errors": {}})
+    assert pkt._pace("2026-09-23")[1]["state"] == "absent"
 
 
 def test_muscle_volume_with_no_working_set_is_absent(stub_readers, monkeypatch):
@@ -340,7 +341,7 @@ def test_packet_carries_the_planners_own_numbers(stub_readers):
     out = pkt.tool_get_coach_session_packet({"target_date": "2026-09-23"})["fields"]
     assert out["walking_hours_7d"]["value"]["total_hr"] == 10.07
     assert out["streaks"]["value"] == {"active_day_streak": 9, "loaded_lifting_streak": 1}
-    assert out["loss_rate"]["value"]["rate_lb_wk"] == 2.1
+    assert out["pace"]["value"]["rate_lb_wk"] == 2.1
     assert out["nutrition_7d"]["value"]["protein_days_below_floor"] == 0
     assert out["nutrition_7d"]["value"]["protein_days_measured"] == 2
     assert out["readiness"]["value"]["recovery_tier"] == "green"
@@ -468,7 +469,7 @@ def test_block_position_is_next_session_for_the_same_date_and_record(stub_reader
     """Mutation: compute the position any other way — v0.3's `calendar_entry` / weekday
     `program_week` again, or a re-derived role — and this equality reds."""
     import training.routine_title as rt
-    from training import session_sequence
+    from training import deload_word, session_sequence
 
     from mcp import tools_strength
 
@@ -479,7 +480,10 @@ def test_block_position_is_next_session_for_the_same_date_and_record(stub_reader
         # #4312: the seam carries each row's routine archetype from the (stubbed) index — the same record, annotated
         block = rt.annotate_routine_archetypes([r for r in rows if r["date"] < day], rt._load_routine_index("2026-06-26"))
         assert status["state"] == "measured"
-        assert value["next_session"] == session_sequence.next_session(day, block), day
+        expected = session_sequence.next_session(day, block)
+        # #6503 (owner ruling 2): the packet carries his recorded deload word only, never the recommendation
+        expected = {**expected, "deload_recommendation": deload_word.owner_view(expected["deload_recommendation"])}
+        assert value["next_session"] == expected, day
         assert value["program_week"] == session_sequence.program_week(day, block)
     value, _ = pkt._block_position("2026-09-28")
     nxt = value["next_session"]
@@ -579,7 +583,7 @@ def test_morning_note_is_measured_with_the_four_words_the_day_and_the_pt_instant
     assert v["written_at_pt"].endswith("PT") and "written_at" not in v
     expected = {k: val for k, val in mn.coach_fact(dict(MORNING_NOTE_ROW)).items() if k != "state"}
     assert v == expected, "the packet must carry coach_fact's shape verbatim"
-    assert out["packet_version"] == "coach-session-packet@1.15.0"
+    assert out["packet_version"] == "coach-session-packet@1.16.0"
 
 
 def test_morning_note_no_row_is_absent_and_a_failed_read_is_read_failed(stub_readers, monkeypatch):

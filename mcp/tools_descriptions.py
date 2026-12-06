@@ -343,7 +343,8 @@ PLAN_NEXT_SESSION_INPUT = {
                 "#5803: 'full' (default) is the whole result. 'summary' is the compact view a chat reads: the session, the "
                 "critics' verdicts (pass/veto + reasons), commit-binding status, tripwire states, the honesty and must_say "
                 "lines, week_commitments, calibration_due, training_phase, the steps walk, exercise_unlocks, the pre-draft "
-                "status and the deload recommendation, plus `omitted` naming every key left out and how to fetch it. Both "
+                "status, `deload` (his recorded deload word only — never a proposal, #6503) and `cardio_reason` (the draft's own cardio decision, "
+                "said verbatim), plus `omitted` naming every key left out and how to fetch it. Both "
                 "run the same tool: stage 2 still stores its FULL record, and commit binds to that, never to this view."
             ),
         },

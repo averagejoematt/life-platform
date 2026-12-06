@@ -990,6 +990,9 @@ def tool_plan_next_session(args):
     out["between_dxa_lean"] = _safe(_between_dxa_lean, target_date, dxa, status["dxa_scans"]["state"]) or {"state": "read_failed"}
     out.update(_training_fields(stage_1=ir is None, dry_run=bool(args.get("dry_run"))))  # #5576 training_phase + #5772 exercise_unlocks
     out["calibration_due"] = calibration_due_field(target_date)  # #5760: tape / photos / battery due, named until logged
+    from training import cardio_reason  # #6503: the draft's own cardio decision (stage 2), never one the chat infers
+
+    out["cardio_reason"] = cardio_reason.of_routine(ir) if ir is not None else cardio_reason.not_drafted()
     attach_coach_context(out, target_date, constraint_block=block, packet_reason=PACKET_NOT_REREAD)  # #5071/#5200
     if ir is None:  # #4084: the overnight pre-draft comes FIRST — the evening chat reviews it instead of rebuilding
         from mcp.nightly_predraft import attach_to_stage_1

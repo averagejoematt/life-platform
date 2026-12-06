@@ -635,13 +635,18 @@ def cardio_fit(menu: dict[str, Any], live: dict[str, Any] | None) -> tuple[dict[
     recommended deload, a strained read or a tripped stop line, and it never sits on the heavy lower day or the session before
     it. No easy block exists on any morning: a week the RECORD shows short of the aerobic floor gets one optional walk prompt
     (`live_shape.walk_prompt`), outside the gym. Under the shared cap the dose takes the minutes lifting leaves; under
-    MIN_CARDIO_MINUTES it is dropped. Returns (menu or None, rationale lines)."""
+    MIN_CARDIO_MINUTES it is dropped. Returns (menu or None, rationale lines).
+
+    #6503: the decision is also recorded STRUCTURED on `live["cardio_reason"]` (`training.cardio_reason`: a closed `kind`
+    and the plain line the chat says verbatim) — `live` is the per-call copy `cardio_block` builds, so the record never
+    leaks into a caller's dict. The return shape is unchanged (callers and tests patch this function by it)."""
     if not live:
         return menu, []
-    from training import cardio_menu, live_balance, live_rulings, live_shape, live_week, selection_engine as se
+    from training import cardio_menu, cardio_reason as cr, live_balance, live_rulings, live_shape, live_week, selection_engine as se
 
     menu, lines = live_balance.cardio_machine(menu, se.load_library_failsoft())  # FIX3: a machine the gym has
     if not menu.get("machine"):
+        live["cardio_reason"] = cr.dropped(cr.NO_MACHINE, live)
         return None, lines + live_shape.walk_prompt(live)
     kind = menu["kind"]
     shared = bool((live.get("settings") or {}).get("session_cap_includes_cardio"))
@@ -655,38 +660,54 @@ def cardio_fit(menu: dict[str, Any], live: dict[str, Any] | None) -> tuple[dict[
         if hard:  # FIX7 `hard_conditioning_doses` 2: the second host's block is the week's second hard dose
             lines.append(f"cardio (live): {kind} -> {hard} — the week's second hard dose (hard_conditioning_doses=2)")
             kind = hard
-    why = None
-    if kind not in HARD_KINDS:
-        why = "a gym block exists only for the week's conditioning dose; free minutes are never filled with cardio"
-    elif trip:
-        why = "a medical stop line is tripped: no hard work until it is reviewed"
-    elif live.get("action") == "deload_recommended":
-        why = "a deload is recommended: the week's hard dose is dropped, not served easy"
-    elif live.get("cardio_strain"):
-        why = "hard cardio is itself a strain signal this week"
-    elif live.get("state") in ("strained", "overreached") or {"readiness", "sleep"} & set(live.get("strain") or []):
-        why = "recovery is strained (red readiness or a short night): the week's hard dose is dropped, not served easy"
-    elif role == "lower_heavy" or _next_role(role) == "lower_heavy":
-        why = "never on the heavy lower day or the session before it"
-    elif not hosts:
-        why = "hard_conditioning_doses is 0: the owner traded the week's dose for lifting minutes"
-    elif role not in hosts:  # hard_conditioning_doses (default 1: the host only) — under either cap setting (fix round 12)
-        why = f"the week's conditioning dose sits on {live.get('host', SHORT_WEEK_SKIP)}"
-    if why:
+    dropped = _drop_why(kind, live, role, trip, hosts)
+    if dropped:
+        code, why = dropped
+        live["cardio_reason"] = cr.dropped(code, live, host=live.get("host", SHORT_WEEK_SKIP) if code == cr.NOT_HOST_DAY else None)
         tracked = (live.get("aerobic") or {}).get("line") or "walking outside the gym is tracked apart"
         return None, lines + [f"cardio (live): no {kind} block — {why} ({tracked})"] + live_shape.walk_prompt(live)
     lines += live_rulings.purpose_line(kind)
     minutes, prog = live_week.cardio_progress(kind, live, cardio_menu.block_minutes(kind))  # week to week: cardio_model.progress
     lines += prog
+    capped_from = None
     if shared and live.get("cap") and live.get("lifting_minutes") is not None:
         room = int(float(live["cap"]) - float(live["lifting_minutes"]))
         if room < MIN_CARDIO_MINUTES:
+            live["cardio_reason"] = cr.dropped(cr.TIME_CAP, live, cap=live["cap"], room=max(room, 0))
             lines.append(f"cardio (live): no block — the shared {live['cap']}-min cap leaves {max(room, 0)} min after lifting")
             return None, lines + live_shape.walk_prompt(live)
         if room < minutes:
             lines.append(f"cardio (live): {minutes} -> {room} min — the shared {live['cap']}-min cap (session_cap_includes_cardio)")
-            minutes = room
+            minutes, capped_from = room, minutes
+    live["cardio_reason"] = cr.served(kind, minutes, menu.get("machine"), capped_from=capped_from)
     return {**menu, "kind": kind, "live_minutes": minutes}, lines + live_shape.walk_prompt(live, minutes)
+
+
+def _drop_why(kind: str, live: dict[str, Any], role: Any, trip: Any, hosts: list[str]) -> tuple[str, str] | None:
+    """(the `training.cardio_reason` kind, the rationale's own words) for a dropped hard dose, or None when it is served.
+    First match wins — the order is the fit's (owner rulings 1 and 4; fix round 12)."""
+    from training import cardio_reason as cr
+
+    if kind not in HARD_KINDS:
+        return cr.NO_EASY_BLOCK, "a gym block exists only for the week's conditioning dose; free minutes are never filled with cardio"
+    if trip:
+        return cr.STOP_LINE, "a medical stop line is tripped: no hard work until it is reviewed"
+    if live.get("action") == "deload_recommended":
+        return cr.DROPPED_FATIGUE, "a deload is recommended: the week's hard dose is dropped, not served easy"
+    if live.get("cardio_strain"):
+        return cr.DROPPED_CARDIO_STRAIN, "hard cardio is itself a strain signal this week"
+    if live.get("state") in ("strained", "overreached") or {"readiness", "sleep"} & set(live.get("strain") or []):
+        return (
+            cr.DROPPED_STRAINED,
+            "recovery is strained (red readiness or a short night): the week's hard dose is dropped, not served easy",
+        )
+    if role == "lower_heavy" or _next_role(role) == "lower_heavy":
+        return cr.HEAVY_LOWER_GUARD, "never on the heavy lower day or the session before it"
+    if not hosts:
+        return cr.OWNER_OFF, "hard_conditioning_doses is 0: the owner traded the week's dose for lifting minutes"
+    if role not in hosts:  # hard_conditioning_doses (default 1: the host only) — under either cap setting (fix round 12)
+        return cr.NOT_HOST_DAY, f"the week's conditioning dose sits on {live.get('host', SHORT_WEEK_SKIP)}"
+    return None
 
 
 def live_rulings_hosts(live: dict[str, Any]) -> list[str]:

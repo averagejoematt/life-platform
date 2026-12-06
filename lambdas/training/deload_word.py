@@ -18,6 +18,7 @@ here; the read and the write live in `mcp/tools_training_notes.py`.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from common.pacific_time import parse_day_key, shift_day_key
@@ -283,6 +284,72 @@ def recommendation(
     }
 
 
+OWNER_RULE = (
+    "deloads are owner-only (ruling 2026-10-18, re-affirmed as ruling 2 on 2026-11-30): nothing is proposed to him; a deload "
+    "applies only when he says so, recorded verbatim with get_exercise_notes action='deload'"
+)
+
+
+def owner_view(rec: dict[str, Any] | None) -> dict[str, Any] | None:
+    """#6503: the ONLY deload fields an owner-facing surface carries (the plan summary, the coach context, the packet) —
+    whether HIS recorded word applies today, and its own cut. Never the engine's reasons, never a proposed cut, never
+    `active`: owner ruling 2 (2026-11-30) is "no proposals", so a recommendation reaching the chat is a proposal by
+    another name (the 2026-12-02 plan card put one to him). The full recommendation stays on the constraint block for the
+    code that reads it (the block model, the live cardio fit, the panel rubric)."""
+    if not isinstance(rec, dict):
+        return None
+    return {"applied": bool(rec.get("applied")), "applied_on": rec.get("applied_on"), "rule": OWNER_RULE}
+
+
+# `coach.critics.deterministic_verdict` appends this to an approve that carries a deload recommendation (its own literal);
+# an owner-facing view strips it (tests/test_plan_card_truth_6503.py pins the two together).
+CRITIC_RECOMMENDED_SUFFIX = "; a deload is RECOMMENDED, not applied (owner-gated)"
+
+
+def without_proposal(reason: Any) -> Any:
+    """#6503: a verdict reason as an owner-facing view shows it — the engine's deload recommendation removed (ruling 2).
+    The stored verdict keeps it, for code."""
+    return reason.replace(CRITIC_RECOMMENDED_SUFFIX, "") if isinstance(reason, str) else reason
+
+
+# #6503 (coordinated with #6467, which owns the classifier): a pain note whose only named site is the grip, the hand or
+# the equipment is not a joint-pain trigger for the deload recommendation. The classifier still reads it `pain` and the
+# tripwire still lists it; only this input to the recommendation is narrowed. A note that also names a joint region
+# (the classifier's own `_JOINT_REGIONS`) still counts.
+_GRIP_ONLY_RE = re.compile(
+    r"\b(?:grip|grips|gripping|hand|hands|palm|palms|finger|fingers|thumb|thumbs|callus|calluses|callous|knurl|knurling|"
+    r"handle|handles|rope|strap|straps|bar|chalk)\b"
+)
+
+
+def grip_or_equipment_only(note_text: Any) -> bool:
+    """True when a note names a grip / hand / equipment site and NO joint region (#6503). Empty text is never 'only'."""
+    from training import training_notes as tn
+
+    t = " ".join(str(note_text or "").lower().split())
+    if not t or not _GRIP_ONLY_RE.search(t):
+        return False
+    return not any(re.search(r"\b" + re.escape(r) + r"s?\b", t) for r in tn._JOINT_REGIONS)
+
+
+def deload_pain_sites(pain_row: dict[str, Any] | None) -> tuple[list[str], list[dict[str, Any]]]:
+    """(the tripped pain sites that argue for a deload, the ones set aside) from the `pain_flag_named_site` row. A movement
+    is set aside only when EVERY one of its open notes is grip / hand / equipment only; a note with no text counts."""
+    row = pain_row or {}
+    sites = [str(x) for x in (row.get("observed") or [])]
+    notes_by: dict[str, list[Any]] = {}
+    for inst in row.get("instances") or []:
+        notes_by.setdefault(str(inst.get("movement")), []).extend((n or {}).get("text") for n in inst.get("notes") or [])
+    kept, aside = [], []
+    for site in sites:
+        texts = notes_by.get(site) or []
+        if texts and all(grip_or_equipment_only(t) for t in texts):
+            aside.append({"movement": site, "why": "the note names the grip, the hand or the equipment, not a joint (#6503)"})
+        else:
+            kept.append(site)
+    return kept, aside
+
+
 def for_plan(
     session: dict[str, Any],
     date: str,
@@ -299,14 +366,16 @@ def for_plan(
     `event_inputs` is `{sick_days, deficit, status}` for `event_signals` — the travel windows are read on every call. An
     unreadable record store is stated."""
     pain = next((t for t in tripwires if t["id"] == "pain_flag_named_site" and t["state"] == "tripped"), None)
+    sites, set_aside = deload_pain_sites(pain)  # #6503: a grip / hand / equipment note is not a joint trigger
     rec = recommendation(
         day=date,
         records=deload_records,
         fatigue=fatigue,
         readiness_low_streak_days=readiness_low_streak_days,
-        pain_note_sites=[str(x) for x in ((pain or {}).get("observed") or [])],
+        pain_note_sites=sites,
         events=event_signals(date, **(event_inputs or {})),
     )
+    rec["pain_notes_set_aside"] = set_aside
     rec["records_state"] = ((states or {}).get("deload_records") or {}).get("state")
     session["deload_recommendation"] = rec  # also stamped on the served session
     return rec

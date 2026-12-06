@@ -9,8 +9,8 @@ What this holds:
      the charter's share x band width). Both boundaries, both directions.
   2. ONE CONSTANT, CHARTER-OWNED — the share is read from `weekly_checkin.pace.tolerance_band_share`, never a literal
      in a reader; patching the charter moves every reader.
-  3. #6471's SPECIMEN — a loss inside tolerance of the served target is ONE verdict class (info, on the schedule),
-     never an adherence audit; a loss clearly under it still is.
+  3. #6471's SPECIMEN — a loss inside tolerance of the band is ONE verdict class (info, on the schedule), never an
+     adherence audit; a loss clearly under it (on THE 28-day pace and the 14-day rate both, #6503) still is.
   4. THE DERIVATION GUARD — every reader that compares a loss rate to a band edge reaches it through `pace.position`
      (or `pace.served`, the critics' door into it) — AST: the three named modules call it, and the critic's bare
      `loss < tgt` is gone.
@@ -113,31 +113,52 @@ def _inputs(**over):
     return base
 
 
+def _pace_in(rate28, rate14=None, se=None):
+    """#6503: the critic argues from THE pace (the check-in's 28-day read, `mcp.coach_pace.view`), never its 14-day rate."""
+    from training import weekly_checkin as wc
+
+    from mcp import coach_pace
+
+    band = {"floor_lb_wk": BAND["low_lb_wk"], "ceiling_lb_wk": BAND["high_lb_wk"], "source": "test"}
+    r14 = rate28 if rate14 is None else rate14
+    inputs = {
+        "pace28": {"rate_lb_wk": rate28, "rate_se_lb_wk": se, "provisional": False},
+        "rate14": {"rate_lb_wk": r14, "rate_se_lb_wk": se, "provisional": False},
+        "band": band,
+    }
+    return coach_pace.view(inputs, wc.settings(), "2026-09-20")
+
+
 def _rate_flags(inputs):
     p = nc.build_deficit_advocate_packet(inputs)
-    return p, [f for f in p["flags"] if f["metric"] == "loss_rate_14d_lb_wk"]
+    return p, [f for f in p["flags"] if f["metric"] == "pace_28d_lb_wk"]
 
 
-def test_a_loss_within_tolerance_of_the_target_is_one_info_verdict_not_an_audit():
+def test_a_loss_within_tolerance_of_the_band_is_one_info_verdict_not_an_audit():
     width = BAND["high_lb_wk"] - BAND["low_lb_wk"]
-    near = round(TARGET - 0.5 * SHARE * width, 3)
-    _p, flags = _rate_flags(_inputs(weight_trend_lb_wk=-near))
+    near = round(BAND["low_lb_wk"] - 0.5 * SHARE * width, 3)
+    _p, flags = _rate_flags(_inputs(pace=_pace_in(near)))
     assert len(flags) == 1
     assert flags[0]["severity"] == "info" and flags[0]["to"] is None, flags[0]
     assert "adherence" not in flags[0]["reason"].lower()
 
 
-def test_the_slopes_own_error_widens_the_tolerance_on_the_critics_14_day_rate():
-    near = round(TARGET - 0.35, 2)
-    _p, flags = _rate_flags(_inputs(weight_trend_lb_wk=-near, loss_rate={"rate_se_lb_wk": 0.4}))
+def test_the_slopes_own_error_widens_the_tolerance():
+    near = round(BAND["low_lb_wk"] - 0.35, 2)
+    _p, flags = _rate_flags(_inputs(pace=_pace_in(near, se=0.4)))
     assert len(flags) == 1 and flags[0]["severity"] == "info"
-    p, _ = _rate_flags(_inputs(weight_trend_lb_wk=-near, loss_rate={"rate_se_lb_wk": 0.4}))
-    assert p["numbers"]["loss_rate_14d_tolerance_lb_wk"] == 0.4
+    p, _ = _rate_flags(_inputs(pace=_pace_in(near, se=0.4)))
+    assert p["numbers"]["pace_tolerance_lb_wk"] == 0.4
 
 
-def test_a_loss_clearly_under_the_target_is_still_the_adherence_audit():
-    _p, flags = _rate_flags(_inputs(weight_trend_lb_wk=-1.5))
+def test_a_loss_clearly_under_the_band_on_both_windows_is_still_the_adherence_audit():
+    _p, flags = _rate_flags(_inputs(pace=_pace_in(1.5)))
     assert [f["to"] for f in flags] == ["adherence_audit"]
+
+
+def test_under_the_band_on_the_28_days_only_is_no_audit():  # C1: an intake lever needs the 14-day rate on the same side
+    _p, flags = _rate_flags(_inputs(pace=_pace_in(1.5, rate14=BAND["high_lb_wk"])))
+    assert [f["severity"] for f in flags] == ["info"]
 
 
 # ── 4. the derivation guard ────────────────────────────────────────────────────
