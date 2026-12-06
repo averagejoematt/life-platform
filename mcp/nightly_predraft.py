@@ -101,6 +101,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from training.routine_repo import ORPHAN_DRAFT_DAYS
+from training.routine_variants import GENERATOR_VARIANTS  # #6476: the generator variants, named once beside the family rule
 
 from mcp.plan_helpers import coach_context_brief  # #5071
 from mcp.predraft_summary import summary_line  # #5199
@@ -158,9 +159,6 @@ INGEST_TRIGGER = "hevy_ingest"
 AUTO_ARCHIVE_KEY = "auto_archived"
 """Where a non-pre-draft archive is stamped — NEVER `MARKER`, which would make the row read as ours."""
 """#4732: the index Query page the sweep reads — the same bound `routine_repo.stale_draft_census` uses."""
-GENERATOR_VARIANTS = ("ideal", "floor", "re_entry", "disruption")  # #5088: the owner-switched short session
-"""The variants `routine_generator` persists for a lifting session — with the date and the archetype,
-each is one routine PARTITION (`_new_routine_id`, #3115)."""
 
 
 # ── THE seam ────────────────────────────────────────────────────────────────────────────
@@ -241,6 +239,24 @@ def _is_owner_routine(ir: Any) -> bool:
     if getattr(ir, "status", None) == "archived":
         return False
     return not _is_ours(ir) or bool(getattr(ir, "hevy_routine_id", None)) or getattr(ir, "status", None) == "active"
+
+
+def _stale_siblings(existing: list[Any]) -> list[Any]:
+    """#6476: the leftovers of an archived draft — never the owner's. A routine is one when it is an unmarked, unpushed
+    `draft` of a generator family (same date + archetype) whose OTHER member is archived: archiving the ideal used to
+    leave its floor sibling live, and on 2026-11-29 that sibling alone made the run skip 11-30 as `skipped_owner_routine`.
+    A `draft_custom` routine is never in a family, and a committed or pushed one is never a draft — both stay his."""
+    from training.routine_variants import family_of
+
+    archived = {r.routine_id for r in existing if getattr(r, "status", None) == "archived"}
+    return [
+        r
+        for r in existing
+        if getattr(r, "status", None) == "draft"
+        and not _is_ours(r)
+        and not getattr(r, "hevy_routine_id", None)
+        and (family_of(r) - {r.routine_id}) & archived
+    ]
 
 
 def _routine_role(ir: Any) -> tuple[str, str | None]:
@@ -721,6 +737,9 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         return out
 
     existing = _routines_for(target)
+    if stale := _stale_siblings(existing):  # #6476: an archived draft's leftover sibling is not his — named, then drafted over
+        out["stale_siblings"] = [{"routine_id": r.routine_id, "variant": getattr(r, "variant", None)} for r in stale]
+        existing = [r for r in existing if r not in stale]
     mine = [r for r in existing if _is_primary(r) and getattr(r, "status", None) != "archived"]
     # #5795: a draft of an EARLIER slot than the one now served is never `exists` / resumed (the sweep archives it)
     mine = [r for r in mine if not _slot_done(r, session.get("sequence_index"))]

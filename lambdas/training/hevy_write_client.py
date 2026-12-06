@@ -95,17 +95,24 @@ def _api_key() -> str:
     return key
 
 
-def _throttle() -> None:
+def _throttle(wait_for_interval: bool = True) -> None:
+    """Hold requests `MIN_INTERVAL_SECONDS` apart. `wait_for_interval=False` (a paged routine-list READ, #6465) skips the
+    sleep but still stamps the clock, so the write that follows a walk keeps its interval from the walk's last page."""
     with _throttle_lock:
         elapsed = time.time() - _last_request_ts[0]
         wait = MIN_INTERVAL_SECONDS - elapsed
-        if wait > 0:
+        if wait > 0 and wait_for_interval:
             time.sleep(wait)
         _last_request_ts[0] = time.time()
 
 
 def _request(
-    method: str, path: str, body: dict[str, Any] | None = None, query: dict[str, Any] | None = None, timeout: int = 30
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    query: dict[str, Any] | None = None,
+    timeout: int = 30,
+    throttle: bool = True,
 ) -> dict[str, Any]:
     url = f"{API_BASE}{path}"
     if query:
@@ -113,7 +120,7 @@ def _request(
     headers = {"api-key": _api_key(), "Content-Type": "application/json", "Accept": "application/json"}
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    _throttle()
+    _throttle(wait_for_interval=throttle or method != "GET")
     # #501/X-11: only idempotent GETs get the full retry policy. A retried
     # POST/PUT after an ambiguous 5xx (Hevy applied the write, response just
     # never made it back) risks a duplicate-creation window — those mutations
@@ -138,8 +145,11 @@ def _request(
 # ── Routines ──────────────────────────────────────────────────────────────
 
 
-def list_routines(page: int = 1, page_size: int = 10) -> dict[str, Any]:
-    return _request("GET", "/v1/routines", query={"page": page, "pageSize": page_size})
+def list_routines(page: int = 1, page_size: int = 10, throttle: bool = True) -> dict[str, Any]:
+    """One page of the routine list. `throttle=False` is for the paged lookup walk only (#6465): Hevy publishes no rate
+    limit (the 1 req/s here is defensive, ARCHITECTURE.md), the workout-events feed is already paged unthrottled by
+    `hevy_common.fetch_events_page`, and a GET 429 is retried with backoff by `urlopen_with_retry`."""
+    return _request("GET", "/v1/routines", query={"page": page, "pageSize": page_size}, throttle=throttle)
 
 
 def get_routine(routine_id: str) -> dict[str, Any]:
@@ -147,6 +157,65 @@ def get_routine(routine_id: str) -> dict[str, Any]:
 
 
 _ORPHAN_PROBE_WINDOW_SECONDS = 180
+
+#: Routines per page of the lookup walk — Hevy's cap on /v1/routines (`HEVY_MAX_PAGE_SIZE`, #3670).
+FIND_PAGE_SIZE = 10
+
+
+def _created_epoch(routine: dict[str, Any]) -> float | None:
+    from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    when = parse_iso_utc(routine.get("created_at"))
+    return when.timestamp() if when else None
+
+
+def _norm_title(title: Any) -> str:
+    return " ".join(str(title or "").split()).lower()
+
+
+def iter_routines():
+    """Every routine on the account, page by page, to the `page_count` Hevy reports (#6465). Raises what a read raises.
+
+    No fixed page cap. The cap this replaced (10 pages x 10 = 100 routines) was the idempotency mechanism's horizon,
+    and Hevy lists routines FOLDER BY FOLDER (newest first within a folder), so a fresh routine in a later folder sits
+    deep in the list: on 2026-11-30 the account held 101 routines, the newest Lower routine at row ~84, and the cap
+    would have stopped seeing it within weeks — a replayed commit then POSTs a duplicate. The bound is the account's
+    own `page_count` (the largest any page reported, so a routine added mid-walk still gets its page); a page with no
+    `page_count` continues only while it is full, and a page that adds no routine the walk has not already seen ends it
+    (a listing that ignores `page` would otherwise repeat forever). Every page is read without the 1 s write throttle
+    (the clock is still stamped, so the write after a walk keeps its interval)."""
+    page, page_count = 1, 0
+    seen: set = set()
+    while True:
+        listing = list_routines(page=page, page_size=FIND_PAGE_SIZE, throttle=False)
+        batch = listing.get("routines") or []
+        fresh = [r for r in batch if r.get("id") not in seen]
+        if batch and not fresh:
+            logger.warning(f"iter_routines: page {page} repeats routines already read — the listing is not paging; stopping")
+            return
+        seen.update(r.get("id") for r in batch)
+        yield from batch
+        try:
+            page_count = max(page_count, int(listing.get("page_count") or 0))
+        except (TypeError, ValueError):
+            pass
+        more = page < page_count if page_count else len(batch) >= FIND_PAGE_SIZE
+        if not batch or not more:
+            return
+        page += 1
+
+
+def _find_by_title(title: str, created_after: float | None = None) -> dict[str, Any] | None:
+    """The first routine titled `title` (case/whitespace-normalised) across EVERY page, optionally only one created at
+    or after `created_after` (epoch seconds). Raises what the walk raises — the fail-soft decision is the caller's."""
+    target = _norm_title(title)
+    for r in iter_routines():
+        if _norm_title(r.get("title")) != target:
+            continue
+        created = _created_epoch(r)
+        if created_after is None or created is None or created >= created_after:
+            return r
+    return None
 
 
 def _maybe_recover_orphan(title: str | None, http_error: urllib.error.HTTPError) -> None:
@@ -156,53 +225,32 @@ def _maybe_recover_orphan(title: str | None, http_error: urllib.error.HTTPError)
     routine — observed 2026-05-31 with bad exercise_template_id values.
     If we find a match within the probe window, raise HevyOrphanCreated so
     the caller can link the id; otherwise return None (caller re-raises the
-    original HTTPError).
+    original HTTPError). #6465: the probe walks every page — it read page 1 only, and a routine lands at the head of
+    its FOLDER, not of the list.
     """
     if not title:
         return
     try:
-        listing = list_routines(page=1, page_size=10)
-    except Exception:
+        r = _find_by_title(title, created_after=time.time() - _ORPHAN_PROBE_WINDOW_SECONDS)
+    except Exception:  # noqa: BLE001 — an unreadable list recovers nothing; the caller re-raises the 4xx
         return
-    routines = listing.get("routines") or []
-    now = time.time()
-    for r in routines:
-        if (r.get("title") or "") != title:
-            continue
-        created_at = r.get("created_at") or ""
-        try:
-            from datetime import datetime
-
-            iso = created_at.replace("Z", "+00:00")
-            age = now - datetime.fromisoformat(iso).timestamp()
-        except Exception:
-            age = 0
-        if age <= _ORPHAN_PROBE_WINDOW_SECONDS:
-            try:
-                body_text = (http_error.read() or b"").decode("utf-8", errors="replace")
-            except Exception:
-                body_text = ""
-            raise HevyOrphanCreated(
-                hevy_routine_id=r.get("id"),
-                hevy_updated_at=r.get("updated_at"),
-                status=http_error.code,
-                body=body_text,
-            )
+    if r is None:
+        return
+    try:
+        body_text = (http_error.read() or b"").decode("utf-8", errors="replace")
+    except Exception:
+        body_text = ""
+    raise HevyOrphanCreated(hevy_routine_id=r.get("id"), hevy_updated_at=r.get("updated_at"), status=http_error.code, body=body_text)
 
 
-#: How far back a title lookup walks before giving up (pages × page_size routines).
-#: Bounded on purpose: this runs before every first push, and an unbounded walk of a
-#: growing routine list would turn one write into an open-ended read loop.
-FIND_MAX_PAGES = 10
-FIND_PAGE_SIZE = 10
-
-
-def find_routine_by_title(title: str | None) -> dict[str, Any] | None:
+def find_routine_by_title(title: str | None, strict: bool = False) -> dict[str, Any] | None:
     """The account's routine with this exact (case/whitespace-normalised) title, or None.
 
     Hevy publishes no idempotency key, so this read IS the idempotency mechanism for
     `create_routine` (#3115) — the same find-or-create shape `_ensure_folder` and the
     template resolver already use, which the routine create was the one write missing.
+    It walks EVERY page (`iter_routines`, #6465): a lookup that stops short of the
+    account's last routine is a duplicate POST waiting for the list to grow.
 
     Exact-title identity is sound here because the compiler renders titles through
     `routine_title.format_title` (`Phase - Type - N - Y`), so a genuinely new session
@@ -210,25 +258,19 @@ def find_routine_by_title(title: str | None) -> dict[str, Any] | None:
     the same identity `_maybe_recover_orphan` has always used to recognise a 4xx-but-
     created routine. Fail-soft: any read error returns None and the POST proceeds —
     a duplicate routine is recoverable, a blocked push is a session Matthew can't train.
+    `strict=True` (#6465) raises `HevyRetryable` instead: a caller that KNOWS an earlier
+    POST of this routine may have landed (`routine_identity.create_once`'s pending row)
+    must not POST blind.
     """
     if not title:
         return None
-    target = " ".join(str(title).split()).lower()
-    for page in range(1, FIND_MAX_PAGES + 1):
-        try:
-            listing = list_routines(page=page, page_size=FIND_PAGE_SIZE)
-        except Exception as e:  # noqa: BLE001 — never block a push on a lookup
-            logger.warning(f"find_routine_by_title({title!r}) lookup failed on page {page}; POST proceeds: {e}")
-            return None
-        routines = listing.get("routines") or []
-        if not routines:
-            return None
-        for r in routines:
-            if " ".join(str(r.get("title") or "").split()).lower() == target:
-                return r
-        if len(routines) < FIND_PAGE_SIZE:
-            return None
-    return None
+    try:
+        return _find_by_title(title)
+    except Exception as e:  # noqa: BLE001 — never block a push on a lookup (unless the caller said strict)
+        if strict:
+            raise HevyRetryable(f"routine lookup for {title!r} failed ({type(e).__name__}: {e}); an earlier push may have landed") from e
+        logger.warning(f"find_routine_by_title({title!r}) lookup failed; POST proceeds: {e}")
+        return None
 
 
 def create_routine(body: dict[str, Any]) -> dict[str, Any]:
@@ -255,7 +297,6 @@ def create_routine(body: dict[str, Any]) -> dict[str, Any]:
         # Auth + retryable are already wrapped by _request; anything else that
         # surfaces here is a non-retryable 4xx (typically 400/422). Probe for
         # an orphan-created routine matching the title.
-        title = (body.get("routine") or {}).get("title") if isinstance(body, dict) else None
         _maybe_recover_orphan(title, e)
         raise
 

@@ -62,6 +62,8 @@ def confirm_link(routine_id: str, resp: dict[str, Any], body: dict[str, Any]) ->
     existing = resp.get("routine") or {}
     hevy_id = str(existing.get("id") or "")
     title = str(existing.get("title") or "")
+    if hevy_id and resp.get(PENDING_MATCH) == hevy_id:  # #6465: this routine's own pending push minted it
+        return
     try:
         owner = routine_repo.lookup_routine_id(hevy_id) if hevy_id else None
     except Exception as e:  # noqa: BLE001 — an unreadable map proves nothing; the content check below still can
@@ -77,6 +79,121 @@ def confirm_link(routine_id: str, resp: dict[str, Any], body: dict[str, Any]) ->
     mismatch = wc.content_mismatch(body, existing)
     reason = mismatch[0] if mismatch else "there are no exercises to compare"
     raise HevyRoutineTaken(routine_id, hevy_id, title, None, f"no id-map row and its content differs: {reason}")
+
+
+#: The `create_once` response key naming the Hevy routine this routine's own pending push minted (#6465).
+PENDING_MATCH = "pending_push_match"
+#: Clock slack between our `started_at` and Hevy's `created_at` when a lost-response replay matches its routine.
+PENDING_CLOCK_SKEW_SECONDS = 120
+
+
+def _epoch(iso: Any) -> float | None:
+    from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    when = parse_iso_utc(iso)
+    return when.timestamp() if when else None
+
+
+def _pending_reconcile(pending: dict, title: str) -> dict[str, Any] | None:
+    """A replay whose earlier POST LANDED and recorded its id (the commit died after the POST): the routine, read by id
+    — no title walk, no POST. None when the row has no id, or Hevy no longer holds that routine under this title (a
+    404, or it was renamed — archived — since: that one is not this push's to adopt)."""
+    from training import hevy_write_client as wc
+
+    hevy_id = str(pending.get("created_hevy_routine_id") or "")
+    if not hevy_id:
+        return None
+    try:
+        rt = wc.routine_of(wc.get_routine(hevy_id))
+    except Exception as e:  # noqa: BLE001 — unreadable: the strict title walk below still decides
+        logger.warning(f"pending push names Hevy {hevy_id} but it could not be read ({type(e).__name__}: {e})")
+        return None
+    if not rt or " ".join(str(rt.get("title") or "").split()).lower() != " ".join(str(title or "").split()).lower():
+        return None
+    return {"routine": rt, "linked_existing": True, PENDING_MATCH: hevy_id}
+
+
+def create_once(routine_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Create this routine's Hevy routine at most once, across replays (#6465) — then `confirm_link` (#6371).
+
+    Hevy has no idempotency key, and the title lookup alone (#3115) is a read of a list that grows. So BEFORE the POST a
+    pending-push row (`routine_repo.put_pending_push`: the intended title, a hash of the body, `started_at`) is written
+    by compare-and-set, and the POST's id is added when it returns. A replay reads the row first:
+      * it names a routine Hevy still holds under this title → linked by id, nothing written;
+      * it names none (the response was lost) → the title walk runs STRICT (a lookup that cannot finish refuses rather
+        than POSTs) and a match created at/after `started_at` is this push's own, whatever its body;
+      * no row → the ordinary fail-soft find-or-create.
+    A concurrent commit of the same routine loses the compare-and-set and refuses (`HevyRetryable`) instead of POSTing
+    a second routine. The ledger itself fails OPEN (`mcp/idempotency.py`'s rule): an unreadable or unwritable row
+    leaves the push exactly as guarded as it was before #6465 — never blocked."""
+    from training import hevy_write_client as wc, routine_repo
+
+    title = str(((body or {}).get("routine") or {}).get("title") or "")
+    try:
+        pending = routine_repo.read_pending_push(routine_id)
+    except Exception as e:  # noqa: BLE001 — fail open
+        logger.warning(f"pending-push read for {routine_id} failed ({type(e).__name__}: {e}); pushing without it")
+        pending = None
+    if pending and (resp := _pending_reconcile(pending, title)):
+        confirm_link(routine_id, resp, body)
+        return resp
+    unlanded = pending is not None and not pending.get("created_hevy_routine_id")  # an earlier POST may have landed unseen
+    row, claimed = _claim_pending(routine_id, title, body, pending, unlanded)
+    try:
+        # an unlanded replay looks first, STRICT: a lookup that cannot finish refuses (HevyRetryable) rather than POSTs
+        found = wc.find_routine_by_title(title, strict=True) if unlanded else None
+        resp = {"routine": found, "linked_existing": True} if found else wc.create_routine(body)
+    except wc.HevyOrphanCreated as e:
+        if claimed:
+            _land_pending(routine_id, row, str(e.hevy_routine_id or ""))
+        raise
+    rt = wc.routine_of(resp)
+    if resp.get("linked_existing") and unlanded:
+        created, started = _epoch(rt.get("created_at")), _epoch(row["started_at"])
+        if created is not None and started is not None and created >= started - PENDING_CLOCK_SKEW_SECONDS:
+            resp[PENDING_MATCH] = str(rt.get("id") or "")
+    if claimed and rt.get("id") and (not resp.get("linked_existing") or resp.get(PENDING_MATCH)):
+        _land_pending(routine_id, row, str(rt["id"]))  # never a title link to a routine this push did not mint
+    confirm_link(routine_id, resp, body)
+    return resp
+
+
+def _claim_pending(routine_id: str, title: str, body: dict, pending: dict | None, unlanded: bool) -> tuple[dict, bool]:
+    """Write the pending row, compare-and-set on the `attempt_at` that was read. `started_at` is the FIRST attempt of
+    an unlanded series (any of them may have landed), else now. `(row, False)` when the ledger is unavailable (fail
+    open); a lost race raises `HevyRetryable` — another commit of this routine is pushing it right now."""
+    import hashlib
+    import json
+
+    from training import hevy_write_client as wc, routine_repo
+
+    now = datetime.now(timezone.utc).isoformat()
+    row = {
+        "title": title,
+        "body_hash": hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16],
+        "started_at": str(pending.get("started_at") or now) if (pending and unlanded) else now,
+        "attempt_at": now,
+    }
+    try:
+        routine_repo.put_pending_push(routine_id, row, str(pending.get("attempt_at") or "") if pending else None)
+        return row, True
+    except routine_repo.RoutineConflict as e:
+        raise wc.HevyRetryable(f"{e} — nothing was written to Hevy; re-run the commit in a minute") from e
+    except Exception as e:  # noqa: BLE001 — fail open
+        logger.warning(f"pending-push write for {routine_id} failed ({type(e).__name__}: {e}); pushing without it")
+        return row, False
+
+
+def _land_pending(routine_id: str, row: dict, hevy_id: str) -> None:
+    """Add the POST's Hevy id to the pending row, so a replay after a later failure links by id."""
+    from training import routine_repo
+
+    if not hevy_id:
+        return
+    try:
+        routine_repo.put_pending_push(routine_id, {**row, "created_hevy_routine_id": hevy_id}, row["attempt_at"])
+    except Exception as e:  # noqa: BLE001 — the title walk still finds it on a replay
+        logger.warning(f"pending-push landing for {routine_id} (Hevy {hevy_id}) failed ({type(e).__name__}: {e})")
 
 
 def superseded_refusal(ir: Any) -> str | None:

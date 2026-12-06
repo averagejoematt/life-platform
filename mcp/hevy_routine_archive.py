@@ -12,6 +12,9 @@ RENAME: `[archived <day>] <the title Hevy shows>`. Three defects, one order of o
 Now: read the live title and compile the body (through `_make_resolver`, which short-circuits `tmpl:` keys) BEFORE any
 side effect; rename; only then ensure the Archive folder exists for the hand-drag; never record a folder that the
 routine is not in.
+
+#6476: and the routine's unpushed generator siblings (same date + archetype) are archived with it — a live floor left
+behind read as an owner routine and made the nightly pre-draft skip the date (`_archive_siblings`).
 """
 
 from __future__ import annotations
@@ -38,7 +41,43 @@ def _archive_local_only(ir: Any) -> dict[str, Any]:
     ir.parent_version = ir.version
     ir.version += 1
     put_versioned(ir)
-    return {"status": "archived_local_only", "routine_id": ir.routine_id, "note": "Routine was never pushed to Hevy; nothing to rename."}
+    return {
+        "status": "archived_local_only",
+        "routine_id": ir.routine_id,
+        "note": "Routine was never pushed to Hevy; nothing to rename.",
+        **_archive_siblings(ir),
+    }
+
+
+def _archive_siblings(ir: Any) -> dict[str, Any]:
+    """#6476: archive the other live variants of this routine's generator family (same date + archetype: ideal, floor,
+    re-entry, disruption), or name the ones left. A sibling never pushed is archived locally, as its next version. A
+    sibling on Hevy is LEFT, by name — renaming it is a Hevy write this call was not asked for; archive it by its own id.
+    One that cannot be read or written is named too. A `draft_custom` routine has no family: nothing else is touched."""
+    from training.routine_repo import get_current, put_versioned
+    from training.routine_variants import family_of
+
+    archived: list[str] = []
+    left: list[dict[str, Any]] = []
+    for sid in sorted(family_of(ir) - {ir.routine_id}):
+        try:
+            sib = get_current(sid)
+            if sib is None or getattr(sib, "status", None) in ("archived", "superseded"):
+                continue
+            if getattr(sib, "hevy_routine_id", None):
+                left.append(
+                    {"routine_id": sid, "variant": sib.variant, "reason": f"on Hevy ({sib.hevy_routine_id}) — archive it by its own id"}
+                )
+                continue
+            sib.status, sib.parent_version, sib.version = "archived", sib.version, int(sib.version) + 1
+            put_versioned(sib)
+            archived.append(sid)
+        except Exception as e:  # noqa: BLE001 — the target is already archived; a sibling miss is reported, never fatal
+            left.append({"routine_id": sid, "reason": f"not archived ({type(e).__name__}: {e})"})
+    out: dict[str, Any] = {"siblings_archived": archived}
+    if left:
+        out["siblings_left"] = left
+    return out
 
 
 def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[str, Any]:
@@ -90,4 +129,5 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         "archive_folder_id": archive_folder_id,
         "folder": "unchanged — folder_id is create-only in Hevy; the routine was RENAMED, "
         "not moved. Drag it into Archive in the app if you want it out of the list.",
+        **_archive_siblings(ir),
     }
