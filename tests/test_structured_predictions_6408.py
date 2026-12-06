@@ -561,8 +561,9 @@ def test_one_correction_then_the_round_is_not_filed(monkeypatch):
 
 
 # ── the switches: everything ships off ────────────────────────────────────────────────────────────
-def test_it_ships_off_and_nothing_schedules_it():
-    assert POL.ROUND_LIVE is False
+def test_committed_off_runs_nothing(monkeypatch):
+    """Committed off is still a supported state (the rollback's last step): nothing runs, reads or resolves."""
+    monkeypatch.setattr(POL, "ROUND_LIVE", False)
     table, invoke = Table(), Invoke({"answers": []})
     assert RND.run(table, today=ROUND, invoke=invoke, readings=readings) == {"status": "off", "reason": "committed_switch_off"}
     assert RES.resolve_due(table, ROUND) == {"status": "off"}
@@ -573,11 +574,16 @@ def test_it_ships_off_and_nothing_schedules_it():
     assert phase_taxonomy.classify(POL.PARTITION_PK, f"ROUND#{ROUND}") == phase_taxonomy.CROSS_PHASE
     assert phase_taxonomy.never_touch(phase_taxonomy.CROSS_PHASE) and not phase_taxonomy.is_wipeable(phase_taxonomy.CROSS_PHASE)
     assert not phase_taxonomy.should_phase_stamp(POL.PARTITION_PK, f"ROUND#{ROUND}#Q#x") and RND.partition_classified() is True
-    # #6408 cut-over PR: the round's schedule row exists and ships DISABLED; it is the only schedule that names the round
+    # #6408: the round's schedule row is the only schedule that names the round; it is enabled exactly when the
+    # committed switch (read from the module, not this test's patch) is on
+    import importlib
+
+    committed = importlib.reload(POL).ROUND_LIVE
     rows = json.load(open(os.path.join(_REPO, "config", "schedules.json"), encoding="utf-8"))["schedules"]
     named = {k: v for k, v in rows.items() if "structured" in json.dumps(v)}
     assert (
-        set(named) == {"coach-history-summarizer#StructuredRound"} and named["coach-history-summarizer#StructuredRound"]["enabled"] is False
+        set(named) == {"coach-history-summarizer#StructuredRound"}
+        and named["coach-history-summarizer#StructuredRound"]["enabled"] is committed
     )
     email = open(os.path.join(_REPO, "cdk", "stacks", "email_stack.py"), encoding="utf-8").read()
     assert "structured_round" not in email and "structured-predictions" not in email and "structured_predictions" not in email
@@ -1532,7 +1538,8 @@ OWNER_FACING_SURFACES = (
 )
 
 
-def test_no_owner_facing_reader_reaches_the_partition_except_through_the_owner_view():
+def test_no_owner_facing_reader_reaches_the_partition_except_through_the_owner_view(monkeypatch):
+    monkeypatch.setattr(POL, "ROUND_LIVE", False)  # judged on the committed-off answer shape
     needles = (POL.SOURCE_NAME, "structured_prediction_policy", "structured_round", "structured_resolver")
     found = set()
     for top in ("lambdas", "mcp"):
