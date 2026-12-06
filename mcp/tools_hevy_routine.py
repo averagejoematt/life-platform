@@ -1181,11 +1181,12 @@ def _action_floor(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _action_re_entry(args: dict[str, Any]) -> dict[str, Any]:
+    from training import layoff_tiers  # #6502: forced to the ladder's re-entry rung, never a typed 7
     from training.routine_generator import generate_routines
     from training.routine_repo import draft_versioned  # #3115
 
     inputs = _generator_inputs(args)  # add_load_enabled is already False on every chat path
-    inputs.days_since_last_workout = max(inputs.days_since_last_workout or 0, 7)
+    inputs.days_since_last_workout = max(inputs.days_since_last_workout or 0, layoff_tiers.reentry_from_days())
     routines = generate_routines(inputs)
     re_entry = next((r for r in routines if r.variant == "re_entry"), None)
     if not re_entry:

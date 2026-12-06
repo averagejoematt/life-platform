@@ -28,6 +28,7 @@ from training import (
     generator_inputs,
     gym_stations,
     in_block_variant,
+    layoff_tiers,
     lift_note,
     live_load,
     live_session,
@@ -45,7 +46,6 @@ from training import (
 from training.movement_catalog import credited_muscle
 from training.rep_scheme import round_to_implement_kg
 from training.routine_generator import (
-    LAYOFF_DAYS_DEFAULT,
     GeneratorInputs,
     _autoreg_multiplier,
     _build_exercise_note,
@@ -312,7 +312,6 @@ def _session_loads(
         weight_index,
         target_date=inputs.target_date,
         days_since_last_workout=inputs.days_since_last_workout,
-        layoff_days=int(week_cfg.get("re_entry_days_threshold", LAYOFF_DAYS_DEFAULT)),
         rationale=rationale,
         floor_fn=functools.partial(load_ramp.v03_floor, week=ramp_week),
         hold_reason="a deload the owner applied holds every load" if deload else None,
@@ -532,6 +531,6 @@ def full_body_routines(
     )
     ideal.sibling_routine_id = floor.routine_id
     result = [ideal, floor]
-    if (inputs.days_since_last_workout or 0) >= week_cfg.get("re_entry_days_threshold", 7):  # #6461: None = unread, no layoff
+    if layoff_tiers.offers_re_entry(inputs.days_since_last_workout):  # #6502: the ladder's re-entry rung (#6461: None = unread)
         result.append(re_entry_session.role_re_entry(inputs, archetype, rx, catalog, ideal.routine_id, deload))  # #6378: the role
     return result

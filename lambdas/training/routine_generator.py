@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 from common.repo_config import config_dir
 
-from training import generator_inputs, program_conflicts, program_structure  # #3755 the program as data; #6461 the readiness record
+from training import generator_inputs, layoff_tiers, program_conflicts, program_structure  # #3755; #6461; #6502 the ONE layoff ladder
 from training.band_reference import band_key  # #3927: ONE definition of a bodyweight band
 from training.cardio_cues import attach_cardio_cues  # #3700/#5048: the cardio note pass, re-exported for its callers
 from training.lift_note import compose_blocks, render_floor_cue  # noqa: F401 — #5428: the note composer; the floor line moved (chat only)
@@ -226,9 +226,9 @@ def _autoreg_multiplier(recovery: str, acwr_flag: str) -> float:
 #   • the band is `band_reference.band_key` — the platform's ONE definition of a
 #     bodyweight band (10 lb), reused rather than redefined so the planner and the
 #     weight-matched reference cannot drift apart;
-#   • the layoff threshold is the platform's OWN re-entry threshold
-#     (`training_week.re_entry_days_threshold`, 7d) — the same gap that already makes
-#     the generator emit a re-entry variant. Nothing new is invented here;
+#   • the layoff threshold is the ONE layoff ladder's (#6502, `layoff_tiers.rung`): from its
+#     hold rung (10+ days) on. The discount is a PERMISSION (it prescribes nothing lighter):
+#     it lets the hold rung's same load and the re-entry rung's ~10 %-lighter session stand;
 #   • the detraining discount is the owner's documented 10-15% band. The FLOOR takes
 #     the deepest end (15%), because a floor is the lowest load the rule permits — a
 #     post-layoff prescription anywhere in 85-100% of best is legal, below 85% is not.
@@ -250,9 +250,6 @@ LB_IN_KG = 0.45359237
 
 # The owner's documented detraining band. The floor takes the deepest end.
 DETRAINING_DISCOUNT_PCT_RANGE = (10, 15)
-
-# Fallback only — `generate_routines` passes `training_week.re_entry_days_threshold`.
-LAYOFF_DAYS_DEFAULT = 7
 
 
 def _kg_to_lb(kg: float) -> float:
@@ -357,29 +354,32 @@ def prescription_floor(
     weight_index: dict[str, float] | None,
     current_weight_lb: float | None,
     days_since_last_workout: int | None = 1,
-    layoff_days: int = LAYOFF_DAYS_DEFAULT,
     as_of: str | None = None,
     tolerance_days: int | None = None,
 ) -> dict[str, Any]:
     """`band_matched_best` plus the ONE sanctioned subtraction: the layoff discount.
 
-    Without a layoff the floor IS the best achieved load. With one, the floor drops by
-    the deepest documented detraining percentage and carries `layoff_reason` — the
-    "documented layoff reason" acceptance box 1 requires. There is no other path to a
-    floor below an achieved load.
+    Without a layoff the floor IS the best achieved load. With one — the ladder's hold rung
+    or past it (`layoff_tiers.rung`, #6502) — the floor drops by the deepest documented
+    detraining percentage and carries `layoff_reason` — the "documented layoff reason"
+    acceptance box 1 requires. There is no other path to a floor below an achieved load.
     """
+
     out = band_matched_best(template_id, history_index, weight_index, current_weight_lb, as_of=as_of, tolerance_days=tolerance_days)
     out.update({"floor_kg": None, "discount_pct": 0, "days_since_last_workout": days_since_last_workout, "layoff_reason": None})
     if out["status"] != "ok":
         return out
 
     floor = float(out["best_kg"])
-    if days_since_last_workout is not None and int(days_since_last_workout) >= int(layoff_days):
+    rung = layoff_tiers.rung(days_since_last_workout)
+    if rung != layoff_tiers.RUNG_NORMAL:
         low, deep = DETRAINING_DISCOUNT_PCT_RANGE
         out["discount_pct"] = deep
+        out["layoff_rung"] = rung
         out["layoff_reason"] = (
-            f"{int(days_since_last_workout)}d since the last logged session (>= the {int(layoff_days)}d re-entry "
-            f"threshold) — the documented {low}-{deep}% detraining discount applies, and the floor takes the deepest end."
+            f"{int(days_since_last_workout)}d since the last logged session (the layoff ladder's {rung} rung, from "
+            f"{layoff_tiers.hold_from_days()}d) — the documented {low}-{deep}% detraining discount applies, and the floor "
+            "takes the deepest end."
         )
         # ONLY the discounted floor is rounded. The undiscounted floor is an achieved
         # load and is passed through EXACTLY: a 80 lb dumbbell reaches DDB as
@@ -588,7 +588,6 @@ def _enforce_load_floors(
     weight_index: dict[str, float],
     target_date: str,
     days_since_last_workout: int | None,
-    layoff_days: int,
     rationale: list[str],
     floor_fn: Callable[..., dict[str, Any]] | None = None,
     hold_reason: str | None = None,
@@ -638,7 +637,6 @@ def _enforce_load_floors(
             weight_index,
             current_lb,
             days_since_last_workout=days_since_last_workout,
-            layoff_days=layoff_days,
             as_of=target_date,
             **extra,
         )
@@ -966,7 +964,6 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
         weight_index,
         target_date=inputs.target_date,
         days_since_last_workout=inputs.days_since_last_workout,
-        layoff_days=int(week_cfg.get("re_entry_days_threshold", LAYOFF_DAYS_DEFAULT)),
         rationale=rationale,
     )
     # #5049: warm-up sets before the working sets of a qualifying compound — after the floor, so they climb to its load
@@ -1023,7 +1020,7 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     floor.sibling_routine_id = ideal.routine_id
 
     result = [ideal, floor]
-    if (inputs.days_since_last_workout or 0) >= week_cfg.get("re_entry_days_threshold", 7):  # #6461: None = unread, no layoff
+    if layoff_tiers.offers_re_entry(inputs.days_since_last_workout):  # #6502: the ladder's re-entry rung (#6461: None = unread)
         result.append(_make_re_entry(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id))
     return result
 
@@ -1153,7 +1150,8 @@ def _make_re_entry(
     week_cfg: dict[str, Any],
     sibling_id: str,
 ) -> RoutineSpec:
-    """Re-entry after ≥7 days: half the volume, skill_tier 1 only, no make-up volume."""
+    """Re-entry from the layoff ladder's re-entry rung (`layoff_tiers.offers_re_entry`): half the volume, skill_tier 1 only,
+    no make-up volume."""
     rng = _seeded_random(inputs.target_date, "re_entry")
     exercises: list[ExerciseBlock] = []
     for muscle in targets:

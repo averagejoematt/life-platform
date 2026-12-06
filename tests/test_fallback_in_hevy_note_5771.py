@@ -197,7 +197,12 @@ def _draft(status: str, n: int):
         patch("training.deload_word.load_records_failsoft", return_value=[]),
         patch("training.disruption.load_records_failsoft", return_value=[]),
     ):
-        inputs = routine_generator.GeneratorInputs(target_date="2026-11-20", block_workouts=t5773._done(n), rotation_rows=[])
+        # #6502: the morning after the last synthetic session — 2026-11-20 sat 20 days after it, on the layoff ladder's hold
+        # rung, where the session serves no movement new to him (owner ruling 2026-12-02); this test is about the fallback line
+        from common.pacific_time import shift_day_key
+
+        target = shift_day_key("2026-09-24", n)
+        inputs = routine_generator.GeneratorInputs(target_date=target, block_workouts=t5773._done(n), rotation_rows=[])
         return routine_generator.generate_routines(inputs)[0]
 
 

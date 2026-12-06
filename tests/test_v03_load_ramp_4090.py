@@ -59,7 +59,7 @@ os.environ.setdefault("S3_BUCKET", "test-bucket")
 os.environ.setdefault("USER_ID", "matthew")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 
-from training import load_ramp, owner_redlines, program_structure, rep_scheme, routine_generator  # noqa: E402
+from training import layoff_tiers, load_ramp, owner_redlines, program_structure, rep_scheme, routine_generator  # noqa: E402
 
 CATALOG = json.loads((REPO / "config" / "movement_catalog.json").read_text())
 MOVEMENTS = CATALOG["movements"]
@@ -359,7 +359,7 @@ def test_without_the_transform_the_floor_is_still_the_band_best():
         movement_key="leg_press", sets=[Set(type="normal", rep_range_start=6, rep_range_end=8)], rest_seconds=120, notes=""
     )
     audit = routine_generator._enforce_load_floors(
-        [block], CATALOG, HISTORY, WEIGHTS, target_date="2026-09-24", days_since_last_workout=1, layoff_days=7, rationale=[]
+        [block], CATALOG, HISTORY, WEIGHTS, target_date="2026-09-24", days_since_last_workout=1, rationale=[]
     )
     assert _ws(block)[0].weight_kg == pytest.approx(ANCHOR_LB["leg_press"] * LB)
     assert audit["movements"]["leg_press"]["ramp"] is None
@@ -592,30 +592,37 @@ def test_4408_the_hold_is_at_the_sets_rep_floor_never_a_heavier_lower_rep_load()
 
 
 def test_4408_a_missed_week_is_not_a_layoff_the_load_is_still_held():
-    """Driver review #2: a layoff is the detraining discount's own line (`DETRAINING_ANCHOR_AGE_DAYS`,
-    #4107), not the 7-day re-entry threshold — ten days after the last loaded session (09-28 -> 10-08)
-    there is nothing to re-enter from, so the bench is still held, never back to the 60 % ramp."""
+    """Driver review #2: ten days after the last loaded session (09-28 -> 10-08) there is nothing to re-enter
+    from, so the bench is still held, never back to the 60 % ramp. #6502 (owner ruling 2026-12-02): the line is
+    the ONE layoff ladder's — ten days is its hold rung (the same load), the hold reaches to the day before the
+    re-entry rung (`layoff_tiers.hold_max_gap_days`, 20)."""
     history, _ = _wire_history()
     row = load_ramp.v03_floor(
         BENCH_TID, history, WIRE_WEIGHTS, 313.7, as_of="2026-10-08", week=1, slot=HEAVY_SLOT, days_since_last_workout=10
     )
     ev = row["ramp"]["hold"]["layoff_evidence"]
-    assert ev["record_gap_days"] == 10 and ev["threshold_days"] == load_ramp.DETRAINING_ANCHOR_AGE_DAYS
+    assert ev["record_gap_days"] == 10 and ev["threshold_days"] == layoff_tiers.hold_max_gap_days() == 20 and ev["rung"] == "hold"
     assert row["ramp"]["hold"]["layoff"] is False and row["floor_kg"] == pytest.approx(205 * LB, abs=0.01)
 
 
 def test_4408_mutation_control_a_7_day_layoff_line_re_prescribes_the_ramp_after_one_missed_week():
-    """#4503 OD1: the line lives in `layoff_tiers.HOLD_MAX_GAP_DAYS` now. Put it back at 7 and the 10-day
-    gap is no longer held — it drops to the re-entry tier (180 lb, 90 % rounded down), not 205."""
-    from training import layoff_tiers
-
-    with patch.object(layoff_tiers, "HOLD_MAX_GAP_DAYS", 7):
+    """#4503 OD1 / #6502: the line lives in the charter's `layoff_ladder` now. Put the re-entry rung back at 8 days
+    (a 7-day hold line) and the 10-day gap is no longer held — it drops to the re-entry tier (180 lb, 90 % rounded
+    down), not 205."""
+    with _ladder(reentry_from_days=8):
         history, _ = _wire_history()
         row = load_ramp.v03_floor(BENCH_TID, history, WIRE_WEIGHTS, 313.7, as_of="2026-10-08", week=1, slot=HEAVY_SLOT)
     assert row["ramp"]["hold"]["layoff"] is True and row["floor_kg"] == pytest.approx(180 * LB)
 
 
-# ── #4503 OD1 (owner ruling 2026-09-30): <= 28 d held · 29–90 d at 85–90 % of band best · > 90 d the ramp ──
+# ── #4503 OD1 (owner ruling 2026-09-30) on the ONE ladder (#6502, owner ruling 2026-12-02): under 21 d held ·
+# 21–89 d about 10 % under band best · 90 d and more the ramp ──
+def _ladder(**kw):
+    """Move only the charter ladder's named keys (the mutation controls' one lever, #6502)."""
+    real = layoff_tiers.ladder()
+    return patch.object(layoff_tiers, "ladder", lambda: {**real, **kw})
+
+
 def _bench_gap(days, **kw):
     """`days` after the bench's last session at this band (09-25 — the movement's own gap, which OD1 reads)."""
     from common.pacific_time import shift_day_key
@@ -629,21 +636,27 @@ def test_4503_od1_a_14_day_gap_holds_the_load_instead_of_ramping():
     row = _bench_gap(14)
     h = row["ramp"]["hold"]
     assert h["tier"] == "hold" and h["layoff"] is False and h["layoff_evidence"]["tier_gap_days"] >= 14
-    assert h["layoff_evidence"]["threshold_days"] == 28 and row["floor_kg"] == pytest.approx(205 * LB, abs=0.01)
+    assert h["layoff_evidence"]["threshold_days"] == 20 and row["floor_kg"] == pytest.approx(205 * LB, abs=0.01)
 
 
 def test_4503_od1_mutation_control_a_14_day_gap_under_the_old_7_day_line_does_not_hold():
-    from training import layoff_tiers
-
-    with patch.object(layoff_tiers, "HOLD_MAX_GAP_DAYS", 7):
+    with _ladder(reentry_from_days=8):
         row = _bench_gap(14)
     assert row["ramp"]["hold"]["tier"] == "reentry" and row["floor_kg"] < 205 * LB - 1e-6
 
 
-def test_4503_od1_the_28_day_boundary_is_inclusive_29_is_reentry():
-    at28, at29 = _bench_gap(28), _bench_gap(29)
-    assert at28["ramp"]["hold"]["tier"] == "hold" and at28["ramp"]["hold"]["layoff"] is False
-    assert at29["ramp"]["hold"]["tier"] == "reentry" and at29["ramp"]["hold"]["layoff"] is True
+def test_4503_od1_the_ladder_boundary_20_is_held_21_is_reentry():
+    """#6502 (owner ruling 2026-12-02): the hold line moved from 28 to the ladder's re-entry rung — 20 days held,
+    21 re-enters (was 28 / 29)."""
+    at20, at21 = _bench_gap(20), _bench_gap(21)
+    assert at20["ramp"]["hold"]["tier"] == "hold" and at20["ramp"]["hold"]["layoff"] is False
+    assert at21["ramp"]["hold"]["tier"] == "reentry" and at21["ramp"]["hold"]["layoff"] is True
+    assert _bench_gap(28)["ramp"]["hold"]["tier"] == "reentry"  # was the last held day before the ladder
+
+
+def test_4503_od1_the_ladder_long_line_89_is_reentry_90_is_the_ramp():
+    """#6502: 90 days is the long-layoff ramp (it was the last re-entry day, '> 90')."""
+    assert _bench_gap(89)["ramp"]["hold"]["tier"] == "reentry" and _bench_gap(90)["ramp"]["hold"]["tier"] == "ramp"
 
 
 def test_4503_od1_a_40_day_gap_gets_85_to_90_percent_of_band_best():
@@ -658,9 +671,7 @@ def test_4503_od1_a_40_day_gap_gets_85_to_90_percent_of_band_best():
 
 
 def test_4503_od1_mutation_control_without_the_reentry_tier_a_40_day_gap_ramps_to_145():
-    from training import layoff_tiers
-
-    with patch.object(layoff_tiers, "REENTRY_MAX_GAP_DAYS", 28):
+    with _ladder(long_ramp_from_days=29):
         row = _bench_gap(40)
     assert row["ramp"]["hold"]["tier"] == "ramp" and row["floor_kg"] == pytest.approx(145 * LB)
 

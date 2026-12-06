@@ -120,7 +120,6 @@ def _engine(block: ExerciseBlock, index: dict, as_of: str) -> tuple[ExerciseBloc
         _weights(index),
         target_date=as_of,
         days_since_last_workout=2,
-        layoff_days=7,
         rationale=[],
         floor_fn=functools.partial(load_ramp.v03_floor, week=10),
     )
@@ -410,7 +409,6 @@ def test_composed_notes_lint_clean_on_the_r2_engine_draft():
         _weights(index),
         target_date="2026-12-01",
         days_since_last_workout=2,
-        layoff_days=7,
         rationale=[],
         floor_fn=functools.partial(load_ramp.v03_floor, week=10),
     )

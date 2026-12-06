@@ -26,8 +26,11 @@ them with ONE model, keyed by SESSION ROLE (a heavy day and a volume day are two
      ones by more than the noise band). Four or more anchors declined together (or, in a deficit, half or more): every load
      HOLDS (rule 1), non-priority accessories lose about a third of their sets (`slump_trim`), and the fatigue model counts it as
      its ONE performance strain vote (`strength`) — no separate effort-drift or per-lift regression vote reads the same series.
-  5. FIRST SESSION BACK (owner ruling #10). 10-20 days with no session: each lift's first session back runs at RPE 8 at its last
-     same-role load (a hold, rule 1). 21+ days (`long_layoff_days`, fix round 11): it starts `long_layoff_pct` under that load.
+  5. FIRST SESSION BACK — THE ONE LADDER (owner ruling 2026-12-02, `layoff_tiers`; owner ruling #10 before it). Under
+     `layoff_days` a week off is just a week off. The hold rung (`layoff_days` to `long_layoff_days` - 1): each lift's first
+     session back runs at `first_back_rpe` at its last same-role load (a hold, rule 1) and the session adds no movement new to
+     him (`no_new_patterns`). The re-entry rung (`long_layoff_days`+): it starts `long_layoff_pct` under that load. Past the
+     ladder's long line no same-role exposure is in the window, so the engine's own long-layoff ramp stands.
   6. THE HEAVY LOWER MORNING (owner ruling 5; fix round 11 — the tenth red team's ratchet): the squat always leads at the
      session's effort; the deadlift is a top set + one back-off capped at RPE 8 (`live_rulings.lead_lift`). Each is an ordinary
      lift of this model: loaded from its NEWEST same-role exposure, down only after two exposures under the floor, up at the top
@@ -326,6 +329,19 @@ def layoff(workouts: Any, target_date: str) -> dict[str, Any] | None:
         if da is not None and db is not None and (db - da).days >= int(cfg.value("layoff_days")):
             return {"gap_days": (db - da).days, "last": a, "end": b}
     return None
+
+
+def no_new_patterns(workouts: Any, target_date: str) -> dict[str, Any] | None:
+    """The ladder's hold rung (owner ruling 2026-12-02: 10–20 days off -> the same load at RPE <= 8, NO NEW PATTERNS): the gap
+    that ends at THIS session when it sits on the hold rung — {gap_days, last, end, why} — else None. A gap he has already
+    come back from (a session since) is not this session's; the re-entry and ramp rungs carry their own rules. The session
+    fit reads it as its no-new switch (`live_session`: `ctx["no_new"]`, the strained day's own mechanism)."""
+    from training import layoff_tiers as lt
+
+    gap = layoff(workouts, target_date)
+    if not gap or gap["end"] != target_date or lt.rung(gap["gap_days"]) != lt.RUNG_HOLD:
+        return None
+    return gap | {"why": f"a first session back after {gap['gap_days']} days off"}
 
 
 def _floor_to_implement(kg: float, equipment: str | None) -> float:

@@ -181,26 +181,36 @@ HEURISTICS: dict[str, dict[str, Any]] = {
         "retune": "block retro: soreness / discomfort notes after a new pattern",
     },
     "layoff_days": {
-        "value": 10,
+        "charter": "layoff_ladder.hold_from_days",
         "group": "novelty",
-        "basis": "owner ruling #10 (fix round 8): after 10+ days with no session, each lift's FIRST session back runs at RPE 8 at "
-        "its last same-role load, no step; normal progression from the next exposure",
+        "basis": "the ONE layoff ladder (owner ruling 2026-12-02, #6461; owner ruling #10 before it): after this many days with no "
+        "session — the ladder's hold rung, under it a week off is just a week off — each lift's FIRST session back runs at "
+        "first_back_rpe at its last same-role load, no step, and the session introduces no movement new to him; normal "
+        "progression from the next exposure. READ from the charter at every use (`training_charter.charter_value`, the block "
+        "`training.layoff_tiers` reads): one ladder, no second copy",
         "retune": "block retro: second-session performance after a layoff",
     },
-    "first_back_rpe": {"value": 8, "group": "novelty", "basis": "see layoff_days", "retune": "see layoff_days"},
-    "long_layoff_days": {
-        "value": 21,
+    "first_back_rpe": {
+        "charter": "layoff_ladder.hold_rpe_max",
         "group": "novelty",
-        "basis": "fix round 11 (the tenth red team: a 38-day layoff returned at the last load and ground under the floor): after "
-        "this many days with no session the first session back starts long_layoff_pct under the last same-role load; 10-20 "
-        "days stays the RPE-8 hold at the last load (owner ruling #10: no long deload either way)",
+        "basis": "see layoff_days: the hold rung's RPE ceiling (the ladder's 'RPE 8 or less'); also the hard-set line a strained "
+        "day holds compounds at",
+        "retune": "see layoff_days",
+    },
+    "long_layoff_days": {
+        "charter": "layoff_ladder.reentry_from_days",
+        "group": "novelty",
+        "basis": "the ladder's re-entry rung (owner ruling 2026-12-02; fix round 11 first found the need — a 38-day layoff returned "
+        "at the last load and ground under the floor): after this many days with no session the first session back starts "
+        "long_layoff_pct under the last same-role load; the hold rung below it stays the RPE-8 hold at the last load. At the "
+        "ladder's long line a lift has no same-role exposure in `history_days`, so the engine's own long-layoff ramp stands",
         "retune": "block retro: first-back top-set reps vs the rep floor, by gap length",
     },
     "long_layoff_pct": {
-        "value": 7.5,
+        "charter": "layoff_ladder.reentry_lighter_pct",
         "group": "novelty",
-        "basis": "see long_layoff_days: the middle of a 5-10% return dose (practitioner consensus for 3+ weeks of detraining), "
-        "floored to the implement; normal progression from the next exposure",
+        "basis": "see long_layoff_days: the ladder's 'about 10 % lighter' (owner ruling 2026-12-02), floored to the implement; "
+        "normal progression from the next exposure",
         "retune": "see long_layoff_days",
     },
     # ── volume (live_volume) ──

@@ -938,7 +938,8 @@ def apply(rx: dict[str, Any], ctx: dict[str, Any], plan: dict[str, Any]) -> list
             title = (ctx["catalog"].get(r["key"]) or {}).get("title") or r["key"]
             tid = str(lib_entry(r["key"], ctx["catalog"], ctx["lib"]).get("template_id") or "").upper()
             if ctx.get("no_new") and tid not in (ctx.get("logged_tids") or frozenset()):
-                lines.append(f"not added (live): {title} — a strained day introduces no movement new to you ({r['fill']} waits)")
+                why = ctx.get("no_new_why") or "a strained day"  # #6502: or the ladder's hold rung
+                lines.append(f"not added (live): {title} — {why} introduces no movement new to you ({r['fill']} waits)")
                 continue
             aim = plan["targets"].get(r["fill"], {}).get("aim")
             lines.append(f"added (live): {title} {r['sets']} x 8-15 — {r['fill']} under its weekly aim of {aim:g} (live_volume fill)")

@@ -174,7 +174,7 @@ def _lat_pulldown_case(hold_reason: str | None) -> tuple[list[str], ExerciseBloc
     weights = {"2026-10-14": 300.0, "2026-10-16": 300.0, "2026-10-18": 300.0}
     block = ExerciseBlock(movement_key="lat_pulldown", sets=[Set(type="normal", rep_range_start=8, rep_range_end=12) for _ in range(2)])
     rationale: list[str] = []
-    rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, 7, rationale, hold_reason=hold_reason)
+    rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, rationale, hold_reason=hold_reason)
     return rationale, block
 
 
