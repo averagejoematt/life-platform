@@ -16,12 +16,13 @@ import copy
 import pathlib
 import sys
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-for p in (str(REPO), str(REPO / "lambdas"), str(REPO / "scripts")):
+for p in (str(REPO), str(REPO / "lambdas"), str(REPO / "scripts"), str(REPO / "tests")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -89,6 +90,10 @@ class _World:
             inp = real_inputs(*a, **kw)
             if mode != "not_read":
                 inp.pain_history = [self._as(r, mode) for r in store]
+            if mode == "unknown_clear":  # the note layer reads clean: no pain-class note anywhere
+                inp.pain_note_query = lambda tid, start, end: []
+            if mode == "unknown_note_pain":  # one synthetic pain-class note on the squat in its gap
+                inp.pain_note_query = lambda tid, start, end: _pain_rows(self.tid, tid, sim._shift(self.profile, 3)["days"][1])
             return inp
 
         def fbr(inp, *a, **kw):
@@ -106,7 +111,7 @@ class _World:
         """The index row as the history mode sees it (only the pain weeks' rows differ)."""
         if mode == "rotated" and pr.SNAPSHOT_KEY in row:
             return row | {pr.SNAPSHOT_KEY: []}  # every day recorded, nothing kept out for pain: the lifts were merely rotated
-        if mode == "unknown":
+        if mode.startswith("unknown"):
             return {k: v for k, v in row.items() if k != pr.SNAPSHOT_KEY}
         return row
 
@@ -118,7 +123,15 @@ class _World:
 @pytest.fixture(scope="module")
 def runs() -> dict:
     w = _World()
-    return {"base": w, **{m: w.branch(m) for m in ("recorded", "rotated", "unknown", "not_read")}}
+    modes = ("recorded", "rotated", "unknown", "unknown_clear", "unknown_note_pain", "not_read")
+    return {"base": w, **{m: w.branch(m) for m in modes}}
+
+
+def _pain_rows(flagged: str, tid: str, day: str) -> list[dict]:
+    """A stored note-layer record (synthetic words) on `flagged`'s template, for the query of that template only."""
+    if str(tid).upper() != str(flagged).upper():
+        return []
+    return [{"sk": f"DATE#{day}#WORKOUT#syn6469#0", "date": day, "note_raw": "knee pain 6/10, sharp at the bottom", "signals": []}]
 
 
 def test_the_pain_weeks_record_the_squat_on_every_draft(runs):
@@ -179,12 +192,27 @@ def test_an_unrecorded_history_falls_back_to_the_same_ramp_without_claiming_pain
     assert "back on this lift after a gap" in back["note"] and "pain" not in back["note"].lower(), back
 
 
+def test_an_unrecorded_gap_whose_notes_read_clean_is_a_rotation_not_a_ramp(runs):
+    """Unrecorded is not unavailable (coordinator refinement): the drafts carry no record, but the note layer reads clean for
+    the squat and its joint group over the gap — the normal ladder, exactly what an unread history does."""
+    for k in RETURN_WEEKS:
+        assert _squat(runs["unknown_clear"][k]) == _squat(runs["not_read"][k]), k
+        assert _loads(runs["unknown_clear"][k]) == _loads(runs["not_read"][k]), k
+
+
+def test_an_unrecorded_gap_with_a_pain_note_takes_the_ramp_with_the_stop_line(runs):
+    pre = _squat(runs["base"].weeks[0])["lower_heavy"]["lb"]
+    back = _squat(runs["unknown_note_pain"][7])["lower_heavy"]
+    assert back["lb"] < pre and any("RPE 7" in ln for ln in back["note"].split("\n")[:2]), back
+    assert "back after a gap with a pain note" in back["note"] and "stop the lift" in back["note"], back
+
+
 def test_lifts_that_never_left_keep_their_loads(runs):
     """Controls: every (lift, role) served in every pain week drafts the same load in week 7 whatever the pain history."""
     base = runs["base"].weeks
     stayed = set.intersection(*(set(_loads(base[k])) for k in PAIN_WEEKS))
     assert stayed and not any(k == SQUAT for k, _r in stayed)
-    for mode in ("recorded", "rotated", "unknown"):
+    for mode in ("recorded", "rotated", "unknown", "unknown_clear", "unknown_note_pain"):
         got, ref = _loads(runs[mode][7]), _loads(runs["not_read"][7])
         diff = {k: (got.get(k), ref.get(k)) for k in stayed if got.get(k) != ref.get(k)}
         assert not diff, f"{mode}: {diff}"
@@ -386,3 +414,110 @@ def test_the_chat_draft_stamps_its_record():
     untouched = SimpleNamespace(inputs_snapshot={})
     pr.stamp(untouched, None)
     assert untouched.inputs_snapshot == {}
+
+
+# ── the note layer, where the drafts cannot say (coordinator refinement 1) ─────────────────────────────────────────────────
+NOTE_LIB = {
+    "movements": {
+        "m1": {"template_id": "T1", "joint_stress": {"knee": "high", "hip": "moderate"}},
+        "m2": {"template_id": "T2", "joint_stress": {"knee": "moderate"}},
+        "m3": {"template_id": "T3", "joint_stress": {"shoulder": "high"}},
+    }
+}
+NOTE_GAP_ROWS = _rows("2026-06-01")
+NOTE_WORKOUTS = [
+    {"date": "2026-06-10", "exercises": [{"template_id": "T2", "sets": [{"weight_kg": 50, "reps": 8}]}]},
+    {"date": "2026-06-12", "exercises": [{"template_id": "T3", "sets": [{"weight_kg": 20, "reps": 10}]}]},
+]
+
+
+def _note_row(day: str, text: str) -> dict:
+    return {"sk": f"DATE#{day}#WORKOUT#syn6469#0", "date": day, "note_raw": text, "signals": []}
+
+
+def _unrecorded_plan(query) -> dict | None:
+    hist = {"T1": NOTE_GAP_ROWS}
+    history = _hist({"2026-06-05": None}, trained=("2026-06-10", "2026-06-12"))
+    inputs = SimpleNamespace(pain_note_query=query, pain_note_dismissals=lambda: [])
+    pr.check_notes(history, hist, {"lib": NOTE_LIB}, NOTE_WORKOUTS, TARGET, inputs)
+    return pr.plan(NOTE_GAP_ROWS, {"T1"}, TARGET, history)
+
+
+def test_unrecorded_days_with_clean_notes_read_as_a_rotation():
+    asked = []
+    assert _unrecorded_plan(lambda tid, a, b: asked.append(tid) or []) is None
+    assert set(asked) == {"T1", "T2"}, asked  # the lift and its joint group (T3 loads no knee) — one read each
+
+
+def test_a_pain_note_on_the_lift_or_its_joint_keeps_the_ramp():
+    own = _unrecorded_plan(lambda tid, a, b: [_note_row("2026-06-02", "knee pain 6/10, sharp")] if tid == "T1" else [])
+    assert own["cause"] == pr.CAUSE_NOTE
+    group = _unrecorded_plan(lambda tid, a, b: [_note_row("2026-06-10", "knee pain 6/10, sharp")] if tid == "T2" else [])
+    assert group["cause"] == pr.CAUSE_NOTE
+
+
+def test_a_pain_note_on_another_joint_or_outside_the_gap_does_not():
+    other_site = _unrecorded_plan(lambda tid, a, b: [_note_row("2026-06-10", "shoulder pain 6/10, sharp")] if tid == "T2" else [])
+    assert other_site is None
+    before_gap = _unrecorded_plan(lambda tid, a, b: [_note_row("2026-05-20", "knee pain 6/10, sharp")] if tid == "T1" else [])
+    assert before_gap is None
+
+
+def test_an_unreadable_note_layer_keeps_the_conservative_ramp(monkeypatch):
+    def boom(tid, a, b):
+        raise RuntimeError("throttled")
+
+    assert _unrecorded_plan(boom)["cause"] == pr.CAUSE_UNKNOWN
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    assert _unrecorded_plan(None)["cause"] == pr.CAUSE_UNKNOWN  # no reader off a Lambda: unread, never clean
+
+
+# ── the chat path (coordinator refinement 2) ───────────────────────────────────────────────────────────────────────────────
+def _chat(monkeypatch, history_rows: list | None) -> tuple[Any, dict]:
+    from test_draft_custom_safety_pass_6460 import CATALOG, KG, _draft, _lift
+
+    pull = CATALOG["lat_pulldown"]["hevy_template_id_hint"]
+    row = CATALOG["bicep_curl_machine"]["hevy_template_id_hint"]
+    workouts = [
+        {"date": "2026-10-20", "exercises": [{"template_id": pull, "sets": [{"weight_kg": 120 * KG, "reps": 10, "rpe": 8}] * 3}]},
+        *[
+            {"date": d, "exercises": [{"template_id": row, "sets": [{"weight_kg": 70 * KG, "reps": 12, "rpe": 8}] * 2}]}
+            for d in ("2026-11-03", "2026-11-17", "2026-11-26")
+        ],
+    ]
+    real = pr.read
+
+    def read(inputs, target, wk=None):
+        return real(SimpleNamespace(pain_history=history_rows) if history_rows is not None else SimpleNamespace(), target, wk)
+
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    monkeypatch.setattr(pr, "read", read)
+    ir, out = _draft([_lift("lat_pulldown", 120, 3, 8, 12), _lift("bicep_curl_machine", 70, 2, 10, 15)], workouts=workouts)
+    return ir, out
+
+
+def _pull(ir) -> tuple[float, str]:
+    b = next(b for b in ir.exercises if b.movement_key == "lat_pulldown")
+    return max(s.weight_kg for s in b.sets if s.type != "warmup") / LB, str(b.notes or "")
+
+
+def test_the_chat_caps_an_authored_lift_back_after_a_pain_exclusion_and_says_so(monkeypatch):
+    from test_draft_custom_safety_pass_6460 import CATALOG
+
+    pull = CATALOG["lat_pulldown"]["hevy_template_id_hint"]
+    rows = [{"target_date": d, pr.SNAPSHOT_KEY: [pull]} for d in ("2026-11-03", "2026-11-17")]
+    ir, out = _chat(monkeypatch, rows)
+    lb, note = _pull(ir)
+    assert lb <= 120 * 0.9 + 0.5, (lb, note)
+    assert "RPE 7" in note and "back after a pain-route pause" in note and "stop the lift" in note, note
+    say = out["safety_pass"]["say"]
+    assert "back after a pain-route pause" in say and "capped at" in say, say
+
+
+def test_the_chat_keeps_an_authored_load_when_the_lift_was_only_rotated_or_nothing_is_read(monkeypatch):
+    rotated = [{"target_date": d, pr.SNAPSHOT_KEY: []} for d in ("2026-11-03", "2026-11-17")]
+    for rows in (rotated, None):
+        ir, out = _chat(monkeypatch, rows)
+        lb, note = _pull(ir)
+        assert abs(lb - 120) < 0.5 and "pain-route" not in note, (rows, lb, note)
+        assert "pain-route" not in out["safety_pass"]["say"]

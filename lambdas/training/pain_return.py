@@ -33,12 +33,19 @@ THE RAMP (`ramp`; every line from the charter's `layoff_ladder` through `layoff_
     slump, a strained day);
   * the normal model's step down still wins (the lighter of the two); the old load is never the first session back.
 
-UNKNOWN (owner boundary on #6014: a conservative fallback where verified pain context is unavailable). The history could not
-be read (`READ_FAILED`), or a day in the gap was drafted with no record: a per-lift gap at or past the ladder's hold line
-(`hold_from_days`) with other training inside it is treated with the same ramp (RPE capped, no stop line — no pain is claimed).
-A gap with no training in it at all is a whole layoff, which the ladder's own first-session-back rule already answers.
-Outside a Lambda with nothing injected nothing is read (`NOT_READ`) and nothing here runs — the laptop / test path, like the
-fresh pain read (`fresh_pain`).
+WHERE THE DRAFTS CANNOT SAY (`check_notes`; unrecorded is not unavailable). The history could not be read (`READ_FAILED`), or
+a day in the gap was drafted with no record (every draft before #6469): the NOTE LAYER is read for the gap — the lift's own
+template and every template he performed in it that loads one of the lift's joints, classed as the fresh pain read classes
+them (`fresh_pain`, `training_notes_pain.record_flag`, his dismissals honoured). Notes read clean -> a rotation, the normal
+ladder. A pain-class note on the lift or its joint -> the ramp with the stop line (`note_pain`, "a gap with a pain note").
+Notes unreadable -> UNKNOWN (owner boundary on #6014: a conservative fallback where verified pain context is unavailable): a
+per-lift gap at or past the ladder's hold line (`hold_from_days`) with other training inside it takes the same ramp (RPE
+capped, no stop line — no pain is claimed). A gap with no training in it at all is a whole layoff, which the ladder's own
+first-session-back rule already answers. Outside a Lambda with nothing injected nothing is read (`NOT_READ`) and nothing here
+runs — the laptop / test path, like the fresh pain read.
+
+THE CHAT'S DRAFT (`live_custom._ramp_returns`, reached from `mcp.chat_safety.plan_safety`): an authored lift on the ramp is
+capped at the ramp load with the same line, RPE cap and stop line, and the chat says so in `safety_pass.say`.
 
 KNOWN, NO PAIN. A lift merely rotated out (every day in its gap recorded, none naming it) follows the normal ladder, unchanged.
 AN OPEN FLAG. The joint rule keeps excluding the lift; this module only shapes a lift that IS served.
@@ -62,7 +69,21 @@ SNAPSHOT_KEY = "pain_excluded"
 FIT_CODES = ("pain", "discomfort")
 """The session fit's swap / skip codes that are a pain-related exclusion (`live_session._blocked`)."""
 READ, READ_FAILED, NOT_READ = "read", "read_failed", "not_read"
-CAUSE_PAIN, CAUSE_UNKNOWN = "pain", "unknown"
+CAUSE_PAIN, CAUSE_UNKNOWN, CAUSE_NOTE = "pain", "unknown", "note_pain"
+NOTES_CLEAR, NOTES_PAIN, NOTES_UNREAD = "clear", "pain", "unread"
+SAY_WHY = {
+    CAUSE_PAIN: "back after a pain-route pause",
+    CAUSE_NOTE: "back after a gap with a pain note",
+    CAUSE_UNKNOWN: "back after a gap its notes could not explain",
+}
+"""The chat's one line per ramped lift (`live_custom`): what the software saw, never a clinical claim."""
+
+
+def exposures_left(where: dict[str, Any]) -> str:
+    """`session 1 of 3 back` — where the lift stands on the ramp."""
+    return f"session {int(where['exposure'])} of {int(_caps()['exposures'])} back"
+
+
 JOINTS_CRITIC = "joints_tendons"
 _PAIN_METRIC = re.compile(r"pain_flag\[(\d+)\]")
 _EPS_KG = 0.2
@@ -199,55 +220,187 @@ def _trained(workouts: Any, target: str) -> list[str]:
 
 
 def cause(history: dict[str, Any] | None, ids: set[str], start: str, end: str) -> str | None:
-    """Why this lift was out over (start, end]: `pain` (a draft in the window recorded it), `unknown` (the history is unread,
-    or a drafted day in the window carries no record, or the window starts before the read), else None (known: not for pain)."""
+    """Why this lift was out over (start, end]: `pain` (a draft in the window recorded it); else, when the drafts cannot say
+    (the history is unread, a drafted day in the window carries no record, or the window starts before the read), the note
+    layer's verdict for this window (`check_notes`): `note_pain` (a pain-class note on the lift or its joint), None (the notes
+    read clean — a rotation, the normal ladder), `unknown` (the notes could not be read); else None (known: not for pain)."""
     h = history or {}
     if h.get("state") in (None, NOT_READ):
         return None
-    if h.get("state") != READ:
-        return CAUSE_UNKNOWN
-    unknown = start < str(h.get("from") or "")
+    unknown = h.get("state") != READ or start < str(h.get("from") or "")
     for day, got in (h.get("days") or {}).items():
         if start < day <= end:
             if got is None:
                 unknown = True
             elif ids & set(got):
                 return CAUSE_PAIN
-    return CAUSE_UNKNOWN if unknown else None
+    if not unknown:
+        return None
+    notes = h.get("notes") or {}
+    verdict = next((notes[k] for k in (_window_key(i, start, end) for i in sorted(ids)) if k in notes), None)
+    return {NOTES_CLEAR: None, NOTES_PAIN: CAUSE_NOTE}.get(str(verdict), CAUSE_UNKNOWN)
 
 
-def plan(all_rows: list[dict[str, Any]], ids: set[str], target: str, history: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Where this lift stands on a return ramp: {exposure (1-3), gap_days, cause, pre (the last day before the gap)} or None.
-    `all_rows`: the lift's exposures of every role. An unknown cause counts only for a gap at or past the ladder's hold line
-    with other training inside it (a gap with none is a whole layoff — the ladder's own rule)."""
+def _window_key(ident: str, start: str, end: str) -> str:
+    return f"{str(ident).upper()}|{start}|{end}"
+
+
+def windows(all_rows: list[dict[str, Any]], target: str) -> list[tuple[int, str, str, int]]:
+    """(exposure, start, end, gap days) for the gaps that end at exposures 1-3: the gap before today's session, then the gaps
+    before each of the last two sessions back."""
     from common.pacific_time import parse_day_key
 
     from training import layoff_tiers as lt
 
     dates = sorted({str(r.get("date") or "") for r in all_rows or [] if str(r.get("date") or "") < target}, reverse=True)
     points = [target] + [d for d in dates if d]
-    trained = set((history or {}).get("trained") or ())
-    for n in range(1, int(lt.EXPOSURE_CAPS["exposures"]) + 1):
-        if len(points) <= n:
-            return None
+    out = []
+    for n in range(1, min(int(lt.EXPOSURE_CAPS["exposures"]), len(points) - 1) + 1):
         end, start = points[n - 1], points[n]
         a, b = parse_day_key(start), parse_day_key(end)
         if a is None or b is None:
-            return None
-        gap = (b - a).days
+            break
+        out.append((n, start, end, (b - a).days))
+    return out
+
+
+def _counts_unknown(gap: int, start: str, end: str, history: dict[str, Any] | None) -> bool:
+    """An unread cause counts only for a gap at or past the ladder's hold line with other training inside it (a gap with none
+    is a whole layoff — the ladder's own rule)."""
+    from training import layoff_tiers as lt
+
+    trained = (history or {}).get("trained") or ()
+    return gap >= lt.hold_from_days() and any(start < d < end for d in trained)
+
+
+def plan(all_rows: list[dict[str, Any]], ids: set[str], target: str, history: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Where this lift stands on a return ramp: {exposure (1-3), gap_days, cause, pre (the last day before the gap)} or None.
+    `all_rows`: the lift's exposures of every role. An unread cause needs `_counts_unknown`."""
+    for n, start, end, gap in windows(all_rows, target):
         why = cause(history, ids, start, end)
-        if why == CAUSE_UNKNOWN and (gap < lt.hold_from_days() or not any(start < d < end for d in trained)):
+        if why == CAUSE_UNKNOWN and not _counts_unknown(gap, start, end, history):
             why = None
         if why:
             return {"exposure": n, "gap_days": gap, "cause": why, "pre": start}
     return None
 
 
+# ── the note layer, where the drafts cannot say ──────────────────────────────────────────────────────────────────────────
+def check_notes(
+    history: dict[str, Any], hist: dict[str, list], ctx: dict[str, Any] | None, workouts: Any, target: str, inputs: Any = None
+) -> None:
+    """IN PLACE on `history["notes"]`: for every gap the drafts cannot explain (`cause` would read `unknown`), the note layer's
+    verdict over [gap start, gap end] — the lift's own template and every template he performed in the gap that loads one of
+    the lift's joints at the joint rule's level, read and classed exactly as the fresh pain read does (`fresh_pain`: stored
+    records through `record_flag`, an unextracted Hevy note by its own words, the owner's dismissals honoured). `pain`: an open
+    pain-class note on the lift, or on its joint (the note's site, else that lift's worst joints); `clear`: every needed read
+    succeeded and none; `unread` otherwise. `inputs.pain_note_query` / `pain_note_dismissals` inject the reads; else the fresh
+    pain read's own reader (DynamoDB inside a Lambda, nothing elsewhere — then every such gap stays `unread`). Never raises."""
+    if (history or {}).get("state") in (None, NOT_READ) or not ctx:
+        return
+    try:
+        want = [
+            (tid, start, end)
+            for tid, rows in sorted((hist or {}).items())
+            for _n, start, end, gap in windows(rows, target)
+            if _counts_unknown(gap, start, end, history) and cause({**history, "notes": {}}, {tid}, start, end) == CAUSE_UNKNOWN
+        ]
+        if want:
+            history["notes"] = _note_verdicts(want, ctx, workouts, target, inputs)
+    except Exception as e:  # noqa: BLE001 — an unread note layer leaves the gap unknown (the conservative ramp)
+        logger.warning(f"pain_return: the note check failed ({type(e).__name__}) — those gaps stay unknown")
+
+
+def _note_reader(inputs: Any) -> tuple[Any, Any]:
+    query = getattr(inputs, "pain_note_query", None)
+    if query is not None:
+        return query, getattr(inputs, "pain_note_dismissals", None)
+    from training import fresh_pain
+
+    return fresh_pain.reader()
+
+
+def _lift_joints(entry: dict[str, Any] | None) -> set[str]:
+    from training.live_program import JOINTS, PAIN_RULE, STRESS
+
+    level = STRESS[str(PAIN_RULE["joint_level"]["value"])]
+    stress = (entry or {}).get("joint_stress") or {}
+    return {j for j in JOINTS if STRESS.get(str(stress.get(j)), -1) >= level}
+
+
+def _worst(entry: dict[str, Any] | None) -> list[str]:
+    from training.live_program import JOINTS, STRESS
+
+    stress = (entry or {}).get("joint_stress") or {}
+    top = max((STRESS.get(str(stress.get(j)), -1) for j in JOINTS), default=-1)
+    return [j for j in JOINTS if top >= 1 and STRESS.get(str(stress.get(j)), -1) == top]
+
+
+def _note_verdicts(want: list[tuple[str, str, str]], ctx: dict[str, Any], workouts: Any, target: str, inputs: Any) -> dict[str, str]:
+    from training import fresh_pain, live_safety
+
+    query, dismissals = _note_reader(inputs)
+    if query is None:
+        return {_window_key(t, a, b): NOTES_UNREAD for t, a, b in want}
+    try:
+        recorded = list(dismissals() or []) if dismissals else []
+    except Exception:  # noqa: BLE001 — a dismissal that cannot be read is never honoured
+        recorded = []
+    by_tid = {str(e.get("template_id") or "").upper(): e for e in ((ctx.get("lib") or {}).get("movements") or {}).values()}
+    first = min(a for _t, a, _b in want)
+    performed = fresh_pain._performed(workouts, first, target)
+    rows: dict[str, Any] = {}
+
+    def notes_of(tid: str) -> list[dict[str, Any]] | None:
+        if tid not in rows:
+            try:
+                rows[tid] = list(query((performed.get(tid) or {}).get("tid") or tid, first, target) or [])
+            except Exception:  # noqa: BLE001 — that template is unread
+                rows[tid] = None
+        return rows[tid]
+
+    out = {}
+    for tid, start, end in want:
+        joints = _lift_joints(by_tid.get(tid))
+        group = [t for t in performed if t != tid and joints & _lift_joints(by_tid.get(t))]
+        verdict = NOTES_CLEAR
+        for t in [tid] + group:
+            got = notes_of(t)
+            if got is None:
+                verdict = NOTES_UNREAD
+                continue
+            row = performed.get(t) or {"tid": t, "name": None, "notes": {}}
+            hevy = {d: v for d, v in (row.get("notes") or {}).items() if start <= d <= end}
+            pains, _sig = fresh_pain._classed([r for r in got if start <= _row_day(r) <= end], hevy)
+            for n in fresh_pain._open(t, row, pains, recorded, None):
+                site = live_safety.flag_joints(str(n.get("text") or ""), _worst(by_tid.get(t)), None)[0]
+                if t == tid or joints & set(site):
+                    verdict = NOTES_PAIN
+            if verdict == NOTES_PAIN:
+                break
+        out[_window_key(tid, start, end)] = verdict
+    return out
+
+
+def _row_day(r: dict[str, Any]) -> str:
+    return str(r.get("date") or str(r.get("sk") or "")[5:15])[:10]
+
+
+def history_for(inputs: Any, target: str, workouts: Any, hist: dict[str, list] | None, ctx: dict[str, Any] | None) -> dict[str, Any]:
+    """`read`, then `check_notes` over the lifts in `hist` — the one history the return ramp reads (engine and chat). Never
+    raises."""
+    history = read(inputs, target, workouts)
+    check_notes(history, hist or {}, ctx, workouts, target, inputs)
+    return history
+
+
 # ── the ramp ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _clause(n: int, mode: str, why: str) -> str:
     total = int(_caps()["exposures"])
     head = {"down": "Lighter today", "up": "Heavier", "hold": "Same load"}[mode]
-    words = "back after a pain-route pause" if why == CAUSE_PAIN else "back on this lift after a gap"
+    words = {CAUSE_PAIN: "back after a pain-route pause", CAUSE_NOTE: "back after a gap with a pain note"}.get(
+        why, "back on this lift after a gap"
+    )
     if n == 1:
         return f"{head}: {words}, rebuild over {total} sessions."
     return f"{head}: rebuilding, {words}."
@@ -306,7 +459,7 @@ def ramp(
         return None
     caps, n = _caps(), int(where["exposure"])
     e["live_effort"] = min(int(caps["rpe_max"]), int(e.get("live_effort") or 99))
-    if where["cause"] == CAUSE_PAIN and not e.get("live_stop"):
+    if where["cause"] in (CAUSE_PAIN, CAUSE_NOTE) and not e.get("live_stop"):
         from training import live_safety
 
         e["live_stop"] = live_safety.stop_line(None)
@@ -325,7 +478,9 @@ def ramp(
         kg = min(kg, float(d["kg"]))  # the normal model's step down still wins
     ref_kg = float(_top(rows[0])["kg"]) if rows else pre_kg
     mode = "down" if kg < ref_kg - _EPS_KG else ("up" if kg > ref_kg + _EPS_KG else "hold")
-    paused = "pain-route pause" if where["cause"] == CAUSE_PAIN else "gap on this lift (its cause is not on record)"
+    paused = {CAUSE_PAIN: "pain-route pause", CAUSE_NOTE: "gap on this lift with a pain-class note on it or its joint"}.get(
+        where["cause"], "gap on this lift (its cause is not on record, its notes unread)"
+    )
     why = (
         f"exposure {n} of {caps['exposures']} after a {where['gap_days']}-day {paused}: RPE <= {caps['rpe_max']}, never the old load first"
     )

@@ -361,7 +361,7 @@ def for_live_draft(
         "layoff": (ctx or {}).get("layoff"),
         # #6469: what this draft kept out for pain (None: the fit did not run), and the history the return ramp reads
         pain_return.SNAPSHOT_KEY: pain_return.record(ctx),
-        "pain_history": pain_return.read(inputs, str(getattr(inputs, "target_date", "") or ""), block_workouts),
+        "pain_history": pain_return.history_for(inputs, str(getattr(inputs, "target_date", "") or ""), block_workouts, hist, ctx),
         "no_new_why": (ctx or {}).get("no_new_why"),  # #6502: what the no-new switch was for (a strained day, the hold rung)
         "plan_rows": plan_rows if ctx is not None else {},
         "floor_slack": slack,
