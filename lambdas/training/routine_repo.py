@@ -504,6 +504,42 @@ def lookup_routine_id(hevy_routine_id: str) -> str | None:
     return item.get("routine_id") if item else None
 
 
+#: #6465: the pending-push row of a routine's create — `PENDING#<routine_id>` in the id-map partition (owner-only, beside
+#: the links it precedes; every id-map reader keys on PLATFORM#/HEVY# or on `routine_id`, which this row does not carry).
+PENDING_PUSH_SK = "PENDING#"
+#: It self-expires (the table's `ttl`): a replay comes minutes to hours after the push it repeats.
+PENDING_PUSH_TTL_DAYS = 14
+
+
+def read_pending_push(routine_id: str) -> dict | None:
+    """The pending-push row written before this routine's last create POST (#6465), or None."""
+    resp = _table.get_item(Key={"pk": ID_MAP_PK, "sk": f"{PENDING_PUSH_SK}{routine_id}"})
+    return resp.get("Item") or None
+
+
+def put_pending_push(routine_id: str, row: dict, expect_attempt_at: str | None) -> dict:
+    """Write the pending-push row with a compare-and-set (#6465): `expect_attempt_at=None` claims a routine with no row
+    (`attribute_not_exists(sk)`); otherwise the row must still carry the `attempt_at` the caller read. A lost race —
+    another commit of this routine started a push in between — raises `RoutineConflict`. Plain values only: this is
+    the resource Table, which serializes them itself."""
+    from datetime import datetime, timezone
+
+    item = {
+        **{k: v for k, v in row.items() if v is not None and k not in ("pk", "sk", "ttl")},
+        "pk": ID_MAP_PK,
+        "sk": f"{PENDING_PUSH_SK}{routine_id}",
+        "ttl": int(datetime.now(timezone.utc).timestamp()) + PENDING_PUSH_TTL_DAYS * 86400,
+    }
+    cond: dict = {"ConditionExpression": "attribute_not_exists(sk)"}
+    if expect_attempt_at is not None:
+        cond = {"ConditionExpression": "attempt_at = :a", "ExpressionAttributeValues": {":a": expect_attempt_at}}
+    try:
+        _table.put_item(Item=item, **cond)
+    except _ddb.meta.client.exceptions.ConditionalCheckFailedException as e:
+        raise RoutineConflict(f"a push of routine {routine_id} started by another commit is in flight") from e
+    return item
+
+
 def hevy_links(hevy_routine_id: str) -> list[str]:
     """Every platform routine whose PLATFORM# row names this Hevy routine (#6422) — HEVY# keeps only the latest, the
     PLATFORM# rows keep them all. One paged Query over the id-map's PLATFORM# rows (a small partition), matched here."""
