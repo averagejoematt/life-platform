@@ -67,10 +67,12 @@ def _stage2(clock: list[float], invoke):
 
 
 def test_a_model_step_that_ends_at_27s_leaves_the_deterministic_verdicts_stored_and_commit_unblocked():
+    # 27 s was 1 s past the 26 s deadline this was written against; #6464 moved the deadline (per-tool), so the
+    # replies now arrive 1 s past whatever it is — the same shape.
     clock = [20.0]
 
     def slow(body):  # the live shape: the replies come back after the write deadline
-        clock[0] = 27.0
+        clock[0] = plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS + 1.0
         return base._approving(body)
 
     ir, crit, stored, thread = _stage2(clock, slow)
@@ -104,7 +106,9 @@ def test_the_floors_are_read_before_the_model_is_asked():
 
 def test_with_no_time_left_for_the_model_it_is_not_asked_and_the_verdicts_still_land():
     calls = []
-    ir, crit, stored, _ = _stage2([23.5], lambda body: calls.append(body) or base._approving(body))
+    # #6464: half a second short of the model's minimum wait, on whatever the write deadline is (23.5 s on the old 26 s)
+    late = plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS - plan_call_scope.MODEL_RESERVE_SECS - plan_stage2_run.MODEL_MIN_SECS + 0.5
+    ir, crit, stored, _ = _stage2([late], lambda body: calls.append(body) or base._approving(body))
     assert calls == [], "1 s of model wait buys four timeouts and a second write — not started"
     assert crit["verdict_state"] == "landed_deterministic" and "not started" in crit["model_step"]
     assert len(stored) == 1 and commit_binding.check(ir)["bound"] is True
@@ -112,7 +116,9 @@ def test_with_no_time_left_for_the_model_it_is_not_asked_and_the_verdicts_still_
 
 def test_past_the_deadline_before_the_first_write_nothing_is_stored_and_the_model_is_never_asked():
     calls = []
-    ir, crit, stored, thread = _stage2([26.5], lambda body: calls.append(body) or base._approving(body))
+    ir, crit, stored, thread = _stage2(
+        [plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS + 0.5], lambda body: calls.append(body) or base._approving(body)
+    )
     assert crit["written"] is False and crit["verdict_state"] == "not_written" and stored == [] and thread == []
     assert calls == [] and ir.version == 1 and "critics" not in (ir.inputs_snapshot or {})
 
