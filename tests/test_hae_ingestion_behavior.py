@@ -811,11 +811,13 @@ class TestS3ArchiveWriters:
         assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 0
         assert s3.puts == []
 
-    def test_an_unreadable_existing_object_does_not_lose_the_new_readings(self, wired):
-        """Fail-soft on a transient S3 error — the ingest still archives."""
+    def test_an_unreadable_existing_object_is_never_overwritten(self, wired):
+        """#4625: a transient S3 read error writes NOTHING — merging onto an unread file would replace the day's earlier
+        readings with this delivery's. The delivery's raw payload is archived separately; a later delivery merges."""
         s3, _ = wired
         s3.get_error = RuntimeError("500 from S3")
-        assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 1
+        assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 0
+        assert not any("cgm" in k for k in s3.objects)
 
     def test_bp_readings_land_on_the_blood_pressure_prefix_and_dedup_by_time(self, wired):
         s3, _ = wired
