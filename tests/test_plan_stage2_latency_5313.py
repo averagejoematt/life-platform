@@ -237,9 +237,11 @@ def test_charter_value_copies_the_value_not_the_whole_charter(monkeypatch):
 
 # ── 3. the write deadline and the truthful timeout ──────────────────────────────
 def test_the_write_deadline_sits_below_the_handler_cap_with_room_for_the_tail():
-    from mcp import handler
+    from mcp import tool_deadlines
 
-    assert plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS + 3 <= handler.TOOL_TIMEOUT_SECS
+    # #6464: the cap is stage 2's OWN deadline (per tool), not the 30 s default every other tool keeps.
+    cap = tool_deadlines.deadline_secs("plan_next_session", {"routine_id": "a035abae", "target_date": "2026-10-25"})
+    assert plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS + 3 <= cap
     assert plan_call_scope.MODEL_RESERVE_SECS < plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS
 
 

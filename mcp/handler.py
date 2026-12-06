@@ -47,6 +47,7 @@ from common.text_guards import residue_fragments  # #4190 — shared, bundled (#
 from mcp import (
     audit as mcp_audit,
     invoke_gate,  # #5540 — privileged branches gated before they run
+    tool_deadlines,  # #6464 — each call's deadline, and the write a deadline may never cut
 )
 from mcp.config import __version__, logger
 from mcp.core import (
@@ -172,13 +173,13 @@ def _emit_output_schema_mismatch(tool_name):
         pass
 
 
-# R6: the per-tool soft timeout. Module-level since #5313 so plan_next_session's stage-2 write deadline
-# (`mcp.plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS`) can be held below it by a test.
-TOOL_TIMEOUT_SECS = 30
+# R6: the soft timeout every tool gets unless `mcp.tool_deadlines` names it (#6464: per-tool deadlines — the heavy
+# training calls get `tool_deadlines.LONG_SECS`, and plan_next_session's stage-2 write deadline sits under THAT).
+TOOL_TIMEOUT_SECS = tool_deadlines.DEFAULT_SECS
 
 
-def _timeout_error(name, arguments):
-    """The structured error for a tool that missed `TOOL_TIMEOUT_SECS` — what is TRUE of each case (#5313).
+def _timeout_error(name, arguments, secs=None):
+    """The structured error for a tool that missed its deadline (`secs`) — what is TRUE of each case (#5313).
 
     The worker thread is not left to finish: the Lambda freezes when this response returns, so the old
     in-flight code and its "still completing" advice were false — nothing is in flight after the return.
@@ -188,6 +189,7 @@ def _timeout_error(name, arguments):
         WRITE_NOT_CONFIRMED, read the target back before re-issuing.
       * a read tool: QUERY_TOO_BROAD, as before.
     """
+    secs = f"{secs if secs is not None else tool_deadlines.deadline_secs(name, arguments):.0f}"
     if name == "plan_next_session" and (arguments or {}).get("routine_id"):
         try:
             from mcp.plan_call_scope import STAGE_2_WRITE_DEADLINE_SECS as _deadline
@@ -196,7 +198,7 @@ def _timeout_error(name, arguments):
         rid = arguments.get("routine_id")
         guard = f"Stage 2 refuses to start its write after {_deadline:.0f}s and" if _deadline else "The"
         message = (
-            f"plan_next_session stage 2 did not return within {TOOL_TIMEOUT_SECS}s: the red-team verdicts were NOT written. "
+            f"plan_next_session stage 2 did not return within {secs}s: the red-team verdicts were NOT written. "
             f"{guard} the Lambda freezes when this response returns, so nothing was stored and routine {rid} is NOT "
             "red-teamed (a commit will say so). Run stage 2 again (plan_next_session with the same routine_id); "
             "manage_hevy_routine get shows `critics` only once a run has landed."
@@ -212,14 +214,14 @@ def _timeout_error(name, arguments):
         # A write tool is not "scanning too much data" — telling the caller that sends them to narrow a
         # date range that was never the problem, and hides the real question: did the write land?
         message = (
-            f"Tool '{name}' did not return within {TOOL_TIMEOUT_SECS}s and was stopped: the Lambda freezes when this "
+            f"Tool '{name}' did not return within {secs}s and was stopped: the Lambda freezes when this "
             "response returns, so nothing the tool had not finished by then will complete. Its write is NOT confirmed — "
             "a step that ran before the deadline may have landed, anything after it did not. Do NOT retry blindly: read "
             "the target back first (for a routine draft: manage_hevy_routine action=list for today) and re-issue only "
             "what is missing."
         )
         return mcp_error(message=message, error_code="WRITE_NOT_CONFIRMED")
-    message = f"Tool '{name}' timed out after {TOOL_TIMEOUT_SECS}s. The query is likely scanning too much data."
+    message = f"Tool '{name}' timed out after {secs}s. The query is likely scanning too much data."
     return mcp_error(message=message, error_code="QUERY_TOO_BROAD")
 
 
@@ -282,8 +284,9 @@ def handle_tools_call(params):
         return _call_result(name, mcp_error(message=rate_err, error_code="RATE_LIMIT"), is_error=True)
     _t0 = time.time()
     # R6: per-tool soft timeout — returns a structured error instead of hanging
-    # the Lambda until the 300s hard limit. 30s is the default; query-too-broad
-    # errors guide Claude to try a narrower date range or use a summary tool.
+    # the Lambda until the 300s hard limit. #6464: the deadline is per tool (`mcp.tool_deadlines`):
+    # 30s by default, LONG_SECS for the heavy training calls; query-too-broad errors guide Claude to
+    # try a narrower date range or use a summary tool.
     #
     # #3765: this used to be `with ThreadPoolExecutor(...) as pool:`. The `with` exit calls
     # shutdown(wait=True), so the `return` inside it BLOCKED until the tool finished — the
@@ -292,19 +295,22 @@ def handle_tools_call(params):
     # The pool is now shut down without waiting, so the deadline is real. The worker thread is
     # NOT left to finish: the Lambda freezes as soon as this response returns, so whatever the tool
     # had not done by the deadline does not happen (#5313 — the message used to call the write still
-    # in flight; nothing was). `_timeout_error` says what is actually true.
+    # in flight; nothing was). `_timeout_error` says what is actually true. #6464: the ONE exception is
+    # a write the tool marked uncuttable (`tool_deadlines.begin_write`) — that is waited for (`_await_tool`).
+    _call = tool_deadlines.CallDeadline(tool_deadlines.deadline_secs(name, arguments))
     _pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        _future = _pool.submit(TOOLS[name]["fn"], arguments)
+        _future = _pool.submit(tool_deadlines.run_under, _call, TOOLS[name]["fn"], arguments)
         try:
-            result = _future.result(timeout=TOOL_TIMEOUT_SECS)
+            result = _await_tool(_future, _call, name)
         except concurrent.futures.TimeoutError:
             _pool.shutdown(wait=False)
-            _emit_tool_metric(name, TOOL_TIMEOUT_SECS * 1000, success=False)
+            _ms = (time.time() - _t0) * 1000
+            _emit_tool_metric(name, _ms, success=False)
             # #753: a timed-out write may have landed in part before the deadline — audit it.
-            _audit_tool_call(name, arguments, "timeout", TOOL_TIMEOUT_SECS * 1000)
-            logger.warning(f"Tool '{name}' exceeded {TOOL_TIMEOUT_SECS}s soft timeout")
-            return _call_result(name, _timeout_error(name, arguments), is_error=True)
+            _audit_tool_call(name, arguments, "timeout", _ms)
+            logger.warning(f"Tool '{name}' exceeded {_call.secs:.0f}s soft timeout")
+            return _call_result(name, _timeout_error(name, arguments, _call.secs), is_error=True)
         _pool.shutdown(wait=False)
         _emit_tool_metric(name, (time.time() - _t0) * 1000, success=True)
         _audit_tool_call(name, arguments, "success", (time.time() - _t0) * 1000)  # #753
@@ -321,6 +327,22 @@ def handle_tools_call(params):
             detail=str(e),
         )
         return _call_result(name, error_response, is_error=True)
+
+
+def _await_tool(future, call, name):
+    """The tool's result by its deadline — or, when it has begun a write the deadline must never cut
+    (`tool_deadlines.begin_write`: a Hevy commit, between its first Hevy call and its record), by the end of
+    `WRITE_GRACE_SECS` more (#6464). Raises `concurrent.futures.TimeoutError` when the call is to be cut."""
+    try:
+        return future.result(timeout=max(0.0, call.remaining()))
+    except concurrent.futures.TimeoutError:
+        writing = call.give_up()  # under the lock begin_write takes: nothing can start after a None here
+        if writing is None:
+            raise
+        logger.warning(f"Tool '{name}' passed its {call.secs:.0f}s deadline mid-write ({writing}) — waiting for the write to finish")
+        result = future.result(timeout=tool_deadlines.WRITE_GRACE_SECS)
+        logger.warning(f"Tool '{name}' finished its write {-call.remaining():.1f}s past its {call.secs:.0f}s deadline")
+        return result
 
 
 # ── SEC-3: MCP input validation ─────────────────────────────────────────────

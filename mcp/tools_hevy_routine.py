@@ -44,6 +44,7 @@ from common.pacific_time import pacific_today  # #2798: target_date is a Pacific
 from training import commit_binding, superset_stations, week_commitments  # #4066 binding; #6457 gym stations; #5774
 from training.warmup_sets import working_set_count  # #5049: the set ceilings count working sets
 
+from mcp import tool_deadlines  # #6464: the commit's write is checked against the call's deadline BEFORE it starts
 from mcp.draft_custom_session import custom_args_refusal, finish_custom_draft, lift_note_warnings  # #5005 #5049 #5057 #5055 #5428
 from mcp.hevy_prescription_gate import prescription_gate, refusal as _gate_refusal, summary as _gate_summary
 
@@ -1038,13 +1039,8 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         title_ctx, why = _resolve_title_inputs(ir)  # #3938: the verdict block is already on exercises[0].notes
         before_updated_at = ir.hevy_updated_at
         took_update_branch = bool(ir.hevy_routine_id)
-        if ir.hevy_routine_id:
+        if took_update_branch:
             body = to_update_body(ir, resolve, title_context=title_ctx, why_note=why)
-            resp = wc.update_routine_with_guard(
-                ir.hevy_routine_id,
-                body,
-                expected_updated_at=ir.hevy_updated_at,
-            )
         else:
             # File new routines into a per-type folder so the Hevy home page
             # doesn't accumulate every routine. folder_id is create-only in Hevy
@@ -1056,6 +1052,13 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 folder_note = folder_title
             body = to_create_body(ir, resolve, title_context=title_ctx, why_note=why)
+        # #6464: the deadline is checked HERE, before the routine write, and never again until the record is written —
+        # past this line the handler waits for the commit instead of cutting it between Hevy and record_commit.
+        if late := tool_deadlines.begin_write("the Hevy commit", tool_deadlines.HEVY_COMMIT_RESERVE_SECS):
+            return mcp_error(late, error_code="COMMIT_NOT_STARTED")
+        if took_update_branch:
+            resp = wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=ir.hevy_updated_at)
+        else:
             resp = wc.create_routine(body)
             ident.confirm_link(ir.routine_id, resp, body)  # #6371: a title link to ANOTHER routine's Hevy routine refuses
         parsed = from_hevy_response(resp)  # #6386: an errored PUT that landed arrives here reconciled
