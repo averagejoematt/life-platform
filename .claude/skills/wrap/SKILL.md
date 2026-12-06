@@ -62,6 +62,14 @@ on the (e4) residual section; the scripts behind the lines still block on their 
    lines this session superseded, and merge both residual queues into one list. The handover is
    shared state; a second wrap that overwrites drops the other session's owner decisions
    (precedents ece40817a, and the 2026-11-16 paydown wrap).
+   **Several sessions wrapping together run ONE wrap** (2026-12-06, three sessions): one
+   integrator runs `/wrap`; each peer writes a note (shipped, owner decisions verbatim, open items
+   with `#N`, closures, incidents, lessons, its handover body), posts its own missing
+   Shipped/Outcome comments, disposes of its worktrees, touches no shared wrap file, holds merges
+   and replies "ready"; the integrator tells each peer the wrap sha when it lands.
+   **Phase 1 is not read-only**: `worktree-reap` runs `--apply` and `pk-census` may refresh a
+   tracked file, so beside live peers run the reaper dry and the other gates one by one, or run
+   the battery after every peer has stood down.
 
 ### (b) Replace — never stack — the CLAUDE.md session-status block
 

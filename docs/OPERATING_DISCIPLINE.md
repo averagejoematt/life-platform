@@ -220,6 +220,18 @@ Working-style corrections the owner has made more than once. They are not author
 8. **Times told to the owner are in Seattle time** (owner, 2026-11-27). A deadline, a window or
    "when X runs" is written as Pacific time, with UTC in brackets only where it must match a log
    or a schedule source. Code, commits and cross-session technical messages stay in UTC.
+9. **The platform runs at rest** (owner, 2026-11-30). No new programmes, epics, automation or
+   dashboards; preserve the product; about $50–70 a month at rest ($80–100 while developing).
+   Bring him material risks and decisions; otherwise proceed. A recurrence of a known defect gets
+   the known remedy, not new machinery. Training work responds to his actual use, with safety
+   excepted; the 30 Nov Hevy review was his explicit one-off exception, not a reopening.
+10. **When a helper or a permission blocks, stop** (owner, 2026-11-29). Explain the blocker, leave
+    a durable patch or note, and ask. Never take a second route around the block, and never ask
+    another session to do what this one was refused.
+11. **Inventory dumps capture plaintext secrets.** A dump of function configuration, distribution
+    settings or environment for an assessment carries credential values and origin headers;
+    exclude environment values and origin headers at the source, and never copy them into a
+    report, even a private one.
 
 ---
 

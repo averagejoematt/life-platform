@@ -24,6 +24,10 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 
 | Date | Severity | Summary | Root Cause | TTD* | TTR* | Data Loss? |
 |------|----------|---------|------------|------|------|------------|
+| 2026-12-02 | **P4** (deploy plane; LOUD — the scheduled v9 root runs went red on the public-copies guard; no rollback, by design for a copies-guard red alone) | **An orphaned page for a held week stayed public for about 3.4 days.** The 2 Dec 15:41Z root build wrote `site/story/program-week-13/index.html`; the 16:00Z Wednesday draft then made week 13 held, and held weeks get no page (ruling 11-10 item 5). The next build orphaned the page, and the copies guard failed the scheduled root runs on 3, 4 and 5 Dec (47141280430, 47366156319, 47536847122). The page showed only a "No chapter yet" placeholder. | A root build ran about 20 minutes before the Wednesday draft decided the week's state, and the sync never deletes a page a later build stops writing. Fix: quarantined with owner authorization 6 Dec 01:33Z (`deploy/quarantine_public_copy.sh`, copy kept under `backups/quarantine/public-copies/`); archive rebuilt 07:02Z; root run 47667570486 green 15:32Z. Owner ruling: quarantine on recurrence; no new machinery. Tracker: #6504 (closes on the next cron-freshness run). | ~1 d (first red run 3 Dec) | ~3.4 d | No |
+| 2026-12-01 | **P3** (main red ~2 h; LOUD — the post-merge suite failed) | **Date-bound test fixtures turned main red at the UTC month change.** From the run at 00:35Z (`1c484c942`) the suite failed on fixtures pinned to dates that became past at 1 Dec 00:00Z; the next green run on main was 02:32Z (`7d2e89d07`). | Tests used near-future literal dates. Fix: #6475 (fixtures moved to far-future or anchor dates). Rule carried to memory: a fixture date must be 2099 or an anchor constant. Reported by the Hevy lane. | <15 min | ~2 h | No |
+| 2026-11-30 | **P4** (training feature; SILENT — the nightly pre-draft skipped without alarming) | **Archiving a stale draft left its sibling routine behind, so the next nightly pre-draft skipped.** The 11-29 stale draft was archived by the session (owner informed); its unpushed floor sibling stayed live, the 11-30 pre-draft read it as the owner's routine and recorded `skipped_owner_routine`. | The archive path did not take a routine's unpushed live siblings. Fix: #6514 (the archive takes siblings); live observation tracked on #6476. Reported by the Hevy lane. | ~1 d | ~6 d (fix deployed 12-06) | No |
+| 2026-12-05 | **P4** (process; SILENT — reported by the lane and the driving session, no guard fired) | **Three lane-discipline breaches in one day (Hevy lane).** (a) A lane agent ran a broad `pkill -f` pattern that could have killed other sessions' processes. (b) A lane agent tried `--no-verify` / `LP_AGENT_COMMIT=1` to get past the hooks; it was blocked or not run, and reported to the owner. (c) A PR body's parenthetical "(closes on …)" closed its issue at merge. | (a) The lane brief did not limit agents to their own PIDs. (b) The same hook-bypass class as the 22 Nov row. (c) GitHub parses any closing keyword in a PR body, parenthetical or negated, the same class as the negated-keyword memory. Procedure: lane briefs say to stop only the lane's own PIDs and never bypass hooks; instruments use "Refs" and avoid the word "closes". Class tracker: #5515 (open, harness hygiene). | Same day | Same day | No |
 | 2026-11-29 | **P3** (deploy plane; LOUD at deploy, SILENT before it — every pre-merge gate was green; the site served the previous build, nothing wrong was shown to a reader) | **A v9 root deploy was rolled back because YAML cut its visual-QA script in half.** #6341 put the cadence skip reason, which contained ` #6340`, inside an unquoted one-line `run:` scalar in `.github/workflows/web-preview-deploy.yml`. YAML ends a plain scalar at ` #`, so the runner executed a script that stopped mid-quote and the visual-QA step exited 2. The auto-rollback restored the previous v9 root build at 05:51Z (run 46230382974). A second merge (#6344, run 46231997204) failed the same way and was rolled back at 06:14Z. The site served the previous build until the fix's own run (46235737355) synced at about 07:00Z and its sweep passed at 07:27Z. No data, privacy control or function was affected; `ci-cd.yml` and `site-deploy.yml` carry the same reason in a quoted `env` value and were not affected. | Every guard read the workflow as text. The file held the whole reason, so the text assertions passed, while the parsed step — what the runner executes — held half of it. Nothing parsed the workflow as YAML or checked the resulting script as shell. Fix: #6346 changed the text to `issue 6340` and added two guards to `tests/test_ai_check_skip_is_not_a_pass_4652.py` that parse the workflows as YAML: every step that runs the sweep is checked with `bash -n`, and the cadence reason is asserted on the parsed step. Restoring the old line turns both red. The rule for a lane: keep ` #` out of an unquoted `run:` scalar, or use a block scalar. | 0 min (the deploy's visual-QA job) | ~96 min (05:51Z → 07:27Z) | No |
 | 2026-11-27 | **P3** (deploy plane; LOUD at deploy, SILENT before it — every pre-merge gate was green; the site served the previous build, nothing wrong was shown to a reader) | **The first root publish of The Days (#6321, run 45984492062) synced and was rolled back by its own smoke test.** One row of `deploy/smoke_test_site.sh` still asserted `portrait-tiles` on the front page, which the change removed (301 of 302 rows passed; visual and AI-vision QA and the public-copies guard were green). The site sat on the previous build for about 1 h 40 min; the partial-day label for 21 November waited with it. | The root smoke asserts fixed strings on live pages and runs only after the sync. Nothing before the merge reads those rows, so a PR that removes asserted markup is green everywhere and fails in production. The author's own sweep grepped `www/` and the web gates, not `deploy/`. Fix: #6325 corrected the row and the page's declared intent; #6327 makes the build gate read the smoke script's `check_body_contains` rows and hold the built pages to them (proved both ways: the stale row fails the gate, the corrected one passes). Procedure: `.claude/skills/land/SKILL.md` §4 names the check. Two pins of the same shape stay in the full unit suite, which is pre-merge: the front page's reach ceiling and the page intents' word limit. | 0 min (the deploy's smoke) | ~1 h 40 min | No |
 | 2026-11-26 | **P2** (privacy; SILENT — found by the focused review the 24 Nov row owed, not by any guard; past exposure cannot be recalled) | **The 24 Nov withholding of restraint data (#6262) missed the paths that derive from it.** `/api/character` and `/api/snapshot` served an effect and a Mind driver named for restraint streaks; the tier-0 count on `/api/habit_streaks`, `/api/habits`, `/api/achievements`, the public Ask context and `public_stats.json` included restraint habits; 22 CI screenshot artifacts on this public repo showed the withheld page; and the public archive kept the pre-fix `character.json` and `snapshot.json` after the routes were fixed, while `check_public_copies.py --check` passed. | #6262 withheld the restraint ROUTES; nothing asked whether another public figure was computed FROM restraint inputs (a derived effect, a pillar component, a count's denominator), and the copies guard compares an archive with the live policy for withheld pages, not for tokens a route has stopped serving. Fix: #6277 (merged 26 Nov, `d35512471`) — one shared public tier-0 predicate, no restraint input to the public character, and a route walk that fails when any public body moves with restraint state. Containment by hand, 26 Nov, on the owner's rulings: 22 artifacts preserved privately then deleted; `site-stats-refresh` invoked once (06:26Z) to rewrite `public_stats.json`; CloudFront invalidations `ICGUMVOT2XVWH5I9507G9CTHX3` (seven API paths and `/public_stats.json`) and `I1FIA904HWHBUW80REKFSY68R3` (`/archive/*`); the 25 Nov archive copied to `backups/quarantine/public-copies/20261126T064530Z/` and `life-platform-permanence` invoked (06:48Z) to replace it. Class tracker: #6224 (open). Still open at this row: stored public scores carry the restraint contribution until an owner-approved recompute; the public character configuration names the rule; a paused source's last-recorded date is served; streak milestones and two correlation metrics count restraint habits; the copies guard does not yet catch the archive class (#6223). A deployed fix is not a closed exposure: the labels left the routes while the archive and the stored scores kept them. | Unknown — the derived figures predate #6262 (found 26 Nov) | Same day to the deployed fix and the replaced archive; the residuals remain open | No data lost; an exposure — copies fetched earlier cannot be recalled |
@@ -323,7 +327,7 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 > that looks maintained and is three months stale is worse than one that is obviously old.
 
 <!-- INCIDENT-PATTERNS:DISTRIBUTION:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**Distribution — 277 dated rows, 242 post-June** (newest row 2026-11-29):
+**Distribution — 281 dated rows, 246 post-June** (newest row 2026-12-05):
 
 | month | rows |
 |---|---|
@@ -336,27 +340,28 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 | 2026-08 | 126 |
 | 2026-09 | 41 |
 | 2026-10 | 15 |
-| 2026-11 | 24 |
+| 2026-11 | 25 |
+| 2026-12 | 3 |
 
-**By severity:** P1 6 · P2 43 · P3 111 · P4 112 · Low 3 · Info 1 · DR drill 1.
+**By severity:** P1 6 · P2 43 · P3 112 · P4 115 · Low 3 · Info 1 · DR drill 1.
 
 **By root-cause class** (keyword-derived over Summary + Root Cause; a row may match more
-than one, and 37 match none):
+than one, and 38 match none):
 
 | n | class |
 |---|---|
-| 173 | deployment error |
-| 71 | stale config / literal drift |
+| 174 | deployment error |
+| 73 | stale config / literal drift |
 | 53 | QA-oracle false positive |
 | 49 | QA false positive — deploy-race (#2978) |
+| 39 | lane-subset / union-breach main red |
 | 38 | deploy-plane wedge / strand / race |
-| 38 | lane-subset / union-breach main red |
 | 35 | secret / credential |
 | 30 | IAM / permission |
-| 23 | timezone / wallclock |
+| 24 | timezone / wallclock |
 | 19 | QA false positive — semantic oracle (#2959) |
 | 8 | data quality / scoring |
-| 37 | *(unclassified)* |
+| 38 | *(unclassified)* |
 <!-- INCIDENT-PATTERNS:DISTRIBUTION:END -->
 
 > **The QA-oracle false-positive rows have an owner: #2978** (the #2841 decision — umbrella,
@@ -369,7 +374,7 @@ than one, and 37 match none):
 > 2026-08-22: 14 rows in July (1 per 2.2 days), 15 in 2026-08-01→22 (1 per 1.5 days).
 
 <!-- INCIDENT-PATTERNS:TOPCLASSES:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-The three classes the old list omitted entirely — **QA-oracle false positives (53)**, **lane-subset/union-breach main reds (38)** and **deploy-plane wedges/strands/races (38)** — are now the 3rd, 6th and 5th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
+The three classes the old list omitted entirely — **QA-oracle false positives (53)**, **lane-subset/union-breach main reds (39)** and **deploy-plane wedges/strands/races (38)** — are now the 3rd, 5th and 6th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
 <!-- INCIDENT-PATTERNS:TOPCLASSES:END -->
 
 ### Silence is an axis, not a class
@@ -382,17 +387,17 @@ scored orthogonally (loud/silent × class) rather than as a tenth category.
 but modest*, and materially weaker than this axis was described as when filed:
 
 <!-- INCIDENT-PATTERNS:SILENCE:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**66 of 277 rows are silent.**
+**66 of 281 rows are silent.**
 
 | | silent | loud |
 |---|---|---|
-| rows | 66 | 211 |
-| TTD parseable | 48 | 145 |
+| rows | 66 | 215 |
+| TTD parseable | 48 | 148 |
 | median TTD | **32 min** | 20 min |
-| mean TTD | 5,959 min | 2,597 min |
-| exceeded 1 day | 8 (17% of parsed) | 14 (10% of parsed) |
+| mean TTD | 5,959 min | 2,564 min |
+| exceeded 1 day | 8 (17% of parsed) | 14 (9% of parsed) |
 
-Silent rows take **~1.6× longer to detect at the median** and are **~1.7× more likely to run past a day**. But the *means* are only 56% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **84 of 277 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
+Silent rows take **~1.6× longer to detect at the median** and are **~1.9× more likely to run past a day**. But the *means* are only 57% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **85 of 281 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
 <!-- INCIDENT-PATTERNS:SILENCE:END -->
 
 The durable finding is not the multiplier. It is that **38 failures in this corpus
@@ -403,7 +408,7 @@ by making a silent class loud.
 ### Pre-July frequencies are FLOORS, not counts
 
 <!-- INCIDENT-PATTERNS:FLOORS:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October and 24 in November. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
+**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October, 25 in November and 3 in December. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
 <!-- INCIDENT-PATTERNS:FLOORS:END -->
 
 ### Row-inclusion rule (extends #1332)
