@@ -23,7 +23,7 @@ from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific
 from training import note_requests as nr  # #5573: the owner's Hevy-note requests (the block at the end of this file)
 from training.training_notes import DEGRADE_UNRECORDED, dedupe_head_rows, head_sk_base
 from training.training_notes_keys import PREFLIGHT_LOOKBACK_DAYS  # #3972: the one number, not a restated 180
-from training.training_notes_pain import PAIN, record_pain_class  # #5800: only the `pain` class is a flag
+from training.training_notes_pain import PAIN, record_flag  # #5800: only the `pain` class is a flag; #6467: one rule
 
 from mcp.config import table
 from mcp.core import LAYER_DARK, decimal_to_float, derived_layer_status
@@ -125,11 +125,7 @@ def _pain_of(r: dict, ov: dict | None, signals: list) -> tuple[str | None, bool]
     """`(pain_class, pain_flag)` for one head (#5800). The class is read from the note's own words and signals, so a
     record written before #5800 (whose stored `pain_flag` is the whole net) is classed with no rewrite; an owner
     correction that states `pain_flag` is his word and wins."""
-    cls = record_pain_class({**r, "signals": signals})
-    if ov and "pain_flag" in ov:
-        flag = bool(ov.get("pain_flag"))
-        return (ov.get("pain_class") or (PAIN if flag else (None if cls == PAIN else cls))), flag
-    return cls, cls == PAIN
+    return record_flag(r, ov, signals)  # #6467: the ONE rule, shared with the live engine's fresh read (training.fresh_pain)
 
 
 def _not_acted_on(timeline: list) -> list:

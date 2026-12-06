@@ -190,18 +190,19 @@ def deload_shape(exposures: list[dict[str, Any]], confirmed: bool = False) -> in
 
 # ── 3. pain by joint ──────────────────────────────────────────────────────────
 def joint_flags(ctx: dict[str, Any], workouts: list[dict[str, Any]] | None, discomfort: set[str]) -> list[dict[str, Any]]:
-    """One flag per pain-flagged movement (the classed overlay, #5806) and per repeated-discomfort movement (fatigue_model):
-    the joint(s) it loads hardest, its pattern group, and the tier the pain-monitoring rule gives (`avoid` | `reduce`).
-    Severity is the latest stated n/10 on that movement's notes (training_notes_pain.stated_severity); 'sharp' or no number
-    on a pain flag reads `avoid` (the conservative side), a discomfort flag reads `reduce`."""
-    from training import live_safety, selection_engine as se
+    """One flag per pain-flagged movement (a FRESH pain-class note in the note layer, #6467, or the classed overlay, #5806) and
+    per repeated-discomfort movement (fatigue_model): the joint(s) it loads hardest, its pattern group, and the tier the
+    pain-monitoring rule gives (`avoid` | `reduce`). Severity is the stated n/10 on the flag's note — the latest open pain note
+    for a fresh flag, else the movement's latest note (training_notes_pain.stated_severity); 'sharp' or no number on a pain flag
+    reads `avoid` (the conservative side), a discomfort flag reads `reduce`."""
+    from training import fresh_pain, live_safety
     from training.training_notes_pain import stated_severity
 
-    notes = live_safety.latest_notes(workouts)
+    notes = live_safety.latest_notes(workouts) | fresh_pain.notes(ctx.get("fresh_pain"))  # #6467: the pain note's own words
     out = []
     for mid, entry in sorted((ctx["lib"].get("movements") or {}).items()):
         tid = str(entry.get("template_id") or "").upper()
-        pain = bool(se.pain_exclusion(entry, ctx["overlay"]))
+        pain = bool(fresh_pain.exclusion(entry, ctx["overlay"]))
         if not pain and tid not in discomfort:
             continue
         worst = max((STRESS.get(str((entry.get("joint_stress") or {}).get(j)), -1) for j in JOINTS), default=-1)
@@ -450,8 +451,10 @@ def plan(rx: dict[str, Any], rotation: dict[str, Any], ctx: dict[str, Any], work
     sel = (rotation.get("selection") or {}).get("slots") or []
     pinned = {str(s.get("incumbent")) for s in sel if (s.get("owner_pin") or {}).get("state") == "held"}
     pinned |= {sid.split(".", 1)[1] for sid in selection_live.SLOT_OBJECTIVES if sid.startswith(f"{rx.get('session_role')}.")}
+    from training import fresh_pain
+
     flags = joint_flags(ctx, workouts, (ctx.get("discomfort") or set()) | (ctx.get("light_discomfort") or set()))
-    lines = apply_joint_rule(rx, ctx, rotation, flags) + lb.pain_assess(rx, ctx, flags, workouts)
+    lines = apply_joint_rule(rx, ctx, rotation, flags) + fresh_pain.hold_unread(rx, ctx) + lb.pain_assess(rx, ctx, flags, workouts)
     from training import live_volume  # fix round 11: what the gym or the pain rule took goes back through the ONE spend step
 
     lines += live_volume.spend_session(rx, ctx, flags)

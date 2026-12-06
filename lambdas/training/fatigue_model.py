@@ -352,8 +352,14 @@ def _recent_best(pts: list[tuple[str, float | None, float | None, float | None, 
     return max(recent) > max(earlier)
 
 
-def movement_signals(workouts: list[dict[str, Any]] | None, *, as_of: str, window_days: int = 42) -> dict[str, dict[str, Any]]:
-    """Template id -> {exposures, trend, why, discomfort_sessions, light_sessions, pain_sessions} over the window (the block)."""
+def movement_signals(
+    workouts: list[dict[str, Any]] | None, *, as_of: str, window_days: int = 42, signals: dict[str, list] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Template id -> {exposures, trend, why, discomfort_sessions, light_sessions, pain_sessions} over the window (the block).
+    `signals`: the note layer's stored signals per template-day (`fresh_pain.read`'s, keyed `fresh_pain.signal_key`) — each
+    note is classed as its RECORD is (#6467: one classifier), so a model-tail discomfort read counts here as it does there.
+    `pain_sessions` is informational: the live joint rule reads fresh pain from the note layer itself (`fresh_pain`)."""
+    from training.fresh_pain import signal_key
     from training.live_rules import LIGHT, note_class  # #5861 FIX5: a joint-located "sore" at the mild line is light discomfort
     from training.training_notes_pain import DISCOMFORT, PAIN
 
@@ -379,7 +385,11 @@ def movement_signals(workouts: list[dict[str, Any]] | None, *, as_of: str, windo
                 )
             )
         # #5861 L6: an INCLUSIVE fortnight — a weekly lift's previous two exposures sit 7 and 14 days back on its own weekday
-        classes = [(day, note_class(str(ex.get("notes") or ""))) for day, ex in rows if (_ago(as_of, day) or 0) <= recent]
+        classes = [
+            (day, note_class(str(ex.get("notes") or ""), (signals or {}).get(signal_key(tid, day))))
+            for day, ex in rows
+            if (_ago(as_of, day) or 0) <= recent
+        ]
         out[tid] = {
             "exposures": len(rows),
             **_trend(points, [role_of.get((d, id(x)), "") for d, x in rows]),
