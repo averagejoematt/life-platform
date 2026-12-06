@@ -63,8 +63,10 @@ def test_the_charter_carries_the_ruled_ladder_with_a_versioned_change_log_line()
     c = json.loads((REPO / "config" / "training_charter.json").read_text())
     block = c["layoff_ladder"]
     assert {k: block[k] for k in LADDER} == LADDER
-    last = c["change_log"][-1]
-    assert last["version"] == c["version"] and "2026-12-02" in last["by"] and "layoff_ladder" in last["what"]
+    # the ladder's own line (1.57.0), wherever a later ruling has appended after it (#6462 added 1.58.0)
+    line = [e for e in c["change_log"] if "#6502" in e["by"]]
+    assert [e["version"] for e in line] == ["1.57.0"] and "2026-12-02" in line[0]["by"] and "layoff_ladder" in line[0]["what"]
+    assert c["change_log"][-1]["version"] == c["version"]
     assert training_charter.charter_value("layoff_ladder.reentry_from_days") == 21
 
 
