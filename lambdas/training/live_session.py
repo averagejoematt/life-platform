@@ -264,6 +264,8 @@ def for_live_draft(
             if x.get("sets")
         )
         ctx["no_new"] = fatigue_model.strained_inputs(inputs, block_workouts, lib)  # a high-fatigue day adds nothing new
+        back = None if ctx["no_new"] else live_load.no_new_patterns(block_workouts, target)  # #6502: the ladder's hold rung too
+        ctx["no_new"], ctx["no_new_why"] = bool(ctx["no_new"] or back), (back or {}).get("why") or "a strained day"
         plan = live_volume.week_plan(
             catalog,
             lib,
@@ -353,6 +355,7 @@ def for_live_draft(
         "excused_days": live_load.excused_days(getattr(inputs, "deload_records", None), hist, getattr(inputs, "red_days", None)),
         "hold_all": hold_all,
         "layoff": (ctx or {}).get("layoff"),
+        "no_new_why": (ctx or {}).get("no_new_why"),  # #6502: what the no-new switch was for (a strained day, the hold rung)
         "plan_rows": plan_rows if ctx is not None else {},
         "floor_slack": slack,
     }
@@ -441,11 +444,13 @@ def _no_new_on_a_strained_day(rx: dict[str, Any], rotation: dict[str, Any], ctx:
             taken.add(back)
             keep.append({k: v for k, v in e.items() if k != "template_id"} | {"movement_key": back})
             lines.append(
-                f"kept (live): {(ctx['catalog'].get(back) or {}).get('title') or back} — a strained day introduces no movement new "
-                f"to you; {name} waits"
+                f"kept (live): {(ctx['catalog'].get(back) or {}).get('title') or back} — {ctx['no_new_why']} introduces no movement "
+                f"new to you; {name} waits"
             )
         else:
-            lines.append(f"not served (live): {name} — a strained day introduces no movement new to you, and its slot has no familiar one")
+            lines.append(
+                f"not served (live): {name} — {ctx['no_new_why']} introduces no movement new to you, and its slot has no familiar one"
+            )
     rx["exposures"] = keep
     return lines
 
@@ -637,7 +642,7 @@ def summary(blocks: list[Any], rx: dict[str, Any], movements: dict[str, Any]) ->
     waits = [
         ln.split(": ", 1)[1].split(" — ")[0] for ln in mark.get("lines") or [] if ln.startswith(("not added (live)", "not served (live)"))
     ]
-    out += [f"today: nothing new on a strained day — {', '.join(waits)} waits"] if waits else []  # fix round 12: said, once
+    out += [f"today: nothing new on {mark.get('no_new_why') or 'a strained day'} — {', '.join(waits)} waits"] if waits else []
     fat = rx.get("fatigue") or {}
     if fat.get("state") in ("strained", "overreached") or fat.get("sets_removed"):
         out.append(f"today: recovery reads {fat.get('state')} — {sets_off(rx)}")

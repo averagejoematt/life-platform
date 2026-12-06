@@ -488,6 +488,11 @@ NOT_APPLICABLE: Dict[str, str] = {
     "progression.set_raise_proposal.weeks_running": "the set-raise proposal's run length (#5796, charter 1.42.0, a platform "
     "default): read only through training.self_added_volume.set_raise_weeks (no fallback; a missing key raises), pinned by "
     "tests/test_prescription_reconciliation_5796.py",
+    "layoff_ladder": "the ONE layoff ladder (owner ruling 2026-12-02, #6502, charter 1.57.0): read only through "
+    "training.layoff_tiers.ladder (no fallback literal; an unreadable block raises) and the live_settings rows that name it "
+    "by path; tests/test_one_layoff_ladder_6502.py moves only this block and watches every consumer move, and sweeps the "
+    "consumer modules for a literal compared against a gap — a prose pattern for 10 / 21 / 90 days would key on every "
+    "unrelated day count",
     "effort_ceilings.layoff_return_rpe": "the layoff-return band (owner ruling 2026-11-10, charter 1.41.0): read only through "
     "training.effort_ceilings.layoff_return_band (lift_note, session_block, the note linter's L14), pinned by "
     "tests/test_layoff_return_and_warmup_climb_5428.py; any `RPE lo–hi` copy on a code line is already a hit for the "

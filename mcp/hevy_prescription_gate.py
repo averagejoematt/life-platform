@@ -131,8 +131,9 @@ def _days_since_last_workout(history_index: dict[str, list], target_date: str) -
     """Derived from the history itself, never assumed.
 
     The layoff discount is the ONLY sanctioned path to a floor below an achieved load,
-    so the number that triggers it has to come from evidence. None (no prior session on
-    record) means no discount — the strictest floor — rather than a guessed gap.
+    so the number that triggers it has to come from evidence; where it triggers is the
+    layoff ladder's (`layoff_tiers.rung`, #6502), never a line of this module's own. None
+    (no prior session on record) means no discount — the strictest floor — rather than a guessed gap.
     """
     from common.pacific_time import parse_day_key
 
@@ -183,6 +184,7 @@ def derive_load_floors(
     so one readback serves both paths — including the movements that got NO floor and
     why, because a silent absence reads as "the rule was satisfied".
     """
+    from training import layoff_tiers
     from training.band_reference import band_key
     from training.exercise_history import nearest_bodyweight
     from training.routine_generator import SUBTRACT_ONLY_RULE, prescription_floor
@@ -217,6 +219,7 @@ def derive_load_floors(
     audit["status"] = "applied"
     dslw = _days_since_last_workout(history_index, target_date)
     audit["days_since_last_workout"] = dslw
+    audit["layoff_rung"] = layoff_tiers.rung(dslw)  # #6502: the ONE ladder the floor's discount and the ramp's tier read
     movements = _catalog_movements() if movements is None else movements
     # #4065: the chat path's half of the #4090 back-off seam. The generator writes
     # `back_off_floor_kg` for the sets it authors; a hand-drafted v0.3 heavy exposure gets the

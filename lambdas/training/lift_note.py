@@ -24,8 +24,8 @@ Hevy shows that PREVIOUS beside the row, and the drop needs a why (#5428 re-grad
 A FIRST SESSION BACK after a long layoff (owner ruling 2026-11-10, charter 1.41.0) is easy: line 1 is the charter's
 `effort_ceilings.layoff_return_rpe` with no last-set target, the reason is the one layoff line (`Same load all sets: first
 time in 2 years.` — the load rule's step is off), and the rows carry ONE W row at half the work (`warmup_sets.
-layoff_warmup`), never the feeler AT the work. "Long" is the OD1 exposure-cap line, `layoff_tiers.REENTRY_MAX_GAP_DAYS`
-(`is_layoff_return`); a stale PREVIOUS is past it, so the stale pick-load form above is now for a lift never logged (or
+layoff_warmup`), never the feeler AT the work. "Long" is the layoff ladder's long line (`layoff_tiers.is_long_layoff`, 90 days
+and more — owner ruling 2026-12-02, #6502; `is_layoff_return`); a stale PREVIOUS is past it, so the stale pick-load form above is now for a lift never logged (or
 unloaded rows). The 11-11 torso rotation read `RPE 8–9, last set RPE 9–10` over a W row at its working 100 lb.
 
 WHAT LEAVES THE WIRE, NOT THE RECORD. The passes still compute everything they did — the floor, the ramp, the hold, the
@@ -446,17 +446,17 @@ def _feeler_fits(block: Any, entry: dict[str, Any], chat: bool) -> bool:
 def is_layoff_return(caps: dict[str, Any] | None, previous: dict[str, Any] | None, target_date: str) -> bool:
     """A movement's FIRST session back after a long layoff (owner ruling 2026-11-10, charter 1.41.0): the ramp's OD1
     exposure cap at exposure 1, or — where the ramp set no cap (a nearest-band fallback, an unramped accessory) — a
-    PREVIOUS older than the same OD1 line, `layoff_tiers.REENTRY_MAX_GAP_DAYS` (PREVIOUS is his newest session, so the
-    session being drafted is exposure 1). No new threshold: the exposure-cap gap is the long-layoff line. A lift with no
-    session on file is new, not a return; exposures 2–3 keep the OD1 cap."""
-    from training.layoff_tiers import REENTRY_MAX_GAP_DAYS
+    PREVIOUS at or past the same line, the layoff ladder's long line (`layoff_tiers.is_long_layoff`, #6502; PREVIOUS is his
+    newest session, so the session being drafted is exposure 1). No new threshold: the exposure-cap gap is the long-layoff
+    line. A lift with no session on file is new, not a return; exposures 2–3 keep the OD1 cap."""
+    from training.layoff_tiers import is_long_layoff
 
     if caps:
         return int(caps.get("exposure") or 1) == 1
     if not previous:
         return False
     gap = _days_between(str(previous.get("date") or ""), target_date)
-    return gap is not None and gap > REENTRY_MAX_GAP_DAYS
+    return is_long_layoff(gap)
 
 
 def layoff_return_effort() -> str | None:

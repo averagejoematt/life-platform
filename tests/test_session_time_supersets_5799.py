@@ -178,11 +178,15 @@ def test_drop_sets_appear_only_when_the_owner_selects_short_on_time():
 
 
 def _upper_heavy_ir() -> RoutineSpec:
+    from common.pacific_time import shift_day_key
     from test_program_session_4064_4147 import _done, _generate
 
+    # #6502: drafted the morning after the harness's last session (one a day from 2026-09-24). 2026-10-10 sat 14-16 days after
+    # it — the layoff ladder's hold rung (owner ruling 2026-12-02), where the session introduces no movement new to him and
+    # the accessories this file pairs were not served; the superset is this file's subject
     ir = next(
         r
-        for r in (_generate("2026-10-10", block_workouts=_done(n))[0] for n in range(4))
+        for r in (_generate(shift_day_key("2026-09-24", n), block_workouts=_done(n))[0] for n in range(4))
         if r.inputs_snapshot["calendar"]["session_role"] == "upper_heavy"
     )
     return ir

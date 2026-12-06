@@ -325,14 +325,15 @@ def change_reason(verdict: dict[str, Any] | None, gap_days: Any = None) -> str |
 
 
 def layoff_capped(gap_days: int | None, note: str | None) -> bool:
-    """OD1 (owner ruling 2026-09-30, `layoff_tiers`): exposures 1–3 after a gap of more than 90 days, or a novel-again
-    lift, run at RPE ≤ 7 — the effort treatment `lift_note` gives a capped exposure. True when the gap is over that line
-    or unknown, or the lift's note already carries the composer's layoff line (`Same load all sets: …`)."""
-    from training.layoff_tiers import REENTRY_MAX_GAP_DAYS
+    """OD1 (owner ruling 2026-09-30, `layoff_tiers`): exposures 1–3 after a gap at or past the layoff ladder's long line (90
+    days and more, owner ruling 2026-12-02, #6502), or a novel-again lift, run at RPE ≤ 7 — the effort treatment `lift_note`
+    gives a capped exposure. True when the gap is at or past that line or unknown, or the lift's note already carries the
+    composer's layoff line (`Same load all sets: …`)."""
+    from training.layoff_tiers import is_long_layoff
 
     if any(ln.startswith(hevy_note_grammar.NO_JUMPS) for ln in split(note)[1].split("\n")):
         return True
-    return gap_days is None or int(gap_days) > REENTRY_MAX_GAP_DAYS
+    return gap_days is None or is_long_layoff(int(gap_days))
 
 
 def capped_clause(working_sets: int, gap_days: Any = None, existing: str | None = None) -> str:

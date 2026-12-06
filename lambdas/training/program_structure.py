@@ -492,7 +492,6 @@ def week_grid() -> dict[str, Any]:
         "session_minutes_ceiling": lifting_minutes_cap(),  # drift-ok: MINUTES per lifting session, not the ADR-133 AI budget ceiling in dollars
         "weekly_volume_cap_per_muscle": 22,
         "skill_ceiling": 2,
-        "re_entry_days_threshold": 7,
         "z2_floor_minutes": 90,
         "floor_session_set_count": 6,
         "floor_session_minutes": 25,

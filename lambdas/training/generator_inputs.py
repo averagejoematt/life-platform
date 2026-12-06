@@ -5,7 +5,7 @@ pre-draft and its v0.4 shadow (both through `_generator_inputs`) — built `Gene
 ACWR `safe`, an empty 7-day volume, 2 days since the last workout, no sleep and no medical stop line. The one writer that read
 real values (`hevy_routine_cron_lambda._live_inputs`) is switched off (SSM `cron_enabled=false`). So the fatigue model's
 recovery and sleep votes never fired, a red-band day was never excused at a held step (`live_load.held_step`), and the
-re-entry variant (`training_week.re_entry_days_threshold`) never fired after a real layoff. This module is the cron's reader,
+re-entry variant (then a 7-day training_week key; since #6502 the layoff ladder's re-entry rung) never fired after a real layoff. This module is the cron's reader,
 moved here so every writer calls the SAME one: the cron passes its bundled `_read_partition`, the MCP side
 `mcp.core.query_source_range` — `read(source, start, end)` is the only I/O, injected.
 
@@ -20,8 +20,8 @@ invented for an unread input — the generator's conservative defaults stand, an
   * the red-band days of the progression window (`live_settings` `history_days`) — the dates `live_load.excused_days` excuses
     at a held step (a poor set on a red-band morning is not a failed exposure);
   * the ACWR zone (mapped to the generator's autoreg key), the 7-day hard sets per muscle, the days since the last logged
-    workout (`days_since_last_workout`, read over `layoff_tiers.REENTRY_MAX_GAP_DAYS` + 1 days — no workout in that window is
-    a measured lower bound), the week's steps, recorded aerobic sessions and weigh-ins (as the cron read them).
+    workout (`days_since_last_workout`, read back to the layoff ladder's long line, `layoff_tiers.long_ramp_from_days` — no
+    workout in that window is a measured lower bound, and a lower bound at the line is the long-layoff ramp), the week's steps, recorded aerobic sessions and weigh-ins (as the cron read them).
 
 LIVE ONLY. While the exercise library is `proposed` (`selection_engine.mode`) nothing is read and the draft is exactly the
 pre-#5861 one — the one-flip rollback (docs/coaching/ENGINE_ARCHITECTURE.md §9) stays byte for byte.
@@ -185,7 +185,7 @@ def _whoop_inputs(whoop: list | None, target_date: str, history_days: int, out: 
 def gap_window_days() -> int:
     from training import layoff_tiers
 
-    return int(layoff_tiers.REENTRY_MAX_GAP_DAYS) + 1
+    return layoff_tiers.long_ramp_from_days()  # #6502: a lower bound this long already lands on the ramp rung
 
 
 def days_since_last_workout(workouts: list | None, target_date: str, window_days: int | None = None) -> tuple[int | None, dict]:

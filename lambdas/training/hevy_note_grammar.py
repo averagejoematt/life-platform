@@ -417,7 +417,7 @@ LAYOFF_RE = re.compile(
 )
 # a FIRST session back after a long layoff, as its reason line names it (owner ruling 2026-11-10, lint L14): the layoff
 # line on exposure 1, or a stale PREVIOUS's `Lighter:` / `Heavier:` reason — both name `first time in ‹gap›` only past
-# the OD1 exposure-cap line (`layoff_tiers.REENTRY_MAX_GAP_DAYS`; the stale reason past `lift_note.STALE_AFTER_DAYS`)
+# the layoff ladder's long line (`layoff_tiers.is_long_layoff`; the stale reason past `lift_note.STALE_AFTER_DAYS`)
 FIRST_RETURN_RE = re.compile(rf"^(?:{LAYOFF_HEAD}|Lighter|Heavier): first time in {_GAP}\.$")
 # the retired capped-exposure wording (re-grade #6): any `No jumps` line on the wire fails lint L1
 RETIRED_LAYOFF_RE = re.compile(r"^No jumps\b")

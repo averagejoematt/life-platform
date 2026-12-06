@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.56.0",
+  "version": "1.57.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -386,8 +386,23 @@
       "by": "owner design approval 2026-11-30 (late evening) on #6014: design C, the Sunday-morning transformation check-in (C1 YES, C2 YES, C3 AMENDED 'protect muscle, keep pace'); #6484",
       "what": "New block weekly_checkin (1.56.0; 1.55.0 is reserved for #6480, cardio effort): the Sunday read over data through Saturday (the 28-day least-squares pace against the band with its own tolerance, 'behind' on two consecutive Sundays, an intake lever only with the 14-day titration rate on the same side), the first-match rules (data gap, lean risk as amended, behind, hold), at most two levers for his yes or no, and its dead-man. tolerance_band_share is a heuristic (labelled; re-tuned at the block retro). titration_via_checkin ships false: the titration engine keeps applying its own step until the check-in is live and proven and he turns the switch on. No existing number, band, floor or prescription changes.",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.57.0",
+      "date": "2026-12-02",
+      "by": "owner ruling 2026-12-02 on #6461 (layoff thresholds: one ladder everywhere, 10 / 21 / 90 days); #6502",
+      "what": "New block layoff_ladder, the ONE layoff ladder every training consumer reads (training.layoff_tiers is its reader; live_settings names it by path): under 10 days normal (a week off is just a week off); 10 to 20 days the same load at RPE 8 or less and no new patterns; 21 to 89 days the re-entry session, about 10 % lighter; 90 days and more the long-layoff ramp (OD1, unchanged inside). The 7-day re-entry trigger (training_week.re_entry_days_threshold) retires. Moves: the generators' re-entry variant (7 -> 21 days), the load floor's layoff discount (7 -> 10 days), the OD1 hold line (28 -> 20) and long line (more than 90 -> 90 and more), the live first-back dose at 21+ days (7.5 % -> 10 %). effort_ceilings.layoff_return_rule now names the ladder's long line. No other number, band, floor or prescription changes.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
+  "layoff_ladder": {
+    "rule": "owner ruling 2026-12-02 (#6461): one ladder everywhere. Under hold_from_days: normal, a week off is just a week off. hold_from_days to reentry_from_days - 1: the same load at RPE hold_rpe_max or less, no new patterns. reentry_from_days to long_ramp_from_days - 1: the re-entry session, about reentry_lighter_pct % lighter. long_ramp_from_days and more: the long-layoff ramp (OD1). Read through training.layoff_tiers only",
+    "hold_from_days": 10,
+    "reentry_from_days": 21,
+    "long_ramp_from_days": 90,
+    "hold_rpe_max": 8,
+    "reentry_lighter_pct": 10
+  },
   "governing_goal": {
     "frame": "a Hollywood, time-bound, must-hit target",
     "mentality": "time-bound, must-hit: every expert school is synthesized and each concedes something to the deadline (see concession_ledger)",
@@ -791,7 +806,7 @@
       6,
       7
     ],
-    "layoff_return_rule": "the first session of a movement back after a gap longer than the OD1 exposure-cap line (layoff_tiers.REENTRY_MAX_GAP_DAYS) runs its working sets at this band with no last-set target, behind a warm-up row lighter than the working load (owner ruling 2026-11-10)",
+    "layoff_return_rule": "the first session of a movement back after a gap at or past the long-layoff line (layoff_ladder.long_ramp_from_days, read through layoff_tiers.is_long_layoff) runs its working sets at this band with no last-set target, behind a warm-up row lighter than the working load (owner ruling 2026-11-10)",
     "ceiling_change_proposal": {
       "when": "a ceiling is beaten on more than 50% of sets two weeks running",
       "share_of_sets": 0.5,

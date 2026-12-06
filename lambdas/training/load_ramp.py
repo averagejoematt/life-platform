@@ -106,8 +106,9 @@ now, `achieved_hold`:
     itself (its RPE a prediction, its reps run to the first slow rep) is never a set to hold from.
   * #4503 OD1 (owner ruling 2026-09-30, `layoff_tiers`): the tier is the larger of the caller's days,
     the record's gap (`_lifting_gap_days`: the cron hands the generator a constant 2) and THIS
-    movement's gap at this band — <= 28 d held (qualifying sets from the last 28 days), 29–90 d at
-    85–90 % of the same slot-aware hold over 90 days, > 90 d the ramp — on a nearest-band
+    movement's gap at this band, on the ONE layoff ladder (#6502, owner ruling 2026-12-02) — under the
+    re-entry line held (qualifying sets from the same window), the re-entry rung about 10 % under the
+    same slot-aware hold over the window up to the long line, the long line and past it the ramp — on a nearest-band
     fallback anchor (nothing at this band), or when the caller cannot say the slot (`slot` None or
     no RPE ceiling — the ramp alone, the lower number, so a caller that knows less can never refuse
     a draft that knows more: #4149).
@@ -693,7 +694,6 @@ def v03_floor(
     weight_index: dict[str, float] | None,
     current_weight_lb: float | None,
     days_since_last_workout: int | None = None,
-    layoff_days: int | None = None,
     as_of: str | None = None,
     tolerance_days: int | None = None,
     *,
@@ -703,8 +703,8 @@ def v03_floor(
     """THE v0.3 load for one movement (#4090 + #4107 + #4408): band anchor -> nearest-band
     fallback -> the week's ramp -> the achieved-load hold. Same leading signature as
     `routine_generator.prescription_floor`, so `_enforce_load_floors` takes either. The ramp
-    re-bases from the undiscounted anchor and applies its own discount; the layoff arguments
-    decide only whether the #4408 hold applies (a layoff is something to re-enter from).
+    re-bases from the undiscounted anchor and applies its own discount; the days since the last
+    workout decide only the OD1 tier on the layoff ladder (`layoff_tiers`, #6502) — whether the #4408 hold applies.
 
     Every returned row names its anchor: `anchor_band`, `anchor_date`, and `fallback`
     (None when the current band answered, "nearest_band" when it did not)."""
@@ -737,7 +737,6 @@ def v03_floor(
         weight_index,
         current_weight_lb,
         days_since_last_workout,
-        layoff_days,
         as_of,
         tolerance_days,
         slot,
@@ -823,7 +822,6 @@ def _apply_hold(
     weight_index: dict[str, float] | None,
     current_weight_lb: float | None,
     days_since_last_workout: int | None,
-    layoff_days: int | None,
     as_of: str | None,
     tolerance_days: int | None,
     slot: dict[str, Any] | None,
@@ -841,9 +839,9 @@ def _apply_hold(
             "reason": "nearest-band anchor: nothing lifted at this band",
         }
         return
-    # #4503 OD1 (owner, 2026-09-30): the tier is read off the larger of the caller's days, the record's
-    # gap and THIS movement's gap at this band — <= 28 held, 29–90 at 85–90 % of band best, > 90 the ramp
-    # (`layoff_tiers`). `layoff_days` (the generator's 7-day re-entry threshold) is deliberately NOT used.
+    # #4503 OD1 (owner, 2026-09-30) on the ONE layoff ladder (#6502, owner 2026-12-02): the tier is read off the larger
+    # of the caller's days, the record's gap and THIS movement's gap at this band — under the re-entry line held, the
+    # re-entry rung about 10 % under the band best, the long line and past it the ramp (`layoff_tiers`).
     from common.pacific_time import shift_day_key
 
     from training import layoff_tiers as lt
@@ -855,8 +853,8 @@ def _apply_hold(
     layoff = tier != lt.TIER_HOLD
     hold = None
     if tier != lt.TIER_RAMP:
-        # the 28-day hold, and 85–90 % of the 90-day band best — whichever is higher (a set aged out of
-        # the hold window still re-enters at 85–90 %, never at the ramp)
+        # the hold window's hold, and the re-entry load off the re-entry window's band best — whichever is higher (a set
+        # aged out of the hold window still re-enters at the re-entry load, never at the ramp)
         def _best(window: int) -> dict[str, Any] | None:
             since = shift_day_key(as_of, -window) if as_of else None
             return achieved_hold(
@@ -870,8 +868,8 @@ def _apply_hold(
                 since=since,
             )
 
-        held = _best(lt.HOLD_MAX_GAP_DAYS) if tier == lt.TIER_HOLD else None
-        best = _best(lt.REENTRY_MAX_GAP_DAYS) if as_of else None
+        held = _best(lt.hold_max_gap_days()) if tier == lt.TIER_HOLD else None
+        best = _best(lt.reentry_max_gap_days()) if as_of else None
         if best is not None:
             kg, pct = lt.reentry_load_kg(float(best["held_kg"]))
             best = {**best, "band_best_kg": best["held_kg"], "held_kg": kg, "pct_of_band_best": pct}
@@ -895,9 +893,11 @@ def _apply_hold(
             "record_gap_days": gap,
             "movement_band_gap_days": move_gap,
             "tier_gap_days": tier_gap,
-            "threshold_days": lt.HOLD_MAX_GAP_DAYS,
-            "reentry_max_days": lt.REENTRY_MAX_GAP_DAYS,
+            "threshold_days": lt.hold_max_gap_days(),
+            "reentry_max_days": lt.reentry_max_gap_days(),
+            "rung": lt.rung(tier_gap),
             "threshold_source": lt.OD1_RULING,
+            "ladder_source": lt.LADDER_RULING,
         },
         "ramp_top_kg": ramped.get("floor_kg"),
         "rule": (

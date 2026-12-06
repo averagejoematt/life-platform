@@ -66,7 +66,7 @@ WARMUP_PRESCRIPTION: dict[str, Any] = {
     "high_rep_from": 10,
     # #5428 (owner ruling 2026-11-10, A): a movement's FIRST session back after a long layoff gets one real warm-up row
     # LIGHTER than the work — the first rung of the climb — never the pick-load feeler at the working load
-    # (`lift_note.compose_blocks`; the long-layoff line is `layoff_tiers.REENTRY_MAX_GAP_DAYS`)
+    # (`lift_note.compose_blocks`; the long-layoff line is `layoff_tiers.is_long_layoff`)
     "layoff_return": ((0.50, 8),),
     "floor_lb": 95.0,
     # the anchor families (`movement_catalog.anchor_family`) that are the big lifts the issue names:

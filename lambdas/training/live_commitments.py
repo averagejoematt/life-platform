@@ -157,7 +157,8 @@ def _restore(out: dict, rx: dict, judge: Any, rec: dict, ctx: dict) -> tuple[dic
         if not key or e.get("kind") == "anchor" or _slot(e) in present or str(key) in present or live_session._servable(str(key), ctx):
             continue
         if ctx.get("no_new") and _new_to_him(str(key), ctx):
-            lines.append(f"{LINE}: not kept {_title(key, ctx['catalog'])} — a strained day introduces no movement new to you")
+            why = ctx.get("no_new_why") or "a strained day"  # #6502: or the layoff ladder's hold rung
+            lines.append(f"{LINE}: not kept {_title(key, ctx['catalog'])} — {why} introduces no movement new to you")
             continue
         back = copy.deepcopy(e)
         if back.get("intensity") != "carry":

@@ -335,14 +335,14 @@ def test_the_generator_applies_progression_after_the_floor_and_writes_the_reason
         movement_key="lat_pulldown", sets=[Set(type="normal", rep_range_start=8, rep_range_end=12) for _ in range(2)], notes=""
     )
     rationale: list[str] = []
-    audit = rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, 7, rationale)
+    audit = rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, rationale)
     prog = audit["movements"]["lat_pulldown"]["progression"]
     assert prog["basis"] == lp.BASIS_STEP and prog["charter_version"] == tc.charter_version()
     assert all(s.weight_kg == pytest.approx(_kg(165)) for s in block.sets)
     assert "+5 lb to 165 lb" in block.notes and any("step" in line for line in rationale)
 
     held = ExerciseBlock(movement_key="lat_pulldown", sets=[Set(type="normal", rep_range_start=8, rep_range_end=12)], notes="")
-    audit = rg._enforce_load_floors([held], catalog, history, weights, "2026-10-19", 1, 7, [], hold_reason="a deload the owner applied")
+    audit = rg._enforce_load_floors([held], catalog, history, weights, "2026-10-19", 1, [], hold_reason="a deload the owner applied")
     assert audit["movements"]["lat_pulldown"]["progression"]["basis"] == lp.BASIS_HOLD
     assert held.sets[0].weight_kg == pytest.approx(_kg(160))  # the floor, not the step
 

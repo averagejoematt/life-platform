@@ -28,7 +28,7 @@ OWNER RULING R2 (2026-11-29, #6014 — he delegated the method to evidence-based
 WHAT STILL HOLDS. R2 binds as a CEILING on the anchor-built load (`apply`): it lowers an over-prescription, it never raises
 one. So subtract-only (#3927) is still the #4408 hold's and the #5428 achieved floor's guarantee from below — with no grind
 the ceiling IS the latest performed load, so nothing he moved comfortably with nothing harder since is undercut by it. The OD1 layoff tiers (#4503): the recent base applies in the HOLD
-tier only (the latest exposure <= `layoff_tiers.HOLD_MAX_GAP_DAYS` days ago, and no longer layoff on the record); past it the
+tier only (the latest exposure under the ladder's re-entry line, `layoff_tiers.hold_max_gap_days`, and no longer layoff on the record); past it the
 ramp and the 85–90 % re-entry stand — capped here at the latest performed load. The heavy slot's 85 % redline (#4397) and the
 exposure caps live on the ramp, which is the re-entry path, unchanged.
 

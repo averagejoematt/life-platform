@@ -185,23 +185,22 @@ def test_with_no_layoff_the_floor_is_exactly_the_achieved_load():
 
 
 def test_a_layoff_is_the_only_path_below_an_achieved_load_and_it_says_so():
-    floor = prescription_floor(
-        TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=9, layoff_days=7, as_of="2026-09-19"
-    )
+    floor = prescription_floor(TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=12, as_of="2026-09-19")
     deepest = DETRAINING_DISCOUNT_PCT_RANGE[1]
     assert floor["discount_pct"] == deepest
     assert floor["floor_kg"] < EIGHTY_LB_KG
     assert floor["floor_kg"] == pytest.approx(int(EIGHTY_LB_KG * (100 - deepest) / 100.0 * 2) / 2)
     assert "detraining" in floor["layoff_reason"]
-    assert "9d since the last logged session" in floor["layoff_reason"]
+    assert "12d since the last logged session" in floor["layoff_reason"] and floor["layoff_rung"] == "hold"
 
 
 def test_one_day_short_of_the_layoff_threshold_gets_no_discount():
-    """The mutation proof for the threshold itself: 6d is not a layoff, 7d is."""
-    six = prescription_floor(TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=6, layoff_days=7)
-    seven = prescription_floor(TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=7, layoff_days=7)
-    assert six["discount_pct"] == 0 and six["floor_kg"] == EIGHTY_LB_KG
-    assert seven["discount_pct"] == DETRAINING_DISCOUNT_PCT_RANGE[1]
+    """The mutation proof for the threshold itself: 9d is not a layoff, 10d is — the ONE layoff ladder's hold rung (#6502, owner
+    ruling 2026-12-02: a week off is just a week off; it was 6d / 7d against the retired 7-day trigger)."""
+    nine = prescription_floor(TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=9)
+    ten = prescription_floor(TEMPLATE_ID, _history_index(), _weight_index(), 315.63, days_since_last_workout=10)
+    assert nine["discount_pct"] == 0 and nine["floor_kg"] == EIGHTY_LB_KG
+    assert ten["discount_pct"] == DETRAINING_DISCOUNT_PCT_RANGE[1]
 
 
 def test_the_floor_cue_is_factual_and_carries_no_condition():
