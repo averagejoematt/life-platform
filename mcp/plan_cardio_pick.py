@@ -124,6 +124,11 @@ def place_custom_cardio(ir: Any, target_date: str, args: dict[str, Any], movemen
     reason = " ".join(str(args.get(NO_CARDIO_ARG) or "").split())
     if reason:
         rec: dict[str, Any] = {"placed": False, "removed_by_request": reason}
+        from training import cardio_reason as cr
+
+        # #6503: stage 2 serves this routine's reason (`cardio_reason.of_routine`) — his request, never an inferred one
+        why = cr.make(cr.OWNER_OFF, "No cardio block today: left off at your request.", words=reason)
+        ir.inputs_snapshot["cardio_pick"] = {"state": "removed_by_request", "reason": why}
         ir.rationale.append(f"cardio: left off by request ({NO_CARDIO_ARG}: {reason}) — the engine places one every session (#6380)")
     elif _carries_cardio(list(ir.exercises), movements):
         rec = {"placed": False, "reason": "the caller's draft carries a cardio block"}
@@ -141,6 +146,7 @@ def place_custom_cardio(ir: Any, target_date: str, args: dict[str, Any], movemen
             )
             ir.inputs_snapshot["cardio_pick"] = pick
             rec = {"placed": block is not None, **({"movement_key": block.movement_key} if block is not None else {"pick": pick})}
+            rec["cardio_reason"] = (pick or {}).get("reason")  # #6503: the engine's own reason, said verbatim on the card
         except Exception as e:  # noqa: BLE001 — named, never a lost draft
             logger.warning(f"draft_custom: cardio placement failed ({e}); the draft carries no cardio block")
             rec = {"placed": False, "reason": f"placement failed ({type(e).__name__})"}

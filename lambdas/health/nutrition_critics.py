@@ -62,6 +62,7 @@ from training.training_charter import charter_value
 from health import (
     calorie_target,
     deficit_disclosures,
+    deficit_pace,  # #6503: the deficit advocate's pace flags, read from THE pace
     macro_floors,
     protein_engine,
 )  # #5098: THE protein hit; #5095: the ONE calorie target
@@ -98,6 +99,8 @@ INPUT_KEYS = (
     "rate_provisional",  # bool: the trend window is too short to argue from
     "weekly_loss_rates_lb_wk",  # POSITIVE = loss, one per COUNTED (complete) trailing week, oldest->newest (#4150)
     "weekly_loss_rate_weeks",  # every trailing week with its status — partial/thin weeks reported, not counted (#4150)
+    "pace",  # #6503: THE pace (mcp.coach_pace.view — the check-in's 28-day read): the deficit advocate's position
+    "food_log",  # #6503: the check-in's rule-1 food-log gap (mcp.coach_pace.food_gap): a gap concludes nothing about intake
     "weeks_since_genesis",
     "walking_hr_this_wk",
     "walking_hr_last_wk",
@@ -375,69 +378,11 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
         unknown.append("metabolic_adaptation_severity")
 
     sched_prov = f"{sched['provenance']} ({sched['derived_by']})"
+    # #6503: the position is THE pace's (the Sunday check-in's 28-day read), with the food-log gap rule — never the 14-day rate
+    n.update(deficit_pace.numbers(inputs))
+    flags.extend(deficit_pace.flags(inputs, mean14=mean14, band_kcal=(lo, hi), provenance=sched_prov))
     if target is not None and loss is not None:
-        tgt, cap = target["target_lb_wk"], target["cap_lb_wk"]
-        gate = target.get("protein_gate") or {}
-        sched_word = (
-            f"PROTEIN-GATED ({'the step minus the brake' if gate.get('mode') == 'brake' else 'the lower band'} — "
-            f"{gate.get('missed_7d')} of {gate.get('measured_7d')} measured days under the floor, ruling B, tier {gate.get('tier')})"
-            if gate.get("applied")
-            else "scheduled"
-        )
-        n_str = f"n={inputs.get('weighin_count')} weigh-ins over {inputs.get('weighin_span_days')} d"
-        if inputs.get("rate_provisional"):
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"trend {loss} lb/wk is PROVISIONAL ({n_str}) — no change is argued from it; the {sched_word} target at {weight:.0f} lb is {tgt} lb/wk",
-                    provenance=sched_prov,
-                )
-            )
-        elif pos["position"] == _pace.BELOW:
-            if mean14 is not None and mean14 > hi:
-                flags.append(
-                    _flag(
-                        "loss_rate_14d_lb_wk",
-                        "change",
-                        f"losing {loss} lb/wk against the {sched_word} {tgt} lb/wk at {weight:.0f} lb ({n_str}), and mean intake {mean14:.0f} kcal "
-                        f"is ABOVE the prescribed {lo}-{hi} band — bring intake to the band's top ({hi}), not below it",
-                        provenance=sched_prov,
-                        field="intake_kcal_per_day",
-                        to=hi,
-                    )
-                )
-            else:
-                flags.append(
-                    _flag(
-                        "loss_rate_14d_lb_wk",
-                        "change",
-                        f"losing {loss} lb/wk against the {sched_word} {tgt} lb/wk at {weight:.0f} lb ({n_str}) with mean intake "
-                        f"{'unknown' if mean14 is None else f'{mean14:.0f} kcal'} inside or below the prescribed {lo}-{hi} band — "
-                        "an ADHERENCE AUDIT (gram-scale logging week), never 'eat less': the redline is eat MORE, not less",
-                        provenance=sched_prov,
-                        field="logging",
-                        to="adherence_audit",
-                    )
-                )
-        elif pos["position"] == _pace.ABOVE:
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"losing {loss} lb/wk, above the {cap} lb/wk cap at {weight:.0f} lb ({n_str}) — the overshoot rule counts consecutive weeks, below",
-                    provenance=sched_prov,
-                )
-            )
-        else:
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"losing {loss} lb/wk, on the schedule ({tgt} target, {cap} cap at {weight:.0f} lb; {n_str}; within tolerance)",
-                    provenance=sched_prov,
-                )
-            )
+        cap = target["cap_lb_wk"]
         # the overshoot rule — the redline's own words, quoted
         need = int(overshoot_t["threshold_weeks"])
         over = [r > cap for r in rates[-need:]] if len(rates) >= need else []

@@ -169,7 +169,8 @@ _PLAN_NEXT_SESSION_SUMMARY = _obj(
         "honesty": _ARR,
         "must_say": _ARR,
         "week_commitments": _opt(_OBJ),
-        "deload_recommendation": _opt(_OBJ),
+        "deload": _opt(_OBJ),  # #6503: his recorded word only (training.deload_word.owner_view), never a proposal
+        "cardio_reason": _opt(_OBJ),  # #6503: the draft's own cardio decision (training.cardio_reason)
         "calibration_due": _opt(_OBJ),
         "training_phase": _opt(_OBJ),
         "exercise_unlocks": _opt(_OBJ),

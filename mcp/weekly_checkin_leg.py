@@ -68,7 +68,6 @@ def _day_of(r: dict[str, Any]) -> str:
 
 
 def _pace_inputs(errors: dict[str, str], saturday: str) -> dict[str, Any]:
-    from health import titration
     from training import rate_band
 
     from mcp import core, shared_quantities as sq
@@ -77,13 +76,11 @@ def _pace_inputs(errors: dict[str, str], saturday: str) -> dict[str, Any]:
     if rows is None:
         return {"pace28": None, "rate14": None, "band": None, "weighins_7": None, "weighins_14": None}
     weighed = {d for d, _w in sq._weighins(rows)}
-    pts = [p for p in sq._weighins(rows) if p[0] <= saturday]
     cap = _read(errors, "guidance", rate_band.guidance_cap_for, core.table)
-    band = None if "guidance" in errors else titration.band_for(pts[-1][1] if pts else None, cap)
+    from mcp import coach_pace  # #6503: one derivation of the pace inputs, shared with the coach surfaces
+
     return {
-        "pace28": sq.loss_rate_from_rows(rows, saturday, window_days=28),
-        "rate14": sq.loss_rate_from_rows(rows, saturday, window_days=sq.LOSS_RATE_WINDOW_DAYS),
-        "band": {k: band.get(k) for k in ("floor_lb_wk", "ceiling_lb_wk", "source", "guidance_capped")} if band else None,
+        **coach_pace.inputs_from_rows(rows, saturday, cap, band_readable="guidance" not in errors),
         "weighins_7": sum(1 for d in _days(saturday, 7) if d in weighed),
         "weighins_14": sum(1 for d in _days(saturday, 14) if d in weighed),
         "weighin_days_missing_7": [d for d in _days(saturday, 7) if d not in weighed],

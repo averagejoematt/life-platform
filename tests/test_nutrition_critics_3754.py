@@ -143,31 +143,49 @@ def test_run_refuses_to_run_a_model_even_when_asked():
 
 
 # ── 3. deficit advocate ───────────────────────────────────────────────────────
+def _pace(rate28, rate14=None, provisional=False):
+    """#6503: the deficit advocate argues from THE pace (the check-in's 28-day read via `mcp.coach_pace.view`)."""
+    from training import weekly_checkin as wc
+
+    from mcp import coach_pace
+
+    t = rl.rate_target_lb_per_wk(317.0)
+    band = {"floor_lb_wk": t["low_lb_wk"], "ceiling_lb_wk": t["high_lb_wk"], "source": "test"}
+    r14 = rate28 if rate14 is None else rate14
+    inputs = {
+        "pace28": {"rate_lb_wk": rate28, "provisional": provisional, "reason": "2 weigh-ins span 3 day(s)" if provisional else None},
+        "rate14": {"rate_lb_wk": r14, "provisional": False},
+        "band": band,
+    }
+    return coach_pace.view(inputs, wc.settings(), "2026-09-20")
+
+
 def test_below_target_with_intake_in_band_is_an_adherence_audit_never_eat_less():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.5))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.5)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
     assert f["severity"] == "change" and f["to"] == "adherence_audit"
     assert "never 'eat less'" in f["reason"]
-    assert str(rl.rate_target_lb_per_wk(317.0)["target_lb_wk"]) in f["reason"]
+    assert "28-day pace" in f["reason"]  # #6503: THE pace's line, never the 14-day rate against the served target
     assert f["provenance"].startswith(rl.REDLINES["rate_schedule_lb_wk"]["provenance"])
 
 
 def test_below_target_with_intake_above_the_band_top_brings_intake_to_the_top():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.5, intake_kcal_by_day=[HI + 300] * 14))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.5), intake_kcal_by_day=[HI + 300] * 14))
+    (f,) = _flags(p, "pace_28d_lb_wk")
     assert f["severity"] == "change" and f["field"] == "intake_kcal_per_day" and f["to"] == HI
 
 
 def test_on_schedule_rate_is_info_only():
-    p = nc.build_deficit_advocate_packet(_inputs())
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
-    assert f["severity"] == "info" and "on the schedule" in f["reason"]
+    t = rl.rate_target_lb_per_wk(317.0)
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace((t["low_lb_wk"] + t["high_lb_wk"]) / 2)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
+    assert f["severity"] == "info" and "on pace" in f["reason"]
 
 
-def test_provisional_trend_argues_no_change_and_names_its_n():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.0, rate_provisional=True, weighin_count=3, weighin_span_days=4))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
-    assert f["severity"] == "info" and "PROVISIONAL" in f["reason"] and "n=3" in f["reason"]
+def test_provisional_trend_argues_no_change_and_names_why():
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.0, provisional=True)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
+    assert f["severity"] == "info" and "unknown" in f["reason"] and "no change is argued" in f["reason"]
 
 
 def _overshoot_flag():
