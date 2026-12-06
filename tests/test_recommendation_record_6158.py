@@ -346,7 +346,7 @@ ALLOWED_TO_NAME = frozenset(
         "mcp/tools_development_profile.py",  # #6294: the owner's read-only development profile (rr.read_rows + fold; builds no row)
         "lambdas/privacy/field_tiers.py",  # TIER_OWNER_ONLY
         "lambdas/experiment/phase_taxonomy.py",  # CROSS_PHASE
-        "cdk/stacks/email_stack.py",  # #6158 pilot: the daily-brief role's no-write Deny names the partition
+        "cdk/stacks/lambda_helpers.py",  # #6237: the one no-write Deny on every role but the two writers names the partition
         "cdk/stacks/role_policies_compute.py",  # #6158 pilot: the writer's PutItem-only LeadingKeys scope names it
         "lambdas/research/findings.py",  # #6208: reads the rec_id shape (valid_rec_id) to validate a finding's link
         "mcp/tools_research_findings.py",  # #6208: reads that a linked recommendation exists (a get_item, never a write)
