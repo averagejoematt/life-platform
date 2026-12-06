@@ -281,6 +281,8 @@ def test_the_rebuild_never_drops_under_the_session_he_came_back_at():
     full = _rows("2026-06-25", kg=100.0, reps=5) + _rows("2026-05-20")
     d = pr.ramp(_e(), None, full, full, hist, {"T1"}, TARGET, 3, "barbell")
     assert d["kg"] == 100.0 and d["mode"] == "hold", d
+    stronger = _rows("2026-06-25", kg=110.0, reps=5) + _rows("2026-05-20")  # came back above the old load: never pulled under
+    assert pr.ramp(_e(), None, stronger, stronger, hist, {"T1"}, TARGET, 3, "barbell")["kg"] == 110.0
 
 
 def test_the_normal_models_step_down_still_wins():

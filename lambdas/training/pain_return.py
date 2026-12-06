@@ -319,7 +319,7 @@ def ramp(
     if last is not None:
         back_kg = float(_top(last)["kg"])
         waits = bool(hold) or _top(last)["reps"] < rep_lo  # a hold day, or the last session back under the rep floor
-        kg = min(back_kg if waits else max(kg, back_kg), pre_kg)  # the rebuild only climbs from the session he came back at
+        kg = back_kg if waits else max(min(kg, pre_kg), back_kg)  # the rebuild only climbs from the session he came back at
     if d is not None and d.get("mode") == "down" and d.get("kg"):
         kg = min(kg, float(d["kg"]))  # the normal model's step down still wins
     ref_kg = float(_top(rows[0])["kg"]) if rows else pre_kg
