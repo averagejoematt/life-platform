@@ -166,7 +166,17 @@ def _expanded(verdicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out.append(v)
         extra = (v.get("additional_changes") or []) if v.get("verdict") == "change" else []
         for a in extra:
-            out.append({"critic": v["critic"], "verdict": "change", "field": a.get("field"), "to": a.get("to"), "additional": True})
+            # #6466: the metric rides along — the Hevy clause's reason is read from it (`session_block.change_reason`)
+            out.append(
+                {
+                    "critic": v["critic"],
+                    "verdict": "change",
+                    "metric": a.get("metric"),
+                    "field": a.get("field"),
+                    "to": a.get("to"),
+                    "additional": True,
+                }
+            )
     return out
 
 
