@@ -101,6 +101,13 @@ def versioned_items(ir: RoutineSpec) -> list[dict]:
             }
             for m in marks
         ]
+    # #6469: what the draft kept out for pain (and stage 2's pain vetoes) rides the index row, so the per-lift return ramp reads a
+    # window of them in ONE Query (`pain_return.read`); a draft with no record writes no field — its day reads unrecorded
+    from training import pain_return
+
+    excluded = pain_return.index_field(ir)
+    if excluded is not None:
+        index_item[pain_return.SNAPSHOT_KEY] = excluded
     return [{**body, "pk": pk, "sk": _version_sk(ir.version)}, {**body, "pk": pk, "sk": "VERSION#current"}, index_item]
 
 
