@@ -22,7 +22,6 @@
   "session_minutes_ceiling": 75,
   "weekly_volume_cap_per_muscle": 22,
   "skill_ceiling": 2,
-  "re_entry_days_threshold": 7,
   "z2_floor_minutes": 90,
   "floor_session_set_count": 6,
   "floor_session_minutes": 20,

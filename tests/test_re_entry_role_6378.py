@@ -53,17 +53,22 @@ def _rows(n_after: int) -> list[dict]:
 
 
 def _by_role(**kw) -> dict:
-    """{role: [ideal, floor, re_entry]} over one pass of the five-session sequence, ten days since the last workout."""
+    """{role: [ideal, floor, re_entry]} over one pass of the five-session sequence, 25 days since the last workout (the
+    layoff ladder's re-entry rung, owner ruling 2026-12-02 / #6502 — ten days was the retired 7-day trigger's specimen)."""
     out = {}
     for n in range(5):
         with (
             patch.object(routine_generator, "_load_note_indexes", return_value=({}, {}, {}, {})),
             patch("training.full_body_session._carry_stride", return_value=None),  # offline: no stride read
+            # #6502: this record's own last session sits 8-12 days before the target (the ladder's hold rung, whose no-new rule
+            # would strip the synthetic accessories) while the caller passes 25 days; the re-entry variant is this file's
+            # subject, the hold rung's no-new rule is tests/test_one_layoff_ladder_6502.py's
+            patch("training.live_load.no_new_patterns", return_value=None),
         ):
             rs = routine_generator.generate_routines(
                 routine_generator.GeneratorInputs(
                     target_date="2026-10-30",
-                    days_since_last_workout=10,
+                    days_since_last_workout=kw.get("days", 25),
                     block_workouts=_rows(n),
                     deload_records=kw.get("deload_records", []),
                     disruption_records=[],
@@ -137,3 +142,11 @@ def test_a_deload_re_entry_holds_one_set_and_says_deload():
         re = _re_entry(rs)
         assert re.inputs_snapshot["deload"] is True and all(len(b.sets) == 1 for b in re.exercises), role
         assert any(ln.startswith("deload: ") for ln in re.rationale), re.rationale
+
+
+def test_the_program_re_entry_is_offered_from_the_ladders_re_entry_rung_only():
+    """#6502 (owner ruling 2026-12-02, the ONE layoff ladder): the program path's re-entry sibling is offered from 21 days, not
+    at 10 or 20 (the hold rung: the same load at RPE <= 8) — the retired 7-day trigger offered it at both."""
+    for days, offered in ((10, False), (20, False), (21, True)):
+        variants = {r.variant for rs in _by_role(days=days).values() for r in rs}
+        assert ("re_entry" in variants) is offered, (days, variants)

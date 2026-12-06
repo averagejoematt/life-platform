@@ -35,12 +35,13 @@ def test_generates_ideal_plus_floor_for_lifting_day():
     assert {"ideal", "floor"}.issubset(variants)
 
 
-def test_re_entry_triggered_after_seven_days():
-    inputs = _green_inputs("2026-06-01")
-    inputs.days_since_last_workout = 8
-    routines = generate_routines(inputs)
-    variants = {r.variant for r in routines}
-    assert "re_entry" in variants
+def test_re_entry_triggered_from_the_ladders_re_entry_rung():
+    """#6502 (owner ruling 2026-12-02, the ONE layoff ladder): the re-entry variant fires from 21 days — it was 8 against the
+    retired 7-day trigger. Control: 8 and 20 days (a week off; the hold rung) draft no re-entry variant."""
+    for days, fires in ((8, False), (20, False), (21, True)):
+        inputs = _green_inputs("2026-06-01")
+        inputs.days_since_last_workout = days
+        assert ("re_entry" in {r.variant for r in generate_routines(inputs)}) is fires, days
 
 
 def test_subtract_only_invariant_red_recovery_shrinks_budget():
@@ -217,7 +218,7 @@ def test_emit_branch_model_includes_re_entry_when_present():
     from training.routine_generator import emit_branch_model
 
     inputs = _green_inputs("2026-06-01")
-    inputs.days_since_last_workout = 8
+    inputs.days_since_last_workout = 21  # #6502: the ladder's re-entry rung (8 under the retired 7-day trigger)
     routines = generate_routines(inputs)
     primary = emit_branch_model(routines)
     labels = {b.label for b in primary.branches}

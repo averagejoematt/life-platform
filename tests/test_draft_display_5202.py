@@ -39,7 +39,7 @@ def test_a_superseded_floor_line_never_survives_a_progression_step():
     }
     weights = {"2026-10-14": 300.0, "2026-10-16": 300.0, "2026-10-18": 300.0}
     block = ExerciseBlock(movement_key="lat_pulldown", sets=[Set(type="normal", rep_range_start=8, rep_range_end=12)] * 2, notes="")
-    rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, 7, [])
+    rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 1, [])
     assert "+5 lb to 165 lb" in block.notes
     assert "Floor " not in block.notes and "Down on the day" not in block.notes and "capped at" not in block.notes
 

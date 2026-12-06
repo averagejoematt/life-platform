@@ -297,12 +297,13 @@ def test_a_stated_pain_score_routes_only_the_provoking_lift():
 def test_a_long_layoff_returns_under_the_last_load_a_short_one_at_it():
     """The tenth red team: a 38-day layoff returned at the last load and ground under the floor. 10-20 days: RPE 8 at the last load
     (owner ruling #10); 21+ days: `long_layoff_pct` under it, floored to the implement. Control: the threshold out of reach -> the
-    last load."""
+    last load. #6502 (owner ruling 2026-12-02, the ONE layoff ladder): the dose is the ladder's 'about 10 % lighter' (it was 7.5 %),
+    so the band moved from 90-95 % of the last load to 85-90 %."""
     rows = [{"date": "2026-10-01", "role": "upper_heavy", "sets": [{"kg": 100.0, "reps": 5, "rpe": 8.0}]}]
     short = live_load.decide(rows, 4, 6, "barbell", hold="first session back", layoff_days=14)
     assert short["mode"] == "hold" and short["kg"] == 100.0
     long = live_load.decide(rows, 4, 6, "barbell", hold="first session back", layoff_days=30)
-    assert long["mode"] == "down" and 100.0 * 0.90 <= long["kg"] <= 100.0 * 0.95 and "30 days off" in long["clause"]
+    assert long["mode"] == "down" and 100.0 * 0.85 <= long["kg"] <= 100.0 * 0.90 and "30 days off" in long["clause"]
     with patch.dict(live_settings.HEURISTICS["long_layoff_days"], {"value": 99}):
         assert live_load.decide(rows, 4, 6, "barbell", hold="first session back", layoff_days=30)["kg"] == 100.0
     world = sw.build_world(A, "approved")  # served: the same record, the week drafted five weeks on (35 days off)

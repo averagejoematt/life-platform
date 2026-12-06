@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import pathlib
 from typing import Any
+from unittest.mock import patch
 
 from training import (
     effort_ceilings,
@@ -124,11 +125,16 @@ def test_the_layoff_band_is_the_charters_and_the_long_layoff_line_is_the_od1_one
     # the 1.41.0 entry, found by version: a later charter bump (#5796's 1.42.0) must not red this pin
     log = next(e for e in tc.charter_value("change_log") if e["version"] == "1.41.0")
     assert "2026-11-10" in log["by"] and "layoff_return_rpe" in log["what"]
-    # no new number: the long-layoff line IS the exposure-cap gap
-    assert layoff_tiers.REENTRY_MAX_GAP_DAYS == 90
+    # no new number: the long-layoff line IS the exposure-cap gap — since #6502 (owner ruling 2026-12-02) the ONE layoff
+    # ladder's long line, 90 days and more (it was "more than 90")
+    assert layoff_tiers.long_ramp_from_days() == 90
     prev = {"date": "2026-08-12"}  # 91 days before the target
     assert lift_note.is_layoff_return(None, prev, TARGET) is True
-    assert lift_note.is_layoff_return(None, {"date": "2026-08-13"}, TARGET) is False  # exactly 90: the hold/re-entry side
+    assert lift_note.is_layoff_return(None, {"date": "2026-08-13"}, TARGET) is True  # exactly 90: the ladder's long line
+    assert lift_note.is_layoff_return(None, {"date": "2026-08-14"}, TARGET) is False  # 89: the re-entry rung
+    real = layoff_tiers.ladder()  # mutation control: the line is the ladder's, read at every call — move it and 91 is not long
+    with patch.object(layoff_tiers, "ladder", lambda: {**real, "long_ramp_from_days": 92}):
+        assert lift_note.is_layoff_return(None, prev, TARGET) is False
     assert lift_note.is_layoff_return(None, None, TARGET) is False  # a lift never logged is new, not a return
     assert lift_note.is_layoff_return({"exposure": 1}, None, TARGET) is True
     assert lift_note.is_layoff_return({"exposure": 2}, prev, TARGET) is False  # exposures 2–3 keep the OD1 cap

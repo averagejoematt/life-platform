@@ -12,7 +12,7 @@ Failing-first on origin/main (with only this module present, unwired): 11 of the
 defaults, `excused_days` has no `red_days`, `red_day` is handed the accessory drop, stage 1 says `measured`. The two that pass on
 main are the proposed-library rollback and the pure lower-bound helper. Mutation controls run on the lane (each reds its test):
   (M1) `_generator_inputs` reads nothing again (an empty Reading)              -> test_chat_draft_reads_a_red_short_sleep_morning
-  (M2) `build` types the legacy 2 days                                         -> test_a_twelve_day_gap_drafts_the_re_entry_variant
+  (M2) `build` types the legacy 2 days                                         -> test_a_25_day_gap_drafts_the_re_entry_variant
   (M3) `live_session` stops passing `red_days` to `excused_days`              -> test_a_red_band_exposure_is_excused_in_the_live_draft
   (M4) `red_day` is the accessory drop alone again                             -> test_the_calibration_set_is_skipped_on_a_red_morning
   (M5) `_recovery_tier_and_status` ignores `is_forward_dated`                  -> test_stage_1_labels_a_forward_dated_readiness
@@ -219,15 +219,19 @@ def _generate(inputs, logged_tid: str | None = None):
         return routine_generator.generate_routines(inputs)
 
 
-def test_a_twelve_day_gap_drafts_the_re_entry_variant_FAILS_ON_MAIN(monkeypatch):
-    """A 12-day gap read from the record: the generator's re-entry variant fires (main typed 2 days: it never did). Control: a
-    2-day gap drafts ideal + floor only. The rationale says what the gap was read from."""
-    layoff = _generate(_mcp_inputs(_reader(_world(DAY, morning=(85.0, 7.8), gap=12)), DAY, monkeypatch))
+def test_a_25_day_gap_drafts_the_re_entry_variant_FAILS_ON_MAIN(monkeypatch):
+    """A 25-day gap read from the record: the generator's re-entry variant fires (main typed 2 days: it never did). Control: a
+    2-day gap drafts ideal + floor only. The rationale says what the gap was read from. #6502 (owner ruling 2026-12-02, the ONE
+    layoff ladder): this was a 12-day gap against the retired 7-day trigger; 12 days is now the ladder's hold rung (the same
+    load at RPE <= 8, no re-entry variant), so the specimen moved to the re-entry rung and 12 days is a second control."""
+    layoff = _generate(_mcp_inputs(_reader(_world(DAY, morning=(85.0, 7.8), gap=25)), DAY, monkeypatch))
     assert [r.variant for r in layoff] == ["ideal", "floor", "re_entry"], [r.variant for r in layoff]
-    assert any("days since the last logged workout 12" in ln for ln in layoff[0].rationale), layoff[0].rationale[:4]
-    assert layoff[0].inputs_snapshot["readiness_inputs"]["days_since_last_workout"]["as_of"] == shift_day_key(DAY, -12)
+    assert any("days since the last logged workout 25" in ln for ln in layoff[0].rationale), layoff[0].rationale[:4]
+    assert layoff[0].inputs_snapshot["readiness_inputs"]["days_since_last_workout"]["as_of"] == shift_day_key(DAY, -25)
     recent = _generate(_mcp_inputs(_reader(_world(DAY, morning=(85.0, 7.8), gap=2)), DAY, monkeypatch))
     assert [r.variant for r in recent] == ["ideal", "floor"]
+    hold = _generate(_mcp_inputs(_reader(_world(DAY, morning=(85.0, 7.8), gap=12)), DAY, monkeypatch))
+    assert [r.variant for r in hold] == ["ideal", "floor"]  # the hold rung: no re-entry variant
 
 
 def test_no_workout_in_the_window_is_a_measured_lower_bound():
