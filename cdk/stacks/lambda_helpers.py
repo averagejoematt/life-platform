@@ -81,7 +81,12 @@ from stacks import schedule_table  # noqa: E402  — #4284, the ONE schedule tab
 # Importing by module path rather than package-relative: cdk/app.py puts
 # cdk/ on sys.path and imports `stacks.<name>`, and this module is also read
 # directly by the CI guard, which has no CDK install.
-from stacks.constants import log_retention_days_for  # noqa: E402  — #3278, see _RETENTION_DAYS_TO_ENUM below
+from stacks.constants import (
+    ACCT,
+    REGION,
+    TABLE_NAME,
+    log_retention_days_for,
+)  # noqa: E402  — #3278, see _RETENTION_DAYS_TO_ENUM below; #6237
 from stacks.lambda_enrollment import record, validate_enrollment  # noqa: E402
 
 # ── Log retention by construction (#3278) ─────────────────────────────────────
@@ -263,6 +268,41 @@ def add_table_schedule(
     return rule
 
 
+# ── #6237: the recommendation record is written only by its dedicated writer and the owner's tool ──────────────────────
+#: The record's one partition (`coach.recommendation_record.pk("matthew")`; a test holds them equal).
+RECOMMENDATION_RECORD_PK = "USER#matthew#SOURCE#coach_recommendations"
+#: EVERY write a role may not use on that partition: the item writes and the PartiQL writes (a test reads this tuple).
+RECOMMENDATION_RECORD_DENIED_ACTIONS = (
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+    "dynamodb:DeleteItem",
+    "dynamodb:BatchWriteItem",
+    "dynamodb:PartiQLInsert",
+    "dynamodb:PartiQLUpdate",
+    "dynamodb:PartiQLDelete",
+)
+#: The only functions whose roles keep a write path to the record: the owner's MCP tool (`manage_coach_recommendation`)
+#: and the dedicated create-only writer (#6232; idle while the #6158 pilot is archived). Every other role this helper
+#: creates carries the Deny below.
+RECOMMENDATION_RECORD_WRITERS = ("life-platform-mcp", "coach-recommendation-writer")
+
+
+def recommendation_record_no_write() -> iam.PolicyStatement:
+    """#6237 (was #6158's daily-brief-only Deny): no item or PartiQL write on the recommendation record's partition.
+
+    `ForAnyValue` on purpose: a BatchWriteItem that mixes the record's key with another partition is denied whole
+    (`ForAllValues` would let that mixed batch through — simulated, #6237). Reads are untouched. TransactWriteItems is
+    authorised per item against these same actions. It is applied straight to the role at synth because the role-policy
+    test estate models every statement as a grant."""
+    return iam.PolicyStatement(
+        sid="RecommendationRecordNoWrite",
+        effect=iam.Effect.DENY,
+        actions=list(RECOMMENDATION_RECORD_DENIED_ACTIONS),
+        resources=[f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}"],
+        conditions={"ForAnyValue:StringEquals": {"dynamodb:LeadingKeys": [RECOMMENDATION_RECORD_PK]}},
+    )
+
+
 def create_platform_lambda(
     scope: Construct,
     id: str,
@@ -373,6 +413,8 @@ def create_platform_lambda(
         )
         for stmt in custom_policies:
             role.add_to_policy(stmt)
+        if function_name not in RECOMMENDATION_RECORD_WRITERS:  # #6237
+            role.add_to_principal_policy(recommendation_record_no_write())
         # DLQ send permission comes from role_policies.py statements AND
         # the Lambda constructor's dead_letter_queue auto-grant. No explicit
         # grant_send_messages needed here.
