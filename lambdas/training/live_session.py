@@ -760,7 +760,7 @@ def rationale_lines(rx: dict[str, Any]) -> list[str]:
             f"fatigue (live): {fat.get('state')} — strain signals: {sig}; {fat.get('action')}"
             + (f" ({'; '.join(fat.get('reduce_reasons') or [])})" if fat.get("reduce_reasons") else "")
             + (f", {sets_off(rx)}" if fat.get("sets_removed") else "")
-            + ("; a deload is RECOMMENDED — it applies only on your word" if (fat.get("deload") or {}).get("recommended") else "")
+            # #6503 (owner ruling 2, 2026-11-30): no deload proposal on the rationale — the fatigue model's flag stays internal
         )
     return out
 

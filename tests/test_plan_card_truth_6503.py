@@ -251,3 +251,16 @@ def test_the_packet_food_log_reads_the_seven_completed_days_and_says_the_gap(mon
     got = pkt._food_log("2026-12-03")
     assert (seen["start_date"], seen["end_date"]) == ("2026-11-25", "2026-12-01")
     assert got["state"] == "data_gap" and got["line"] == "food not logged since 2026-11-28 — log it"
+
+
+def test_the_draft_rationale_fatigue_line_never_proposes_a_deload():
+    """#6501 landed: the live session's `fatigue (live)` rationale line no longer carries the deload clause (ruling 2)."""
+    from training import live_session as ls
+
+    rx = {
+        ls.MARK: {"summary": [], "lines": []},
+        "fatigue": {"state": "strained", "strain_signals": ["sleep"], "action": "hold", "deload": {"recommended": True}},
+    }
+    lines = ls.rationale_lines(rx)
+    (fat,) = [ln for ln in lines if ln.startswith("fatigue (live): ")]
+    assert "strained" in fat and "deload" not in fat.lower(), fat
