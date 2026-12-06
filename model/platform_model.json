@@ -8567,7 +8567,7 @@
       "lambdas": 108,
       "mcp_tool_modules": 48,
       "mcp_tools": 99,
-      "partitions": 130,
+      "partitions": 132,
       "privacy_fields_owner_only": 69,
       "privacy_fields_owner_published": 11,
       "privacy_sources_owner_only": 28,
@@ -8587,7 +8587,6 @@
       }
     },
     "non_census_families": [
-      "brief_trial",
       "coach_credibility",
       "coach_thread",
       "intelligence_quality",
@@ -8666,6 +8665,11 @@
       "method": "Schedule retired 2026-10-17 (Q39) \u2014 no scheduled pull; function kept, invoke by hand if an account is provisioned",
       "privacy_tier": "public",
       "stale_hours": null
+    },
+    "brief_trial": {
+      "class": "system_state",
+      "ingestion": false,
+      "privacy_tier": "public"
     },
     "calibration": {
       "class": "cross_phase",
@@ -9114,6 +9118,11 @@
       "class": "cross_phase",
       "ingestion": false,
       "privacy_tier": "owner_only"
+    },
+    "outbound_format": {
+      "class": "system_state",
+      "ingestion": false,
+      "privacy_tier": "public"
     },
     "owner_words": {
       "class": "raw_timeseries",
