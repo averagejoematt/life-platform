@@ -178,9 +178,64 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     held = fresh_pain.hold_unread(rx, ctx)  # #6467: a lift whose pain notes could not be read is held, and says so
     lines += held + live_balance.pain_assess(rx, ctx, flags, workouts)
     lines += live_rules.isolation_joint_cap(rx, ctx, flags)
+    ramped = _ramp_returns(ir.exercises, rx, catalog, ctx, workouts, target)  # #6469: before a drop moves the block indices
     said = _apply(ir.exercises, rx, catalog, history, target) if flags or held else []
+    said += ramped
     ir.rationale.extend(lines)
+    from training import pain_return
+
+    pain_return.stamp(ir, ctx)  # #6469: what the chat's joint rule kept out for pain, on the draft (the routine index carries it)
     return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "rx": rx}
+
+
+def _ramp_returns(
+    blocks: list[Any], rx: dict[str, Any], catalog: dict[str, Any], ctx: dict[str, Any], workouts: Any, target: str
+) -> list[str]:
+    """#6469, IN PLACE: an authored lift back after a pain-related exclusion (or a gap the drafts and notes cannot explain) takes
+    the engine's per-lift return ramp (`pain_return.ramp`, the same predicate and loads): its working rows capped at the ramp
+    load, RPE <= 7, the stop line after a pain pause, and the ramp line as its reason. A routed or skipped lift is the joint
+    rule's. Returns one line per capped lift for the chat to say."""
+    from training import live_load, pain_return
+
+    lifts = []
+    for e in rx["exposures"]:
+        i = e.get(_KEY)
+        b = blocks[int(i)] if i is not None and int(i) < len(blocks) else None
+        if b is None or e.get("intensity") == "carry" or e.get("movement_key") != catalog_key(str(b.movement_key), catalog):
+            continue
+        lifts.append((e, b, str(_template_id(str(e["movement_key"]), catalog) or "").upper()))
+    tids = {t for _e, _b, t in lifts if t}
+    if not tids:
+        return []
+    hist = live_load.history(workouts, tids)
+    history = pain_return.history_for(None, target, workouts, {t: hist.get(t) or [] for t in tids}, ctx)
+    said = []
+    for e, b, tid in lifts:
+        work = _working(b)
+        lo = min((int(getattr(s, "rep_range_start", None) or getattr(s, "reps", None) or 0) for s in work), default=0) or 1
+        kit = (catalog.get(str(e["movement_key"])) or {}).get("equipment")
+        mine = hist.get(tid) or []
+        rows = live_load.on_script([r for r in mine if r["date"] < target], lo, kit)
+        d = pain_return.ramp(e, None, rows, mine, history, {tid, str(e["movement_key"])}, target, lo, kit)
+        if not e.get("live_pain_return"):
+            continue
+        e[_BLOCK] = id(b)
+        authored = max((float(s.weight_kg) for s in work if getattr(s, "weight_kg", None)), default=None)
+        if d is not None:
+            e["live_clause"] = d["clause"]
+            for s in work:
+                if getattr(s, "weight_kg", None) and float(s.weight_kg) > d["kg"] + 0.05:
+                    s.weight_kg = round(d["kg"], 4)
+        name, where = _title(str(e["movement_key"]), catalog), e["live_pain_return"]
+        load = (
+            f"capped at {_lb(d['kg'])} (authored {_lb(authored)})"
+            if d is not None and authored and authored > d["kg"] + 0.05
+            else "load kept"
+        )
+        why = pain_return.SAY_WHY.get(where["cause"], pain_return.SAY_WHY[pain_return.CAUSE_UNKNOWN])
+        n = pain_return.exposures_left(where)
+        said.append(f"{name}: {why} ({where['gap_days']} days), {load}, RPE {e.get('live_effort')}, {n}.")
+    return said
 
 
 def _flag_row(f: dict[str, Any]) -> dict[str, Any]:
@@ -239,7 +294,7 @@ def finish(ir: Any, rx: dict[str, Any] | None) -> list[str]:
         if not e or not (e.get("live_effort") or e.get("live_stop") or e.get("live_assess")):
             continue
         why = (e.get("live_load") or {}).get("why")
-        live_program.cap_note(b, e, f"Same load: {why}." if why else None)
+        live_program.cap_note(b, e, e.get("live_clause") or (f"Same load: {why}." if why else None))  # #6469: the ramp line
         live_program.stop_note(b, e)
     return live_safety.finish_notes(blocks, rx)
 

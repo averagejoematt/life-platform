@@ -178,6 +178,8 @@ def _servable(key: str, ctx: dict[str, Any]) -> str | None:
 def fit_exposures(rx: dict[str, Any], rotation: dict[str, Any], ctx: dict[str, Any]) -> list[str]:
     """IN PLACE on `rx["exposures"]`: every exposure the gym can't serve or his pain note names is swapped (module doc 1) or
     skipped. Returns the rationale lines. Sets, reps, rest and the slot are kept; only the movement changes."""
+    from training import pain_return
+
     lines: list[str] = []
     keep: list[dict[str, Any]] = []
     taken = {str(e.get("movement_key")) for e in rx["exposures"] if e.get("movement_key")}
@@ -188,6 +190,8 @@ def fit_exposures(rx: dict[str, Any], rotation: dict[str, Any], ctx: dict[str, A
             continue
         code, why = hit
         old = e["movement_key"]
+        if code in pain_return.FIT_CODES:  # #6469: kept out for pain — the draft records it (the per-lift return ramp reads it)
+            pain_return.note(ctx, f"session fit: {code}", key=old)
         new = _replacement(e, code, ctx, rotation, taken)
         name = (ctx["catalog"].get(old) or {}).get("title") or old
         if not new and code == "equipment":  # a vertical pull keeps a vertical pull (VERTICAL_PULL_FALLBACK, heuristic; fail-closed)
@@ -337,7 +341,7 @@ def for_live_draft(
 
         lines += live_rulings.evidence_line(out, ctx)
     trends = {tid: str(v.get("trend")) for tid, v in (sig or {}).items()}
-    from training import live_balance, live_week
+    from training import live_balance, live_week, pain_return
 
     skip = (ctx or {}).get("week_skip") or _week_ctx(week, inputs)["week_skip"]
     extra = {
@@ -355,6 +359,9 @@ def for_live_draft(
         "excused_days": live_load.excused_days(getattr(inputs, "deload_records", None), hist, getattr(inputs, "red_days", None)),
         "hold_all": hold_all,
         "layoff": (ctx or {}).get("layoff"),
+        # #6469: what this draft kept out for pain (None: the fit did not run), and the history the return ramp reads
+        pain_return.SNAPSHOT_KEY: pain_return.record(ctx),
+        "pain_history": pain_return.history_for(inputs, str(getattr(inputs, "target_date", "") or ""), block_workouts, hist, ctx),
         "no_new_why": (ctx or {}).get("no_new_why"),  # #6502: what the no-new switch was for (a strained day, the hold rung)
         "plan_rows": plan_rows if ctx is not None else {},
         "floor_slack": slack,

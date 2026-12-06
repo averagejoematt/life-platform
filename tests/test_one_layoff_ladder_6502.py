@@ -262,6 +262,7 @@ CONSUMERS = (
     "lambdas/training/layoff_tiers.py",
     "lambdas/training/live_load.py",
     "lambdas/training/live_settings.py",
+    "lambdas/training/pain_return.py",  # #6469: the per-lift return ramp reads the same ladder
     "lambdas/training/load_ramp.py",
     "lambdas/training/recent_load.py",
     "lambdas/training/routine_generator.py",
