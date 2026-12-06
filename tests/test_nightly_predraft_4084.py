@@ -213,6 +213,7 @@ def test_the_handler_routes_the_rules_input_to_the_predraft_and_not_the_warmer()
 _FORBIDDEN = {
     "_action_commit",
     "create_routine",
+    "create_once",  # #6465: the create's pending-push wrapper
     "update_routine_with_guard",
     "create_template",
     "create_folder",

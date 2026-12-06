@@ -83,7 +83,9 @@ def test_the_cron_path_refuses_the_same_foreign_link(env, monkeypatch):
     from operational import hevy_routine_cron_lambda as cron
 
     src = inspect.getsource(cron.lambda_handler)
-    assert "ident.confirm_link(ir.routine_id, resp, body)" in src and "except ident.HevyRoutineTaken" in src
+    # #6465: the cron creates through `create_once`, whose last step is `confirm_link` (both paths share it)
+    assert "ident.create_once(ir.routine_id, body)" in src and "except ident.HevyRoutineTaken" in src
+    assert "confirm_link(routine_id, resp, body)" in inspect.getsource(routine_identity.create_once)
 
 
 def test_NEGATIVE_CONTROL_a_same_routine_recommit_still_links_idempotently(env):

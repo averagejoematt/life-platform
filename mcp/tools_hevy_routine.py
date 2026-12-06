@@ -1056,8 +1056,7 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 folder_note = folder_title
             body = to_create_body(ir, resolve, title_context=title_ctx, why_note=why)
-            resp = wc.create_routine(body)
-            ident.confirm_link(ir.routine_id, resp, body)  # #6371: a title link to ANOTHER routine's Hevy routine refuses
+            resp = ident.create_once(ir.routine_id, body)  # #6465 pending-push row; #6371 a title link to ANOTHER routine refuses
         parsed = from_hevy_response(resp)  # #6386: an errored PUT that landed arrives here reconciled
         ir.hevy_routine_id = parsed["hevy_routine_id"] or ir.hevy_routine_id
         ir.hevy_updated_at = parsed["updated_at"]

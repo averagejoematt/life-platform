@@ -256,8 +256,7 @@ def lambda_handler(event, context):
                 from training.live_balance import template_resolver  # #5861 FIX3: the KB template setting (approved only)
 
                 body = to_create_body(ir, template_resolver(resolve_movement), title_context=title_ctx, why_note=why)
-                resp = wc.create_routine(body)
-                ident.confirm_link(ir.routine_id, resp, body)  # #6371: never adopt ANOTHER routine's Hevy routine by title
+                resp = ident.create_once(ir.routine_id, body)  # #6465 pending-push row; #6371 never adopt ANOTHER routine's
                 from training.hevy_compiler import from_hevy_response
 
                 parsed = from_hevy_response(resp)
