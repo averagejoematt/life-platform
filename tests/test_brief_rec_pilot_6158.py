@@ -752,7 +752,15 @@ def test_the_handler_hands_record_the_ses_reply_only_for_an_accepted_send():
 # IAM, read from source (aws_cdk is not installed in the unit suite)
 # ══════════════════════════════════════════════════════════════════════════════
 
-_ITEM_WRITES = ["dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+_ITEM_WRITES = [
+    "dynamodb:BatchWriteItem",
+    "dynamodb:DeleteItem",
+    "dynamodb:PartiQLDelete",
+    "dynamodb:PartiQLInsert",
+    "dynamodb:PartiQLUpdate",
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+]
 
 
 def _fn(path: Path, name: str) -> ast.FunctionDef:
@@ -760,8 +768,10 @@ def _fn(path: Path, name: str) -> ast.FunctionDef:
     return fn
 
 
-def test_the_daily_brief_role_cannot_write_the_record_and_may_only_invoke_the_writer():
-    src = (ROOT / "cdk/stacks/email_stack.py").read_text()
+def test_no_role_but_the_two_writers_can_write_the_record_and_the_brief_may_only_invoke_the_writer():
+    """#6237 (was #6158's daily-brief-only Deny): `create_platform_lambda` puts one Deny on EVERY role it makes, except
+    the record's two writers (the owner's MCP tool and the dedicated create-only writer)."""
+    src = (ROOT / "cdk/stacks/lambda_helpers.py").read_text()
     tree = ast.parse(src)
     consts = {
         t.id: ast.literal_eval(n.value)
@@ -771,12 +781,17 @@ def test_the_daily_brief_role_cannot_write_the_record_and_may_only_invoke_the_wr
         if isinstance(t, ast.Name) and t.id.startswith("RECOMMENDATION_RECORD_")
     }
     assert consts["RECOMMENDATION_RECORD_PK"] == rr.pk("matthew")
-    assert sorted(consts["RECOMMENDATION_RECORD_DENIED_ACTIONS"]) == _ITEM_WRITES  # EVERY item write, PutItem included
-    body = ast.unparse(_fn(ROOT / "cdk/stacks/email_stack.py", "recommendation_record_no_write"))
+    assert sorted(consts["RECOMMENDATION_RECORD_DENIED_ACTIONS"]) == _ITEM_WRITES  # EVERY item and PartiQL write
+    assert consts["RECOMMENDATION_RECORD_WRITERS"] == ("life-platform-mcp", "coach-recommendation-writer")
+    body = ast.unparse(_fn(ROOT / "cdk/stacks/lambda_helpers.py", "recommendation_record_no_write"))
     assert "effect=iam.Effect.DENY" in body and "sid='RecommendationRecordNoWrite'" in body
     assert "{'ForAnyValue:StringEquals': {'dynamodb:LeadingKeys': [RECOMMENDATION_RECORD_PK]}}" in body
-    assert src.count("_daily_brief.role.add_to_principal_policy(recommendation_record_no_write())") == 1
-    assert src.count("recommendation_record_no_write()") == 2  # applied to the daily-brief role only
+    helper = ast.unparse(_fn(ROOT / "cdk/stacks/lambda_helpers.py", "create_platform_lambda"))
+    assert "if function_name not in RECOMMENDATION_RECORD_WRITERS:" in helper
+    assert "role.add_to_principal_policy(recommendation_record_no_write())" in helper
+    assert "recommendation_record_no_write()" not in (ROOT / "cdk/stacks/email_stack.py").read_text().replace(
+        "`lambda_helpers.recommendation_record_no_write`", ""
+    )  # one application point, so a role never carries the Sid twice
     email = ast.unparse(_fn(ROOT / "cdk/stacks/role_policies_email.py", "email_daily_brief"))
     assert "function:coach-recommendation-writer" in email and "coach_recommendations" not in email
 
