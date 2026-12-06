@@ -8,7 +8,8 @@ the prior day's still-open cycle and wrote its strain / kilojoule / heart rates 
 new day too (DATE#2026-10-18 = DATE#2026-10-17 on all five, 2026-10-18T16:00Z). The writer now files
 only the cycle that STARTED on the day and refuses a cycle id already on a neighbouring row
 (``ingestion/whoop_cycle_day.py``). Rows already stored are untouched; removing their copied fields
-is the owner's later apply. This script measures them and stops there.
+is the owner's later apply (``scripts/whoop_dedup_repair_5002.py``, which reads its rows from
+``census`` below). This script measures them and stops there.
 
 THE SHAPE (the issue's own definition). A day row D is a DUPLICATE when the stored row for the
 calendar day before it, D-1, exists and both rows carry ``strain`` and ``kilojoule``, and D equals
