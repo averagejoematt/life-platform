@@ -44,10 +44,11 @@
  },
  "coherence-overall": {
   "added": "2026-10-27",
-  "cause_observed": "2026-10-26",
-  "cause": "facts_agreement: expert:sleep served stale from 2026-10-05 (the grounding gate held every sleep draft since; renew_held extended the old record with no age cap), coach:mind_coach 'HRV cited in bpm' (a sentinel regex false positive on 'NN ms HRV, NN bpm resting'), then every EXPERT# record lapsed ~2026-10-26 23:15Z after two Monday 503 bursts",
-  "citation": "#5442 — the four code causes are fixed in PR #5455 (one HRV-in-bpm check, windowed averages pass night-scope, a 15-day renewal cap, board records renew on a hold/tripped breaker); the expert surfaces repopulate at the next analyzer run (Mon 2026-11-02 14:00Z) or an owner-approved earlier run. Expiry: if still ALARM after 2026-11-02 16:00Z, re-derive on #5442.",
-  "note": "Re-cited by Session CJ wrap 2026-10-27; prior entry (2026-10-13/10-18) explained the 10-18 episode."
+  "cause_observed": "2026-12-06",
+  "cause": "count_agreement: experiment_arc_weeks_vs_field_notes 9 vs 10 — EXPERT#experiment_arc (week_count 9, generated 2026-11-23) is HELD by the expert analyzer's grounding gate each Monday since (2026-11-30T15:02Z: a figure in the narrative not present in its data) and its old record is TTL-renewed, while /api/field_notes serves 10 since 2026-W48 (11-29); the only ALARM-class finding in every sentinel digest 2026-11-29..12-05. Warn-level companions from the same holds: expert:* served stale on nutrition, physical, explorer, integrator_month",
+  "citation": "#6520 (open) — the analyzer holds the arc and other expert records on figures their context does not carry; field-notes holds are separately #6270 (open). Episode start 2026-11-29T11:46 PT, the digest that first showed 9 vs 10. Expected to clear at the first Monday run that writes a non-held arc (next 2026-12-07T15:00Z); if still ALARM after 2026-12-07T18:00Z, re-derive on #6520.",
+  "note": "Re-derived 2026-12-06 from life-platform-coherence-sentinel digests and ai-expert-analyzer logs; the 2026-10-26 causes (#5442, PR #5455, both closed) are fixed and no longer in the digest.",
+  "updated": "2026-12-06T17:30:00Z"
  },
  "compute-pipeline-stale": {
   "added": "2026-10-10",
@@ -142,11 +143,11 @@
  },
  "swallowed-permission-denial": {
   "added": "2026-10-20",
-  "cause": "RESOLVED — life-platform-freshness-checker cold-start read of config/coaching/training_charter.private.json was denied (no grant); the grant shipped in the Session CL integration PR #5476 and the alarm has been OK since 2026-10-29T06:07:55Z (#5220, closed 2026-10-31)",
-  "cause_observed": "2026-10-31",
-  "updated": "2026-10-31",
-  "citation": "#5220 (closed 2026-10-31) — the last episode: flaps at 2026-10-28 06:04Z, 2026-10-29 00:49Z and 05:38Z PDT-adjusted (describe-alarm-history), each the freshness-checker's cold-start 'not read (AccessDenied)' line on the private charter twin. PR #5476 added CharterTwinRead + CharterTwinList to its role; after the apply the alarm went OK at 2026-10-29T06:07:55Z and stayed OK across the 2026-10-31 ~04:30Z deploy_all fleet deploy (run 41167764705) and the 06:25Z-06:31Z code deploys; cold starts at 2026-10-31T16:45:13Z and 16:52:06Z logged zero AccessDenied. The entry stays only because the 2026-10-29 00:49Z / 05:38Z transitions are inside the 72-h flap window until 2026-11-01T06:07Z; prune it at the first wrap after that.",
-  "note": "Prior causes: og-image-generator board-roster read (2026-10-27, resolved by PR #5459); charter-private-twin-absent-403 (2026-10-20 → 10-25, resolved by the charter-twin grant PR 5354, applied 2026-10-25 06:33Z)."
+  "cause": "recap-card-generator cold start (daily 20:30:03Z) logs the private training-charter twin as not read (AccessDenied) — its role lacks the charter-twin list/read grant (operational_recap_card_generator in role_policies_operational.py), so the absent twin answers 403 not 404. Flaps OK->ALARM ~12:31 PT -> OK ~12:46 PT daily since at least 2026-11-27",
+  "cause_observed": "2026-12-06",
+  "updated": "2026-12-06T17:40:00Z",
+  "citation": "#6519 (open) — the same class as #5220 (closed 2026-10-31, which fixed the other charter-reading roles but not recap-card-generator). Evidence: describe-alarm-history 2026-12-03..12-05 daily ALARM 12:31:58 PT / OK 12:46:58 PT; recap-card-generator log 2026-12-05T20:30:03Z. Clears when the grant is applied (owner-attended CDK deploy) and the line logs absent.",
+  "note": "Prior causes: og-image-generator board-roster read (2026-10-27, resolved by PR #5459); charter-private-twin-absent-403 (2026-10-20 → 10-25, resolved by the charter-twin grant PR 5354, applied 2026-10-25 06:33Z). 2026-12-06: reopened — the 2026-10-31 RESOLVED claim covered freshness-checker only."
  },
  "nightly-predraft-missing": {
   "added": "2026-11-17",
@@ -158,9 +159,9 @@
  "site-api-p95-latency-high": {
   "added": "2026-10-04",
   "cause": "site-api-uncached-route-latency-2026-11-22",
-  "cause_observed": "2026-11-25",
-  "updated": "2026-11-25T17:30:00Z",
-  "citation": "#6271 — NEW EPISODE: flapping since 2026-11-21 (ALARM entries per day from describe-alarm-history: 26, 30, 42 and 45 on 2026-11-21 to 11-24, against 1 to 10 a day from 11-14 to 11-20), and lit again at 2026-11-25T17:01Z on p95 5193 ms. Re-derived 2026-11-25 by Logs Insights start-query over the `route_metric` lines in /aws/lambda/life-platform-site-api: every request over 4.5 s in the last 48 h is on one of three routes, /api/edition (110, max 6.9 s), /api/chapters (76, max 9.4 s, none before 2026-11-23) and /api/vitals_depth (46, max 13.7 s). The daily slow counts stepped up on 2026-11-22/23. By hand the first read of /api/chapters took 6.8 s and of /api/edition 7.1 s, and a repeat of either took 0.08 s, so the cost is in the uncached path, which readers meet. A real latency regression, owned by #6271. It also times out the qa-smoke census probe (#6269). Clears when #6271's fix holds for 72 h.",
+  "cause_observed": "2026-12-06",
+  "updated": "2026-12-06T17:55:00Z",
+  "citation": "#6271 (open) — NEW EPISODE 2026-12-06: still flapping (describe-alarm-history 12-05..12-06: OK<->ALARM several times each morning; lit 2026-12-06T17:32Z on p95 5152 ms). Re-derived 2026-12-06 by Logs Insights over `_type=route_metric` in /aws/lambda/life-platform-site-api, last 24 h, requests over 4.5 s: /api/edition 52 (max 6.1 s), /api/chapters 30 (max 8.2 s), /api/training_overview 7 (max 4.8 s, new on this list), /api/coaching-dashboard 1. The same uncached first-read cost #6271 names; /api/training_overview is newly slow and is noted on the same issue. Previous re-derivation 2026-11-25: edition/chapters/vitals_depth.",
   "note": "Re-cited 2026-11-25 (#2996/#3501): the 2026-10-04 entry cited the closed issue 4607 (an /api/edition fan-out on the retired /next/v8/ preview), a different episode on the same alarm."
  },
  "key-rotator-errors": {
@@ -245,15 +246,13 @@
  },
  "qa-smoke-warnings": {
   "added": "2026-10-28",
-  "cause_observed": "2026-11-25",
-  "updated": "2026-11-25T17:06:00Z",
-  "citation": "PERSISTENCE ALARM since PR 6231 (owner ruling 2026-11-23): `qa-smoke-warnings` watches PersistentWarnCount (daily Maximum >= 1). It counts a platform warning id seen on each of the last 3 Pacific days, plus `reader_truth:confirm` from its first day; owner-engagement warns are excluded. A one-day warning no longer pages. This episode began 2026-11-24T08:07Z, when the run's `[QA] PERSISTENT warn 3d` line first named data:pk_family_census,public_brief:cycle_liveness,story_season:chapter_door (plus weeks:fact_agreement from 2026-11-24T15:55Z). The gate's cause channel is still the `[QA] CAUSE warn` line (every alarmed warning, persistent or not), so each id below has its own owner. Re-derived 2026-11-25 by filter-log-events on /aws/lambda/life-platform-qa-smoke. (1) `data:pk_family_census` (#6240, #6245): 2 of 123 live pk families are unclassified by phase_taxonomy. SOURCE#brief_trial is the format switch of #6240's compact Morning Brief, and SOURCE#outbound_format is the switch of #6245's compact Nutrition Review. Each story owes its partition a SOURCE_CLASS/_PK_RULES entry and a wipe PARTITIONS entry. First seen 2026-11-22T23:40Z, on every run since. (2) `public_brief:cycle_liveness` (#5928): the Monday cycle of 2026-11-23 briefed 3 of 4 coaches. glucose_coach was held with its required inputs absent (no glucose source), a sanctioned and chronic hold that recurs every cycle while no source exists, so it stays in the persistent set. Whether a sanctioned chronic hold should count toward persistence is #5928's call. (3) `story_season:chapter_door` (#6269): /api/chapters times out against the census probe's 6 s per-read cap on its first (uncached) read, measured at 6.8 s on 2026-11-25. (4) `weeks:fact_agreement` (#6269): api_edition NOT OBSERVED, same timeout (7.1 s first read). (5) `reader_truth:verdict` (#5928): low/medium site-copy findings (audience_violation on /now/ and /data/vitals/ second-person copy) on several runs 2026-11-24 to 2026-11-25. These are intermittent and not in any persistent line.",
-  "note": "Re-cited 2026-11-25 for #5934/#3501. Pruned `public_brief:macrofactor_export_age` and `weeks:absence_agreement` (unseen on the warn channel for 7 days; absence_agreement now reports as a FAIL, cited under qa-smoke-failures) and `reader_truth:confirm` (last on the warn channel 2026-11-23T04:40Z, where it made the first PERSISTENT line under the day-one rule; on no later run). The prior entry described the retired any-WARN rule (WarnCount >= 1).",
+  "cause_observed": "2026-12-06",
+  "updated": "2026-12-06T17:30:00Z",
+  "citation": "PERSISTENCE ALARM since PR 6231 (owner ruling 2026-11-23): `qa-smoke-warnings` watches PersistentWarnCount (>=1), a platform warning id seen on each of the last 3 Pacific days. Episode began 2026-11-24T08:07Z. Re-derived 2026-12-06 by filter-log-events on /aws/lambda/life-platform-qa-smoke: the `[QA] CAUSE warn` channel named only data:pk_family_census and public_brief:cycle_liveness on every run 2026-11-29..12-06 (reader_truth:verdict once, 2026-12-04T19:33Z). (1) `data:pk_family_census` (#6521, #6245): 2 of 126 live pk families are unclassified by phase_taxonomy — SOURCE#brief_trial (the compact Morning Brief's switch; its story, issue 6240, closed with it unclassified) and SOURCE#outbound_format (#6245's compact Nutrition Review, open). First named 2026-11-22T23:40Z. (2) `public_brief:cycle_liveness` (dated, self-clearing): the budget paused the 2026-11-30 Monday cycle (coach_narrative), so no brief that week; the budget tier has been 0 since 2026-11-30T17:00 PT. Expiry: clears when the 2026-12-07 Monday cycle briefs; if still warning after 2026-12-08T00:00Z, file an owner. (3) `reader_truth:verdict`: an intermittent nightly-judge site-copy finding (temporal_contradiction on a coach headline stat), seen once 2026-12-04T19:33Z; self-clearing; prune from `cause` at the first wrap after 2026-12-11 if not seen again.",
+  "note": "Pruned 2026-12-06: story_season:chapter_door and weeks:fact_agreement (unseen on the warn channel for 7 days; their issue 6269 closed 2026-11-29). Earlier prunes: macrofactor_export_age, weeks:absence_agreement, reader_truth:confirm (2026-11-25). Previously cited issues 5928, 6240, 6269 (all closed).",
   "cause": [
    "data:pk_family_census",
    "public_brief:cycle_liveness",
-   "story_season:chapter_door",
-   "weeks:fact_agreement",
    "reader_truth:verdict"
   ]
  },
@@ -294,11 +293,11 @@
  },
  "calibration-deadman": {
   "added": "2026-10-27",
-  "cause_observed": "2026-11-14",
-  "updated": "2026-11-14",
-  "cause": "no tape measurement or progress-photo set logged this cycle (the biweekly calibration prompt's dead-man)",
-  "citation": "#5907 — the roadmap epic's row for issue 3759 (progress photos and the tape/photo calibration sitting), folded there when that story closed on 2026-11-14. The episode is unchanged since 2026-10-24 (describe-alarms, read 2026-11-14: StateTransitionedTimestamp 2026-10-23T21:46 PT, no transition since): no tape or progress-photo set has been logged, so the dead-man holds. Not a code defect — the prompt + dead-man mechanism closed on this very firing; the alarm clears on the owner's first logged tape/photo set.",
-  "note": "Cited by Session CJ wrap 2026-10-27; re-cited to the sitting's story on 2026-10-30 (PR 5489); re-pointed from the closed #3759 to its row on the open roadmap epic #5907 on 2026-11-14 (#5934)."
+  "cause_observed": "2026-12-06",
+  "updated": "2026-12-06T17:30:00Z",
+  "cause": "no tape measurement or progress-photo set logged this cycle (the biweekly calibration prompt's dead-man); the only tape writer is an S3 CSV drop, there is no chat path",
+  "citation": "#6473 (open, epic #6014) — the dead-man holds because no tape or progress-photo set has been logged since 2026-10-23 (describe-alarms 2026-12-06: ALARM since 2026-10-23T21:46 PT, no transition since) and the prompt's 'log it with your coach' has no chat path behind it; #6473 adds one. Not a defect in the alarm: it clears on the owner's first logged tape/photo set. Mechanism design and the earlier roadmap row are closed history (issues 5203, 5907).",
+  "note": "Cited by Session CJ wrap 2026-10-27; re-cited to the sitting's story on 2026-10-30 (PR 5489); re-pointed from the closed #3759 to its row on the open roadmap epic #5907 on 2026-11-14 (#5934). Re-pointed 2026-12-06 to open #6473 because #5907 closed."
  },
  "life-platform-canary-mcp-failure": {
   "added": "2026-11-01",

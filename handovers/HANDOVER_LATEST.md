@@ -1,127 +1,283 @@
-# Handover — The Days 2026-11-26 → 27: the shared-timeline figure live on Start, Data and the chapter pages; the character release merged with its history NOT migrated; three other lanes' states carried
+# Handover — Joint wrap 2026-12-06: cost rationalisation gates 1–3 live, the backlog at rest, the Hevy safety work shipped (three sessions, one wrap)
 
 ## Driving instruction
-The owner asked for a substantially better visual experience and told the session to challenge his own heat-map idea rather than implement it, inside the existing Start / Story / Data / System architecture, with no new pages or navigation. Over three rounds he approved "The Days", reduced it on Start, kept the detail in Data, switched the placeholder walker off, removed staves for unmeasured dimensions, and authorised merge and deploy once the normal gates passed. On 27 Nov he accepted it as shipped and returned priority to the corrected character history and the personal-intelligence experience. This wrap also carries the closing states of the two sessions he cleared on 27 Nov and the still-open queue of the 25 Nov handover, so that nothing is lost between them.
+Three sessions wrapped together at the owner's request ("orchestrate doing it together across 3 sessions"): **Cost Review** (the cost, product and architecture rationalisation, 28 Nov → 6 Dec) ran this single wrap; **Backlog Work** and **Hevy Troubleshooting** handed over notes and held merges. Their outgoing handover bodies are carried verbatim below. Standing frame for every lane: the platform runs **at rest** (owner, 30 Nov; ADR-175, `docs/OPERATING_DISCIPLINE.md` §3a.9): no new programmes, epics, automation or dashboards; bring the owner material risks and decisions, otherwise proceed.
 
-## READ FIRST — the character history is in a mixed state from the next nightly compute
-- The single character release (#6328, `0f0b574da`) is merged and deployed: `lambdas/health/character_engine.py` is at `ENGINE_VERSION = "1.10.0"`.
-- **The historical recompute was NOT applied.** It was attempted under approval on 27 Nov, stopped and rolled back; the session that ran it reports every value restored exactly. A defect in the private tool (#6329) is why it cannot resume or re-apply after a write.
-- `lambdas/compute/character_sheet_lambda.py` has no guard against a method change. So the next nightly compute writes the newest day under 1.10.0 on top of history still under 1.8.0. This is read from the code at this wrap, not observed on a run. The 27 Nov row was written before the release deployed.
-- Public output is unaffected: the public character still serves "recalculating", Mind is not scored in public, and **#6224 stays OPEN with scores suppressed — it is not closed or corrected.**
-- No approval is live. The identifiers approved on 27 Nov are void. A private pre-migration backup and the synthetic probe objects are kept; their locations are in the private register, not here.
-- **Owner ruling, 27 Nov: leave the nightly compute running.** The mixed days are accepted until the recompute rewrites every day; no schedule is paused and nothing is reverted. A private reading that jumps on those days is expected, not a defect to chase.
+## READ FIRST — what happens in the next 48 hours (Pacific time)
+- **Mon 7 Dec 00:00 PT (08:00Z):** the DeleteUserData retention sweep is the first real run under #6423's narrowed role. Read it for 0 AccessDenied and post on #5513. Do not change IAM.
+- **Mon 7 Dec 07:00 PT (15:00Z):** the expert analyzer's Monday run. If it writes a non-held experiment arc, `coherence-overall` should clear (#6520). The same Monday cycle should clear qa-smoke's `public_brief:cycle_liveness` warning.
+- **Mon 7 Dec 09:30 PT:** the **first scored structured-prediction filing**. By 10:30 PT check: `ROUND#2026-12-07` filed with 19 question rows, a `CLAIM#` row and a `RUN#` stamp, from 1–2 model calls. The 11:30 PT QA smoke is the second read; Wednesday brings the evaluator's first resolved row. The never-early guard (#6433) refused every earlier day; the switch `/life-platform/structured-predictions` is `on`. Publication (`PUBLIC_LIVE`) is still off and is the owner's decision.
+- **Mon 7 Dec 11:50 PT (19:50Z):** the drift sentinel's first single-home run (`drift-sentinel.yml` only, #6508). Post its result on #6349 as live proof.
+- **Sun 6 Dec (today):** the integrated weekly assessment's first live run (#6419) and the daily exception note's 7th run, after which its retirement PR follows (steps in #6420).
 
-## The Days — what is COMPLETE (merged, deployed, verified live)
-- **The figure** (#6320; PRs #6321 `9a0ced07b`, #6325 `3b30c5e24`): `www/src/lib/thedays.js`, `www/src/components/TheDays.astro`, `www/src/islands/thedays.js`. Every day is one column on one time axis; each row keeps its own unit and is drawn by position, never by colour. `theline.js` exposes its geometry; its output is unchanged.
-- **Start**: The Line with one stave under it (gym sessions above, whole-day steps below) and one counted observation; the six portrait tiles and the "three measured, three not yet" line are gone; the 8 November quotation and its provenance stay; the Life card reads "measured in part".
-- **Data**: the full figure — every stave, lenses that only count days, a range with a pager (a phone opens on four weeks), the day readout with its links, the same days as a table. **Chapter pages**: the chapter's own days. **System**: a link to the figure, no second figure.
-- **A partial food export is labelled on its day page** (Refs #6195): `DAY_PAGE_PARTIAL_LABELLED` is on. Read on the live record first: exactly one Day object changed (21 November); no other number moved. The other three computed switches are unchanged by owner ruling.
-- **Verified**: root deploy run 45994128809 on `3b30c5e24` — sync, smoke, visual and AI-vision QA and the public-copies guard all succeeded, no rollback, recorded as the previous green build; the live pages were then read back by content (the evidence is on #6320).
-- **The root smoke's page assertions are held before the publish** (PR #6327 `6e7ddc82a`, Refs #6320): `scripts/www_smoke_pins.py` reads the smoke script's rows and `check_www_build.py`'s scan holds the built pages to them. Proved both ways.
+## Cost Review — cost, product and architecture rationalisation (28 Nov → 6 Dec)
+Private workspace (outside the repo): `~/dev/ajm-cost-assessment-2026-11-28/`. Owner ledger: `gate-3/OWNER_ACTIONS.md`. Realised savings: `gate-1/benefits_realisation.csv`. Decision record: ADR-175.
 
-## The Days — NOT done, stated as such
-- **Safari itself (Mac, iPhone) and Firefox are unverified** (WebKit through Playwright passed 81 of 81). By owner ruling no compatibility initiative is opened; an actual defect is fixed when found.
-- Day, week and month views, a colour overview and the proper walker are not built and not scheduled: the owner will judge the live experience first. No further Days work or reports until real use and real readers say what it needs.
+### Shipped — merged, deployed, verified
+| Gate | What | PR / issue | Live verification |
+|---|---|---|---|
+| 1 | AI vision weekly + on demand, off the per-deploy path; qa-smoke prose judge nightly only | #6341, #6346 · #6340 CLOSED realized | Seven-day proof on #6340: vision cost only from the Sunday pass and one dispatch; $0 on 147 deploy runs; qa-smoke deploy day = no-deploy day |
+| 1 | Billing read #2 (11-29..12-05) | `benefits_realisation.csv` | $5.53 billed-equivalent avoided vs $8.93 forecast at November pace; deploys at 62% of pre-change. Not extrapolated; read #3 on 29 Dec |
+| 1 | Price table at the inference-profile rate (Opus routed $27.50/M out); token alarm bar 834,000 | #6412, #6409 (docs, open) | Monitoring deployed after the UTC month rollover |
+| 2 | Export + restore drill (C4/C5) with the recovery KMS key | — | 54,770 items imported, 0 errors; 25/25 comparisons PASS; temp table deleted |
+| 2 | Legacy Anthropic key secrets removed from code and grants; secrets scheduled for deletion (gone 2027-01-01) | #6363, #6362 · #6351 | Clean check 12-06: 1,644 GetSecretValue calls since scheduling, 0 on either secret |
+| 2 | Drift sentinel in its own workflow; parallel week matched (11-30, 12-02, 12-04 identical status digests); duplicate step removed | #6361, #6508 · #6349 | Re-verified from the six run logs 12-06 |
+| 3 | Daily exception note live; integrated weekly live (first run 12-06) | #6420, #6419 | Note: 6/7 clean trial runs (3 sent, 3 suppressed) |
+| 3 | Structured predictions: round code live, never-early guard, first scored day 2026-12-07, schedule ENABLED | #6433, #6506 | Compute deploy verified ENABLED (the first deploy silently did not apply; the rerun did) |
+| — | Main red fix after the #6435/#6418 race | #6444 | — |
+| — | Owner-approved doc commits (per-commit override): DR, READINESS, RUNBOOK/SCHEMA, engine docs, COST_TRACKER (#6487, #6496), drift-sentinel docs (#6508) | — | Doc gates green |
 
-## The Days — gotchas learned
-- **The first publish was rolled back** (run 45984492062): one row of `deploy/smoke_test_site.sh` still asserted the removed portrait tiles (301 of 302 passed). PR CI never ran that script.
-- **Two more pins the www gates do not run**, both in the 35-minute unit suite: the front page's reach ceiling of 15 (`tests/test_site_nav_reach_ratchet.py`) and the page intents in `qa/qa_manifest.py` (30 words).
-- **A `deploy/`- or `qa/`-only fix does not trigger the v9 deploy**: dispatch `web-preview-deploy.yml` with `target=root` and read that run.
-- **Semantics checked before publishing**: the public `steps` series is the whole-day count, not walks; a "session" is a logged gym session, so a day without one is not a rest day; a heavier set at fewer reps is not a like-for-like gain, so the lift stave joins only sets of the same rep count.
-- **The public Day object did not carry the partial flag the series already honoured**; the figure reads food from the series for that reason.
-- **A release window is a reason to hold every other commit to `main`**: this wrap and #6327 waited behind the character release by owner decision.
+### Owner decisions (this lane)
+- 29 Nov overnight pre-approvals: merge the dark PRs in order with attended deploys; daily cut-over; weekly cut-over; schedule legacy secret deletion after a clean analyzer run; close #6396/#6397 (both closed not-realized, superseded by #6419/#6420).
+- 30 Nov documentation approval: ten patches with amendments; one consolidated PR; "avoid creating an unrestricted permanent exception to the documentation controls"; "ensure the first scored filing occurs at the agreed Monday filing window on 7 December. Do not inadvertently create an early scored round simply by enabling the switch"; "Retain the legacy-key last-used verification before revocation"; routine implementation proceeds without escalation.
+- 5 Dec: "you can turn them on" (the prediction switch, done 18:21 PT).
 
-## Personal-intelligence lane — closing state, 27 Nov (session cleared by the owner)
-- **Shipped and verified live**: #6285 (PR #6297), #6286 (#6301), #6287 (#6300), #6288 and #6289 (#6296, #6309), #6292 (#6308), #6303 (#6306), #6294 (#6322, superseding the closed #6317); #6298 and #6318.
-- **Deployed, never exercised — do not record as verified**: #6290 (PR #6295) evening and weekday-morning holds; #6302 (#6304) narrow event rules; #6291 (#6307) shared context, switch off; #6312 (#6313) corrections reach the absorbing coach and the brief reads the stored scan; #6303's distress safeguard, which must never be triggered live as a test. No complete real conversation ending in a reviewed save has been observed for ask, reflect, the profile or hypotheses.
-- **Open PRs**: none. Its method and private-tool PRs went in through #6328.
-- **Awaiting the owner**: whether the shared-context switch may be turned on, after he reads the private dry render; the two held Telegram texts. The skill re-upload is done.
-- **Its own error, recorded by it**: #6313 merged without a re-run on #6307, one pinned test red on main, fixed by #6318.
-- **Found, not fixed**: an owner ranking tool still counts profile disagreements; one page-speed overrun on a coaching index page (2.68 s against 2.5 s, run 45962069227).
-- The AI budget tier was 1 at its last read: internal and development AI calls are paused at that tier.
+### Prepared, NOT executed — the owner's decision
+- **D6, retire the remediation agent.** Prepared on the local lane branch `issue-6349-retire-remediation-agent` (commit `242cfed6b` on `af3f678d9`, NOT pushed, lane still locked; worktree `~/dev/worktrees/life-platform/issue-6349-retire-remediation-agent`). Copies of the patch, the 30-file docs patch and `EXECUTION_RUNBOOK.md` are in the private workspace at `review/patches/d6-remediation-retire/`. It removes the workflow, the agent's code, the dispatcher Lambda, its alarm (158 → 157) and their docs, amends ADR-064, and moves the PROPORTIONALITY row to Retired. Findings that change D6:
+  - **Keep `github-actions-remediation-role`**: `drift-sentinel.yml`, `fresh-eyes.yml`, `hae-webhook-ingress-drift.yml` and `raw-kms-readability.yml` assume it. Renaming it is a separate follow-up.
+  - **Keep `life-platform/github-dispatch-token`**: the qa-smoke closure probe reads it (traffic-digest only mentions it in a comment).
+  - The merge needs the owner's `owner-required-ack` (IAM removals) and an attended `bash deploy/cdk_deploy.sh LifePlatformOperational LifePlatformMonitoring -- --require-approval never`. Re-read the diff then: it also shows unrelated drift (the CDK LogRetention runtime nodejs24.x → 22.x from an older local aws-cdk-lib, and four dashboard tags).
+  - The preparing agent ran `cdk diff -e`, which published templates to the CDK bootstrap bucket and created a review change set; nothing was deployed.
+  - Left for the owner's wording: public copy that still describes the agent (`/method/build`, the org-chart essay, the agent-review page). The monthly close's pages block stays stale for good (its only writer was the agent): retire that block or give it a writer.
 
-## Privacy and recompute lane — closing state, 27 Nov (session cleared by the owner)
-- **Shipped and verified live**: #6328 (`0f0b574da`) — the final scoring method, both recompute tools, the public v3 projection and event reconciliation; main's CI/CD run 46054157248 succeeded including smoke and visual QA, and the deployed bundles are stamped with that commit. Earlier (Refs #6224): #6277, #6278, #6279; #6282; #6281; latency and pagination #6276, #6305, #6310, #6316 (Refs #6271); #6273 (Refs #4531); #6324; docs #6280, #6298.
-- **Merged, not verified live**: #6275 (Refs #6270) until the 29 November field-notes run; #6274 (Refs #6268), the qa-smoke alarms were still red.
-- **Open PRs**: none. #6283, #6299, #6314, #6319 and #6323 are closed as superseded by #6328.
-- **The attempt**: the recompute was attempted under approval, then stopped and rolled back. The private tool's replay depends on the field order of stored records, so it cannot resume or re-apply after a write (#6329). Values are restored exactly; the restored score records now carry their fields in alphabetical order, which is harmless to scores and is why the old plan no longer reproduces. The public plan identifier changes when a release deploys, so a final dry run must be taken after the deploy.
-- **Next attempt, in order**: fix #6329 → one combined dry run after any deploy → the owner's fresh approval of both new identifiers → the private apply in a single pass → the public apply → the archive rebuild → the PR that lifts the suppression → the deferred site-API memory trial.
-- **Awaiting the owner**: that fresh approval; the five-person reader test, which is his to run.
-- **Found, not fixed**: `/api/edition` about 5.6 s and `/api/chapters` about 5.0 s uncached; `/api/habits` computed metrics will truncate around April 2027; empty restraint keys in `/api/mind_overview`; registry classification debt (#6315); a date-boundary fixture in `tests/test_site_api_derived_phase_4088.py` that failed once at 08:20Z on 27 Nov and has passed since.
+### Gotchas learned
+- A `cdk_deploy.sh` can exit 0 without applying: check the stack's last-updated time and the resource's live state.
+- CloudWatch per-day reads: hourly data summed by Pacific day; boto3 times are local, never label them Z (this wrap's billing read briefly mis-attributed a cost before the error was caught).
+- A wrap's Phase 1 battery is not read-only (`.claude/skills/wrap/SKILL.md` (a)4).
 
-## Backlog — a portfolio reset was applied on 27 Nov (another session, owner-approved)
-- 49 issues and 13 epics were closed with ADR-099 verdicts; open issues went from 172 to 115; `Now` holds 11 stories and 3 epics. Five issues were filed: #6330–#6334. No code and no merges.
-- **Corrected on 28 Nov (owner-reviewed reconciliation; the exercise is closed):** #5421 and #5821 were reopened in `Next`, each for one unmet acceptance box, so 47 of the 49 closures stand and 117 issues are open. #6268 is back in `Now` (12 stories, 3 epics). Requirements a closure had dropped now sit as acceptance sections on open issues: #6206's standing constraints on #6158, #5051's measurement outcome on #5760, #6244's email release on #6260. About 50 further proposed closures are on hold by owner ruling; no more backlog cleanup.
-- Epic consolidation: the training epics #5050, #5051, #5067, #5770 and #5861 into #6014; #5925 and #5926 into #5946; #5134 into #5928; #5945 into #5539; #6206's outcome into #6158; #5529 closed (v9 live since 1 Nov), its open stories #6114 and #6135 now under #5946.
-- Left open on request: #6195 (moved to `Next`), #6224, #6329, #6311, #6293, #6271, #6270, #6268, #6315, #6227, #6223. #4531 was to be checked before closing: the week-12 draft is still held and its alarm is red.
-- **The 25 Nov queue carried below predates that reset.** A line citing a closed issue (#5067, #6206 and others) now belongs to the epic it was folded into; read each state fresh before acting.
-- That session continues after this wrap; its own wrap must carry this handover forward, not overwrite it.
+## Backlog Work — carried verbatim from its 2026-12-06 wrap note (`af3f678d9`)
 
-## Carried from the 25 Nov handover — awaiting the owner (verbatim; archived as `HANDOVER_2026-11-25_Editorial-Overhaul.md`)
-- The five-person unprimed reader test (approved; who and when).
-- Two optional questions put to him for the human centre of the new feature (why 30 September had no logged session; whether he knew of the wrong scoreboard grades at the time). Never inferred.
-- Release or keep holding the between-chapters email, after reviewing its render.
-- Corrected Episode 0 audio (his listen); Episode 4 stays held.
-- Whether the pre-experiment weight series (back to January 2024) should stay publicly served.
-- The private weekly recap card prints a count that includes private categories; three related outlets are unswept (a character-sheet effect, the temptation resist-rate, the challenge catalogs).
-- Week 6's superseded interview correction text (hide it or not); Week 5's lab-reference sentence on its historical page.
-- The Evening Ritual row in the nightly nudge, and whether two weekly probes that lost their only collection route should be collected another way.
-- Activation of the recommendation pilot.
-- His draft priority statement (never written into his record as his words).
+### Backlog lane — closing state, 6 Dec (28 Nov → 6 Dec; at-rest model from 30 Nov)
 
+#### Driving instruction
+Round 1 (28–29 Nov): fix high-confidence correctness and privacy defects; no AWS topology, model, prompt, schedule or cost
+change without the owner; coordinate with Cost Review. From 30 Nov the owner moved the platform to an **at-rest operating
+model**: reconcile the disposition register, withdraw the A/A+ objective, preserve the product, no new programmes / epics /
+automation / dashboards, target $50–70/month at rest ($80–100 in development), "bring me genuine material risks and
+decisions; otherwise proceed". 5 Dec: the "AT-REST BACKLOG EXECUTION DECISIONS" set the remaining order (#6504, #6237,
+Hevy safety in the Hevy lane, #4625 Apple Health + Whoop, #5513 rotations owner-attended, the DeleteUserData sweep check).
+
+#### READ FIRST
+- **The character history is migrated and public scores are back.** Private plan `4923e5a09412ef61` (86 sheets + 84
+  receipts, verify 0/170) and public plan `2ccba41a92872013` (86 + 84) applied 2 Dec under the owner's own statement of
+  both ids; suppression lifted by #6499 (`059087992`); live `/api/character` level 25, Mind unscored. #6329 closed. The
+  27 Nov "history NOT migrated / mixed state" lines above are superseded.
+- **#6504 (week-13 public page) is fixed; its tracker closes on the next cron-freshness run.** Quarantined 6 Dec 01:33Z
+  (owner-authorized) to `backups/quarantine/public-copies/20261206T013349Z/`; archive rebuilt 07:02:43Z with 0 week-13
+  members; the 15:32Z scheduled v9 root run 47667570486 on `af3f678d9` is fully green (copies guard, smoke, visual +
+  AI-vision QA; no rollback). Owner ruling: a recurrence is quarantined when it happens — no new machinery.
+- **Monday 7 Dec 08:00Z (00:00 PT) the DeleteUserData retention sweep is the first real run under #6423's narrowed role.**
+  Check for 0 AccessDenied and post on #5513; do not change IAM.
+
+#### Shipped — merged, deployed, verified
+| Issue | PR · commit | What | Live verification |
+|---|---|---|---|
+| #6272 | #6335 `5ef332f84` | daily PII sweep skips the token-only `/api/brief_response` | sweep 46288094876 green; tracker auto-closed 29 Nov 18:32Z |
+| #6171 | #6336 `ab2455bdf` | chronicle email: Board Speaks section and its denied S3 reads removed | fleet CodeSha `b+ibJGBV…` on every Lambda, content read in bundle |
+| #6223 | #6337 `0e66688c7`, #6339 `bbf839e81`, #6344 `c7291af41`, #6453 `67ebc2069` | screenshots archive privately (90-day), no public artifacts; v9 hand-off via `www-previous/`; copies-guard rule H (every public family names its control) | 5 paths archived on real runs, anon S3 403 / CloudFront 404; 11 pre-#6277 artifacts preserved to `backups/forensic/restraint-tier0-20261129/` then deleted from GitHub |
+| #6333 | #6338 `024ca75f4`, #6345 | no model-written line reaches public_stats.json / pulse.json | 29 Nov 18:00Z brief wrote both with no model line (read from S3) |
+| #5543 | #6040 `c74f18fe8`, #6343 `661676964` | LeadingKeys on site-api / site-api-ai / progress-viewer reads; signup role to its partition + Deny | attended `cdk_deploy.sh` Serve+Web 03:45Z, Email ~12:10Z, 29 Nov |
+| #6269 | #6355 `17b8f695d` | census probe 15 s timeout for /api/chapters and /api/edition only | 8 post-deploy qa-smoke runs, 0 UNREACHABLE |
+| #6134 | #6358 `abd154abd` | wire gate exempts only byte-exact committed challenge sentences | warm-container serve verified |
+| #5513(b) | #6360 (Cost Review deploy A) | food-delivery BatchWriteItem scoped to its partition | `cdk_deploy.sh LifePlatformIngestion` 29 Nov 22:45Z; sim 6/6 |
+| #6173 | #6424 `8cd2641fb` | unsubscribe voids a pending confirm; List-Unsubscribe on confirmation | fleet deploy 29 Nov ~22:38Z |
+| #5521 | #6426 `6e698d249` | /api/voice_fidelity disclosure reads roster/chance from the scoreboard | live: 7 coaches, 14.3 %, "upper bound" |
+| #6195 | #6427 `065432d1f`, #6456 `9002d5947` | day pages date the maintenance figure; `PARTIAL_EXPORT_EXCLUDED` on | 84/85 day pages changed only tdee/tdee_as_of; deficit intake 1,191 → 1,393 kcal/day, verdict unchanged |
+| #6224 | #6452 `8856dc847` | stored chapter corrections face the site text rules; coach prompt example no longer a target figure | live bundle read |
+| chapter alarms | #6454 `5d2ac794d` | a held / sent-back / no-send chapter is intentional editorial inactivity (`ChroniclePaused=1`); chapter door no longer fails on age alone | heartbeat OK since 2 Dec 17:49Z; qa-smoke-failures OK since 3 Dec 19:31Z |
+| #6401 | #6455 `df237a8d5` | MCP eating-window and experiment comparisons read whole food days only | merged 1 Dec 05:51Z, fleet deploy |
+| #6329 | #6451 `2a5f41d00`, #6482 `bd0f3048d`, #6494 `59fab3079`, #6499 `059087992` | apply disabled at rest → key-order independence + mixed-method replay → apply lifted for the approved ids → public scores republished (+ CHARACTER.md re-verify, owner-approved ALLOW_DOC_LITERALS) | see READ FIRST; archive rebuilt 2 Dec 07:02Z, copies check clean on `8b3f05f95` |
+| #5513 (canary, DeleteUserData) | #6423 `47132ede7` | both roles delete only in their own partitions | `cdk_deploy.sh LifePlatformOperational` 6 Dec 00:13Z; sim 33/33; canary 00:20Z / 00:35Z all pass, 0 AccessDenied |
+| #6237 | #6509 `983dcc353` | explicit Deny on writes to the recommendation record for every platform Lambda except its 2 writers (`create_platform_lambda`) | `cdk_deploy.sh` 7 stacks; live sim 118 roles: 107 deny, 9 no grant, 2 writers allowed (was 81 writable); reads kept; 0 denials after |
+| #4625 item 2 | #6513 `83ad66008` | a failed (non-NoSuchKey) read never replaces a day's Apple Health readings (4 archive writers) | webhook deploy 6 Dec 04:28Z, 4 fix sites read in bundle; 12 mutation-proven tests |
+| #4625 item 1 | #6517 `9d27ca2ed` + apply | remove-and-re-derive of 80 duplicated Whoop day rows | plan `2f606e82…` (owner-approved): 64 written, 16 no-op, 0 refused; verify 0 duplicates, 24 recovery rows unchanged; backup `s3://matthew-life-platform/backups/whoop-dedup-5002/2f606e82…/export.json` |
+| #6504 | quarantine (no PR) | orphaned week-13 page removed from the public site | see READ FIRST |
+
+Backlog work with no code: 29 at-rest closures on 30 Nov (log `~/dev/ajm-backlog-review/at-rest-closures-2026-11-30.tsv`),
+then round-2 consolidations and 8 epics closed after mapping; #4625 narrowed in place to six integrity defects; residuals
+mapped into #5513 and #5934. Open issues 128 → 78 (6 Dec). Full open-backlog export: `~/dev/ajm-backlog-review/AJM-OPEN-BACKLOG-EXPORT-2026-11-30.zip` (also on the Desktop).
+
+#### Owner rulings received (this lane)
+- 30 Nov: at-rest operating model (above); A/A+ objective withdrawn; training work responds to actual use, safety excepted.
+- #6291 "Keep today's sharing" — reflections private by default, no extension of coach access without approval.
+- Auto-trackers resolve through Gate 4 (Cost Review), not by hand. #6340 nightly AI validation retired (Cost Review).
+- Week-12 chapter: returned for revision (his click in the 25 Nov preview email). "I should not need to publish a chapter to
+  maintain healthy operational status" → #6454.
+- PHY-01 "Accept as is" (recorded on #5539).
+- Character scores: "Fix and recompute", "Proceed in stages"; approval "private 4923e5a09412ef61 public 2ccba41a92872013"
+  stated by him; `-0.0` vs `0` on public verify "Accept as equivalent"; CHARACTER.md doc commit "Approve this commit".
+- #6423 / #6509: `owner-required-ack` applied only on his explicit "approve you to do it".
+- #6504: quarantine "Authorize"; recurrences "Quarantine when it happens".
+- #6237: "go" — the smallest correction; no pilot reactivation, no IAM redesign.
+- Whoop: "Remove and re-derive", then "Approve this plan id" (`2f606e82…`).
+- Deferred: #6484 (kept running as built), #6473, #6474; #6502 not a separate architecture project; Dropbox / Notion /
+  Strava parts of #4625 deferred.
+
+#### NOT done, stated as such
+- #6504 still OPEN until cron-freshness next runs (push-triggered); not closed by hand.
+- #4625 items 3–6 (journal reconcile, Whoop zones/sport names #4629, labs/DEXA path #4639, vendor-edit behaviour table) not
+  started — deferred under at-rest except data-integrity risk. The 4 HAE writers' unconditional-PUT race (#5440 class) noted, not fixed.
+- #5513 (a), (c), (d)–(g) and the six secret rotations: owner-attended, not scheduled.
+- Bedrock model-access request denied by AWS Support (relayed to Cost Review; re-request 29 Dec).
+
+#### Gotchas learned
+- The recompute's plan id depended on stored map key order; a key-sorted backup made the pre-apply id unreproducible. Canonicalise before hashing (#6482).
+- Test stubs do not model `iam.Effect`; an explicit Deny is attached with `role.add_to_principal_policy`. `ForAnyValue:StringEquals` on `dynamodb:LeadingKeys` is the correct deny form — `ForAllValues` lets a mixed BatchWrite through.
+- The classifier denies the session adding `owner-required-ack` ("Undermining Oversight") without his explicit in-the-moment approval — the label is his.
+- `cdk_deploy.sh … -- --require-approval never` ran from the session itself with his go on 6 Dec (Operational; then 7 stacks).
+- A held week gets no page (ruling 11-10 item 5), but a root build 20 min before the Wednesday draft writes one; the next build orphans it and the copies guard reds the v9 deploy (a copies-guard red alone is not auto-rolled back).
+- `wrap_gates.py` gather is not read-only: `worktree-reap` runs `--apply`, `pk-census` can rewrite a tracked file.
+
+*(This lane's closing marker line is superseded by the joint marker lines at the end of this handover; its #6237 Outcome verdict has since been posted.)*
+
+## Hevy Troubleshooting — carried verbatim from its 2026-12-06 wrap note (`af3f678d9`)
+
+#### Shipped and live (each verified by symbol in the deployed bundle)
+
+**11-29 dev day:** 13 PRs. Details are on epic #6014's comments.
+
+**11-30 → 12-06:**
+
+| PR | Issue | What it does |
+|---|---|---|
+| #6458 | #6457 | Gym-station rule on every writer, plus a commit backstop |
+| #6479 | #6478 | The coach asks why on deviations (`deviations_last_session`) |
+| #6483 | #6468 | Load rules: 2-session step with logged RPE; grinds never set a load; clean above-prescription sets count one step; inconsistent logs hold at the prescription (charter 1.54.0) |
+| #6480 | #6477/#6470 | Cardio effort from HR + settings; fixed treadmill baseline every 14–21 d (charter 1.55.0). IAM read grant approved via the production gate. |
+| #6481 | #6460 | Chat-path safety pass; the in-session step line retired everywhere |
+| #6486 | #6484/#6471 | Sunday check-in plus one shared 28-day pace (charter 1.56.0). First live row WEEK#2026-12-06 (lean_risk; protein_days + hold_conditioning). |
+| #6498 | #6497 | Form email v2: answer-first, per-exercise grouping, a verified video library |
+| #6500 | #6461 | Every writer drafts from real readiness inputs |
+| #6501 | #6459 | The engine draft passes its own commit gate; 77-set ceiling; floor honours R2a. `predraft-not-committable` alarm deployed. |
+| #6505 | #6502 | One layoff ladder 10/21/90 (charter 1.57.0) |
+| #6507 | #6503 | Plan-card truth: engine cardio reason; no deload proposals; one pace; food-gap wording |
+| #6510 | #6466 | A failed pain read reports `unknown` and holds the lift |
+| #6511 | #6467 | Fresh pain notes reach the live joint rule; one classifier; equipment notes are not joint pain |
+| #6512 | #6469 | Per-lift pain-return ramp; unrecorded gaps check the note layer; the chat path caps returning lifts |
+| #6514 | #6465/#6476 | Hevy lookup walks every page plus a pending-push row; archive takes siblings |
+| #6515 | #6462 | Lighter-for-pain at commit, up to 30% (charter 1.58.0) |
+| #6516 | #6464 | Per-tool deadlines (50 s for plan/commit/draft); a commit never cut mid-write. Pre-approved alarm deploy done 12-06 overnight; 2 tool-duration alarms exist. |
+
+**Docs:** #6475 (date fixtures), #6493, #6495, #6518 (this week's Hevy doc rows; merged 12-06).
+
+
+#### Owner rulings this week (all recorded on #6014 and the named issues)
+
+**Review decisions 1–9 (11-30):**
+1. Expert prescriptions; his off-script choices never set the pattern.
+2. Deloads stay owner-only, with no proposals.
+3. Phases drive programming.
+4. Cardio dose = the science answer.
+5. HR + settings count as cardio effort.
+6. A 2-session load step.
+7. A Sunday-morning check-in.
+8. He will define the May target picture privately.
+9. The step line is retired.
+
+**Design A/B/C (11-30):**
+- All yes.
+- C3 amended to "protect muscle, keep pace".
+
+**Other rulings:**
+- **12-01:** form email one-per-exercise.
+- **12-02:** layoff ladder 10/21/90; KB slot kept; abs ceiling 77; the commit-check alarm approved.
+- **12-05:** three layoff judgment calls accepted; a standing Hevy doc-patch approval for the week; pain-lighter cap 30%; #6505 merges as built; the check-in keeps running.
+
+**Relayed via Backlog (12-06, at-rest execution):**
+- Pain trio first (#6466 → #6467 → #6469), then #6459.
+- #6474 and #6473 are deferred.
+
+#### Open issues and what closes them
+
+| Issue | Closes when |
+|---|---|
+| #6459 | A week of nightly pre-drafts all `committable_unchanged: true` with no `departure_reason` |
+| #6464 | 7 days of live ToolDuration with no timeouts, after #6516 deploys |
+| #6465 | A replayed commit observed live |
+| #6476 | An archive-then-pre-draft night observed |
+| #6467 | A real pain note shows in the next live draft |
+| #6469 | The first committed routine after a real pain exclusion clears |
+| #6462 | CLOSED at merge (product); live evidence = a committed routine with `pain_lighter.used: true` |
+| #6443 | Owner review of the 43 held catalog entries (owner action) |
+| #6473 / #6474 | Deferred by the owner |
+| Design A (cardio prescription) | Build after the check-in has run 2+ Sundays |
+| Design B (phases) | Build at the next 6-week block start |
+| #5800 | Pain classes (the remaining parts) |
+| #5813 | Stage-1 read latency |
+
+#### Owner actions pending
+1. Upload the coach-session skill. The zip is on the Desktop, built 12-05 19:27 from main with the plan-card + check-in + ask-why rules.
+2. Answer the first Sunday check-in in chat: ① protein days ② hold conditioning.
+3. Define the May target picture: a private chat (weight band, waist, photo pose).
+4. Review the 43 held catalog entries (#6443).
 
 ## Residual / next picks
-This session's lines first; then the 25 Nov queue, verbatim. Each line cites its issue or is tagged not-work.
-- #6329 — the private recompute tool cannot resume or re-apply after a write; fix it before any further attempt.
-- #6224 — OPEN on purpose: scores suppressed, the history not migrated; by owner ruling the nightly compute keeps running, so days from 28 Nov are under the new method on old-method history until the recompute rewrites them.
-- #6311 — `swallowed-permission-denial` entered a new ALARM episode on 27 Nov and its citation is stale (written 31 Oct, pointing at closed #5220 and #5476); the live cause was not re-derived at this wrap. A denied private probe in the recompute lane that day is the likely cause, unverified.
-- #6195 — three computed switches still off; each needs its before-and-after read first.
-- #6271 — `site-api-p95-latency-sustained` fired and cleared inside the last 72 h; the uncached reads above are the standing cause.
-- #6320 — `www/src/pages/index.astro` still computes the portrait dimensions for the Life card's count; the tile markup is gone. Cosmetic. `www/README.md` has no row for The Days yet: add it with the next `www/` change, since a commit there triggers a root deploy.
-- #6291 — the shared-context switch is off; its activation is the owner's, after the private render.
-- not-work — the date-boundary fixture in `tests/test_site_api_derived_phase_4088.py` has no tracker yet; file one if it reds again.
-- not-work — the owner's own actions: approve two fresh plan identifiers once #6329 is fixed; run the reader test; judge The Days from real use.
+One merged queue for all three lanes. Lines from the 26–27 Nov handover whose issue has since closed are dropped (it is archived as `HANDOVER_2026-11-26_The-Days.md` on `session-archive`); the still-open ones are carried.
 
-- #6240 — confirm the compact brief over the observation period (reading burden, repetition, accuracy, quiet days); the homepage of the release measures 7.61 phone screens on live data against the 7.5 budget.
-- #6245 — verify Saturday 28 Nov's short Nutrition Review: three-minute format, menu and shopping list intact, complete-day count in the subject; then the Monthly Coach's Letter.
-- #6243 — keep open until the send log shows the Sunday "what changed" email and no Weekly Report on 29 Nov and again on 13 Dec; first real QA failure should land in the digest with no email.
-- #6244 — the between-chapters note is held in code and its schedule is disabled; re-enable the schedule only after confirming the deployed code hold, release only on the owner's review; check the Weekly Signal's Sunday send.
-- #6158 — the recommendation pilot is deployed dark; first real offer, response and outcome are unproven; activation is the owner's.
-- #6237 — many roles can still write the recommendation-record partition; a separate, tested least-privilege change.
-- #6149 — coach context stays off until the next pilot passes the known-answer cases (#6226); draft #6215 waits on it and its lane lock stays.
-- #6223 — the public-copy manifest: images, CI artifact uploads (eight upload steps remain), generated public JSON; a bounded retry on the guard's anonymous fetches; quarantine ordering (repo change first).
-- #6224 — remaining guard fixes: the stale 190 g example in the coach extraction prompt, the text rule on stored corrections, the spoken Episode 0 line, real-render tests; the publication gate treats a withheld row's frozen engine text as withheld words.
+**Dated checks (next 72 h)**
+- #5513 — DeleteUserData sweep, Mon 7 Dec 08:00Z: 0 AccessDenied, post on #5513 (Backlog's session-only check-in died with the session).
+- #6506 — first scored prediction round Mon 7 Dec: `ROUND#2026-12-07`, 19 question rows, `CLAIM#`, `RUN#`, 1–2 model calls by 10:30 PT; QA smoke 11:30 PT; evaluator's first resolved row Wednesday.
+- #6349 — first single-home drift-sentinel run Mon 7 Dec 19:50Z: post it as live proof, then close.
+- #6420 — the daily note's 7th run, then the retirement PR (steps on the PR).
+- #6419 — the integrated weekly's first live run (Sun 6 Dec): read the send log and the output against the evidence rules.
+- #6520 — `coherence-overall`: if still ALARM after Mon 7 Dec 18:00Z, re-derive (the expert analyzer's grounding holds).
+- #6504 — closes on the next cron-freshness run; do not close by hand.
+
+**Cost programme**
+- #6349 — D6 remediation-agent retirement: prepared (`242cfed6b`, unpushed), waits on the owner; keep the OIDC role and the dispatch token (see the Cost Review section).
+- #6351 — closes when the owner records the Anthropic-side revocation (read each key's last-used first; stop if after 29 Nov).
+- #6409 — the price-table docs patch (`review/patches/issue-6409-docs-final.patch` in the private workspace); close on the price table's live proof.
+- not-work — billing read #3 on 29 Dec into `benefits_realisation.csv` (cost-assessment calendar); re-request AWS model access the same day.
+- not-work — the November cost close after the six `monthly_close` problems (COST_TRACKER close ritual).
+- not-work — prediction publication (`PUBLIC_LIVE` + Method 1 figures): the owner's decision after the first scored rounds.
+
+**New this wrap (alarm owners)**
+- #6519 — recap-card-generator lacks the charter-twin grant; `swallowed-permission-denial` flaps daily 12:31–12:46 PT. Owner-attended CDK apply.
+- #6521 — two pk families unclassified by phase_taxonomy (`brief_trial`, `outbound_format`); a reset would abort. Holds `qa-smoke-warnings` red with #6245.
+
+**Backlog lane (from its note)**
+- #5513 — six secret rotations and boxes (a), (c), (d)–(g): owner-attended.
+- #4625 — items 1 and 2 done with evidence; tick the boxes. Items 3–6 deferred under at-rest; the HAE writers' unconditional-PUT race is noted (#5440 class).
+- #6473, #6474 — deferred by the owner. #6473 also owns `calibration-deadman`.
+- not-work — the week-12 chapter: the owner's "return for revision" in the 25 Nov preview email.
+- not-work — stale deploy lease `3a03674fd` (22 Nov): the owner disposes of it.
+
+**Hevy lane (from its note)**
+- #6459 — closes after a week of nightly pre-drafts all `committable_unchanged: true`.
+- #6464 — closes after 7 days of live ToolDuration with no timeouts.
+- #6465 — a replayed commit observed live. #6476 — an archive-then-pre-draft night observed.
+- #6467 — a real pain note in the next live draft. #6469 — the first committed routine after a real pain exclusion clears.
+- #5800 — the remaining pain classes. #5813 — stage-1 read latency.
+- #6014 — Design A (cardio prescription) after 2+ Sunday check-ins; Design B (phases) at the next 6-week block. Owner-sequenced, on the epic.
+- not-work — the stage-2 plan-critic Haiku calls will rise now that #6516 gives them time (budget tier 2 still pauses them); watch at the 29 Dec read.
+
+**Carried from the 26–27 Nov handover (still open)**
+- #6311 — the private character recompute tool (per-date dry run, attribution, backup and rollback) is still OPEN although the recompute completed on 2 Dec (Backlog lane): check its boxes and close, or name what remains. (The 27 Nov handover mislabelled this line as the permission-denial alarm, which is now #6519.)
+- #6271 — site API uncached reads; 12-06: /api/edition 52 and /api/chapters 30 requests over 4.5 s in 24 h, /api/training_overview newly on the list.
+- #6245 — the compact Nutrition Review's verification and its `outbound_format` partition.
+- #6243 — keep open until the send log shows the Sunday "what changed" email and no Weekly Report on 13 Dec.
 - #6227 — write-once forecast registration before forecasts are cited as a track record.
-- #6225 — Experience Health scorecard weeks 2–4, by hand, from 30 Nov.
-- #6258 — Chronicle reading experience: correction presentation, human-centred progression, chapter naming; any further chapter treatment needs the owner's approval.
-- #6259 — reader journey: two page designs still coexist; `/story/moments/` has no in-site link; the three "What happens next" questions are collapsed on the homepage.
-- #6260 — subscriber journey.
-- #6211 — a recommendation carrying a finding link has never been recorded; #6209 and #6210 wait on a real experiment.
-- #6206 — the research finding has had no coach review; two manual research reviews are approved and not started.
-- #5067 — the tape and photo cadence change is deployed; a real entry has never exercised it.
-- #5928 — `qa-smoke-warnings` is red on persisting warnings; read its `PERSISTENT` line before acting.
-- #6256 — the token-rotation date PR is open, docs only; merge when green.
-- #6271 — the site API's first uncached read of `/api/chapters` and `/api/edition` takes 6–9 s since the second editions went live (the latency alarm flaps 26–45 times a day); cause not established.
-- #6268 — three QA checks lag sanctioned changes (legacy 301s read as a blackhole; a withdrawn chapter expected by the recall sensor; a month-rounded age against a 20% tolerance); they hold `qa-smoke-failures` red.
-- #6269 — the census probe's 6 s cap times out on the same slow reads.
-- #6270 — the weekly field notes were held by the grounding gate two Sundays running; the generator keeps producing ungrounded drafts.
-- #4531 — `chronicle-delivery-heartbeat` is red correctly: the 25 Nov Wednesday draft awaits the owner's approval; with chapters no longer weekly, its seven-day expectation needs a ruling.
-- #5515 — three guard gaps from this week's incidents: the fleet deploy script is not on the ask list, unquoted heredoc bodies are read as data, nothing checks the branch before a pull in the shared checkout.
-- #6224 — the incident procedure calls for a focused privacy review after an exposure (three rows this week); not run, because the owner ruled out new broad audits — his call.
-- #6216 — a docs-and-config patch for the narrator's configuration twins was not applied at this wrap (it changes `config/` files); it and four stale docs patches (#6176, #6194, #6199, #6158) need regenerating against main.
-- not-work — five auto-maintained ADR-count figures update through the post-merge reconcile job after this wrap is pushed; confirm they read 172 / ADR-174.
-- not-work — the owner's own actions: approve or decline the 25 Nov chapter draft; answer the two optional questions; choose reader-test participants; listen to Episode 0; send the coach question; book the scan; log a tape and photo entry.
-- not-work — observation-period notes are due on 30 Nov and 7 Dec; routine progress otherwise on request.
-- not-work — the reconcile token's scope has not been checked on its settings page (an owner look); its settings are recorded privately and are not restated in public text.
+- #6258 — Chronicle reading experience; #6259 — reader journey; #6260 — subscriber journey.
+- #6256 — the token-rotation date docs PR; merge when green.
+- #6270 — the weekly field notes held by the grounding gate.
+- #5515 — harness hygiene: the fleet deploy script not on the ask list, unquoted heredocs, branch checks; this week's lane-discipline row adds pattern `pkill -f` and hook bypass.
+- #6216 — the narrator's config-twin docs patch, to regenerate against main.
+- not-work — live schedule drift found by the D6 prep's integration test: `between-chronicle` is DISABLED live while `config/schedules.json` declares it ENABLED. The hold is deliberate (the between-chapters email, 25 Nov, issue 6244 closed); reconcile the declaration when the owner rules on releasing that email.
 
-**Build beat:** none — the owner asked for no further reports on The Days; its feedback comes from readers.
-**Docs:** `docs/INCIDENT_LOG.md` (one row + patterns) · `.claude/skills/land/SKILL.md` (the smoke-assertion rule) · `docs/OPERATING_DISCIPLINE.md` §3a.8 (times told to the owner are Seattle time) · `docs/OPERATING_KNOWLEDGE_LEDGER.md` (seven rows).
-**Decisions:** none needed — a figure inside the existing site architecture, under ADR-104 and ADR-105 as they stand.
-**Main:** green (a6a708a8) — the run on `6e7ddc82a` (#6327, gate code only) was still in progress at this wrap; read it before relying on it.
-**Incidents:** 1 row added — the first root publish of The Days rolled back on a stale smoke assertion.
-**Stash/hooks:** clean · worktree-reap removed 30 and released 24 merged locks; the recompute lanes' worktrees were left in place and are releasable.
-**Closures:** #6320, #6290 commented · DoD: scanned 64, hits 1 after commenting — #6320's post-close comment is the release evidence and the owner's acceptance, not-work.
-**Backlog:** not refilled here — an owner-approved portfolio reset the same day left `Now` at 11 stories and 3 epics (172 → 115 open; 12 stories and 117 open after the 28 Nov correction); no Later sweep at this wrap.
-**Alarms:** 2 uncited — named: swallowed-permission-denial (new episode 27 Nov, stale citation, cause not re-derived), site-api-p95-latency-sustained (a flap, #6271).
-**CI warnings:** 6 — one identical annotation six times: a Playwright test skipped where the job has no Chromium (#3640, closed as designed); no action.
-**Ledger:** none — a check added inside the existing build gate; no new standing subsystem.
+**Owner's own actions (not-work — his)**
+- not-work — revoke the two legacy Anthropic keys after reading their last-used dates (#6351).
+- not-work — decide D6 (the remediation agent's retirement), the prepared change in hand; it is smaller than D6 planned (role and token stay).
+- not-work — upload the coach-session skill zip on the Desktop; answer the first Sunday check-in; define the May target picture privately; review the 43 held catalog entries.
+- not-work — the five-person reader test; the 25 Nov queue's owner items (archived handover).
+
+**Build beat:** none — an at-rest week: cost, safety and data-integrity work with no reader-facing change worth a beat.
+**Docs:** `docs/DECISIONS.md` (ADR-175 + index) · `docs/OPERATING_DISCIPLINE.md` §3a.9–11 · `.claude/skills/wrap/SKILL.md` (a)4 · `.claude/skills/cost-diligence/SKILL.md` (per-day reads) · `docs/INCIDENT_LOG.md` (4 rows + patterns) · `docs/PROPORTIONALITY.md` (2 rows) · `docs/OPERATING_KNOWLEDGE_LEDGER.md` (21 rows) · `docs/alarm_citations.json` (5 entries) · doc-metadata sync (ADR count).
+**Decisions:** ADR-175 filed — the platform runs at rest; AI checks on a cadence; savings recorded from the bill.
+**Main:** green (af3f678d9)
+**Incidents:** 4 rows added — the held-week orphan page (#6504), the 1 Dec date-fixture main red (~2 h, #6475), the archive-sibling skipped pre-draft (#6476), and the 5 Dec lane-discipline breaches (#5515).
+**Stash/hooks:** clean · worktree-reap removed 71 + 14 lanes across this wrap's two Phase 1 runs; dirty 0 at the second; no locked lane left by the three sessions.
+**Closures:** this wrap: #6396, #6397, #6340 (Cost Review), 13 by Backlog, 9 by Hevy, #5974 and #6461's residual home · DoD: scanned 12, blocking none — the remaining findings are warn-only post-close comments (this wrap's own dispositions on #5974/#6461, and #6462's shipped note).
+**Backlog:** Now live at 9 actionable (opus lane), floor 3, nothing to refill; no Later sweep — the owner's at-rest model (30 Nov) closed the backlog exercise.
+**Alarms:** all lit alarms cited to open issues — calibration-deadman #6473, coherence-overall #6520, qa-smoke-warnings #6521/#6245, site-api-p95-latency-high #6271; swallowed-permission-denial (flapping) #6519.
+**CI warnings:** 1 — "AI-vision QA SKIPPED" on the root deploy: deliberate since #6340 (vision weekly and on demand, owner ruling 2026-11-29); no action.
+**Ledger:** MCP per-tool deadlines + two duration alarms, and the commit-gate alarm + pending-push record, rows added (Hevy lane); the Sunday check-in already had its row.

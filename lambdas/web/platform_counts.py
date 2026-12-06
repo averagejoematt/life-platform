@@ -49,5 +49,5 @@ DISCOVERED_COUNTS = {
     "lambdas": 108,
     "alarms": 154,
     "cdk_stacks": 10,
-    "adrs": 172,
+    "adrs": 173,
 }

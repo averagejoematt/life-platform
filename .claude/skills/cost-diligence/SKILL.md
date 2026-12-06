@@ -91,6 +91,14 @@ AWS CE forecast (`aws ce get-cost-forecast`) **only to distrust it** — record 
 to the measured spike-free run-rate (mean ± CI of recent clean days); the measured
 number is the forecast of record, the CE forecast is spike-contaminated.
 
+**Per-day reads (2026-12 billing reads).** Cost Explorer books Bedrock one day late: a CE
+row for day D carries day D−1's usage, and its newest rows stay `Estimated`. For a per-day
+AI figure use `LifePlatform/AI EstimatedCostUSD` at `Period=3600` summed by **Pacific** day:
+a 1-day period aligns to UTC midnight and shifts figures by a day. boto3 returns CloudWatch
+timestamps in the laptop's LOCAL zone, so convert to UTC before printing a `Z` time; a local
+hour labelled `Z` once mis-attributed a scheduled run's cost. Normalise a saving by its
+driver (deploy runs, invocations), never extrapolate one week to a month.
+
 ## Phase 2 — Decompose
 
 Build the driver tree and diff it against the last close in `docs/COST_TRACKER.md`:
