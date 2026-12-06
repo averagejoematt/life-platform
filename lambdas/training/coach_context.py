@@ -186,8 +186,9 @@ def _block_section(block: Optional[dict[str, Any]]) -> dict[str, Any]:
 
     if "deload_recommendation" in out:
         out["deload_recommendation"] = deload_word.owner_view(out["deload_recommendation"])
-    if isinstance(out.get("session"), dict) and "deload_recommendation" in out["session"]:
-        out["session"] = {**out["session"], "deload_recommendation": deload_word.owner_view(out["session"]["deload_recommendation"])}
+    session = out.get("session")
+    if isinstance(session, dict) and "deload_recommendation" in session:
+        out["session"] = {**session, "deload_recommendation": deload_word.owner_view(session["deload_recommendation"])}
     return {"source": SRC_BLOCK, "state": "measured", **out}
 
 
