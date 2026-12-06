@@ -162,6 +162,15 @@ def _schedule_entry_for_date(
     return dict(week_cfg["schedule"].get(str(dow)) or {})
 
 
+def _deload_records_for(inputs: GeneratorInputs) -> list[dict[str, Any]]:
+    """The owner's recorded deload words (#5070): the caller's, else one fail-soft read ([] when unreadable — no deload)."""
+    if inputs.deload_records is not None:
+        return inputs.deload_records
+    from training import deload_word
+
+    return deload_word.load_records_failsoft()
+
+
 def _block_workouts_for(inputs: GeneratorInputs) -> list[dict[str, Any]] | None:
     """The Hevy record since the program's block start (#4110): the caller's, else one DDB read.
     A failed read is None (the sequence position is then unknown, and the entry says so)."""
@@ -868,6 +877,10 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     week_cfg = resolved_week.week
 
     block_workouts = _block_workouts_for(inputs) if resolved_week.source == "module" else None
+    if resolved_week.source == "module":
+        # #6100: read the owner's deload records ONCE and keep them on the inputs — the session sequence reads them here, and
+        # the live draft's held-step excusal (`live_session` -> `live_load.excused_days`) reads `inputs.deload_records`
+        inputs.deload_records = _deload_records_for(inputs)
     day_entry = _schedule_entry_for_date(inputs.target_date, week_cfg, resolved_week.source, block_workouts, inputs.deload_records)
     archetype = day_entry.get("archetype") or _archetype_for_date(inputs.target_date, week_cfg)
     targets = week_cfg["archetype_targets"].get(archetype, [])
