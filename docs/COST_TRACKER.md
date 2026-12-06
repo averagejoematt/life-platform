@@ -373,8 +373,8 @@ which plan this account is actually on):**
 Source: [GitHub Actions billing docs](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions).
 
 **The monthly glance (automated, #1334 AC2 + #1453):** `deploy/drift_sentinel.py`'s
-`check_github_quota()` check runs as part of the existing weekly (Monday) drift
-sentinel step in `remediation-agent.yml` — no new cron. It:
+`check_github_quota()` check runs as part of the Mon/Wed/Fri drift sentinel in its
+own workflow, `drift-sentinel.yml` (a step in `remediation-agent.yml` until #6349). It:
 1. Attempts the real billing-usage API and warns at **70%** of the included allowance
    when it can read one (`GITHUB_ACTIONS_WARN_PCT` in `drift_sentinel.py`); today this
    always reports the fail-soft "billing API unavailable: …" line above for the

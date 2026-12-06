@@ -100,7 +100,7 @@ See `docs/DISASTER_RECOVERY.md`. Summary:
   unrecomputable data; everything else rebuilds from it plus git. The replica is versioned,
   public-access-blocked, `RETAIN`, carries its own delete-protection Deny, and does **not**
   replicate delete markers, so a delete on the source does not propagate. Asserted by the
-  infra drift sentinel (`deploy/drift_sentinel.py` → `deploy/sentinel_replication.py`, on the remediation-agent's cron cadence; since #6349 also from its own workflow, `drift-sentinel.yml`, on the same days).
+  infra drift sentinel (`deploy/drift_sentinel.py` → `deploy/sentinel_replication.py`, from its own workflow, `drift-sentinel.yml`, Mon/Wed/Fri; it ran inside the remediation agent's workflow until #6349).
 - ⚠️ **Nothing outside `raw/` is replicated, and the backup is in the SAME ACCOUNT** — it
   survives a regional failure and the primary bucket's destruction, not an account-level
   compromise. `aws organizations list-accounts` shows one account, so cross-account has no
@@ -155,8 +155,8 @@ API never returns a value or an expiry) and `grep -rn 'secrets\.' .github/`.
 | Secret | Set / last rotated | Read by | Least scope | Could `GITHUB_TOKEN` replace it? |
 |---|---|---|---|---|
 | `RECONCILE_PUSH_TOKEN` | 2026-08-30 | `ci-cd.yml` `reconcile` (checkout `token:`, falls back to `github.token`) | fine-grained, this repo only, Contents: read-and-write | **No.** The `main-required-fast-lane` ruleset's bypass actor is a `User` (#2198); `GITHUB_TOKEN` authenticates as `github-actions[bot]`, which that bypass does not match |
-| `GH_BILLING_TOKEN` | 2026-07-26 | `remediation-agent.yml` and `drift-sentinel.yml` (#6349) → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
-| `GH_POSTURE_TOKEN` | **not set** (absent from the secrets list) | `remediation-agent.yml` and `drift-sentinel.yml` (#6349) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. While it is absent, the posture surfaces report `unavailable`, never green |
+| `GH_BILLING_TOKEN` | 2026-07-26 | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
+| `GH_POSTURE_TOKEN` | **not set** (absent from the secrets list) | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. While it is absent, the posture surfaces report `unavailable`, never green |
 | `DEPLOY_GATE_JANITOR_TOKEN` | 2026-08-30 | **nothing** — its only reader, `deploy-gate-janitor.yml`, was deleted by #4497 | — | Not needed at all. **Owner act: delete the secret** and revoke the PAT |
 | `CONTENT_FILTER_JSON` | 2026-08-12 | `ci-lint` content-filter channel | — (vocabulary, not a token) | n/a |
 

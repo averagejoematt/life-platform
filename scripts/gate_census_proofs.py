@@ -4840,8 +4840,8 @@ CI_PROOFS["ci::drift-sentinel.yml::sentinel::2"] = {
     "scope": (
         "The step is an install, counted here because its pin list names pytest. M1 proves it can exit non-zero; M2 is "
         "recorded because it is the failure the step exists to prevent and the step does NOT red on it — the guard for M2 is "
-        "tests/test_drift_sentinel_standalone_6349.py::test_the_install_step_covers_the_sentinels_real_imports, and the "
-        "parallel-week comparison would show it as a differing verdict. Not proved: that the scheduled run fires "
+        "tests/test_drift_sentinel_standalone_6349.py::test_the_install_step_covers_the_sentinels_real_imports (during the "
+        "parallel week the comparison also showed it as a differing verdict; that comparison was retired at the cut-over). Not proved: that the scheduled run fires "
         "(scripts/check_cron_freshness.py's watched row) or that the sentinel step itself reds on a crash on the runner."
     ),
     "proved_on": "2026-11-29",

@@ -61,27 +61,24 @@ death on a Monday was indistinguishable from the designed Wed/Fri silence, and t
 handed off a 2-day-old drift record as current — the 09-04 17:49Z report cited six drifted
 stacks that had all been redeployed at 16:32–16:36Z that morning.
 
-The fix is the standing rule: derive, do not mirror. The schedule cron in
-`.github/workflows/remediation-agent.yml` is now the ONE fact. This module PARSES it
+The fix is the standing rule: derive, do not mirror. The schedule cron of the workflow
+that runs the sentinel is the ONE fact — `.github/workflows/drift-sentinel.yml` since the
+#6349 cut-over (it was `remediation-agent.yml` before). This module PARSES it
 (`workflow_cron_weekdays`) and the workflow's own guard asks this module whether today is
 a run day (`python3 deploy/sentinel_cadence.py --should-run-today`), so the expectation and
 the behaviour cannot disagree — there is only one literal left to change.
 
-THE PARALLEL WEEK (#6349) — STILL ONE SOURCE
-────────────────────────────────────────────
-The sentinel now also runs from `.github/workflows/drift-sentinel.yml`, its own workflow,
-alongside the remediation step until a week of matching reports allows the step to be
-removed. The cadence fact did NOT gain a second writer: `WORKFLOW_PATH` below still names
-the remediation workflow, both run guards ask this module, and
-`tests/test_drift_sentinel.py` fails if the standalone workflow's cron day set differs
-from the one parsed here. Both runs grade the SAME record set — the canonical
-`drift-log/{date}.json` keys the remediation step writes; the standalone run's own report
-goes under `drift-log/standalone/` and is skipped by `_list_dated_keys`. So neither run
-can report a gap the other does not, and neither needs the other to have run first
-(the expected dates end yesterday). The cut-over is: point `WORKFLOW_PATH` at
-`drift-sentinel.yml`, drop that workflow's `DRIFT_REPORT_LANE`, delete the remediation
-step. The standalone run then writes the canonical keys itself and the dated record set
-continues without a gap.
+THE #6349 RELOCATION — STILL ONE SOURCE
+───────────────────────────────────────
+The sentinel moved out of the remediation workflow into its own,
+`.github/workflows/drift-sentinel.yml`. For a parallel week (2026-11-30, 12-02, 12-04) both
+ran on the same days, the standalone run writing under `drift-log/standalone/` so neither
+overwrote the other; their verdicts matched and the remediation step was removed. Since
+the cut-over `WORKFLOW_PATH` names `drift-sentinel.yml`, whose single run guard asks this
+module, and that run writes the canonical `drift-log/{date}.json` keys again, so the dated
+record set continues without a gap. The parallel week's `drift-log/standalone/` objects
+are still in the bucket; `_list_dated_keys` keeps skipping nested keys so they are never
+read as dates.
 
 If the workflow file cannot be read or parsed, `EXPECTED_WEEKDAYS` falls back to
 `FALLBACK_WEEKDAYS` and `CADENCE_SOURCE_ERROR` is set; the check then reports `drift` with
@@ -99,7 +96,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORKFLOW_PATH = os.path.join(_ROOT, ".github", "workflows", "remediation-agent.yml")
+WORKFLOW_PATH = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
 
 # The workflow's `- cron: "m h dom mon dow"` schedule lines. A regex rather than a YAML
 # parse so this module stays dependency-free in every runner it is imported from; the
@@ -216,10 +213,10 @@ def _list_dated_keys(s3, bucket):
             key = obj.get("Key", "")
             name = key[len(DRIFT_LOG_PREFIX) :]
             if "/" in name:
-                # #6349: a nested key (drift-log/standalone/{date}.json, the standalone
-                # workflow's parallel-week report) is not a canonical dated record. Without
-                # this skip its name would be read as a date, sort above every real one and
-                # crash the staleness arithmetic below.
+                # #6349: a nested key (drift-log/standalone/{date}.json, left in the bucket
+                # by the parallel week) is not a canonical dated record. Without this skip
+                # its name would be read as a date, sort above every real one and crash the
+                # staleness arithmetic below.
                 continue
             if name.endswith(".json") and name != "latest.json":
                 dates.add(name[: -len(".json")])
