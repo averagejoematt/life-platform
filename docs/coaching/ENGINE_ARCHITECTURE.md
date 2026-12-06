@@ -251,6 +251,22 @@ LEAD STATE (a lead progresses from its own lead days, never from the capped seco
    and the session introduces no movement new to him (`live_load.no_new_patterns`, the strained day's no-new switch);
    after `long_layoff_days`+ (the re-entry rung) it starts `long_layoff_pct` under it and the generator offers the re-entry
    variant; at the ladder's long line the engine's long-layoff ramp (OD1) stands. The 7-day re-entry trigger is retired.
+5b. **Back after a pain-route pause — a per-lift ramp** (#6469, `pain_return`; owner boundary on #6014). Rule 5 reads gaps
+   between ANY sessions, so a lift the pain rule kept out for weeks while the rest was trained has no layoff of its own. Each
+   live draft therefore records what it kept out for pain (the joint rule's `avoid` flags and every lift they routed or
+   skipped, the session fit's `pain`/`discomfort` swaps, the chat draft's joint rule, stage 2's standing pain veto) on
+   the draft (`pain_excluded`, on the live mark; the chat draft's at the top of its snapshot), and the routine-index row carries it. A lift whose OWN gap (days between its exposures,
+   every role) had a pain exclusion on record returns on a three-exposure ramp: exposure 1 on the ladder's re-entry rung or past
+   it starts `reentry_lighter_pct` under the last load before the gap (a shorter one holds that load), exposures 2–3 rebuild
+   halfway, then to the old load — never above it, never under the session he came back at — all at RPE <= 7 (the OD1 return
+   cap) with the in-set stop line. The normal model's step-down still wins; a hold day or a session back under the floor holds
+   the rebuild. Where the drafts cannot say (the index read failed, or a day in the gap was drafted with no record — every
+   draft before #6469), the note layer is read for the gap: the lift's template and every template performed in it that
+   loads one of its joints (`fresh_pain`'s classing, dismissals honoured). Clean notes are a rotation (rule 5); a pain-class
+   note keeps the ramp with the stop line; only unreadable notes take the conservative ramp (RPE <= 7, no pain wording), and
+   only for a gap at or past the hold line with other training inside it. A lift merely rotated out keeps rule 5. An open flag
+   still excludes the lift (the joint rule, unchanged). The chat's draft (`live_custom`, via `chat_safety.plan_safety`) caps an
+   authored lift on the ramp at the ramp load with the same line and says so in `safety_pass.say`.
 6. **The capped deadlift** (ruling 5): an ordinary lift of this model — up after two sessions at the top of its range at or
    under its cap.
 7. **Novelty, three rules** (`mark_novelty`): a NEW pattern (none logged in `familiar_days`) runs one exposure at
@@ -272,7 +288,8 @@ LEAD STATE (a lead progresses from its own lead days, never from the capped seco
    he topped, at once; a first exposure under the floor stays rule 2's), or when `step_up_hold_exposures` failed exposures at the
    held load gained no rep and shed no RPE since the first (a stall); a stalled load is not retried inside `history_days` until
    the top of the range comes `step_up_hold_rpe_over` under target (`stalled_at`). A recorded deload day (`excused_days`) is never
-   a failed exposure. Before it, a coarse 5-lb dumbbell step (~8 %) bounced 65 / 60 every week.
+   a failed exposure, and neither is an exposure on a red-band Whoop morning (#6461: the reader's `red_days`). Before it, a coarse
+   5-lb dumbbell step (~8 %) bounced 65 / 60 every week.
 
 Strain, a recommended deload, a slump, a first session back and a joint flag are each a HOLD through the same decision
 (`decide`): they stop a step up, never a step down under the floor. Each lift's note carries ONE reason line, and only where
@@ -285,6 +302,14 @@ The engine's **trend** (`fatigue_model.movement_signals`, live only, read by sel
 the latest exposure's session role: progressing (a new best e1RM in 14 days, or a heavier top load), stalled (none over three
 exposures), regressing (`declined`: the latest two both more than 5 % under the median before them).
 ## 6. Fatigue and recovery (`fatigue_model`, live only)
+
+**Where the inputs come from** (#6461): every writer — the chat `draft`, the nightly pre-draft and its shadow, the cron — builds
+its inputs through ONE reader, `training.generator_inputs`: the newest Whoop morning on or before the session day (the evening
+pre-draft reads THAT day's morning and labels it forward-dated — never the session morning's), sleep, the ACWR zone, the 7-day
+hard sets, the days since the last logged workout (the re-entry variant's gap), the red-band mornings of the progression window,
+the RHR stop line, steps, recorded aerobic and weigh-ins. Each input is labelled measured / absent / read_failed on
+`inputs_snapshot.readiness_inputs` and in the rationale; an unread tier keeps the generator's yellow for its autoreg and is
+UNKNOWN to this model, never an 'ok' vote. HRV and RHR direction are reported, not votes.
 
 Signals (each with a labelled threshold, all **heuristic**): readiness tier (+ ACWR, one vote), sleep < 6.5 h, hard cardio
 minutes over the conditioning budget, weekly hard sets over MRV, the ONE performance vote (the systemic slump); discomfort notes; axial
@@ -409,8 +434,8 @@ Flipping the status is the owner's act and the only switch — `scripts/approve_
 weeks are never re-judged. Rolling back: set `status` back to `proposed` (or remove the stamp) — every draft is then the
 shadow draft again, byte for byte. It turns on, at once: accessory slots served from the library by the
 live policy; the session fit (equipment and pain on every exposure, the weekly volume plan, the time fit); the load model; the
-fatigue model's graded reduction in place of the red-day accessory drop; the cron's real readiness, sleep, ACWR, sets and
-steps; the week rule in the nightly sequence from `sequence_rule_from` (ruling #4).
+fatigue model's graded reduction in place of the red-day accessory drop; the real readiness, sleep, ACWR, sets, days since the
+last workout and steps for every writer (`training.generator_inputs`, #6461); the week rule in the nightly sequence from `sequence_rule_from` (ruling #4).
 
 Before flipping, the owner decides: the seven settings and every heuristic in the generated table (accept or adjust); ruling
 6's press trade from the lateral raises vs the rear-delt alternative (`live_volume.press_trade_alternative`); home_gym equipment
