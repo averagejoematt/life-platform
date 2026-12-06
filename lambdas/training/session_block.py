@@ -319,6 +319,8 @@ def change_reason(verdict: dict[str, Any] | None, gap_days: Any = None) -> str |
     metric = str(v.get("metric") or "")
     if metric.startswith("days_since"):
         return gap_words(v.get("value")) or gap_words(gap_days) or BREAK_WORDS
+    if metric.startswith("pain_notes_unread"):  # #6466 (`pain_read_safety.METRIC`): what the software could not read, never a body claim
+        return "pain notes not read"
     if metric == "consecutive_training_days" or v.get("critic") == "joints_tendons":
         return "a lighter day for the joints"
     return None

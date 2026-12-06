@@ -86,6 +86,7 @@ def _once(record: Callable[[dict[str, Any], str, str], str]) -> Callable[[dict[s
 def packet_builder(block, reference, evidence, protein_missed, protein_measured, dismissals) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """`draft -> {critic: packet}` over the already-fetched evidence — no model, no I/O (`critics.recheck` reuses it)."""
     from coach import critics
+    from training import pain_read_safety
 
     from mcp.tools_plan import _block_rate, _loss_rate_of
 
@@ -101,16 +102,21 @@ def packet_builder(block, reference, evidence, protein_missed, protein_measured,
                 protein_days_missed_7d=protein_missed,
                 protein_days_measured_7d=protein_measured,
             ),
-            "joints_tendons": critics.build_joints_packet(
+            # #6466: a drafted lift whose own pain-notes read failed is held at its last top set (appended last, governed)
+            "joints_tendons": pain_read_safety.hold_flags(
+                critics.build_joints_packet(
+                    draft,
+                    pain_by_idx={i: e for i, e in by_idx.items() if "pain_flag_any" in e},
+                    days_since_by_idx={i: e.get("days_since") for i, e in by_idx.items()},
+                    loaded_lifting_streak=evidence.get("loaded_lifting_streak"),
+                    pain_layer_status=evidence.get("pain_layer_status"),
+                    dismissals=dismissals,  # #4036 — the owner's own override of a flag instance
+                    stale_by_idx={i: e["stale"] for i, e in by_idx.items() if e.get("stale")},  # #4161: the cap scales with the gap
+                    fatigue=evidence.get("fatigue"),  # #4161: performance / readiness, not a loaded-day count
+                    recent_aerobic=block.get("recent_aerobic"),  # #4387: what his legs did in the last 48-72 h
+                ),
                 draft,
-                pain_by_idx={i: e for i, e in by_idx.items() if "pain_flag_any" in e},
-                days_since_by_idx={i: e.get("days_since") for i, e in by_idx.items()},
-                loaded_lifting_streak=evidence.get("loaded_lifting_streak"),
-                pain_layer_status=evidence.get("pain_layer_status"),
-                dismissals=dismissals,  # #4036 — the owner's own override of a flag instance
-                stale_by_idx={i: e["stale"] for i, e in by_idx.items() if e.get("stale")},  # #4161: the cap scales with the gap
-                fatigue=evidence.get("fatigue"),  # #4161: performance / readiness, not a loaded-day count
-                recent_aerobic=block.get("recent_aerobic"),  # #4387: what his legs did in the last 48-72 h
+                by_idx,
             ),
             "rate_advocate": critics.build_rate_advocate_packet(
                 draft,

@@ -442,7 +442,8 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     flags = pain_flags_for_templates([r["template_id"] for r in considered], start, layer_status)
     unreadable = 0
     for r in considered:
-        f = flags.get(r["template_id"]) or {}
+        # #6466: a template the batch returned NO entry for was not read either — never folded into the clean ones
+        f = flags.get(r["template_id"]) or {"error": "NoEntryReturned: the batch notes read returned nothing for this template"}
         if f.get("error"):
             unreadable += 1
             r["pain_flag_any"] = None
@@ -481,7 +482,11 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     if orphans:
         scope["blocks_without_template_id"] = orphans
     if unreadable:
+        # #6466: NAMED, not only counted — the tripwire reads `unknown` over them and their loads are held (`pain_read_safety`)
         scope["unreadable_movements"] = unreadable
+        scope["unreadable_movement_names"] = [r["label"] for r in considered if r.get("pain_read_error")]
+        scope["unreadable_template_ids"] = [r["template_id"] for r in considered if r.get("pain_read_error")]
+        logger.warning("[#6466] pain notes unread for %d of %d movement(s) in %s..%s", unreadable, len(considered), start, target_date)
     return {"exercises": considered, "scope": scope}
 
 
@@ -643,10 +648,17 @@ def _weight_of(reference: Any, ref_status: dict[str, Any]) -> tuple[float | None
 
 
 def _pain_scope_of(
-    performed: dict[str, Any] | None, performed_status: dict[str, Any], layer_status: str, target_date: str, status: dict[str, Any]
+    performed: dict[str, Any] | None,
+    performed_status: dict[str, Any],
+    layer_status: str,
+    target_date: str,
+    status: dict[str, Any],
+    rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The stage-1 pain-evidence scope, and its input status stamped onto `status` (#4051/#4072) — extracted from
-    `tool_plan_next_session` for the #4880 function-length ratchet (#5070)."""
+    `tool_plan_next_session` for the #4880 function-length ratchet (#5070). #6466: `rows` (performed UNION drafted) settle
+    which unread movements a draft's own read reached; any still unread make the input `read_failed`, never `measured`."""
+    from training import pain_read_safety
     from training.plan_engine import ABSENT, MEASURED, READ_FAILED, input_status as st
 
     pain_scope = (performed or {}).get("scope") or {
@@ -665,7 +677,8 @@ def _pain_scope_of(
     if performed_status["state"] == READ_FAILED:
         status["pain_evidence_scope"] = performed_status
     elif pain_scope.get("status") == "read":
-        status["pain_evidence_scope"] = st(MEASURED, pain_scope.get("reason"))
+        pain_read_safety.settle(pain_scope, rows or [])
+        status["pain_evidence_scope"] = pain_read_safety.input_status_for(pain_scope, st(MEASURED, pain_scope.get("reason")))
     else:
         status["pain_evidence_scope"] = st(ABSENT, pain_scope.get("reason"))
     return pain_scope
@@ -697,7 +710,7 @@ def tool_plan_next_session(args):
     target_date = args.get("target_date") or pacific_today()
     routine_id = args.get("routine_id")
 
-    from training import accessory_strength_trend, plan_engine, step_gap_walk, week_commitments
+    from training import accessory_strength_trend, pain_read_safety, plan_engine, step_gap_walk, week_commitments
 
     # #4076: the owner override is parsed BEFORE anything runs — a malformed one is an error,
     # never a stage-2 run that silently ignored it and left the veto standing unexplained.
@@ -835,8 +848,8 @@ def tool_plan_next_session(args):
     # draft's rows below. A raise is reported `read_failed` with its error class (#4072) —
     # never as "he performed nothing", and never as a bare unknown.
     performed, performed_status = _read("pain_evidence_scope", _gather_performed_evidence, target_date, layer_status)
-    pain_scope = _pain_scope_of(performed, performed_status, layer_status, target_date, status)
     rows = _union_evidence_rows((performed or {}).get("exercises") or [], (evidence or {}).get("exercises") or [])
+    pain_scope = _pain_scope_of(performed, performed_status, layer_status, target_date, status, rows)
     flagged = [r for r in rows if r.get("pain_flag_any")]
 
     # #3930: the walking read is a UNION layer (Strava + Hevy treadmill/cycling blocks), not a
@@ -958,6 +971,7 @@ def tool_plan_next_session(args):
     _attach_collapse_actuator(block)  # #4503 OD7: the named-human actuator mark, read only on a tripped collapse
     attach_morning_note(block, target_date, recovery_tier)  # #4189: his four words beside the recovery tier
     _attach_session_loads(block, target_date, catalog_movements)
+    pain_read_safety.hold_session_loads(block.get("session"), pain_scope)  # #6466: no load step on an unread movement
     week_commitments.attach(block, ir, target_date, catalog_movements)  # #5774: the ledger's weekly commitments, hard at stage 1
     # #4112: the accessory half of the two-tier trend split — tracked/reported, never a
     # change/veto flag. Reads the SAME per-exercise rows `_worst_anchor` already built above.
