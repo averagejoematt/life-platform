@@ -500,7 +500,7 @@ def _steps(target_date: str) -> tuple[Any, dict[str, Any]]:
 
 def _steps_ramp(target_date: str) -> tuple[Any, dict[str, Any]]:
     """The steps ramp (#5082) — `training.steps_ramp.compute` over the resolver window and the plan's own pain/deload reads."""
-    from training import plan_engine as _plan_engine
+    from training import pain_read_safety, plan_engine as _plan_engine
     from training.plan_engine import READ_FAILED
 
     from mcp.core import LAYER_UNKNOWN
@@ -512,6 +512,7 @@ def _steps_ramp(target_date: str) -> tuple[Any, dict[str, Any]]:
     dismissals, dis_st = _read("pain_dismissals", _pain_dismissals)
     deload, del_st = _read("deload_records", _deload_records)
     performed, perf_st = _read("pain_evidence_scope", _gather_performed_evidence, target_date, LAYER_UNKNOWN)
+    perf_st = pain_read_safety.input_status_for((performed or {}).get("scope"), perf_st)  # #6466: a partial read is a failed one
     flagged = [r for r in (performed or {}).get("exercises") or [] if r.get("pain_flag_any")]
     states = {"pain_dismissals": dis_st, "deload_records": del_st, "pain_evidence_scope": perf_st, "steps_window": status}
     out = _plan_engine._steps_ramp_block(target_date, window, _pain_instances(flagged), dismissals, deload, states)

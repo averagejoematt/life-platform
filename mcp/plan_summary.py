@@ -217,6 +217,8 @@ def _tripwires(block: dict[str, Any]) -> dict[str, Any]:
             for tid in block.get("tripped") or []
         ],
         "unreadable": block.get("unreadable_tripwires") or [],
+        # #6466: the movements whose pain notes could not be read — the pain row is unknown over them and their loads held
+        "pain_notes_unread": (rows.get("pain_flag_named_site") or {}).get("unread_movements") or [],
         "failed_read": block.get("failed_read_tripwires") or [],
         "not_yet_active": block.get("not_yet_active_tripwires") or [],
         "unevaluated_count": len(block.get("unevaluated_tripwires") or []),

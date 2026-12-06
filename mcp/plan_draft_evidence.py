@@ -100,14 +100,28 @@ def _draft_exercise_rows(ir: Any, target_date: str) -> list[dict[str, Any]]:
         family = _core_anchor_family(key, row.get("identity") or tid, anchor_ids)
         if family:
             row["anchor_family"] = family
-        pain = _safe(tool_get_exercise_notes, {"template_id": tid, "lookback_days": PAIN_LOOKBACK_DAYS}) if tid else None
+        pain = _notes_or_error(tool_get_exercise_notes, tid) if tid else None
         if pain and "error" not in pain:
             row["pain_flag_any"] = pain.get("pain_flag_any")
             row["pain_dates"] = pain.get("pain_dates") or []
             row["pain_notes"] = _pain_notes(pain.get("timeline") or [])  # #4174: per-site instances need the words
             row["pain_layer_status"] = pain.get("layer_status")
+        elif tid:
+            # #6466: the read FAILED — not "no flag". The joints critic holds this lift at its last top set
+            # (`training.pain_read_safety.hold_flags`), and the row says why, never a silent unknown.
+            row["pain_flag_any"] = None
+            row["pain_read_error"] = str((pain or {}).get("error") or "ReadError: the per-exercise notes read returned nothing")[:200]
         exercises.append(row)
     return exercises
+
+
+def _notes_or_error(read: Any, tid: str) -> dict[str, Any] | None:
+    """One drafted lift's note read; a raise comes back as `{"error": "<Class>: <message>"}` so the class survives (#6466)."""
+    try:
+        return read({"template_id": tid, "lookback_days": PAIN_LOOKBACK_DAYS})
+    except Exception as e:  # noqa: BLE001 — a failed read is reported on the row, never a failed stage 2
+        logger.warning("[#6466] pain notes read failed for drafted template %s: %s", tid, type(e).__name__)
+        return {"error": f"{type(e).__name__}: {e}"}
 
 
 def _exposure_history(sessions: list[dict[str, Any]], target_date: str) -> dict[str, Any]:
@@ -128,7 +142,10 @@ def _exposure_history(sessions: list[dict[str, Any]], target_date: str) -> dict[
         for s in series
     ]
     dates = [str(s.get("date") or "")[:10] for s in series]
-    return {"stale": critics_fatigue.stale_exposure(dates, target_date, window_start=window), "_tops": tops}
+    out = {"stale": critics_fatigue.stale_exposure(dates, target_date, window_start=window), "_tops": tops}
+    if series:  # #6466: the load an unverified-pain hold keeps (`pain_read_safety.hold_flags`) — the CURRENT unit (#5373)
+        out["last_top_weight_lbs"] = series[-1].get("best_weight_current", series[-1].get("best_weight"))
+    return out
 
 
 def attach_fatigue_inputs(
