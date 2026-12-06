@@ -223,6 +223,16 @@ def already_logged(days: int = DECISIONS_LOOKBACK_DAYS) -> list[dict[str, Any]] 
     return [d for d in res["decisions"] if isinstance(d, dict) and d.get("source") == nutrition_critics.DECISION_SOURCE]
 
 
+def _pace_and_food_log(keys: list[str], intake: Any, logged_days: list[str]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """#6503: THE pace over the 28 days ending this block's own rate end (`completed_end`, the 14-day rate's end) and the
+    food-log gap over the series' last 7 days — both through `mcp.coach_pace` (the check-in's reads); None on a raise."""
+    from mcp import coach_pace
+
+    pace = _safe(coach_pace.read_at, shared_quantities.completed_end(keys[-1]))
+    food = _safe(coach_pace.food_gap_from_series, keys, intake, logged_days, _safe(coach_pace.min_complete_food_logs))
+    return pace, food
+
+
 def resolve(
     end_date: str,
     *,
@@ -238,6 +248,7 @@ def resolve(
     unresolved: dict[str, str] = {}
     # #6430: the partial-day rule's reference window reaches back further than the series; the series read only `keys`
     mf = _safe(query_source, "macrofactor", min(start, day_keys(end_date, PARTIAL_REFERENCE_DAYS)[0]), end_date)
+    mf_logged = [str(r.get("date") or str(r.get("sk") or "").replace("DATE#", ""))[:10] for r in mf or []]  # any log, partial too
     if mf is not None and _nc.on(_nc.PARTIAL_EXPORT_EXCLUDED):
         mf = nutrition_logging.complete_logs(mf)  # #6195 F3: a partial export or stub is an unlogged day here, never a low one
     mf, partial = nutrition_logging.drop_partial_days(mf, keys)
@@ -254,6 +265,7 @@ def resolve(
             unresolved[name] = "partition read raised"
     intake, protein = macrofactor_series(mf, keys)
     trend = withings_trend(wt, keys)
+    pace, food_log = _pace_and_food_log(keys, intake, mf_logged)
     dn = day_n(end_date)
     walk_end = shared_quantities.completed_end(end_date)  # the week the plan reads, never a day in progress
     this_wk = _walking_hours(walk_end)
@@ -285,6 +297,8 @@ def resolve(
         **macro_floor_series(mf, keys),
         "lifting_day_flags": lifting_day_flags(hevy, keys),
         **trend,
+        "pace": pace,  # #6503: THE pace (the check-in's 28-day read) — the deficit advocate argues from this, not the 14-day rate
+        "food_log": food_log,  # #6503: the check-in's rule 1 over this series — a gap concludes nothing about intake
         "weeks_since_genesis": ((dn - 1) // 7) if dn else 0,
         "walking_hr_this_wk": this_wk,
         "walking_hr_last_wk": last_wk,
@@ -328,6 +342,8 @@ def block(end_date: str, *, model: bool = False, **kw: Any) -> dict[str, Any]:
         logged = already_logged()
         out = nutrition_critics.block(resolved["inputs"], already_logged=logged or [])
         out["window_end"] = end_date
+        out["pace"] = resolved["inputs"].get("pace")  # #6503: THE pace the verdicts argued from, carried for the summary
+        out["food_log"] = resolved["inputs"].get("food_log")
         out["inputs_unresolved"] = resolved["unresolved"]
         if logged is None:
             out["inputs_unresolved"]["decisions"] = "get_decisions could not be read — dedup against prior decisions did not run"

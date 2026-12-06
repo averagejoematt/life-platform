@@ -180,7 +180,15 @@ def _block_section(block: Optional[dict[str, Any]]) -> dict[str, Any]:
             "state": NOT_SUPPLIED,
             "detail": "no constraint block in this context (plan_next_session builds it after pre-flight)",
         }
-    return {"source": SRC_BLOCK, "state": "measured", **{k: block.get(k) for k in _BLOCK_KEYS if k in block}}
+    out = {k: block.get(k) for k in _BLOCK_KEYS if k in block}
+    # #6503 (owner ruling 2, 2026-11-30: deloads owner-only, NO proposals): only his recorded word reaches the coach
+    from training import deload_word  # noqa: PLC0415 — lazy, keeps the module import-light
+
+    if "deload_recommendation" in out:
+        out["deload_recommendation"] = deload_word.owner_view(out["deload_recommendation"])
+    if isinstance(out.get("session"), dict) and "deload_recommendation" in out["session"]:
+        out["session"] = {**out["session"], "deload_recommendation": deload_word.owner_view(out["session"]["deload_recommendation"])}
+    return {"source": SRC_BLOCK, "state": "measured", **out}
 
 
 _TRACKER_ENVELOPE_STATES = frozenset({"measured", "stale", "absent", "read_failed"})
@@ -222,12 +230,15 @@ def _tracker_rows(tr: dict[str, Any]) -> list[tuple[str, Any]]:
     if not isinstance(row, dict) or not row.get("week_start"):
         return [("value", row)]
     w, trig = row.get("weight") or {}, row.get("triggers") or {}
-    rate = w.get("rate_week") or {}
+    # #6503: the ONE pace the coach reads — the 28-day rate through `training.pace` (the row's `pace_4wk`), never the
+    # one-week rate beside it (on 2026-12-02 the week's rate and the 28-day pace sat on opposite sides of the band)
+    rate, pace4 = w.get("rate_4wk") or {}, w.get("pace_4wk") or {}
     out: list[tuple[str, Any]] = [
         ("week", f"{row.get('week_start')}..{row.get('week_end')} (charter v{row.get('charter_version')})"),
         (
-            "rate",
-            f"{rate.get('value')} lb/wk ({rate.get('pct_bodyweight_per_wk')}% of bodyweight); band position {w.get('band_position_week')}",
+            "pace (28 days)",
+            f"{rate.get('value')} lb/wk ({rate.get('pct_bodyweight_per_wk')}% of bodyweight); position {pace4.get('position')} "
+            f"(tolerance {pace4.get('tolerance_lb_wk')} lb/wk, training.pace)",
         ),
         ("steps", _tracker_steps(row)),
         ("status", trig.get("status")),

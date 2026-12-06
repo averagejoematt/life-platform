@@ -43,7 +43,8 @@ SUMMARY_KEYS = (
     "honesty",
     "must_say",
     "week_commitments",
-    "deload_recommendation",
+    "deload",
+    "cardio_reason",
     "calibration_due",
     "training_phase",
     "exercise_unlocks",
@@ -58,7 +59,7 @@ SUMMARY_KEYS = (
 )
 
 # Full-result keys the summary carries VERBATIM; every other top-level key is named in `omitted`.
-_VERBATIM = ("target_date", "calibration_due", "exercise_unlocks", "_disclaimer")
+_VERBATIM = ("target_date", "calibration_due", "exercise_unlocks", "cardio_reason", "_disclaimer")
 _TEXT_CAP = 300
 _SHORT_CAP = 160  # a per-row detail line (a commitment row, a change, a tripped wire's action)
 _LIST_CAP = 12
@@ -145,7 +146,7 @@ def _verdict(v: dict[str, Any], changes: list[dict[str, Any]] | None = None) -> 
         "critic": v.get("critic"),
         "verdict": v.get("verdict"),
         "shown_as": critics.display_verdict(v, changes),  # what the Hevy note prints (a no-op change reads `flag`)
-        "reason": _cap(v.get("reason")),
+        "reason": _cap(critics.without_deload_proposal(v.get("reason"))),  # #6503: ruling 2 — never a deload proposal
         "overridden": critics.is_overridden(v),
     }
     # the number it argued from, and the model's sentence — present only where the verdict carries one
@@ -236,12 +237,12 @@ def _week_commitments(wc: Any) -> dict[str, Any] | None:
 
 
 def _deload(block: dict[str, Any]) -> dict[str, Any] | None:
+    """#6503 (owner ruling 2, 2026-11-30: deloads are owner-only, NO proposals): only HIS recorded word reaches the chat —
+    `training.deload_word.owner_view`. The engine's internal fatigue signals stay in the full view, for code."""
+    from training import deload_word
+
     d = block.get("deload_recommendation") or (block.get("session") or {}).get("deload_recommendation")
-    if not isinstance(d, dict):
-        return None
-    out = _fields(d, ("active", "reasons", "applied", "applied_on", "proposed_response", "triggers_unwired"))
-    out["unread"] = ((d.get("event_signals") or {}).get("unread")) or []
-    return out
+    return deload_word.owner_view(d) if isinstance(d, dict) else None
 
 
 def _steps(block: dict[str, Any]) -> dict[str, Any] | None:
@@ -285,6 +286,9 @@ def _nutrition(nc: Any) -> dict[str, Any] | None:
     out = _fields(nc, ("veto", "model_ran", "model_paused_reason", "error"))
     out["verdicts"] = [_verdict(v) for v in nc.get("verdicts") or [] if isinstance(v, dict)]
     out["floor_misses"] = [_cap(m) for m in (nc.get("floor_misses") or [])[:_LIST_CAP]]
+    # #6503: THE pace the verdicts argued from (the check-in's 28-day read, its position and `line`) and the food-log gap
+    out["pace"] = _pick(nc.get("pace"), ("rate_lb_wk", "position", "tolerance_lb_wk", "band_floor_lb_wk", "band_ceiling_lb_wk", "line"))
+    out["food_log"] = _pick(nc.get("food_log"), ("state", "complete_days", "need", "last_logged", "line"))
     return out
 
 
@@ -329,7 +333,8 @@ def summarize(out: dict[str, Any]) -> dict[str, Any]:
         "honesty": list(block.get("honesty") or []),  # verbatim: the engine's own statement of what it cannot see
         "must_say": list((block.get("reference") or {}).get("must_say") or []),  # verbatim, required in the answer
         "week_commitments": _week_commitments(block.get("week_commitments")),
-        "deload_recommendation": _deload(block),
+        "deload": _deload(block),
+        "cardio_reason": out.get("cardio_reason"),  # verbatim (#6503): the engine's own cardio decision, said as written
         "calibration_due": out.get("calibration_due"),  # verbatim: said every day until logged (#5760)
         "training_phase": _training_phase(out.get("training_phase")),
         "exercise_unlocks": out.get("exercise_unlocks"),  # verbatim: announce-once (#5772), so never dropped here
