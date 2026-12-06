@@ -95,6 +95,19 @@ def test_the_walk_pages_without_the_write_throttle(monkeypatch):
     assert sleeps[-1] == pytest.approx(1.0)
 
 
+def test_a_listing_that_ignores_the_page_ends_the_walk_instead_of_looping(monkeypatch):
+    """No fixed cap, so the walk's other stop is progress: a page that adds no unseen routine ends it."""
+    pages = []
+
+    def _same_page(page=1, page_size=10, throttle=True):
+        pages.append(page)
+        return {"routines": [{"id": f"r{i}", "title": f"other {i}"} for i in range(page_size)]}  # full, no page_count
+
+    monkeypatch.setattr(wc, "list_routines", _same_page)
+    assert wc.find_routine_by_title("nowhere") is None
+    assert pages == [1, 2]
+
+
 def test_an_orphan_after_a_4xx_is_found_beyond_page_1(monkeypatch):
     """Hevy's 4xx-but-created quirk, with the orphan at the head of a later folder (row 101): the probe walks every page."""
     hevy = install_hevy(monkeypatch)

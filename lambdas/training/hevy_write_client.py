@@ -181,12 +181,19 @@ def iter_routines():
     deep in the list: on 2026-11-30 the account held 101 routines, the newest Lower routine at row ~84, and the cap
     would have stopped seeing it within weeks — a replayed commit then POSTs a duplicate. The bound is the account's
     own `page_count` (the largest any page reported, so a routine added mid-walk still gets its page); a page with no
-    `page_count` continues only while it is full. Every page is read without the 1 s write throttle (the clock is
-    still stamped, so the write after a walk keeps its interval)."""
+    `page_count` continues only while it is full, and a page that adds no routine the walk has not already seen ends it
+    (a listing that ignores `page` would otherwise repeat forever). Every page is read without the 1 s write throttle
+    (the clock is still stamped, so the write after a walk keeps its interval)."""
     page, page_count = 1, 0
+    seen: set = set()
     while True:
         listing = list_routines(page=page, page_size=FIND_PAGE_SIZE, throttle=False)
         batch = listing.get("routines") or []
+        fresh = [r for r in batch if r.get("id") not in seen]
+        if batch and not fresh:
+            logger.warning(f"iter_routines: page {page} repeats routines already read — the listing is not paging; stopping")
+            return
+        seen.update(r.get("id") for r in batch)
         yield from batch
         try:
             page_count = max(page_count, int(listing.get("page_count") or 0))
