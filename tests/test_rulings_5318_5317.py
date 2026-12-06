@@ -185,7 +185,8 @@ def test_a4_the_charter_carries_a_ceiling_and_no_floor():
     assert session_shape.lifting_minutes_cap() == program_structure.lifting_minutes_cap() == 75
     assert not hasattr(session_shape, "lifting_minutes_range")
     assert owner_redlines.REDLINES["lifting_sessions_per_wk"]["session_minutes_ceiling"] == 75
-    assert owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1] == 75  # "75 sets a week stays the ceiling"
+    # "75 sets a week stays the ceiling" (A4, 2026-10-24) -> 77 by owner ruling 2026-12-02 on #6459 ("abs win")
+    assert owner_redlines.REDLINES["lifting_sessions_per_wk"]["total_hard_sets_wk"][1] == 77
     est = session_shape.session_minutes_estimate(_rx(SA)["exposures"])
     assert "under_range" not in est and "range" not in est and est["cap"] == 75
 

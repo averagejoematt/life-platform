@@ -171,8 +171,13 @@ def derive_load_floors(
     movements: dict[str, Any] | None = None,
     history_index: dict[str, list] | None = None,
     weight_index: dict[str, float] | None = None,
+    engine_routines: list[Any] | None = None,
 ) -> dict[str, Any]:
     """The `inputs_snapshot["load_floors"]` audit for a chat-authored routine.
+
+    #6459 (owner rulings R2/R2a): a lift the same date's engine draft STEPPED DOWN (`live_load.sanctioned_step_down`, the one
+    predicate the generator records) is floored at that sanctioned load, the reason on the row — never at the ramp floor the
+    live model already decided against. `engine_routines`: injectable; else the date's routines are read (fail-soft, named).
 
     Same shape and same `status` vocabulary as `routine_generator._enforce_load_floors`
     so one readback serves both paths — including the movements that got NO floor and
@@ -240,6 +245,7 @@ def derive_load_floors(
     else:
         performed = []
 
+    stepped = _live_step_downs(ir, engine_routines, audit)
     for ex in getattr(ir, "exercises", None) or []:
         key = getattr(ex, "movement_key", None) or "?"
         # #4408: under v0.3 the floor holds an achieved this-cycle load RPE-adjusted to the slot — the same
@@ -256,7 +262,10 @@ def derive_load_floors(
             as_of=target_date,
             **extra,
         )
+        floor = _honour_step_down(floor, stepped.get(key))
         row = {k: floor.get(k) for k in ("status", "template_id", "floor_kg", "best_kg", "basis", "discount_pct", "layoff_reason")}
+        if floor.get("sanctioned_step_down"):
+            row["sanctioned_step_down"] = floor["sanctioned_step_down"]
         row["template_id_source"] = tid_source
         if v03 is not None:
             row.update({k: floor.get(k) for k in ("ramp", "anchor_band", "anchor_date", "fallback", "fallback_detail")})
@@ -273,6 +282,43 @@ def derive_load_floors(
             row["back_off_floor_kg"] = back_off_min_kg(float(floor["floor_kg"]), scheme)
         audit["movements"][key] = row
     return audit
+
+
+def _live_step_downs(ir: Any, engine_routines: list[Any] | None, audit: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """{movement_key: sanctioned step-down} from the same date's engine draft for the same session role (`live_load.
+    sanctioned_step_down` over its floor rows). The routine in hand is never its own source. A failed read is named on the
+    audit (`live_step_downs`) and honours nothing — the strict floor stands."""
+    from training import live_load
+
+    day = str(getattr(ir, "target_date", "") or "")
+    role = ((getattr(ir, "inputs_snapshot", None) or {}).get("calendar") or {}).get("session_role")
+    try:
+        if engine_routines is None:
+            from training.routine_repo import list_by_date_range
+
+            engine_routines = list_by_date_range(day, day) if day else []
+    except Exception as e:  # noqa: BLE001
+        audit["live_step_downs"] = {"state": "read_failed", "error": f"{type(e).__name__}: {e}"[:200]}
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for r in engine_routines:
+        snap = getattr(r, "inputs_snapshot", None) or {}
+        if getattr(r, "routine_id", None) == getattr(ir, "routine_id", None) or str(getattr(r, "source_action", "")) != "cron_generated":
+            continue
+        if str(getattr(r, "variant", "") or "") != "ideal" or (role and (snap.get("calendar") or {}).get("session_role") != role):
+            continue
+        for key, row in ((snap.get("load_floors") or {}).get("movements") or {}).items():
+            if step := live_load.sanctioned_step_down(row):
+                out[str(key)] = step | {"engine_routine_id": getattr(r, "routine_id", None)}
+    audit["live_step_downs"] = {"state": "read", "honoured": sorted(out)}
+    return out
+
+
+def _honour_step_down(floor: dict[str, Any], step: dict[str, Any] | None) -> dict[str, Any]:
+    """The ramp floor, lowered to the engine's sanctioned step-down when that is under it (never raised by it)."""
+    if not step or not floor.get("floor_kg") or float(step["kg"]) >= float(floor["floor_kg"]):
+        return floor
+    return floor | {"floor_kg": float(step["kg"]), "sanctioned_step_down": step | {"ramp_floor_kg": float(floor["floor_kg"])}}
 
 
 def v03_load_rule(target_date: str, block_workouts: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
