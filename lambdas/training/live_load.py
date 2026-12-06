@@ -824,7 +824,7 @@ def set_loads(
     """IN PLACE, live only, after the engine's floor and BEFORE the back-offs and warm-ups (which follow the top set): every lift
     with a same-role exposure in the window takes `decide`'s load. The audit row the commit gate reuses gets the load and a
     `live_load` record. Returns the decisions (also on `rx[live_session.MARK]["load_guard"]`)."""
-    from training import live_session as ls
+    from training import live_session as ls, pain_return
 
     if ls.MARK not in (rx or {}):
         return []
@@ -893,6 +893,20 @@ def set_loads(
             excused=excused,
             ceilings=ceilings,
         )
+        # #6469: a lift back after a pain-route pause (or a per-lift gap whose cause is unread) rides its per-lift return ramp
+        back = pain_return.ramp(
+            e,
+            d,
+            rows,
+            hist.get(tid) or [],
+            mark.get("pain_history"),
+            {tid, str(b.movement_key)},
+            target_date,
+            lo,
+            entry.get("equipment"),
+            hold if hold != "first session back" else hold_all,
+        )
+        d = back or d
         if d is None:
             if hold and not unloaded:  # fix round 12: a LOADED lift held for a reason says it with no same-role exposure too
                 out.append({"key": b.movement_key, "kg": None, "mode": "hold", "why": hold, "clause": f"Same load: {hold}."})
@@ -901,7 +915,9 @@ def set_loads(
             s.weight_kg = d["kg"]
         from training import hevy_note_lint
 
-        other = previous_clause(d, rows, hist.get(tid) or [], hevy_note_lint.kind_of(str(b.movement_key), entry), target_date)
+        other = (
+            None if back else previous_clause(d, rows, hist.get(tid) or [], hevy_note_lint.kind_of(str(b.movement_key), entry), target_date)
+        )
         d = d | ({"clause": other} if other else {})
         rec = {"key": b.movement_key, **d, "last": {"date": rows[0]["date"], "role": rows[0]["role"], **_top(rows[0])}}
         out.append(rec)
