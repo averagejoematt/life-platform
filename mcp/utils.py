@@ -137,6 +137,8 @@ _ERROR_CODE_SPECS: dict[str, tuple[str, str]] = {
     # #5313: a write tool missed the MCP cap. The Lambda freezes on return, so nothing is "in flight" after it.
     "WRITE_NOT_CONFIRMED": (KIND_TRANSPORT, "A write tool missed the time cap: steps before it may have landed, none after it did."),
     "VERDICTS_NOT_WRITTEN": (KIND_TRANSPORT, "plan_next_session stage 2 missed the time cap: no red-team verdict was stored."),
+    # #6464: a commit that reached its Hevy write with too little of its deadline left is refused BEFORE the write.
+    "COMMIT_NOT_STARTED": (KIND_TRANSPORT, "A commit reached its Hevy write too late in its deadline; nothing was sent to Hevy."),
     # ── the call is wrong ────────────────────────────────────────────────────
     "DATE_RANGE": (KIND_ARGUMENT, "Invalid or out-of-bound date range."),
     "MISSING_ARG": (KIND_ARGUMENT, "A required argument was not provided."),
@@ -307,6 +309,9 @@ _DEFAULT_SUGGESTIONS: dict[str, list[str]] = {
     ],
     "VERDICTS_NOT_WRITTEN": [
         "Run plan_next_session again with the same routine_id — nothing was stored, so the re-run is the first verdict, not a second cut.",
+    ],
+    "COMMIT_NOT_STARTED": [
+        "Run the same commit again (manage_hevy_routine action=commit with this routine_id) — nothing was sent to Hevy, so the re-run is the first write.",
     ],
     "HEVY_ORPHAN_CREATED": [
         "Inspect the created routine in the Hevy app; the platform IR is linked to it, so the next commit of this routine_id UPDATES it rather than creating another.",

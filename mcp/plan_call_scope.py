@@ -61,6 +61,8 @@ from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any, Callable, Iterator
 
+from mcp import tool_deadlines
+
 ANCHOR_INDEXES = "anchor_indexes"
 HEVY_ALL_PHASES = "hevy_all_phases"
 # #5781: the block's Hevy record (`plan_hevy_windows._block_workouts`) — read by stage 1 and twice more by the commit
@@ -111,7 +113,11 @@ STAGE_1_READERS = (
 
 # Must sit below the handler's cap with room for what follows the write (one put_versioned, the
 # coach-thread put, the notes block, the response): tests/test_plan_stage2_latency_5313.py holds it there.
-STAGE_2_WRITE_DEADLINE_SECS = 26.0
+# #6464: the cap is stage 2's OWN deadline (`tool_deadlines`, LONG_SECS), no longer the 30 s every tool shared — 26 s
+# left the critics' model step a few seconds after ~20 s of reads, so it was not started (or not stored) on 33 of 37
+# routines over 14 days. The 4 s tail is unchanged; what grew is the model's wait (`model_budget_secs`).
+STAGE_2_TAIL_SECS = 4.0
+STAGE_2_WRITE_DEADLINE_SECS = tool_deadlines.deadline_secs("plan_next_session", {"routine_id": "-"}) - STAGE_2_TAIL_SECS
 # The model wait ends this long before the write deadline, leaving room for apply/recheck/precheck.
 MODEL_RESERVE_SECS = 2.0
 

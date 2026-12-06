@@ -39,6 +39,9 @@ ALERTS_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts"
 DIGEST_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"
 MCP_FUNCTION_NAME = "life-platform-mcp"
 MCP_RESERVED_CONCURRENCY = 10  # ADR-010 (#5541)
+# #6464: the heavy training tools' own deadline (`mcp/tool_deadlines.py` LONG_SECS = 50 s) x ALARM_FRACTION (0.6), in
+# ms — a literal because CI's CDK synth does not import the MCP package; tests/test_tool_deadlines_6464.py holds it equal.
+TOOL_DURATION_ALARM_MS = {"manage_hevy_routine": 30000, "plan_next_session": 30000}
 WARMER_FUNCTION_NAME = "life-platform-mcp-warmer"
 
 
@@ -219,6 +222,56 @@ class McpStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         mcp_throttles.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #6464: a heavy training tool whose ToolDuration p90 reaches 60% of its own deadline is drifting back toward the
+        # timeouts that froze it mid-write (p90 24-25 s against a 30 s cap, 2026-11-22..12-06). Daily p90 (a few calls a
+        # day), missing = not breaching (no calls is not slow). Digest (ADR-050): a degradation signal, not a page.
+        # One literal constructor per tool (not a loop or a kwargs helper): deploy/alarm_discovery.py, the window resolver
+        # (tests/test_alarm_evaluation_window_3685.py) and the per-alarm AST tests each read the call's own literals.
+        duration_manage_hevy_routine = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90ManageHevyRoutine",
+            alarm_name="mcp-tool-duration-manage-hevy-routine",
+            alarm_description=(
+                "#6464: LifePlatform/MCP ToolDuration p90 for manage_hevy_routine over 1 day at or above 60% of its per-tool deadline "
+                "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
+                "deadline; the deadline must stay under the client's 60 s."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/MCP",
+                metric_name="ToolDuration",
+                dimensions_map={"ToolName": "manage_hevy_routine"},
+                period=Duration.seconds(86400),
+                statistic="p90",
+            ),
+            evaluation_periods=1,
+            threshold=TOOL_DURATION_ALARM_MS["manage_hevy_routine"],
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        duration_manage_hevy_routine.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+        duration_plan_next_session = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90PlanNextSession",
+            alarm_name="mcp-tool-duration-plan-next-session",
+            alarm_description=(
+                "#6464: LifePlatform/MCP ToolDuration p90 for plan_next_session over 1 day at or above 60% of its per-tool deadline "
+                "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
+                "deadline; the deadline must stay under the client's 60 s."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/MCP",
+                metric_name="ToolDuration",
+                dimensions_map={"ToolName": "plan_next_session"},
+                period=Duration.seconds(86400),
+                statistic="p90",
+            ),
+            evaluation_periods=1,
+            threshold=TOOL_DURATION_ALARM_MS["plan_next_session"],
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        duration_plan_next_session.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── SLO-5: Warmer completeness alarm (R9 A+ hardening) ────────────────
         # Fires if the dedicated warmer Lambda errors on its daily run.
