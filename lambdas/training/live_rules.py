@@ -2,7 +2,8 @@
 
   * `isolation_joint_cap` (JOINT_ISOLATION): under a flag on a joint, every isolation lift that works it is capped at PAIN_RULE's
     pain RPE with the stop line.
-  * `note_class` (DISCOMFORT_WORDS, LIGHT): a joint-located "sore" at or under the mild line is light discomfort — kept, lighter.
+  * `note_class` (DISCOMFORT_WORDS, LIGHT): the note layer's record class (#6467: one classifier); a joint-located "sore" at or
+    under the mild line is light discomfort — kept, lighter.
   * `self_report` (SELF_REPORT): his own Hevy note in the last fortnight naming palpitations or fainting trips the no-hard-cardio
     gate (owner ruling 10 follow-up: the behaviour stays; no warning line is printed).
 
@@ -99,15 +100,16 @@ LIGHT = "light_discomfort"
 """The engine's own class (module doc 5): light-and-keep — the joint rule reduces the lift; nothing swaps it out."""
 
 
-def note_class(note: str | None) -> str | None:
-    """The engine's read of one note: the note layer's class (`training_notes_pain.pain_class`, #5800), or — when that is None —
-    `LIGHT` for a joint-located sore / achy / tight note at or under the mild line (module doc 5)."""
+def note_class(note: str | None, signals: list | None = None) -> str | None:
+    """The engine's read of one note: the note layer's class of the RECORD (`training_notes_pain.record_pain_class`, #5800 —
+    one classifier since #6467: `signals` are the stored record's, so a model-tail read moves the engine as it moves the layer),
+    or — when that is None — `LIGHT` for a joint-located sore / achy / tight note at or under the mild line (module doc 5)."""
     from training import live_safety
     from training.live_program import PAIN_RULE
-    from training.training_notes_pain import _negated, pain_class, stated_severity
+    from training.training_notes_pain import _negated, record_pain_class, stated_severity
 
     text = str(note or "")
-    cls = pain_class(text)
+    cls = record_pain_class({"note_raw": text, "signals": list(signals or [])}) if text.strip() else None
     if cls is not None or not live_safety.note_site(text):
         return cls
     low = " ".join(text.lower().split())

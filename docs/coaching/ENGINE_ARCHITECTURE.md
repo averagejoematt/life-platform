@@ -131,6 +131,15 @@ What the selection cannot see, because it ranks slots:
   (`live_volume.spend_session`), from reviewed, low-stress movements only; a morning still under `min_session_minutes` says why. Discomfort at or under
   `PAIN_RULE` lift_only_max changes only that lift. The low back is the `spinal_load` case of the same rule. No symptom warning
   line on any session (owner ruling 10).
+- **Where a pain flag comes from: the note layer, fresh** (`fresh_pain`, #6467). The joint rule reads the note layer's own
+  records (`training_notes`, per template, the stage-2 joints critic's 28 days) through ONE classifier
+  (`training_notes_pain.record_pain_class`, which the engine's `live_rules.note_class` and the overlay tagger also call), honours
+  the owner's per-site dismissals (`training_context_registry`; a later note re-arms), and classes a Hevy note the layer has
+  not yet extracted from its own words. The open set rides on the draft's copy of the private overlay, so every pain exclusion
+  (session fit, routes, fills, the joint rule) reads it; the hand-written overlay's own pain tags still count beside it. A note
+  that puts its hurt on the kit ("plate digging in", "socks slipping", "from the grip") with no joint or injury word is
+  `form_or_equipment`, never a joint flag. A template whose notes could not be read is HELD (load held, RPE <= pain_rpe, the
+  stop line) and says "pain notes could not be read for …"; a dismissal that could not be read is not honoured.
 - **Axial stacking, a real limit** (`live_program.avoid_stacking`, `STACK_RULE`): past two spine-loading squat/hinge compounds in
   one session (`live_balance.spine_loading`, the one definition) an accessory is swapped for a member that is not spine-loading,
   else dropped; then a non-heavy anchor — never the session's only squat or only hinge.

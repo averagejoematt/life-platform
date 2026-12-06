@@ -66,7 +66,7 @@ def _blocked(key: str | None, ctx: dict[str, Any], anchor: bool) -> tuple[str, s
     """(code, why) when `key` can't be prescribed today — `equipment` (home_gym), `pain` (a #5806 pain-class note) or, on an
     anchor, `discomfort` (two discomfort-class notes in 14 days: an accessory's own discomfort is the selection's call) —
     else None. A movement the library can't place is judged by nothing (the selection's own rule)."""
-    from training import selection_engine as se
+    from training import fresh_pain, selection_engine as se
 
     if not key or key not in ctx["catalog"]:
         return ("catalog", "not in the movement catalog")
@@ -76,7 +76,7 @@ def _blocked(key: str | None, ctx: dict[str, Any], anchor: bool) -> tuple[str, s
     why = se.availability(entry, ctx["lib"], ctx["overlay"])
     if why:
         return ("equipment", why)
-    why = se.pain_exclusion(entry, ctx["overlay"])
+    why = fresh_pain.exclusion(entry, ctx["overlay"])  # #6467: a fresh note-layer pain note, or the classed overlay
     from training.live_safety import blocked_pain_is_mild
 
     if why and not blocked_pain_is_mild(entry, ctx):  # #5861 FIX4: a mild (<= 3/10, not sharp) note keeps the lift, lighter
@@ -372,10 +372,13 @@ def pain_context(
     """(ctx, the fatigue model's per-template signals): the context the pain rule and the session fit read — the library join,
     the private overlay (the #5806 pain class), the repeated-discomfort and light-discomfort templates (`fatigue_model`), the
     mild-pain templates and each template's latest note (`live_safety`). ONE builder for the engine draft (`for_live_draft`)
-    and the chat's draft (`live_custom`, #6460), so both read a pain note the same way."""
-    from training import fatigue_model, live_pain, live_safety, selection_engine as se
+    and the chat's draft (`live_custom`, #6460), so both read a pain note the same way. #6467: the FRESH pain read
+    (`fresh_pain.read` — the note layer's records, the joints critic's window, the owner's dismissals) rides on the overlay
+    copy every pain exclusion reads, its notes on `pain_notes` / `mild_pain`, its unread templates on `fresh_pain`."""
+    from training import fatigue_model, fresh_pain, live_pain, live_safety, selection_engine as se
 
-    sig: dict[str, Any] = fatigue_model.movement_signals(block_workouts, as_of=target) if block_workouts else {}
+    fresh = fresh_pain.read(block_workouts, target, catalog=catalog)
+    sig: dict[str, Any] = fatigue_model.movement_signals(block_workouts, as_of=target, signals=fresh["signals"]) if block_workouts else {}
     n_hurt = fatigue_model.THRESHOLDS["discomfort_sessions"]["value"]
     hurts = {tid for tid, v in sig.items() if v.get("discomfort_sessions", 0) >= n_hurt} - live_pain.low_discomfort(block_workouts)
     light = {tid for tid, v in sig.items() if v.get("light_sessions", 0) + v.get("discomfort_sessions", 0) >= n_hurt} - hurts
@@ -383,14 +386,15 @@ def pain_context(
         "lib": lib,
         "catalog": catalog,
         "idx": se.key_index(lib, catalog),
-        "overlay": se.load_overlay_failsoft(),
+        "overlay": fresh_pain.carry(se.load_overlay_failsoft(), fresh),
         "ceiling": SKILL_CEILING,
         "role": role,
         "discomfort": hurts,
         "light_discomfort": light,
         "target_date": target,
-        "mild_pain": live_safety.mild_pain_tids(block_workouts),
-        "pain_notes": live_safety.latest_notes(block_workouts),
+        "mild_pain": live_safety.mild_pain_tids(block_workouts) | fresh_pain.mild_tids(fresh),
+        "pain_notes": live_safety.latest_notes(block_workouts) | fresh_pain.notes(fresh),
+        "fresh_pain": fresh,
     }
     return ctx, sig
 

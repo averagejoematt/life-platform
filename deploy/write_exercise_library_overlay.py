@@ -50,7 +50,10 @@ sys.path[:0] = [os.path.join(REPO_ROOT, "lambdas"), REPO_ROOT, os.path.dirname(o
 
 from training import exercise_library as xl  # noqa: E402
 
-OVERLAY_VERSION = "0.2.0"  # 0.2.0 (#5773): pain_flag tags from training_notes_pain.pain_class; `pain_source` stamped
+# 0.2.0 (#5773): pain_flag tags from training_notes_pain.pain_class; `pain_source` stamped. 0.3.0 (#6467): the pain tags are the
+# record class (`record_pain_class`) plus a `form_or_equipment` tag; the `pain_source` stamp is unchanged, so a re-run never turns
+# the overlay `stale_overlay` and never drops an exclusion it already carries.
+OVERLAY_VERSION = "0.3.0"
 _WORKOUT_SK = re.compile(r"^DATE#(\d{4}-\d{2}-\d{2})#WORKOUT#(.+)$")
 _DELETE_SK = re.compile(r"^DELETE#WORKOUT#(.+)$")
 LEGACY_TOMBSTONE = "legacy_daily_aggregate_superseded_by_per_workout"

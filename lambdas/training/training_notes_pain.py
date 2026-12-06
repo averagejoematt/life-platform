@@ -12,7 +12,11 @@ THE RULE (deterministic; the model tail can put a note IN the net, never decide 
   discomfort         in the net with no pain: a joint/region word with an un-negated ache word, an un-negated burn/sore/
                      tight word, or a model-tail `pain_discomfort` read with nothing more specific in the words.
   form_or_equipment  in the net with no pain and no sensation, and the note carries a form/technique or equipment/
-                     set-up cue — the model read a form or set-up note as pain.
+                     set-up cue — the model read a form or set-up note as pain. ALSO (#6467) a note whose hurt the note itself
+                     puts on the KIT — a contact cue ("digging into", "rubbing", "slipping", "from the <kit>") beside a kit word
+                     (pad, plate, strap, socks, grip, ...), no joint or region named and no injury word ("sharp", "popped")
+                     (`equipment_caused`): a plate digging into a shin is a set-up note, not a joint flag. A joint named, or
+                     an injury word, keeps it `pain` (the conservative side). The minimum of #5800's set-up class.
   None               not in the net, or in it only through a negated pain word or a substring false hit ("stable").
 
 Only `pain` is a `pain_flag`; only a `pain_flag` reaches `pain_flag_named_site`, `deload_word`'s `pain_note_sites`,
@@ -56,6 +60,22 @@ _REVIEW_RE = re.compile(r"\b(?:burn(?:s|ing|ed)?|sore(?:ness)?|tight(?:ness)?)\b
 _SEVERITY_RE = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s*(?:/|out\s+of)\s*10\b")
 # a stated n/10 that is an effort / readiness scale, not a pain score
 _SCALE_NOT_PAIN_RE = re.compile(r"\b(?:rpe|rir|effort|intensity|difficulty|energy|sleep|mood|level|lvl|stress|motivation)\b[^\d]{0,12}$")
+_CONTACT_KIT = (
+    r"pads?|plates?|bar|barbell|handles?|straps?|belt|socks?|shoes?|seat|bench|knurl\w*|grip|footplate|roller|collar|"
+    r"sleeves?|chains?|cushion|hooks?|harness|rope"
+)
+# the note puts the hurt ON THE KIT: the kit pressed, rubbed or slipped, or the hurt came "from the <kit>"
+_CONTACT_RE = re.compile(
+    r"\b(?:dig(?:s|ging|ged)?(?:\s+in(?:to)?)?|rubb(?:ing|ed|s)|chaf\w*|blister\w*|press(?:es|ed|ing)?\s+into|slipp\w*|slid(?:ing|es)?)\b"
+    r"|\b(?:from|because\s+of|due\s+to|caused\s+by)\s+(?:the\s+|my\s+|a\s+|that\s+)?(?:" + _CONTACT_KIT + r")\b"
+)
+_KIT_RE = re.compile(r"\b(?:" + _CONTACT_KIT + r")\b")
+_INJURY_RE = re.compile(r"\b(?:sharp|shooting|stab\w*|popped|tweak\w*|strain\w*|spasm\w*|imping\w*|twinge\w*|pinched\s+nerve)\b")
+# the joint rule's own sites (`live_safety.SITE_WORDS`, restated as one pattern: this module stays import-light) — a note naming
+# one is never put on the kit
+_SITE_RE = re.compile(
+    r"\b(?:knees?|patell\w*|kneecap|menisc\w*|hips?|groin|back|lumbar|spine|sciatic\w*|shoulders?|rotator|cuff|elbows?|wrists?)\b"
+)
 _SETUP_KW = re.compile(
     r"\b(?:seat|pad|handle|handles|set\s?up|adjust(?:ed|ing)?|stance|grip|position|angle|cue|brace|bracing|foot\s+placement|"
     r"hand\s+placement|setting|pin|height|saddle|shoes?)\b"
@@ -117,7 +137,7 @@ def pain_class(note_text: str, model_flag: bool = False) -> str | None:
     live_ache = bool(_live(lx["ache_re"], t))
     sev = stated_severity(t)
     if _live(lx["pain_re"], t) or (sev is not None and sev >= SEVERITY_THRESHOLD and (regions or live_ache or _REVIEW_RE.search(t))):
-        return PAIN
+        return FORM_OR_EQUIPMENT if equipment_caused(note_text) else PAIN
     if not (lx["net"](note_text) or model_flag):
         return None
     if (regions and live_ache) or _live(_REVIEW_RE, t):
@@ -127,6 +147,16 @@ def pain_class(note_text: str, model_flag: bool = False) -> str | None:
     if model_flag or live_ache:
         return DISCOMFORT
     return None
+
+
+def equipment_caused(note_text: str) -> bool:
+    """The note puts its hurt on the kit (module doc, `form_or_equipment`): a contact cue and a kit word, no joint or region
+    named, no injury word. Deterministic; a heuristic (#6467), conservative by construction — any joint word keeps `pain`."""
+    lx = _lexicon()
+    t = lx["strip"](_norm(note_text))
+    if not (_CONTACT_RE.search(t) and _KIT_RE.search(t)) or _INJURY_RE.search(t):
+        return False
+    return not any(r.search(t) for r in lx["regions"]) and not _SITE_RE.search(t)
 
 
 def severity_of(cls: str | None) -> str:
@@ -156,6 +186,18 @@ def classify_pain(signals: list[dict], pain_net: bool, raw: str, model_signals: 
     if cls == PAIN and not any(s.get("class") == "pain_discomfort" for s in out):
         out.append({"class": "pain_discomfort", "summary": SEVERITY_SUMMARY, "confidence": 0.8})
     return stamp_severity(out, cls), bool(pain_net or cls == PAIN), cls
+
+
+def record_flag(record: dict, correction: dict | None, signals: list | None) -> tuple[str | None, bool]:
+    """`(pain_class, pain_flag)` for one stored head and its owner correction (#5800; one rule for every reader since #6467 —
+    the MCP timeline and the live engine's fresh read call this). The class is read from the note's own words and signals
+    (`record_pain_class`), so a record written before #5800 is classed with no rewrite; a correction that states `pain_flag`
+    is his word and wins."""
+    cls = record_pain_class({**record, "signals": signals if signals is not None else record.get("signals")})
+    if correction and "pain_flag" in correction:
+        flag = bool(correction.get("pain_flag"))
+        return (correction.get("pain_class") or (PAIN if flag else (None if cls == PAIN else cls))), flag
+    return cls, cls == PAIN
 
 
 def record_pain_class(record: dict) -> str | None:

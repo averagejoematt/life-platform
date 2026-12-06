@@ -421,7 +421,11 @@ def test_note_signal_tags_are_coded_and_precise():
     assert xl.note_signal_tags("used a straight bar") == []  # "straight" is not "strain"
     assert xl.note_signal_tags("it was not pain, just aware of it") == []
     assert set(xl.note_signal_tags("sharp pain in my knee")) == {"pain_flag", "region:knee"}
-    assert "joint_discomfort" in xl.note_signal_tags("my wrists didnt feel great")
+    # #6467: ONE classifier — the tag is the note layer's record class. Without a model-tail read the layer has no class for
+    # this note (it is outside the pain net), so neither has the overlay; with one it is discomfort in both.
+    assert "joint_discomfort" not in xl.note_signal_tags("my wrists didnt feel great")
+    model_read = [{"class": "pain_discomfort", "summary": "model read", "confidence": 0.6}]
+    assert "joint_discomfort" in xl.note_signal_tags("my wrists didnt feel great", model_read)
     assert "swap" in xl.note_signal_tags("swapped it for the machine")
     for tag in xl.note_signal_tags("sharp pain in my knee, swapped, need to check form"):
         assert re.match(r"^[a-z_]+(?::[a-z_]+){0,2}$", tag)
