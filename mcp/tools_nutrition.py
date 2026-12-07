@@ -572,10 +572,13 @@ def _get_nutrition_summary(args):
     averages["protein_pct_of_calories"] = avg("protein_pct_of_calories")
     averages["fiber_per_1000kcal"] = avg("fiber_per_1000kcal")
 
-    # Reference targets (from profile / common goals)
-    # Matthew-specific targets: 2400 kcal deficit; protein is the plan's floor (common.constants, #4540)
+    # Reference targets. #5095: calories are the ONE calorie target (health.calorie_target — the number the macros view,
+    # scoring, the emails and the coach read). This view kept a 2,400 kcal literal after the resolver landed, so the coach
+    # packet graded his intake against a target the charter retired. An unavailable target is no row, never a stand-in.
+    # Protein is the plan's floor (common.constants, #4540).
+    kcal_target = calorie_resolver.resolve(end_date).get("kcal")
     TARGETS = {
-        "calories_kcal": 2400,
+        **({"calories_kcal": kcal_target} if kcal_target else {}),
         "protein_g": protein_engine.range_low(),
         "fiber_g": macro_floors.floor_g("fibre"),  # #5102: the charter floor, not a second 30 g literal
         "fiber_per_1000kcal": 14,  # Board rec 1A (Norton): minimum fiber density
