@@ -114,10 +114,12 @@ def test_the_1206_cable_curl_and_the_bench_kickback_are_not_paired():
 
 def test_every_dumbbell_movement_whose_title_names_a_bench_or_a_seat_has_a_fixed_station():
     """The class, not the one pair: a dumbbell-only entry whose title says bench, seated, pullover, spider or kickback would
-    read as portable and pair with any station. The two floor movements need no bench and stay portable."""
+    read as portable and pair with any station. The two floor movements need no bench and stay portable. The spider curl
+    stays as it was on purpose: he runs it paired with the lying dumbbell triceps extension at ONE bench (2026-11-22), and the
+    rule reads an incline and a flat bench as two stations, so naming its bench would unpair a superset that works."""
     import re
 
-    floor = {"db_floor_flyes", "floor_press_dumbbell"}
+    floor = {"db_floor_flyes", "floor_press_dumbbell", "spider_curl"}
     loose = sorted(
         k
         for k, e in LIB["movements"].items()
