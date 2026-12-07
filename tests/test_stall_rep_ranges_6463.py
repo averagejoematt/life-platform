@@ -306,8 +306,10 @@ def test_stall_check_reads_a_ranged_prescription(monkeypatch):
     monkeypatch.setattr(hevy_readback_report, "_prescription_for", lambda w: (by_day[w["start_time"][:10]], "hevy_routine_id"))
     monkeypatch.setattr(hevy_readback_report, "_template_map_for", lambda _ir: {KEY: TID})
     monkeypatch.setattr(hevy_readback_report, "_limits_for", lambda _ir: {})
+    # the normalized `template_id` spelling `sets_by_template` also reads — the raw Hevy wire key stays in the one
+    # file `tests/test_hevy_compiler_isolation.py` allows (`mcp/hevy_readback_report.py`)
     workouts = [
-        {"start_time": f"{d}T17:30:00+00:00", "exercises": [{"exercise_template_id": TID, "sets": _did(done[d][0], *done[d][1:])}]}
+        {"start_time": f"{d}T17:30:00+00:00", "exercises": [{"template_id": TID, "sets": _did(done[d][0], *done[d][1:])}]}
         for d in reversed(DAYS[:4])
     ]
     out = hevy_readback_report.stall_check(
