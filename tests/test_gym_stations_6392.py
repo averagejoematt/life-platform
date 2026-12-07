@@ -8,8 +8,13 @@ rule only ever UNPAIRS — each member keeps or gets back its own rest — and n
 #5811: no pair without his approval).
 
 Must-pass cases (the issue's): 11-29 lateral_raise_machine + chest_supported_reverse_fly_dumbbell -> unpaired;
-bicep_curl_cable + triceps_kickback_dumbbell -> stays paired; 11-18 seated_incline_curl_dumbbell + triceps_rope_pushdown
+bicep_curl_cable + a free-standing dumbbell triceps extension -> stays paired; 11-18 seated_incline_curl_dumbbell + triceps_rope_pushdown
 -> unpaired (he split this one himself in the gym).
+
+Owner correction 2026-12-06 (#6014 station pass, library 0.4.3): the issue's "keep" case named the dumbbell kickback, which the
+library listed as dumbbell-only. He runs it braced on a bench, was served it with the cable curl on 11-29 and 12-06, and
+swapped it for a cable movement both times. The kickback now names its bench, so that pair UNPAIRS; the keep case is the
+free-standing dumbbell triceps extension, which travels to the stack.
 
 Mutation controls, run on the lane: (M1) make `gym_stations.clash` return None -> the unpair cases red; (M2) treat an
 unknown token as portable -> the fail-safe test reds; (M3) drop the subset rule (any two non-empty stations clash) -> the
@@ -43,10 +48,11 @@ CATALOG = json.loads((_REPO / "config" / "movement_catalog.json").read_text())["
 
 # (first slot member, second slot member) as the rotation served them
 LATERAL_1129 = ("lateral_raise_machine", "chest_supported_reverse_fly_dumbbell")
-CURLS_KEEP = ("bicep_curl_cable", "triceps_kickback_dumbbell")
+CURLS_KEEP = ("bicep_curl_cable", "triceps_extension_dumbbell")
+CURLS_1206 = ("bicep_curl_cable", "triceps_kickback_dumbbell")
 CURLS_1118 = ("seated_incline_curl_dumbbell", "triceps_rope_pushdown")
 SLOTS = {LATERAL_1129: ("db_lateral_raise", "reverse_pec_deck"), CURLS_KEEP: ("db_curl", "cable_tricep_pushdown")}
-SLOTS[CURLS_1118] = SLOTS[CURLS_KEEP]
+SLOTS[CURLS_1118] = SLOTS[CURLS_1206] = SLOTS[CURLS_KEEP]
 
 
 def _acc(slot: str, key: str, rest: int = 60) -> dict:
@@ -91,10 +97,35 @@ def test_the_1129_lateral_raise_machine_and_the_bench_reverse_fly_are_not_paired
     assert {e["station_unpaired"] for e in ex} == {line}  # both members carry the line for the rationale
 
 
-def test_the_cable_curl_and_the_dumbbell_kickback_stay_paired():
+def test_the_cable_curl_and_a_free_standing_dumbbell_extension_stay_paired():
     ex, rec = _drafted(CURLS_KEEP)
     assert _sids(ex) == [1, 1] and ex[0]["rest_seconds"] == 0, ex
     assert rec["pairs"][0]["movements"] == list(CURLS_KEEP) and not rec.get("unpaired")
+
+
+def test_the_1206_cable_curl_and_the_bench_kickback_are_not_paired():
+    """Owner correction 2026-12-06: the kickback is a bench movement in his gym, so cable curl + kickback is two stations."""
+    assert gs.station(LIB["movements"]["triceps_kickback_dumbbell"]["equipment"]) == {"bench_flat"}
+    ex, rec = _drafted(CURLS_1206)
+    assert _sids(ex) == [None, None] and rec["pairs"] == [], rec
+    line = rec["unpaired"][0]["line"]
+    assert "Triceps Kickback (Dumbbell)" in line and "flat bench" in line and "cable stack" in line, line
+
+
+def test_every_dumbbell_movement_whose_title_names_a_bench_or_a_seat_has_a_fixed_station():
+    """The class, not the one pair: a dumbbell-only entry whose title says bench, seated, pullover, spider or kickback would
+    read as portable and pair with any station. The two floor movements need no bench and stay portable."""
+    import re
+
+    floor = {"db_floor_flyes", "floor_press_dumbbell"}
+    loose = sorted(
+        k
+        for k, e in LIB["movements"].items()
+        if e.get("equipment") == ["dumbbell"]
+        and re.search(r"bench|seated|pullover|spider|kickback", str(e.get("title") or k).lower())
+        and k not in floor
+    )
+    assert loose == [], loose
 
 
 def test_the_1118_incline_curl_and_the_rope_pushdown_are_not_paired():

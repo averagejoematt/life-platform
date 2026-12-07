@@ -293,8 +293,49 @@ ATTRIBUTE_OVERRIDES: dict[str, tuple[dict, str]] = {
     ),
     # ── #5861 FIX-DATA: the red-team data errors (2026-11-12) and the same classes found by the systematic pass ──
     "spider_curl": (
-        {"stability": "high"},
-        "a spider curl is chest-supported on an incline bench: the trunk is fixed, so stability is high, not low (red team)",
+        {"stability": "high", "equipment": ["dumbbell", "bench_adjustable"]},
+        "a spider curl is chest-supported on an incline bench: the trunk is fixed, so stability is high, not low (red team); "
+        "the bench is its station, so the equipment names it (#6014 station pass, owner 2026-12-06)",
+    ),
+    # ── #6014 station pass (owner 2026-12-06): a dumbbell movement done AT a bench names the bench, so the gym station rule
+    # (`training.gym_stations`, #6392) sees its fixed station. He was served Triceps Kickback (Dumbbell) + Bicep Curl (Cable)
+    # as one superset on 2026-11-29 and 2026-12-06 and replaced the kickback with a cable movement both times. Equipment only:
+    # no tier, gate, rating or target moves. The two floor movements (DB Floor Flyes, Floor Press (Dumbbell)) need no bench.
+    "triceps_kickback_dumbbell": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "he runs the kickback braced on a bench (owner 2026-12-06): the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "row_and_kickback": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a bench-braced row into a kickback: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "inverted_db_tricep_kickbacks": (
+        {"equipment": ["dumbbell", "bench_adjustable"]},
+        "a kickback lying chest-down on an incline bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "pullover_dumbbell": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a pullover is done lying on a flat bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "db_lat_pullovers": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a pullover is done lying on a flat bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "elbows_tucked_db_bench": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a dumbbell bench press: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "db_bench_front_squats": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a front squat down to a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "seated_shrugs": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a shrug seated on a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
+    ),
+    "db_wrist_curl": (
+        {"equipment": ["dumbbell", "bench_flat"]},
+        "a wrist curl seated with the forearms on a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     ),
     "shrug_barbell": (
         {"stability": "moderate"},
