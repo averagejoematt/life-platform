@@ -57,6 +57,17 @@ JOINTS = ("shoulder", "elbow", "wrist", "spinal_load", "shear", "knee", "hip")  
 NOT_LIFTS = ("duration", "distance_duration", "short_distance_weight", "weight_duration", "floors_duration", "steps_duration")
 
 
+def _deload_records(inputs: Any) -> list[dict[str, Any]]:
+    # #6100: every production writer leaves `deload_records` None ("None = read it here") and the generator's sequence read
+    # keeps its records local, so the excusal reads them itself, fail-soft ([] when unreadable — nothing excused, no cut).
+    got = getattr(inputs, "deload_records", None)
+    if got is not None:
+        return got
+    from training import deload_word
+
+    return deload_word.load_records_failsoft()
+
+
 def _entry(key: str | None, ctx: dict[str, Any]) -> dict[str, Any] | None:
     lid = ctx["idx"]["to_lib"].get(str(key)) if key else None
     return (ctx["lib"].get("movements") or {}).get(lid) if lid else None
@@ -356,7 +367,7 @@ def for_live_draft(
         "week_skip": list(skip),
         "hist": hist,
         # #6015 a recorded deload; #6461 a red-band morning (the reader's `red_days`) — never a failed exposure at a held step
-        "excused_days": live_load.excused_days(getattr(inputs, "deload_records", None), hist, getattr(inputs, "red_days", None)),
+        "excused_days": live_load.excused_days(_deload_records(inputs), hist, getattr(inputs, "red_days", None)),
         "hold_all": hold_all,
         "layoff": (ctx or {}).get("layoff"),
         # #6469: what this draft kept out for pain (None: the fit did not run), and the history the return ramp reads
