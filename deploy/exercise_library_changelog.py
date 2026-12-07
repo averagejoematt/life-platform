@@ -165,4 +165,18 @@ BUILDER_CHANGE_LOG = [
         "library's own target for them (#6384), so there is no Hevy label left to sync from; no target moves.",
         "rule": "one evidence state, from his own notes; status stays approved (approved_on unchanged)",
     },
+    {
+        "version": "0.4.3",
+        "date": "2026-12-06",
+        "by": "#6014 station pass (owner ruling 2026-12-06, on the gym station rule of his ruling 2026-11-29, #6392); the library "
+        "stays approved",
+        "what": "Nine dumbbell movements done at a bench name the bench in `equipment` (the triceps kickback, row and kickback, "
+        "inverted kickback, both dumbbell pullovers, the elbows-tucked dumbbell bench, the bench front squat, seated shrugs, the "
+        "seated wrist curl), so the gym station rule reads a bench as their fixed station and no longer pairs "
+        "one with a cable or machine movement: he was served Triceps Kickback (Dumbbell) + Bicep Curl (Cable) as a superset on "
+        "2026-11-29 and 2026-12-06 and swapped the kickback for a cable movement both times. Availability and fallback lists "
+        "recompute under their own rules. The spider curl is left as it was: he runs it paired with a bench triceps movement at "
+        "one bench (2026-11-22), and a second bench token would unpair that. No tier, gate, rating, target or setting changes.",
+        "rule": "equipment only, by owner ruling; status stays approved (approved_on unchanged)",
+    },
 ]

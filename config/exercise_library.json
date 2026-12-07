@@ -1,6 +1,6 @@
 {
  "_README": "The owner's exercise library (#5769). APPROVED (owner, 2026-11-14) — the live drafting path reads it; rollback is `status` back to `proposed` (the shadow path). Public half only: no bodyweight, no loads, no note text — the N=1 half (best set per bodyweight band, coded note signals, gate threshold values) is the owner-private overlay s3://matthew-life-platform/config/coaching/exercise_library.private.json, joined at selection time by lambdas/training/exercise_library.py (fail-closed). Built by deploy/build_exercise_library.py from the full Hevy history + deploy/exercise_library_curation.py. Doc: docs/coaching/EXERCISE_LIBRARY.md.",
- "version": "0.4.2",
+ "version": "0.4.3",
  "status": "approved",
  "change_log": [
   {
@@ -112,6 +112,13 @@
    "by": "#6379 under the inventory rule of owner rulings 2026-11-11 and 2026-11-14 (a note about the gym overrides the logs): his own Hevy notes 2026-11-09 and 2026-11-16; owner-confirmable, the library stays approved",
    "what": "The pec deck is `unknown` at home_gym (owner-confirmable): it was served three weeks running and never performed, and his notes say he is still looking for one. Both movements that need it (Butterfly (Pec Deck), Chest Fly (Machine)) stop being served until he confirms it; fallback lists recompute under the one equivalence rule. No tier, gate, rating or setting changes. The three Pallof press rows drop `target_synced_from: shoulders`: the movement catalog now carries the library's own target for them (#6384), so there is no Hevy label left to sync from; no target moves.",
    "rule": "one evidence state, from his own notes; status stays approved (approved_on unchanged)"
+  },
+  {
+   "version": "0.4.3",
+   "date": "2026-12-06",
+   "by": "#6014 station pass (owner ruling 2026-12-06, on the gym station rule of his ruling 2026-11-29, #6392); the library stays approved",
+   "what": "Nine dumbbell movements done at a bench name the bench in `equipment` (the triceps kickback, row and kickback, inverted kickback, both dumbbell pullovers, the elbows-tucked dumbbell bench, the bench front squat, seated shrugs, the seated wrist curl), so the gym station rule reads a bench as their fixed station and no longer pairs one with a cable or machine movement: he was served Triceps Kickback (Dumbbell) + Bicep Curl (Cable) as a superset on 2026-11-29 and 2026-12-06 and swapped the kickback for a cable movement both times. Availability and fallback lists recompute under their own rules. The spider curl is left as it was: he runs it paired with a bench triceps movement at one bench (2026-11-22), and a second bench token would unpair that. No tier, gate, rating, target or setting changes.",
+   "rule": "equipment only, by owner ruling; status stays approved (approved_on unchanged)"
   }
  ],
  "_provenance": {
@@ -7875,7 +7882,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "pullover_dumbbell",
@@ -7963,7 +7971,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -7981,8 +7989,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a pullover is done lying on a flat bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -15887,7 +15897,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "triceps_kickback_dumbbell",
@@ -15975,7 +15986,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -15993,8 +16004,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "he runs the kickback braced on a bench (owner 2026-12-06): the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -19914,7 +19927,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "elbows_tucked_db_bench",
@@ -20005,7 +20019,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -20023,8 +20037,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a dumbbell bench press: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "pattern": {
      "pattern": "horizontal_press",
      "job": "compound",
@@ -31164,7 +31180,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "db_bench_front_squats",
@@ -31257,7 +31274,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -31275,8 +31292,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a front squat down to a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -36556,7 +36575,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "shrug_barbell",
@@ -36649,7 +36669,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -36667,8 +36687,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a shrug seated on a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -45378,7 +45400,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_adjustable"
    ],
    "category": "hypertrophy",
    "canonical": "inverted_db_tricep_kickbacks",
@@ -45469,7 +45492,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_adjustable, dumbbell"
     }
    },
    "fallbacks": [
@@ -45487,8 +45510,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a kickback lying chest-down on an incline bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -60745,7 +60770,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "db_lat_pullovers",
@@ -60833,7 +60859,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -60851,8 +60877,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a pullover is done lying on a flat bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -78326,7 +78354,8 @@
    },
    "skill_complexity": "moderate",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "canonical": "row_and_kickback",
@@ -78410,13 +78439,15 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a bench-braced row into a kickback: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
@@ -90953,7 +90984,8 @@
    },
    "skill_complexity": "low",
    "equipment": [
-    "dumbbell"
+    "dumbbell",
+    "bench_flat"
    ],
    "category": "hypertrophy",
    "functions": [
@@ -91042,7 +91074,7 @@
     "home_gym": {
      "state": "available",
      "evidence": "recent_inferred",
-     "source": "the worst of its equipment: dumbbell"
+     "source": "the worst of its equipment: bench_flat, dumbbell"
     }
    },
    "fallbacks": [
@@ -91056,8 +91088,10 @@
     }
    ],
    "attribute_audit": {
-    "fields": [],
-    "reason": "",
+    "fields": [
+     "equipment"
+    ],
+    "reason": "a wrist curl seated with the forearms on a bench: the bench is a fixed station (#6014 station pass, owner 2026-12-06)",
     "joints_rated": {
      "joints": [
       "elbow",
