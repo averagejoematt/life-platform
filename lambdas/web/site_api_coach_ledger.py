@@ -42,6 +42,7 @@ from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-
 
 from web import (
     claim_sourcing,  # #4673: a dated claim citing a sensor with no reading that day is not quoted
+    held_partition,  # #6271: a partition this request already read whole is not queried a second time
     prediction_reason,  # #4220: a graded call's reason in reader words
     public_call_id,  # owner ruling 2026-11-14: the opaque public identity of a call
     record_words,  # #4580 round 1: the base-rate guess's exact rate, beside the counts
@@ -434,7 +435,6 @@ def _query_partition(pk, sk_prefix, projection_fields=None, paginate=False, *, _
     and dropping the OLDEST — raising Limit would not have moved it one row. Only
     following LastEvaluatedKey returns the whole ledger.
     """
-    table = _g["table"]
     kwargs = {
         "KeyConditionExpression": Key("pk").eq(pk) & Key("sk").begins_with(sk_prefix),
         "ScanIndexForward": False,  # sk is date-prefixed → newest first
@@ -444,7 +444,8 @@ def _query_partition(pk, sk_prefix, projection_fields=None, paginate=False, *, _
         names = {f"#f{i}": f for i, f in enumerate(projection_fields)}
         kwargs["ProjectionExpression"] = ", ".join(names)
         kwargs["ExpressionAttributeNames"] = names
-    resp = table.query(**kwargs)
+    # #6271: answered from this request's whole read of the partition when the publication snapshot made one
+    table, resp = held_partition.first_page(pk, sk_prefix, kwargs, _g["table"])
     items = list(resp.get("Items", []))
     if paginate:
         pages = 1

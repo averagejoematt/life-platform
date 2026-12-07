@@ -585,6 +585,16 @@ def _publication_snapshot_hermetic(monkeypatch):
         return [] if isinstance(raw, _b3res.ServiceResource) else real(raw, pk)
 
     monkeypatch.setattr(_snap, "_read_partition", _read)
+    # #6271: a route's partition read is answered from the rows the snapshot read in the same request
+    # (web.held_partition). The empty read above is a stand-in, not the real table's rows, so it never answers for one:
+    # the route queries the real table itself, exactly as before (its failure under fake credentials is the test).
+    real_rows = _snap.request_rows
+
+    def _rows(pk, prefix):
+        got = real_rows(pk, prefix)
+        return None if got is not None and isinstance(got[0], _b3res.ServiceResource) else got
+
+    monkeypatch.setattr(_snap, "request_rows", _rows)
     yield
     _snap.reset()
 
