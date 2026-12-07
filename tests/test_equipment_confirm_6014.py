@@ -87,7 +87,7 @@ def test_a_the_confirmed_equipment_is_owner_confirmed_and_served():
 
 
 def test_a_the_library_stays_approved_and_the_change_is_versioned():
-    assert (LIB["status"], LIB["approved_on"], LIB["version"]) == ("approved", "2026-11-14", "0.4.2")
+    assert (LIB["status"], LIB["approved_on"], LIB["version"]) == ("approved", "2026-11-14", "0.4.3")
     line = next(x for x in LIB["change_log"] if x["version"] == "0.4.1")  # #6379 added 0.4.2 after it
     assert (line["version"], line["date"]) == ("0.4.1", "2026-11-15") and "owner ruling 2026-11-15" in line["by"]
     assert se.mode(LIB) == se.MODE_LIVE

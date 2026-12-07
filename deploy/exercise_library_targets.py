@@ -219,6 +219,19 @@ def _js(spinal: str, shear: str, wrist: str, elbow: str, shoulder: str) -> dict[
     return {"spinal_load": spinal, "shear": shear, "wrist": wrist, "elbow": elbow, "shoulder": shoulder}
 
 
+_STATION_REVIEW = "#6014 station pass, owner 2026-12-06"
+_BENCH_STATIONS: tuple[tuple[str, str, str], ...] = (  # (movement, its bench, why) — read by ATTRIBUTE_OVERRIDES below
+    ("triceps_kickback_dumbbell", "bench_flat", "he runs the kickback braced on a bench (owner 2026-12-06)"),
+    ("row_and_kickback", "bench_flat", "a bench-braced row into a kickback"),
+    ("inverted_db_tricep_kickbacks", "bench_adjustable", "a kickback lying chest-down on an incline bench"),
+    ("pullover_dumbbell", "bench_flat", "a pullover is done lying on a flat bench"),
+    ("db_lat_pullovers", "bench_flat", "a pullover is done lying on a flat bench"),
+    ("elbows_tucked_db_bench", "bench_flat", "a dumbbell bench press"),
+    ("db_bench_front_squats", "bench_flat", "a front squat down to a bench"),
+    ("seated_shrugs", "bench_flat", "a shrug seated on a bench"),
+    ("db_wrist_curl", "bench_flat", "a wrist curl seated with the forearms on a bench"),
+)
+
 ATTRIBUTE_OVERRIDES: dict[str, tuple[dict, str]] = {
     "chest_dip_weighted": (
         {
@@ -296,6 +309,12 @@ ATTRIBUTE_OVERRIDES: dict[str, tuple[dict, str]] = {
         {"stability": "high"},
         "a spider curl is chest-supported on an incline bench: the trunk is fixed, so stability is high, not low (red team)",
     ),
+    # ── #6014 station pass (owner 2026-12-06): a dumbbell movement done AT a bench names it, so `training.gym_stations`
+    # (#6392) sees its station. Equipment only. Not the floor movements (no bench), not the spider curl (see the test).
+    **{
+        k: ({"equipment": ["dumbbell", bench]}, f"{why}: the bench is a fixed station ({_STATION_REVIEW})")
+        for k, bench, why in _BENCH_STATIONS
+    },
     "shrug_barbell": (
         {"stability": "moderate"},
         "a standing, bilateral shrug on a fixed bar path: the trunk is braced, stability is moderate, not low (red team)",
