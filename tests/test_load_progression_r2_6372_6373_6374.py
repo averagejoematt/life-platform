@@ -224,7 +224,8 @@ def test_shoulder_press_90x8_at_9_9_10_holds_90():
     assert _lbs(block) == [90.0, 90.0, 90.0] and row["progression"]["basis"] == "hold"
     rows = [{"date": "2026-11-22", "role": "shoulders_arms", "sets": [{"kg": 90 * LB, "reps": 8, "rpe": r} for r in (9, 9, 10)]}]
     d = live_load.decide(rows, 6, 10, "dumbbell", target_rpe=9)
-    assert round(d["kg"] / LB) == 90 and d["mode"] == "hold" and "10 reps" in d["clause"], d
+    assert round(d["kg"] / LB) == 90 and d["mode"] == "hold", d
+    assert d["clause"] == "Same load: 9 reps today, 10 then up."  # #6017: the hold names today's rep — R2's "aim 9–10 reps"
 
 
 def test_two_grinds_at_the_same_load_step_down_5_to_10_percent():
