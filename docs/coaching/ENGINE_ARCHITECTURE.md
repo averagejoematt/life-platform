@@ -231,7 +231,9 @@ LEAD STATE (a lead progresses from its own lead days, never from the capped seco
    the top load reach the top of the rep range with RPE LOGGED at or under the role's working RPE (`effort_targets`,
    `earned`); one topped exposure holds (`Same load: 12 reps at RPE 9 or less two sessions running, then up.`), and an
    unlogged RPE is never evidence. Otherwise it holds and the reps climb — and the lift's note says what moves it
-   (`Same load: all sets to 12 reps, then up.`). With no same-role exposure in the window the engine's own ramp load stands.
+   (`Same load: all sets to 12 reps, then up.`), naming today's rep when one was in hand: one more than the fewest reps at
+   the load last time, while that is short of the top and a set there was logged at or under the working RPE
+   (`next_rep_target`, #6017: `Same load: 11 reps today, 12 then up.`). With no same-role exposure in the window the engine's own ramp load stands.
    Under live the floor row's progression record is this decision (`one_model`): one model, one reason in the IR.
 2. **Down, under the floor** (`below_floor`, fix round 10): the top set under the rep range's floor in the last
    `below_floor_exposures` same-role exposures AT THE CURRENT LOAD — down at least `step_down_pct`, as far as the last exposure

@@ -454,7 +454,31 @@ def decide(
         return {"kg": last, "mode": "hold", "why": why, "clause": twice_clause(rep_hi, target_rpe)}
     # fix round 12: every held lift says what moves it (the one load rule, on the lift's own note)
     which = "top set" if top_set else "all sets"  # `top_set`: a top set + back-offs — the top set alone earns the step
+    nxt = next_rep_target(at, rep_hi, target_rpe)
+    if nxt is not None:
+        # #6017 (owner-approved 2026-12-06): the hold names TODAY's rep, one more than last time, and the rep that earns the step
+        return {
+            "kg": last,
+            "mode": "hold",
+            "why": "reps first",
+            "clause": f"Same load: {nxt} reps today, {rep_hi} then up.",
+            "next_reps": nxt,
+        }
     return {"kg": last, "mode": "hold", "why": "reps first", "clause": f"Same load: {which} to {rep_hi} reps, then up."}
+
+
+def next_rep_target(at: list[dict[str, Any]], rep_hi: int, target_rpe: float) -> int | None:
+    """#6017 (owner-approved 2026-12-06): today's rep target on a lift held for reps — ONE more than the fewest reps he logged
+    at the load last time — or None. The evidence: a volume-day anchor sat at the same reps for six sessions under a note that only
+    named the far end ("all sets to 12 reps, then up"); a held lift moves a rep at a time. Named only when
+      * that rep is still short of the top of the range (at the top, the standing line already names the rep), and
+      * a rep was in hand: a set at the load was logged at or under the role's working RPE (`target_rpe`). No RPE, or every set
+        over it, names nothing — absence is not evidence (owner ruling 6), and a grind is never asked for one more.
+    Pure."""
+    if not at or not any(s["rpe"] is not None and s["rpe"] <= target_rpe for s in at):
+        return None
+    nxt = int(min(s["reps"] for s in at)) + 1
+    return nxt if nxt < int(rep_hi) else None
 
 
 def _r2a_step_down(rows: list[dict[str, Any]], equipment: str | None) -> dict[str, Any] | None:
