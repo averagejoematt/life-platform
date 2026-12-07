@@ -96,3 +96,17 @@ def test_next_rep_target_is_pure_and_bounded():
     assert live_load.next_rep_target(sets, 12, TARGET) == 11 and sets == before
     assert live_load.next_rep_target([], 12, TARGET) is None
     assert live_load.next_rep_target(sets, 10, TARGET) is None  # already at the top
+
+
+def test_a_lift_trained_on_both_days_still_gets_todays_rep():
+    """The PREVIOUS explainer replaces the hold line when Hevy's PREVIOUS column shows the other day's load (heavy day last,
+    volume day today) — the case of every anchor with two roles. It carries the rep, on one phone line."""
+    heavy = row("2026-12-02", (70, 5, 9), (70, 5, 9), role="upper_heavy")
+    d = decide([ROW_1130, ROW_1123])
+    line = live_load.previous_clause(d, [ROW_1130, ROW_1123], [heavy, ROW_1130, ROW_1123], "dumbbell", "2026-12-07")
+    assert line == "Lighter: PREVIOUS was heavy. 11 reps.", line
+    assert g.phone_lines(line) == 1 and g.REASON_RE.match(line)
+    # no rep in hand: the standing explainer, word for word
+    plain = {k: v for k, v in d.items() if k != "next_reps"}
+    old = live_load.previous_clause(plain, [ROW_1130, ROW_1123], [heavy, ROW_1130, ROW_1123], "dumbbell", "2026-12-07")
+    assert old == "Lighter: PREVIOUS was the heavy day."

@@ -702,7 +702,12 @@ def previous_clause(d: dict[str, Any], rows: list[dict[str, Any]], all_rows: lis
         word = g.LIGHTER if row_lb < prev_lb else g.HEAVIER
     if not word:
         return None
-    return f"{word}: PREVIOUS was the {'heavy' if word == g.LIGHTER else 'volume'} day."
+    other = "heavy" if word == g.LIGHTER else "volume"
+    if d.get("next_reps"):
+        # #6017: the PREVIOUS line takes the lift's one reason slot on a lift trained on both days (the row, the squat, the
+        # bench) — it carries today's rep with it, on one phone line, or the rep target never reaches the lifts it is for
+        return f"{word}: PREVIOUS was {other}. {int(d['next_reps'])} reps."
+    return f"{word}: PREVIOUS was the {other} day."
 
 
 # ── novelty ──────────────────────────────────────────────────────────────────
