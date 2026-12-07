@@ -872,6 +872,20 @@ def test_summary_compares_each_average_to_its_target_with_a_signed_gap(monkeypat
     assert tc == {"target": 170, "average": 125.0, "gap": -45.0, "pct_of_target": 73.5, "n": 2}
 
 
+def test_summary_grades_calories_against_the_one_calorie_target(monkeypatch):
+    """#5095: the summary view kept a 2,400 kcal literal after the ONE resolver landed, so the coach packet graded intake
+    against a retired number. The summary and the macros view now publish the same target, the resolver's; an unavailable
+    target publishes no calories row rather than a stand-in."""
+    install(monkeypatch, SUMMARY_ROWS)
+    row = tn.tool_get_nutrition(SUMMARY_ARGS)["target_comparison"]["calories_kcal"]
+    assert row["target"] == _one_target() and _one_target() and row["target"] != 2400
+    assert row["gap"] == round(2250.0 - _one_target(), 1)
+    macros = tn.tool_get_nutrition(dict(SUMMARY_ARGS, view="macros"))
+    assert row["target"] == macros["targets"]["calories_kcal"]
+    monkeypatch.setattr(tn.calorie_resolver, "resolve", lambda day=None, **kw: {"kcal": None, "source": "unavailable"})
+    assert "calories_kcal" not in tn.tool_get_nutrition(SUMMARY_ARGS)["target_comparison"]
+
+
 def test_summary_errors_and_echoes_the_window_when_macrofactor_is_silent(monkeypatch):
     install(monkeypatch, [])
     out = tn.tool_get_nutrition(SUMMARY_ARGS)
