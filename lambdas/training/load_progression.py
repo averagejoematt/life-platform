@@ -306,7 +306,10 @@ def top_set(session: dict[str, Any]) -> dict[str, Any]:
 
 def _fell_short(session: dict[str, Any], t: dict[str, Any]) -> bool:
     """He did LESS than a prescription on file (`prescribed_kg` / `prescribed_reps`) — then a flat
-    run is his, not the prescription's, and `stall_detector`'s own `stall` branch owns it."""
+    run is his, not the prescription's, and `stall_detector`'s own `stall` branch owns it. #6463: `missed_floor` is
+    `stall_detector`'s ranged miss — a set at the load under the range's bottom that the top set alone cannot show."""
+    if session.get("missed_floor") is True:
+        return True
     pk, pr = _num(session.get("prescribed_kg")), _num(session.get("prescribed_reps"))
     return (pk is not None and float(t["load_kg"]) < pk - LOAD_TOLERANCE_KG) or (pr is not None and int(t["reps"]) < int(pr))
 
