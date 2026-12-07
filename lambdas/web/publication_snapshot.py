@@ -29,6 +29,7 @@ request with a table (the strict Lambdas, unit tests of the gate) has no snapsho
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable, Optional
@@ -51,7 +52,9 @@ class SnapshotUnavailable(RuntimeError):
 # pk -> {"at": monotonic, "version": int, "exact": frozenset, "shingles": frozenset, "calls": list}
 _PARTS: dict = {}
 _STATE: dict = {"raw": None, "version": 0, "exact": frozenset(), "shingles": frozenset(), "combined_of": None}
-_REQ: dict = {"table": None, "checked": False, "refreshed": set(), "sets": None}
+#: ``fresh`` (#6271): the partitions read whole AND successfully in THIS request — the only ones ``request_rows`` serves.
+_REQ: dict = {"table": None, "checked": False, "refreshed": set(), "fresh": set(), "sets": None}
+_LOCK = threading.Lock()  # #6271: a read's bookkeeping, now that a route's worker threads can open reads concurrently
 STATS: dict = {"reads": 0, "failures": 0, "stale_served": 0, "refused": 0}
 
 
@@ -70,14 +73,14 @@ def coach_pk(short: str) -> str:
 def reset() -> None:
     _PARTS.clear()
     _STATE.update(raw=None, version=0, exact=frozenset(), shingles=frozenset(), combined_of=None)
-    _REQ.update(table=None, checked=False, refreshed=set(), sets=None)
+    _REQ.update(table=None, checked=False, refreshed=set(), fresh=set(), sets=None)
     for k in STATS:
         STATS[k] = 0
 
 
 def begin_request(table: Any = None) -> None:
     """Open one request against ``table`` (None: no snapshot — only the request's own reads taint)."""
-    _REQ.update(table=table, checked=False, refreshed=set(), sets=None)
+    _REQ.update(table=table, checked=False, refreshed=set(), fresh=set(), sets=None)
 
 
 def active() -> bool:
@@ -173,7 +176,14 @@ def ensure(pks: Optional[Iterable[str]] = None, force: bool = False) -> None:
     else:
         with ThreadPoolExecutor(min(_WORKERS, len(due))) as ex:
             results = list(ex.map(_one, due))
-    for pk, rows, exc in results:
+    # each good read digested outside the lock (its taint hashes and call lookups), then recorded under it
+    digested = [(pk, rows, exc, None if exc is not None else _digest(raw, pk, rows)) for pk, rows, exc in results]
+    with _LOCK:
+        _apply(digested, now)
+
+
+def _apply(digested: list, now: float) -> None:
+    for pk, rows, exc, digest in digested:
         _REQ["refreshed"].add(pk)
         if exc is not None:
             STATS["failures"] += 1
@@ -195,11 +205,12 @@ def ensure(pks: Optional[Iterable[str]] = None, force: bool = False) -> None:
         _PARTS[pk] = {
             "at": time.monotonic(),
             "version": _STATE["version"],
-            **_digest(raw, pk, rows),
+            **digest,
             # #6271: the same read's calls and asks, whole and in read order — private_call_check builds its set from them
             # instead of reading every coach partition a second time (``coach_call_rows``)
             "call_rows": [r for r in rows if str(r.get("sk") or "").startswith(CALL_ROW_PREFIXES)],
         }
+        _REQ["fresh"].add(pk)
 
 
 def complete() -> tuple:
@@ -252,6 +263,20 @@ def coach_call_rows(max_age_s: float = TTL_S) -> Optional[tuple]:
         return None
     key = tuple((pk, p["version"]) for pk, p in zip(pks, held))
     return key, [(pk, row) for pk, p in zip(pks, held) for row in p["call_rows"]]
+
+
+def request_rows(pk: str, prefix: str) -> Optional[tuple]:
+    """``(raw, rows)``: every ``prefix`` row of ``pk`` from the whole read of it made IN THIS REQUEST, in key order, and
+    the raw table it was read from — or None (no snapshot, a prefix it does not keep, a partition not read in this request
+    or whose read failed). #6271: a route's projected read of the same rows is answered from these instead of a second
+    query, so only a read of this request ever stands in for one: never a held read up to ``TTL_S`` old."""
+    if not active() or prefix not in CALL_ROW_PREFIXES:
+        return None
+    with _LOCK:
+        p = _PARTS.get(pk)
+        if pk not in _REQ["fresh"] or p is None or "call_rows" not in p:
+            return None
+        return _STATE["raw"], [r for r in p["call_rows"] if str(r.get("sk") or "").startswith(prefix)]
 
 
 def calls(pk: str) -> Optional[tuple]:
