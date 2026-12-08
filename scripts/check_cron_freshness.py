@@ -826,10 +826,14 @@ def apply_tenure(
                 client.update_issue_body(p["issue"], refresh_tenure_body(body, streaks[wf], now))
                 results.append(f"{wf}: refreshed #{p['issue']}")
             elif action == T_CLOSE:
-                client.comment(
+                # #5821 box 4: recorded in the body, not a bot comment; the close is the notification.
+                client.update_issue_body(
                     p["issue"],
-                    f"Recovered — the newest completed scheduled run of `{wf}` is green (read {now_iso}).\n\n"
-                    "Auto-closing per the close policy (#5935 tenure rule).",
+                    afi.body_with_recovery(
+                        (by_number.get(p["issue"]) or {}).get("body") or "",
+                        f"Recovered — the newest completed scheduled run of `{wf}` is green (read {now_iso}).\n\n"
+                        "Auto-closing per the close policy (#5935 tenure rule).",
+                    ),
                 )
                 client.close_issue(p["issue"])
                 results.append(f"{wf}: closed #{p['issue']}")

@@ -194,12 +194,14 @@ def test_a_concurrent_racer_converges_on_the_lowest_numbered_tracker():
     assert any("Duplicate of #10" in c[2] for c in client.writes("comment"))
 
 
-def test_green_closes_the_tracker_with_a_recovery_comment():
+def test_green_closes_the_tracker_recording_recovery_in_the_body():
     tracker = {"number": 88, "body": afi.issue_marker(watch.tenure_slug(WF))}
     client = FakeClient([tracker])
     _apply(client, {WF: _streak(0, latest="green")})
     assert client.writes("close") == [("close", 88)]
-    assert "Recovered" in client.writes("comment")[0][2]
+    assert client.writes("comment") == []
+    assert client.writes("update") == [("update", 88)]
+    assert "Recovered" in client.issues[0]["body"]
 
 
 def test_refresh_keeps_the_earlier_red_since_only_when_the_read_was_a_lower_bound():
