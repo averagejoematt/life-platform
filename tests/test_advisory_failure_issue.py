@@ -217,11 +217,13 @@ def test_a_changed_failure_summary_still_comments():
     assert len(client.comments) == 1
 
 
-def test_recovery_still_comments_and_closes_after_a_quiet_episode():
+def test_recovery_is_recorded_in_the_body_and_closes_without_a_comment():
     client, _ = _episode([(SUMMARY, RUN_2)])
     result = afi.run("recover", SLUG, NAME, "", RUN_3, "schedule", client, now_iso=NOW)
     assert result == "closed:901" and client.closed == [901]
-    assert len(client.comments) == 1 and "Recovered" in client.comments[0]["body"]
+    assert client.comments == [], "a recovery must not add a bot comment (#5821 box 4)"
+    body = client.open_issues[0]["body"]
+    assert "Recovered" in body and RUN_3 in body and body.count(afi.RECOVERY_START) == 1
 
 
 def test_a_new_episode_files_a_fresh_issue():
@@ -259,12 +261,12 @@ def test_file_mode_ignores_other_workflows_issue_and_creates_ours():
 # ── recover mode: comment + close, or no-op ──────────────────────────────────
 
 
-def test_recover_mode_comments_and_closes_open_issue():
+def test_recover_mode_records_in_body_and_closes_open_issue():
     client = FakeClient(open_issues=[_issue(41, SLUG)])
     result = afi.run("recover", SLUG, NAME, "", RUN_URL, "schedule", client, now_iso=NOW)
     assert client.closed == [41]
-    assert len(client.comments) == 1
-    assert client.comments[0]["number"] == 41
+    assert client.comments == []
+    assert "Recovered" in client.open_issues[0]["body"]
     assert client.created == []
     assert result == "closed:41"
 

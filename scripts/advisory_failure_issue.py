@@ -228,6 +228,24 @@ def build_recovery_comment(run_url, ts):
     )
 
 
+RECOVERY_START = "<!-- advisory-recovered:start -->"
+RECOVERY_END = "<!-- advisory-recovered:end -->"
+
+
+def body_with_recovery(body, text):
+    """The issue body with its recovery block written (or rewritten) in place.
+
+    #5821 box 4: recovery is recorded in the body and the issue is closed — the close is the
+    one notification, so a tracker no longer collects a 'Recovered' bot comment per episode.
+    """
+    body = body or ""
+    block = f"{RECOVERY_START}\n{text}\n{RECOVERY_END}"
+    i, j = body.find(RECOVERY_START), body.find(RECOVERY_END)
+    if 0 <= i < j:
+        return body[:i] + block + body[j + len(RECOVERY_END) :]
+    return body.rstrip("\n") + "\n\n" + block + "\n"
+
+
 def exit_code_for_error(mode):
     """file → 1 (run is already red; surface the filing failure honestly);
     recover → 0 (never red a green advisory run over a filing hiccup)."""
@@ -266,7 +284,7 @@ def run(mode, slug, workflow_name, summary, run_url, event_name, client, now_iso
     # recover
     if existing is None:
         return "noop"
-    client.comment(existing["number"], build_recovery_comment(run_url, now_iso))
+    client.update_issue_body(existing["number"], body_with_recovery(existing.get("body"), build_recovery_comment(run_url, now_iso)))
     client.close_issue(existing["number"])
     return f"closed:{existing['number']}"
 
