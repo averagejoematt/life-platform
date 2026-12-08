@@ -28,6 +28,20 @@ raised is UNREAD: `hold_unread` holds that lift (load held, RPE <= PAIN_RULE pai
 not be read for <lift>". A failed dismissal read keeps every flag open — no dismissal is honoured that could not be read. Outside
 a Lambda with no reader injected nothing is read (`not_read`) — the laptop / test path, exactly like the private overlay's S3
 read (`selection_engine.load_overlay_failsoft`). This is software safety behaviour, not a clinical conclusion.
+
+NEVER SILENTLY UNRESTRICTED (owner ruling 2026-12-07 on #6467 / #5800). Four more ways the pain context can be missing, each of
+which used to read as "no pain" and now takes the conservative path and says so:
+  * A NOTE THE RULE CANNOT SETTLE (`training_notes_pain.safe_flag`'s review reason: the classifier raised on it, its stored
+    class and today's read disagree, the model tail's own summary says pain where the deterministic rule finds no pain word) is
+    not a pain flag — it trips nothing and argues no deload — and it is not clear either: the lift is HELD (`review`,
+    `hold_unread`) until his correction or dismissal settles it or it leaves the window. Soreness, burn, tightness and a form /
+    technique / set-up note are settled classes: they hold nothing.
+  * A TEMPLATE WHOSE RECORDS COULD NOT BE PARSED OR CLASSED is unread exactly as a failed query is — never a raise that voids
+    the whole live fit.
+  * THE WHOLE READ FAILING (the window, the Hevy record's shape) is `read_failed` with `unread_all`: every lift in the draft
+    is held.
+  * THE PRIVATE OVERLAY FAILING TO LOAD inside a Lambda (`overlay_state`: an S3 error or a malformed object — not a missing
+    one) loses the overlay's own pain tags, so no lift steps its load up in that draft (`OVERLAY_HOLD`).
 """
 
 from __future__ import annotations
@@ -45,6 +59,10 @@ OVERLAY_KEY = "fresh_pain_open"
 """The key `carry` stamps on the live draft's COPY of the overlay: {template id: why}. Never written to the stored overlay."""
 READ, PARTIAL, READ_FAILED, NOT_READ = "read", "partial", "read_failed", "not_read"
 UNREAD_LINE = "pain notes could not be read for {title}"
+REVIEW_LINE = "a note on {title} could not be settled as pain or not pain ({why}) — held for review, not treated as clear"
+"""The words a lift held on a review note carries (`training_notes_pain.REVIEW_REASONS`). Software behaviour, not a diagnosis."""
+OVERLAY_FAILED = "failed"
+OVERLAY_HOLD = "the private exercise overlay could not be read, so its pain tags are unknown"
 """The words a held-because-unread lift carries (shared with #6466's tripwire wording: 'pain notes could not be read for …')."""
 
 Query = Callable[[str, str, str], list]
@@ -90,28 +108,37 @@ def _heads(rows: list[dict[str, Any]]) -> list[tuple[dict[str, Any], dict[str, A
     return out
 
 
-def _classed(rows: list[dict[str, Any]], hevy_notes: dict[str, list[str]]) -> tuple[list[dict[str, Any]], dict[str, list]]:
-    """(the pain-class notes [{date, text}], {day: the records' signals}) for one template: its records through the one
-    classifier, then any Hevy note on a day the layer holds no record for, classed from its own words."""
-    from training.training_notes_pain import record_flag
+def _classed(rows: list[dict[str, Any]], hevy_notes: dict[str, list[str]]) -> tuple[list[dict[str, Any]], dict[str, list], list]:
+    """(the pain-class notes [{date, text}], {day: the records' signals}, the REVIEW notes [{date, text, why}]) for one
+    template: its records through the one classifier (`training_notes_pain.safe_flag` — it never raises; a note it cannot
+    settle is a review note, never a clear one), then any Hevy note on a day the layer holds no record for, classed from its
+    own words."""
+    from training.training_notes_pain import safe_flag
 
     pains: list[dict[str, Any]] = []
+    review: list[dict[str, Any]] = []
     signals: dict[str, list] = {}
     covered: set[str] = set()
+
+    def _take(record: dict[str, Any], ov: dict[str, Any] | None, sig: list, day: str, extra: dict[str, Any]) -> None:
+        _cls, flag, why = safe_flag(record, ov, sig)
+        if flag:
+            pains.append({"date": day, "text": record.get("note_raw"), **extra})
+        elif why:
+            review.append({"date": day, "text": record.get("note_raw"), "why": why, **extra})
+
     for head, ov in _heads(rows):
         day = str(head.get("date") or "")[:10]
         sig = list((ov or {}).get("signals", head.get("signals")) or [])
         covered.add(day)
         signals.setdefault(day, []).extend(sig)
-        if record_flag(head, ov, sig)[1]:
-            pains.append({"date": day, "text": head.get("note_raw")})
+        _take(head, ov, sig, day, {})
     for day, texts in sorted(hevy_notes.items()):
         if day in covered:
             continue
         for text in texts:
-            if record_flag({"note_raw": text}, None, [])[1]:
-                pains.append({"date": day, "text": text, "unextracted": True})
-    return sorted(pains, key=lambda n: n["date"]), signals
+            _take({"note_raw": text}, None, [], day, {"unextracted": True})
+    return sorted(pains, key=lambda n: n["date"]), signals, sorted(review, key=lambda n: n["date"])
 
 
 def _open(tid: str, row: dict[str, Any], pains: list[dict[str, Any]], dismissals: list | None, key: str | None) -> list[dict[str, Any]]:
@@ -139,15 +166,28 @@ def read(
     stored note rows; `dismissals()` the owner's dismissal records — both default to `reader()` (DynamoDB inside a Lambda)."""
     from common.pacific_time import shift_day_key
 
-    out: dict[str, Any] = {"state": NOT_READ, "open": {}, "unread": [], "signals": {}, "dismissals": NOT_READ, "issue": ISSUE}
+    out: dict[str, Any] = {
+        "state": NOT_READ,
+        "open": {},
+        "review": {},
+        "unread": [],
+        "unread_all": False,
+        "signals": {},
+        "dismissals": NOT_READ,
+        "issue": ISSUE,
+    }
     if query is None:
         query, dismissals = reader()
     if query is None or not as_of:
         return out
-    as_of = str(as_of)[:10]
-    start = shift_day_key(as_of, -LOOKBACK_DAYS)
-    performed = _performed(workouts, start, as_of)
-    keys = {str(v.get("hevy_template_id_hint") or "").upper(): k for k, v in (catalog or {}).items() if v.get("hevy_template_id_hint")}
+    try:
+        as_of = str(as_of)[:10]
+        start = shift_day_key(as_of, -LOOKBACK_DAYS)
+        performed = _performed(workouts, start, as_of)
+        keys = {str(v.get("hevy_template_id_hint") or "").upper(): k for k, v in (catalog or {}).items() if v.get("hevy_template_id_hint")}
+    except Exception as e:  # noqa: BLE001 — the read could not even be set up: nothing is verified, so every lift is held
+        logger.warning(f"fresh_pain: the read could not be set up ({type(e).__name__}) — every lift is held")
+        return out | {"state": READ_FAILED, "unread_all": True, "error": type(e).__name__}
     try:
         recorded = list(dismissals() or []) if dismissals else []
         out["dismissals"] = READ
@@ -155,17 +195,20 @@ def read(
         logger.warning(f"fresh_pain: the dismissal read failed ({type(e).__name__}) — every flag stays open")
         recorded, out["dismissals"] = [], READ_FAILED
     for tid, row in sorted(performed.items()):
-        try:
+        try:  # the query, the parse and the class: a template any of them failed on is UNREAD — held, never read as clear
             rows = list(query(row["tid"], start, as_of) or [])
-        except Exception as e:  # noqa: BLE001 — an unread template is held, never read as clear
+            pains, signals, review = _classed(rows, row["notes"])
+            live = _open(tid, row, pains, recorded, keys.get(tid))
+            unsettled = _open(tid, row, review, recorded, keys.get(tid))
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"fresh_pain: the note read failed for {tid} ({type(e).__name__})")
             out["unread"].append(tid)
             continue
-        pains, signals = _classed(rows, row["notes"])
         out["signals"].update({signal_key(tid, day): sig for day, sig in signals.items() if sig})
-        live = _open(tid, row, pains, recorded, keys.get(tid))
         if live:
             out["open"][tid] = {"date": live[-1]["date"], "text": str(live[-1].get("text") or ""), "dates": [n["date"] for n in live]}
+        elif unsettled:  # an open pain flag already routes the lift; a review note alone holds it
+            out["review"][tid] = {"date": unsettled[-1]["date"], "why": unsettled[-1]["why"], "dates": [n["date"] for n in unsettled]}
     out["state"] = READ if not out["unread"] else (PARTIAL if len(out["unread"]) < len(performed) else READ_FAILED)
     return out
 
@@ -253,19 +296,48 @@ def hold_unread(rx: dict[str, Any], ctx: dict[str, Any]) -> list[str]:
     routes is HELD — load held, RPE <= PAIN_RULE pain_rpe, the stop line — and says so. Returns the rationale lines."""
     from training import live_safety
     from training.live_program import PAIN_RULE, _entry
+    from training.training_notes_pain import REVIEW_REASONS
 
-    unread = set((ctx.get("fresh_pain") or {}).get("unread") or ())
-    if not unread:
+    fresh = ctx.get("fresh_pain") or {}
+    unread, review, every = set(fresh.get("unread") or ()), dict(fresh.get("review") or {}), bool(fresh.get("unread_all"))
+    overlay_failed = fresh.get("overlay") == OVERLAY_FAILED
+    if not (unread or review or every or overlay_failed):
         return []
     rpe = int(PAIN_RULE["pain_rpe"]["value"])
     lines = []
     for e in rx.get("exposures") or []:
-        entry = _entry(e.get("movement_key"), ctx)
-        if str(entry.get("template_id") or "").upper() not in unread or e.get("live_stop") or e.get("intensity") == "carry":
-            continue
+        entry = _entry(e.get("movement_key"), ctx) or {}
+        tid = str(entry.get("template_id") or "").upper()
         name = entry.get("title") or e.get("movement_key")
-        e["live_load"] = {**(e.get("live_load") or {}), "hold": True, "why": "pain notes could not be read"}
+        if e.get("live_stop") or e.get("intensity") == "carry":
+            continue
+        if every or tid in unread:
+            why, said = "pain notes could not be read", UNREAD_LINE.format(title=name)
+        elif tid in review:
+            why = "a note could not be settled as pain or not pain"
+            said = REVIEW_LINE.format(title=name, why=REVIEW_REASONS.get(review[tid].get("why"), "unsettled"))
+        else:
+            if overlay_failed and not (e.get("live_load") or {}).get("hold"):  # the overlay's own tags are unknown: no step up
+                e["live_load"] = {**(e.get("live_load") or {}), "hold": True, "why": "the private overlay could not be read"}
+            continue
+        e["live_load"] = {**(e.get("live_load") or {}), "hold": True, "why": why}
         e["live_effort"] = min(rpe, int(e.get("live_effort") or 99))
         e["live_stop"] = live_safety.stop_line(None)
-        lines.append(f"held (live): {name} — {UNREAD_LINE.format(title=name)}: load held, RPE <= {rpe}, the stop line on")
+        lines.append(f"held (live): {name} — {said}: load held, RPE <= {rpe}, the stop line on")
+    if overlay_failed:
+        lines.append(f"held (live): no load steps up today — {OVERLAY_HOLD} ({ISSUE})")
     return lines
+
+
+def overlay_state(load: Callable[[], Any]) -> tuple[Any, str]:
+    """(the overlay `load()` returned, its read state): `read`, `not_read` (absent, or no real load ran — the laptop / test
+    path) or OVERLAY_FAILED — a load that was attempted and FAILED (`exercise_library.OVERLAY_READ`: an S3 error or a
+    malformed object, not a missing one). A failed overlay is unknown pain tags, never no pain tags."""
+    from training import selection_engine as se  # the ONE sanctioned drafting-path reader of the library module (#5773)
+
+    last = se.xl.OVERLAY_READ
+    before = last["n"]
+    overlay = load()
+    if isinstance(overlay, dict):
+        return overlay, READ
+    return overlay, (OVERLAY_FAILED if last["n"] != before and last["state"] == OVERLAY_FAILED else NOT_READ)

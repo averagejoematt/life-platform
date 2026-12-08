@@ -22,6 +22,14 @@ THE RULE (deterministic; the model tail can put a note IN the net, never decide 
 Only `pain` is a `pain_flag`; only a `pain_flag` reaches `pain_flag_named_site`, `deload_word`'s `pain_note_sites`,
 the steps ramp and the run gate. `discomfort` and `form_or_equipment` are listed and acted on nowhere.
 
+THE ONE AUTHORITY (#6467, owner ruling 2026-12-07). Every reader of a note's pain class calls this module: the note layer's
+extractor and MCP timeline, the live engine's fresh read (`fresh_pain`), the engine's `live_rules.note_class`, the overlay
+tagger (`exercise_library.note_signal_tags`), the run gate and the may-tracker. The authoritative read is the STORED record's
+own words and signals, classed here on every read (`record_pain_class`) — never a second lexicon, never the stored
+`pain_flag` alone (before 1.3.0 that is the whole net), and an owner correction wins. Readers that act on the result enter
+through `safe_flag`, which never raises and adds the REVIEW read below: a note the rule cannot settle is not a pain flag and
+is not clear either — it is held.
+
 Split from `training_notes.py` for the #1665 module-size ceiling. Pure: no I/O, no model. The lexicons stay in
 `training_notes` (the library overlay, #5769, imports them from there), read lazily here to avoid an import cycle.
 """
@@ -198,6 +206,64 @@ def record_flag(record: dict, correction: dict | None, signals: list | None) -> 
         flag = bool(correction.get("pain_flag"))
         return (correction.get("pain_class") or (PAIN if flag else (None if cls == PAIN else cls))), flag
     return cls, cls == PAIN
+
+
+# ── the review read: a note the rule cannot settle is never read as "not pain" (#6467 / #5800, owner ruling 2026-12-07) ──────
+CLASSIFIER_ERROR = "classifier_error"
+STORED_PAIN_DIFFERS = "stored_pain_reread_differs"
+MODEL_READS_PAIN = "model_reads_pain"
+SCORE_WITHOUT_SITE = "score_without_site"
+NO_TEXT = "no_text"
+REVIEW_REASONS: dict[str, str] = {
+    CLASSIFIER_ERROR: "the classifier raised on this note, so it has no class",
+    STORED_PAIN_DIFFERS: "the record was stored as pain and today's read of its words is not pain",
+    MODEL_READS_PAIN: "the model tail's own summary says pain and the deterministic rule finds no pain word in the note",
+    SCORE_WITHOUT_SITE: "a stated n/10 at or above the tripwire's line with no site or sensation word, on a note the model flagged",
+    NO_TEXT: "the record is in the pain net and carries no note text to read",
+}
+"""Why a note that is NOT `pain` still cannot be read as clear. A review note is never a `pain_flag`: it does not trip
+`pain_flag_named_site` and argues no deload. It is never unrestricted either — the reader holds the lift (load held, no step
+up) and says so, until his correction on the note (`pain_flag` true or false) or a dismissal settles it, or it leaves the window.
+Soreness, burn, tightness and a form / technique / set-up note with none of these marks are NOT review notes: they move nothing."""
+
+
+def review_reason(record: dict, correction: dict | None = None, signals: list | None = None) -> str | None:
+    """The `REVIEW_REASONS` key when this stored note is not `pain` and its class is still unsettled, else None. Pure; raises
+    only where `record_pain_class` would (`safe_flag` is the reader's never-raising entry)."""
+    if correction and "pain_flag" in correction:
+        return None  # his word settles it, either way
+    sig = signals if signals is not None else record.get("signals")
+    if record_pain_class({**record, "signals": sig}) == PAIN:
+        return None
+    raw = str(record.get("note_raw") or "")
+    if not raw.strip():
+        in_net = bool(record.get("pain_net")) or any(s.get("class") == "pain_discomfort" for s in sig or [])
+        return NO_TEXT if in_net and record.get("pain_class") not in (DISCOMFORT, FORM_OR_EQUIPMENT) else None
+    if equipment_caused(raw):
+        return None  # #6467's kit rule: the note itself puts the hurt on the kit — a set-up note by its own words
+    if record.get("pain_class") == PAIN:
+        return STORED_PAIN_DIFFERS
+    model = [
+        s for s in sig or [] if s.get("class") == "pain_discomfort" and s.get("summary") not in (SYNTHESIZED_SUMMARY, SEVERITY_SUMMARY)
+    ]
+    if not model:
+        return None
+    pain_re = _lexicon()["pain_re"]
+    if any(_live(pain_re, _norm(str(s.get("summary") or ""))) for s in model):
+        return MODEL_READS_PAIN
+    sev = stated_severity(raw)
+    return SCORE_WITHOUT_SITE if sev is not None and sev >= SEVERITY_THRESHOLD else None
+
+
+def safe_flag(record: dict, correction: dict | None, signals: list | None) -> tuple[str | None, bool, str | None]:
+    """`(pain_class, pain_flag, review reason)` for one stored head — `record_flag` plus `review_reason`, and it NEVER raises:
+    a record the classifier cannot read comes back `(None, False, CLASSIFIER_ERROR)`, which every reader holds on. This is the
+    one entry the live engine's fresh read and the MCP timeline call, so a malformed record can never read as clear."""
+    try:
+        cls, flag = record_flag(record, correction, signals)
+        return cls, flag, (None if flag else review_reason(record, correction, signals))
+    except Exception:  # noqa: BLE001 — an unclassable note is held for review, never read as "no pain"
+        return None, False, CLASSIFIER_ERROR
 
 
 def record_pain_class(record: dict) -> str | None:
