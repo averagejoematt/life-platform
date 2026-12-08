@@ -43,6 +43,16 @@ metadata (`received-at`, health_auto_export_archive.save_raw_payload) so a repla
 archive orders deliveries the way the writer saw them — LastModified is whole seconds and two
 deliveries of 2026-10-15 00:47:23Z tie on it. Equal stamps resolve to processing order.
 
+Two automations, one minute (#4968, owner-approved build 2026-12-08): since the 2026-10-25 reconfiguration
+two HAE automations both export Walking + Running Distance, and each buckets a minute at its OWN run-second
+(`16:00:17` and `16:00:19` for the same minute). The archive dedups on the raw stamp, so both copies are stored
+and the distance day summed the same minute twice (45% of archived distance readings 10-26..12-06). For the
+fields in MINUTE_COLLAPSE_FIELDS `day_value` counts ONE quantity per UTC minute — the largest of that minute's
+counted readings, across the counted sources — before it sums. The archive still keeps every copy (capture-all);
+only the sum collapses. A day with one reading per minute sums exactly as before. Steps, active, basal and
+flights are not collapsed: their stored sum equals their minute-collapsed sum (ratio 1.00), so they keep the
+per-stamp rule.
+
 Concurrent deliveries (#5440): the object is read-merge-written as a compare-and-swap on its ETag, so two
 deliveries received milliseconds apart cannot overwrite each other's readings.
 
@@ -72,6 +82,11 @@ except ImportError:
 # The five additive fields #4628 proved undercounted. The other additive distances
 # (cycling/swimming/snow) were not seen in the measured window and keep the old path.
 ADDITIVE_SUM_FIELDS = ("steps", "active_calories", "basal_calories", "distance_walk_run_miles", "flights_climbed")
+
+# #4968: the additive fields whose day total counts ONE reading per UTC minute (the largest), because two HAE
+# automations deliver the same minute stamped at different run-seconds. Distance only: the other four sum to
+# the same total either way (measured 10-26..12-06), so they keep the per-stamp rule untouched.
+MINUTE_COLLAPSE_FIELDS = frozenset({"distance_walk_run_miles"})
 
 # Q3's label on the row ("what the phone delivered") — docs/SCHEMA.md apple_health.
 PROVENANCE_FIELD = "delivered_readings_only"
@@ -157,10 +172,32 @@ def merge_readings(stored, new, revisions=None, received_at=""):
     return merged, changes, revs
 
 
+def minute_quantities(counted):
+    """One quantity per UTC minute of a counted `{source: {ts: qty}}` map — the largest of that minute's readings (#4968).
+
+    Minutes keep the order their first reading was met in, so a map with one reading per minute yields exactly the
+    quantities, in exactly the order, the per-stamp sum adds (the sum is bit-identical). A stamp that is not an instant
+    (`reading_minute` None) is never merged with anything: it keeps its own slot."""
+    by_minute = {}
+    for src, tsq in counted.items():
+        for ts, q in tsq.items():
+            minute = _echo.reading_minute(ts)
+            key = ("minute", minute) if minute is not None else ("stamp", src, ts)
+            if key not in by_minute or q > by_minute[key]:
+                by_minute[key] = q
+    return list(by_minute.values())
+
+
 def day_value(field, readings, units):
     """The stored day value: the sum over every source of the sum over unique timestamps, less the
-    untagged echoes of a watch-tagged minute (#4969 — the archive keeps them; the total counts each minute once)."""
-    total = round(sum(q for tsq in _echo.counted_by_source(readings).values() for q in tsq.values()), 2)
+    untagged echoes of a watch-tagged minute (#4969 — the archive keeps them; the total counts each minute once).
+    A MINUTE_COLLAPSE_FIELDS field sums one quantity per UTC minute of those counted readings (#4968)."""
+    counted = _echo.counted_by_source(readings)
+    if field in MINUTE_COLLAPSE_FIELDS:
+        quantities = minute_quantities(counted)
+    else:
+        quantities = [q for tsq in counted.values() for q in tsq.values()]
+    total = round(sum(quantities), 2)
     return to_miles(total, units) if field.endswith("_miles") else total
 
 
