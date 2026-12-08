@@ -96,6 +96,7 @@ workflow; after a parallel week of matching reports that step was removed.
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
     python3 deploy/drift_sentinel.py --strict   # exit non-zero if drift/degraded (CI gate)
+    python3 deploy/drift_sentinel.py --fail-on raw_replication   # exit non-zero only if THAT check is not clean (#6352)
     python3 deploy/drift_sentinel.py --no-write  # print only, don't touch S3
 """
 
@@ -1198,11 +1199,32 @@ def print_summary(record):
                 print(line)
 
 
-def main() -> int:
+def fail_on_findings(record, names):
+    """#6352: the named checks whose verdict is not `clean` — drift, degraded, error, or
+    any other word. Fail-closed: a name the sweep did not produce is a finding too, so a
+    typo or a renamed check cannot make the gate vacuous. Every other check stays
+    report-only; this never changes the record that is printed and persisted."""
+    findings = []
+    for name in names:
+        check = record["checks"].get(name)
+        if check is None:
+            findings.append(f"{name}: no such check in this sweep (have: {', '.join(sorted(record['checks']))})")
+        elif check.get("status") != "clean":
+            findings.append(f"{name}: {check.get('status')} — {check.get('detail', '')}")
+    return findings
+
+
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="exit non-zero if drift/degraded")
     ap.add_argument("--no-write", action="store_true", help="print only, don't write S3")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--fail-on",
+        default="",
+        metavar="CHECK[,CHECK]",
+        help="exit non-zero if any named check is not clean; every other check stays report-only (#6352)",
+    )
+    args = ap.parse_args(argv)
 
     record = run_sweep()
     print_summary(record)
@@ -1213,7 +1235,10 @@ def main() -> int:
             print(f"[warn] persist failed: {e}")
     if args.strict and record["status"] != "clean":
         return 1
-    return 0
+    findings = fail_on_findings(record, [n.strip() for n in args.fail_on.split(",") if n.strip()])
+    for line in findings:
+        print(f"FAIL-ON: {line}")
+    return 1 if findings else 0
 
 
 if __name__ == "__main__":

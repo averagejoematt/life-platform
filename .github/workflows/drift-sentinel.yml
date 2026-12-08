@@ -75,8 +75,8 @@ jobs:
           PINS=$(python3 scripts/ci_pins.py boto3 botocore pytest)
           pip install --quiet $PINS
 
-      # The step that ran inside remediation-agent.yml until #6349, moved here whole. Not
-      # `continue-on-error`: no later step must run regardless, so a crash reds the run.
+      # Not `continue-on-error`: a crash reds the run. `--fail-on raw_replication` (#6352) reds it
+      # when that one check is not clean, so the failed-run notice is the replication alert.
       - name: Infra drift sentinel
         env:
           AWS_REGION: us-west-2
@@ -93,7 +93,7 @@ jobs:
           # The run-day set has ONE source: deploy/sentinel_cadence.py (#3508). A manual
           # dispatch always runs.
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || python3 deploy/sentinel_cadence.py --should-run-today; then
-            python3 deploy/drift_sentinel.py
+            python3 deploy/drift_sentinel.py --fail-on raw_replication
           else
             echo "drift sentinel skipped: today is not in the schedule cron's day set"
           fi

@@ -409,26 +409,33 @@ SENTINEL_PROOFS: dict[str, dict[str, Any]] = {
     },
     "sentinel::deploy/sentinel_replication.py::check_raw_replication": {
         "gate_name": "check_raw_replication",
-        "command": f"{_REPL_SUITE} -q",
+        "command": f"{_REPL_SUITE} tests/test_replication_sentinel_alert_6352.py -q",
         "mutation": (
             "eight independent shapes on fakes built to the real call shapes: no replication configuration at all, a "
             "disabled rule, DeleteMarkerReplication turned on live, a redirected destination, a widened prefix, an "
             "unversioned destination bucket, a source object reporting COMPLETED whose replica does not exist, "
             "replication FAILED, an object stuck PENDING past the grace window, and the earliest object having no "
             "replica (the un-backfilled history). (b) every sampled object predating the configuration, and the "
-            "source registry failing to import."
+            "source registry failing to import. (c, #6352, 2026-12-08) five plants in the real tracked files, ONE AT A "
+            "TIME, each restored from a byte copy: M1 the staleness bound `if age_hours > MAX_SAMPLE_AGE_HOURS:` -> "
+            "`if False:`; M2 the paused/behavioral filter in _select_daily_writers -> `if False:`; M3 drift_sentinel.main's "
+            "`return 1 if findings else 0` -> `return 0`; M4 the recent-object requirement -> `if False:`; M5 "
+            "`--fail-on raw_replication` dropped from .github/workflows/drift-sentinel.yml."
         ),
         "observed": (
             "exit 0 with each of the (a) shapes reporting status='drift' and a detail naming the specific breakage; "
             "the correct configuration with a confirmed replica reports 'clean', and a PENDING object INSIDE the "
             "grace window is proved not to red. (b) both vacuum shapes -> status='degraded' with 'NOT verified end "
-            "to end' in the detail — explicitly never clean."
+            "to end' in the detail — explicitly never clean. (c) baseline 13 passed; M1 2 failed, M2 2 failed, M3 2 "
+            "failed, M4 1 failed (each 13-test run), M5 2 failed across the #6352 and #6349 files; reverted 13 passed."
         ),
         "scope": (
             "The most complete pre-existing pair in this family, and the only one whose vacuous-pass guard was "
             "designed in rather than added later. Prefixes come from source_registry's raw_layout facets, not a hand "
-            "list, so a plausible-but-dead key cannot make the probe silently sample nothing. `degraded` still does "
-            "not reach as_signal's needs-human path. " + _ERROR_IS_NOT_A_SIGNAL
+            "list, so a plausible-but-dead key cannot make the probe silently sample nothing. Since #6352 the scheduled "
+            "workflow runs with `--fail-on raw_replication`, so drift, degraded AND error each fail the run and GitHub's "
+            "failed-run notice reaches a human (latency up to ~72 h, Fri -> Mon); as_signal's own path is unchanged. "
+            "NOT SEEN: a live failing run on the scheduled runner. " + _ERROR_IS_NOT_A_SIGNAL
         ),
         "proved_on": _PROVED_ON,
     },

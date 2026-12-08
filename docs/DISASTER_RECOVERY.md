@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-08-30 (both #1026 legs — memory AND datadrops — are automated in one daily job; the `BACKUP_DATADROPS` manual trigger described here never existed in the script, and the §3c no-FDA posture was resolved by relocating the repo to ~/dev)
 
-**Last updated:** 2026-07-12 (Scenario 2 swap-back drilled + Path A made executable, #936)
+**Last updated:** 2026-12-08 (#6352: monthly export import drilled 2026-12-01, replication failure notice; prior: 2026-07-12 Scenario 2 swap-back, #936)
 
 > What can go catastrophically wrong, and the recovery sequence for each. Not exhaustive — meant as a starter playbook.
 
@@ -16,7 +16,7 @@
 | Lambda code corruption (all functions) | 1h (re-deploy from git HEAD) | Real-time |
 | Single DDB item lost / overwritten | 5 min (PITR query) | 35 days |
 | Full DDB table lost | ~15 min measured (PITR restore 4m32s + one-env-var fleet cutover ≈6 min — drilled 2026-07-12, #936) | 35 days |
-| DDB table lost or corrupted **more than 35 days ago** | Hours (ImportTable from the monthly export into a new table, verify, fleet cutover) — **not yet drilled** | The first of the month the export ran: up to ~1 month of writes lost. Twelve monthly copies kept (#6352) |
+| DDB table lost or corrupted **more than 35 days ago** | Hours (ImportTable from the monthly export into a new table, verify, fleet cutover) — **import drilled 2026-12-01** (export `01796122839246-e33d229d` → `life-platform-restore-test`: 54,770 imported, 0 errors; keys only, without the GSIs; the fleet cutover from an import is not drilled) | The first of the month the export ran: up to ~1 month of writes lost. Twelve monthly copies approved as a floor; the 400-day rule keeps 13–14 (#6352) |
 | S3 bucket corruption (specific path) | 5 min (versioned restore) | Versioning enabled — every put |
 | S3 bucket deletion (catastrophic) — **`raw/` zone** | Hours (re-create the bucket, copy back from `matthew-life-platform-raw-backup` in us-east-2 — DIL-027, 2026-08-24). **Restore not yet drilled**; owner-present timed drill is a scheduled appointment | Replication lag (seconds–minutes; delete markers deliberately NOT replicated, so a source delete does not reach the replica) |
 | S3 bucket deletion (catastrophic) — **everything except `raw/`** | Hours-days — recompute. `site/` + `generated/` rebuild from git + the generators; `deploys/` rebuild from `deploy/build_bundle.py`; `config/`, `uploads/`, `imports/` have NO replica | ⚠️ `config/` + `uploads/` + `imports/` are **not replicated** — versioning only |
@@ -43,8 +43,11 @@
    DIL-027/#3042, 2026-08-24. `raw/` is the only unrecomputable data on the platform. The
    replica is versioned, public-access-blocked, `RETAIN`, has its own delete-protection Deny,
    and does **not** replicate delete markers, so deleting on the source does not delete the
-   backup. Asserted weekly by `deploy/sentinel_replication.py` (config parity + destination
-   versioning + a wire-real object probe). **Same account** — see the NOT-protected list.
+   backup. Asserted Mon/Wed/Fri by `deploy/sentinel_replication.py` (config parity + destination
+   versioning + a wire-real object probe). **Who is told:** the Mon/Wed/Fri drift-sentinel
+   workflow runs with `--fail-on raw_replication`, so a replication verdict that is not clean
+   fails the run and GitHub's failed-run notice is the alert (#6352; see "Replication failure
+   notice" below). **Same account** — see the NOT-protected list.
 ✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d keep 3, uploads/* 30d; no Glacier tier is in use — `deploy/s3_lifecycle.json` is the list)
 ✅ **CloudTrail** management events + data events on `raw/*` and `uploads/*` (90-day S3 retention)
 ✅ **Git** — code in 2 places: local + GitHub. Multiple commits per session.
@@ -170,11 +173,11 @@ function only starts it. Code: `lambdas/operational/recovery_posture.py`.
 | Encryption | SSE-KMS under a dedicated customer-managed key, `alias/life-platform-recovery-export` (`cdk/stacks/recovery_export_key.py`, in `LifePlatformOperational`, us-west-2 as KMS requires for the bucket's region). Owner decision 2026-11-29; the comparison is the table below |
 | The key | Annual rotation on. `RemovalPolicy.RETAIN`: deleting the stack leaves it. Key policy, two statements: the account root with `kms:*` (the table key's admin statement), and a Deny of `kms:ScheduleKeyDeletion` and `kms:DisableKey` for the admin user and the SSO admin role — the same two principals, in the same shape, as the bucket's delete Deny. `kms:PutKeyPolicy` is NOT denied, so the account can always edit the policy: break-glass is to edit the Deny out, act, and put it back. CloudFormation cannot rewrite the policy, disable the key or schedule its deletion (the cfn-exec boundary denies all three) |
 | Who may use the key | The data-export role: `kms:GenerateDataKey` and `kms:Decrypt`, the pair S3 requires for a multipart upload under SSE-KMS. It holds no `s3:GetObject` on the prefix, so it cannot read an export. No other function is granted the key. Decrypting for a restore is an admin act |
-| S3 permissions | The role holds `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix. DynamoDB's documentation also names `s3:PutObjectAcl`; it is not granted, because the bucket is `BucketOwnerEnforced` (object ACLs have no effect) and the IAM gate forbids it. **Verified by first export on: _pending_** — if the first export fails for the missing ACL permission, it is added back deliberately |
+| S3 permissions | The role holds `s3:PutObject` and `s3:AbortMultipartUpload` on the prefix. DynamoDB's documentation also names `s3:PutObjectAcl`; it is not granted, because the bucket is `BucketOwnerEnforced` (object ACLs have no effect) and the IAM gate forbids it. **Verified by the first export on 2026-12-01**: `01796122839246-e33d229d` COMPLETED (54,770 items) without `s3:PutObjectAcl` |
 | Where | `s3://matthew-life-platform/backups/ddb-export/AWSDynamoDB/<export-id>/` (us-west-2). Not public: the bucket policy grants anonymous read on `site/*` and named `generated/*` keys only. **Not replicated**: the replication rule's filter is `raw/` |
 | Who can read it | A principal that holds BOTH `s3:GetObject` on the prefix AND `kms:Decrypt` on the recovery key. Today that is the admin credentials only |
 | Who can delete it | `backups/ddb-export/*` is in the `ProtectDataFromDeployScripts` Deny (owner approval 2026-11-29), so the admin user and the SSO admin role can delete neither an export object nor a version of one. No Lambda or CI role holds a delete grant on the prefix. The lifecycle rule deletes it at 400 days; S3 runs lifecycle as the service, so the Deny does not stop it |
-| Retention | Twelve monthly exports approved (owner, 2026-11-29). The rule is 400 days, which keeps at most 13: twelve complete months plus the one about to expire. `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`) |
+| Retention | Twelve monthly exports approved as a floor (owner, 2026-11-29). The rule is 400 days, which keeps 13 once the schedule has run a full year, and 14 for a few days after each 1st (the new export lands before the oldest reaches 400 days and its delete marker is written). `ddb-export-expire-400d` writes a delete marker at 400 days, expires the bytes 7 days later and aborts incomplete uploads at 7 days; `ddb-export-clean-delete-markers` sweeps the marker (`deploy/s3_lifecycle.json`) |
 | Cost | Measured 2026-11-29: table 118,153,368 bytes (0.11 GB), 54,471 items. Export $0.10/GB = **~$0.012 per export, ~$0.14/year**. Storage at 13 copies of at most the table size (gzip is smaller) = **~$0.035/month at steady state**. The recovery key is **$1.00/month**; each annual rotation keeps the old key material at $1/month more, to a ceiling of $3/month from the third year. About $1.05/month in the first year |
 | Dead-man | A run that fails raises into `life-platform-data-export-errors`. An export fails inside DynamoDB after the call returns, so each run also looks in the bucket for the previous export's `manifest-summary.json` (written on completion) and raises if it is missing. Silence of the monthly run is graded by the producer census on the drift sentinel, on a window of about 62 days (two missed runs) |
 | One a month | A run that finds an export already started in the current Pacific month (completed, or under a day old) starts nothing and returns `skipped`. Two runs seconds apart can both pass that check; DynamoDB's own idempotency then collapses them: the token is the month and every other parameter is constant, so the second caller is handed the first caller's export (an `ExportConflictException` is treated the same way). `{"export_type": "table_snapshot", "force": true}` is the deliberate second export after a failure and carries its own token |
@@ -279,7 +282,7 @@ PY
 aws dynamodb delete-table --table-name life-platform-restore-test --region us-west-2
 ```
 
-**Restore (never into the live table — ImportTable only creates a NEW table). Not yet drilled.**
+**Restore (never into the live table — ImportTable only creates a NEW table). Drilled 2026-12-01 as a keys-only import** (export `01796122839246-e33d229d`, 54,770 items, into `life-platform-restore-test`: import `01796140384470-abbb681a`, 54,770 processed = 54,770 imported, 0 errors; no GSIs declared, a DynamoDB-owned table key; the export decrypted with `alias/life-platform-recovery-export`; the 25-row record comparison passed; the test table was then deleted). **Not drilled:** an import with both GSIs as written in step 3, and the fleet cutover onto an imported table.
 ```bash
 # 1. Stop writes if the live table is the corrupted one (Scenario 2, step 1).
 
@@ -526,6 +529,41 @@ python3 deploy/drift_sentinel.py --no-write     # raw_replication must return to
 
 **What this cannot restore:** anything outside `raw/` (see the NOT-protected list) and any
 capture written during the outage window that never reached S3 at all.
+
+### Replication failure notice (#6352)
+
+**How a replication failure reaches a person.** `.github/workflows/drift-sentinel.yml` runs
+`deploy/drift_sentinel.py --fail-on raw_replication` Mon/Wed/Fri at 19:50 UTC. The sweep's
+other checks stay report-only. If `raw_replication` is anything but clean, the step exits 1
+and the run fails, and GitHub's failed-workflow notification is the alert. GitHub sends a
+scheduled run's notice to the account that last changed the workflow's cron line (the owner's),
+subject to that account's Actions notification setting. No alarm, no new service. The run log
+carries the `FAIL-ON: raw_replication: …` line with the reason, and `drift-log/latest.json`
+keeps the full verdict.
+
+**What turns it red** (`deploy/sentinel_replication.py`):
+
+- drift: no replication configuration, or one that differs from `deploy/s3_replication.json`;
+  an unversioned destination; a sampled object FAILED, or still PENDING after 60 minutes; a
+  COMPLETED object whose replica is missing; the zone's oldest object with no replica.
+- degraded: no daily-writer source has an object newer than 48 h
+  (`MAX_SAMPLE_AGE_HOURS`), no recent object could be confirmed replicated, or the registry
+  could not be read.
+- error: the check itself could not run.
+
+**The sample.** Up to five daily-writer sources from `lambdas/ingestion/source_registry.py`
+(date-tree `raw_layout`, not paused, not behavioral, stale window ≤ 72 h). Empty and quiet
+sources are skipped. The first three with a recent object are probed, at most nine
+`head_object` calls a run. On 2026-12-08 it sampled eightsleep, habitify and todoist.
+
+**Worst-case latency: about 72 hours**, Fri 19:50 UTC → Mon 19:50 UTC, plus the 60-minute
+PENDING grace. The owner accepts 2–3 days, provided it is demonstrated (#6352). Faster detection would need S3
+replication metrics and an alarm on `OperationsFailedReplication`. Neither was built.
+
+**When it fires:** read the `FAIL-ON` line, then `aws s3api get-bucket-replication --bucket
+matthew-life-platform`, the replica bucket's versioning, and `head-object` on the named key on
+both sides. Re-apply with `bash deploy/apply_s3_replication.sh --apply` (an AWS write: owner
+present). Confirm with `python3 deploy/drift_sentinel.py --no-write --fail-on raw_replication`.
 
 ---
 
