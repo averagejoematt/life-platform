@@ -482,6 +482,8 @@ class McpStack(Stack):
         battery_missed_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── #5203: the calibration dead-man's email alarm ─────────────────────────────
+        # #5934 (owner ruling 2026-12-07): tape and progress photos are OPTIONAL (charter calibration.tape_and_photos.dead_man
+        # "none") and no longer feed this alarm; it stays for the titration and the other dead-man kinds.
         # Owner ruling 2026-10-23: the missed tape/photo alert reaches him by BOTH a plain fixed-text Telegram
         # message (coach.calibration_deadman_alert, any budget tier) AND this alarm. mcp/calibration_leg.py rides
         # the 02:00Z pre-draft and emits CalibrationDeadman{Job=calibration} = the number of kinds at the dead-man
@@ -493,8 +495,9 @@ class McpStack(Stack):
             "CalibrationDeadman",
             alarm_name="calibration-deadman",
             alarm_description=(
-                "#5203: a calibration (tape, progress photos, or the titration run) has gone its dead-man count of "
-                "cycles with nothing logged. Log it this week; the CALIB_DEADMAN log line in "
+                "#5203: a calibration with a dead-man (the nutrition titration run, the Sunday check-in, the lab draw, "
+                "the post-May plan or the travel food kit; NOT tape or progress photos, optional since #5934) has gone "
+                "its dead-man count of cycles with nothing logged. Act on it this week; the CALIB_DEADMAN log line in "
                 "/aws/lambda/life-platform-mcp-warmer names the kind and the last logged date."
             ),
             metric=cloudwatch.Metric(
