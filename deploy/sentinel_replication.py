@@ -38,10 +38,9 @@ nuisance red.
 
 WHO IS TOLD, AND THE STALENESS BOUND (#6352)
 ─────────────────────────────────────────────
-The sentinel runs Mon/Wed/Fri with `--fail-on raw_replication`
-(`.github/workflows/drift-sentinel.yml`): a drift, degraded or error verdict from THIS
-check fails the workflow, and GitHub's failed-run notice is the alert. The rest of the
-sweep stays report-only. Worst-case latency is about 72 h (Fri → Mon) plus the PENDING
+The drift-sentinel workflow runs Mon/Wed/Fri with `--fail-on raw_replication`: a drift,
+degraded or error verdict from THIS check fails the workflow, and GitHub's failed-run
+notice is the alert. The rest of the sweep stays report-only. Worst-case latency is about 72 h (Fri → Mon) plus the PENDING
 grace below — the owner accepts 2–3 days, provided it is demonstrated (#6352).
 
 The sample is drawn only from sources the registry says write daily (not paused, not
@@ -214,6 +213,143 @@ def _replica_exists(s3_dest, dest_bucket, key):
         return f"{type(e).__name__}: {e}"
 
 
+def _probe_newest(s3, s3_dest, source_bucket, dest_bucket, source, newest, now, probes, problems):
+    """The newest object of one sampled source: is it replicated (or inside the PENDING
+    grace)? Appends to `probes` / `problems`; at most two head_object calls."""
+    key = newest["Key"]
+    try:
+        head = s3.head_object(Bucket=source_bucket, Key=key)
+    except Exception as e:  # noqa: BLE001
+        probes.append({"source": source, "key": key, "verdict": "error", "detail": str(e)})
+    else:
+        rs = head.get("ReplicationStatus")
+        age_min = (now - newest["LastModified"]).total_seconds() / 60.0
+        if rs == "COMPLETED":
+            replica = _replica_exists(s3_dest, dest_bucket, key)
+            if replica is True:
+                probes.append({"source": source, "key": key, "verdict": "replicated"})
+            else:
+                probes.append({"source": source, "key": key, "verdict": "replica_missing", "detail": replica})
+                problems.append(f"{source}: source reports COMPLETED but {dest_bucket}/{key} does not exist ({replica})")
+        elif rs == "FAILED":
+            probes.append({"source": source, "key": key, "verdict": "failed"})
+            problems.append(f"{source}: replication FAILED for {key}")
+        elif rs == "PENDING":
+            if age_min <= PENDING_GRACE_MINUTES:
+                probes.append({"source": source, "key": key, "verdict": "pending_in_grace", "age_minutes": round(age_min, 1)})
+            else:
+                probes.append({"source": source, "key": key, "verdict": "pending_stuck", "age_minutes": round(age_min, 1)})
+                problems.append(f"{source}: {key} still PENDING after {age_min:.0f}m (grace {PENDING_GRACE_MINUTES}m)")
+        else:
+            # No replication status at all == written before the configuration existed.
+            probes.append({"source": source, "key": key, "verdict": "predates_config"})
+
+
+def _probe_oldest(s3_dest, dest_bucket, source, oldest, probes, problems):
+    """The zone's earliest object for one sampled source must have a replica (the
+    backfill). At most one head_object call."""
+    if not oldest:
+        return
+    key = oldest["Key"]
+    replica = _replica_exists(s3_dest, dest_bucket, key)
+    if replica is True:
+        probes.append({"source": source, "key": key, "verdict": "backfilled"})
+    else:
+        probes.append({"source": source, "key": key, "verdict": "backfill_missing", "detail": replica})
+        problems.append(
+            f"{source}: the zone's earliest object {key} has no replica — S3 replication is not "
+            f"retroactive, so the pre-existing raw/ history is UNPROTECTED until an S3 Batch "
+            f"Replication backfill runs (deploy/apply_s3_replication.sh header)"
+        )
+
+
+def _probe_samples(s3, s3_dest, source_bucket, dest_bucket, samples, now):
+    """Walk the candidates in order, skip empty and quiet ones, and probe the first
+    PROBE_SOURCES with a recent object. Returns (probes, problems, probed, newest_age_hours),
+    the last being the newest object's age across every candidate listed (#6352)."""
+    probes: list[dict] = []
+    problems: list[str] = []
+    newest_age_hours = None
+    probed: list[str] = []
+    for source, prefix in samples:
+        if len(probed) >= PROBE_SOURCES:
+            break
+        try:
+            newest = _newest_key(s3, source_bucket, prefix, now)
+        except Exception as e:  # noqa: BLE001
+            probes.append({"source": source, "verdict": "error", "detail": str(e)})
+            continue
+        if not newest:
+            # Nothing written this month or last: an empty source cannot be a sample.
+            probes.append({"source": source, "verdict": "skipped_empty"})
+            continue
+        age_hours = (now - newest["LastModified"]).total_seconds() / 3600.0
+        if newest_age_hours is None or age_hours < newest_age_hours:
+            newest_age_hours = age_hours
+        if age_hours > MAX_SAMPLE_AGE_HOURS:
+            # A quiet source is skipped as a sample: its newest object is history, and a
+            # replication role that died since would still show it replicated.
+            probes.append({"source": source, "verdict": "skipped_quiet", "age_hours": round(age_hours, 1)})
+            continue
+        probed.append(source)
+        try:
+            oldest = _oldest_key(s3, source_bucket, prefix)
+        except Exception as e:  # noqa: BLE001
+            probes.append({"source": source, "verdict": "error", "detail": str(e)})
+            oldest = None
+
+        _probe_newest(s3, s3_dest, source_bucket, dest_bucket, source, newest, now, probes, problems)
+        _probe_oldest(s3_dest, dest_bucket, source, oldest, probes, problems)
+    return probes, problems, probed, newest_age_hours
+
+
+def _verdict(result, probes, problems, probed, newest_age_hours):
+    """Fold the probes into the check's verdict: drift on any problem, degraded on the
+    staleness bound or when nothing recent was confirmed, else clean."""
+    result["probes"] = probes
+    result["sampled_sources"] = probed
+    result["newest_sample_age_hours"] = None if newest_age_hours is None else round(newest_age_hours, 1)
+    if problems:
+        return {**result, "status": "drift", "problems": problems, "detail": "; ".join(problems)}
+
+    if not probed:
+        seen = ", ".join(f"{p['source']}: {p['verdict']}" for p in probes) or "no daily-writer source in the registry"
+        newest_txt = "none this month or last" if newest_age_hours is None else f"{newest_age_hours:.0f}h old"
+        return {
+            **result,
+            "status": "degraded",
+            "detail": (
+                f"configuration and destination are correct, but no daily-writer source could be sampled ({seen}); "
+                f"the newest raw/ object across them is {newest_txt}, against a {MAX_SAMPLE_AGE_HOURS}h staleness "
+                f"bound — a quiet zone would hide a dead replication role, so the backup is NOT verified end to end"
+            ),
+        }
+
+    observed = [p for p in probes if p["verdict"] in ("replicated", "backfilled", "pending_in_grace")]
+    if not observed:
+        return {
+            **result,
+            "status": "degraded",
+            "detail": (
+                "configuration and destination are correct, but NOT ONE sampled raw/ object could be "
+                "confirmed replicated — this check has not verified the backup end to end"
+            ),
+        }
+    # #6352: a backfilled OLD object proves the history is on the replica, not that the role
+    # is replicating today. Clean needs at least one recent object confirmed as well.
+    if not any(p["verdict"] in ("replicated", "pending_in_grace") for p in observed):
+        return {
+            **result,
+            "status": "degraded",
+            "detail": (
+                f"only history was confirmed on the replica; no recent object (within {MAX_SAMPLE_AGE_HOURS}h) on "
+                f"{probed} was confirmed replicated — replication today is NOT verified"
+            ),
+        }
+
+    return {**result, "status": "clean", "objects_confirmed": len(observed)}
+
+
 def check_raw_replication(client_factory=None, source_bucket=None, now=None):
     """Assert the raw/ zone's cross-region backup is configured AND working.
 
@@ -290,8 +426,6 @@ def check_raw_replication(client_factory=None, source_bucket=None, now=None):
         }
 
     # ── 3. Behaviour: the wire-real probe ─────────────────────────────────────
-    probes: list[dict] = []
-    problems: list[str] = []
     try:
         samples = _sample_prefixes()
     except Exception as e:  # noqa: BLE001
@@ -301,115 +435,5 @@ def check_raw_replication(client_factory=None, source_bucket=None, now=None):
             "detail": f"configuration is correct, but the object probe could not run (source registry: {e}) — NOT verified end to end",
         }
 
-    newest_age_hours = None  # the newest object across every candidate listed (#6352 staleness bound)
-    probed: list[str] = []
-    for source, prefix in samples:
-        if len(probed) >= PROBE_SOURCES:
-            break
-        try:
-            newest = _newest_key(s3, source_bucket, prefix, now)
-        except Exception as e:  # noqa: BLE001
-            probes.append({"source": source, "verdict": "error", "detail": str(e)})
-            continue
-        if not newest:
-            # Nothing written this month or last: an empty source cannot be a sample.
-            probes.append({"source": source, "verdict": "skipped_empty"})
-            continue
-        age_hours = (now - newest["LastModified"]).total_seconds() / 3600.0
-        if newest_age_hours is None or age_hours < newest_age_hours:
-            newest_age_hours = age_hours
-        if age_hours > MAX_SAMPLE_AGE_HOURS:
-            # A quiet source is skipped as a sample: its newest object is history, and a
-            # replication role that died since would still show it replicated.
-            probes.append({"source": source, "verdict": "skipped_quiet", "age_hours": round(age_hours, 1)})
-            continue
-        probed.append(source)
-        try:
-            oldest = _oldest_key(s3, source_bucket, prefix)
-        except Exception as e:  # noqa: BLE001
-            probes.append({"source": source, "verdict": "error", "detail": str(e)})
-            oldest = None
-
-        key = newest["Key"]
-        try:
-            head = s3.head_object(Bucket=source_bucket, Key=key)
-        except Exception as e:  # noqa: BLE001
-            probes.append({"source": source, "key": key, "verdict": "error", "detail": str(e)})
-        else:
-            rs = head.get("ReplicationStatus")
-            age_min = (now - newest["LastModified"]).total_seconds() / 60.0
-            if rs == "COMPLETED":
-                replica = _replica_exists(s3_dest, dest_bucket, key)
-                if replica is True:
-                    probes.append({"source": source, "key": key, "verdict": "replicated"})
-                else:
-                    probes.append({"source": source, "key": key, "verdict": "replica_missing", "detail": replica})
-                    problems.append(f"{source}: source reports COMPLETED but {dest_bucket}/{key} does not exist ({replica})")
-            elif rs == "FAILED":
-                probes.append({"source": source, "key": key, "verdict": "failed"})
-                problems.append(f"{source}: replication FAILED for {key}")
-            elif rs == "PENDING":
-                if age_min <= PENDING_GRACE_MINUTES:
-                    probes.append({"source": source, "key": key, "verdict": "pending_in_grace", "age_minutes": round(age_min, 1)})
-                else:
-                    probes.append({"source": source, "key": key, "verdict": "pending_stuck", "age_minutes": round(age_min, 1)})
-                    problems.append(f"{source}: {key} still PENDING after {age_min:.0f}m (grace {PENDING_GRACE_MINUTES}m)")
-            else:
-                # No replication status at all == written before the configuration existed.
-                probes.append({"source": source, "key": key, "verdict": "predates_config"})
-
-        if oldest:
-            key = oldest["Key"]
-            replica = _replica_exists(s3_dest, dest_bucket, key)
-            if replica is True:
-                probes.append({"source": source, "key": key, "verdict": "backfilled"})
-            else:
-                probes.append({"source": source, "key": key, "verdict": "backfill_missing", "detail": replica})
-                problems.append(
-                    f"{source}: the zone's earliest object {key} has no replica — S3 replication is not "
-                    f"retroactive, so the pre-existing raw/ history is UNPROTECTED until an S3 Batch "
-                    f"Replication backfill runs (deploy/apply_s3_replication.sh header)"
-                )
-
-    result["probes"] = probes
-    result["sampled_sources"] = probed
-    result["newest_sample_age_hours"] = None if newest_age_hours is None else round(newest_age_hours, 1)
-    if problems:
-        return {**result, "status": "drift", "problems": problems, "detail": "; ".join(problems)}
-
-    if not probed:
-        seen = ", ".join(f"{p['source']}: {p['verdict']}" for p in probes) or "no daily-writer source in the registry"
-        newest_txt = "none this month or last" if newest_age_hours is None else f"{newest_age_hours:.0f}h old"
-        return {
-            **result,
-            "status": "degraded",
-            "detail": (
-                f"configuration and destination are correct, but no daily-writer source could be sampled ({seen}); "
-                f"the newest raw/ object across them is {newest_txt}, against a {MAX_SAMPLE_AGE_HOURS}h staleness "
-                f"bound — a quiet zone would hide a dead replication role, so the backup is NOT verified end to end"
-            ),
-        }
-
-    observed = [p for p in probes if p["verdict"] in ("replicated", "backfilled", "pending_in_grace")]
-    if not observed:
-        return {
-            **result,
-            "status": "degraded",
-            "detail": (
-                "configuration and destination are correct, but NOT ONE sampled raw/ object could be "
-                "confirmed replicated — this check has not verified the backup end to end"
-            ),
-        }
-    # #6352: a backfilled OLD object proves the history is on the replica, not that the role
-    # is replicating today. Clean needs at least one recent object confirmed as well.
-    if not any(p["verdict"] in ("replicated", "pending_in_grace") for p in observed):
-        return {
-            **result,
-            "status": "degraded",
-            "detail": (
-                f"only history was confirmed on the replica; no recent object (within {MAX_SAMPLE_AGE_HOURS}h) on "
-                f"{probed} was confirmed replicated — replication today is NOT verified"
-            ),
-        }
-
-    return {**result, "status": "clean", "objects_confirmed": len(observed)}
+    probes, problems, probed, newest_age_hours = _probe_samples(s3, s3_dest, source_bucket, dest_bucket, samples, now)
+    return _verdict(result, probes, problems, probed, newest_age_hours)

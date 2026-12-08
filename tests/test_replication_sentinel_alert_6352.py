@@ -36,7 +36,7 @@ for _p in (os.path.join(_ROOT, "deploy"), os.path.join(_ROOT, "lambdas")):
 import drift_sentinel as ds  # noqa: E402
 import sentinel_replication as sr  # noqa: E402
 
-_NOW = datetime(2031, 3, 10, 12, 0, tzinfo=timezone.utc)
+_RUN_AT = datetime(2031, 3, 10, 12, 0, tzinfo=timezone.utc)
 _WORKFLOW = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
 
 
@@ -61,8 +61,8 @@ class _Source:
         if age is None:
             return {}
         if MaxKeys == 1:
-            return {"Contents": [{"Key": f"{base}/2029/01/2029-01-01.json", "LastModified": _NOW - timedelta(days=800)}]}
-        written = _NOW - timedelta(hours=age)
+            return {"Contents": [{"Key": f"{base}/2029/01/2029-01-01.json", "LastModified": _RUN_AT - timedelta(days=800)}]}
+        written = _RUN_AT - timedelta(hours=age)
         if Prefix != f"{base}/{written:%Y/%m}/":
             return {}
         return {"Contents": [{"Key": f"{base}/{written:%Y/%m}/{written:%Y-%m-%d}.json", "LastModified": written}]}
@@ -90,7 +90,7 @@ def _check(monkeypatch, ages, status="COMPLETED"):
     out = sr.check_raw_replication(
         client_factory=lambda service, region: dest if region == "us-east-2" else source,
         source_bucket="synthetic-source-bucket",
-        now=_NOW,
+        now=_RUN_AT,
     )
     return out, source, dest
 
