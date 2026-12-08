@@ -31,6 +31,18 @@ HOLD_TOLERANCE_LB = 1.0  # a drafted top set within this of the last one is the 
 LIFT_LINE = f"pain notes could not be read for this lift — its pain context is unverified: hold last session's load, no step up ({ISSUE})"
 
 
+UNSETTLED_SUFFIX = " (a note that could not be settled as pain or not pain)"
+"""Rides on the movement's name wherever the unread movements are named (#6467): its notes were read, and one of them is a
+review note (`training_notes_pain.REVIEW_REASONS`) — its pain context is as unverified as an unread one, and it is held alike."""
+
+
+def unsettled_error(read: dict[str, Any] | None) -> str | None:
+    """The `pain_read_error` a movement carries when its notes read holds a review note (`pain_review_notes`, #6467), else
+    None. The reason codes only — never note text."""
+    reasons = sorted({str(n.get("reason")) for n in (read or {}).get("pain_review_notes") or [] if n.get("reason")})
+    return f"PainNoteUnsettled: {', '.join(reasons)}" if reasons else None
+
+
 def unread(scope: dict[str, Any] | None) -> list[str]:
     """The movements whose pain notes could not be read, by name. A count with no names still counts — a reader is never
     told fewer movements went unread than did."""

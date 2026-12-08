@@ -91,9 +91,10 @@ def mild(note: str | None) -> bool:
 
 def mild_pain_tids(workouts: Any) -> set[str]:
     """Template ids whose LATEST note is a pain-class note at the mild line: kept lighter, never swapped (module doc 2)."""
-    from training.training_notes_pain import pain_class
+    from training.training_notes_pain import safe_flag
 
-    return {tid for tid, note in latest_notes(workouts).items() if pain_class(note) == "pain" and mild(note)}
+    # #6467: `safe_flag` never raises — a note the classifier cannot read is not `mild` (mild KEEPS a lift; unknown never does)
+    return {tid for tid, note in latest_notes(workouts).items() if safe_flag({"note_raw": note}, None, [])[1] and mild(note)}
 
 
 def flag_joints(note: str, inferred: list[str], pattern_group: str | None) -> tuple[list[str], str | None, str]:

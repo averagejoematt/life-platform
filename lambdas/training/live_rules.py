@@ -109,7 +109,10 @@ def note_class(note: str | None, signals: list | None = None) -> str | None:
     from training.training_notes_pain import _negated, record_pain_class, stated_severity
 
     text = str(note or "")
-    cls = record_pain_class({"note_raw": text, "signals": list(signals or [])}) if text.strip() else None
+    try:
+        cls = record_pain_class({"note_raw": text, "signals": list(signals or [])}) if text.strip() else None
+    except Exception:  # noqa: BLE001 — #6467: a note the classifier raises on has NO class here (never a raise that voids the
+        return None  # live fit); the lift is held by the fresh read's review hold (`training_notes_pain.safe_flag`)
     if cls is not None or not live_safety.note_site(text):
         return cls
     low = " ".join(text.lower().split())

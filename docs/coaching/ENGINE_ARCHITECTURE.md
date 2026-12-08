@@ -140,6 +140,18 @@ What the selection cannot see, because it ranks slots:
   that puts its hurt on the kit ("plate digging in", "socks slipping", "from the grip") with no joint or injury word is
   `form_or_equipment`, never a joint flag. A template whose notes could not be read is HELD (load held, RPE <= pain_rpe, the
   stop line) and says "pain notes could not be read for …"; a dismissal that could not be read is not honoured.
+- **Never silently unrestricted** (owner ruling 2026-12-07, #6467 / #5800). The one classifier has a never-raising entry
+  (`training_notes_pain.safe_flag`) that returns the class, the flag and a REVIEW reason. A review note is one the rule cannot
+  settle: the classifier raised on it, its stored class says pain and today's read of its words does not, the model tail's own
+  summary says pain where the words carry no pain word, a stated n/10 at the tripwire's line has no site on a note the model
+  flagged, or the record is in the pain net with no text. A review note is never a pain flag (it trips no tripwire and argues
+  no deload) and never clear: the engine HOLDS that lift and says "a note on … could not be settled as pain or not pain", the
+  pain tripwire reads `unknown` over the movement, stage 1 withholds its load step and the joints critic holds it at its last
+  top set (`pain_read_safety`, the #6466 path). His correction on the note, or a dismissal of the site, settles it. Soreness,
+  burn, tightness and a form / technique / set-up note are settled classes and hold nothing. Three more reads fail the same
+  way: a template whose records cannot be parsed is unread (held); a read that cannot be set up holds every lift; a private
+  overlay that FAILED to load inside a Lambda (an S3 error or a malformed object, not a missing one) steps no load up. A live
+  fit that fails for any reason leaves the prescription's lifts in place and steps no load up, and the draft says so.
 - **Axial stacking, a real limit** (`live_program.avoid_stacking`, `STACK_RULE`): past two spine-loading squat/hinge compounds in
   one session (`live_balance.spine_loading`, the one definition) an accessory is swapped for a member that is not spine-loading,
   else dropped; then a non-heavy anchor — never the session's only squat or only hinge.

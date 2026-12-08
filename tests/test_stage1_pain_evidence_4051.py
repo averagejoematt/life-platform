@@ -520,6 +520,7 @@ class TestTheBatchNoteRead:
             "pain_dates": [FLAG_NOTE_DATE],
             "pain_notes": [{"date": FLAG_NOTE_DATE, "text": _RDL_PAIN_NOTE["note_raw"]}],  # #4174: the words tie a note to its site
             "not_pain_notes": [],  # #5800
+            "pain_review_notes": [],  # #6467
             "sessions_with_notes": 1,
             "layer_status": "degraded",
         }
@@ -529,6 +530,7 @@ class TestTheBatchNoteRead:
             "pain_dates": [],
             "pain_notes": [],
             "not_pain_notes": [],
+            "pain_review_notes": [],
             "sessions_with_notes": 0,
             "layer_status": "degraded",
         }

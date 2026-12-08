@@ -106,6 +106,11 @@ def _draft_exercise_rows(ir: Any, target_date: str) -> list[dict[str, Any]]:
             row["pain_dates"] = pain.get("pain_dates") or []
             row["pain_notes"] = _pain_notes(pain.get("timeline") or [])  # #4174: per-site instances need the words
             row["pain_layer_status"] = pain.get("layer_status")
+            from training import pain_read_safety
+
+            unsettled = pain_read_safety.unsettled_error(pain)
+            if unsettled and not row["pain_flag_any"]:  # #6467: an unsettled note is not a clean read — the lift is held
+                row["pain_flag_any"], row["pain_read_error"] = None, unsettled
         elif tid:
             # #6466: the read FAILED — not "no flag". The joints critic holds this lift at its last top set
             # (`training.pain_read_safety.hold_flags`), and the row says why, never a silent unknown.

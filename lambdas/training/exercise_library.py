@@ -459,6 +459,14 @@ def _overlay_from_local() -> Optional[dict[str, Any]]:
         return None
 
 
+OVERLAY_READ: dict[str, Any] = {"n": 0, "state": "not_attempted"}
+"""The last `load_private_overlay` call: `n` counts the calls, `state` is `loaded` | `absent` (no overlay anywhere, or the S3
+object does not exist) | `failed` (an S3 error other than a missing object, or an object that is not a JSON dict). The return
+value alone cannot tell `absent` from `failed`, and the live pain rule must (#6467: a failed overlay is UNKNOWN pain tags, never
+no pain tags — `fresh_pain.overlay_state`)."""
+_ABSENT_CODES = ("NoSuchKey", "404", "NotFound")
+
+
 def _overlay_from_s3() -> Optional[dict[str, Any]]:
     try:
         import boto3
@@ -467,17 +475,26 @@ def _overlay_from_s3() -> Optional[dict[str, Any]]:
         region = os.environ.get("S3_REGION") or os.environ.get("AWS_REGION") or "us-west-2"
         body = boto3.client("s3", region_name=region).get_object(Bucket=bucket, Key=PRIVATE_S3_KEY)["Body"].read()
         data = json.loads(body)
+        if not isinstance(data, dict):
+            OVERLAY_READ["state"] = "failed"
         return data if isinstance(data, dict) else None
     except Exception as e:  # noqa: BLE001 — fail closed: any failure means "N=1 fit unknown"
+        code = str(((getattr(e, "response", None) or {}).get("Error") or {}).get("Code") or "")
+        OVERLAY_READ["state"] = "absent" if code in _ABSENT_CODES else "failed"
         logger.warning("private exercise-library overlay unavailable (%s); N=1 fit is unknown", type(e).__name__)
         return None
 
 
 def load_private_overlay(allow_s3: bool = True) -> Optional[dict[str, Any]]:
-    """env -> gitignored local file -> owner-private S3. None on any failure (never raises)."""
+    """env -> gitignored local file -> owner-private S3. None on any failure (never raises); `OVERLAY_READ` says which."""
+    OVERLAY_READ.update(n=int(OVERLAY_READ["n"]) + 1, state="absent")
     try:
-        return _overlay_from_env() or _overlay_from_local() or (_overlay_from_s3() if allow_s3 else None)
+        got = _overlay_from_env() or _overlay_from_local() or (_overlay_from_s3() if allow_s3 else None)
+        if got is not None:
+            OVERLAY_READ["state"] = "loaded"
+        return got
     except Exception:  # noqa: BLE001
+        OVERLAY_READ["state"] = "failed"
         logger.warning("private overlay load failed; N=1 fit is unknown")
         return None
 
