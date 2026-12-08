@@ -165,12 +165,13 @@ def test_gather_battery_runs_every_non_handover_gate():
     assert any(g.cmd[:3] == ["git", "stash", "list"] for g in wg.GATHER), "#3007: the (e5) stash check must be in the batch"
 
 
-def test_e7_moved_to_nightly_and_kept_its_blocking_default():
-    """#4262 follow-up: (e7) left the interactive battery for wrap-nightly.yml (wg.NIGHTLY);
-    the move must not weaken it back to advisory (#1872), and it must not run in both."""
-    (e7,) = [g for g in wg.NIGHTLY if "check_backlog_hygiene.py" in " ".join(g.cmd)]
-    assert "--advisory" not in e7.cmd, "#1872: the nightly leg must not weaken (e7) back to advisory"
-    assert not any("check_backlog_hygiene.py" in " ".join(g.cmd) for g in wg.GATHER + wg.VERIFY), "#4262: (e7) runs nightly, not in /wrap"
+def test_e7_is_back_in_the_manual_wrap_and_kept_its_blocking_default():
+    """#6142/#6326 (owner 2026-12-07): (e7) left for wrap-nightly.yml in #4262 and returned to
+    the interactive battery when its scheduled leg was retired; it must stay blocking (#1872)
+    and must not also be a nightly gate (no leg would run it)."""
+    (e7,) = [g for g in wg.GATHER if "check_backlog_hygiene.py" in " ".join(g.cmd)]
+    assert "--advisory" not in e7.cmd, "#1872: (e7) must not be weakened back to advisory"
+    assert not any("check_backlog_hygiene.py" in " ".join(g.cmd) for g in wg.NIGHTLY + wg.VERIFY), "(e7) runs in GATHER only"
 
 
 def test_verify_battery_asserts_the_handover_lines():

@@ -6,8 +6,10 @@
 # run auto-closes) its OWN `auto-filed` tracker through the #1447 advisory-failure-issue
 # action, keyed by the leg's slug. A red leg therefore names one check, never "wrap nightly".
 #
-# The seven, and where each one went:
-#   backlog-hygiene        leg  — blocking by default; its gh fail-open is a red here (below)
+# The checks, and where each one went:
+#   backlog-hygiene        NOT a leg (owner 2026-12-07, #6142/#6326) — back in the manual /wrap
+#                                 battery (wrap_gates.GATHER, step e7); red nightly for weeks on real
+#                                 backlog violations with no session to fix them
 #   handover-lines         leg  — reads the committed handovers/HANDOVER_LATEST.md
 #   residual-queue         leg  — the same file's residual bullets must each cite an issue
 #   unlinked-closures      leg  — exits 1 only when closure_contract arms `shipped-unlinked`
@@ -20,9 +22,9 @@
 #                                 session there is no diff, and it reds UNANCHORED by
 #                                 construction (measured 2026-09-29 on 481019497: rc=1).
 #                                 It stays a wrap-time gate.
-#   alarm-citations        leg (#5934; ALSO stays in the wrap's e10) — on the readonly role, which
-#                                 gained DescribeAlarmHistory + the qa-smoke log read for it (owner apply:
-#                                 infra/iam/README.md). Until that apply lands, the leg reds UNVERIFIED.
+#   alarm-citations        NOT a leg (owner 2026-12-07, #6053) — it was a leg from #5934 and red
+#                                 UNVERIFIED nightly (the readonly-role apply never landed); it stays
+#                                 in the manual wrap's e10 (wrap_gates.GATHER).
 #
 #   fleet-drift            leg  — NOT a wrap check (#5316 box 2): `check_fleet_drift.py
 #                                 --expect-deploy-base`, every fleet Lambda on main's last
@@ -30,10 +32,10 @@
 #   alarm-census           leg  — NOT a wrap check (#5143 box 4): live CloudWatch alarm NAMES
 #                                 vs the model; its UNVERIFIED fail-open reds by the rule below.
 #                                 Both AWS legs assume github-actions-readonly-role, which holds
-#                                 lambda:GetFunction + cloudwatch:DescribeAlarms (+ History since
-#                                 #5934); the role trusts main only.
+#                                 lambda:GetFunction + cloudwatch:DescribeAlarms; the role trusts
+#                                 main only.
 #
-# Since the #4262 follow-up, backlog-hygiene, unlinked-closures and merge-text-closures run
+# Since the #4262 follow-up, unlinked-closures and merge-text-closures run
 # ONLY here: they left `scripts/wrap_gates.py`'s interactive battery for its NIGHTLY list,
 # which `tests/test_advisory_failure_issue.py` holds equal to this matrix in both directions.
 # handover-lines and residual-queue are legs here AND stay in the wrap's verify phase (at wrap
@@ -75,8 +77,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - slug: wrap-backlog-hygiene
-            cmd: python3 scripts/check_backlog_hygiene.py
           - slug: wrap-handover-lines
             cmd: python3 scripts/check_handover_lines.py
           - slug: wrap-residual-queue
@@ -90,9 +90,6 @@ jobs:
             aws-role: arn:aws:iam::205930651321:role/github-actions-readonly-role
           - slug: alarm-census
             cmd: python3 scripts/check_alarm_census.py
-            aws-role: arn:aws:iam::205930651321:role/github-actions-readonly-role
-          - slug: wrap-alarm-citations
-            cmd: python3 scripts/check_alarm_citations.py
             aws-role: arn:aws:iam::205930651321:role/github-actions-readonly-role
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
