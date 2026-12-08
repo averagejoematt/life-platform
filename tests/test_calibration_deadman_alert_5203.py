@@ -45,6 +45,17 @@ MORNING = datetime(2026, 11, 16, 9, 0, tzinfo=PACIFIC)  # a Monday, 09:00 PT —
 NIGHT = datetime(2026, 11, 16, 22, 30, tzinfo=PACIFIC)
 
 
+@pytest.fixture(autouse=True)
+def _tape_photos_with_a_deadman(monkeypatch):
+    """#5934: tape and photos are optional in the live charter (no dead-man). This file tests the dead-man MACHINERY
+    (alert, claim, cadence) with tape and photos as the carrier kinds, so it restores the pre-ruling charter reading;
+    tests/test_calibration_optional_5934.py holds the ruling itself."""
+    real = cc._cv
+    monkeypatch.setattr(
+        cc, "_cv", lambda path, default=None: default if path == "calibration.tape_and_photos.dead_man" else real(path, default)
+    )
+
+
 def plus(d: str, n: int) -> str:
     return (date.fromisoformat(d) + timedelta(days=n)).isoformat()
 

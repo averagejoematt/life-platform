@@ -12,7 +12,10 @@ first tape is due one cycle after genesis). A cycle is MISSED when its due day h
   ok         today is before `due_on`
   due        today is `due_on`
   overdue    a due day has passed (1 missed cycle)
-  missed_2   `dead_man_missed_cycles` due days have passed — the DEAD-MAN (tape and photos only; owner-only)
+  missed_2   `dead_man_missed_cycles` due days have passed — the DEAD-MAN (owner-only). Tape and photos have NONE since the
+             owner's 2026-12-07 ruling (#5934, charter `calibration.tape_and_photos.dead_man: "none"`): they stay `overdue`
+             however long, still prompt once per cycle and still show due / last logged, but never feed the dead-man alert
+             or the `calibration-deadman` alarm. Remove that key and the count (`dead_man_missed_cycles`) applies again.
 
 A new log moves `last_logged`, so `due_on`, `cycle_start` and the state reset together. `cycle_start` (the last
 log's date, or the anchor) is the idempotency stamp: `prompt_key` = `CALIB_PROMPT#<kind>#<cycle_start>`, so a
@@ -47,12 +50,13 @@ from __future__ import annotations
 import datetime as _dt
 from typing import Any, Callable, Mapping, Optional
 
-VERSION = "calibration-cadence@1.5.0"  # 1.5.0 #5760: plan_items + the lapse day on the dead-man; 1.4.0 #5061: the DEXA prompt names the built ingest; 1.3.0 #5111: the lab_draw dead-man + lab_draw_row; 1.2.0 #5006/#5108: food_delivery_upload; 1.1.0 #5111: lab_draw
+VERSION = "calibration-cadence@1.6.0"  # 1.6.0 #5934: tape/photos optional (no dead-man); 1.5.0 #5760: plan_items + the lapse day on the dead-man; 1.4.0 #5061: the DEXA prompt names the built ingest; 1.3.0 #5111: the lab_draw dead-man + lab_draw_row; 1.2.0 #5006/#5108: food_delivery_upload; 1.1.0 #5111: lab_draw
 KINDS = ("tape", "photos", "dexa", "lab_draw", "food_delivery_upload")
 OK, DUE, OVERDUE, MISSED_2, UNKNOWN, READ_FAILED = "ok", "due", "overdue", "missed_2", "unknown", "read_failed"
 PROMPT_PREFIX = "CALIB_PROMPT"
 DEADMAN_PREFIX = "CALIB_DEADMAN"
 DEADMAN_TOKEN = DEADMAN_PREFIX  # the log token the nightly dead-man check emits
+DEAD_MAN_NONE = "none"  # #5934: charter `calibration.tape_and_photos.dead_man: "none"` = tape and photos are optional (no dead-man)
 DEXA_INGEST_ISSUE = 4639
 # #5061: the ingest #4639 built (PR #4981) — a scan lands through this command, then the next read moves `due_on`.
 DEXA_INGEST_COMMAND = "python3 scripts/ingest_lab_report.py dexa <scan.csv|scan.json> --scan-date YYYY-MM-DD --document <report.pdf>"
@@ -146,7 +150,11 @@ def _read(reader: Optional[Callable[[], Any]]) -> tuple[Optional[list], Optional
 def _behavioural(kind: str, readers: Mapping[str, Callable], today: str, anchor: Optional[str]) -> dict[str, Any]:
     every = _cv("calibration.tape_and_photos.every_weeks")
     dead = _cv("calibration.tape_and_photos.dead_man_missed_cycles")
-    base = {"kind": kind, "source": SRC[kind], "cycle_weeks": every, "dead_man_missed_cycles": dead}
+    optional = _cv("calibration.tape_and_photos.dead_man") == DEAD_MAN_NONE
+    base = {"kind": kind, "source": SRC[kind], "cycle_weeks": every, "dead_man_missed_cycles": None if optional else dead}
+    if optional:  # #5934: an optional measurement — the cadence and prompts stand, but no cycle count ever reaches the dead-man
+        base["optional"] = True
+        dead = None
     dates, err = _read(readers.get(kind))
     if err:
         return {**base, "state": READ_FAILED, "error": err}

@@ -136,8 +136,9 @@ def test_the_cap_is_the_owners_charter_value():
     """The depth is the owner's ruling of 2026-12-05, read from the charter (never the 10 % re-entry rung), with its change-log line."""
     assert gate.pain_cap_pct() == 30.0 == float(tc.charter_value("progression.pain_lighter.max_pct"))
     assert tc.charter_value("progression.pain_lighter.ruling") == "#6462"
-    line = tc.charter_value("change_log")[-1]
-    assert line["version"] == tc.charter_version() and "#6462" in line["by"] and "pain_lighter" in line["what"]
+    # found by its own content, not by position: a later ruling appends after it (#5934 added 1.59.0)
+    (line,) = [c for c in tc.charter_value("change_log") if "#6462" in c["by"] and "pain_lighter" in c["what"]]
+    assert line["version"] == "1.58.0" and line["date"] == "2026-12-05"
     assert gate._pain_floor_kg(_kg(FLOOR_LB), 30.0) == pytest.approx(_kg(CAP_TOP_LB))
     assert gate._pain_floor_kg(_kg(BACK_OFF_LB), 30.0) == pytest.approx(_kg(CAP_BACK_LB))
 

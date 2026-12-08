@@ -1,6 +1,6 @@
 {
   "_README": "The training charter (#5068, epic #5067): the ONE source of every training target the engine, the critics, the coaches and the skills read. HAND-OWNED (deploy/config_ownership_audit.py); any change needs an owner ruling and a change_log entry. This file is PUBLIC. The owner-only twin (body/appearance targets) is never committed — see config/training_charter.private.example.json and lambdas/training/training_charter.py. Published surfaces read ONLY training_charter.public_view() (the PUBLISHED_WHITELIST); the target date and the rate band are not on it (owner ruling 2026-10-18: no May countdown or May target on the site). ADR-164.",
-  "version": "1.58.0",
+  "version": "1.59.0",
   "change_log": [
     {
       "version": "1.0.0",
@@ -399,6 +399,13 @@
       "date": "2026-12-05",
       "by": "owner ruling 2026-12-05 on #6462 (a lighter load under an open pain note commits); #6462",
       "what": "New progression.pain_lighter (max_pct 30): with an open pain note on a lift, the commit check allows a load up to 30 % lighter than the lift's normal floor; never heavier, it ends when the pain note closes, and the software states it in one line. It does not reuse the 10 % re-entry rung. No other number, band, floor or prescription changes.",
+      "rule": "any change needs an owner ruling; bump `version` and add a line here"
+    },
+    {
+      "version": "1.59.0",
+      "date": "2026-12-07",
+      "by": "owner ruling 2026-12-07 on #5934: \"retire the persistently red calibration alarm if its only trigger is my decision not to log tape or photos. Preserve optional measurements. Do not build #6473 merely to clear the alarm.\"",
+      "what": "calibration.tape_and_photos.dead_man \"none\": tape and progress photos are optional measurements. They no longer count toward the CalibrationDeadman metric, the calibration-deadman alarm or the dead-man Telegram alert. The cadence (every_weeks 4) is unchanged and they still show as due or last-logged; logging paths, stored rows and photo privacy are untouched. dead_man_missed_cycles stays on the record but is not applied while dead_man is none. The calibration-deadman alarm stays: the nutrition titration dead-man still feeds it. No chat or Telegram tape-logging path is built (#6473).",
       "rule": "any change needs an owner ruling; bump `version` and add a line here"
     }
   ],
@@ -1432,7 +1439,8 @@
   "calibration": {
     "tape_and_photos": {
       "every_weeks": 4,
-      "dead_man_missed_cycles": 2
+      "dead_man_missed_cycles": 2,
+      "dead_man": "none"
     },
     "dexa": {
       "every_weeks_approx": 12
