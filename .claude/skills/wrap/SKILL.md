@@ -28,7 +28,7 @@ It runs, in parallel, every gate that does NOT read the finished handover ((e2),
 `UNVERIFIED` degrade verbatim, and prints a **draft marker-line block**. Fix reds with the
 owning step's remedy and re-run; correct every `<placeholder>` in Phase 2 — the draft is a
 start, never a record. **The Docs-CI leg runs ONCE, in Phase 3** (#4262): a Phase 1 run
-could only judge docs Phase 2 was about to rewrite. **(e7) and closure detectors C/D run
+could only judge docs Phase 2 was about to rewrite. **Closure detectors C/D run
 nightly instead** (`.github/workflows/wrap-nightly.yml`, #4262 — `--list` prints them as
 `nightly`): each failing check files or comments on ONE `auto-filed` tracker; read any open one in (e9).
 
@@ -190,8 +190,8 @@ Every residual/next-picks bullet cites an issue `#N` (file it, ADR-099 shape) or
 
 ### (e7) Backlog-hygiene gate — a wrap gate, same shape as (d)/(e)/(e2)/(e3)/(e4)/(e5) (#1870, blocking since #1872)
 
-Not in the wrap battery since #4262 — the `wrap-backlog-hygiene` leg of `wrap-nightly.yml`
-runs exactly this bare, blocking invocation every night (a red files or comments on its tracker):
+Back in the wrap battery since 2026-12-07 (#6142/#6326: its nightly leg in `wrap-nightly.yml` was
+retired — it ran red for weeks on real violations with no session to fix them). The bare, blocking invocation:
 ```bash
 python3 scripts/check_backlog_hygiene.py
 ```
@@ -317,7 +317,7 @@ git commit -m "docs(wrap): <short session theme> (<n items/PRs shipped>)"
 | Incident rows or explicit skip (#1332), Patterns regenerated and staged (#3682) | (e3) | `incident_log_patterns.py --check` | `**Incidents:**` |
 | Residual bullets cite `#N` or `not-work — <reason>` (#1340) | (e4) | `scripts/check_residual_queue.py` + `check_handover_lines.py` | the section (required) |
 | Stash empty + hook fresh, or explained (#1326) | (e5) | `git stash list` + `session_postflight.py` | `**Stash/hooks:**` |
-| Filing-contract violators fixed, not deferred (#1870, blocking since #1872) | (e7) | `scripts/check_backlog_hygiene.py` bare, nightly (`wrap-nightly.yml`) | its auto-filed tracker |
+| Filing-contract violators fixed, not deferred (#1870, blocking since #1872) | (e7) | `scripts/check_backlog_hygiene.py` bare, in the gather battery | the gate's own exit |
 | An outcome verdict — the ADR-099 closure comment — on every closure (#1870); an instrument closes on live proof (#3595) | (e8) | `closure_sweep.py --session` | `**Closures:**` |
 | `Now` refilled by stored rank; every stale `Later` issue gets a promote-or-close call (#1870) | (e9) | `backlog_next.py --refill-now --lane <model>` | `**Backlog:**` |
 | A red alarm >72h, or a flap, is cited or named (#1959/#2912) | (e10) | `scripts/check_alarm_citations.py` | `**Alarms:**` |
