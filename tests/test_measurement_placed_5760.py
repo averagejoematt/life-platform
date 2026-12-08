@@ -181,11 +181,14 @@ def _plan(monkeypatch, tape, battery_row):
     return cc.plan_block(object(), TODAY)
 
 
-def test_a_due_tape_is_an_item_in_the_plan_through_the_dead_man_and_leaves_once_logged(monkeypatch):
+def test_a_due_tape_is_an_item_in_the_plan_while_overdue_and_leaves_once_logged(monkeypatch):
+    """#5934: tape is an optional measurement (charter dead_man "none"), so a long-lapsed tape stays an OVERDUE plan item, never
+    `missed_2` — the plan still names it until it is logged, and a new log removes it. (The dead-man state itself is held by
+    tests/test_calibration_optional_5934.py, with its negative control.)"""
     ok_battery = {"kind": ft.CALIBRATION_KIND, "state": "ok", "prompt": None}
     lapsed = _plan(monkeypatch, ["2026-09-06"], ok_battery)
     (item,) = lapsed["items"]
-    assert item["kind"] == "tape" and item["state"] == cc.MISSED_2 and item["text"].startswith("Tape due")
+    assert item["kind"] == "tape" and item["state"] == cc.OVERDUE and item["text"].startswith("Tape due")
     assert lapsed["read_failed"] == [] and lapsed["tier"] == "owner_only" and lapsed["instruction"]
     one_cycle_ago = (
         dt.date.fromisoformat(TODAY) - dt.timedelta(weeks=tc.charter_value("calibration.tape_and_photos.every_weeks"))
