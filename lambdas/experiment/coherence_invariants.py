@@ -214,10 +214,34 @@ _ABS_TOL = {"tsb": 12.0}  # ±12 TSB points — wide; TSB is a proxy estimate, o
 _ABS_PLAUSIBILITY = {"tsb": (-70.0, 70.0)}  # outside this a cited number isn't a TSB claim (a stray value the regex grabbed)
 
 
-def _cited_for_metric(low_text: str, patterns):
+# #6520: a lb figure QUALIFIED as a body-composition component ("lean mass of 140 lb", "60 lb of fat
+# mass") is a component of the body, not the body's weight, so it is not a latest_weight claim even
+# when it lands inside the plausibility band. The qualifier must be ADJACENT to the number (only
+# linker words between), so "lean mass up, weight 185 lb" still reads 185 as a weight claim.
+_COMPOSITION = (
+    r"(?:lean(?:\s+body)?|fat[\s-]free|fat|muscle|skeletal\s+muscle|bone|water|visceral(?:\s+fat)?)(?:\s+(?:mass|weight|tissue))?"
+)
+_LINKERS = r"(?:\s*(?:is|was|of|at|about|around|near|to|=|:|,|~|\(|-|\u2014))"
+_COMPONENT_BEFORE = re.compile(_COMPOSITION + _LINKERS + r"{0,3}\s*$")
+_COMPONENT_AFTER = re.compile(r"^(?:\s*(?:lbs|lb|pounds))?\s*(?:of|in)\s+(?:(?:total|body|your|his|my)\s+)?" + _COMPOSITION + r"\b")
+_COMPONENT_EXCLUDED_KEYS = frozenset({"latest_weight"})
+
+
+def _is_component_figure(low_text: str, m, key) -> bool:
+    if key not in _COMPONENT_EXCLUDED_KEYS:
+        return False
+    return bool(
+        _COMPONENT_BEFORE.search(low_text[max(0, m.start(1) - 40) : m.start(1)])
+        or _COMPONENT_AFTER.match(low_text[m.end(1) : m.end(1) + 60])
+    )
+
+
+def _cited_for_metric(low_text: str, patterns, key=None):
     out = []
     for pat in patterns:
         for m in re.finditer(pat, low_text):
+            if _is_component_figure(low_text, m, key):
+                continue
             try:
                 out.append(float(m.group(1)))
             except (ValueError, IndexError):
@@ -280,12 +304,12 @@ def check_facts_agreement(narratives, facts, *, surfaces=None, facts_overrides=N
             if signed:
                 band = _ABS_TOL[key]
                 lo, hi = _ABS_PLAUSIBILITY[key]
-                in_range = [c for c in _cited_for_metric(low, patterns) if lo <= c <= hi]
+                in_range = [c for c in _cited_for_metric(low, patterns, key) if lo <= c <= hi]
             else:
                 band = abs(true_val) * tol
                 lo, hi = _PLAUSIBILITY.get(key, (0.0, 1e9))
                 # Only the in-plausible-range citations count as claims about this metric.
-                in_range = [c for c in _cited_for_metric(low, patterns) if lo * true_val <= c <= hi * true_val and c > 0]
+                in_range = [c for c in _cited_for_metric(low, patterns, key) if lo * true_val <= c <= hi * true_val and c > 0]
             if not in_range:
                 continue
             # If the narrative cites the canonical value ANYWHERE (even inside a trend

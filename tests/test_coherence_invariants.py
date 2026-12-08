@@ -10,6 +10,8 @@ incoherence bug of this era. Pure functions — no AWS, no clock.
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lambdas"))
 
 from experiment import coherence_invariants as ci  # noqa: E402
@@ -365,3 +367,37 @@ class TestExperimentContinuity:
         f = ci.check_experiment_continuity("not-a-date", "2026-06-29", [{"name": "arc", "week": 3}])
         assert f.status == ci.OK
         assert "skipped" in f.detail
+
+
+class TestWeightIgnoresBodyCompositionComponents:
+    """#6520: a lean/fat/muscle-mass figure is not a body-weight claim (synthetic numbers only)."""
+
+    FACTS = {"recovery_pct": 30, "hrv_ms": 25.2, "rhr_bpm": 58, "latest_weight": 200.0}
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "You carry about 150 lb of lean mass, which is holding steady.",
+            "Lean mass of 150 lb is the number to protect.",
+            "Lean body mass: 150 lbs this week.",
+            "Fat-free mass was 160 lb on the last scan.",
+            "Muscle mass is 140 pounds by the scale.",
+            "Fat mass at 130 lb is the lever.",
+            "That is 130 lb of body fat.",
+        ],
+    )
+    def test_component_figure_is_not_a_weight_fact(self, text):
+        assert ci._cited_for_metric(text.lower(), ci._FACT_PATTERNS["latest_weight"][0], "latest_weight") == []
+        assert ci.check_facts_agreement([text], self.FACTS).status == ci.OK
+
+    @pytest.mark.parametrize("text", ["He weighs 190 lb now.", "Weight 190 lb this morning.", "Down to 190 lb."])
+    def test_real_contradicting_weight_still_flagged(self, text):
+        f = ci.check_facts_agreement([text], self.FACTS)
+        assert f.status in (ci.WARN, ci.ALARM) and any("latest_weight" in o for o in f.offenders)
+
+    def test_real_agreeing_weight_agrees(self):
+        assert ci.check_facts_agreement(["He weighs 200 lb; lean mass is 150 lb."], self.FACTS).status == ci.OK
+
+    def test_component_then_real_weight_in_one_sentence_keeps_the_weight(self):
+        text = "Lean mass up, weight 190 lb."
+        assert ci._cited_for_metric(text.lower(), ci._FACT_PATTERNS["latest_weight"][0], "latest_weight") == [190.0]
