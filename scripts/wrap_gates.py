@@ -181,7 +181,11 @@ GATHER = [
     # bytes are restored and this reds, naming the new families). tests/test_schema_families_census.py
     # reds at 35 days. A kept refresh is staged by (f). Offline/no-creds = UNVERIFIED, exit 0.
     Gate("pk-census", "e", ["python3", "deploy/write_pk_family_census.py", "--refresh-if-older-than-days", "28"]),
-    # #4262: backlog-hygiene (e7), unlinked-closures and merge-text-closures are NOT here any
+    # (e7) backlog-hygiene, blocking by default since #1872. It left for the nightly workflow in #4262
+    # and came back here on 2026-12-07 (owner, #6142/#6326): the scheduled leg was red for weeks on
+    # real violations with no session in the room to fix them; the manual wrap is where they get fixed.
+    Gate("backlog-hygiene", "e7", ["python3", "scripts/check_backlog_hygiene.py"]),
+    # #4262: unlinked-closures and merge-text-closures are NOT here any
     # more — they run nightly in `.github/workflows/wrap-nightly.yml` (see NIGHTLY, below),
     # and a11y-shrink-deadman left for the CI suite it was already part of (see NIGHTLY's note).
     # #4262: the derived Docs-CI leg (#3531) is NOT here any more — it runs ONCE, in VERIFY.
@@ -245,7 +249,7 @@ VERIFY = [
 # #1447 advisory-failure-issue action (a still-open tracker gets a comment, never a twin).
 # They mean the same thing with no session in the room, so a session that forgot `/wrap`
 # no longer means they did not run — and the wrap no longer pays their network wall
-# (backlog-hygiene alone measured 15-51 s). `tests/test_advisory_failure_issue.py` holds the
+# (backlog-hygiene alone measured 15-51 s; it is back in GATHER since 2026-12-07). `tests/test_advisory_failure_issue.py` holds the
 # workflow's legs and this list to the same commands, in BOTH directions.
 #
 # Removed outright, not moved: `a11y-shrink-deadman` (#3546). It is a pytest file, so the
@@ -256,8 +260,6 @@ VERIFY = [
 # judge the handover this session just wrote (the residual section is the one blocker), at
 # night they judge the committed one.
 NIGHTLY = [
-    # (e7), blocking by default since #1872 — the nightly leg keeps the bare invocation.
-    Gate("backlog-hygiene", "e7", ["python3", "scripts/check_backlog_hygiene.py"]),
     # #3812: detector C — a merged commit naming an open issue in its subject with no closing
     # keyword. Advisory by its closure_contract posture (`shipped-unlinked` = warn).
     Gate("unlinked-closures", "e7", ["python3", "scripts/check_unlinked_closures.py"]),

@@ -351,20 +351,22 @@ def test_wrap_nightly_legs_cover_the_wrap_only_checks_it_claims():
     # degrade rule + per-leg tracker), but they are not wrap gates — they are the legs that
     # carry an aws-role, and only they may.
     aws_legs = {leg["slug"]: leg for leg in all_legs if leg.get("aws-role")}
-    assert set(aws_legs) == {"fleet-drift", "alarm-census", "wrap-alarm-citations"}, sorted(aws_legs)
+    assert set(aws_legs) == {"fleet-drift", "alarm-census"}, sorted(aws_legs)
     for leg in aws_legs.values():
         assert leg["aws-role"].endswith(":role/github-actions-readonly-role"), leg
     assert aws_legs["fleet-drift"]["cmd"] == "python3 deploy/check_fleet_drift.py --expect-deploy-base"
     assert aws_legs["alarm-census"]["cmd"] == "python3 scripts/check_alarm_census.py"
     import wrap_gates
 
-    # #5934: the wrap's own (e10) alarm-citation gate, run unattended — the bare blocking
-    # invocation, and it stays in the interactive battery too.
-    assert aws_legs["wrap-alarm-citations"]["cmd"] == "python3 scripts/check_alarm_citations.py"
-    assert aws_legs["wrap-alarm-citations"]["cmd"] in {" ".join(g.cmd) for g in wrap_gates.GATHER}
+    # #6053/#6326 (owner 2026-12-07): alarm-citations and backlog-hygiene are NOT scheduled legs;
+    # both run in the manual wrap (GATHER e10 / e7) only.
+    slugs = {leg["slug"] for leg in all_legs}
+    assert not slugs & {"wrap-alarm-citations", "wrap-backlog-hygiene"}, sorted(slugs)
+    gather = {" ".join(g.cmd) for g in wrap_gates.GATHER}
+    assert "python3 scripts/check_alarm_citations.py" in gather and "python3 scripts/check_backlog_hygiene.py" in gather
     legs = [leg for leg in all_legs if not leg.get("aws-role")]
     nightly = {" ".join(g.cmd) for g in wrap_gates.NIGHTLY}
-    assert len({leg["slug"] for leg in legs}) == len(legs) == 5
+    assert len({leg["slug"] for leg in legs}) == len(legs) == 4
     for leg in legs:
         assert leg["cmd"] in nightly, f"{leg['slug']} runs {leg['cmd']!r}, which is not a wrap_gates.NIGHTLY gate"
     missing = nightly - {leg["cmd"] for leg in legs}
