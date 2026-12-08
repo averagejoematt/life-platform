@@ -371,7 +371,9 @@ def _note_verdicts(want: list[tuple[str, str, str]], ctx: dict[str, Any], workou
                 continue
             row = performed.get(t) or {"tid": t, "name": None, "notes": {}}
             hevy = {d: v for d, v in (row.get("notes") or {}).items() if start <= d <= end}
-            pains, _sig = fresh_pain._classed([r for r in got if start <= _row_day(r) <= end], hevy)
+            pains, _sig, review = fresh_pain._classed([r for r in got if start <= _row_day(r) <= end], hevy)
+            if verdict == NOTES_CLEAR and fresh_pain._open(t, row, review, recorded, None):
+                verdict = NOTES_UNREAD  # #6467: a note the rule cannot settle is not a clean read (never NOTES_CLEAR)
             for n in fresh_pain._open(t, row, pains, recorded, None):
                 site = live_safety.flag_joints(str(n.get("text") or ""), _worst(by_tid.get(t)), None)[0]
                 if t == tid or joints & set(site):

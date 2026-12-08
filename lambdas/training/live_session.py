@@ -231,6 +231,9 @@ def fit_exposures(rx: dict[str, Any], rotation: dict[str, Any], ctx: dict[str, A
     return lines
 
 
+PAIN_UNVERIFIED = "the pain rule did not run, so the pain context is unverified"
+
+
 def for_live_draft(
     rx: dict[str, Any],
     rotation: dict[str, Any] | None,
@@ -320,7 +323,13 @@ def for_live_draft(
             lines += live_load.slump_trim(out, prio)
         _refit(out)
     except Exception as e:  # noqa: BLE001 — the live fit never blocks a draft
-        lines.append(f"live session fit failed ({type(e).__name__}) — the prescription is unchanged")
+        # #6467 (owner ruling 2026-12-07): the pain rule ran inside the fit, so a void fit is an UNVERIFIED pain context — the
+        # prescription's lifts stand, but no load steps up, and the draft says so (never a silently unrestricted prescription)
+        lines.append(
+            f"live session fit failed ({type(e).__name__}) — the prescription is unchanged; "
+            f"held (live): no load steps up today — {PAIN_UNVERIFIED}"
+        )
+        hold_all = PAIN_UNVERIFIED
         out = copy.deepcopy(rx)
         sig, hist, slump, ctx = {}, {}, None, None  # the fit is void: nothing of it is read below
     before = [len(x["sets"]) for x in out["exposures"]]
@@ -396,6 +405,7 @@ def pain_context(
     from training import fatigue_model, fresh_pain, live_pain, live_safety, selection_engine as se
 
     fresh = fresh_pain.read(block_workouts, target, catalog=catalog)
+    overlay, fresh["overlay"] = fresh_pain.overlay_state(se.load_overlay_failsoft)  # #6467: a FAILED overlay load is not "no tags"
     sig: dict[str, Any] = fatigue_model.movement_signals(block_workouts, as_of=target, signals=fresh["signals"]) if block_workouts else {}
     n_hurt = fatigue_model.THRESHOLDS["discomfort_sessions"]["value"]
     hurts = {tid for tid, v in sig.items() if v.get("discomfort_sessions", 0) >= n_hurt} - live_pain.low_discomfort(block_workouts)
@@ -404,7 +414,7 @@ def pain_context(
         "lib": lib,
         "catalog": catalog,
         "idx": se.key_index(lib, catalog),
-        "overlay": fresh_pain.carry(se.load_overlay_failsoft(), fresh),
+        "overlay": fresh_pain.carry(overlay, fresh),
         "ceiling": SKILL_CEILING,
         "role": role,
         "discomfort": hurts,

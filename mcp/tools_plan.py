@@ -432,6 +432,8 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     Raises if the Hevy read raises; the caller wraps it in `_safe` and reports the scope
     unreadable, because an unread partition is not an empty one.
     """
+    from training import pain_read_safety
+
     from mcp.tools_training_notes import pain_flags_for_templates
 
     rows, phases, start, orphans = _performed_movements(target_date)
@@ -455,6 +457,10 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
         r["pain_notes"] = f.get("pain_notes") or []  # #4174: the words tie a note to its site
         r["not_pain_notes"] = f.get("not_pain_notes") or []  # #5800: discomfort / form-or-equipment — listed only
         r["sessions_with_notes"] = f.get("sessions_with_notes")
+        unsettled = pain_read_safety.unsettled_error(f)
+        if unsettled and not r["pain_flag_any"]:  # #6467: not a flag (it trips nothing) and not clear — unverified, held
+            unreadable += 1
+            r["pain_flag_any"], r["pain_read_error"], r["pain_unsettled"] = None, unsettled, True
     scope = {
         # `read` is the only value `plan_engine._evidence_scope_read` accepts, and it also
         # requires movements_considered > 0 — a successful read of an empty window is still
@@ -484,7 +490,11 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     if unreadable:
         # #6466: NAMED, not only counted — the tripwire reads `unknown` over them and their loads are held (`pain_read_safety`)
         scope["unreadable_movements"] = unreadable
-        scope["unreadable_movement_names"] = [r["label"] for r in considered if r.get("pain_read_error")]
+        scope["unreadable_movement_names"] = [
+            r["label"] + (pain_read_safety.UNSETTLED_SUFFIX if r.get("pain_unsettled") else "")
+            for r in considered
+            if r.get("pain_read_error")
+        ]
         scope["unreadable_template_ids"] = [r["template_id"] for r in considered if r.get("pain_read_error")]
         logger.warning("[#6466] pain notes unread for %d of %d movement(s) in %s..%s", unreadable, len(considered), start, target_date)
     return {"exercises": considered, "scope": scope}

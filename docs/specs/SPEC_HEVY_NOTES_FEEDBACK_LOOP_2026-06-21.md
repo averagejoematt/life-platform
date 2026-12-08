@@ -166,6 +166,11 @@ Each `{class, summary, value?, confidence}`:
   `pain_flag` — the tripwire, the deload recommendation, the steps-ramp / run-gate holds and elevation read it. The
   other two are listed (`not_pain_notes`, the plan packet's `not_acted_on`) and acted on nowhere. The reader classes
   stored rows from their own words, so records written before 1.3.0 need no rewrite.
+  *AMENDED 2026-12-07 (#6467 / #5800, owner ruling):* ONE authority, `training_notes_pain` — the stored record's own words
+  and signals read on every read (`record_pain_class`), through the never-raising `safe_flag`. A note the rule cannot
+  settle carries a REVIEW reason (`REVIEW_REASONS`; the reader's `pain_review` / `pain_review_notes`, reason codes only,
+  no text): not a `pain_flag`, and not clear — the lift is held and the pain tripwire reads `unknown`, until his
+  correction or a dismissal settles it or it leaves the window. No stored field is added and no record is rewritten.
 - `rpe_caveat` — qualifies a logged metric. **Overlay only, never overwrites raw** (Invariant 3).
 - `equipment_setup` — machine/tool/setup change. *("new machine", "no platform", "used straps")*
 - `limiter` — what capped the set. *("grip gave out before strength")*

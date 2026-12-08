@@ -394,7 +394,8 @@ def pain_reach(ir: Any) -> dict[str, Any]:
         logger.warning("subtract-only gate: pain context unreadable (%s) — lighter loads allowed to the cap", e)
         return {"state": fresh_pain.READ_FAILED, "by_key": {}, "error": f"{type(e).__name__}: {e}"[:200], "issue": PAIN_ISSUE}
     fresh = ctx.get("fresh_pain") or {}
-    unread = {str(t).upper() for t in fresh.get("unread") or ()}
+    # #6467: a lift held on an unsettled note (`review`) or a wholly failed read (`unread_all`) is unverified exactly as an unread one
+    unread = {str(t).upper() for t in fresh.get("unread") or ()} | {str(t).upper() for t in fresh.get("review") or ()}
     by_key: dict[str, dict[str, Any]] = {}
     for ex in getattr(ir, "exercises", None) or []:
         key = str(getattr(ex, "movement_key", None) or "?")

@@ -23,7 +23,7 @@ from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific
 from training import note_requests as nr  # #5573: the owner's Hevy-note requests (the block at the end of this file)
 from training.training_notes import DEGRADE_UNRECORDED, dedupe_head_rows, head_sk_base
 from training.training_notes_keys import PREFLIGHT_LOOKBACK_DAYS  # #3972: the one number, not a restated 180
-from training.training_notes_pain import PAIN, record_flag  # #5800: only the `pain` class is a flag; #6467: one rule
+from training.training_notes_pain import PAIN, record_flag, safe_flag  # #5800: only the `pain` class is a flag; #6467: one rule
 
 from mcp.config import table
 from mcp.core import LAYER_DARK, decimal_to_float, derived_layer_status
@@ -89,7 +89,7 @@ def _notes_timeline(rows: list) -> tuple[list, list, object]:
         # it corrected — it is found by the head's `migrated_from_sk`.
         ov = corrections.get(r.get("sk", "")) or corrections.get(str(r.get("migrated_from_sk") or ""))
         signals = (ov or {}).get("signals", r.get("signals", []))
-        pain_class, pain = _pain_of(r, ov, signals)
+        pain_class, pain, review = safe_flag(r, ov, signals)  # #6467: the ONE rule; never raises — an unsettled note is `review`
         entry = {
             "date": r.get("date"),
             "workout_uid": r.get("workout_uid"),
@@ -100,6 +100,8 @@ def _notes_timeline(rows: list) -> tuple[list, list, object]:
             "signals": signals,
             "pain_flag": pain,
             "pain_class": pain_class,  # #5800: pain | discomfort | form_or_equipment | None — only `pain` is a flag
+            # #6467: why a not-pain note is still unsettled (`training_notes_pain.REVIEW_REASONS`) — never a flag, never clear
+            "pain_review": review,
             "sentiment": (ov or {}).get("sentiment", r.get("sentiment")),
             "degraded": r.get("degraded", False),
             # #3699: a degraded row says WHY on the row itself. A row with no reason field
@@ -133,6 +135,12 @@ def _not_acted_on(timeline: list) -> list:
     return [
         {"date": str(e.get("date") or "")[:10], "class": e["pain_class"]} for e in timeline or [] if e.get("pain_class") not in (None, PAIN)
     ]
+
+
+def _review_notes(timeline: list) -> list:
+    """`[{date, reason}]` for the entries the rule could not settle as pain or not pain (#6467). No note text. Not a flag — it
+    trips nothing — and not clear: `tools_plan` reads the movement as unverified (`pain_read_safety`, held, no load step)."""
+    return [{"date": str(e.get("date") or "")[:10], "reason": e["pain_review"]} for e in timeline or [] if e.get("pain_review")]
 
 
 def _pain_notes(timeline: list) -> list:
@@ -189,6 +197,7 @@ def pain_flags_for_templates(template_ids, start: str, layer_status: str, max_wo
             # the note layer knows no anatomy, so the words are how a note is tied to a site.
             "pain_notes": _pain_notes(timeline),
             "not_pain_notes": _not_acted_on(timeline),  # #5800: discomfort / form-or-equipment, listed and acted on nowhere
+            "pain_review_notes": _review_notes(timeline),  # #6467: unsettled — not a flag, not clear
             "sessions_with_notes": len(timeline),
             "layer_status": layer_status,
         }
@@ -307,6 +316,7 @@ def tool_get_exercise_notes(args):
         "pain_flag_any": None if dark else bool(pain_dates),  # PROMINENT — the pre-flight pain surface (§7)
         "pain_dates": pain_dates,
         "not_pain_notes": _not_acted_on(timeline),  # #5800
+        "pain_review_notes": _review_notes(timeline),  # #6467: unsettled — not a flag, not clear (the lift is held)
         "latest_progression": latest_progression,
         "layer_status": status,
         "layer_health": health,
