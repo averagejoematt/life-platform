@@ -16,7 +16,11 @@ WHAT IT COMPARES
   Per (day, field, source) the readings are summed over UNIQUE timestamps, so a
   re-delivered reading is counted once; the delivered day value is the largest
   per-source sum — exactly the one-source-per-day contract the writer stores today, so
-  the check never sums across sources and can never manufacture a double count. A field-
+  the check never sums across sources and can never manufacture a double count. For a
+  field the writer counts once per UTC minute (`MINUTE_COLLAPSE_FIELDS`, #4968: two
+  automations deliver the same distance minute stamped at different run-seconds) the
+  readings are keyed by that minute instead, at the smallest quantity it was delivered
+  with — still at or below what the writer sums, so the check stays one-sided. A field-
   day is SHORT when the stored value is below that by more than REL_TOL (or absent while
   readings were delivered).
 
@@ -51,6 +55,8 @@ from datetime import datetime, timedelta, timezone
 
 from common.pacific_time import parse_day_key
 from ingestion import health_auto_export_lambda as hae
+from ingestion.health_auto_export_additive import MINUTE_COLLAPSE_FIELDS
+from ingestion.health_auto_export_echo import reading_minute
 from ingestion.source_registry import raw_layout_for
 
 WINDOW_DAYS = 3  # closed UTC days replayed per run
@@ -114,6 +120,8 @@ def delivered_day_values(payloads, days):
                 except (TypeError, ValueError):
                     continue
                 bucket, ts = seen[(day, field, r.get("source") or "_unknown")], r.get("date")
+                if field in MINUTE_COLLAPSE_FIELDS and reading_minute(ts) is not None:
+                    ts = reading_minute(ts)  # #4968: the writer counts this field once per UTC minute
                 bucket[ts] = min(bucket.get(ts, qty * factor), qty * factor)
     out = {}
     for (day, field, _src), readings in seen.items():
