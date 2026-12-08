@@ -399,8 +399,9 @@ def reopen_correction(table, sk: str, *, reason: str, reopened_by: str, now: Opt
 # ==============================================================================
 
 # The rolling-window bound: at most this many OPEN corrections are injected per
-# coach/surface, newest-first. Keeps the per-coach prompt cost bounded (ADR-063)
-# and satisfies "no unbounded re-injection" without a status transition.
+# coach/surface. Keeps the per-coach prompt cost bounded (ADR-063) and satisfies "no
+# unbounded re-injection" without a status transition. WHICH rows fill it is
+# `select_within_bound` (#6312 follow-up): one slot per seat the coach answers for, then rank order.
 PROMPT_MEMORY_MAX_PER_COACH = 5
 
 # #6149: the OWNER-FACING surfaces — a correction logged on any of these is about what a
@@ -537,7 +538,10 @@ def open_corrections_for(
     #6149: with the current cycle known (`current_cycle`, read via `read_cycle()` when not
     supplied), an older-cycle stale-baseline row is dropped and the rest are ranked by
     `injection_rank` (a → d), newest-first within a class, BEFORE the bound. Cycle
-    unreadable (None) → the pre-#6149 pure newest-first selection, unchanged.
+    unreadable (None) → the pre-#6149 pure newest-first order.
+
+    #6312 follow-up: the bound is filled by `select_within_bound` — one reserved slot per seat
+    the coach answers for (its own and any it absorbed), then the order above.
     """
     _surface_scope(surface, surfaces)  # raise on a both-named call before the read, not after
     opened = list_corrections(table, status="open", limit=10000)
@@ -546,9 +550,66 @@ def open_corrections_for(
     if current_cycle is _CYCLE_FROM_SSM:
         current_cycle = read_cycle() if scoped else None
     if current_cycle is not None:
-        ranked = [(injection_rank(i, coach=coach, current_cycle=current_cycle), i) for i in scoped]
-        scoped = [i for _, i in sorted(((r, i) for r, i in ranked if r is not None), key=lambda p: p[0])]  # stable: newest-first kept
-    return scoped[: max(0, int(limit))]
+        ranked: list[tuple[int, dict]] = []
+        for i in scoped:
+            r = injection_rank(i, coach=coach, current_cycle=current_cycle)
+            if r is not None:
+                ranked.append((r, i))
+        ranked.sort(key=lambda p: p[0])  # stable: newest-first kept within a class
+        scoped = [i for _, i in ranked]
+        explicit = [r == _RANK_NAMES_COACH for r, _ in ranked]
+    else:
+        explicit = [_seat(i) != "" for i in scoped]
+    return select_within_bound(scoped, explicit=explicit, coach=coach, limit=limit)
+
+
+def _seat(item: dict) -> str:
+    """The seat a row was LOGGED to, normalized but NOT absorbed: "training" and "physical" stay two seats
+    although both now reach the physical coach (#6312). "" for a coach-less (surface-wide) row."""
+    tag = (item.get("item_ref") or {}).get("coach")
+    return "" if tag in (None, "") else normalize_coach_id(str(tag))
+
+
+def select_within_bound(ranked: list, *, explicit: list, coach: Optional[str], limit: int) -> list:
+    """#6312 follow-up: which of a coach's in-scope, RANKED open rows fill its bound — the ONE selection the
+    brief (`ai_calls._coach_corrections_block`), the Telegram chat (`chat_corrections_block`) and the session
+    packet (`tools_coach_packet._open_corrections`) all reach through `open_corrections_for`.
+
+    Before: the first `limit` rows in rank order. Since `ABSORBED_BY` folded the retired "training" seat into the
+    physical coach, nine newer `training` rows filled all five slots and the one `physical` row — the coach's
+    own seat — reached nobody. Recency across seats is not relevance to the receiving coach.
+
+    The rule, deterministic and pure:
+      1. Seat guarantee. Among the EXPLICIT rows (`explicit[i]` — a row that names this coach and, with the
+         cycle known, ranks (a) in `injection_rank`), each distinct seat (`_seat`) reserves its newest row.
+         Seats are ordered the receiving coach's own seat first, then by their newest row's rank position;
+         past `limit` seats, the later ones are not reserved.
+      2. Fill. Remaining slots take the rest of `ranked` in order, unchanged (#6149's classes a -> d,
+         newest-first within a class).
+      3. Emit in `ranked` order, so the rendered block reads exactly as before.
+
+    What it never does: widen scope (only rows `_item_ref_matches` already admitted are here, so no
+    correction reaches a coach or surface it did not), exceed `limit`, or let an inferred (coach-less) row
+    displace an explicit one — reserved rows are explicit and the fill walks rank order, in which every
+    explicit row precedes every coach-less one. With the cycle unreadable, `ranked` is #6149's newest-first
+    fail-soft order and `explicit` is "names a coach": the seats are still reserved, the fill stays
+    newest-first. `coach=None` (wildcard read) has no receiving seat: plain rank order.
+    """
+    limit = max(0, int(limit))
+    if coach is None:
+        return ranked[:limit]
+    own = normalize_coach_id(str(coach))
+    first_of_seat: dict = {}
+    for pos, (row, is_explicit) in enumerate(zip(ranked, explicit)):
+        if is_explicit:
+            first_of_seat.setdefault(_seat(row), pos)
+    seats = sorted(first_of_seat, key=lambda seat: (seat != own, first_of_seat[seat]))
+    chosen = {first_of_seat[seat] for seat in seats[:limit]}
+    for pos in range(len(ranked)):
+        if len(chosen) >= limit:
+            break
+        chosen.add(pos)
+    return [row for pos, row in enumerate(ranked) if pos in chosen]
 
 
 def never_injected(table, *, current_cycle: int) -> list:
