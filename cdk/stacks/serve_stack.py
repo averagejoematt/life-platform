@@ -112,7 +112,10 @@ class ServeStack(Stack):
             # origin even after the fetches went concurrent+projected) vs the
             # /method/board/ 2500ms LCP budget. ~4× CPU ≈ same per-request cost
             # (4× the GB-s rate for ~1/4 the ms) at this traffic.
-            memory_mb=1024,
+            # #6271 (owner, 2026-12-08): 1024→1769, one full vCPU. A bounded trace showed /api/edition
+            # CPU-bound (~66% botocore/boto3 response parsing on ~0.58 vCPU), est. ~5.0s → ~2.9-3.2s;
+            # +$0-1.15/mo at this traffic. No caching or redesign.
+            memory_mb=1769,
             environment={
                 "USER_ID": "matthew",
                 "TABLE_NAME": TABLE_NAME,
