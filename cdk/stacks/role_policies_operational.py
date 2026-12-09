@@ -1086,6 +1086,11 @@ def operational_recap_card_generator() -> list[iam.PolicyStatement]:
                 actions=["s3:GetObject"],
                 resources=_s3("config/content_filter.json"),
             ),
+            # #6519 (the #5220 class): the recap card's cold start reaches training_charter.load_charter, and this
+            # role holds no `config/*` read, so S3 answered the absent private twin with 403 and
+            # swallowed-permission-denial flapped daily (20:30Z). Same pair the other charter readers carry.
+            _charter_twin_read(),
+            _charter_twin_list(),
         ],
     )
 
