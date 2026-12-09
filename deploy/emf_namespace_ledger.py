@@ -284,13 +284,22 @@ LEDGER: dict[str, dict] = {
         note="#1400 permanence sweep; alarmed in operational_stack.",
     ),
     "LifePlatform/Predictions": _row(
-        owner="coach_prediction_evaluator + coach_state_updater",
+        owner="coach_prediction_evaluator + commitment_grading + prereg_overdue",
         verdict=KEEP,
         cardinality=FIXED,
         driver=None,
         live_series=6,
         series_budget=10,
-        note="Alarmed in monitoring_prediction_alarms.py — the forecast-grading dead-man (ADR-105).",
+        note=(
+            "Alarmed in monitoring_prediction_alarms.py — the forecast-grading dead-man (ADR-105). "
+            "#5888 (2026-12-09, 15 live vs 10): the growth was seven unread series, now cut — the four "
+            "CommitmentsGraded{Outcome=kept|broken|unresolved|ungradeable} copies (commitments-ungraded reads "
+            "the BARE series; the split is the `Commitment stats:` log line) and coach_state_updater's "
+            "PredictionsGradable / PredictionsQualitative / PredictionGradableShare (no alarm, dashboard or "
+            "reader; now a log line). Steady state 8: five alarmed (CommitmentsDueCheckable, CommitmentsGraded, "
+            "DaysSinceLastDecided, GradableShare, PreRegisteredOverdue) + DecidedCount, GradableCount, "
+            "UngradeablePendingCount, the evaluator's #727/#3046 liveness companions."
+        ),
     ),
     "LifePlatform/Email": _row(
         owner="the email fleet + common/timeout_watchdog.py",
@@ -300,6 +309,10 @@ LEDGER: dict[str, dict] = {
         live_series=2,
         series_budget=6,
         note=(
+            "#5888 (2026-12-09, 7 live vs 6): habit-skip-review's HabitSkipQueueDays / HabitSkipQueueHabits "
+            "(no alarm, dashboard or reader) are now plain properties on its EMF log line, not declared "
+            "metrics; HabitSkipReviewRun stays as the one series that keeps it a producer-census member. "
+            "Steady state 5 live + ChronicleSent when the chronicle is not paused. "
             "Alarmed in three stacks. Note the #2669 timeout watchdog defaults its namespace here "
             "(`arm(..., namespace=_NAMESPACE)`), so a non-email Lambda arming the watchdog lands "
             "its ChronicleTimeoutImminent-class metric in the EMAIL namespace."
@@ -490,15 +503,22 @@ LEDGER: dict[str, dict] = {
     "LifePlatform/Compute": _row(
         owner="lambdas/common/compute_metadata.py",
         verdict=RETIRE_CANDIDATE,
-        cardinality=FAN_OUT,
-        driver="compute Lambdas x sources x RecordWritten",
+        cardinality=FIXED,
+        driver=None,
         live_series=9,
         series_budget=15,
         note=(
-            "RecordWritten per (LambdaFunction, Source). Its stated purpose in CHANGELOG is "
-            "'graph it — spikes >1/day signal accidental double-trigger', i.e. a graph nobody "
-            "built: no alarm, no dashboard widget, no reader. Retire, or give it the dashboard "
-            "widget it was filed for — either is an answer; drifting is not."
+            "#5888 (2026-12-09, 21 live vs 15): RecordWritten is now ONE dimensionless series. It was "
+            "per (LambdaFunction, Source) — the grown dimension was the population of compute writers "
+            "(20 Lambda/source pairs across 12 compute Lambdas, plus one `unknown` LambdaFunction). "
+            "Its stated purpose in CHANGELOG was 'graph it — spikes >1/day signal accidental "
+            "double-trigger', i.e. a graph nobody built: no alarm, no dashboard widget, no reader. The "
+            "per-write detail a double-trigger hunt needs is the record's own run_id/computed_at. The emit "
+            "stays because it is what makes every compute Lambda a producer-census member "
+            "(deploy/sentinel_producer_census.py). The namespace also holds CharacterPublicInputsDegraded, "
+            "a log-metric-filter series alarmed by character-public-inputs-degraded "
+            "(cdk/stacks/monitoring_compute_alarms.py) that consumer discovery does not resolve through "
+            "the `_compute_problem_alarm` helper — the retire-candidate verdict is RecordWritten's."
         ),
     ),
     "LifePlatform/GoldenBrief": _row(
@@ -585,10 +605,16 @@ LEDGER: dict[str, dict] = {
         cardinality=FIXED,
         driver=None,
         live_series=2,
-        series_budget=5,
+        series_budget=7,
         note=(
             "#5888 (2026-11-13, 6 live vs 5): hevy_restamp's eight Restamp* outcome metrics (no alarm, no dashboard, no reader; "
-            "one live, seven reachable) are now log-only — the series set is the five heartbeats below. "
+            "one live, seven reachable) are now log-only. RE-PRICED 5 -> 7 (2026-12-09): the Restamp* series aged out and "
+            "the namespace still held 6, every one an alarm's input — TemplateIndexRebuilt (hevy-template-index-not-rebuilt-48h), "
+            "PredraftOutcome (nightly-predraft-missing), PredraftNotCommittable (predraft-not-committable), PanelGradeOutcome "
+            "(panel-weekly-grade-missing), CalibrationDeadman (calibration-deadman), FitnessBatteryMissed (fitness-battery-missed). "
+            "The grown dimension is the heartbeat population (one series per alarmed MCP-warmer job): the 5 never counted "
+            "FitnessBatteryMissed (#5182, 2026-10-19), and PredraftNotCommittable (#6501, 2026-12-05) arrived after it. "
+            "One slot of headroom; nothing here is cuttable without removing an alarm (ADR-116). "
             "Reclassified retire-candidate -> keep 2026-09-13 (#3764). The old note was accurate when "
             "written — 'no alarm, no dashboard, no reader' — and this namespace was on the kill list for "
             "exactly that reason. It now carries TemplateIndexRebuilt, the heartbeat behind "

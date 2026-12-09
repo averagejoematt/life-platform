@@ -68,35 +68,36 @@ class TestEvalSpecRouting:
 
 
 class TestGradabilityMetric:
-    """SS-06: the write-time gradable-share metric (leading indicator of
-    extraction drift, ahead of the Sentinel's daily closed-window check)."""
+    """SS-06: the write-time gradable share is LOGGED at the source. #5888 retired the three
+    `LifePlatform/Predictions` series it used to mint (no alarm, dashboard or reader)."""
 
     def _capture(self, monkeypatch, gradable, qualitative):
-        calls = {}
+        calls, lines = [], []
 
         class _CW:
             def put_metric_data(self, **kw):
-                calls["kw"] = kw
+                calls.append(kw)
+
+        class _Log:
+            def info(self, msg, *args):
+                lines.append(msg % args)
 
         monkeypatch.setattr(m, "_cw", _CW())
+        monkeypatch.setattr(m, "logger", _Log())
         m._emit_prediction_gradability(gradable, qualitative)
-        return calls
+        return calls, lines
 
-    def test_emits_counts_and_share(self, monkeypatch):
-        calls = self._capture(monkeypatch, 3, 1)
-        data = {d["MetricName"]: d["Value"] for d in calls["kw"]["MetricData"]}
-        assert calls["kw"]["Namespace"] == "LifePlatform/Predictions"
-        assert data["PredictionsGradable"] == 3.0
-        assert data["PredictionsQualitative"] == 1.0
-        assert abs(data["PredictionGradableShare"] - 0.75) < 1e-9
+    def test_logs_counts_and_share_and_mints_no_series(self, monkeypatch):
+        calls, lines = self._capture(monkeypatch, 3, 1)
+        assert calls == [], "#5888: the gradability split is log-only — no Predictions series"
+        assert lines == ["Prediction gradability this run: 3 gradable / 1 qualitative (75% gradable)"]
 
-    def test_empty_run_emits_nothing(self, monkeypatch):
-        # No predictions written → no metric (so an idle run doesn't read as 0% gradable).
-        calls = self._capture(monkeypatch, 0, 0)
-        assert calls == {}
+    def test_empty_run_says_nothing(self, monkeypatch):
+        # No predictions written → no line (so an idle run doesn't read as 0% gradable).
+        calls, lines = self._capture(monkeypatch, 0, 0)
+        assert calls == [] and lines == []
 
     def test_all_qualitative_is_zero_share(self, monkeypatch):
         # The exact regression signature SS-06 must surface at the source.
-        calls = self._capture(monkeypatch, 0, 4)
-        data = {d["MetricName"]: d["Value"] for d in calls["kw"]["MetricData"]}
-        assert data["PredictionGradableShare"] == 0.0
+        _calls, lines = self._capture(monkeypatch, 0, 4)
+        assert lines == ["Prediction gradability this run: 0 gradable / 4 qualitative (0% gradable)"]

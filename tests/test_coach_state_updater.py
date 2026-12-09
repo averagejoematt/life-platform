@@ -1205,9 +1205,8 @@ class TestHandlerEndToEnd:
         # Three uses of lead_with_data in the last five outputs -> flagged overused.
         voice = next(p for p in t.puts if p["sk"] == "VOICE#state")
         assert voice["overused_patterns"] == ["opening_with_lead_with_data"]
-        # SS-06 gradability metric: one directional, one qualitative.
-        share = [m for c in cw.calls for m in c["MetricData"] if m["MetricName"] == "PredictionGradableShare"]
-        assert share and share[0]["Value"] == 0.5
+        # SS-06 gradability is log-only since #5888: the run mints no LifePlatform/Predictions series.
+        assert not [c for c in cw.calls if c.get("Namespace") == "LifePlatform/Predictions"]
 
     def test_a_metric_backed_prediction_becomes_gradable(self, monkeypatch):
         t = self._wire(monkeypatch)
