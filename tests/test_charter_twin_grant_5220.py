@@ -33,6 +33,8 @@ LOGGED_DENIAL = {
     "life-platform-site-api": "site_api",
     # 2026-10-28 (06:03:52Z, and the 10-27/28 swallowed-permission-denial flaps): the freshness checker
     "life-platform-freshness-checker": "operational_freshness_checker",
+    # 2026-11-27 -> 12-05, every 20:30:03Z (#6519): the recap card's cold start; its role held neither grant
+    "recap-card-generator": "operational_recap_card_generator",
 }
 
 MODS = {
