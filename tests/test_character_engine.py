@@ -46,7 +46,7 @@ from health.character_engine import (
 
 
 def test_engine_version():
-    assert ENGINE_VERSION == "1.10.0"  # #6293: journaling frequency + model-counted values out of Mind; Relationships held
+    assert ENGINE_VERSION == "1.11.0"  # #6066: an exact headline boundary counts as reached
 
 
 # ── F-01: Confidence scoring ──

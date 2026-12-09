@@ -325,7 +325,7 @@ def test_apply_writes_only_character_rows_and_backs_up_first(seeded, tmp_path):
     assert result["aborted"] == [] and all(w["verified"] for w in result["written"])
     item = store.get(T.SHEET_PK, f"DATE#{_d(1)}")
     assert item[T.PROVENANCE]["kind"] == T.PROVENANCE_KIND and item[T.PROVENANCE]["plan_id"] == plan["plan_id"]
-    assert item["engine_version"] == "1.10.0" and item["computed_at"] == f"{_d(1)}T17:50:00+00:00"  # original timestamp
+    assert item["engine_version"] == ce.ENGINE_VERSION and item["computed_at"] == f"{_d(1)}T17:50:00+00:00"  # original timestamp
     assert item["public"] == {"character_level": 1, "origin": "synthetic"}  # the public side's attribute untouched
     assert item["character_xp_debt"] == 0
 
@@ -586,7 +586,7 @@ def test_planned_sheets_reader_gives_the_public_side_the_stored_shape(seeded, tm
     sheets = A.planned_sheets(path)
     assert sorted(sheets) == [_d(i) for i in range(N_DAYS)]
     one = sheets[_d(1)]
-    assert isinstance(one["character_level"], float) and one["engine_version"] == "1.10.0"
+    assert isinstance(one["character_level"], float) and one["engine_version"] == ce.ENGINE_VERSION
     assert one["public"] == {"character_level": 1.0, "origin": "synthetic"}
     assert one["pillar_relationships"].get("not_instrumented") is True and "raw_score" not in one["pillar_relationships"]
     assert one[T.PROVENANCE]["kind"] == T.PROVENANCE_KIND
@@ -615,7 +615,7 @@ def test_planned_receipts_reader_uses_the_planned_sheets_convention(seeded, tmp_
     receipts = A.planned_receipts(path)
     assert sorted(receipts) == [_d(i) for i in range(N_DAYS) if i % 2 == 0 and i != SICK_DAY]
     one = receipts[_d(0)]
-    assert one["pk"] == T.RECEIPT_PK and one["engine_version"] == "1.10.0" and isinstance(one["receipt_schema_version"], float)
+    assert one["pk"] == T.RECEIPT_PK and one["engine_version"] == ce.ENGINE_VERSION and isinstance(one["receipt_schema_version"], float)
     assert one["public"] == {"origin": "synthetic"} and one[T.PROVENANCE]["kind"] == T.PROVENANCE_KIND
 
 

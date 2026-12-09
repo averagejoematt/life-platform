@@ -805,9 +805,10 @@ def write_progression_receipt(record, config, data, history_records, challenge_i
 
     Non-fatal by design — the sheet is primary and already stored; a receipt
     failure logs ERROR and the nightly qa_smoke receipt check surfaces the gap.
-    The self-verify replays the freshly built receipt against the SAME config:
-    a mismatch there is nondeterminism, logged + emitted as the
-    ReceiptReplayMismatch EMF metric (the #1373 drift alarm's write-time leg).
+    The self-verify replays the freshly built receipt AS STORED (#6066: DynamoDB's
+    types and map-key order, ``pr.as_stored``) against the SAME config: a mismatch
+    there is nondeterminism, logged + emitted as the ReceiptReplayMismatch EMF
+    metric (the #1373 drift alarm's write-time leg).
     """
     try:
         from health import progression_receipts as pr
@@ -819,7 +820,7 @@ def write_progression_receipt(record, config, data, history_records, challenge_i
                 "[character][receipt] record carries no progression transitions — no receipt written (never fabricated, ADR-104)"
             )
             return None
-        verdict = pr.replay(receipt, config)
+        verdict = pr.replay(pr.as_stored(receipt), config)  # #6066: the receipt as a read hands it back, not memory
         receipt["replay_verified"] = bool(verdict.get("verified"))
         # Owner ruling 2026-11-05: the public variant's own receipt rides in the same item (/api/character_receipt
         # serves only it); None when the sheet carries no public variant.
