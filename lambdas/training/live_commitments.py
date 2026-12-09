@@ -22,6 +22,10 @@ gate reads them (`week_routines`, ONE patch point). `hold` runs inside the live 
      greedy over the gate's own predicate; monotone, so any trim that keeps every stamp keeps the verdict). The session set
      ceiling (`live_volume.fit_sets`) and the 75-minute fit (`live_volume.time_fit`) never take an exposure under its stamp.
 
+  4. AFTER STAGE 2 (`hold_after_critics`, called by `mcp/plan_stage2_run`) — a critic's set cut that takes a band member under
+     its stamp (the joints critic's re-entry cap, 2026-12-06 and 12-09) keeps the cap and moves the set to another band member
+     on the draft; the session's set total never exceeds the draft's. Said on the critics record (`band_hold`).
+
 `hold` runs twice: right after the plan's share (restore only — a restored slot then goes through every live pass: equipment,
 pain, novelty, effort) and after the fatigue model (restore, size, stamp). A slot it restored carries `live_kept`; the stacking
 limit (`live_program.avoid_stacking`) never drops it — on the lower-volume morning the kettlebell slot is the third
@@ -198,19 +202,21 @@ def _band(rec: dict[str, Any]) -> tuple[int, int, int] | None:
     return int(min(row["member_sets"])), int(row["band"][0]), int(row["band"][1])
 
 
+def _band_member(key: Any) -> bool:
+    """A movement whose sets move the side/rear-delt band — the gate's own reading (`week_commitments.band_row`)."""
+    from training import week_commitments as wc
+
+    return bool(((wc.band_row([{"key": str(key), "sets": 1}]) or {}).get("member_sets") or [0])[0])
+
+
 def _size(out: dict, judge: Any, rec: dict, ctx: dict) -> tuple[dict, list[str]]:
     """Step 2: the side/rear-delt band, read off the gate's own row, sized on this morning's members (a member is an exposure
     whose sets move the band — `week_commitments.band_row`, never a list of our own)."""
-    from training import live_settings, week_commitments as wc
+    from training import live_settings
 
     lo_sets, hi_sets = int(live_settings.value("slot_min_sets")), int(live_settings.value("slot_max_sets"))
     ex = out["exposures"]
-    members = [
-        e
-        for e in ex
-        if e.get("kind") != "anchor"
-        and ((wc.band_row([{"key": str(e.get("movement_key")), "sets": 1}]) or {}).get("member_sets") or [0])[0]
-    ]
+    members = [e for e in ex if e.get("kind") != "anchor" and _band_member(e.get("movement_key"))]
     before = {id(e): len(e["sets"]) for e in members}
     for _ in range(12):
         band = _band(rec)
@@ -281,3 +287,79 @@ def hold(out: dict[str, Any], rx: dict[str, Any], rotation: Any, ctx: dict[str, 
         return lines + ([f"{LINE}: the week's routines were not read ({err}) — judged as this draft + the plan"] if err else [])
     except Exception as e:  # noqa: BLE001 — the hold never blocks a draft; the commit gate still judges it
         return [f"{LINE}: not checked ({type(e).__name__}: {e})"[:300]]
+
+
+CRITIC_LINE = "commitment (stage 2)"
+
+
+def hold_after_critics(ir: Any, working_before: dict[int, int], caps: dict[int, int | None] | None = None) -> list[dict[str, Any]]:
+    """IN PLACE on the routine IR, right after stage 2 applied the critics' changes (#6459, the 2026-12-09 refusal).
+
+    The generator holds the side/rear-delt band and stamps each exposure with the sets the week needs from it (`PROTECT`). Stage
+    2's joints critic then applies its re-entry cap (`critics_fatigue.stale_cap`, a governed `set_count` change: a lift back after
+    a gap gets 2 working sets) — on a band member, that took the week one set under the band, and commit refused the engine's own
+    draft (12-06 and 12-09: the lateral raise, back after 31 and 34 days, 3 -> 2; the chat moved the set to the other band member
+    by hand both times, the owner committed both). The cap stands — it is the critic's rule; the set it took is given to another
+    band member on this draft, the way `_size` grows a short band: the member with the fewest working sets, then the earlier one.
+
+    A set moves only when the cut took a band member UNDER its stamp (the week needed that set), and only to a band member that
+    no critic cut, that the fatigue model did not reduce (`live_reduced`, sanctioned), under the slot cap (`slot_max_sets`) and
+    under its own re-entry cap (`caps`: id(exercise) -> working-set cap or None). The band is one combined count, so the week's
+    band row reads exactly as the generator held it; the session's working sets never exceed the draft's (#4161: no critic adds
+    sets — this moves one the critic took). No member can carry it: named, nothing moved — the commit gate then names the week.
+
+    `working_before`: id(exercise) -> working sets before the critics' changes. Returns one record per set taken under a stamp
+    (`moved_to` None when it could not be carried). Never raises: a failure is the one record, the draft as the critics left it."""
+    try:
+        from training import live_settings
+        from training.warmup_sets import is_warmup, working_set_count
+
+        exposures = ((getattr(ir, "inputs_snapshot", None) or {}).get("session_prescription") or {}).get("exposures") or []
+        stamp: dict[str, int] = {}
+        reduced: set[str] = set()
+        for e in exposures:
+            key = str(e.get("movement_key") or "")
+            stamp.setdefault(key, int(e.get(PROTECT) or 0))
+            if e.get("live_reduced"):
+                reduced.add(key)
+        if not any(stamp.values()):
+            return []  # no stamp (a chat-authored routine, or a week with band to spare): nothing says the week needs a set
+        caps = caps or {}
+        hi = int(live_settings.value("slot_max_sets"))
+        ex = list(getattr(ir, "exercises", None) or [])
+        members = [x for x in ex if _band_member(getattr(x, "movement_key", ""))]
+        cut = {id(x) for x in members if working_set_count(x.sets) < working_before.get(id(x), 0)}
+        out: list[dict[str, Any]] = []
+        for x in [m for m in members if id(m) in cut]:
+            key, now = str(x.movement_key), working_set_count(x.sets)
+            for _ in range(max(0, min(working_before[id(x)], stamp.get(key, 0)) - now)):
+                pool = [
+                    y
+                    for y in members
+                    if id(y) not in cut
+                    and str(y.movement_key) not in reduced
+                    and working_set_count(y.sets) < hi
+                    and (caps.get(id(y)) is None or working_set_count(y.sets) < int(caps[id(y)]))
+                    and any(not is_warmup(s) for s in y.sets)
+                ]
+                rec: dict[str, Any] = {"line": CRITIC_LINE, "cut": key, "cut_to": now, "stamp": stamp.get(key, 0), "moved_to": None}
+                if not pool:
+                    rec["why"] = (
+                        "no other side/rear-delt member on this draft can take the set (slot cap, its own re-entry cap, a fatigue "
+                        "reduction or a critic cut) — the commit gate names the week"
+                    )
+                    out.append(rec)
+                    break
+                y = min(pool, key=lambda m: (working_set_count(m.sets), ex.index(m)))
+                n = working_set_count(y.sets)
+                last = max(i for i, s in enumerate(y.sets) if not is_warmup(s))
+                y.sets.insert(last + 1, copy.deepcopy(y.sets[last]))
+                rec.update(moved_to=str(y.movement_key), sets=f"{n} -> {n + 1}")
+                rec["why"] = (
+                    f"the critic's cap on {key} stands; the set the week's side/rear-delt band needs moves to {y.movement_key} "
+                    "at its own load — the session's set total is the draft's"
+                )
+                out.append(rec)
+        return out
+    except Exception as e:  # noqa: BLE001 — the draft stays as the critics left it; the commit gate still judges it
+        return [{"line": CRITIC_LINE, "error": f"{type(e).__name__}: {e}"[:200]}]

@@ -23,6 +23,8 @@ WHAT AN INGEST-TRIGGERED RUN DOES
   It emits NO `PredraftOutcome` datapoint and runs none of the scheduled run's legs (tracker, battery,
   calibration, titration): the 19:00 PT schedule stays, as the fallback and as the run the
   `nightly-predraft-missing` dead-man watches — an ingest run must never mask that run's absence.
+  #6459: it DOES emit the draft's commit check (`PredraftNotCommittable`, alarm `predraft-not-committable`) and logs the compact
+  summary under NIGHTLY_PREDRAFT_INGEST_SUMMARY: the draft it writes is the one the evening chat commits (2026-12-09).
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from typing import Any
 
 logger = logging.getLogger("nightly_predraft")
 
+INGEST_SUMMARY_MARK = "NIGHTLY_PREDRAFT_INGEST_SUMMARY"
 NOT_CREDITED = "not_credited"
 SEQUENCE_UNREADABLE = "sequence_unreadable"
 
@@ -93,5 +96,18 @@ def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
         logger.exception("ingest-triggered pre-draft failed")
         result = {"outcome": npd.FAILED, "error": f"{type(e).__name__}: {e}"[:300]}
     result = {**result, "job": npd.JOB["name"], "trigger": npd.INGEST_TRIGGER, "target_date": target, "workout_ids": ids}
+    # #6459: the draft this run wrote is the one the evening chat commits, so its commit check feeds the same alarm
+    # (`predraft-not-committable`) — on 2026-12-09 this path drafted the refused routine and the alarm, fed by the 19:00 PT run
+    # alone, read 0. Not the dead-man: `PredraftOutcome` stays the scheduled run's. The compact line goes first, because the
+    # detail line below is clipped inside `session` and never shows the verdict.
+    try:
+        from mcp.predraft_commit_check import emf_line as commit_emf
+        from mcp.predraft_summary import summary_line
+
+        if commit_line := commit_emf(result.get("commit_check"), npd.JOB["metric_dimension"]):
+            print(commit_line)
+        logger.info("%s", summary_line(result, None, mark=INGEST_SUMMARY_MARK))
+    except Exception as e:  # noqa: BLE001 — never raises: the detail line below still carries the run
+        logger.warning(f"ingest-triggered pre-draft: the commit-check datapoint was not emitted ({type(e).__name__}: {e})")
     logger.info("NIGHTLY_PREDRAFT_INGEST %s", json.dumps(result, default=str)[:4000])
     return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
