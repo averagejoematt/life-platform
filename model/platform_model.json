@@ -7922,7 +7922,7 @@
     "life-platform-site-api": {
       "declared_alarm": null,
       "handler": "web.site_api_lambda.lambda_handler",
-      "memory_mb": 1024,
+      "memory_mb": 1769,
       "module": "lambdas/web/site_api_lambda.py",
       "schedules": [],
       "stack": "serve_stack",
