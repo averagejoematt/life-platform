@@ -277,7 +277,7 @@ def email_daily_debrief() -> list[iam.PolicyStatement]:
 
 def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
     """The Panel (two-host show): DDB read (chronicle + COACH#/OUTPUT#), S3 read
-    posts.json, Bedrock (Haiku) script-gen, Google Chirp 3: HD voices
+    generated/journal/posts.json, Bedrock (Haiku) script-gen, Google Chirp 3: HD voices
     (life-platform/google-tts), write generated/panelcast/*. Bedrock + budget-tier
     SSM granted by _email_base / create_platform_lambda."""
     return _email_base(
@@ -288,7 +288,11 @@ def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
         # #3044: subscriber-token-secret = HMAC key minting the signed unsubscribe link.
         extra_secrets=["life-platform/google-tts", "life-platform/pexels", "life-platform/subscriber-token-secret"],
         extra_statements=[
-            iam.PolicyStatement(sid="ChroniclePostsRead", actions=["s3:GetObject"], resources=[f"{BUCKET_ARN}/site/chronicle/posts.json"]),
+            # #6136: the LIVE feed _published_posts reads (as email_chronicle_podcast grants it). The old grant named the
+            # dead site/chronicle/posts.json, which only the removed fallback read; this read rode the bucket policy alone.
+            iam.PolicyStatement(
+                sid="ChroniclePostsRead", actions=["s3:GetObject"], resources=[f"{BUCKET_ARN}/generated/journal/posts.json"]
+            ),
             # #4449: the SS-02 hold sweep READS a week's hold and deletes it once the week publishes.
             # S3Write grants PutObject only, so every hold read AccessDenied and read as "no hold" —
             # a quality hold was never auto-retried. Not under generated/, so no bucket-policy read.

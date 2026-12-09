@@ -72,10 +72,13 @@ def _published_posts() -> list:
     # Read the LIVE chronicle feed the Wednesday chronicle actually writes (generated/journal/
     # posts.json) — NOT the dead site/chronicle/posts.json, which left the Panel blind to the
     # current chronicle and drifting a week ahead off a genesis-from-today calc (2026-06-21).
+    # #6136: NO fallback. The old site/chronicle/ copy was quarantined in #6115 (2026-11-16), so the
+    # fallback could only raise; an unreadable live feed fails closed here, with a line naming it.
     try:
         obj = s3.get_object(Bucket=S3_BUCKET, Key="generated/journal/posts.json")
-    except Exception:
-        obj = s3.get_object(Bucket=S3_BUCKET, Key="site/chronicle/posts.json")
+    except Exception as e:
+        logger.error("[panel] PANEL-FEED-UNREADABLE generated/journal/posts.json: %s — no episode this run", e)
+        raise
     return json.loads(obj["Body"].read()).get("posts", [])
 
 
