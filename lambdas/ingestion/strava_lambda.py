@@ -50,6 +50,22 @@ _cw = boto3.client("cloudwatch", region_name=REGION)
 # ── Strava API helpers ────────────────────────────────────────────────────────
 
 
+# Strava's API base URL moves on 2027-01-04 (developers.strava.com/docs/changelog/, entry
+# dated June 1, 2026: "from https://www.strava.com/api/v3 to https://api-v3.strava.com").
+# The new host does not resolve before that date, so the switch is date-gated (UTC).
+# OAuth token refresh is NOT part of the announced change and stays on www.strava.com.
+STRAVA_API_BASE_LEGACY = "https://www.strava.com/api/v3"
+STRAVA_API_BASE_NEW = "https://api-v3.strava.com"
+STRAVA_API_BASE_SWITCH_DATE = datetime(2027, 1, 4, tzinfo=timezone.utc)
+STRAVA_OAUTH_TOKEN_URL = "https://www.strava.com/oauth/token"
+
+
+def strava_api_base(now: datetime = None) -> str:
+    """The REST base URL to call at `now` (default: the current instant)."""
+    now = now or datetime.now(timezone.utc)
+    return STRAVA_API_BASE_NEW if now >= STRAVA_API_BASE_SWITCH_DATE else STRAVA_API_BASE_LEGACY
+
+
 def _refresh_oauth(secret: dict) -> dict:
     """Refresh the access token using the refresh_token grant. Mutates+returns secret."""
     logger.info("Refreshing Strava access token...")
@@ -61,7 +77,7 @@ def _refresh_oauth(secret: dict) -> dict:
             "grant_type": "refresh_token",
         }
     ).encode()
-    req = urllib.request.Request("https://www.strava.com/oauth/token", data=data, method="POST")
+    req = urllib.request.Request(STRAVA_OAUTH_TOKEN_URL, data=data, method="POST")
     from common.http_retry import urlopen_with_retry
 
     with urlopen_with_retry(req, timeout=30) as resp:
@@ -76,18 +92,32 @@ def _strava_get(url: str, secret: dict) -> tuple:
     """GET with Bearer token; auto-refresh if token within 5 min of expiry."""
     if datetime.now(timezone.utc).timestamp() >= secret.get("expires_at", 0) - 300:
         secret = _refresh_oauth(secret)
+    try:
+        return _strava_open(url, secret), secret
+    except urllib.error.URLError as e:
+        # The new host's path layout is unverified until the 2027-01-04 cutover (#6578): a
+        # connection/DNS failure or a 404 there retries ONCE on the legacy base. 401/429/5xx
+        # (HTTPError with another code) are real errors and are never retried on the old base.
+        if not url.startswith(STRAVA_API_BASE_NEW) or (isinstance(e, urllib.error.HTTPError) and e.code != 404):
+            raise
+        legacy_url = STRAVA_API_BASE_LEGACY + url[len(STRAVA_API_BASE_NEW) :]
+        logger.warning("STRAVA-NEW-BASE-FALLBACK new base failed (%s) — retrying once on the legacy base", e)
+        return _strava_open(legacy_url, secret), secret
+
+
+def _strava_open(url: str, secret: dict):
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {secret['access_token']}"})
     from common.http_retry import urlopen_with_retry
 
     with urlopen_with_retry(req, timeout=30) as resp:
-        return json.loads(resp.read()), secret
+        return json.loads(resp.read())
 
 
 def _fetch_activities_in_range(secret: dict, after_ts: float, before_ts: float):
     """Page through all activities in a time window."""
     activities, page = [], 1
     while True:
-        url = f"https://www.strava.com/api/v3/athlete/activities" f"?after={int(after_ts)}&before={int(before_ts)}&per_page=100&page={page}"
+        url = f"{strava_api_base()}/athlete/activities" f"?after={int(after_ts)}&before={int(before_ts)}&per_page=100&page={page}"
         batch, secret = _strava_get(url, secret)
         if not batch:
             break
@@ -100,7 +130,7 @@ def _fetch_activities_in_range(secret: dict, after_ts: float, before_ts: float):
 
 def _fetch_activity_zones(strava_id: str, secret: dict) -> tuple:
     """HR zones for a single activity. Returns ({zone1_sec, zone2_sec, ...}, secret)."""
-    url = f"https://www.strava.com/api/v3/activities/{strava_id}/zones"
+    url = f"{strava_api_base()}/activities/{strava_id}/zones"
     try:
         result, secret = _strava_get(url, secret)
     except urllib.error.HTTPError as e:
@@ -122,7 +152,7 @@ def _fetch_activity_zones(strava_id: str, secret: dict) -> tuple:
 
 def _fetch_activity_streams(strava_id: str, secret: dict) -> tuple:
     """HR streams for recovery metric (60s drop after exercise)."""
-    url = f"https://www.strava.com/api/v3/activities/{strava_id}/streams" f"?keys=heartrate,time&key_by_type=true"
+    url = f"{strava_api_base()}/activities/{strava_id}/streams" f"?keys=heartrate,time&key_by_type=true"
     try:
         result, secret = _strava_get(url, secret)
     except urllib.error.HTTPError as e:
