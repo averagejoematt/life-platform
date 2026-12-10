@@ -5,9 +5,9 @@
 ## Current state
 
 ```
-Account concurrency limit: 100     # verify: aws lambda get-account-settings
-Reserved: site-api 20 · site-api-ai 2 · telegram-coach-worker 2 · 4 OAuth ingesters × 1  (= 28)
-Unreserved pool: 72                # live: UnreservedConcurrentExecutions, 2026-10-16
+Account concurrency limit: 400     # verify: aws lambda get-account-settings
+Reserved: site-api 20 · site-api-ai 2 · telegram-coach-worker 2 · mcp 10 · 4 OAuth ingesters × 1  (= 38)
+Unreserved pool: 362               # live: UnreservedConcurrentExecutions, 2026-12-10
 ```
 
 The account quota is a **maintained fact** — `account_concurrency_limit` in
@@ -17,7 +17,7 @@ page together (the gate reds otherwise). Refresh command:
 
 ```bash
 aws lambda get-account-settings \
-  --query 'AccountLimit.ConcurrentExecutions'   # → 100
+  --query 'AccountLimit.ConcurrentExecutions'   # → 400
 ```
 
 ## Where the reservations live
@@ -36,11 +36,11 @@ Other reservations (small, not traffic-sized; grep `ReservedConcurrentExecutions
 | Function | Reserved | Why | Where |
 |----------|----------|-----|-------|
 | `telegram-coach-worker` | 2 | A chatty evening must not starve the site; sequential model calls, one user. | `serve_stack.py` |
-| `life-platform-mcp` | 10 | ADR-010's abuse cap on the MCP Function URL (WAF cannot front a Function URL). Above the measured peak (ConcurrentExecutions daily Max 1–4, 14 days to 2026-11-08); `mcp-throttles` (≥5/15 min → digest) shows it binding. The warmer is not capped. **Declared in CDK by #5541; live only after `cdk deploy LifePlatformMcp`** — until then `get-function-concurrency` is empty and the unreserved pool stays 72 (62 after). | `mcp_stack.py` |
+| `life-platform-mcp` | 10 | ADR-010's abuse cap on the MCP Function URL (WAF cannot front a Function URL). Above the measured peak (ConcurrentExecutions daily Max 1–4, 14 days to 2026-11-08); `mcp-throttles` (≥5/15 min → digest) shows it binding. The warmer is not capped. **Declared in CDK by #5541; live only after `cdk deploy LifePlatformMcp`** — until then `get-function-concurrency` was empty. It was live by 2026-12-10 (reserved 10; unreserved pool 362 of 400). | `mcp_stack.py` |
 | `whoop-data-ingestion`, `withings-data-ingestion`, `strava-data-ingestion`, `eightsleep-data-ingestion` | 1 each | OAuth race prevention — one concurrent invocation per OAuth Lambda (ADR-036). | `ingestion_stack.py` |
 
 Live values confirmed read-only with `aws lambda get-function-concurrency` on all
-six functions (20 / 2 / 2 / 1 / 1 / 1 / 1) and `get-account-settings` (100 total, 72 unreserved).
+the seven reserved functions (20 / 2 / 2 / 10 / 1 / 1 / 1 / 1) and `get-account-settings` (400 total, 362 unreserved), 2026-12-10.
 
 ## Sizing posture
 

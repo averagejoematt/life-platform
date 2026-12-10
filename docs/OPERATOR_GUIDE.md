@@ -255,7 +255,7 @@ All EventBridge crons are fixed UTC, except `daily-brief` (a zoned Scheduler sch
 
 ## Concurrency Limit (Active Constraint)
 
-**Account-wide Lambda concurrency limit: 100** (raised from 10; verified live 2026-07-10 via `aws lambda get-account-settings`).
+**Account-wide Lambda concurrency limit: 400** (raised from 10, then 100; verified live 2026-12-10 via `aws lambda get-account-settings`).
 
 The 2026-05 raise request (Support case 177921309700709) was approved — the limit is 100 (AWS default for mature accounts is 1000; a further raise hasn't been needed). Operational habits that still apply:
 
@@ -271,7 +271,7 @@ The 2026-05 raise request (Support case 177921309700709) was approved — the li
 - AWS account: **205930651321** (us-west-2)
 - Alert SNS topic: `life-platform-alerts` → email to `awsdev@mattsusername.com`
 - CloudFront distribution: `E3S424OXQZ8NBE`
-- The 2026-05-19 concurrency-raise Support case (177921309700709) was RESOLVED — limit is 100 now
+- The 2026-05-19 concurrency-raise Support case (177921309700709) was RESOLVED — the limit has since risen to 400 (live 2026-12-10)
 
 ---
 

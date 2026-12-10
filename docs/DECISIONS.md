@@ -4645,6 +4645,8 @@ worked: u=905  T=1355 engaged_at_bar=1355 -> surge OFF ceiling $215
 **Consequences.** Every governance-consequential deploy posture the platform runs now has a written record: Lambda/CDK stays human-clicked (ADR-065/ADR-117, as amended), the site is detect-and-revert (this ADR). No code or CI changes ship with this ADR — it documents the posture #750/#897/#793 already put in production. Revisit trigger named above; until it fires, the compensating-control stack — not a click — is the signed answer.
 
 
+**Amendment 2026-12-10 (#6238, SDLC review 2026-12-10 F13) - the control list above is dated; what is current.** The decision stands; two of its controls changed afterwards. (1) Control 5 ("the Lambda/CDK path keeps its human click") is superseded by ADR-158 (2026-09-27): backend code ships on green with no `environment:` on the `deploy` job, and only the `deploy-iam` job sits behind `environment: production` (`.github/workflows/ci-cd.yml`). (2) Control 2's AI-vision half no longer runs per deploy: since #6340 (owner ruling 2026-11-29) it runs weekly (`visual-qa.yml`) and on demand (`site-deploy.yml` dispatch input `ai_qa=true`); a push reports it SKIPPED. The deterministic Playwright, accessibility and reader-truth sweep still runs against every site deploy, and a red verdict still fires the site rollback. Control 4 (SNS paging on deploy and rollback) was not re-verified in this amendment.
+
 ## ADR-137: The evening intake ledger stays one-tap drinks-only — no second numeric tap (#1484, epic #1476)
 
 **Date:** 2026-07-19 · **Status:** Accepted · **Story:** #1484 (chat-journey review 2026-07-18)
@@ -4690,6 +4692,8 @@ worked: u=905  T=1355 engaged_at_bar=1355 -> surge OFF ceiling $215
 **Revisit trigger (mirrors ADR-057).** Reopen when any of: real multi-user traffic (a second N=1 with their own partition), a paid SLA to readers, or a compliance regime requiring pre-prod signoff. The first step then is a staging *account* (org-level separation), not a staging stack inside the prod account.
 
 **Consequences.** `/sdlc-review` Phase 3 carries a standing deviation-register line: enumerate textbook deviations, assert each has an ADR or DR-doc row — a deviation without a writing is a finding by definition. This ADR is the register's first entry; ADR-139 is the second.
+
+**Amendment 2026-12-10 (#6238, SDLC review 2026-12-10 F13) - the compensating-control list above is dated; what is current.** The decision (prod-only, detect-and-revert) is unchanged and the 2026-12-10 revisit found the posture holds and its revisit trigger has not fired. Two list items changed afterwards. Control 3 ("the production approval gate on the engine path") is narrowed by ADR-158 (2026-09-27): the gate now sits on the `deploy-iam` job alone (IAM/CDK changes); backend code ships on green. Control 1's per-deploy AI-vision browser sweep is, since #6340 (owner ruling 2026-11-29), weekly (`visual-qa.yml`) and on demand rather than per deploy; the deterministic visual, accessibility and reader-truth sweep still gates every site deploy. Control 2 (auto-rollback on both paths) is unchanged and has fired for real (see the 2026-12-10 SDLC review's deviation register). See also the amendment to ADR-136.
 
 ---
 

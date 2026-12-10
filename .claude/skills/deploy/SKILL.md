@@ -40,7 +40,7 @@ shared-module change to every function:
 ```bash
 bash deploy/deploy_fleet.sh          # one bundle → S3 → every function
 ```
-(or `cd cdk && npx cdk deploy --all`, which ships the same staged bundle).
+(infra changes go through `bash deploy/cdk_deploy.sh <StackName>`, the drift-guarded path; a bare `cdk deploy` skips the guard).
 
 ### Mode 3: Lambda function (anything else)
 Match the argument against the function-name mapping below using fuzzy matching (e.g., "whoop" matches "whoop-data-ingestion", "site-api" matches "life-platform-site-api"). If ambiguous, list the matches and ask which one. The table is GENERATED from `ci/lambda_map.json` (the same map CI and `deploy_lambda.sh` resolve from) — if a function isn't listed, check the map directly; never hand-edit the block.

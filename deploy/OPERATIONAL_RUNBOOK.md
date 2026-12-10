@@ -85,7 +85,7 @@ The pipeline runs (in order, each idempotent):
 1. Fetch Withings reading for the target date (fails clearly if absent)
 2. `sync_constants_from_config.py` — regenerate `lambdas/common/constants.py`
 3. `update_ddb_profile()` — sync `USER#matthew PROFILE#v1`
-4. `cdk deploy --all` (#781: full-tree bundles carry the new constants — no layer)
+4. `bash deploy/cdk_deploy.sh <Stack> …` (the drift-guarded path; #781: full-tree bundles carry the new constants — no layer)
 5. `restart_phase_tag.py --apply`
 6. `restart_intelligence_wipe.py --apply`
 7. `restart_character_rebuild.py --apply`
@@ -132,8 +132,7 @@ code bundle. Either path converges the fleet:
 
 ```bash
 bash deploy/deploy_fleet.sh                     # one bundle → every function
-# or
-cd cdk && npx cdk deploy --all --require-approval never
+# infra changes: bash deploy/cdk_deploy.sh <StackName> [<StackName> ...]
 ```
 
 Test `tests/test_integration_aws.py::test_i2_shared_layer_retired` enforces that no function references the retired layer.

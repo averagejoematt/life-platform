@@ -7,7 +7,7 @@ Last updated: 2026-12-10 (v8.6.0 — 99 MCP tools, 113-module package, 108 Lambd
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
 - Shared layer: **RETIRED** (#781/ADR-131) — shared modules ship in every bundle. Invariant check: `aws lambda list-functions --region us-west-2 --query "Functions[?Layers[?contains(Arn, 'life-platform-shared-utils')]].FunctionName"` → must be empty
-- Account concurrency limit: **100** (raised from 10 via Support case 177921309700709 — verified live 2026-07-10 via `aws lambda get-account-settings`; see `docs/RESERVED_CONCURRENCY.md` for the reservation strategy)
+- Account concurrency limit: **400** (raised from 10 via Support case 177921309700709, since raised again — verified live 2026-12-10 via `aws lambda get-account-settings`; see `docs/RESERVED_CONCURRENCY.md` for the reservation strategy)
 - Alarms currently firing: point-in-time — check `aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].AlarmName' --output table --region us-west-2`
 - DLQ: `life-platform-ingestion-dlq`, retention 14d, normally near-empty — check depth via `aws sqs get-queue-attributes --queue-url $(aws sqs get-queue-url --queue-name life-platform-ingestion-dlq --query QueueUrl --output text) --attribute-names ApproximateNumberOfMessages`; investigate via `dlq-consumer` Lambda logs
 - SES configuration set: `life-platform-emails` — wired to the email Lambdas that name it (`grep -rl life-platform-emails lambdas/`; see "SES Email Pipeline"), CloudWatch event destination tracks open/click/bounce/complaint/delivery
@@ -123,7 +123,7 @@ Each OAuth-based ingestion Lambda refreshes its own tokens and writes them back 
 | strava | OAuth expires_at | On expiration check (5-min buffer) | Yes | Medium |
 | eightsleep | Password grant | On 401 response | Yes | Low |
 
-**Note:** A concurrent invocation (manual invoke + cron overlap) could race on the token write. `ReservedConcurrentExecutions=1` is live in CDK for whoop and withings (`cdk/stacks/ingestion_stack.py`; the account limit is 100, `docs/RESERVED_CONCURRENCY.md`), so a manual invoke that overlaps the cron is throttled rather than racing the token write.
+**Note:** A concurrent invocation (manual invoke + cron overlap) could race on the token write. `ReservedConcurrentExecutions=1` is live in CDK for whoop and withings (`cdk/stacks/ingestion_stack.py`; the account limit is 400, `docs/RESERVED_CONCURRENCY.md`), so a manual invoke that overlaps the cron is throttled rather than racing the token write.
 
 ---
 

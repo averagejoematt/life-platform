@@ -43,7 +43,7 @@ fi
 
 # ── 3. cdk deploy ─────────────────────────────────────────────────────────────
 echo "▶ Step 3/3 — cdk deploy LifePlatformOperational"
-( cd "$ROOT/cdk" && npx cdk deploy LifePlatformOperational --require-approval never )
+bash "$ROOT/deploy/cdk_deploy.sh" LifePlatformOperational -- --require-approval never
 
 # ── verify ────────────────────────────────────────────────────────────────────
 echo "▶ verify the Lambda is live"
