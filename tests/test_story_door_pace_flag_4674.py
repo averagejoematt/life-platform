@@ -100,7 +100,9 @@ class _S3:
         self.puts.append(kw)
 
     def get_object(self, **_):
-        raise KeyError("no episodes.json yet")
+        err = KeyError("no episodes.json yet")
+        err.response = {"Error": {"Code": "NoSuchKey"}}  # boto3's shape; #6136 reads the code
+        raise err
 
 
 def _stub_publish(monkeypatch):

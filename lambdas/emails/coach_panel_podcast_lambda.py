@@ -450,12 +450,9 @@ def _set_pending(week, reason: str, display: str, expected_date=None) -> None:
     tab can show WHY no new episode dropped instead of going silent (the silent-skip
     gap, 2026-06-20). Preserves the episodes list; a successful publish rewrites
     episodes.json via _write_indexes (no `pending` key) → the marker clears itself.
-    Fail-open: surfacing a pending state must never break the run."""
+    Fail-open: never breaks the run. #6136: an UNREADABLE episodes.json is not rewritten (the read raises)."""
     try:
-        try:
-            doc = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read())
-        except Exception:
-            doc = {"episodes": []}
+        doc = _panel_retire().episodes_doc(globals())
         doc["pending"] = {
             "week": week,
             "reason": reason,
@@ -946,10 +943,7 @@ def _run_intro(dry_run: bool = False) -> dict:
         ContentType="application/json; charset=utf-8",
         CacheControl="max-age=300, public",
     )
-    try:
-        existing = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read()).get("episodes", [])
-    except Exception:
-        existing = []
+    existing = _panel_retire().episodes_doc(globals()).get("episodes", [])  # #6136: unreadable raises, never []
     ep = {
         "week": 0,
         "title": "Episode 0 — Welcome to The Measured Life",
@@ -1788,10 +1782,7 @@ def _run_weekly(force: bool, dry_run: bool = False, week=None, approved: bool = 
         Bucket=S3_BUCKET, Key=f"{PREFIX}/wk{week}.transcript.txt", Body=transcript.encode("utf-8"), ContentType="text/plain; charset=utf-8"
     )
 
-    try:
-        existing = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read()).get("episodes", [])
-    except Exception:
-        existing = []
+    existing = _panel_retire().episodes_doc(globals()).get("episodes", [])  # #6136: unreadable raises, never []
     # #4674: the episode carries its chapter's title, through the SAME rule as the desk path — the writer's own
     # episode_title is only the fallback for a week with no chapter. #4538: a title that fails the door is not
     # published — the episode keeps its bare number.
