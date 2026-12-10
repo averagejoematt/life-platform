@@ -198,7 +198,7 @@ AVERAGES NAME THEIR WINDOW — READ BEFORE CITING ANY:
 Every avg_* figure in the data below is an average over the nights since {when}, not one night's reading. A sentence
 that cites one names that window in the same sentence ("averaged <value> hours since {when}", "<value> ms on average
 since {when}"). An average with no window beside it is refused.
-"""
+""" + hrv_divergence_block(data)  # #6520: silent unless the pack carries a latest night that has parted from avg_hrv
 
 
 # ── #6520: the latest night's HRV travels beside the trailing average ─────────────────────────────────────────

@@ -639,7 +639,6 @@ training load from Hevy first, then note the confirmed-empty aerobic/NEAT pictur
     # #1894: forbid day-labelling a stale weigh-in (silent when fresh); #5458: a DXA figure is cited with its scan date,
     # and an avg_* figure with its window (`_ag.averages_window_block`, silent without `averages_since`).
     weight_context = (weight_recency.physical_prompt_blocks(data) if expert_key == "physical" else "") + _ag.averages_window_block(data)
-    weight_context += _ag.hrv_divergence_block(data) if expert_key == "sleep" else ""  # #6520: the latest night vs avg_hrv
 
     # Build intelligence preamble (goals, data inventory, data maturity, first-person voice)
     preamble_block = ""
