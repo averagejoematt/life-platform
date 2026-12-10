@@ -24,6 +24,7 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
 
 from training import (
     exercise_library as xl,  # noqa: E402
+    library_integrity as li,  # noqa: E402
     routine_repo,  # noqa: E402
     selection_critic as critic,  # noqa: E402
     selection_engine as se,  # noqa: E402
@@ -285,10 +286,26 @@ def test_preacher_curl_barbell_is_unlocked_by_the_owner_ruling():
     assert CAT0["preacher_curl_barbell"]["skill_tier"] == 3
     cat = _cat_before_l6()
     assert "preacher_curl_barbell" not in _served_anywhere(_week(cat=cat))  # ceiling 2: held by the tier rule, not the library
-    sel = _week(cat=cat, skill_ceiling=3)
-    assert "preacher_curl_barbell" in _served_anywhere(sel)  # the library and catalog no longer block it
+
+    def curl_candidates(overlay=None) -> set:  # the curl slot's eligible candidates at ceiling 3
+        lib = _lib()
+        env = {
+            "lib": lib,
+            "catalog": cat,
+            "overlay": overlay,
+            "inventory": None,
+            "idx": se.key_index(lib, cat),
+            "ceiling": 3,
+            "missing": [],
+        }
+        slot = next(s for s in vr.slots() if s["slot_id"] == "upper_heavy.db_curl")
+        return {c["movement_id"] for c in se.candidates(se._ctx(slot, env, 2))[0]}
+
+    assert "preacher_curl_barbell" in curl_candidates()  # the library and catalog no longer block it
+    # #6019: eligible, but never NAMED as the incline curl's fallback — it raises the wrist from low to high (THE rule)
+    assert li.substitution_problems(LIB0, "seated_incline_curl_dumbbell", "preacher_curl_barbell") == ["joint_stress"]
     ov = _pain_overlay(e["template_id"], {"pain_flag": 1})
-    assert "preacher_curl_barbell" not in _served_anywhere(_week(cat=cat, overlay=ov, skill_ceiling=3))  # a real pain note still excludes
+    assert "preacher_curl_barbell" not in curl_candidates(ov)  # a real pain note still excludes
 
 
 # ── gates: unknown = locked ──────────────────────────────────────────────────
@@ -416,10 +433,10 @@ def test_a_new_pick_carries_the_novel_again_caps_and_a_cue_sheet():
 def test_novelty_budget_caps_fallbacks():
     pick = {"movement_id": "p", "equipment": ["x"], "novel": True}
     ranked = [{"movement_id": m, "catalog_key": m, "title": m, "tier": "C", "novel": True, "equipment": ["y"]} for m in ("a", "b")]
-    assert se.fallbacks(pick, ranked, novel_budget=0) == []
-    assert [f["movement_id"] for f in se.fallbacks(pick | {"novel": False}, ranked, novel_budget=1)] == ["a"]
+    assert se.fallbacks(pick, ranked, novel_budget=0, lib=None) == []
+    assert [f["movement_id"] for f in se.fallbacks(pick | {"novel": False}, ranked, novel_budget=1, lib=None)] == ["a"]
     # control: a wider budget would admit both — the budget is what holds it to one
-    assert len(se.fallbacks(pick, ranked, novel_budget=2)) == 2
+    assert len(se.fallbacks(pick, ranked, novel_budget=2, lib=None)) == 2
 
 
 def test_a_new_movement_without_a_cue_sheet_is_not_a_candidate():
@@ -438,10 +455,14 @@ def test_every_pick_carries_ranked_fallbacks_that_are_themselves_selectable():
     for s in sel["slots"]:
         if not s.get("pick") or s.get("pinned"):
             continue
-        assert s["fallbacks"], s["slot_id"]
+        pid = s["pick"]["movement_id"]
+        if not s["fallbacks"]:  # #6019: none is correct when no other candidate of the slot stands in for the pick
+            assert not any(xl.stands_in(LIB0, pid, m) for m in s.get("ranked_top") or [] if m != pid), s["slot_id"]
         for f in s["fallbacks"]:
             e = LIB0["movements"][f["movement_id"]]
             assert se.availability(e, LIB0, None) is None and not se.locked_gates(e, LIB0)
+            assert xl.stands_in(LIB0, pid, f["movement_id"]), (s["slot_id"], f["movement_id"])  # #6019: an equivalent
+    assert sum(1 for s in sel["slots"] if s.get("fallbacks")) >= len(sel["slots"]) // 2  # most picks still carry one
     line = se.fallback_note_line(sel["slots"][0]["pick"], sel["slots"][0]["fallbacks"])
     assert line and line.startswith("If taken: ") and sel["slots"][0]["fallback_note"] == line
     assert se.fallback_note_line(sel["slots"][0]["pick"], []) is None
@@ -534,7 +555,7 @@ def test_the_lengthened_swap_never_makes_a_week_repeat():
     b = {"slot_id": "s2", "spec": spec, "pick": c("long_b", "lengthened") | {"c_reason": None, "week_repeat": None}}
     b["pick"]["length_bias"] = "mid"  # neither pick lengthened; s1's only lengthened alternative is s2's own pick
     full = {"s1": [c("mid_a", "mid"), c("long_b", "lengthened")], "s2": [c("long_b", "lengthened")]}
-    rows = se._lengthened_pass([a, b], full)
+    rows = se._lengthened_pass([a, b], full, None)
     assert a["pick"]["movement_id"] == "mid_a"  # s1 did not take s2's movement
     assert {r["muscle"]: r["state"] for r in rows}["biceps"] in ("adjusted", "unmet")
 

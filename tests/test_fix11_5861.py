@@ -333,12 +333,13 @@ def test_every_lift_note_fits_four_phone_lines():
 # ── 10. the harness, the slot, the short week ─────────────────────────────────────────────────────────────────────────────
 def test_a_movement_swapped_into_a_slot_takes_its_own_rep_range():
     """The tenth red team (f): a hip thrust swapped into the deadlift slot ran at 4-6. It now runs its own range. Control: off ->
-    the slot's 4-6."""
+    the slot's 4-6. #6019: the swap is now the dumbbell deadlift (a hip thrust is not the deadlift's equivalent under THE
+    rule), whose own range is not the slot's either."""
     f = _week(PROFILES["f_high_fatigue_poor_sleep"])["week"]
-    hip = [x for x in _lifts(f, "lower_heavy") if "hip_thrust" in x["key"]]
-    assert hip and all(x["reps"] != "4-6" for x in hip)
+    swapped = [x for x in _lifts(f, "lower_heavy") if x["key"] == "deadlift_dumbbell"]
+    assert swapped and all(x["reps"] != "4-6" for x in swapped)
     off = _week(PROFILES["f_high_fatigue_poor_sleep"], {(ls, "_reps_follow_the_movement"): lambda rx, ctx: []})["week"]
-    assert any(x["reps"] == "4-6" for x in _lifts(off, "lower_heavy") if "hip_thrust" in x["key"])
+    assert any(x["reps"] == "4-6" for x in _lifts(off, "lower_heavy") if x["key"] == "deadlift_dumbbell")
 
 
 def test_the_harness_logs_volume_day_anchors_inside_their_range():

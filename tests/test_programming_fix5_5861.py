@@ -247,8 +247,11 @@ def _new(week: dict) -> list[dict]:
 
 def test_a_new_pattern_starts_at_rpe_7_isolation_too():
     """Round 9's novelty rule: a NEW pattern runs one exposure at RPE <= 7, isolation included; a familiar pattern works at its
-    target (no re-entry cap on patterns he trains weekly). Control: the new-pattern cap moved to 9 -> a new lift past RPE 7."""
-    weeks = [_week(n)["week"] for n in ("a_large_deficit_experienced", "c_equipment_limited", "m_no_barbell")]
+    target (no re-entry cap on patterns he trains weekly). Control: the new-pattern cap moved to 9 -> a new lift past RPE 7.
+    #6019: the garage weeks' new pattern was the pull-over served for a pulldown (no longer an equivalent); the stalled
+    week's new leg extension carries the isolation case."""
+    names = ("a_large_deficit_experienced", "c_equipment_limited", "m_no_barbell", "d_stalled_anchor_adherence_dip")
+    weeks = [_week(n)["week"] for n in names]
     new = [x for w in weeks for x in _new(w)]
     assert new and all(_top_rpe(x["hevy_note"]) <= 7 for x in new)
     with patch.dict(lset.HEURISTICS["new_pattern_rpe"], {"value": 9}):
