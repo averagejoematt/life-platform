@@ -199,3 +199,91 @@ Every avg_* figure in the data below is an average over the nights since {when},
 that cites one names that window in the same sentence ("averaged <value> hours since {when}", "<value> ms on average
 since {when}"). An average with no window beside it is refused.
 """
+
+
+# ── #6520: the latest night's HRV travels beside the trailing average ─────────────────────────────────────────
+# The 2026-12-07 sleep read stated its 30-night HRV average as "your HRV has averaged <avg> ms" with no window,
+# in a week whose latest nights ran ~1.4x that average. The average was arithmetically right (it equals the
+# computed_metrics `hrv_30d` to the decimal); the sentence was not: it described a state the latest night no longer
+# showed, and the coherence sentinel's facts_agreement (which grades any "HRV ... N ms" against the latest night,
+# within its own tolerance) flagged it. The pack now carries the latest night, the prompt says when the two have
+# parted, and `hrv_agreement_findings` runs that same sentinel check on the draft, so the two cannot disagree.
+
+
+def _hrv_tolerance() -> float:
+    """The sentinel's own HRV tolerance (`coherence_invariants._FACT_PATTERNS`) — read, never restated."""
+    from experiment.coherence_invariants import _FACT_PATTERNS
+
+    return float(_FACT_PATTERNS["hrv_ms"][1])
+
+
+def hrv_latest_night(facts):
+    """`{"hrv_ms", "night_of"}` — the latest night's HRV exactly as the authoritative facts block states it — or None."""
+    facts = facts or {}
+    hrv, night = facts.get("hrv_ms"), str(facts.get("night_of") or "")[:10]
+    if hrv is None or not night or facts.get("facts_are_pre_genesis"):
+        return None
+    try:
+        return {"hrv_ms": round(float(hrv), 1), "night_of": night}
+    except (TypeError, ValueError):
+        return None
+
+
+def hrv_divergence_block(data) -> str:
+    """The rider for a latest night that has parted from `avg_hrv` beyond the sentinel's tolerance; "" otherwise.
+
+    The latest night is a full date ("December 5, 2026") because it IS one night, which the night-scope gate then
+    checks against the stored reading. The average keeps "since <Month D>" with no year (`averages_window_block`), and
+    the two go in separate sentences: a sentence holding both would hand the average to the named night's check."""
+    from common.pacific_time import parse_day_key
+
+    latest, avg = data.get("hrv_latest_night") or {}, data.get("avg_hrv")
+    night, since = parse_day_key(str(latest.get("night_of") or "")[:10]), parse_day_key(str(data.get("averages_since") or "")[:10])
+    try:
+        cur, avg = float(latest["hrv_ms"]), float(avg)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if night is None or since is None or cur <= 0 or abs(avg - cur) <= cur * _hrv_tolerance():
+        return ""
+    when, on = f"{since:%B} {since.day}", f"{night:%B} {night.day}, {night.year}"
+    side = "above" if cur > avg else "below"
+    return f"""
+HRV — THE LATEST NIGHT HAS PARTED FROM THE AVERAGE (READ BEFORE CITING HRV):
+avg_hrv ({avg:g} ms) is the average over the nights since {when}. The latest night, {on}, read {cur:g} ms, well {side}
+that average, so the average alone no longer describes his HRV. If you cite HRV at all, state the latest night in its
+own sentence with its date ("HRV read {cur:g} ms on the night of {on}"). If you also cite the average, give it a sentence
+of its own with its window ("{avg:g} ms on average since {when}"). An HRV figure stated without the latest night is refused.
+"""
+
+
+def hrv_agreement_findings(text, facts) -> list:
+    """#6520: the coherence sentinel's facts_agreement HRV check, run on an expert draft before it is cached.
+
+    Same function, same tolerance, same "the latest night cited anywhere grounds the draft" rule — so a weekly expert
+    record the gate passed cannot be the sentinel's HRV offender. Only the value class: HRV quoted in bpm is
+    `grounding_findings`' own check already."""
+    hrv = (facts or {}).get("hrv_ms")
+    if hrv is None or not (text or "").strip():
+        return []
+    import re
+
+    from experiment.coherence_invariants import check_facts_agreement
+
+    night = str((facts or {}).get("night_of") or "")[:10] or "the latest night"
+    out = []
+    for off in check_facts_agreement([text], {"hrv_ms": hrv}, surfaces=["draft"]).offenders:
+        if "'hrv_ms'" not in off:
+            continue
+        cited = (re.search(r"cited ([\d.]+)", off) or [None, "?"])[1]
+        out.append(
+            {
+                "type": "hrv_latest_night_missing",
+                "claimed": cited,
+                "detail": (
+                    f"the draft states HRV {cited} ms, more than {_hrv_tolerance():.0%} away from the latest night "
+                    f"({float(hrv):g} ms, the night of {night}), and never states the latest night. State the latest "
+                    f"night's {float(hrv):g} ms with its date in a sentence of its own, and name any average's window in its sentence"
+                ),
+            }
+        )
+    return out
