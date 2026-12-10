@@ -98,8 +98,7 @@ def _strava_get(url: str, secret: dict) -> tuple:
         # The new host's path layout is unverified until the 2027-01-04 cutover (#6578): a
         # connection/DNS failure or a 404 there retries ONCE on the legacy base. 401/429/5xx
         # (HTTPError with another code) are real errors and are never retried on the old base.
-        is_http = isinstance(e, urllib.error.HTTPError)
-        if not url.startswith(STRAVA_API_BASE_NEW) or (is_http and e.code != 404):
+        if not url.startswith(STRAVA_API_BASE_NEW) or (isinstance(e, urllib.error.HTTPError) and e.code != 404):
             raise
         legacy_url = STRAVA_API_BASE_LEGACY + url[len(STRAVA_API_BASE_NEW) :]
         logger.warning("STRAVA-NEW-BASE-FALLBACK new base failed (%s) — retrying once on the legacy base", e)
