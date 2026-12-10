@@ -23,7 +23,9 @@ THE RECORD — `committable_unchanged` true / false with every reason (`reasons`
 `degraded` and the verdict is then None (unknown is never a pass). The pre-draft writes it onto its marker (the audit row on the
 routine; `inputs_snapshot` is outside the binding's content hash) and into NIGHTLY_PREDRAFT_SUMMARY, and emits
 `LifePlatform/HevyRoutine::PredraftNotCommittable{Job=nightly_predraft}` = 1 when false, 0 when true (`emf_line`). The alarm
-`predraft-not-committable` reads it (cdk/stacks/mcp_stack.py). Never raises.
+`predraft-not-committable` reads it (cdk/stacks/mcp_stack.py). Never raises. Both starts emit it — the 19:00 PT run and the
+ingest-triggered run (`mcp/predraft_ingest.py`, summary under NIGHTLY_PREDRAFT_INGEST_SUMMARY): on 2026-12-09 the ingest run
+drafted the routine commit refused, and the alarm, fed by the scheduled run alone, read 0.
 """
 
 from __future__ import annotations
