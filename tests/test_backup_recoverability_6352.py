@@ -433,3 +433,20 @@ def test_the_recovery_key_skips_kms_lockout_check_because_the_deploy_role_cannot
             acts = st["Action"]
             denied.update(acts if isinstance(acts, list) else [acts])
     assert "kms:PutKeyPolicy" in denied, "if the boundary ever allows PutKeyPolicy, drop the bypass"
+
+
+def test_export_role_is_narrowed_to_the_snapshot_only_6352():
+    """Owner condition 3 (2026-12-10): no table read, no exports/* write, Decrypt-only on the table key."""
+    role_src = _read("cdk/stacks/role_policies_operational.py")
+    fn = role_src[role_src.index("def operational_data_export") : role_src.index("def operational_delete_user_data")]
+    tree = ast.parse(fn)
+    stmts = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and ast.unparse(n.func) == "iam.PolicyStatement":
+            kw = {k.arg: ast.unparse(k.value) for k in n.keywords}
+            stmts[ast.literal_eval(kw["sid"])] = kw
+    assert set(stmts) == {"StartTableSnapshot", "KMS", "ListTableSnapshots", "WriteTableSnapshot"}
+    assert stmts["KMS"]["actions"] == "['kms:Decrypt']"
+    for banned in ("dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "exports/*", "GenerateDataKey", "PutObjectAcl"):
+        assert banned not in fn.split('"""')[2], f"{banned} must not be granted to the export role"
+    assert _read("lambdas/operational/data_export_lambda.py").index('statusCode": 410') > 0

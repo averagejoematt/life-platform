@@ -176,6 +176,14 @@ def lambda_handler(event, context):
             logger.info(f"Table snapshot {'skipped' if started.get('skipped') else 'started'}: {json.dumps(started)}")
             return {"statusCode": 200, "body": json.dumps(started)}
 
+        # The partitioned JSON dump is retired (#6352, owner ruling 2026-12-10): its role no longer holds the table
+        # reads or the exports/* write, so refuse up front instead of failing partition by partition.
+        logger.warning(f"Refusing retired export_type={export_type!r}; only {recovery_posture.EXPORT_EVENT_TYPE!r} is served")
+        return {
+            "statusCode": 410,
+            "body": json.dumps({"error": f"export_type {export_type!r} is retired", "supported": recovery_posture.EXPORT_EVENT_TYPE}),
+        }
+
         logger.info(f"Starting {export_type} export for {export_date}")
 
         results = {}

@@ -183,7 +183,7 @@ No Glacier or deep-archive tier is in use today. Could be added if compliance de
 
 ### Export
 - Two distinct artefacts, and conflating them would be a privacy incident: `lambdas/operational/data_export_lambda.py` is the **owner's** full export (every partition, private `exports/` prefix, on demand); the #1400 nightly archive at `/archive/latest.tar.gz` is **public** and contains only the Tier 0 surface. The public archive makes no promise about the owner's export, and the owner's export never enters it — see `docs/PERMANENCE_CONTRACT.md` §6.
-- `lambdas/operational/data_export_lambda.py` exists; the partitioned JSON dump is on-demand only. (Its one schedule, #6352, starts the monthly native table export to `backups/ddb-export/` and never runs the dump.) Generates a snapshot of all DDB partitions + S3 archive references.
+- `lambdas/operational/data_export_lambda.py` exists; the partitioned JSON dump is RETIRED (#6352, owner ruling 2026-12-10: the handler answers 410 and the role holds no table read or `exports/*` write). Its one schedule starts the monthly native table export to `backups/ddb-export/`. Generates a snapshot of all DDB partitions + S3 archive references.
 - Census derives from `phase_taxonomy.SOURCE_CLASS` (#498/X-10), not a hand count — every non-`SYSTEM_STATE` source is covered automatically as new sources are added (105 non-`SYSTEM_STATE` of 125 classified sources as of 2026-11-22). The prior "audit P7.1 still outstanding" concern (a hand-maintained count that would silently drift) is resolved structurally by that dynamic derivation.
 
 ### Deletion
