@@ -306,7 +306,7 @@ The 40 characters per line (`hevy_note_grammar.PHONE_CHARS`) is an inference. On
 **Modes:**
 - `warn` (the default): log the problems; never change or block a write.
 - `off`: skip.
-- `enforce` (lane D2 of #5428, after lanes A–C): the commit gate refuses on L1–L8 and L12. The compiler itself only ever logs.
+- `enforce`: **declared, not built** (#6474 eng-5). Lane D2 of #5428 (the commit gate refusing on L1–L8 and L12) never landed, so no gate reads the lint and `enforce` behaves exactly as `warn`. The compiler itself only ever logs.
 
 | ID | Rule |
 |---|---|

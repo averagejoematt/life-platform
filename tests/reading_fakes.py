@@ -88,6 +88,21 @@ def _eval_condition(expr: str, item: dict | None, values: dict) -> bool:
     return any(all(_atom(a) for a in clause.split(" AND ")) for clause in expr.split(" OR "))
 
 
+def _reject_floats(value, path: str = "Item") -> None:
+    """What the real wire does with a float (#6474 eng-10): boto3's TypeSerializer raises before any request is sent.
+
+    The fake used to store it, so a writer that forgot `Decimal` passed here and failed in production. Walks maps,
+    lists and sets; `bool` is not a float and `Decimal` is the sanctioned number."""
+    if isinstance(value, float):
+        raise TypeError(f"Float types are not supported. Use Decimal types instead. ({path})")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _reject_floats(v, f"{path}.{k}")
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for i, v in enumerate(value):
+            _reject_floats(v, f"{path}[{i}]")
+
+
 class FakeTable:
     INDEXES = {"GSI1": ("GSI1PK", "GSI1SK"), "GSI2": ("GSI2PK", "GSI2SK")}
 
@@ -96,6 +111,8 @@ class FakeTable:
         self.put_calls: list[dict] = []
 
     def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None, **_kw):
+        _reject_floats(Item)
+        _reject_floats(ExpressionAttributeValues or {}, "ExpressionAttributeValues")
         self.put_calls.append(dict(Item))
         if ConditionExpression is not None:
             current = self.store.get((Item["pk"], Item["sk"]))

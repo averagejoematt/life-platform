@@ -599,20 +599,28 @@ _STATE_SK = "INGESTION_STATE#hevy"
 INITIAL_SINCE = "2023-01-01T00:00:00Z"
 
 
+class HevyStateUnread(RuntimeError):
+    """The `since` state record could not be READ (#6474 eng-11) — distinct from "there is no record yet"."""
+
+
 def load_since() -> str:
     """Return the `since` ISO timestamp to use for the next events poll.
 
     On first run (no state record) returns INITIAL_SINCE so the backfill pulls
     all available history.
+
+    A FAILED read raises `HevyStateUnread` (#6474 eng-11). It used to return INITIAL_SINCE too, so one throttled or
+    denied GetItem restarted the hourly poll from 2023: a full-history re-walk that re-ran adherence and the
+    training-notes model tail on every old workout, and then saved a fresh cursor as if nothing had happened. A missing
+    record and an unreadable one are different facts; the unreadable one fails the run, and the next run retries it.
     """
     try:
         resp = _table.get_item(Key={"pk": _STATE_PK, "sk": _STATE_SK})
-        item = resp.get("Item") or {}
-        since = item.get("since_iso")
-        return str(since) if since else INITIAL_SINCE
     except Exception as e:
-        logger.warning("hevy state load failed (defaulting to INITIAL_SINCE): %s", e)
-        return INITIAL_SINCE
+        raise HevyStateUnread(f"hevy since state not read ({type(e).__name__}: {e}); refusing to restart from INITIAL_SINCE") from e
+    item = resp.get("Item") or {}
+    since = item.get("since_iso")
+    return str(since) if since else INITIAL_SINCE
 
 
 def save_since(since_iso: str) -> None:

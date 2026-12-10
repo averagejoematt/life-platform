@@ -176,12 +176,33 @@ def pain_instances(hevy: Optional[list]) -> Optional[list]:
     return list(by.values())
 
 
-def _lower_leg_dates(instances: Optional[list]) -> Optional[list[str]]:
+def _lower_leg_dates(instances: Optional[list], dismissals: Optional[list] = None) -> Optional[list[str]]:
+    """The dates of lower-leg pain notes. With `dismissals`, a note the owner dismissed is not one (#6474 cardio-8): each
+    (movement, site) instance resolves through `training_context_registry.resolve_flag` — the one comparison the steps
+    ramp's hold uses — and its notes dated on or before the covering dismissal drop out; a later note (the re-arm) stays."""
     from training.steps_ramp import is_lower_leg
+    from training.training_context_registry import expand_instances, resolve_flag
 
     if instances is None:
         return None
-    return sorted({n["date"] for i in instances for n in i["notes"] if is_lower_leg(n.get("text"))})
+    if not dismissals:
+        return sorted({n["date"] for i in instances for n in i["notes"] if is_lower_leg(n.get("text"))})
+    out: set[str] = set()
+    for inst in expand_instances(instances, dismissals):
+        dates = sorted({str(n.get("date"))[:10] for n in inst.get("notes") or [] if n.get("date") and is_lower_leg(n.get("text"))})
+        if not dates:
+            continue
+        res = resolve_flag(
+            movement=inst.get("movement"),
+            note_dates=dates,
+            site=inst.get("site"),
+            exercise=inst.get("exercise"),
+            movement_key=inst.get("movement_key"),
+            dismissals=dismissals,
+        )
+        cut = str(res.get("dismissed_on") or "")[:10] if res and res.get("state") in ("dismissed_by_owner", "re_armed") else ""
+        out.update(d for d in dates if not cut or d > cut)
+    return sorted(out)
 
 
 def hold_since(holds: Optional[list], instances: Optional[list], sunday: str) -> Optional[str]:
@@ -219,7 +240,7 @@ def running_inputs(sunday: str, strava: Optional[list], hevy: Optional[list], di
         return _rows_in(rows, start, end)
 
     instances = pain_instances(hevy)
-    pain_dates = _lower_leg_dates(instances)
+    pain_dates = _lower_leg_dates(instances, dismissals)  # #6474 cardio-8: a dismissed note no longer breaks a walking week
     walking_weeks = []
     for k in range(int(run_onramp.running().get("walking_weeks") or 0)):
         end = mt.shift(sunday, -7 * k)

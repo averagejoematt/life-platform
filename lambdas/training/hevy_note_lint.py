@@ -11,9 +11,10 @@ performed working load per movement. Without that key the PREVIOUS rule reports 
 Where it runs:
   * `hevy_compiler.to_create_body` / `to_update_body` — every writer (the MCP tool, the nightly
     cron, the restamp) passes there. Mode `HEVY_NOTE_LINT_MODE`: `warn` (the default) logs the
-    problems and never changes or blocks a write; `off` skips. `enforce` is reserved for the
-    commit gate (`mcp/hevy_prescription_gate.py`, lane D2 of #5428), which will refuse on rules
-    L1–L8 and L12; the compiler only ever logs.
+    problems and never changes or blocks a write; `off` skips. `enforce` is DECLARED, NOT BUILT
+    (#6474 eng-5): no commit gate reads the lint (`mcp/hevy_prescription_gate.py` has no lint
+    step; lane D2 of #5428 never landed), so `enforce` behaves exactly as `warn` and refuses
+    nothing. The compiler only ever logs, in every mode.
   * `hevy_render.render_check` — dry_run shows the problems.
   * CI — tests/test_hevy_note_lint_5428.py over the golden corpus (clean) and the archived
     originals (every one fails).
@@ -911,14 +912,15 @@ def lint_wire(body: dict[str, Any], ir: Any = None, *, catalog: Optional[dict[st
 
 
 def lint_mode() -> str:
-    """HEVY_NOTE_LINT_MODE: off | warn (default) | enforce. An unknown value reads as warn."""
+    """HEVY_NOTE_LINT_MODE: off | warn (default) | enforce. An unknown value reads as warn. `enforce` is declared, not built:
+    nothing refuses on it (module doc), so it acts as warn."""
     v = (os.environ.get(MODE_ENV) or DEFAULT_MODE).strip().lower()
     return v if v in MODES else DEFAULT_MODE
 
 
 def check_compiled(body: dict[str, Any], ir: Any = None) -> Optional[LintResult]:
     """The compiler's hook: lint, LOG, return. It never raises and never changes the body, in any mode — a lint
-    defect cannot block a write (the commit gate is where enforce refuses)."""
+    defect cannot block a write (`enforce` would belong in the commit gate, and is not built there)."""
     mode = lint_mode()
     if mode == "off":
         return None
