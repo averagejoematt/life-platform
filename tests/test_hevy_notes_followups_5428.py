@@ -96,8 +96,13 @@ def test_the_banned_scan_fails_the_archived_originals():
 def _charter_not_available_as_of_10_26():
     """These tests replay the generator at its 2026-10-26 position, when the charter's equipment.not_available list was
     empty. The owner's 2026-11-11 equipment ruling (#5771, charter 1.45.0) later marked preacher_curl_machine unavailable;
-    the replay keeps that date's list so it pins the rotation as it was served, not today's pool."""
-    with patch("training.variant_rotation.not_available", return_value=[]):
+    the replay keeps that date's list so it pins the rotation as it was served, not today's pool. #6379 (2026-12-10): the
+    pools now also refuse what the exercise library's gym inventory holds not available (the pec deck, the preacher
+    machine); on 10-26 they read neither, so the replay stubs that read too."""
+    with (
+        patch("training.variant_rotation.not_available", return_value=[]),
+        patch("training.variant_rotation.library_unavailable", return_value={}),
+    ):
         yield
 
 

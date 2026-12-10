@@ -32,6 +32,14 @@ for _p in (REPO, REPO / "lambdas", REPO / "scripts"):
 import sample_weeks_5861 as sw  # noqa: E402
 
 PINNED = {
+    "a_large_deficit_experienced": "beb15e71b3fef4a0",
+    "b_shoulder_flag_low_recovery": "fd30c4179e79d358",
+    "c_equipment_limited": "6bc643ac77109ae0",
+    "d_stalled_anchor_adherence_dip": "6edb90c67bdec562",
+    "e_short_week": "4de477653c523fb2",
+    "f_high_fatigue_poor_sleep": "7bb8af3763f401df",
+}
+PINNED_BEFORE_6379 = {
     "a_large_deficit_experienced": "e12b667c4a7e0513",
     "b_shoulder_flag_low_recovery": "215fe3de555c8329",
     "c_equipment_limited": "e12b667c4a7e0513",
@@ -39,6 +47,7 @@ PINNED = {
     "e_short_week": "b0ee6455d21957bf",
     "f_high_fatigue_poor_sleep": "614bb5c53e2ccdc8",
 }
+"""The pins before #6379 moved every one of them on purpose (see `test_the_6379_pin_move_is_the_pools_inventory_and_nothing_else`)."""
 PINNED_BEFORE_6460 = {
     "a_large_deficit_experienced": "720a4951e3976437",
     "b_shoulder_flag_low_recovery": "8cb0df9500bacb27",
@@ -66,9 +75,13 @@ PINNED_BEFORE_6384 = {
     "f_high_fatigue_poor_sleep": "57c863eefaee7ba2",
 }
 """The #6014 pins, before #6384 moved five of them on purpose (see `test_the_6384_pin_move_is_the_pallof_label_and_nothing_else`)."""
-"""Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agree because today's path ignores the
-equipment profile: the gap the live session fit closes. #6014 (coaching decision 2026-11-15, owner-vetoable) moved every pin
-ON PURPOSE: the heavy-upper row is pinned to the one-arm dumbbell row (`SESSION_TEMPLATES['upper_heavy']['anchor_keys']`),
+"""Computed on the base tree (ea3906604) and on this branch — identical. (a) and (c) agreed until #6379 because the rollback
+path ignored the equipment profile: the gap the live session fit closes.
+#6379 moved every pin ON PURPOSE: the #5075 pools now refuse a movement the exercise library holds not available at home_gym
+(`variant_rotation.library_unavailable`), as the live selection always did — so the pec-deck and unconfirmed calf-raise
+members leave their pools, and (c)'s own unavailable equipment now reaches the rollback path's pools too, so (a) and (c) no
+longer agree. With `library_unavailable` returning nothing (`_pre_6379`), `PINNED_BEFORE_6379` comes back exactly.
+#6014 (coaching decision 2026-11-15, owner-vetoable) moved every pin ON PURPOSE: the heavy-upper row is pinned to the one-arm dumbbell row (`SESSION_TEMPLATES['upper_heavy']['anchor_keys']`),
 so the rollback path serves it too. With that pin removed the previous pins (482036aa60a4ad1e, ...) come back exactly.
 #6384 (2026-11-29) moved five pins ON PURPOSE: the movement catalog now credits the Pallof press to the core (abs, the
 exercise library's reviewed target) instead of Hevy's `shoulders` label, so the charter's core pool admits it as listed. The
@@ -173,6 +186,14 @@ def _pre_6460():
     ]
 
 
+def _pre_6379():
+    """The #5075 pools as they read before #6379: the charter's `equipment.not_available` list only, never the library's gym
+    inventory (`variant_rotation.library_unavailable` returning nothing)."""
+    from training import variant_rotation as vr
+
+    return [patch.object(vr, "library_unavailable", lambda catalog_movements, lib=...: {})]
+
+
 def _digest_with(patches):
     with ExitStack() as stack:
         for p in patches:
@@ -183,7 +204,7 @@ def _digest_with(patches):
 def test_the_6025_pin_move_is_the_kb_template_and_nothing_else():
     """Mutation control for the #6025 re-pin: put the kettlebell deadlift back on Sumo Deadlift's template (catalog + kb_entry)
     and every digest returns to its pre-#6025 value, so the template is the ONLY thing that moved what the week serves."""
-    assert _digest_with(_catalog_patched(_pre_6025) + _pre_6025_kb_entry() + _pre_6460()) == PINNED_BEFORE_6025
+    assert _digest_with(_catalog_patched(_pre_6025) + _pre_6025_kb_entry() + _pre_6460() + _pre_6379()) == PINNED_BEFORE_6025
 
 
 def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
@@ -196,14 +217,21 @@ def test_the_6384_pin_move_is_the_pallof_label_and_nothing_else():
         for key in ("cable_pallof_press", "pallof_press"):
             mv[key]["primary_muscle"] = "shoulders"
 
-    assert _digest_with(_catalog_patched(hevy_label) + _pre_6025_kb_entry() + _pre_6460()) == PINNED_BEFORE_6384
+    assert _digest_with(_catalog_patched(hevy_label) + _pre_6025_kb_entry() + _pre_6460() + _pre_6379()) == PINNED_BEFORE_6384
 
 
 def test_the_6460_pin_move_is_the_retired_step_and_nothing_else():
     """Mutation control for the #6460 re-pin: put the three retired in-session step builders back (and exercise 1's budget as
     it was measured beside them) and every digest returns to its pre-#6460 value, so the retired step and the cue room it had
     taken are the ONLY things that moved what the rollback path serves."""
-    assert _digest_with(_pre_6460()) == PINNED_BEFORE_6460
+    assert _digest_with(_pre_6460() + _pre_6379()) == PINNED_BEFORE_6460
+
+
+def test_the_6379_pin_move_is_the_pools_inventory_and_nothing_else():
+    """Mutation control for the #6379 re-pin: the pools read the charter's not_available list alone again (no library
+    inventory refusal) and every digest returns to its pre-#6379 value, so the inventory read is the ONLY thing that moved
+    what the rollback path serves."""
+    assert _digest_with(_pre_6379()) == PINNED_BEFORE_6379
 
 
 def test_the_2026_11_29_muscle_changes_move_no_served_week():

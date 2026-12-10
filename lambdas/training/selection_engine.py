@@ -228,6 +228,20 @@ def availability(
     return None
 
 
+def unavailable_catalog_keys(catalog: dict[str, Any], lib: dict[str, Any] | None) -> dict[str, str]:
+    """#6379: {catalog key: `availability`'s reason} for every catalog movement the library joins (`key_index`) and holds NOT
+    available at home_gym — what the #5075 pools refuse (`variant_rotation.library_unavailable`). No library = {}."""
+    if not isinstance(lib, dict):
+        return {}
+    mv = xl.movements(lib)
+    out: dict[str, str] = {}
+    for ck, lid in key_index(lib, catalog)["to_lib"].items():
+        why = availability(mv.get(lid) or {}, lib, None)
+        if why:
+            out[ck] = why
+    return out
+
+
 def locked_gates(entry: dict[str, Any], lib: dict[str, Any]) -> list[str]:
     """The entry's locking gates (every one LOCKED until #5772 — `GATES_SOURCE`). A clinical cue never locks; the two
     global gates (pain, equipment) are evaluated here directly. LIVE reads the evaluation (`selection_live.gates`)."""

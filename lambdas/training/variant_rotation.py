@@ -40,7 +40,11 @@ when ALL of these hold, and every refusal is reported with its reason (`seed_poo
     count (75) AND every charter floor and band unchanged under every rotation — a swap that moved a set from one
     count to another is refused, never silently taken (the charter's Pallof press is the specimen: the catalog files
     `cable_pallof_press` under shoulders, so trading it for the crunch would move four sets off the core count);
-  * nothing on the charter's owner-editable `equipment.not_available` list names it (key, equipment or title).
+  * nothing on the charter's owner-editable `equipment.not_available` list names it (key, equipment or title);
+  * the exercise library does not hold it NOT available at home_gym (#6379, `library_unavailable`: its gym inventory, the
+    one the live selection reads through `selection_engine.availability`). The pools serve whenever the selection does
+    not, so a pool that read only the charter list served the pec deck for a whole phase while the inventory held it
+    unconfirmed. The library is read fail-soft: none read, no refusal from it.
 
 THE LEDGER (`USER#matthew#SOURCE#training_constraints` / `ROTATION#B<nnn>#<role>.<accessory>`, docs/SCHEMA.md). One
 row per block and slot; each phase is one top-level attribute (`phase_1`, `phase_2`) holding the variant, the weeks it
@@ -231,6 +235,21 @@ def not_available() -> list[str]:
     return [str(x) for x in (charter_value("equipment.not_available") or []) if str(x).strip()]
 
 
+def library_unavailable(catalog_movements: dict[str, Any], lib: Any = ...) -> dict[str, str]:
+    """#6379: {catalog key: why} for every catalog movement the exercise library holds NOT available at home_gym
+    (`selection_engine.availability` over the library's own gym inventory — the rule the live selection applies). A
+    catalog key the library does not join is not judged here. No library read (fail-soft) = {}: the pools then serve
+    on the charter's list alone, as they did before the library existed."""
+    from training import selection_engine as se  # the ONE drafting-path library reader (tests/test_exercise_library_5769.py)
+
+    return se.unavailable_catalog_keys(catalog_movements, se.load_library_failsoft() if lib is ... else lib)
+
+
+def _library_refusal(key: str, unavailable: dict[str, str]) -> str | None:
+    why = unavailable.get(key)
+    return f"not available at home_gym (exercise library, #6379): {why}" if why else None
+
+
 def _unavailable(key: str, entry: dict[str, Any], missing: list[str]) -> str | None:
     hay = {key.lower(), str(entry.get("equipment") or "").lower()}
     title = str(entry.get("title") or "").lower()
@@ -242,7 +261,13 @@ def _unavailable(key: str, entry: dict[str, Any], missing: list[str]) -> str | N
 
 
 def _refusal(
-    key: str, entry: dict[str, Any] | None, sig: tuple[Any, ...], catalog: dict[str, Any], ceiling: int, missing: list[str]
+    key: str,
+    entry: dict[str, Any] | None,
+    sig: tuple[Any, ...],
+    catalog: dict[str, Any],
+    ceiling: int,
+    missing: list[str],
+    unavailable: dict[str, str] | None = None,
 ) -> str | None:
     if entry is None:
         return "not in the movement catalog"
@@ -255,26 +280,34 @@ def _refusal(
     if volume_signature(key, catalog) != sig:
         return f"volume signature {volume_signature(key, catalog)} != the slot's {sig} — the weekly counts would move"
     hit = _unavailable(key, entry, missing)
-    return f"on the charter's equipment.not_available list ({hit!r})" if hit else None
+    return f"on the charter's equipment.not_available list ({hit!r})" if hit else _library_refusal(key, unavailable or {})
 
 
 def seed_pool(
-    incumbent: str, catalog_movements: dict[str, Any], *, skill_ceiling: int = 2, missing: list[str] | None = None
+    incumbent: str,
+    catalog_movements: dict[str, Any],
+    *,
+    skill_ceiling: int = 2,
+    missing: list[str] | None = None,
+    unavailable: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """One slot's pool: the template accessory first, then every vetted candidate that passes the rules (module doc)."""
+    """One slot's pool: the template accessory first, then every vetted candidate that passes the rules (module doc).
+    `unavailable` is `library_unavailable(catalog_movements)` (read here when not passed)."""
     spec = VETTED_POOLS.get(incumbent) or {"family": None, "charter_family": None, "candidates": []}
     missing = not_available() if missing is None else missing
+    unavailable = library_unavailable(catalog_movements) if unavailable is None else unavailable
     sig = volume_signature(incumbent, catalog_movements)
     pool: list[str] = []
     excluded: list[dict[str, str]] = []
     inc_entry = catalog_movements.get(incumbent) or {}
     inc_hit = _unavailable(incumbent, inc_entry, missing)
-    if inc_hit:
-        excluded.append({"key": incumbent, "reason": f"on the charter's equipment.not_available list ({inc_hit!r})"})
+    inc_why = f"on the charter's equipment.not_available list ({inc_hit!r})" if inc_hit else _library_refusal(incumbent, unavailable)
+    if inc_why:
+        excluded.append({"key": incumbent, "reason": inc_why})
     else:
         pool.append(incumbent)
     for key in spec["candidates"]:
-        why = _refusal(key, catalog_movements.get(key), sig, catalog_movements, skill_ceiling, missing)
+        why = _refusal(key, catalog_movements.get(key), sig, catalog_movements, skill_ceiling, missing, unavailable)
         if why:
             excluded.append({"key": key, "reason": why})
         elif key not in pool:
@@ -456,8 +489,9 @@ def _slot_plan(
     ceiling: int,
     missing: list[str],
     kb_exposures: int | None = None,
+    unavailable: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    seeded = seed_pool(slot["incumbent"], catalog, skill_ceiling=ceiling, missing=missing)
+    seeded = seed_pool(slot["incumbent"], catalog, skill_ceiling=ceiling, missing=missing, unavailable=unavailable)
     pool, step, block, phase = seeded["pool"], pos["step"], pos["block"], pos["phase"]
     base = {**slot, **seeded, "phase": phase, "weeks": pos["phase_weeks"], "block": block}
     if slot["pinned"]:
@@ -473,9 +507,10 @@ def _slot_plan(
         base.update(pool=members, floor=floor)
     prev_block, prev_phase = (block, phase - 1) if phase > 1 else (block - 1, pos["phases_per_block"])
     recorded = _ledger_variant(rows, prev_block, slot["slot_id"], prev_phase) if prev_block >= 1 else None
-    # a recorded previous variant that has since LEFT the pool (the charter's equipment.not_available excluded it) was never
-    # what the phase served once excluded — it is recomputed over today's pool, as the plan view (ledger not read) does, so the
-    # draft and stage 1 name the same previous variant (the ledger kept 'Preacher Curl (Machine)' while Spider Curl was trained)
+    # a recorded previous variant that has since LEFT the pool (the charter's equipment.not_available or, #6379, the library's
+    # inventory excluded it) was never what the phase served once excluded — it is recomputed over today's pool, as the plan
+    # view (ledger not read) does, so the draft and stage 1 name the same previous variant (the ledger kept 'Preacher Curl
+    # (Machine)' while Spider Curl was trained)
     if recorded and recorded not in seeded["pool"] and recorded in {x.get("key") for x in seeded.get("excluded") or []}:
         recorded = None
     previous = recorded or (
@@ -590,7 +625,8 @@ def plan(
         return {**base, "position": None, "rationale": ["rotation: the program week is unknown — the template's accessories serve"]}
     base.update(position=pos, cadence={"anchors_fixed_weeks": block_weeks(), "accessory_slots_rotate_every_weeks": rotate_every_weeks()})
     missing = not_available() if missing is None else missing
-    every = [_slot_plan(s, pos, catalog_movements, rows, skill_ceiling, missing, kb_exposures) for s in slots()]
+    unavailable = library_unavailable(catalog_movements)  # #6379: read once per plan (the loader is cached), fail-soft
+    every = [_slot_plan(s, pos, catalog_movements, rows, skill_ceiling, missing, kb_exposures, unavailable) for s in slots()]
     by_role: dict[str, dict[str, str]] = {}
     for p in every:
         by_role.setdefault(p["role"], {})[p["incumbent"]] = p["variant"]

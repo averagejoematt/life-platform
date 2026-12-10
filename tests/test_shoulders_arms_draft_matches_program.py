@@ -103,7 +103,7 @@ def test_a_draft_that_carries_the_served_session_agrees_and_a_missing_slot_alone
 
 
 # ── the rotation's previous variant ──────────────────────────────────────────────────────────────────────────────────
-def _curl_slot(missing: list[str]) -> dict:
+def _curl_slot(missing: list[str], unavailable: dict[str, str] | None = None) -> dict:
     slot = {"slot_id": "shoulders_arms.db_curl", "role": "shoulders_arms", "incumbent": "db_curl", "offset": 1, "pinned": None}
     pos = {"step": 3, "block": 2, "phase": 2, "phase_weeks": [4, 6], "phases_per_block": 2}
     rows = [
@@ -113,15 +113,17 @@ def _curl_slot(missing: list[str]) -> dict:
             "phase_2": {"variant": "bicep_curl_cable"},
         }
     ]
-    return variant_rotation._slot_plan(slot, pos, CATALOG, rows, 2, missing)
+    return variant_rotation._slot_plan(slot, pos, CATALOG, rows, 2, missing, unavailable=unavailable)
 
 
 def test_an_excluded_recorded_previous_variant_is_recomputed_as_stage_1_computes_it():
     s = _curl_slot(["preacher_curl_machine"])
     assert s["variant"] == "bicep_curl_cable" and s["source"] == "ledger"
     assert s["previous"] == "spider_curl", s["previous"]  # what the slot served on 11-15 and 11-22, and stage 1's previous
-    # control: while the machine is still available, the recorded variant stands
-    assert _curl_slot([])["previous"] == "preacher_curl_machine"
+    # #6379: the library's inventory (the machine is unavailable there) excludes it the same way, with no charter entry
+    assert _curl_slot([])["previous"] == "spider_curl"
+    # control: while the machine is still available (neither the charter nor the library refuses it), the recorded variant stands
+    assert _curl_slot([], {})["previous"] == "preacher_curl_machine"
 
 
 # ── stage 2 judges the routine's own day ─────────────────────────────────────────────────────────────────────────────
