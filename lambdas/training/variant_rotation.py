@@ -242,7 +242,16 @@ def library_unavailable(catalog_movements: dict[str, Any], lib: Any = ...) -> di
     on the charter's list alone, as they did before the library existed."""
     from training import selection_engine as se  # the ONE drafting-path library reader (tests/test_exercise_library_5769.py)
 
-    return se.unavailable_catalog_keys(catalog_movements, se.load_library_failsoft() if lib is ... else lib)
+    lib = se.load_library_failsoft() if lib is ... else lib
+    if not isinstance(lib, dict):
+        return {}
+    mv = lib.get("movements") or {}
+    out: dict[str, str] = {}
+    for ck, lid in se.key_index(lib, catalog_movements)["to_lib"].items():
+        why = se.availability(mv.get(lid) or {}, lib, None)
+        if why:
+            out[ck] = why
+    return out
 
 
 def _library_refusal(key: str, unavailable: dict[str, str]) -> str | None:
