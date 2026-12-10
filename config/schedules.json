@@ -48,8 +48,9 @@
       "function": "between-chronicle",
       "stack": "LifePlatformEmail",
       "expression": "cron(0 10 ? * SUN *)",
+      "enabled": false,
       "facing": "reader",
-      "purpose": "#398: the machine's between-chronicle note."
+      "purpose": "#398: the machine's between-chronicle note. OFF per owner ruling 2026-12-10 (#6563): schedule kept disabled so a LifePlatformEmail deploy cannot re-enable it."
     },
     "challenge-generator": {
       "function": "challenge-generator",

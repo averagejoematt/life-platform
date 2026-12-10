@@ -978,12 +978,9 @@ COVERAGE = {
         "chronicle-delivery-heartbeat pages at the weekly promise boundary; delivery-side coverage, not invocation-side.",
     ),
     "chronicle-email-sender": (ALARM, "chronicle-delivery-heartbeat"),
-    "between-chronicle": (
-        CENSUS,
-        "2026-08-21",
-        "#2820: subscriber-facing mid-gap note, but explicitly cadence POLISH, not the every-Wednesday promise — the promise "
-        "carries the delivery dead-man; a deliberate pause here is separately visible via its #1951 kill-switch-skip alarm.",
-    ),
+    # between-chronicle left COVERAGE on 2026-12-10 (#6563): the owner ruled the Sunday note OFF, its schedule row is
+    # "enabled": false, and a function nothing schedules is not a ledger row (test_no_stale_ledger_entries).
+    # Re-enabling it means re-adding a row here.
     # #4539 re-dated this row. Its 2026-07-19 reason ended "a missing episode is visible on
     # the site and in the operator's week", and that was not true: episodes 1 and 2 went
     # ungenerated for three weeks (#4365) and the week-3 hold sat from 2026-09-25 with nobody

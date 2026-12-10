@@ -555,12 +555,14 @@ def create_platform_lambda(
 
     # ── EventBridge schedule ──
     if schedule and schedule_timezone:
-        _add_zoned_schedule(scope, id, fn, schedule, schedule_timezone, schedule_input)
+        # #6563: the row's `enabled` is honoured on this path too (a row without it stays enabled).
+        _add_zoned_schedule(scope, id, fn, schedule, schedule_timezone, schedule_input, enabled=bool(_sched_row.get("enabled", True)))
     elif schedule:
         rule = events.Rule(
             scope,
             f"{id}Schedule",
             schedule=events.Schedule.expression(schedule),
+            enabled=bool(_sched_row.get("enabled", True)),
         )
         # `schedule_input` sends a CONSTANT event instead of EventBridge's own. It exists
         # because a handler that reads a flag off its event gets the DEFAULT on a scheduled
