@@ -37,8 +37,9 @@ def test_urls_are_built_from_the_one_constant(monkeypatch):
 
 
 def test_no_hardcoded_strava_host_outside_constants():
-    lines = [ln for ln in SRC.splitlines() if "strava.com" in ln and not ln.lstrip().startswith(("#", "STRAVA_"))]
-    assert not [ln for ln in lines if re.search(r"https://[^\"']*strava\.com", ln) and "docstring" not in ln], lines
+    host = re.compile(r"https://[^\"' ]*strava\.com")
+    offenders = [ln for ln in SRC.splitlines() if host.search(ln) and not ln.lstrip().startswith(("#", "STRAVA_"))]
+    assert not offenders, offenders
 
 
 def test_oauth_refresh_stays_on_token_endpoint():
