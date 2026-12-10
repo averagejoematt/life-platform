@@ -54,13 +54,13 @@ def low_discomfort(workouts: Any) -> set[str]:
     """Template ids whose LATEST note states a score at or under `lift_only_max` and is not 'sharp': the lift stays (the joint
     rule takes it lighter) instead of the anchor swap two discomfort notes would otherwise trigger."""
     from training import live_safety
-    from training.training_notes_pain import stated_severity
+    from training.training_notes_pain import mentions_sharp, stated_severity
 
     cap = float(_rule("lift_only_max"))
     out = set()
     for tid, note in live_safety.latest_notes(workouts).items():
         sev = stated_severity(note)
-        if sev is not None and sev <= cap and "sharp" not in note.lower():
+        if sev is not None and sev <= cap and not mentions_sharp(note):
             out.add(tid)
     return out
 
