@@ -146,6 +146,8 @@ def vertical_pull_fallback(e: dict[str, Any], ctx: dict[str, Any], taken: set[st
         c = ctx["catalog"].get(key)
         if not c or key in taken or int(c.get("skill_tier", 99)) > ctx["ceiling"]:
             continue
+        if ls.swap_breaks(e.get("movement_key"), key, ctx):  # #6019: still THE equivalence rule (no added joint stress)
+            continue
         if ls._blocked(key, ctx, False) is None and ls._servable(key, ctx) is None:
             return key
     return None

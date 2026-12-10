@@ -385,6 +385,8 @@ def live_anchor_swaps(served: list[dict[str, Any]], lib: Any, catalog: dict[str,
                 c, e = catalog.get(k) or {}, ls._entry(k, ctx)
                 if k == key or e is None or int(c.get("skill_tier", 99)) > ls.SKILL_CEILING or c.get("hevy_type") in ls.NOT_LIFTS:
                     continue
+                if ls.swap_breaks(key, k, ctx):  # #6019: the swap `_replacement` serves passes THE equivalence rule too
+                    continue
                 if not se.availability(e, ctx["lib"], ctx["overlay"]) and ls._servable(k, ctx) is None:
                     swap = k
                     break

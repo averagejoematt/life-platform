@@ -258,13 +258,31 @@ def _suitability_breaks(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
     return out
 
 
+SWAP_CLAUSES = ("purpose", "function", "stimulus", "skill", "joint_stress", "impact", "control", "ballistic")
+"""The clauses of THE rule that judge the SWAP (`fb` standing in for `key`), not `fb` alone. The other four (unavailable, gated,
+not_for_you_now, unloggable) a live chooser judges against today's context (overlay, inventory, evaluated gates)."""
+
+
+def substitution_problems(lib: dict[str, Any], key: str, fb: str) -> list[str]:
+    """Every SWAP clause of THE rule (`SWAP_CLAUSES`) that `fb` breaks as a stand-in for `key`. Empty = the same slot purpose,
+    function and stimulus, and no added joint stress, skill, impact or ballistic load. #6019: the one test every live
+    substitution passes (the selection's fallbacks, the session fit's swaps). A movement the library does not hold breaks
+    `function`: what cannot be judged is not equivalent."""
+    mv = lib.get("movements") or {}
+    a, b = mv.get(key), mv.get(fb)
+    if a is None or b is None or key == fb:
+        return ["function"]
+    broken = _equivalence_breaks(a, b, _family(mv, key) == _family(mv, fb)) + _suitability_breaks(a, b)
+    return [c for c in SWAP_CLAUSES if c in broken]
+
+
 def fallback_problems(lib: dict[str, Any], key: str, fb: str) -> list[str]:
     """Every clause of THE rule (module doc 3, `FALLBACK_CLAUSES`) that `fb` breaks as a fallback for `key`. Empty = valid."""
     mv = lib.get("movements") or {}
     a, b = mv.get(key), mv.get(fb)
     if a is None or b is None or key == fb:
         return ["function"]
-    out = _equivalence_breaks(a, b, _family(mv, key) == _family(mv, fb))
+    out = substitution_problems(lib, key, fb)
     if ((b.get("availability") or {}).get(LOCATION) or {}).get("state") != "available":
         out.append("unavailable")
     if locking_gates(lib, b):
@@ -273,8 +291,7 @@ def fallback_problems(lib: dict[str, Any], key: str, fb: str) -> list[str]:
         out.append("unloggable")
     elif b.get("not_for_you_now"):
         out.append("not_for_you_now")
-    broken = out + _suitability_breaks(a, b)  # once, not per clause: the comprehension's condition re-ran it 12x per pair (#5514)
-    return [c for c in FALLBACK_CLAUSES if c in broken]
+    return [c for c in FALLBACK_CLAUSES if c in out]  # suitability once, inside `substitution_problems` (#5514)
 
 
 def fallback_candidates(lib: dict[str, Any], key: str) -> list[tuple[str, str]]:

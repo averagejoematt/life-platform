@@ -50,6 +50,7 @@ from training import (  # noqa: E402
     fatigue_model as fm,
     live_load as ll,
     live_program as lp,
+    live_session as ls_,
     live_settings as lset,
     live_volume as lv,
     live_week as lw,
@@ -385,24 +386,27 @@ def test_the_cardio_block_progresses_week_to_week_by_the_cardio_model():
 def test_the_garage_week_never_opens_a_locked_pull_and_falls_back_in_order(weeks):
     """Red team: profile (c) has a pull-up bar but no pulldown station. The bodyweight pull-up family is gate-locked for this
     lifter (fail-closed). Fix round 11 (owner ruling #3 of fix round 8: the band pull-up gate stays LOCKED): Hevy's built-in
-    "Pull Up (Band)" carries the pull-up negative's locked gates, so the garage is never served it — the fallback order
-    (`live_week.VERTICAL_PULL_FALLBACK`, fail-closed) serves the dumbbell pull-over. Controls: the band rung's gate opened ->
-    it is served again; no fallback at all -> no pull-over."""
+    "Pull Up (Band)" carries the pull-up negative's locked gates, so the garage is never served it. #6019: the fallback order
+    (`live_week.VERTICAL_PULL_FALLBACK`, fail-closed) no longer serves the dumbbell pull-over either — an isolation lift is not
+    a vertical pull's equivalent (THE rule's stimulus clause) — so the pulldown is skipped and says so. Controls: the band
+    rung's gate opened -> it is served again; the equivalence rule off -> the pull-over is served again."""
     from training import selection_engine as se_
 
     c = weeks["c_equipment_limited"]
     served = {x["key"] for s in c["week"]["sessions"] for x in s["lifts"]}
     gated = {"pull_up", "chin_up", "pull_up_negative", "pull_up_weighted", "chin_up_weighted", "pull_up_band"}
     assert not gated & served  # a locked gate is never opened here
-    assert "db_lat_pullovers" in served  # the fallback order's first servable member
+    assert "db_lat_pullovers" not in served  # #6019: not an equivalent, never an unrelated fill
+    fit = [ln for s in c["week"]["sessions"] for ln in s.get("live_fit") or []]
+    assert any(ln.startswith("skipped (live): Lat Pulldown") for ln in fit)
     real = se_.locked_gates
     opened = _week(
         "c_equipment_limited",
         {(se_, "locked_gates"): lambda entry, lib: [] if entry.get("template_id") == "56808FD2" else real(entry, lib)},
     )
     assert "pull_up_band" in {x["key"] for s in opened["week"]["sessions"] for x in s["lifts"]}  # control: the gate is what bites
-    off = _week("c_equipment_limited", {(lw, "vertical_pull_fallback"): lambda e, ctx, taken: None})
-    assert "db_lat_pullovers" not in {x["key"] for s in off["week"]["sessions"] for x in s["lifts"]}  # control: no fallback
+    off = _week("c_equipment_limited", {(ls_, "swap_breaks"): lambda old, new, ctx: []})
+    assert "db_lat_pullovers" in {x["key"] for s in off["week"]["sessions"] for x in s["lifts"]}  # control: the rule is what bites
 
 
 def test_a_new_pattern_runs_rpe_7_once_a_familiar_one_works_at_target():
