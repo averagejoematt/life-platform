@@ -559,6 +559,7 @@ def gather_data_for_expert(expert_key):
             "avg_sleep_score": avg(score_vals),
             "avg_recovery": avg(recovery_vals),
             "avg_hrv": avg(hrv_vals),
+            "hrv_latest_night": _ag.hrv_latest_night(_load_canonical_facts()),  # #6520: the night the facts block names
             "avg_deep_pct": avg(deep_pcts),
             "avg_rem_pct": avg(rem_pcts),
             "sleep_onset_times": _ci.localize_sleep_instants({"sleep_onset_times": sleep_starts[-7:]})["sleep_onset_times"],  # #4185: PT
@@ -1018,6 +1019,7 @@ def _gate_prose(
     extract=None,
     reader=None,
     week_window=False,  # #5458: the prompt asked for "averaged … in Week <N>"; the rewrite offers it
+    hrv_agreement=False,  # #6520: an expert record — the sentinel's facts_agreement HRV check runs on the draft
 ):
     """The module's ONE grounding chokepoint (#2421) — every model call routes here.
 
@@ -1067,6 +1069,7 @@ def _gate_prose(
                 available_logs=available_logs,  # #2056/#1699
                 known_absence_days=absence,  # #2756: narrated absence spans vs measured
             )
+            + (_ag.hrv_agreement_findings(_t, facts) if hrv_agreement else [])
         )
 
     def _regen(_correction):
@@ -1172,7 +1175,7 @@ def generate_and_cache(expert_key, shared_system=None):
     # #2056/#1699 availability contract: ai/behavior_logs.LogAvailability docstring.
     if analysis_text:
         try:
-            _g = dict(shared_system=shared_system, available_logs=_avail_logs(data), absence=absence_gate_map(data))
+            _g = dict(shared_system=shared_system, available_logs=_avail_logs(data), absence=absence_gate_map(data), hrv_agreement=True)
             _gated = _gate_prose(expert_key, analysis_text, prompt, **_g)
             if not _gated:
                 return ""  # #2391 hold — prior cached analysis keeps serving
@@ -1268,7 +1271,9 @@ def generate_and_cache(expert_key, shared_system=None):
                     # gated draft (written above) keeps serving — never a downgrade.
                     _regated = ""
                     if new_errors < len(errors):
-                        _regated = _gate_prose(f"{expert_key}/mode-b", corrected_text, correction_prompt, available_logs=_avail_logs(data))
+                        _regated = _gate_prose(
+                            f"{expert_key}/mode-b", corrected_text, correction_prompt, available_logs=_avail_logs(data), hrv_agreement=True
+                        )
                         if not _regated:
                             logger.warning("Mode B rewrite for %s failed re-grounding (#2421) — gated draft preserved", expert_key)
                     if _regated:
