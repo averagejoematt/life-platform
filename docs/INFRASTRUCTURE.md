@@ -15,7 +15,7 @@
 | Region | `us-west-2` (Oregon) for everything except: `us-east-1` (`LifePlatformWeb` — CloudFront, Lambda@Edge, OG image, email-subscriber, progress-viewer) and `us-east-2` (`LifePlatformBackup` — the cross-region replica of `raw/`, #3042) |
 | Budget | $215/month all-in, **enforced** (ADR-063 + ADR-133 amendments — was $75, then $85, then $150; floats to $252 on reader-traffic surge; alerts at 50/70/85/100%; cost-governor degrades AI by tier) |
 | CloudTrail | `life-platform-trail` → S3 (data events enabled on `raw/` and `uploads/` S3 prefixes) |
-| Account Lambda concurrency quota | **100** (`aws lambda get-account-settings`, us-west-2, read 2026-10-17; the old default of 10 was raised after the 2026-05-19 request) |
+| Account Lambda concurrency quota | **400** (`aws lambda get-account-settings`, us-west-2, read 2026-12-10; 100 on 2026-10-17, and the old default of 10 was raised after the 2026-05-19 request) |
 
 ### CDK stacks
 

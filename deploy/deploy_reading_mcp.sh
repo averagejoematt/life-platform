@@ -38,7 +38,7 @@ if [ "${ans:-N}" != "y" ] && [ "${ans:-N}" != "Y" ]; then
 fi
 
 echo "▶ cdk deploy LifePlatformMcp"
-( cd "$ROOT/cdk" && npx cdk deploy LifePlatformMcp --require-approval never )
+bash "$ROOT/deploy/cdk_deploy.sh" LifePlatformMcp -- --require-approval never
 
 echo "▶ verify the MCP function is live"
 aws lambda get-function --function-name life-platform-mcp --region "$REGION" \

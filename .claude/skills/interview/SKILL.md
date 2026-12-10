@@ -103,5 +103,5 @@ stays the long-form milestone interview.
 
 Monthly by default, plus cycle events: genesis eve, day 30, a cycle close, a felt-probe
 divergence, a relapse-risk signal. Data-triggered suggestions surface via
-`get_capture_queues` when that wiring lands (#1578) — until then this file's cadence
-note is the trigger. NEVER forced: a suggestion declined disappears without residue.
+`get_capture_queues` (`suggested_rituals`, landed with #1578); this file's cadence
+note remains the fallback trigger. NEVER forced: a suggestion declined disappears without residue.
