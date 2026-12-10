@@ -129,6 +129,8 @@ test("the feature's approved text round-trips through its blocks, byte for byte,
   // a site address becomes a link whose words are the address; one the build lacks stays plain text
   assert.equal(inline("see /story/week-08/.", () => "/story/week-08/"), 'see <a href="/story/week-08/">/story/week-08/</a>.');
   assert.equal(inline("see /story/week-08/.", () => null), "see /story/week-08/.");
+  // an href cannot be closed early by a double quote in the resolved link (CodeQL alert, #6238)
+  assert.equal(inline("see /story/week-08/.", () => '/x" onclick="y'), 'see <a href="/x&quot; onclick=&quot;y">/story/week-08/</a>.');
 });
 
 test("the coaches' records are the producer's, as served", () => {
