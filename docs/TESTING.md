@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
-**Last updated:** 2026-10-17 (re-verified against `.github/workflows/`, `pytest.ini`, `pyproject.toml` and `tests/`; the QA Strategy Scorecard section was not re-graded)
+**Last updated:** 2026-12-10 (the QA Strategy Scorecard's Current column re-graded by the 2026-12-10 `/review sdlc`, `docs/reviews/SDLC_REVIEW_2026-12-10.md`; the rest re-verified 2026-10-17 against `.github/workflows/`, `pytest.ini`, `pyproject.toml` and `tests/`)
 
 > What's tested, what isn't, and how to add tests without slowing yourself down.
 
@@ -351,13 +351,15 @@ diffs against the *previous* run, not perpetually against 2026-07-18.
 | Axis | Baseline (2026-07-18) | Target | Current | Evidence for baseline grade |
 |---|---|---|---|---|
 | Deploy gating | A− | A | A− | Production-approval gate + post-deploy smoke + auto-rollback exist and are exercised on every deploy, but `visual-qa` is not yet the only gate with edge cases (see ADR-076 history) and the approval-gate itself has had live drift incidents (#1319 — GitHub env protection dropping on a repo-visibility flip). |
-| Render breadth | C | A− | C | `qa/visual_qa.py` `PAGES` covered ~35 of ~80 live pages at baseline — 44 live pages (including live-data/AI/write pages) had zero render coverage. |
-| FE unit tests | F | B | F | Zero JavaScript unit-test harness existed; no front-end code has ever run under a unit test. |
-| API contracts | B− | A− | B− | ~118 `/api` endpoints (101 `ROUTES` + 13 `_SIMPLE_ROUTES` + ~23 inline) with no per-endpoint schema baselines and no E2E coverage of the 8 write paths. |
+| Render breadth | C | A− | A− | `qa/visual_qa.py` `PAGES` covered ~35 of ~80 live pages at baseline — 44 live pages (including live-data/AI/write pages) had zero render coverage. |
+| FE unit tests | F | B | C | Zero JavaScript unit-test harness existed; no front-end code has ever run under a unit test. |
+| API contracts | B− | A− | B+ | ~118 `/api` endpoints (101 `ROUTES` + 13 `_SIMPLE_ROUTES` + ~23 inline) with no per-endpoint schema baselines and no E2E coverage of the 8 write paths. |
 | AI-content QA | B | A− | B | `visual_ai_qa.py` (Haiku vision) and the ER-03 faithfulness harness exist and gate, but AI QA is not yet tiered/budget-visible — a budget-tier pause degrades silently rather than reporting. |
-| Monitoring | B | A | B | Alarms + qa-smoke exist, but notification hygiene gaps: no codified urgent-SNS email path, no qa-smoke heartbeat alarm, advisory scheduled-workflow failures don't self-file issues. |
-| Mobile / cross-browser | C+ | B+ | C+ | No scheduled WebKit/mobile run; desktop Chromium is the only browser under test. |
-| Accessibility (a11y) | C | B+ | C | No `axe-core` audit or baseline gate anywhere in the harness. |
+| Monitoring | B | A | B+ | Alarms + qa-smoke exist, but notification hygiene gaps: no codified urgent-SNS email path, no qa-smoke heartbeat alarm, advisory scheduled-workflow failures don't self-file issues. |
+| Mobile / cross-browser | C+ | B+ | B | No scheduled WebKit/mobile run; desktop Chromium is the only browser under test. |
+| Accessibility (a11y) | C | B+ | B+ | No `axe-core` audit or baseline gate anywhere in the harness. |
+
+**Current** re-graded 2026-12-10 (`docs/reviews/SDLC_REVIEW_2026-12-10.md` § QA-strategy scorecard re-grade, which carries the per-axis evidence): 6 axes improved, 2 flat, 0 regressed. The evidence column above is the 2026-07-18 baseline's and is kept as history.
 
 ### Grading rubric — what justifies moving a letter grade
 
