@@ -136,6 +136,9 @@ def test_a_week_with_skips_sends_nothing_and_still_records_the_run(capsys, boto)
     assert q[":s"] == "DATE#2026-09-26" and q[":e"].startswith("DATE#2026-10-02")
     emf = _emf_lines(capsys)
     assert len(emf) == 1 and emf[0][hsr.RUN_METRIC] == 1 and emf[0][hsr.HABITS_METRIC] == 3 and emf[0][hsr.DAYS_METRIC] == 2
+    # #5888: the counts are log properties only; the run is the ONE declared metric (one series, not three).
+    declared = [m["Name"] for d in emf[0]["_aws"]["CloudWatchMetrics"] for m in d["Metrics"]]
+    assert declared == [hsr.RUN_METRIC]
 
 
 def test_the_brief_section_renders_one_line_per_day():

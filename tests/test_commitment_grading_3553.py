@@ -215,7 +215,7 @@ class TestTheDeadManFails:
         stats = _run(ev, monkeypatch, table, cw)
 
         assert stats["kept"] == 1 and stats["graded"] == 1
-        assert cw.value(cg.DEADMAN_METRIC_GRADED, outcome="kept") == 1.0
+        assert cw.value(cg.DEADMAN_METRIC_GRADED) == 1.0
         assert cg.deadman_breached(cw.value(cg.DEADMAN_METRIC_DUE), cw.value(cg.DEADMAN_METRIC_GRADED)) is False
 
     def test_a_quiet_ledger_with_nothing_due_is_not_a_breach(self, ev, monkeypatch):
@@ -249,6 +249,15 @@ class TestTheDeadManFails:
         out = ev.lambda_handler({}, None)
         assert out["statusCode"] == 200 and out["commitment_stats"] == {}
         assert cw.value(cg.DEADMAN_METRIC_DUE) is None and cw.value(cg.DEADMAN_METRIC_GRADED) is None
+
+    def test_the_liveness_pair_is_exactly_two_dimensionless_series(self, ev):
+        """#5888: the alarm reads the BARE CommitmentsGraded; the four `Outcome`-dimensioned
+        copies were series nothing read. Re-adding a dimension re-mints them — this reds."""
+        cw = _FakeCw()
+        cg.emit_liveness(cw, {"due_checkable": 2, "graded": 1, "kept": 1}, ev.logger)
+        data = [m for call in cw.calls for m in call["MetricData"]]
+        assert sorted(m["MetricName"] for m in data) == sorted([cg.DEADMAN_METRIC_DUE, cg.DEADMAN_METRIC_GRADED])
+        assert all(not m.get("Dimensions") for m in data)
 
     def test_a_cloudwatch_outage_never_sinks_the_grading_pass(self, ev):
         class _Broken:

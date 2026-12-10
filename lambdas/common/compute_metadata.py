@@ -8,9 +8,14 @@ single-write. Just adds metadata so post-hoc analysis can detect double-runs
 (e.g., two records with the same (pk, sk) but different run_ids written
 within minutes of each other indicate accidental double-trigger).
 
-Also emits a CloudWatch metric `LifePlatform/Compute RecordWritten` per
-write so we can graph daily write counts per source. A graph showing 2x
-expected count surfaces double-trigger trends.
+Also emits one dimensionless CloudWatch metric `LifePlatform/Compute
+RecordWritten` per write (the fleet's daily write count). #5888: it used to
+carry `Source` x `LambdaFunction` dimensions for a per-source graph nobody
+built — 21 live series, no alarm, no dashboard, no reader. The per-write
+detail that a double-trigger investigation needs is the record's own
+`run_id` / `computed_at`, not the metric. The emit itself stays: it is what
+makes every compute Lambda a member of the producer census
+(deploy/sentinel_producer_census.py), which reds on a silent producer.
 
 Why not full idempotency? Compute Lambdas are intentionally re-runnable
 (manual invocation for backfill, recovery). Blocking re-writes is wrong.
@@ -38,7 +43,6 @@ _RUN_ID: str | None = None
 
 # Per-Lambda CloudWatch client (lazy-init to avoid import-time cost).
 _CW = None
-_LAMBDA_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "unknown")
 
 
 def _get_run_id() -> str:
@@ -137,6 +141,9 @@ def _infer_phase_from_record(record: dict, as_of: str | None = None) -> str:
 
 
 def _emit_write_metric(source_id: str) -> None:
+    """One dimensionless RecordWritten datapoint. `source_id` is accepted for the call
+    site's shape and deliberately NOT a dimension (#5888: one series, not one per source x
+    Lambda — nothing read the split)."""
     global _CW
     try:
         if _CW is None:
@@ -146,10 +153,6 @@ def _emit_write_metric(source_id: str) -> None:
             MetricData=[
                 {
                     "MetricName": "RecordWritten",
-                    "Dimensions": [
-                        {"Name": "Source", "Value": source_id},
-                        {"Name": "LambdaFunction", "Value": _LAMBDA_NAME},
-                    ],
                     "Value": 1.0,
                     "Unit": "Count",
                 }
