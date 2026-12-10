@@ -47,8 +47,8 @@ channel stays on the staging module. Full rule: `docs/CONVENTIONS.md` §1.
 3. **site-api** → `bash deploy/deploy_site_api.sh` (full bundle + invoke-verifies a real
    route; infra is CDK-owned in `cdk/stacks/serve_stack.py` — see `.claude/skills/deploy/SKILL.md`).
 4. **Shared module** (`ai_calls.py`, `stats_core.py`, …) → `bash deploy/deploy_fleet.sh`
-   (one bundle → every function) or `cd cdk && npx cdk deploy --all`.
-5. **CDK changes** (IAM, schedules, new Lambda) → `cd cdk && npx cdk deploy <StackName>`.
+   (one bundle → every function).
+5. **CDK changes** (IAM, schedules, new Lambda) → `bash deploy/cdk_deploy.sh <StackName>` (drift-guarded, #382).
    The stack list lives in `cdk/app.py` / `docs/ARCHITECTURE.md` — don't trust a
    hand-maintained table here. After a CDK deploy: `bash deploy/post_cdk_smoke.sh` (`deploy/cdk_deploy.sh` already ends with the #4034 sensor self-test, #5522).
 6. **Site content** → merge to `main`; a push touching `site/**` deploys automatically via

@@ -25,12 +25,12 @@ lint:  ## Run flake8 on lambdas/ and mcp/
 	$(FLAKE8) lambdas/ mcp/
 
 format:  ## Apply ruff (lint+import-sort) then black. Config in pyproject.toml.
-	$(PYTHON) -m ruff check --fix lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
-	$(PYTHON) -m black lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter ruff)" check --fix lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter black)" lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
 
 format-check:  ## Verify formatting (no changes) — will gate CI once the baseline lands
-	$(PYTHON) -m ruff check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
-	$(PYTHON) -m black --check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter ruff)" check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter black)" --check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
 
 preflight:  ## Match CI gates locally: pinned black + ruff + mypy + py_compile + test_shared_modules
 	@# #2570: DERIVE the pins from requirements-dev.txt — never retype them here.
@@ -42,15 +42,11 @@ preflight:  ## Match CI gates locally: pinned black + ruff + mypy + py_compile +
 	@echo "Installing CI-pinned tool versions from requirements-dev.txt…"
 	pip install --quiet $$(grep -E '^(black|ruff|mypy)==' requirements-dev.txt)
 	@echo "1/5  black --check…"
-	black --check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter black)" --check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
 	@echo "2/5  ruff check…"
-	ruff check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/
+	bash -c 'source deploy/lib/pinned_formatters.sh && "$$(resolve_pinned_formatter ruff)" check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/ qa/'
 	@echo "3/5  mypy (tier-1 clean-module set)…"
-	$(PYTHON) -m mypy --config-file mypy.ini \
-		lambdas/secret_cache.py lambdas/retry_utils.py lambdas/phase_filter.py \
-		lambdas/constants.py lambdas/bedrock_client.py lambdas/scoring_engine.py \
-		lambdas/character_engine.py lambdas/intelligence_common.py lambdas/ai_calls.py \
-		lambdas/ai_context.py lambdas/ai_summaries.py
+	$(PYTHON) -m mypy --config-file mypy.ini $$($(PYTHON) scripts/mypy_clean_set.py)
 	@echo "4/5  py_compile…"
 	find lambdas/ mcp/ -name '*.py' -exec $(PYTHON) -m py_compile {} \;
 	@echo "5/5  pytest test_shared_modules (matching CI scope)…"
@@ -88,13 +84,10 @@ deploy-site:  ## Sync site/ to S3 (averagejoematt.com static pages)
 # ── CDK Deploys ───────────────────────────────────────────────────────────────
 
 deploy-cdk-web:  ## CDK deploy LifePlatformWeb (us-east-1: CloudFront distributions only; site-api Lambda infra is owned by LifePlatformServe, us-west-2, #793)
-	cd cdk && npx cdk deploy LifePlatformWeb
+	bash deploy/cdk_deploy.sh LifePlatformWeb
 
 deploy-cdk-operational:  ## CDK deploy LifePlatformOperational (us-west-2: ops Lambdas)
-	cd cdk && npx cdk deploy LifePlatformOperational
-
-deploy-cdk-all:  ## CDK deploy all stacks (full infra update — use carefully)
-	cd cdk && npx cdk deploy --all
+	bash deploy/cdk_deploy.sh LifePlatformOperational
 
 cdk-diff:  ## Show CDK diff for all stacks (no deploy)
 	cd cdk && npx cdk diff

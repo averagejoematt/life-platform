@@ -45,7 +45,7 @@ read -p "Proceed with deploy? [y/N] " confirm
 
 echo ""
 echo "--- Deploying LifePlatformWeb ---"
-npx cdk deploy LifePlatformWeb --require-approval never 2>&1
+bash ../deploy/cdk_deploy.sh LifePlatformWeb -- --require-approval never 2>&1
 
 echo ""
 echo "--- Running smoke tests ---"
