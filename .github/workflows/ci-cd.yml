@@ -1521,8 +1521,6 @@ jobs:
 
       - name: I5 — Required secrets exist in Secrets Manager
         # Catches stale SECRET_NAME env vars pointing at deleted secrets.
-        # Blocking (#6238, craft review 2026-12-10 principal-6): DescribeSecret is granted to
-        # github-actions-readonly-role (#4257) and the test fails loudly on AccessDenied.
         run: |
           python3 -m pytest tests/test_integration_aws.py::test_i5_required_secrets_exist \
             -v --tb=short -m integration 2>&1
