@@ -74,6 +74,13 @@ DEPLOY_REGISTRATION: dict[str, tuple[str, str]] = {
 # because a queue-depth alarm names no function. Five are genuine unwatched debt
 # and say so. The ledger's job is to make the difference legible, not to hide it.
 ALARM_STORY: dict[str, tuple[str, str]] = {
+    # ── Switched off by owner ruling ────────────────────────────────────────────
+    "between-chronicle": (
+        "2026-12-10",
+        "Owner ruling 2026-12-10 (#6563): the Sunday between-chronicle note is OFF — its config/schedules.json row is "
+        "enabled:false, so nothing invokes it and there is no run to alarm on (its COVERAGE row left with the schedule). "
+        "Re-enabling it means deleting this row and restoring the COVERAGE entry in the same change.",
+    ),
     # ── Covered by the shared-DLQ alarms: async invoke → DLQ → depth alarm ──────
     "coach-state-updater": (
         "2026-08-24",
@@ -158,7 +165,7 @@ ALARM_STORY: dict[str, tuple[str, str]] = {
     ),
     "youtube-social-ingestion": (
         "2026-10-17",
-        "Q39 (owner 2026-10-17, #4641/#4644): \"no — retire the three schedules\". The EventBridge rule is removed; the "
+        'Q39 (owner 2026-10-17, #4641/#4644): "no — retire the three schedules". The EventBridge rule is removed; the '
         "function stays deployed only so it can be invoked by hand if a YouTube account is ever provisioned. A "
         "function with no trigger cannot fail on its own, so an Errors alarm would be decoration, and its liveness row "
         "in test_heartbeat_completeness was retired with the schedule. Retire this row the day the schedule returns "
@@ -166,7 +173,7 @@ ALARM_STORY: dict[str, tuple[str, str]] = {
     ),
     "bluesky-social-ingestion": (
         "2026-10-17",
-        "Q39 (owner 2026-10-17, #4641/#4644): \"no — retire the three schedules\". The EventBridge rule is removed; the "
+        'Q39 (owner 2026-10-17, #4641/#4644): "no — retire the three schedules". The EventBridge rule is removed; the '
         "function stays deployed only so it can be invoked by hand if a Bluesky account is ever provisioned. A "
         "function with no trigger cannot fail on its own, so an Errors alarm would be decoration, and its liveness row "
         "in test_heartbeat_completeness was retired with the schedule. Retire this row the day the schedule returns "
@@ -174,7 +181,7 @@ ALARM_STORY: dict[str, tuple[str, str]] = {
     ),
     "mastodon-social-ingestion": (
         "2026-10-17",
-        "Q39 (owner 2026-10-17, #4641/#4644): \"no — retire the three schedules\". The EventBridge rule is removed; the "
+        'Q39 (owner 2026-10-17, #4641/#4644): "no — retire the three schedules". The EventBridge rule is removed; the '
         "function stays deployed only so it can be invoked by hand if a Mastodon account is ever provisioned. A "
         "function with no trigger cannot fail on its own, so an Errors alarm would be decoration, and its liveness row "
         "in test_heartbeat_completeness was retired with the schedule. Retire this row the day the schedule returns "

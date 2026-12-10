@@ -6996,6 +6996,7 @@
       "module": "lambdas/emails/between_chronicle_lambda.py",
       "schedules": [
         {
+          "enabled": false,
           "expr": "cron(0 10 ? * SUN *)",
           "key": "between-chronicle",
           "resolution": "table",
