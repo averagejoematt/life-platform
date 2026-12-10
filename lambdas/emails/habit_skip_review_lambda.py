@@ -24,8 +24,10 @@ and its run record, and sends nothing:
   * Sends NOTHING (#5821). Its role still carries an SES grant; retiring that grant, the
     schedule and the function is a later CDK change (the PR that folded it says so).
   * Records every run, empty or not, as an EMF datapoint (`LifePlatform/Email` ::
-    `HabitSkipReviewRun` + `HabitSkipQueueDays` / `HabitSkipQueueHabits`), so a quiet week
-    ("nothing skipped") and a dead cron ("never ran") stay distinguishable. The producer
+    `HabitSkipReviewRun`), so a quiet week ("nothing skipped") and a dead cron ("never
+    ran") stay distinguishable. The day/habit counts ride the same log line as plain
+    properties (Logs Insights can read them) but are NOT declared metrics (#5888: two
+    series no alarm, dashboard or reader used). The producer
     census (deploy/sentinel_producer_census.py) grades this Lambda's Invocations against its
     weekly cadence — its row in tests/test_heartbeat_completeness.py.
 
@@ -124,7 +126,8 @@ def render_lines(queue: list[tuple[str, list[str]]]) -> list[str]:
 
 
 def emit_run_metric(days: int, habits: int, sent: bool) -> None:
-    """One EMF line per run — the 'it ran' record, empty week included. Counts only."""
+    """One EMF line per run — the 'it ran' record, empty week included. Counts only; the
+    run is the one declared metric, the counts are log properties (#5888)."""
     doc = {
         "_aws": {
             "Timestamp": int(datetime.now(timezone.utc).timestamp() * 1000),
@@ -132,11 +135,9 @@ def emit_run_metric(days: int, habits: int, sent: bool) -> None:
                 {
                     "Namespace": EMF_NAMESPACE,
                     "Dimensions": [[]],
-                    "Metrics": [
-                        {"Name": RUN_METRIC, "Unit": "Count"},
-                        {"Name": DAYS_METRIC, "Unit": "Count"},
-                        {"Name": HABITS_METRIC, "Unit": "Count"},
-                    ],
+                    # #5888: only the run is a metric. DAYS/HABITS stay in the line below as
+                    # log properties — declaring them minted two series nothing read.
+                    "Metrics": [{"Name": RUN_METRIC, "Unit": "Count"}],
                 }
             ],
         },
