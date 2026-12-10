@@ -105,9 +105,11 @@ def summarise(result: dict[str, Any], charter_version: Any = None) -> dict[str, 
     return out
 
 
-def summary_line(result: dict[str, Any], charter_version: Any = None) -> str:
+def summary_line(result: dict[str, Any], charter_version: Any = None, mark: str = SUMMARY_MARK) -> str:
+    """`mark`: the ingest-triggered run (#5795) logs the same summary under its own mark (#6459), so a count of scheduled runs
+    never counts it."""
     try:
         body = json.dumps(summarise(result, charter_version), default=str, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001 — a summary must never break the run
         body = json.dumps({"summary_error": type(e).__name__})
-    return f"{SUMMARY_MARK} {body[:MAX_CHARS]}"
+    return f"{mark} {body[:MAX_CHARS]}"

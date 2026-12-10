@@ -137,6 +137,14 @@ def packet_builder(block, reference, evidence, protein_missed, protein_measured,
     return build
 
 
+def _stale_caps(evidence: dict[str, Any] | None) -> dict[int, int | None]:
+    """#6459: the joints critic's re-entry cap per drafted lift (draft idx -> working sets), from the evidence its packet reads
+    (`critics_fatigue.stale_cap` over the same `stale` row) — a set moved onto a band member never breaks that member's cap."""
+    from coach import critics_fatigue
+
+    return {e["idx"]: critics_fatigue.stale_cap(e["stale"]) for e in (evidence or {}).get("exercises") or [] if e.get("stale")}
+
+
 def _conformance(block: dict[str, Any], draft_exercises: list[dict[str, Any]], ir: Any) -> dict[str, Any]:
     """`mcp.plan_conformance.check` over stage 1's session, the coach's draft as critiqued and the routine after the changes."""
     from training.routine_generator import _load_json
@@ -155,7 +163,7 @@ def _conformance(block: dict[str, Any], draft_exercises: list[dict[str, Any]], i
 class _Run:
     """One stage-2 run's fixed inputs: the routine, the coach's draft as critiqued, the packets, the floors."""
 
-    def __init__(self, ir, block, build, target_date, overrides, recorder) -> None:
+    def __init__(self, ir, block, build, target_date, overrides, recorder, stale_caps: dict[int, int | None] | None = None) -> None:
         from coach import critics
 
         from mcp import tools_plan as tp
@@ -166,6 +174,7 @@ class _Run:
         # the pre-critics exercise list first, and keep that snapshot on the record so the next run can do the same.
         prior = (getattr(ir, "inputs_snapshot", None) or {}).get("critics") or {}
         self.ir, self.build, self.target_date, self.overrides, self.recorder = ir, build, target_date, overrides or [], recorder
+        self.stale_caps = stale_caps or {}  # #6459: the joints critic's re-entry cap per draft idx (`critics_fatigue.stale_cap`)
         self.draft_exercises = prior.get("draft_exercises") or None
         self.restore()
         self.draft_exercises = [asdict(e) for e in ir.exercises]
@@ -201,7 +210,14 @@ class _Run:
             target_date=self.target_date,
             record_correction=self.recorder,
         )
+        from training import live_commitments
+        from training.warmup_sets import working_set_count
+
+        working_before = {id(ex): working_set_count(ex.sets) for ex in ir.exercises}
+        caps = {id(ex): self.stale_caps.get(i) for i, ex in enumerate(ir.exercises)}  # the draft's idx, as the packets read it
         changes = critics.apply_changes(ir, verdicts, set_floors=self.floors)
+        # #6459: a critic cut that takes the side/rear-delt band under what the week needs moves the set to another member
+        band_hold = live_commitments.hold_after_critics(ir, working_before, caps)
         apply_after_lines(ir.exercises)  # #5428: a swap or drop moves what follows the cardio — re-stamp `After:`
         session_block.sync_low_energy(ir)  # #5428 re-grade #2: and can change whether the session has easy cardio
         overridden = {v["critic"] for v in verdicts if critics.is_overridden(v)}
@@ -210,7 +226,7 @@ class _Run:
         rc["hevy_precheck_errors"] = precheck["errors"]
         conformance = _conformance(block, self.draft_exercises, ir)  # the draft diffed against stage 1's served session
         rc["passed"] = bool(rc["passed"] and not precheck["errors"] and not conformance["failed"])
-        return {
+        out = {
             "engine": critics.CRITICS_VERSION,
             "ran_at": ran_at,
             "target_date": self.target_date,
@@ -229,6 +245,9 @@ class _Run:
             "steps_walk": (block.get("steps_ramp") or {}).get("walk_to_close_gap"),
             "draft_exercises": self.draft_exercises,  # the coach's draft as critiqued — a re-run re-evaluates THIS
         }
+        if band_hold:  # #6459: the set a critic cut took from the week's side/rear-delt band, and where it went
+            out["band_hold"] = band_hold
+        return out
 
     def store(self, record: dict[str, Any], *, dry_run: bool = False) -> str | None:
         """Stamp `record` onto the routine as its next version and write it; the refusal sentence past the deadline."""
@@ -317,7 +336,7 @@ def run(
     build = packet_builder(block, reference, evidence, protein_missed, protein_measured, dismissals)
     would: list[dict[str, Any]] = []
     recorder = _once(plan_stage2_writes.dry_ledger(would) if dry_run else record_correction)
-    run_ = _Run(ir, block, build, target_date, overrides, recorder)
+    run_ = _Run(ir, block, build, target_date, overrides, recorder, stale_caps=_stale_caps(evidence))
     allowed, paused = tp._model_allowed()
     verdicts = critics.run_critics(run_.packets, run_.draft, invoke=None, model_allowed=allowed, model_paused_reason=paused)
     record = run_.record(verdicts, False, CHECKPOINT_REASON if allowed else paused, block)
