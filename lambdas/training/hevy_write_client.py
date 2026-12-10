@@ -161,6 +161,19 @@ _ORPHAN_PROBE_WINDOW_SECONDS = 180
 #: Routines per page of the lookup walk — Hevy's cap on /v1/routines (`HEVY_MAX_PAGE_SIZE`, #3670).
 FIND_PAGE_SIZE = 10
 
+#: Runaway ceiling for `iter_routines` — 100 pages x 10 = 1,000 routines, about ten times the account on 2026-12-06
+#: (105). It bounds a walk that would otherwise never end (a mis-reported `page_count`, or a listing that keeps serving
+#: fresh ids) so a Lambda cannot spin to its timeout. It is NOT a horizon the lookup quietly stops at: a walk that needs
+#: more pages RAISES `RoutineListTruncated`, because a lookup that stopped short and answered "not found" is exactly the
+#: duplicate POST #6465 removed. `ROUTINE_PAGE_HEADROOM` is the fraction of the ceiling past which every walk logs a warning.
+ROUTINE_PAGE_LIMIT = 100
+ROUTINE_PAGE_HEADROOM = 0.8
+
+
+class RoutineListTruncated(RuntimeError):
+    """The routine walk hit `ROUTINE_PAGE_LIMIT` with more pages still to read (#6465). Never a "not found": the
+    fail-soft callers log it and proceed as on any unreadable list, the strict caller turns it into `HevyRetryable`."""
+
 
 def _created_epoch(routine: dict[str, Any]) -> float | None:
     from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
@@ -176,16 +189,20 @@ def _norm_title(title: Any) -> str:
 def iter_routines():
     """Every routine on the account, page by page, to the `page_count` Hevy reports (#6465). Raises what a read raises.
 
-    No fixed page cap. The cap this replaced (10 pages x 10 = 100 routines) was the idempotency mechanism's horizon,
+    No silent page cap. The cap this replaced (10 pages x 10 = 100 routines) was the idempotency mechanism's horizon,
     and Hevy lists routines FOLDER BY FOLDER (newest first within a folder), so a fresh routine in a later folder sits
     deep in the list: on 2026-11-30 the account held 101 routines, the newest Lower routine at row ~84, and the cap
     would have stopped seeing it within weeks — a replayed commit then POSTs a duplicate. The bound is the account's
     own `page_count` (the largest any page reported, so a routine added mid-walk still gets its page); a page with no
     `page_count` continues only while it is full, and a page that adds no routine the walk has not already seen ends it
-    (a listing that ignores `page` would otherwise repeat forever). Every page is read without the 1 s write throttle
-    (the clock is still stamped, so the write after a walk keeps its interval)."""
+    (a listing that ignores `page` would otherwise repeat forever). A walk that still has pages to read at
+    `ROUTINE_PAGE_LIMIT` raises `RoutineListTruncated` — explicit, never a truncated "not found" — and an account whose
+    `page_count` passes `ROUTINE_PAGE_HEADROOM` of the ceiling logs a warning on every walk, long before the raise.
+    Every page is read without the 1 s write throttle (the clock is still stamped, so the write after a walk keeps its
+    interval)."""
     page, page_count = 1, 0
     seen: set = set()
+    warned = False
     while True:
         listing = list_routines(page=page, page_size=FIND_PAGE_SIZE, throttle=False)
         batch = listing.get("routines") or []
@@ -199,9 +216,17 @@ def iter_routines():
             page_count = max(page_count, int(listing.get("page_count") or 0))
         except (TypeError, ValueError):
             pass
+        if not warned and page_count >= ROUTINE_PAGE_LIMIT * ROUTINE_PAGE_HEADROOM:
+            warned = True
+            logger.warning(f"iter_routines: the account reports {page_count} routine pages; the walk's ceiling is {ROUTINE_PAGE_LIMIT}")
         more = page < page_count if page_count else len(batch) >= FIND_PAGE_SIZE
         if not batch or not more:
             return
+        if page >= ROUTINE_PAGE_LIMIT:
+            raise RoutineListTruncated(
+                f"routine walk stopped at the {ROUTINE_PAGE_LIMIT}-page ceiling with more to read "
+                f"(page_count={page_count or 'unreported'}); a lookup this short cannot say a routine is absent"
+            )
         page += 1
 
 
