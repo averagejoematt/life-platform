@@ -8,8 +8,9 @@
 
 2. THE SHORT NIGHT (2026-12-06). The live cardio fit dropped the week's hard conditioning dose on a short night that was the
    day's ONLY strain signal, while the measured readiness tier was green and the fatigue model itself read the day `normal`
-   (one strain signal is noise to it). That is no longer a strained read; red readiness, a strained state, and a short night
-   beside a tier that is not a measured green keep the drop (the last is the owner's open question, named in the PR).
+   (one strain signal is noise to it). That is no longer a strained read on a measured green morning, nor (owner decision
+   2026-12-10, delegated on #6459) on a measured yellow one; red readiness, a strained state, and a short night on a morning
+   whose tier was not measured keep the drop.
 
 Every value here is synthetic (template ids, tiers, minutes). Pure: no AWS — every S3 seam is stubbed or booby-trapped.
 """
@@ -147,13 +148,12 @@ def test_a_lone_short_night_on_a_green_morning_keeps_the_hard_dose(fit_seams):
 
 def test_red_readiness_a_strained_state_and_an_unmeasured_tier_still_drop(fit_seams):
     """Controls: the stated drops are untouched — red readiness alone, a strained or overreached state (two or more signals,
-    a short night among them), and a short night beside a tier that is yellow or was not measured (the owner's open question)."""
+    a short night among them), and a short night on a morning whose tier was not measured (owner decision 2026-12-10)."""
     cases = {
         "red readiness": _live(strain=["readiness"], readiness="red"),
         "strained": _live(state="strained", strain=["sleep", "weekly_sets"], readiness="green"),
         "overreached": _live(state="overreached", strain=["sleep", "weekly_sets", "strength"], readiness="green"),
         "unmeasured tier": _live(strain=["sleep"], readiness=None),
-        "yellow tier": _live(strain=["sleep"], readiness="yellow"),
         "no readiness key (older callers)": _live(strain=["sleep"]),
     }
     for name, live in cases.items():
@@ -161,6 +161,16 @@ def test_red_readiness_a_strained_state_and_an_unmeasured_tier_still_drop(fit_se
         assert fitted is None and kind == "dropped_strained", (name, kind, lines)
     fitted, _lines, kind = _fit(_live(readiness="green"))
     assert fitted is not None and kind == "served"  # control: no strain at all is served, as before
+
+
+def test_a_lone_short_night_on_a_yellow_morning_keeps_the_hard_dose(fit_seams):
+    """Owner decision 2026-12-10 (delegated on #6459): the 12-09 / 12-10 shape — fatigue `normal`, strain signals [sleep],
+    measured tier yellow — serves the dose with the rationale line, as green does. Fails before the follow-up (dropped)."""
+    fitted, lines, kind = _fit(_live(strain=["sleep"], readiness="yellow"))
+    assert fitted is not None and kind == "served", (kind, lines)
+    assert any("yellow-readiness morning is not a strained read" in line for line in lines), lines
+    fitted, lines, kind = _fit(_live(strain=["sleep"], readiness=None))  # control: an unmeasured morning still drops
+    assert fitted is None and kind == "dropped_strained", (kind, lines)
 
 
 class _IR:
@@ -193,4 +203,5 @@ def test_the_cardio_context_carries_the_tier_the_fatigue_model_voted_on(monkeypa
     monkeypatch.setattr(selection_engine, "load_library_failsoft", lambda: {})
     assert lp.cardio_context(_IR(_snapshot("green", "measured")))["readiness"] == "green"
     assert lp.cardio_context(_IR(_snapshot("Green", "caller_supplied")))["readiness"] == "green"
+    assert lp.cardio_context(_IR(_snapshot("yellow", "measured")))["readiness"] == "yellow"
     assert lp.cardio_context(_IR(_snapshot("yellow", "read_failed")))["readiness"] is None

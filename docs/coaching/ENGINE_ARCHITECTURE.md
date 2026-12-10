@@ -358,9 +358,10 @@ activity before any added cardio; progression by duration, then frequency, then 
   gets one optional walk prompt, outside the gym;
 - the dose is DROPPED (not served easy) under a recommended deload, a strained read, red readiness, a short night or a tripped
   medical stop line (including a self-reported symptom on a Hevy note), and never sits on the heavy lower day or the session
-  before it. #6459: a short night that is the day's ONLY strain signal, on a morning whose readiness tier was measured green,
-  is not a strained read (`live_program.lone_short_night_on_green`) — the dose is served; a short night beside a yellow,
-  red or unmeasured tier is unchanged, pending the owner's ruling;
+  before it. #6459: a short night that is the day's ONLY strain signal, on a morning whose readiness tier was measured green
+  or yellow (`live_program.SHORT_NIGHT_SERVED_TIERS`; yellow by owner decision 2026-12-10), is not a strained read
+  (`live_program.lone_short_night_served`) — the dose is served; a short night on a morning whose tier was not measured
+  still drops it;
 - the shared cap (`session_cap_includes_cardio`, ruling 1): the dose takes the minutes lifting leaves; under 10 it is dropped;
 - the loss-rate ceiling (`rate_ceiling_pct_bw`, ruling 11) is one ADVISORY line a week — nothing about nutrition changes.
 
