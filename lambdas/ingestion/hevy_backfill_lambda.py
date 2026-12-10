@@ -306,6 +306,18 @@ def _record_health(*, attempted: bool, succeeded: bool, exc) -> None:
     record_ingest_health(_table, SOURCE, logger, attempted=attempted, succeeded=succeeded, error_class=error_class)
 
 
+def _read_since() -> str:
+    """The poll's `since` (#6474 eng-11): an unread cursor is a FAILED run, never a restart from INITIAL_SINCE. It records
+    the failed run and re-raises, as the fatal API branch does, so the Errors metric and the async retry engage; the next
+    hourly run reads it again."""
+    try:
+        return load_since()
+    except HevyStateUnread as e:
+        logger.error("hevy backfill: %s", e)
+        _record_health(attempted=True, succeeded=False, exc=e)
+        raise
+
+
 def _tombstone_deleted(workout_id: str) -> None:
     """Durable tombstone for a deleted-event. The marker is the retryable state;
     hevy_common.resolve_tombstones() — called at the end of every run (#475 /
@@ -681,14 +693,7 @@ def lambda_handler(event: dict, context: Any) -> dict:
             }
 
     poll_started_at = datetime.now(timezone.utc).isoformat()
-    try:
-        since = load_since()
-    except HevyStateUnread as e:
-        # #6474 eng-11: an unread cursor is a failed run, never a restart from INITIAL_SINCE. Raise (as the fatal API
-        # branch below does) so the Errors metric and the async retry engage; the next hourly run reads it again.
-        logger.error("hevy backfill: %s", e)
-        _record_health(attempted=True, succeeded=False, exc=e)
-        raise
+    since = _read_since()
     is_initial = since == INITIAL_SINCE
     logger.info("hevy backfill starting. since=%s initial=%s", since, is_initial)
 
