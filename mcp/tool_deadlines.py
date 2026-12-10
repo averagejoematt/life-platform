@@ -57,7 +57,7 @@ WRITE_GRACE_SECS = 60.0
 HEVY_COMMIT_RESERVE_SECS = 20.0
 # The share of a tool's deadline its ToolDuration p90 may reach before `mcp-tool-duration-*` alarms
 # (cdk/stacks/mcp_stack.py carries the thresholds as literals; tests/test_tool_deadlines_6464.py holds them equal).
-ALARM_FRACTION = 0.6
+ALARM_FRACTION = 0.9
 
 
 def deadline_secs(name: str, arguments: dict[str, Any] | None) -> float:
