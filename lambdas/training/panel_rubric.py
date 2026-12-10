@@ -56,14 +56,12 @@ RUBRIC_BASENAME = "panel_rubric.json"
 BY_CODE = "code"
 BY_JUDGE = "judge"
 
-# ── title classifiers. Since the #6384 sweep the catalog's primary_muscle agrees with every core title below; two gaps stay:
-# the planner has no traps key (a shrug reads `back`), and a carry the library grades `full_body` is held at Hevy's label ──
+# ── title classifiers. Since the #6384 sweep the catalog's primary_muscle agrees with every core title below; one gap stays:
+# a carry the library grades `full_body` is held at Hevy's label. Traps is no longer a title read: the catalog's `fine_muscle` ──
 _SIDE_REAR_DELT = re.compile(r"lateral raise|rear delt|reverse fly|face pull", re.I)
 _DELT = re.compile(r"lateral raise|rear delt|reverse fly|face pull|shoulder press|overhead press|upright row|arnold", re.I)
-_TRAPS = re.compile(r"shrug", re.I)
 _CORE = re.compile(r"crunch|pallof|dead bug|plank|leg raise|ab wheel|bird dog|carry", re.I)
 _CARRY = re.compile(r"carry|farmer|suitcase", re.I)
-_FARMERS = re.compile(r"farmer", re.I)
 _UNILATERAL_LOWER = re.compile(r"split squat|lunge|single leg|step.?up|bulgarian|pistol", re.I)
 _HINGE = re.compile(r"deadlift|\brdl\b|hip thrust|good morning|swing", re.I)
 _SQUAT = re.compile(r"squat|leg press|lunge", re.I)
@@ -76,8 +74,8 @@ _DELOAD_VARIANTS = ("deload",)
 # Charter `volume_priorities.mev_floors_in_every_template` group -> the classifier that finds it in a session.
 _MEV_FLOOR_MATCH: dict[str, Callable[[dict[str, Any]], bool]] = {
     "side_rear_delts": lambda b: bool(_SIDE_REAR_DELT.search(b["title"])),
-    # #5318 (owner ruling B3, 2026-10-24): the farmer's carry replaced the shrug and covers traps (the shrug's job)
-    "traps": lambda b: b["muscle"] == "traps" or bool(_FARMERS.search(b["title"])),
+    # #5318 (owner ruling B3): the farmer's carry replaced the shrug and covers traps; #6384: the catalog's `fine_muscle` says so
+    "traps": lambda b: b["muscle"] == "traps",
     "calves": lambda b: b["muscle"] == "calves",
     "core": lambda b: b["muscle"] == "abs",
 }
@@ -124,8 +122,10 @@ def _load_catalog() -> dict[str, Any]:
 
 
 def _muscle(entry: dict[str, Any], title: str) -> str:
-    if _TRAPS.search(title):
-        return "traps"
+    """The muscle a lift is tallied under. #6384: traps is its own row, read from the catalog's `fine_muscle` (shrugs, the
+    farmer's walk). It is tallied under traps ONLY, never also under back; `check_pull_push` adds it back into the pull total."""
+    if entry.get("fine_muscle"):
+        return str(entry["fine_muscle"])
     if _CORE.search(title):
         return "abs"
     return str(entry.get("primary_muscle") or "other")
@@ -302,9 +302,11 @@ def check_corrective(f: dict[str, Any]) -> tuple[float, str]:
 
 
 def check_pull_push(f: dict[str, Any]) -> tuple[float, str]:
-    pull, push = f["sets_by_muscle"].get("back", 0), f["sets_by_muscle"].get("chest", 0)
+    back, traps = f["sets_by_muscle"].get("back", 0), f["sets_by_muscle"].get("traps", 0)
+    pull, push = back + traps, f["sets_by_muscle"].get("chest", 0)  # traps is a pull muscle: its own row, one count in the total
     score = 10.0 if push == 0 and pull > 0 else (min(10.0, round(10.0 * pull / push, 1)) if push else 0.0)
-    return score, f"back {pull} sets vs chest {push} sets"
+    pulled = f"back {back} + traps {traps}" if traps else f"back {back}"
+    return score, f"{pulled} sets vs chest {push} sets"
 
 
 def check_mev_floors(f: dict[str, Any]) -> tuple[float, str]:
