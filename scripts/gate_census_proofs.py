@@ -5823,3 +5823,32 @@ STRUCTURAL_HAND_PROOFS["structural::test_weekly_checkin_6484.py"] = {
     ),
     "proved_on": "2026-11-30",
 }
+
+# #6532 — the podcast TTS migration off the Gemini 2.5 Flash TTS preview (Google shuts it down 2026-12-18). A structural gate
+# by its os.walk sweeps of lambdas/, config/, deploy/, scripts/, cdk/, mcp/, qa/ and .github/ for the retiring model id and
+# for any second module reaching the Gemini API (owner ruling 2026-12-10: migrate, not retire).
+STRUCTURAL_HAND_PROOFS["structural::test_gemini_tts_38_request_6532.py"] = {
+    "gate_name": "test_gemini_tts_38_request_6532.py",
+    "command": "python3 -m pytest tests/test_gemini_tts_38_request_6532.py -q -p no:cacheprovider   # baseline 6 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each restored from a scratch copy with its md5 read before and after (byte-identical; "
+        "`git status` showed only the test file modified afterwards): M1 the MODEL default in lambdas/ai/gemini_tts.py set "
+        "back to the retiring preview id; M2 a module-level dict carrying GEMINI_TTS_MODEL set to the retiring id appended to "
+        "cdk/stacks/email_stack.py (the env-override shape); M3 a `URL = ...` assignment of a Gemini generateContent endpoint "
+        "appended to scripts/panel_recut.py (a second call site bypassing the module); M4 the sweep root 'lambdas' misspelt "
+        "in the test's own _SWEEP_ROOTS (the blind-sweep shape)."
+    ),
+    "observed": (
+        "2026-12-10, #6532 lane. BASELINE 6 passed. M1 2 failed (test_the_default_model_is_not_a_retiring_preview, "
+        "test_no_call_site_names_the_retiring_tts_model). M2 1 failed (test_no_call_site_names_the_retiring_tts_model). M3 1 "
+        "failed (test_gemini_tts_is_the_one_module_that_reaches_the_gemini_api). M4 2 failed (the population-floor test and "
+        "the one-module test). REVERTED 6 passed."
+    ),
+    "scope": (
+        "Text of every .py/.json/.sh/.yml/.yaml/.ts/.js/.toml/.txt/.cfg/.ini/.command/.map file under the eight roots, "
+        "comments included, skipping cdk synth staging, node_modules and caches. NOT SEEN: a model id assembled at run time "
+        "from parts; a GEMINI_TTS_MODEL set on a live function outside CDK (console or CLI); docs/ and tests/ (history and "
+        "this file's own literal); whether the new model renders a production episode (the issue's live proof)."
+    ),
+    "proved_on": "2026-12-10",
+}
