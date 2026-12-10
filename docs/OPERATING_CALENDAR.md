@@ -17,17 +17,15 @@ dated artifact, and the dead-man reds when a window closes empty.
 | Ritual | Procedure | Cadence | Grace | Attendance | Run artifact (the clock) |
 |---|---|---|---|---|---|
 | live-contract-recapture | ledger re-read | 25d | +4d | session | dated line in `tests/api_schemas/api_edition.json` · `^  "captured_at": "(\d{4}-\d{2}-\d{2})T` |
-| rhythm-checkpoint-30d | ledger re-read | 30d | +7d | owner-attended | dated line in `docs/OPERATING_RHYTHM.md` · `^- 30-day checkpoint: (\d{4}-\d{2}-\d{2})` |
 | accuracy-full | `/review accuracy` | 31d | +7d | session | `docs/reviews/` · `^EDITORIAL_ACCURACY_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
 | craft-review | `/review craft` | 31d | +7d | session | `docs/reviews/` · `^craft_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | emf-series-census | ledger re-read | 31d | +7d | session | dated line in `docs/PROPORTIONALITY.md` · `^- EMF census: (\d{4}-\d{2}-\d{2})` |
 | fullreview-full | `/review full` | 31d | +7d | session | `docs/reviews/` · `^fullreview_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | managed-where-reverify | ledger re-read | 31d | +7d | session | dated line in `docs/MANAGED_WHERE_LEDGER.md` · `^- Re-verified: (\d{4}-\d{2}-\d{2})` |
-| rhythm-checkpoint-60d | ledger re-read | 60d | +7d | owner-attended | dated line in `docs/OPERATING_RHYTHM.md` · `^- 60-day checkpoint: (\d{4}-\d{2}-\d{2})` |
-| rhythm-checkpoint-90d | ledger re-read | 90d | +7d | owner-attended | dated line in `docs/OPERATING_RHYTHM.md` · `^- 90-day checkpoint: (\d{4}-\d{2}-\d{2})` |
 | frontier-plan | `/frontier-plan` | 92d | +14d | owner-attended | `docs/reviews/` · `^FRONTIER_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
 | proportionality-reread | ledger re-read | 92d | +14d | owner-attended | dated line in `docs/PROPORTIONALITY.md` · `^- Re-read: (\d{4}-\d{2}-\d{2})` |
 | sdlc-review | `/review sdlc` | 92d | +14d | owner-attended | `docs/reviews/` · `^sdlc_review_grades_(\d{4}-\d{2}-\d{2})\.json$` |
+| usage-read | ledger re-read | 92d | +7d | session | `docs/reviews/` · `^USAGE_READ_(\d{4}-\d{2}-\d{2})\.md$` |
 
 ## Standing obligations (re-homed onto entries — they die with sessions otherwise)
 
@@ -36,14 +34,10 @@ dated artifact, and the dead-man reds when a window closes empty.
 - **live-contract-recapture**: Run `python3 tests/test_live_contract_shapes_fresh.py` for the two commands, run the `--check-drift` one first (read-only GETs of every route the v9 site reads, shapes only) and read what moved — a removed key a page still reads is a defect to fix, not a baseline to update — then run the capture one
 - **managed-where-reverify**: Walk every ledger row against LIVE state (gh api for the GitHub rows, read-only aws for the AWS rows); update each probed row's Verified cell and append the dated log line the probe reads
 - **proportionality-reread**: Walk the whole ledger: every posture either re-earns its keep or gets its demote trigger pulled (the ADR-129 worked precedent)
-- **rhythm-checkpoint-30d**: Answer the monthly use read in docs/OPERATING_RHYTHM.md from OBSERVED behaviour (which surfaces were opened, which were not, which coaches were texted) rather than from memory, and append the dated log line this probe reads
-- **rhythm-checkpoint-30d**: Name what shipped in the month that has not been used once — each is a prune candidate or an issue with the reason it is still wanted, never a silent keep
-- **rhythm-checkpoint-60d**: Read the latest closed month in docs/COST_TRACKER.md against what the platform actually DID for the owner that month — named, specific things, not a feeling; an honest 'nothing I can name' is a valid and important answer
-- **rhythm-checkpoint-60d**: Append the dated log line this probe reads, with the two numbers (spend, and the count of named returns) written down so the next read has a prior
-- **rhythm-checkpoint-90d**: Decide the next feature horizon from three months of lived usage — what was used, what was ignored, what was missed — and file it; speculation from before the launch does not qualify as evidence at this checkpoint
-- **rhythm-checkpoint-90d**: Re-decide these three checkpoint rows themselves: each one is DELETED from the registry once it has served (an EXEMPT row cannot hold it — exemptions are for discovered review procedures, and the set guard reads a non-procedure key there as a phantom), or converted to a standing cadence with its own written reason
 - **sdlc-review**: Re-grade the QA-strategy scorecard against the #1425 targets (the #1451 obligation — it stopped when this ritual did)
 - **sdlc-review**: Revisit ADR-138's release-topology posture: are the compensating controls (3-layer QA, gating visual-QA, auto-rollback) still the honest staging substitute, and has the revisit trigger (real multi-user traffic) fired? (the #1338 obligation)
+- **usage-read**: Run `python3 scripts/usage_read.py --site` (print-only, read-only) and read its USED / IGNORED / ZERO-INVOCATION lists against the registry's paused state; keep the printed counts in a private note
+- **usage-read**: Feed the zero-invocation tail to the existing audit ratchets (docs/MCP_TOOL_AUDIT.md, the registry's paused facets) — never a silent keep, never a bespoke deletion — then commit docs/reviews/USAGE_READ_<date>.md with the date, the window and the decision, and NO counts (public repo)
 
 ## Why each entry (registry reasons, verbatim)
 
@@ -55,10 +49,8 @@ dated artifact, and the dead-man reds when a window closes empty.
 - **live-contract-recapture** — Owner ruling 2026-11-13: the v8 kit captures were frozen as historical evidence (ADR-166) and their 30-day rule retired; the live API's freshness moved to tests/test_live_contract_shapes_fresh.py, which reds main when any v9 route's shape baseline is over 30 days old — so the recapture is a dated task, not a surprise on main. Re-pointed from `preview-fixture-recapture` (kit manifest probe, first captured 2026-10-13); the probe reads /api/edition's baseline, which the one recapture command writes with the rest.
 - **managed-where-reverify** — The out-of-IaC ledger sat self-stamped 'Verified 2026-07-09' for ~7 weeks while three GitHub rows inverted underneath it, and the 2026-08-23 external diligence review read the stale rows as current truth — manufacturing two P0 findings (DIL-004/DIL-006). A self-description doc is an external-assessment attack surface when stale; the probe reads the dated '- Re-verified:' log lines, not the header stamp, for the same reason proportionality-reread does (a bumped literal is not a re-read, #2986).
 - **proportionality-reread** — ADR-103/144's quarterly re-read was chained to two rituals that did not run. The probe reads the dated `- Re-read:` lines in the ledger's own Re-read log — NOT the `Verified:` stamp, which automation refreshes and which therefore cannot distinguish a real re-read from a literal bump (the stale-behind-a-fresh-timestamp class, #2986).
-- **rhythm-checkpoint-30d** — First occurrence 2026-10-01, written for the 2026-09-01 'operate, don't build' plan (Claude bug-fix-only, feature work frozen until this read). Owner ruling 2026-11-13: that premise ended — the platform is in rapid development (owner ruling 2026-11-07) — so the freeze gate is retired and the checkpoint is kept for what still holds: building fast makes unused surfaces accumulate faster, and only a dated read of a month of real use sees them. The clock was not reset by this change; it is overdue until it is run.
-- **rhythm-checkpoint-60d** — First occurrence 2026-10-31. Cost without a return read is half an instrument, which is how a platform stays expensive and unquestioned (ADR-103/144's ledger asks the same question per subsystem; this asks it once, for the whole thing, from the owner's chair). Owner ruling 2026-11-13: kept through the rapid-development phase, where spend moves fastest; it reads the latest closed month rather than September's. Not reset by this change.
-- **rhythm-checkpoint-90d** — First occurrence 2026-11-30. The roadmap decision is deferred to here on purpose: three months of use is the smallest sample that can distinguish 'I need this' from 'I imagined I would need this', and every roadmap this platform has written from speculation has been re-written from usage within a cycle. Ninety days is also long enough that the checkpoint must be on a clock — nobody remembers a November date they set in August. Owner ruling 2026-11-13: in the rapid-development phase the roadmap is no longer held for this date; the checkpoint stays as the usage-evidenced read of it and the place the three rhythm rows are re-decided.
 - **sdlc-review** — Grades the machinery and rituals themselves — ran once (2026-07-18), 'quarterly-ish', then silently stopped, taking its two standing obligations with it. Those obligations are now recorded HERE, on the calendar entry, so they cannot die with a session's memory again.
+- **usage-read** — Owner ruling 2026-12-10 (#6332, #6238): the one-off usage read #6332 asked for never ran while it had no clock — the 30-day and 60-day reads were both missed and superseded — so the read is a quarterly ritual the dead-man watches. The probe reads a dated artifact in docs/reviews; the script behind it only prints.
 
 ## The guarded SET — every judgment procedure, classified (#3250)
 
@@ -101,16 +93,11 @@ louder than failure — at the right time instead of a month early. A first occu
 more than 120 days past adoption fails the guard: a row that can
 never be late is decoration.
 
-| Ritual | Clock starts | First occurrence | Hard by |
-|---|---|---|---|
-| rhythm-checkpoint-30d | 2026-09-01 | 2026-10-01 | 2026-10-08 |
-| rhythm-checkpoint-60d | 2026-09-01 | 2026-10-31 | 2026-11-07 |
-| rhythm-checkpoint-90d | 2026-09-01 | 2026-11-30 | 2026-12-07 |
+_None declared._
 
 ## Dated occurrence skips (#6026)
 
-- **rhythm-checkpoint-30d** — occurrence due 2026-10-01, ruled 2026-11-16. missed; superseded by the 90-day checkpoint (owner ruling 2026-11-16, #6026)
-- **rhythm-checkpoint-60d** — occurrence due 2026-10-31, ruled 2026-11-16. missed; superseded by the 90-day checkpoint (owner ruling 2026-11-16, #6026)
+_None in force._
 
 A skip discharges ONE missed occurrence, named by the due date the clock computes for it,
 with the ruling date and a written reason. It scopes to that occurrence only: a run, a later

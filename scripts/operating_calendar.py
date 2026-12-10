@@ -435,79 +435,26 @@ CALENDAR: dict[str, dict] = {
             "canonical so a run cannot land its artifact somewhere this probe cannot see."
         ),
     ),
-    # ── The launch checkpoints (one-time, dated; #3378) ───────────────────────
-    "rhythm-checkpoint-30d": _entry(
-        skill=None,  # not a command — the owner's read of his own operating rhythm
-        cadence_days=30,
+    # ── The usage read (quarterly; #6332) ─────────────────────────────────────
+    # The 2026-09-01 launch checkpoints (30/60/90-day) were served by the owner's 2026-12-10 ruling and DELETED, as
+    # the 90-day row's own obligation said (not EXEMPT: the set guard reads a non-procedure key there as a phantom).
+    "usage-read": _entry(
+        skill=None,  # not a command — `python3 scripts/usage_read.py` prints; the operator files a number-free dated note
+        cadence_days=92,
         grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 30-day checkpoint: (\d{4}-\d{2}-\d{2})"),
-        skipped=(("2026-10-01", "2026-11-16", "missed; superseded by the 90-day checkpoint (owner ruling 2026-11-16, #6026)"),),
+        attendance=SESSION,
+        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^USAGE_READ_(\d{4}-\d{2}-\d{2})\.md$"),
         obligations=(
-            "Answer the monthly use read in docs/OPERATING_RHYTHM.md from OBSERVED behaviour "
-            "(which surfaces were opened, which were not, which coaches were texted) rather "
-            "than from memory, and append the dated log line this probe reads",
-            "Name what shipped in the month that has not been used once — each is a prune "
-            "candidate or an issue with the reason it is still wanted, never a silent keep",
+            "Run `python3 scripts/usage_read.py --site` (print-only, read-only) and read its USED / IGNORED / "
+            "ZERO-INVOCATION lists against the registry's paused state; keep the printed counts in a private note",
+            "Feed the zero-invocation tail to the existing audit ratchets (docs/MCP_TOOL_AUDIT.md, the registry's paused "
+            "facets) — never a silent keep, never a bespoke deletion — then commit docs/reviews/USAGE_READ_<date>.md "
+            "with the date, the window and the decision, and NO counts (public repo)",
         ),
         reason=(
-            "First occurrence 2026-10-01, written for the 2026-09-01 'operate, don't build' plan "
-            "(Claude bug-fix-only, feature work frozen until this read). Owner ruling 2026-11-13: "
-            "that premise ended — the platform is in rapid development (owner ruling 2026-11-07) — "
-            "so the freeze gate is retired and the checkpoint is kept for what still holds: building "
-            "fast makes unused surfaces accumulate faster, and only a dated read of a month of real "
-            "use sees them. The clock was not reset by this change; it is overdue until it is run."
-        ),
-    ),
-    "rhythm-checkpoint-60d": _entry(
-        skill=None,  # not a command — the owner's cost + return read, on the closed month
-        cadence_days=60,
-        grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 60-day checkpoint: (\d{4}-\d{2}-\d{2})"),
-        skipped=(("2026-10-31", "2026-11-16", "missed; superseded by the 90-day checkpoint (owner ruling 2026-11-16, #6026)"),),
-        obligations=(
-            "Read the latest closed month in docs/COST_TRACKER.md against what the platform "
-            "actually DID for the owner that month — named, specific things, not a feeling; "
-            "an honest 'nothing I can name' is a valid and important answer",
-            "Append the dated log line this probe reads, with the two numbers (spend, and the "
-            "count of named returns) written down so the next read has a prior",
-        ),
-        reason=(
-            "First occurrence 2026-10-31. Cost without a return read is half an instrument, which is how a "
-            "platform stays expensive and unquestioned (ADR-103/144's ledger asks the same question per "
-            "subsystem; this asks it once, for the whole thing, from the owner's chair). Owner ruling "
-            "2026-11-13: kept through the rapid-development phase, where spend moves fastest; it reads "
-            "the latest closed month rather than September's. Not reset by this change."
-        ),
-    ),
-    "rhythm-checkpoint-90d": _entry(
-        skill=None,  # not a command — the owner's roadmap decision, from lived usage
-        cadence_days=90,
-        grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 90-day checkpoint: (\d{4}-\d{2}-\d{2})"),
-        obligations=(
-            "Decide the next feature horizon from three months of lived usage — what was "
-            "used, what was ignored, what was missed — and file it; speculation from before "
-            "the launch does not qualify as evidence at this checkpoint",
-            "Re-decide these three checkpoint rows themselves: each one is DELETED from the "
-            "registry once it has served (an EXEMPT row cannot hold it — exemptions are for "
-            "discovered review procedures, and the set guard reads a non-procedure key there "
-            "as a phantom), or converted to a standing cadence with its own written reason",
-        ),
-        reason=(
-            "First occurrence 2026-11-30. The roadmap decision is deferred to here on purpose: "
-            "three months of use is the smallest sample that can distinguish 'I need this' from "
-            "'I imagined I would need this', and every roadmap this platform has written from "
-            "speculation has been re-written from usage within a cycle. Ninety days is also long "
-            "enough that the checkpoint must be on a clock — nobody remembers a November date "
-            "they set in August. Owner ruling 2026-11-13: in the rapid-development phase the roadmap "
-            "is no longer held for this date; the checkpoint stays as the usage-evidenced read of it "
-            "and the place the three rhythm rows are re-decided."
+            "Owner ruling 2026-12-10 (#6332, #6238): the one-off usage read #6332 asked for never ran while it had no "
+            "clock — the 30-day and 60-day reads were both missed and superseded — so the read is a quarterly ritual "
+            "the dead-man watches. The probe reads a dated artifact in docs/reviews; the script behind it only prints."
         ),
     ),
 }

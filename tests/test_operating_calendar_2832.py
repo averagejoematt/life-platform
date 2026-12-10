@@ -387,19 +387,20 @@ def test_starts_never_prints_ok_and_never_hides_a_run_that_is_missing(tmp_path):
     assert oc.status(_synthetic(tmp_path, None), today=oc.ADOPTED + timedelta(days=1), repo=str(tmp_path))["state"] == oc.NEVER
 
 
-def test_a_scheduled_row_does_not_red_the_daily_sweep_but_an_overdue_one_does(tmp_path):
+def test_a_scheduled_row_does_not_red_the_daily_sweep_but_an_overdue_one_does(tmp_path, monkeypatch):
     """The dead-man's verdict, not just the state: SCHEDULED rows are excluded from the
     never-run exit (3) — otherwise adding the launch checkpoints would have redded the daily
     workflow every day for a month, and a gate that reds while nothing is wrong gets muted."""
-    # Pinned to the adoption day: the launch checkpoints were SCHEDULED then; the last one came due 2026-12-01, so
-    # `date.today()` stopped having a live instance and redded main at 00:00Z that day.
+    # The launch checkpoints that were the live SCHEDULED instance were served and deleted (2026-12-10), so the
+    # registry is injected with a synthetic scheduled row — the property is the sweep's, not those rows'.
     day = oc.ADOPTED
-    report, overdue, never = oc.due_report(day)
-    scheduled = [n for n in oc.CALENDAR if oc.status(oc.CALENDAR[n], day)["state"] == oc.SCHEDULED]
-    assert scheduled, "the launch checkpoints are the instance of this state on the adoption day"
-    for name in scheduled:
-        assert name not in never and name not in overdue
-        assert name in report, "a scheduled row must still be VISIBLE in the sweep, just not red"
+    synthetic = dict(_synthetic(tmp_path, None), starts="2026-09-01")
+    monkeypatch.setitem(oc.CALENDAR, "synthetic-scheduled", synthetic)
+    monkeypatch.setattr(oc, "REPO", str(tmp_path))
+    report, overdue, never = oc.due_report(day, repo=str(tmp_path))
+    assert oc.status(synthetic, day, str(tmp_path))["state"] == oc.SCHEDULED
+    assert "synthetic-scheduled" not in never and "synthetic-scheduled" not in overdue
+    assert "synthetic-scheduled" in report, "a scheduled row must still be VISIBLE in the sweep, just not red"
     # Far enough past every first occurrence, the same rows are overdue and DO red it.
     assert oc.main(["--due", "--today", "2099-01-01"]) == oc.EXIT_OVERDUE
 
@@ -421,23 +422,34 @@ def test_starts_is_dated_bounded_and_stated_in_the_reason(name):
     assert first.isoformat() in oc.CALENDAR[name]["reason"], f"{name}: the reason must state the first-occurrence date {first}"
 
 
-def test_the_launch_checkpoints_are_pinned():
-    """Same shape as test_anchor_is_not_refloated: the 30/60/90-day checkpoints of the
-    2026-09-01 launch are one-time dated commitments (docs/OPERATING_RHYTHM.md). Sliding one
-    must be a deliberate, reviewed edit rather than a quiet cadence bump — that is the only
-    thing standing between 'the checkpoint moved' and 'the checkpoint never happened'."""
-    expected = {
-        "rhythm-checkpoint-30d": date(2026, 10, 1),
-        "rhythm-checkpoint-60d": date(2026, 10, 31),
-        "rhythm-checkpoint-90d": date(2026, 11, 30),
-    }
-    for name, first in expected.items():
-        e = oc.CALENDAR[name]
-        assert e["starts"] == "2026-09-01", f"{name}: the launch is the clock's start"
-        assert oc._parse_date(e["starts"]) + timedelta(days=e["cadence_days"]) == first
-        assert e["attendance"] == oc.OWNER, f"{name}: every question in a checkpoint is the owner's judgment"
-        kind, target, _pattern = e["probe"]
-        assert (kind, target) == (oc.REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md"), f"{name}: the checkpoint log is the artifact"
+def test_the_launch_checkpoints_are_served_and_deleted():
+    """Owner ruling 2026-12-10 (#6332): the 30/60/90-day rows were served and DELETED from the registry (the 90-day
+    row's own obligation) — not EXEMPT, not parked. Their record is the dated log line in OPERATING_RHYTHM.md; this
+    pins both so a revert is a reviewed act, and that the one replacement ritual stands."""
+    assert not [n for n in oc.CALENDAR if n.startswith("rhythm-checkpoint")]
+    assert not [n for n in oc.EXEMPT if n.startswith("rhythm-checkpoint")]
+    doc = open(os.path.join(REPO, "docs", "OPERATING_RHYTHM.md"), encoding="utf-8").read()
+    assert re.search(r"^- 90-day checkpoint: 2026-12-10", doc, re.MULTILINE), "the log line is the record of the served checkpoint"
+
+
+def test_usage_read_is_one_quarterly_dated_artifact_ritual():
+    e = oc.CALENDAR["usage-read"]
+    assert 90 <= e["cadence_days"] <= 93 and e["grace_days"] == 7 and e["attendance"] == oc.SESSION
+    kind, target, pattern = e["probe"]
+    assert (kind, target) == (oc.NEWEST_DATED_FILE, "docs/reviews")
+    assert re.match(pattern, "USAGE_READ_2026-12-10.md") and not re.match(pattern, "USAGE_READ_draft.md")
+    assert "6332" in e["reason"] and "2026-12-10" in e["reason"]
+    assert oc.newest_run(e) == date(2026, 12, 10), "the 2026-12-10 note is the first run"
+    assert oc.status(e, date(2026, 12, 11))["state"] == oc.OK
+    assert oc.status(e, date(2027, 3, 13))["state"] == oc.DUE
+    assert oc.status(e, date(2027, 3, 20))["state"] == oc.OVERDUE, "the dead-man reds when nobody runs it"
+
+
+def test_the_usage_read_artifact_carries_no_counts():
+    """Public repo: the dated note records the decision, never a number from the evidence."""
+    body = open(os.path.join(REPO, "docs", "reviews", "USAGE_READ_2026-12-10.md"), encoding="utf-8").read()
+    prose = re.sub(r"\d{4}-\d{2}-\d{2}|#\d+|\d+/\d+/\d+-day|\b\d+-day\b|\b90 days\b", "", body)
+    assert not re.search(r"\d", prose), "a digit survives outside dates/issue refs — counts belong in the private note"
 
 
 @pytest.mark.parametrize("name", sorted(n for n in oc.CALENDAR if oc.CALENDAR[n]["starts"]))
@@ -789,21 +801,9 @@ def test_a_skip_for_another_date_does_not_clear_an_overdue_ritual(tmp_path):
     assert oc.status(e, date(2026, 11, 16), str(tmp_path))["state"] == oc.OVERDUE
 
 
-def test_the_90d_is_enforced_past_its_hard_date(monkeypatch):
-    """Control: the live 90d carries no skip, so once past its hard date it is OVERDUE."""
-    e = oc.CALENDAR["rhythm-checkpoint-90d"]
-    assert not e["skipped"]
-    assert oc.status(e, date(2026, 12, 8))["state"] == oc.OVERDUE
-    assert oc.status(e, date(2026, 12, 1))["state"] == oc.DUE
-
-
-def test_the_live_30d_and_60d_are_skipped_and_nothing_else_is():
-    today = date(2026, 11, 16)
-    assert oc.status(oc.CALENDAR["rhythm-checkpoint-30d"], today)["state"] == oc.SKIPPED
-    assert oc.status(oc.CALENDAR["rhythm-checkpoint-60d"], today)["state"] == oc.SKIPPED
-    assert {n for n, e in oc.CALENDAR.items() if e["skipped"]} == {"rhythm-checkpoint-30d", "rhythm-checkpoint-60d"}
-    _t, overdue, never = oc.due_report(today)
-    assert "rhythm-checkpoint-30d" not in overdue and "rhythm-checkpoint-60d" not in overdue
+def test_no_live_row_carries_a_skip():
+    """The only skips were the 30d/60d rows' (served and deleted 2026-12-10); a new skip needs its own test."""
+    assert not {n for n, e in oc.CALENDAR.items() if e["skipped"]}
 
 
 def _skip_defects(skip):
