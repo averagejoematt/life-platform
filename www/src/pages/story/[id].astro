@@ -439,3 +439,9 @@ const mins = (s: number | null) => (s == null ? null : `${Math.floor(s / 60)}:${
     </div>
   </section>
 </Base>
+
+<script>
+  // #6135: the evidence figures in the margin (lib/evidence.js) carry data-points; this mounts the one inspect island on
+  // them, so a chapter's charts answer pointer, touch and keyboard like every other chart (#5578).
+  import "../../islands/inspect.js";
+</script>
