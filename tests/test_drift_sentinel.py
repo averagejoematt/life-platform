@@ -642,19 +642,39 @@ if __name__ == "__main__":
 # ── OIDC/IAM identity drift (#687 S-E6-01) ───────────────────────────────────
 
 
-def test_oidc_iam_clean_on_zero_exit(monkeypatch):
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: _FakeCompleted(0))
+class _VerifierRun:
+    """`verify_oidc_iam.py --json`'s completed process: exit 0 and its JSON verdict on stdout."""
+
+    def __init__(self, drift=(), unavailable=(), checks=17):
+        self.returncode, self.stderr = 0, ""
+        self.stdout = json.dumps({"checks": checks, "drift": list(drift), "unavailable": list(unavailable)})
+
+
+def test_oidc_iam_clean_on_an_empty_verdict(monkeypatch):
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: _VerifierRun())
     assert ds.check_oidc_iam()["status"] == "clean"
 
 
 def test_oidc_iam_drift_surfaces_mismatch_lines(monkeypatch):
-    out = "DRIFT — 1 target(s) differ:\n  [DRIFT] github-actions-deploy-role:trust-policy\n"
-    fake = _FakeCompleted(1)
-    fake.stdout = out
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: fake)
+    finding = {"target": "github-actions-deploy-role:trust-policy", "status": "DRIFT", "checked_in": {}, "live": {}}
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: _VerifierRun(drift=[finding]))
     res = ds.check_oidc_iam()
     assert res["status"] == "drift"
     assert any("deploy-role" in m for m in res["mismatches"])
+
+
+def test_oidc_iam_asks_the_comparator_for_json(monkeypatch):
+    """The verdict is read from --json, never from the exit code (#6238 F3): without
+    --strict the comparator exits 0 on drift, which used to read as clean."""
+    seen = {}
+
+    def _run(cmd, *a, **k):
+        seen["cmd"] = cmd
+        return _VerifierRun()
+
+    monkeypatch.setattr("subprocess.run", _run)
+    ds.check_oidc_iam()
+    assert "--json" in seen["cmd"] and "--strict" not in seen["cmd"]
 
 
 # ── #1227 — a dead cfn_drift capability must escalate, not report soft ────────

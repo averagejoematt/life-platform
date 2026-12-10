@@ -302,9 +302,8 @@ jobs:
 
           BUILD_SHA="$GITHUB_SHA"
           for attempt in 1 2; do
-            # Reconcile the BRANCH TIP (normally == GITHUB_SHA; newer only if a
-            # concurrent push landed mid-run, in which case its own run is queued
-            # behind this one and will verify the same tip again).
+            # Reconcile the BRANCH TIP (normally == GITHUB_SHA). A concurrent push that lands mid-run has its own run,
+            # which reconciles the newer tip — so losing the push race twice is NEUTRAL below, not red (#6238 F8).
             git fetch origin main
             git checkout --force -B main origin/main
 
@@ -367,10 +366,11 @@ jobs:
               fi
               break
             fi
-
             echo "::warning::push to main rejected (attempt $attempt of 2)"
             if [ "$attempt" = "2" ]; then
-              echo "::error::reconcile commit could not be pushed to main. Either a concurrent push raced this run twice (rare — the queued run will reconcile) or branch protection is blocking the push. This is a personal repo: classic protection's PR-bypass list is org-only and unavailable (keep 'Require a pull request before merging' OFF on main, docs/CONVENTIONS.md §4c), and the main-required-fast-lane ruleset's bypass actor is a User (the repo owner, #2198) — this push authenticates as that user ONLY if the RECONCILE_PUSH_TOKEN secret is set; check that secret exists and the ruleset's bypass_actors match deploy/github_posture.json (python3 scripts/apply_branch_protection.py --check). Manual fallback: run the generators locally on main and push, exactly as before #1173."
+              git fetch origin main
+              if [ "$(git rev-parse origin/main)" != "$MERGED_SHA" ]; then echo "::notice::reconcile superseded: main moved past ${MERGED_SHA:0:8} to $(git rev-parse --short origin/main), whose own run reconciles the merged tree — neutral, not red (#6238 F8)"; BUILD_SHA=$(git rev-parse origin/main); break; fi
+              echo "::error::reconcile commit could not be pushed to main, and main did NOT move past this run's base — so no concurrent push explains the rejection: branch protection is blocking the push. This is a personal repo: classic protection's PR-bypass list is org-only and unavailable (keep 'Require a pull request before merging' OFF on main, docs/CONVENTIONS.md §4c), and the main-required-fast-lane ruleset's bypass actor is a User (the repo owner, #2198) — this push authenticates as that user ONLY if the RECONCILE_PUSH_TOKEN secret is set; check that secret exists and the ruleset's bypass_actors match deploy/github_posture.json (python3 scripts/apply_branch_protection.py --check). Manual fallback: run the generators locally on main and push, exactly as before #1173."
               exit 1
             fi
           done

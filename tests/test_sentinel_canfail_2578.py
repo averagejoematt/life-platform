@@ -298,18 +298,18 @@ def test_oidc_iam_cannot_run_the_comparator_is_error_not_clean(monkeypatch):
     assert "verify_oidc_iam" in res["detail"] and "planted" in res["detail"]
 
 
-def test_oidc_iam_nonzero_exit_without_drift_lines_still_reports_drift(monkeypatch):
-    """SCOPE, recorded as a test rather than as prose: the check maps ANY non-zero exit
-    to `drift`, and only harvests `[DRIFT]`-prefixed stdout lines for the detail. A
-    comparator that dies with a traceback (exit 1, no `[DRIFT]` lines) therefore reads
-    as drift with an EMPTY mismatch list — loud, but mislabelled. Recorded so `drift`
-    here is not read as 'a specific identity changed'."""
+def test_oidc_iam_a_comparator_crash_is_error_not_drift(monkeypatch):
+    """#6238 F3 (supersedes the old SCOPE note here): the check used to map ANY non-zero
+    exit to `drift`, so a comparator that died with a traceback read as drift with an
+    EMPTY mismatch list — weekly, from 2026-10-11, on an AccessDenied. The check now reads
+    the comparator's JSON verdict; a run that produced none is `error` (could not run),
+    never drift and never clean."""
     import subprocess
 
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Completed(1, "Traceback (most recent call last):\nboto3 not installed\n"))
     res = ds.check_oidc_iam()
-    assert res["status"] == "drift"
-    assert res["mismatches"] == []
+    assert res["status"] == "error", res
+    assert "without a verdict" in res["detail"]
 
 
 # ═════════════════════════════════════════════════════════════════════════════
