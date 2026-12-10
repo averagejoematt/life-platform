@@ -643,4 +643,10 @@ UNPROVEN_RESIDUE: dict[str, str] = {
     "registry::tests/test_narrative_publication_gate.py::UNWRAPPED_TABLE_EXEMPT::subscriber_onboarding_lambda.py": (
         "2026-11-03 (#5645) — exemption from the wrapped-table guard: subscriber records only"
     ),
+    "registry::tests/test_module_size_guard.py::BASELINE::qa/qa_manifest.py": (
+        "2026-12-10 (#6238, craft review staff-1) — qa/ joined the size guard's scope; recorded at today's size, down-only"
+    ),
+    "registry::tests/test_module_size_guard.py::BASELINE::qa/visual_qa.py": (
+        "2026-12-10 (#6238, craft review staff-1) — qa/ joined the size guard's scope; recorded at today's size, down-only"
+    ),
 }

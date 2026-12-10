@@ -67,7 +67,7 @@ HARD_CEILING = 150
 # The scope #4880 names. tests/ is out (test bodies legitimately run long); cdk/ is out of
 # this first cut (11 logical offenders on 2026-10-12, CDK stack constructors) — widening the
 # scope is a one-line change plus their entries.
-SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy")
+SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "qa")
 _EXCLUDE_SUBSTR = ("node_modules/", "cdk.out/")
 
 _EXCEPTION_RE = re.compile(r"#\s*function-length-exception:\s*(\S.+)")
@@ -180,6 +180,10 @@ FUNCTION_LENGTH_COUNTS = {
     "scripts/coach_sim_analyze.py::write_report": 195,
     "scripts/generate_platform_model.py::render_doc": 197,
     "scripts/monthly_close.py::main": 159,
+    # qa/ joined the scope 2026-12-10 (craft review staff-1, #6238): recorded at today's size, down-only.
+    "qa/visual_qa.py::capture_page": 297,
+    "qa/visual_qa.py::run_sweep": 323,
+    "qa/visual_qa_cli.py::main": 153,
 }
 
 
@@ -411,3 +415,17 @@ def _report():
 
 if __name__ == "__main__":
     _report()
+
+
+def test_qa_is_scanned_and_its_overlong_functions_are_recorded():
+    """qa/ joined the scope (craft review 2026-12-10 staff-1, #6238): its over-ceiling functions are
+    recorded at today's size, and a new 151-line one in qa/ reds against the real table."""
+    assert "qa" in SCOPE_DIRS
+    assert any(f.startswith("qa/") for f in _tracked_scope_py_files())
+    assert "qa/visual_qa.py::run_sweep" in FUNCTION_LENGTH_COUNTS
+    rel = "qa/visual_qa.py"
+    with open(os.path.join(_REPO, rel), "rb") as fh:
+        real = fh.read()
+    planted = real + b"\n\n" + _synthetic_function("_planted_6238", HARD_CEILING + 1).encode()
+    new = verdicts(measure_files([(rel, planted)]), FUNCTION_LENGTH_COUNTS)["new"]
+    assert (f"{rel}::_planted_6238", HARD_CEILING + 1) in new

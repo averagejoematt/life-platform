@@ -341,8 +341,9 @@ def test_i5_required_secrets_exist():
             if desc.get("DeletedDate"):
                 missing.append(f"{secret_name}: MARKED FOR DELETION")
         except Exception as e:
-            if "ResourceNotFoundException" in str(e):
-                missing.append(f"{secret_name}: DOES NOT EXIST")
+            if "ResourceNotFoundException" not in str(e):
+                raise  # #6238: AccessDenied etc. must fail loudly, never read as "secret present"
+            missing.append(f"{secret_name}: DOES NOT EXIST")
 
     # Verify permanently deleted secrets are actually gone
     still_alive = []
@@ -351,8 +352,9 @@ def test_i5_required_secrets_exist():
             desc = sm.describe_secret(SecretId=secret_name)
             if not desc.get("DeletedDate"):
                 still_alive.append(f"{secret_name}: still active (should be deleted)")
-        except Exception:
-            pass  # Not found = correct
+        except Exception as e:
+            if "ResourceNotFoundException" not in str(e):
+                raise  # #6238: only "not found" proves a secret is gone
 
     assert not missing, f"I5 FAIL: {len(missing)} required secret(s) missing or deleted:\n" + "\n".join(f"  ❌ {s}" for s in missing)
 

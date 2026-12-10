@@ -284,7 +284,7 @@ outside docs/" stays true:
 **7. The macOS launchd ingest runtime (the OTHER laptop-only asset).** Manual-drop
 ingestion runs on Matthew's Mac, not in AWS: `ingest/com.matthewwalker.life-platform-ingest.plist`
 (drop-folder watchers: Apple Health exports, MacroFactor, historical backfills),
-`setup/com.matthewwalker.calendar-sync.plist`, and the MacroFactor drop agent under
+and the MacroFactor drop agent under
 `datadrops/`. The CODE survives in git; the RUNTIME dies with the laptop — scheduled
 API ingestion (AWS) continues, but manual-drop sources silently stop. Reinstall on a
 new machine: `bash ingest/install.sh` (+ re-point the drop folders). 

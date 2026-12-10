@@ -122,7 +122,7 @@ _REPO = os.path.dirname(_HERE)
 HARD_CEILING = 1000
 
 # First-party source roots the ceiling applies to (§2). tests/ is deliberately excluded.
-SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "cdk")
+SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "cdk", "qa")
 
 # Paths that are build output, never first-party source (git doesn't track them, but the
 # filter keeps the guard honest if one is ever committed by mistake).
@@ -159,6 +159,9 @@ _EXCEPTION_SCAN_LINES = 40
 # this module's docstring).
 # ─────────────────────────────────────────────────────────────────────────────
 BASELINE = {
+    # qa/ joined SCOPE_DIRS 2026-12-10 (craft review staff-1, #6238): recorded at today's size, down-only.
+    "qa/visual_qa.py": 1715,
+    "qa/qa_manifest.py": 1284,
     # site_api_data.py (baselined 3016) drained to 362 lines — pruned 2026-08-09. Leaving a
     # stale entry in would have licensed it to regrow 8x unpoliced, which is exactly the
     # hole this ratchet closes; test_baseline_has_no_stale_entries now forces the prune.
@@ -879,3 +882,16 @@ def test_every_baseline_is_at_or_above_the_ceiling():
 
 
 # premerge-gate: #1665: the 1,200-line ceiling + the BASELINE ratchet
+
+
+# ── qa/ is in scope (craft review 2026-12-10 staff-1, #6238) ────────────────────────────────
+def test_qa_is_in_scope_and_its_files_are_ratcheted():
+    """qa/ is scanned, its two over-ceiling files are recorded, and growing one reds."""
+    assert "qa" in SCOPE_DIRS
+    tracked = _tracked_scope_py_files()
+    assert any(f.startswith("qa/") for f in tracked), "qa/ files must be scanned"
+    for rel in ("qa/visual_qa.py", "qa/qa_manifest.py"):
+        assert rel in BASELINE, f"{rel} must carry a can't-grow count"
+        assert _classify(BASELINE[rel] + 1, in_baseline=True, has_exception=False, baseline_cap=BASELINE[rel]) != _classify(
+            BASELINE[rel], in_baseline=True, has_exception=False, baseline_cap=BASELINE[rel]
+        )
