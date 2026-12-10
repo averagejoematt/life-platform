@@ -43,8 +43,8 @@ ranks the exercise library (#5769, `config/exercise_library.json`) per slot, det
     novelty     = at most NOVELTY_PER_SLOT new-to-him movement per slot per rotation (pick + fallbacks). A new pick
                   carries the novel-again caps (`layoff_tiers.EXPOSURE_CAPS`: RPE <= 7, reps <= 8 for exposures 1-3)
                   and a cue sheet (`form_cue_sheets`); a new movement with no cue sheet is not a candidate.
-    fallbacks   = every pick carries its ranked same-stimulus fallbacks (the slot's next eligible candidates, those that
-                  share no equipment with the pick first, so a missing item is a swap and not the same hole). The
+    fallbacks   = every pick carries its ranked same-stimulus fallbacks (the slot's next eligible candidates THE equivalence
+                  rule admits for the pick, #6019; equipment-disjoint first, so a missing item is a swap, not the same hole). The
                   Hevy note names them (#5771, `note_fallbacks` -> `lift_note.fit_fallback`: `If taken: X, then Y.`),
                   on the wire only once the library is approved; `fallback_note` records the slot's line.
 
@@ -480,11 +480,11 @@ def c_reason(
     return {"code": "library_gap", "why": C_REASONS["library_gap"]}
 
 
-def fallbacks(pick: dict[str, Any], ranked: list[dict[str, Any]], *, novel_budget: int) -> list[dict[str, Any]]:
-    """The pick's ranked same-stimulus fallbacks: the slot's next eligible candidates, those sharing no equipment with the
-    pick first (a missing item is a swap, not the same hole), new-to-him ones only inside the slot's novelty budget."""
+def fallbacks(pick: dict[str, Any], ranked: list[dict[str, Any]], *, novel_budget: int, lib: Any) -> list[dict[str, Any]]:
+    """The pick's ranked same-stimulus fallbacks: the slot's next eligible candidates that stand in for it (#6019, `xl.stands_in`),
+    equipment-disjoint first (a missing item is a swap, not the same hole), new-to-him ones only inside the novelty budget."""
     out, used = [], 0
-    rest = [c for c in ranked if c["movement_id"] != pick["movement_id"]]
+    rest = [c for c in ranked if c["movement_id"] != pick["movement_id"] and xl.stands_in(lib, pick["movement_id"], c["movement_id"])]
     rest.sort(key=lambda c: bool(set(c["equipment"]) & set(pick["equipment"])))
     for c in rest:
         if c["novel"] and used >= novel_budget:
@@ -554,7 +554,7 @@ def select_slot(slot: dict[str, Any], ctx: dict[str, Any], recent: set[str], wee
             "week_repeat": repeat,
         },
         "top_band": top_band(pick, open_ or ranked, pool),
-        "fallbacks": fallbacks(pick, ranked, novel_budget=budget),
+        "fallbacks": fallbacks(pick, ranked, novel_budget=budget, lib=ctx["lib"]),
         "ranked": [c["movement_id"] for c in ranked],
         "above_pick": [{k: x[k] for k in ("movement_id", "title", "tier", "code", "why")} for x in above],
         "excluded": [{k: x[k] for k in ("movement_id", "title", "tier", "code", "why", "gates")} for x in excluded],
@@ -596,7 +596,7 @@ def _owner_pinned(slot: dict[str, Any], ctx: dict[str, Any], pin: dict[str, Any]
         "floor": ctx["floor"],
         "owner_pin": meta | {"state": "held"},
         "pick": pick,
-        "fallbacks": fallbacks(pick, ranked, novel_budget=NOVELTY_PER_SLOT - int(pick["novel"])),
+        "fallbacks": fallbacks(pick, ranked, novel_budget=NOVELTY_PER_SLOT - int(pick["novel"]), lib=ctx["lib"]),
         "ranked": [c["movement_id"] for c in ranked],
         "above_pick": [],
         "excluded": [{k: x[k] for k in ("movement_id", "title", "tier", "code", "why", "gates")} for x in excluded],
@@ -617,7 +617,7 @@ def _pinned(slot: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         "incumbent": slot["incumbent"],
         "pinned": slot["pinned"],
         "pick": pick,
-        "fallbacks": fallbacks(pick, ranked, novel_budget=NOVELTY_PER_SLOT),
+        "fallbacks": fallbacks(pick, ranked, novel_budget=NOVELTY_PER_SLOT, lib=ctx["lib"]),
         "ranked": [c["movement_id"] for c in ranked],
         "above_pick": [],
         "excluded": [],
@@ -673,7 +673,7 @@ def _pool_ranked(eligible: list[dict[str, Any]], recent: set[str], slot_last: di
     return sorted(eligible, key=lambda c: rank_key(c, recent, slot_last, pool))
 
 
-def _lengthened_pass(picked: list[dict[str, Any]], full: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _lengthened_pass(picked: list[dict[str, Any]], full: dict[str, list[dict[str, Any]]], lib: Any) -> list[dict[str, Any]]:
     """Each muscle >= 1 lengthened-bias movement per week — inside the pick's tier and N=1 score only."""
     rows = []
     for muscle in sorted({p["spec"]["muscle"] for p in picked if p.get("spec") and p.get("pick")}):
@@ -710,7 +710,7 @@ def _lengthened_pass(picked: list[dict[str, Any]], full: dict[str, list[dict[str
                     "week_repeat": p["pick"].get("week_repeat"),
                     **{k: p["pick"][k] for k in ("rotation", "repeat") if k in p["pick"]},  # #5861 L3: a live pick only
                 }
-                p["fallbacks"] = fallbacks(p["pick"], full[p["slot_id"]], novel_budget=NOVELTY_PER_SLOT - int(alt["novel"]))
+                p["fallbacks"] = fallbacks(p["pick"], full[p["slot_id"]], novel_budget=NOVELTY_PER_SLOT - int(alt["novel"]), lib=lib)
                 p["lengthened_swap"] = True
                 swapped = p["slot_id"]
                 break
@@ -845,7 +845,7 @@ def select_week(
         picked.append(p)
     live.enforce_novelty(picked, policy, catalog)  # #5861 second red team: the budget covers every served change (live only; None = no-op)
     # #6392 (owner ruling 2026-11-29): same station first — after the lengthened pass, a tie that keeps a superset on one station
-    lengthened, stations = _lengthened_pass(picked, full), station_first.prefer(picked, full, env | {"policy": policy})
+    lengthened, stations = _lengthened_pass(picked, full, lib), station_first.prefer(picked, full, env | {"policy": policy})
     by_role: dict[str, dict[str, str]] = {}
     for p in picked:
         by_role.setdefault(p["role"], {})[p["incumbent"]] = (p.get("pick") or {}).get("catalog_key") or p["incumbent"]

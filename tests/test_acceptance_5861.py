@@ -538,10 +538,12 @@ def test_c2c_a_pain_flag_acts_on_the_provoking_pattern_and_keeps_the_muscle_trai
 
 def test_c2b_repeated_discomfort_on_a_weekly_anchor_moves_it_to_a_lower_joint_load(weeks):
     """Two discomfort-class notes on the weekly conventional deadlift (7 and 14 days back on its own weekday): the heavy hinge
-    goes to the role's listed hinge that loads the lower back less; nothing is skipped for discomfort alone."""
+    goes to the role's listed hinge that loads the lower back less; nothing is skipped for discomfort alone. #6019: the swap
+    passes THE equivalence rule too, so it is the dumbbell deadlift (spinal load moderate, under the barbell's high), not the
+    hip-thrust machine (another pattern and target)."""
     f = weeks["f_high_fatigue_poor_sleep"]["week"]
     lower = next(s for s in f["sessions"] if s["role"] == "lower_heavy")
-    assert any(ln.startswith("swapped (live): Deadlift (Barbell) -> Hip Thrust (Machine) — discomfort") for ln in _all(lower))
+    assert any(ln.startswith("swapped (live): Deadlift (Barbell) -> Deadlift (Dumbbell) — discomfort") for ln in _all(lower))
     assert "deadlift_barbell" not in {x["key"] for x in lower["lifts"]}
     rec = [
         {

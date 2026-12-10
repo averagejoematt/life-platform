@@ -372,7 +372,9 @@ def test_every_session_of_every_fixture_fits_the_75_minute_ceiling(shared):
         )
     assert bad == {}
     if shared:
-        off = _week(PROFILES["c_equipment_limited"], {(live_volume, "time_fit"): lambda *a, **k: []})
+        # #6019: the equipment-limited week no longer serves a pullover for its pulldown (an isolation lift is not a vertical
+        # pull), so it sits under the cap even unfitted; the full-gym week still runs over without the time fit
+        off = _week(PROFILES["a_large_deficit_experienced"], {(live_volume, "time_fit"): lambda *a, **k: []})
         assert any(float(s["lifting_minutes"]) > 75.05 for s in off["week"]["sessions"]), "control: no time fit -> over the cap"
 
 

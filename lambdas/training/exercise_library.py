@@ -672,6 +672,14 @@ def fallback_candidates(lib: dict[str, Any], key: str) -> list[tuple[str, str]]:
     return integrity.fallback_candidates(lib, key)
 
 
+def stands_in(lib: Optional[dict[str, Any]], key: str, fb: str) -> bool:
+    """#6019: `fb` may stand in for `key` under THE equivalence rule's swap clauses (`library_integrity.substitution_problems`:
+    the same purpose, function and stimulus; no added joint stress, skill, impact or ballistic load). The selection's named
+    fallbacks pass it; a slot's job can span patterns (a rear-delt row and a reverse fly share the face-pull slot), and only
+    the pick's equivalents are named — fewer, or none, is correct. `lib` None (a unit fixture with no library) admits."""
+    return lib is None or not integrity.substitution_problems(lib, str(key), str(fb))
+
+
 # ── coded note signals (pure; feeds the PRIVATE overlay only — never the public library) ────────────────────────
 _NEGATION_RE = re.compile(r"(?:\bno|\bnot|\bwasn'?t|\bisn'?t|\bwithout|\bnever|\bzero)\s+(?:\w+\s+){0,2}$")
 _SWAP_RE = re.compile(r"\bswap(?:ped)?\b|\binstead\b|\bsubstitut\w*|\bin place of\b")

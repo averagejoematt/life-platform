@@ -402,11 +402,11 @@ def select_slot(slot: dict[str, Any], ctx: dict[str, Any], recent: set[str]) -> 
             else {"action": "initial", "previous": None, "why": "no earlier phase in the ledger for this slot"}
         )
     assert chosen is not None
-    out = _slot_result(base, chosen, rotation, repeat, (ranked, eligible, excluded, pool, counts))
+    out = _slot_result(base, chosen, rotation, repeat, (ranked, eligible, excluded, pool, counts, ctx["lib"]))
     if defer is not None and defer is not chosen:
         why = f"{NOVELTY_HOLD} ({trigger} waits)"
         hold = {"action": "hold", "previous": prev, "reason": why, "trend": trend, "deferred_trigger": trigger}
-        out["novelty_hold"] = _slot_result(base, defer, hold, None, (ranked, eligible, excluded, pool, counts))
+        out["novelty_hold"] = _slot_result(base, defer, hold, None, (ranked, eligible, excluded, pool, counts, ctx["lib"]))
     return out
 
 
@@ -414,7 +414,7 @@ def _slot_result(base: dict[str, Any], chosen: dict[str, Any], rotation: dict[st
     """One slot's selection record for `chosen` (the pick, its band, fallbacks and the ranking it came from)."""
     from training import selection_engine as se
 
-    ranked, eligible, excluded, pool, counts = env
+    ranked, eligible, excluded, pool, counts, lib = env
     skipped = [c for c in ranked[: ranked.index(chosen)] if counts[_fam(c)] > 0]
     pick = chosen | {
         "c_reason": se.c_reason(chosen, excluded, skipped=skipped, pooled=[c for c in eligible if c["tier"] in pool]),
@@ -428,7 +428,7 @@ def _slot_result(base: dict[str, Any], chosen: dict[str, Any], rotation: dict[st
         **base,
         "pick": pick,
         "top_band": se.top_band(pick, ranked, pool),
-        "fallbacks": se.fallbacks(pick, ranked, novel_budget=se.NOVELTY_PER_SLOT - int(pick["novel"])),
+        "fallbacks": se.fallbacks(pick, ranked, novel_budget=se.NOVELTY_PER_SLOT - int(pick["novel"]), lib=lib),
         "ranked": [c["movement_id"] for c in ranked],
         "above_pick": [{k: x[k] for k in ("movement_id", "title", "tier", "code", "why")} for x in above],
         "excluded": [{k: x[k] for k in ("movement_id", "title", "tier", "code", "why", "gates")} for x in excluded],

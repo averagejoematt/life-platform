@@ -83,7 +83,9 @@ def test_ruling_1_the_whole_morning_fits_and_no_needed_set_is_cut_for_cardio(wee
     for name, w in weeks.items():
         assert all(p["morning_minutes"] <= 75.05 for p in w["m"]["per_session"]), name
         assert not any(ln.startswith("cardio room") for s in w["week"]["sessions"] for ln in s["live_fit"] or []), name
-    off = _week("c_equipment_limited", {(live_volume, "time_fit"): lambda *a, **k: []})  # control: no time fit -> over the cap
+    # control: no time fit -> over the cap (#6019: the full-gym week — the equipment-limited week no longer serves a pullover
+    # for its pulldown, so it sits under the cap even unfitted)
+    off = _week("a_large_deficit_experienced", {(live_volume, "time_fit"): lambda *a, **k: []})
     assert any(p["lifting_minutes"] > 75.05 for p in off["m"]["per_session"])
 
 
@@ -153,10 +155,15 @@ def test_ruling_5_the_squat_leads_and_the_deadlift_runs_a_notch_lower_every_week
 
 
 def test_ruling_5_a_swapped_out_deadlift_is_not_a_second_maximal_lift(weeks):
-    f = weeks["f_high_fatigue_poor_sleep"]["week"]  # discomfort swaps the deadlift for a hip thrust
+    # discomfort swaps the barbell deadlift — #6019: for its equivalent, the dumbbell deadlift (was a hip-thrust machine, which
+    # THE rule refuses: another pattern and target). The stand-in is held under the squat: a top set + one back-off, never a
+    # second maximal lift.
+    f = weeks["f_high_fatigue_poor_sleep"]["week"]
     lines = [ln for s in f["sessions"] if s["role"] == "lower_heavy" for ln in s["live_fit"] or []]
-    assert "deadlift_barbell" not in {x["key"] for x in _lifts(f, "lower_heavy")}
-    assert not any(ln.startswith("heavy lower (live)") for ln in lines)
+    lh = {x["key"]: x for x in _lifts(f, "lower_heavy")}
+    assert "deadlift_barbell" not in lh and "deadlift_dumbbell" in lh
+    assert "last set" not in lh["deadlift_dumbbell"]["hevy_note"]
+    assert any(ln.startswith("heavy lower (live)") for ln in lines)
 
 
 # ── ruling 6: overhead press 3 sets, from the lateral raises ────────────────────────────────────────────────────────────────

@@ -144,7 +144,9 @@ def _replacement(
     After a PAIN or DISCOMFORT flag the replacement must load the flagged movement's worst joint strictly less (the library's
     joint-stress ratings) — another press with the same shoulder stress is not an answer to a shoulder pain note. `limit`
     (live_program: a joint flag, axial stacking) caps one joint below a stress level; `unilateral` prefers a unilateral member
-    (a single-leg slot stays single-leg) before any other."""
+    (a single-leg slot stays single-leg) before any other. Every replacement, whatever the code, passes THE equivalence rule
+    against the movement it replaces (`swap_breaks`, #6019): the same purpose, function and stimulus and no added joint
+    stress; with none the caller skips the exposure and says so — never an unrelated fill."""
     from training import program_conflicts
 
     anchor = e.get("kind") == "anchor"
@@ -170,9 +172,21 @@ def _replacement(
             continue
         if worst and STRESS_ORDER.get(str(((_entry(k, ctx) or {}).get("joint_stress") or {}).get(worst[0])), 9) >= worst[1]:
             continue
+        if swap_breaks(e.get("movement_key"), k, ctx):
+            continue
         if _blocked(k, ctx, anchor) is None and _servable(k, ctx) is None:
             return k
     return None
+
+
+def swap_breaks(old: str | None, new: str, ctx: dict[str, Any]) -> list[str]:
+    """#6019: the clauses of THE equivalence rule (`library_integrity.substitution_problems`) that `new` breaks standing in
+    for `old`, both catalog keys. Empty = the same slot purpose, function and stimulus, and no added joint stress, skill,
+    impact or ballistic load. A movement the library does not hold breaks `function` (fail-closed: unjudged is unequal)."""
+    from training import library_integrity as li
+
+    to_lib = ctx["idx"]["to_lib"]
+    return li.substitution_problems(ctx["lib"], str(to_lib.get(str(old)) or ""), str(to_lib.get(str(new)) or ""))
 
 
 def _servable(key: str, ctx: dict[str, Any]) -> str | None:
@@ -221,9 +235,9 @@ def fit_exposures(rx: dict[str, Any], rotation: dict[str, Any], ctx: dict[str, A
             lines.append(
                 f"skipped (live): {name} — {code}: {why}; "
                 + (
-                    "no usable member of its pattern loads that joint less"
+                    "no usable same-purpose member of its pattern loads that joint less"
                     if code != "equipment"
-                    else "no member of its pattern is available"
+                    else "no available member of its pattern serves the same purpose without more joint stress"
                 )
                 + " — nothing fills it"
             )

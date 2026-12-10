@@ -106,6 +106,8 @@ def prefer(picked: list[dict[str, Any]], full: dict[str, list[dict[str, Any]]], 
                 **{k: was[k] for k in ("rotation", "repeat") if k in was},
                 "station_first": {"replaced": was["catalog_key"], "partner": partner, "why": why},
             }
-            p["fallbacks"] = se.fallbacks(p["pick"], full.get(p["slot_id"]) or [], novel_budget=se.NOVELTY_PER_SLOT - int(c["novel"]))
+            p["fallbacks"] = se.fallbacks(
+                p["pick"], full.get(p["slot_id"]) or [], novel_budget=se.NOVELTY_PER_SLOT - int(c["novel"]), lib=env.get("lib")
+            )
             rows.append({"role": role, "pair": pair["name"], "state": "same_station", "slot_id": p["slot_id"], "why": why})
     return rows
