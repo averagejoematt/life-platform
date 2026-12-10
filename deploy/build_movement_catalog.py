@@ -249,6 +249,41 @@ LIBRARY_TARGET_TO_PLANNER: dict[str, str] = {
 }
 
 
+#: #6384 (the panel-rubric residual) — the finer muscles a planner key collapses. The planner (`config/training_landmarks.json`)
+#: has no traps row: Hevy's own traps row, the library's `traps` target and the B3 farmers-walk ruling all credit `back`. An
+#: entry whose muscle came from a traps source keeps that answer as `fine_muscle`, so a reader that splits traps out of
+#: `back` (the panel rubric's trap floor, which still classifies shrugs and carries by title until it switches) can read the
+#: catalog instead. No planner tally reads it: `primary_muscle` stays the selection and volume key.
+FINE_MUSCLES: tuple[str, ...] = ("traps",)
+
+
+def fine_muscle(key: str, entry: dict[str, Any], library_target: str | None) -> str | None:
+    """Pure. The finer muscle behind `entry`'s planner key, from the SAME source its `primary_muscle` came from — an owner
+    ruling (a volume-only one credits no primary), else the library target when it is the one the entry carries, else Hevy's
+    label when it is — or None when that source names no `FINE_MUSCLES` muscle."""
+    primary = entry.get("primary_muscle")
+    ruling = OWNER_MUSCLE_RULINGS.get(key)
+    if ruling is not None:
+        source = None if ruling.get("volume_only") else ruling["primary"]
+    elif library_target and LIBRARY_TARGET_TO_PLANNER.get(library_target) == primary:
+        source = library_target
+    elif entry.get("hevy_primary_muscle_group") and _planner_muscle(entry["hevy_primary_muscle_group"]) == primary:
+        source = entry["hevy_primary_muscle_group"]
+    else:
+        source = None
+    return source if source in FINE_MUSCLES else None
+
+
+def apply_fine_muscles(movements: dict[str, dict[str, Any]], targets: dict[str, str]) -> None:
+    """In place: every entry carries `fine_muscle` exactly when `fine_muscle` derives one (a stale value is dropped)."""
+    for key, entry in movements.items():
+        fine = fine_muscle(key, entry, targets.get(key))
+        if fine:
+            entry["fine_muscle"] = fine
+        else:
+            entry.pop("fine_muscle", None)
+
+
 def load_library_targets(movements: dict[str, Any] | None = None, path: str = LIBRARY_PATH) -> dict[str, str]:
     """{catalog key: the joined library row's target.primary} (by `selection_engine.key_index`, the selection's own join);
     keyed by library key when `movements` is None."""
@@ -614,10 +649,12 @@ def build_catalog(
 
     ordered = dict(sorted(generated.items(), key=lambda kv: (-kv[1]["sessions"], kv[0])))
     movements = kept | ordered
-    library_muscle = apply_library_muscles(movements, load_library_targets(movements) if library_targets is None else library_targets)
+    targets = load_library_targets(movements) if library_targets is None else library_targets
+    library_muscle = apply_library_muscles(movements, targets)
     for entry in movements.values():  # #5373: the owner's logging conventions — absent fields only, so a written value wins
         for field, value in derive_conventions(entry).items():
             entry.setdefault(field, value)
+    apply_fine_muscles(movements, targets)  # #6384: after every muscle source has spoken
     tiers = Counter(int(v.get("skill_tier", 0)) for v in movements.values())
     families = Counter(v["anchor_family"] for v in movements.values() if v.get("anchor_family"))
     return {
@@ -656,6 +693,10 @@ def build_catalog(
             "moves no anchor family (else held, _provenance.library_muscle.held) — and an OWNER_MUSCLE_RULINGS row wins over both "
             "(a volume_only ruling writes volume_credit, read by training/movement_catalog.credited_muscle). primary_muscle_source "
             "names the source.",
+            "fine_muscle": "#6384: the finer muscle a planner key collapses (traps -> back), from the same source as "
+            "primary_muscle (owner ruling, else the library target it carries, else Hevy's label); absent otherwise. For a "
+            "reader that splits traps out of back (training/panel_rubric's trap floor); no planner tally reads it. See "
+            "build_movement_catalog.fine_muscle.",
             "generator_eligibility": "training/movement_catalog.generator_eligible: skill_tier <= ceiling AND (reviewed OR a "
             "default_rep_range) AND not plyometric, bar the charter's lower-leg prep carve-out while the prep is on (#5090). "
             "No frequency gate (owner ruling C, #4108).",

@@ -83,6 +83,7 @@
     "skill_tier": "Hevy equipment: machine/resistance_band/none -> 1; dumbbell/kettlebell/plate/suspension/other and cable (by title) -> 2; barbell and smith (by title) -> 3; metadata unavailable -> 3. See deploy/build_movement_catalog.py EQUIPMENT_SKILL_TIER. Bodyweight-loaded titles (pull/chin-up, dip, inverted row -> 2; muscle-up, pistol, Nordic, handstand push-up, flag, one-arm push/pull -> 3; never an assisted/machine/band title) are raised above their equipment tier by title (#5054, BODYWEIGHT_SKILL_TIER_*).",
     "joint_friendly_score_unreviewed": 1,
     "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); volume_muscle is column 0 (muscle_volume.MUSCLES). Exception (#6384): the exercise library's reviewed target wins — each LIBRARY_TARGET_MUSCLE entry, and every generated/coach_added entry whose target maps unambiguously and moves no anchor family (else held, _provenance.library_muscle.held) — and an OWNER_MUSCLE_RULINGS row wins over both (a volume_only ruling writes volume_credit, read by training/movement_catalog.credited_muscle). primary_muscle_source names the source.",
+    "fine_muscle": "#6384: the finer muscle a planner key collapses (traps -> back), from the same source as primary_muscle (owner ruling, else the library target it carries, else Hevy's label); absent otherwise. For a reader that splits traps out of back (training/panel_rubric's trap floor); no planner tally reads it. See build_movement_catalog.fine_muscle.",
     "generator_eligibility": "training/movement_catalog.generator_eligible: skill_tier <= ceiling AND (reviewed OR a default_rep_range) AND not plyometric, bar the charter's lower-leg prep carve-out while the prep is on (#5090). No frequency gate (owner ruling C, #4108).",
     "anchor_family": "training/movement_catalog.anchor_family: program_structure.classify_movement(title) AND primary muscle in the anchor's primary_muscles AND loaded (Hevy weight_reps; any rep-based type for vertical_pull).",
     "coach_added": "A never-trained exercise may be added as {title, hevy_template_id_hint, provenance: coach_added}; the builder fills absent fields from Hevy metadata and keeps every written field. See training/movement_catalog.py.",
@@ -811,7 +812,8 @@
       "last_done": null,
       "anchor_family": null,
       "load_convention": "per_hand",
-      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)"
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "cable_crunch": {
       "title": "Cable Crunch",
@@ -1521,7 +1523,8 @@
       "sessions": 75,
       "first_done": "2021-06-10",
       "last_done": "2026-06-17",
-      "anchor_family": null
+      "anchor_family": null,
+      "fine_muscle": "traps"
     },
     "leg_extension_machine": {
       "title": "Leg Extension (Machine)",
@@ -1900,7 +1903,8 @@
       "first_done": "2021-06-15",
       "last_done": "2025-05-21",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "fine_muscle": "traps"
     },
     "tricep_pushdown": {
       "title": "Tricep Pushdown",
@@ -2478,7 +2482,8 @@
       "ruled_secondary_muscles": [
         "forearms",
         "abs"
-      ]
+      ],
+      "fine_muscle": "traps"
     },
     "bicep_curl_machine": {
       "title": "Bicep Curl (Machine)",
@@ -4641,7 +4646,8 @@
       "sessions": 4,
       "first_done": "2025-01-08",
       "last_done": "2025-03-16",
-      "anchor_family": null
+      "anchor_family": null,
+      "fine_muscle": "traps"
     },
     "bicep_curl_cable": {
       "title": "Bicep Curl (Cable)",
@@ -5786,7 +5792,8 @@
       "ruled_secondary_muscles": [
         "forearms",
         "abs"
-      ]
+      ],
+      "fine_muscle": "traps"
     },
     "floor_press_dumbbell": {
       "title": "Floor Press (Dumbbell)",
@@ -6373,7 +6380,8 @@
       "last_done": "2025-02-16",
       "anchor_family": null,
       "load_convention": "per_hand",
-      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)"
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "shoulder_press": {
       "title": "Shoulder Press",
@@ -7307,7 +7315,8 @@
       "last_done": "2024-11-10",
       "anchor_family": null,
       "load_convention": "per_hand",
-      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)"
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "db_over_and_backs": {
       "title": "DB Over And Backs",
@@ -10840,7 +10849,8 @@
       "first_done": "2025-02-02",
       "last_done": "2025-02-02",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "fine_muscle": "traps"
     },
     "finger_tip_mountain_climbers": {
       "title": "Finger Tip Mountain Climbers",
@@ -13388,7 +13398,8 @@
       "first_done": "2021-11-19",
       "last_done": "2021-11-19",
       "anchor_family": null,
-      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)"
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "side_plank": {
       "title": "Side Plank",
