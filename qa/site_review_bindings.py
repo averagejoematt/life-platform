@@ -649,6 +649,18 @@ PAGE_BINDINGS.append(
         "endpoints": [{"url": "/api/pulse_history", "role": "primary", "metrics": []}],
     }
 )
+# #5525: the chapter permalinks are a route pattern too, sampled at the same fixed exemplar _V9_SAMPLED names. The
+# body is the published chapter as the exporter read it from the posts index (scripts/publish_snapshot.py).
+PAGE_BINDINGS.append(
+    {
+        "path": "/story/week-06/",
+        "name": "Story · one chapter permalink, sampled (v9)",
+        "door": "story",
+        "narrative_order": 107.5,
+        "story_intent": "one published chapter as it was written, with the days it covers and where it sits in the story",
+        "endpoints": [{"url": "/journal/posts.json", "role": "primary", "metrics": []}],
+    }
+)
 # The Laboratory (L1, LAB_LIVE — owner GO 2026-11-09): /data/lab/ binds through the evidence-topic derivation above;
 # its protocols page sits one level deeper, so it binds here. A static build from the publication snapshot.
 PAGE_BINDINGS.append(

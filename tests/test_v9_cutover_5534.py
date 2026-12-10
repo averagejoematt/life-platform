@@ -338,6 +338,9 @@ def test_registry_describes_the_v9_pages_once_the_switch_is_on():
     assert {p["path"] for p in v9} == set(OWNED["static_routes"]) | {
         "/404.html"
     } | _sampled_paths(), "one row per static v9 route + one sampled page per sampled route pattern (#5585) + the 404 object"
+    # #5525: a chapter permalink is under the sweep (the 390 px overflow assertion), as one sampled tier-3 row
+    chapter = qa_manifest.PAGES_BY_PATH.get("/story/week-06/")
+    assert chapter and chapter["sampled_pattern"] == "/story/*/" and chapter["tier"] == 3, chapter
     assert qa_manifest._v9_rows(OWNED, live=False) == [], "switch off = no v9 rows (the v8 description returns)"
     assert (
         qa_manifest.PAGES_BY_PATH["/"]["owner"] == "www" and qa_manifest.PAGES_BY_PATH["/"]["js_modules"] == []
@@ -352,7 +355,7 @@ def _sampled_paths() -> set[str]:
 
 def test_day_pages_are_one_sampled_tier3_row_never_a_door():
     rows = {r["path"]: r for r in qa_manifest._v9_rows(OWNED, live=True)}
-    sampled = _sampled_paths()
+    sampled = {p for p in _sampled_paths() if p.startswith("/data/day/")}
     assert "/data/day/*/" in OWNED["route_patterns"] and len(sampled) == 1, sampled
     (path,) = sampled
     assert path.startswith("/data/day/") and rows[path]["tier"] == 3 and rows[path]["sampled_pattern"] == "/data/day/*/"
