@@ -169,11 +169,6 @@ def test_the_ast_sweep_rejects_a_literal_none(tmp_path, monkeypatch):
 # whether a string implies a real human journalist rather than the disclosed AI editorial narrator.
 HUMAN_CAREER = ("embedded journalist", "freelance journalist", "the journalist living inside")
 
-# The two SPOKEN intro lines keep their wording until the owner chooses new spoken words (owner decision pending, #6216).
-SPOKEN_PENDING = {
-    "lambdas/emails/coach_panel_podcast_lambda.py": "INTRO_COLD_OPEN",
-    "lambdas/emails/panelcast_repair.py": "INTRO_NAME_SENTENCE",
-}
 CENSUS_QUOTES = {"scripts/gate_census_proofs.py": "the census record quotes the retired phrases in mutation descriptions"}
 
 # A string that states who the narrator is, in the words of the string: "Elena Voss" followed by an appositive, a
@@ -241,8 +236,6 @@ def test_every_identity_string_renders_the_canon_or_is_a_reasoned_exception():
             if derived:
                 continue
             low = text.lower()
-            if rel in SPOKEN_PENDING and "journalist living inside" in low:
-                continue  # owner decision pending
             if rel in RESTATED_OK and _DISCLOSES.search(text) and not any(h in low for h in HUMAN_CAREER):
                 continue
             offenders.append(f"{rel}:{lineno}: {text[:90]!r}")
@@ -277,16 +270,27 @@ def test_no_string_asserts_a_human_career():
             continue
         low = "\n".join(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)).lower()
         for ph in HUMAN_CAREER:
-            if ph in low and not (rel in SPOKEN_PENDING and ph == "the journalist living inside"):
+            if ph in low:
                 offenders.append(f"{rel}: {ph!r}")
     assert not offenders, offenders
 
 
-def test_the_spoken_exceptions_still_exist_and_nothing_else_leans_on_them():
-    for rel in SPOKEN_PENDING:
-        assert any(
-            "journalist living inside" in t.lower() for _, t, _ in _identity_strings(_REPO / rel)
-        ), f"{rel} no longer carries its spoken line: drop the SPOKEN_PENDING entry"
+def test_both_spoken_intro_lines_say_ai_and_render_from_the_canon():
+    """#6216 (owner option A): the two lines Gemini TTS speaks name her as the AI narrator, built from the canon."""
+    from content import elena_canon
+    from emails import coach_panel_podcast_lambda as lam, panelcast_repair as rep
+
+    for line in (lam.INTRO_COLD_OPEN, rep.INTRO_NAME_SENTENCE):
+        assert f"I'm {elena_canon.NAME}, the AI narrator of {elena_canon.SERIES}" in line
+        assert "journalist" not in line.lower()
+    for rel, const in (
+        ("lambdas/emails/coach_panel_podcast_lambda.py", "INTRO_COLD_OPEN"),
+        ("lambdas/emails/panelcast_repair.py", "INTRO_NAME_SENTENCE"),
+    ):
+        tree = ast.parse((_REPO / rel).read_text(encoding="utf-8"))
+        (node,) = [n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == const for t in n.targets)]
+        names = {x.id for x in ast.walk(node) if isinstance(x, ast.Name)}
+        assert isinstance(node, ast.JoinedStr) and "elena_canon" in names, f"{rel}:{const} must be an f-string built from elena_canon"
 
 
 def test_the_rewritten_prompts_render_from_the_canon():

@@ -34,6 +34,8 @@ except ImportError:  # bundle stages lambdas/ at the zip root
     if not TYPE_CHECKING:  # one canonical module name for mypy; runtime unchanged (#1656)
         from panelcast_qa import _ELENA_HOST, _QA_HOOK_MAX_WORDS, _QA_MAX_CONSECUTIVE, _QA_MAX_WORDS_PER_TURN, structural_seams
 
+from content import elena_canon  # #6216: the spoken self-name is canon-derived (content is a top-level package in both layouts)
+
 # #1172: the fixed attempt budget — panelcast_qa._QA_MAX_ATTEMPTS generations, each with
 # up to MAX_REVISIONS judge-feedback revisions. Exhaustion escalates; never a silent miss.
 MAX_REVISIONS = int(os.environ.get("PANEL_QA_MAX_REVISIONS", "2"))
@@ -47,7 +49,7 @@ MAX_SEAM_REPAIRS = int(os.environ.get("PANELCAST_MAX_SEAM_REPAIRS", "4"))
 # Elena AND states the whole hook; when the model's turn 0 already IS a hook and merely
 # failed to name her, prepending the full cold-open reads doubled and creates an Elena+Elena
 # t0/t1 seam. The cheap fix prefixes ONLY this one name sentence onto her own hook instead.
-INTRO_NAME_SENTENCE = "I'm Elena Voss, the journalist living inside this experiment."
+INTRO_NAME_SENTENCE = f"I'm {elena_canon.NAME}, the AI narrator of {elena_canon.SERIES}."
 _ELENA_NAME_MARKERS = ("i'm elena", "i am elena", "elena voss")
 
 
