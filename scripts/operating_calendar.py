@@ -289,23 +289,6 @@ CALENDAR: dict[str, dict] = {
             "value that is internally consistent and semantically wrong) that `full` exists for."
         ),
     ),
-    "craft-review": _entry(
-        skill=REVIEW_SPINE,
-        lens="craft",
-        cadence_days=31,
-        grace_days=7,
-        attendance=SESSION,
-        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^craft_grades_(\d{4}-\d{2}-\d{2})\.json$"),
-        obligations=(),
-        reason=(
-            "Had NEVER executed at #2832's filing despite its own instruction to register a "
-            "scheduled run — the exact silent-stop this calendar exists to make impossible. "
-            "For its first five days on the calendar it read OK purely on the adoption anchor; "
-            "#3250 made that state say NEVER-RUN out loud, and the first real run "
-            "(2026-08-27) is what actually started this clock. The distinction matters: the "
-            "clock is live now because an artifact exists, not because a date was granted."
-        ),
-    ),
     "managed-where-reverify": _entry(
         skill=None,  # not a command — a ledger re-verification, recorded as a dated line
         cadence_days=31,
@@ -383,6 +366,25 @@ CALENDAR: dict[str, dict] = {
         ),
     ),
     # ── Quarterly ─────────────────────────────────────────────────────────────
+    "craft-review": _entry(
+        skill=REVIEW_SPINE,
+        lens="craft",
+        cadence_days=92,
+        grace_days=14,
+        attendance=SESSION,
+        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^craft_grades_(\d{4}-\d{2}-\d{2})\.json$"),
+        obligations=(),
+        reason=(
+            "Quarterly (92 days) by owner ruling 2026-12-10 on the craft review (#6238, PR #6576): "
+            "the platform runs at rest and the per-PR format/lint/type gates carry craft between "
+            "runs; the three runs so far (2026-08-27, 2026-10-13, 2026-12-10) came about seven weeks "
+            "apart against a 31-day clock. Was monthly from #2832. History: it had NEVER executed at "
+            "#2832's filing despite its own instruction to register a scheduled run; #3250 made "
+            "that state say NEVER-RUN out loud, and the first real run (2026-08-27) is what "
+            "actually started this clock — live because an artifact exists, not because a date "
+            "was granted."
+        ),
+    ),
     "sdlc-review": _entry(
         skill=REVIEW_SPINE,
         lens="sdlc",

@@ -67,6 +67,9 @@ export function featureHead(text) {
 }
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// an attribute value also escapes the double quote that would end it (CodeQL js/incomplete-html-attribute-sanitization,
+// #6238); text nodes keep esc() so the rendered feature text stays byte-identical
+const escAttr = (s) => esc(s).replace(/"/g, "&quot;");
 // a site address as written in the text: /story/…/, /data/…/, /system/…/
 const ADDRESS = /\/(?:story|data|system)\/[A-Za-z0-9_\-/]*?\/(?=[\s);,.:]|$)/g;
 
@@ -89,7 +92,7 @@ export function inline(text, linkFor = () => null, phrases = {}) {
     if (h.at < at) continue;
     const to = linkFor(h.path);
     if (!to) continue;
-    out += esc(t.slice(at, h.at)) + `<a href="${esc(to)}">${esc(h.words)}</a>`;
+    out += esc(t.slice(at, h.at)) + `<a href="${escAttr(to)}">${esc(h.words)}</a>`;
     at = h.at + h.words.length;
   }
   return out + esc(t.slice(at));

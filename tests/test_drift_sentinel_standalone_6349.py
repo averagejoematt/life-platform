@@ -130,7 +130,7 @@ def test_the_standalone_workflow_is_the_sentinel_step():
     # The run guard and the sweep, as they ran in the remediation step.
     want_lines = [
         'if [ "${{ github.event_name }}" = "workflow_dispatch" ] || python3 deploy/sentinel_cadence.py --should-run-today; then',
-        "python3 deploy/drift_sentinel.py --fail-on raw_replication",
+        "python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts",
         "else",
         'echo "drift sentinel skipped: today is not in the schedule cron\'s day set"',
         "fi",
