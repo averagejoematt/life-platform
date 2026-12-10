@@ -39,9 +39,9 @@ ALERTS_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts"
 DIGEST_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"
 MCP_FUNCTION_NAME = "life-platform-mcp"
 MCP_RESERVED_CONCURRENCY = 10  # ADR-010 (#5541)
-# #6464: the heavy training tools' own deadline (`mcp/tool_deadlines.py` LONG_SECS = 50 s) x ALARM_FRACTION (0.6), in
+# #6464: the heavy training tools' own deadline (`mcp/tool_deadlines.py` LONG_SECS = 50 s) x ALARM_FRACTION (0.9), in
 # ms — a literal because CI's CDK synth does not import the MCP package; tests/test_tool_deadlines_6464.py holds it equal.
-TOOL_DURATION_ALARM_MS = {"manage_hevy_routine": 30000, "plan_next_session": 30000}
+TOOL_DURATION_ALARM_MS = {"manage_hevy_routine": 45000, "plan_next_session": 45000}
 WARMER_FUNCTION_NAME = "life-platform-mcp-warmer"
 
 
@@ -223,7 +223,8 @@ class McpStack(Stack):
         )
         mcp_throttles.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
-        # #6464: a heavy training tool whose ToolDuration p90 reaches 60% of its own deadline is drifting back toward the
+        # #6464: a heavy training tool whose ToolDuration p90 reaches 90% of its own deadline (45 s of 50 s, owner ruling
+        # 2026-12-10; first set at 60%) is about to hit the
         # timeouts that froze it mid-write (p90 24-25 s against a 30 s cap, 2026-11-22..12-06). Daily p90 (a few calls a
         # day), missing = not breaching (no calls is not slow). Digest (ADR-050): a degradation signal, not a page.
         # One literal constructor per tool (not a loop or a kwargs helper): deploy/alarm_discovery.py, the window resolver
@@ -233,7 +234,7 @@ class McpStack(Stack):
             "ToolDurationP90ManageHevyRoutine",
             alarm_name="mcp-tool-duration-manage-hevy-routine",
             alarm_description=(
-                "#6464: LifePlatform/MCP ToolDuration p90 for manage_hevy_routine over 1 day at or above 60% of its per-tool deadline "
+                "#6464: LifePlatform/MCP ToolDuration p90 for manage_hevy_routine over 1 day at or above 90% of its per-tool deadline "
                 "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
                 "deadline; the deadline must stay under the client's 60 s."
             ),
@@ -255,7 +256,7 @@ class McpStack(Stack):
             "ToolDurationP90PlanNextSession",
             alarm_name="mcp-tool-duration-plan-next-session",
             alarm_description=(
-                "#6464: LifePlatform/MCP ToolDuration p90 for plan_next_session over 1 day at or above 60% of its per-tool deadline "
+                "#6464: LifePlatform/MCP ToolDuration p90 for plan_next_session over 1 day at or above 90% of its per-tool deadline "
                 "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
                 "deadline; the deadline must stay under the client's 60 s."
             ),
