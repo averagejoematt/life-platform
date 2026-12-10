@@ -193,10 +193,27 @@ def stale_inputs(coach_id: str, obs: list, cycle: str, personas: Optional[dict] 
     return [m for m in required_metrics(coach_id, personas) if str(latest.get(m) or "") < floor]
 
 
-def brief_coaches(personas: Optional[dict] = None) -> list:
-    """Coaches the brief is enabled for (``brief_enabled``) with at least one eligible input, in registry order."""
+def brief_coaches(personas: Optional[dict] = None, absent: Optional[Iterable[str]] = None) -> list:
+    """Coaches the brief is enabled for (``brief_enabled``) with at least one eligible input, in registry order.
+
+    ``absent`` (#6564): coach ids whose domain instrument is dark (``absent_brief_coaches``) are left out - not held,
+    not stamped, not served: a coach with no recent sensor data is not in the brief at all, and re-enters on its own
+    the cycle the instrument is live again. None = no absence read (the registry set, as before)."""
     ps = _personas(personas)
-    return [cid for cid, p in ps.items() if brief_enabled(p) and coach_metrics(cid, ps)]
+    gone = set(absent or ())
+    return [cid for cid, p in ps.items() if cid not in gone and brief_enabled(p) and coach_metrics(cid, ps)]
+
+
+def absent_brief_coaches(table: Any) -> set:
+    """#6564: the coaches whose instrument is dark RIGHT NOW - ``health.instrument_presence.absent_coaches``, the same
+    registry-derived liveness (``stale_hours`` / ``hae_datatypes`` ``stale_days``) ``/api/source_freshness`` serves;
+    no day count lives here. Fail-OPEN with a logged warning: an unreadable sentinel never silences a coach."""
+    from health import instrument_presence
+
+    from coach import coach_presence_gate
+
+    absent, _err = coach_presence_gate.absent_or_empty(lambda: instrument_presence.absent_coaches(table), logger, "[public_brief]")
+    return set(absent)
 
 
 def action_metrics(metrics: Iterable[str]) -> list:
@@ -990,7 +1007,10 @@ def run(
             tolerance_for = tolerance_for or (lambda m: MTS.point_tolerance(table, USER_ID, m, cache, POINT_LOOKBACK_DAYS))
         results: dict = {}
         shared: list = []  # registry order: each coach sees the calls of the coaches before it
-        for coach_id in brief_coaches(personas):
+        absent = absent_brief_coaches(table)  # #6564: a dark-instrument coach is not briefed - no call, no held row
+        if absent:
+            logger.info("[public_brief] absent (instrument dark), not briefed: %s", sorted(absent))
+        for coach_id in brief_coaches(personas, absent):
             if coach_ids and coach_id not in coach_ids:  # not re-run: its stored brief still sets the coaches after it
                 have = next((r for r in _query_briefs(table, coach_id) if POL.is_brief_sk(r.get("sk"), cycle)), None)
                 shared.extend(DISP.shared_calls(coach_id, _plain(have)) if have else [])

@@ -54,7 +54,7 @@ def check_public_brief_liveness(table, check_cls, partition, pt_now, *, coaches=
     if cycle < POL.FIRST_CYCLE:
         c.ok(f"public brief pending: the first cycle is {POL.FIRST_CYCLE}; none is due yet")
         return [c]
-    expected = list(coaches) if coaches is not None else PB.brief_coaches()
+    expected = list(coaches) if coaches is not None else PB.brief_coaches(absent=PB.absent_brief_coaches(table))  # #6564
     try:
         stamp = table.get_item(Key={"pk": PB.RUN_PK, "sk": PB.run_sk(cycle)}).get("Item")
     except Exception as exc:  # noqa: BLE001
