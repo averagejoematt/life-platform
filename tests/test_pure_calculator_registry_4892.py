@@ -7,10 +7,16 @@ WHY A REGISTRY
 The property tier (tests/test_prop_*.py, #1664 / epic #1648) was well aimed but nobody kept
 a list of WHICH modules belong in it, so the platform's most-served calculator —
 lambdas/common/stats_core.py, behind every correlation, interval, p-value and forecast a
-reader sees — sat outside it. A module is a pure calculator when its own docstring says it
-is pure (no I/O, no clock, no randomness beyond a fixed seed) and its outputs are served as
-numbers. Such a module joins `PURE_CALCULATORS` with the property test that proves its
-invariants; this file then holds both directions:
+reader sees — sat outside it.
+
+WHAT IT COVERS, AND WHAT IT DOES NOT (owner ruling 2026-12-10, #6238; craft review em-4)
+The tier covers EXACTLY the modules listed in `PURE_CALCULATORS` below — five today — and
+nothing else. Membership is a hand decision: a module that serves numbers to a reader and
+whose docstring declares it pure (no I/O, no clock, no randomness beyond a fixed seed) is a
+CANDIDATE, but many modules under lambdas/ declare "no I/O" and are not in it, and nothing
+here notices a new one. Widening the tier to them was declined under the at-rest model; do
+not read this file as property coverage of "every pure calculator". For the listed modules,
+this file holds both directions:
 
   * every registered module exists, and its property test exists, uses Hypothesis
     (`@given`) and actually imports the module it claims to cover;
