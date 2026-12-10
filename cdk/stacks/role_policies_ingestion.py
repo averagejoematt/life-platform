@@ -27,6 +27,8 @@ from stacks.role_policies_base import (
     TABLE_ARN,
     _bedrock_statement,
     _bedrock_telemetry_statement,
+    _charter_twin_list,
+    _charter_twin_read,
     _put_metric_data_statement,
     _s3,
     _secret_arn,
@@ -425,10 +427,14 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
         # #6477 — OWNER-REQUIRED (additive IAM + cdk deploy LifePlatformIngestion): + raw/hevy/* READ. The hourly cardio-HR
         # rejoin re-grades a row's adherence from its raw payload when the block's heart rate lands (owner ruling 5); until
         # the grant is deployed that re-grade fails soft (AccessDenied is logged, the cardio_hr write still lands).
+        # #6474 eng-9 — OWNER-REQUIRED (additive IAM + cdk deploy LifePlatformIngestion): + the template-ID alias registry.
+        # adherence_calc._load_template_aliases read it on every ingest and got AccessDenied (logged 2026-12-07 -> 12-09 on
+        # every run), so a workout logged under an alias template could score as "missing" against the movement it stands for.
         extra_s3_read=[
             "config/movement_catalog.json",
             "config/hevy_template_cache.json",
             "config/hevy_template_index.json",
+            "config/hevy_template_aliases.json",
             "raw/hevy/*",
         ],
         extra_s3_write=["config/hevy_template_index.json"],
@@ -443,6 +449,10 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
     ) + [
         _bedrock_statement(),
         _experiment_cycle_read(),
+        # #6474 eng-9 (the #5220 class): the ingest's training-notes path reaches training_charter.load_charter, and this
+        # role held neither grant — `training_charter.private.json not read (AccessDenied)` on every cold start.
+        _charter_twin_read(),
+        _charter_twin_list(),
         # #5795 — OWNER-REQUIRED (additive IAM + cdk deploy LifePlatformIngestion): the poller starts the nightly
         # pre-draft when it writes a loaded session (ingestion/predraft_trigger.py, async `Event` invoke). Inert until
         # the function's PREDRAFT_ON_INGEST env reads `on`; the warmer's own gate (mcp/invoke_gate.py) still applies.

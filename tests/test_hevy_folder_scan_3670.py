@@ -256,6 +256,7 @@ def test_archive_renames_and_does_not_send_a_folder_move():
         patch.object(wc, "create_folder") as create_mock,
         patch.object(wc, "update_routine_with_guard", side_effect=fake_update),
         patch.object(wc, "get_routine", return_value={"routine": [{"id": "r-archive", "title": "Foundation - Push - 3 - 7"}]}),
+        _verified(),  # #6474 eng-13: the rename is read back before it is recorded; this test measures foldering
     ):
         result = t.tool_manage_hevy_routine({"action": "archive", "routine_id": "r-archive"})
 
