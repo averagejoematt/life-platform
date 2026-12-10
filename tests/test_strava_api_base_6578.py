@@ -44,3 +44,64 @@ def test_no_hardcoded_strava_host_outside_constants():
 
 def test_oauth_refresh_stays_on_token_endpoint():
     assert sl.STRAVA_OAUTH_TOKEN_URL == "https://www.strava.com/oauth/token"
+
+
+# --- fallback to the legacy base (coordinator ruling): new host only, 404 / URLError only ---
+import urllib.error  # noqa: E402
+
+_NEW = "https://api-v3.strava.com/athlete/activities"
+_OLD = "https://www.strava.com/api/v3/athlete/activities"
+_SECRET = {"access_token": "t", "expires_at": 4102444800}
+
+
+def _run(monkeypatch, url, failures):
+    calls = []
+
+    def fake_open(u, secret):
+        calls.append(u)
+        if u in failures:
+            raise failures[u]
+        return {"ok": u}
+
+    monkeypatch.setattr(sl, "_strava_open", fake_open)
+    return calls
+
+
+def _http(code):
+    return urllib.error.HTTPError("u", code, "x", {}, None)
+
+
+def test_new_host_404_retries_on_legacy(monkeypatch):
+    calls = _run(monkeypatch, _NEW, {_NEW: _http(404)})
+    data, _ = sl._strava_get(_NEW, dict(_SECRET))
+    assert calls == [_NEW, _OLD] and data == {"ok": _OLD}
+
+
+def test_new_host_urlerror_retries_on_legacy(monkeypatch):
+    warned = []
+    monkeypatch.setattr(sl.logger, "warning", lambda msg, *a, **k: warned.append(msg % a if a else msg))
+    calls = _run(monkeypatch, _NEW, {_NEW: urllib.error.URLError("dns")})
+    data, _ = sl._strava_get(_NEW, dict(_SECRET))
+    assert calls == [_NEW, _OLD] and data == {"ok": _OLD}
+    assert any("STRAVA-NEW-BASE-FALLBACK" in w for w in warned)
+
+
+def test_real_errors_are_not_retried_on_legacy(monkeypatch):
+    for code in (401, 429, 500, 503):
+        calls = _run(monkeypatch, _NEW, {_NEW: _http(code)})
+        try:
+            sl._strava_get(_NEW, dict(_SECRET))
+            raise AssertionError("expected HTTPError")
+        except urllib.error.HTTPError as e:
+            assert e.code == code
+        assert calls == [_NEW]
+
+
+def test_pre_cutover_legacy_only_no_fallback(monkeypatch):
+    calls = _run(monkeypatch, _OLD, {_OLD: _http(404)})
+    try:
+        sl._strava_get(_OLD, dict(_SECRET))
+        raise AssertionError("expected HTTPError")
+    except urllib.error.HTTPError:
+        pass
+    assert calls == [_OLD]

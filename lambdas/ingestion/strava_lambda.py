@@ -92,11 +92,26 @@ def _strava_get(url: str, secret: dict) -> tuple:
     """GET with Bearer token; auto-refresh if token within 5 min of expiry."""
     if datetime.now(timezone.utc).timestamp() >= secret.get("expires_at", 0) - 300:
         secret = _refresh_oauth(secret)
+    try:
+        return _strava_open(url, secret), secret
+    except urllib.error.URLError as e:
+        # The new host's path layout is unverified until the 2027-01-04 cutover (#6578): a
+        # connection/DNS failure or a 404 there retries ONCE on the legacy base. 401/429/5xx
+        # (HTTPError with another code) are real errors and are never retried on the old base.
+        is_http = isinstance(e, urllib.error.HTTPError)
+        if not url.startswith(STRAVA_API_BASE_NEW) or (is_http and e.code != 404):
+            raise
+        legacy_url = STRAVA_API_BASE_LEGACY + url[len(STRAVA_API_BASE_NEW) :]
+        logger.warning("STRAVA-NEW-BASE-FALLBACK new base failed (%s) — retrying once on the legacy base", e)
+        return _strava_open(legacy_url, secret), secret
+
+
+def _strava_open(url: str, secret: dict):
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {secret['access_token']}"})
     from common.http_retry import urlopen_with_retry
 
     with urlopen_with_retry(req, timeout=30) as resp:
-        return json.loads(resp.read()), secret
+        return json.loads(resp.read())
 
 
 def _fetch_activities_in_range(secret: dict, after_ts: float, before_ts: float):
