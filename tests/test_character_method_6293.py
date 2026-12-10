@@ -61,7 +61,8 @@ def test_config_mind_weights_are_renormalised_explicitly():
     }
     assert math.isclose(sum(v["weight"] for v in comps.values()), 1.0)
     assert CONFIG["pillars"]["relationships"]["components"] == {}
-    assert ce.ENGINE_VERSION == "1.10.0" and CONFIG["_meta"]["version"] == "1.7.0"
+    # the #6293 revision is v1.10.0; later versions carry it (v1.11.0 #6066 changed only the headline's arithmetic)
+    assert tuple(map(int, ce.ENGINE_VERSION.split("."))) >= (1, 10, 0) and CONFIG["_meta"]["version"] == "1.7.0"
 
 
 def test_mind_is_scored_without_the_two_components():

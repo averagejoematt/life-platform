@@ -517,6 +517,6 @@ def public_receipt(record: dict[str, Any], config: dict[str, Any], input_rows: A
     receipt = pr.build_receipt(shaped, cfg, input_rows=public_input_rows(input_rows))
     if receipt is None:
         return None
-    receipt["replay_verified"] = bool(pr.replay(receipt, cfg).get("verified"))
+    receipt["replay_verified"] = bool(pr.replay(pr.as_stored(receipt), cfg).get("verified"))  # #6066: as stored
     receipt["public_method_version"] = METHOD_VERSION
     return receipt

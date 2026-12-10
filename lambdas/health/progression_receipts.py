@@ -219,27 +219,25 @@ def _compute_order(names, engine=None) -> list:
 def _replay_headline(transitions: dict, replayed_pillars: dict, config: dict, engine=None) -> dict:
     """Recompute the headline character level from the REPLAYED pillar levels +
     the CURRENT config weights — mirrors compute_character_sheet Step 6 (#960
-    renormalization included), in the SAME summation order.
+    renormalization included) through the engine's OWN `headline_level`.
 
-    The order is load-bearing (2026-11-15): the level is the floor of a float weighted mean, and on 2026-11-14 that mean
-    was exactly 20. Summed in the compute's order it is 19.999999999999996 (stored: level 19); summed in the order the
-    receipt's map came back from DynamoDB it is 20.000000000000004 (replayed: level 20, plus a level-up that never
-    happened). The receipt verified at write time, from memory, and failed every read after — the deploy-health alarm,
-    for a difference in the last binary digit. Replay reproduces the compute; it does not improve on it."""
-    import math
+    History (2026-11-15, #6066): the level was the floor of a float weighted mean, and on 2026-11-14 that mean was
+    exactly 20 — 19.999999999999996 summed in the compute's order (stored 19), 20.000000000000004 in the alphabetical
+    order DynamoDB hands a map back in (replayed 20). The receipt verified at write time, from memory, and failed every
+    read after. Since engine v1.11.0 the mean is exact, so the order cannot move it; the write-time replay now reads
+    the receipt as stored (`as_stored`), so a replay that depends on the stored form is caught before the write."""
+    if engine is None:
+        from health import character_engine as engine  # bundled module (#781)
 
     pillar_cfgs = (config or {}).get("pillars", {})
-    weighted = 0.0
-    total_w = 0.0
+    terms = []
     for name in _compute_order(list(replayed_pillars), engine):
         outs = replayed_pillars[name]
         ins = (transitions.get("pillars", {}).get(name) or {}).get("inputs") or {}
         if bool(ins.get("not_instrumented")) and outs["level"] <= 1:
             continue
-        weight = pillar_cfgs.get(name, {}).get("weight", 1.0 / 7)
-        weighted += outs["level"] * weight
-        total_w += weight
-    character_level = max(1, min(100, int(math.floor(weighted / total_w)))) if total_w > 0 else 1
+        terms.append((outs["level"], pillar_cfgs.get(name, {}).get("weight", 1.0 / 7)))
+    character_level = engine.headline_level(terms)
     prev_level = ((transitions.get("headline") or {}).get("inputs") or {}).get("prev_character_level", 1)
     events = []
     if character_level > prev_level:
@@ -339,15 +337,35 @@ def replay(receipt: dict, config: dict, engine=None) -> dict:
 # ==============================================================================
 
 
+def _item_body(receipt: dict) -> dict:
+    """The receipt exactly as store_receipt writes it (full-precision Decimals; NaN/Inf become None)."""
+    from common.numeric import floats_to_decimal  # bundled shared module (#1207)
+
+    return floats_to_decimal(_norm(receipt))
+
+
+def as_stored(receipt: dict) -> dict:
+    """The receipt as a DynamoDB read hands it BACK (#6066): written through boto3's own serializer and read through its
+    deserializer, every number a Decimal, and every map's keys in the sorted order DynamoDB returns them in (read back
+    from the live receipt partition 2026-12-09: insertion order is not kept). The write-time replay verifies THIS, not
+    the in-memory receipt, so `replay_verified` cannot be true for a row whose replay from storage mismatches."""
+    from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
+
+    def _sorted_maps(v: dict) -> dict:
+        if "M" in v:
+            return {"M": {k: _sorted_maps(v["M"][k]) for k in sorted(v["M"])}}
+        return {"L": [_sorted_maps(x) for x in v["L"]]} if "L" in v else v
+
+    return TypeDeserializer().deserialize(_sorted_maps(TypeSerializer().serialize(_item_body(receipt))))
+
+
 def store_receipt(table_resource: Any, pk: str, receipt: dict) -> dict:
     """Write the receipt item. Caller passes the full pk (the compute lambda
     builds it as USER_PREFIX + "character_receipt" so the partition has a
     statically-resolvable writer for the orphan gate). Floats convert via the
     canonical helper at FULL precision — see module docstring."""
-    from common.numeric import floats_to_decimal  # bundled shared module (#1207)
-
     item = {"pk": pk, "sk": "DATE#" + receipt["date"]}
-    item.update(floats_to_decimal(_norm(receipt)))
+    item.update(_item_body(receipt))
     try:
         from common.compute_metadata import tag_record
 

@@ -680,6 +680,46 @@ class TestWriteProgressionReceipt:
         assert out["replay_verified"] is False
         assert '"ReceiptReplayMismatch"' in capsys.readouterr().out
 
+    def test_write_time_replay_verifies_the_receipt_as_stored_not_as_built(self, monkeypatch):
+        """#6066: the self-verify replays what a READ hands back (DynamoDB's types, map keys sorted), so a replay that
+        depends on the stored form is caught before the write. The class is emulated with the v1.10.0 headline — a float
+        mean summed in whatever order the map arrives in — over a SYNTHETIC exact-boundary day (mean exactly 16:
+        15.999… in the compute's order, 16.000… alphabetically). From memory it verified; as stored it must not."""
+        import math
+
+        from health import character_engine as ce
+
+        levels = {"sleep": 11, "movement": 18, "nutrition": 18, "metabolic": 25, "mind": 18, "consistency": 5}
+        weights = {"sleep": 0.2, "movement": 0.18, "nutrition": 0.18, "metabolic": 0.12, "mind": 0.15, "consistency": 0.1}
+
+        def float_headline(terms):
+            w = t = 0.0
+            for level, weight in terms:
+                w += float(level) * float(weight)
+                t += float(weight)
+            return math.floor(w / t)
+
+        monkeypatch.setattr(ce, "headline_level", float_headline, raising=False)
+        monkeypatch.setattr(progression_receipts, "_compute_order", lambda names, engine=None: list(names))
+        monkeypatch.setattr(progression_receipts, "_replay_pillar", lambda name, t, cfg, dn, eng: t["outputs"])
+        table = _install(monkeypatch, _PkTable())
+        record = {
+            "date": DATE,
+            "engine_version": ce.ENGINE_VERSION,
+            "progression_transitions": {
+                "day_number": 30,
+                "pillars": {n: {"inputs": {"not_instrumented": False}, "outputs": {"level": lv}} for n, lv in levels.items()},
+                "headline": {"inputs": {"prev_character_level": 15}, "outputs": {"character_level": 15, "events": []}},
+            },
+        }
+        cfg = {"pillars": {n: {"weight": w} for n, w in weights.items()}}
+        assert progression_receipts.replay(progression_receipts.build_receipt(record, cfg), cfg)["verified"]  # from memory
+
+        out = csl.write_progression_receipt(record, cfg, {}, [], [], DATE)
+
+        assert out["replay_verified"] is False
+        assert table.puts and table.puts[0]["replay_verified"] is False
+
     def test_receipt_failure_never_takes_down_the_stored_sheet(self, monkeypatch):
         def _boom(rec, cfg, input_rows=None):
             raise RuntimeError("receipt module broken")
