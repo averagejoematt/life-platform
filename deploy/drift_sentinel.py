@@ -96,7 +96,7 @@ workflow; after a parallel week of matching reports that step was removed.
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
     python3 deploy/drift_sentinel.py --strict   # exit non-zero if drift/degraded (CI gate)
-    python3 deploy/drift_sentinel.py --fail-on raw_replication   # exit non-zero only if THAT check is not clean (#6352)
+    python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts   # exit non-zero only if a NAMED check is not clean (#6352, #6238)
     python3 deploy/drift_sentinel.py --no-write  # print only, don't touch S3
 """
 
@@ -864,6 +864,9 @@ from sentinel_log_retention import check_log_retention  # noqa: E402,F401
 # schedule list, is the population. Read that module's docstring for the windows.
 from sentinel_producer_census import check_producer_census  # noqa: E402,F401
 
+# Hard 0, and since #6238 (owner ruling 2026-12-10) the scheduled workflow runs with
+# `--fail-on ...,codeql_alerts`, so any open alert on main fails the run instead of only
+# reaching the report. Raising this number is an owner decision, never a lane's.
 CODEQL_ALERT_BUDGET = 0
 
 # The one-time fix for a scope-gapped code-scanning read (#2578), carried in the

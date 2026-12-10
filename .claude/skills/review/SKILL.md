@@ -23,7 +23,7 @@ Phase 0; everything lens-specific lives there and nowhere else.
 |---|---|---|---|
 | `full` | the product — every area, A–F, with a remediation ledger to A | `.claude/skills/review/references/full.md` | yes — `fullreview-full` (monthly; also after a material architecture or publication-policy change, and on request). Delta mode is on-demand only (the weekly clock was retired 2026-11-13) |
 | `accuracy` | the truth of the public surface — are the published numbers true and the AI prose grounded | `.claude/skills/review/references/accuracy.md` | yes — `accuracy-full` (monthly) |
-| `craft` | the repo as a craft artifact a hiring panel judges cold | `.claude/skills/review/references/craft.md` | yes — `craft-review` (monthly) |
+| `craft` | the repo as a craft artifact a hiring panel judges cold | `.claude/skills/review/references/craft.md` | yes — `craft-review` (quarterly since the 2026-12-10 owner ruling, #6238) |
 | `sdlc` | the machinery and operator practice — ideation → issue → build → ship → oversight | `.claude/skills/review/references/sdlc.md` | yes — `sdlc-review` (quarterly) |
 | `site` | the public site's story — does each page land, does the throughline cohere | `.claude/skills/review/references/site.md` | no — event-driven (dated exemption) |
 | `platform` | a broad defect hunt across engine, data, AI content, privacy and docs | `.claude/skills/review/references/platform.md` | no — covered by `full`'s panel (dated exemption) |

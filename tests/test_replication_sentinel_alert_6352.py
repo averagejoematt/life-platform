@@ -256,7 +256,7 @@ def test_the_workflow_fails_on_a_check_the_sweep_actually_runs():
     with open(_WORKFLOW, encoding="utf-8") as f:
         wf = f.read()
     names = re.findall(r"drift_sentinel\.py --fail-on (\S+)", wf)
-    assert names == ["raw_replication"], names
+    assert len(names) == 1 and "raw_replication" in names[0].split(","), names
     with open(os.path.join(_ROOT, "deploy", "drift_sentinel.py"), encoding="utf-8") as f:
         src = f.read()
     for name in names[0].split(","):
