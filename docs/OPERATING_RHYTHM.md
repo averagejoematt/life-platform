@@ -2,6 +2,11 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-08-31
 
+> **Amended 2026-12-10 (owner ruling, #6332).** The three checkpoint rows are served and deleted from the operating
+> calendar (the log below is their record). One quarterly `usage-read` ritual replaces them: `python3 scripts/usage_read.py`
+> prints what was used, ignored and never invoked; the dated, number-free note lands in `docs/reviews/USAGE_READ_<date>.md`.
+> The sections below are history.
+
 > **Amended 2026-11-13 (owner ruling).** The plan below was written for September's "operate, don't build"
 > mode, which ended: since the v9 launch the platform is in rapid development (owner ruling 2026-11-07). The
 > two monthly checkpoints stay, re-pointed (see "The three checkpoints"): the 30-day read is now a monthly
@@ -129,5 +134,4 @@ the record: no line, no run.
 
 Format: `- <N>-day checkpoint: YYYY-MM-DD — what you found, what you decided.`
 
-_None run yet. First due 2026-10-01; the calendar reports these three as SCHEDULED, not
-overdue, until then._
+- 90-day checkpoint: 2026-12-10 — decided from the read-only usage evidence (held privately): the next horizon is training-coach loop reliability first, then retiring the unused tail through the existing audit ratchets; the three checkpoint rows are deleted and one quarterly `usage-read` ritual (`scripts/usage_read.py`) replaces them (#6332, #6238).
