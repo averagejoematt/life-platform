@@ -1514,8 +1514,8 @@ async function renderScorecard(read, id) {
         const cl = c.lifetime || {};
         const rate = c.total ? rateText(c.confirmed, c.decided, c.hit_rate_pct, data.percent_floor) : "fresh slate"; // #4220: counts below the floor
         const mix = c.total
-          ? `${c.confirmed || 0}✓ · ${c.refuted || 0}✗ · ${c.pending || 0} open`
-          : `career: ${cl.confirmed || 0}✓ · ${cl.refuted || 0}✗ · ${cl.total || 0} total`;
+          ? `${c.confirmed || 0} confirmed · ${c.refuted || 0} refuted · ${c.pending || 0} open`
+          : `career: ${cl.confirmed || 0} confirmed · ${cl.refuted || 0} refuted · ${cl.total || 0} total`;
         h += `<li class="sc-row"><button type="button" class="sc-coachbtn" data-coach="${esc(cid)}">` +
           `<span class="sc-coach">${esc(names[cid] || cid)}</span>` +
           `<span class="sc-rate label">${esc(rate)}</span>` +
@@ -1530,7 +1530,7 @@ async function renderScorecard(read, id) {
         h += `<li class="sc-row"><button type="button" class="sc-coachbtn" data-coach="${esc(cid)}">` +
           `<span class="sc-coach">${esc(names[cid] || cid)}</span>` +
           `<span class="sc-rate label">retired seat</span>` +
-          `<span class="sc-mix label">${esc(retiredSeatNote(cid, data).replace(/^retired seat · /, ""))} · ${c.confirmed || 0}✓ · ${c.refuted || 0}✗ · ${c.pending || 0} open</span></button></li>`;
+          `<span class="sc-mix label">${esc(retiredSeatNote(cid, data).replace(/^retired seat · /, ""))} · ${c.confirmed || 0} confirmed · ${c.refuted || 0} refuted · ${c.pending || 0} open</span></button></li>`;
       }
       h += `</ul>`;
     }
