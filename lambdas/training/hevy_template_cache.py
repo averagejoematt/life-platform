@@ -9,6 +9,16 @@ Loud failure on unmappable movements per SPEC §5. The catalog ships a
 hevy_template_id_hint per movement; the cache validates the hint against
 the live template list and reconciles custom-created templates (which
 return integer ids per PREREQS §A.6).
+
+PRECEDENCE (#6459): a catalog hint is authoritative for a hinted movement — the
+same rule `health.adherence_calc._ir_movement_to_template` reads by. The cache
+answers only for a movement the catalog carries no hint for (a title-reconciled
+custom template, or a key the catalog no longer lists). Before #6459 the cache
+was read FIRST, so a promoted hint outlived the catalog change that replaced it:
+`kettlebell_deadlift` was promoted as Sumo Deadlift (D20D7BBE) on 2026-11-17,
+the catalog moved it to his custom 'Deadlift (Kettlebell)' on 2026-11-29 (#6025),
+and the commits of 2026-12-01 and 2026-12-08 still pushed the sumo template.
+A stale promoted entry is now overwritten with the catalog's hint when it is read.
 """
 
 from __future__ import annotations
@@ -81,7 +91,7 @@ def _load_cache() -> dict[str, Any]:
 
 
 def peek_template_id(movement_key: str) -> str | None:
-    """READ-ONLY resolution: ADR-069 "tmpl:<id>" key → cached id → catalog hint. None on miss.
+    """READ-ONLY resolution: ADR-069 "tmpl:<id>" key → catalog hint → cached id (#6459). None on miss.
 
     `resolve_movement` below is the write-capable path: on a cache miss it PROMOTES the
     catalog hint into the cache and puts the file back to S3. That is correct for the
@@ -94,31 +104,36 @@ def peek_template_id(movement_key: str) -> str | None:
         return None
     if movement_key.startswith("tmpl:"):
         return movement_key[len("tmpl:") :]
-    cached_id = _load_cache().get("movements", {}).get(movement_key, {}).get("hevy_template_id")
-    if cached_id:
-        return str(cached_id)
     hint = (_load_catalog().get("movements", {}).get(movement_key) or {}).get("hevy_template_id_hint")
-    return str(hint) if hint else None
+    if hint:  # #6459: the catalog hint is authoritative for a hinted movement (module doc, PRECEDENCE)
+        return str(hint)
+    cached_id = _load_cache().get("movements", {}).get(movement_key, {}).get("hevy_template_id")
+    return str(cached_id) if cached_id else None
 
 
 def resolve_movement(movement_key: str) -> str:
-    """Return the 8-char hex template id for a movement_key. Raises on miss."""
+    """Return the 8-char hex template id for a movement_key. Raises on miss.
+
+    #6459: the catalog hint first (module doc, PRECEDENCE); the cache only for a movement with no hint."""
     cache = _load_cache()
     cached_id = cache.get("movements", {}).get(movement_key, {}).get("hevy_template_id")
-    if cached_id:
-        return cached_id
-
     catalog = _load_catalog()
     mv = catalog.get("movements", {}).get(movement_key)
-    if not mv:
-        raise MovementUnmappable(f"movement_key={movement_key!r} not in catalog")
-    hint = mv.get("hevy_template_id_hint")
+    hint = (mv or {}).get("hevy_template_id_hint")
     if not hint:
+        if cached_id:
+            return cached_id
+        if not mv:
+            raise MovementUnmappable(f"movement_key={movement_key!r} not in catalog")
         raise MovementUnmappable(f"movement_key={movement_key!r} has no template_id_hint")
+    if cached_id and str(cached_id) == str(hint):
+        return cached_id
+    if cached_id:
+        logger.warning(f"template cache for {movement_key!r} held {cached_id}, the catalog hint is {hint}: the hint wins (#6459)")
 
-    # Promote the hint into the cache. The cron / chat path's first successful
-    # POST/PUT validates that the hint is correct; reconcile_custom() updates
-    # the cache for custom-created movements.
+    # Promote the hint into the cache (or replace a stale entry). The cron / chat path's
+    # first successful POST/PUT validates that the hint is correct; reconcile_custom()
+    # updates the cache for custom-created movements.
     cache.setdefault("movements", {})[movement_key] = {
         "hevy_template_id": hint,
         "source": "hint",
