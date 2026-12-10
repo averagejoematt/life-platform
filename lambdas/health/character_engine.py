@@ -30,6 +30,7 @@ import math
 import statistics  # #2811 fold: was imported function-locally twice, paying for this slice's lines
 import time
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from typing import Any, Optional
 
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, EXPERIMENT_START_DATE  # ADR-058
@@ -48,7 +49,11 @@ logger = logging.getLogger(__name__)
 _config_cache: dict[str, Any] = {"data": None, "ts": 0}  # dict[str, Any]: heterogeneous, see #2638
 _CONFIG_TTL_S = 300  # 5 minutes
 
-ENGINE_VERSION = "1.10.0"  # #6293: Mind without journaling frequency or model-counted values; Relationships not instrumented
+ENGINE_VERSION = "1.11.0"  # #6066: an exact headline boundary counts as reached (the mean is exact, not float)
+# v1.11.0 — #6066 (owner ruling 2026-11-16, "an exact boundary counts as reached"): Step 6's headline mean is computed as
+# an exact rational (`headline_level`), so a weighted mean of exactly N+1 reads N+1 in every summation order. The float
+# mean landed one ulp under the integer in the compute's order and floored to N. Nothing below a boundary is promoted.
+# (Supersedes draft PR #6096's v1.9.0, which carried the same rule onto v1.8.0.)
 # v1.10.0 — #6293 (owner rulings 2026-11-26): `journal_consistency` and `values_alignment` leave Mind (sum AND coverage);
 # Relationships scores nothing (no defensible, owner-approved assessment exists) and returns the not-instrumented state.
 # Journal and flourishing rows stay stored and readable as interpretation; they feed no score. Habit components are
@@ -1641,11 +1646,29 @@ PILLAR_COMPUTERS = {
     "relationships": compute_relationships_raw,
 }
 
-# The order compute_character_sheet builds and SUMS the pillars in (Step 1's computers, then Step 2's consistency
-# meta-pillar). It is part of the headline's arithmetic, not a presentation detail: the headline level is the FLOOR of a
-# float weighted mean, and at an exact integer boundary the sum's order decides the floor (2026-11-14: exactly 20 —
-# 19.999999999999996 in this order, 20.000000000000004 alphabetically). progression_receipts replays in this order.
+# The order compute_character_sheet builds and sums the pillars in (Step 1's computers, then Step 2's consistency
+# meta-pillar); progression_receipts replays in it. Until v1.11.0 it was part of the headline's arithmetic: the level was
+# the FLOOR of a float weighted mean, and at an exact integer boundary the sum's order decided the floor (2026-11-14:
+# exactly 20 — 19.999999999999996 in this order, 20.000000000000004 alphabetically). `headline_level` is exact (#6066),
+# so no order can change the headline any more; the order stays declared for the receipts' readability.
 HEADLINE_PILLAR_ORDER = (*PILLAR_COMPUTERS, "consistency")
+
+
+def _exact(x: Any) -> Fraction:
+    """A number as the exact rational it is CONFIGURED as: a float through its shortest repr (0.18 -> 9/50, the decimal in
+    config/character_sheet.json, not the binary double); int, Decimal (a DynamoDB read) and str exactly as they are."""
+    return Fraction(repr(x)) if isinstance(x, float) else Fraction(x)
+
+
+def headline_level(entries: Any) -> int:
+    """Step 6's headline: floor(sum level*weight / sum weight) over (level, weight) pairs, EXACT, clamped to 1..100; 1
+    when no weight remains (#6066). One function for the compute and the receipt replay, so they cannot disagree."""
+    num = den = Fraction(0)
+    for level, weight in entries:
+        num += _exact(level) * _exact(weight)
+        den += _exact(weight)
+    return max(1, min(100, math.floor(num / den))) if den > 0 else 1
+
 
 # Keys a computed record carries that the sheet item never stores: the #1373 fire-time transition capture (it persists
 # to the receipt partition) and the public variant's own capture (owner ruling 2026-11-05, health.character_public).
@@ -1980,18 +2003,16 @@ def compute_character_sheet(
     # silently capping the reachable headline at floor(93.07) = 93 and pushing
     # Elite out of any horizon. Once a pillar earns its first level it counts
     # forever — going dark later drags honestly instead of vanishing.
-    weighted_level_sum = 0.0
-    total_weight = 0.0
+    # #6066 (v1.11.0): the mean is exact — a mean of exactly N+1 reads N+1 (owner ruling 2026-11-16).
+    headline_terms = []
     headline_excluded = [p for p in UNINSTRUMENTED_PILLARS if p not in pillar_results]  # #6293: never in the mean
     for pillar_name, result in pillar_results.items():
         if result.get("not_instrumented") and result["level"] <= 1:
             headline_excluded.append(pillar_name)
             continue
-        weight = pillar_configs.get(pillar_name, {}).get("weight", 1.0 / 7)
-        weighted_level_sum += result["level"] * weight
-        total_weight += weight
+        headline_terms.append((result["level"], pillar_configs.get(pillar_name, {}).get("weight", 1.0 / 7)))
 
-    character_level = max(1, min(100, int(math.floor(weighted_level_sum / total_weight)))) if total_weight > 0 else 1
+    character_level = headline_level(headline_terms)
     character_tier = get_tier(character_level, config)
 
     prev_char_level = previous_day_state.get("character_level", 1) if previous_day_state else 1

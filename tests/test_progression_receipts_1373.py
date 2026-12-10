@@ -493,16 +493,16 @@ def test_norm_makes_int_float_decimal_agree():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# The summation order is part of the arithmetic (2026-11-15)
+# An exact boundary counts as reached (#6066, engine v1.11.0)
 # ══════════════════════════════════════════════════════════════════════════════
-# On 2026-11-14 the weighted mean of the pillar levels was EXACTLY 20. The compute summed it in its own order and got
-# 19.999999999999996 (level 19, stored); the receipt came back from DynamoDB with its pillars alphabetical, the replay
-# summed in that order and got 20.000000000000004 (level 20 and a level-up that never happened). The receipt had
-# verified at write time. qa-smoke's deploy-health replay then failed and every code deploy auto-rolled back.
+# On 2026-11-14 the weighted mean of the pillar levels was EXACTLY an integer. The v1.10.0 compute summed it as a float
+# in its own order, landed one ulp under the integer and stored one level low; the receipt came back from DynamoDB with
+# its pillars alphabetical, where the same float sum lands one ulp over. The receipt had verified at write time, from
+# memory. Owner ruling 2026-11-16: an exact boundary counts as reached. The levels below are SYNTHETIC (public repo) and
+# have the same float behaviour: an exact mean of 16 — 15.999… in the compute's order, 16.000… alphabetically.
 
-# The real day: levels as stored, weights as the live config carried them, relationships never instrumented.
-_NOV14_LEVELS = {"sleep": 34, "movement": 40, "nutrition": 6, "metabolic": 1, "mind": 8, "relationships": 1, "consistency": 22}
-_NOV14_WEIGHTS = {
+_BOUNDARY_LEVELS = {"sleep": 11, "movement": 18, "nutrition": 18, "metabolic": 25, "mind": 18, "consistency": 5}
+_LIVE_WEIGHTS = {
     "sleep": 0.2,
     "movement": 0.18,
     "nutrition": 0.18,
@@ -511,15 +511,27 @@ _NOV14_WEIGHTS = {
     "relationships": 0.07,
     "consistency": 0.1,
 }
+_COMPUTE_ORDER = [p for p in ce.HEADLINE_PILLAR_ORDER if p in _BOUNDARY_LEVELS]
 
 
-def _nov14(order):
+def _float_headline(levels, order):
+    """The v1.10.0 arithmetic, one term at a time as the engine accumulated it (builtin sum() compensates since 3.12)."""
+    import math
+
+    w = t = 0.0
+    for n in order:
+        w += levels[n] * _LIVE_WEIGHTS[n]
+        t += _LIVE_WEIGHTS[n]
+    return math.floor(w / t)
+
+
+def _boundary(order, prev=15):
     transitions = {
-        "pillars": {n: {"inputs": {"not_instrumented": n == "relationships"}, "outputs": {"level": _NOV14_LEVELS[n]}} for n in order},
-        "headline": {"inputs": {"prev_character_level": 19}},
+        "pillars": {n: {"inputs": {"not_instrumented": False}, "outputs": {"level": _BOUNDARY_LEVELS[n]}} for n in order},
+        "headline": {"inputs": {"prev_character_level": prev}},
     }
-    replayed = {n: {"level": _NOV14_LEVELS[n]} for n in order}
-    return transitions, replayed, {"pillars": {n: {"weight": w} for n, w in _NOV14_WEIGHTS.items()}}
+    replayed = {n: {"level": _BOUNDARY_LEVELS[n]} for n in order}
+    return transitions, replayed, {"pillars": {n: {"weight": w} for n, w in _LIVE_WEIGHTS.items()}}
 
 
 def test_the_engine_sums_the_pillars_in_the_order_it_declares():
@@ -528,26 +540,80 @@ def test_the_engine_sums_the_pillars_in_the_order_it_declares():
     ]
 
 
-def test_the_boundary_day_is_a_real_boundary():
-    """Non-vacuity: this day's level really does depend on the order of the sum — the two orders floor differently."""
-    import math
-
-    def summed(order):  # the engine's own accumulation, one term at a time
-        w = t = 0.0
-        for n in order:
-            if n == "relationships":
-                continue
-            w += _NOV14_LEVELS[n] * _NOV14_WEIGHTS[n]
-            t += _NOV14_WEIGHTS[n]
-        return math.floor(w / t)
-
-    assert summed(ce.HEADLINE_PILLAR_ORDER) == 19 and summed(sorted(_NOV14_LEVELS)) == 20
+def test_the_boundary_fixture_is_a_real_boundary():
+    """Non-vacuity: the exact mean is 16 (K = 16 × 93), and the old float arithmetic floors it differently by order."""
+    k = sum(_BOUNDARY_LEVELS[n] * round(_LIVE_WEIGHTS[n] * 100) for n in _BOUNDARY_LEVELS)
+    assert k == 16 * 93
+    assert _float_headline(_BOUNDARY_LEVELS, _COMPUTE_ORDER) == 15 and _float_headline(_BOUNDARY_LEVELS, sorted(_BOUNDARY_LEVELS)) == 16
 
 
-@pytest.mark.parametrize("order", [list(ce.HEADLINE_PILLAR_ORDER), sorted(_NOV14_LEVELS), list(reversed(ce.HEADLINE_PILLAR_ORDER))])
-def test_headline_replay_reproduces_the_compute_whatever_order_the_receipt_came_back_in(order):
-    out = pr._replay_headline(*_nov14(order), engine=ce)
-    assert out == {"character_level": 19, "events": []}, f"replayed in {order}: {out}"
+def test_headline_replay_reads_an_exact_boundary_as_reached_in_every_order():
+    """#6066: all 720 orders of the six instrumented pillars replay to 16 with the 15 -> 16 level-up — one collapsed
+    test that reports every offending order (v1.10.0 read 15 in the compute's order, 16 alphabetically)."""
+    import itertools
+
+    want = {"character_level": 16, "events": [{"type": "character_level_up", "old_level": 15, "new_level": 16}]}
+    bad = [o for o in itertools.permutations(_BOUNDARY_LEVELS) if pr._replay_headline(*_boundary(list(o)), engine=ce) != want]
+    assert not bad, f"{len(bad)} order(s) read differently, e.g. {bad[:3]}"
+
+
+def test_headline_level_never_promotes_a_mean_below_the_boundary():
+    """Exactness promotes nothing: over every non-empty pillar subset, seeded draws, shuffled order, the headline is the
+    INTEGER floor K // W (weights in hundredths) — and the sweep reaches the worst case K % W == W - 1."""
+    import itertools
+    import random
+
+    rng = random.Random(6066)
+    cents = {n: round(w * 100) for n, w in _LIVE_WEIGHTS.items()}
+    bad, worst_case_seen = [], 0
+    for r in range(1, len(cents) + 1):
+        for subset in itertools.combinations(cents, r):
+            w_total = sum(cents[n] for n in subset)
+            for _ in range(60):
+                levels = {n: rng.randint(1, 100) for n in subset}
+                k = sum(levels[n] * cents[n] for n in subset)
+                worst_case_seen += k % w_total == w_total - 1
+                terms = [(levels[n], _LIVE_WEIGHTS[n]) for n in rng.sample(subset, len(subset))]
+                if ce.headline_level(terms) != max(1, min(100, k // w_total)):
+                    bad.append((subset, levels))
+    assert not bad, f"{len(bad)} draw(s) disagree with the integer floor, e.g. {bad[:2]}"
+    assert worst_case_seen > 0
+    # the largest means under 20: 20 - 1/93 (six instrumented pillars, W = 93) and 20 - 1/100 (all seven, W = 100)
+    assert ce.headline_level([(1859, 1), (0, 92)]) == 19 and ce.headline_level([(1999, 1), (0, 99)]) == 19
+    assert ce.headline_level([(1860, 1), (0, 92)]) == 20  # and exactly 20 is 20
+
+
+def test_compute_stores_an_exact_boundary_as_reached_and_its_receipt_replays_clean_from_storage(monkeypatch):
+    """The forward computation, end to end (#6066): pillar levels forced onto the synthetic boundary through the engine's
+    own evaluate_level_changes (so compute AND replay see the same levels); Step 6 stores 16 with the 15 -> 16 level-up,
+    and the receipt replays clean from its DynamoDB-shaped form. On v1.10.0 the compute stored 15."""
+    real = ce.evaluate_level_changes
+
+    def forced(pillar, *a, **kw):
+        state = real(pillar, *a, **kw)
+        return dict(state, level=_BOUNDARY_LEVELS.get(pillar, state["level"]), events=[])
+
+    monkeypatch.setattr(ce, "evaluate_level_changes", forced)
+    cfg = _cfg()
+    for n, w in _LIVE_WEIGHTS.items():
+        cfg["pillars"].setdefault(n, {"components": {}})["weight"] = w
+    record = ce.compute_character_sheet(_data(), {"character_level": 15}, {}, cfg)
+    assert {n: record[f"pillar_{n}"]["level"] for n in _BOUNDARY_LEVELS} == _BOUNDARY_LEVELS
+    assert record["headline_excluded_pillars"] == ["relationships"]  # the six instrumented pillars are the whole mean
+    assert record["character_level"] == 16
+    assert {"type": "character_level_up", "old_level": 15, "new_level": 16} in [
+        {k: ev.get(k) for k in ("type", "old_level", "new_level")} for ev in record["level_events"]
+    ]
+    receipt = pr.build_receipt(record, cfg, input_rows=[])
+    verdict = pr.replay(pr.as_stored(receipt), cfg)
+    assert verdict["verified"], verdict["mismatches"]
+
+
+def test_as_stored_is_the_dynamodb_read_shape():
+    """`as_stored` hands back what a read does: Decimal numbers, sorted map keys at every depth, NaN as None."""
+    out = pr.as_stored({"b": 1.5, "a": {"z": 2, "y": [{"d": float("nan"), "c": True}]}})
+    assert list(out) == ["a", "b"] and list(out["a"]) == ["y", "z"] and list(out["a"]["y"][0]) == ["c", "d"]
+    assert out["b"] == Decimal("1.5") and isinstance(out["a"]["z"], Decimal) and out["a"]["y"][0] == {"c": True, "d": None}
 
 
 def test_a_pillar_the_engine_does_not_name_is_still_summed():
