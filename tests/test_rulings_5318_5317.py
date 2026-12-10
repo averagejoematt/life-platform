@@ -415,9 +415,10 @@ def test_b3_the_carry_block_is_lifting_never_a_second_cardio_block():
 
 
 def test_b3_the_panel_reads_the_carry_as_the_trap_and_carry_slot():
-    row = {"title": "Farmers Carry", "muscle": panel_rubric._muscle({"primary_muscle": "other"}, "Farmers Carry")}
-    assert panel_rubric._MEV_FLOOR_MATCH["traps"](row) and panel_rubric._MEV_FLOOR_MATCH["core"](row)
-    assert panel_rubric._CARRY.search("Farmers Carry")
+    entry = json.loads((REPO / "config" / "movement_catalog.json").read_text())["movements"][CARRY]
+    row = {"title": entry["title"], "muscle": panel_rubric._muscle(entry, entry["title"])}
+    assert row["muscle"] == "traps" and panel_rubric._MEV_FLOOR_MATCH["traps"](row)  # #6384: read from the catalog's fine_muscle
+    assert panel_rubric._CARRY.search(entry["title"])
 
 
 # ── the charter ──────────────────────────────────────────────────────────────────────────────
