@@ -619,6 +619,7 @@ def cardio_context(ideal: Any) -> dict[str, Any] | None:
         "action": fat.get("action"),
         "state": fat.get("state"),
         "strain": list(fat.get("strain_signals") or []),
+        "readiness": _readiness_tier(snap),  # #6459: the tier the fatigue model voted on (None when it was not measured)
         "tripwire": mark.get("symptom_tripwire"),
         "cardio_strain": "cardio_load" in (fat.get("strain_signals") or []),
         "lifting_minutes": (snap.get("session_shape") or {}).get("lifting_minutes"),
@@ -627,6 +628,30 @@ def cardio_context(ideal: Any) -> dict[str, Any] | None:
         "host": mark.get("conditioning_host") or SHORT_WEEK_SKIP,
         "settings": live_settings.settings(se.load_library_failsoft()),
     }
+
+
+def _readiness_tier(snap: dict[str, Any]) -> str | None:
+    """#6459: the readiness tier the fatigue model read (`generator_inputs.tier_for_fatigue` over the drafted routine's own
+    snapshot — its one rule: a tier the reader did not measure is None, never the yellow default), lowercased."""
+    from types import SimpleNamespace
+
+    from training.generator_inputs import tier_for_fatigue
+
+    tier = tier_for_fatigue(SimpleNamespace(readiness_inputs=snap.get("readiness_inputs"), recovery_tier=snap.get("recovery_tier")))
+    return str(tier).lower() if tier else None
+
+
+def lone_short_night_on_green(live: dict[str, Any]) -> bool:
+    """#6459 (2026-12-06): the fatigue model read the day `normal` on ONE strain signal — a short night — while the measured
+    readiness tier was green. One strain signal is noise to that model (`fatigue_model.THRESHOLDS.reduce_at_strain_signals`) and
+    the owner-ruled response to it is an RPE hold on compounds (`live_settings` role RPE, fix round 12), never removed work, so
+    it is not a strained read and the week's hard dose is served. Red readiness, a strained/overreached state, and a short night
+    on any morning whose tier is not a measured green are unchanged."""
+    return (
+        live.get("state") not in ("strained", "overreached")
+        and set(live.get("strain") or []) == {"sleep"}
+        and live.get("readiness") == "green"
+    )
 
 
 def _next_role(role: str | None) -> str | None:
@@ -674,6 +699,8 @@ def cardio_fit(menu: dict[str, Any], live: dict[str, Any] | None) -> tuple[dict[
         live["cardio_reason"] = cr.dropped(code, live, host=live.get("host", SHORT_WEEK_SKIP) if code == cr.NOT_HOST_DAY else None)
         tracked = (live.get("aerobic") or {}).get("line") or "walking outside the gym is tracked apart"
         return None, lines + [f"cardio (live): no {kind} block — {why} ({tracked})"] + live_shape.walk_prompt(live)
+    if lone_short_night_on_green(live):
+        lines.append("cardio (live): a short night alone on a green-readiness morning is not a strained read (#6459)")
     lines += live_rulings.purpose_line(kind)
     minutes, prog = live_week.cardio_progress(kind, live, cardio_menu.block_minutes(kind))  # week to week: cardio_model.progress
     lines += prog
@@ -704,7 +731,9 @@ def _drop_why(kind: str, live: dict[str, Any], role: Any, trip: Any, hosts: list
         return cr.DROPPED_FATIGUE, "a deload is recommended: the week's hard dose is dropped, not served easy"
     if live.get("cardio_strain"):
         return cr.DROPPED_CARDIO_STRAIN, "hard cardio is itself a strain signal this week"
-    if live.get("state") in ("strained", "overreached") or {"readiness", "sleep"} & set(live.get("strain") or []):
+    if (live.get("state") in ("strained", "overreached") or {"readiness", "sleep"} & set(live.get("strain") or [])) and not (
+        lone_short_night_on_green(live)  # #6459: a lone short night on a measured-green morning is not a strained read
+    ):
         return (
             cr.DROPPED_STRAINED,
             "recovery is strained (red readiness or a short night): the week's hard dose is dropped, not served easy",
