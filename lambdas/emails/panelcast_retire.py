@@ -115,11 +115,20 @@ def sweep_skip(post: dict, _g: dict):
 
 
 def episodes_doc(_g: dict) -> dict:
+    """episodes.json as stored; an empty index ONLY when the object does not exist (a first write). #6136: every caller
+    rewrites this file, so any OTHER read failure (AccessDenied, throttling, a body that is not an index) raises —
+    an empty index written over an unreadable one would drop every published episode from the feed."""
     try:
         doc = json.loads(_g["s3"].get_object(Bucket=_g["S3_BUCKET"], Key=f"{_g['PREFIX']}/episodes.json")["Body"].read())
-        return doc if isinstance(doc, dict) else {"episodes": []}
-    except Exception:  # noqa: BLE001
-        return {"episodes": []}
+    except Exception as e:  # noqa: BLE001
+        if (getattr(e, "response", None) or {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return {"episodes": []}
+        _g["logger"].error("[panel] PANELCAST-EPISODES-UNREADABLE — %s; episodes.json is not rewritten", e)
+        raise
+    if not isinstance(doc, dict) or not isinstance(doc.get("episodes", []), list):
+        _g["logger"].error("[panel] PANELCAST-EPISODES-UNREADABLE — not an episodes index; episodes.json is not rewritten")
+        raise ValueError("episodes.json is not an episodes index")
+    return doc
 
 
 def index_doc(episodes: list, _g: dict) -> dict:
@@ -193,8 +202,8 @@ def unretire(week: int, dry_run: bool, _g: dict) -> dict:
     if dry_run:
         return {"dry_run": True, "week": week, "would": "UNRETIRE", "marker_key": key, "was_retired": is_retired(_g, week)}
     hold = _g["_read_hold"](week)
+    doc = episodes_doc(_g)  # #6136: read (or refuse) BEFORE the marker goes, so a refusal leaves the week as it was
     _g["s3"].delete_object(Bucket=_g["S3_BUCKET"], Key=key)
-    doc = episodes_doc(_g)
     doc["retired"] = [r for r in doc.get("retired") or [] if isinstance(r, dict) and str(r.get("week")) != str(week)]
     if not doc["retired"]:
         doc.pop("retired")

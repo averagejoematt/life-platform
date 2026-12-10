@@ -97,7 +97,12 @@ _V9_TIER1 = {
 # are visual-QA tier 3, sampled; never tier 1/2). The sample is a FIXED exemplar the build must have written (the
 # fixture's days are real dates inside the experiment, so the live build writes the same page), never "the newest
 # day", so the registry and qa/site_review_bindings.py name the same path and neither drifts with the data.
-_V9_SAMPLED = {"/data/day/*/": ("/data/day/2026-10-16/", "Data · one day, sampled (v9, #5585)")}
+# #5525: the chapter permalinks (/story/week-NN/, where /journal/posts/week-NN/ now redirects) had no row, so the
+# 390 px overflow assertion never ran on chapter prose. One fixed exemplar the fixture build and the live build both write.
+_V9_SAMPLED = {
+    "/data/day/*/": ("/data/day/2026-10-16/", "Data · one day, sampled (v9, #5585)"),
+    "/story/*/": ("/story/week-06/", "Story · one chapter permalink, sampled (v9, #5525)"),
+}
 # #1429 named /privacy/ as a structural-sweep surface; the v9 page is static text, so it keeps a declared
 # marker (the h1 in www/src/pages/privacy/index.astro) and the smoke asserts it after the cut-over.
 _V9_STRUCTURAL = {

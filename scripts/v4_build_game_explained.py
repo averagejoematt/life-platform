@@ -491,6 +491,7 @@ def _headline_section(config: dict) -> str:
     prose = (
         '<p class="rd-prose">The headline <strong>Character Level</strong> is the weight-averaged mean of the pillar levels, '
         "renormalized over the pillars that are instrumented and have earned a level, then <strong>floored</strong> — never rounded up. "
+        "The mean is computed exactly, so a mean that lands precisely on a level reads as that level. "
         "It understates by construction.</p>"
         '<p class="rd-prose">The character\'s <strong>mood</strong> — unavailable · fading · steady · thriving — is equally deterministic '
         "(ADR-105): pure code over the presence signal and the 7-day composite raw-score trend of the measured days. <em>Fading</em> "

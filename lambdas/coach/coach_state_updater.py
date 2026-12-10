@@ -262,38 +262,30 @@ def _emit_failure_metric():
 
 
 def _emit_prediction_gradability(gradable: int, qualitative: int) -> None:
-    """SS-06: emit the write-time gradability of this run's predictions.
+    """SS-06: log the write-time gradability of this run's predictions.
 
     The C-3 fix routes metric+direction claims to the gradable `directional`
     evaluator; everything else falls to `qualitative` (ungradable — it expires
-    inconclusive and never fills the track record). The Coherence Sentinel watches
-    the *accumulated board* qualitative share daily, but it needs ≥8 CLOSED
-    predictions to judge — so a coach run that suddenly emits all-qualitative output
-    isn't visible until its windows elapse (weeks later). This metric is the leading
-    indicator: it catches a gradability regression the same day, at the source.
-    Emits counts + a 0-1 gradable share (only when predictions were written, so an
-    empty run doesn't drag the share to 0). Non-fatal.
+    inconclusive and never fills the track record). This line is the same-day
+    trace of a gradability regression at the source; the ALARMED gradability signal
+    is the evaluator's pending-corpus `LifePlatform/Predictions::GradableShare`
+    (prediction-gradable-share-low), which this run's predictions feed.
+
+    #5888: this used to also put PredictionsGradable / PredictionsQualitative /
+    PredictionGradableShare to `LifePlatform/Predictions` — three series with no
+    alarm, no dashboard and no reader, which pushed the namespace over its census
+    budget. Log-only now. Logs only when predictions were written, so an empty run
+    says nothing. Non-fatal.
     """
     total = gradable + qualitative
     if total == 0:
         return
-    try:
-        _cw.put_metric_data(
-            Namespace="LifePlatform/Predictions",
-            MetricData=[
-                {"MetricName": "PredictionsGradable", "Value": float(gradable), "Unit": "Count"},
-                {"MetricName": "PredictionsQualitative", "Value": float(qualitative), "Unit": "Count"},
-                {"MetricName": "PredictionGradableShare", "Value": gradable / total, "Unit": "None"},
-            ],
-        )
-        logger.info(
-            "Prediction gradability this run: %d gradable / %d qualitative (%.0f%% gradable)",
-            gradable,
-            qualitative,
-            100.0 * gradable / total,
-        )
-    except Exception as e:
-        logger.warning("Prediction gradability metric emit failed (non-fatal): %s", e)
+    logger.info(
+        "Prediction gradability this run: %d gradable / %d qualitative (%.0f%% gradable)",
+        gradable,
+        qualitative,
+        100.0 * gradable / total,
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
