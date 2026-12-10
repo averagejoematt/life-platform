@@ -109,12 +109,25 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         body = to_update_body(ir, make_resolver())
     except (MovementUnmappable, CatalogUnmappable) as e:
         return mcp_error(f"Refusing to archive — a movement does not resolve to a Hevy template: {e}", error_code="MOVEMENT_UNMAPPABLE")
+    before_updated_at = ir.hevy_updated_at
     try:
-        wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=ir.hevy_updated_at)
+        wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=before_updated_at)
     except wc.HevyConflict as e:
         return mcp_error(f"Hevy in-app edit detected on archive — refusing to clobber. {e}", error_code="HEVY_CONFLICT")
     except wc.HevyRetryable as e:
         return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_RETRYABLE")
+    # #6474 eng-13: the rename is a full-body PUT, and a 200 is Hevy agreeing it received a request, not evidence of state
+    # (#3718). Read it back before recording `archived`: a PUT that changed nothing leaves the routine on his phone under
+    # its old title while the record says archived. Nothing is recorded on an unverified rename; re-running is safe
+    # (`archived_title` never stacks a second prefix).
+    check = wc.verify_commit_landed(ir.hevy_routine_id, body, before_updated_at)
+    if not check.get("verified"):
+        return mcp_error(
+            f"Hevy acknowledged the rename of {ir.hevy_routine_id} but a readback does not show it ({check.get('reason')}). "
+            "Nothing was recorded as archived — re-run archive.",
+            error_code="HEVY_WRITE_UNVERIFIED",
+        )
+    ir.hevy_updated_at = check.get("updated_at") or ir.hevy_updated_at
     # Resolved through ensure_folder so it walks EVERY page (Hevy caps pageSize at 10) and stays fail-soft. Its id is
     # REPORTED for the hand-drag and never stored: the routine did not move (#6387).
     archive_folder_id = ensure_folder("Archive")[0]

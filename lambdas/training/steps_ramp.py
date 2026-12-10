@@ -13,11 +13,12 @@ floor) is excluded and counted too; a `fallback`-source day is a real count and 
 THE RAMP (derived, stated on every output as `derivation`):
   step_per_week = max(RAMP_PCT_PER_WEEK x trailing_avg, (floor - trailing_avg) / RAMP_MAX_WEEKS)
   level         = min(floor, trailing_avg + step_per_week), rounded up to the next 100
-The first term is +10 %/week; the second is the cap that guarantees the floor is reached in at most
-RAMP_MAX_WEEKS (6) weeks. `RAMP_PCT_PER_WEEK` and `RAMP_MAX_WEEKS` are the owner-adjustable fields besides the
-charter's `ramp_window_days` (they live here, named, until an owner ruling moves them into the charter).
-The level re-bases on the trailing mean each day, so it follows what he really walked: a week he undershoots does
-not run the target away from him.
+The first term is +10 %/week; the second sizes the step so the floor WOULD be reached in RAMP_MAX_WEEKS (6) weeks
+if he walked every day's target. That is a projection, not a guarantee (#6474 transform-6): the level re-bases on the
+trailing mean each day, so it follows what he really walked — a week he undershoots does not run the target away
+from him, and it also lengthens the climb past six weeks. `weeks_to_floor` is the same projection, recomputed daily.
+`RAMP_PCT_PER_WEEK` and `RAMP_MAX_WEEKS` are the owner-adjustable fields besides the charter's `ramp_window_days`
+(they live here, named, until an owner ruling moves them into the charter).
 
 STATES
   ramping   — below the floor, no hold: today_target = level

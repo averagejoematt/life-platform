@@ -34,8 +34,8 @@ Architecture (verified against live API + OpenAPI 2026-05-25):
 Idempotent: same workout id → upsert, no dupe. Page-based pagination
 (NOT cursor) because Hevy's API uses that shape.
 
-The `hevy-webhook` Lambda stays deployed for future Hevy webhook support
-but currently never receives traffic.
+There is no `hevy-webhook` Lambda: it was removed from CDK on 2026-07-06
+(#756; `cdk/stacks/ingestion_stack.py`), so this poll is the only ingest path.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ from training.hevy_common import (
     SOURCE,
     USER_ID,
     HevyAPIError,
+    HevyStateUnread,
     _table,
     archive_raw,
     fetch_events_page,
@@ -680,7 +681,14 @@ def lambda_handler(event: dict, context: Any) -> dict:
             }
 
     poll_started_at = datetime.now(timezone.utc).isoformat()
-    since = load_since()
+    try:
+        since = load_since()
+    except HevyStateUnread as e:
+        # #6474 eng-11: an unread cursor is a failed run, never a restart from INITIAL_SINCE. Raise (as the fatal API
+        # branch below does) so the Errors metric and the async retry engage; the next hourly run reads it again.
+        logger.error("hevy backfill: %s", e)
+        _record_health(attempted=True, succeeded=False, exc=e)
+        raise
     is_initial = since == INITIAL_SINCE
     logger.info("hevy backfill starting. since=%s initial=%s", since, is_initial)
 
