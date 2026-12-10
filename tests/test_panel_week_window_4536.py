@@ -90,7 +90,9 @@ class _S3:
 
     def get_object(self, Bucket, Key):
         if Key not in self.objects:
-            raise KeyError(Key)
+            err = KeyError(Key)
+            err.response = {"Error": {"Code": "NoSuchKey"}}  # boto3's shape; #6136 reads the code
+            raise err
         body = self.objects[Key]
 
         class _B:

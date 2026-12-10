@@ -49,7 +49,9 @@ class _S3:
 
     def get_object(self, Bucket, Key, **kw):
         if Key not in self.store:
-            raise Exception(f"NoSuchKey {Key}")
+            err = Exception(f"NoSuchKey {Key}")
+            err.response = {"Error": {"Code": "NoSuchKey"}}  # boto3's shape; #6136 reads the code
+            raise err
         return {"Body": io.BytesIO(self.store[Key])}
 
     def delete_object(self, Bucket, Key, **kw):

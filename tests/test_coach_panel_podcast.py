@@ -307,7 +307,13 @@ def _render_feed(monkeypatch, episodes):
             captured["feed"] = kw["Body"]
         return {}
 
+    def _missing(**kw):  # #6136: hermetic — no index yet, in boto3's shape (this read once reached real S3)
+        err = Exception("NoSuchKey")
+        err.response = {"Error": {"Code": "NoSuchKey"}}
+        raise err
+
     monkeypatch.setattr(panel.s3, "put_object", lambda **kw: _put(**kw))
+    monkeypatch.setattr(panel.s3, "get_object", _missing)
     monkeypatch.setattr(panel, "_invalidate_cdn", lambda: None)
     panel._write_indexes(episodes)
     return captured["feed"]

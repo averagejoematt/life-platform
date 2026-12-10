@@ -7,10 +7,17 @@ memory. Facade state via `_g` (the module's live globals), the #1654 split shape
 import json
 import os
 import re
+from typing import TYPE_CHECKING
 
 from common import constants
 from content import autopublish_audit, story_checks, story_ledger
 from experiment.phase_filter import singleton_visible
+
+try:  # #6136: the one fail-closed reader of episodes.json
+    from emails import panelcast_retire
+except ImportError:  # the flat layout; one canonical module name for mypy (#1656)
+    if not TYPE_CHECKING:
+        import panelcast_retire
 
 # The season ledger's verdict vocabulary (content.story_ledger bets[].result) → the Panel scoreboard's (#4536).
 #: #6199 G2: the withheld-paths annotation for the desk's copy of the ledger on a chapter row (``desk_ledger_json``); the
@@ -291,12 +298,7 @@ def publish_desk_episode(week, post: dict, ep: dict, dry_run: bool = False, *, _
         Body=transcript.encode("utf-8"),
         ContentType="text/plain; charset=utf-8",
     )
-    try:
-        existing = json.loads(_g["s3"].get_object(Bucket=_g["S3_BUCKET"], Key=f"{_g["PREFIX"]}/episodes.json")["Body"].read()).get(
-            "episodes", []
-        )
-    except Exception:
-        existing = []
+    existing = panelcast_retire.episodes_doc(_g).get("episodes", [])  # #6136: an unreadable index raises, never []
     rec = {
         "week": week,
         "title": f"EP{week} · {episode_title(post, ep)}",
