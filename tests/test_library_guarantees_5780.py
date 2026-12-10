@@ -409,14 +409,16 @@ def _absent_equipment(keys: set[str], lib: dict, cat: dict, missing: list[str]) 
     return out
 
 
-UNCONFIRMED_TODAY = {"standing_calf_raise_machine", "butterfly_pec_deck", "chest_fly_machine"}
+UNCONFIRMED_TODAY: set[str] = set()
 """#5861 fix round 13 (owner ruling 2026-11-14: a machine known only from old logs is `unknown`, never assumed). Today's #5075
 pools and anchor lists do not read the library, and they still name a machine the library holds as `historical_only` —
 logged, but not in the last 12 months. Under an APPROVED library the session fit swaps or skips it
 (tests/test_library_integrity_5861.py holds every served week to `available`). The set is pinned: a second is red. #6014
 (owner ruling 2026-11-15, A): the row and shoulder press machines are owner-confirmed and left the set; the standing calf
 raise machine stays (ruling B: owner unsure). #6379: the pec deck is `unknown` (his notes: still looking for one), so the
-two pool movements that need it join the set; under the approved library the session fit swaps them."""
+two pool movements that need it joined the set. #6379 (2026-12-10) emptied it: the #5075 pools now read the library's gym
+inventory (`variant_rotation.library_unavailable`) and refuse every movement it does not hold `available`, so no pool serves
+an unconfirmed machine. The set stays pinned (empty): one served again is red."""
 
 
 def _absent(offenders: list[str]) -> list[str]:
@@ -465,7 +467,7 @@ def test_g3_control_absent_equipment_or_a_charter_listed_movement_goes_red():
     lib = _lib()
     lib["gym_inventory"]["items"]["cable_stack"]["home_gym"]["state"] = "unknown"
     assert _unconfirmed(_absent_equipment(served, lib, CAT0, missing)) - UNCONFIRMED_TODAY
-    # control 1: the inventory loses an item the served week needs (the pools do not read the inventory — this guard does)
+    # control 1: the inventory loses an item the served week needs (this guard reads the inventory itself, apart from the pools)
     lib = _lib()
     lib["gym_inventory"]["items"]["cable_stack"]["home_gym"]["state"] = "unavailable"
     assert any("cable_stack is unavailable" in o for o in _absent_equipment(served, lib, CAT0, missing))
