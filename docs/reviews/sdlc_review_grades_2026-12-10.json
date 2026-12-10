@@ -1,0 +1,1259 @@
+{
+ "date": "2026-12-10",
+ "run_id": "sdlc-2026-12-10",
+ "method": "12-row /review sdlc panel (sonnet graders; opus for the four rows carrying a withheld control) + QA-scorecard re-grader; 8 finding-verifier (opus) batches, lean-REFUTED, one planted false finding per batch; 4 withheld known issues pre-verified live. Read-only through Phase 3. Graded tree origin/main ba036cff8, live build ba036cf. Cycle 17 day 96; budget tier 0; at-rest operating model (ADR-175); remediation OFF. The sealed anchor artifact has no sdlc record: rows overlapping a sealed lens (devex, observability, security, cost) graded its clauses; the other eight graded the frozen 2026-07-18 A/C/F text as clauses, capped at A-. No issues filed (owner at-rest instruction); findings carry proposed dispositions.",
+ "headline": "7 rows improved, 3 flat, 2 down one step on the stricter clause rule; 11 of 12 at B+ or A-. Dominant class: instruments that still run but whose red nobody reads. One public-facing defect (inference receipt ~2x), one dated risk (2027-01-01 fixture bombs). QA scorecard: 6 axes improved, 2 flat, 0 regressed. ADR-138 posture holds; control list stale.",
+ "anchor_seal": {
+  "sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+  "resolved": {
+   "a11y_viewports": "desktop, mobile",
+   "ceiling": "215",
+   "cycle": "17",
+   "cycle_day": "96",
+   "distinct_margin": "35.0",
+   "lane_budget": "1286",
+   "min_n": "6",
+   "mobile_viewport": "390",
+   "page_count": "114",
+   "surge_ceiling": "252",
+   "type_floor_px": "11.0"
+  },
+  "unobserved_placeholders": [],
+  "signed_loosenings": [],
+  "sdlc_record": "absent — see F25"
+ },
+ "anchor_freeze": {
+  "lens": "sdlc",
+  "frozen_at": "2026-12-10",
+  "graded_sha": "ba036cff86e8f1979446139c9f899897b9f2626c",
+  "rubric": {
+   ".claude/skills/review/SKILL.md": "sha256:4e8381a9fcaac557",
+   ".claude/skills/review/references/sdlc.md": "sha256:a88bff5a5a30205b"
+  },
+  "carry_forward_cap_days": 28,
+  "rule": "Anchors are FROZEN for this run: the A/C/F criteria are the text of the files fingerprinted above, at graded_sha. They may not be extended, narrowed or reworded during the run — an anchor moved inside the run that grades against it makes decay and a raised bar inseparable (#3603). Extensions land between runs, by PR."
+ },
+ "calibration": {
+  "planted_false_findings": {
+   "n": 8,
+   "items": [
+    "ideation-6",
+    "ai-engineering-7",
+    "build-deploy-6",
+    "knowledge-4",
+    "release-5",
+    "cost-7",
+    "testing-7",
+    "operations-6"
+   ],
+   "confirmed_by_verifiers": []
+  },
+  "withheld_known_issues": {
+   "n": 4,
+   "found": [
+    "#5934",
+    "#6242"
+   ],
+   "missed_by_graders": [
+    "W1",
+    "W2"
+   ],
+   "by_lens": {
+    "operations": {
+     "withheld": [
+      "#5934"
+     ],
+     "found": [
+      "#5934"
+     ],
+     "missed": [],
+     "verified_live": "2026-12-10: python3 scripts/check_alarm_citations.py red — 2 lit alarms cite closed issues (coherence-overall->#6270, qa-smoke-warnings->#6521), 1 citation predates its episode"
+    },
+    "testing": {
+     "withheld": [
+      "#6242"
+     ],
+     "found": [
+      "#6242"
+     ],
+     "missed": [],
+     "verified_live": "2026-12-10: gh run list --workflow visual-qa.yml -> scheduled runs 12-04..12-09 conclusion=failure (a fix, #6547, merged 12-10T02:49Z, unproven by any scheduled run at launch)"
+    },
+    "security": {
+     "withheld": [
+      "W1"
+     ],
+     "found": [],
+     "missed": [
+      "W1"
+     ],
+     "verified_live": "class: IAM least-privilege cutover left a residual grant on an internet-facing role — verified by aws iam get-role-policy read-back and the CDK source line, 2026-12-10"
+    },
+    "build-deploy": {
+     "withheld": [
+      "W2"
+     ],
+     "found": [],
+     "missed": [
+      "W2"
+     ],
+     "verified_live": "class: repo schedule record disagrees with the live schedule state — verified by config read and aws scheduler list-schedules, 2026-12-10"
+    }
+   },
+   "rows_without_control": [
+    "ideation",
+    "planning",
+    "ai-engineering",
+    "version-control",
+    "release",
+    "cost",
+    "knowledge",
+    "commercialization"
+   ],
+   "refused_at_launch": "one cost-row candidate refused by --check-controls as already spent"
+  },
+  "verdict": "PARTIALLY_CALIBRATED"
+ },
+ "qa_scorecard": [
+  {
+   "axis": "Deploy gating",
+   "baseline": "A−",
+   "target": "A",
+   "prior_current": "A−",
+   "current": "A−",
+   "delta": "flat",
+   "evidence": "Production environment's required reviewer gates `deploy-iam` (ADR-158); main protected by two active rulesets (19162901 no force-push/deletion; 21867590 four required checks) — the legacy branch-protection API's 404 is not evidence of no protection; auto-rollback proven by real firings. Not A: no clean trailing quarter (ci-cd main, last 30: 24 success / 3 failure / 3 cancelled)."
+  },
+  {
+   "axis": "Render breadth",
+   "baseline": "C",
+   "target": "A−",
+   "prior_current": "C",
+   "current": "A−",
+   "delta": "improved",
+   "evidence": "112/114 manifest pages carry a visual definition (`qa_manifest.coverage_stats()`); the deterministic full-surface sweep gates in both copies (ci-cd `visual-qa`, site-deploy `visual-qa`, which keys the site rollback); registry completeness enforced by `tests/test_qa_manifest.py:30`. Not A: the standalone daily copy was red 17 days (#6242)."
+  },
+  {
+   "axis": "FE unit tests",
+   "baseline": "F",
+   "target": "B",
+   "prior_current": "F",
+   "current": "C",
+   "delta": "improved",
+   "evidence": "The live v9 `www/` build: 45 `www/tests/*.test.mjs` run under the REQUIRED `v9 web gate verdict` context (`web-gate.yml:99-100`); module-level coverage of `www/src` is unmeasured, so B (a majority of the surface) is unproven."
+  },
+  {
+   "axis": "API contracts",
+   "baseline": "B−",
+   "target": "A−",
+   "prior_current": "B−",
+   "current": "B+",
+   "delta": "improved",
+   "evidence": "131 endpoint snapshots + 19 written exemptions in `tests/api_schemas/`; the completeness test gates pre-merge through the required full unit suite; write-path E2E (#1438) passes offline. Not A−: the live-drift compare (`tests/test_live_contract_shapes_fresh.py --check-drift`) is not in CI."
+  },
+  {
+   "axis": "AI-content QA",
+   "baseline": "B",
+   "target": "A−",
+   "prior_current": "B",
+   "current": "B",
+   "delta": "flat",
+   "evidence": "AI vision moved off the per-deploy path to weekly + on demand by owner decision (ADR-175, #6340): the `ai_qa` dispatch input (`ci-cd.yml:1414-1437`) and the Sunday pass in `visual-qa.yml` exist, and a skip is reported, not silent. The standalone daily run was red 17 days on one unharvested a11y baseline row (#6242; #6547 merged 2026-12-10, unproven)."
+  },
+  {
+   "axis": "Monitoring",
+   "baseline": "B",
+   "target": "A",
+   "prior_current": "B",
+   "current": "B+",
+   "delta": "improved",
+   "evidence": "All three baseline gaps closed or superseded: `qa-smoke-heartbeat` alarm live (OK); advisory-failure self-filing in 11 workflows (#1447); urgent path = digest queue + `life-platform-paging` SMS (ADR-170). Not A−: #6242 sat 17 days untriaged and two alarm citations lapsed (#5934)."
+  },
+  {
+   "axis": "Mobile / cross-browser",
+   "baseline": "C+",
+   "target": "B+",
+   "prior_current": "C+",
+   "current": "B",
+   "delta": "improved",
+   "evidence": "Every gating Chromium sweep runs a 390 px pass over all 114 pages (axe at mobile viewport + overflow, `qa/visual_qa.py:1600-1620`, #3277); weekly advisory WebKit tier-1/2 run (85/114 pages), 7 of 8 recent runs green, self-files on red. Two of three engines; no Firefox and WebKit advisory, so not B+."
+  },
+  {
+   "axis": "Accessibility (a11y)",
+   "baseline": "C",
+   "target": "B+",
+   "prior_current": "C",
+   "current": "B+",
+   "delta": "improved",
+   "evidence": "axe-core runs on every swept page at desktop and 390 px in both gating copies; NEW serious/critical violations fail (`qa/visual_qa.py:1275-1300`, `:1614`); baseline debt and moderate/minor stay advisory. At target; not A− because debt is grandfathered and the gate's own shrink dead-man sat red 17 days."
+  }
+ ],
+ "adr138_revisit": {
+  "verdict": "posture stands; trigger not fired",
+  "trigger_fired": false,
+  "control_list_stale": true,
+  "finding": "F13"
+ },
+ "deviation_register": [
+  "ADR-138",
+  "ADR-139",
+  "ADR-136",
+  "ADR-057",
+  "ADR-158 (new)",
+  "ADR-129 amendment (new)",
+  "ADR-175 (new)"
+ ],
+ "closure_sample": {
+  "command": "python3 scripts/closure_sweep.py --last 30",
+  "scanned": 30,
+  "hits": 15,
+  "findings": 20,
+  "dispositioned": 0,
+  "finding": "F24"
+ },
+ "findings_for_disposition": [
+  {
+   "id": "F1",
+   "row": "cost",
+   "sev": "P2",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "The public inference receipt double-counts every Bedrock model",
+   "eli5": "The page that shows readers what the AI cost says about twice the real number, because AWS now lists each model twice and the receipt counts both.",
+   "evidence": "Live /api/inference_receipt 2026-12-10: ai_month_to_date_usd 24.21 vs 12.14 summed by feature (its own reconciliation_ratio 1.994 against a 1.15 bar); aws cloudwatch list-metrics --namespace AWS/Bedrock returns each ModelId twice ([ModelId] and [ProjectId=default, ModelId]); lambdas/web/site_api_budget.py:374-391 appends one model per list entry with no seen-set (the #3555 dedupe covers only the per-feature loop at :406-415). The governor de-duplicates (cost_governor_lambda.py:474-483), so the tier and the drift metric are correct.",
+   "recommended_action": "Fix next session: de-duplicate model ids in the receipt loop, and assert ratio <= bar in the existing receipt contract test (no new alarm).",
+   "proposed_disposition": "file (story) — a public number is wrong"
+  },
+  {
+   "id": "F2",
+   "row": "security+operations",
+   "sev": "P2",
+   "ab_class": "B",
+   "effort": "M",
+   "extends": null,
+   "summary": "The drift sentinel's reds have no reader since the remediation agent was turned off",
+   "eli5": "A weekly robot checks whether the live cloud setup has drifted from the code. Its only reader was the agent that is now switched off, so its warnings pile up on a green run and nobody sees them.",
+   "evidence": "#6349/#6508 moved the sentinel producer to drift-sentinel.yml but its consumer (remediation/agent.py drift_report.as_signal) stayed behind the remediation-mode=off gate; only raw_replication is --fail-on. s3://matthew-life-platform/drift-log/ runs 2026-10-07..12-09 all carry the same 6-stack IAM drift while concluding success; run 48391231610 green with codeql_alerts 2 vs budget 0 (CONVENTIONS.md:1858 says steady state 0).",
+   "recommended_action": "Owner decision: either add the security and IAM legs to the sentinel's --fail-on (so a red is a red), or record a dated acceptance that the sentinel is read only at /wrap. Smallest fix is the --fail-on extension (one line, no new machinery).",
+   "proposed_disposition": "file (story) — class owner for F3/F4"
+  },
+  {
+   "id": "F3",
+   "row": "security",
+   "sev": "P2",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "The weekly IAM drift check for the CI identities is blind (crashes on AccessDenied)",
+   "eli5": "One of the checks that would notice someone changing CI permissions behind the code's back crashes every week, and the crash looks exactly like 'something drifted', so a real change would be invisible.",
+   "evidence": "acc0e0af4 (#4544, 2026-10-11) added github-actions-readonly-role to verify_oidc_iam.ROLES without adding it to the remediation role's IAMRoleRead; verify() catches only NoSuchEntityException; CloudTrail AccessDenied 2026-12-09 19:58Z; run with owner credentials the same check reports 17 targets CLEAN.",
+   "recommended_action": "Fix next session: catch AccessDenied as its own state; the grant change is CDK IAM (owner-attended deploy-iam).",
+   "proposed_disposition": "file (story, under F2)"
+  },
+  {
+   "id": "F4",
+   "row": "operations",
+   "sev": "P2",
+   "ab_class": "B",
+   "effort": "M",
+   "extends": null,
+   "summary": "A 6-stack IAM drift has been reported every run since at least 2026-10-07 with no owner",
+   "eli5": "About 19 old hand-added permissions were supposed to be cleaned up in July. The issue closed, the cleanup script was never run, and the leftovers keep showing as drift, which hides any new real drift.",
+   "evidence": "#1781 closed 2026-07-26 by a 'Fixes #1781' keyword in 76876ffe5; deploy/archive/onetime/cleanup_1781_* never applied; the McpKmsDecrypt inline policy is still live on the MCP server role; drift-log runs 10-07..12-09 identical.",
+   "recommended_action": "Owner decision (AWS IAM write, ask-first): approve an attended run of the archived cleanup, or record each residual as intended. Either clears the baseline so F2's red means something.",
+   "proposed_disposition": "file (story, gate:owner)"
+  },
+  {
+   "id": "F5",
+   "row": "build-deploy",
+   "sev": "P2",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "Main's green-reader cannot see a dropped human merge",
+   "eli5": "A checker that is supposed to notice when a merge to main never got tested treats every human merge as a bot push and waves it through.",
+   "evidence": "scripts/check_main_green.py:385 BOT_COMMITTERS = {github-actions[bot], web-flow} is checked first in classify_zero_run_head (:449); web-flow is the committer of every squash merge (28 of the last 30 main commits); the regression test uses committer 'averagejoematt', which no real merge carries.",
+   "recommended_action": "Fix next session: key the bot test on the author github-actions[bot], and make the test fixture use web-flow.",
+   "proposed_disposition": "file (bug)"
+  },
+  {
+   "id": "F6",
+   "row": "testing",
+   "sev": "P2",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "Near-future date literals in tests will turn main red on 2027-01-01",
+   "eli5": "Some tests use dates like 1 January 2027 as 'the future'. In three weeks those dates become the past and the tests break. It has already happened three times this way.",
+   "evidence": "Third occurrence 2026-12-01 (docs/INCIDENT_LOG.md:28, response 'Rule carried to memory'); tests/test_wallclock_fixture_bombs_2376.py fires only on literals bound to clock-claiming names; 33 '2027-01-01' literals in tests/ today.",
+   "recommended_action": "Fix before 2026-12-31: extend the existing guard to near-future literals and move the 33 to a far-future constant or a frozen clock.",
+   "proposed_disposition": "file (bug, dated — 21 days)"
+  },
+  {
+   "id": "F7",
+   "row": "testing",
+   "sev": "P2",
+   "ab_class": "B",
+   "effort": "M",
+   "extends": null,
+   "summary": "Suite wall-clock nearly tripled in eight weeks and the response was a raised ceiling",
+   "eli5": "The test suite now takes about 30 minutes instead of 11, and the fix so far has been to give it more time rather than find out why it got slower.",
+   "evidence": "Unit wall-clock 645 s (run 39175591603, 10-18) -> 1790 s (48615168731, 12-10) against a 1950 s budget that only warns; the same serial-shard tests run 2.2-2.4x slower; the required pre-merge job cap raised 39 -> 55 min after #5858. CONVENTIONS §9 / #3731 already name the 'raise the budget when it fires' class.",
+   "recommended_action": "One decomposition pass (--durations on the serial shard), then hold the ceiling. No new machinery.",
+   "proposed_disposition": "file (story)"
+  },
+  {
+   "id": "F8",
+   "row": "version-control+testing",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "The reconcile push race turns main red on merge bursts",
+   "eli5": "When several PRs merge at once, the job that regenerates derived files loses a race to push and turns main red even though the code is fine.",
+   "evidence": "Runs 48459567996 / 48459583227 / 48459599019 (2026-12-10 02:49Z) failed only on 'Reconcile derived artifacts'; 6 reconcile-only reds in 14 days; ci-cd.yml:304-309 does refetch and regenerate but only twice, and parallel reconcile jobs all lose; ci-cd.yml:371-372 calls it 'rare'; no tracker (CONVENTIONS §8b).",
+   "recommended_action": "Fix next session: exit neutral when origin/main has advanced past the run's sha (the queued run will reconcile), instead of red.",
+   "proposed_disposition": "file (bug)"
+  },
+  {
+   "id": "F9",
+   "row": "operations",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": "#5934",
+   "summary": "Alarm citations are stale again (two point at closed issues; one names the previous episode)",
+   "eli5": "The notes that explain why an alarm is red have gone out of date again, so a red alarm looks explained when it isn't.",
+   "evidence": "python3 scripts/check_alarm_citations.py on ba036cff: coherence-overall -> #6270 (closed), qa-smoke-warnings -> #6521 (closed), site-api-p95-latency-high citation predates its episode; the qa-smoke-warnings 'file an owner after 2026-12-08' clause lapsed.",
+   "recommended_action": "Re-point the citations now (session work); the open #5934 residual (nothing runs the gate unattended) is the class fix.",
+   "proposed_disposition": "extend #5934"
+  },
+  {
+   "id": "F10",
+   "row": "operations+testing",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": "#6242",
+   "summary": "The daily live visual-QA run was red 17 days on one unharvested accessibility baseline row",
+   "eli5": "The daily site check kept failing on a stale accessibility record for a page that was fixed in November; that one stale row hid any other real failure for over two weeks.",
+   "evidence": "gh run list --workflow visual-qa.yml: schedule runs 2026-11-23..12-09 failure; cause /method/board/ heading-order baseline row unharvested since 11-16 (verifier); #6547 harvested it, merged 2026-12-10T02:49Z, not yet proven by a scheduled run.",
+   "recommended_action": "Confirm the next scheduled run is green, then close #6242 with live proof. Consider splitting the shrink dead-man's red from the visual verdict (no new machinery).",
+   "proposed_disposition": "extend #6242"
+  },
+  {
+   "id": "F11",
+   "row": "build-deploy",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "Seven documented deploy routes present a bare `cdk deploy` that skips the drift guard",
+   "eli5": "The approved way to deploy infrastructure runs a safety check first, but the deploy skill, runbook, README, Makefile and three scripts still show the shortcut that skips it.",
+   "evidence": ".claude/skills/deploy/SKILL.md:43, deploy/OPERATIONAL_RUNBOOK.md:136, deploy/README.md rules 4-5, Makefile:91/94/97, deploy_reading_mcp.sh, deploy_reading_data.sh, deploy_web_stack.sh; CLAUDE.md calls the bare path 'override path only'.",
+   "recommended_action": "Re-point the docs and scripts at deploy/cdk_deploy.sh and add one tombstone rule for a bare cdk deploy outside it.",
+   "proposed_disposition": "file (chore)"
+  },
+  {
+   "id": "F12",
+   "row": "build-deploy",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "The Makefile claims to mirror CI and does not",
+   "eli5": "`make preflight` says it runs the CI checks locally, but it fails on files deleted in July and uses an unpinned formatter, so local and CI disagree.",
+   "evidence": "Makefile:35 preflight mypy list names 11 lambdas/ root modules moved by ADR-146; format/format-check call PATH black (25.9.0 here vs the 26.10.1 pin -> rc=1, 27 files); CONVENTIONS.md:1741 says preflight uses pinned_formatters.sh; the CI-mirror registry never scans the Makefile.",
+   "recommended_action": "Point the targets at the derived resolvers (pinned_formatters.sh, the CI-mirror step list), or delete the targets.",
+   "proposed_disposition": "file (chore)"
+  },
+  {
+   "id": "F13",
+   "row": "release",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "ADR-138's (and ADR-136's) compensating-control lists are stale",
+   "eli5": "The written reason it is safe to deploy without a staging environment lists two safety nets that were since narrowed, and the ADR was never amended.",
+   "evidence": "ADR-138 control 3 says the approval gate sits on the engine path (ADR-158 moved it to deploy-iam only, 2026-09-27); control 1 says per-deploy AI-vision QA (moved to weekly/on-demand by #6340, 2026-11-29); ADR-136 controls 4-5 likewise.",
+   "recommended_action": "Dated amendment to ADR-138 and ADR-136 (docs only).",
+   "proposed_disposition": "file (docs chore)"
+  },
+  {
+   "id": "F14",
+   "row": "testing",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "The account concurrency 'maintained fact' is stale (100 in docs, 400 live)",
+   "eli5": "The docs say the account can run 100 functions at once; AWS says 400. The check compares the doc to a hand-typed number instead of to AWS.",
+   "evidence": "deploy/sync_doc_metadata.py:677 PLATFORM_FACTS account_concurrency_limit 100; docs/RESERVED_CONCURRENCY.md 100/72; aws lambda get-account-settings -> 400 / 362 unreserved.",
+   "recommended_action": "Update the literal and the doc; optionally read it in the existing drift sentinel.",
+   "proposed_disposition": "file (docs chore)"
+  },
+  {
+   "id": "F15",
+   "row": "testing",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "Main green-rate is 85% against the 90% anchor, and ADR-148's revisit trigger fired with no revisit recorded",
+   "eli5": "About one main run in seven is red, and the written rule that says 'revisit the merge design if this happens' has not been acted on.",
+   "evidence": "gh run list ci-cd.yml main 10-17..12-10: 85.3% (Nov 82.2%); PRs #6493/#6494 passed the full suite 8-9 h before merge then main went red (verdict PLAUSIBLE; mechanism not proven from logs). check_main_green already decodes the Plan OWNER-REQUIRED class.",
+   "recommended_action": "Owner decision: record an ADR-148 revisit (accept, or tighten), most of the red is F8.",
+   "proposed_disposition": "decision (no filing unless the owner wants one)"
+  },
+  {
+   "id": "F16",
+   "row": "version-control",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "The reconcile job never regenerates the content-filter-gated page",
+   "eli5": "One public page is meant to be regenerated automatically, but the job that does it is not given the filter setting it needs, so it skips that page every time.",
+   "evidence": "ci-cd.yml:254-257 reconcile env omits CONTENT_FILTER_JSON (the secret exists, gh secret list, and is passed to the lint workflow at ci-cd.yml:444); /method/game/ logs HOLD every run.",
+   "recommended_action": "Pass the existing secret to the reconcile step, or record the HOLD as chosen.",
+   "proposed_disposition": "file (chore)"
+  },
+  {
+   "id": "F17",
+   "row": "security",
+   "sev": "P4",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "SECURITY.md says GH_POSTURE_TOKEN is 'not set'; it was set 2026-11-15",
+   "eli5": "A security doc says a setting is missing when it has been in place for weeks.",
+   "evidence": "docs/SECURITY.md:159 vs gh secret list; only repo_settings.allow_auto_merge is unreadable with that token.",
+   "recommended_action": "One-line doc fix at the next docs pass.",
+   "proposed_disposition": "batch with F13"
+  },
+  {
+   "id": "F18",
+   "row": "commercialization",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "reader_input/ retention is unsigned and the delete lambda has no path for it",
+   "eli5": "If readers ever submit their email through the site, there is no signed rule for how long it is kept and no built-in way to delete one person's record. Nothing is stored there today.",
+   "evidence": "docs/DATA_GOVERNANCE.md:137 'UNSIGNED'; delete_user_data_lambda has no reader_input event shape; the prefix holds zero records today; salting ip_hash listed as open.",
+   "recommended_action": "Owner decision: sign a retention window before any reader write door opens (rides with #6088/#6114).",
+   "proposed_disposition": "decision — fold into #6088"
+  },
+  {
+   "id": "F19",
+   "row": "ai-engineering",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "Memory index lines carry issue-state claims no gate checks; one is already false",
+   "eli5": "The memory index says four issues are open; all four are closed.",
+   "evidence": "MEMORY.md Hevy dev-day line lists #6393 #6441-#6443 as open; gh issue view -> all CLOSED; scripts/check_memory_body_facts.py checks genesis/cycle/retired-stack literals only.",
+   "recommended_action": "Fix the line at the next /wrap; optionally add an index-line issue-state rule to the existing body-facts gate.",
+   "proposed_disposition": "wrap housekeeping (no filing)"
+  },
+  {
+   "id": "F20",
+   "row": "ai-engineering",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "skill_lint runs offline in CI, so the closed-issue pointer rule never fires",
+   "eli5": "A check for skills that point at finished issues exists but only runs offline, so it never catches anything; one skill points at a closed issue today.",
+   "evidence": "docs-ci.yml:284 skill_lint.py --offline; online run flags .claude/skills/interview/SKILL.md:99 -> closed #1578.",
+   "recommended_action": "Fix the pointer; run the online lint in the existing wrap-nightly.",
+   "proposed_disposition": "file (chore)"
+  },
+  {
+   "id": "F21",
+   "row": "ideation",
+   "sev": "P3",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": "#6014",
+   "summary": "Epic #6014's Stories list omits eight issues that name it; the 2026-12-01 batch carries no review label",
+   "eli5": "The training epic's list of child issues is missing eight of them, and that batch has no shared label, so the tools that prevent duplicate filing cannot see it.",
+   "evidence": "#6459 #6464 #6465 #6467 #6469 #6473 #6474 #6476 carry '**Epic:** #6014' but are not rows in its Stories list; check_backlog_hygiene.py: 43 violations (18 issues blocking) over 63 open; no review:* label on #6457-#6484.",
+   "recommended_action": "Housekeeping at the next /wrap (labels, Stories rows, review label).",
+   "proposed_disposition": "wrap housekeeping (no filing)"
+  },
+  {
+   "id": "F22",
+   "row": "ideation",
+   "sev": "P4",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": "#6532",
+   "summary": "#6532 (Gemini TTS shutdown) is unlabeled although its fix shipped",
+   "eli5": "A deadline issue has no labels, but the fix already shipped on 7 December, so it only needs closing with proof.",
+   "evidence": "#6532 no type/area/model/prio/milestone; PR #6533 moved to gemini-3.8-flash-tts, merged and deployed 2026-12-07.",
+   "recommended_action": "Close #6532 with the live-proof line.",
+   "proposed_disposition": "housekeeping"
+  },
+  {
+   "id": "F23",
+   "row": "planning",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "ADR-131 has no Status line and the index check does not require one; ADR-171 sits at Proposed after the rulings that overtook it",
+   "eli5": "Two decision records are in an unclear state: one has no status, the other is still 'proposed' though later decisions made it moot.",
+   "evidence": "docs/DECISIONS.md:4423 ADR-131 no **Status:** (index renders '—'), generate_adr_index.py --check passes; ADR-171 'Proposed — awaits the owner's ruling' since 2026-11-21, overtaken by the ADR-129 amendment (11-24) and ADR-175.",
+   "recommended_action": "Owner rules ADR-171 Declined/Deferred; add Status to ADR-131 and make --check require Status.",
+   "proposed_disposition": "decision + docs chore"
+  },
+  {
+   "id": "F24",
+   "row": "driver: closure",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "15 of the last 30 closes miss the closure-contract stamps, and none is dispositioned",
+   "eli5": "Half of recent issue closures don't use the agreed closing stamp. The spot-checked ones did have real proof, written in a different format, so this is a format problem, not silent closing.",
+   "evidence": "python3 scripts/closure_sweep.py --last 30: hits=15 findings=20 dispositioned=0 (10 no-outcome-verdict, 3 no-live-proof, 1 unhomed-residual, 4 post-close); #6348 and #6409 sampled: substantive proof present (owner decision 2026-12-07; 'Closing on live proof (2026-12-06)') but not in the `**Live proof:**`/`**Outcome:**` grammar.",
+   "recommended_action": "Owner decision: either have closers use the stamp grammar (the sweep already exists) or accept prose proofs in closure_contract.py; disposition the 15 in the registry ledger at the next /wrap.",
+   "proposed_disposition": "decision"
+  },
+  {
+   "id": "F25",
+   "row": "driver: method",
+   "sev": "P3",
+   "ab_class": "B",
+   "effort": "S",
+   "extends": null,
+   "summary": "The sdlc lens has no sealed anchor record",
+   "eli5": "This review's own grading bar was never locked in the sealed anchor file, so its grades are capped and harder to compare run to run.",
+   "evidence": "python3 scripts/review_anchor_seal.py --lens sdlc -> \"no anchor record for lens 'sdlc'\"; the seal holds 17 full-review lenses only.",
+   "recommended_action": "Between runs, by PR: promote this run's per-row A/C/F text into ANCHORS.json as an sdlc record (tightening-only diff).",
+   "proposed_disposition": "proposed extension (between runs)"
+  },
+  {
+   "id": "F26",
+   "row": "operations",
+   "sev": "P4",
+   "ab_class": "A",
+   "effort": "S",
+   "extends": null,
+   "summary": "fresh-eyes still emails a session-prep board, and its rent verdict waits on the proportionality re-read",
+   "eli5": "A weekly email that isn't an owner action still goes out, against the inbox rule; the ritual that should decide whether to keep it is due tomorrow.",
+   "evidence": "scripts/fresh_eyes_discovery.py:476-500 sends SES to RECIPIENT each run; ADR-170 (inbox = owner actions only); proportionality-reread DUE (hard 2026-12-11) per scripts/operating_calendar.py.",
+   "recommended_action": "Rule on it inside the proportionality re-read (due 12-11). No separate filing.",
+   "proposed_disposition": "decision (fold into proportionality re-read)"
+  }
+ ],
+ "issues_filed": [],
+ "lenses": {
+  "ideation": {
+   "area": "Ideation & discovery",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "A-",
+   "trend": "down one step (A- -> B+): the strict clause rule, not decay — the ranked-board limb fails on 18 hygiene violators",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "The idea→work path is a written contract (ADR-099) that practice either follows or formally amends; backlog drained and ranked against the north star; every override recorded in the issue; no shadow queues — an acquirer could reconstruct why every open item exists and why every closed item closed, from the issues alone.",
+     "C": "Issues exist but score lines are unexplained ceremony, milestones drift weeks stale, owner-gated and machine-actionable work are indistinguishable, and a meaningful share of known work lives only in prose docs/handovers that GitHub can't see.",
+     "F": "The pre-ADR-099 failure mode: a hand-maintained backlog doc ~27% wrong about its own state, closure decoupled from shipping, ideas and defects untracked or duplicated across reviews with no idempotency."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "ideation.A",
+     "verdict": "FAILED",
+     "citation": "python3 scripts/check_backlog_hygiene.py -> 'BACKLOG HYGIENE - 43 violation(s) + 14 advisory over 63 open issue(s)'; 18 distinct issues carry blocking '!' violations (#5576 #6014 #6293 #6312 #6351 #6352 #6379 #6384 #6394 #6395 #6408 #6474 #6476 #6520 #6532 #6562 #6564 (+1 chore filed 12-10)); #6532/#6562/#6564 and one 12-10 chore have no milestone ('invisible to every ranked query')",
+     "reason": "Contract is written and amended (ADR-099 amendment 2026-07-18 items 1-3, DECISIONS.md:3517-3528; issue-filer.md restates it) and no shadow queue was found (check_residual_queue.py prints OK; BACKLOG.md frozen), but the 'ranked' limb fails: four open issues, one with a hard 2026-12-18 shutdown (#6532), carry no milestone/score/prio. Narrow, fresh (<=4 days) and caught by the gate at the next wrap, "
+    },
+    {
+     "clause_id": "ideation.C",
+     "verdict": "MET",
+     "citation": "Score lines: of 54 scored open issues 53 parse and agree with prio label, milestone arrow and Impact x Confidence / Effort arithmetic (only #6532's 'P1 . dated shutdown' is non-canonical); 6 open gate:owner issues are labelled; open issues oldest-created 66 days, none stale-milestone; check_residual_queue OK",
+     "reason": "C failure description (unexplained ceremony, stale milestones, owner-gated indistinguishable, work only in prose) is ABSENT."
+    },
+    {
+     "clause_id": "ideation.F",
+     "verdict": "MET",
+     "citation": "gh issue list --state all --search created:>=2026-11-30 -> 37 created, 13 still open, 96 closed since 2026-11-30; docs/BACKLOG.md frozen; closure contract scripts/closure_contract.py + check_unlinked_closures.py in the wrap battery",
+     "reason": "Pre-ADR-099 failure mode ABSENT: backlog is the tracker, drains, closure is mechanically coupled to shipping."
+    }
+   ],
+   "findings_confirmed": 3,
+   "findings_refuted": 2,
+   "confirmed_ids": [
+    "ideation-1",
+    "ideation-2",
+    "ideation-3"
+   ],
+   "refuted_ids": [
+    "ideation-4",
+    "ideation-5"
+   ]
+  },
+  "planning": {
+   "area": "Planning & design practice",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior_grade": "B+",
+   "trend": "improved (B+ -> A-)",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Every architectural/governance decision is traceable in a navigable, self-checking ledger whose gates cannot pass while wrong; superseded decisions are marked at the superseded record; substantial builds are preceded by a durable design artifact in a WRITTEN-DOWN form (spec, epic-with-hypothesis, audit doc, or ADR-in-PR); a session close structurally asks whether a decision was made.",
+     "C": "Decisions get recorded but the ledger drifts silently — stale 'Active' statuses, index rows missing, governance changes landing only in workflow files and session notes; design happens inside ephemeral session context with rationale recoverable only by archaeology through handovers.",
+     "F": "No decision records or a diary masquerading as one; architecture choices live nowhere durable; the index/specs actively mislead an auditor about what was decided and what is still true."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "planning.A",
+     "verdict": "MET",
+     "citation": "python3 scripts/generate_adr_index.py --check -> 'ADR index current (173 records, ADR-001 -> ADR-175)' + warns unused 110/111; ADR-013/027 Status 'Superseded by ADR-131' (DECISIONS.md:419,653), ADR-005 carries 'Amended by: ADR-097'; ADR-136 (DECISIONS.md:4628) is the auto-deploy ADR; wrap SKILL.md:138-141 Decisions gate, handover line 278 '**Decisions:** ADR-175 filed'; 15-PR feat sample all link ",
+     "reason": "All four prior path-to-A items verified landed. Caveats (findings 1-3) keep it from a clean A: gate does not catch a missing Status (ADR-131) or an aged Proposed (ADR-171); Decisions line is prompt-only since #4262; no new docs/specs since June (design now lives in issue bodies/ADRs). No sealed clause so ceiling A-."
+    },
+    {
+     "clause_id": "planning.C",
+     "verdict": "MET",
+     "citation": "C description ABSENT: --check passes, supersession guard (generate_adr_index.py _find_unmarked_supersessions, #1343) active, ADR-136 records the site-deploy governance change that previously lived only in workflows; index regenerated in ci-cd.yml:290.",
+     "reason": "No stale-Active/missing-row drift found; the two residual oddities are single-record (ADR-131, ADR-171)."
+    },
+    {
+     "clause_id": "planning.F",
+     "verdict": "MET",
+     "citation": "173 records, sizes 737-40470 chars, each Context/Decision/Consequences (e.g. ADR-175 DECISIONS.md:5692-5704); index not misleading beyond ADR-131 '—' status.",
+     "reason": "Decisions not diary; durable and indexed."
+    }
+   ],
+   "findings_confirmed": 2,
+   "findings_refuted": 2,
+   "confirmed_ids": [
+    "planning-1",
+    "planning-2"
+   ],
+   "refuted_ids": [
+    "planning-3",
+    "planning-4"
+   ]
+  },
+  "ai-engineering": {
+   "area": "AI-engineering practice",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "A-",
+   "trend": "down one step (A- -> B+): one stale memory-index line fails the clause; structure improved",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Every standing prompt/ritual is legible, drift-gated, and demonstrably consumed: status block replaced per wrap, memory index AND bodies stay true, verification of subagent output is structural, model routing is recorded and drives sessions, each token-heavy ritual carries a written keep/retire posture (ADR-103 style).",
+     "C": "Rituals exist but rot ungated: memory and command files silently drift from live truth, verification is by convention (\"remember ~50% are false positives\"), labels are decorative, handovers are written but nothing reads them back, review rituals accumulate without a recorded posture.",
+     "F": "Opaque prompt sprawl: stacking session diaries in CLAUDE.md, no memory index, subagent findings flow unverified into the backlog, no written rationale for any deviation from textbook practice — an acquirer would conclude the org is un-auditable."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "ai-engineering.A",
+     "verdict": "FAILED",
+     "citation": "Memory index line 'Hevy dev day 11-29 ... open #6393 (watch to 12-06) #6441-#6443' in MEMORY.md; `gh issue view` 6393/6441/6442/6443 -> all CLOSED on 2026-12-10. Also `python3 scripts/skill_lint.py` (online) -> '[stale-pointer] .claude/skills/interview/SKILL.md:99 live pointer at #1578, which is CLOSED'.",
+     "reason": "Every other limb is MET (status block is one line CLAUDE.md:140 'Verified 2026-12-06'; check_memory_body_facts.py: '703 memory topic-file bodies checked ... no drift found'; finding-verifier pinned opus + planted-false-finding controls at review/SKILL.md:197; 0 open type:story without model:* and backlog_next.py partitions by model lane; PROPORTIONALITY rows 115/120/158/159/161 carry the wrap, han"
+    },
+    {
+     "clause_id": "ai-engineering.C",
+     "verdict": "MET",
+     "citation": "check_memory_body_facts.py clean; skill_lint --offline 'skill corpus clean', 8/8 on contract-test ratchet; check_handover_lines.py 'OK ... 11 of 11 marker lines written'; handover read back by boot (CLAUDE.md:140 pointer)",
+     "reason": "C describes rituals rotting ungated; drift is gated, labels drive routing, verification is structural, review rituals have recorded postures. Absent."
+    },
+    {
+     "clause_id": "ai-engineering.F",
+     "verdict": "MET",
+     "citation": "CLAUDE.md is instruction-only with a single status pointer line (:140), 13,848 B; MEMORY.md has an index (154 lines, 18.5 KB) plus 6 INDEX_* files; finding-verifier is a named agent",
+     "reason": "No stacking diaries in CLAUDE.md, index exists, findings pass a verifier. Absent."
+    }
+   ],
+   "findings_confirmed": 2,
+   "findings_refuted": 4,
+   "confirmed_ids": [
+    "ai-engineering-1",
+    "ai-engineering-3"
+   ],
+   "refuted_ids": [
+    "ai-engineering-2",
+    "ai-engineering-4",
+    "ai-engineering-5",
+    "ai-engineering-6"
+   ]
+  },
+  "version-control": {
+   "area": "Version control & integration",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B-",
+   "trend": "improved (B- -> B+)",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Main's CI verdict answers 'is main green?' truthfully without operator archaeology; every written integration posture (branch protection, hooks, templates) matches live state byte-for-byte; each recurring incident class is either tooled-enforced or a written chosen-posture entry; derived-artifact churn costs zero human merge-sequencing; an acquirer replaying the git/CI history finds every deviation deliberate.",
+     "C": "Strong written reflexes and partial automation (a reconcile bot, guarded deploy scripts), but the CI signal requires operator memory to interpret, some controls are dead-but-present (stale hook, bypassed template), and server-side guarantees are absent with docs that half-describe them.",
+     "F": "No reproducible integration discipline: force-pushes and red merges with no record, incident classes recur with no ledger, derived artifacts drift silently, and the commit history cannot be trusted as an account of what shipped."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "version-control.A",
+     "verdict": "FAILED",
+     "citation": "ci-cd.yml main window of 100 runs: success 65, failure 13, cancelled 21. Runs 48459567996/48459583227/48459599019 (2026-12-10T02:49Z) failed ONLY on job 'Reconcile derived artifacts' (push rejected 'fetch first' twice; ci-cd.yml:371-372 message calls this 'rare'). Positive: gh api rulesets lists 19162901 (deletion+non_fast_forward) and 21867590 (required_status_checks, 1 bypass actor) matching dep",
+     "reason": "Posture-vs-live matches and a main-green gate exists (scripts/check_main_green.py, wrap_gates.py:150), but a red conclusion on main still can mean a benign reconcile race, so the verdict needs interpretation, and reconcile churn is 394 of 2043 commits since 09-10. Not byte-for-byte zero archaeology."
+    },
+    {
+     "clause_id": "version-control.C",
+     "verdict": "MET",
+     "citation": "C failure = stale hook, bypassed template, undocumented server-side. Live: pre-commit hook installed and pinned fail-closed (.git/hooks/pre-commit 'NO fall back to PATH'); template used (37 of last 40 merged PR bodies carry template sections); rulesets exist and are documented (CONVENTIONS §4a0/§4c, github_posture.json).",
+     "reason": "C description absent."
+    },
+    {
+     "clause_id": "version-control.F",
+     "verdict": "MET",
+     "citation": "F failure = force-pushes/red merges unrecorded, no ledger. Ruleset 19162901 blocks force-push and deletion; docs/INCIDENT_LOG.md rows 2026-11-23/12-01 record red-main episodes with fix PRs; 0 Revert commits of consequence since 09-10 (7 revert-word matches, none unrecorded found); 0 tool-attribution trailers in last 40 PR bodies.",
+     "reason": "F description absent."
+    }
+   ],
+   "findings_confirmed": 2,
+   "findings_refuted": 3,
+   "confirmed_ids": [
+    "version-control-1",
+    "version-control-2"
+   ],
+   "refuted_ids": [
+    "version-control-3",
+    "version-control-4",
+    "version-control-5 (driver-dropped: the grader itself records it as a documented posture, #2198)"
+   ]
+  },
+  "build-deploy": {
+   "area": "Build & deploy engineering",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B+",
+   "trend": "flat (B+)",
+   "grader_model": "opus",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "sealed clauses (UNOBSERVED caps A-, FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": "devex",
+    "sealed_artifact": "docs/reviews/anchors/ANCHORS.json",
+    "frozen_2026_07_18_text": {
+     "A": "Every path to prod funnels through one structurally-enforced staging mechanism verified both repo-side and against the live fleet; every recorded deploy-incident class has a coded detector or gate (not lore); every entry-point surface (README, Makefile, command docs) agrees with the live scripts so a fresh operator or acquirer's auditor cannot be steered onto a broken procedure; standing CI signals are trustworthy — red means act.",
+     "C": "The primary deploy path is sound and documented, but secondary entry points contradict the flagship invariant, detectors exist as scripts nobody invokes, several incident classes survive only as lore a future operator must remember, and a standing-red CI job trains signal-ignoring.",
+     "F": "Multiple ad-hoc zip paths with no shared staging, deploy procedure is tribal knowledge only, no rollback artifacts, prod reachable without gates, no incident ledger at all."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "devex.A.1",
+     "verdict": "FAILED",
+     "citation": ".claude/skills/deploy/SKILL.md:43 \"(or `cd cdk && npx cdk deploy --all`, which ships the same staged bundle)\" vs docs/CONVENTIONS.md:1210-1216 \"A blind `cdk deploy --all` would push the stack's older asset back over the ... The guarded path (use this instead of a bare `cdk deploy`)\"; docs/CONVENTIONS.md:1741 says deploy/lib/pinned_formatters.sh is \"shared by the hook + deploy/agent_commit.sh + mak",
+     "reason": "Two load-bearing first-contact claims (deploy skill's CDK path; CONVENTIONS' make-preflight claim) are neither machine-synced nor current. The synced parts ARE current: sync_deploy_doc_map.py --check OK, check_doc_facts.py OK, check_doc_tombstones.py OK (29 rules)."
+    },
+    {
+     "clause_id": "devex.A.2",
+     "verdict": "MET",
+     "citation": "deploy/bundle_and_mirror_registry.py BUNDLE_STAGING_SITES (deploy_fleet.sh/deploy_site_api.sh/deploy_lambda.sh/lambda_helpers.py/mcp_stack.py sanctioned; rollback_lambda.sh, SMOKE_TEST_TEMPLATE.sh, web_stack.py node asset exempt with written why), MAX_KNOWN_VIOLATIONS_2026_09_19 = 0; `pytest tests/test_bundle_and_mirror_registry_3608.py tests/test_deploy_bundle_paths.py` -> 26 passed; live: `pytho",
+     "reason": "Every update-function-code / Code.from_asset site is discovered from source (not a hand list) and traced to build_bundle.py; verified repo-side AND against the live fleet."
+    },
+    {
+     "clause_id": "devex.A.3",
+     "verdict": "MET",
+     "citation": "deploy/github_posture.json main_required_checks_ruleset.required_status_checks[0]: context \"Collect + deploy-critical + format\", typical_seconds 1286, typical_measured_on 2026-09-22, typical_measured_by \"scripts/check_job_timeout_headroom.py sampler\"; 7 recent successful pr-checks runs: 604/412/414/610/639/427/473 s; tests/test_lane_wallclock_ratchet_3608.py passed.",
+     "reason": "Budget read from the posture file with provenance; lane runs at 32–50% of it. Caveat: the measurement is 79 days old — a stale-high budget, not a breach. Lane was sampled from CI job timings, not re-run offline here."
+    },
+    {
+     "clause_id": "devex.A.4",
+     "verdict": "FAILED",
+     "citation": "docs/INCIDENT_LOG.md 2026-11-22 row: \"A lane agent's unquoted heredoc executed `bash deploy/deploy_fleet.sh` ... Procedure: .claude/agents/worktree-implementer.md rule 3e ... Class tracker: #5515 (open)\"; the #382 stale-clobber class is enforced only inside deploy/cdk_deploy.sh, and 7 documented/scripted entry points bypass it (finding build-deploy-1).",
+     "reason": "Most recent deploy-plane classes ARE coded (#6116 prod_write_guard, #5221 iam-gate-pr, #6346 YAML bash -n, #5316 fleet drift), but at least two live in agent procedure/docs rather than a gate."
+    },
+    {
+     "clause_id": "devex.A.5",
+     "verdict": "FAILED",
+     "citation": "Makefile:35 `preflight:  ## Match CI gates locally` hand-restates 5 steps incl. a mypy list of 11 lambdas/ root modules deleted by d105055c8 (2026-07-28, ADR-146): `python3 -m mypy --config-file mypy.ini lambdas/secret_cache.py ...` -> \"mypy: error: Cannot read file 'lambdas/secret_cache.py': No such file or directory\"; it is absent from CI_MIRROR_SITES because deploy/bundle_and_mirror_registry.py",
+     "reason": "The failing-job half holds (tests/test_absent_expected_job_3608.py 17 passed with the lane-wallclock test; expected jobs parsed from the workflow). The mirror half fails, and the zero-run discriminator mutes swallowed human merges (finding build-deploy-3)."
+    },
+    {
+     "clause_id": "devex.C.1",
+     "verdict": "FAILED",
+     "citation": "Condition PRESENT: contradicting lines .claude/skills/deploy/SKILL.md:43, deploy/OPERATIONAL_RUNBOOK.md:136, deploy/README.md decision-tree rules 4–5, Makefile:91/94/97 vs CONVENTIONS §6; tombstone gate's taught scope = 29 rules with no cdk-deploy rule; mirror discovery skips Makefile.",
+     "reason": "A fresh agent following the deploy skill's own CDK line walks into the #382 clobber class (and skips the #5522 sensor self-test) — tribal knowledge (read CONVENTIONS §6) is needed to avoid it."
+    },
+    {
+     "clause_id": "devex.F.1",
+     "verdict": "FAILED",
+     "citation": "Documented command fails: `make preflight` step 3 (above). Local-green ≠ CI-green: Makefile `format`/`format-check` call `$(PYTHON) -m black` off PATH; here `python -m black, 25.9.0` vs requirements-dev.txt `black==26.10.1`; `python3 -m black --check lambdas/ mcp/ cdk/ tests/ scripts/ deploy/` on the CI-green tree ba036cff -> rc=1, \"27 files would be reformatted\".",
+     "reason": "PRESENT but confined to the Makefile, a secondary entry surface; deploy paths do not diverge (A.2 MET) and the handover/memory system is indexed. Recorded as FAILED under strict reading; the primary paths are not F."
+    }
+   ],
+   "findings_confirmed": 3,
+   "findings_refuted": 2,
+   "confirmed_ids": [
+    "build-deploy-1",
+    "build-deploy-2",
+    "build-deploy-3"
+   ],
+   "refuted_ids": [
+    "build-deploy-4",
+    "build-deploy-5"
+   ]
+  },
+  "testing": {
+   "area": "Testing & quality economics",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B",
+   "trend": "improved (B -> B+)",
+   "grader_model": "opus",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Every gate has a named defect-class it owns and a red means something: main green-rate >90%, any flake class that reds main twice gets a structural fix (not a memory note), performance/concurrency posture is written down AND validated against live traffic, AI outputs gated by falsifiable deterministic checks. Feedback latency measured and budgeted.",
+     "C": "Gate count is high and coverage honest, but signal is decaying: reds on main are routinely explained away from tribal memory, sizing assumptions run unmonitored in prod, suite cost grows monotonically with no review, and the operator needs a decode ring to know if main is actually green.",
+     "F": "Green CI that doesn't exercise the shipped artifact; coverage theater (floor set above measured or gamed); no AI-output evals despite AI-generated public content; production degradation (throttles/errors) with no detection path at all."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "testing.A",
+     "verdict": "FAILED",
+     "citation": "gh run list --workflow ci-cd.yml --branch main --limit 1000 (2026-10-17..12-10): success 597 / failure 105 / cancelled 297 -> 85.0% green excl. cancelled (Oct 91.6%, Nov 82.2%, Dec 85.1%). docs/INCIDENT_LOG.md:28 (2026-12-01 date-bound fixtures red main): 'Rule carried to memory: a fixture date must be 2099 or an anchor constant.'",
+     "reason": "Sub-parts MET: AI outputs gated by deterministic checks (tests/test_golden_brief_eval.py + golden_surface + safety_eval_matrix deploy_critical; golden-brief-eval.yml 22/23 success); perf/concurrency posture written (docs/RESERVED_CONCURRENCY.md:47 'no load testing' + revisit trigger) and validated live (site-api ConcurrentExecutions daily max 8-14 vs reserved 20, Throttles 0 over 14 d); defect-cla"
+    },
+    {
+     "clause_id": "testing.C",
+     "verdict": "FAILED",
+     "citation": "Suite wall-clock 645s (run 39175591603, 10-18) -> 1790s (48615168731, 12-10), budget 1950 unchanged since 288b566a1 (08-24); serial shard SAME 112 tests 212s -> 541s. visual-qa.yml scheduled live sweep red 17 consecutive days 11-23..12-09, from 11-28 solely on '##[error]a11y shrink dead-man (#5526) ... harvest it with --update-baseline'. Reconcile red error text self-labels 'rare — the queued run ",
+     "reason": "C description partly PRESENT: suite cost growing ~2.8x in 8 weeks with no review recorded; a standing red the operator must decode (Plan OWNER-REQUIRED by design, reconcile push-race benign, visual-QA = harvest chore); one sizing fact (account concurrency 100 vs live 400) unmonitored. Mitigating: main unit-test reds ARE written up as incidents (INCIDENT_LOG rows 11-23, 12-01), not explained away f"
+    },
+    {
+     "clause_id": "testing.F",
+     "verdict": "MET",
+     "citation": "pyproject.toml:104 fail_under=85 vs measured TOTAL 176304/15828 = 91% (run 48615168731) with high-water ratchet tests/test_coverage_floor_ratchet.py:165 RATCHET_HIGH_WATER=89.37; pr-checks.yml:257 bundle-boot gate on the STAGED bundle; ci-cd Smoke + live visual QA; golden/canary evals deploy_critical; serve_stack.py:45-53 Throttles alarms per serve Lambda.",
+     "reason": "F failure description ABSENT: CI exercises the shipped bundle, floor is honestly below measured with an up-only high-water mark, AI-output evals gate deploys, throttles have a detection path."
+    }
+   ],
+   "findings_confirmed": 5,
+   "findings_refuted": 1,
+   "confirmed_ids": [
+    "testing-1",
+    "testing-2",
+    "testing-4",
+    "testing-5",
+    "testing-6"
+   ],
+   "refuted_ids": [
+    "testing-3"
+   ]
+  },
+  "release": {
+   "area": "Release & environments",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "C+",
+   "trend": "improved (C+ -> B+)",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Every control claim in the release docs is reproducible against live GitHub/AWS config; every topology deviation (no staging, single account/region, gate-less deploys) is a written ADR naming its compensating controls; both revert nets (site + Lambda) are exercised with tuned precision (no healthy-deploy reverts from harness noise); drills recur at a cadence that pays ADR-103 rent.",
+     "C": "The detect-and-revert machinery genuinely works and has fired, but at least one load-bearing documented control is false against live state, the topology is an accident of history rather than a written posture, or a rollback path has never been proven end-to-end.",
+     "F": "No revert path ever exercised; bad deploys reach readers undetected; prod-only topology with no compensating controls; docs actively misrepresent multiple live controls with no honest incident record."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "release.A",
+     "verdict": "FAILED",
+     "citation": "docs/INCIDENT_LOG.md 2026-09-15 (P2, canary Bedrock 503 reverted 85 Lambdas ~40 min), 2026-09-29 (read-timeout revert), 2026-11-15 (qa-smoke character:receipt_replay reverted a healthy deploy ~70 min); docs/DECISIONS.md ADR-138 controls 1 and 3 vs ADR-158 and #6340",
+     "reason": "Topology deviations ARE a written ADR (ADR-138) and both revert nets are exercised many times, but (a) 'tuned precision / no healthy-deploy reverts' is not met: three healthy-deploy Lambda reverts in the last 90 days, each fixed by instance; (b) ADR-138's control list is no longer true as written (see finding 1); (c) no recurring drill cadence exists (operating_calendar.py has no rollback/drill ro"
+    },
+    {
+     "clause_id": "release.C",
+     "verdict": "FAILED",
+     "citation": "docs/DECISIONS.md:4676-4682 (ADR-138 control 3 'approval gate ... on the engine path') vs .github/workflows/ci-cd.yml:1037 (environment: production only on deploy-iam) and :1142/1623 (ungated-deploy)",
+     "reason": "C describes 'a load-bearing documented control false against live state'. ADR-138's listed control 3 and the 'gating Playwright + AI-vision' wording in control 1 and CLAUDE.md CI/CD line are stale against live (ADR-158 2026-09-27; #6340 2026-11-29). Mild: the live GitHub config itself is truthful and posture-tracked, only the compensating-control prose lags. Topology is a written posture and rollb"
+    },
+    {
+     "clause_id": "release.F",
+     "verdict": "MET",
+     "citation": "gh api environments: production has required_reviewers + branch_policy; rulesets main-block-force-push-and-deletion and main-required-fast-lane active; INCIDENT_LOG carries dated rows for every rollback firing since 2026-07",
+     "reason": "F is absent: revert paths fired many times (2026-07-27 98/99 fleet revert, 09-15, 09-29, 11-15, many site reverts), compensating controls exist and are documented, incidents are honestly recorded."
+    }
+   ],
+   "findings_confirmed": 1,
+   "findings_refuted": 3,
+   "confirmed_ids": [
+    "release-1"
+   ],
+   "refuted_ids": [
+    "release-2",
+    "release-3",
+    "release-4"
+   ]
+  },
+  "operations": {
+   "area": "Operations & oversight",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B+",
+   "trend": "flat (B+)",
+   "grader_model": "opus",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "sealed clauses (UNOBSERVED caps A-, FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": "observability",
+    "sealed_artifact": "docs/reviews/anchors/ANCHORS.json",
+    "frozen_2026_07_18_text": {
+     "A": "Every ALARM explained or firing correctly; autonomous loops measurably earn rent or are demoted by written ADR with numeric earn-back criteria; every incident-class event (including CI/rollback events) lands in ONE in-repo system of record within a session; paging posture is written and matched to proven failure modes; an acquirer's ops audit finds no prod-impacting trap whose only mitigation is tribal memory.",
+     "C": "Alarm estate mostly clean but incident knowledge scattered across repo log and out-of-repo memory; agents run green-while-yielding-nothing without anyone measuring; known prod-impacting traps mitigated only by 'remember not to merge during X'.",
+     "F": "Alarms sit in ALARM for weeks unexplained; self-healing agent mutates prod unaudited; no incident record; a week away means silent data loss with no detection path."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "observability.A.1",
+     "verdict": "MET",
+     "citation": "aws cloudwatch describe-alarms --state-value ALARM (2026-12-10): 4 red — coherence-overall (since 2026-11-29, real 9-vs-10 count disagreement, owner #6520 open), qa-smoke-warnings (since 2026-11-24, a real warning persisting 3 Pacific days: qa-smoke log 2026-12-10T19:32Z 'public brief cycle 2026-12-07: 2 of 4 briefed; nutrition_coach=held ... glucose_coach=held'), mcp-tool-duration-plan-next-sessi",
+     "reason": "Every red is a real condition. The one structurally-red case in the window (calibration-deadman, 45 days) was cleared 2026-12-09T03:02Z by PR #6535 per #5934's live-proof comment — fixed, not permanent."
+    },
+    {
+     "clause_id": "observability.A.2",
+     "verdict": "FAILED",
+     "citation": "python3 scripts/check_alarm_citations.py on ba036cff: '❌ 2 lit alarm(s) whose citation points at a CLOSED issue — coherence-overall → #6270 is closed; qa-smoke-warnings → #6521 is closed' (#6270 closed 2026-12-06, #6521 closed 2026-12-08). docs/alarm_citations.json qa-smoke-warnings cites cause 'public_brief:cycle_liveness (dated, self-clearing): the budget paused the 2026-11-30 Monday cycle ... i",
+     "reason": "The citation was written for the previous (11-30 budget-pause) episode; the live cause is the 12-07 cycle's held nutrition and glucose coaches. Its own expiry lapsed 2026-12-08 and no owner was filed (gh issue list --search cycle_liveness: no results). That is a dishonest layer over an honest alarm."
+    },
+    {
+     "clause_id": "observability.A.3",
+     "verdict": "MET",
+     "citation": "boto3 get_metric_statistics 2026-12-10: CanaryDDBPass/CanaryS3Pass 10 of the last 24 h with data, last 10:40 PT; CanaryMCPPass 24/24 h; StaleSourceCount (paging-pipeline-dead) last datapoint 09:39 PT value 0; BudgetTier (paging-budget-tier-3) last 08:39 PT value 0. Producer dead-man canary-no-invocations-1h on Invocations with TreatMissingData=breaching.",
+     "reason": "The paging-class producers are emitting now, and the canary whose fail-metrics are emit-on-failure only is covered by an absence alarm. 38 notBreaching alarms had no datapoint in 7 days. I sampled only the paging set and the canary; the rest are emit-on-failure designs I did not check one by one."
+    },
+    {
+     "clause_id": "observability.A.4",
+     "verdict": "FAILED",
+     "citation": "s3://matthew-life-platform/drift-log/{2026-10-07,2026-10-26,2026-11-20,2026-11-30,2026-12-04,2026-12-09}.json all read status 'drift' with the identical summary '6 stack(s) drifted: LifePlatformIngestion, LifePlatformCompute, LifePlatformEmail, LifePlatformOperational, LifePlatformServe, LifePlatformMcp'. gh run list --workflow drift-sentinel.yml: every run 'success' (drift-sentinel.yml:96 '--fail",
+     "reason": "The same signal repeats across consecutive runs for at least 63 days. It has no owner, no hand-off and no terminal condition. The #1781 issue that triaged it closed 2026-07-26, and its one-time live cleanup was never applied (see operations-1)."
+    },
+    {
+     "clause_id": "observability.A.5",
+     "verdict": "MET",
+     "citation": "cdk/stacks/constants.py:80-140 BY_CONSTRUCTION_FLAG_ALARMS['token-alarm-genesis-window-active'] {type: suppressor, composites: (4 names), window_hours, end_condition}; live composite rules (describe-alarms --alarm-types CompositeAlarm) name exactly those 4 composites with NOT()/AND terms on that alarm; python3 scripts/blast_radius.py --alarm ai-daily-spend-high-urgent → 'members (2): ai-daily-spen",
+     "reason": "The registry is readable, contract-tested against the CDK alarm_rule AST in both directions, and has an overdue-window dead-man."
+    },
+    {
+     "clause_id": "observability.A.6",
+     "verdict": "FAILED",
+     "citation": "Cost Explorer Nov 2026: AmazonCloudWatch $29.63 of $183.12 total (USW2-CW:AlarmMonitorUsage $14.28 + CW:AlarmMonitorUsage $0.47 + CompositeAlarmMonitorUsage $2.00 + MetricMonitorUsage $11.49). grep -niE 'observability|alarm estate' docs/PROPORTIONALITY.md → no estate row. #3613 ('one priced observability estate') closed 2026-09-20 'not-realized — folded into #3489'. Routing: 111 digest, 23 urgent,",
+     "reason": "Spend is inside $215 and the urgent/digest/paging split is intact. But the estate is priced only per row (~$0.10/alarm, scattered). Nobody has priced the whole estate, and at ~$30/mo it is 40-60% of the ADR-175 at-rest target of $50-70."
+    },
+    {
+     "clause_id": "observability.C.1",
+     "verdict": "FAILED",
+     "citation": "Drift sentinel reports success while carrying an un-triaged 6-stack IAM drift for 63+ days (A.4). Visual QA (standalone) failed every daily run 2026-12-01 → 2026-12-09 (runs 46736202415, 46961817437, 47194091425, 47416348428, 47563998123, 47696179532, 47908639297, 48151211694, 48395492128); its auto-filed tracker #6242 (opened 2026-11-23) has one bot comment (2026-11-29) and no human triage.",
+     "reason": "The C condition is present in part of the estate: reds in a hand-off layer sit unactioned for a long window while the loop's own run is green. The core CloudWatch estate is not in that state."
+    },
+    {
+     "clause_id": "observability.F.1",
+     "verdict": "MET",
+     "citation": "sqs get-queue-attributes: life-platform-ingestion-dlq 0/0; life-platform-alerts-digest-queue 6 (the morning digest buffer, by design). sns list-subscriptions: life-platform-paging → sms; alerts → lambda+sqs; alerts-digest → sqs. Every metric alarm except the 3 composite children carries an action. Drift-log log_retention 'clean' (declared 90 days, 143 groups swept across 17 regions). paging-budget",
+     "reason": "The F condition is absent: no orphan routing, no DLQ pileup, no silent hard stop and no unbounded log groups."
+    },
+    {
+     "clause_id": "anchor_2026-07-18.A (row prose)",
+     "verdict": "FAILED",
+     "citation": "'autonomous loops measurably earn rent or are demoted by written ADR with numeric earn-back criteria' — the remediation agent is MET (ADR-129 amendment 2026-11-24, SSM off since 2026-11-24T20:16 PT, run 2026-12-09 logs 'remediation-mode=off — no-op' in 42 s). fresh-eyes is FAILED: its rent trigger in docs/PROPORTIONALITY.md:196 ('due 2026-11-27, count boards whose findings reached an issue or a PR",
+     "reason": "Paging posture is written and matched (ADR paging section, tests/test_paging_alarms_1333.py). The incident system of record is one in-repo log with a wrap gate (.claude/skills/wrap/SKILL.md:156)."
+    },
+    {
+     "clause_id": "note",
+     "verdict": "",
+     "citation": "A.6 FAILED on the grader read (estate unpriced); operations-5 REFUTED (estate is priced by the 2026-11-28 cost programme) — A.2 and A.4 FAILED stand, so B+ holds",
+     "reason": ""
+    }
+   ],
+   "findings_confirmed": 4,
+   "findings_refuted": 1,
+   "confirmed_ids": [
+    "operations-1",
+    "operations-2",
+    "operations-3",
+    "operations-4"
+   ],
+   "refuted_ids": [
+    "operations-5"
+   ]
+  },
+  "security": {
+   "area": "Security & supply chain",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B",
+   "trend": "improved (B -> B+)",
+   "grader_model": "opus",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "sealed clauses (UNOBSERVED caps A-, FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": "security",
+    "sealed_artifact": "docs/reviews/anchors/ANCHORS.json",
+    "frozen_2026_07_18_text": {
+     "A": "Every security control is a written, chosen posture AND its closure loop demonstrably operates: scanners cover every deployed artifact (including layers), fired alerts reach a tracked queue and get actioned within their own SLA, IAM grants and their consumers cannot drift apart silently, and the supply chain of the AI org itself (Actions, deps) is pinned and patched hands-free.",
+     "C": "Controls exist and are documented but coverage claims drift from reality: scanners miss deployed artifacts, alerts fire into an ignored channel, policy SLAs are breached without a decision, and capability-vs-grant drift recurs despite being a documented incident class.",
+     "F": "No SCA/SAST at all, long-lived cloud keys in CI, unpinned mutable actions, secrets committed or unrotated indefinitely, no written security posture — an acquirer audit fails on the first pass."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "security.A.1",
+     "verdict": "MET",
+     "citation": "Independent live sweep 2026-12-10: curl https://averagejoematt.com/api/{vitals,character,edition,chapters,vitals_depth,labs,supplements,habits,status,platform_stats,predictions} (all 200, 1.3-176 KB) grepped for \"age\"/chronological_age/birth_date/birth_year/dob keys, rs[0-9]{4,} genome ids and named vice substances -> zero hits on every payload (/api/genome, /api/nutrition, /api/training 404). Sch",
+     "reason": ""
+    },
+    {
+     "clause_id": "security.A.2",
+     "verdict": "MET",
+     "citation": "Unsigned requests to the ORIGIN https://matthew-life-platform.s3.us-west-2.amazonaws.com: real object keys (listed with owner creds) under raw/, config/, dashboard/, uploads/ -> 403 each; prefix + ListObjectsV2 for raw/ and reader_input/ -> 403; generated/ control object also 403 at origin (CDN-only via OAC).",
+     "reason": ""
+    },
+    {
+     "clause_id": "security.A.3",
+     "verdict": "MET",
+     "citation": "gitleaks 8.30.1 `detect --redact --log-opts=--since=2026-09-10`: 2040 commits scanned, 1 hit = handovers/HANDOVER_LATEST.md@4907f0a5a3 line 25, a Secrets-Manager field-NAME constant (not a credential). GitHub secret-scanning: 0 open alerts, push protection enabled (gh api repos/... .security_and_analysis). Reader-input doors: lambdas/web/site_api_capture_store.py:45 READER_INPUT_PREFIX='reader_inp",
+     "reason": ""
+    },
+    {
+     "clause_id": "security.A.4",
+     "verdict": "UNOBSERVED",
+     "citation": "OAuth half reproduced live against the life-platform-mcp Function URL: POST / without bearer -> 401; POST /token with a never-minted code -> 400; GET /authorize with foreign redirect_uri=https://evil.example/cb -> 400; /authorize without PKCE -> 400. No bearer minted on any path.",
+     "reason": "The rate-limit spoof half (rotate X-Forwarded-For against an IP-gated POST and observe the 429 still binds) needs POSTs that charge live DDB counters, outside this run's read-only contract. The design (lambdas/common/client_ip.py keys on CloudFront-Viewer-Address, live-verified 2026-08-21 per its docstring) and the nightly qa_check_edge_429 exist, but the nightly probe observes that a 429 exists, "
+    },
+    {
+     "clause_id": "security.A.5",
+     "verdict": "MET",
+     "citation": "Live: 113 us-west-2 functions -> 113 distinct roles (aws lambda list-functions, uniq -c shows no shared role). tests/test_role_policies.py:196 test_r4_no_unexpected_wildcard_resources enforces the wildcard-only-on-allowlisted-actions rule per function; iam-gate-pr.yml runs the additive-IAM gate on the PR delta. Only shared role: us-east-1 life-platform-cf-auth-edge used by the two legacy Lambda@Ed",
+     "reason": ""
+    },
+    {
+     "clause_id": "security.C.1",
+     "verdict": "MET",
+     "citation": "Failure condition ABSENT on what was sampled: no publicly readable sensitive prefix (A.2), no over-broad wildcard outside the R4 allowlist (A.5), the known inversion residual (PhenoAge/TDEE -> age) mitigated by PR #6036/#6047 + tests/test_age_inversion.py; the MCP door refused every bypass attempted (A.4). The spoofable-identity leg was not re-reproduced (see A.4) - nothing observed contradicts th",
+     "reason": ""
+    },
+    {
+     "clause_id": "security.F.1",
+     "verdict": "MET",
+     "citation": "Failure condition ABSENT: no live endpoint sampled returns age/genome id/vice name (A.1); /token with an unbound code returns 400, no bearer (A.4); raw/ 403 unsigned (A.2); no live credential in history since 2026-09-10 (A.3); no AWS access keys in GitHub secrets (`gh secret list`: CONTENT_FILTER_JSON DEPLOY_GATE_JANITOR_TOKEN GH_BILLING_TOKEN GH_POSTURE_TOKEN RECONCILE_PUSH_TOKEN).",
+     "reason": ""
+    }
+   ],
+   "findings_confirmed": 3,
+   "findings_refuted": 1,
+   "confirmed_ids": [
+    "security-1",
+    "security-2",
+    "security-4"
+   ],
+   "refuted_ids": [
+    "security-3"
+   ]
+  },
+  "cost": {
+   "area": "Cost engineering",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B",
+   "trend": "improved (B -> B+)",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "sealed clauses (UNOBSERVED caps A-, FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": "cost",
+    "sealed_artifact": "docs/reviews/anchors/ANCHORS.json",
+    "frozen_2026_07_18_text": {
+     "A": "Both halves of cost engineering live: the enforcing governor keeps tier 0 the norm (or degraded residence is a written, ADR'd posture); per-feature cost is answerable in one working command; the canonical cost doc matches live AWS within one verification cycle; every metered platform (AWS AND GitHub Actions) has a tracked line; a cost-per-reader trend exists for the unit-economics slide.",
+     "C": "Hard ceiling enforced and spend under it, but attribution tooling/doc drift means totals are the only trustworthy number; degraded tiers are chronic without a written posture; new cost surfaces appear untracked.",
+     "F": "No enforced ceiling or attribution; spend surprises discovered on the monthly bill; retired machinery still billing; cost claims in docs are fiction."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "cost.A.1",
+     "verdict": "MET",
+     "citation": "lambdas/ai/bedrock_client.py:1252-1255 (invoke raises BudgetExceeded at tier 3 via ai.budget_guard.current_tier) and :1411-1414 (invoke_with_retry); lambdas/ai/budget_guard.py:11 + :98 audience-ordered ladder; pytest tests/test_budget_guard_ladder.py tests/test_cost_governor.py tests/test_ai_spend_attribution.py = 137 passed; docs/COST_TRACKER.md 12-02 snapshot records tier 0 since 2026-11-30T17:0",
+     "reason": "Chokepoint + ladder verified in code and tests. I did not observe a live transition myself (this month tier_crossings are all null, BudgetTier CloudWatch read returned no datapoints under the namespace I tried); the transition evidence is the doc ledger plus tests. Fail-open on a missing budget_guard import (:1248) is a documented choice."
+    },
+    {
+     "clause_id": "cost.A.2",
+     "verdict": "MET",
+     "citation": "GET /api/receipts 2026-12-10: projected_month_end_usd 91.22, projected_scope 'recurring classes only (prod-cron, remediation, ci)', projection_note states dev-session is counted in MTD but not multiplied out, and gives the all-classes figure 91.37.",
+     "reason": "Scope is stated beside the number; episodic_premise_violations empty; no de-escalation trap observed."
+    },
+    {
+     "clause_id": "cost.A.3",
+     "verdict": "FAILED",
+     "citation": "/api/inference_receipt 2026-12-10: ai_month_to_date_usd 24.21 and attribution.models_est_cost_usd 24.21 vs attribution.features_est_cost_usd 12.14 (reconciliation_ratio 1.994, drift_bar 1.15); CE Bedrock Dec 1-10 = 5.216+0.142+6.193 = $11.55; governor ai_daily 1.22/day. Ceiling $215 / surge $252 / tier 0 / MTD $29.58 on /api/receipts match SSM budget-breakdown exactly.",
+     "reason": "Ceiling, tier, whole-bill MTD and projection match governor state, but the receipt's headline AI MTD is about 2x the truth. 8 model rows = 4 distinct models listed twice (sonnet, haiku, opus, titan)."
+    },
+    {
+     "clause_id": "cost.A.4",
+     "verdict": "MET",
+     "citation": "SSM /life-platform/budget-breakdown: surge_threshold_rule 'mean 2099.4 + 3*SD 1114.1 = 5442 (n=8 weekly readings over 8w, floor 900)'; recent_uniques 2742; commit e313b9d42 (#5961) made the baseline end before the reading under test.",
+     "reason": "Threshold is mean+3SD of its own series (SD is 53% of mean), i.e. outside baseline variance; surge_flips_30d=2 noted, n=8 is thin but the rule is derived, not guessed."
+    },
+    {
+     "clause_id": "cost.A.5",
+     "verdict": "MET",
+     "citation": "/api/inference_receipt: features[] 32 rows, one per Lambda with tier, tokens and month_est_cost_usd (e.g. reader-truth-qa 2.5322, daily-brief 2.3981); per-feature sum 12.1383; note states estimate vs billed.",
+     "reason": "Live per-feature receipt exists and its feature column reconciles with CE; only the models column is wrong (see A.3)."
+    },
+    {
+     "clause_id": "cost.C.1",
+     "verdict": "FAILED",
+     "citation": "Same response, two numbers that disagree: ai_month_to_date_usd 24.21 (site_api_budget.py:524,586, sum over duplicated models rows) vs features_est_cost_usd 12.14 and CE Bedrock $11.55.",
+     "reason": "The C condition 'public cost numbers disagree' is PRESENT on the receipt, though the ladder, tier labels and projection are consistent and per-feature attribution works. The page prints its own ratio 1.994 against its own 1.15 bar."
+    },
+    {
+     "clause_id": "cost.F.1",
+     "verdict": "MET",
+     "citation": "invoke() hard stop at tier 3 (bedrock_client.py:1252); governor reprojects every 8h (receipt note); public numbers are derived from CloudWatch/CE metering (site_api_budget.py), not literals; tests/test_cost_governor.py green.",
+     "reason": "F conditions absent. I did not trace every public AI endpoint's rate-limit spend path in this row (rate limiter is owned by the security row)."
+    }
+   ],
+   "findings_confirmed": 1,
+   "findings_refuted": 5,
+   "confirmed_ids": [
+    "cost-1"
+   ],
+   "refuted_ids": [
+    "cost-2",
+    "cost-3",
+    "cost-4",
+    "cost-5",
+    "cost-6"
+   ]
+  },
+  "knowledge": {
+   "area": "Knowledge & continuity",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior_grade": "B+",
+   "trend": "improved (B+ -> A-), re-derived after all three row findings were refuted",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "One canonical home per fact, enforced by gates that catch phrasing VARIANTS (hyphens, synonyms); a stale-fact fix eradicates every copy corpus-wide and lands a rule in the generalized gate; the Day-1/successor docs are verified within a stated cadence and a competent successor hits no undocumented wall; laptop-only institutional memory is backed up automatically and restore-tested.",
+     "C": "Boundary rule written down but routinely violated — the same fact restated in 2-4 canonical docs with copies drifting independently; gates only match exact phrasings; successor path exists on paper but the first wall (credentials/estate) is unaddressed; memory backup is a manual habit.",
+     "F": "No canonical home; CLAUDE.md a stacking diary; contradictory numbers across docs with no gate; institutional memory exists only on one laptop; a successor cannot even find AWS access procedure."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "knowledge.C",
+     "verdict": "MET",
+     "citation": "C-failure description is ABSENT: gates match variants (tombstones regexes are hyphen/case tolerant), the successor wall (estate/credentials) is addressed (docs/ACCOUNTS.md:86-87 estate rows filled), memory backup is launchd-automated (docs/CONTINUITY.md:180, log rc=0 on 2026-12-10).",
+     "reason": "C absent"
+    },
+    {
+     "clause_id": "knowledge.F",
+     "verdict": "MET",
+     "citation": "F-failure description ABSENT: canonical home exists (docs/CHARTER.md, CONVENTIONS.md), CLAUDE.md is instruction-only with ONE status pointer line, check_doc_facts passes, AWS access procedure is docs/AWS_ACCESS.md.",
+     "reason": "F absent"
+    },
+    {
+     "clause_id": "knowledge.A",
+     "verdict": "MET",
+     "citation": "re-derived in Phase 2: the grader FAILED this on stale successor-doc stamps (knowledge-1), REFUTED — the >60d stamp is advisory by design (scripts/check_doc_facts.py:684-699) and >180d is blocking (scripts/check_doc_index.py:75); memory restore drilled (#1026)",
+     "reason": ""
+    }
+   ],
+   "findings_confirmed": 0,
+   "findings_refuted": 3,
+   "confirmed_ids": [],
+   "refuted_ids": [
+    "knowledge-1",
+    "knowledge-2",
+    "knowledge-3"
+   ]
+  },
+  "commercialization": {
+   "area": "Commercialization readiness",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_grade": "B",
+   "trend": "improved (B -> B+)",
+   "grader_model": "sonnet",
+   "anchors_sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+   "ceiling_rule": "no sealed sdlc record: capped at A-; frozen 2026-07-18 A/C/F text graded as clauses (FAILED caps B+)",
+   "rubric_anchors": {
+    "sealed_lens": null,
+    "frozen_2026_07_18_text": {
+     "A": "Every deviation from textbook practice is a chosen, written posture with a re-open trigger; the canonical compliance doc (DATA_GOVERNANCE.md) is current and gate-covered; every PII class held — including third parties' — has an owner-signed retention rule AND an exercised deletion path; multi-tenancy/blast-radius numbers in ADRs match a fresh measurement; license/IP inventory exists for all shipped binaries and AI-generated content.",
+     "C": "Postures mostly written but the compliance doc a lawyer would read is stale in load-bearing places; third-party PII handling is ad hoc (retention decided in code comments, no per-subject deletion); blast-radius estimates unrefreshed since the deferral ADR; no license inventory.",
+     "F": "Deviations are accidents nobody wrote down; no deletion/export capability at all; PII reachable from public surfaces; no LICENSE; hardcoded identity with no deferral rationale — an acquirer walks after the first day of DD."
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "commercialization.A",
+     "verdict": "FAILED",
+     "citation": "docs/DECISIONS.md:1618-1626 (ADR-057 addendum #1353 measured 92 literals / 61 files on 2026-07-20); fresh: grep -r 'USER#matthew' lambdas/ mcp/ | wc -l = 293 lines, grep -rl = 168 files. docs/DATA_GOVERNANCE.md:137 reader_input/ = 'UNSIGNED — forever pending the owner's window'; no reader_input path in lambdas/operational/delete_user_data_lambda.py.",
+     "reason": "Postures, compliance doc, subscriber retention+deletion, LICENSES.md are all A-grade, but two A-sentence limbs fail: blast-radius numbers no longer match a fresh measurement (about 3.2x lines, 2.8x files), and one third-party PII class (reader-submitted email + ip_hash) has no owner-signed retention and no deletion shape."
+    },
+    {
+     "clause_id": "commercialization.C",
+     "verdict": "MET",
+     "citation": "DATA_GOVERNANCE.md Verified 2026-11-22, gated by scripts/doc_facts_governance.py:37 (90-day max age); subscriber retention signed v2 (DATA_GOVERNANCE.md:128); docs/LICENSES.md exists (237 lines, Verified 2026-10-17).",
+     "reason": "C-failure description (stale compliance doc, ad hoc third-party PII, no license inventory) is absent in its stated form; only the blast-radius staleness limb is present, recorded under A."
+    },
+    {
+     "clause_id": "commercialization.F",
+     "verdict": "MET",
+     "citation": "LICENSE (proprietary, all rights reserved, line 22-23 scopes the public site); ADR-057 deferral; delete lambda deployed (DATA_GOVERNANCE.md:190); PII tiers documented.",
+     "reason": "None of the F conditions present."
+    }
+   ],
+   "findings_confirmed": 1,
+   "findings_refuted": 3,
+   "confirmed_ids": [
+    "commercialization-2"
+   ],
+   "refuted_ids": [
+    "commercialization-1",
+    "commercialization-3",
+    "commercialization-4 (driver-dropped: the grader itself records it as a documented posture, ADR-057)"
+   ]
+  }
+ }
+}
