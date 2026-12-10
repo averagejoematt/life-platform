@@ -134,6 +134,11 @@ FIRST_DUE: dict[str, dict] = {
 
 # ── on-demand: silence carries no information (the census's named residual) ──
 ON_DEMAND: dict[str, dict] = {
+    "between-chronicle": {
+        "since": "2026-12-10",
+        "reason": "owner ruling 2026-12-10 (#6563): the Sunday note is OFF — its schedule row is enabled:false, so nothing "
+        "invokes it. Re-enabling it moves it back to a graded weekly cadence (delete this row).",
+    },
     "coach-observatory-renderer": {
         "since": "2026-09-23",
         "reason": "no schedule and no in-tree invoker (its docstring names site-api/API Gateway/Step Functions; none call it); last "
