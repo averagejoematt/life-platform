@@ -31,7 +31,7 @@ Conventional Commits: `<type>(<optional-scope>): <subject>`. The type set the co
 
 `feat` · `fix` · `chore` · `docs` · `refactor` · `test` · `ci` · `build` · `perf` · `style` · `revert`
 
-Examples: `feat(coaching): add streak card` · `fix: correct sleep-duration rounding` · `docs(readme): fix a broken link`. Merge/revert/`fixup!`/`squash!` subjects are exempt; bypass in a genuine emergency with `git commit --no-verify`.
+Examples: `feat(coaching): add streak card` · `fix: correct sleep-duration rounding` · `docs(readme): fix a broken link`. Merge/revert/`fixup!`/`squash!` subjects are exempt. If a hook blocks, fix the cause or ask the owner — never bypass it.
 
 ## Local checks before a PR
 

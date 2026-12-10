@@ -1,6 +1,6 @@
 # Security Posture
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-10
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
 **Last updated:** 2026-05-19 (v8.0.0)
 
@@ -156,7 +156,7 @@ API never returns a value or an expiry) and `grep -rn 'secrets\.' .github/`.
 |---|---|---|---|---|
 | `RECONCILE_PUSH_TOKEN` | 2026-08-30 | `ci-cd.yml` `reconcile` (checkout `token:`, falls back to `github.token`) | fine-grained, this repo only, Contents: read-and-write | **No.** The `main-required-fast-lane` ruleset's bypass actor is a `User` (#2198); `GITHUB_TOKEN` authenticates as `github-actions[bot]`, which that bypass does not match |
 | `GH_BILLING_TOKEN` | 2026-07-26 | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
-| `GH_POSTURE_TOKEN` | **set** (present in the secrets list, names checked 2026-12-10) | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. If it is ever absent, the posture surfaces report `unavailable`, never green |
+| `GH_POSTURE_TOKEN` | **set** — verified 2026-12-10 (present in the secrets list, names only) | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. If it is ever absent, the posture surfaces report `unavailable`, never green |
 | `DEPLOY_GATE_JANITOR_TOKEN` | 2026-08-30 | **nothing** — its only reader, `deploy-gate-janitor.yml`, was deleted by #4497 | — | Not needed at all. **Owner act: delete the secret** and revoke the PAT |
 | `CONTENT_FILTER_JSON` | 2026-08-12 | `ci-lint` content-filter channel | — (vocabulary, not a token) | n/a |
 
@@ -208,4 +208,4 @@ Document findings in `docs/INCIDENT_LOG.md` as "Security review YYYY-MM-DD" entr
 
 ---
 
-**Verified:** 2026-12-10
+**Verified:** 2026-10-17
