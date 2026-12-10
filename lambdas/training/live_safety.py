@@ -83,10 +83,10 @@ def latest_notes(workouts: Any) -> dict[str, str]:
 def mild(note: str | None) -> bool:
     """PAIN_RULE's mild line: a stated score at or under mild_max and not 'sharp' (no number is never mild)."""
     from training.live_program import PAIN_RULE
-    from training.training_notes_pain import stated_severity
+    from training.training_notes_pain import mentions_sharp, stated_severity
 
     sev = stated_severity(str(note or "")) if note else None
-    return sev is not None and sev <= float(PAIN_RULE["mild_max"]["value"]) and "sharp" not in str(note).lower()
+    return sev is not None and sev <= float(PAIN_RULE["mild_max"]["value"]) and not mentions_sharp(note)
 
 
 def mild_pain_tids(workouts: Any) -> set[str]:

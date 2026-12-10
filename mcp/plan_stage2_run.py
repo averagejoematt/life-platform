@@ -193,7 +193,7 @@ class _Run:
     def record(self, verdicts: list[dict[str, Any]], model_ran: bool, paused: str | None, block: dict[str, Any]) -> dict[str, Any]:
         """Apply `verdicts` to the draft and return the critics record (`inputs_snapshot["critics"]`), unbound."""
         from coach import critic_overrides, critics
-        from training import session_block
+        from training import session_block, step_gap_walk
         from training.cardio_note import apply_after_lines
 
         from mcp.tools_hevy_routine import _validate_ir_for_hevy
@@ -220,6 +220,9 @@ class _Run:
         band_hold = live_commitments.hold_after_critics(ir, working_before, caps)
         apply_after_lines(ir.exercises)  # #5428: a swap or drop moves what follows the cardio — re-stamp `After:`
         session_block.sync_low_energy(ir)  # #5428 re-grade #2: and can change whether the session has easy cardio
+        # #5758 (owner ruling 2026-12-10): the block's one walk line when the day's steps are projected behind — the plan's
+        # gap-closing walk, the same offer stored below as `steps_walk`; absent on every other day (`step_gap_walk.hevy_note`)
+        session_block.sync_walk(ir, step_gap_walk.note_line(block))
         overridden = {v["critic"] for v in verdicts if critics.is_overridden(v)}
         rc = critics.recheck(ir, self.build, overridden=overridden)
         precheck = _validate_ir_for_hevy(ir)

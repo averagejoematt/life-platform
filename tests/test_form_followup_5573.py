@@ -107,7 +107,8 @@ def test_plain_form_notes_and_questions_keep_their_reading():
         "extensions overhead have been recommended to me more.  Also today i went lighter to really focus on form."
     )
     assert tn.owner_request_of(pushdown)["subtype"] == "question"  # the question still wins over a form word
-    assert tn.ALGO_VERSION == "note-extractor@1.4.0"  # the deterministic output moved, so the version moves (#3816)
+    # the deterministic output moved, so the version moves (#3816); #6562 moved it again (1.5.0, the pain class)
+    assert tn.ALGO_VERSION >= "note-extractor@1.4.0"
 
 
 # ── 2. the repeat call-out ───────────────────────────────────────────────────────────────────

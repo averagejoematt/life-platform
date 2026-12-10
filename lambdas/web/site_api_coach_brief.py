@@ -142,7 +142,7 @@ def handle_coach_brief(event: dict, *, table: Any = None, live: Optional[bool] =
 
     if not (POL.PUBLICATION_LIVE if live is None else live):
         return _error(404, "Not found")
-    from coach.public_brief import brief_coaches
+    from coach.public_brief import absent_brief_coaches, brief_coaches
 
     coach = str(((event or {}).get("queryStringParameters") or {}).get("coach") or "").strip()
     if coach not in brief_coaches():
@@ -151,6 +151,8 @@ def handle_coach_brief(event: dict, *, table: Any = None, live: Optional[bool] =
         from web.site_api_common import table as _table
 
         table = _table
+    if coach in absent_brief_coaches(table):  # #6564: instrument dark -> the coach is out of the brief (fail-open read)
+        return _error(404, "Not found")
     if today is None:
         from common.pacific_time import pacific_today
 

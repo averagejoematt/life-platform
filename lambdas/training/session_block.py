@@ -7,6 +7,9 @@ Exercise 1's Pinned Routine Note opens with two lines, then a blank line, then t
     Upper volume · RPE 8–9 on big lifts
     Low energy → first 2 lifts + easy cardio.
 
+(#5758, owner ruling 2026-12-10: on a day whose steps are projected behind, stage 2 adds ONE third line after the
+low-energy line — `Walk: ~25 min today to close the step gap.` — from the plan's gap-closing walk, `sync_walk`.)
+
 (#5428 re-grade #2, 2026-10-31: a session whose only cardio is a hard kind reads `Low energy → first 2 lifts + cardio, no
 hard efforts.` — `cardio_kinds_of`.) The third line, R3's in-session load rule (`Top reps at RPE 7 or less → +10 lb on later
 sets; …`), is RETIRED everywhere (#6460, owner ruling 2026-11-30 decision 9, after the 2026-11-14 ruling took it off the
@@ -169,15 +172,19 @@ def render_for(ir: Any, band: Any = None, read: Callable[..., Any] | None = None
 
 def split(note: str | None) -> tuple[str, str]:
     """(the session block, the lift's own note). The block is "" when the note does not open with one. The block is
-    everything before the first blank line once line 2 is a low-energy line: two lines on a one-set exercise 1, four
-    with the load rule, three in the pre-re-grade-#3 form."""
+    everything before the first blank line once line 2 is a low-energy line: two lines, three with the walk line (#5758),
+    four with the retired load rule, three in the pre-re-grade-#3 form."""
     text = note or ""
     head, _sep, rest = text.partition("\n\n")
     lines = head.split("\n")
     if (
         len(lines) >= 2
         and lines[1] in LOW_ENERGY_LINES
-        and (len(lines) == 2 or lines[2].startswith((LOAD_RULE_HEAD, hevy_note_grammar.OTHER_LIFTS_HEAD)))
+        and (
+            len(lines) == 2
+            or lines[2].startswith((LOAD_RULE_HEAD, hevy_note_grammar.OTHER_LIFTS_HEAD))
+            or (len(lines) == 3 and hevy_note_grammar.is_walk_line(lines[2]))  # #5758: the walk line (owner ruling 2026-12-10)
+        )
     ):
         return head, rest.strip("\n")
     return "", text
@@ -241,6 +248,28 @@ def sync_low_energy(ir: Any) -> bool:
         return False
     lines[1] = want
     exercises[0].notes = "\n".join(lines) + ("\n\n" + own if own else "")
+    return True
+
+
+def sync_walk(ir: Any, line: str | None) -> bool:
+    """#5758 (owner ruling 2026-12-10): the block's ONE walk line, IN PLACE — `line` (`step_gap_walk.note_line`, the plan's
+    gap-closing walk) goes in right after the low-energy line, replacing any walk line already there; None takes it off.
+    Stage 2 calls it with the stage-1 block in hand, the one step the nightly pre-draft and a chat draft both run before
+    commit. True when the note changed. A note with no block is left alone (no block, nothing to head)."""
+    exercises = getattr(ir, "exercises", None) or []
+    if not exercises:
+        return False
+    note = getattr(exercises[0], "notes", "") or ""
+    block, own = split(note)
+    if not block:
+        return False
+    lines = [ln for ln in block.split("\n") if not hevy_note_grammar.is_walk_line(ln)]
+    if line:
+        lines.insert(2, line)
+    new = "\n".join(lines) + ("\n\n" + own if own else "")
+    if new == note:
+        return False
+    exercises[0].notes = new
     return True
 
 

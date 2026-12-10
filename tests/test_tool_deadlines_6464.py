@@ -12,7 +12,7 @@ What is held here:
   3. the commit checks the deadline BEFORE its Hevy write and never again until the record is written; a commit
      that reaches its write too late sends nothing; one that passes its deadline mid-write is waited for, not cut;
   4. at the live stage-2 start time the critics' model step runs (it was not started on the old deadline);
-  5. the two duration alarms watch the metric the handler emits, at 60% of each tool's deadline.
+  5. the two duration alarms watch the metric the handler emits, at 90% of each tool's deadline.
 
 Clock-free where it can be: the end-to-end tests scale the deadlines down (DEFAULT 0.3 s, LONG 3 s) instead of
 sleeping 30 s, and read the outcome (recorded or not), never a wall-clock budget.

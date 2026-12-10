@@ -563,8 +563,8 @@ WEEKLY_STYLE = (
 # the universal hook: a capable person who knows how, has done it, and watches it slip.
 INTRO_COLD_OPEN = (
     "Here's the part that got me. This is someone who already knows how to do it — he's been in the best shape of his "
-    "life, more than once. He's not missing the information. And he's watched it slip anyway. I'm Elena Voss, the "
-    "journalist living inside this experiment, and that's the question I couldn't put down: if you know exactly what "
+    "life, more than once. He's not missing the information. And he's watched it slip anyway. "
+    f"I'm {elena_canon.NAME}, the AI narrator of {elena_canon.SERIES}, and that's the question I couldn't put down: if you know exactly what "
     "to do, why doesn't that save you — and can a wall of AI and sensors finally catch the thing willpower keeps missing?"
 )
 
