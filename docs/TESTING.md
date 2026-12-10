@@ -119,6 +119,10 @@ there is no layer version to keep consistent). The surviving invariant:
 - `test_logger_discipline.py` — no new bare `print` in Lambdas (baseline count; use `platform_logger`)
 - `mypy` on the clean-module set (`scripts/mypy_clean_set.py`, ADR-080) is a CI gate, not a pytest file
 
+### 9b. Property-based tier and the pure-calculator registry (#1664, #4892)
+
+`tests/test_prop_*.py` are Hypothesis property tests: they assert invariants (bounds, monotonicity, round-trips) over generated inputs rather than hand-picked cases, and are the strongest tests on the numeric core. Which modules belong in that tier is not left to memory: `PURE_CALCULATORS` in `tests/test_pure_calculator_registry_4892.py` lists every pure calculator (no I/O, no clock, outputs served as numbers) with the property test that covers it, and the registry test fails if a registered module or its `@given` test is missing, or if a `test_prop_*.py` file is not claimed by an entry. A new pure calculator adds one registry line plus its property file.
+
 ### 10. Site-API route tests (`test_site_api_routes.py`)
 - The `_SIMPLE_ROUTES` / `ROUTES` tables parse, have no duplicate paths or handlers, every handler is defined, paths are well-formed and methods are valid verbs
 - Also holds the wire-contract replay (frozen to the capture clock in `_capture.json`, #4864); API response shapes are baselined in `tests/api_schemas/`

@@ -328,13 +328,13 @@ UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
         "reader prose held by the same desk gates as the writer's (content.story_checks, the exact-quote and callback gates, "
         "the structured fact read, the publish audit) plus a mechanical no-new-claims check that discards any revision adding "
         "a number, date, name, quote, scene, feeling or cause — real gates, not yet the registered grounding chokepoint; "
-        "registering the desk's gates as SURFACES is tracked on #4535, as for story_writers.",
+        "registering the desk's gates as SURFACES was the #4535 goal; #4535 closed 2026-10-12 (completed, no SURFACES registration) with no successor, so this row is ACCEPTED as-is, not tracked.",
     },
     "lambdas/content/story_writers.py": {
         "issue": 4535,
         "note": "the Story Desk's chronicle post and Panel script are reader prose held by the desk's OWN gates "
         "(content.story_checks + story_craft + a structured fact read + the story-auditor publish gate, #4549) — real gates, "
-        "but not yet the registered grounding chokepoint; registering them as SURFACES is tracked on #4535.",
+        "but not yet the registered grounding chokepoint; registering them as SURFACES was the #4535 goal; #4535 closed 2026-10-12 (completed, no SURFACES registration) with no successor, so this row is ACCEPTED as-is, not tracked.",
     },
     # coach_state_updater.py left this table 2026-08-10 the designed way (#2418): its
     # DERIVED READER PROSE — observatory_summary AND the key_recommendation that
@@ -355,11 +355,11 @@ UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
     "lambdas/emails/anomaly_detector_lambda.py": {
         "issue": 2422,
         "note": "the anomaly hypothesis enters the chronicle data packet as a grounding SOURCE — model-introduced numbers become "
-        "allow-list vocabulary for reader text.",
+        "allow-list vocabulary for reader text. (#2422 closed 2026-08-09 as fixed — fenced MODEL_CONJECTURE spans; no open tracker, row kept for the census to re-judge.)",
     },
     "lambdas/intelligence/challenge_generator_lambda.py": {
         "issue": 2424,
-        "note": "/api/challenges serves candidate rows, so LLM-authored challenge copy is reader-visible before review.",
+        "note": "/api/challenges serves candidate rows, so LLM-authored challenge copy is reader-visible before review. (#2424 closed 2026-08-09 as fixed — candidate rows owner-only; no open tracker, row kept for the census to re-judge.)",
     },
     # reading_enrich.py + reading_constellation.py left this table 2026-08-09 the
     # designed way (#2425): closed-vocabulary deterministic validation (domainTags/era)
@@ -391,7 +391,7 @@ UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
         "issue": 2430,
         "note": "Margaret's revision + editor's note run AFTER the chronicle's grounding gate (wednesday_chronicle_lambda.py:768). The "
         "revision is number-guarded deterministically (margaret_editor_pass._deterministic_ok → fabricated_numbers against the same "
-        "allow-list, rejecting to Elena's gated draft), so it is partial rather than open — but numbers are the only class it arms.",
+        "allow-list, rejecting to Elena's gated draft), so it is partial rather than open — but numbers are the only class it arms. (#2430 closed 2026-08-10 and this file was outside its scope; no open tracker — ACCEPTED as a partial gate until a new issue says otherwise.)",
     },
 }
 

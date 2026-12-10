@@ -26,7 +26,7 @@ Human AWS access procedure: `docs/AWS_ACCESS.md`.
 |---|---|---|---|
 | **AWS account 205930651321** | Everything — the platform runs here (us-west-2) | Human access: `docs/AWS_ACCESS.md` (Identity Center SSO; break-glass `matthew-admin` keys). Root email: see password manager — root is MFA-locked, billing only (`docs/SECURITY.md`) | Root account recovery via the root email + MFA device; then re-provision Identity Center per `docs/AWS_ACCESS.md` §2a |
 | **GitHub** (`github.com/averagejoematt/life-platform`) | Repo + Actions CI/CD + the OIDC trust that lets CI assume AWS roles (`docs/AWS_ACCESS.md` §4) | Human login — password manager. CI needs no stored AWS keys (OIDC). A repo-scoped PAT lives at `life-platform/github-dispatch-token` (Secrets Manager) for the remediation dispatcher | GitHub account recovery (password manager + 2FA recovery codes). If the OIDC provider/roles are lost, recreate per the CI workflows' `role-to-assume` ARNs |
-| **NameCheap** — registrar for `averagejoematt.com` | Domain registration. **Verified 2026-07-10 via `whois`: registrar is NameCheap, Inc. — NOT Route53.** Registration expires **2026-08-20** | Human login — password manager | NameCheap account recovery. DNS itself is served by Route53 (hosted zone `Z063312432BPXQH9PVXAI` in the AWS account) — registrar only holds the NS delegation, so registrar recovery is only needed for renewal/transfer |
+| **NameCheap** — registrar for `averagejoematt.com` | Domain registration. **Verified 2026-07-10 via `whois`: registrar is NameCheap, Inc. — NOT Route53.** Registration expires **2028-08-20** (whois 2026-12-10, renewed) | Human login — password manager | NameCheap account recovery. DNS itself is served by Route53 (hosted zone `Z063312432BPXQH9PVXAI` in the AWS account) — registrar only holds the NS delegation, so registrar recovery is only needed for renewal/transfer |
 | **Whoop** (developer app) | Recovery/sleep/HRV ingestion (`whoop-data-ingestion`) | `life-platform/whoop` (OAuth tokens) — `docs/SECRETS_MAP.md` | Whoop account login (password manager) → re-auth via `setup/setup_whoop_auth.py` (redirect `localhost:3000/callback`) |
 | **Withings** (developer app) | Weight/body-comp ingestion | `life-platform/withings` (OAuth) | Withings developer login (password manager) → `setup/fix_withings_oauth.py` |
 | **Garmin Connect** (consumer account) | Steps/activity/sleep ingestion via `garth` | `life-platform/garmin` (OAuth1+2 tokens) | Garmin consumer login (password manager) → `setup/setup_garmin_browser_auth.py` (Playwright MFA flow); max 4x-daily pulls (rate limits) |
@@ -60,7 +60,7 @@ genome / measurements / supplements / food-delivery (manual entry paths).
   ingestion source goes stale (`get_freshness_status` via MCP, or
   `docs/RUNBOOK_REENTRY.md` for re-auth procedures).
 - **The nearest hard deadline is the domain**: averagejoematt.com registration
-  expires **2026-08-20** at NameCheap (as of the 2026-07-10 whois) — confirm
+  expires **2028-08-20** at NameCheap (as of the 2026-12-10 whois) — confirm
   auto-renew + a working payment method there.
 - `mattsusername.com` (the SES sending domain) — registrar **NameCheap** (whois-verified 2026-07-10), same registrar account as averagejoematt.com. Check ITS expiry too when renewing.
 - Rotation procedures live in `docs/SECRETS_ROTATION.md`; source re-auth walkthroughs

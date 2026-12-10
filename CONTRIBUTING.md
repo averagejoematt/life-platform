@@ -14,7 +14,7 @@ bash scripts/install_hooks.sh         # installs pre-commit + commit-msg hooks (
 
 The hooks it installs:
 - **pre-commit** — runs `black --check` + `ruff` on staged Python (matches CI's Lint job so an unformatted file can't red `main`) and auto-syncs the doc-metadata literals via `deploy/sync_doc_metadata.py`.
-- **commit-msg** — rejects a subject that isn't a [Conventional Commit](#commit-messages), so the convention is mechanical, not cultural.
+- **commit-msg** — rejects a local commit whose subject isn't a [Conventional Commit](#commit-messages). It runs only where the hook is installed: nothing re-checks the squash title that lands on `main`, so the PR title is a convention you keep, not one a check enforces.
 
 ## Land a change (one change → one branch → one PR)
 
