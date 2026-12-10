@@ -21,6 +21,9 @@ Owner rulings this module encodes (dated in the standard §0):
     old wording stays below only so readers can RECOGNISE it (`is_in_session_step`) — to strip it, and to lint it.
   * 2026-10-27 ~04:50Z: warm-up text is at most one prep-movement cue per compound family (the
     #5049 table: band pull-aparts / hip hinges / ankle and hip mobility). No general warm-up block.
+  * 2026-12-10 (#5758): when the day's steps are projected behind, the session block carries ONE walk line after the
+    low-energy line (`walk_line`); its minutes are the plan's gap-closing walk (`training.step_gap_walk`), never this
+    module's. Absent on every other day.
 
 Pure apart from one cached charter read at import (the load step in LOAD_RULE_LINE, the way routine_title reads
 the compounds band); no clock.
@@ -33,11 +36,12 @@ from typing import Optional, Union
 
 from training import cardio_model
 
-GRAMMAR_VERSION = "hevy-note-grammar@1.8.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
+GRAMMAR_VERSION = "hevy-note-grammar@1.9.0"  # 1.1.0: re-grade #2; 1.2.0: re-grade #3; 1.3.0: re-grade #4; 1.4.0: the test-block grammar;
 # 1.5.0: re-grade #6 (2026-11-08) — one layoff line, plain load-rule line 4, intervals at steady + 2 (see each builder);
 # 1.6.0: owner ruling 2026-11-10 — a first session back after a long layoff (`FIRST_RETURN_RE`);
 # 1.7.0: #6429 — a familiar-pattern lift's stale-PREVIOUS reason (`familiar_reason_line`), never a layoff's gap words;
-# 1.8.0: #6460 (owner ruling 2026-11-30, decision 9) — the in-session load step retired everywhere (`is_in_session_step`)
+# 1.8.0: #6460 (owner ruling 2026-11-30, decision 9) — the in-session load step retired everywhere (`is_in_session_step`);
+# 1.9.0: #5758 (owner ruling 2026-12-10) — the session block's optional walk line when steps are behind (`walk_line`)
 
 Rpe = Union[float, int, tuple[float, float], list[float]]
 
@@ -101,6 +105,27 @@ def low_energy_line(cardio_kinds: Optional[list[str]] = None) -> str:
     """Session line 2: the hard-cardio form when the session's cardio blocks are ALL hard kinds, else the ruled line."""
     kinds = [k for k in (cardio_kinds or []) if k]
     return LOW_ENERGY_HARD_CARDIO_LINE if kinds and all(k in HARD_CARDIO_KINDS for k in kinds) else LOW_ENERGY_LINE
+
+
+# #5758 (owner ruling 2026-12-10): the session block's optional third line — ONE short walk line when the day's steps are
+# projected behind (`step_gap_walk.hevy_note`). Its minutes are the plan's gap-closing walk, rounded up to 5 there; this
+# module only words it. No numbers but the minutes: the goal, the projection and the floor stay on the stored record.
+WALK_LINE_HEAD = "Walk: ~"
+WALK_LINE_RE = re.compile(r"^Walk: ~(?P<minutes>[1-9]\d*) min today to close the step gap\.$")
+
+
+def walk_line(minutes: object) -> Optional[str]:
+    """`Walk: ~25 min today to close the step gap.` — None for no positive whole number of minutes (absence is absence)."""
+    try:
+        m = int(minutes)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return None
+    return f"{WALK_LINE_HEAD}{m} min today to close the step gap." if m > 0 else None
+
+
+def is_walk_line(line: object) -> bool:
+    """True when `line` is the session block's walk line (or an off-grammar line wearing its head: L3 names it)."""
+    return str(line or "").strip().startswith(WALK_LINE_HEAD)
 
 
 TEST_DAY = "Test"

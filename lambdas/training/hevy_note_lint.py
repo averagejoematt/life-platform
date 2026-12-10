@@ -37,12 +37,13 @@ from training import hevy_note_grammar as g
 
 logger = logging.getLogger(__name__)
 
-LINT_VERSION = "hevy-note-lint@1.8.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
+LINT_VERSION = "hevy-note-lint@1.9.0"  # 1.1.0 / 1.2.0 / 1.3.0: the 2026-10-31 re-grade #2 / #3 / #4 classes; 1.4.0: test blocks;
 # 1.5.0: the 2026-11-08 re-grade #6 classes (a pick-load compound with no load, a W step on a capped lift, the one layoff
 # line, intervals at steady + 2 with a two-way one-level escape) — see each rule's comment; 1.6.0: L14 / L15, the owner's
 # 2026-11-10 ruling (an easy first session back after a long layoff; a 10+ rep barbell compound climbs two W rows); 1.7.0:
 # #6429 — L14 skips a lift the composer recorded as a familiar pattern (`hevy_note_grammar.is_familiar_pattern`); 1.8.0: #6460
-# (owner ruling 2026-11-30, decision 9) — an in-session load step anywhere on the wire is a problem (L3 on the block, L11 on a lift)
+# (owner ruling 2026-11-30, decision 9) — an in-session load step anywhere on the wire is a problem (L3 on the block, L11 on a lift);
+# 1.9.0: #5758 (owner ruling 2026-12-10) — L3 admits ONE walk line after the low-energy line, in its own grammar
 MODE_ENV = "HEVY_NOTE_LINT_MODE"
 MODES = ("off", "warn", "enforce")
 DEFAULT_MODE = "warn"
@@ -51,8 +52,8 @@ LIVE_MARK = "live_session"  # `live_session.MARK`, as a literal: this module is 
 RULES = {
     "L1": "no banned token",
     "L2": "no restated rows",
-    "L3": "line-1 grammar by note type; the session block (its low-energy line for the session's cardio, the load rule only "
-    "over a 2+ set exercise 1)",
+    "L3": "line-1 grammar by note type; the session block (its low-energy line for the session's cardio, then at most one walk "
+    "line in its own grammar; no in-session load rule)",
     "L4": "text agrees with the rows and PREVIOUS (set count, W reps, a reason for a move past one step or a held top-of-range, "
     "New only with no PREVIOUS, find-the-load only over unloaded rows, a held-top reason that is the load rule's step, a carry's "
     "start load (on its rows) and adjust rule, a feeler W line's result rule; a barbell or machine compound never asks him to "
@@ -195,12 +196,28 @@ def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["Lin
 
 def _block_rule_problems(extra: list[str]) -> list[Problem]:
     """L3 past the block's two lines (#6460, owner ruling 2026-11-30 decision 9): the retired in-session load rule, by name,
-    else any other extra line."""
+    else any other extra line. #5758 (owner ruling 2026-12-10): ONE walk line may follow the low-energy line, in its own
+    grammar (`hevy_note_grammar.WALK_LINE_RE`); a second one, or one off that grammar, is named."""
     if any(g.is_in_session_step(ln) for ln in extra):
         return [Problem("L3", "session block", f"carries the in-session load rule ({g.IN_SESSION_STEP_RULING})")]
-    return (
-        [Problem("L3", "session block", "is more than the standard's two lines (the session line, the low-energy line)")] if extra else []
-    )
+    walks = [ln for ln in extra if g.is_walk_line(ln)]
+    out: list[Problem] = []
+    if any(not g.is_walk_line(ln) for ln in extra):
+        out.append(
+            Problem(
+                "L3",
+                "session block",
+                "is more than the standard's lines (the session line, the low-energy line, the walk line when steps are behind)",
+            )
+        )
+    if len(walks) > 1:
+        out.append(Problem("L3", "session block", f"carries {len(walks)} walk lines; the standard's walk line is one"))
+    if walks and not g.is_walk_line(extra[0]):
+        out.append(Problem("L3", "session block", "the walk line goes right after the low-energy line"))
+    bad = next((ln for ln in walks if not g.WALK_LINE_RE.match(ln.strip())), None)
+    if bad is not None:
+        out.append(Problem("L3", "session block", f"walk line {bad!r} is off the grammar ('Walk: ~‹n› min today to close the step gap.')"))
+    return out
 
 
 def _steppable(ex: LintExercise) -> bool:

@@ -24,8 +24,13 @@ THE PROJECTION (stated on every output as `derivation`)
                one sizing, so the morning plan and the 19:00 nudge never size the same gap two ways.
 STATES  `walk` (projected below the goal), `on_track` (projected at or over it), `unknown` (with its reason).
 
-The walk is OUTSIDE the session: it is not a Hevy set, so it does not ride the Hevy wire (HEVY_NOTE_STANDARD §1.4,
-§2: the set rows and their notes are for the set; the chat and the stored routine are for the rest).
+The walk is OUTSIDE the session: it is not a Hevy set, so it never becomes a row. Owner ruling 2026-12-10 (on #5758):
+when the day is projected behind, the Hevy note carries ONE short line for it — `hevy_note` decides, stage 2 places it
+as the session block's third line (`session_block.sync_walk`, HEVY_NOTE_STANDARD §3.1), and its minutes are this
+module's `walk_minutes`. ABSENT unless the offer's state is `walk`, and absent on a day the steps ramp itself holds
+walking or the day: a lower-leg hold (`strain_flag:` / `standing_constraint:` in `held_by`), the owner's deload record
+(`deload_record:`), or a sick day logged on the day (the plan's event read, `deload_recommendation.event_signals`).
+The numbers that sized it (goal, projection, basis) stay on the stored record and the plan card, never on the wire.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ from common.pacific_time import pacific_weekday
 
 from training import steps_nudge, training_streaks, walking_volume
 
-STEP_GAP_WALK_VERSION = "step-gap-walk@1.0.0"
+STEP_GAP_WALK_VERSION = "step-gap-walk@1.1.0"  # 1.1.0: the Hevy note line (`hevy_note`, owner ruling 2026-12-10)
 MIN_KIND_DAYS = 3  # PLATFORM-CHOSEN (= steps_ramp.MIN_BASELINE_DAYS): fewer same-kind days is no same-kind mean
 LIFTING, OFF, UNKNOWN_KIND = "lifting", "off", "unknown"
 WALK, ON_TRACK, UNKNOWN = "walk", "on_track", "unknown"
@@ -146,6 +151,52 @@ def plan(
     return out
 
 
+# ── the Hevy note's walk line (owner ruling 2026-12-10) ─────────────────────────
+
+# The steps ramp's `held_by` causes that hold WALKING (a lower-leg strain or standing constraint) or hold the DAY (the
+# owner's recorded deload): on either, the note names no walk, whatever the projection says.
+WALKING_HOLDS = ("strain_flag:", "standing_constraint:")
+DAY_HOLDS = ("deload_record:",)
+
+
+def sick_dates(block: Optional[Mapping[str, Any]]) -> list[str]:
+    """The sick days the plan's event read found (`deload_recommendation.event_signals.sources.sick_days.dates`)."""
+    events = ((block or {}).get("deload_recommendation") or {}).get("event_signals") or {}
+    sick = ((events.get("sources") or {}).get("sick_days")) or {}
+    return [str(d)[:10] for d in sick.get("dates") or []]
+
+
+def hevy_note(offer: Optional[Mapping[str, Any]], ramp: Optional[Mapping[str, Any]], sick: Iterable[str] = ()) -> dict[str, Any]:
+    """`{line, withheld_by}`: the ONE walk line the session block carries (`hevy_note_grammar.walk_line`), or None with
+    the reason. Only an offer in state `walk` with positive minutes words a line; a walking or day hold on the ramp, or a
+    sick day logged on the offer's day, withholds it."""
+    from training import hevy_note_grammar
+
+    if not isinstance(offer, Mapping) or offer.get("state") != WALK:
+        state = offer.get("state") if isinstance(offer, Mapping) else None
+        return {"line": None, "withheld_by": f"offer_state:{state}" if state else "no_offer"}
+    held = [str(h) for h in (ramp or {}).get("held_by") or []]
+    walking = [h for h in held if h.startswith(WALKING_HOLDS)]
+    if walking:
+        return {"line": None, "withheld_by": f"walking_held:{walking[0]}"}
+    day_hold = [h for h in held if h.startswith(DAY_HOLDS)]
+    if day_hold:
+        return {"line": None, "withheld_by": f"day_held:{day_hold[0]}"}
+    day = str(offer.get("date") or "")[:10]
+    if day and day in set(sick):
+        return {"line": None, "withheld_by": f"sick_day:{day}"}
+    line = hevy_note_grammar.walk_line(offer.get("walk_minutes"))
+    return {"line": line, "withheld_by": None if line else "no_minutes"}
+
+
+def note_line(block: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """Stage 2's read (`plan_stage2_run`): the walk line for the routine's note from the stage-1 block, or None."""
+    ramp = (block or {}).get("steps_ramp")
+    if not isinstance(ramp, Mapping):
+        return None
+    return hevy_note(ramp.get("walk_to_close_gap"), ramp, sick_dates(block))["line"]
+
+
 def attach(block: dict[str, Any], window: Optional[Mapping[str, Any]], hevy_rows: Optional[list]) -> None:
     """Stage 1 (#5758): put the day's walk on `constraint_block.steps_ramp.walk_to_close_gap`, from the ramp the block
     already carries, the SAME resolver window it was computed from, the block's served session and the Hevy
@@ -157,9 +208,9 @@ def attach(block: dict[str, Any], window: Optional[Mapping[str, Any]], hevy_rows
         return
     date = str(block.get("date") or ramp.get("date"))
     covered = self_added_volume.window_start(date) if hevy_rows is not None else None
-    ramp["walk_to_close_gap"] = plan(
-        date, ramp=ramp, window=window, session=block.get("session"), hevy_rows=hevy_rows, hevy_covered_from=covered
-    )
+    offer = plan(date, ramp=ramp, window=window, session=block.get("session"), hevy_rows=hevy_rows, hevy_covered_from=covered)
+    offer["hevy_note"] = hevy_note(offer, ramp, sick_dates(block))  # owner ruling 2026-12-10: the note's one walk line, or why not
+    ramp["walk_to_close_gap"] = offer
 
 
 # ── the tracker's read-back: offered vs performed ───────────────────────────────
