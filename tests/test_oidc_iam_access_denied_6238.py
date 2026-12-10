@@ -157,7 +157,7 @@ def test_json_reports_unavailable_apart_from_drift(monkeypatch, capsys):
     payload = json.loads(out)
     assert code == 0
     assert payload["drift"] == []
-    assert any(f["target"] == DENIED_ROLE for f in payload["unavailable"])
+    assert any(f["target"] == DENIED_ROLE for f in payload["checks"]["unavailable"])
 
 
 def test_strict_is_never_green_and_says_unavailable_not_drift(monkeypatch, capsys):

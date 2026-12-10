@@ -38,7 +38,7 @@ under `matthew-admin`. That gap, and the fact that `check_oidc_iam` calls this s
 WITHOUT `--strict` (so its exit code is always 0), are stated in the ADR-065 amendment
 of 2026-08-31 as named residuals rather than left for someone to discover. Since #6238 F3
 `check_oidc_iam` runs it with `--json` and reads the verdict rather than the exit code; an
-unreadable target is reported under `unavailable`, apart from `drift`.
+unreadable target is reported under `checks.unavailable`, apart from `drift`.
 
 ONE SOURCE (#3336). The checked-in JSON is applied VERBATIM by the operator scripts
 `deploy/setup_remediation_role.sh` and `deploy/setup_github_oidc.sh`
@@ -137,7 +137,7 @@ PROVIDER_FILE = "github-oidc-provider.json"
 # died with a traceback, and the sentinel booked the crash as `drift` with an empty mismatch
 # list, every week. A target that could not be read is now an UNAVAILABLE finding. It still
 # fails `--strict` (exit 3, distinct from drift's 1), so it is never green, and `--json`
-# reports it under `unavailable`, never under `drift`. BOUNDARY-UNREADABLE (#3340) is the same
+# reports it under `checks.unavailable`, never under `drift`. BOUNDARY-UNREADABLE (#3340) is the same
 # "could not read" class and is grouped with it; its status word is unchanged.
 ACCESS_DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException"})
 UNAVAILABLE_STATUSES = frozenset({"UNAVAILABLE", "BOUNDARY-UNREADABLE"})
@@ -425,33 +425,37 @@ def main() -> int:
         return 2
 
     iam = boto3.client("iam")
-    checks, findings = verify(iam)
-    drift, unavailable = split_findings(findings)
+    compared, all_findings = verify(iam)
+    # #6238 F3: from here `findings` is DRIFT only; a target this identity could not read is in
+    # `unavailable`, reported apart (JSON: checks.unavailable; text: its own section) and never as drift.
+    findings, unavailable = split_findings(all_findings)
+    checks = {"compared": compared, "unavailable": unavailable}
 
     if args.json:
-        print(json.dumps({"checks": checks, "drift": drift, "unavailable": unavailable}, indent=2))
+        print(json.dumps({"checks": checks, "drift": findings}, indent=2))
     else:
-        print(f"OIDC/IAM codification drift check — {checks} target(s) compared against live.\n")
-        if not findings:
+        print(f"OIDC/IAM codification drift check — {compared} target(s) compared against live.\n")
+        if not all_findings:
             print("CLEAN — every checked-in identity matches live exactly.")
-        for header, group in (
-            (f"DRIFT — {len(drift)} target(s) differ from the checked-in source of truth:", drift),
-            (f"UNAVAILABLE — {len(unavailable)} target(s) could not be read by this identity (NOT compared, not drift):", unavailable),
-        ):
-            if group:
-                print(header + "\n")
-                for f in group:
-                    print(f"  [{f['status']}] {f['target']}")
-                    print(f"    checked-in: {json.dumps(canon(f['checked_in']))}")
-                    print(f"    live:       {json.dumps(canon(f['live']))}")
-        if drift:
+        elif findings:
+            print(f"DRIFT — {len(findings)} target(s) differ from the checked-in source of truth:\n")
+            for f in findings:
+                print(f"  [{f['status']}] {f['target']}")
+                print(f"    checked-in: {json.dumps(canon(f['checked_in']))}")
+                print(f"    live:       {json.dumps(canon(f['live']))}")
             print(
                 "\nIf this drift is an intended change, update the JSON under infra/iam/ in a PR "
                 "(git revert = rollback). If it is out-of-band, investigate: these identities gate all deploys."
             )
+        if unavailable:
+            print(f"\nUNAVAILABLE — {len(unavailable)} target(s) could not be read by this identity (NOT compared, not drift):\n")
+            for u in unavailable:
+                print(f"  [{u['status']}] {u['target']}: {u['live']}")
 
+    if args.strict and unavailable and not findings:
+        return EXIT_UNAVAILABLE
     if args.strict and findings:
-        return EXIT_DRIFT if drift else EXIT_UNAVAILABLE
+        return EXIT_DRIFT
     return 0
 
 

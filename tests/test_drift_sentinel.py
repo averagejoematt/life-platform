@@ -647,7 +647,7 @@ class _VerifierRun:
 
     def __init__(self, drift=(), unavailable=(), checks=17):
         self.returncode, self.stderr = 0, ""
-        self.stdout = json.dumps({"checks": checks, "drift": list(drift), "unavailable": list(unavailable)})
+        self.stdout = json.dumps({"checks": {"compared": checks, "unavailable": list(unavailable)}, "drift": list(drift)})
 
 
 def test_oidc_iam_clean_on_an_empty_verdict(monkeypatch):

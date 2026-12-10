@@ -461,7 +461,7 @@ def check_oidc_iam():
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["no output"]
         return {"status": "error", "detail": f"verify_oidc_iam exited {proc.returncode} without a verdict: {tail[0][:200]}"}
     drift = verdict.get("drift") or []
-    unavailable = verdict.get("unavailable") or []
+    unavailable = (verdict.get("checks") if isinstance(verdict.get("checks"), dict) else {}).get("unavailable") or []
     if drift:
         mismatches = [f"[{f.get('status')}] {f.get('target')}" for f in drift]
         return {"status": "drift", "detail": "OIDC/IAM identities differ from infra/iam/", "mismatches": mismatches[:10]}
@@ -476,7 +476,7 @@ def check_oidc_iam():
             + ", ".join(targets[:10]),
             "unavailable": targets[:10],
         }
-    return {"status": "clean", "checks": verdict.get("checks")}
+    return {"status": "clean", "compared": (verdict.get("checks") or {}).get("compared")}
 
 
 def check_bucket_policy():
