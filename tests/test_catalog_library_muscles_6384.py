@@ -319,3 +319,108 @@ def test_mutation_control_the_rotated_week_moves_by_the_kettlebell_credit_alone(
     no_credit["kettlebell_deadlift"].pop("volume_credit")
     assert vr.week_volume(no_credit, served) == vr.week_volume(no_credit, {})
     assert vr.volume_check(CATALOG, served)["unchanged"]  # the pinned slot is the template's own: never a refused rotation
+
+
+# ── the issue's four, pinned as one table (old Hevy-copied value -> the committed one) ───────────────────────────────────
+
+#: key -> (the value the issue found, primary_muscle now, the credit the weekly tallies count, fine_muscle)
+THE_FOUR = {
+    "cable_pallof_press": ("shoulders", "abs", "abs", None),
+    "linear_leg_press": ("other", "quadriceps", "quadriceps", None),
+    "kettlebell_deadlift": ("other", "other", "glutes", None),  # volume-only ruling: never a glute slot, never the hinge anchor
+    "farmers_walk": ("other", "back", "back", "traps"),  # B3: traps, which the planner credits to back
+}
+
+
+def test_the_issues_four_movements_carry_their_corrected_credit():
+    for key, (was, primary, credited, fine) in THE_FOUR.items():
+        e = CATALOG[key]
+        assert (e["primary_muscle"], mc.credited_muscle(e), e.get("fine_muscle")) == (primary, credited, fine), key
+        assert credited != was, key  # every one of the four credits a different muscle than the issue found
+
+
+# ── fine_muscle: the traps answer the planner key collapses (the panel-rubric residual) ──────────────────────────────────
+
+#: The committed traps set: five shrugs (Hevy traps or the library's traps target), the two farmers walks (owner ruling B3),
+#: and three trap raises the library targets at traps.
+TRAPS = {
+    "shrug_barbell",
+    "shrug_dumbbell",
+    "shrug_machine",
+    "seated_shrugs",
+    "db_haney_shrugs",
+    "farmers_walk",
+    "farmers_walk_8d414b80",
+    "chest_supported_y_raise_dumbbell",
+    "banded_trap_raises_retreats",
+    "eccentric_trap_raises",
+}
+
+
+def test_fine_muscle_is_the_builders_derivation_over_the_committed_catalog():
+    """A fixed point: every committed entry carries exactly the `fine_muscle` the builder derives, so a rebuild moves none."""
+    drift = {k: (e.get("fine_muscle"), bmc.fine_muscle(k, e, TARGETS.get(k))) for k, e in CATALOG.items()}
+    assert {k: v for k, v in drift.items() if v[0] != v[1]} == {}
+    assert {k for k, e in CATALOG.items() if e.get("fine_muscle")} == TRAPS
+    assert all(CATALOG[k]["primary_muscle"] == "back" and CATALOG[k]["fine_muscle"] == "traps" for k in TRAPS)
+    assert RAW["_rules"]["fine_muscle"].startswith("#6384: the finer muscle a planner key collapses")
+
+
+def test_every_shrug_and_farmers_walk_title_reads_traps_from_the_catalog():
+    """What `panel_rubric` classifies by title today (a shrug -> traps, a farmer -> the trap floor), the catalog now says, so
+    the rubric can read one source."""
+    titled = {k for k, e in CATALOG.items() if "shrug" in e["title"].lower() or "farmers walk" in e["title"].lower()}
+    assert titled and titled <= TRAPS
+    assert {k: CATALOG[k].get("fine_muscle") for k in titled} == {k: "traps" for k in titled}
+
+
+def test_fine_muscle_follows_the_source_the_primary_muscle_came_from():
+    """Owner ruling, else the library target the entry carries, else Hevy's label — and a stale value is dropped."""
+    assert bmc.fine_muscle("farmers_walk", CATALOG["farmers_walk"], "full_body") == "traps"  # the ruling beats the library
+    assert bmc.fine_muscle("kettlebell_deadlift", CATALOG["kettlebell_deadlift"], "glutes") is None  # volume-only: no primary
+    # Hevy files `rope_pulling` under traps, the library says back: the library is the source, so no traps credit
+    assert (CATALOG["rope_pulling"]["hevy_primary_muscle_group"], TARGETS["rope_pulling"]) == ("traps", "back")
+    assert bmc.fine_muscle("rope_pulling", CATALOG["rope_pulling"], "back") is None and "fine_muscle" not in CATALOG["rope_pulling"]
+    # a held entry (library muscle not applied) reads Hevy's label: `side_lateral_raises` is Hevy traps but carries shoulders
+    assert bmc.fine_muscle("x", {"primary_muscle": "shoulders", "hevy_primary_muscle_group": "traps"}, "side_delts") is None
+    assert bmc.fine_muscle("x", {"primary_muscle": "back", "hevy_primary_muscle_group": "traps"}, None) == "traps"
+    assert bmc.fine_muscle("x", {"primary_muscle": "back", "hevy_primary_muscle_group": "lats"}, None) is None
+    stale = {"x": {"primary_muscle": "chest", "hevy_primary_muscle_group": "chest", "fine_muscle": "traps"}}
+    bmc.apply_fine_muscles(stale, {})
+    assert "fine_muscle" not in stale["x"]
+
+
+def test_mutation_control_without_the_library_precedence_rope_pulling_would_read_traps():
+    """Hevy's label alone (no library target) would credit `rope_pulling` to traps — the precedence is what keeps it back."""
+    assert bmc.fine_muscle("rope_pulling", CATALOG["rope_pulling"], None) == "traps"
+
+
+def test_a_rebuild_keeps_fine_muscle():
+    """Through the whole builder, twice: a Hevy-traps shrug and the ruled farmers walk carry traps; a Hevy-traps row the
+    library targets at back does not."""
+    rows = [("AAAA0011", "Shrug Thing"), ("AAAA0012", "Row Thing"), ("50C613D0", "Farmers Walk")]
+    meta = {
+        "AAAA0011": _meta("AAAA0011", "Shrug Thing", "traps"),
+        "AAAA0012": _meta("AAAA0012", "Row Thing", "traps"),
+        "50C613D0": _meta("50C613D0", "Farmers Walk", "full_body", kind="short_distance_weight"),
+    }
+    targets = {"shrug_thing": "traps", "row_thing": "back", "farmers_walk": "full_body"}
+    one = bmc.build_catalog({"movements": {}}, _hist(*rows), meta, library_targets=targets)
+    two = bmc.build_catalog({"movements": one["movements"]}, _hist(*rows), meta, library_targets=targets)
+    for built in (one, two):
+        mv = built["movements"]
+        assert {k: mv[k].get("fine_muscle") for k in targets} == {"shrug_thing": "traps", "row_thing": None, "farmers_walk": "traps"}
+        assert {k: mv[k]["primary_muscle"] for k in targets} == {"shrug_thing": "back", "row_thing": "back", "farmers_walk": "back"}
+        assert built["_rules"]["fine_muscle"] == RAW["_rules"]["fine_muscle"]
+    assert one == two
+
+
+def test_no_planner_reader_moves_with_fine_muscle():
+    """`fine_muscle` is additive: with every value stripped, the template week's tallies and the generator's catalog view are
+    unchanged (no planner tally reads it)."""
+    from training import program_structure as ps
+
+    stripped = copy.deepcopy(CATALOG)
+    for e in stripped.values():
+        e.pop("fine_muscle", None)
+    assert ps.weekly_sets_by_muscle(stripped) == ps.weekly_sets_by_muscle(CATALOG)
