@@ -4,7 +4,7 @@ name: Fresh-Eyes Discovery
 # Phase-1 "fresh-eyes lens" board so a session starts from a ranked board
 # instead of spending its first ~30 min re-surveying the live site. Read-only:
 # screenshots the live site, reads it via Bedrock vision, dedups against the
-# open GitHub backlog, and emails a ranked <=5-item board. See
+# open GitHub backlog, and writes a ranked <=5-item board to its audit record (no email: #6238 F26). See
 # scripts/fresh_eyes_discovery.py for the pipeline and
 # tests/test_fresh_eyes_discovery.py for the offline-tested pure parts.
 #
@@ -89,6 +89,6 @@ jobs:
           failure-summary: >-
             The weekly unattended fresh-eyes discovery (scripts/fresh_eyes_discovery.py:
             live-site screenshots -> Bedrock vision read -> backlog dedup -> ranked
-            board email) failed, so the coming week's /uplevel Phase-1 board was NOT
-            pre-computed or emailed. Diagnostic screenshots, if captured, are in the
+            board record) failed, so the coming week's /uplevel Phase-1 board was NOT
+            pre-computed. Diagnostic screenshots, if captured, are in the
             private archive generated/qa_archive/screenshots/<date>/run-<id>-fresh-eyes/.

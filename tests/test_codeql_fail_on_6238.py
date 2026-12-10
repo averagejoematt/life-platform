@@ -51,7 +51,10 @@ def _run(monkeypatch, capsys, alerts):
         "generated_at": "2031-03-10T19:50:00+00:00",
         "status": "x",
         "summary": "s",
-        "checks": {"raw_replication": {"status": "clean"}, "codeql_alerts": ds.check_codeql_alerts()},
+        "checks": {
+            **{n: {"status": "clean"} for n in _workflow_argv()[1].split(",")},
+            "codeql_alerts": ds.check_codeql_alerts(),
+        },
     }
     monkeypatch.setattr(ds, "run_sweep", lambda: record)
     monkeypatch.setattr(ds, "print_summary", lambda rec: None)

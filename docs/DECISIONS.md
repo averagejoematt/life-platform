@@ -198,7 +198,7 @@ When a significant decision is made — a design pattern chosen, an approach rej
 | ADR-168 | No public output is a function of the birth date — a derived statistic is published only if it is invariant to the owner's age, and the build runs the inversion attack | Accepted | 2026-11-15 |
 | ADR-169 | Public participation never writes the owner's record — a reader's action lands in a reader partition, the boundary is IAM, and a new door ships shut | Accepted | 2026-11-16 |
 | ADR-170 | The owner's inbox carries only steps he must take — every alarm is still recorded, but an email names an action only he can do, with the action as its subject | Accepted | 2026-11-21 |
-| ADR-171 | Self-healing runs a short allowlist of reversible runbook steps — never code, IAM or a deploy | Proposed | 2026-11-21 |
+| ADR-171 | Self-healing runs a short allowlist of reversible runbook steps — never code, IAM or a deploy | Deferred (2026-12-10, owner ruling on… | 2026-11-21 |
 | ADR-172 | Approved prose is bound to a fingerprint — a published chapter is revised only as a new edition or a separately dated piece | Accepted | 2026-11-25 |
 | ADR-173 | Outbound messages earn their interruption — the Morning Brief is a one-minute email, consolidation is the standing state, and a changed format needs an explicit switch | Accepted | 2026-11-25 |
 | ADR-174 | A public disclosure needs the owner's explicit approval — an existing public surface is not approval, and a removal follows every copy | Accepted | 2026-11-25 |
@@ -5021,6 +5021,10 @@ Point 5 (`strict_required_status_checks_policy=false`) predated the #2258/#2299�
 
 **Revisit triggers added:** (1) any union-class breach that reaches main *despite* the merge-ref lane; (2) #2372 landing (the derivation changes the calculus); (3) a wave where lane re-mint latency, not driver verification, becomes the merge bottleneck.
 
+### ADR-148 Amendment (2026-12-10, #6238 F15 — the main-green revisit trigger fired at ~85%; the 90% anchor is KEPT)
+
+The SDLC review (2026-12-10) measured main's `ci-cd.yml` green rate over 2026-10-17 to 2026-12-10 at about 85% (November alone 82%) against this ADR's 90% anchor, and found no revisit recorded. Recorded now. **Owner ruling 2026-12-10: keep the 90% anchor; do not loosen it to fit the number.** The red is mostly the reconcile push race (F8), plus full-suite runs that pass pre-merge and go red on main after sibling merges; the suite's latency (#6585) widens that window. **Re-measure about 2027-01-10**, after #6585 and the reconcile race fix have landed, and revisit the merge design then only if the rate is still under the anchor.
+
 ## ADR-149: Native social embeds get one third-party frame origin, shipped inert — the CSP is built once, and the facade stays the fallback (#1678)
 
 **Date:** 2026-08-06 · **Status:** Accepted · **Story:** #1678 (epic #1668, the Social Membrane) · **Owner sign-off:** recorded on #1678, 2026-08-02
@@ -5630,7 +5634,7 @@ The after-window is short (n = 81 commits), so read it as a direction, not a rat
 
 ## ADR-171: Self-healing runs a short allowlist of reversible runbook steps — never code, IAM or a deploy
 
-**Date:** 2026-11-21 · **Status:** Proposed — awaits the owner's ruling · **Driver:** ADR-170's first actor ("the system fixes it") is today triage only: the remediation agent opens PRs and merges nothing (ADR-129, `auto` retired).
+**Date:** 2026-11-21 · **Status:** Deferred (2026-12-10, owner ruling on #6238 F23: deferred while remediation is OFF; revisit only if the owner re-enables shadow mode) · **Driver:** ADR-170's first actor ("the system fixes it") is today triage only: the remediation agent opens PRs and merges nothing (ADR-129, `auto` retired).
 
 **Context.** A share of the reds a session later fixes by hand are one fixed step: re-invoke an ingestion Lambda for a missed day, redrive the ingestion DLQ once the cause is gone, re-run a workflow that failed on a transient error, re-invoke a held field-notes week with `manual_week`. None changes code, configuration, permissions or money, and each is undone by the next scheduled run.
 
