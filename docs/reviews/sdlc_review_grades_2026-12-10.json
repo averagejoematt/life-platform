@@ -733,7 +733,7 @@
     {
      "clause_id": "version-control.F",
      "verdict": "MET",
-     "citation": "F failure = force-pushes/red merges unrecorded, no ledger. Ruleset 19162901 blocks force-push and deletion; docs/INCIDENT_LOG.md rows 2026-11-23/12-01 record red-main episodes with fix PRs; 0 Revert commits of consequence since 09-10 (7 revert-word matches, none unrecorded found); 0 tool-attribution trailers in last 40 PR bodies.",
+     "citation": "F failure = force-pushes/red merges unrecorded, no ledger. Ruleset 19162901 blocks force-push and deletion; docs/INCIDENT_LOG.md rows 2026-11-23/12-01 record red-main episodes with fix PRs; 0 Revert commits of consequence since 09-10 (7 revert-word matches, none unrecorded found); 0 tool-credit lines in last 40 PR bodies.",
      "reason": "F description absent."
     }
    ],
