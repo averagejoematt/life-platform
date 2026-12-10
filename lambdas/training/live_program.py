@@ -196,7 +196,7 @@ def joint_flags(ctx: dict[str, Any], workouts: list[dict[str, Any]] | None, disc
     for a fresh flag, else the movement's latest note (training_notes_pain.stated_severity); 'sharp' or no number on a pain flag
     reads `avoid` (the conservative side), a discomfort flag reads `reduce`."""
     from training import fresh_pain, live_safety
-    from training.training_notes_pain import stated_severity
+    from training.training_notes_pain import mentions_sharp, stated_severity
 
     notes = live_safety.latest_notes(workouts) | fresh_pain.notes(ctx.get("fresh_pain"))  # #6467: the pain note's own words
     out = []
@@ -225,7 +225,7 @@ def joint_flags(ctx: dict[str, Any], workouts: list[dict[str, Any]] | None, disc
                 "severity": sev,
                 "source": "pain" if pain else "discomfort",
                 "site": site,
-                "sharp": "sharp" in note.lower(),
+                "sharp": mentions_sharp(note),
             }
         )
         from training import live_pain  # #5861 FIX7: the flag's reach — the flagged lift, or the provoking pattern

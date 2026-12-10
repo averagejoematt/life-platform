@@ -7,8 +7,15 @@ and argued for a deload — so a discomfort note, or one the model read as pain 
 set-up, could pull his program back. The tripwire's own signal is "a pain flag >= 3/10"; nothing read a severity.
 
 THE RULE (deterministic; the model tail can put a note IN the net, never decide its class):
-  pain               an explicit, un-negated pain word (the net's own `_PAIN_WORDS`, matched as whole words), OR a
+  pain               an explicit, un-negated pain word (the net's own `_PAIN_WORDS`, matched as whole words) or injury /
+                     nerve phrase (`_PAIN_PHRASE_RE`: a pulled muscle, shin splints, numbness, tingling — #6562), OR a
                      stated n/10 at or above `SEVERITY_THRESHOLD` (the tripwire's 3/10) beside a region or sensation word.
+                     NEGATED (#6562, owner ruling 2026-12-10): a negator before the word in its clause ("no knee pain"),
+                     "-free" after it, and — conservatively — an EXPLICIT resolution or a stated 0/10 straight after it
+                     ("knee pain gone / resolved / went away", "knee pain 0/10", "0/10 knee pain"). An improvement is not
+                     a resolution: "pain is better", "pain gone down", "mostly gone", "pain 2/10" stay pain; so does a
+                     resolution with a return cue ("gone until the last set", "came back", "flared") or a 0/10 beside any
+                     higher stated score. A note naming a resolved site AND a new pain is pain (the new word is live).
   discomfort         in the net with no pain: a joint/region word with an un-negated ache word, an un-negated burn/sore/
                      tight word, or a model-tail `pain_discomfort` read with nothing more specific in the words.
   form_or_equipment  in the net with no pain and no sensation, and the note carries a form/technique or equipment/
@@ -63,6 +70,25 @@ _UNSURE_RE = re.compile(r"\b(?:not\s+sure|unsure|maybe|might\s+be|could\s+be)\b"
 _FREE_AFTER_RE = re.compile(r"^\s*-?\s*free\b")  # "pain-free", "pain free"
 _CLAUSE_SPLIT_RE = re.compile(r"[.;!?\n,]|\bbut\b|\bthough\b|\bhowever\b|\bexcept\b")
 _NEGATION_WORDS = 4  # a negator governs the next few words of its own clause, no further
+# #6562: an explicit resolution or a 0/10 straight after the word ("knee pain gone", "pain: 0/10"). The filler between is a
+# closed list — "mostly", "almost", "basically" are NOT in it, so a partial resolution stays pain.
+_SETTLED_FILLER = (
+    r"(?:[:=\-–—]\s*)?(?:(?:is|was|has|had|have|been|now|all|fully|completely|totally|entirely|finally|since|already|at|today)\s+){0,3}"
+)
+_RESOLVED_AFTER_RE = re.compile(
+    r"^\s*" + _SETTLED_FILLER + r"(?:gone|resolved|went\s+away|gone\s+away|disappeared|cleared(?:\s+up)?|vanished)\b"
+    r"(?!\s+(?:down|up)\b)"
+)
+_ZERO = r"0(?:\.0)?\s*(?:/|out\s+of)\s*10\b"
+_ZERO_AFTER_RE = re.compile(r"^\s*" + _SETTLED_FILLER + r"(?:down\s+to\s+)?" + _ZERO)
+_ZERO_BEFORE_RE = re.compile(r"(?<![\d.])" + _ZERO + r"\s*(?:[a-z']+\s+){0,2}$")
+# anywhere in the clause after the word: the resolution was only for a while ("gone until set 3", "0/10 then 4/10")
+_RETURN_IN_CLAUSE_RE = re.compile(r"\b(?:until|till|til|then|except|unless|when|while|after|still|only)\b")
+# anywhere in the NOTE: the pain came back ("pain gone. came back on the last set") — a clause split must not hide it
+_RETURN_IN_NOTE_RE = re.compile(
+    r"\b(?:came\s+back|comes\s+back|coming\s+back|is\s+back|was\s+back|back\s+again|return(?:s|ed|ing)?|again|"
+    r"flar(?:e|es|ed|ing)(?:\s+up)?|worse)\b"
+)
 _ACHE = ("ache", "aches", "aching", "achy", "achey")
 _REVIEW_RE = re.compile(r"\b(?:burn(?:s|ing|ed)?|sore(?:ness)?|tight(?:ness)?)\b")
 _SEVERITY_RE = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s*(?:/|out\s+of)\s*10\b")
@@ -97,6 +123,7 @@ def _lexicon() -> dict[str, Any]:
     alt = "|".join(re.escape(w) for w in sorted(set(tn._PAIN_WORDS), key=len, reverse=True))
     return {
         "pain_re": re.compile(r"\b(?:" + alt + r")(?:s|d|ed|es|ing|y|ly|ful|ment)?\b"),
+        "phrase_re": tn._PAIN_PHRASE_RE,  # #6562: a pulled muscle, shin splints, numbness, tingling
         "regions": [re.compile(r"\b" + re.escape(r) + r"s?\b") for r in tn._JOINT_REGIONS],
         "ache_re": re.compile(r"\b(?:" + "|".join(_ACHE) + r")\b"),
         "strip": tn._strip_grip_modality,
@@ -116,11 +143,42 @@ def _negated(t: str, start: int, end: int) -> bool:
         return True
     clause = _CLAUSE_SPLIT_RE.split(t[:start])[-1]
     window = " ".join(clause.split()[-_NEGATION_WORDS:])
-    return bool(_NEGATION_RE.search(window)) and not _UNSURE_RE.search(clause)
+    if _NEGATION_RE.search(window) and not _UNSURE_RE.search(clause):
+        return True
+    return _settled(t, start, end, clause)
+
+
+def _settled(t: str, start: int, end: int, before: str) -> bool:
+    """#6562: is the word at t[start:end] explicitly resolved or rated 0/10 ("knee pain gone", "knee pain 0/10")? Conservative:
+    only the closed resolution list or a 0/10, nothing after it in the clause saying it was only for a while, nothing in the note
+    saying it came back, and no other stated score above zero (`stated_severity` reads the note's highest)."""
+    after = t[end:]
+    rest = _CLAUSE_SPLIT_RE.split(after)[0]
+    if _UNSURE_RE.search(before + rest):
+        return False
+    resolved = _RESOLVED_AFTER_RE.match(after)
+    zero_after = _ZERO_AFTER_RE.match(after)
+    if not (resolved or zero_after or _ZERO_BEFORE_RE.search(before)):
+        return False
+    if not resolved and (stated_severity(t) or 0) > 0:
+        return False  # "knee 0/10 warm-up, 4/10 top set": a higher score in the note keeps it pain
+    matched = resolved or zero_after
+    tail = rest[matched.end() :] if matched else rest
+    return not _RETURN_IN_CLAUSE_RE.search(tail) and not _RETURN_IN_NOTE_RE.search(t)
 
 
 def _live(pattern: re.Pattern, t: str) -> list[str]:
     return [m.group(0) for m in pattern.finditer(t) if not _negated(t, m.start(), m.end())]
+
+
+_SHARP_RE = re.compile(r"\bsharp(?:ly|er|est|ness)?\b")
+
+
+def mentions_sharp(note: str | None) -> bool:
+    """Does the note say 'sharp' as a WORD (#6562)? A substring test read "sharpie" / "sharpened" as a sharp pain; the joint
+    rule's mild line, the flag's reach and the low-discomfort set call this. Not negation-aware, on purpose: "not sharp" is
+    still read as sharp — the conservative side of every caller (it widens a flag, never narrows one)."""
+    return bool(_SHARP_RE.search(_norm(str(note or ""))))
 
 
 def stated_severity(note_text: str) -> float | None:
@@ -144,7 +202,11 @@ def pain_class(note_text: str, model_flag: bool = False) -> str | None:
     regions = any(r.search(t) for r in lx["regions"])
     live_ache = bool(_live(lx["ache_re"], t))
     sev = stated_severity(t)
-    if _live(lx["pain_re"], t) or (sev is not None and sev >= SEVERITY_THRESHOLD and (regions or live_ache or _REVIEW_RE.search(t))):
+    if (
+        _live(lx["pain_re"], t)
+        or _live(lx["phrase_re"], t)
+        or (sev is not None and sev >= SEVERITY_THRESHOLD and (regions or live_ache or _REVIEW_RE.search(t)))
+    ):
         return FORM_OR_EQUIPMENT if equipment_caused(note_text) else PAIN
     if not (lx["net"](note_text) or model_flag):
         return None
@@ -162,7 +224,7 @@ def equipment_caused(note_text: str) -> bool:
     named, no injury word. Deterministic; a heuristic (#6467), conservative by construction — any joint word keeps `pain`."""
     lx = _lexicon()
     t = lx["strip"](_norm(note_text))
-    if not (_CONTACT_RE.search(t) and _KIT_RE.search(t)) or _INJURY_RE.search(t):
+    if not (_CONTACT_RE.search(t) and _KIT_RE.search(t)) or _INJURY_RE.search(t) or lx["phrase_re"].search(t):
         return False
     return not any(r.search(t) for r in lx["regions"]) and not _SITE_RE.search(t)
 

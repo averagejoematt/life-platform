@@ -79,7 +79,9 @@ SOURCE_LABEL = "training_feedback_loop"
 RAW_SOURCE = "hevy"  # never written — provenance guard target
 # 1.1.0 = per-block merge + calibration + readiness join (#3817); 1.2.0 = owner_request (#5573); 1.3.0 = pain severity (#5800)
 # 1.4.0 = owner_request reads a form CONCERN with no ask as form_guidance (#5573, the 11-20 / 11-25 misses)
-ALGO_VERSION = "note-extractor@1.4.0"
+# 1.5.0 = the pain class reads a pulled muscle / shin splints / numbness / tingling as pain, and an explicit resolution or a
+# stated 0/10 as not pain (#6562)
+ALGO_VERSION = "note-extractor@1.5.0"
 
 # ── Frozen taxonomy (Phase 0 lock, brief §5) ──
 # AMENDED 2026-09-19 (#3817): `calibration` joins the lock. The amendment is dated and
@@ -146,6 +148,24 @@ _JOINT_REGIONS = [
     "joint",
 ]
 _JOINT_SENSATION = _PAIN_WORDS + ["ache", "aching", "achy"]
+# #6562 (owner ruling 2026-12-10): the injury and nerve words the word list misses — a pulled muscle, shin splints, numbness,
+# tingling. PHRASES matched as whole words, never substrings: "numb" sits inside "number", and "pulled" is every deadlift note,
+# so "pulled" counts only beside a muscle ("pulled my calf", "a calf pull", "pulled something"). A lift cue is not an injury:
+# "pulled my shoulders back", "pulled to my chest", "lat pull", "tricep pull down" stay clear.
+_PULLED_PART = (
+    r"calf|calves|hamstrings?|hammy|hammies|groin|quads?|quadriceps|muscles?|pecs?|biceps?|triceps?|obliques?|adductors?|"
+    r"abductors?|glutes?|neck|traps?|hip\s+flexors?|ribs?|intercostals?|ab|forearms?|achilles|soleus|gastroc\w*"
+)
+_PAIN_PHRASE_RE = re.compile(
+    r"\bpulled\s+(?:(?:my|a|an|the|his|her|that|this|left|right|l|r|lower|upper|inner|outer)\s+){0,3}(?:" + _PULLED_PART + r")\b"
+    r"|\bpulled\s+(?:my|a|the)\s+(?:(?:left|right|lower|upper)\s+)?(?:back|shoulder)\b"
+    r"(?!\s+(?:blades?|back|down|tight|flat|straight|in|into|up)\b)"
+    r"|\bpulled\s+something\b"
+    r"|\b(?:" + _PULLED_PART + r")\s+pull\b(?![\s-]*(?:downs?|ups?|aparts?|throughs?|overs?|ins?)\b)"
+    r"|\bshin\s*splints?\b"
+    r"|(?<!mind-)(?<!mind )\bnumb(?:ness|ed|ing)?\b"
+    r"|\btingl(?:e|es|ed|ing|y)\b|\bpins\s+and\s+needles\b"
+)
 # Ambiguous terms → NOT auto-pain; surfaced to the coach as a judgment call (not here).
 PAIN_REVIEW_TERMS = ["burn", "sore", "soreness", "tight", "tightness"]
 
@@ -354,7 +374,7 @@ def pain_lexicon_hit(note_text: str) -> bool:
     if not note_text:
         return False
     t = _strip_grip_modality(note_text.lower())
-    if any(w in t for w in _PAIN_WORDS):
+    if any(w in t for w in _PAIN_WORDS) or _PAIN_PHRASE_RE.search(t):
         return True
     # joint/region + a sensation word co-occurring (e.g. "knee felt sharp")
     if any(r in t for r in _JOINT_REGIONS) and any(s in t for s in _JOINT_SENSATION):
