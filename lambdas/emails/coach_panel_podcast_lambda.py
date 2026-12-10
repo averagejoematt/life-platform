@@ -69,13 +69,13 @@ ses = boto3.client("sesv2", region_name=REGION)
 
 
 def _published_posts() -> list:
-    # Read the LIVE chronicle feed the Wednesday chronicle actually writes (generated/journal/
-    # posts.json) — NOT the dead site/chronicle/posts.json, which left the Panel blind to the
-    # current chronicle and drifting a week ahead off a genesis-from-today calc (2026-06-21).
+    # The LIVE feed the Wednesday chronicle writes (2026-06-21). #6136: no fallback — the old
+    # site/chronicle/ copy was quarantined in #6115, so an unreadable feed fails closed, named.
     try:
         obj = s3.get_object(Bucket=S3_BUCKET, Key="generated/journal/posts.json")
-    except Exception:
-        obj = s3.get_object(Bucket=S3_BUCKET, Key="site/chronicle/posts.json")
+    except Exception as e:
+        logger.error("[panel] PANEL-FEED-UNREADABLE generated/journal/posts.json: %s — no episode this run", e)
+        raise
     return json.loads(obj["Body"].read()).get("posts", [])
 
 

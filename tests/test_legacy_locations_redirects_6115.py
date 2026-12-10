@@ -5,7 +5,7 @@ genuinely replaced it, or is gone and returns 404 — "do not redirect unrelated
 to avoid returning 404". The per-page audit is docs/audits/AUDIT_2026-11-16_legacy_locations.md.
 
 What this pins, offline, over the committed redirects.map and the generated edge function:
-  * no redirect from these locations targets `/`;
+  * no redirect from these locations (or the #6136 residual /stack/) targets `/`;
   * a redirect lands on a door index (/data/, /story/, …) only from a location's own index — a page goes to a page;
   * every destination is a page the current site serves: a page under the repo's site/ tree, a v9 route the build
     declares (www/owned_paths.json), or a data-built v9 route named with its live evidence (KNOWN_V9_DESTINATIONS_6115);
@@ -34,6 +34,9 @@ DOOR_INDEXES = {"/", "/data/", "/story/", "/system/", "/privacy/", "/method/", "
 #: A location's own index may land on the door that replaced it (/evidence/ → /data/); nothing else may land on a door.
 #: /now/ was the cockpit door itself, renamed to /cockpit/ (#1108) — the same page, not a fallback.
 INDEX_SOURCES = set(LOCATIONS)
+#: #6136: residual legacy addresses outside the three locations that the #6115 audit found redirecting to a 404
+#: (/stack/ -> the unserved /data/stack/). Held to the same rules: a real served successor, never `/`.
+RESIDUAL_SOURCES = ("/stack/",)
 
 
 def _map() -> dict[str, str]:
@@ -53,7 +56,7 @@ def _artifact() -> dict[str, str]:
 
 
 def _legacy(table: dict[str, str]) -> dict[str, str]:
-    return {s: d for s, d in table.items() if s.startswith(LOCATIONS)}
+    return {s: d for s, d in table.items() if s.startswith(LOCATIONS) or s in RESIDUAL_SOURCES}
 
 
 def _served(path: str) -> bool:

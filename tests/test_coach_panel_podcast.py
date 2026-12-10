@@ -599,6 +599,25 @@ def test_an_unreadable_hold_is_logged_not_passed_off_as_none(monkeypatch):
     assert log.lines == []  # a genuinely absent hold is quiet
 
 
+def test_an_unreadable_chronicle_feed_fails_closed_with_no_retired_fallback(monkeypatch):
+    # #6136: the fallback to site/chronicle/posts.json (quarantined in #6115) is gone. An unreadable live feed raises,
+    # names itself in one log line, and no other key is ever asked for.
+    class _RecordingDenied(_DeniedS3):
+        keys = []
+
+        def get_object(self, Bucket, Key, **kw):
+            self.keys.append(Key)
+            return super().get_object(Bucket, Key, **kw)
+
+    fs, log = _RecordingDenied("NoSuchKey"), _LogRecorder()
+    monkeypatch.setattr(panel, "s3", fs)
+    monkeypatch.setattr(panel, "logger", log)
+    with pytest.raises(Exception, match="NoSuchKey"):
+        panel._published_posts()
+    assert fs.keys == ["generated/journal/posts.json"], fs.keys
+    assert any("PANEL-FEED-UNREADABLE" in ln and "NoSuchKey" in ln for ln in log.lines), log.lines
+
+
 # ── #4514: the two LLM judges run under a schema with a measured budget ──────
 # The 10-01 dry run held wk3 on `qa-judge-error (fail-closed): Unterminated string … (char 1889)`:
 # the QA judge's reply was cut at max_tokens=500. A truncation is a judge failure, not a verdict.
