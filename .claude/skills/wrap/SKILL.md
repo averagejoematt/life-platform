@@ -253,7 +253,7 @@ Every issue closed this session gets an outcome verdict from the session that me
 cross-references `docs/alarm_citations.json`: an alarm in ALARM >72h needs an entry, one
 >14 days needs a filed issue `#N` (#2378), and a fired-and-cleared flap inside the window
 is answered the same way (#2912). Add the entry (file the issue first), or write the
-shortfall into the handover and re-run with `--decoded`. A qa-smoke entry's `cause` lists every id it explains,
+shortfall into the handover and re-run with `--decoded`. **Runs at /wrap only (#5934, decided 2026-12-11):** no scheduled job is a natural home (the remediation agent that mirrors it is OFF, ADR-129; a new workflow breaks the at-rest model), so the wrap is the runner. A qa-smoke entry's `cause` lists every id it explains,
 each named in a sentence: a live id it does not declare reds, and so does a declared id the cause channel has not
 named in 7 days — prune it (#5934; the any-WARN alarm's cause is a union, never one id). **One leg `--decoded` cannot release** (#5934): an
 alarm lit >14 days whose citation has no OPEN `#N` (no entry, prose only, or every cited issue closed)
