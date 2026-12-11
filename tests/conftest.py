@@ -174,6 +174,75 @@ os.environ["LP_TEST_SESSION"] = "1"
 if os.environ.get("PATH", "").split(os.pathsep)[0] != _PROD_WRITE_GUARD_SHIMS:
     os.environ["PATH"] = _PROD_WRITE_GUARD_SHIMS + os.pathsep + os.environ.get("PATH", "")
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+# A REQUEST SIGNED WITH THE FAKE CREDENTIALS NEVER LEAVES THE PROCESS  (#6585)
+# ══════════════════════════════════════════════════════════════════════════════
+# #381 above makes every boto3 client sign with `testing`, so AWS can only ever answer such a request with a rejection.
+# Measured 2026-12-10 over the whole parallel pass: 10,038 real round trips from 367 files spent ~600 worker-seconds on
+# that one answer (14 % of the pass), and one file sat 119 s in ten of them. This answers them in-process with the
+# rejection AWS sends — the same status and error code — so every fail-soft path takes the branch it takes today, minus the
+# wire. Only a request whose Authorization names the fake key is touched: a moto/Stubber mock answers at `before-send`
+# and never reaches `_send`, and a run that restores real credentials (tests/test_integration_aws.py) signs with them.
+try:
+    import botocore.endpoint as _bc_endpoint
+    from botocore.awsrequest import AWSResponse as _AWSResponse
+except ImportError:  # pragma: no cover - boto3 is installed in every lane that collects this file
+    _bc_endpoint = None
+
+
+class _FakeCredentialsRejected(Exception):
+    """Raised by the `_send` guard, turned into AWS's own rejection by the `_do_get_response` wrapper."""
+
+
+_FAKE_KEY_MARK = f"Credential={_FAKE_AWS_ENV['AWS_ACCESS_KEY_ID']}/"
+# What AWS answers a request signed with an unknown key, by protocol family: (HTTP status, error code). Observed live
+# 2026-12-10 per protocol (s3, dynamodb, ssm, sts, cloudwatch, ses, bedrock-runtime, secretsmanager, lambda).
+_REJECTION = {
+    "json": (400, "UnrecognizedClientException"),
+    "rest-json": (403, "UnrecognizedClientException"),
+    "query": (403, "InvalidClientTokenId"),
+    "smithy-rpc-v2-cbor": (403, "InvalidClientTokenId"),
+    "ec2": (401, "AuthFailure"),
+    "rest-xml": (403, "InvalidAccessKeyId"),
+}
+
+
+class _EmptyRaw:
+    def stream(self, **_kw):
+        return iter(())
+
+
+if _bc_endpoint is not None:
+    _real_send = _bc_endpoint.Endpoint._send
+    _real_do_get_response = _bc_endpoint.Endpoint._do_get_response
+
+    def _send_unless_fake_signed(self, request):
+        auth = request.headers.get("Authorization") or ""
+        if isinstance(auth, bytes):
+            auth = auth.decode("latin-1")
+        if _FAKE_KEY_MARK in auth:
+            raise _FakeCredentialsRejected()
+        return _real_send(self, request)
+
+    def _do_get_response_answering_fakes(self, request, operation_model, context):
+        result, exc = _real_do_get_response(self, request, operation_model, context)
+        if not isinstance(exc, _FakeCredentialsRejected):
+            return result, exc
+        model = operation_model.service_model
+        protocol = getattr(model, "resolved_protocol", None) or model.protocol
+        status, code = _REJECTION.get(protocol, (403, "UnrecognizedClientException"))
+        if model.endpoint_prefix == "monitoring":  # CloudWatch answers in its query-era shape whatever the client speaks
+            status, code = 403, "InvalidClientTokenId"
+        parsed = {
+            "Error": {"Code": code, "Message": "The security token included in the request is invalid."},
+            "ResponseMetadata": {"HTTPStatusCode": status, "HTTPHeaders": {}, "RetryAttempts": 0},
+        }
+        return (_AWSResponse(request.url, status, {}, _EmptyRaw()), parsed), None
+
+    _bc_endpoint.Endpoint._send = _send_unless_fake_signed
+    _bc_endpoint.Endpoint._do_get_response = _do_get_response_answering_fakes
+
 # ── #2370: neutral blocked-category vocabulary for the whole unit suite ────────
 # The real vocabulary lives ONLY in the ER-06 non-committed channel (env
 # CONTENT_FILTER_JSON / config/content_filter.local.json / private S3) — this
