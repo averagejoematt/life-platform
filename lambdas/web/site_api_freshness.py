@@ -350,22 +350,29 @@ def source_freshness(*, _g) -> dict:
                 days_dark = (pt_now.date() - datetime.strptime(paused_last_update[:10], "%Y-%m-%d").date()).days
         except Exception as e:  # never let one paused source break the feed
             logger.warning("source_freshness: paused source %s duration failed: %s", sid, e)
-        sources.append(
-            {
-                "id": sid,
-                "label": meta["label"],
-                "desc": meta["desc"],
-                "category": meta["category"],
-                "last_update": paused_last_update,
-                "days_dark": days_dark,
-                "age_hours": None,
-                "status": "paused",
-                "is_behavioral": False,
-                "absence_status": facet["status"],
-                "absence_cause": facet["reason"],
-                "absence_caveat": facet["caveat"],
-            }
-        )
+        paused_row = {
+            "id": sid,
+            "label": meta["label"],
+            "desc": meta["desc"],
+            "category": meta["category"],
+            "last_update": paused_last_update,
+            "days_dark": days_dark,
+            "age_hours": None,
+            "status": "paused",
+            "is_behavioral": False,
+            "absence_status": facet["status"],
+            "absence_cause": facet["reason"],
+            "absence_caveat": facet["caveat"],
+        }
+        # #6242: a paused row whose newest record predates the current genesis gets the same
+        # cross-cycle provenance every live row gets (#1371). Without it the board printed
+        # "last update 2026-06-15" under a Day-N counter with nothing saying that date is
+        # history from before the experiment, and the reader-truth judge read it as a
+        # temporal contradiction (a different 🔴 on /method/pipeline/ most nights, 2/4 local reruns).
+        if paused_last_update and paused_last_update[:10] < EXPERIMENT_START:
+            paused_row["carried"] = True
+            paused_row["carried_from_cycle"] = _carried_from_cycle(paused_last_update[:10], _g=_g)
+        sources.append(paused_row)
         summary["paused"] += 1
         summary["total"] += 1
 
