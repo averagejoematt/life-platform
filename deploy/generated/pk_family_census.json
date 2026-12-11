@@ -1,9 +1,9 @@
 {
   "_meta": {
-    "captured_at": "2026-11-11",
-    "family_count": 119,
+    "captured_at": "2026-12-11",
+    "family_count": 126,
     "generated_by": "lambdas/experiment/pk_census.py::census_snapshot via deploy/write_pk_family_census.py \u2014 never hand-edit this artifact",
-    "item_count": 52707,
+    "item_count": 55913,
     "region": "us-west-2",
     "table": "life-platform"
   },
@@ -61,10 +61,6 @@
         "class": "system_state",
         "rep_sk": "EVENT#x#x#0000-00-00"
       },
-      "COACH#outbound_ledger": {
-        "class": "system_state",
-        "rep_sk": "DAY#0000-00-00"
-      },
       "COACH#physical_coach": {
         "class": "experiment_scoped",
         "rep_sk": "BRIEF#0000-00-00"
@@ -72,6 +68,10 @@
       "COACH#protein_nudge": {
         "class": "system_state",
         "rep_sk": "EVAL#0000-00-00"
+      },
+      "COACH#public_brief": {
+        "class": "system_state",
+        "rep_sk": "RUN#0000-00-00"
       },
       "COACH#sleep_coach": {
         "class": "experiment_scoped",
@@ -126,11 +126,6 @@
     }
   },
   "families": {
-    "BOARDSESS": {
-      "class": "system_state",
-      "rep_pk": "BOARDSESS#x",
-      "rep_sk": "SESSION"
-    },
     "BOOK": {
       "class": "cross_phase",
       "rep_pk": "BOOK#x",
@@ -183,7 +178,7 @@
     },
     "RATE": {
       "class": "system_state",
-      "rep_pk": "RATE#ask#x",
+      "rep_pk": "RATE#board_ask#x",
       "rep_sk": "HOUR#x"
     },
     "READING": {
@@ -215,6 +210,11 @@
       "class": "raw_timeseries",
       "rep_pk": "USER#matthew#SOURCE#apple_health",
       "rep_sk": "ALERTSTATE#x"
+    },
+    "SOURCE#brief_trial": {
+      "class": "system_state",
+      "rep_pk": "USER#matthew#SOURCE#brief_trial",
+      "rep_sk": "SEND#0000-00-00"
     },
     "SOURCE#calibration": {
       "class": "cross_phase",
@@ -249,7 +249,7 @@
     "SOURCE#chronicle": {
       "class": "experiment_scoped",
       "rep_pk": "USER#matthew#SOURCE#chronicle",
-      "rep_sk": "DATE#0000-00-00"
+      "rep_sk": "CHAPTER_CORRECTION#x#x"
     },
     "SOURCE#chronicling": {
       "class": "cross_phase",
@@ -275,6 +275,11 @@
       "class": "system_state",
       "rep_pk": "USER#matthew#SOURCE#coach_gen_cache",
       "rep_sk": "COACH#x#x"
+    },
+    "SOURCE#coach_recommendations": {
+      "class": "cross_phase",
+      "rep_pk": "USER#matthew#SOURCE#coach_recommendations",
+      "rep_sk": "REC#x"
     },
     "SOURCE#composite_scores": {
       "class": "system_state",
@@ -359,6 +364,11 @@
     "SOURCE#engagement_state": {
       "class": "experiment_scoped",
       "rep_pk": "USER#matthew#SOURCE#engagement_state",
+      "rep_sk": "DATE#0000-00-00"
+    },
+    "SOURCE#evening_checkin": {
+      "class": "raw_timeseries",
+      "rep_pk": "USER#matthew#SOURCE#evening_checkin",
       "rep_sk": "DATE#0000-00-00"
     },
     "SOURCE#evening_ritual": {
@@ -526,6 +536,11 @@
       "rep_pk": "USER#matthew#SOURCE#nutrition_titration",
       "rep_sk": "WEEK#0000-00-00"
     },
+    "SOURCE#outbound_format": {
+      "class": "system_state",
+      "rep_pk": "USER#matthew#SOURCE#outbound_format",
+      "rep_sk": "SWITCH#x"
+    },
     "SOURCE#panelcast": {
       "class": "experiment_scoped",
       "rep_pk": "USER#matthew#SOURCE#panelcast",
@@ -561,6 +576,11 @@
       "rep_pk": "USER#matthew#SOURCE#public_corrections",
       "rep_sk": "CORRECTION#x"
     },
+    "SOURCE#public_forecast": {
+      "class": "experiment_scoped",
+      "rep_pk": "USER#matthew#SOURCE#public_forecast",
+      "rep_sk": "PREDICTION#x"
+    },
     "SOURCE#qa_hook_matrix": {
       "class": "system_state",
       "rep_pk": "USER#matthew#SOURCE#qa_hook_matrix",
@@ -585,6 +605,11 @@
       "class": "experiment_scoped",
       "rep_pk": "USER#matthew#SOURCE#recap_cards",
       "rep_sk": "DATE#0000-00-00"
+    },
+    "SOURCE#research_findings": {
+      "class": "cross_phase",
+      "rep_pk": "USER#matthew#SOURCE#research_findings",
+      "rep_sk": "FINDING#x"
     },
     "SOURCE#routine_index": {
       "class": "system_state",
@@ -615,6 +640,11 @@
       "class": "raw_timeseries",
       "rep_pk": "USER#matthew#SOURCE#strava",
       "rep_sk": "DATE#0000-00-00"
+    },
+    "SOURCE#structured_predictions": {
+      "class": "cross_phase",
+      "rep_pk": "USER#matthew#SOURCE#structured_predictions",
+      "rep_sk": "CLAIM#x#0000-00-00"
     },
     "SOURCE#subscribers": {
       "class": "cross_phase",
@@ -655,6 +685,11 @@
       "class": "raw_timeseries",
       "rep_pk": "USER#matthew#SOURCE#weather",
       "rep_sk": "DATE#0000-00-00"
+    },
+    "SOURCE#weekly_checkin": {
+      "class": "cross_phase",
+      "rep_pk": "USER#matthew#SOURCE#weekly_checkin",
+      "rep_sk": "WEEK#0000-00-00"
     },
     "SOURCE#weekly_correlations": {
       "class": "experiment_scoped",
@@ -722,7 +757,7 @@
       "rep_sk": "COUNT"
     }
   },
-  "family_count": 119,
-  "generated_at": "2026-11-11T17:40:46.153777+00:00",
+  "family_count": 126,
+  "generated_at": "2026-12-11T03:57:09.419886+00:00",
   "note": "Live pk-family census (#3514). Regenerate with deploy/write_pk_family_census.py."
 }

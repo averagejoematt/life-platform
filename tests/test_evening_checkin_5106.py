@@ -518,8 +518,9 @@ _PUBLIC_PREFIX = ('"generated/', "'generated/", '"site/', "'site/")  # a module 
 _ALLOWED = {
     os.path.join("lambdas", "emails", "partner_email_lambda.py"): {"checkin_partner_view"},
     # The source registry names the partition as a disposition key (#5524) and reads no row; it is swept because its
-    # prose cites a site/ path. Only that one name is allowed, so any other check-in door it gains still reds here.
-    os.path.join("lambdas", "ingestion", "source_registry.py"): {"checkin_intake_pairs"},
+    # prose cites a site/ path. Only these names are allowed, so any other check-in door it gains still reds here.
+    # #6591: `evening_checkin` joined as a disposition key too (UNREGISTERED_PARTITIONS); still no row read.
+    os.path.join("lambdas", "ingestion", "source_registry.py"): {"checkin_intake_pairs", "evening_checkin"},
 }
 
 

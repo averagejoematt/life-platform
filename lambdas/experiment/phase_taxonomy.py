@@ -654,6 +654,15 @@ _PK_RULES: list = [
     # sent today". Carrying a reset into them would either destroy a live send counter or
     # re-open a spend window mid-day. "I already sent N today" is not an artifact of the
     # cycle that produced it — the same sentence that settles outbound_events.
+    #
+    # #6591: COACH#public_brief joins them. Its only rows are RUN#<cycle> — the weekly public-brief run's
+    # stamp (`coach/public_brief.py::stamp_run`, #5846): {brief_cycle, run_on, status, results: {coach: {status,
+    # reason, missing, stale}}}, read by the Monday dead-man `operational/public_brief_qa.py`. No narrative, no
+    # forecast, no graded claim: the BRIEFS and their filed calls live under COACH#<coach_id> (PUBLIC_BRIEF#,
+    # PREDICTION#), which COACH_PARTITIONS already archives. The same shape as the EVAL#<day> dead-man stamps of
+    # the check-in/nudge partitions here. It was EXPERIMENT_SCOPED only by the blanket COACH#* rule below — so,
+    # like the two #3514 ledgers, wipeable on paper, unstamped by its writer and outside the wipe. A reset
+    # archiving it would only blind the dead-man: "did this week's run happen" is not an artifact of a cycle.
     (
         lambda pk, sk: pk
         in (
@@ -663,6 +672,7 @@ _PK_RULES: list = [
             "COACH#protein_nudge",
             "COACH#evening_checkin",
             "COACH#morning_checkin",
+            "COACH#public_brief",
         ),
         SYSTEM_STATE,
     ),

@@ -1069,6 +1069,11 @@ OTHER_NAMERS = {
     "www/src/lib/structured.js": "the pages' words around that data file (text: names the sealing rule it mirrors)",
     "scripts/gate_census_proofs.py": "this gate's own mutation record (text only)",
     "scripts/ai_budget_ledger.py": "the feature's AI budget ledger row (text only)",
+    # #6591: a MEASUREMENT artifact, not a builder or a publisher — deploy/write_pk_family_census.py writes the live
+    # table's pk-family list there (one family key per live partition, a representative sk, no row content); CI tests and
+    # the offline audit scripts read it, and no build, sync or publish path ships it. Exempted by its exact path: any
+    # other file under deploy/generated/ that names the partition still reds.
+    "deploy/generated/pk_family_census.json": "the read-only pk-family census: lists the partition's family name, no rows",
 }
 
 
@@ -1512,6 +1517,7 @@ PARTITION_READERS = {
     "lambdas/coach/structured_references.py": "the references: pure, reads no row (names the producer in its notes)",
     "lambdas/ai/budget_guard.py": "the feature's budget band (a comment names the policy module); reads no row",
     "lambdas/experiment/phase_taxonomy.py": "the partition's class (CROSS_PHASE); reads no row",
+    "lambdas/ingestion/source_registry.py": "the partition's live-census disposition (UNREGISTERED_PARTITIONS, #6591); reads no row",
     "lambdas/coach/structured_round_door.py": "the Lambda door: runs the round, stamps RUN#<day> with counts only",
     "lambdas/operational/public_brief_qa.py": "the Monday dead-men: the round's reads the RUN# stamp and the round row's status only",
     "lambdas/coach/coach_history_summarizer.py": "the host: dispatches {mode: structured_round} to the door; reads no row (asserted below)",

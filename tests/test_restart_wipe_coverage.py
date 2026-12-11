@@ -173,6 +173,8 @@ def test_a_system_state_partition_in_the_census_is_not_required():
     the reclassification is reverted."""
     for pk in ("COACH#nudge_ledger", "COACH#outbound_ledger"):
         assert taxonomy.classify(pk, "DAY#2026-09-01") == taxonomy.SYSTEM_STATE, pk
+    # #6591: the public brief's weekly run stamp, the same dead-man shape as the check-in EVAL# stamps
+    assert taxonomy.classify("COACH#public_brief", "RUN#2026-12-07") == taxonomy.SYSTEM_STATE
     # and the partition they are modelled on, unchanged
     assert taxonomy.classify("COACH#outbound_events", "EVENT#x#2026-08-12") == taxonomy.SYSTEM_STATE
 
@@ -245,19 +247,37 @@ def test_a_phantom_census_family_with_no_partitions_entry_reds():
     assert "COACH#phantom_ledger" in str(exc.value)
 
 
+# The COACH#* partitions the taxonomy rules SYSTEM_STATE ahead of the blanket COACH#* rule: the two #3514
+# delivery ledgers and the #6591 public-brief run stamp. Each is bookkeeping about a send or a run, not coach
+# intelligence, so none is in the wipe's required set.
+RECLASSIFIED_COACH_PKS = ("COACH#nudge_ledger", "COACH#outbound_ledger", "COACH#public_brief")
+# The members whose rows carry no TTL, so a real scan always finds them. COACH#outbound_ledger is NOT one:
+# `coach.coach_outbound` writes DAY#<PT-date> with a LEDGER_TTL_DAYS (30) self-TTL, and only on a day a coach
+# claimed an unsolicited-text slot, so the partition is empty whenever no such text went out for 30 days.
+# That is what the 2026-12-11 census measured (present on 2026-11-11, absent on 2026-12-11; a read-only query
+# for the pk returned Count 0): an empty TTL window, NOT a rename — LEDGER_PK has been "COACH#outbound_ledger"
+# since 1a7d66c4d (#2505) and coach/telegram_worker_lambda.py still claims through it.
+DURABLE_RECLASSIFIED_COACH_PKS = ("COACH#nudge_ledger", "COACH#public_brief")
+
+
 def test_the_reclassified_ledgers_are_live_and_system_state_in_the_measured_census():
-    """Why the real census passes is a RULING, not an absence: both ledgers are live rows
-    on the table right now, and they stay out of the required set because the taxonomy
-    classifies them SYSTEM_STATE (#3514). Graded against the measured class in the
-    artifact AND re-derived through classify() on the artifact's own representative row,
-    so reverting the rule reds here rather than quietly re-arming the 2026-06 gap."""
+    """Why the real census passes is a RULING, not an absence: the reclassified partitions are live rows on the
+    table, and they stay out of the required set because the taxonomy classifies them SYSTEM_STATE (#3514,
+    #6591). Graded against the measured class in the artifact AND re-derived through classify() on the artifact's
+    own representative row, so reverting the rule reds here rather than quietly re-arming the 2026-06 gap.
+
+    The durable members must be in the census (the premise is not vacuous); a TTL'd member is graded whenever the
+    scan found it, and through classify() on its documented sk shape always."""
     snapshot = json.loads(CENSUS_ARTIFACT.read_text(encoding="utf-8"))
     coach = snapshot["coverage_partitions"]["COACH#"]
-    for pk in ("COACH#nudge_ledger", "COACH#outbound_ledger"):
+    for pk in DURABLE_RECLASSIFIED_COACH_PKS:
         assert pk in coach, f"{pk} is not in the measured census — this test's premise is stale, re-measure"
-        assert coach[pk]["class"] == taxonomy.SYSTEM_STATE, f"{pk} is {coach[pk]['class']} in the census"
-        assert taxonomy.classify(pk, coach[pk]["rep_sk"]) == taxonomy.SYSTEM_STATE
-    assert pk_census.scoped_partitions_from_snapshot(snapshot).keys().isdisjoint({"COACH#nudge_ledger", "COACH#outbound_ledger"})
+    for pk in RECLASSIFIED_COACH_PKS:
+        if pk in coach:
+            assert coach[pk]["class"] == taxonomy.SYSTEM_STATE, f"{pk} is {coach[pk]['class']} in the census"
+            assert taxonomy.classify(pk, coach[pk]["rep_sk"]) == taxonomy.SYSTEM_STATE, pk
+    assert taxonomy.classify("COACH#outbound_ledger", "DAY#2026-12-01") == taxonomy.SYSTEM_STATE
+    assert pk_census.scoped_partitions_from_snapshot(snapshot).keys().isdisjoint(RECLASSIFIED_COACH_PKS)
 
 
 def test_a_census_with_no_coverage_block_is_refused_not_treated_as_empty():
