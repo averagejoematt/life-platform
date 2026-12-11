@@ -443,17 +443,40 @@ def check_oidc_iam():
 
     try:
         proc = subprocess.run(
-            [sys.executable, os.path.join(_ROOT, "deploy", "verify_oidc_iam.py")],
+            [sys.executable, os.path.join(_ROOT, "deploy", "verify_oidc_iam.py"), "--json"],
             capture_output=True,
             text=True,
             timeout=120,
         )
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": f"verify_oidc_iam: {e}"}
-    if proc.returncode == 0:
-        return {"status": "clean"}
-    drift_lines = [ln.strip() for ln in proc.stdout.splitlines() if "[DRIFT]" in ln]
-    return {"status": "drift", "detail": "OIDC/IAM identities differ from infra/iam/", "mismatches": drift_lines[:10]}
+    # #6238 F3: read the comparator's JSON verdict, never its exit code. Without --strict it
+    # exits 0 even on drift (so a real drift used to read `clean`), and a crash exited 1 (so
+    # an AccessDenied traceback read `drift` with an empty mismatch list, weekly).
+    try:
+        verdict = json.loads(proc.stdout) if proc.returncode == 0 else None
+    except ValueError:
+        verdict = None
+    if not isinstance(verdict, dict):
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["no output"]
+        return {"status": "error", "detail": f"verify_oidc_iam exited {proc.returncode} without a verdict: {tail[0][:200]}"}
+    drift = verdict.get("drift") or []
+    unavailable = (verdict.get("checks") if isinstance(verdict.get("checks"), dict) else {}).get("unavailable") or []
+    if drift:
+        mismatches = [f"[{f.get('status')}] {f.get('target')}" for f in drift]
+        return {"status": "drift", "detail": "OIDC/IAM identities differ from infra/iam/", "mismatches": mismatches[:10]}
+    if unavailable:
+        # Could not look: never drift, never clean. `degraded` is the sentinel's could-not-observe
+        # verdict (DIL-027): it holds the sweep at degraded and fails `--fail-on oidc_iam`.
+        targets = [f"[{f.get('status')}] {f.get('target')}" for f in unavailable]
+        return {
+            "status": "degraded",
+            "reason": "unavailable",
+            "detail": f"UNAVAILABLE — {len(unavailable)} OIDC/IAM target(s) unreadable by the sentinel identity (AccessDenied), not compared: "
+            + ", ".join(targets[:10]),
+            "unavailable": targets[:10],
+        }
+    return {"status": "clean", "compared": (verdict.get("checks") or {}).get("compared")}
 
 
 def check_bucket_policy():
@@ -1107,6 +1130,7 @@ def _summary(status, checks):
         ("sentinel_cadence", "sentinel cadence gap — a missed/stale weekly drift-log record"),
         ("log_retention", "security-tier log retention diverges from docs/DATA_GOVERNANCE.md"),
         ("producer_census", "producer(s) silent past their stale window (#4034 census)"),
+        ("oidc_iam", "OIDC/IAM identity drift"),
     ):
         c = checks.get(key, {})
         if c.get("status") == "drift":
@@ -1123,6 +1147,8 @@ def _summary(status, checks):
     gq = checks.get("github_quota", {})
     if gq.get("status") == "drift" and gq.get("warn"):
         parts.append(gq["warn"])
+    if checks.get("oidc_iam", {}).get("reason") == "unavailable":
+        parts.append("OIDC/IAM target(s) unreadable by the sentinel identity (AccessDenied) — not compared, not drift")
     errored = [k for k, v in checks.items() if v.get("status") == "error"]
     if errored:
         parts.append(f"{len(errored)} check(s) could not run: {', '.join(errored)}")
@@ -1176,6 +1202,8 @@ def print_summary(record):
                 detail = f" — {c.get('detail', '')}"
             elif name == "raw_replication":
                 detail = f" — {c.get('detail', '')}"
+            elif name == "oidc_iam":
+                detail = f" — {c.get('mismatches', [])}"
             elif name in ("sentinel_cadence", "log_retention", "producer_census"):
                 detail = f" — {c.get('detail', '')}"
         elif st == "pending":

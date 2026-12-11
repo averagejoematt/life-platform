@@ -98,15 +98,20 @@ class _FakeGh:
         raise AssertionError(f"unstubbed gh call in test: {args}")
 
 
-def _gh_for(all_runs, files, committer="averagejoematt"):
+def _gh_for(all_runs, files, author="averagejoematt", committer="web-flow"):
     """A green CI/CD run at an OLDER sha (so HEAD reads `uncovered`), plus the
-    fleet-level facts the discriminator needs at HEAD."""
+    fleet-level facts the discriminator needs at HEAD.
+
+    #6238 F5: the commit payload carries the REAL identity shape. A squash merge made
+    through GitHub has author.login = the human and committer.login = "web-flow" (read
+    from `gh api repos/{repo}/commits/{sha}` on main, 2026-12-10) — the old default of
+    committer "averagejoematt" is a shape no real merge carries."""
     return _FakeGh(
         {
             "run list": [GREEN_RUN_AT_OLD],
             "branches/main": {"commit": {"sha": HEAD}},
             f"actions/runs?head_sha={HEAD}": {"workflow_runs": all_runs},
-            f"commits/{HEAD}": {"files": [{"filename": f} for f in files], "committer": {"login": committer}},
+            f"commits/{HEAD}": {"files": [{"filename": f} for f in files], "author": {"login": author}, "committer": {"login": committer}},
         }
     )
 
@@ -163,8 +168,8 @@ def test_MUTATION_path_filter_skip_head_does_not_red_the_gate(monkeypatch, capsy
 def test_bot_push_that_cannot_dispatch_is_not_a_gate_failure(monkeypatch, capsys):
     """The nightly `chore(reconcile)` commit: pushed with GITHUB_TOKEN (which
     GitHub never dispatches workflows for) AND touching lambdas/** — the
-    partial-swallow branch, were it not for the committer check."""
-    gh = _gh_for(all_runs=[], files=["lambdas/web/platform_counts.py"], committer="github-actions[bot]")
+    partial-swallow branch, were it not for the bot-author check."""
+    gh = _gh_for(all_runs=[], files=["lambdas/web/platform_counts.py"], author="github-actions[bot]", committer="github-actions[bot]")
     code = _run_main(monkeypatch, gh)
     out = capsys.readouterr().out
     assert code == 0, out

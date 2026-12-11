@@ -308,27 +308,63 @@ def _ci_paths():
     return list(CI_PATHS)
 
 
+# #6238 F5 — the wire shapes, read with `gh api repos/{repo}/commits/{sha}` on 2026-12-10
+# (trimmed to the fields the classifier reads). Every squash merge on main, the owner's
+# own included, has committer.login "web-flow"; the previous fixture used a committer
+# login ("averagejoematt") that no real merge carries, which is how keying the bot test
+# on the committer read every dropped human merge as an expected bot push.
+HUMAN_SQUASH_MERGE = {  # f1742f603 (#6572), merged through GitHub
+    "author": {"login": "averagejoematt", "type": "User"},
+    "committer": {"login": "web-flow", "type": "User"},
+    "commit": {"committer": {"name": "GitHub", "email": "noreply@github.com"}},
+}
+RECONCILE_COMMIT = {  # 319c91043, chore(reconcile)
+    "author": {"login": "github-actions[bot]", "type": "Bot"},
+    "committer": {"login": "github-actions[bot]", "type": "Bot"},
+    "commit": {"committer": {"name": "github-actions[bot]", "email": "41898282+github-actions[bot]@users.noreply.github.com"}},
+}
+DEPENDABOT_AUTOMERGE = {  # ade96188e (#6489), squashed by dependabot-automerge.yml with GITHUB_TOKEN — no push run
+    "author": {"login": "dependabot[bot]", "type": "Bot"},
+    "committer": {"login": "web-flow", "type": "User"},
+    "commit": {"committer": {"name": "GitHub", "email": "noreply@github.com"}},
+}
+
+
+def _classify(commit, runs, paths):
+    return cmg.classify_zero_run_head(runs, paths, _ci_paths(), author_login=cmg.push_author_login(commit))
+
+
 def test_reconcile_commit_by_bot_is_expected_not_swallowed():
     """The live false positive: bot push + zero runs + a diff that DOES hit the filter."""
-    v = cmg.classify_zero_run_head(
-        [], ["docs/TESTING.md", "lambdas/web/site_api_common.py"], _ci_paths(), committer_login="github-actions[bot]"
-    )
+    v = _classify(RECONCILE_COMMIT, [], ["docs/TESTING.md", "lambdas/web/site_api_common.py"])
+    assert v["state"] == cmg.ZR_BOT_PUSH_NO_DISPATCH, v
+
+
+def test_a_dependabot_automerge_is_expected_not_swallowed():
+    v = _classify(DEPENDABOT_AUTOMERGE, [], ["requirements-dev.txt"])
     assert v["state"] == cmg.ZR_BOT_PUSH_NO_DISPATCH, v
 
 
 def test_bot_push_check_precedes_every_other_branch():
     """It holds regardless of runs present or paths touched — a GITHUB_TOKEN push
     cannot dispatch, so no other signal can make it a swallow."""
-    ci = _ci_paths()
     for runs, paths in (([], ["lambdas/x.py"]), ([{"name": "Docs CI"}], ["lambdas/x.py"]), ([], ["CLAUDE.md"])):
-        v = cmg.classify_zero_run_head(runs, paths, ci, committer_login="github-actions[bot]")
+        v = _classify(RECONCILE_COMMIT, runs, paths)
         assert v["state"] == cmg.ZR_BOT_PUSH_NO_DISPATCH, (runs, paths, v)
 
 
-def test_a_human_push_with_zero_runs_still_pages():
-    """The regression guard: the fix must not mute a genuine swallow."""
-    v = cmg.classify_zero_run_head([], ["lambdas/web/foo.py"], _ci_paths(), committer_login="averagejoematt")
+def test_a_human_merge_with_zero_runs_still_pages():
+    """The regression guard, on the real merge shape: committer web-flow, author the
+    human. A dropped human merge is a swallow, never an expected bot push."""
+    v = _classify(HUMAN_SQUASH_MERGE, [], ["lambdas/web/foo.py"])
     assert v["state"] == cmg.ZR_SWALLOWED, v
+    assert cmg.push_author_login(HUMAN_SQUASH_MERGE) == "averagejoematt"
+
+
+def test_the_committer_login_is_never_the_bot_key():
+    """web-flow commits every GitHub merge, so it can never mean 'bot push'."""
+    assert "web-flow" not in cmg.BOT_PUSH_AUTHORS
+    assert cmg.push_author_login({"committer": {"login": "github-actions[bot]"}}) is None
 
 
 def test_omitting_committer_preserves_the_original_behaviour():
