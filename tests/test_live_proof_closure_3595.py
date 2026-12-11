@@ -148,19 +148,22 @@ def test_3502_the_stories_named_positive_control_does_not_exist_on_the_wire():
     assert NODES[3502]["stateReason"] == "COMPLETED"
 
 
-def test_3413_carries_real_live_evidence_and_STILL_fails_because_prose_is_not_addressable():
+def test_3413_carries_real_live_evidence_and_now_passes_as_specific_prose_6238():
     """The best close in the corpus: a shipped-zip verification, a 33.9s→12.8s probe and an
     ALARM→OK transition. All true, all unreadable by a detector — which is the whole reason
     the rule is a MARKER and not a phrase list."""
     verdict = [c["body"] for c in NODES[3413]["comments"]["nodes"] if cc.has_verdict(c["body"])][-1]
     assert "ALARM→OK" in verdict and "12.8s" in verdict
-    assert not cc.names_live_proof(verdict)
-    assert cc.names_live_proof(verdict + "\n\n" + PROOF_LINE), "one added line is the whole ask"
+    # #6238 F24 (owner 2026-12-10): this specific prose proof (dated instants + where) is now
+    # ACCEPTED as the stamp's equivalent; the marker line still satisfies the rule too.
+    assert cc.names_live_proof(verdict)
+    assert cc.names_live_proof(verdict + "\n\n" + PROOF_LINE)
 
 
 def test_MUTATION_each_part_of_the_live_proof_line_is_load_bearing():
     assert cc.names_live_proof(PROOF_LINE)
-    assert not cc.names_live_proof(PROOF_LINE.replace("**Live proof:**", "Live proof:")), "the marker is structural"
+    # 6238 F24: the marker is no longer structural - the same specific line without it is prose proof.
+    assert cc.names_live_proof(PROOF_LINE.replace("**Live proof:**", "Live proof:"))
     assert not cc.names_live_proof("**Live proof:** the canary cleared this morning"), "no instant = a promise"
     assert not cc.names_live_proof("**Live proof:** 2026-09-01 12:20:36 PT"), "an instant with no where names no output"
     assert cc.names_live_proof("**First live output:** 2026-09-06T18:31Z — qa-smoke logged a grounded-ALARM rate"), "both markers"
@@ -223,6 +226,8 @@ def test_the_sweep_exits_1_on_this_code_even_in_warn_and_names_it_on_the_contrac
 def test_the_dated_ledger_still_suppresses_a_dispositioned_escape():
     """The ratchet is not bypassed by the new code: a dispositioned issue stays dispositioned."""
     node = _node(3413, labelled=True, closed=_AFTER)
+    for c in node["comments"]["nodes"]:  # 6238 F24: its prose proof now passes; strip it to keep the ledger path under test
+        c["body"] = "Done."
     result = sweep.sweep([sweep.parse_issue(node)], [])
     assert result["findings"] == [] and len(result["dispositioned"]) == 1
     assert 3413 in cc.DISPOSITIONED_ESCAPES
@@ -451,3 +456,15 @@ def test_rehearsal_acceptance_is_derived_from_the_label_pair_never_from_one_labe
     assert not cc.rehearsal_proof_accepted([cc.REHEARSAL_LABEL]), "the rehearsal label alone is not an instrument class"
     assert not cc.rehearsal_proof_accepted([cc.INSTRUMENT_LABEL])
     assert not cc.rehearsal_proof_accepted([])
+
+
+def test_specific_prose_proof_is_accepted_6238():
+    """#6238 F24 (owner 2026-12-10): a specific prose proof equals the stamp; a vague one does not."""
+    assert cc.names_live_proof(
+        "Closing on live proof (2031-03-10): the synthetic job ran in the scheduled window and logged one row to the ledger."
+    )
+    assert cc.names_live_proof("Verified 2031-03-10T09:15Z in the synthetic-fn log group: first non-degraded output returned.")
+    assert cc.names_live_proof("Owner decision 2031-03-10 accepting offline replay as the proof for this synthetic instrument.")
+    assert not cc.names_live_proof("Closing on live proof, it works now."), "no instant"
+    assert not cc.names_live_proof("Verified 2031-03-10."), "an instant with no where names no output"
+    assert not cc.names_live_proof("Merged 2031-03-10 14:00, shipping in the next deploy window of the week ahead."), "no proof cue"

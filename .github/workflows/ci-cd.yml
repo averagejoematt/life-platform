@@ -243,9 +243,8 @@ jobs:
       # `ast`/`re`/`pathlib` over the checked-out tree and returned byte-identical values
       # with every non-stdlib import blocked. `boto3` is ATTEMPTED somewhere in the import
       # closure and its absence changed nothing. The negative control was verified to
-      # actually fail before the result was trusted: `import boto3` raised under the
-      # blocker, and `import yaml` raised in the arm where PyYAML was withheld — which is
-      # the arm that reproduces #3234 (census -> None, reason printed).
+      # actually fail before the result was trusted (`import boto3` raised under the
+      # blocker; `import yaml` raised in the arm that reproduces #3234).
       - name: Install census dependency (PyYAML)
         run: |
           PINS=$(python3 scripts/ci_pins.py pyyaml)
@@ -255,6 +254,7 @@ jobs:
         id: reconcile
         env:
           GH_TOKEN: ${{ github.token }}
+          CONTENT_FILTER_JSON: ${{ secrets.CONTENT_FILTER_JSON }}  # F16 #6238: the gated page regenerates; never echoed
         run: |
           set -euo pipefail
 

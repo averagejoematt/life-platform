@@ -259,5 +259,10 @@ def test_the_workflow_fails_on_a_check_the_sweep_actually_runs():
     assert len(names) == 1 and "raw_replication" in names[0].split(","), names
     with open(os.path.join(_ROOT, "deploy", "drift_sentinel.py"), encoding="utf-8") as f:
         src = f.read()
+    spread = set(
+        re.findall(r'"(\w+)"', re.search(r"POSTFLIGHT_SUBCHECKS\s*=\s*\(([^)]*)\)", src).group(1))
+    )  # #6238: spread by check_postflight()
     for name in names[0].split(","):
+        if name in spread:
+            continue
         assert re.search(rf'^\s+"{re.escape(name)}": check_\w+\(\),$', src, re.M), name
