@@ -310,12 +310,12 @@ def _fill_keys(
     """The FILL movements for `muscle` the gym serves (`overlay`: the private equipment and pain notes), reviewed (owner ruling
     16: missing data is no proof of suitability), not already in the week, and passing `ok` (the session's pain rule) — in FILL
     order (familiar, low-fatigue isolation first)."""
-    from training import fresh_pain, live_pain, selection_engine as se
+    from training import equipment_access as ea, fresh_pain, live_pain
 
     out = []
     for key in FILL.get(muscle, ()):
         entry = lib_entry(key, catalog, lib)
-        if key in catalog and key not in taken and entry and live_pain.reviewed(entry) and not se.availability(entry, lib, overlay):
+        if key in catalog and key not in taken and entry and live_pain.reviewed(entry) and not ea.why(key, catalog, lib, overlay):  # #6379
             if not fresh_pain.exclusion(entry, overlay) and (ok is None or ok(key, entry)):
                 out.append(key)
     # fix round 12: a movement he has LOGGED in this block comes first (`logged`: its template ids) — a fill is never a reason

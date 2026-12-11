@@ -124,11 +124,23 @@ def test_an_item_on_the_charters_not_available_list_is_left_out_of_re_entry():
             return list(real(path, default) or []) + ["Lateral Raise"]
         return real(path, default)
 
+    from training import re_entry_session, variant_rotation
+
+    movements = routine_generator._load_json("movement_catalog.json")["movements"]
+    listed = ["Lateral Raise"]
     with patch.object(tc, "charter_value", missing_lateral), patch("training.variant_rotation.charter_value", missing_lateral, create=True):
-        re = _re_entry(_by_role()["shoulders_arms"])
-    titles = [b.movement_key for b in re.exercises]
-    assert not [k for k in titles if "lateral" in k], titles
-    assert any("not_available" in ln for ln in re.rationale), re.rationale
+        rs = _by_role()["shoulders_arms"]
+        # the re-entry's own filter (M2), pure: a listed exposure in the served prescription is left out and said
+        rx = {"exposures": [{"movement_key": "db_lateral_raise", "kind": "accessory", "sets": [{"reps": [10, 15]}]}]}
+        re_rx, re_lines = re_entry_session.re_entry_prescription(rx, movements)
+    hit = [k for r in (rs[0], _re_entry(rs)) for k in _keys(r) if variant_rotation._unavailable(k, movements.get(k) or {}, listed)]
+    assert not hit, hit
+    # #6379: the served session never prescribes a listed item either — the session fit swaps it and says so (the one answer,
+    # `equipment_access`), so the re-entry built from that served session inherits the stand-in, not the listed lift
+    slot = next(e for e in rs[0].inputs_snapshot["session_prescription"]["exposures"] if e.get("slot") == "db_lateral_raise")
+    assert (slot.get("live_swap") or {}).get("code") == "equipment", slot
+    assert any(ln.startswith("swapped: Lateral Raise") for ln in rs[0].rationale), rs[0].rationale
+    assert re_rx["exposures"] == [] and any("not_available" in ln for ln in re_lines), re_lines
 
 
 def test_a_deload_re_entry_holds_one_set_and_says_deload():

@@ -251,8 +251,15 @@ def week(ir: Any, library: dict[str, Any], catalog: dict[str, Any] | None, stage
 
 
 # ── the critic ───────────────────────────────────────────────────────────────
-def _served_blocker(entry: dict[str, Any], library: dict[str, Any], overlay: Any, inventory: Any) -> str | None:
-    return se.availability(entry, library, overlay, inventory) or se.pain_exclusion(entry, overlay) or se.not_for_you_now(entry)
+def _served_blocker(
+    entry: dict[str, Any], library: dict[str, Any], overlay: Any, inventory: Any, key: str = "", catalog: dict[str, Any] | None = None
+) -> str | None:
+    """#6379: the library's availability, then the charter's not_available list (the one equipment answer's layers,
+    `equipment_access`), then the pain class and `not_for_you_now`."""
+    from training import equipment_access as ea
+
+    hit = ea.charter_hit(key, (catalog or {}).get(key), ea.missing()) if key else None
+    return se.availability(entry, library, overlay, inventory) or hit or se.pain_exclusion(entry, overlay) or se.not_for_you_now(entry)
 
 
 def _one(i: int, key: str, ir: Any, env: dict | None, taken: Counter, records: dict, kmap: dict, args: dict) -> dict[str, Any]:
@@ -280,7 +287,7 @@ def _one(i: int, key: str, ir: Any, env: dict | None, taken: Counter, records: d
         return head | {"verdict": "unknown", "why": "no library entry joins this movement"}
     entry = mv[lid]
     head |= {"movement_id": lid, "slot_id": (slot or {}).get("slot_id")}
-    why = _served_blocker(entry, library, overlay, inventory)
+    why = _served_blocker(entry, library, overlay, inventory, key, (env or {}).get("catalog"))
     if why:
         swap = next((f.get("catalog_key") for f in (rec or {}).get("fallbacks") or [] if f.get("catalog_key") != key), None)
         return head | {"verdict": "change", "why": why, "to": swap}

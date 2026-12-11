@@ -358,12 +358,12 @@ def _free_weight(
 
 def live_anchor_swaps(served: list[dict[str, Any]], lib: Any, catalog: dict[str, Any], overlay: Any = ...) -> list[dict[str, Any]]:
     """#6051 (live only): the week as the live session fit will serve it. An anchor whose equipment is not available at
-    home_gym (`selection_engine.availability`) is swapped at drafting for the first available, servable member of its anchor
+    home_gym (`equipment_access`, #6379) is swapped at drafting for the first available, servable member of its anchor
     family (`live_session._anchor_candidates`, the order `live_session._replacement` walks). Stage 1 read the PLANNED anchor,
     so a week whose row machine is unconfirmed failed the free-weight pull floor although every drafted morning serves a
     dumbbell row in its place, and the commit was refused. Equipment only: pain is a per-morning read and stays the draft's.
     An anchor with no available member keeps its key (the floor then judges it as planned). Never raises."""
-    from training import live_session as ls, selection_engine as se
+    from training import equipment_access as ea, live_session as ls, selection_engine as se
 
     try:
         ctx = {
@@ -376,8 +376,7 @@ def live_anchor_swaps(served: list[dict[str, Any]], lib: Any, catalog: dict[str,
         for s in served:
             key = str(s.get("key") or "")
             fam = (catalog.get(key) or {}).get("anchor_family")
-            entry = ls._entry(key, ctx)
-            if not fam or entry is None or not se.availability(entry, ctx["lib"], ctx["overlay"]):
+            if not fam or not ea.for_ctx(key, ctx):  # #6379: the one equipment answer (the charter list too)
                 out.append(s)
                 continue
             swap = None
@@ -387,7 +386,7 @@ def live_anchor_swaps(served: list[dict[str, Any]], lib: Any, catalog: dict[str,
                     continue
                 if ls.swap_breaks(key, k, ctx):  # #6019: the swap `_replacement` serves passes THE equivalence rule too
                     continue
-                if not se.availability(e, ctx["lib"], ctx["overlay"]) and ls._servable(k, ctx) is None:
+                if not ea.for_ctx(k, ctx) and ls._servable(k, ctx) is None:
                     swap = k
                     break
             out.append(dict(s, key=swap, planned=key) if swap else s)
