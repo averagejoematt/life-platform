@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/discoveries",
   "is_prefix_sample": false,
   "path": "/api/discoveries",
@@ -162,14 +162,10 @@
               "keys": {
                 "day_grade": {
                   "type": "string"
-                },
-                "habit_pct": {
-                  "type": "string"
                 }
               },
               "optional": [
-                "day_grade",
-                "habit_pct"
+                "day_grade"
               ],
               "type": "object"
             },
@@ -197,7 +193,7 @@
           },
           "type": "object"
         },
-        "length_sample": 35,
+        "length_sample": 33,
         "type": "array"
       },
       "inner_life": {

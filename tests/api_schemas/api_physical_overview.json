@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/physical_overview",
   "is_prefix_sample": false,
   "path": "/api/physical_overview",
@@ -26,7 +26,42 @@
         "type": "null"
       },
       "blood_pressure": {
-        "type": "null"
+        "keys": {
+          "date": {
+            "type": "string"
+          },
+          "diastolic": {
+            "type": "number"
+          },
+          "readings_count": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "systolic": {
+            "type": "number"
+          },
+          "trend": {
+            "items": {
+              "keys": {
+                "date": {
+                  "type": "string"
+                },
+                "diastolic": {
+                  "type": "number"
+                },
+                "systolic": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "length_sample": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
       },
       "cadences": {
         "keys": {
