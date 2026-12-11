@@ -250,16 +250,28 @@ def attribute_exercise(name: str, template_id: str | None = None) -> dict[str, A
     override = muscle_override_for(template_id)
     if override:
         return {"primary": override, "secondary": {}, "movement_pattern": MUSCLE_TO_PATTERN.get(override, "Other"), "matched": "override"}
-    nl = (name or "").lower()
-    for keywords, primary, secondary, pattern in EXERCISE_TAXONOMY:
-        if any(_matches(kw, nl) for kw in keywords):
-            return {
-                "primary": primary,
-                "secondary": dict(secondary),
-                "movement_pattern": pattern if primary else "Other",
-                "matched": "taxonomy" if primary else "non_resistance",
-            }
+    row = _taxonomy_row((name or "").lower(), id(EXERCISE_TAXONOMY))
+    if row is not None:
+        _keywords, primary, secondary, pattern = EXERCISE_TAXONOMY[row]
+        return {
+            "primary": primary,
+            "secondary": dict(secondary),
+            "movement_pattern": pattern if primary else "Other",
+            "matched": "taxonomy" if primary else "non_resistance",
+        }
     return {"primary": None, "secondary": {}, "movement_pattern": "Other", "matched": "unattributed"}
+
+
+@functools.lru_cache(maxsize=4096)
+def _taxonomy_row(name_lower: str, _taxonomy_id: int) -> int | None:
+    """The index of the first `EXERCISE_TAXONOMY` row a lower-cased name matches, else None — once per name per process
+    (#5813: a plan call's stage 1 attributed ~8,900 exercise rows, ~450,000 keyword tests for a few dozen distinct
+    names). Keyed by the taxonomy's identity too, so a test that swaps the table never reads a stale answer; the caller
+    builds a fresh dict from the row every time."""
+    for i, (keywords, _primary, _secondary, _pattern) in enumerate(EXERCISE_TAXONOMY):
+        if any(_matches(kw, name_lower) for kw in keywords):
+            return i
+    return None
 
 
 def is_working_set(s: dict[str, Any]) -> bool:

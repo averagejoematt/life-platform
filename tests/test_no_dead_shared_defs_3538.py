@@ -93,6 +93,12 @@ LIVE_DIRS = ("lambdas", "mcp", "deploy", "scripts", "cdk")
 # request_validator.validate_source (deploy/dedup_source_records.py). That they ride in
 # the bundle unused at RUNTIME is a packaging question (#781), not a dead-code one.
 ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
+    "lambdas/common/ddb_fast_parse.py:register_session": (
+        "#5813: called by mcp_server.py — the life-platform-mcp / -warmer entry point at the REPO ROOT, which this scan "
+        "does not walk — before it imports the mcp package, so every MCP client decodes DynamoDB responses in C. Pinned by "
+        "tests/test_stage1_cpu_5813.py (a fresh interpreter imports mcp_server). Delete this entry if the scan grows to "
+        "cover mcp_server.py."
+    ),
     "lambdas/coach/structured_resolver.py:file_erratum": (
         "the append-only correction of a data or code fault on a resolved row. #6408, built dark (owner direction 2026-11-29: no live filing, no public page yet). Called by the method 2 report and page build that follows his final approval; until then pinned by tests/test_structured_predictions_6408.py. Delete this entry when that build calls it."
     ),

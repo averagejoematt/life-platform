@@ -70,8 +70,10 @@ def _load_json(name: str) -> dict[str, Any]:
         import boto3
 
         _s3_loader_client = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2"))
-    obj = _s3_loader_client.get_object(Bucket=S3_BUCKET, Key=f"{S3_CONFIG_PREFIX}{name}")
-    return json.loads(obj["Body"].read())
+    # #5813: once per plan call (`common.call_memo`) — the catalog alone was fetched ten times per stage 1; parsed per caller
+    from common import call_memo
+
+    return json.loads(call_memo.s3_body(_s3_loader_client, S3_BUCKET, f"{S3_CONFIG_PREFIX}{name}"))
 
 
 def _config_hash(payload: dict[str, Any]) -> str:
