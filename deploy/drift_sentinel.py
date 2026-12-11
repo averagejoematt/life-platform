@@ -96,7 +96,7 @@ workflow; after a parallel week of matching reports that step was removed.
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
     python3 deploy/drift_sentinel.py --strict   # exit non-zero if drift/degraded (CI gate)
-    python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts   # exit non-zero only if a NAMED check is not clean (#6352, #6238)
+    python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts,layer_uniformity,config_drift,asset_completeness,orphan_functions,bucket_policy,dynamodb_ttl,site_sha_ancestry,github_push_runs,github_quota,hae_webhook_ingress,eventbridge_rules,sentinel_cadence,log_retention   # exit non-zero only if a NAMED check is not clean (#6352, #6238)
     python3 deploy/drift_sentinel.py --no-write  # print only, don't touch S3
 """
 

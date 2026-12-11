@@ -80,6 +80,10 @@ jobs:
       # `codeql_alerts` (#6238, owner ruling 2026-12-10) reds it on ANY open code-scanning alert
       # on main (budget 0, an unreadable list included): triage each to fixed or
       # dismissed-with-reason, and the next run is green.
+      # F2 (#6238, owner ruling 2026-12-10): every leg that is clean today is in --fail-on, so a
+      # red is a red. NOT in it (red on the 2026-12-09 record, each owned): cfn_drift, oidc_iam
+      # (the F4 IAM residue cleanup), s3_lifecycle, doc_literals, github_config (needs the
+      # optional posture PAT), producer_census (flaps on quiet producers). Add each once clean.
       - name: Infra drift sentinel
         env:
           AWS_REGION: us-west-2
@@ -96,7 +100,7 @@ jobs:
           # The run-day set has ONE source: deploy/sentinel_cadence.py (#3508). A manual
           # dispatch always runs.
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || python3 deploy/sentinel_cadence.py --should-run-today; then
-            python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts
+            python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts,layer_uniformity,config_drift,asset_completeness,orphan_functions,bucket_policy,dynamodb_ttl,site_sha_ancestry,github_push_runs,github_quota,hae_webhook_ingress,eventbridge_rules,sentinel_cadence,log_retention
           else
             echo "drift sentinel skipped: today is not in the schedule cron's day set"
           fi
