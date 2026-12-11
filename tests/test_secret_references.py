@@ -211,17 +211,26 @@ def _extract_secret_literals(filepath):
         return [], f"{os.path.relpath(filepath, ROOT)}: {type(exc).__name__}: {exc}"
 
 
-# ── Pre-compute scan results once at module load ──────────────────────────────
+# ── Compute scan results once, when this file's first test runs ───────────────
+# #6585: not at module load — at import every xdist worker (and the serial pass) paid the whole-tree parse during
+# COLLECTION, whether or not it ran this file. Filled in place, so every reader below keeps its name.
 
-_FILES = _collect_files()
+_FILES = []  # filled by `_scanned_once`
 _ALL_REFS: list = []
 _PARSE_ERRORS: list = []
-for _f in _FILES:
-    _refs, _err = _extract_secret_literals(_f)
-    if _err:
-        _PARSE_ERRORS.append(_err)
-    for _lineno, _name in _refs:
-        _ALL_REFS.append((_f, _lineno, _name))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _scanned_once():
+    if _FILES:
+        return
+    _FILES.extend(_collect_files())
+    for _f in _FILES:
+        _refs, _err = _extract_secret_literals(_f)
+        if _err:
+            _PARSE_ERRORS.append(_err)
+        for _lineno, _name in _refs:
+            _ALL_REFS.append((_f, _lineno, _name))
 
 
 # ══════════════════════════════════════════════════════════════════════════════

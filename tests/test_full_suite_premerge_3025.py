@@ -30,6 +30,10 @@ def _read(path):
         return fh.read()
 
 
+SERIAL_FILES_TARGET = " $(grep -l 'mark\\.serial' tests/test_*.py) "
+"""The serial pass's file set (#6585) — byte-identical to the fast lane's `SERIAL_FILES` grep (#4251)."""
+
+
 def _full_suite_pytest_lines():
     """EVERY pytest command line in the full-suite job.
 
@@ -95,8 +99,12 @@ def test_selection_parity_with_postmerge_coverage_gate():
     post-merge coverage gate runs (minus instrumentation). If either side changes
     its selection, this fails on the PR that did it, not on main afterward."""
     lines = _full_suite_pytest_lines()
-    for line in lines:
-        assert " tests/ " in line + " ", f"full-suite no longer targets tests/: {line}"
+    for i, line in enumerate(lines):
+        # #6585: the serial pass targets the marked FILES (the fast lane's #4251 grep), not tests/ — `-m serial` selects the
+        # same tests from either, since `serial` reaches a test only through the literal marker in its own file
+        # (tests/test_premerge_lane.py::test_the_serial_pass_file_set_is_exactly_the_marked_files holds that premise)
+        target = SERIAL_FILES_TARGET if i == 1 else " tests/ "
+        assert target in line + " ", f"full-suite pass {i} no longer targets {target.strip()}: {line}"
         assert "--cov" not in line, "coverage instrumentation is a post-merge concern (~1.4x, #2259) — do not add it here"
         assert "--durations=25" in line, f"the durations block is the #2692 measurement channel — keep it on every pass: {line}"
         assert (

@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import functools
 import glob
 import os
 import sys
@@ -417,7 +418,11 @@ def find_gaps(family=None) -> list:
     return sorted(gaps, key=lambda g: g.key)
 
 
-GAPS = find_gaps()
+@functools.lru_cache(maxsize=None)
+def _gaps() -> tuple:
+    """`find_gaps()` once per process, on first use (#6585: it ran at import, so every xdist worker and the serial pass paid
+    for it at COLLECTION whether or not they ran this file; seven sibling test modules import this one)."""
+    return tuple(find_gaps())
 
 
 # ══════════════════════════════════════════════════════════════════════════════════════════
@@ -536,7 +541,7 @@ def test_the_grant_side_reads_real_statements():
 def test_no_write_scope_gap_is_unledgered():
     """A Lambda that gains a DynamoDB verb, or a pk its role cannot reach, is red HERE — on the
     PR that adds it — instead of silently AccessDenied-ing behind a FakeDdbTable for a month."""
-    unledgered = [g for g in GAPS if g.key not in KNOWN_GAPS]
+    unledgered = [g for g in _gaps() if g.key not in KNOWN_GAPS]
     assert not unledgered, (
         "IAM write-scope parity FAIL — this write will AccessDenied at runtime:\n"
         + "\n".join(f"  {g.key}\n      {g.detail}" for g in unledgered)
@@ -550,7 +555,7 @@ def test_no_write_scope_gap_is_unledgered():
 def test_the_gap_ledger_has_no_stale_line():
     """The ratchet. When #3563's grant lands, its gap disappears and this test names the line to
     delete — so 'green after the fix' is enforced, not hoped for."""
-    live = {g.key for g in GAPS}
+    live = {g.key for g in _gaps()}
     stale = sorted(k for k in KNOWN_GAPS if k not in live)
     assert not stale, "these KNOWN_GAPS lines no longer describe a live gap — delete them in the PR that fixed them:\n" + "\n".join(
         f"  {k}" for k in stale
@@ -567,7 +572,7 @@ def test_the_two_incidents_3563_measured_are_closed_and_stay_closed():
     above (the write sites are still SEEN in both modules, the grants are still READ by sid).
     A regression here means someone removed a grant, or moved the write to a partition the
     role cannot reach — the exact edit that started this."""
-    keys = {g.key for g in GAPS}
+    keys = {g.key for g in _gaps()}
     assert "chronicle-email-sender::verb::dynamodb:PutItem" not in keys, "G-3's PutItem grant regressed"
     assert "life-platform-freshness-checker::pk::dynamodb:PutItem::USER#*#SOURCE#notion" not in keys, "INT-1's notion scope regressed"
     assert "food-delivery-ingestion::verb::dynamodb:BatchWriteItem" not in keys, "the batch_writer grant regressed"
@@ -1191,9 +1196,6 @@ def _ingestion_delete_findings() -> dict:
     return out
 
 
-INGESTION_DELETE_FINDINGS = _ingestion_delete_findings()
-
-
 def test_ingestion_roles_delete_only_the_partitions_their_code_reaches():
     """#5513 (b), both directions, with the review's extra guard folded in: no ingestion role
     grants DeleteItem without a LeadingKeys condition; every partition a handler's reachable
@@ -1210,14 +1212,15 @@ def test_ingestion_roles_delete_only_the_partitions_their_code_reaches():
     assert leading_keys_for(RP.ingestion_whoop(), "dynamodb:DeleteItem") == [["USER#matthew#SOURCE#whoop"]]
     assert "dynamodb:DeleteItem" not in granted_actions(RP.ingestion_macrofactor()), "macrofactor reaches no delete_item"
 
-    unledgered = {k: v for k, v in INGESTION_DELETE_FINDINGS.items() if k not in KNOWN_DELETE_GAPS}
+    findings = _ingestion_delete_findings()  # #6585: computed here, its one reader — it ran at import (the file's costliest walk)
+    unledgered = {k: v for k, v in findings.items() if k not in KNOWN_DELETE_GAPS}
     assert not unledgered, (
         "ingestion-role DeleteItem scope != the partitions the code deletes from (#5513). A missing partition "
         "AccessDenies inside a try/except and nothing reports it; an extra one is the over-grant:\n"
         + "\n".join(f"  {k}\n      {v}" for k, v in sorted(unledgered.items()))
         + "\n\nFix `delete_pks=` on the role in cdk/stacks/role_policies_ingestion.py (then the owner deploys LifePlatformIngestion)."
     )
-    stale = sorted(k for k in KNOWN_DELETE_GAPS if k not in INGESTION_DELETE_FINDINGS)
+    stale = sorted(k for k in KNOWN_DELETE_GAPS if k not in findings)
     assert not stale, "these KNOWN_DELETE_GAPS lines no longer describe a live gap — delete them:\n" + "\n".join(f"  {k}" for k in stale)
     for key, reason in KNOWN_DELETE_GAPS.items():
         assert (

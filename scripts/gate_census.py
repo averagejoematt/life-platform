@@ -80,6 +80,7 @@ from gate_census_enforcement import (  # noqa: F401
     NAME_ONLY_STATE,
     VERDICT_NOT_APPLICABLE,
     VERDICT_UNPROVABLE,
+    _annotated_upper_names,
     audit_verdicts,
     classify_candidate,
     gate_reason,
@@ -1244,13 +1245,7 @@ def annassign_exposure(root: Path, files: list[Path]) -> dict[str, Any]:
         text = _read(path)
         if _USES_AST_ASSIGN.search(text) and not _USES_ANNASSIGN.search(text):
             blind_walkers.append(rel)
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
-            continue
-        for node in tree.body:
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id.isupper():
-                annotated_registries.append(f"{rel}::{node.target.id}")
+        annotated_registries.extend(f"{rel}::{name}" for name in _annotated_upper_names(text))
     return {
         "blind_walkers": sorted(blind_walkers),
         "n_blind_walkers": len(blind_walkers),

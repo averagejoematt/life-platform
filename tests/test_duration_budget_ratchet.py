@@ -438,6 +438,13 @@ BUDGET_SECONDS = 1950
 # past the cap (measurement in pr-checks.yml). Again NOT a duration-budget raise.
 HARD_CEILING_SECONDS = 3300
 
+# ── THE HIGH-WATER MARK (#6585). The wall moves DOWN only. ───────────────────
+# 2026-12-10: the 55-minute job was cancelled at its cap on several PRs (42,800 green tests in 51:56), and #6585 answered it
+# by SHEDDING — the serial pass's whole-tree collection, ~16,700 fake-credential AWS round trips, three re-run whole-tree
+# scans and six import-time walks (local, same flags as CI: 1,320 s -> 991 s) — not by a sixth raise. This literal is the
+# largest ceiling ever permitted; lower it (with the timeout) when a re-measure allows, never raise it in the same breath.
+CEILING_HIGH_WATER_SECONDS = 3300
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
 _SCRIPT = os.path.join(_REPO, "scripts", "coverage_gap_warn.py")
@@ -539,6 +546,10 @@ def test_hard_ceiling_tracks_the_premerge_full_suite_timeout():
         f"HARD_CEILING_SECONDS={HARD_CEILING_SECONDS} no longer equals pr-checks.yml's full-suite "
         f"timeout-minutes ({minutes} -> {minutes * 60}s). If the pre-merge wall genuinely moved, move this "
         "constant with it in the same PR and say why in the class record above."
+    )
+    assert HARD_CEILING_SECONDS <= CEILING_HIGH_WATER_SECONDS, (
+        f"the pre-merge wall rose to {HARD_CEILING_SECONDS}s, above its {CEILING_HIGH_WATER_SECONDS}s high-water mark (#6585). "
+        "The full suite's timeout absorbs no more growth: shed the cost (the class record above lists every shape that worked)."
     )
 
 

@@ -234,7 +234,7 @@ def _site_calls():
     return calls
 
 
-SITE_CALLS = _site_calls()
+SITE_CALLS = None  # built by `_derived_once` below (#6585)
 
 
 def test_the_site_set_is_not_vacuous():
@@ -372,7 +372,17 @@ def _mcp_calls():
     return out
 
 
-MCP_CALLS = _mcp_calls()
+MCP_CALLS = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global SITE_CALLS, MCP_CALLS
+    if SITE_CALLS is None:
+        SITE_CALLS = _site_calls()
+        MCP_CALLS = _mcp_calls()
 
 
 def test_every_direct_mcp_phase_filter_caller_is_ruled():

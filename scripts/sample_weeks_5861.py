@@ -360,7 +360,12 @@ def _inputs(profile: dict[str, Any], day: str, record: list[dict[str, Any]], row
         block_workouts=record,
         rotation_rows=rows,
         z2_minutes_7d=walk_minutes_7d(profile),
+        # #6585: the synthetic world records no deload word. None means "read the store here", and that read went to live
+        # DynamoDB once per morning (fake credentials under pytest, so it failed soft to this same []) — a network round trip
+        # per drafted session that broke this module's "no AWS" contract and was the largest share of every #5861 test's time
+        deload_records=[],
     )
+    setattr(inp, "form_note_rows", [])  # #6585: likewise no form notes (None = `form_followup.note_cues_failsoft`'s DDB read)
     setattr(inp, "sleep_hours", profile.get("sleep_hours"))
     setattr(inp, "steps_by_day", steps_by_day(profile))  # the cron's live input (steps_resolver), into cardio_model.cardio_load
     setattr(inp, "weights_by_day", weights_by_day(profile, day))  # #5861 FIX6: the advisory loss-rate ceiling's weigh-ins (ruling 11)

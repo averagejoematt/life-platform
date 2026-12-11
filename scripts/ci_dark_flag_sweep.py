@@ -416,6 +416,24 @@ def _parse(source: str, filename: str):
         return None
 
 
+_ITEMS_MEMO = {}
+"""source text -> its `_Imports().items` (None when it does not parse). #6585: `evaluate_repo` builds ~240 import closures
+that share most of their modules, and re-parsed each one per closure (17,858 parses for ~1,000 distinct files, ~95 % of a
+129 s sweep). Keyed on the TEXT, not the path, so an edited file is a new key and a stale answer is impossible."""
+
+
+def _source_imports(source: str, filename: str):
+    if source not in _ITEMS_MEMO:
+        tree = _parse(source, filename)
+        if tree is None:
+            _ITEMS_MEMO[source] = None
+        else:
+            col = _Imports()
+            col.visit(tree)
+            _ITEMS_MEMO[source] = tuple(col.items)
+    return _ITEMS_MEMO[source]
+
+
 def import_closure(entry_path: str, repo: str, source: str | None = None) -> dict:
     """{third_party_top_name: [(relpath, lineno, lazy)]} reachable from `entry_path`.
 
@@ -436,12 +454,10 @@ def import_closure(entry_path: str, repo: str, source: str | None = None) -> dic
                     src = fh.read()
             except (OSError, UnicodeDecodeError):
                 continue
-        tree = _parse(src, path)
-        if tree is None:
+        items = _source_imports(src, path)
+        if items is None:
             continue
-        col = _Imports()
-        col.visit(tree)
-        for dotted, lazy, lineno in col.items:
+        for dotted, lazy, lineno in items:
             lazy = lazy or inherited_lazy
             top = dotted.split(".")[0]
             if top in _STDLIB:
@@ -479,12 +495,10 @@ def entry_imports_playwright(entry_path: str, repo: str, source: str | None = No
                 source = fh.read()
         except OSError:
             return False
-    tree = _parse(source, entry_path)
-    if tree is None:
+    items = _source_imports(source, entry_path)
+    if items is None:
         return False
-    col = _Imports()
-    col.visit(tree)
-    return any(d.split(".")[0] == "playwright" for d, _, _ in col.items)
+    return any(d.split(".")[0] == "playwright" for d, _, _ in items)
 
 
 # ── shell text → python invocations ───────────────────────────────────────────────────

@@ -130,7 +130,16 @@ def _call_sites():
     return sites
 
 
-SITES = _call_sites()
+SITES = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global SITES
+    if SITES is None:
+        SITES = _call_sites()
 
 
 def test_the_set_is_not_vacuous():
