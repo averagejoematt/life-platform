@@ -36,7 +36,7 @@ from typing import Any
 
 import boto3
 from common.journal_silence import public_body  # #5131: the one public-surface guard
-from experiment.phase_filter import EXPERIMENT_PHASE_CURRENT, singleton_visible  # #3485: writers honour the wipe's tombstone too
+from experiment.phase_filter import singleton_visible  # #3485: writers honour the wipe's tombstone too
 
 try:
     from common.platform_logger import get_logger
@@ -341,7 +341,15 @@ def _commit_recap(item: dict) -> None:
         # itself instead of relying on `experiment_day > day_n` (which passes the moment
         # Day 1 arrives). Inherited, not re-read from SSM: a recap's cycle IS its
         # installment's cycle, and this role holds no experiment-cycle grant.
-        base["phase"] = item.get("phase") or EXPERIMENT_PHASE_CURRENT
+        # #3599/#6591: the class-gated write-time stamp is the floor (phase + cycle from the write's
+        # date, via the CYCLE_GENESES registry — no SSM grant needed post-genesis); the installment's
+        # own provenance, where it carries one, still wins, so an archived installment's recap stays
+        # hidden exactly as #3485 requires (tests/test_reset_writer_contract_3598.py).
+        from experiment.phase_taxonomy import experiment_stamp_for
+
+        base.update(experiment_stamp_for(CHRONICLE_PK, "RECAP#latest"))
+        if item.get("phase"):
+            base["phase"] = item["phase"]
         if item.get("cycle") is not None:
             base["cycle"] = item["cycle"]
         for sk in (f"RECAP#{date_str}", "RECAP#latest"):

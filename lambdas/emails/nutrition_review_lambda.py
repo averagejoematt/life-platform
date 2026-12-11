@@ -886,6 +886,10 @@ def store_weekly_summary(dates, summary):
         for k, v in summary.items():
             if v is not None:
                 item[k] = Decimal(str(v)) if isinstance(v, float) else v
+        # #3599/#6591: the class-gated write-time stamp, dated by the row's own DATE# day (the week's end).
+        from experiment.phase_taxonomy import experiment_stamp_for
+
+        item.update(experiment_stamp_for(pk, sk, as_of=dates["this_end"]))
         table.put_item(Item=item)
         logger.info(f"Stored weekly summary: {sk}")
     except Exception as e:

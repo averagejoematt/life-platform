@@ -1013,9 +1013,18 @@ def _state_read() -> dict:
 
 
 def _state_write(state: dict) -> None:
-    # phase="experiment" so reset tooling (ADR-077) re-tags/wipes it with the cycle.
+    # #3599/#6591: the class-gated write-time stamp replaces the hardcoded phase="experiment" (the #3598 shape):
+    # phase + cycle derive from the write's own date, so a countdown-window write is pilot, never the experiment.
+    from experiment.phase_taxonomy import experiment_stamp_for
+
     table.put_item(
-        Item={"pk": PANEL_STATE_PK, "sk": PANEL_STATE_SK, "state_json": json.dumps(state), "phase": "experiment", "updated": _today()}
+        Item={
+            "pk": PANEL_STATE_PK,
+            "sk": PANEL_STATE_SK,
+            "state_json": json.dumps(state),
+            "updated": _today(),
+            **experiment_stamp_for(PANEL_STATE_PK, PANEL_STATE_SK),
+        }
     )
 
 

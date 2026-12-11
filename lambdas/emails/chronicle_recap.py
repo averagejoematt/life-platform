@@ -317,9 +317,12 @@ def _write_recap(recap, date_str, *, _g):
     base["experiment_day"] = _chronicle_day_n(date_str)
     base["generated_at"] = datetime.now(timezone.utc).isoformat()
     base["status"] = "published"
+    from experiment.phase_taxonomy import experiment_stamp_for
+
     for sk in (f"RECAP#{date_str}", "RECAP#latest"):
         item = dict(base)
         item["sk"] = sk
+        item.update(experiment_stamp_for(pk, sk))  # #3599/#6591: the class-gated write-time stamp
         table.put_item(Item=item)
     logger.info("[recap] wrote RECAP#latest + RECAP#%s", date_str)
 
