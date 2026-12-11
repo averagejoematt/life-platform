@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/source_freshness",
   "is_prefix_sample": false,
   "path": "/api/source_freshness",
@@ -72,7 +72,7 @@
                 },
                 "type": "object"
               },
-              "length_sample": 3,
+              "length_sample": 1,
               "type": "array"
             },
             "datatypes": {
@@ -123,6 +123,12 @@
             "last_update": {
               "type": "string"
             },
+            "last_update_ahead_of_pt": {
+              "type": "boolean"
+            },
+            "last_update_frame": {
+              "type": "string"
+            },
             "last_update_ts": {
               "type": "string"
             },
@@ -144,13 +150,15 @@
             "dark_datatypes",
             "datatypes",
             "days_dark",
+            "last_update_ahead_of_pt",
+            "last_update_frame",
             "last_update_ts",
             "manual",
             "stale_hours"
           ],
           "type": "object"
         },
-        "length_sample": 13,
+        "length_sample": 12,
         "type": "array"
       },
       "summary": {

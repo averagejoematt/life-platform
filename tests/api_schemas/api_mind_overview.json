@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/mind_overview",
   "is_prefix_sample": false,
   "path": "/api/mind_overview",
@@ -63,13 +63,19 @@
           "mind_pillar": {
             "keys": {
               "level": {
-                "type": "number"
+                "type": "null"
+              },
+              "note": {
+                "type": "string"
               },
               "raw_score": {
-                "type": "number"
+                "type": "null"
+              },
+              "state": {
+                "type": "string"
               },
               "tier": {
-                "type": "string"
+                "type": "null"
               }
             },
             "type": "object"

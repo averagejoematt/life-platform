@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/calibration",
   "is_prefix_sample": false,
   "path": "/api/calibration",
@@ -2082,7 +2082,11 @@
                           "number": {
                             "keys": {
                               "ci": {
-                                "type": "null"
+                                "items": {
+                                  "type": "number"
+                                },
+                                "length_sample": 2,
+                                "type": "array"
                               },
                               "ci_confidence": {
                                 "type": "number"
@@ -3155,7 +3159,7 @@
                         "type": "string"
                       },
                       "label": {
-                        "type": "string"
+                        "type": "null"
                       },
                       "method": {
                         "type": "string"
@@ -3187,7 +3191,7 @@
                                 "type": "number"
                               },
                               "label": {
-                                "type": "string"
+                                "type": "null"
                               },
                               "n": {
                                 "type": "integer"
@@ -3516,7 +3520,7 @@
                         "type": "array"
                       },
                       "label": {
-                        "type": "string"
+                        "type": "null"
                       },
                       "method": {
                         "type": "string"
@@ -3544,7 +3548,7 @@
                               "type": "array"
                             },
                             "direction": {
-                              "type": "string"
+                              "type": "null"
                             },
                             "gap": {
                               "type": "number"
@@ -6535,7 +6539,7 @@
             "items": {
               "type": "string"
             },
-            "length_sample": 73,
+            "length_sample": 72,
             "type": "array"
           },
           "eligible_total": {

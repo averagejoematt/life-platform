@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:58:10.795859+00:00",
   "fetch_path": "/api/nutrition_overview",
   "is_prefix_sample": false,
   "path": "/api/nutrition_overview",
@@ -50,6 +50,12 @@
           "days_logged": {
             "type": "integer"
           },
+          "potassium_as_of": {
+            "type": "string"
+          },
+          "potassium_basis": {
+            "type": "string"
+          },
           "potassium_pct": {
             "type": "number"
           },
@@ -64,6 +70,21 @@
       },
       "food_delivery": {
         "type": "null"
+      },
+      "food_log": {
+        "keys": {
+          "arrival_known": {
+            "type": "boolean"
+          },
+          "pending_days": {
+            "items": {
+              "type": "string"
+            },
+            "length_sample": 6,
+            "type": "array"
+          }
+        },
+        "type": "object"
       },
       "lean_mass": {
         "keys": {
@@ -116,6 +137,9 @@
           },
           "protein_hit_pct": {
             "type": "integer"
+          },
+          "rate_line_v2": {
+            "type": "boolean"
           },
           "tdee_method": {
             "type": "string"
@@ -240,6 +264,9 @@
           "avg_pct_basis": {
             "type": "string"
           },
+          "basis": {
+            "type": "string"
+          },
           "food_only_avg_pct": {
             "type": "number"
           },
@@ -265,8 +292,11 @@
               },
               "type": "object"
             },
-            "length_sample": 3,
+            "length_sample": 11,
             "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
           },
           "protein_distribution_score": {
             "type": "number"
@@ -331,7 +361,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "length_sample": 1,
+                    "length_sample": 2,
                     "type": "array"
                   },
                   "pct": {
@@ -347,7 +377,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "length_sample": 2,
+                    "length_sample": 1,
                     "type": "array"
                   }
                 },
@@ -407,6 +437,13 @@
                   "label": {
                     "type": "string"
                   },
+                  "missed_supplements": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "length_sample": 1,
+                    "type": "array"
+                  },
                   "pct": {
                     "type": "number"
                   },
@@ -440,6 +477,13 @@
                   "label": {
                     "type": "string"
                   },
+                  "missed_supplements": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "length_sample": 1,
+                    "type": "array"
+                  },
                   "pct": {
                     "type": "number"
                   },
@@ -453,7 +497,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "length_sample": 2,
+                    "length_sample": 1,
                     "type": "array"
                   }
                 },
@@ -468,17 +512,24 @@
                     "items": {
                       "type": "string"
                     },
-                    "length_sample": 1,
+                    "length_sample": 2,
                     "type": "array"
                   },
                   "from_food": {
-                    "type": "null"
+                    "type": "number"
                   },
                   "from_supplements": {
                     "type": "number"
                   },
                   "label": {
                     "type": "string"
+                  },
+                  "missed_supplements": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "length_sample": 2,
+                    "type": "array"
                   },
                   "pct": {
                     "type": "number"
@@ -488,13 +539,6 @@
                   },
                   "total": {
                     "type": "number"
-                  },
-                  "uncounted_supplements": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "length_sample": 1,
-                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -517,8 +561,22 @@
               },
               "type": "object"
             },
-            "length_sample": 3,
+            "length_sample": 1,
             "type": "array"
+          },
+          "window": {
+            "keys": {
+              "days": {
+                "type": "integer"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           }
         },
         "type": "object"
@@ -553,10 +611,10 @@
             "type": "string"
           },
           "cal_7d_avg": {
-            "type": "integer"
+            "type": "null"
           },
           "cal_avg_recent": {
-            "type": "integer"
+            "type": "null"
           },
           "cal_avg_recent_window_days": {
             "type": "integer"
@@ -565,8 +623,10 @@
             "type": "integer"
           },
           "incomplete_days": {
-            "items": null,
-            "length_sample": 0,
+            "items": {
+              "type": "string"
+            },
+            "length_sample": 2,
             "type": "array"
           },
           "lag_days": {
@@ -581,11 +641,18 @@
           "latest_protein_g": {
             "type": "number"
           },
+          "partial_days": {
+            "items": {
+              "type": "string"
+            },
+            "length_sample": 2,
+            "type": "array"
+          },
           "pro_7d_avg": {
-            "type": "number"
+            "type": "null"
           },
           "pro_avg_recent_g": {
-            "type": "number"
+            "type": "null"
           },
           "pro_avg_recent_g_window_days": {
             "type": "integer"
@@ -613,6 +680,9 @@
           },
           "tdee": {
             "type": "integer"
+          },
+          "tdee_as_of": {
+            "type": "string"
           },
           "tdee_method": {
             "type": "string"
@@ -644,13 +714,16 @@
             "logging_gap": {
               "type": "boolean"
             },
+            "partial_export": {
+              "type": "boolean"
+            },
             "protein_g": {
               "type": "number"
             }
           },
           "type": "object"
         },
-        "length_sample": 26,
+        "length_sample": 24,
         "type": "array"
       },
       "periodization": {
@@ -658,13 +731,13 @@
           "rest_day": {
             "keys": {
               "avg_calories": {
-                "type": "number"
+                "type": "null"
               },
               "avg_deficit": {
-                "type": "integer"
+                "type": "null"
               },
               "avg_protein_g": {
-                "type": "number"
+                "type": "null"
               },
               "count": {
                 "type": "integer"
@@ -747,7 +820,7 @@
               },
               "type": "object"
             },
-            "length_sample": 26,
+            "length_sample": 22,
             "type": "array"
           },
           "gap_lbs": {

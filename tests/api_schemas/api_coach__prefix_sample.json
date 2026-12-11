@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:58:08.252900+00:00",
   "fetch_path": "/api/coach/sleep_coach",
   "is_prefix_sample": true,
   "path": "/api/coach/",
@@ -141,7 +141,15 @@
             "items": {
               "keys": {
                 "check": {
-                  "type": "null"
+                  "keys": {
+                    "direction": {
+                      "type": "string"
+                    },
+                    "metric": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
                 },
                 "date": {
                   "type": "string"
@@ -150,19 +158,19 @@
                   "type": "string"
                 },
                 "evidence_link": {
-                  "type": "null"
+                  "type": "string"
                 },
                 "kind": {
                   "type": "string"
                 },
                 "outcome": {
-                  "type": "string"
+                  "type": "null"
                 },
                 "outcome_date": {
-                  "type": "string"
+                  "type": "null"
                 },
                 "outcome_notes": {
-                  "type": "string"
+                  "type": "null"
                 },
                 "record_id": {
                   "type": "string"
@@ -176,7 +184,7 @@
               },
               "type": "object"
             },
-            "length_sample": 21,
+            "length_sample": 22,
             "type": "array"
           },
           "degraded": {
@@ -223,6 +231,7 @@
                     }
                   },
                   "optional": [
+                    "actual_value",
                     "threshold"
                   ],
                   "type": "object"
@@ -367,7 +376,7 @@
             "type": "string"
           },
           "threshold": {
-            "type": "integer"
+            "type": "number"
           }
         },
         "type": "object"

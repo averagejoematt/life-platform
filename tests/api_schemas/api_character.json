@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/character",
   "is_prefix_sample": false,
   "path": "/api/character",
@@ -64,29 +64,14 @@
                         }
                       },
                       "type": "object"
-                    },
-                    "mind": {
-                      "keys": {
-                        "type": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "number"
-                        }
-                      },
-                      "type": "object"
                     }
                   },
-                  "optional": [
-                    "metabolic",
-                    "mind"
-                  ],
                   "type": "object"
                 }
               },
               "type": "object"
             },
-            "length_sample": 2,
+            "length_sample": 1,
             "type": "array"
           },
           "as_of_date": {
@@ -156,6 +141,9 @@
             },
             "type": "object"
           },
+          "status": {
+            "type": "string"
+          },
           "tier": {
             "type": "string"
           },
@@ -195,23 +183,6 @@
           "sources": {
             "keys": {
               "apple_health": {
-                "keys": {
-                  "age_hours": {
-                    "type": "number"
-                  },
-                  "latest_day": {
-                    "type": "string"
-                  },
-                  "stale_after_hours": {
-                    "type": "number"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "food_delivery": {
                 "keys": {
                   "age_hours": {
                     "type": "number"
@@ -367,15 +338,15 @@
             "absence": {
               "keys": {
                 "absent_behaviors": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "length_sample": 3,
+                  "items": null,
+                  "length_sample": 0,
                   "type": "array"
                 },
                 "dark_sources": {
-                  "items": null,
-                  "length_sample": 0,
+                  "items": {
+                    "type": "string"
+                  },
+                  "length_sample": 1,
                   "type": "array"
                 },
                 "days_dark": {
@@ -407,10 +378,8 @@
               "type": "object"
             },
             "absent_behaviors": {
-              "items": {
-                "type": "string"
-              },
-              "length_sample": 3,
+              "items": null,
+              "length_sample": 0,
               "type": "array"
             },
             "coverage_hold": {
@@ -422,10 +391,8 @@
             "drivers": {
               "keys": {
                 "absent": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "length_sample": 3,
+                  "items": null,
+                  "length_sample": 0,
                   "type": "array"
                 },
                 "dragging": {
@@ -458,6 +425,9 @@
             "level": {
               "type": "number"
             },
+            "level_pending": {
+              "type": "boolean"
+            },
             "name": {
               "type": "string"
             },
@@ -469,6 +439,12 @@
             },
             "not_instrumented_note": {
               "type": "null"
+            },
+            "not_scored": {
+              "type": "boolean"
+            },
+            "not_scored_note": {
+              "type": "string"
             },
             "raw_score": {
               "type": "number"
@@ -490,7 +466,10 @@
             }
           },
           "optional": [
-            "absence"
+            "absence",
+            "level_pending",
+            "not_scored",
+            "not_scored_note"
           ],
           "type": "object"
         },

@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-22T06:19:52.223348+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/platform_forecasts",
   "is_prefix_sample": false,
   "path": "/api/platform_forecasts",
@@ -11,6 +11,9 @@
             "type": "integer"
           },
           "generated_at": {
+            "type": "string"
+          },
+          "request_id": {
             "type": "string"
           },
           "served_at": {
@@ -141,7 +144,7 @@
           },
           "type": "object"
         },
-        "length_sample": 2,
+        "length_sample": 3,
         "type": "array"
       },
       "label": {
@@ -152,5 +155,6 @@
       }
     },
     "type": "object"
-  }
+  },
+  "status": 200
 }

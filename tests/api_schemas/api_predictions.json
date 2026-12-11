@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/predictions",
   "is_prefix_sample": false,
   "path": "/api/predictions",
@@ -3486,7 +3486,7 @@
         "items": {
           "keys": {
             "algo_version": {
-              "type": "string"
+              "type": "null"
             },
             "coach_id": {
               "type": "string"
@@ -3501,25 +3501,28 @@
               "type": "string"
             },
             "due_date": {
-              "type": "null"
+              "type": "string"
             },
             "eval_type": {
               "type": "string"
             },
             "evaluator_version": {
-              "type": "string"
+              "type": "null"
             },
             "gradeable": {
               "type": "boolean"
             },
             "graded_on_data": {
-              "type": "boolean"
+              "type": "null"
             },
             "metric": {
               "type": "string"
             },
             "outcome_notes": {
               "type": "string"
+            },
+            "owner_note": {
+              "type": "null"
             },
             "pre_registered": {
               "type": "boolean"
@@ -3528,7 +3531,7 @@
               "type": "null"
             },
             "reason": {
-              "type": "string"
+              "type": "null"
             },
             "retired": {
               "type": "boolean"

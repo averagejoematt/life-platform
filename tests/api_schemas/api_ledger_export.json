@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/ledger_export",
   "is_prefix_sample": false,
   "path": "/api/ledger_export",
@@ -29,7 +29,7 @@
         "items": {
           "keys": {
             "algo_version": {
-              "type": "string"
+              "type": "null"
             },
             "claim": {
               "type": "string"
@@ -119,30 +119,24 @@
               "type": "string"
             },
             "evaluator_version": {
-              "type": "string"
+              "type": "null"
             },
             "grading": {
               "keys": {
                 "actual_text": {
-                  "type": "string"
+                  "type": "null"
                 },
                 "how": {
                   "type": "string"
                 },
                 "outcome_notes": {
-                  "type": "string"
+                  "type": "null"
                 },
                 "tolerance_text": {
                   "type": "string"
                 }
               },
               "type": "object"
-            },
-            "grading_held": {
-              "type": "boolean"
-            },
-            "grading_held_reason": {
-              "type": "string"
             },
             "item_id": {
               "type": "string"
@@ -155,6 +149,9 @@
             },
             "metric": {
               "type": "string"
+            },
+            "owner_note": {
+              "type": "null"
             },
             "prediction_id": {
               "type": "string"
@@ -171,12 +168,12 @@
               "type": "boolean"
             },
             "settled_date": {
-              "type": "string"
+              "type": "null"
             },
             "simple_guess": {
               "keys": {
                 "right": {
-                  "type": "boolean"
+                  "type": "null"
                 },
                 "short": {
                   "type": "string"
@@ -197,10 +194,6 @@
               "type": "null"
             }
           },
-          "optional": [
-            "grading_held",
-            "grading_held_reason"
-          ],
           "type": "object"
         },
         "length_sample": 100,
