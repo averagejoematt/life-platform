@@ -263,7 +263,7 @@ def load_failsoft(table: Any, start: str, movements: dict[str, Any] | None = Non
 
     from boto3.dynamodb.conditions import Key
 
-    from training.routine_repo import INDEX_PK, _pk
+    from training.routine_repo import INDEX_PK, _batch_client, _pk, current_items
 
     try:
         if movements is None:
@@ -283,8 +283,7 @@ def load_failsoft(table: Any, start: str, movements: dict[str, Any] | None = Non
                 break
             kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
-        def _current(rid: str) -> dict[str, Any] | None:
-            item = table.get_item(Key={"pk": _pk(rid), "sk": "VERSION#current"}).get("Item")
+        def _merged(rid: str, item: dict[str, Any] | None) -> dict[str, Any] | None:
             row = rows[rid]  # the index row names the Hevy routine and the day even when the pointer's copy does not
             return item and {
                 **item,
@@ -292,8 +291,18 @@ def load_failsoft(table: Any, start: str, movements: dict[str, Any] | None = Non
                 "target_date": row.get("target_date") or item.get("target_date"),
             }
 
-        with ThreadPoolExecutor(max_workers=max(1, min(len(rows), 8))) as pool:
-            items = [i for i in pool.map(_current, sorted(rows)) if i]
+        if _batch_client(table) is not None:
+            # #5813: one BatchGetItem for every pointer (and, inside a plan call's stage 1, the pointers the week check
+            # already read are not read again) — `routine_repo.current_items`
+            got = current_items(sorted(rows), table)
+            items = [i for i in (_merged(rid, got.get(rid)) for rid in sorted(rows)) if i]
+        else:
+
+            def _current(rid: str) -> dict[str, Any] | None:
+                return _merged(rid, table.get_item(Key={"pk": _pk(rid), "sk": "VERSION#current"}).get("Item"))
+
+            with ThreadPoolExecutor(max_workers=max(1, min(len(rows), 8))) as pool:
+                items = [i for i in pool.map(_current, sorted(rows)) if i]
         return prescription_map(items, movements or {})
     except Exception as e:  # noqa: BLE001 — fail-soft: no prescription on file is the rep-floor rule alone
         logger.warning("off-script: prescription read failed (%s) — no set is read as off script this run", type(e).__name__)

@@ -381,6 +381,8 @@ def query_source(source, start_date, end_date, lean=False, include_pilot=None):
     include_pilot, derived = _resolve_include_pilot(source, include_pilot)
     memo_key = (source, start_date, end_date, include_pilot, derived)
     hit = plan_call_scope.memo_get(plan_call_scope.SOURCE_RANGE, memo_key)
+    if hit is plan_call_scope.MISS and source not in _EXACT_WINDOW_ONLY:
+        hit = _covered_read(source, start_date, end_date, include_pilot, derived)
     if hit is not plan_call_scope.MISS:
         return _lean(hit) if lean else hit
     pk = f"{USER_PREFIX}{source}"
@@ -402,6 +404,31 @@ def query_source(source, start_date, end_date, lean=False, include_pilot=None):
     raw = strava_read_seam(source, decimal_to_float(items))  # #4419: every MCP history read of strava is deduped here
     plan_call_scope.memo_put(plan_call_scope.SOURCE_RANGE, memo_key, raw)
     return _lean(raw) if lean else raw
+
+
+# #5813 (2026-12-11): a source whose stored rows are NOT a per-row function of the query — strava's read seam dedupes
+# ACROSS rows (#4419), so a slice of a wider deduped window need not equal the narrower window deduped — is served from the
+# per-call memo only for the exact window it was read over.
+_EXACT_WINDOW_ONLY = frozenset({"strava"})
+
+
+def _covered_read(source, start_date, end_date, include_pilot, derived):
+    """#5813 (2026-12-11): inside a plan call, a window that lies inside a window ALREADY read for the same source and the
+    same phase decision is that read's rows with `DATE#{start_date}` <= sk <= `DATE#{end_date}~` — exactly what the
+    query returns: the key condition is that range on sk, and every other step of the read (the phase filter, the
+    tombstone drop, the float cast) is per row. A copy, like every memo hit; `MISS` when no read covers it. Measured on
+    the live stage-1 read set: 26 of 49 `query_source` reads lay inside an earlier one."""
+    from mcp import plan_call_scope
+
+    lo, hi = f"DATE#{start_date}", f"DATE#{end_date}~"
+
+    def covers(key):
+        # compared as the sk BOUNDS the two queries used, never as the date strings (a short or odd day key sorts differently)
+        return key[0] == source and key[3] == include_pilot and key[4] == derived and f"DATE#{key[1]}" <= lo and hi <= f"DATE#{key[2]}~"
+
+    return plan_call_scope.memo_slice(
+        plan_call_scope.SOURCE_RANGE, covers, lambda rows: [r for r in rows if lo <= str(r.get("sk") or "") <= hi]
+    )
 
 
 def _lean(rows):
