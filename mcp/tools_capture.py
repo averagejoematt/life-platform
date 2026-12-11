@@ -80,7 +80,6 @@ try:
     from coach import coach_checkin as cc, intake_response as ir, pending_writes as pw
 except ImportError:  # pragma: no cover — MCP bundle always ships lambdas/ at root
     if not TYPE_CHECKING:
-        from lambdas import coach_checkin as cc, intake_response as ir
         from lambdas.coach import pending_writes as pw
 
 # Evening-intake arming progress reads over the same window compute_intake_response

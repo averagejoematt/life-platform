@@ -95,7 +95,6 @@ try:
     from ingestion.source_registry import DEFAULT_STALE_HOURS, manual_capture_sources
 except ImportError:  # pragma: no cover — MCP bundle always ships lambdas/ at root
     if not TYPE_CHECKING:
-        from lambdas import coach_calibration as ccal, coach_checkin as cc, persona_registry
         from lambdas.ingestion.source_registry import DEFAULT_STALE_HOURS, manual_capture_sources
 
 # Manual-capture source → the coach whose domain that channel informs. Sources

@@ -30,18 +30,11 @@ ambiguous or empty call is reported, not guessed. Both paths converge on the sam
 door it came through.
 """
 
-from typing import TYPE_CHECKING
-
+# Shared, bundled modules (#781) — staged at zip root in the Lambda.
+from coach import coach_checkin, coach_correction_resolver as ccr, coach_corrections
 from common.pacific_time import pacific_today
 
 from mcp.config import logger, table as _table_ref
-
-try:
-    # Shared, bundled modules (#781) — staged at zip root in the Lambda.
-    from coach import coach_checkin, coach_correction_resolver as ccr, coach_corrections
-except ImportError:  # pragma: no cover — the MCP bundle always ships lambdas/ at root
-    if not TYPE_CHECKING:
-        from lambdas import coach_checkin, coach_correction_resolver as ccr, coach_corrections
 
 
 def _normalized_error_class(args) -> tuple[str, str | None]:
