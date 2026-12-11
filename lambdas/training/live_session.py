@@ -74,19 +74,19 @@ def _entry(key: str | None, ctx: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _blocked(key: str | None, ctx: dict[str, Any], anchor: bool) -> tuple[str, str] | None:
-    """(code, why) when `key` can't be prescribed today — `equipment` (home_gym), `pain` (a #5806 pain-class note) or, on an
-    anchor, `discomfort` (two discomfort-class notes in 14 days: an accessory's own discomfort is the selection's call) —
-    else None. A movement the library can't place is judged by nothing (the selection's own rule)."""
-    from training import fresh_pain, selection_engine as se
+    """(code, why) when `key` can't be prescribed today — `equipment` (home_gym: the ONE answer, `equipment_access`, #6379),
+    `pain` (a #5806 pain-class note) or, on an anchor, `discomfort` (two discomfort-class notes in 14 days: an accessory's own
+    discomfort is the selection's call) — else None. A movement the library can't place is judged by the charter list alone."""
+    from training import equipment_access, fresh_pain
 
     if not key or key not in ctx["catalog"]:
         return ("catalog", "not in the movement catalog")
+    why = equipment_access.for_ctx(key, ctx)
+    if why:
+        return ("equipment", why)
     entry = _entry(key, ctx)
     if entry is None:
         return None
-    why = se.availability(entry, ctx["lib"], ctx["overlay"])
-    if why:
-        return ("equipment", why)
     why = fresh_pain.exclusion(entry, ctx["overlay"])  # #6467: a fresh note-layer pain note, or the classed overlay
     from training.live_safety import blocked_pain_is_mild
 

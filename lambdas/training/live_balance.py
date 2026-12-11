@@ -226,29 +226,38 @@ def conditioning_host(skipped: Any) -> str:
     return roles[(roles.index("lower_heavy") + 1) % len(roles)] if "lower_heavy" in roles else roles[-1]
 
 
-def _unavailable(key: str, lib: dict[str, Any] | None) -> bool:
-    from training import selection_engine as se
+def _unavailable(key: str, lib: dict[str, Any] | None, overlay: Any = None) -> bool:
+    """#6379: the one answer's layers (`equipment_access`) — the charter's list by the machine's name, then the library's
+    inventory and the learned overlay."""
+    from training import equipment_access as ea, selection_engine as se
 
+    if ea.charter_hit(key, None, ea.missing()):
+        return True
     entry = ((lib or {}).get("movements") or {}).get(key)
     if entry:
-        return bool(se.availability(entry, lib or {}, None))
+        return bool(se.availability(entry, lib or {}, overlay))
     # fix round 12: a cardio machine with no library movement (the elliptical) is judged by the inventory item of its name —
     # it read as available whatever the gym had, and an unavailable elliptical was served
+    learned = (((overlay or {}).get("availability_learned") or {}).get(key) or {}) if isinstance(overlay, dict) else {}
     item = (((lib or {}).get("gym_inventory") or {}).get("items") or {}).get(key) or {}
-    return (item.get("home_gym") or {}).get("state") == "unavailable"
+    return "unavailable" in ((item.get("home_gym") or {}).get("state"), (learned.get("home_gym") or {}).get("state"))
 
 
-def cardio_machine(menu: dict[str, Any], lib: dict[str, Any] | None) -> tuple[dict[str, Any], list[str]]:
+def cardio_machine(menu: dict[str, Any], lib: dict[str, Any] | None, overlay: Any = ...) -> tuple[dict[str, Any], list[str]]:
     """The menu's machine when the gym has it; else the first machine the menu runs this kind on that it has (treadmill,
     rower, bike, elliptical — `cardio_menu.fits_machine`); else NO machine (fix round 12: an unavailable elliptical was
     served — a cardio machine respects availability exactly as a lift does). Live only (`live_program.cardio_fit`)."""
     from training import cardio_menu, cardio_note
 
     key = str(menu.get("machine") or "")
-    if not key or not _unavailable(key, lib):
+    if key and overlay is ...:  # #6379: the learned "gym doesn't have X" notes, read only when there is a machine to judge
+        from training import selection_engine as se
+
+        overlay = se.load_overlay_failsoft()
+    if not key or not _unavailable(key, lib, overlay):
         return menu, []
     for alt in cardio_note.MACHINES:
-        if alt != key and cardio_menu.fits_machine(str(menu["kind"]), alt) and not _unavailable(alt, lib):
+        if alt != key and cardio_menu.fits_machine(str(menu["kind"]), alt) and not _unavailable(alt, lib, overlay):
             return {**menu, "machine": alt}, [f"cardio (live): {key} -> {alt} — the gym has no {key} (equipment, live)"]
     return {**menu, "machine": None}, [f"cardio (live): no block — the gym has no machine that runs {menu['kind']} ({key} is not there)"]
 

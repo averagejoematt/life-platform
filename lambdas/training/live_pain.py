@@ -128,7 +128,7 @@ def muscle_route(e: dict[str, Any], ctx: dict[str, Any], taken: set[str], joints
     """Any servable, REVIEWED library movement whose landmark muscle is the dropped lift's and that loads every flagged joint at or
     under `ceiling` (LOW by default; `priority_ceiling` for a priority muscle) (module doc 3), best hypertrophy tier first, then
     the most familiar."""
-    from training import fresh_pain, live_session, live_volume, selection_engine as se, selection_live
+    from training import equipment_access, fresh_pain, live_session, live_volume, selection_live
 
     muscle = live_volume.landmark_muscle(e.get("movement_key"), ctx["catalog"], ctx["lib"])
     to_cat = {lid: k for k, lid in ctx["idx"]["to_lib"].items()}
@@ -146,7 +146,7 @@ def muscle_route(e: dict[str, Any], ctx: dict[str, Any], taken: set[str], joints
         if cat.get("hevy_type") in live_session.NOT_LIFTS or int(cat.get("skill_tier", 99)) > ctx["ceiling"]:
             continue
         if (
-            se.availability(entry, ctx["lib"], ctx["overlay"])
+            equipment_access.for_ctx(key, ctx)  # #6379: the one equipment answer
             or fresh_pain.exclusion(entry, ctx["overlay"])
             or live_session._servable(key, ctx)
         ):

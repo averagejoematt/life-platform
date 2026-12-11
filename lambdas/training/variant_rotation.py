@@ -235,22 +235,23 @@ def not_available() -> list[str]:
     return [str(x) for x in (charter_value("equipment.not_available") or []) if str(x).strip()]
 
 
-def library_unavailable(catalog_movements: dict[str, Any], lib: Any = ...) -> dict[str, str]:
-    """#6379: {catalog key: why} for every catalog movement the exercise library holds NOT available at home_gym
-    (`selection_engine.availability` over the library's own gym inventory — the rule the live selection applies). A
-    catalog key the library does not join is not judged here. No library read (fail-soft) = {}: the pools then serve
-    on the charter's list alone, as they did before the library existed."""
-    from training import selection_engine as se  # the ONE drafting-path library reader (tests/test_exercise_library_5769.py)
+def library_unavailable(catalog_movements: dict[str, Any], lib: Any = ..., overlay: Any = ...) -> dict[str, str]:
+    """#6379: {catalog key: why} for every catalog movement the exercise library holds NOT available at home_gym — its gym
+    inventory AND the private overlay's learned "gym doesn't have X" notes (`equipment_access.why`, the one answer every
+    prescriber reads; the charter's list is `_refusal`'s own first check). A catalog key the library does not join is not
+    judged here. No library read (fail-soft) = {}: the pools then serve on the charter's list alone."""
+    from training import equipment_access as ea, selection_engine as se  # se: the ONE drafting-path library reader (#5769)
 
     lib = se.load_library_failsoft() if lib is ... else lib
     if not isinstance(lib, dict):
         return {}
-    mv = lib.get("movements") or {}
+    overlay = se.load_overlay_failsoft() if overlay is ... else overlay
+    idx = se.key_index(lib, catalog_movements)
     out: dict[str, str] = {}
-    for ck, lid in se.key_index(lib, catalog_movements)["to_lib"].items():
-        why = se.availability(mv.get(lid) or {}, lib, None)
-        if why:
-            out[ck] = why
+    for ck in idx["to_lib"]:
+        got = ea.why(ck, catalog_movements, lib, overlay, not_available=[], idx=idx)
+        if got:
+            out[ck] = got[1]
     return out
 
 

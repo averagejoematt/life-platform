@@ -363,6 +363,26 @@ def _prescription(
     return in_block, rotation, rx
 
 
+def _floor_prescription(role: str, movements: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """(the Minimum Viable Session's prescription, its lines): the role at skill tier 1, the #4080 exemption off. #6379: an
+    exposure the gym cannot serve (`equipment_access`, the one answer every prescriber reads) is left out and said — never an
+    impossible prescription on the tired-day floor (the re-entry sibling's rule, #6378). The floor read no layer before."""
+    from training import equipment_access
+
+    rx = program_structure.session_prescription_for_role(
+        role, deload=False, catalog_movements=movements, skill_ceiling=1, anchor_exempt=False
+    )
+    judge = equipment_access.judge(movements)
+    keep, lines = [], []
+    for e in rx.get("exposures") or []:
+        why = judge(str(e["movement_key"])) if e.get("movement_key") else None
+        if why:
+            lines.append(f"floor: {e['movement_key']} left out — {why} ({equipment_access.ISSUE})")
+        else:
+            keep.append(e)
+    return {**rx, "exposures": keep}, lines
+
+
 def full_body_routines(
     inputs: GeneratorInputs,
     day_entry: dict[str, Any],
@@ -502,9 +522,7 @@ def full_body_routines(
     # anchor_exempt=False: the #4080 exemption targets the interim Sports-Medicine ceiling
     # (2), not this deliberately lower tired-day floor — a barbell top set has no business
     # on the Minimum Viable Session regardless of which pattern family it belongs to.
-    mvs_rx = program_structure.session_prescription_for_role(
-        role, deload=False, catalog_movements=catalog.get("movements") or {}, skill_ceiling=1, anchor_exempt=False
-    )
+    mvs_rx, mvs_lines = _floor_prescription(role, catalog.get("movements") or {})
     mvs_blocks, _mvs_used, _ = _blocks_from_prescription(mvs_rx, catalog, None, "off", anchors_only=True, top_plus_one=True)
     floor_cap = int(week_cfg.get("floor_session_set_count", 6)) + 2
     floor = RoutineSpec(
@@ -523,7 +541,7 @@ def full_body_routines(
         exercises=mvs_blocks,
         budget_used={b.movement_key: len(b.sets) for b in mvs_blocks},
         inputs_snapshot={"variant": "floor", "target_minutes": week_cfg.get("floor_session_minutes", 25), "session_role": role},
-        rationale=["Minimum Viable Session — anchors only, top set + one back-off (§3)."],
+        rationale=["Minimum Viable Session — anchors only, top set + one back-off (§3).", *mvs_lines],
         caps={
             "total_sets": max(floor_cap, sum(len(b.sets) for b in mvs_blocks)),
             "session_minutes": week_cfg.get("floor_session_minutes", 25) + 5,

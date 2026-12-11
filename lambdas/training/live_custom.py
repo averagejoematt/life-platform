@@ -73,15 +73,18 @@ def _exposure(i: int, block: Any, ck: str, catalog: dict[str, Any]) -> dict[str,
     }
 
 
-def proxy(blocks: list[Any], catalog: dict[str, Any], role: Any) -> dict[str, Any]:
-    """The proxy prescription: one exposure per chat lift the catalog knows (cardio, mobility and timed blocks are not lifts)."""
+def proxy(blocks: list[Any], catalog: dict[str, Any], role: Any, swapped: dict[int, tuple[str, str]] | None = None) -> dict[str, Any]:
+    """The proxy prescription: one exposure per chat lift the catalog knows (cardio, mobility and timed blocks are not lifts).
+    #6379: a block the equipment check re-pointed (`swapped`, by block identity) carries `live_swap` {from, code} — the record
+    the engine's session fit writes — so the pain rule and the assess line know which lift it stands in for."""
     from training import lift_note
 
     out = []
     for i, b in enumerate(blocks):
         ck = None if lift_note._skip(b) else catalog_key(str(getattr(b, "movement_key", "") or ""), catalog)
         if ck:
-            out.append(_exposure(i, b, ck, catalog))
+            sw = (swapped or {}).get(id(b))
+            out.append(_exposure(i, b, ck, catalog) | ({"live_swap": {"from": sw[0], "code": sw[1]}} if sw else {}))
     return {"session_role": role, "exposures": out}
 
 
@@ -174,8 +177,13 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     target = str(getattr(ir, "target_date", "") or "")
     role = ((getattr(ir, "inputs_snapshot", None) or {}).get("calendar") or {}).get("session_role")
     ctx, _sig = live_session.pain_context(lib, catalog, workouts, target, role)
-    lines, said = _fit_equipment(ir.exercises, catalog, ctx, history, target, role)  # #6379: before the pain rule reads the lifts
-    rx = proxy(list(ir.exercises or []), catalog, role)
+    lines, said, swapped = _fit_equipment(ir.exercises, catalog, ctx, history, target, role)  # #6379: before the pain rule reads
+    rx = proxy(list(ir.exercises or []), catalog, role, swapped)
+    swaps = [
+        {"from": e["live_swap"]["from"], "to": e["movement_key"], "code": e["live_swap"]["code"]}
+        for e in rx["exposures"]
+        if e.get("live_swap")
+    ]
     flags = live_program.joint_flags(ctx, workouts, set(ctx["discomfort"]) | set(ctx["light_discomfort"]))
     lines += live_program.apply_joint_rule(rx, ctx, {}, flags)
     held = fresh_pain.hold_unread(rx, ctx)  # #6467: a lift whose pain notes could not be read is held, and says so
@@ -188,24 +196,25 @@ def plan(ir: Any, catalog: dict[str, Any], workouts: list[dict[str, Any]] | None
     from training import pain_return
 
     pain_return.stamp(ir, ctx)  # #6469: what the chat's joint rule kept out for pain, on the draft (the routine index carries it)
-    return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "rx": rx}
+    return {"mode": mode, "flags": [_flag_row(f) for f in flags], "lines": lines, "say": said, "swaps": swaps, "rx": rx}
 
 
 def _fit_equipment(
     blocks: list[Any], catalog: dict[str, Any], ctx: dict[str, Any], history: dict[str, list] | None, target: str, role: Any
-) -> tuple[list[str], list[str]]:
-    """#6379, IN PLACE: an authored lift the gym cannot serve (`live_session._blocked`'s `equipment` code — the library's
-    home_gym availability, the one source the engine's session fit reads) is swapped for the engine's own replacement
+) -> tuple[list[str], list[str], dict[int, tuple[str, str]]]:
+    """#6379, IN PLACE: an authored lift the gym cannot serve (`live_session._blocked`'s `equipment` code — `equipment_access`,
+    the one answer every prescriber reads: the charter's list, the library's home_gym inventory, the learned overlay) is swapped for the engine's own replacement
     (`live_session._replacement`: the anchor family's members, else the accessory's same-pattern, same-muscle library members)
     that loads the lift's worst-rated joint no more than it did, re-pointed with the route's PREVIOUS; with none, the lift
     leaves the routine. The chat path skipped this, so the pec deck the library holds at `unknown` was still authored and
-    pushed (11-23). Returns (the rationale lines, the lines the chat says)."""
+    pushed (11-23). Returns (the rationale lines, the lines the chat says, {id(block): (the lift it replaced, "equipment")})."""
     from training import live_session as ls
 
     taken = {str(e["movement_key"]) for e in proxy(blocks, catalog, role)["exposures"]}
     lines: list[str] = []
     said: list[str] = []
     drop: set[int] = set()
+    swapped: dict[int, tuple[str, str]] = {}
     for e in proxy(blocks, catalog, role)["exposures"]:
         hit = ls._blocked(str(e["movement_key"]), ctx, e.get("kind") == "anchor")
         if not hit or hit[0] != "equipment":
@@ -215,6 +224,7 @@ def _fit_equipment(
         new = ls._replacement(e, "equipment", ctx, {}, taken, limit=(worst[0], worst[1] + 1) if worst else None)
         if new:
             taken.add(new)
+            swapped[id(b)] = (old, "equipment")
             load = _route_rows(b, new, catalog, history, target)
             lines.append(f"swapped (live): {_title(old, catalog)} -> {_title(new, catalog)} — equipment: {hit[1]} ({ISSUE_EQUIPMENT})")
             said.append(f"Swapped {_title(old, catalog)} for {_title(new, catalog)} ({_lb(load)}): the gym can't serve it ({hit[1]}).")
@@ -225,7 +235,7 @@ def _fit_equipment(
             )
             said.append(f"Dropped {_title(old, catalog)}: the gym can't serve it ({hit[1]}) and no same-purpose option is available.")
     blocks[:] = [b for b in blocks if id(b) not in drop]
-    return lines, said
+    return lines, said, swapped
 
 
 def _ramp_returns(

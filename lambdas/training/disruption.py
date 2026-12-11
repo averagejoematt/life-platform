@@ -434,19 +434,25 @@ def _pool_keys(pattern: str, intensity: str, pool: str, role: str | None = None)
     return list((POOLS.get(pattern) or {}).get(pool) or []), None
 
 
-def resolve(keys: list[str], movements: dict[str, Any], skill_ceiling: int, taken: set[str]) -> tuple[str | None, str | None]:
-    """The first key the catalog carries AND `generator_eligible` allows, not already in the session."""
+def resolve(
+    keys: list[str], movements: dict[str, Any], skill_ceiling: int, taken: set[str], blocked: Any = None
+) -> tuple[str | None, str | None]:
+    """The first key the catalog carries AND `generator_eligible` allows, not already in the session, and — at the club
+    (`blocked`, `equipment_access.judge`, #6379) — that the gym can serve."""
     from training.movement_catalog import generator_eligible
 
     skipped = []
     for k in keys:
         m = movements.get(k)
+        why = blocked(k) if blocked is not None and m is not None else None
         if m is None:
             skipped.append(f"{k} (not in catalog)")
         elif not generator_eligible(m, skill_ceiling, key=k):
             skipped.append(f"{k} (not generator_eligible at ceiling {skill_ceiling})")
         elif k in taken:
             skipped.append(f"{k} (already in this session)")
+        elif why:
+            skipped.append(f"{k} ({why})")
         else:
             return k, ("skipped: " + ", ".join(skipped)) if skipped else None
     return None, "no eligible member: " + (", ".join(skipped) or "the pool is empty")
@@ -472,6 +478,8 @@ def _slot_sets(intensity: str, movement: dict[str, Any], pool: str) -> list[dict
 
 def session(role: str, pool: str, movements: dict[str, Any], skill_ceiling: int = 2) -> dict[str, Any]:
     """The minimum session (`gym_minimum`) or a variant (`hotel` / `bodyweight`) for one role, as data."""
+    from training import equipment_access
+
     if pool not in POOL_NAMES:
         raise ValueError(f"pool must be one of {POOL_NAMES}")
     shape = minimum_shape()
@@ -482,11 +490,12 @@ def session(role: str, pool: str, movements: dict[str, Any], skill_ceiling: int 
     taken: set[str] = set()
     exposures: list[dict[str, Any]] = []
     unresolved: list[str] = []
+    blocked = equipment_access.judge(movements) if pool == "gym_minimum" else None  # #6379: only the club's kit is judged
     for pattern, intensity, kind in slots:
         if len(exposures) >= cap:
             break
         keys, ceiling = _pool_keys(pattern, intensity, pool, role)
-        key, why = resolve(keys, movements, max(skill_ceiling, ceiling or 0), taken)
+        key, why = resolve(keys, movements, max(skill_ceiling, ceiling or 0), taken, blocked)
         if key is None:
             if kind == "anchor":
                 unresolved.append(f"{pattern}: {why}")
