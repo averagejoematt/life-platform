@@ -446,6 +446,8 @@ def ingestion_hevy_backfill() -> list[iam.PolicyStatement]:
         # tombstoned workouts). Under USER#system: _clear_event_failure(), the per-event quarantine counter
         # (QUARANTINE_PK). USER#system is shared with other system rows; the cursor itself is put, never deleted.
         delete_pks=[_source_pk("hevy"), "USER#system"],
+        # #6603: adherence_calc reads the routine pointers through routine_repo.current_items — one BatchGetItem (#5813).
+        ddb_actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchGetItem"],
     ) + [
         _bedrock_statement(),
         _experiment_cycle_read(),
