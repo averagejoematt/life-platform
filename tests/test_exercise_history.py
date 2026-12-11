@@ -59,9 +59,16 @@ def test_history_facts_empty_for_unknown_template():
     assert facts == {"sessions_count": 0}
 
 
+# #6238 F6: the cue's date format depends on the CALENDAR YEAR of "today" (#3708 — a set
+# outside the current year renders "May 2026", not "24 May"). These tests read the
+# 2026-05-24 fixture against a live pacific_today() and would red at 2027-01-01 00:00 PT;
+# reproduced under a clock frozen at 2027-01-01T09:00Z. They now hand the renderer its day.
+RENDER_TODAY = date(2026, 6, 1)
+
+
 def test_render_cue_default_format():
     facts = eh.history_facts("3601968B", _sample_index())
-    cue = eh.render_history_cue(facts)
+    cue = eh.render_history_cue(facts, today=RENDER_TODAY)
     assert cue == "Last: 60kg 8/8/7 (24 May)"
 
 
@@ -77,7 +84,7 @@ def test_render_cue_rounds_weight_to_half_kg():
         "last_top_weight_kg": 57.49,
         "last_reps_list": [8, 8, 7],
     }
-    assert eh.render_history_cue(facts) == "Last: 57.5kg 8/8/7 (24 May)"
+    assert eh.render_history_cue(facts, today=RENDER_TODAY) == "Last: 57.5kg 8/8/7 (24 May)"
 
 
 def test_pick_note_one_best_line_prefers_history_when_no_ai():
@@ -183,7 +190,7 @@ def test_anti_hallucination_render_quotes_only_source_numbers():
     index = _sample_index()
     for template_id in index:
         facts = eh.history_facts(template_id, index)
-        cue = eh.render_history_cue(facts)
+        cue = eh.render_history_cue(facts, today=RENDER_TODAY)
         in_cue = _numbers_in(cue)
         allowed = _ground_truth_numbers(facts)
         leaked = in_cue - allowed
