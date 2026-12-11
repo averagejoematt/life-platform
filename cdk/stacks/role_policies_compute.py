@@ -118,12 +118,25 @@ def _compute_base(
 
 
 def compute_anomaly_detector() -> list[iam.PolicyStatement]:
-    """Anomaly detector reads DDB + S3 config, sends SES alerts, calls Bedrock."""
+    """Anomaly detector reads DDB + S3 config, sends SES alerts, calls Bedrock.
+
+    #6591: + ssm:GetParameter on experiment-cycle (the single parameter) — the anomalies row is
+    stamped at write time through experiment_stamp_for (#3599); without the grant its SSM
+    fallback AccessDenies inside a fail-soft except and the row lands with no cycle."""
     return _compute_base(
         needs_kms=True,  # reads CMK-encrypted DDB table
         needs_s3_config=True,
         needs_ai=True,
         needs_ses=True,
+        extra_statements=[
+            # #6591: write_anomaly_record now stamps via phase_taxonomy.experiment_stamp_for, whose
+            # post-genesis fallback (registry unavailable) reads the cycle via coach_checkin.read_cycle().
+            iam.PolicyStatement(
+                sid="ExperimentCycleRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
+            ),
+        ],
     )
 
 
@@ -442,11 +455,22 @@ def compute_recommendation_writer() -> list[iam.PolicyStatement]:
 
 
 def compute_challenge_generator() -> list[iam.PolicyStatement]:
-    """Challenge generator: reads journal/character/habits from DDB, calls Bedrock for Sonnet, writes challenges to DDB."""
+    """Challenge generator: reads journal/character/habits from DDB, calls Bedrock for Sonnet, writes challenges to DDB.
+
+    #6591: + ssm:GetParameter on experiment-cycle — store_challenge stamps via experiment_stamp_for (#3599)."""
     return _compute_base(
         needs_kms=True,
         needs_ai=True,
         needs_s3_config=True,
+        extra_statements=[
+            # #6591: store_challenge now stamps via phase_taxonomy.experiment_stamp_for, whose
+            # post-genesis fallback (registry unavailable) reads the cycle via coach_checkin.read_cycle().
+            iam.PolicyStatement(
+                sid="ExperimentCycleRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
+            ),
+        ],
     )
 
 

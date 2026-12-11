@@ -319,6 +319,7 @@ def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
             # immediately — wk*.wav carries a 24h cache header, so without this the CDN
             # serves the prior cut for up to a day (observed 2026-06-17: a stale Ep0).
             iam.PolicyStatement(sid="PanelcastCdnInvalidate", actions=["cloudfront:CreateInvalidation"], resources=[CF_DIST_ARN]),
+            _experiment_cycle_read(),  # #6591: _state_write + write_show_memory stamp via experiment_stamp_for
         ],
     )
 
