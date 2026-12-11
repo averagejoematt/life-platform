@@ -139,6 +139,13 @@ def store_installment(
             )
         if weekly_signal_board_quote:
             item["weekly_signal_board_quote"] = weekly_signal_board_quote
+        # #3599/#6591: the class-gated write-time stamp, dated by the WRITE (not the sk): a forced
+        # regeneration of a served lead-in whose sk predates genesis must not be stamped pilot and
+        # hidden (the 2026-09-22 served-lead-in incident, phase_taxonomy v1.3.0). _commit_recap
+        # inherits this phase/cycle, so the installment and its recap keep one provenance story.
+        from experiment.phase_taxonomy import experiment_stamp_for
+
+        item.update(experiment_stamp_for(item["pk"], item["sk"]))
         put_kwargs = {"Item": item}
         if not allow_overwrite:
             # Allowed when: no row yet, the row carries no status at all, or the row is
@@ -536,17 +543,21 @@ def write_raw_cache(date_str, week_num, raw_text, *, _g):
     logger = _g["logger"]
     USER_ID = _g["USER_ID"]
     try:
+        from experiment.phase_taxonomy import experiment_stamp_for
+
         now = datetime.now(timezone.utc)
+        pk, sk = f"USER#{USER_ID}#SOURCE#chronicle", f"RAWCACHE#{date_str}"
         table.put_item(
             Item={
-                "pk": f"USER#{USER_ID}#SOURCE#chronicle",
-                "sk": f"RAWCACHE#{date_str}",
+                "pk": pk,
+                "sk": sk,
                 "source": "chronicle",
                 "week_number": week_num,
                 "raw_text": raw_text,
                 "generated_at": now.isoformat(),
                 # TTL: crash-recovery artifact only — expires on its own.
                 "ttl": int(now.timestamp()) + RAW_CACHE_TTL_DAYS * 86400,
+                **experiment_stamp_for(pk, sk),  # #3599/#6591: the class-gated write-time stamp
             }
         )
         logger.info(f"[#2669] generation cached for {date_str} — a retry now reuses this text instead of regenerating")

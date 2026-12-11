@@ -35,133 +35,44 @@ SEEDED FROM A MEASUREMENT, NOT A GUESS
   #3513's two converted insight writers), 8 `none`, 2 `hand-stamped`. The ten below are the
   installed base at the seal. There is no path to green for an eleventh except stamping it
   or adding a line here in the diff, dated, with a reason.
+
+DRAINED 2026-12-10 (#6591) — nine of the ten, one line left
+  The shared `_EXPIRY = "2026-12-31"` would have red-mained 2027-01-01. Instead of moving it,
+  each writer was re-read: nine now route their put through `experiment_stamp_for` (the
+  class-gated stamp; post-genesis it writes the same `phase` the read filter already passes
+  plus the `cycle`, so it is read-neutral in-cycle) and their lines are deleted:
+  anomaly_detector.write_anomaly_record, chronicle_recap._write_recap,
+  chronicle_store.store_installment + write_raw_cache, nutrition_review.store_weekly_summary,
+  podcast_script_v2.write_show_memory, challenge_generator.store_challenge, and the two
+  hand-stamps chronicle_approve._commit_recap (stamp as the floor, the installment's own
+  phase/cycle still wins — #3485's archived-recap contract holds) and
+  coach_panel_podcast._state_write. The one line left is re-dated on its own, with its own
+  reason and an open carrier (#6594). No line here shares a date with another by default.
 """
 
 from __future__ import annotations
 
 SEED_DATE = "2026-09-20"  # Pacific, the frame date.today() reads in this gate (the scan itself is stamped 2026-09-21Z)
 
-# One quarter. Long enough that a conversion is scheduled work rather than an emergency,
-# short enough that nobody inherits this ledger without re-deciding it.
-_EXPIRY = "2026-12-31"
-
 SCOPED_WRITER_RESIDUE: dict = {
     "deploy/restart_ledger_reset.py::main": {
         "sources": ("ledger",),
         "provenance": "none",
         "seeded": SEED_DATE,
-        "expires": _EXPIRY,
+        # Re-dated on its own 2026-12-10 (#6591), carrier #6594 — NOT a shared bump: the nine
+        # other lines were drained by stamping their writers the same day.
+        "expires": "2027-03-01",
+        "carrier": "#6594",
         "reason": (
             "Written BY the reset, at the instant the phase flips. `LIFETIME#aggregate` and "
             "`CYCLE_TOTALS#NNN` are the durable roll-up the wipe's `pregenesis` mode deliberately "
             "skips (both sks are undated), so a phase stamp here would assign one cycle's label to "
             "a row that spans all of them. Converting this one is a taxonomy question (should the "
-            "LIFETIME sk class be CROSS_PHASE?), not a writer fix."
-        ),
-    },
-    "lambdas/emails/anomaly_detector_lambda.py::write_anomaly_record": {
-        "sources": ("anomalies",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "A 90-day TTL'd investigative record (R17-17), keyed `DATE#<date>` on a tagger-reachable "
-            "partition: the next reset stamps it and the TTL removes it inside a cycle either way. "
-            "Lowest-value conversion of the eight — no reader surface serves it."
-        ),
-    },
-    "lambdas/emails/chronicle_recap.py::_write_recap": {
-        "sources": ("chronicle",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "The recap pointer (`RECAP#latest`) plus its dated history row. #3485 stamped the "
-            "derived recap on the APPROVE path and this second writer to the same partition was not "
-            "converted — the highest-value line in this ledger, because the public /api/recap reads "
-            "the pointer and an unstamped `RECAP#latest` is the surface that survived a reset in the "
-            "2026-09-05 RCA."
-        ),
-    },
-    "lambdas/emails/chronicle_store.py::store_installment": {
-        "sources": ("chronicle",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "The weekly installment row (`DATE#<date>`), written in draft state and later published "
-            "by the approve Lambda. Conditional-put protected (#2254) and status-keyed, which is the "
-            "same selector the #3485 writer-vs-reset defect ran through — convert it together with "
-            "the approve-path recap so the pair keeps one provenance story."
-        ),
-    },
-    "lambdas/emails/chronicle_store.py::write_raw_cache": {
-        "sources": ("chronicle",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "A TTL'd crash-recovery cache of the gated generation (#2669) — read only by a retry of "
-            "the same invocation, never by a reader surface, and expired by TTL well inside a cycle."
-        ),
-    },
-    "lambdas/emails/nutrition_review_lambda.py::store_weekly_summary": {
-        "sources": ("nutrition_review",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "The weekly nutrition summary row (`DATE#<week_end>`), written fail-soft inside a "
-            "try/except. Dated sk on a tagger-reachable partition; the countdown-window write is the "
-            "only exposure, and this Lambda runs weekly rather than daily, so that window is narrow."
-        ),
-    },
-    "lambdas/emails/podcast_script_v2.py::write_show_memory": {
-        "sources": ("panelcast",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "The capped show-memory ledger (callbacks + guest history, one undated singleton sk). "
-            "Undated, so the wipe's `all` mode for panelcast reaches it and the pregenesis-date "
-            "question never arises; the missing stamp costs provenance, not correctness of the wipe."
-        ),
-    },
-    "lambdas/intelligence/challenge_generator_lambda.py::store_challenge": {
-        "sources": ("challenges",),
-        "provenance": "none",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "The generated challenge row. Its own collision handling already reasons about "
-            "tombstoned prior-cycle rows, so the writer is reset-aware without carrying the stamp — "
-            "convert it by routing the put through `experiment_stamp_for`, which is a small change "
-            "that wants its own test of the collision path."
-        ),
-    },
-    "lambdas/emails/chronicle_approve_lambda.py::_commit_recap": {
-        "sources": ("chronicle",),
-        "provenance": "hand-stamped",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "#3485 made this writer INHERIT the installment's phase/cycle rather than re-read SSM — "
-            "a recap's cycle is its installment's cycle, and this Lambda's role holds no "
-            "experiment-cycle grant. That is a deliberate design, recorded here rather than made "
-            "invisible by a green: it is a hand-written phase key, so it cannot benefit from a later "
-            "fix to the shared helper."
-        ),
-    },
-    "lambdas/emails/coach_panel_podcast_lambda.py::_state_write": {
-        "sources": ("panelcast",),
-        "provenance": "hand-stamped",
-        "seeded": SEED_DATE,
-        "expires": _EXPIRY,
-        "reason": (
-            "Writes a hardcoded `phase='experiment'` on the panel state singleton — the exact shape "
-            "#3598 retired the constant default for: written in the countdown window it claims the "
-            "experiment it precedes. Not a defect today (the sk is an undated singleton the wipe "
-            "reaches in `all` mode), and the first of the two hand-stamps that should be converted."
+            "LIFETIME sk class be CROSS_PHASE?), not a writer fix. Re-read 2026-12-10: still true, "
+            "and stamping the zeroed `TOTALS#current` would write `pilot` in the countdown window, "
+            "which /api/ledger's get_item would then hide — a product change, not provenance. "
+            "Dormant under the 2026-09-21 no-further-resets ruling, so no row is exposed while the "
+            "line stands; #6594 carries the class decision."
         ),
     },
 }

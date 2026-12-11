@@ -318,6 +318,9 @@ def test_the_live_residue_registry_meets_its_contract():
 
 
 def test_the_registry_names_the_four_ledgers_the_issue_lists():
+    """#3597 named four ledgers. Each is registered while it holds debt; an EMPTY one is drained
+    and must NOT be registered (#6591) — `mypy_clean_set.DIRTY` since 2026-12-10, whose own
+    consumer (`tests/test_mypy_clean_modules.py`) pins it empty."""
     keys = set(oc.RESIDUE_LEDGERS)
     for must in (
         "ledgers/conformance_residue.py::CONFORMANCE_RESIDUE",
@@ -325,7 +328,8 @@ def test_the_registry_names_the_four_ledgers_the_issue_lists():
         "scripts/mypy_clean_set.py::DIRTY",
         "tests/a11y_baseline.json",
     ):
-        assert must in keys, must
+        empty = oc.ledger_is_empty(oc.ROOT, must)
+        assert (must in keys) != empty, f"{must}: registered={must in keys}, empty={empty} — a ledger is registered iff it holds debt"
 
 
 def test_an_entry_without_an_expiry_is_red(discovered):
@@ -338,24 +342,37 @@ def test_an_entry_without_an_expiry_is_red(discovered):
 def test_an_entry_past_ninety_days_or_without_an_issue_carrier_is_red(discovered):
     reg = {k: dict(v) for k, v in oc.RESIDUE_LEDGERS.items()}
     reg["ledgers/conformance_residue.py::CONFORMANCE_RESIDUE"].update(expires="2031-01-01")
-    reg["scripts/mypy_clean_set.py::DIRTY"].update(carrier="someday")
+    reg["ledgers/obligation_residue_3597.py::OBLIGATION_RESIDUE"].update(carrier="someday")
     problems = oc.registry_findings(registry=reg, discovered=discovered)
     assert any("CONFORMANCE_RESIDUE" in p and "90 days" in p for p in problems)
-    assert any("DIRTY" in p and "not an issue" in p for p in problems)
+    assert any("OBLIGATION_RESIDUE" in p and "not an issue" in p for p in problems)
 
 
 def test_a_new_python_ledger_not_in_the_registry_is_red(tmp_path):
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "shiny_new_residue.py").write_text("SHINY_RESIDUE = {'a': '2026-09-23'}\n", encoding="utf-8")
     (tmp_path / "tests" / "not_a_ledger.py").write_text("def f():\n    LOCAL_RESIDUE = 1\n", encoding="utf-8")
+    # #6591: an EMPTY ledger is not debt — not discovered while empty, in every literal shape.
+    (tmp_path / "tests" / "drained_residue.py").write_text(
+        "A_RESIDUE = {}\nB_RESIDUE: dict[str, int] = {}\nC_RESIDUE = frozenset()\nD_RESIDUE: set[str] = set()\n", encoding="utf-8"
+    )
     assert oc.discover_residue_ledgers(tmp_path) == ["tests/shiny_new_residue.py::SHINY_RESIDUE"]
     problems = oc.registry_findings(registry={}, root=tmp_path)
     assert any("SHINY_RESIDUE" in p and "NOT in RESIDUE_LEDGERS" in p for p in problems), problems
+    # ...and the row of a ledger that has drained to empty is itself a finding (the shrink consumer).
+    row = {"carrier": "#1", "condition": "x", "declared": "2026-12-10", "expires": "2027-01-10", "consumer": "tests/drained_residue.py"}
+    drained = oc.registry_findings(registry={"tests/drained_residue.py::B_RESIDUE": row}, root=tmp_path)
+    assert any("B_RESIDUE" in p and "EMPTY" in p for p in drained), drained
+    # The first entry re-opens it: discovered again, and red until it registers.
+    (tmp_path / "tests" / "drained_residue.py").write_text("B_RESIDUE: dict[str, int] = {'x.py': 1}\n", encoding="utf-8")
+    assert "tests/drained_residue.py::B_RESIDUE" in oc.discover_residue_ledgers(tmp_path)
+    assert not any("B_RESIDUE" in p for p in oc.registry_findings(registry={"tests/drained_residue.py::B_RESIDUE": row}, root=tmp_path))
 
 
 def test_a_new_data_file_ledger_not_in_the_registry_is_red(tmp_path):
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "contrast_baseline.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "tests" / "contrast_baseline.json").write_text('{"pages": {"/x/": [{"id": "color-contrast"}]}}', encoding="utf-8")
+    (tmp_path / "tests" / "truthy_baseline.json").write_text('{"_meta": {"note": "x"}, "pages": {}}', encoding="utf-8")  # #6591: empty
     assert oc.discover_residue_ledgers(tmp_path) == ["tests/contrast_baseline.json"]
     assert any("contrast_baseline.json" in p for p in oc.registry_findings(registry={}, root=tmp_path))
 
