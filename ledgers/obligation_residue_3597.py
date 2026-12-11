@@ -74,7 +74,7 @@ OBLIGATION_RESIDUE: dict[str, str] = {
 # neither `demote_by: YYYY-MM-DD` nor `demote_when: <condition>` when the rule landed —
 # 81 of 81 on 2026-09-23 (most state a free-text **Demote trigger:**, which the calendar
 # cannot read). Keyed on the digit-masked subsystem cell (`obligation_carriers.demote_row_key`).
-# Seeded by `python3 scripts/obligation_carriers.py --demote-keys`. Shrink-only; drain = #4122.
+# Seeded by `python3 scripts/obligation_carriers.py --demote-keys`. Shrink-only; drain = #6595 (successor of #4122, 2026-12-10).
 DEMOTE_FIELD_RESIDUE: dict[str, str] = {
     "docs/PROPORTIONALITY.md::1bd2f64860a6": "2026-09-23",  # Review carry-forward cap + frozen anchors + calibration controls (#3603)
     "docs/PROPORTIONALITY.md::a966659ba7dc": "2026-09-23",  # a11y shrink-ledger dead-man + phase flag (#3546)
