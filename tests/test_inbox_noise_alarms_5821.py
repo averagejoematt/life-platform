@@ -12,6 +12,10 @@ Owner ruling 2026-11-11:
   (2) latency emails only when SUSTAINED 15 minutes — the 1-of-1 alarm becomes digest-only
       and `site-api-p95-latency-sustained` (3 of 3 five-minute periods) carries the route.
 
+Fix 4 (2026-12-11): the spike alarm means sustained abuse, not a busy 5 minutes. It went from
+>= 200 in 1 of 1 to >= 400 in 3 of 3, from 62 days of measured 5-minute traffic (the
+MEASURED_BURSTS controls below and the comment at the declaration in serve_stack.py).
+
 The behavioural controls below evaluate the CloudWatch M-of-N rule with the parameters
 READ FROM THE CDK SOURCE (not restated here), then ask whether the alarm that fired has the
 urgent topic among its actions. So "a single 5-minute blip does not email" and "15 sustained
@@ -186,6 +190,54 @@ def test_the_spike_alarm_carries_a_description():
     assert _alarm_kwargs()[SPIKE].get("alarm_description"), "#5821 fix 1 adds an AlarmDescription naming what a fire means"
 
 
+# ── (4) the spike means sustained abuse, not a busy 5 minutes (fix 4, 2026-12-11) ──
+# Sum(Invocations) per 5 min, read with get-metric-data for the 62 days to 2026-12-11. These
+# are the bursts that set the old ">= 200, 1 of 1" rule off (57 fires in 15 days): the three
+# busiest periods in the window, two two-period bursts, and the longest run at >= 200.
+MEASURED_BURSTS = {
+    "busiest period, 2026-11-22 22:15Z": [7.0, 142.0, 833.0, 112.0, 45.0],
+    "2nd busiest, 2026-11-29 05:45Z": [5.0, 115.0, 793.0, 23.0, 38.0],
+    "daily 15:35Z burst, 2026-12-10": [0.0, 7.0, 711.0, 22.0, 33.0],
+    "two-period burst, 2026-11-22 08:40Z": [94.0, 362.0, 616.0, 167.0],
+    "two-period burst, 2026-12-01 01:05Z": [35.0, 361.0, 658.0, 70.0],
+    "longest run >= 200, 2026-11-16 02:20Z": [41.0, 310.0, 296.0, 253.0, 183.0],
+}
+# Abuse: a scraper holding ~1.5-1.8 req/s for 15 minutes. That is about 20x the 30-day mean
+# of 23 per 5 minutes, and far below the throttle ceiling (reserved concurrency 20 x ~0.5 s).
+SUSTAINED_ABUSE = [30.0, 450.0, 520.0, 480.0]
+
+
+def test_the_spike_alarm_is_declared_as_sustained_abuse():
+    spike = _alarm_kwargs()[SPIKE]
+    assert spike["threshold"] == 400
+    assert spike.get("evaluation_periods") == 3 and spike.get("datapoints_to_alarm") == 3, "abuse = 3 of 3 five-minute periods"
+    assert spike["metric"] == "<site_api_invocations>"
+
+
+def test_no_measured_burst_fires_the_spike_alarm():
+    spike = _alarm_kwargs()[SPIKE]
+    fired = [label for label, series in MEASURED_BURSTS.items() if _fires(spike, series)]
+    assert fired == [], f"busy traffic fired the spike alarm again (#5821 fix 4): {fired}"
+
+
+def test_fifteen_minutes_of_abuse_fires_the_spike_alarm_to_the_digest():
+    spike = _alarm_kwargs()[SPIKE]
+    assert _fires(spike, SUSTAINED_ABUSE), "15 minutes of sustained abuse no longer fires the spike alarm"
+    assert DIGEST_TOPIC in _routes(SPIKE)
+
+
+def test_mutation_the_pre_retune_rule_fires_on_every_measured_burst():
+    """MUTATION: the pre-fix-4 rule (>= 200, 1 of 1) must red the measured-burst control."""
+    old = dict(_alarm_kwargs()[SPIKE], threshold=200, evaluation_periods=1, datapoints_to_alarm=1)
+    assert all(_fires(old, series) for series in MEASURED_BURSTS.values())
+
+
+def test_mutation_a_one_of_one_spike_rule_fires_on_the_busiest_bursts():
+    """MUTATION: at 400, a 1-of-1 rule fires on the busiest bursts; 3 of 3 is what keeps them quiet."""
+    one_of_one = dict(_alarm_kwargs()[SPIKE], evaluation_periods=1, datapoints_to_alarm=1)
+    assert any(_fires(one_of_one, series) for series in MEASURED_BURSTS.values())
+
+
 def test_mutation_without_the_split_the_spike_alarm_emails(monkeypatch):
     """MUTATION: empty READER_AUDIENCE_DIGEST_ONLY (the pre-#5821 registry) and the spike gains urgent."""
     monkeypatch.setattr(pma, "READER_AUDIENCE_DIGEST_ONLY", {})
@@ -268,6 +320,8 @@ def test_the_synthesized_template_matches():
     assert topics(LATENCY_BLIP) == {DIGEST_TOPIC}
     assert topics(LATENCY_SUSTAINED) == {DIGEST_TOPIC, URGENT_TOPIC}
     assert got[LATENCY_SUSTAINED]["EvaluationPeriods"] == 3 and got[LATENCY_SUSTAINED]["DatapointsToAlarm"] == 3
+    assert got[SPIKE]["Threshold"] == 400
+    assert got[SPIKE]["EvaluationPeriods"] == 3 and got[SPIKE]["DatapointsToAlarm"] == 3
 
 
 # ── (3) a quiet-night trickle of cold loads is not "sustained" (2026-11-21) ────
