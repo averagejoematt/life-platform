@@ -163,6 +163,7 @@ Run:  python3 -m pytest tests/test_utc_day_fleet_ratchet_2811.py -v
 """
 
 import ast
+import functools
 import pathlib
 
 # The #2414 matcher's predicates, imported rather than forked. Private names on
@@ -315,14 +316,21 @@ def utc_day_semantics_sites(source: str, filename: str = "<source>") -> list[str
 
 
 def _measure() -> dict[str, int]:
-    """Repo-relative file -> day-semantics site count, for every file with any."""
+    """Repo-relative file -> day-semantics site count, for every file with any. A copy of the one measurement per process."""
+    return dict(_measured_once())
+
+
+@functools.lru_cache(maxsize=1)
+def _measured_once() -> tuple:
+    """#6585: seven tests here read this whole-surface taint scan and each re-ran it (~13 s apiece on CI). It scans only the
+    UNMUTATED tree — every mutation proof in this file plants into a STRING, never a file — so one pass serves them all."""
     counts: dict[str, int] = {}
     for path in _surface_files():
         rel = str(path.relative_to(ROOT))
         hits = utc_day_semantics_sites(path.read_text(encoding="utf-8"), filename=rel)
         if hits:
             counts[rel] = len(hits)
-    return counts
+    return tuple(counts.items())
 
 
 # ── the surface itself ───────────────────────────────────────────────────────

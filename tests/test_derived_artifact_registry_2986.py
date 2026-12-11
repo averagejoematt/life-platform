@@ -30,7 +30,18 @@ sys.path.insert(0, _HERE)
 
 import derived_artifact_registry as reg  # noqa: E402
 
-DISCOVERED = reg.discover_generators()
+DISCOVERED = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global DISCOVERED
+    if DISCOVERED is None:
+        DISCOVERED = reg.discover_generators()
+
+
 DERIVED_ENTRIES = {k: v for k, v in reg.ARTIFACTS.items() if v["decision"] == reg.DERIVED}
 
 
