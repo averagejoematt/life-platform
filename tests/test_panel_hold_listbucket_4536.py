@@ -94,3 +94,11 @@ def test_mutation_control_a_missing_or_unscoped_grant_is_caught():
     assert dropped != src
     lb = next(s for s in _statements(dropped, "email_coach_panel_podcast") if s["sid"] == "PanelcastHoldsList")
     assert lb["conditions"] is None
+
+
+def test_the_panel_role_reads_the_live_feed_not_the_retired_chronicle_copy_6136(panel_statements):
+    # #6136: site/chronicle/posts.json was quarantined in #6115 and the fallback is gone; the read grant follows the code.
+    grants = [s for s in panel_statements if s["sid"] == "ChroniclePostsRead"]
+    assert len(grants) == 1, grants
+    assert "generated/journal/posts.json" in grants[0]["resources"], grants[0]
+    assert "site/chronicle" not in grants[0]["resources"], grants[0]
