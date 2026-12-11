@@ -120,3 +120,18 @@ def test_days_dark_from_pilot_date_is_positive():
     independent of the wall clock (no golden-date time bomb)."""
     now = datetime.now(timezone.utc)
     assert sad._days_dark(_PILOT_DATE, now) > 0
+
+
+def test_paused_row_predating_genesis_carries_cross_cycle_provenance(monkeypatch):
+    """#6242: a PAUSED source whose newest record predates the current genesis is labelled
+    `carried` exactly like a live row (#1371) — otherwise /method/pipeline/ shows a last-update
+    date earlier than Day 1 with nothing saying it is history, and the reader-truth judge reds
+    the standalone visual-QA sweep on it. Fixed date (2020-01-01), no clock in the expectation."""
+    monkeypatch.setattr(sad, "table", _PilotOnlyTable())
+    body = _body(sad.handle_source_freshness())
+    paused = [s for s in body["sources"] if s["status"] == "paused" and s["last_update"]]
+    assert paused, "fixture must yield at least one paused row with a record (garmin)"
+    for s in paused:
+        assert s["last_update"] == _PILOT_DATE
+        assert s["carried"] is True
+        assert "carried_from_cycle" in s
