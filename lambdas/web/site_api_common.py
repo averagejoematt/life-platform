@@ -28,6 +28,7 @@ from decimal import Decimal
 import boto3
 import experiment.phase_filter as _phase_filter  # #4088: the derived phase decision (module ref, so it stays patchable)
 from boto3.dynamodb.conditions import Key  # noqa: F401 — re-exported for downstream use
+from common import ddb_fast_parse  # #6271: Query pages decoded in C
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, EXPERIMENT_START_DATE as EXPERIMENT_START
 from common.input_manifest import manifest_note as _manifest_note, public_manifest as _public_manifest  # #3049 DIL-024 / DIL-049
 from common.macrofactor_fields import latest_sk_ceiling  # #5431: intake reads bounded at the Pacific today
@@ -66,6 +67,10 @@ logger.setLevel(logging.INFO)
 
 # ── AWS clients (module-level for warm container reuse) ─────
 dynamodb = boto3.resource("dynamodb", region_name=DDB_REGION)
+# #6271: every Query page's Items decoded by the C JSON decoder instead of botocore's per-attribute model walk —
+# two thirds of the slow routes' CPU. Same values out (boto3's TypeDeserializer still runs); see common.ddb_fast_parse.
+# The cold-start line names both facts the operator verifies after deploy: registered, and engaged (botocore >= 1.36).
+logger.info(f"[ddb_fast_parse] registered={ddb_fast_parse.register(dynamodb)} engaged={ddb_fast_parse.engaged()}")
 # Owner ruling 2026-11-03: every read the public API makes passes the narrative publication
 # chokepoint (web.narrative_publication) — AI-written text is served only with a known,
 # private-free provenance; anything else is withheld, fail-closed. Writes delegate unchanged.
