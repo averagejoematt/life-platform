@@ -394,20 +394,32 @@ class ServeStack(Stack):
         _site_api_latency_sustained_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # #5821: digest-only by owner ruling 2026-11-11 (READER_AUDIENCE_DIGEST_ONLY) — the
-        # reader-audience escalation tag stays, the urgent email does not. Threshold unchanged
-        # here; retuning it to mean abuse is the issue's separate fix 4.
+        # reader-audience escalation tag stays, the urgent email does not.
+        # #5821 fix 4 (2026-12-11): retuned from ">= 200 in 1 of 1" (busy traffic) to ">= 400 in
+        # 3 of 3" (sustained abuse). Measured, Sum(Invocations) per 5 min over the 62 days to
+        # 2026-12-11 (17,856 periods): mean 17.8, p99 290, max 833. The old rule fired 57 times in
+        # the 15 days to 2026-12-11 (describe-alarm-history), about 4 a day. One fire most days is the
+        # 15:35Z period, which lines up with the 15:30Z web-preview-deploy cron. Every fire was a short
+        # burst: no 5-minute period at >= 400 was ever followed by another one, and runs at >= 200
+        # never lasted more than 3 periods. The new rule, ">= 400 for 15 minutes" (>= 1,200 requests,
+        # >= 1.3 req/s held), fired 0 times in the 62 days, even with the empty periods between
+        # bursts skipped (CloudWatch looks back past them).
+        # A short burst that actually hurts readers saturates the reserved concurrency of 20, and
+        # site-api-throttles (urgent) catches that first.
         _site_api_spike_alarm = cloudwatch.Alarm(
             self,
             "SiteApiInvocationSpike",
             alarm_name="site-api-invocation-spike",
             alarm_description=(
-                "Traffic counter (#5821): site-api Invocations >= 200 in one 5-minute period. Digest only; "
-                "escalates on first red via the reader-audience tag. A fire outside a CI/QA window is the "
+                "Sustained traffic (#5821): site-api Invocations >= 400 in each of 3 consecutive 5-minute "
+                "periods (15 minutes held). Busy traffic, including the platform's own CI/QA sweeps, comes in single "
+                "5-minute bursts and does not reach this. Digest only; escalates on first red via the reader-audience tag. A fire is the "
                 "no-WAF revisit trigger in docs/PROPORTIONALITY.md."
             ),
             metric=site_api_invocations,
-            threshold=200,
-            evaluation_periods=1,
+            threshold=400,
+            evaluation_periods=3,
+            datapoints_to_alarm=3,
             comparison_operator=GTE,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )

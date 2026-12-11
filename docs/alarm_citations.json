@@ -89,7 +89,8 @@
  },
  "site-api-invocation-spike": {
   "citation": "2026-08-24 session note — self-inflicted QA traffic",
-  "note": "x7 fire/clear cycles in the D2 window: three full-surface visual-QA sweeps, smoke 246-URL runs, render-qa probes, and two site-api deploys' verification traffic — the same self-inflicted decode as the D1 wrap (x4 there). No reader symptom. Expiry: fires outside a session/QA window get fresh triage."
+  "note": "x7 fire/clear cycles in the D2 window: three full-surface visual-QA sweeps, smoke 246-URL runs, render-qa probes, and two site-api deploys' verification traffic — the same self-inflicted decode as the D1 wrap (x4 there). No reader symptom. Expiry: fires outside a session/QA window get fresh triage. RETUNED 2026-12-11 (#5821 fix 4), effective from the LifePlatformServe deploy that carries it: >= 200 in 1 of 1 became >= 400 in 3 of 3 (15 minutes held). The old rule fired 57 times in the 15 days to 2026-12-11 (describe-alarm-history), every time on a short burst of 15 minutes or less. Replayed against the 62 days to 2026-12-11 (get-metric-data, Sum(Invocations) per 5 min), the new rule would have fired 0 times. So any fire after that deploy is sustained traffic and gets fresh triage, with no self-inflicted QA decode assumed.",
+  "updated": "2026-12-11"
  },
  "token-alarm-genesis-window-active": {
   "added": "2026-09-01",
