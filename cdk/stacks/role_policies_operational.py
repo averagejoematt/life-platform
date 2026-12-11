@@ -649,7 +649,13 @@ def operational_qa_smoke() -> list[iam.PolicyStatement]:
             # AccessDenied's into the check's errored branch and the nightly reports
             # "census errored" forever — a check that cannot pass, which is the #3563
             # swallowed-denial class this platform has already paid for once.
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:Scan"],
+            actions=[
+                "dynamodb:GetItem",
+                "dynamodb:Query",
+                "dynamodb:PutItem",
+                "dynamodb:Scan",
+                "dynamodb:BatchGetItem",
+            ],  # #6603: routine pointers (routine_repo.current_items)
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(

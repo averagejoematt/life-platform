@@ -674,7 +674,7 @@ def hevy_routine_cron() -> list[iam.PolicyStatement]:
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:BatchGetItem"],  # #6603
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
@@ -727,7 +727,7 @@ def hevy_restamp() -> list[iam.PolicyStatement]:
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:BatchGetItem"],  # #6603
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
