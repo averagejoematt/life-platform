@@ -683,6 +683,7 @@ ALLOWED_TO_NAME = frozenset(
         "mcp/idempotency.py",  # its replay semantics
         "lambdas/privacy/field_tiers.py",  # TIER_OWNER_ONLY
         "lambdas/experiment/phase_taxonomy.py",  # CROSS_PHASE
+        "lambdas/ingestion/source_registry.py",  # #6591: the live-census disposition (UNREGISTERED_PARTITIONS key); reads no row
         "deploy/config_ownership_audit.py",  # the allowlist's ownership ruling names the verifier
         "lambdas/research/hypotheses.py",  # #6292: the personal-hypothesis kind in the same partition (its own sk family)
         "mcp/tools_personal_hypotheses.py",  # #6292: that kind's owner tool (reads direct, writes queue-only); builds no finding row
@@ -793,13 +794,36 @@ def test_the_boundary_sweep_can_fail():
     assert _closure(graph, ["web.site_api_fake"]) & STORE_MODULES
 
 
+_SOURCE_REGISTRY_MODULE = "lambdas/ingestion/source_registry.py"
+
+
+def _without_the_unregistered_partitions_literal(src: str) -> str:
+    """source_registry.py with its UNREGISTERED_PARTITIONS dict literal blanked (#6591).
+
+    That dict is where the live-census guard (#3669) requires a captured-class partition that is NOT an ingestion
+    source to say so, with a dated reason naming its writer — so the store's key there is the statement this test
+    exists to protect, not an ingestion path. Only the literal is blanked: a mention anywhere else in the registry
+    (a SOURCE_REGISTRY entry, a raw_layout, a comment) still reds."""
+    tree = ast.parse(src)
+    for node in tree.body:
+        target = node.target if isinstance(node, ast.AnnAssign) else (node.targets[0] if isinstance(node, ast.Assign) else None)
+        if isinstance(target, ast.Name) and target.id == "UNREGISTERED_PARTITIONS" and node.value is not None:
+            lines = src.splitlines(keepends=True)
+            return "".join(lines[: node.value.lineno - 1] + lines[node.value.end_lineno :])
+    raise AssertionError("UNREGISTERED_PARTITIONS not found in source_registry.py — re-point this carve-out")
+
+
 def test_no_schedule_and_no_ingestion_path_names_the_store():
     from ingestion import source_registry
 
     assert rf.SOURCE not in getattr(source_registry, "SOURCES", {})
+    assert rf.SOURCE not in source_registry.SOURCE_REGISTRY, "the store is registered as an ingestion source"
     hits = []
     for rel in _tracked("cdk/*", ".github/workflows/*", "lambdas/ingestion/*"):
-        if "research_finding" in (ROOT / rel).read_text(encoding="utf-8", errors="replace"):
+        text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        if rel == _SOURCE_REGISTRY_MODULE:
+            text = _without_the_unregistered_partitions_literal(text)
+        if "research_finding" in text:
             hits.append(rel)
     assert not hits, f"a schedule, workflow or ingestion module names the research findings store: {hits}"
 

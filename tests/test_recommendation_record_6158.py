@@ -346,6 +346,7 @@ ALLOWED_TO_NAME = frozenset(
         "mcp/tools_development_profile.py",  # #6294: the owner's read-only development profile (rr.read_rows + fold; builds no row)
         "lambdas/privacy/field_tiers.py",  # TIER_OWNER_ONLY
         "lambdas/experiment/phase_taxonomy.py",  # CROSS_PHASE
+        "lambdas/ingestion/source_registry.py",  # #6591: the live-census disposition (UNREGISTERED_PARTITIONS key); reads no row
         "cdk/stacks/lambda_helpers.py",  # #6237: the one no-write Deny on every role but the two writers names the partition
         "cdk/stacks/role_policies_compute.py",  # #6158 pilot: the writer's PutItem-only LeadingKeys scope names it
         "lambdas/research/findings.py",  # #6208: reads the rec_id shape (valid_rec_id) to validate a finding's link
