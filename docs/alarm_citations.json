@@ -144,11 +144,11 @@
  },
  "swallowed-permission-denial": {
   "added": "2026-10-20",
-  "cause": "recap-card-generator cold start (daily 20:30:03Z) logs the private training-charter twin as not read (AccessDenied) — its role lacks the charter-twin list/read grant (operational_recap_card_generator in role_policies_operational.py), so the absent twin answers 403 not 404. Flaps OK->ALARM ~12:31 PT -> OK ~12:46 PT daily since at least 2026-11-27",
-  "cause_observed": "2026-12-06",
-  "updated": "2026-12-06T17:40:00Z",
-  "citation": "#6519 (open) — the same class as #5220 (closed 2026-10-31, which fixed the other charter-reading roles but not recap-card-generator). Evidence: describe-alarm-history 2026-12-03..12-05 daily ALARM 12:31:58 PT / OK 12:46:58 PT; recap-card-generator log 2026-12-05T20:30:03Z. Clears when the grant is applied (owner-attended CDK deploy) and the line logs absent.",
-  "note": "Prior causes: og-image-generator board-roster read (2026-10-27, resolved by PR #5459); charter-private-twin-absent-403 (2026-10-20 → 10-25, resolved by the charter-twin grant PR 5354, applied 2026-10-25 06:33Z). 2026-12-06: reopened — the 2026-10-31 RESOLVED claim covered freshness-checker only."
+  "cause": "BatchGetItem AccessDenied on the roles qa-smoke and hevy-restamp after PR 6602's batched routine reads",
+  "cause_observed": "2026-12-11",
+  "updated": "2026-12-11T19:20:00Z",
+  "citation": "#6603 (open) — qa-smoke and hevy-restamp lack dynamodb:BatchGetItem since PR 6602 (merged 2026-12-10) moved routine pointer/config reads to the batch call. Evidence 2026-12-11: hevy-restamp log 19:00:22Z `routine lookup failed: AccessDeniedException ... BatchGetItem`; life-platform-qa-smoke `[QA] WARN data:orphan_routine_drafts ... AccessDeniedException ... BatchGetItem`; alarm OK->ALARM 03:22 PT and 11:01 PT. Clears when the grant is applied (owner-attended iam deploy).",
+  "note": "Prior causes: og-image-generator board-roster read (2026-10-27, resolved by PR #5459); charter-private-twin-absent-403 (2026-10-20 → 10-25, resolved by the charter-twin grant PR 5354, applied 2026-10-25 06:33Z). 2026-12-06: reopened — the 2026-10-31 RESOLVED claim covered freshness-checker only. 2026-12-11: the recap-card-generator cause (issue 6519, closed 2026-12-09 by PR 6536) is resolved; its daily 12:31 PT flap last seen 2026-12-08."
  },
  "nightly-predraft-missing": {
   "added": "2026-11-17",
@@ -195,10 +195,10 @@
  },
  "chronicle-autopublish-held": {
   "added": "2026-10-17",
-  "cause": "week-6-audit-held",
-  "cause_observed": "2026-10-17",
-  "citation": "#4914 — the alarm doing its job: chronicle-approve's 48-hour sweep refused the unapproved, unaudited week-6 legacy draft at 2026-10-16T18:00:44Z (CHRONICLE-AUTOPUBLISH-HELD Week 6 (2026-10-13) held: unapproved for 48.0h and the audit found 1 blocking item(s) — 'no audit on record: the Story Desk did not write this week'), the alarm went OK→ALARM 2026-10-16T18:01:57Z and ALARM→OK 18:16:57Z (period 300, missing data notBreaching: one datapoint per refusal is its design, routed to life-platform-alerts-digest — SNS NumberOfNotificationsDelivered 1 in the 18:00Z bucket). That episode is issue 4694's live proof (closed on it 2026-10-17T02:58Z). The sweep runs daily at 18:00Z and the draft stays inside its 10-day window until 2026-10-24, so the same 15-minute episode is expected every day at ~18:01Z until the owner approves week 6 from the preview email or forces the desk (issue 4914, the open owner). No action for the alarm itself; prune this entry 72 h after the last episode.",
-  "updated": "2026-10-17"
+  "cause": "week-14-audit-held",
+  "cause_observed": "2026-12-11",
+  "citation": "Dated, self-clearing state, no open issue by design: the alarm is doing its job. chronicle-approve's 48-hour sweep refused the unapproved Week 14 (2026-12-08) draft at 2026-12-11T19:00:24Z (CHRONICLE-AUTOPUBLISH-HELD: 9 blocking audit items, legacy writer, the Story Desk did not write the draft; owner ruling 2026-11-13: elapsed time never publishes a chronicle). Alarm OK->ALARM 2026-12-11 11:01 PT (live describe-alarms); one 15-minute datapoint per refused sweep, routed to the alerts digest. It repeats at each daily 18:00Z sweep while the draft sits inside its approval window (about 10 days from 2026-12-08, so to about 2026-12-18) and stops when the owner approves from the preview email or the window lapses. The earlier issue 4914 (closed 2026-10-28) fixed the week-6 cause only. No action for the alarm itself; prune 72 h after the last episode.",
+  "updated": "2026-12-11T19:20:00Z"
  },
  "slo-source-freshness": {
   "added": "2026-10-18",
@@ -247,14 +247,13 @@
  },
  "qa-smoke-warnings": {
   "added": "2026-10-28",
-  "cause_observed": "2026-12-06",
-  "updated": "2026-12-06T17:30:00Z",
-  "citation": "PERSISTENCE ALARM since PR 6231 (owner ruling 2026-11-23): `qa-smoke-warnings` watches PersistentWarnCount (>=1), a platform warning id seen on each of the last 3 Pacific days. Episode began 2026-11-24T08:07Z. Re-derived 2026-12-06 by filter-log-events on /aws/lambda/life-platform-qa-smoke: the `[QA] CAUSE warn` channel named only data:pk_family_census and public_brief:cycle_liveness on every run 2026-11-29..12-06 (reader_truth:verdict once, 2026-12-04T19:33Z). (1) `data:pk_family_census` (issue 6521, closed): SOURCE#brief_trial and SOURCE#outbound_format were unclassified by phase_taxonomy; both are now classified (lambdas/experiment/phase_taxonomy.py) and the id was absent from the qa-smoke CAUSE warn channel in the 2026-12-06..12-10 read (filter-log-events, /aws/lambda/life-platform-qa-smoke) - prune it from `cause` at the next wrap. (2) `public_brief:cycle_liveness` (dated, self-clearing): the budget paused the 2026-11-30 Monday cycle (coach_narrative), so no brief that week; the budget tier has been 0 since 2026-11-30T17:00 PT. The 2026-12-08 expiry LAPSED: re-read 2026-12-10 by filter-log-events on the same log group, the channel still shows `PERSISTENT warn 3d public_brief:cycle_liveness` and describe-alarms reads ALARM since 2026-11-24T00:07 PT. No open issue owns it (#6238 SDLC review F9): the owner decides whether to file one or accept the warning. (3) `reader_truth:verdict`: an intermittent nightly-judge site-copy finding (temporal_contradiction on a coach headline stat), seen once 2026-12-04T19:33Z; self-clearing; prune from `cause` at the first wrap after 2026-12-11 if not seen again.",
-  "note": "Pruned 2026-12-06: story_season:chapter_door and weeks:fact_agreement (unseen on the warn channel for 7 days; their issue 6269 closed 2026-11-29). Earlier prunes: macrofactor_export_age, weeks:absence_agreement, reader_truth:confirm (2026-11-25). Previously cited issues 5928, 6240, 6269 (all closed).",
+  "cause_observed": "2026-12-11",
+  "updated": "2026-12-11T19:20:00Z",
+  "citation": "PERSISTENCE ALARM since PR 6231 (owner ruling 2026-11-23): `qa-smoke-warnings` watches PersistentWarnCount (>=1), a platform warning id seen on each of the last 3 Pacific days. Episode began 2026-11-24T08:07Z. Re-derived 2026-12-06 by filter-log-events on /aws/lambda/life-platform-qa-smoke: the `[QA] CAUSE warn` channel named only data:pk_family_census and public_brief:cycle_liveness on every run 2026-11-29..12-06 (reader_truth:verdict once, 2026-12-04T19:33Z). (1) `data:pk_family_census` (issue 6521, closed): SOURCE#brief_trial and SOURCE#outbound_format were unclassified by phase_taxonomy; both are now classified (lambdas/experiment/phase_taxonomy.py) and the id was absent from the qa-smoke CAUSE warn channel in the 2026-12-06..12-10 read (filter-log-events, /aws/lambda/life-platform-qa-smoke) - prune it from `cause` at the next wrap. (2) `public_brief:cycle_liveness` (dated, self-clearing): the budget paused the 2026-11-30 Monday cycle (coach_narrative), so no brief that week; the budget tier has been 0 since 2026-11-30T17:00 PT. The 2026-12-08 expiry LAPSED: re-read 2026-12-10 by filter-log-events on the same log group, the channel still shows `PERSISTENT warn 3d public_brief:cycle_liveness` and describe-alarms reads ALARM since 2026-11-24T00:07 PT. No open issue owns it (#6238 SDLC review F9): the owner decides whether to file one or accept the warning. (3) `reader_truth:verdict`: an intermittent nightly-judge site-copy finding (temporal_contradiction on a coach headline stat), seen once 2026-12-04T19:33Z; self-clearing; prune from `cause` at the first wrap after 2026-12-11 if not seen again. 2026-12-11 re-derivation (filter-log-events, life-platform-qa-smoke, last 26 h): the CAUSE warn channel names public_brief:cycle_liveness on every run, plus data:orphan_routine_drafts on the latest run — the orphan-draft census errored (no verdict) with AccessDeniedException on dynamodb:BatchGetItem, owned by #6603. data:pk_family_census and reader_truth:verdict were not seen in that window and are pruned from `cause`.",
+  "note": "Pruned 2026-12-06: story_season:chapter_door and weeks:fact_agreement (unseen on the warn channel for 7 days; their issue 6269 closed 2026-11-29). Earlier prunes: macrofactor_export_age, weeks:absence_agreement, reader_truth:confirm (2026-11-25). Previously cited issues 5928, 6240, 6269 (all closed). Pruned 2026-12-11: data:pk_family_census, reader_truth:verdict.",
   "cause": [
-   "data:pk_family_census",
    "public_brief:cycle_liveness",
-   "reader_truth:verdict"
+   "data:orphan_routine_drafts"
   ]
  },
  "field-notes-missing": {
@@ -326,5 +325,19 @@
   "cause_observed": "2026-11-25",
   "updated": "2026-11-25T17:06:00Z",
   "citation": "FIRED AND CLEARED (#2912): ALARM 2026-11-23T17:49:47Z -> OK 17:52:47Z (describe-alarm-history), on one 15-minute datapoint of 5 Handled5xx at 17:34Z. get-metric-statistics on LifePlatform/SiteAPI Handled5xx (2026-11-22 -> 2026-11-25, 900 s): every nonzero datapoint carries Route=/api/platform_forecasts and falls between 2026-11-23 17:00Z and 18:45Z. The cause was the platform-forecast pilot's first live row, which returned 500 because Decimal versions and counts could not be served as JSON. Fixed by PR 6239 (merged 2026-11-23T18:55:49Z). The same metric read shows nothing above 0 after 18:45Z, and the route returned 200 by hand on 2026-11-25. This is a code defect already fixed, so no issue is owed. Prune this entry once the alarm has been OK for more than 72 h after 2026-11-23T17:52Z."
+ },
+ "mcp-tool-duration-manage-hevy-routine": {
+  "added": "2026-12-11",
+  "cause_observed": "2026-12-11",
+  "updated": "2026-12-11T19:20:00Z",
+  "cause": "tool duration over the former threshold during the 2026-12-09..10 slow-read episode",
+  "citation": "#6464 and #5813 (both open) own the slowness. One episode: describe-alarm-history shows `mcp-tool-duration-manage-hevy-routine` OK->ALARM 2026-12-09 14:57 PT and ALARM->OK 2026-12-10 12:26 PT, one entry and one clear in the window. Owner ruling raised the threshold to 45 s on 2026-12-10 (#6565, merged); #6602 (merged 2026-12-10) halved plan_next_session stage-1 reads. Not currently in ALARM; prune this entry 72 h after 2026-12-10."
+ },
+ "mcp-tool-duration-plan-next-session": {
+  "added": "2026-12-11",
+  "cause_observed": "2026-12-11",
+  "updated": "2026-12-11T19:20:00Z",
+  "cause": "tool duration over the former threshold during the 2026-12-09..10 slow-read episode",
+  "citation": "#6464 and #5813 (both open) own the slowness. One episode: describe-alarm-history shows `mcp-tool-duration-plan-next-session` OK->ALARM 2026-12-09 15:01 PT and ALARM->OK 2026-12-10 12:25 PT, one entry and one clear in the window. Owner ruling raised the threshold to 45 s on 2026-12-10 (#6565, merged); #6602 (merged 2026-12-10) halved plan_next_session stage-1 reads. Not currently in ALARM; prune this entry 72 h after 2026-12-10."
  }
 }
