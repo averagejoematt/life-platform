@@ -26,6 +26,7 @@ import re
 from boto3.dynamodb.conditions import Key
 from coach.persona_registry import plain_name
 from common.text_guards import strip_tool_call_residue  # #4190 — defence in depth, serve-time
+from experiment.field_note_weeks import current_week_notes  # #6520: the one read the arc shares
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946
 
 from web.site_api_common import (
@@ -72,17 +73,9 @@ def handle_field_notes(event, *, _g):
             cache_seconds=300,
         )
     else:
-        # List mode — return all weeks (most recent first)
-        resp = table.query(
-            **with_phase_filter(
-                {  # ADR-058: hide pilot field notes
-                    "KeyConditionExpression": Key("pk").eq(fn_pk),
-                    "ScanIndexForward": False,
-                    "Limit": 52,
-                }
-            )
-        )
-        items = _decimal_to_float(resp.get("Items", []))
+        # List mode — every current-experiment week, most recent first (ADR-058 hides pilot notes). #6520: the
+        # experiment arc reads the same set through the same reader, so its week_count is this list's length.
+        items = _decimal_to_float(current_week_notes(table, USER_PREFIX, newest_first=True))
         entries = [
             {
                 "week": i.get("week", i.get("sk", "").replace("WEEK#", "")),

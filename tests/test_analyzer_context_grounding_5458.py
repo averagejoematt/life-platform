@@ -259,13 +259,18 @@ class TestRollupsCarryTheCycleStart:
         for prompt in m.prompts:
             assert f"a starting weight of {az.EXPERIMENT_BASELINE_WEIGHT_LBS:g} lb on {_prose(GENESIS_D)}" in prompt
             assert f"{lost:g} lb lost since {_prose(GENESIS_D)}" in prompt
-            assert "THAT WEEK's average" in prompt
+        arc_prompt, month_prompt = m.prompts
+        assert "THAT WEEK's average" in month_prompt
+        # #6520: the arc reads the notes with their figures masked, so it carries the no-note-figures rule instead
+        assert "THAT WEEK's average" not in arc_prompt and "figures are withheld from you" in arc_prompt
 
-    def test_the_arc_that_cites_the_start_and_a_named_weeks_average_publishes(self, model):
+    def test_the_arc_that_cites_the_start_and_the_change_since_publishes(self, model):
+        """#6520: the week notes' figures no longer reach the arc (`TestArcReadsTheNotesFiguresMasked` in
+        test_arc_field_note_count_6520.py); the start and the change since it are the facts it may cite."""
         lost = round(az.EXPERIMENT_BASELINE_WEIGHT_LBS - LATEST, 2)
         text = (
             f"From a starting weight of {az.EXPERIMENT_BASELINE_WEIGHT_LBS:g} lb on {_prose(GENESIS_D)} he has lost {lost:g} lb. "
-            "In Week 2 his sleep averaged 8.6 hours and his HRV averaged 49.6 ms."
+            "In Week 2 his sleep lengthened and his HRV recovered."
         )
         m = model(_arc(text))
         assert az.generate_experiment_arc() is not None, "the grounded arc was held"
@@ -344,14 +349,12 @@ class TestRollupRewriteOffersTheWeekForm:
         assert NIGHTS_FORM in week and WEEK_FORM_RE.search(week)
 
     def test_a_bare_week_draft_is_rewritten_in_the_week_form_and_publishes(self, model):
-        """End to end on both rollups: the draft holds, the rewrite request carries the week form,
+        """End to end on the month rollup: the draft holds, the rewrite request carries the week form,
         a rewrite in that form publishes, and a rewrite still bare holds. The rewrite text is built
-        from the form the request itself offered. One test, every offender reported."""
+        from the form the request itself offered. One test, every offender reported. #6520: the arc
+        left this path; its notes reach it with their figures masked, so a week figure there holds."""
         offenders = []
-        for surface, wrap, gen in (
-            ("experiment_arc", _arc, az.generate_experiment_arc),
-            ("integrator_month", _month, az.generate_month_rollup),
-        ):
+        for surface, wrap, gen in (("integrator_month", _month, az.generate_month_rollup),):
             sk = (az.CACHE_PK, f"EXPERT#{surface}")
             m = model(wrap(BARE_WEEK), wrap("placeholder"))
             gen()
@@ -374,8 +377,8 @@ class TestRollupRewriteOffersTheWeekForm:
         assert offenders == [], offenders
 
     def test_the_week_form_is_offered_exactly_where_the_prompt_asks_for_it(self, model, monkeypatch):
-        """Derived from the prompt, never a label list: the two rollups carry the guidance and get
-        the flag; the weekly synthesis does not carry it and does not get it."""
+        """Derived from the prompt, never a label list: the month rollup carries the guidance and gets
+        the flag; the weekly synthesis and (#6520) the masked-input arc carry neither."""
         from intelligence.integrator_prompts import ROLLUP_FIGURE_GUIDANCE
 
         seen = {}
@@ -389,7 +392,7 @@ class TestRollupRewriteOffersTheWeekForm:
         az.generate_experiment_arc()
         az.generate_month_rollup()
         az.generate_synthesis({"sleep": "Sleep read.", "training": "Training read."})
-        assert seen.get("experiment_arc") == (True, True)
+        assert seen.get("experiment_arc") == (False, False)
         assert seen.get("integrator_month") == (True, True)
         synth = [v for k, v in seen.items() if k not in ("experiment_arc", "integrator_month")]
         assert synth == [(False, False)], f"the weekly synthesis must keep the nights-only rewrite: {seen}"
@@ -532,26 +535,34 @@ class TestRollupWeekNamedServedFigure:
         self.table = table
 
     def test_each_weeks_own_figures_are_read_back_from_the_real_prompt(self, model):
+        """Read from the month rollup's prompt (its trailing four weeks: 3, 5, 6, 8). #6520: the arc's
+        prompt carries the notes with their figures masked, so it serves no week figure at all."""
         from intelligence.integrator_prompts import served_week_figures
 
-        m = model(_arc("Showing up held."))
+        m = model(_month("Showing up held."), _arc("Showing up held."))
+        az.generate_month_rollup()
         az.generate_experiment_arc()
         figs = served_week_figures(m.prompts[0])
-        own = {("week", 2): 33.9, ("week", 3): 43.4, ("week", 5): 49.6, ("week", 6): 69.9, ("week", 8): 57.0}
-        quoted = {("week", 2): 37.2, ("week", 3): 33.9, ("week", 5): 33.9, ("week", 8): 49.6}
+        own = {("week", 3): 43.4, ("week", 5): 49.6, ("week", 6): 69.9, ("week", 8): 57.0}
+        quoted = {("week", 3): 33.9, ("week", 5): 33.9, ("week", 8): 49.6}
         offenders = [f"{k} lacks its own {v}" for k, v in own.items() if v not in figs.get(k, ())]
         offenders += [f"{k} claims another week's {v}" for k, v in quoted.items() if v in figs.get(k, ())]
         if 69.9 not in figs.get(("w", self.iso["Week 6"]), ()):
             offenders.append(f"W{self.iso['Week 6']} (Week 6's ISO week) is not keyed")
+        note_figs = {f for _label, note in LIVE_WEEKS for f in re.findall(r"\d+\.\d+", note)}
+        arc_served = {f for v in served_week_figures(m.prompts[1]).values() for f in v}
+        leaked = sorted(f for f in note_figs if f in m.prompts[1] or float(f) in arc_served)
+        if leaked:
+            offenders.append(f"the arc prompt still carries note figures: {leaked}")
         assert offenders == [], offenders
 
     def test_the_live_week_named_figures_publish_and_misattributions_hold(self, model):
-        """The 10-31 residuals, through `generate_experiment_arc` and the real gate. A figure tied to a
-        named week whose note states it publishes; a figure from a week the sentence does not name, a
-        week-less figure and a figure no note serves all still hold."""
+        """The 10-31 residuals, through `generate_month_rollup` and the real gate (its trailing weeks 3,
+        5, 6, 8). A figure tied to a named week whose note states it publishes; a figure from a week the
+        sentence does not name, a week-less figure and a figure no note serves all still hold. #6520: on
+        the experiment arc every one of them holds, because its notes reach it with the figures masked."""
         w40 = self.iso["Week 5"]
         publish = (
-            "By Week 2 he had overcorrected hard and HRV dropped to 33.9 ms in Week 2.",
             "Sleep climbed to 7.5 hours per night, HRV recovered to 43.4 ms in Week 3.",
             "In Week 5 his HRV climbed to 49.6 ms, the first sign the reset was working.",
             "HRV climbed to 69.9 ms in Week 6, his best reading yet.",
@@ -563,16 +574,20 @@ class TestRollupWeekNamedServedFigure:
             "In Week 8 HRV sat at 49.6 ms.",  # Week 8's note quotes W40's baseline
             "HRV climbed to 57.0 ms in Week 6.",  # a served figure, but Week 8's
             "HRV crashed to 33.9 ms in the first three weeks.",  # no week named
-            "Training ran to 1000 minutes in Week 2.",  # the live allow-list hold: no note serves 1000
+            "Training ran to 1000 minutes in Week 3.",  # the live allow-list hold: no note serves 1000
         )
-        sk = (az.CACHE_PK, "EXPERT#experiment_arc")
         offenders = []
-        for text, want in [(t, True) for t in publish] + [(t, False) for t in hold]:
-            self.table.items.pop(sk, None)
-            model(_arc(text), _arc(text))
-            az.generate_experiment_arc()
-            if (self.table.items.pop(sk, None) is not None) is not want:
-                offenders.append(f"{'held' if want else 'published'}: {text}")
+        for surface, wrap, gen in (
+            ("integrator_month", _month, az.generate_month_rollup),
+            ("experiment_arc", _arc, az.generate_experiment_arc),
+        ):
+            sk = (az.CACHE_PK, f"EXPERT#{surface}")
+            for text, want in [(t, surface == "integrator_month") for t in publish] + [(t, False) for t in hold]:
+                self.table.items.pop(sk, None)
+                model(wrap(text), wrap(text))
+                gen()
+                if (self.table.items.pop(sk, None) is not None) is not want:
+                    offenders.append(f"{surface} {'held' if want else 'published'}: {text}")
         assert offenders == [], offenders
 
     def test_the_month_rollup_gets_the_same_reading(self, model):

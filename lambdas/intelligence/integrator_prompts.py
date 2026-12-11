@@ -129,6 +129,36 @@ ROLLUP_FIGURE_GUIDANCE = (
 )
 
 
+# #6520: the experiment arc reads the notes' prose with every figure MASKED. The arc speaks at journey altitude
+# (the start, the turns, the throughline); the week list beside it already carries each week's numbers. The arc
+# was held on 2026-10-31, 11-30 and 12-07 (11-23 needed a rewrite to clear five findings), and every residual was
+# a figure lifted from, or rounded from, a week note: a week's average restated with no week named, a training
+# total rounded to a round number, a figure from a quoted earlier week. A held arc keeps serving the prior record, so its `week_count` falls behind the
+# week list and the coherence sentinel's count_agreement goes red, correctly. The gate is unchanged. The arc no
+# longer receives the figures it kept restating. Its numbers come only from the AUTHORITATIVE FACTS line and
+# the deterministic BEHAVIORAL PRESENCE counts. The month rollup keeps the #5458 week-form path below.
+ARC_FIGURE_MASK = "[figure]"
+ARC_FIGURE_GUIDANCE = (
+    f"- The weekly notes' own figures are withheld from you and appear as {ARC_FIGURE_MASK}. Write NO sleep, HRV, recovery, "
+    "training-volume, nutrition or weight figure from the notes. The only numbers you may write are the AUTHORITATIVE FACTS "
+    "line and the BEHAVIORAL PRESENCE counts, quoted exactly as given. Tell each week's movement in words (rose, held, dipped, "
+    f"recovered), never as an estimated, rounded or remembered number, and never write {ARC_FIGURE_MASK}.\n"
+    "- Refer to the start by its date, never by a day number."
+)
+
+
+def arc_week_prose(text):
+    """A week note's prose as the ARC prompt carries it (#6520): every figure masked, week and date references kept
+    ("Week 5", "W40", "2026-W40", "2026-10-04") so each block still says which week it is and what it compares to."""
+    text = str(text or "")
+    keep = [m.span() for m in _DATE_OR_WEEK.finditer(text)]
+
+    def _mask(m):
+        return m.group(0) if any(a <= m.start() < b for a, b in keep) else ARC_FIGURE_MASK
+
+    return _NOTE_FIGURE.sub(_mask, text)
+
+
 # #5458 (2026-10-31 run): the arc held on "HRV climbed to 69.9 ms in Week 6", which IS Week 6's note. A rollup's
 # figure tied to a named week passes the night-scope gate when that week's note states it (`ai.night_scope.
 # _served_week_figure`). The figures are read back out of the prompt the model was given, so the set is exactly what
@@ -283,7 +313,7 @@ HOW TO JUDGE THE ARC (read before writing):
 - Credit the throughline of effort and consistency. If the weeks rhymed (the same pattern recurring), say so plainly — that's the signal.
 - Only {n_weeks} weeks exist; do not pretend to more history than the notes contain.
 - BEHAVIORAL PRESENCE lines are deterministic counts from the raw logs — they are AUTHORITATIVE and override any rosier read in that week's notes. A week whose counts are zero (or near-zero) is an ABSENCE week: narrate it AS absence — the logging stopped, and that is the week's story — never as progress or triumph. Recovery/HRV that looks good during an absence week is REST-INFLATED (no training, no logged deficit behind it) and must NOT be credited as progress or "the best of the arc". Never call a fully-dark week's missing data "a minor logging problem".
-{ROLLUP_FIGURE_GUIDANCE}
+{ARC_FIGURE_GUIDANCE}
 
 Produce EXACTLY this JSON (no markdown, no preamble):
 {{
