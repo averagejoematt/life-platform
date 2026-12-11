@@ -36,7 +36,9 @@ run sees today — the remediation role's `IAMRoleRead` is scoped to the four OI
 so the enforcing runner for this assertion is the owner/driver `--strict` invocation
 under `matthew-admin`. That gap, and the fact that `check_oidc_iam` calls this script
 WITHOUT `--strict` (so its exit code is always 0), are stated in the ADR-065 amendment
-of 2026-08-31 as named residuals rather than left for someone to discover.
+of 2026-08-31 as named residuals rather than left for someone to discover. Since #6238 F3
+`check_oidc_iam` runs it with `--json` and reads the verdict rather than the exit code; an
+unreadable target is reported under `checks.unavailable`, apart from `drift`.
 
 ONE SOURCE (#3336). The checked-in JSON is applied VERBATIM by the operator scripts
 `deploy/setup_remediation_role.sh` and `deploy/setup_github_oidc.sh`
@@ -58,7 +60,7 @@ not read as drift.
 
 Usage:
     python3 deploy/verify_oidc_iam.py            # print report, exit 0 always
-    python3 deploy/verify_oidc_iam.py --strict   # exit 1 if any drift is found (CI/sentinel gate)
+    python3 deploy/verify_oidc_iam.py --strict   # exit 1 on drift, 3 if a target could not be read (never 0)
     python3 deploy/verify_oidc_iam.py --json      # machine-readable findings to stdout
 """
 
@@ -128,6 +130,39 @@ ROLES = {
 MAIN_REF_SUBJECT = "repo:averagejoematt/life-platform:ref:refs/heads/main"
 
 PROVIDER_FILE = "github-oidc-provider.json"
+
+# #6238 F3: "the calling identity may not read this" is its own state, never drift. acc0e0af4
+# (#4544) added github-actions-readonly-role to ROLES without widening the weekly sentinel's
+# IAMRoleRead, so iam:GetRole raised AccessDenied, verify() (which caught only NoSuchEntity)
+# died with a traceback, and the sentinel booked the crash as `drift` with an empty mismatch
+# list, every week. A target that could not be read is now an UNAVAILABLE finding. It still
+# fails `--strict` (exit 3, distinct from drift's 1), so it is never green, and `--json`
+# reports it under `checks.unavailable`, never under `drift`. BOUNDARY-UNREADABLE (#3340) is the same
+# "could not read" class and is grouped with it; its status word is unchanged.
+ACCESS_DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException"})
+UNAVAILABLE_STATUSES = frozenset({"UNAVAILABLE", "BOUNDARY-UNREADABLE"})
+EXIT_DRIFT, EXIT_UNAVAILABLE = 1, 3
+
+
+def is_access_denied(exc: BaseException) -> bool:
+    """A botocore ClientError whose Error.Code is AccessDenied (IAM's spelling) or AccessDeniedException."""
+    code = ((getattr(exc, "response", None) or {}).get("Error") or {}).get("Code")
+    return code in ACCESS_DENIED_CODES
+
+
+def _unavailable(target: str, action: str, exc: BaseException) -> dict:
+    return {
+        "target": target,
+        "status": "UNAVAILABLE",
+        "checked_in": f"{action} on {target}",
+        "live": f"{action} AccessDenied for the calling identity — NOT compared, not drift ({str(exc)[:200]})",
+    }
+
+
+def split_findings(findings: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(drift, unavailable): a finding that could not READ live state is never drift."""
+    unavailable = [f for f in findings if f.get("status") in UNAVAILABLE_STATUSES]
+    return [f for f in findings if f.get("status") not in UNAVAILABLE_STATUSES], unavailable
 
 
 def _boundary_spec():
@@ -309,18 +344,25 @@ def verify(iam):
     # 1. OIDC provider (Url / ClientIDList / ThumbprintList).
     checks += 1
     provider_ci = _load_json(os.path.join(_IAM_DIR, PROVIDER_FILE))
-    live_prov = iam.get_open_id_connect_provider(OpenIDConnectProviderArn=OIDC_PROVIDER_ARN)
-    live_prov_norm = {
-        "Url": live_prov.get("Url"),
-        "ClientIDList": live_prov.get("ClientIDList", []),
-        "ThumbprintList": live_prov.get("ThumbprintList", []),
-    }
-    provider_ci_norm = {
-        "Url": provider_ci.get("Url"),
-        "ClientIDList": provider_ci.get("ClientIDList", []),
-        "ThumbprintList": provider_ci.get("ThumbprintList", []),
-    }
-    _diff("oidc-provider:token.actions.githubusercontent.com", provider_ci_norm, live_prov_norm, findings)
+    try:
+        live_prov = iam.get_open_id_connect_provider(OpenIDConnectProviderArn=OIDC_PROVIDER_ARN)
+    except Exception as exc:  # noqa: BLE001 — only AccessDenied is re-labelled; anything else still raises
+        if not is_access_denied(exc):
+            raise
+        findings.append(_unavailable("oidc-provider:token.actions.githubusercontent.com", "iam:GetOpenIDConnectProvider", exc))
+        live_prov = None
+    if live_prov is not None:
+        live_prov_norm = {
+            "Url": live_prov.get("Url"),
+            "ClientIDList": live_prov.get("ClientIDList", []),
+            "ThumbprintList": live_prov.get("ThumbprintList", []),
+        }
+        provider_ci_norm = {
+            "Url": provider_ci.get("Url"),
+            "ClientIDList": provider_ci.get("ClientIDList", []),
+            "ThumbprintList": provider_ci.get("ThumbprintList", []),
+        }
+        _diff("oidc-provider:token.actions.githubusercontent.com", provider_ci_norm, live_prov_norm, findings)
 
     # 2. Each role: trust policy + inline permissions policy.
     for role_name, spec in ROLES.items():
@@ -340,6 +382,12 @@ def verify(iam):
                 }
             )
             continue
+        except Exception as exc:  # noqa: BLE001 — only AccessDenied is re-labelled; anything else still raises
+            if not is_access_denied(exc):
+                raise
+            checks += 1
+            findings.append(_unavailable(role_name, "iam:GetRole", exc))
+            continue
 
         checks += 1
         trust_ci = _load_json(os.path.join(_IAM_DIR, spec["trust_file"]))
@@ -349,7 +397,13 @@ def verify(iam):
 
         checks += 1
         perms_ci = _load_json(os.path.join(_IAM_DIR, spec["permissions_file"]))
-        live_perms = iam.get_role_policy(RoleName=role_name, PolicyName=spec["inline_policy_name"])["PolicyDocument"]
+        try:
+            live_perms = iam.get_role_policy(RoleName=role_name, PolicyName=spec["inline_policy_name"])["PolicyDocument"]
+        except Exception as exc:  # noqa: BLE001 — only AccessDenied is re-labelled; anything else still raises
+            if not is_access_denied(exc):
+                raise
+            findings.append(_unavailable(f"{role_name}:{spec['inline_policy_name']}", "iam:GetRolePolicy", exc))
+            continue
         _diff(f"{role_name}:{spec['inline_policy_name']}", perms_ci, live_perms, findings)
 
     # 3. The CDK cfn-exec roles' permissions boundary (#3340).
@@ -371,15 +425,19 @@ def main() -> int:
         return 2
 
     iam = boto3.client("iam")
-    checks, findings = verify(iam)
+    compared, all_findings = verify(iam)
+    # #6238 F3: from here `findings` is DRIFT only; a target this identity could not read is in
+    # `unavailable`, reported apart (JSON: checks.unavailable; text: its own section) and never as drift.
+    findings, unavailable = split_findings(all_findings)
+    checks = {"compared": compared, "unavailable": unavailable}
 
     if args.json:
         print(json.dumps({"checks": checks, "drift": findings}, indent=2))
     else:
-        print(f"OIDC/IAM codification drift check — {checks} target(s) compared against live.\n")
-        if not findings:
+        print(f"OIDC/IAM codification drift check — {compared} target(s) compared against live.\n")
+        if not all_findings:
             print("CLEAN — every checked-in identity matches live exactly.")
-        else:
+        elif findings:
             print(f"DRIFT — {len(findings)} target(s) differ from the checked-in source of truth:\n")
             for f in findings:
                 print(f"  [{f['status']}] {f['target']}")
@@ -389,9 +447,15 @@ def main() -> int:
                 "\nIf this drift is an intended change, update the JSON under infra/iam/ in a PR "
                 "(git revert = rollback). If it is out-of-band, investigate: these identities gate all deploys."
             )
+        if unavailable:
+            print(f"\nUNAVAILABLE — {len(unavailable)} target(s) could not be read by this identity (NOT compared, not drift):\n")
+            for u in unavailable:
+                print(f"  [{u['status']}] {u['target']}: {u['live']}")
 
+    if args.strict and unavailable and not findings:
+        return EXIT_UNAVAILABLE
     if args.strict and findings:
-        return 1
+        return EXIT_DRIFT
     return 0
 
 
