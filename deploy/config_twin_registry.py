@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import hashlib
 import os
 import subprocess
 import sys
@@ -274,8 +275,22 @@ def _resolve_via_callers(
     return resolved or None
 
 
+_SCAN_MEMO = {}  # (path, digest) -> frozensets
+"""(path, digest of the source) -> `_scan_module`'s answer. #6585: the unit suite calls `derive()` on the real tree ~20
+times across a handful of files, and each call re-walked all ~1,100 modules (~10 s); a pure function of (path, text) is
+answered once per process. Keyed on the TEXT's digest, so an edited module is a new key and a stale answer impossible."""
+
+
 def _scan_module(path: str, source: str) -> tuple[set[str], set[str], set[str], set[str]]:
-    """Return (read_patterns, write_patterns, unresolved_writes, bare_filenames)."""
+    """Return (read_patterns, write_patterns, unresolved_writes, bare_filenames) — fresh sets, the caller's to keep."""
+    key = (path, hashlib.blake2b(source.encode("utf-8", "surrogatepass"), digest_size=16).digest())
+    if key not in _SCAN_MEMO:
+        _SCAN_MEMO[key] = tuple(frozenset(part) for part in _scan_module_uncached(path, source))
+    reads, writes, unresolved, bare = _SCAN_MEMO[key]
+    return set(reads), set(writes), set(unresolved), set(bare)
+
+
+def _scan_module_uncached(path: str, source: str) -> tuple[set[str], set[str], set[str], set[str]]:
     try:
         tree = ast.parse(source)
     except SyntaxError:

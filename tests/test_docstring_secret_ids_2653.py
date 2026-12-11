@@ -100,7 +100,7 @@ def _docstring_secret_claims():
     return out
 
 
-CLAIMS = _docstring_secret_claims()
+CLAIMS = None  # built by `_derived_once` below (#6585)
 
 
 def granted_secret_ids():
@@ -123,7 +123,17 @@ def granted_secret_ids():
     return ids
 
 
-GRANTED = granted_secret_ids()
+GRANTED = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global CLAIMS, GRANTED
+    if CLAIMS is None:
+        CLAIMS = _docstring_secret_claims()
+        GRANTED = granted_secret_ids()
 
 
 def _live_secret_names():

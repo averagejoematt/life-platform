@@ -502,9 +502,18 @@ def _roles_with_metric_grants():
     return rows
 
 
-INDEX = BundleIndex()
-GRAPH = CallGraph(INDEX)
-ROLES = _roles_with_metric_grants()
+INDEX = GRAPH = ROLES = None  # built by `_built_once` below
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _built_once():
+    """#6585: the bundle index, call graph and grant rows are built when this file's first test runs, not at import — at
+    import they cost every xdist worker (and the serial pass) the file's whole AST walk during COLLECTION, run or not."""
+    global INDEX, GRAPH, ROLES
+    if INDEX is None:
+        INDEX = BundleIndex()
+        GRAPH = CallGraph(INDEX)
+        ROLES = _roles_with_metric_grants()
 
 
 def _graph_for(index: BundleIndex) -> CallGraph:

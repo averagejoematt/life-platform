@@ -40,7 +40,16 @@ from privacy.field_tiers import (  # noqa: E402
     tier_of,
 )
 
-DISCOVERED = wiring.scan_tree()
+DISCOVERED = None  # the scan, built by `_scanned_once` below
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _scanned_once():
+    """#6585: the whole-tree Tier-2 scan runs when this file's first test does, not at import — at import every xdist
+    worker (and the serial pass) paid it during COLLECTION, whether or not it ran this file."""
+    global DISCOVERED
+    if DISCOVERED is None:
+        DISCOVERED = wiring.scan_tree()
 
 
 # ── the registry must be well-formed ─────────────────────────────────────────

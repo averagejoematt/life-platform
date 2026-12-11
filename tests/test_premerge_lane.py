@@ -115,7 +115,8 @@ def _full_suite_pytest_commands():
     nxt = re.search(r"\n  [a-z][a-z0-9-]*:\n", block[len("  full-suite:") :])
     if nxt:
         block = block[: len("  full-suite:") + nxt.start()]
-    return re.findall(r"(python3 -m pytest tests/[^\n]*)", block)
+    # #6585: the serial pass targets the marked files (the `SERIAL_FILES` grep below), the parallel pass tests/
+    return re.findall(r"(python3 -m pytest (?:tests/|\$\(grep -l 'mark\\\.serial' tests/test_\*\.py\))[^\n]*)", block)
 
 
 def test_every_premerge_test_still_runs_on_the_pr():
@@ -188,6 +189,9 @@ def test_the_serial_pass_file_set_is_exactly_the_marked_files():
     )
     block = _text()[_text().index("  fast-lane:") : _text().index("  full-suite:")]
     assert "SERIAL_FILES=$(grep -l 'mark\\.serial' tests/test_*.py" in block
+    # #6585: the full-suite job's serial pass collects the same grep set (~200 s of its 234 s was whole-tree collection)
+    full = _text()[_text().index("  full-suite:") :]
+    assert "python3 -m pytest $(grep -l 'mark\\.serial' tests/test_*.py) " in full and " -m serial" in full
     marked = sorted(p.name for p in (ROOT / "tests").glob("*.py") if "mark.serial" in p.read_text(encoding="utf-8"))
     assert marked, "no test file carries the serial marker — the serial pass would silently select nothing"
     outside_glob = [n for n in marked if not n.startswith("test_")]
@@ -307,7 +311,10 @@ def test_the_structural_gates_run_pre_merge():
     # #4251: they run pre-merge in the full-suite job, which selects the whole tests/
     # tree (test_every_premerge_test_still_runs_on_the_pr holds that), not in the
     # required fast lane. Never a second hand-list in YAML.
-    assert all("python3 -m pytest tests/" in c for c in _full_suite_pytest_commands())
+    # #6585: the `-m serial` pass collects only the marked files, which by the premise above hold every serial test; the
+    # structural gates' home is the `not serial` pass, and that one still selects the whole tree.
+    parallel = [c for c in _full_suite_pytest_commands() if '-m "not serial"' in c]
+    assert parallel and all("python3 -m pytest tests/" in c for c in parallel)
 
 
 def test_the_mypy_gate_runs_pre_merge_with_the_same_command():
