@@ -491,3 +491,113 @@ def test_attribution_block_states_the_limit_that_is_real(multidim_cw):
     # gone, in every wording it appeared in.
     assert "model dimension" not in a["note"]
     assert "model mix" not in a["note"]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# #6238 F1 (SDLC review 2026-12-10): AWS/Bedrock now publishes every model under TWO
+# dimension sets. `aws cloudwatch list-metrics --namespace AWS/Bedrock --metric-name
+# InputTokenCount` (read 2026-12-10) returns, for each model, one bare [ModelId] entry
+# AND one [ProjectId=default, ModelId] entry, plus a [ProjectId=default]-only entry and
+# a dimensionless one. Every receipt query asks for the bare [ModelId] series, so the
+# two entries were two queries for ONE answer and the model column — and with it
+# `ai_month_to_date_usd` — counted every model twice (live: 24.21 vs 12.14 by feature,
+# reconciliation_ratio 1.994 against a 1.15 bar). The #3555 de-duplication covered only
+# the per-feature loop. The fixture below is the wire shape, entry for entry, including
+# the order (the duplicate is sometimes first, sometimes second).
+# ══════════════════════════════════════════════════════════════════════════════
+_LIVE_MODELS = ("us.anthropic.claude-sonnet-4-6", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+_LIVE_TOKENS = {"InputTokenCount": 40_000.0, "OutputTokenCount": 3_000.0, "CacheReadInputTokenCount": 0.0, "CacheWriteInputTokenCount": 0.0}
+
+
+def _bedrock_metric(dims):
+    return {"Namespace": "AWS/Bedrock", "MetricName": "InputTokenCount", "Dimensions": dims}
+
+
+def _live_bedrock_list_metrics():
+    sonnet, haiku = _LIVE_MODELS
+    return {
+        "Metrics": [
+            _bedrock_metric([{"Name": "ModelId", "Value": sonnet}]),
+            _bedrock_metric([{"Name": "ModelId", "Value": haiku}]),
+            _bedrock_metric([{"Name": "ProjectId", "Value": "default"}]),
+            _bedrock_metric([{"Name": "ProjectId", "Value": "default"}, {"Name": "ModelId", "Value": haiku}]),
+            _bedrock_metric([{"Name": "ProjectId", "Value": "default"}, {"Name": "ModelId", "Value": sonnet}]),
+            _bedrock_metric([]),
+        ]
+    }
+
+
+def _unbuffered_model_cost(mid):
+    p = sad._budget._price_for_model(mid)
+    t = _LIVE_TOKENS
+    return (
+        t["InputTokenCount"] * p["in"]
+        + t["OutputTokenCount"] * p["out"]
+        + t["CacheReadInputTokenCount"] * p["cache_read"]
+        + t["CacheWriteInputTokenCount"] * p["cache_write"]
+    ) / 1_000_000
+
+
+class _LiveShapeCW:
+    """The duplicated AWS/Bedrock discovery shape, plus one chokepoint feature whose
+    self-metered dollars are exactly what the two models really cost — so a receipt that
+    counts each model once reconciles at 1.0, and one that double-counts reads ~2.0."""
+
+    def __init__(self):
+        self.query_counts = []
+
+    def list_metrics(self, Namespace, MetricName, **kw):
+        if Namespace == "AWS/Bedrock":
+            return _live_bedrock_list_metrics()
+        return {
+            "Metrics": [{"Namespace": Namespace, "MetricName": MetricName, "Dimensions": [{"Name": "LambdaFunction", "Value": _SOLO_FN}]}]
+        }
+
+    def get_metric_statistics(self, **kw):  # pragma: no cover
+        raise AssertionError("must not fan out serial calls")
+
+    def get_metric_data(self, MetricDataQueries, StartTime, EndTime, **kw):
+        self.query_counts.append(len(MetricDataQueries))
+        results = []
+        for q in MetricDataQueries:
+            metric = q["MetricStat"]["Metric"]
+            name = metric["MetricName"]
+            if metric["Namespace"] == "AWS/Bedrock":
+                val = _LIVE_TOKENS[name]
+            elif name == "EstimatedCostUSD":
+                val = sum(_unbuffered_model_cost(m) for m in _LIVE_MODELS)
+            elif name == "AnthropicInputTokens":
+                val = 2 * _LIVE_TOKENS["InputTokenCount"]
+            else:
+                val = 2 * _LIVE_TOKENS["OutputTokenCount"]
+            results.append({"Id": q["Id"], "Timestamps": [_NOW], "Values": [val]})
+        return {"MetricDataResults": results}
+
+
+@pytest.fixture
+def live_shape_cw(monkeypatch):
+    fake = _LiveShapeCW()
+    monkeypatch.setattr(sad.boto3, "client", lambda s, **k: fake if s == "cloudwatch" else _FakeSSM())
+    return fake
+
+
+def test_a_model_listed_under_two_dimension_sets_is_one_row(live_shape_cw):
+    body = _payload(sad.handle_inference_receipt())
+    names = [r["model"] for r in body["models"]]
+    assert sorted(names) == sorted(_LIVE_MODELS), f"one row per ModelId, got {names}"
+    # Discovery-side, like #3555: 2 models x 4 Bedrock metrics + 1 feature x 3 = 11.
+    assert live_shape_cw.query_counts == [11], f"duplicate dimension sets must not become queries: {live_shape_cw.query_counts}"
+
+
+def test_the_receipt_reconciles_within_its_own_published_bar(live_shape_cw):
+    """The receipt publishes reconciliation_ratio beside drift_bar precisely so a reader
+    can check it — so the contract test checks it too. A double-counted model column
+    reads ~2.0 here and the headline AI spend doubles with it."""
+    body = _payload(sad.handle_inference_receipt())
+    a = body["attribution"]
+    assert a["reconciliation_ratio"] is not None
+    assert (
+        a["reconciliation_ratio"] <= a["drift_bar"]
+    ), f"models/features {a['reconciliation_ratio']} exceeds the receipt's own bar {a['drift_bar']}"
+    expected = round(sum(round(_unbuffered_model_cost(m) * sad._budget._AI_SAFETY_BUFFER, 4) for m in _LIVE_MODELS), 2)
+    assert body["ai_month_to_date_usd"] == expected

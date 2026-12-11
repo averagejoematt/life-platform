@@ -371,10 +371,15 @@ def inference_receipt() -> dict:
         model_ids: list = []
         specs: list = []
         qid_map: dict = {}
+        # #6238 F1: AWS/Bedrock lists every model under TWO dimension sets — the bare
+        # [ModelId] and [ProjectId=default, ModelId]. Every query below asks for the bare
+        # series, so the second entry was a second query for the SAME answer and the model
+        # column (and `ai_month_to_date_usd`) counted each model twice. One row per ModelId,
+        # the governor's own rule (cost_governor_lambda._list_bedrock_models dedupes too).
         seen = cw.list_metrics(Namespace="AWS/Bedrock", MetricName="InputTokenCount")
         for m in seen.get("Metrics", []):
-            mid = next((d["Value"] for d in m["Dimensions"] if d["Name"] == "ModelId"), None)
-            if not mid:
+            mid = next((d["Value"] for d in m.get("Dimensions") or [] if d["Name"] == "ModelId"), None)
+            if not mid or mid in model_ids:
                 continue
             model_ids.append(mid)
             # #1997: cache read/write ride the same sweep as in/out — the governor's own
