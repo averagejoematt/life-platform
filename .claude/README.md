@@ -5,7 +5,7 @@ This repository is built and operated with **Claude Code** as the primary engine
 ## The layers
 
 **1. The agent brief — [`/CLAUDE.md`](../CLAUDE.md)**
-The single source of project instructions loaded into every session: architecture, hard conventions (stdlib-only HTTP, Decimal-for-DynamoDB, single-table/no-GSI, Secrets-Manager-only, S3 safety), deploy discipline, and the cost/AI guardrails. It's kept current; its counts are auto-synced (below).
+The single source of project instructions loaded into every session: architecture, hard conventions (stdlib-only HTTP, Decimal-for-DynamoDB, single-table (two sanctioned GSIs, ADR-097), Secrets-Manager-only, S3 safety), deploy discipline, and the cost/AI guardrails. It's kept current; its counts are auto-synced (below).
 
 **2. The knowledge base — [`/docs/`](../docs/)**
 Designed so an agent can answer "why" without guessing:
@@ -42,7 +42,7 @@ stop re-improvising briefs from memory prose (#796).
   *tool-use* time, which the git hooks below cannot reach because they run at commit time.
   A `SessionStart` pre-flight prints main's real state, any waiting deploy lease and
   worktree hygiene (three things sessions otherwise guess); a `PreToolUse` guard flags a
-  merge with no named-check assertion, a deploy from a worktree, and a force-push to main;
+  merge with no named-check assertion, a deploy from a worktree, and a force-push to any branch (#6157);
   a `PostToolUse` check records each push and, once runs have had time to appear, reports
   a sha that minted **zero** — the swallowed-push class. All **advisory** by default,
   and **heard** (#4260): a finding is a JSON `additionalContext` the model reads next to
@@ -52,7 +52,7 @@ stop re-improvising briefs from memory prose (#796).
   command's own `cd`/`git -C`), so a lane's push and deploy are judged where they run.
   Every one fails open on a bad payload, because a hook that can crash can halt a session.
 - **Doc-sync pre-commit hook** (`scripts/install_hooks.sh` → `deploy/sync_doc_metadata.py`) — auto-updates doc headers (tool/Lambda/secret/alarm counts, version) on every commit, so docs can't silently drift from code.
-- **Self-healing remediation agent** (`.github/workflows/remediation-agent.yml`, ADR-064/065) — Claude on a schedule via GitHub Actions + Bedrock: triages alarms/CI/DLQ, auto-fixes the provably-safe class behind a deterministic merge gate, opens PRs for the rest. Read-only AWS role; the gate (not the model) holds merge authority.
+- **Self-healing remediation agent** (`.github/workflows/remediation-agent.yml`, ADR-064/065) — Claude on a schedule via GitHub Actions + Bedrock: triages alarms/CI/DLQ, but is currently OFF (SSM `remediation-mode` = `off`, owner ruling); when switched to `shadow` it opens PRs a human merges. The auto-merge gate is retired and it merges nothing in any mode. Read-only AWS role.
 - **MCP server** (`mcp/`, `mcp_bridge.py`, `.mcp.json`) — 99 tools that let Claude query the live platform data directly during a session.
 
 **5. Verification — Claude checks its own work**

@@ -40,9 +40,10 @@ The table is named ``*_COUNTS`` on purpose: ``scripts/gate_census.py`` reads any
 binding named ``BASELINE`` / ``*_BASELINE`` as a gate registry and would mint one census
 gate per entry.
 
-Owner direction pending (#4880 box 4): whether function length becomes a written D2/D3 rule
-in ``docs/ENGINEERING_STANDARDS.md``. Until then this is a ratchet on the existing debt only;
-the standards doc is deliberately not edited here.
+Owner ruling 2026-10-17 (#4880 box 4): function length IS a written rule —
+``docs/ENGINEERING_STANDARDS.md`` §2 carries the 150-logical-line function ceiling, shrink-only,
+and names this guard. This is a ratchet on the existing debt; widening scope is a one-line change
+plus the new entries.
 """
 
 # premerge-gate: #4880: git ls-files + AST sweep — the 150-logical-line function ceiling + its down-only counts
