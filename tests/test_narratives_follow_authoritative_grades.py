@@ -315,8 +315,14 @@ def test_the_ledger_and_the_writers_share_one_status_rule():
         assert site_api_ledger_export.bucket_status(row) == ag.status_of(row)
 
 
-def test_the_agreement_check_flags_an_unannotated_quote_and_passes_an_annotated_one():
+def test_the_agreement_check_flags_an_unannotated_quote_and_passes_an_annotated_one(monkeypatch):
     import check_coach_verdict_agreement as chk
+
+    # #6238 F6: check_json() judges every quote as of the checker's import-time
+    # `_TODAY = date.today()`. Against the 2026-10-15 call below, the live clock left the
+    # verdict window on 2026-12-15 and this test would have red main that day (reproduced
+    # under a clock frozen at 2026-12-20). The check runs as of the day after the read.
+    monkeypatch.setattr(chk, "_TODAY", "2026-11-02")
 
     page = (
         '<figure class="voice"><figcaption class="who">Nathan Reeves · On a result</figcaption>'
