@@ -835,6 +835,8 @@ def _presence_block():
 # phase-context block. Dual import path per the grounding_guard convention.
 try:
     from intelligence.integrator_prompts import (
+        ARC_FIGURE_MASK,  # #6520
+        arc_week_prose,  # #6520: the arc reads the notes with their figures masked
         build_arc_prompt,
         build_month_rollup_prompt,
         build_synthesis_prompt,
@@ -845,6 +847,8 @@ try:
 except ImportError:  # pragma: no cover — flat-staged runtime layout
     if not TYPE_CHECKING:  # one canonical module name for mypy; runtime unchanged (#1656)
         from integrator_prompts import (  # noqa: F401
+            ARC_FIGURE_MASK,  # #6520
+            arc_week_prose,  # #6520: the arc reads the notes with their figures masked
             build_arc_prompt,
             build_month_rollup_prompt,
             build_synthesis_prompt,
@@ -1545,22 +1549,13 @@ def generate_experiment_arc():
     the Experiment view shows today. Reads field_notes WEEK# (chronological), writes
     EXPERT#experiment_arc. Honest-skip when fewer than 2 weeks exist.
     """
-    fn_pk = f"{USER_PREFIX}field_notes"
-    # ADR-058: hide pre-genesis pilot weeks (phase=pilot) so the arc only synthesizes
-    # the CURRENT experiment's run — matching what the Experiment view's week list shows.
-    from experiment.phase_filter import with_phase_filter
+    # ADR-058: hide pre-genesis pilot weeks (phase=pilot) so the arc only synthesizes the CURRENT
+    # experiment's run. #6520: through the SAME reader as the week list (/api/field_notes), so the
+    # `week_count` written below is that list's length at write time by construction.
+    from experiment.field_note_weeks import current_week_notes
 
     try:
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": Key("pk").eq(fn_pk) & Key("sk").begins_with("WEEK#"),
-                    "ScanIndexForward": True,  # oldest → newest, so the arc reads in order
-                    "Limit": 52,
-                }
-            )
-        )
-        weeks = _decimal_to_float(resp.get("Items", []))
+        weeks = _decimal_to_float(current_week_notes(table, USER_PREFIX))  # oldest → newest, so the arc reads in order
     except Exception as e:  # noqa: BLE001
         logger.error("Experiment-arc: field_notes query failed: %s", e)
         return None
@@ -1586,12 +1581,13 @@ def generate_experiment_arc():
                 f"habit-completion days {pres['habit_completion_days']}, food-log days {pres['food_log_days']}"
                 + (" — AN ABSENCE WEEK (no behavioral data at all)" if pres["absence_week"] else "")
             )
+        # #6520: the note's own figures are masked (`integrator_prompts.arc_week_prose`); every arc hold traced to one
         if present:
-            bits.append(present[:600])
+            bits.append(arc_week_prose(present[:600]))
         if w.get("ai_affirming"):
-            bits.append(f"AFFIRMING: {str(w['ai_affirming'])[:200]}")
+            bits.append(f"AFFIRMING: {arc_week_prose(str(w['ai_affirming'])[:200])}")
         if w.get("ai_cautionary"):
-            bits.append(f"CAUTIONARY: {str(w['ai_cautionary'])[:200]}")
+            bits.append(f"CAUTIONARY: {arc_week_prose(str(w['ai_cautionary'])[:200])}")
         blocks.append("\n".join(bits))
     weeks_text = "\n\n".join(blocks)
 
@@ -1630,6 +1626,10 @@ def generate_experiment_arc():
 
     # #2421: EXPERT#experiment_arc is read straight onto the story surface — gate it.
     parsed = _gate_json_record("experiment_arc", parsed, "arc", {"throughline": "", "chapters": []}, prompt)
+    if parsed is not None and ARC_FIGURE_MASK in json.dumps([parsed.get(k) for k in ("arc", "throughline", "chapters")], default=str):
+        # #6520: the mask is an input token, never reader text — echoed into the arc it would publish "[figure]"
+        logger.warning("experiment_arc HELD — the draft echoed the %s input mask (#6520)", ARC_FIGURE_MASK)
+        parsed = None
     if parsed is None:  # #4703
         return _held.renew_held(table, CACHE_PK, "EXPERT#experiment_arc", _held.ROLLUP_TTL_DAYS)
 
