@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/edition",
   "is_prefix_sample": false,
   "path": "/api/edition",
@@ -124,7 +124,7 @@
                       },
                       "type": "object"
                     },
-                    "length_sample": 65,
+                    "length_sample": 72,
                     "type": "array"
                   }
                 },
@@ -167,7 +167,7 @@
                       },
                       "type": "object"
                     },
-                    "length_sample": 7,
+                    "length_sample": 8,
                     "type": "array"
                   }
                 },
@@ -199,7 +199,21 @@
                     "type": "string"
                   },
                   "held": {
-                    "type": "null"
+                    "keys": {
+                      "display": {
+                        "type": "string"
+                      },
+                      "noted_at": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "week": {
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
                   },
                   "latest": {
                     "keys": {
@@ -329,7 +343,7 @@
                       },
                       "type": "object"
                     },
-                    "length_sample": 3,
+                    "length_sample": 2,
                     "type": "array"
                   }
                 },
@@ -1371,9 +1385,6 @@
                                 },
                                 "type": "object"
                               },
-                              "settled": {
-                                "type": "boolean"
-                              },
                               "text": {
                                 "type": "string"
                               },
@@ -1385,7 +1396,7 @@
                               }
                             },
                             "optional": [
-                              "settled"
+                              "recovery"
                             ],
                             "type": "object"
                           },
@@ -1508,9 +1519,14 @@
                           "data": {
                             "keys": {
                               "met": {
-                                "items": {
-                                  "type": "boolean"
-                                },
+                                "items": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
                                 "length_sample": 7,
                                 "type": "array"
                               },
@@ -1521,9 +1537,14 @@
                                 "type": "string"
                               },
                               "values": {
-                                "items": {
-                                  "type": "number"
-                                },
+                                "items": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
                                 "length_sample": 7,
                                 "type": "array"
                               }
@@ -1556,14 +1577,9 @@
                                 "type": "string"
                               },
                               "values": {
-                                "items": [
-                                  {
-                                    "type": "number"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ],
+                                "items": {
+                                  "type": "number"
+                                },
                                 "length_sample": 7,
                                 "type": "array"
                               }
@@ -1601,7 +1617,7 @@
                       },
                       "type": "object"
                     },
-                    "length_sample": 58,
+                    "length_sample": 85,
                     "type": "array"
                   }
                 },

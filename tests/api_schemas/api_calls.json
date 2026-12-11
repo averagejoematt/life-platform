@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/calls",
   "is_prefix_sample": false,
   "path": "/api/calls",
@@ -177,7 +177,7 @@
           },
           "type": "object"
         },
-        "length_sample": 65,
+        "length_sample": 72,
         "type": "array"
       },
       "count": {
@@ -246,10 +246,31 @@
             "type": "string"
           },
           "as_of": {
-            "type": "null"
+            "type": "string"
           },
           "data": {
-            "type": "null"
+            "keys": {
+              "coach_names": {
+                "items": {
+                  "type": "string"
+                },
+                "length_sample": 1,
+                "type": "array"
+              },
+              "due_date": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
           "source": {
             "type": "string"

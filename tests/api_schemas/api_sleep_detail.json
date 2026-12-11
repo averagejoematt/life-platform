@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/sleep_detail",
   "is_prefix_sample": false,
   "path": "/api/sleep_detail",
@@ -143,7 +143,7 @@
                 "type": "string"
               },
               "vendor_incomplete_note": {
-                "type": "string"
+                "type": "null"
               },
               "whoop_hours_source": {
                 "type": "string"
@@ -272,9 +272,6 @@
                 "deep_pct": {
                   "type": "number"
                 },
-                "discounted": {
-                  "type": "boolean"
-                },
                 "light_hours": {
                   "type": "number"
                 },
@@ -303,18 +300,6 @@
                   "type": "boolean"
                 }
               },
-              "optional": [
-                "deep_hours",
-                "deep_pct",
-                "discounted",
-                "light_hours",
-                "light_pct",
-                "rem_hours",
-                "rem_pct",
-                "sleep_efficiency_pct",
-                "sleep_score",
-                "total_sleep_hours"
-              ],
               "type": "object"
             },
             "hours": {

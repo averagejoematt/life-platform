@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/series?metric=hrv",
   "is_prefix_sample": false,
   "path": "/api/series",
@@ -46,7 +46,7 @@
           },
           "type": "object"
         },
-        "length_sample": 69,
+        "length_sample": 96,
         "type": "array"
       },
       "method_ids": {
@@ -58,6 +58,9 @@
         "type": "string"
       },
       "n_gap": {
+        "type": "integer"
+      },
+      "n_partial": {
         "type": "integer"
       },
       "n_present": {

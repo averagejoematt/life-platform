@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-11-13T18:14:41.730906+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/chapters",
   "is_prefix_sample": false,
   "path": "/api/chapters",
@@ -25,6 +25,72 @@
       "as_of": {
         "type": "string"
       },
+      "corrections": {
+        "items": {
+          "keys": {
+            "approvals": {
+              "items": {
+                "keys": {
+                  "by": {
+                    "type": "string"
+                  },
+                  "on": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "length_sample": 1,
+              "type": "array"
+            },
+            "chapter_id": {
+              "type": "string"
+            },
+            "dated_on": {
+              "type": "string"
+            },
+            "evidence": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "published_said": {
+              "type": "string"
+            },
+            "record_shows": {
+              "type": "string"
+            },
+            "signature": {
+              "type": "string"
+            },
+            "superseded_by": {
+              "type": "null"
+            },
+            "supersedes": {
+              "type": "null"
+            },
+            "text_withheld": {
+              "type": "boolean"
+            }
+          },
+          "optional": [
+            "evidence",
+            "published_said",
+            "record_shows",
+            "text_withheld"
+          ],
+          "type": "object"
+        },
+        "length_sample": 13,
+        "type": "array"
+      },
       "counts": {
         "keys": {
           "held": {
@@ -36,17 +102,141 @@
           "published": {
             "type": "integer"
           },
+          "retired": {
+            "type": "integer"
+          },
           "skipped": {
             "type": "integer"
           }
         },
         "type": "object"
       },
+      "editions": {
+        "items": {
+          "keys": {
+            "approvals": {
+              "items": {
+                "keys": {
+                  "by": {
+                    "type": "string"
+                  },
+                  "on": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "length_sample": 1,
+              "type": "array"
+            },
+            "archival": {
+              "keys": {
+                "anchors": {
+                  "items": null,
+                  "length_sample": 0,
+                  "type": "array"
+                },
+                "approved_on": {
+                  "type": "string"
+                },
+                "archival_id": {
+                  "type": "integer"
+                },
+                "as_of": {
+                  "type": "string"
+                },
+                "body_html": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "signature": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "text_sha256": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "body_html": {
+              "type": "string"
+            },
+            "carries": {
+              "items": {
+                "type": "string"
+              },
+              "length_sample": 4,
+              "type": "array"
+            },
+            "chapter_id": {
+              "type": "string"
+            },
+            "edition": {
+              "type": "integer"
+            },
+            "edition_line": {
+              "type": "string"
+            },
+            "first_published": {
+              "type": "string"
+            },
+            "revised_on": {
+              "type": "string"
+            },
+            "signature": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "text_sha256": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "word_count": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "length_sample": 8,
+        "type": "array"
+      },
       "genesis": {
         "type": "string"
       },
       "held": {
-        "type": "null"
+        "keys": {
+          "display": {
+            "type": "string"
+          },
+          "noted_at": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "week": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
       },
       "source": {
         "type": "string"
@@ -57,6 +247,12 @@
       "weeks": {
         "items": {
           "keys": {
+            "covers_end": {
+              "type": "string"
+            },
+            "covers_start": {
+              "type": "string"
+            },
             "date": {
               "type": "string"
             },
@@ -67,6 +263,9 @@
               "type": "string"
             },
             "label": {
+              "type": "string"
+            },
+            "published_at": {
               "type": "string"
             },
             "reason": {
@@ -88,9 +287,14 @@
               "type": "integer"
             }
           },
+          "optional": [
+            "covers_end",
+            "covers_start",
+            "published_at"
+          ],
           "type": "object"
         },
-        "length_sample": 10,
+        "length_sample": 14,
         "type": "array"
       }
     },
