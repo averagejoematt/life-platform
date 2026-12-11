@@ -846,6 +846,11 @@ def write_anomaly_record(
         item["sustained_metrics"] = sustained_metrics
     if sustained_alert_sent:
         item["sustained_alert_sent"] = True
+    # #3599/#6591: the class-gated write-time stamp, dated by the row's own DATE# day (the day the
+    # tagger and phase_stamp_sweep grade it by), so a back-dated write is never stamped current.
+    from experiment.phase_taxonomy import experiment_stamp_for
+
+    item.update(experiment_stamp_for(item["pk"], item["sk"], as_of=date_str))
     item = json.loads(json.dumps(item), parse_float=Decimal)
     table.put_item(Item=item)
     logger.info(

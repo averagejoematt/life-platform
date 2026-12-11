@@ -1747,7 +1747,9 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
         "tests/ scripts/ lambdas/ deploy/ mcp/ cdk/, plus data files matching tests/*_baseline.json and "
         "tests/*residue*.json. Invisible: a debt ledger named anything else (`*_ALLOWLIST`, `*_EXEMPT`, `*_WAIVER` — "
         "133 such bindings, mostly constants, classified under #4122), an untracked module, and a ledger nested "
-        "inside a function. The obligation half is a cue-nominated, structurally-homed rule over four named surfaces "
+        "inside a function. Deliberately not a ledger (#6591): a `*_RESIDUE` binding that is an empty container "
+        "literal, or a data ledger whose every non-`_meta` value is empty — no debt, so no carrier; its first entry "
+        "re-discovers it. The obligation half is a cue-nominated, structurally-homed rule over four named surfaces "
         "(DECISIONS, PROPORTIONALITY, alarm_citations.json, the heartbeat COVERAGE exemptions); an obligation phrased "
         "outside the cue vocabulary, or on any other surface, is not seen. Expiry itself is probed by the daily "
         "operating-calendar sweep, never by this file.",

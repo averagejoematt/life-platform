@@ -41,7 +41,7 @@ THE RULE — three parts, one module, each part a registry with a derivation gua
      `demote_by: YYYY-MM-DD` (the calendar reds a row past it) or `demote_when: <condition>`.
      A free-text **Demote trigger:** is read at a quarterly re-read; that is how two of them
      fired unnoticed for a month. The 81 rows that predate the rule are pinned in
-     `ledgers/obligation_residue_3597.py::DEMOTE_FIELD_RESIDUE`; the drain is #4122.
+     `ledgers/obligation_residue_3597.py::DEMOTE_FIELD_RESIDUE`; the drain is #6595 (successor of #4122).
 
   2. THE RESIDUE REGISTRY (`RESIDUE_LEDGERS`). Every residue/allowlist ledger — a
      dated, shrink-only record of accepted debt — is registered with a `carrier` (#N, the
@@ -53,7 +53,15 @@ THE RULE — three parts, one module, each part a registry with a derivation gua
      registered — a new ledger that is not reds — and so must every data-file ledger
      matching `DATA_LEDGER_GLOBS` (`tests/*_baseline.json`, `tests/*residue*.json`); every
      registered symbol must exist (no phantoms). A ledger whose name predates the
-     convention (`mypy_clean_set.DIRTY`) is registered by hand in the same dict.
+     convention would be registered by hand in the same dict.
+     AN EMPTY LEDGER IS NOT DEBT (#6591). A binding whose value is an empty container literal
+     (`{}`, `set()`, `frozenset()`, …) or a data file whose every non-`_meta` value is empty
+     carries no accepted debt, so it needs no carrier and no date — it is not discovered, and
+     a REGISTERED ledger that is empty is a finding ("drained — delete the row"), the same
+     shrink consumer every ledger here has. Re-opening one (a first entry) makes it a ledger
+     again: discovery finds it and the PR that grew it must register it with a fresh carrier
+     and expiry. Drained this way on 2026-12-10: `mypy_clean_set.DIRTY` (its consumer pins it
+     empty), `_UTC_DAY_RESIDUE` (pinned `== {}`) and `tests/truth_baseline.json` (`pages: {}`).
 
   3. THE PROBE (`expired_carriers`). One pure function the operating calendar's daily
      dead-man calls: every registry entry, every dated obligation and every Load-bearing
@@ -300,7 +308,7 @@ def live_unhomed_obligations(root: Path = ROOT) -> List[Tuple[str, str, str]]:
 # `demote_by: <day>` (probed: past it, `operating_calendar.py --due` exits 5) or
 # `demote_when: <measurable condition>` (a condition, homed like any obligation). Rows that
 # predate the rule are pinned shrink-only in `ledgers/obligation_residue_3597.py::
-# DEMOTE_FIELD_RESIDUE`, keyed on the digit-masked subsystem cell; the drain is #4122.
+# DEMOTE_FIELD_RESIDUE`, keyed on the digit-masked subsystem cell; the drain is #6595 (successor of #4122).
 PROPORTIONALITY = "docs/PROPORTIONALITY.md"
 DEMOTE_BY_RE = re.compile(r"\bdemote_by:\**\s*`?(\d{4}-\d{2}-\d{2})")
 DEMOTE_WHEN_RE = re.compile(r"\bdemote_when:\**\s*`?[^\s`|]")
@@ -363,101 +371,137 @@ DISCOVERY_ROOTS: Tuple[str, ...] = ("tests", "scripts", "lambdas", "deploy", "mc
 REQUIRED_FIELDS: Tuple[str, ...] = ("carrier", "condition", "declared", "expires", "consumer")
 
 _SEEDED = "2026-09-23"
-_REVIEW_BY = "2026-12-21"  # declared + 89 days — inside MAX_EXPIRY_DAYS
-_DRAIN_CARRIER = "#4122"  # the residue-drain carrier filed with this rule (#3597's residual)
+# #6591 (2026-12-10): the shared `_REVIEW_BY = "2026-12-21"` that every #3597-seeded row carried
+# would have red the operating calendar on 2026-12-22, and both of its carriers (#4122, #3610)
+# had closed. Each row was re-read on its own: three empty ledgers were drained (see the module
+# docstring's "AN EMPTY LEDGER IS NOT DEBT"), the rest re-dated INDIVIDUALLY — each with its
+# own date, the count measured that day, what drains it, and an OPEN carrier — in `redated`.
+# Never move these dates in bulk (owner rule 2026-12-07: no blanket waivers).
+_REVIEWED = "2026-12-10"
+_REGISTRY_CARRIER = "#6595"  # the open successor of #4122 for the residue rows below
 
 # key = `path::SYMBOL` for a Python ledger, or the file path for a data-file ledger.
 RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
     "ledgers/conformance_residue.py::CONFORMANCE_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
+        "carrier": _REGISTRY_CARRIER,
         "condition": "empties when every exempted hand-typed enumeration is a registry projection (#2844)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
+        "declared": _REVIEWED,
+        "expires": "2027-02-12",
         "consumer": "tests/test_conformance_guard_2844.py",
+        "redated": (
+            "28 rows (33 at the 2026-09-23 seal): five converted in eleven weeks, each when a lane touched "
+            "its file. No drain lane is scheduled under the at-rest model, so the review falls mid-quarter "
+            "to decide whether the remaining enumerations are worth converting or worth ruling permanent."
+        ),
     },
     "ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
+        "carrier": _REGISTRY_CARRIER,
         "condition": "a row leaves when its seam disappears or a PairContract covers it (#2847)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
+        "declared": _REVIEWED,
+        "expires": "2027-02-26",
         "consumer": "tests/test_pair_seam_conformance_2847.py",
-    },
-    "scripts/mypy_clean_set.py::DIRTY": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "stays EMPTY (#1656) — a re-added module is a regression out of the type gate",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_mypy_clean_modules.py",
-    },
-    "tests/a11y_baseline.json": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "serious/critical rows each carry their own `issue` (#3548); rows leave on a harvest (#3546)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_a11y_shrink_deadman_3546.py",
-    },
-    "tests/truth_baseline.json": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a (page, category) row leaves when its reader-truth finding clears; each row names its issue (#2956)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_truth_baseline_audit.py",
+        "redated": (
+            "271 rows (285 at the seal): fourteen seams retired or covered in eleven weeks, all as side "
+            "effects of other work. The largest single ledger after the gate census; the review re-measures "
+            "the rate and decides whether a PairContract sweep is worth a lane or the ledger is the steady state."
+        ),
     },
     "ledgers/obligation_residue_3597.py::DEMOTE_FIELD_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
+        "carrier": _REGISTRY_CARRIER,
         "condition": "a pinned Load-bearing row leaves when it gains `demote_by: YYYY-MM-DD` or `demote_when: …`",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
+        "declared": _REVIEWED,
+        "expires": "2027-01-22",
         "consumer": "tests/test_obligation_carriers_3597.py",
-    },
-    "ledgers/gate_census_unproven_residue.py::UNPROVEN_RESIDUE": {
-        "carrier": "#3610",
-        "condition": "a gate leaves when it is proven able to fail or adjudicated unprovable (#3000/#3610)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_gate_census_lane_3000.py",
-    },
-    "ledgers/scoped_writer_residue_3599.py::SCOPED_WRITER_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a writer leaves when it stamps phase provenance at write time (#3599)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_scoped_writer_provenance_guard_3599.py",
-    },
-    "tests/test_fixture_frame_pairing_3222.py::_PT_PAIRED_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a fixture leaves when its frame is paired to the clock it is read under (#3222)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_fixture_frame_pairing_3222.py",
-    },
-    "tests/test_reader_truth_structural_rulings_3337.py::TIEBREAK_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a row leaves when its tiebreak is ruled structurally (#3337)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_reader_truth_structural_rulings_3337.py",
-    },
-    "tests/test_time_invariant_helpers_1964.py::_ISO_IDIOM_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a site leaves when it reads the day through the time helpers (#1964)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_time_invariant_helpers_1964.py",
-    },
-    "tests/test_utc_day_fleet_ratchet_2811.py::_UTC_DAY_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
-        "condition": "a site leaves when it reads the Pacific day, not the UTC day (#2811)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
-        "consumer": "tests/test_utc_day_fleet_ratchet_2811.py",
+        "redated": (
+            "79 rows (81 at the seal). Its natural drain is the quarterly proportionality re-read "
+            "(`proportionality-reread`, 92-day cadence; last run 2026-08-27, so due since 2026-11-27): "
+            "walking each Load-bearing row is exactly when it gains a demote field. Dated ~8 weeks after "
+            "that re-read fell due, so the re-read, not another bump, is what clears it."
+        ),
     },
     "ledgers/obligation_residue_3597.py::OBLIGATION_RESIDUE": {
-        "carrier": _DRAIN_CARRIER,
+        "carrier": _REGISTRY_CARRIER,
         "condition": "a pinned obligation leaves when its block gains a home (#N / not-work / a probed date)",
-        "declared": _SEEDED,
-        "expires": _REVIEW_BY,
+        "declared": _REVIEWED,
+        "expires": "2027-01-29",
         "consumer": "tests/test_obligation_carriers_3597.py",
+        "redated": (
+            "44 rows (44 at the seal): zero homed in eleven weeks. Most blocks sit in docs/PROPORTIONALITY.md "
+            "and docs/DECISIONS.md, which the same overdue proportionality re-read walks; one week after "
+            "DEMOTE_FIELD_RESIDUE's date so the two reviews read one re-read's outcome, not one shared deadline."
+        ),
+    },
+    "ledgers/gate_census_unproven_residue.py::UNPROVEN_RESIDUE": {
+        "carrier": "#6596",  # the open successor of #3610
+        "condition": "a gate leaves when it is proven able to fail or adjudicated unprovable (#3000/#3610)",
+        "declared": _REVIEWED,
+        "expires": "2027-03-05",
+        "consumer": "tests/test_gate_census_lane_3000.py",
+        "redated": (
+            "515 gates (540 at the seal): twenty-five proven or adjudicated in eleven weeks, one mutation at a "
+            "time, with no dedicated drain lane. The estate cannot be paid down inside one quarter at that "
+            "rate; the review re-measures and either re-dates on a new count or schedules a proving lane."
+        ),
+    },
+    "ledgers/scoped_writer_residue_3599.py::SCOPED_WRITER_RESIDUE": {
+        "carrier": "#6594",
+        "condition": "a writer leaves when it stamps phase provenance at write time (#3599)",
+        "declared": _REVIEWED,
+        "expires": "2027-03-01",
+        "consumer": "tests/test_scoped_writer_provenance_guard_3599.py",
+        "redated": (
+            "1 line (10 at the seal): nine writers stamped on 2026-12-10. The last, "
+            "deploy/restart_ledger_reset.py::main, waits on a taxonomy decision (are LIFETIME#/CYCLE_TOTALS# "
+            "cross-phase?) and is dormant under the no-further-resets ruling; same date as its own ledger line."
+        ),
+    },
+    "tests/test_fixture_frame_pairing_3222.py::_PT_PAIRED_RESIDUE": {
+        "carrier": _REGISTRY_CARRIER,
+        "condition": "a fixture leaves when its frame is paired to the clock it is read under (#3222)",
+        "declared": _REVIEWED,
+        "expires": "2027-03-10",
+        "consumer": "tests/test_fixture_frame_pairing_3222.py",
+        "redated": (
+            "5 rows (4 at the seal; one added by ruling #4219 on 2026-09-27). Each row is a RECORDED RULING "
+            "that its fixture's UTC frame is the handler's correct frame — not debt awaiting a fix — so the "
+            "full 90-day window is the honest horizon: the review re-checks that each ruling still holds."
+        ),
+    },
+    "tests/test_reader_truth_structural_rulings_3337.py::TIEBREAK_RESIDUE": {
+        "carrier": _REGISTRY_CARRIER,
+        "condition": "a row leaves when its tiebreak is ruled structurally (#3337)",
+        "declared": _REVIEWED,
+        "expires": "2027-03-08",
+        "consumer": "tests/test_reader_truth_structural_rulings_3337.py",
+        "redated": (
+            "2 rows (2 at the seal): is_vagueness_objection and is_self_refuted, each with its written "
+            "tiebreak condition. The reader-truth judge is advisory since #3251, so neither row gates a "
+            "deploy; the review asks whether a structural ruling has become cheap enough to make."
+        ),
+    },
+    "tests/test_time_invariant_helpers_1964.py::_ISO_IDIOM_RESIDUE": {
+        "carrier": _REGISTRY_CARRIER,
+        "condition": "a site leaves when it reads the day through the time helpers (#1964)",
+        "declared": _REVIEWED,
+        "expires": "2027-02-19",
+        "consumer": "tests/test_time_invariant_helpers_1964.py",
+        "redated": (
+            "10 files (10 at the seal): none converted since. Each is a mechanical move to "
+            "common.pacific_time.parse_iso_utc in a deployed Lambda, so one lane could drain it; dated "
+            "before the larger ledgers because it is the cheapest to finish."
+        ),
+    },
+    "tests/a11y_baseline.json": {
+        "carrier": "#5526",  # open: owns this ledger's disarmament (tombstone owners, the shrink dead-man)
+        "condition": "serious/critical rows each carry their own `issue` (#3548); rows leave on a harvest (#3546)",
+        "declared": _REVIEWED,
+        "expires": "2027-02-05",
+        "consumer": "tests/test_a11y_shrink_deadman_3546.py",
+        "redated": (
+            "40 page rows across four sweeps (dark/light x desktop/mobile), recaptured 2026-12-09; the serious "
+            "rows already cite #5526, the open P2 that owns this ledger's guards (its shrink dead-man cannot "
+            "fire yet). Dated first among the large ledgers because that fix is the live question."
+        ),
     },
     "ledgers/training_charter_residue.py::TRAINING_CHARTER_RESIDUE": {
         "carrier": "#5050",  # the W1 engine epic: each lane that moves a read onto the charter deletes its row
@@ -480,25 +524,79 @@ def _tracked_py(root: Path) -> List[str]:
     return sorted(f for f in files if "/node_modules/" not in f and "/cdk.out/" not in f)
 
 
+_EMPTY_CONSTRUCTORS = ("dict", "set", "frozenset", "list", "tuple")
+
+
+def is_empty_literal(value: Optional[ast.expr]) -> bool:
+    """True iff `value` is an empty container literal: `{}`, `[]`, `()`, `set()`, `frozenset()`,
+    `dict()`, or one of those constructors wrapped round another empty literal
+    (`frozenset({})`). A computed value, a non-empty literal or a bare annotation is NOT empty —
+    the rule only exempts what it can see is empty, never what it cannot evaluate."""
+    if value is None:
+        return False
+    if isinstance(value, ast.Dict):
+        return not value.keys
+    if isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+        return not value.elts
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in _EMPTY_CONSTRUCTORS and not value.keywords:
+        return not value.args or (len(value.args) == 1 and is_empty_literal(value.args[0]))
+    return False
+
+
+def _module_bindings(tree: ast.Module) -> Iterable[Tuple[str, Optional[ast.expr]]]:
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name):
+                    yield t.id, node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            yield node.target.id, node.value
+
+
+def data_ledger_is_empty(path: Path) -> bool:
+    """A data-file ledger holds no debt when every value beside `_meta` is an empty container
+    (`tests/truth_baseline.json` at `{"_meta": …, "pages": {}}`). Unreadable → not empty."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if isinstance(doc, list):
+        return not doc
+    if not isinstance(doc, dict):
+        return False
+    return all(isinstance(v, (dict, list)) and not v for k, v in doc.items() if k != "_meta")
+
+
+def ledger_is_empty(root: Path, key: str) -> bool:
+    """#6591: does the registered/discovered ledger at `key` hold zero entries right now?"""
+    path, _, symbol = key.partition("::")
+    target = root / path
+    if not symbol:
+        return target.is_file() and data_ledger_is_empty(target)
+    try:
+        tree = ast.parse(target.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return False
+    values = [v for name, v in _module_bindings(tree) if name == symbol]
+    return bool(values) and is_empty_literal(values[-1])
+
+
 def discover_residue_ledgers(root: Path = ROOT) -> List[str]:
-    """Every module-level `*_RESIDUE` binding in a first-party Python file, as `path::SYMBOL`."""
+    """Every module-level `*_RESIDUE` binding in a first-party Python file, as `path::SYMBOL`,
+    plus every data-file ledger — each only while it HOLDS an entry (#6591: an empty ledger is
+    not debt; its first entry makes it discoverable again, so the PR that re-opens it must
+    register it)."""
     found: List[str] = []
     for rel in _tracked_py(root):
         try:
             tree = ast.parse((root / rel).read_text(encoding="utf-8"))
         except (OSError, SyntaxError, UnicodeDecodeError):
             continue
-        for node in tree.body:
-            targets: List[ast.expr] = []
-            if isinstance(node, ast.Assign):
-                targets = list(node.targets)
-            elif isinstance(node, ast.AnnAssign):
-                targets = [node.target]
-            for t in targets:
-                if isinstance(t, ast.Name) and RESIDUE_NAME_RE.match(t.id):
-                    found.append(f"{rel}::{t.id}")
+        for name, value in _module_bindings(tree):
+            if RESIDUE_NAME_RE.match(name) and not is_empty_literal(value):
+                found.append(f"{rel}::{name}")
     for pattern in DATA_LEDGER_GLOBS:
-        found.extend(p.relative_to(root).as_posix() for p in sorted(root.glob(pattern)) if p.is_file())
+        found.extend(p.relative_to(root).as_posix() for p in sorted(root.glob(pattern)) if p.is_file() and not data_ledger_is_empty(p))
     return sorted(set(found))
 
 
@@ -539,6 +637,11 @@ def registry_findings(
             problems.append(f"{key}: shrink consumer {entry['consumer']} never names the ledger it is supposed to hold")
         if not _symbol_exists(root, key):
             problems.append(f"{key}: registered ledger does not exist (phantom entry)")
+        elif ledger_is_empty(root, key):
+            problems.append(
+                f"{key}: the ledger is EMPTY — drained; delete its RESIDUE_LEDGERS row (an empty ledger carries no debt, "
+                "and its first new entry makes discovery demand a fresh registration, #6591)"
+            )
     for key in found:
         if key not in reg:
             problems.append(f"{key}: a residue ledger that is NOT in RESIDUE_LEDGERS — register it with a carrier, condition and expiry")

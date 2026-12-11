@@ -191,13 +191,22 @@ def test_commit_recap_carries_the_provenance_stamp(mod):
 
 def test_commit_recap_defaults_the_phase_when_the_installment_carries_none(mod):
     """An un-stamped installment still yields a phase-bearing recap (current phase),
-    never a phase-less record the reader guard cannot classify (the 09-04 shape)."""
+    never a phase-less record the reader guard cannot classify (the 09-04 shape).
+
+    #6591: the default is now the class-gated write-time stamp (`experiment_stamp_for`),
+    not a hardcoded constant, so the recap also carries the write's cycle. The expectation
+    is derived from the same call under the same clock, never pinned to a literal cycle."""
+    from common.constants import EXPERIMENT_PHASE_CURRENT
+    from experiment.phase_taxonomy import experiment_stamp_for
+
     item = {"sk": "DATE#2026-09-12", "date": "2026-09-12", "draft_recap_json": json.dumps({"story_so_far": "x"})}
     writes = []
     with mock.patch.object(mod.table, "put_item", side_effect=lambda Item: writes.append(Item)):
         mod._commit_recap(item)
-    assert all(w["phase"] == mod.EXPERIMENT_PHASE_CURRENT for w in writes)
-    assert all("cycle" not in w for w in writes)
+    expected = experiment_stamp_for(mod.CHRONICLE_PK, "RECAP#latest")
+    assert expected["phase"] == EXPERIMENT_PHASE_CURRENT  # a write after genesis stamps the current phase
+    assert all(w["phase"] == EXPERIMENT_PHASE_CURRENT for w in writes)
+    assert all(w.get("cycle") == expected.get("cycle") for w in writes)
 
 
 def test_find_stale_drafts_reads_every_page(mod):

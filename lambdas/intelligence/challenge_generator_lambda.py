@@ -640,6 +640,11 @@ def store_challenge(challenge: dict):
         "completed_at": "",
         "created_at": now.strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    # #3599/#6591: the class-gated write-time stamp. On the collision path above (a tombstoned prior-cycle
+    # row treated as absent) this put is what gives the re-issued challenge its own cycle's provenance.
+    from experiment.phase_taxonomy import experiment_stamp_for
+
+    item.update(experiment_stamp_for(CHALLENGES_PK, sk))
 
     table.put_item(Item=floats_to_decimal(item))
     logger.info(f"Stored challenge candidate: {challenge_id} (source={source})")
