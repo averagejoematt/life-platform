@@ -9,7 +9,7 @@ Also provides mcp_error() — the canonical error response factory for all
 MCP tool functions. Ensures every error Claude receives has the same shape:
   {"error": str, "error_code": str, "kind": str, "suggestions": list[str]}
 
-Stable module — part of the Layer (ADR-027 stable core tier).
+Stable module — shipped in the one code bundle (ADR-131, which superseded ADR-027's Layer tier).
 
 v1.0.0 — 2026-03-14 (SEC-3 MEDIUM)
 v1.1.0 — 2026-03-15 (R31: mcp_error() + ERROR_CODES)

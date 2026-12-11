@@ -1,6 +1,6 @@
 """tests/test_module_size_guard.py — #1665: the module-size ratchet guard (D2).
 
-docs/ENGINEERING_STANDARDS.md §2 sets a **~800-line smell / ~1,200-line hard ceiling**
+docs/ENGINEERING_STANDARDS.md §2 sets a **logical-line hard ceiling** (``HARD_CEILING`` below — the number is never typed here)
 on first-party source. A file over the hard ceiling is a maintainability finding: split
 it into cohesive helper modules behind the same public entrypoint (no contract change).
 

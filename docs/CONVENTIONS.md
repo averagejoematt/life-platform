@@ -1688,7 +1688,7 @@ commit — the step letters below stay the per-gate contract anchors):
 | A dependency/CDK toolchain version silently floats | Pinned-both-directions check | §4 above ("CDK toolchain is pinned both directions") |
 | A deprecated secret name still referenced | "Deprecated secrets scan" step | `.github/workflows/ci-cd.yml`, job `test` |
 | An upstream vendor API payload shape drifted | `test_upstream_contracts.py` (ER-02) | `.github/workflows/ci-cd.yml`, job `test` |
-| Line coverage regresses below the enforced floor | Coverage gate (`--cov-fail-under=53`, ADR-080) | `.github/workflows/ci-test.yml`, job `test` |
+| Line coverage regresses below the enforced floor | Coverage gate (`fail_under` in `pyproject.toml` `[tool.coverage.report]` — the canonical floor, an up-only ratchet; read it there, ADR-080) | `.github/workflows/ci-test.yml`, job `test` |
 | The coverage floor silently lags measured coverage | Coverage-gap drift warning (#1206) | `scripts/coverage_gap_warn.py` |
 | Real coverage is deleted down into the floor's anti-flap headroom — every gate still green | Measured-coverage high-water ratchet, ENFORCING (#1658) | `scripts/coverage_gap_warn.py --high-water`; `RATCHET_HIGH_WATER` in `tests/test_coverage_floor_ratchet.py` |
 | The Unit Tests job's own wall-clock silently climbs (157s→294s→688s→830s→1507s→1994s; budget raised 480→900→1200→1500→1950s by #1966/#2152/#3025/#3106) | Suite-duration budget warning (#1349/#1966/#2152/#3025/#3106) | `scripts/coverage_gap_warn.py --duration-seconds`; ratchet in `tests/test_duration_budget_ratchet.py` |
