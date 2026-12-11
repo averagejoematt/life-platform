@@ -45,18 +45,13 @@ level and stay hermetic.
 
 import math
 from datetime import date, timedelta
-from typing import TYPE_CHECKING
+
+# Bundled shared modules (#781) — staged at the zip root in the Lambda.
+from common import constants as _const
+from health import personal_baselines as _pb
 
 from mcp.config import logger
 from mcp.core import query_source
-
-try:
-    # Bundled shared modules (#781) — staged at the zip root in the Lambda.
-    from common import constants as _const
-    from health import personal_baselines as _pb
-except ImportError:  # pragma: no cover — the MCP bundle always ships lambdas/ at root
-    if not TYPE_CHECKING:
-        from lambdas import constants as _const, personal_baselines as _pb
 
 # ── Trigger thresholds ───────────────────────────────────────────────────────
 # Journaling sources whose darkness proposes a spoken/written interview. A source

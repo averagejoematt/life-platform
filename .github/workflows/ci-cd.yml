@@ -1521,7 +1521,6 @@ jobs:
 
       - name: I5 — Required secrets exist in Secrets Manager
         # Catches stale SECRET_NAME env vars pointing at deleted secrets.
-        continue-on-error: true
         run: |
           python3 -m pytest tests/test_integration_aws.py::test_i5_required_secrets_exist \
             -v --tb=short -m integration 2>&1

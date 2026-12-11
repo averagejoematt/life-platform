@@ -51,7 +51,6 @@ try:
     from common.numeric import floats_to_decimal as _floats_to_decimal
 except ImportError:  # pragma: no cover — MCP bundle always ships lambdas/ at root
     if not TYPE_CHECKING:
-        from lambdas import platform_memory as _pm
         from lambdas.coach import pending_writes as _pw
         from lambdas.common.numeric import floats_to_decimal as _floats_to_decimal
 
