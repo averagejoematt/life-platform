@@ -2098,6 +2098,59 @@ UNREGISTERED_PARTITIONS: dict[str, dict[str, str]] = {
             "TIER_OWNER_ONLY."
         ),
     },
+    # ── #6591: the five SOURCE# partitions the 2026-12-11 (UTC) census refresh found with no disposition —
+    # 106 live SOURCE# families, 88 with no registry entry. All five are in the CAPTURED classes
+    # (raw_timeseries / cross_phase), so the taxonomy class alone does not disposition them; none is a vendor
+    # feed. Row counts are again NOT stated: all five are TIER_OWNER_ONLY, and this file is public.
+    "coach_recommendations": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The recommendation record (#6158): REC#<id> heads plus append-only REC#<id>#EV# events, written by the "
+            "owner's MCP tool mcp/tools_coach_recommendations.py and, for the brief pilot's offers and his button "
+            "answers only, by coach/recommendation_writer_lambda.py. Coaching advice and his responses to it, not a "
+            "feed: an unanswered recommendation stays unanswered, so no staleness threshold could be honest. "
+            "TIER_OWNER_ONLY; cross_phase like coach_corrections."
+        ),
+    },
+    "evening_checkin": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The evening check-in (#5106): one DATE#<day> self-report row, written by coach/evening_checkin.py from "
+            "his Telegram reply (coach/telegram_worker_lambda.py) or the MCP log_evening_intake tool. A row exists "
+            "only on an evening he answers, so a staleness check would measure his replies, not a pipe. The prompt "
+            "side already has its dead-man: COACH#evening_checkin EVAL#<day>, read nightly by "
+            "operational/nudge_ledger_qa.py. TIER_OWNER_ONLY."
+        ),
+    },
+    "research_findings": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The research findings store (#6208): FINDING#<id> and PERSONAL_HYPOTHESIS#<id> heads plus append-only "
+            "#EV# events, written only through the owner's MCP tools mcp/tools_research_findings.py and "
+            "mcp/tools_personal_hypotheses.py, the latter queue-only on his manage_pending_writes approval (row "
+            "constructors in research/findings.py, research/hypotheses.py). "
+            "Owner acts on evidence he chose to record, never on a schedule. TIER_OWNER_ONLY; cross_phase."
+        ),
+    },
+    "structured_predictions": {
+        "dated": "2026-12-10",
+        "reason": (
+            "Method 2 predictions (#6408): ROUND#<day> rows and their answers, CLAIM# and RUN#<day> stamps, written "
+            "by coach/structured_round.py through the coach/structured_round_door.py Lambda door and resolved by "
+            "coach/structured_resolver.py. Platform-generated forecasts, not captured data; the scheduled run has its "
+            "own dead-man (the RUN# stamp read by operational/public_brief_qa.py). cross_phase: a filed prediction "
+            "is a pre-registration."
+        ),
+    },
+    "weekly_checkin": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The Sunday check-in (#6484): WEEK#<sunday> written once by training/weekly_checkin_store.py from the "
+            "nightly predraft's leg (mcp/weekly_checkin_leg.py), and DECISION#<sunday> his answer through "
+            "mcp/tools_weekly_checkin.py. DERIVED from registered sources plus an owner act; the store carries its "
+            "own dead-man (weekly_checkin_store.deadman_row in the calibration_cadence block). TIER_OWNER_ONLY."
+        ),
+    },
 }
 
 # ── Non-ingestion / accidental raw/ prefixes (#3570) ──────────────────────────────
