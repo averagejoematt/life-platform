@@ -56,6 +56,7 @@ import botocore.client  # noqa: E402
 import common.pacific_time as pacific_time  # noqa: E402
 from boto3.dynamodb.conditions import ConditionBase  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
+from common import call_memo  # noqa: E402
 from reading_fakes import _eval  # noqa: E402 — the repo's boto3 Key-condition evaluator
 from training import routine_repo  # noqa: E402
 from training.routine_ir import ExerciseBlock, RoutineSpec, Set  # noqa: E402
@@ -77,7 +78,10 @@ from mcp import (  # noqa: E402
 # -4 (#5813, 2026-11-15): the per-call `query_source` memo keys the READ — the resolved phase decision, never `lean` — and
 # covers `parallel_query_sources`' pool workers (a copied context), so a lean/plain or derived/explicit pair, or a fan-out
 # worker beside a main-thread reader, is one query. Measured 101 -> 97 on this fixture.
-MAX_STAGE_1_DDB_CALLS = 97
+# -24 (#5813, 2026-12-11): `common.call_memo` — the routine pointers read once per stage 1 and together (one BatchGetItem in
+# place of a GetItem per routine per reader), the week's routine-index window once, the clinical partition once — and a
+# `query_source` window that lies inside one already read is sliced from it (`core._covered_read`). Measured 97 -> 73.
+MAX_STAGE_1_DDB_CALLS = 73
 # #5813 (2026-11-15): `health.adherence_calc._load_catalog` reads per stage-1 call. On the Lambda the movement catalog is NOT
 # in the bundle, so each read is a 430 KB S3 GET + parse; the self-added-volume report read it once per movement LABEL —
 # 545 S3 GETs and 23.5 s of a live stage 1 measured on the bundle layout (laptop, read-only), the reason every
@@ -262,10 +266,21 @@ class _FakeAws:
             self.ddb_calls.append((op, key["pk"]))
             hit = next((r for r in self.world.get(key["pk"], []) if r["sk"] == key["sk"]), None)
             return {"Item": copy.deepcopy(hit)} if hit else {}
+        if op == "BatchGetItem":  # #5813 (2026-12-11): the routine pointers, read together — served from the world
+            self.ddb_calls.append((op, ""))
+            responses = {}
+            for name, req in params["RequestItems"].items():
+                rows = []
+                for key in req["Keys"]:
+                    hit = next((r for r in self.world.get(key["pk"], []) if r["sk"] == key["sk"]), None)
+                    if hit:
+                        rows.append(copy.deepcopy(hit))
+                responses[name] = rows
+            return {"Responses": responses, "UnprocessedKeys": {}}
         if op != "Query":
-            if op in ("Scan", "BatchGetItem"):
+            if op == "Scan":
                 self.ddb_calls.append((op, ""))
-                return {"Items": [], "Count": 0, "Responses": {}}
+                return {"Items": [], "Count": 0}
             raise AssertionError(f"stage 1 made a DynamoDB write: {op}")
         kce = params["KeyConditionExpression"]
         if isinstance(kce, ConditionBase):
@@ -353,6 +368,7 @@ def _stage1(routine: bool = True, memos: bool = True, legacy: bool = False) -> t
         st.enter_context(patch.object(pacific_time, "datetime", _Frozen))
         st.enter_context(patch("urllib.request.urlopen", side_effect=no_network))
         st.enter_context(patch.object(plan_call_scope, "_CALL_KINDS", kinds))
+        st.enter_context(patch.object(call_memo, "KINDS", call_memo.KINDS if memos else ()))  # #5813 (2026-12-11)
         st.enter_context(patch("mcp.tools_plan._model_allowed", return_value=(False, "fixture: model off")))
         st.enter_context(patch("mcp.tools_plan._run_stage_2", side_effect=stage_2_stub))
         st.enter_context(patch.object(adherence_calc, "_load_catalog", counted_catalog))
@@ -540,7 +556,9 @@ def test_routine_pointers_are_read_together_in_index_order_and_the_first_raise_w
             raise RuntimeError(rid)
         return None if rid == "gone" else f"ir:{rid}"
 
-    with patch.object(routine_repo, "get_current", fake_current):
+    # #5813 (2026-12-11): a stand-in table keeps the per-id GetItems in flight together; the real table batches them
+    # (tests/test_stage1_cpu_5813.py holds that path at the wire)
+    with patch.object(routine_repo, "get_current", fake_current), patch.object(routine_repo, "_table", object()):
         assert routine_repo._current_many([f"r{i}" for i in range(12)] + ["gone", "r12"]) == [f"ir:r{i}" for i in range(12)] + [
             None,
             "ir:r12",

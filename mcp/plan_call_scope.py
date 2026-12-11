@@ -43,6 +43,16 @@ calls, 14-21 s on a laptop) found the duplicates that were left, now memoized he
 
 Each of these hands every caller its OWN copy (`memoized_copy`). Nothing is cached across calls.
 
+#5813 (2026-12-11) — THE CPU. Live, stage-1-only calls still ran 21.5-26.8 s (7 days to 12-09) while the same read set
+ran ~10 s on a laptop: the MCP function has 768 MB, under half a vCPU, and a read-only profile on the BUNDLE layout spent
+~5 s of CPU, three quarters of it inside DynamoDB calls (botocore's per-attribute parse, the TypeDeserializer). So the
+second pass cuts CPU, not round trips alone: `common.ddb_fast_parse` on the MCP's default session (`mcp_server`), and
+`common.call_memo` — opened here beside the memos above — for the duplicates that live under `lambdas/`: the routine
+pointers (each read up to three times, one GetItem apiece — now once per call, together, by BatchGetItem), the week's
+routine index window, the clinical partition, and the S3 config objects the bundle does not stage (the 437 KB movement
+catalog was fetched and parsed ten times); and `core.query_source` slices a window from a wider one already read. The
+routine kinds close at `stage_1_done`. Every plan call logs one `plan_timing` JSON line (the post-deploy proof).
+
 THE READER CLOCK. `reading(name)` times one stage-1 reader (`tools_plan._read` wraps every labelled
 read in it; the few readers that are not a `_read` carry `timed`). Only the OUTERMOST reader is
 timed, so the parts never sum past the whole, and nothing is recorded once stage 2 starts
@@ -55,11 +65,14 @@ from __future__ import annotations
 
 import copy
 import functools
+import json
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal
 from typing import Any, Callable, Iterator
+
+from common import call_memo, ddb_fast_parse
 
 from mcp import tool_deadlines
 
@@ -190,6 +203,18 @@ def memo_get(kind: str, key: Any) -> Any:
     return _copy(memo[key])
 
 
+def memo_slice(kind: str, covers: Callable[[Any], bool], select: Callable[[Any], Any]) -> Any:
+    """A copy of `select(value)` for the first value memoized under a key `covers` accepts, else `MISS` — always `MISS`
+    outside a scope for `kind`. `select` runs on the stored value and must not mutate it; only its result is copied."""
+    memo = (_ACTIVE.get() or {}).get(kind)
+    if not memo:
+        return MISS
+    for key, value in list(memo.items()):  # a snapshot: a fan-out worker (`parallel_query_sources`) may be adding to it
+        if covers(key):
+            return _copy(select(value))
+    return MISS
+
+
 def memo_put(kind: str, key: Any, value: Any) -> Any:
     """Store a copy of `value` under (kind, key) while a scope for `kind` is open; return `value` itself."""
     memo = (_ACTIVE.get() or {}).get(kind)
@@ -248,11 +273,18 @@ def timed(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     return deco
 
 
+# #5813 (2026-12-11): the `common.call_memo` kinds that end with stage 1 — stage 2 writes routines and reads them back.
+STAGE_1_ONLY_KINDS = (call_memo.ROUTINE_POINTERS, call_memo.ROUTINE_INDEX)
+
+
 def stage_1_done() -> None:
-    """Mark the end of stage 1 (stage 2 starts here); later reads are stage 2's own (`critics.timing_ms`)."""
+    """Mark the end of stage 1 (stage 2 starts here); later reads are stage 2's own (`critics.timing_ms`). The routine
+    memos close here: every routine read from now on is a plain read, so stage 2 sees what it writes."""
+    call_memo.close(*STAGE_1_ONLY_KINDS)
     rec = _READERS.get()
     if rec is not None and rec["stage_1_end"] is None:
         rec["stage_1_end"] = time.monotonic()
+        rec["ddb_stage_1"] = ddb_fast_parse.CALLS["dynamodb"] - rec["ddb0"]
 
 
 def _timing(rec: dict[str, Any]) -> dict[str, Any]:
@@ -265,6 +297,28 @@ def _timing(rec: dict[str, Any]) -> dict[str, Any]:
     return {"stage_1": stage_1, "total": round((end - rec["t0"]) * 1000)}
 
 
+def _log_timing(timing: dict[str, Any], rec: dict[str, Any], args: tuple) -> None:
+    """#5813: one JSON line per plan call — the post-deploy proof reads it in Logs Insights (`plan_timing.*`): the stage-1
+    and whole-call wall time, and the DynamoDB calls each made (counted on the clients `mcp_server` registered; 0 when
+    that registration did not happen, e.g. a test). Never raises."""
+    try:
+        first = args[0] if args else None
+        stage = 2 if isinstance(first, dict) and first.get("routine_id") else 1
+        total_calls = ddb_fast_parse.CALLS["dynamodb"] - rec["ddb0"]
+        line = {
+            "plan_timing": {
+                "stage": stage,
+                "stage_1_ms": timing["stage_1"]["total"],
+                "total_ms": timing["total"],
+                "ddb_calls_stage_1": rec.get("ddb_stage_1", total_calls),
+                "ddb_calls_total": total_calls,
+            }
+        }
+        print(json.dumps(line))
+    except Exception:  # noqa: BLE001 — a log line never fails the call
+        pass
+
+
 def plan_call(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Run `fn` as one plan call: the clock stamped, the per-call memos open, the stage-1 readers timed (`timing_ms`)."""
 
@@ -272,13 +326,15 @@ def plan_call(fn: Callable[..., Any]) -> Callable[..., Any]:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         t0 = time.monotonic()
         token = _STARTED.set(t0)
-        rec: dict[str, Any] = {"t0": t0, "ms": {}, "depth": 0, "stage_1_end": None}
+        rec: dict[str, Any] = {"t0": t0, "ms": {}, "depth": 0, "stage_1_end": None, "ddb0": ddb_fast_parse.CALLS["dynamodb"]}
         rtoken = _READERS.set(rec)
         try:
-            with scope(*_CALL_KINDS):
+            # #5813 (2026-12-11): the lambdas-level memos too (`common.call_memo`: routine pointers + index, S3 config)
+            with scope(*_CALL_KINDS), call_memo.scope(*call_memo.KINDS):
                 out = fn(*args, **kwargs)
             if isinstance(out, dict) and "error" not in out:
                 out["timing_ms"] = _timing(rec)
+                _log_timing(out["timing_ms"], rec, args)
             return out
         finally:
             _READERS.reset(rtoken)

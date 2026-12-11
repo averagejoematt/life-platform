@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
 import boto3
+from common import call_memo
 
 from training.routine_ir import RoutineSpec, deserialize, serialize
 
@@ -55,9 +57,79 @@ def _version_sk(version) -> str:
 
 
 def get_current(routine_id: str) -> RoutineSpec | None:
-    resp = _table.get_item(Key={"pk": _pk(routine_id), "sk": "VERSION#current"})
-    item = resp.get("Item")
+    item = current_items([routine_id]).get(routine_id)  # #5813: one GetItem — once per plan call's stage 1
     return deserialize(item) if item else None
+
+
+# #5813: BatchGetItem's per-request key cap, and how many times a partial answer's `UnprocessedKeys` are asked again
+# before the rest are read one by one (a throttled batch never silently drops a routine).
+BATCH_GET_MAX_KEYS = 100
+BATCH_GET_RETRIES = 3
+
+
+def _batch_client(table: Any) -> Any:
+    """The resource-layer client behind a REAL boto3 Table (it serializes keys and deserializes items, as `Table` does),
+    else None — a test's stand-in table gets the per-key `get_item` path it always had."""
+    from boto3.resources.base import ServiceResource
+
+    return table.meta.client if isinstance(table, ServiceResource) else None
+
+
+def current_items(rids: list[str], table: Any = None) -> dict[str, dict | None]:
+    """{routine id -> its stored `VERSION#current` item, or None when there is none}, for every id in `rids` (#5813).
+
+    One BatchGetItem per 100 ids on a real table when more than one is unread (the GetItems it replaces were the same
+    eventually consistent reads), else per-key GetItems — one id is always its plain GetItem. Inside a plan call's
+    stage 1 (`common.call_memo.ROUTINE_POINTERS` open) each pointer is read once per call — the week check, the
+    pre-draft's week gate and the off-script prescription map read the same ~45 — and every caller gets the stored item
+    itself: the two consumers only read it (`deserialize` builds fresh containers; `off_script` reads loads off it). A
+    raise is never stored."""
+    table = _table if table is None else table
+    key_of = getattr(table, "name", None) or id(table)
+    out: dict[str, dict | None] = {}
+    todo: list[str] = []
+    for rid in dict.fromkeys(r for r in rids if r):
+        hit = call_memo.get(call_memo.ROUTINE_POINTERS, (key_of, rid))
+        if hit is call_memo.MISS:
+            todo.append(rid)
+        else:
+            out[rid] = hit
+    if todo:
+        client = _batch_client(table) if len(todo) > 1 else None
+        got = _batch_get_pointers(client, table, todo) if client is not None else _get_pointers(table, todo)
+        for rid in todo:
+            out[rid] = call_memo.put(call_memo.ROUTINE_POINTERS, (key_of, rid), got.get(rid))
+    return out
+
+
+def _get_pointers(table: Any, rids: list[str]) -> dict[str, dict | None]:
+    """Per-key GetItems — the path for a table that is not a boto3 resource (and the rest of a throttled batch)."""
+    return {rid: table.get_item(Key={"pk": _pk(rid), "sk": "VERSION#current"}).get("Item") for rid in rids}
+
+
+def _batch_get_pointers(client: Any, table: Any, rids: list[str]) -> dict[str, dict | None]:
+    import time as _time
+
+    table_name = table.name
+    by_pk = {_pk(rid): rid for rid in rids}
+    found: dict[str, dict | None] = {}
+    pending = [{"pk": pk, "sk": "VERSION#current"} for pk in by_pk]
+    for chunk_at in range(0, len(pending), BATCH_GET_MAX_KEYS):
+        keys = pending[chunk_at : chunk_at + BATCH_GET_MAX_KEYS]
+        for attempt in range(BATCH_GET_RETRIES + 1):
+            resp = client.batch_get_item(RequestItems={table_name: {"Keys": keys}})
+            for item in (resp.get("Responses") or {}).get(table_name, []):
+                rid = by_pk.get(item.get("pk"))
+                if rid is not None:
+                    found[rid] = item
+            keys = ((resp.get("UnprocessedKeys") or {}).get(table_name) or {}).get("Keys") or []
+            if not keys:
+                break
+            if attempt < BATCH_GET_RETRIES:
+                _time.sleep(0.05 * (2**attempt))
+        if keys:  # still unprocessed after the retries: read those one by one rather than report them absent
+            found.update(_get_pointers(table, [by_pk[k["pk"]] for k in keys if k.get("pk") in by_pk]))
+    return {rid: found.get(rid) for rid in rids}
 
 
 def get_version(routine_id: str, version: int) -> RoutineSpec | None:
@@ -121,6 +193,8 @@ def put_versioned(ir: RoutineSpec) -> RoutineSpec:
     """
     history_item, pointer_item, index_item = versioned_items(ir)
     attempted_version = ir.version
+    # #5813: a routine write ends the per-call routine memos (`common.call_memo`) — every later read is a plain read
+    call_memo.close(call_memo.ROUTINE_POINTERS, call_memo.ROUTINE_INDEX)
     try:
         _table.put_item(
             Item=history_item,
@@ -243,6 +317,16 @@ def index_rows(start_date: str, end_date: str, cap: int) -> tuple[list[dict], bo
     of them. Returns `(rows, truncated)`; `truncated` is True only when a row past the cap exists (one extra row is
     read to know). A single Query with `Limit` used to be the whole read, and a filter applied after it saw only the
     first page: November listed 5 drafts of 30."""
+    # #5813: the week check and the pre-draft's week gate read the same window in one plan call — read once, a copy each
+    hit = call_memo.get(call_memo.ROUTINE_INDEX, (start_date, end_date, cap))
+    if hit is not call_memo.MISS:
+        return call_memo.copy_rows(hit)
+    rows, truncated = _index_rows_read(start_date, end_date, cap)
+    call_memo.put(call_memo.ROUTINE_INDEX, (start_date, end_date, cap), call_memo.copy_rows((rows, truncated)))
+    return rows, truncated
+
+
+def _index_rows_read(start_date: str, end_date: str, cap: int) -> tuple[list[dict], bool]:
     from boto3.dynamodb.conditions import Key
 
     rows: list[dict] = []
@@ -302,10 +386,13 @@ def list_by_date_range(start_date: str, end_date: str, limit: int = 100, pushed_
 
 
 def _current_many(rids: list[str]) -> list[RoutineSpec | None]:
-    """`[get_current(rid) for rid in rids]`, in that order, with the GetItems in flight together (#5813: a plan call's week
-    check read ~35 pointers one after another, ~0.8 s). The first raise in `rids` order is re-raised, as the loop would."""
+    """`[get_current(rid) for rid in rids]`, in that order (#5813): on the real table one BatchGetItem per 100 unread ids
+    (`current_items`); on a stand-in table the GetItems in flight together, the first raise in `rids` order re-raised."""
     if len(rids) < 2:
         return [get_current(rid) for rid in rids]
+    if _batch_client(_table) is not None:
+        items = current_items(rids)
+        return [deserialize(items[rid]) if items.get(rid) else None for rid in rids]
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=min(len(rids), 8)) as pool:

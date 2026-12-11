@@ -141,8 +141,9 @@ def load_public(s3_client: Any = None, bucket: Optional[str] = None, *, prefer_r
         except Exception:  # noqa: BLE001 — in Lambda config/ is not bundled: the S3 twin is the source
             pass
     try:
-        body = _s3(s3_client).get_object(Bucket=_bucket(bucket), Key=PUBLIC_KEY)["Body"].read()
-        return json.loads(body)
+        from common import call_memo  # noqa: PLC0415 — #5813: once per plan call, parsed per caller
+
+        return json.loads(call_memo.s3_body(_s3(s3_client), _bucket(bucket), PUBLIC_KEY))
     except Exception as e:  # noqa: BLE001 — every caller already fails soft on a missing plan root
         logger.warning("[user_goals] public part unavailable: %s", type(e).__name__)
         return None
