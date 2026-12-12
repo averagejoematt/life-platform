@@ -217,7 +217,8 @@ def test_the_character_sheet_reads_the_core_share_on_an_armed_day():
     assert "t1_habit_compliance" not in det["_absent_behaviors"], "the core share is not scored as an absent behaviour"
     unarmed = {"habit_scores": {"scoring_method": "tier_weighted_v1", "tier0_pct": 0.2, "tier1_pct": 0.1}}
     _, det2 = character_engine.compute_mind_raw(unarmed, cfg)
-    assert (det2["t0_habit_compliance"]["score"], det2["t1_habit_compliance"]["score"]) == (20.0, 10.0)
+    # #6293 v1.12.0: a tier-weighted record's tier-1 share counts the journal habits, so t1 is not computed on it.
+    assert det2["t0_habit_compliance"]["score"] == 20.0 and "t1_habit_compliance" not in det2
 
 
 def test_the_coaches_read_only_the_core_set_once_armed():

@@ -68,9 +68,11 @@ def test_config_mind_weights_are_renormalised_explicitly():
 def test_mind_is_scored_without_the_two_components():
     raw, details = ce.compute_mind_raw(_mind_day(), CONFIG)
     assert not set(RETIRED_MIND) & set(details)
-    # t0 80, t1 50, SoM (0.2+1)/2*100 = 60, vice log-curve of avg streak 10.5, reading 2/4 days at perfect 1.25 = 40
+    # t0 80, SoM (0.2+1)/2*100 = 60, vice log-curve of avg streak 10.5, reading 2/4 days at perfect 1.25 = 40. The fixture's
+    # habit record is tier-weighted, so t1 (its tier-1 share counts the journal habits) is not computed (v1.12.0).
+    assert "t1_habit_compliance" not in details
     vice = round(100 * math.log(1 + 10.5) / math.log(31), 1)
-    expected = (80 * 0.375 + 50 * 0.125 + 60 * 0.125 + vice * 0.125 + 40 * 0.125) / 0.875  # stress held out of both sides
+    expected = (80 * 0.375 + 60 * 0.125 + vice * 0.125 + 40 * 0.125) / 0.75  # stress held out of both sides
     assert details["_data_coverage"] == 1.0
     assert raw == round(expected, 1)
 
@@ -119,13 +121,14 @@ def test_absent_journal_neither_zeroes_nor_decays_mind_across_a_chain():
 
 def test_habit_components_keep_their_two_state_rule():
     """An unlogged habit is a failed habit (earlier owner ruling): no habit_scores record → both habit components
-    score 0 at full weight and are listed absent; a logged day scores its share. Unchanged by #6293."""
+    score 0 at full weight and are listed absent; a logged day scores its share. Unchanged by #6293, except (v1.12.0)
+    that a tier-weighted record's tier-1 share — it counts the journal habits — is not computed at all."""
     raw, details = ce.compute_mind_raw(_mind_day(habit_scores=None), CONFIG)
     assert details["_absent_behaviors"][:2] == ["t0_habit_compliance", "t1_habit_compliance"]
     assert details["t0_habit_compliance"] == {"score": 0.0, "weight": 0.375, "absent": True}
     assert details["t1_habit_compliance"] == {"score": 0.0, "weight": 0.125, "absent": True}
     _raw, logged = ce.compute_mind_raw(_mind_day(), CONFIG)
-    assert logged["t0_habit_compliance"]["score"] == 80.0 and logged["t1_habit_compliance"]["score"] == 50.0
+    assert logged["t0_habit_compliance"]["score"] == 80.0 and "t1_habit_compliance" not in logged
     # The core-12 set fills both habit components when armed (#5124) — unchanged.
     _raw, core = ce.compute_mind_raw(_mind_day(habit_scores={"scoring_method": "core_set_v1", "core_pct": 0.75}), CONFIG)
     assert core["t0_habit_compliance"]["score"] == core["t1_habit_compliance"]["score"] == 75.0
@@ -261,9 +264,12 @@ def test_c_a_planned_rest_stretch_changes_no_xp_ema_or_level():
 
 def test_b_silent_mind_moves_only_by_its_habits():
     """On a silent day Mind's only scored inputs are its habits (two-state): with the habit record present at the warm
-    chain's rate, the day's Mind raw is exactly the habit share — absent reading, valence and vice are unknown."""
+    chain's rate, the day's Mind raw is exactly the habit share — absent reading, valence and vice are unknown. (A
+    tier-weighted record scores its tier-0 share only, v1.12.0; a core-set record fills both habit components.)"""
     raw, details = ce.compute_mind_raw({"habit_scores": {"tier0_pct": 0.8, "tier1_pct": 0.5}}, CONFIG)
-    assert details["_raw_unblended"] == round((80 * 0.375 + 50 * 0.125) / 0.5, 1)
+    assert details["_raw_unblended"] == 80.0
+    _raw, core = ce.compute_mind_raw({"habit_scores": {"scoring_method": "core_set_v1", "core_pct": 0.8}}, CONFIG)
+    assert core["_raw_unblended"] == 80.0
     for name in ("reading_practice", "state_of_mind_valence", "vice_control"):
         assert details[name]["score"] is None and not details[name].get("absent")
 
@@ -274,9 +280,9 @@ def test_d_absent_reading_input_does_not_zero_mind():
     raw_none, no_r = ce.compute_mind_raw(_mind_day(reading_session_days_7d=None), CONFIG)
     assert no_r["reading_practice"] == {"score": None, "weight": 0.125}
     assert "reading_practice" not in no_r["_absent_behaviors"]
-    others = (80 * 0.375 + 50 * 0.125 + 60 * 0.125 + no_r["vice_control"]["score"] * 0.125) / 0.75
+    others = (80 * 0.375 + 60 * 0.125 + no_r["vice_control"]["score"] * 0.125) / 0.625  # t1 not computed (tier record)
     assert no_r["_raw_unblended"] == round(others, 1)
-    assert no_r["_data_coverage"] == round(0.75 / 0.875, 3)
+    assert no_r["_data_coverage"] == round(0.625 / 0.75, 3)
 
 
 def test_d_every_non_habit_component_is_unknown_when_absent():
