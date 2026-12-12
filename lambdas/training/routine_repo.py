@@ -26,6 +26,7 @@ import os
 from typing import Any
 
 import boto3
+from botocore.exceptions import ClientError
 from common import call_memo
 
 from training.routine_ir import RoutineSpec, deserialize, serialize
@@ -117,7 +118,17 @@ def _batch_get_pointers(client: Any, table: Any, rids: list[str]) -> dict[str, d
     for chunk_at in range(0, len(pending), BATCH_GET_MAX_KEYS):
         keys = pending[chunk_at : chunk_at + BATCH_GET_MAX_KEYS]
         for attempt in range(BATCH_GET_RETRIES + 1):
-            resp = client.batch_get_item(RequestItems={table_name: {"Keys": keys}})
+            try:
+                resp = client.batch_get_item(RequestItems={table_name: {"Keys": keys}})
+            except ClientError as e:
+                # #6603: a denied/failed BatchGetItem (an IAM grant gap) must not fail the routine lookup — read every
+                # id not yet found one by one. The line carries the error code (AccessDeniedException) so the
+                # `swallowed-permission-denial` filter (literal "AccessDenied") still fires: the gap stays visible.
+                code = e.response.get("Error", {}).get("Code", "")
+                logger.error(f"routine pointer BatchGetItem failed ({code}: {e}); falling back to per-key GetItem")
+                left = [by_pk[k["pk"]] for k in pending[chunk_at:] if by_pk[k["pk"]] not in found]
+                found.update(_get_pointers(table, left))
+                return {rid: found.get(rid) for rid in rids}
             for item in (resp.get("Responses") or {}).get(table_name, []):
                 rid = by_pk.get(item.get("pk"))
                 if rid is not None:
