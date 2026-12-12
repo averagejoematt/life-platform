@@ -240,7 +240,7 @@ def _resolved_record(monkeypatch, rounds=2):
 
 
 def test_off_the_calibration_and_ledger_responses_are_untouched(monkeypatch):
-    assert POL.PUBLIC_LIVE is False and PUB.METHOD_1_FIGURES is None
+    assert POL.PUBLIC_LIVE is False  # the method 1 figures may be committed ahead of the switch (owner decision 7, 2026-12-11)
     resp = {"statusCode": 200, "body": json.dumps({"_meta": {}, "platform": {}})}
     assert PUB.with_method_2(resp, object()) is resp, "off: the same object, never re-encoded"
     assert PUB.calibration_entry(object()) == {} and PUB.calibration_block(object()) == {"state": "off"}
@@ -261,7 +261,7 @@ def test_on_the_block_counts_rounds_and_never_carries_a_sealed_answer(monkeypatc
     assert (recovery["resolved"], recovery["void"]) == (1, 0) and recovery["coverage_of"] == 1
     assert block["sealed_now"] == 6, "three blinded questions a round, two rounds, none resolved"
     assert all(f["evidence"] == "too_early" and "words" not in f for f in block["families"])
-    assert [r["label"] for r in block["references"]][0] == "Recovery, each day" and block["method_1"] == {"state": "figures_pending"}
+    assert [r["label"] for r in block["references"]][0] == "Recovery, each day" and block["method_1"] == PUB.method_1_block()
     text = json.dumps(block)
     assert str(SENTINEL) not in text, "a sealed answer reached the public block"
     for q in block["record"]["questions"]:
