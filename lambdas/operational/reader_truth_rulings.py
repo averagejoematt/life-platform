@@ -75,6 +75,7 @@ from operational.reader_truth_evidence import (  # noqa: F401
     spans_scoped_to_cycle_start,
     tiebreak as _tiebreak,
     unquoted,
+    utc_labeled_dates,
 )
 
 # #2613: the surfaces whose PRE-CYCLE-DATE question is owned by code, not by the
@@ -361,6 +362,53 @@ def is_utc_instant_read_as_future(finding, today=None):
     allowed = {today_d.isoformat(), (today_d - timedelta(days=1)).isoformat()} | utc_dates
     others = note_dates(_ISO_INSTANT_RE.sub(" ", note), default_year=today_d.year)
     return all(d in allowed for d in others)
+
+
+# ── #6242 (2026-12-12): a BARE UTC day key read as "tomorrow" ──────────────────
+#
+# THE OBSERVED FINDING. Visual QA (standalone) run 48925521322, a manual dispatch at
+# 03:30Z on 2026-12-12 (19:30 PST on 12-11), gated /method/pipeline/ HIGH on the Apple
+# Health row's "LAST UPDATE 2026-12-12 UTC 4h": "'2026-12-12 UTC' unambiguously denotes
+# the UTC calendar date 2026-12-12, which is a future date from today's Pacific
+# perspective (2026-12-11)". It reproduced on the #3102 confirm pass. The page prints its
+# day keys in UTC, labels them UTC, and states the 5pm rollover in its own footnote; the
+# UTC calendar date at that instant WAS 2026-12-12. #5402's ruling could not apply — it
+# reads full instants (date + time), and a day key has no time.
+#
+# THE RULING needs one fact the note cannot supply: what the UTC date is while the run
+# judges. `phase_context` now carries it (`utc_today`, clamped to [today, today+1]) and the
+# prompt states it (`_utc_clock_line`). Structural conditions, all required:
+#   * temporal_contradiction, and both `today` and `utc_today` are known (else the
+#     finding survives — fail-closed);
+#   * the note cites at least one date explicitly labeled UTC that is after `today`, and
+#     EVERY UTC-labeled date it cites is on or before `utc_today`;
+#   * it quotes no full instant (that is #5402's evidence; mixing the two is not this class);
+#   * every OTHER date it cites is today, yesterday, or one of those UTC-labeled dates —
+#     a note that also cites an older date is a staleness claim and survives.
+# KEPT, on purpose: a UTC-labeled date after `utc_today` (a page stamping tomorrow's UTC
+# day during the Pacific MORNING, when UTC is still today, or any date two days out); and
+# a future date with no UTC label at all — the page has to have said UTC.
+
+
+def is_utc_date_read_as_future(finding, today=None, utc_today=None):
+    """True when the only "after today" evidence is a UTC-labeled day that IS the run's UTC date (#6242)."""
+    if finding.get("category") != "temporal_contradiction" or not today or not utc_today:
+        return False
+    try:
+        today_d = date.fromisoformat(str(today))
+        utc_d = date.fromisoformat(str(utc_today))
+    except ValueError:
+        return False
+    note = finding.get("note") or ""
+    if _ISO_INSTANT_RE.search(note):
+        return False
+    labeled = set(utc_labeled_dates(note))
+    if not labeled or not any(d > today_d.isoformat() for d in labeled):
+        return False
+    if any(d > utc_d.isoformat() for d in labeled):
+        return False  # a UTC day after the run's own UTC date is genuinely future: a real finding
+    allowed = {today_d.isoformat(), (today_d - timedelta(days=1)).isoformat()} | labeled
+    return all(d in allowed for d in note_dates(note, default_year=today_d.year))
 
 
 # ── durable design copy: the rubric's exempt vocabulary, enforced (#2741) ─────

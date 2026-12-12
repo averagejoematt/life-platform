@@ -173,6 +173,19 @@ export function renderScenarios(d) {
     note(`Correlative only — “similar days” share one feature, not a life. Cells with an effective n under ${fmt(d.min_effective_n || 8)} are hidden, not padded${d.cells_hidden_thin ? ` (${fmt(d.cells_hidden_thin)} hidden today)` : ""}.`);
 }
 
+// #6242: an obituary's header names BOTH of its days. `date` is the day the call was
+// GRADED, which can trail the call by weeks; printed bare, a 2026-10-11 grade of a call
+// made 2026-09-12 and measured 09-13 read as a call made a month after the reading that
+// refuted it. `called_on` (the ledger row's created_date) is printed first when served.
+export function wrongObitHead(o) {
+  const called = String((o && o.called_on) || "").slice(0, 10);
+  const graded = String((o && o.date) || "").slice(0, 10);
+  return `<span class="wrong-ob-verdict">refuted</span>` +
+    (called ? ` · called ${esc(called)}` : "") +
+    (graded ? ` · graded ${esc(graded)}` : "") +
+    ` · ${esc((o && o.coach) || "")}`;
+}
+
 // The Wrong Page — the AI's misses, uncurated. #1377: a FEED of obituary cards,
 // one per graded failure, plus the validator/ledger tables underneath.
 export function renderWrong(d) {
@@ -192,7 +205,7 @@ export function renderWrong(d) {
     const perma = o.permalink || "";
     const link = perma ? `<a class="wrong-ob-perma" href="${esc(perma)}">permalink →</a>` : "";
     return `<article class="wrong-ob" id="obit-${esc(o.id || "")}">` +
-      `<p class="wrong-ob-head label"><span class="wrong-ob-verdict">refuted</span> · ${esc(String(o.date || "").slice(0, 10))} · ${esc(o.coach || "")}</p>` +
+      `<p class="wrong-ob-head label">${wrongObitHead(o)}</p>` +
       `<p class="wrong-ob-believed">We believed: ${esc(o.believed || "")}</p>` +
       (o.number ? `<p class="wrong-ob-number">The number that killed it: ${esc(o.number)}</p>` : "") +
       (o.what_changed ? `<p class="wrong-ob-changed label">What changed: ${esc(o.what_changed)}</p>` : "") +

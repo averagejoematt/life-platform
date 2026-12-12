@@ -130,6 +130,18 @@ def note_dates(note, default_year: Optional[str] = None) -> list:
     return out
 
 
+# #6242: a calendar date that carries an explicit UTC label — "2026-12-12 UTC", "2026-12-12
+# (UTC)", "UTC 2026-12-12" — the way a page prints a UTC day key and the judge quotes it. A
+# full instant ("2026-12-12T04:00Z") is not one of these (the lookarounds refuse a 'T' time):
+# instants are `is_utc_instant_read_as_future`'s evidence (#5402), bare days are this one's.
+_UTC_LABELED_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})(?!T)\s*\(?UTC\b|\bUTC\)?\s+(\d{4}-\d{2}-\d{2})\b(?!T)")
+
+
+def utc_labeled_dates(note) -> list:
+    """Every ISO calendar date the note labels UTC, in order (#6242)."""
+    return [a or b for a, b in _UTC_LABELED_DATE_RE.findall(note or "")]
+
+
 def day_numbers(note) -> set:
     """Every "Day N" the note cites, as ints — quoted page copy included."""
     return {int(n) for n in DAY_N_RE.findall(note or "")}
