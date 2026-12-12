@@ -1,8 +1,8 @@
-# Structured predictions, method 2: the written method (DRAFT for owner approval)
+# Structured predictions, method 2: the written method
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-11 · **DRAFT: awaiting owner approval** (#6408, owner ruling 2026-12-11: "the written method v2 ... for owner approval before any further build") · **Sources of truth:** `lambdas/coach/structured_registry.py`, `lambdas/coach/structured_references.py`, `lambdas/coach/structured_scoring.py`, `lambdas/coach/structured_round.py`, `lambdas/coach/structured_resolver.py`, `lambdas/common/structured_prediction_policy.py`
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-11 · **APPROVED by the owner 2026-12-11** (#6408; decisions recorded under "Owner decisions (2026-12-11)" below) · **Sources of truth:** `lambdas/coach/structured_registry.py`, `lambdas/coach/structured_references.py`, `lambdas/coach/structured_scoring.py`, `lambdas/coach/structured_round.py`, `lambdas/coach/structured_resolver.py`, `lambdas/common/structured_prediction_policy.py`
 
-This page writes down the method the weekly structured round already runs, says where the code differs from the brief, and lists what the owner has to decide. It changes no code. Nothing here is a health value: the repo is public.
+This page writes down the method the weekly structured round already runs, says where the code differs from the brief, and records the owner's decisions on it. It changes no code. Nothing here is a health value: the repo is public.
 
 **The question (owner decision 2026-11-29, "option D"):** does AI add predictive value beyond appropriate statistical reference forecasts? One forecaster answers a fixed list of dated questions once a week, in numbers. Simple statistical references answer the same questions from the same readings. Code scores both against what happened. A null result is a valid result and is reported as one.
 
@@ -119,15 +119,15 @@ This page writes down the method the weekly structured round already runs, says 
 1. Confirm that no `COACH#*` / `PREDICTION#` row carries a `method_version` field.
 2. Confirm that no method 1 row changed status since 2026-12-07 except through ordinary grading of pending calls.
 
-## 7. The two version 1 disclosures (DRAFT for owner approval)
+## 7. The two version 1 disclosures (wording APPROVED 2026-12-11)
 
 The wording below already sits in `www/src/lib/structured.js` (`earlierBlock`) behind `PUBLIC_LIVE`. `<…>` marks a figure taken from `site_api_structured.METHOD_1_FIGURES`, which is rebuilt on publication day and committed in the same change that turns `PUBLIC_LIVE` on. Until then it is `None`, and the test suite refuses `PUBLIC_LIVE` without it.
 
-> **DRAFT. Repetition of the platform's statistical forecasts.** Most of the number predictions in this record were not independent of the platform's own statistics. Of `<number_calls>` graded number calls drawn from the coaches' commentary, `<repeating_engine>` stated the same figure that the platform's statistical forecast had given that day. The coaches were shown that forecast when they wrote.
+> **Repetition of the platform's statistical forecasts.** Most of the number predictions in this record were not independent of the platform's own statistics. Of `<number_calls>` graded number calls drawn from the coaches' commentary, `<repeating_engine>` stated the same figure that the platform's statistical forecast had given that day. The coaches were shown that forecast when they wrote.
 
-> **DRAFT. Retrospective selection of the graded predictions.** The set of graded predictions was chosen after the outcomes were known. `<ever_graded>` public calls were at some point graded right or wrong. `<removed>` of them were later removed from the graded set under rules written afterwards: `<removed_wrong>` that had been graded wrong and `<removed_right>` that had been graded right. As first graded `<first_pct>`% were right; of the `<now_n>` graded now, `<now_pct>`%. Neither figure is a fair summary of this experiment. Every original grade is kept and every change is recorded with its reason. (As of `<as_of>`.)
+> **Retrospective selection of the graded predictions.** The set of graded predictions was chosen after the outcomes were known. `<ever_graded>` public calls were at some point graded right or wrong. `<removed>` of them were later removed from the graded set under rules written afterwards: `<removed_wrong>` that had been graded wrong and `<removed_right>` that had been graded right. As first graded `<first_pct>`% were right; of the `<now_n>` graded now, `<now_pct>`%. Neither figure is a fair summary of this experiment. Every original grade is kept and every change is recorded with its reason. (As of `<as_of>`.)
 
-**Gap:** I found no script that computes `METHOD_1_FIGURES`. Searching `scripts/`, `deploy/`, `lambdas/` and `mcp/` for its field names finds only the reader. The "owner's one command" still has to be written, and it should be read-only (decision 6).
+**Gap:** I found no script that computes `METHOD_1_FIGURES`. Searching `scripts/`, `deploy/`, `lambdas/` and `mcp/` for its field names finds only the reader. The "owner's one command" still has to be written, and it should be read-only (decision 6). Owner decision 6 approves building it, as a separate read-only change.
 
 ## 8. No new AI judge, no new public page
 
@@ -179,3 +179,17 @@ The wording below already sits in `www/src/lib/structured.js` (`earlierBlock`) b
 7. **When `PUBLIC_LIVE` turns on.** Recommendation: once conditions 2 and 3 of section 9 hold and the figures are committed, after he has reviewed the rendered pages as representative output.
 8. **The forecaster's model stays fixed through the first report.** Recommendation: keep Sonnet 4.6 for at least 12 scored rounds. A model or prompt change starts a new count.
 9. **"Replacement verified" means section 9's four conditions.** Recommendation: approve. Then, once the stage 0 re-pointing and the coach-ask decision are done, the owner picks the `RETIRED_ON` date (target transition 2027-01-04).
+
+## Owner decisions (2026-12-11)
+
+The owner ruled on the nine decisions above on 2026-12-11:
+
+1. **Approved as drafted.** Registry 2.1 is method 2's question list, unchanged.
+2. **Approved as drafted.** Rounds filed from 2026-12-07 count as scored.
+3. **Approved as drafted.** Scoring stays at the Brier score and the three-level pinball loss. No log score or CRPS is added.
+4. **Approved as drafted.** Nothing comparative is reported before 12 scored rounds; the wording is exploratory only; the result is looked at again at 26 and 52 rounds.
+5. **An ADR-105 amendment** names the `coach/structured_scoring.py` round-block bootstrap as sanctioned. No code moves while rounds are filing. The amendment is recorded under ADR-105 in [DECISIONS.md](DECISIONS.md).
+6. **Both v1 disclosure wordings approved as drafted.** The read-only command that computes `METHOD_1_FIGURES` is to be built.
+7. **`PUBLIC_LIVE` turns on only when all three hold:** section 9's conditions 2 and 3 are met, the figures are committed, and the owner has reviewed the rendered pages.
+8. **Approved as drafted.** The forecaster's model (Sonnet 4.6) and prompt stay fixed for at least 12 scored rounds.
+9. **Approved as drafted.** "Replacement verified" means section 9's four conditions. The owner then picks the `RETIRED_ON` date, after the stage 0 re-pointing and the coach-ask decision.
