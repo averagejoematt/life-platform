@@ -683,7 +683,6 @@ def stands_in(lib: Optional[dict[str, Any]], key: str, fb: str) -> bool:
 # ── coded note signals (pure; feeds the PRIVATE overlay only — never the public library) ────────────────────────
 _NEGATION_RE = re.compile(r"(?:\bno|\bnot|\bwasn'?t|\bisn'?t|\bwithout|\bnever|\bzero)\s+(?:\w+\s+){0,2}$")
 _SWAP_RE = re.compile(r"\bswap(?:ped)?\b|\binstead\b|\bsubstitut\w*|\bin place of\b")
-_FORM_CHECK_RE = re.compile(r"\b(?:check|help with|double check|need)\b.{0,25}\bform\b")
 _EFFICACY_RE = re.compile(r"\befficacy\b|\btop tier\b|\beffective(?:ness)?\b")
 _FIT_RE = re.compile(r"\bmachine\s+(?:does\s*n[o']?t|doesnt)\s+let\b|\bgetting used to\b|\bnew machine\b|\bdifferent machine\b")
 _NEG_SENT_EXTRA = re.compile(r"\bfrustrat\w*")
@@ -710,6 +709,7 @@ def note_signal_tags(text: str, signals: list | None = None) -> list[str]:
     """
     from training.training_notes import _JOINT_REGIONS, _SENTIMENT_NEG, _SENTIMENT_POS, _strip_grip_modality
     from training.training_notes_pain import DISCOMFORT, FORM_OR_EQUIPMENT, PAIN, record_pain_class
+    from training.training_notes_requests import form_check_ask
 
     t = " ".join(_strip_grip_modality((text or "").lower().replace("’", "'")).split())
     if not t:
@@ -732,7 +732,7 @@ def note_signal_tags(text: str, signals: list | None = None) -> list[str]:
         tags.add("sentiment_negative")
     if _SWAP_RE.search(t):
         tags.add("swap")
-    if _FORM_CHECK_RE.search(t):
+    if form_check_ask(t):  # #6474 safety-9: the request detector's own reading, so a tagged note always raises a form request
         tags.add("form_check_requested")
     if _EFFICACY_RE.search(t):
         tags.add("efficacy_question")

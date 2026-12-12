@@ -81,7 +81,8 @@ RAW_SOURCE = "hevy"  # never written — provenance guard target
 # 1.4.0 = owner_request reads a form CONCERN with no ask as form_guidance (#5573, the 11-20 / 11-25 misses)
 # 1.5.0 = the pain class reads a pulled muscle / shin splints / numbness / tingling as pain, and an explicit resolution or a
 # stated 0/10 as not pain (#6562)
-ALGO_VERSION = "note-extractor@1.5.0"
+# 1.6.0 = owner_request reads a direct ask to check his form ("check my form") as form_guidance (#6474 safety-9)
+ALGO_VERSION = "note-extractor@1.6.0"
 
 # ── Frozen taxonomy (Phase 0 lock, brief §5) ──
 # AMENDED 2026-09-19 (#3817): `calibration` joins the lock. The amendment is dated and
