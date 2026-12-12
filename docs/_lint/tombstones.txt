@@ -73,3 +73,5 @@ deploy_and_verify\.sh	archived by #4255 — the one Lambda code deploy path is d
 deploy_mcp_split\.sh	archived by #4255 — deploy/deploy_fleet.sh ships both MCP functions
 check_deploy_wedge\.py	retired by #4256 box 3 — the deploy dead-man scripts/check_deploy_deadman.py replaced it (ADR-158)
 deploy-gate-janitor\.yml	retired by #4256 box 3 — ADR-158 left no code-deploy lease to reject
+# #5576 (2026-12): the hand-edited training-phase file is retired; the phase is the evaluator's PHASE#STATE row.
+training_phases\.json	retired by #5576 — the training phase is the weekly phase evaluator's PHASE#STATE row, read through routine_title.current_phase (Hevy titles + /api/routine + coach packet); advance it with manage_training_phase override, never a config file

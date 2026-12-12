@@ -341,13 +341,15 @@ def test_the_write_is_wired_on_the_tool_that_owns_the_pain_flag_surface():
 
     action = GET_EXERCISE_NOTES_INPUT["properties"]["action"]
     # #5070 adds the deload word; #5088 the disruption-mode switch; #5104 the travel food kit read; #5078 the fitness battery;
-    # #5103 the weekly menu read; #5573 the Hevy-note requests (a read + the chat's answer / decline)
+    # #5103 the weekly menu read; #5573 the Hevy-note requests (a read + the chat's answer / decline); #5796 the set-raise word
     assert set(action["enum"]) == {
         "read",
         "dismiss",
         "dismissals",
         "deload",
         "deloads",
+        "set_raise",
+        "set_raises",
         "disruption",
         "disruption_end",
         "disruptions",
@@ -370,6 +372,8 @@ def test_the_write_is_wired_on_the_tool_that_owns_the_pain_flag_surface():
         "dismissals",
         "deload",
         "deloads",
+        "set_raise",
+        "set_raises",
         "disruption",
         "disruption_end",
         "disruptions",

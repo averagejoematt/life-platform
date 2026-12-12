@@ -5,7 +5,7 @@ phase_taxonomy.py is ADR-077's registry for what a reset does to a DynamoDB
 partition, with a coverage assertion (`classify()` raises `KeyError` on an
 unknown SOURCE#) so a new top-level pk family can never silently survive a
 reset unclassified. That registry has **no jurisdiction over files under
-`config/`** — and `config/training_phases.json`'s `reset_epoch_date` sat stale
+`config/`** — and the since-retired `config/training_phases.json`'s `reset_epoch_date` sat stale
 at `2026-06-16` through ELEVEN resets in exactly that blind spot (#3671):
 `deploy/restart_pipeline.py` contained no reference to the file, so nothing
 ever asked whether it needed re-anchoring. Fixing only that one field (#3680)
@@ -21,13 +21,13 @@ experiment anchor:
   * `character_sheet.json` / `start_date` — a genuine experiment anchor, RESET.
   * `user_goals.json` / `start_date`, `end_date`, `baseline_measurement_utc` —
     genuine experiment anchors, RESET.
-  * `training_phases.json` / `current_started` — anchor-SHAPED, but a training
-    phase may legitimately span cycles, so this is a DELIBERATE non-reset
-    (owner ruling 2026-09-06). `training_phases.json`'s other anchor,
-    `reset_epoch_date`, was DELETED entirely by #3680/#3701 — the Y counter
-    now derives straight from `EXPERIMENT_START_DATE` and carries no config
-    copy at all (`tests/test_routine_title_y_anchor_3671.py` fails if it is
-    reintroduced), so it does not appear in this registry as a live field.
+  * `training_phases.json` — retired whole by #5576 (2026-12). Its
+    `current_started` was a DELIBERATE non-reset (owner ruling 2026-09-06: a
+    training phase may span cycles); that carry now lives on the weekly phase
+    evaluator's PHASE#STATE row (`since`), in a CROSS_PHASE DynamoDB partition
+    that phase_taxonomy already keeps across a reset, so it left this registry
+    with the file. Its other anchor, `reset_epoch_date`, was removed earlier
+    (#3680/#3701) — the Y counter derives from `EXPERIMENT_START_DATE`.
   * `vacation_fund.json` / `start_date` — the committed value is `None`, and
     `vacation_fund.compute_vacation_fund()` already falls through
     `None -> EXPERIMENT_START_DATE` at READ time
@@ -125,16 +125,6 @@ CONFIG_ANCHOR_REGISTRY: tuple[ConfigAnchor, ...] = (
         "restart_pipeline.update_configs() re-anchors timeline.baseline_measurement_utc to the new baseline weigh-in "
         "(always assigned, never conditional — a None clears a stale prior-cycle timestamp, #1092).",
         path=("timeline", "baseline_measurement_utc"),
-    ),
-    ConfigAnchor(
-        "training_phases.json",
-        "current_started",
-        DELIBERATE_CARRY,
-        "Owner ruling 2026-09-06 (#3671): a training phase (Foundation/Build/Forge/Sustain) may legitimately span "
-        "multiple experiment cycles. current_started only advances when Matthew hand-advances the phase, never on a "
-        "reset — Y (workouts since genesis) resets automatically because it is DERIVED from EXPERIMENT_START_DATE "
-        "(#3680/#3701); N (workouts within the current phase) deliberately does not.",
-        path=("current_started",),
     ),
     ConfigAnchor(
         "vacation_fund.json",
@@ -284,7 +274,7 @@ def assert_full_coverage(config_dir: str = CONFIG_DIR) -> int:
             "config_anchor_registry: found experiment-anchor-shaped config field(s) with no registry entry: "
             f"{uncovered}. Add a ConfigAnchor to CONFIG_ANCHOR_REGISTRY (lambdas/experiment/config_anchor_registry.py) "
             "classifying each one — reset_to_genesis / deliberate_carry / derives_live / not_anchored — with a "
-            "written reason. This is what stops the next training_phases.json (#3671)."
+            "written reason. This is what stops the next stale hand-set reset_epoch_date (#3671)."
         )
     return len(hits)
 
