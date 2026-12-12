@@ -226,6 +226,7 @@ from mcp.tools_surfaces import (  # #4584: the two input schemas moved beside th
     tool_describe_platform_surfaces,
     tool_get_platform_surface,
 )
+from mcp.tools_tape import LOG_TAPE_MEASUREMENT_DESCRIPTION, LOG_TAPE_MEASUREMENT_INPUT, tool_log_tape_measurement  # #6473
 from mcp.tools_todoist import PRIORITY_DESCRIPTION, close_todoist_task, create_todoist_task, tool_get_todoist_snapshot, update_todoist_task
 from mcp.tools_training import tool_get_acwr_status, tool_get_training
 from mcp.tools_training_notes import tool_get_exercise_notes
@@ -241,11 +242,7 @@ TOOLS = {
     # schema NAME stays here, which is what R3 reads.
     "get_exercise_notes": {
         "fn": tool_get_exercise_notes,
-        "schema": {
-            "name": "get_exercise_notes",
-            "description": GET_EXERCISE_NOTES_DESCRIPTION,
-            "inputSchema": GET_EXERCISE_NOTES_INPUT,
-        },
+        "schema": {"name": "get_exercise_notes", "description": GET_EXERCISE_NOTES_DESCRIPTION, "inputSchema": GET_EXERCISE_NOTES_INPUT},
     },
     "get_sources": {
         "fn": tool_get_sources,
@@ -377,6 +374,14 @@ TOOLS = {
     "get_may_tracker": {
         "fn": tool_get_may_tracker,
         "schema": {"name": "get_may_tracker", "description": GET_MAY_TRACKER_DESCRIPTION, "inputSchema": GET_MAY_TRACKER_INPUT},
+    },
+    "log_tape_measurement": {  # #6473: the chat door to the measurements row the CSV drop writes
+        "fn": tool_log_tape_measurement,
+        "schema": {
+            "name": "log_tape_measurement",
+            "description": LOG_TAPE_MEASUREMENT_DESCRIPTION,
+            "inputSchema": LOG_TAPE_MEASUREMENT_INPUT,
+        },
     },
     "manage_weekly_checkin": {  # #6484: the owner-only Sunday check-in — read, preview, his yes/no answer
         "fn": tool_manage_weekly_checkin,
@@ -582,19 +587,11 @@ TOOLS = {
     },
     "plan_next_session": {
         "fn": tool_plan_next_session,
-        "schema": {
-            "name": "plan_next_session",
-            "description": PLAN_NEXT_SESSION_DESCRIPTION,
-            "inputSchema": PLAN_NEXT_SESSION_INPUT,
-        },
+        "schema": {"name": "plan_next_session", "description": PLAN_NEXT_SESSION_DESCRIPTION, "inputSchema": PLAN_NEXT_SESSION_INPUT},
     },
     "get_coach_session_packet": {
         "fn": tool_get_coach_session_packet,
-        "schema": {
-            "name": "get_coach_session_packet",
-            "description": COACH_PACKET_DESCRIPTION,
-            "inputSchema": COACH_PACKET_INPUT,
-        },
+        "schema": {"name": "get_coach_session_packet", "description": COACH_PACKET_DESCRIPTION, "inputSchema": COACH_PACKET_INPUT},
     },
     "get_exercise_history": {
         "fn": tool_get_exercise_history,

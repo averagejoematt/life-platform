@@ -4,7 +4,7 @@
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-12-08 (v8.6.0 — 99 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-12-12 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -1010,7 +1010,7 @@ Periodic (every 4-8 weeks) body tape measurements. Source: `USER#matthew#SOURCE#
 | `session_number` | number | Sequential session count |
 | `measured_by` | string | Person taking measurements — read from the file's optional `measured_by` column, `"unrecorded"` when absent (#3662) |
 | `unit` | string | Always "in" (inches) |
-| `source_file` | string | `s3://` path of the source CSV |
+| `source_file` | string | `s3://` path of the source CSV, or `mcp:log_tape_measurement` for a row first written from chat (#6473 — same row, merged per date and site) |
 | `notes` | string | Optional free-text notes from the CSV |
 | `neck_in` | number | Neck circumference |
 | `shoulder_width_in` | number | Shoulder width, acromion to acromion (#3663) |
