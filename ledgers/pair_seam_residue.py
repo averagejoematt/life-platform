@@ -365,6 +365,14 @@ REASON_5387_HEVY = (
 )
 
 PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
+    # #6473 (2026-12-11): the chat door to the tape row. It imports the CSV writer's own MEASUREMENT_FIELDS, number parse,
+    # _compute_derived and phase stamp, so the two writers cannot disagree about the shape; its only read is of the same
+    # date's own row, to merge sites. tests/test_tape_chat_log_6473.py pins the parity against the CSV writer's output.
+    "measurements::mcp/tools_tape.py::read": (
+        "2026-12-11",
+        "#6473: shares the CSV writer's field list and derivations by import (one definition, no second shape); it reads only "
+        "its own date's row to merge sites, and the parity test compares its row with the CSV path's field for field",
+    ),
     # #6294 (2026-11-27): the owner's read-only development profile (mcp/tools_development_profile.py). Every value it reads
     # passes through `_num`/`.get` in health.development_profile, and every rule there needs a MINIMUM of observations, so a
     # writer-side rename or drop empties an indicator — it reads not_enough_to_say, by name in `not_observed` — and can never

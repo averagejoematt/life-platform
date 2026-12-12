@@ -2,7 +2,7 @@
 
 > **Status:** generated · **Owner:** Matthew · **Verified:** 2026-12-06
 
-**Version:** v8.6.0 | **Last updated:** 2026-12-06 | **Total tools:** 99
+**Version:** v8.6.0 | **Last updated:** 2026-12-06 | **Total tools:** 100
 
 > **GENERATED FILE — do not hand-edit the tables.** Regenerate via
 > `python3 scripts/generate_mcp_tool_catalog.py` (pure AST parse of `mcp/registry.py`;
@@ -21,7 +21,7 @@
 
 ---
 
-## All 99 Tools — by module
+## All 100 Tools — by module
 
 | Module | Tools |
 |---|---|
@@ -30,6 +30,7 @@
 | `mcp/tools_coach_intelligence.py` | 5 |
 | `mcp/tools_coach_vision.py` | 1 |
 | `mcp/tools_may_tracker.py` | 1 |
+| `mcp/tools_tape.py` | 1 |
 | `mcp/tools_weekly_checkin.py` | 1 |
 | `mcp/tools_training_phase.py` | 1 |
 | `mcp/tools_training.py` | 2 |
@@ -110,6 +111,12 @@
 | Tool | Key Params | Description |
 |------|-----------|-------------|
 | `get_may_tracker` | weeks= | OWNER-ONLY. The weekly May tracker (#5073): for each completed Monday-Sunday week, the loss rate vs the charter band (lb/wk AND % of bodyweight), weeks to the target date and the projected weight there, waist, steps vs the floor and target, the four core anchors' e1RM trends, priority-muscle weekly sets, fitness tests and the distance to the running gate — every value labelled measured / absent / read_failed with its source — plus AMBER/RED triggers, each naming the lever to pull. Computed live from the sanctioned reads; `stored` says whether the nightly row is current. Never quoted on the site or in an email. |
+
+### mcp.tools_tape (`mcp/tools_tape.py`)
+
+| Tool | Key Params | Description |
+|------|-----------|-------------|
+| `log_tape_measurement` | sites, date=, measured_by=, notes= | #6473: log a tape-measurement session from chat. Call it when Matthew gives you tape numbers (the tape-day prompt says 'log it with your coach'). `sites` maps site names to inches, e.g. {'waist_navel_in': 34.5, 'waist_narrowest_in': 32.0}; valid sites are the measurements fields in docs/SCHEMA.md (neck_in, chest_in, waist_navel_in, waist_narrowest_in, waist_iliac_crest_in, hips_in, bicep_*_left/right_in, forearm_max_*_in, calf_*_in, thigh_*_in, thigh_upper_*_in, shoulder_width_in). Copy his numbers exactly; never estimate a site he did not give. date = the day measured, YYYY-MM-DD, default today (Pacific). Safe to repeat: the same date merges into one row, a re-sent site is replaced. measured_by only if he says who held the tape, else it stays 'unrecorded'. The result lists what was stored and any required waist site still missing. |
 
 ### mcp.tools_weekly_checkin (`mcp/tools_weekly_checkin.py`)
 

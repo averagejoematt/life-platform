@@ -68,7 +68,7 @@ SRC = {
     "food_delivery_upload": "USER#matthew#SOURCE#food_delivery (DATE# rows, import_date); the upload date only, never an order or an amount",
 }
 PROMPTS = {
-    "tape": "Tape day: measure waist (navel, narrowest, iliac crest) and the other sites, then log it with your coach. Last tape {last}.",
+    "tape": "Tape day: measure waist (navel, narrowest, iliac crest) and the other sites, then tell your coach the numbers in chat (it logs them with log_tape_measurement). Last tape {last}.",
     "photos": "Photo day: front, side and back, same light and spot as last time; send each to the bot as /progress front (side, back). Last set {last}.",
     "dexa": (
         "DEXA is due about now ({due}; last scan {last}). Book the scan; once it is done, load the report with "

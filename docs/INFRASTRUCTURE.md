@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-12-06 (v8.6.0 — 108 Lambdas, 29 active secrets, 99 MCP tools, ~154 alarms)
+> Last updated: 2026-12-12 (v8.6.0 — 108 Lambdas, 29 active secrets, 100 MCP tools, ~154 alarms)
 
 ---
 
@@ -79,7 +79,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 | Function URL (remote) | `<not committed — SEC-02 #780; read live: aws lambda get-function-url-config --function-name life-platform-mcp --region us-west-2>` |
 | Auth (remote) | OAuth 2.1 auto-approve + HMAC Bearer via `life-platform/mcp-api-key` secret (auto-rotates every 90 days) |
 | Auth (local) | `mcp_bridge.py` → `.config.json` → Function URL |
-| Tools | **99** across **48** tool modules (`mcp/tools_*.py`) |
+| Tools | **100** across **49** tool modules (`mcp/tools_*.py`) |
 | Cache warmer | `life-platform-mcp-warmer` pre-computes the `steps` list in `mcp/warmer.py` nightly into the DDB cache (count: read the list) |
 
 ---
