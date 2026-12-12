@@ -1,12 +1,11 @@
 """
 WebStack — CloudFront distributions for all three web properties.
 
-Distributions (all import existing; CDK manages config going forward):
-  EM5NPX6NJN095  dash.averagejoematt.com    → S3 /dashboard  (Life Platform Dashboard)
-  E1JOC1V6E6DDYI blog.averagejoematt.com    → S3 /blog       (The Measured Life Blog)
-  ETTJ44FT0Z4GO  buddy.averagejoematt.com   → S3 /buddy      (Buddy Accountability Page)
+Retired 2026-12-12 (#6625, owner ruling): the dash./blog./buddy. subdomain distributions
+(EM5NPX6NJN095, E1JOC1V6E6DDYI, ETTJ44FT0Z4GO) and their hard-coded ACM certs. The S3
+dashboard/, blog/ and buddy/ prefixes are untouched.
 
-All distributions:
+Distributions:
   - Origin: matthew-life-platform.s3-website-us-west-2.amazonaws.com (S3 website endpoint)
   - Viewer protocol: redirect-to-https
   - PriceClass: PriceClass_100
@@ -81,11 +80,6 @@ CERT_ARN_AMJ = "arn:aws:acm:us-east-1:205930651321:certificate/e85e4b63-e7d0-440
 # S3 website endpoint (not the REST endpoint — required for static website hosting)
 S3_WEBSITE_DOMAIN = f"{BUCKET}.s3-website-{REGION}.amazonaws.com"
 
-# Existing ACM certificate ARNs (us-east-1, required for CloudFront)
-CERT_ARN_DASH = "arn:aws:acm:us-east-1:205930651321:certificate/8e560416-e5f6-4f87-82a6-17b5e7df25d0"
-CERT_ARN_BLOG = "arn:aws:acm:us-east-1:205930651321:certificate/952ddf18-d073-4d04-a0b7-42c7f5150dc2"
-CERT_ARN_BUDDY = "arn:aws:acm:us-east-1:205930651321:certificate/cfaf8364-1353-48d3-8522-6892a5aef680"
-
 
 def _s3_origin(origin_path: str) -> dict:
     """CloudFormation Origin config for S3 static website with origin path."""
@@ -118,12 +112,13 @@ class WebStack(Stack):
         native_embeds = native_embeds_enabled(self.node.try_get_context(NATIVE_EMBED_CONTEXT_KEY))
 
         # ══════════════════════════════════════════════════════════════
-        # Phase 2.3 (2026-05-16): Shared security headers policy for all
-        # subdomain distributions (dash, blog, buddy). Originally only the
-        # main averagejoematt.com distribution had this (R17-15 added below).
-        # Hoisted up here so dash/blog/buddy can reference it via .ref.
+        # Phase 2.3 (2026-05-16): security headers policy that served the
+        # dash/blog/buddy subdomain distributions, retired 2026-12-12 (#6625).
+        # No distribution references it now; it is kept (not deleted) so this PR
+        # changes only the three distributions. Retiring the policy and its
+        # csp.py compat profile is a separate follow-up.
         # ══════════════════════════════════════════════════════════════
-        subdomain_security_headers = cloudfront.CfnResponseHeadersPolicy(
+        cloudfront.CfnResponseHeadersPolicy(
             self,
             "SubdomainSecurityHeadersPolicy",
             response_headers_policy_config=cloudfront.CfnResponseHeadersPolicy.ResponseHeadersPolicyConfigProperty(
@@ -161,123 +156,6 @@ class WebStack(Stack):
                         include_subdomains=True,
                         override=True,
                     ),
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Dashboard — dash.averagejoematt.com  (EM5NPX6NJN095)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "DashboardDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="Life Platform Dashboard — dash.averagejoematt.com",
-                aliases=["dash.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_DASH,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/dashboard",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Blog — blog.averagejoematt.com  (E1JOC1V6E6DDYI)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "BlogDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="The Measured Life Blog — blog.averagejoematt.com",
-                aliases=["blog.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_BLOG,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/blog",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Buddy — buddy.averagejoematt.com  (ETTJ44FT0Z4GO)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "BuddyDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="Buddy Accountability Page — buddy.averagejoematt.com",
-                aliases=["buddy.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_BUDDY,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/buddy",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
                 ),
             ),
         )
@@ -1187,24 +1065,6 @@ class WebStack(Stack):
         )
 
         # ── Outputs
-        cdk.CfnOutput(
-            self,
-            "DashboardDistributionId",
-            value="EM5NPX6NJN095",
-            description="CloudFront distribution ID for dash.averagejoematt.com",
-        )
-        cdk.CfnOutput(
-            self,
-            "BlogDistributionId",
-            value="E1JOC1V6E6DDYI",
-            description="CloudFront distribution ID for blog.averagejoematt.com",
-        )
-        cdk.CfnOutput(
-            self,
-            "BuddyDistributionId",
-            value="ETTJ44FT0Z4GO",
-            description="CloudFront distribution ID for buddy.averagejoematt.com",
-        )
         cdk.CfnOutput(
             self,
             "AmjDistributionId",
