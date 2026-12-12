@@ -192,7 +192,7 @@ No Glacier or deep-archive tier is in use today. Could be added if compliance de
 - **Trigger:** manual invocation only (`aws lambda invoke`, below) — there is no self-service request-driven web form. That gap (a public delete-my-data page) is real but distinct from "not yet wired"; the underlying capability exists, deployed, and tested. The Phase 6 multi-user roll-out (formally deferred per ADR-057) is the context for whether a self-service form is ever built.
 
 ### Access
-- Matthew accesses everything via MCP (Claude Desktop) or `dash.averagejoematt.com`.
+- Matthew accesses everything via MCP (Claude Desktop); the `dash.averagejoematt.com` dashboard was retired 2026-12-12 (#6625).
 - Subscribers see only Tier 0 + their interaction history (via subscriber token).
 
 ---

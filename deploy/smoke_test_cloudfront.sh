@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/smoke_test_cloudfront.sh — HTTPS smoke test for all 3 CloudFront distributions
+# deploy/smoke_test_cloudfront.sh — HTTPS smoke test for the CloudFront distribution
 #
 # Tests:
 #   - HTTPS connectivity (curl -I, expect HTTP 200 or 302)
@@ -130,9 +130,7 @@ echo " Life Platform — CloudFront HTTPS Smoke Test"
 echo " $(date)"
 echo "================================================"
 
-smoke_test_domain "dash.averagejoematt.com"  "EM5NPX6NJN095"  "yes"
-smoke_test_domain "blog.averagejoematt.com"  "E1JOC1V6E6DDYI" "no"
-smoke_test_domain "buddy.averagejoematt.com" "ETTJ44FT0Z4GO"  "yes"
+smoke_test_domain "averagejoematt.com" "E3S424OXQZ8NBE" "no"  # dash./blog./buddy. retired 2026-12-12 (#6625)
 
 echo ""
 echo "================================================"

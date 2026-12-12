@@ -52,9 +52,6 @@ Per-stack Lambda membership is the `stack` field of each entry in `model/platfor
 | Subdomain | Type | Target |
 |-----------|------|--------|
 | `averagejoematt.com`, `www.averagejoematt.com` | A (alias) | `d2qlzq81ggequb.cloudfront.net` (public site, `E3S424OXQZ8NBE`) |
-| `dash.averagejoematt.com` | A (alias) | `d14jnhrgfrte42.cloudfront.net` |
-| `blog.averagejoematt.com` | A (alias) | `d1aufb59hb2r1q.cloudfront.net` |
-| `buddy.averagejoematt.com` | A (alias) | `d1empeau04e0eg.cloudfront.net` |
 
 ---
 
@@ -63,11 +60,8 @@ Per-stack Lambda membership is the `stack` field of each entry in `model/platfor
 | Property | URL | Auth | CloudFront ID |
 |----------|-----|------|---------------|
 | Public Site | `https://averagejoematt.com/` | None (public) | `E3S424OXQZ8NBE` |
-| Dashboard | `https://dash.averagejoematt.com/` | Lambda@Edge password (`life-platform-cf-auth`) | `EM5NPX6NJN095` |
-| Blog | `https://blog.averagejoematt.com/` | None (public) | `E1JOC1V6E6DDYI` |
-| Buddy Page | `https://buddy.averagejoematt.com/` | None (public — Tom's accountability page, no PII) | `ETTJ44FT0Z4GO` |
 
-Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
+The dash./blog./buddy. subdomains and their CloudFront distributions, certificates and DNS records were retired 2026-12-12 (#6625); the S3 `dashboard/`, `blog/` and `buddy/` prefixes remain.
 
 ---
 
@@ -151,9 +145,6 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Domain | Purpose |
 |--------|---------|
-| `dash.averagejoematt.com` | Dashboard CloudFront |
-| `blog.averagejoematt.com` | Blog CloudFront |
-| `buddy.averagejoematt.com` | Buddy CloudFront |
 | `averagejoematt.com` | Public-site CloudFront |
 
 All DNS-validated via Route 53 CNAME records.
@@ -196,8 +187,8 @@ The census is the `lambdas` plane of `model/platform_model.json` (generated from
 Named here only where an infrastructure reader needs the role: `life-platform-mcp` + `life-platform-mcp-warmer` (MCP), `life-platform-site-api` + `life-platform-site-api-ai` (website API), `life-platform-key-rotator`, `life-platform-cost-governor` (budget tier), `life-platform-canary` / `life-platform-qa-smoke` (probes), `life-platform-alert-digest`, `life-platform-dlq-consumer`, `life-platform-freshness-checker`.
 
 ### us-east-1 functions (`LifePlatformWeb` plus two standalone)
-- `life-platform-cf-auth` (Lambda@Edge) — attached to dashboard CloudFront (`EM5NPX6NJN095`), password-gates `dash.averagejoematt.com`
-- `life-platform-buddy-auth` (Lambda@Edge) — function exists; buddy CloudFront currently runs **without auth** (intentionally public; see Web Properties table). Source for the Edge auth functions: `lambdas/cf-auth/index.mjs`
+- `life-platform-cf-auth` (Lambda@Edge) — no distribution attached (the dashboard CloudFront was retired 2026-12-12 (#6625))
+- `life-platform-buddy-auth` (Lambda@Edge) — function exists; the buddy CloudFront was retired 2026-12-12 (#6625). Source for the Edge auth functions: `lambdas/cf-auth/index.mjs`
 - `life-platform-og-image` — OG image generation (handler `og_image_lambda.handler`, source `lambdas/og_image_lambda.mjs`)
 - `email-subscriber` — Subscribe form intake (`/api/subscribe*`)
 - `progress-viewer` — private progress-photo viewer (#3760)
