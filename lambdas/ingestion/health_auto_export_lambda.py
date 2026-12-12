@@ -9,8 +9,8 @@ Architecture:
   Health Auto Export (iOS) → Lambda Function URL → this Lambda → DynamoDB + S3
 
 Auth: Bearer token in Secrets Manager, looked up by `health_auto_export_auth` (#5513):
-the dedicated life-platform/hae-webhook secret first, falling back during the cutover
-to the life-platform/ingestion-keys bundle; a `life-platform/health-auto-export` secret has never existed.
+the dedicated life-platform/hae-webhook secret only — the life-platform/ingestion-keys bundle
+fallback was removed after the cutover; a `life-platform/health-auto-export` secret has never existed.
 
 Data flow:
   1. Validate bearer token from Authorization header
@@ -159,7 +159,7 @@ from ingestion import (
     watch_presence as _watch_presence,  # #4970: the watch dead-man's presence stamp
 )
 
-# #5513 (c): the bearer-token lookup (dedicated secret, bundle fallback) is the sibling's; bound
+# #5513 (c): the bearer-token lookup (the dedicated secret only) is the sibling's; bound
 # here so the handler and every test's `monkeypatch.setattr(hae, "get_api_key", ...)` are unchanged.
 from ingestion.health_auto_export_auth import get_api_key
 

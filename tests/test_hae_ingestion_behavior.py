@@ -1180,9 +1180,10 @@ class TestHandlerAuth:
 
 # ── #5513 (c): which secret the expected token comes from ─────────────────────
 # The REAL `get_api_key` (not the handler_env stub), driven through a fake Secrets Manager.
-# Order under test: dedicated life-platform/hae-webhook first; the ingestion-keys bundle when
-# the dedicated one is absent, unreadable (grant not deployed) or lacks the field; and when
-# both are gone, the handler's existing auth-error path. The value is never logged.
+# After the cutover soaked with no fallback read, the lookup reads ONE secret,
+# life-platform/hae-webhook. The ingestion-keys bundle is never read, even when present and
+# even when the dedicated read fails; a failure is the handler's existing auth-error path
+# (500), a missing field is a refusal (403). The value is never logged.
 
 _DEDICATED = "life-platform/hae-webhook"
 _BUNDLE = "life-platform/ingestion-keys"
@@ -1230,13 +1231,12 @@ class _Lines:
 
 @pytest.fixture
 def token_source(monkeypatch):
-    """Point the real lookup at a fake store; reset the value cache and the retry window."""
+    """Point the real lookup at a fake store; reset the value cache."""
     from common import secret_cache
 
     auth = sys.modules[hae.get_api_key.__module__]
     lines = _Lines()
     monkeypatch.setattr(auth, "logger", lines)
-    monkeypatch.setattr(auth, "_dedicated_retry_at", 0.0)
     secret_cache.invalidate()
 
     def _arm(store):
@@ -1248,68 +1248,44 @@ def token_source(monkeypatch):
     secret_cache.invalidate()
 
 
+def _both(dedicated_bearer=_VALID_BEARER):
+    return {
+        _DEDICATED: json.dumps({"health_auto_export_api_key": dedicated_bearer}),
+        _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER}),
+    }
+
+
 class TestBearerTokenSource:
-    def test_the_dedicated_secret_wins_and_the_bundle_is_never_read(self, token_source):
-        auth, fake, lines = token_source(
-            {
-                _DEDICATED: json.dumps({"health_auto_export_api_key": _VALID_BEARER}),
-                _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER}),
-            }
-        )
+    def test_the_secret_read_is_the_dedicated_one_by_default(self, token_source):
+        auth, _, _ = token_source({})
+        assert auth.SECRET_NAME == _DEDICATED
+
+    def test_the_dedicated_secret_answers_and_the_bundle_is_never_read(self, token_source):
+        auth, fake, lines = token_source(_both())
         assert auth.get_api_key() == _VALID_BEARER
         assert fake.reads == [_DEDICATED]
         assert any("source=dedicated" in line for line in lines.lines)
 
-    def test_an_absent_dedicated_secret_falls_back_to_the_bundle(self, token_source):
-        auth, fake, lines = token_source({_BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
-        assert auth.get_api_key() == _BUNDLE_BEARER
-        assert fake.reads == [_DEDICATED, _BUNDLE]
-        assert any("hae_auth_key_fallback" in line and "ResourceNotFoundException" in line for line in lines.lines)
-        assert any("source=bundle" in line for line in lines.lines)
+    @pytest.mark.parametrize("failure", [ResourceNotFoundException(), ClientError("AccessDeniedException")])
+    def test_a_failed_dedicated_read_raises_and_never_reaches_the_bundle(self, token_source, failure):
+        """The fallback is gone: an absent or ungranted secret is an error, not a quiet bundle read."""
+        auth, fake, _ = token_source({_DEDICATED: failure, _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
+        with pytest.raises(Exception):
+            auth.get_api_key()
+        assert _BUNDLE not in fake.reads
 
-    def test_an_ungranted_dedicated_secret_falls_back_too(self, token_source):
-        """Code ships on merge; the CDK grant waits for the owner's deploy — AccessDenied must not 500."""
-        auth, fake, lines = token_source(
-            {_DEDICATED: ClientError("AccessDeniedException"), _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})}
-        )
-        assert auth.get_api_key() == _BUNDLE_BEARER
-        assert any("reason=ClientError" in line for line in lines.lines)
-
-    def test_a_dedicated_secret_without_the_field_falls_back(self, token_source):
-        auth, fake, lines = token_source(
+    def test_a_dedicated_secret_without_the_field_is_none(self, token_source):
+        auth, fake, _ = token_source(
             {_DEDICATED: json.dumps({"wrong_field": "x"}), _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})}
         )
-        assert auth.get_api_key() == _BUNDLE_BEARER
-        assert any("reason=key_missing" in line for line in lines.lines)
+        assert auth.get_api_key() is None
+        assert fake.reads == [_DEDICATED]
 
-    def test_a_failed_dedicated_read_is_not_retried_inside_the_window(self, token_source, monkeypatch):
-        auth, fake, _ = token_source({_BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
-        clock = [1_000_000.0]
-        monkeypatch.setattr(auth.time, "time", lambda: clock[0])
+    def test_no_line_ever_carries_a_token_value_or_a_secret_id(self, token_source):
+        auth, _, lines = token_source(_both())
         auth.get_api_key()
-        auth.get_api_key()
-        assert fake.reads.count(_DEDICATED) == 1, "a missing secret must not cost a read per request"
-        clock[0] += auth._DEDICATED_RETRY_SECONDS
-        fake.store[_DEDICATED] = json.dumps({"health_auto_export_api_key": _VALID_BEARER})
-        assert auth.get_api_key() == _VALID_BEARER, "once the window passes, a newly created secret is picked up"
-
-    def test_no_line_ever_carries_a_token_value(self, token_source):
-        auth, _, lines = token_source(
-            {_DEDICATED: json.dumps({"wrong_field": _VALID_BEARER}), _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})}
-        )
-        auth.get_api_key()
-        assert lines.lines and not any(_VALID_BEARER in line or _BUNDLE_BEARER in line for line in lines.lines)
-
-    def test_the_logged_reason_is_the_class_name_never_the_response(self, token_source):
-        """#5513 / CodeQL py/clear-text-logging-sensitive-data: the reason never reads the error's
-        response or message, and no line names a secret id — fixed labels only."""
-        planted = "PLANTED-VALUE-IN-RESPONSE"
-        auth, _, lines = token_source(
-            {_DEDICATED: ClientError(planted), _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})}
-        )
-        assert auth.get_api_key() == _BUNDLE_BEARER
-        assert any("reason=ClientError" in line for line in lines.lines)
-        assert not any(planted in line for line in lines.lines)
+        assert lines.lines
+        assert not any(_VALID_BEARER in line or _BUNDLE_BEARER in line for line in lines.lines)
         assert not any(_DEDICATED in line or _BUNDLE in line for line in lines.lines)
 
     def test_the_handler_admits_the_dedicated_token(self, wired, token_source):
@@ -1317,15 +1293,21 @@ class TestBearerTokenSource:
         resp = hae.lambda_handler(_event({"data": {"metrics": [], "workouts": []}}), _Ctx())
         assert resp["statusCode"] == 200
 
-    def test_the_handler_admits_the_bundle_token_during_the_cutover(self, wired, token_source):
-        token_source({_BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
+    def test_the_handler_refuses_the_bundle_token(self, wired, token_source):
+        """A caller holding only the bundle's token (the pre-cutover value) is refused once they differ."""
+        token_source(_both())
         resp = hae.lambda_handler(_event({"data": {"metrics": [], "workouts": []}}, bearer=_BUNDLE_BEARER), _Ctx())
-        assert resp["statusCode"] == 200
+        assert resp["statusCode"] == 403
 
-    def test_both_secrets_absent_is_the_existing_auth_error_and_never_admits(self, wired, token_source):
-        token_source({})
-        resp = hae.lambda_handler(_event({"data": {"metrics": []}}), _Ctx())
+    def test_an_absent_dedicated_secret_is_the_existing_auth_error_and_never_admits(self, wired, token_source):
+        token_source({_BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
+        resp = hae.lambda_handler(_event({"data": {"metrics": []}}, bearer=_BUNDLE_BEARER), _Ctx())
         assert resp["statusCode"] == 500
+
+    def test_a_dedicated_secret_without_the_field_refuses(self, wired, token_source):
+        token_source({_DEDICATED: json.dumps({"wrong_field": _VALID_BEARER})})
+        resp = hae.lambda_handler(_event({"data": {"metrics": []}}), _Ctx())
+        assert resp["statusCode"] == 403
 
 
 class TestHandlerRouting:
