@@ -62,6 +62,8 @@ THE RULE — three parts, one module, each part a registry with a derivation gua
      again: discovery finds it and the PR that grew it must register it with a fresh carrier
      and expiry. Drained this way on 2026-12-10: `mypy_clean_set.DIRTY` (its consumer pins it
      empty), `_UTC_DAY_RESIDUE` (pinned `== {}`) and `tests/truth_baseline.json` (`pages: {}`).
+     Drained 2026-12-12: `scoped_writer_residue_3599.SCOPED_WRITER_RESIDUE` — its last writer
+     stamps (#6594), so the file, its residue clauses and its row were deleted together.
 
   3. THE PROBE (`expired_carriers`). One pure function the operating calendar's daily
      dead-man calls: every registry entry, every dated obligation and every Load-bearing
@@ -366,7 +368,8 @@ RESIDUE_NAME_RE = re.compile(r"^_?[A-Z][A-Z0-9_]*_RESIDUE$")
 DATA_LEDGER_GLOBS: Tuple[str, ...] = ("tests/*_baseline.json", "tests/*residue*.json")
 # "ledgers" added #4270 slice 1 — the first residue ledger (conformance_residue.py) moved
 # out of tests/ into its own top-level ``ledgers/`` package; slice 2 moved pair_seam_residue,
-# obligation_residue_3597 and scoped_writer_residue_3599 beside it.
+# obligation_residue_3597 and scoped_writer_residue_3599 beside it. scoped_writer_residue_3599
+# drained to zero and was deleted with its registry row on 2026-12-12 (#6594).
 DISCOVERY_ROOTS: Tuple[str, ...] = ("tests", "scripts", "lambdas", "deploy", "mcp", "cdk", "ledgers")
 REQUIRED_FIELDS: Tuple[str, ...] = ("carrier", "condition", "declared", "expires", "consumer")
 
@@ -441,18 +444,6 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "515 gates (540 at the seal): twenty-five proven or adjudicated in eleven weeks, one mutation at a "
             "time, with no dedicated drain lane. The estate cannot be paid down inside one quarter at that "
             "rate; the review re-measures and either re-dates on a new count or schedules a proving lane."
-        ),
-    },
-    "ledgers/scoped_writer_residue_3599.py::SCOPED_WRITER_RESIDUE": {
-        "carrier": "#6594",
-        "condition": "a writer leaves when it stamps phase provenance at write time (#3599)",
-        "declared": _REVIEWED,
-        "expires": "2027-03-01",
-        "consumer": "tests/test_scoped_writer_provenance_guard_3599.py",
-        "redated": (
-            "1 line (10 at the seal): nine writers stamped on 2026-12-10. The last, "
-            "deploy/restart_ledger_reset.py::main, waits on a taxonomy decision (are LIFETIME#/CYCLE_TOTALS# "
-            "cross-phase?) and is dormant under the no-further-resets ruling; same date as its own ledger line."
         ),
     },
     "tests/test_fixture_frame_pairing_3222.py::_PT_PAIRED_RESIDUE": {
