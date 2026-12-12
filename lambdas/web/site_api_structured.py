@@ -91,10 +91,23 @@ REFERENCE_WORDS = {
 _FAMILY_WORDS = {"recovery_daily": "Recovery, each day", "sleep_daily": "Sleep, each night"}
 _POSSESSIVE = {"ewma_v1": "the forecast engine's", "trailing_history": "the trailing history's"}
 
-#: The method 1 disclosure figures (approved 2026-11-29), REBUILT ON PUBLICATION DAY by the owner's one command and
-#: committed in the same reviewed change that turns ``PUBLIC_LIVE`` on, with the as-of date. None until then:
-#: ``tests/test_structured_cutover_6408.py`` refuses ``PUBLIC_LIVE`` without them.
-METHOD_1_FIGURES = None
+#: The method 1 disclosure figures (wording approved 2026-11-29 and 2026-12-11), computed read-only from the stored
+#: ledger by ``scripts/build_method1_disclosure_figures.py --write`` and committed with their as-of date. Owner
+#: decision 7 (2026-12-11): they are committed BEFORE the public switch and served only once ``PUBLIC_LIVE`` is on;
+#: re-run the command on publication day to refresh them. ``tests/test_structured_cutover_6408.py`` refuses
+#: ``PUBLIC_LIVE`` without them; ``tests/test_method1_disclosure_figures_6408.py`` pins their shape to the command's.
+METHOD_1_FIGURES = {
+    "as_of": "2026-12-11",
+    "number_calls": 65,
+    "repeating_engine": 55,
+    "ever_graded": 217,
+    "removed": 114,
+    "removed_wrong": 76,
+    "removed_right": 38,
+    "first_pct": 44,
+    "now_n": 103,
+    "now_pct": 54,
+}
 _M1_KEYS = (
     "as_of",
     "number_calls",
