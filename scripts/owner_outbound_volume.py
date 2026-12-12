@@ -83,6 +83,7 @@ FUNCTIONS = (
 SUPPRESSION_GROUPS = (
     "/aws/lambda/weekly-digest",
     "/aws/lambda/monday-compass",
+    "/aws/lambda/monthly-digest",  # #6395: the letter held while its fold into the first-Sunday weekly is live
     "/aws/lambda/weekly-plate",
     "/aws/lambda/ai-review-pack",
     "/aws/lambda/wednesday-chronicle",

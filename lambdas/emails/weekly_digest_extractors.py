@@ -260,15 +260,18 @@ def ex_strava(recs_dict, profile, hevy=None):
     }
 
 
-def ex_macrofactor(recs_dict, profile):
+def ex_macrofactor(recs_dict, profile, window_days=7):
     """One week's food block. #6401: every average and hit rate is over COMPLETE days only
     (`nutrition_logging.day_state`) — a partly imported or summary-only row is not a day's intake — and is withheld
     (None, `averages_withheld`) under `nutrition_logging.MIN_COMPLETE_DAYS_OF_7` complete days. `days_logged` stays
-    the stored-row count; `complete_days` is what the figures cover."""
+    the stored-row count; `complete_days` is what the figures cover.
+
+    `window_days` (#6395): the first-Sunday month block reads 30 days through this same extractor; its minimum is then
+    `nutrition_logging.min_complete_days(30)`, a majority of the window. 7 (the default) is the weekly block, unchanged."""
     all_recs = list(recs_dict.values()) if recs_dict else []
     if not all_recs:
         return None
-    window = nutrition_logging.window_record(all_recs, window_days=7)
+    window = nutrition_logging.window_record(all_recs, window_days=window_days)
     withheld = not window["enough"]
     recs = [] if withheld else nutrition_logging.complete_logs(all_recs)
     cal_target = target_kcal()
@@ -290,7 +293,9 @@ def ex_macrofactor(recs_dict, profile):
         "partial_inferred_days": window["partial_inferred_days"],  # inferred from export timing, not flagged by the writer
         "unknown_days": window["unknown_days"],  # #6401: no import stamp — completeness unknown, not counted
         "averages_withheld": withheld,
-        "min_complete_days": nutrition_logging.MIN_COMPLETE_DAYS_OF_7,
+        "min_complete_days": (
+            nutrition_logging.MIN_COMPLETE_DAYS_OF_7 if window_days == 7 else nutrition_logging.min_complete_days(window_days)
+        ),
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
         "calorie_hit_rate": round(sum(1 for c in cals if c <= cal_target * 1.10) / len(cals) * 100) if (cals and cal_target) else None,
         # ADR-105 (#2221): each hit rate's own denominator, so the renderer can state it.

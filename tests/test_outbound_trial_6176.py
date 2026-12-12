@@ -236,6 +236,7 @@ ALLOWED_READERS = {
     "lambdas/emails/weekly_digest_lambda.py",
     "lambdas/emails/weekly_what_changed_send.py",
     "lambdas/emails/monday_compass_lambda.py",
+    "lambdas/emails/monthly_digest_lambda.py",  # #6395: the letter's fold into the first-Sunday weekly (built dark)
     "lambdas/emails/weekly_plate_lambda.py",
     "lambdas/emails/nutrition_review_lambda.py",
     "lambdas/emails/ai_review_pack_lambda.py",
