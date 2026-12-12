@@ -104,6 +104,7 @@ STAGE_1_READERS = (
     "pain_dismissals",
     "deload_records",
     "disruption_records",
+    "set_raise_records",
     "sick_days",
     "deficit",
     "steps_window",

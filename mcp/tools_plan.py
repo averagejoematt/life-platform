@@ -333,23 +333,43 @@ def _disruption_records() -> list[dict[str, Any]]:
     return read()
 
 
-def _owner_word_records(status: dict[str, Any]) -> tuple[Any, Any]:
-    """The two owner-word stores stage 1 reads, each status stamped onto `status` (extracted for the #4880 ratchet):
-    #5070's deload word (a deload applies ONLY when one covers the day) and #5088's disruption-mode switch (the mode
-    applies ONLY when his record covers the day; otherwise the block may OFFER it). An empty store is ABSENT, a raise
-    is `read_failed` — never "no word on file"."""
+def _set_raise_records() -> list[dict[str, Any]]:
+    """His recorded set-raise words (#5796), read from the module that writes them; a raise is `read_failed`."""
+    from mcp.tools_training_notes import _set_raise_records as read
+
+    return read()
+
+
+def _owner_word_records(status: dict[str, Any]) -> tuple[Any, Any, Any]:
+    """The three owner-word stores stage 1 reads, each status stamped onto `status` (extracted for the #4880 ratchet):
+    #5070's deload word (a deload applies ONLY when one covers the day), #5088's disruption-mode switch (the mode
+    applies ONLY when his record covers the day; otherwise the block may OFFER it) and #5796's set-raise word (a raise
+    applies ONLY on his approval; a decline holds the proposal). An empty store is ABSENT, a raise is `read_failed` —
+    never "no word on file"."""
     from training.plan_engine import ABSENT, READ_FAILED, input_status as st
 
     out = []
     for name, reader, absent in (
         ("deload_records", _deload_records, "no owner deload word on file"),
         ("disruption_records", _disruption_records, "no disruption-mode record on file"),
+        ("set_raise_records", _set_raise_records, "no owner set-raise word on file"),
     ):
         records, status[name] = _read(name, reader)
         if records == [] and status[name]["state"] != READ_FAILED:
             status[name] = st(ABSENT, absent)
         out.append(records)
-    return out[0], out[1]
+    return out[0], out[1], out[2]
+
+
+def _training_memory(status: dict[str, Any]) -> Any:
+    """#4077's standing training constraints written from chat (`write_platform_memory(category='training')`), the status
+    stamped onto `status` (extracted for the #4880 ratchet). An empty read is ABSENT, a raise `read_failed`."""
+    from training.plan_engine import ABSENT, READ_FAILED, input_status as st
+
+    training_memory, status["training_memory_constraints"] = _read("training_memory_constraints", _training_memory_constraints)
+    if training_memory == [] and status["training_memory_constraints"]["state"] != READ_FAILED:
+        status["training_memory_constraints"] = st(ABSENT, "no training constraint recorded in platform memory (category='training')")
+    return training_memory
 
 
 _DEFICIT_NOT_READ = object()
@@ -720,7 +740,7 @@ def tool_plan_next_session(args):
     target_date = args.get("target_date") or pacific_today()
     routine_id = args.get("routine_id")
 
-    from training import accessory_strength_trend, pain_read_safety, plan_engine, step_gap_walk, week_commitments
+    from training import accessory_strength_trend, pain_read_safety, plan_engine, set_raise_word, step_gap_walk, week_commitments
 
     # #4076: the owner override is parsed BEFORE anything runs — a malformed one is an error,
     # never a stage-2 run that silently ignored it and left the veto standing unexplained.
@@ -830,7 +850,7 @@ def tool_plan_next_session(args):
     if dismissals == [] and status["pain_dismissals"]["state"] != READ_FAILED:
         status["pain_dismissals"] = st(ABSENT, "no owner dismissal on file")
 
-    deload_records, disruption_records = _owner_word_records(status)
+    deload_records, disruption_records, set_raise_words = _owner_word_records(status)
     event_inputs, deficit_raw = _event_inputs(target_date)  # #5146: sick days + the deficit band, for the deload recommendation
 
     # #5082: the steps ramp's base — the resolver's trailing window; the ramp itself is computed in the engine
@@ -839,9 +859,7 @@ def tool_plan_next_session(args):
     # #4077: standing training constraints (RDL gate, toe flag, back flag, …) written from
     # chat via write_platform_memory(category='training') — the durable home that category
     # used to reject outright.
-    training_memory, status["training_memory_constraints"] = _read("training_memory_constraints", _training_memory_constraints)
-    if training_memory == [] and status["training_memory_constraints"]["state"] != READ_FAILED:
-        status["training_memory_constraints"] = st(ABSENT, "no training constraint recorded in platform memory (category='training')")
+    training_memory = _training_memory(status)
 
     evidence = _gather_draft_evidence(ir, target_date, layer_status) if ir is not None else None
     worst = _worst_anchor(evidence) if evidence else (None, None)
@@ -975,6 +993,7 @@ def tool_plan_next_session(args):
         event_inputs=event_inputs,
         input_status=status,
     )
+    set_raise_word.attach(block, set_raise_words, status["set_raise_records"]["state"])  # #5796: his word on a set raise
     _merge_walking_volume(block, walk_layer)
     step_gap_walk.attach(block, steps_window, prescription_rows)  # #5758: the walk that closes the day's projected step gap
     _attach_below_mev(block, volume)  # #5053
