@@ -49,7 +49,11 @@ logger = logging.getLogger(__name__)
 _config_cache: dict[str, Any] = {"data": None, "ts": 0}  # dict[str, Any]: heterogeneous, see #2638
 _CONFIG_TTL_S = 300  # 5 minutes
 
-ENGINE_VERSION = "1.11.0"  # #6066: an exact headline boundary counts as reached (the mean is exact, not float)
+ENGINE_VERSION = "1.12.0"  # #6293: a tier-weighted habit record's tier-1 share (it counts the journal habits) leaves Mind
+# v1.12.0 — #6293 (owner ruling 2026-12-11, "keep and fix"): the last journaling-frequency path into Mind. On a day whose
+# habit record is tier-weighted (the core-12 set not armed — every day before 2026-10-24), `t1_habit_compliance` read the
+# tier-1 share, and the Morning and Evening Journal habits are tier 1. That component is not computed on such a day (out
+# of the sum and the coverage, not a zero); core-set days and days with no habit record are unchanged.
 # v1.11.0 — #6066 (owner ruling 2026-11-16, "an exact boundary counts as reached"): Step 6's headline mean is computed as
 # an exact rational (`headline_level`), so a weighted mean of exactly N+1 reads N+1 in every summation order. The float
 # mean landed one ulp under the integer in the compute's order and floored to N. Nothing below a boundary is promoted.
@@ -805,12 +809,17 @@ def compute_mind_raw(data: dict[str, Any], config: dict[str, Any]) -> tuple[floa
     else:
         scores["t0_habit_compliance"] = None
 
-    # T1 habit compliance
-    t1_pct = _safe_float(hs, "core_pct") if core_set else _safe_float(hs, "tier1_pct")
-    if t1_pct is not None:
-        scores["t1_habit_compliance"] = round(t1_pct * 100, 1) if t1_pct <= 1 else _clamp(t1_pct)
-    else:
-        scores["t1_habit_compliance"] = None
+    # T1 habit compliance. #6293 v1.12.0: a TIER-WEIGHTED habit record's tier-1 share counts the Morning and Evening
+    # Journal habits, and the record stores only the share, so the journal ticks cannot be taken back out of it. On such
+    # a day t1 is not computed — out of the sum AND the coverage, never a zero — so ticking a journal habit cannot move
+    # Mind. The core-12 set holds no journal habit and fills t1 as before; a day with no habit record at all keeps the
+    # two-state rule (both habit components absent, scored 0).
+    if core_set or not hs:
+        t1_pct = _safe_float(hs, "core_pct") if core_set else None
+        if t1_pct is not None:
+            scores["t1_habit_compliance"] = round(t1_pct * 100, 1) if t1_pct <= 1 else _clamp(t1_pct)
+        else:
+            scores["t1_habit_compliance"] = None
 
     # #6293 (owner ruling 2026-11-26): journaling FREQUENCY is not psychological progress — `journal_consistency`
     # (entries in 14 days / 14) is no longer computed, so it is in neither the sum nor the coverage, and a day without

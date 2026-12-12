@@ -46,7 +46,7 @@ from health.character_engine import (
 
 
 def test_engine_version():
-    assert ENGINE_VERSION == "1.11.0"  # #6066: an exact headline boundary counts as reached
+    assert ENGINE_VERSION == "1.12.0"  # #6293: a tier-weighted record's tier-1 share (journal habits) leaves Mind
 
 
 # ── F-01: Confidence scoring ──
