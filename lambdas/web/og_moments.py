@@ -624,8 +624,11 @@ def _sweep_wrong(s3, plan=None):
         if not oid or not believed:
             continue
         date = str(o.get("date") or "").strip()
+        called = str(o.get("called_on") or "").strip()[:10]
         coach = str(o.get("coach") or "the board").strip()
-        meta = f"{coach} · {date} · REFUTED"
+        # #6242: `date` is the GRADING day; printed bare it read as the day the call was
+        # made. Label it, and name the call's own day when the feed serves it.
+        meta = f"{coach} · " + (f"called {called} · " if called else "") + f"graded {date} · REFUTED"
         number = (o.get("number") or "").strip()
         changed = (o.get("what_changed") or "").strip()
         plan_key = f"wrong/{oid}"

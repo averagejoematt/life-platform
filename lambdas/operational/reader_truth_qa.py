@@ -130,6 +130,7 @@ from operational.reader_truth_rulings import (  # noqa: F401
     is_prior_cycle_archive,
     is_self_refuted,
     is_sparsity_objection,
+    is_utc_date_read_as_future,
     is_utc_instant_read_as_future,
     is_utc_offset_misread,
     is_vagueness_objection,
@@ -196,15 +197,33 @@ def _current_cycle():
     return _cycle_probe["value"]
 
 
-def phase_context(today_iso=None, cycle=None):
+def utc_run_date(today_iso, utc_now=None):
+    """The UTC calendar date of the judging run, bounded to the Pacific day it judges (#6242).
+
+    During Pacific day T the UTC calendar date is T or T+1 (UTC rolls over at 16:00 PST /
+    17:00 PDT), so the value is clamped into [T, T+1]: a run re-judging an older capture,
+    or a test pinning a far-off `today_iso`, can never stretch "not in the future" past the
+    day after the page's own Pacific date. `utc_now` is injectable (an aware datetime) so a
+    caller or test pins the clock instead of reading it (#4848).
+    """
+    from datetime import datetime, timezone
+
+    t = date.fromisoformat(str(today_iso))
+    now = (utc_now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+    return min(max(now, t), t + timedelta(days=1)).isoformat()
+
+
+def phase_context(today_iso=None, cycle=None, utc_now=None):
     """The experiment phase, computed at runtime from constants.EXPERIMENT_START_DATE.
 
-    Returns {"today", "start_date", "day_n", "pre_start", "days_until_start", "cycle"}.
+    Returns {"today", "start_date", "day_n", "pre_start", "days_until_start", "cycle", "utc_today"}.
     day_n is 1-indexed (constants.day_n); 0 == pre-genesis countdown state.
     `today_iso` is injectable for tests (derive fixtures from EXPERIMENT_START_DATE,
     never wall-clock literals); default is today in the site's Pacific timezone.
     `cycle` is injectable for tests; default is the SSM-stamped current cycle,
     fail-soft None (#2959 — feed the ground truth, never let the model infer it).
+    `utc_today` (#6242) is the UTC calendar date of the run (`utc_run_date`); `utc_now`
+    pins the clock it is read from.
     """
     from common.constants import EXPERIMENT_START_DATE, day_n
 
@@ -223,6 +242,7 @@ def phase_context(today_iso=None, cycle=None):
         "pre_start": n == 0,
         "days_until_start": days_until,
         "cycle": cycle if cycle is not None else _current_cycle(),
+        "utc_today": utc_run_date(today_iso, utc_now),
     }
 
 
@@ -308,10 +328,22 @@ def _iso_week_line(phase):
     # #4163: the first wording ("Week labels on this site are ISO-8601 weeks") taught the
     # judge that the header's "DAY 20 · WEEK 3" was ISO W38, and it gated a correct
     # header HIGH on 2026-09-25. The site carries TWO week systems; both are stated.
+    #
+    # #6242: the range alone was not enough. On Day 97 (runs 48866857405 and 48925521322) the
+    # judge was told "Week 14 = 2026-12-06..2026-12-12" and still gated /story/ ("13 full weeks
+    # and 6 days of week 14") and /story/so-far/ ("Week 14 · 6 to 12 December", "6" days under
+    # way) HIGH: it re-derived the week from the ISO calendar (Mon-Sun), called Day 97 a
+    # Thursday, and counted the days of the in-progress week wrong. So the line now states the
+    # weekdays the experiment week runs between, the week's day numbers, and TODAY's position
+    # in it — the three facts the judge computed wrongly. Facts only; no exemption.
+    k = day_n - (exp_week - 1) * 7
+    full = exp_week - 1
     return (
-        f" 'DAY {day_n} · WEEK {exp_week}' is the experiment week (7-day blocks from Day 1; Week {exp_week} = "
-        f"{exp_lo.isoformat()}..{exp_hi.isoformat()}). 'WEEK YYYY-Wnn' is an ISO week (Mon-Sun). Never convert "
-        "one into the other. ISO dates — use these, never compute your own: " + "; ".join(weeks) + "."
+        f" 'DAY {day_n} · WEEK {exp_week}' is the experiment week (7-day blocks from Day 1, so every experiment "
+        f"week runs {exp_lo:%A} to {exp_hi:%A}, NOT Monday to Sunday; Week {exp_week} = "
+        f"{exp_lo.isoformat()}..{exp_hi.isoformat()}). Week {exp_week} holds Days {7 * full + 1}–{7 * full + 7}, and today "
+        f"is day {k} of its 7, counting today, so Day {day_n} = {full} full week(s) + {k} day(s). 'WEEK YYYY-Wnn' is an ISO "
+        "week (Mon-Sun). Never convert one into the other. ISO dates — use these, never compute your own: " + "; ".join(weeks) + "."
     )
 
 
@@ -325,15 +357,47 @@ _UTC_FRAME_LINE = (
 )
 
 
+def _utc_clock_line(phase):
+    """The run's UTC calendar date, as ground truth (#6242).
+
+    #5402 told the judge that a UTC instant whose Pacific date is today is not after today,
+    and its ruling drops the finding when the note quotes a full instant. Run 48925521322
+    (2026-12-12 04:04Z = 20:04 PST on 12-11) gated /method/pipeline/ HIGH on a BARE
+    "2026-12-12 UTC" day key — no time, so neither the clause nor the ruling could apply —
+    reading it as tomorrow. The missing fact is the clock: what the UTC date is right now.
+    Omitted when the phase carries no `utc_today` (a hand-built phase in a test).
+    """
+    utc = phase.get("utc_today")
+    if not utc:
+        return ""
+    return (
+        f" This review runs while the UTC calendar date is {utc}: a calendar date labeled UTC on or before {utc} is "
+        f"NOT in the future, even when it is one day after today's Pacific date; only a UTC-labeled date after {utc} is."
+    )
+
+
+def _weekday(iso):
+    try:
+        return date.fromisoformat(str(iso)).strftime("%A")
+    except ValueError:
+        return ""
+
+
 def _phase_line(phase):
     if phase["pre_start"]:
         return (
             f"The experiment has NOT started yet — Day 1 is {phase['start_date']}, "
             f"{phase['days_until_start']} day(s) away (today is {phase['today']}). The site runs an honest "
-            f"pre-start countdown; ZERO days of current-experiment data can exist yet." + _cycle_line(phase) + _UTC_FRAME_LINE
+            f"pre-start countdown; ZERO days of current-experiment data can exist yet."
+            + _cycle_line(phase)
+            + _UTC_FRAME_LINE
+            + _utc_clock_line(phase)
         )
+    # #6242: the weekday of today and of Day 1 are stated, never inferred — the judge called
+    # 2026-12-11 a Thursday and 2026-09-06 a Saturday (both wrong) inside gating notes.
     return (
-        f"Today ({phase['today']}) is Day {phase['day_n']} of the experiment (Day 1 = {phase['start_date']}). "
+        f"Today ({phase['today']}, a {_weekday(phase['today'])}) is Day {phase['day_n']} of the experiment "
+        f"(Day 1 = {phase['start_date']}, a {_weekday(phase['start_date'])}). "
         f"At most {phase['day_n']} day(s) of current-experiment data can exist; any claim of a longer "
         f"in-experiment history (trends, streaks, averages, counts) is impossible unless it is explicitly "
         f"labeled lifetime / all-time / a previous cycle / the pilot. "
@@ -350,6 +414,7 @@ def _phase_line(phase):
         + _cycle_line(phase)
         + _iso_week_line(phase)
         + _UTC_FRAME_LINE
+        + _utc_clock_line(phase)
     )
 
 
@@ -937,6 +1002,15 @@ def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFA
                     print(
                         f"  ↩ reader-truth: dropped a finding on {f['page']} that reads a UTC instant as after "
                         f"today when its Pacific date is not (UTC vs Pacific frame, #5402): {f['note'][:120]}"
+                    )
+                    continue
+                # #6242: the same frame error on a BARE day key ("2026-12-12 UTC", no
+                # time), decided against the run's own UTC date. Printed, never silently
+                # swallowed.
+                if is_utc_date_read_as_future(f, phase["today"], phase.get("utc_today")):
+                    print(
+                        f"  ↩ reader-truth: dropped a finding on {f['page']} that reads a UTC-labeled day as after "
+                        f"today when it is the run's own UTC date {phase.get('utc_today')} (#6242): {f['note'][:120]}"
                     )
                     continue
                 # #2741: the durable-design-copy retirement, enforced. Every quoted
