@@ -292,7 +292,8 @@ new machine: `bash ingest/install.sh` (+ re-point the drop folders).
 **8. Runtime config in S3 (`config/` prefix).** Live behavior-shaping state editable
 WITHOUT any deploy: `s3://matthew-life-platform/config/<user>/board_of_directors.json`
 (the coach/persona roster — ADR-012), `config/<user>/character_sheet.json` (leveling/EMA
-constants), `config/training_phases.json`, `config/user_goals.json` (genesis/baseline),
+constants), `config/user_goals.json` (genesis/baseline) — `config/training_phases.json` was retired by #5576 (the
+training phase is the PHASE#STATE row in DynamoDB) —
 plus the root `config/` catalogs the Evidence pages read. Read them:
 `aws s3 ls s3://matthew-life-platform/config/ --recursive`. They are delete-protected
 (bucket policy) and S3-versioned; the restart pipeline re-syncs some from the repo's

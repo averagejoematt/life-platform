@@ -357,9 +357,11 @@ def test_the_rows_are_owner_only_and_keyed_as_documented():
         assert fam in schema, fam
 
 
-def test_the_seed_is_the_hevy_titles_phase():
-    assert pe.seed_state(_CHARTER, "Build", "2026-10-01")["stage"] == "build"
-    assert pe.seed_state(_CHARTER, "Nonsense", None)["stage"] == "foundation"
+def test_the_seed_is_the_charters_first_phase():
+    """#5576: the seed reads no hand-set file (config/training_phases.json is retired) — the first phase in charter order,
+    `since` unknown, exactly what `routine_title.current_phase` names while no row is stored."""
+    seed = pe.seed_state(_CHARTER)
+    assert (seed["stage"], seed["since"], seed["pending"]) == (pe.order(_CHARTER)[0], None, None)
 
 
 # ── the leg: reads, store order, fail-soft wiring ────────────────────────────────────────────────────────────────────
@@ -423,7 +425,7 @@ def _patch_leg(monkeypatch, *, inputs, boundaries, charter=_CHARTER):
     monkeypatch.setattr(training_charter, "load_charter", lambda: copy.deepcopy(charter))
     monkeypatch.setattr(leg, "gather", lambda c, ws, we: (inputs, {"withings": "ok"}))
     monkeypatch.setattr(leg, "block_boundaries", lambda today: boundaries)
-    monkeypatch.setattr(leg, "seeded_state", lambda c: pe.seed_state(c, "Foundation", "2026-09-06"))
+    monkeypatch.setattr(leg, "seeded_state", lambda c: dict(pe.seed_state(c), since="2026-09-06"))
     import experiment.phase_taxonomy as tax
 
     monkeypatch.setattr(tax, "experiment_stamp_for", lambda pk, sk="", **kw: {})

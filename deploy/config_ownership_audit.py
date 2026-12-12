@@ -374,12 +374,11 @@ RULINGS: tuple[Ruling, ...] = (
         "Hand-authored per-muscle volume landmarks (`_authors`: the Personal Board) read by routine_generator. "
         "Nothing writes it; RUNBOOK §Hevy lists it as hand-owned.",
     ),
-    Ruling(
-        "config/training_phases.json",
-        HAND_OWNED,
-        "Hand-authored phase ladder; `current`/`current_started` are re-anchored by hand at each cycle (the "
-        "2026-09-07 genesis edit). Read by routine_title/site_api_data; no writer.",
-    ),
+    # config/training_phases.json — RETIRED by #5576 (2026-12): the hand-edited phase ladder (`current` /
+    # `current_started`) was replaced by the weekly phase evaluator's PHASE#STATE row, read through
+    # `routine_title.current_phase` by the Hevy titles, the site and the coach packet. The repo copy is deleted, so it
+    # carries no ruling (rule 5 would call one stale). The S3 object stays because config/ is delete-denied; nothing
+    # reads it, and tests/test_training_phases_retired_5576.py fails if a reader or a repo copy comes back.
     Ruling(
         "config/schedules.json",
         HAND_OWNED,

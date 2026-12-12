@@ -239,21 +239,18 @@ def _plain(item: Any) -> Any:
 
 
 def read_state(table: Any, user_id: str = "matthew") -> Optional[dict[str, Any]]:
-    """The stored STATE row, or None when none exists. Raises on a failed read (never "no state")."""
-    resp = table.get_item(Key={"pk": pe.pk(user_id), "sk": pe.SK_STATE})
-    return _plain(resp.get("Item"))
+    """The stored STATE row, or None when none exists. Raises on a failed read (never "no state"). Through the ONE STATE
+    GetItem (`training.routine_title.read_phase_state_row`, #5576) — the same read the Hevy title and the site make."""
+    from training.routine_title import read_phase_state_row
+
+    return _plain(read_phase_state_row(table, user_id))
 
 
 def seeded_state(charter: dict[str, Any]) -> dict[str, Any]:
-    """The first STATE from the Hevy title's hand-set phase (`routine_title.load_phase_state`)."""
-    from training.routine_title import load_phase_state
-
-    try:
-        title_state = load_phase_state()
-    except Exception as e:  # noqa: BLE001 — the first phase in the order, said so
-        logger.warning("[phase_evaluator] training_phases.json unread (%s) — seeding the first phase", type(e).__name__)
-        title_state = {}
-    return pe.seed_state(charter, title_state.get("current"), title_state.get("current_started"))
+    """The first STATE: the charter's first phase (`phase_evaluator.seed_state`), written only when no row is stored —
+    the same seed `routine_title.current_phase` names while none is. The seed once read the hand-set phase file, which
+    #5576 retired (config/training_phases.json is retired: the live row exists and carries what that file said)."""
+    return pe.seed_state(charter)
 
 
 def _state_of(row: dict[str, Any]) -> dict[str, Any]:

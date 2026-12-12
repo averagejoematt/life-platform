@@ -4,10 +4,13 @@ routine_title.py — Title + WHY-note formatting for Hevy routines
 all-time-since-experiment-start flip).
 
 Title format:  "<Phase> - <Type> - <N> - <Y>"
-  Phase  — the computed phase (#5576): the title on the weekly phase evaluator's
-           `PHASE#STATE` row (`training.phase_evaluator`, #5575). Fail-soft fallback,
-           while no STATE row exists (or it cannot be read): `current` in
-           config/training_phases.json, the hand-set file the evaluator seeds from.
+  Phase  — the computed phase (#5576), read through ONE accessor, `current_phase()`:
+           the title on the weekly phase evaluator's `PHASE#STATE` row
+           (`training.phase_evaluator`, #5575). No row stored yet = the
+           evaluator's own first-run seed (the charter's first phase). The
+           hand-edited config/training_phases.json is retired (#5576) — no
+           reader, no repo copy; the site's `/api/routine` reads the same
+           accessor, so a phase change moves the titles and the site together.
   Type   — ir.archetype title-cased (Upper, Lower, Full, Aerobic, Mobility…)
   N      — count of *pushed* routines of THIS type since EXPERIMENT_START_DATE
            + 1. Does NOT reset on phase change. 1-based. Phases are now
@@ -16,9 +19,8 @@ Title format:  "<Phase> - <Type> - <N> - <Y>"
            + 1, DERIVED from constants (#3671) — never read from config, so a
            reset zeroes it with no second edit. Pre-experiment Hevy history is
            preserved in DDB but excluded from these counters. (N anchors on the
-           STATE row's `since` — the TRANSITION date the evaluator records — or, on
-           the fallback, the file's `current_started`: a phase may deliberately span
-           cycles.)
+           STATE row's `since` — the TRANSITION date the evaluator records; the
+           partition is CROSS_PHASE, so a phase may deliberately span cycles.)
 
 Variant overrides:
   variant=re_entry → "Welcome back · <Type>" (no counters surfaced — kind
@@ -32,7 +34,6 @@ imports format_title lazily and only when a title_context is supplied.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from typing import Any
@@ -40,34 +41,20 @@ from typing import Any
 import boto3
 from boto3.dynamodb.conditions import Key
 from common.constants import EXPERIMENT_START_DATE
-from common.repo_config import config_dir
 
 from training import phase_evaluator as _pe
 from training.legacy_workouts import LEGACY_WORKOUTS_PARTITION  # #4636: the retired partition, named once
 from training.routine_ir import RoutineSpec
 
-# Depth-independent default — see common.repo_config (#1653). The literal
-# `dirname(__file__)/../config` assumed this module sat directly under the repo root.
-CONFIG_DIR = os.environ.get("TRAINING_CONFIG_DIR", config_dir())
-S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
-S3_CONFIG_PREFIX = os.environ.get("TRAINING_CONFIG_S3_PREFIX", "config/")
 TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 MAX_TITLE_CHARS = 60
 PHASE_SOURCE_STATE = "phase_evaluator_state"  # #5576: the computed phase (PHASE#STATE)
-PHASE_SOURCE_FILE = "training_phases_json"  # the hand-set file — the fallback until the evaluator's first run
+PHASE_SOURCE_SEED = "phase_evaluator_seed"  # no STATE row stored yet: the evaluator's own first-run seed (#5576)
 
 logger = logging.getLogger(__name__)
 
-_s3 = None
 _ddb_table = None
-
-
-def _s3_client():
-    global _s3
-    if _s3 is None:
-        _s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2"))
-    return _s3
 
 
 def _table():
@@ -77,49 +64,38 @@ def _table():
     return _ddb_table
 
 
-def load_phase_state() -> dict[str, Any]:
-    """Read training_phases.json. Local CONFIG_DIR first (tests), then S3.
-
-    Returns the parsed JSON; `current` defaults to the first phase if absent,
-    `current_started` defaults to today (no historical counter then).
-    """
-    local = os.path.join(CONFIG_DIR, "training_phases.json")
-    if os.path.exists(local):
-        with open(local, encoding="utf-8") as f:
-            return json.load(f)
-    obj = _s3_client().get_object(Bucket=S3_BUCKET, Key=f"{S3_CONFIG_PREFIX}training_phases.json")
-    return json.loads(obj["Body"].read())
-
-
-def read_phase_state_row() -> dict[str, Any] | None:
-    """The weekly phase evaluator's `PHASE#STATE` row (#5575/#5576), or None — fail-soft. None when no row exists yet
-    (the evaluator's first run seeds it) AND when the read fails: the title then falls back to training_phases.json,
-    and the log names which. The partition is CROSS_PHASE (docs/SCHEMA.md) — never wiped by a reset, so no
+def read_phase_state_row(table: Any = None, user_id: str | None = None) -> dict[str, Any] | None:
+    """The weekly phase evaluator's `PHASE#STATE` row (#5575/#5576) — the ONE GetItem every phase reader goes through
+    (this module's `current_phase`, and `mcp.phase_evaluator_leg.read_state`, which the evaluator's writer and the coach
+    packet's phase brief share). None ONLY when no row is stored; a failed read RAISES — an unread phase is never "no
+    phase" and never a guessed one. The partition is CROSS_PHASE (docs/SCHEMA.md) — never wiped by a reset, so no
     tombstone guard applies."""
-    try:
-        resp = _table().get_item(Key={"pk": _pe.pk(USER_ID), "sk": _pe.SK_STATE})
-    except Exception as e:  # noqa: BLE001 — the title must still render; the fallback is named in the log + the context
-        logger.warning("[routine_title] PHASE#STATE unread (%s) — title phase falls back to training_phases.json", type(e).__name__)
-        return None
+    resp = (table if table is not None else _table()).get_item(Key={"pk": _pe.pk(user_id or USER_ID), "sk": _pe.SK_STATE})
     return resp.get("Item")
 
 
-def resolve_title_phase() -> tuple[str, str, str]:
-    """(phase title, phase_started, source) for the title. The evaluator's STATE row first (#5576): its title and its
-    `since` — the date the evaluator (or the owner's override) recorded the TRANSITION, so N resets on that date. Else
-    the hand-set file (`current` + `current_started`), as before."""
-    from_state = _pe.title_phase(read_phase_state_row())
-    if from_state is not None:
-        title, since = from_state
-        return title, since or EXPERIMENT_START_DATE, PHASE_SOURCE_STATE
-    state = load_phase_state()
-    phase = state.get("current") or (state.get("phases") or ["Phase"])[0]
-    # N's window is the config's `current_started`, DELIBERATELY not floored at
-    # genesis: the owner's ruling recorded on #3671 is that a phase advances only
-    # when he says so, so a pre-genesis anchor is the real start of a phase he has
-    # not advanced — "Pull #3 of Foundation" is the answer he asked N for, even
-    # where Foundation spans two cycles. Only Y is reset-relative (#3671).
-    return phase, state.get("current_started") or EXPERIMENT_START_DATE, PHASE_SOURCE_FILE
+def current_phase() -> tuple[str, str, str]:
+    """THE phase accessor (#5576): (phase title, phase_started, source) — what the Hevy title prefix names, what N
+    anchors on, and what the site's `/api/routine` block serves (`web.site_api_data._load_phase_state`). One source:
+    the evaluator's STATE row — its title, and `since` = the date the evaluator (or the owner's override through
+    `manage_training_phase`) recorded the TRANSITION, so N resets on that date. With no row stored yet the answer is
+    the row the evaluator's first run will write (`phase_evaluator.seed_state`: the charter's first phase, from
+    EXPERIMENT_START_DATE) — the same seed, never a second derivation. A failed read raises (the callers fail the push /
+    hide the site block); the hand-edited config/training_phases.json this replaced is retired and is not a fallback."""
+    row = read_phase_state_row()
+    source = PHASE_SOURCE_STATE
+    if row is None:
+        from training.training_charter import load_charter
+
+        charter = load_charter()
+        seed = _pe.seed_state(charter)
+        row = {**seed, "title": _pe.title_of(charter, seed["stage"])}
+        source = PHASE_SOURCE_SEED
+    got = _pe.title_phase(row)
+    if got is None:
+        raise ValueError(f"no usable training phase ({source}): the STATE row has no stage and the charter names no phase order")
+    title, since = got
+    return title, since or EXPERIMENT_START_DATE, source
 
 
 # #4312: how far before a window the routine index is read so a performed workout can be
@@ -319,8 +295,7 @@ def build_title_context(ir: RoutineSpec, today: str | None = None) -> dict[str, 
     2026-05-31 ADR-067 amendment).
 
     N — performed workouts of THIS type since the current phase started
-        (the STATE row's `since`, the recorded TRANSITION date — #5576; the
-        file's `current_started` on the fallback), +1. Resets when the phase advances; a
+        (the STATE row's `since`, the recorded TRANSITION date — #5576), +1. Resets when the phase advances; a
         planned-but-skipped session never inflates it (we count performed, not
         pushed). Type is resolved via resolve_archetype (no title parsing).
         #6371: plus the OTHER routines of this type already in Hevy for `today` or
@@ -331,7 +306,7 @@ def build_title_context(ir: RoutineSpec, today: str | None = None) -> dict[str, 
         reset zeroes it *by construction* rather than by a second edit (#3671).
 
     The Y anchor is DERIVED, never read from config (#3671). It used to be a
-    hand-maintained `reset_epoch_date` in training_phases.json, which the reset
+    hand-maintained `reset_epoch_date` in the since-retired training_phases.json (#5576), which the reset
     pipeline does not own — ADR-077's phase taxonomy classifies DynamoDB
     partitions and has no jurisdiction over config files. That copy therefore
     survived ELEVEN resets stuck at 2026-06-16, and because the file is not
@@ -342,7 +317,7 @@ def build_title_context(ir: RoutineSpec, today: str | None = None) -> dict[str, 
     and which ships in every bundle (#781), removes the second copy instead of
     scheduling a second thing to remember.
     """
-    phase, phase_started, phase_source = resolve_title_phase()  # #5576: the computed phase first, the file as fallback
+    phase, phase_started, phase_source = current_phase()  # #5576: the ONE accessor — the computed phase, no file
     reset_epoch = EXPERIMENT_START_DATE
 
     # Load the index from the earlier of the two windows so an early performed
@@ -461,6 +436,5 @@ def format_why_note(ir: RoutineSpec) -> str:
 
 
 def _reset_for_tests() -> None:
-    global _s3, _ddb_table
-    _s3 = None
+    global _ddb_table
     _ddb_table = None

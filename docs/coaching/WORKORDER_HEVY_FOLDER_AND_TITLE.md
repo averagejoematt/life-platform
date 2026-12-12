@@ -144,8 +144,8 @@ is wrong. The `manage_hevy_routine` description now says both are draft-time onl
 
 | | |
 |---|---|
-| `config/training_phases.json` `current_started` | `2026-06-16` (N anchor) |
-| `config/training_phases.json` `reset_epoch_date` | `2026-06-16` (Y anchor — field deleted 2026-09-07, #3671) |
+| `config/training_phases.json` `current_started` | `2026-06-16` (N anchor — file retired 2026-12, #5576: the N anchor is the PHASE#STATE row's `since`) |
+| `config/training_phases.json` `reset_epoch_date` | `2026-06-16` (Y anchor — field removed 2026-09-07, #3671) |
 | `EXPERIMENT_START_DATE` | `2026-09-06` (cycle-17 genesis) |
 
 `deploy/restart_pipeline.py` never references this file, so both anchors survived eleven
@@ -163,7 +163,7 @@ experiment counter Y zeroes on a reset. The next title therefore reads
 **`Foundation - Push - 3 - 1`**, not `- 1 - 1` — N stays anchored to the phase.
 
 > **Superseded 2026-09-07 (#3671).** The hand edit above was **inert**: `build_bundle.py` does
-> not stage `training_phases.json`, so `load_phase_state()` falls through to the **S3** copy,
+> not stage `training_phases.json` (the file and `load_phase_state()` were retired by #5576), so it fell through to the **S3** copy,
 > which still read `2026-06-16`. Editing the repo copy never moved the live counter. The Y
 > anchor is now DERIVED from `EXPERIMENT_START_DATE` and the `reset_epoch_date` field is
 > deleted from the config entirely — see the ADR-088 amendment in `docs/DECISIONS.md` and

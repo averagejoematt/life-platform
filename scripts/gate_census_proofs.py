@@ -5852,3 +5852,31 @@ STRUCTURAL_HAND_PROOFS["structural::test_gemini_tts_38_request_6532.py"] = {
     ),
     "proved_on": "2026-12-10",
 }
+
+# #5576 — the hand-edited config/training_phases.json retired; the training phase has ONE source (the weekly evaluator's
+# PHASE#STATE row) and ONE read (routine_title.read_phase_state_row behind current_phase). A structural gate by its
+# os.walk sweeps of lambdas/, mcp/, deploy/, scripts/, cdk/, qa/, www/src/ and site/assets/.
+STRUCTURAL_HAND_PROOFS["structural::test_training_phases_retired_5576.py"] = {
+    "gate_name": "test_training_phases_retired_5576.py",
+    "command": "python3 -m pytest tests/test_training_phases_retired_5576.py -q -p no:cacheprovider   # baseline 5 passed",
+    "mutation": (
+        "Four plants, ONE AT A TIME, each restored from a scratch copy with its md5 read before and after (byte-identical): "
+        "M1 the retired phase file re-committed under config/ from origin/main; M2 a module-level string naming "
+        "the retired file's config/ key appended to lambdas/web/site_api_data.py; M3 a `_K = pe.SK_STATE` line appended to "
+        "mcp/phase_evaluator_leg.py (a second STATE read outside the one accessor); M4 a comment naming "
+        "the retired file's config/ key appended to www/src/lib/day.js."
+    ),
+    "observed": (
+        "2026-12-11, #5576 lane. BASELINE 5 passed. M1 1 failed (test_the_repo_copy_is_gone). M2 1 failed "
+        "(test_no_shipped_code_reads_the_retired_file). M3 1 failed (test_the_state_key_is_read_in_one_place). M4 1 failed "
+        "(test_no_shipped_code_reads_the_retired_file). REVERTED 5 passed."
+    ),
+    "scope": (
+        "Every .py under lambdas/ mcp/ deploy/ scripts/ cdk/ qa/ (AST: non-docstring string literals naming the file; "
+        "SK_STATE names and the exact 'PHASE#STATE' literal outside the evaluator and routine_title, lambdas/ and mcp/ "
+        "only); the text of .js/.mjs/.ts/.astro/.html/.json under www/src/ and site/assets/; config/ on disk. NOT SEEN: "
+        "the S3 object itself (delete-denied, kept, unread); a key assembled at run time from parts; docs/ and tests/ "
+        "(history, and the tombstone scanner's job); a reader outside this repo."
+    ),
+    "proved_on": "2026-12-11",
+}

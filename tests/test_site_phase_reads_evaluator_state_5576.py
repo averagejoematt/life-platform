@@ -1,13 +1,15 @@
-"""#5576 (box added 2026-11-29) — the site names the SAME phase the Hevy titles do.
+"""#5576 — the site names the SAME phase the Hevy titles do, through ONE accessor.
 
-The Hevy title reads the weekly phase evaluator's PHASE#STATE row first (`routine_title.resolve_title_phase`). The site's
-phase reader (`site_api_data._load_phase_state`, served by `/api/routine` through `site_api_protocols.routine`) still read
-only `config/training_phases.json` — and neither the evaluator's transition nor `manage_training_phase` writes that file, so
-the first Foundation -> Build advance would have split Hevy from the site. A STATE row flip now moves both together.
+The Hevy title and the site's phase reader (`site_api_data._load_phase_state`, served by `/api/routine` through
+`site_api_protocols.routine`) both call `routine_title.current_phase`: the weekly phase evaluator's PHASE#STATE row, or
+the evaluator's own seed while no row is stored. The hand-set `config/training_phases.json` both used to fall back to is
+retired — neither the evaluator's transition nor `manage_training_phase` ever wrote it, so any fallback to it could split
+Hevy from the site on the first Foundation -> Build advance.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from unittest.mock import patch
@@ -28,8 +30,6 @@ from training import (
 from training.routine_ir import RoutineSpec  # noqa: E402
 from web import site_api_data as sad  # noqa: E402
 
-FILE_STATE = {"phases": ["Foundation", "Build", "Forge", "Sustain"], "current": "Foundation", "current_started": "2026-09-06"}
-
 
 def _state_row(stage, title, since):
     return {"pk": pe.pk(), "sk": pe.SK_STATE, "stage": stage, "title": title, "since": since, "origin": "evaluator", "pending": None}
@@ -39,7 +39,6 @@ def _state_row(stage, title, since):
 def _uncached(monkeypatch):
     monkeypatch.setattr(sad, "_phase_state_cache", None)
     monkeypatch.setattr(sad, "_phase_state_cache_at", None)
-    monkeypatch.setattr(sad, "_load_s3_json", lambda key, label: dict(FILE_STATE))
     yield
 
 
@@ -54,12 +53,21 @@ def _title_prefix(row):
     ir = RoutineSpec(routine_id="r", target_date="2026-11-18", archetype="upper")
     with (
         patch.object(rt, "read_phase_state_row", return_value=row),
-        patch.object(rt, "load_phase_state", return_value=dict(FILE_STATE)),
         patch.object(rt, "_query_performed", return_value=[]),
         patch.object(rt, "_load_routine_index", return_value=[]),
     ):
         ctx = rt.build_title_context(ir)
     return rt.format_title(ir, ctx).split(" - ")[0], ctx["phase_started"]
+
+
+def _route_block(monkeypatch):
+    from web import site_api_protocols as sap
+
+    monkeypatch.setattr(sad, "pre_start_meta", lambda: None)
+    monkeypatch.setattr(sap, "pick_todays_routine", lambda table, today, program: {"ir": None, "rows": [], "declined": set()})
+    resp = sad.handle_routine()
+    body = json.loads(resp["body"]) if isinstance(resp.get("body"), str) else resp["body"]
+    return body
 
 
 def test_a_state_flip_moves_the_site_and_the_title_together():
@@ -69,31 +77,46 @@ def test_a_state_flip_moves_the_site_and_the_title_together():
     assert _site_phase(after) == _title_prefix(after) == ("Build", "2026-11-16")
 
 
-def test_the_file_still_answers_while_no_state_row_exists():
-    assert _site_phase(None) == _title_prefix(None) == ("Foundation", "2026-09-06")
+def test_no_state_row_is_the_same_seed_on_both_surfaces_never_the_retired_file(monkeypatch):
+    """No row stored: both surfaces name the evaluator's seed (the charter's first phase, from EXPERIMENT_START_DATE).
+    Fails on main, where the site read config/training_phases.json (`_load_s3_json`) and served its `current_started`.
+    Mutation: give either surface its own fallback (a file, a cached value, a different seed)."""
+    from training import training_charter
+
+    def _no_file(*a, **k):
+        raise AssertionError("the retired config/training_phases.json was read")
+
+    monkeypatch.setattr(sad, "_load_s3_json", _no_file, raising=False)
+    monkeypatch.setattr(rt, "EXPERIMENT_START_DATE", "2026-10-04")
+    charter = training_charter.load_charter()
+    seed_title = pe.title_of(charter, pe.order(charter)[0])
+    assert _site_phase(None) == _title_prefix(None) == (seed_title, "2026-10-04")
+    sad._phase_state_cache = None
+    with patch.object(rt, "read_phase_state_row", return_value=None):
+        assert sad._load_phase_state()["phase_source"] == rt.PHASE_SOURCE_SEED
 
 
-def test_an_unreadable_state_row_is_the_file_never_an_error():
-    def _boom():
+def test_an_unreadable_state_row_hides_the_site_block_and_is_not_cached(monkeypatch):
+    """A failed STATE read is `{}` (the route's block self-hides) and the failure is not cached — the next request
+    reads again. Fails on main, where the site served the hand-set file's phase instead.
+    Mutation: cache the failure, or serve any phase without a STATE read behind it."""
+
+    def _boom(*a, **k):
         raise RuntimeError("ddb down")
 
     with patch.object(rt, "read_phase_state_row", _boom):
-        state = sad._load_phase_state()
-    assert (state["current"], state["phase_source"]) == ("Foundation", "training_phases_json")
+        assert sad._load_phase_state() == {}
+        assert sad._phase_state_cache is None
+        assert _route_block(monkeypatch)["block"] is None
+    with patch.object(rt, "read_phase_state_row", return_value=_state_row("build", "Build", "2026-11-16")):
+        assert sad._load_phase_state()["current"] == "Build"  # the next read recovers — nothing stale was pinned
 
 
 def test_the_route_serves_the_evaluator_phase_and_only_its_two_fields(monkeypatch):
     """`/api/routine`'s block reads the STATE row's phase through the reader above; the row's other fields (origin, the
     pending transition) never leave — the block is exactly {phase, phase_started}."""
-    import json
-
-    from web import site_api_protocols as sap
-
     row = dict(_state_row("build", "Build", "2026-11-16"), pending={"stage": "forge"}, origin="override")
-    monkeypatch.setattr(sad, "pre_start_meta", lambda: None)
-    monkeypatch.setattr(sap, "pick_todays_routine", lambda table, today, program: {"ir": None, "rows": [], "declined": set()})
     with patch.object(rt, "read_phase_state_row", return_value=row):
-        resp = sad.handle_routine()
-    body = json.loads(resp["body"]) if isinstance(resp.get("body"), str) else resp["body"]
+        body = _route_block(monkeypatch)
     assert body["block"] == {"phase": "Build", "phase_started": "2026-11-16"}
     assert "forge" not in json.dumps(body) and "override" not in json.dumps(body)

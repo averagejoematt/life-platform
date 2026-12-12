@@ -11,23 +11,25 @@ off a title.
 Two things made it invisible rather than merely wrong, and both are guarded here:
 
 1. `build_bundle.py` stages only `food_vocabulary.json`, `personas.json` and
-   `config/coaches/*` — NOT `training_phases.json`. So `load_phase_state()` fell through
-   to S3, and hand-editing the repo copy (as #3675 did) did not move the live counter.
+   `config/coaches/*` — NOT `training_phases.json` (since retired by #5576). So the
+   phase read fell through to S3, and hand-editing the repo copy (as #3675 did) did not
+   move the live counter.
 2. Nothing failed. A stale anchor produces a plausible number, not an error.
 
 The fix is a deletion, not a new writer: Y derives from `EXPERIMENT_START_DATE`, which
 every reset regenerates and which ships in every bundle (#781). These tests fail if the
 second copy is reintroduced, or if the derivation is routed back through config.
+
+#5576 (2026-12) finished the job: the whole file is retired. The phase and N's anchor are
+the weekly phase evaluator's PHASE#STATE row (`routine_title.current_phase`), in a
+CROSS_PHASE partition a reset keeps; nothing under `config/` carries a phase anchor.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from unittest.mock import patch
-
-import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lambdas"))
@@ -36,7 +38,7 @@ from common.constants import EXPERIMENT_START_DATE  # noqa: E402
 from training import routine_title as rt  # noqa: E402
 from training.routine_ir import ExerciseBlock, RoutineSpec, Set  # noqa: E402
 
-CONFIG = os.path.join(ROOT, "config", "training_phases.json")
+CONFIG_DIR = os.path.join(ROOT, "config")
 
 
 def _ir(archetype="upper", target_date="2026-09-07"):
@@ -51,25 +53,17 @@ def _ir(archetype="upper", target_date="2026-09-07"):
 
 
 def _state(**over):
-    state = {
-        "phases": ["Foundation", "Build", "Forge", "Sustain"],
-        "current": "Foundation",
-        "current_started": "2026-06-16",
-    }
-    state.update(over)
-    return state
+    """A PHASE#STATE row (#5576 — the one phase source) as `phase_evaluator.state_row` writes it."""
+    from training import phase_evaluator as pe
 
-
-@pytest.fixture(autouse=True)
-def _no_phase_state_row():
-    """#5576: the title phase reads the evaluator's PHASE#STATE row first; these tests drive the file fallback, offline."""
-    with patch.object(rt, "read_phase_state_row", return_value=None):
-        yield
+    row = {"pk": pe.pk(), "sk": pe.SK_STATE, "stage": "foundation", "title": "Foundation", "since": "2026-06-16", "origin": "evaluator"}
+    row.update(over)
+    return row
 
 
 def _context(state, performed, index):
     with (
-        patch.object(rt, "load_phase_state", return_value=state),
+        patch.object(rt, "read_phase_state_row", return_value=state),
         patch.object(rt, "_query_performed", return_value=performed),
         patch.object(rt, "_load_routine_index", return_value=index),
     ):
@@ -79,44 +73,36 @@ def _context(state, performed, index):
 # ── the config no longer carries the second copy ──────────────────────────────
 
 
-def test_training_phases_config_has_no_reset_epoch_date():
+def test_no_config_file_carries_a_reset_epoch_date():
     """The whole point of #3671: one anchor, in constants, not two.
 
     A reintroduced `reset_epoch_date` is not a harmless duplicate — it is a date
     the reset pipeline does not own, in a file the Lambda bundle does not ship,
-    read from an S3 copy nobody diffs against the repo.
+    read from an S3 copy nobody diffs against the repo. The file that carried it
+    (training_phases.json) is retired whole by #5576; no config/ file may grow it back.
     """
-    with open(CONFIG, encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    assert "reset_epoch_date" not in cfg, (
-        "config/training_phases.json reintroduced `reset_epoch_date`. The Y anchor is "
-        "derived from EXPERIMENT_START_DATE (#3671) — deleting it was the fix. If a "
-        "config-held anchor is genuinely needed again, give restart_pipeline.py "
-        "ownership of this file first, or it will drift through the next eleven resets."
+    from experiment import config_anchor_registry as car
+
+    found = sorted(rel for rel, key in car.scan_config_tree(CONFIG_DIR) if key == "reset_epoch_date")
+    assert not found, (
+        f"{found} reintroduced `reset_epoch_date`. The Y anchor is derived from "
+        "EXPERIMENT_START_DATE (#3671) — deleting it was the fix. If a config-held anchor is "
+        "genuinely needed again, give restart_pipeline.py ownership of the file first, or it "
+        "will drift through the next eleven resets."
     )
 
 
-def test_training_phases_config_still_carries_the_phase_anchors():
-    """Negative control for the test above: it must reject the second copy WITHOUT
-    licensing the deletion of `current_started`, which the owner advances by hand
-    and which a reset deliberately does NOT touch (a phase may span cycles).
+def test_the_phase_anchor_survives_a_reset_on_the_state_row():
+    """Negative control for the test above: rejecting the second Y copy must not cost N its
+    anchor, which a reset deliberately does NOT touch (a phase may span cycles — owner ruling
+    2026-09-06). Since #5576 that anchor is the PHASE#STATE row's `since`, and it survives a
+    reset because its partition is CROSS_PHASE in the phase taxonomy — asserted on the
+    classification, not on a date that its subject is designed to change."""
+    from experiment import phase_taxonomy as tax
+    from training import phase_evaluator as pe
 
-    The assertion is on the FIELD, not on a date. It pinned the literal "2026-06-16"
-    until 2026-09-07, when advancing the anchor to the cycle-17 genesis — the exact
-    hand-advance this docstring says the owner performs — reded it. A control keyed to
-    a value its own subject is designed to change is a control with an expiry date on
-    it; it fails on correct behaviour and teaches the next person to edit the test.
-    What must hold is that the anchor EXISTS, is a real ISO date, and names a phase
-    that exists.
-    """
-    import datetime
-
-    with open(CONFIG, encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    assert cfg["current"] in cfg["phases"], f"current phase {cfg['current']!r} is not in the phases list"
-    started = cfg.get("current_started")
-    assert isinstance(started, str) and started, "current_started must survive — it is the N anchor"
-    datetime.date.fromisoformat(started)  # raises if it is not a real ISO date
+    assert pe.SOURCE in tax.CROSS_PHASE_SOURCES, "the PHASE#STATE partition must survive a reset — N's anchor lives there"
+    assert not os.path.exists(os.path.join(CONFIG_DIR, "training_phases.json")), "the retired phase file is back (#5576)"
 
 
 # ── the derivation itself ─────────────────────────────────────────────────────
@@ -154,14 +140,14 @@ def test_the_measured_failure_day_one_of_a_cycle_renders_one_one():
         return [r for r in performed if r["date"] >= start]
 
     with (
-        patch.object(rt, "load_phase_state", return_value=_state(reset_epoch_date="2026-06-16")),
+        patch.object(rt, "read_phase_state_row", return_value=_state(reset_epoch_date="2026-06-16")),
         patch.object(rt, "_query_performed", side_effect=_performed_since),
         patch.object(rt, "_load_routine_index", return_value=index),
     ):
         ctx = rt.build_title_context(_ir(archetype="upper", target_date="2026-09-07"))
 
-    # N still counts within the phase, which the owner has NOT advanced — all four
-    # prior sessions resolve to 'upper' and all four are on/after current_started,
+    # N still counts within the phase, which has NOT advanced — all four prior
+    # sessions resolve to 'upper' and all four are on/after the STATE row's `since`,
     # so this is the fifth. That is CORRECT and is the owner's ruling: a phase may
     # deliberately span cycles, so N does not zero at genesis.
     assert ctx["type_count_in_phase"] == 5
@@ -174,7 +160,7 @@ def test_title_renders_the_derived_counters():
     performed = [{"date": "2026-06-20", "workout_uid": "hevy:a"}]
     index = [{"archetype": "upper", "target_date": "2026-06-20", "variant": "ideal"}]
     with (
-        patch.object(rt, "load_phase_state", return_value=_state(reset_epoch_date="2026-06-16")),
+        patch.object(rt, "read_phase_state_row", return_value=_state(reset_epoch_date="2026-06-16")),
         patch.object(rt, "_query_performed", side_effect=lambda s: [r for r in performed if r["date"] >= s]),
         patch.object(rt, "_load_routine_index", return_value=index),
     ):
@@ -187,10 +173,10 @@ def test_title_renders_the_derived_counters():
 
 
 def test_training_phases_is_not_staged_into_the_bundle():
-    """Guards the fact that made #3675's hand re-anchor a no-op: this config does
-    not ship in the Lambda zip, so the runtime reads S3. If someone later stages
-    it, this test should be updated deliberately — with the S3 copy's fate decided
-    in the same change, not left as a silent third copy.
+    """Guards the fact that made #3675's hand re-anchor a no-op: this config did
+    not ship in the Lambda zip, so the runtime read S3. The file is retired (#5576);
+    staging a copy into the bundle would revive a second phase source beside the
+    PHASE#STATE row.
     """
     sys.path.insert(0, os.path.join(ROOT, "deploy"))
     import build_bundle  # noqa: PLC0415
@@ -198,9 +184,8 @@ def test_training_phases_is_not_staged_into_the_bundle():
     staged = build_bundle.bundled_extra_paths(ROOT)
     assert staged, "bundled_extra_paths returned nothing — the enumerator moved, fix this test"
     assert not any(p.endswith("training_phases.json") for p in staged), (
-        "training_phases.json is now staged into the bundle. That is a real change: the "
-        "runtime would read the zip copy instead of S3. Decide the S3 copy's fate in the "
-        "same change rather than leaving a silent third copy, then update this test. " + repr(staged)
+        "training_phases.json is staged into the bundle — the file was retired by #5576 and the "
+        "phase is the PHASE#STATE row (routine_title.current_phase). " + repr(staged)
     )
     # Positive control — the enumerator really does find the configs that ARE staged,
     # so the assertion above is not passing on an empty list.

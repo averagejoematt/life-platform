@@ -1096,7 +1096,7 @@
     }
   },
   "phases": {
-    "_about": "What each training phase is, what it unlocks and the computed gate that ends it (#5574, epic #5067). The names are the Hevy title's (routine_title, ADR-067). Every gate VALUE is a reference into this charter (value_ref / gate_ref), never a copy; the only numbers here are the phase rules' own (advance and every_transition), each covered by the derivation guard. Until the weekly evaluator ships (#5575) nothing reads this section to move the phase: the title's phase stays config/training_phases.json `current`, hand-set, and #5576 retires that file.",
+    "_about": "What each training phase is, what it unlocks and the computed gate that ends it (#5574, epic #5067). The names are the Hevy title's (routine_title, ADR-067). Every gate VALUE is a reference into this charter (value_ref / gate_ref), never a copy; the only numbers here are the phase rules' own (advance and every_transition), each covered by the derivation guard. The weekly evaluator (#5575) moves the phase through these gates and records it on its PHASE#STATE row; the Hevy title, the site and the coach read that row (#5576, which retired the hand-set config/training_phases.json).",
     "ruling": "owner delegated the call 2026-11-01; ruling recorded on #5574 2026-11-02 after a red-team with the coach and board personas; amends ADR-067's manual-only rule",
     "order": [
       "foundation",

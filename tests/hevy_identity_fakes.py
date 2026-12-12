@@ -306,8 +306,9 @@ def install_commit_env(monkeypatch, today: str = TODAY):
     monkeypatch.setattr(t.week_commitments, "commit_refusal", lambda ir, err: None)
     monkeypatch.setattr("mcp.routine_spec_ledger.save_routine_spec", lambda ir: {"saved": False, "reason": "fixture"})
     monkeypatch.setattr("common.pacific_time.pacific_today", lambda: today)
-    monkeypatch.setattr("training.routine_title.read_phase_state_row", lambda: None)
-    monkeypatch.setattr("training.routine_title.load_phase_state", lambda: {"current": "Foundation", "current_started": "2026-11-01"})
+    monkeypatch.setattr(  # #5576: the one phase source is the PHASE#STATE row — a Foundation row, no DDB read
+        "training.routine_title.read_phase_state_row", lambda *a, **k: {"stage": "foundation", "title": "Foundation", "since": "2026-11-01"}
+    )
     monkeypatch.setattr("training.routine_title.EXPERIMENT_START_DATE", "2026-11-01")
     return t
 
