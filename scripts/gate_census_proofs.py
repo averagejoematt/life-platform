@@ -5861,10 +5861,10 @@ STRUCTURAL_HAND_PROOFS["structural::test_training_phases_retired_5576.py"] = {
     "command": "python3 -m pytest tests/test_training_phases_retired_5576.py -q -p no:cacheprovider   # baseline 5 passed",
     "mutation": (
         "Four plants, ONE AT A TIME, each restored from a scratch copy with its md5 read before and after (byte-identical): "
-        "M1 config/training_phases.json re-committed from origin/main; M2 a module-level string naming "
-        "config/training_phases.json appended to lambdas/web/site_api_data.py; M3 a `_K = pe.SK_STATE` line appended to "
+        "M1 the retired phase file re-committed under config/ from origin/main; M2 a module-level string naming "
+        "the retired file's config/ key appended to lambdas/web/site_api_data.py; M3 a `_K = pe.SK_STATE` line appended to "
         "mcp/phase_evaluator_leg.py (a second STATE read outside the one accessor); M4 a comment naming "
-        "config/training_phases.json appended to www/src/lib/day.js."
+        "the retired file's config/ key appended to www/src/lib/day.js."
     ),
     "observed": (
         "2026-12-11, #5576 lane. BASELINE 5 passed. M1 1 failed (test_the_repo_copy_is_gone). M2 1 failed "
