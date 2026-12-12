@@ -250,7 +250,7 @@ def test_web_stack_calls_the_builder_once_per_policy():
     and a comment is not a call site."""
     tree = ast.parse(open(_WEB_STACK, encoding="utf-8").read())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "build_site_csp"]
-    assert len(calls) == 3, f"expected exactly 3 build_site_csp() call sites (amj + subdomain + legacy, #3048), found {len(calls)}"
+    assert len(calls) == 2, f"expected exactly 2 build_site_csp() call sites (amj + legacy; subdomain retired #6625), found {len(calls)}"
     for call in calls:
         kwargs = {kw.arg for kw in call.keywords}
         assert kwargs == {
@@ -265,7 +265,7 @@ def test_web_stack_reads_the_flag_once_and_shares_it():
     different values by a later edit."""
     src = open(_WEB_STACK, encoding="utf-8").read()
     assert len(re.findall(r"native_embeds_enabled\(", src)) == 1
-    assert len(re.findall(r"native_social_embeds=native_embeds\b", src)) == 3  # amj + subdomain + legacy (#3048)
+    assert len(re.findall(r"native_social_embeds=native_embeds\b", src)) == 2  # amj + legacy (#3048; subdomain policy retired #6625)
 
 
 # ══════════════════════════════════════════════════════════════════════════
