@@ -31,10 +31,12 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 from decimal import Decimal
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import boto3
 import pytest
@@ -238,7 +240,7 @@ def test_mcp_server_registers_before_the_package_builds_its_clients():
 # ── 2. the routine pointers: one batch, once per stage 1 ────────────────────────────────────────────────────────────
 
 
-def _pointer_table(store: dict, *, unprocessed_first: int = 0):
+def _pointer_table(store: dict, *, unprocessed_first: int = 0, deny_batch: bool = False):
     """A real boto3 Table answering GetItem/BatchGetItem from ``store`` (routine id -> wire item) at the wire. The first
     BatchGetItem leaves its last ``unprocessed_first`` keys unprocessed."""
     state = {"batches": 0}
@@ -249,6 +251,12 @@ def _pointer_table(store: dict, *, unprocessed_first: int = 0):
             return 200, json.dumps({"Item": store[rid]} if rid in store else {}).encode()
         assert op == "BatchGetItem", op
         state["batches"] += 1
+        if deny_batch:
+            denied = {
+                "__type": "com.amazonaws.dynamodb.v20120810#AccessDeniedException",
+                "message": "not authorized to perform: dynamodb:BatchGetItem",
+            }
+            return 400, json.dumps(denied).encode()
         keys = body["RequestItems"]["life-platform"]["Keys"]
         assert len(keys) <= 100
         held = keys[len(keys) - unprocessed_first :] if (state["batches"] == 1 and unprocessed_first) else []
@@ -277,6 +285,37 @@ def test_unprocessed_keys_are_asked_again_never_reported_absent():
     assert all(got[rid] and got[rid]["routine_id"] == rid for rid in store), got
     assert [op for op, _ in sent] == ["BatchGetItem", "BatchGetItem"]
     assert len(sent[1][1]["RequestItems"]["life-platform"]["Keys"]) == 2
+
+
+def _denial_filter_term() -> str:
+    """The swallowed-permission-denial filter's literal term, read from the CDK source (not a copy)."""
+    src = (Path(__file__).resolve().parents[1] / "cdk" / "stacks" / "monitoring_denial_alarms.py").read_text()
+    m = re.search(r"filter_pattern=logs\.FilterPattern\.literal\('\"([^\"]+)\"'\)", src)
+    assert m, "the denial filter pattern moved — update this reader"
+    return m.group(1)
+
+
+def test_a_denied_batch_get_item_falls_back_to_per_key_and_still_trips_the_denial_filter(caplog):
+    """#6603: AccessDenied on BatchGetItem reads the same items via GetItem and logs a line the alarm's filter matches."""
+    store = {f"r{i}": _routine_wire(f"r{i}", i) for i in range(5)}
+    ids = [*store, "gone"]
+    want = routine_repo.current_items(ids, _pointer_table(store)[0])
+    table, sent = _pointer_table(store, deny_batch=True)
+    with caplog.at_level("ERROR", logger="routine_repo"):
+        got = routine_repo.current_items(ids, table)
+    assert got == want and got["gone"] is None and got["r3"]["routine_id"] == "r3"
+    assert [op for op, _ in sent] == ["BatchGetItem"] + ["GetItem"] * 6
+    lines = [r.getMessage() for r in caplog.records if _denial_filter_term() in r.getMessage()]
+    assert len(lines) == 1, [r.getMessage() for r in caplog.records]
+
+
+def test_a_non_client_error_from_batch_get_item_is_not_swallowed():
+    client = MagicMock()
+    client.batch_get_item.side_effect = ValueError("boom")
+    table = MagicMock()
+    table.name = "life-platform"
+    with pytest.raises(ValueError):
+        routine_repo._batch_get_pointers(client, table, ["a", "b"])
 
 
 def test_one_id_is_its_plain_get_item():
