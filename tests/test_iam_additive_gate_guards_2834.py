@@ -24,6 +24,7 @@ importable in the deploy-critical lane (the 2026-08-15 P4 lesson).
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import sys
@@ -509,9 +510,10 @@ def test_deploy_role_needs_no_new_grant_for_the_additive_deploy():
         a for s in stmts.values() if s["Effect"] == "Allow" for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
     }
     assert set(stmts["SecretsManager"]["Action"]) == {"secretsmanager:DescribeSecret", "secretsmanager:ListSecrets"}
-    leaked = sorted(
-        a for a in actions if a.lower() in ("secretsmanager:getsecretvalue", "secretsmanager:batchgetsecretvalue", "secretsmanager:*")
-    )
+    # IAM action patterns, not literals: `secretsmanager:Get*`, `secretsmanager:*Value` or `*` in ANY
+    # statement grants the read as surely as the full name, and a literal set would pass them.
+    value_reads = ("secretsmanager:getsecretvalue", "secretsmanager:batchgetsecretvalue")
+    leaked = sorted(a for a in actions if any(fnmatch.fnmatchcase(v, a.lower()) for v in value_reads))
     assert not leaked, f"the CI deploy role must not read secret values (#5513): {leaked}"
     # #5544: the ledger put rides its own prefix-scoped statement, not a bucket-wide one.
     ledger = stmts["S3IamAdditiveGateLedger"]
