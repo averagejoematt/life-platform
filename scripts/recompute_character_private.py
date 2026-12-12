@@ -21,10 +21,10 @@ items in exactly two partitions — never a new item, never another partition (`
                               USER#<u>#SOURCE#effect_fits        FIT#<d>   the latest effect fit (badges)
                               USER#<u>#SOURCE#challenges         CHALLENGE#*  the consumed-challenge XP cross-check
   read-only, the three raw-   through the compute Lambda's own ``assemble_data`` (``recompute_character_private_raw``):
-  dependent final steps only  whoop, macrofactor, apple_health, notion (DATE#<d>#journal#*), habit_scores, flourishing,
-                              evening_checkin, engagement_state (DATE#<d>, STATE#current), strava, hevy
-                              (DATE#<d>#WORKOUT#*), todoist, withings, labs, habitify, sick_days, travel,
-                              personal_baselines, and the ADR-097 GSI2 READING_SESSION index. Only each switch's ON and
+  dependent final steps only  whoop, macrofactor, apple_health, habit_scores, evening_checkin, engagement_state
+                              (DATE#<d>, STATE#current), strava, hevy (DATE#<d>#WORKOUT#*), todoist, withings, labs,
+                              habitify, sick_days, travel, personal_baselines, and the ADR-097 GSI2 READING_SESSION
+                              index; no journal partition (#6293 decision 3). Only each switch's ON and
                               OFF output per date is kept (no raw row); the live run records every partition read
                               (``partitions.raw_reads``)
   never written               every source partition. A day is replayed from the stored sheet's own component

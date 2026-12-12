@@ -140,34 +140,6 @@ def fetch_range(source, start_date, end_date):
         return []
 
 
-def fetch_journal_entries(date_str):
-    """Fetch journal entries for a specific date."""
-    try:
-        pk = f"USER#{USER_ID}#SOURCE#notion"
-        entries = []
-        kwargs = with_phase_filter(
-            {
-                "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
-                "ExpressionAttributeValues": {
-                    ":pk": pk,
-                    ":s": f"DATE#{date_str}#journal#",
-                    ":e": f"DATE#{date_str}#journal#zzz",
-                },
-            }
-        )
-        while True:
-            resp = table.query(**kwargs)
-            for item in resp.get("Items", []):
-                entries.append(d2f(item))
-            if "LastEvaluatedKey" not in resp:
-                break
-            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-        return entries
-    except Exception as e:
-        logger.warning(f"[character] fetch_journal_entries({date_str}) failed: {e}")
-        return []
-
-
 def fetch_hevy_workout_days(start_date, end_date):
     """#965: distinct local dates with at least one hevy workout in [start, end].
 
@@ -256,71 +228,6 @@ def fetch_reading_session_days(start_date, end_date):
     return sorted(days)
 
 
-def _enriched_mood_to_10(raw_1to5):
-    """Map an enriched_mood value from its native 1–5 domain onto the 0–10
-    scale that `character_engine` consumes for `mood_avg`.
-
-    #902: `journal_enrichment_lambda` synthesizes `enriched_mood` as a 1–5 score
-    (1 = worst, 5 = best; see its prompt schema `mood_score: <1-5 ...>`), but the
-    `social_mood_correlation` consumer in `character_engine.compute_relationships_raw`
-    reads `journal.get("mood_avg")` and computes `(mood / 10) * 100`, i.e. it
-    treats 10 as the maximal mood (100%). Handing it a raw 1–5 value would
-    silently under-score every day (a perfect 5 would read as 50%).
-
-    We use a linear min–max map, `(m - 1) / 4 * 10`, so the full 1–5 domain
-    covers the full 0–10 range: 1→0, 3→5, 5→10. This puts a *neutral* mood (3) at
-    the midpoint the consumer turns into 50%, consistent with the platform's
-    established "3 = neutral" convention on the 1–5 scale (e.g. the partner-email
-    mood thresholds `>= 3.5` good / `>= 2.5` neutral). Returns None on bad input.
-    """
-    try:
-        m = float(raw_1to5)
-    except (ValueError, TypeError):
-        return None
-    return (m - 1) / 4 * 10
-
-
-def merge_journal_view(entries):
-    """Collapse a day's templated journal entries into the single dict shape
-    character_engine expects (`journal.get("themes")` in interaction_quality,
-    `journal.get("mood_avg")` in social_mood_correlation).
-
-    #890: notion journal rows are stored per-template under
-    `DATE#{date}#journal#{template}` sort keys — the flat `DATE#{date}` record
-    that `fetch_date("notion", ...)` used to look up never exists, so the
-    engine's themes path was permanently dead. Themes come from the enrichment
-    pipeline (`enriched_themes`; a plain `themes` field is accepted as a
-    fallback), deduped across the day's entries with first-seen order kept.
-
-    #902: the same key mismatch also meant `mood_avg` was never populated on this
-    view, so `social_mood_correlation` stayed dead. We now average the day's
-    `enriched_mood` values (native 1–5) and map them onto the engine's 0–10 scale
-    via `_enriched_mood_to_10` (see its docstring for the scale decision).
-
-    Returns None when the day has no themed *and* no mood signal, matching the
-    old "no journal record" falsy contract (the engine does
-    `data.get("journal") or {}`).
-    """
-    themes = []
-    seen = set()
-    moods = []
-    for entry in entries or []:
-        for theme in entry.get("enriched_themes") or entry.get("themes") or []:
-            if isinstance(theme, str) and theme not in seen:
-                seen.add(theme)
-                themes.append(theme)
-        mapped = _enriched_mood_to_10(entry.get("enriched_mood"))
-        if mapped is not None:
-            moods.append(mapped)
-
-    view = {}
-    if themes:
-        view["themes"] = themes
-    if moods:
-        view["mood_avg"] = round(sum(moods) / len(moods), 1)
-    return view or None
-
-
 # Owner rulings 2026-11-06 — the computation-order defect. Until then this compute ran at 09:30 PT and
 # daily-metrics-compute (the ONLY writer of the day's habit_scores) at 09:40 PT, so on every stored date of
 # the cycle Mind's habit components read a habit_scores record that did not exist yet and scored as
@@ -393,12 +300,10 @@ def assemble_data(yesterday_str):
     data["whoop"] = whoop
     data["macrofactor"] = fetch_date("macrofactor", yesterday_str)
     data["apple"] = fetch_date("apple_health", yesterday_str)
-    # #890: notion journal rows live only under templated sort keys
-    # (DATE#{date}#journal#{template}) — the flat DATE#{date} lookup that
-    # fetch_date("notion", ...) performs can never match one, so derive the
-    # dict-shaped journal view from the day's entries instead.
-    data["journal_entries"] = fetch_journal_entries(yesterday_str)
-    data["journal"] = merge_journal_view(data["journal_entries"])
+    # #6293 (owner decision 3, 2026-12-12): no journal partition is read here. Since engine v1.10.0 no score reads the
+    # day's journal entries, the 14-day journal count or the flourishing row, so the compute fetches none of them and the
+    # private receipt names none as an input row. The private mood's presence (journal included) is the
+    # engagement_state record below, written by adaptive-mode — untouched (owner decision 4).
     data["habit_scores"], data["habit_scores_status"] = await_habit_scores(yesterday_str)  # 2026-11-06: see await_habit_scores
     # #962: daily_metrics_compute writes vice_streaks INSIDE the habit_scores
     # record; the engine's vice_control component and the Vice Shield effect
@@ -407,10 +312,6 @@ def assemble_data(yesterday_str):
     # SoM daily aggregates (som_avg_valence) live on the apple_health record, not a
     # separate state_of_mind partition — reuse the already-fetched apple record.
     data["state_of_mind"] = data.get("apple") or {}
-    # #1403: the day's SOURCE#flourishing row (the PERMA fact layer projected by
-    # journal_enrichment) — primary input for Relationships' social component and
-    # the Mind values_alignment component. Absent row = uninstrumented day.
-    data["flourishing"] = fetch_date("flourishing", yesterday_str)
     # #5129: the evening check-in (#5106) for this Pacific evening — Mind's stress_management reads
     # its owner-only `stress` rating (0-4). The partition stays out of collect_input_rows: the
     # progression receipt is served publicly, and even the row key says whether he checked in.
@@ -505,30 +406,6 @@ def assemble_data(yesterday_str):
     bp_dia = _safe_float(apple, "blood_pressure_diastolic")
     data["bp_data"] = {"systolic": bp_sys, "diastolic": bp_dia} if bp_sys and bp_dia else None
 
-    # Journal 14d count — lightweight existence checks
-    j14d_count = 0
-    for i in range(14):
-        d = (dt - timedelta(days=i)).strftime("%Y-%m-%d")
-        try:
-            pk = f"USER#{USER_ID}#SOURCE#notion"
-            _j14_kwargs = with_phase_filter(
-                {
-                    "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
-                    "ExpressionAttributeValues": {
-                        ":pk": pk,
-                        ":s": f"DATE#{d}#journal#",
-                        ":e": f"DATE#{d}#journal#zzz",
-                    },
-                    "Select": "COUNT",
-                }
-            )
-            resp = table.query(**_j14_kwargs)
-            if resp.get("Count", 0) > 0:
-                j14d_count += 1
-        except Exception:
-            pass
-    data["journal_14d_count"] = j14d_count
-
     # Data completeness — use already-fetched data where possible.
     # Strava: check if yesterday is in our 7d window (avoids re-fetch); Habitify: a separate fetch (not queried elsewhere).
     strava_dates = {r.get("date") or r.get("sk", "").replace("DATE#", "") for r in data["strava_7d"]}
@@ -545,7 +422,7 @@ def assemble_data(yesterday_str):
     elapsed = time.time() - t0
     logger.info(
         f"[character] Data assembled for {yesterday_str} in {elapsed:.1f}s — sources: "
-        + ", ".join(k for k in ["whoop", "macrofactor", "apple", "habit_scores", "state_of_mind", "journal_entries"] if data.get(k))
+        + ", ".join(k for k in ["whoop", "macrofactor", "apple", "habit_scores", "state_of_mind"] if data.get(k))
     )
     return data
 
@@ -740,10 +617,9 @@ def collect_input_rows(data, history_records, challenge_items=None):
         if isinstance(rec, dict) and rec.get("pk") and rec.get("sk"):
             groups.setdefault(str(rec["pk"]), set()).add(str(rec["sk"]))
 
-    for key in ("whoop", "macrofactor", "apple", "habit_scores", "flourishing", "engagement_state", "todoist", "labs_latest"):
+    for key in ("whoop", "macrofactor", "apple", "habit_scores", "engagement_state", "todoist", "labs_latest"):
         _add(data.get(key))
     for key in (
-        "journal_entries",
         "sleep_14d",
         "strava_7d",
         "strava_42d",

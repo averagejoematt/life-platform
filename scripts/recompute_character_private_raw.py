@@ -28,13 +28,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from recompute_character_private import ROOT, WRITE_VERBS, ReadOnlyProxy  # noqa: E402
 
 # The partitions ``assemble_data`` and its helpers read (USER#<u>#SOURCE#<name>); the live run records the exact set.
+# #6293 (owner decision 3, 2026-12-12): no journal partition — the compute no longer reads notion or flourishing.
 RAW_READ_PARTITIONS = (
     "whoop",
     "macrofactor",
     "apple_health",
-    "notion",
     "habit_scores",
-    "flourishing",
     "evening_checkin",
     "engagement_state",
     "strava",
