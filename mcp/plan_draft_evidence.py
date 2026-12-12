@@ -96,7 +96,8 @@ def _draft_exercise_rows(ir: Any, target_date: str) -> list[dict[str, Any]]:
         # 180 days, unchanged — the wider read only feeds the stale-lift gap and the performance series.
         row.update(_anchor_trend(sessions, target_date))
         if hist is not None:
-            row.update(_exposure_history(everything, target_date))
+            # #6459: a stale-capped lift also counts the same-purpose substitute he logged in its slot (the adherence link)
+            row.update(_exposure_history(everything, target_date, substitutes=lambda: _slot_substitutes(key, tid, target_date, resolver)))
         family = _core_anchor_family(key, row.get("identity") or tid, anchor_ids)
         if family:
             row["anchor_family"] = family
@@ -129,9 +130,14 @@ def _notes_or_error(read: Any, tid: str) -> dict[str, Any] | None:
         return {"error": f"{type(e).__name__}: {e}"}
 
 
-def _exposure_history(sessions: list[dict[str, Any]], target_date: str) -> dict[str, Any]:
+def _exposure_history(sessions: list[dict[str, Any]], target_date: str, substitutes: Any = None) -> dict[str, Any]:
     """#4161: the stale-lift exposure over ONE identity (the latest session's, as `_anchor_trend` cuts it),
-    and the compact top-set series `attach_fatigue_inputs` reads (popped there, never stored)."""
+    and the compact top-set series `attach_fatigue_inputs` reads (popped there, never stored).
+
+    #6459: when that exposure is capped (`critics_fatigue.stale_cap`), `substitutes()` — the days a same-purpose substitute
+    was logged IN THIS LIFT'S SLOT (`_slot_substitutes`) — joins the lift's own days, and the exposure is read again over both,
+    so the joints critic agrees with the session fit (`live_load.mark_novelty`) and adherence (`substituted_by`) that the slot
+    was trained. The days it used ride on the row as `stale.slot_substitutes`; `substitutes` is read for a capped lift only."""
     from coach import critics_fatigue
 
     last: dict[str, Any] = sessions[-1] if sessions else {}
@@ -147,10 +153,61 @@ def _exposure_history(sessions: list[dict[str, Any]], target_date: str) -> dict[
         for s in series
     ]
     dates = [str(s.get("date") or "")[:10] for s in series]
-    out = {"stale": critics_fatigue.stale_exposure(dates, target_date, window_start=window), "_tops": tops}
+    stale = critics_fatigue.stale_exposure(dates, target_date, window_start=window)
+    if substitutes is not None and critics_fatigue.stale_cap(stale) is not None:
+        subs = [s for s in (_safe(substitutes) or []) if s["date"] < target_date]
+        if subs:
+            stale = critics_fatigue.stale_exposure(dates + [s["date"] for s in subs], target_date, window_start=window)
+            stale["slot_substitutes"] = subs
+    out = {"stale": stale, "_tops": tops}
     if series:  # #6466: the load an unverified-pain hold keeps (`pain_read_safety.hold_flags`) — the CURRENT unit (#5373)
         out["last_top_weight_lbs"] = series[-1].get("best_weight_current", series[-1].get("best_weight"))
     return out
+
+
+def _slot_substitutes(key: str, tid: str | None, target_date: str, resolver: Any) -> list[dict[str, Any]]:
+    """#6459: [{date, template_id, movement_key}] — every session in the stale-history window whose stored adherence
+    (`health.adherence_calc`, the `substitutions` list and each slot's `substituted_by`, #6379/#6402) links a performed
+    exercise INTO this drafted lift's slot (the slot's movement key, or its template id, is this lift's), and that exercise
+    stands in for this lift under THE equivalence rule (`exercise_library.stands_in`, #6019). No new notion of "same
+    purpose": the adherence link names the substitute, the library rule judges it. Read through the SAME memoized 400-day
+    Hevy read `get_exercise_history` makes (`_read_hevy_all_phases`, #5313). No library, no link, no tid: nothing (the cap
+    stands — unjudged is never credited)."""
+    from training import exercise_library, fatigue_model, week_floors
+
+    from mcp.tools_strength import _read_hevy_all_phases
+
+    if not tid:
+        return []
+    lib = week_floors.library()
+    if not lib:
+        return []
+    by_tid = fatigue_model.library_index(lib)
+    own = (by_tid.get(str(tid).upper()) or {}).get("movement_id")
+    if not own:
+        return []
+    items, _phases = _read_hevy_all_phases(_minus_days(target_date, STALE_HISTORY_LOOKBACK_DAYS), target_date)
+    slot_tids: dict[str, str] = {}
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for it in items or []:
+        adh = it.get("adherence") if isinstance(it, dict) else None
+        if not isinstance(adh, dict):
+            continue
+        day = str(it.get("date") or "")[:10]
+        moves = [m.get("substituted_by") for m in adh.get("movements") or [] if isinstance(m, dict)]
+        for link in list(adh.get("substitutions") or []) + moves:
+            if not isinstance(link, dict) or not day:
+                continue
+            slot = str(link.get("slot") or "")
+            if slot not in slot_tids:
+                slot_tids[slot] = str((_safe(resolver, slot) if (resolver and slot) else None) or "").upper()
+            if slot != key and slot_tids[slot] != str(tid).upper():
+                continue
+            sub = str(link.get("template_id") or "").upper()
+            mid = (by_tid.get(sub) or {}).get("movement_id")
+            if mid and exercise_library.stands_in(lib, own, mid):
+                out.setdefault((day, sub), {"date": day, "template_id": sub, "movement_key": link.get("movement_key")})
+    return sorted(out.values(), key=lambda s: (s["date"], s["template_id"]))
 
 
 def attach_fatigue_inputs(
