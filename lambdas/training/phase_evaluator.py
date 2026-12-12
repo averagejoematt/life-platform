@@ -443,12 +443,13 @@ def transition_row(
     }
 
 
-def seed_state(charter: Mapping[str, Any], title_phase: Any, title_started: Any) -> dict[str, Any]:
-    """The first STATE: the Hevy title's hand-set phase (`config/training_phases.json` `current`, ADR-067) when it names a
-    charter phase, else the first phase in the order. `since` is that file's `current_started` (None when unknown)."""
+def seed_state(charter: Mapping[str, Any]) -> dict[str, Any]:
+    """The first STATE, written only when no STATE row is stored: the first phase in the charter order, `since` unknown
+    (None — the readers anchor N on EXPERIMENT_START_DATE then). The live row was seeded 2026-11 from the hand-set
+    `current`/`current_started` of config/training_phases.json, a file retired by #5576: the STATE row is the one phase
+    source, and `routine_title.current_phase` names this same seed while no row exists, so the two never disagree."""
     first = order(charter)[0] if order(charter) else None
-    pid = phase_id_for_title(charter, title_phase) or first
-    return {"stage": pid, "since": str(title_started)[:10] if title_started else None, "pending": None, "origin": sm.ORIGIN_SEED}
+    return {"stage": first, "since": None, "pending": None, "origin": sm.ORIGIN_SEED}
 
 
 def weekly_checkpoints(week_end: str, n: int, shift: Callable[[str, int], str]) -> list[str]:
@@ -483,8 +484,9 @@ def gate_summary(gates: Sequence[Mapping[str, Any]]) -> dict[str, str]:
 # ── the read side (#5576): what the Hevy title, the coach packet and plan_next_session carry ─────────────────────────
 def title_phase(state: Optional[Mapping[str, Any]]) -> Optional[tuple[str, Optional[str]]]:
     """(phase title, since) from a stored STATE row, or None when there is no usable row. `since` is the TRANSITION's
-    `effective_on` (the stage machine writes it on every applied or override transition) or, on a seeded row, the
-    hand-set `current_started` the seed copied — so the title's N counter resets on the recorded transition date."""
+    `effective_on` (the stage machine writes it on every applied or override transition) or, on the live seeded row,
+    the date the seed carried over from the since-retired hand-set file (#5576) — so the title's N counter resets on the
+    recorded transition date."""
     if not isinstance(state, Mapping) or not state.get("stage"):
         return None
     title = str(state.get("title") or str(state["stage"]).replace("_", " ").title())

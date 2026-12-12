@@ -1,6 +1,6 @@
 """tests/test_training_phases_charter_5574.py — the charter's `phases` section is references, not copies (#5574).
 
-# premerge-gate: a contract test — every phase gate, unlock and hold in config/training_charter.json `phases` resolves to a charter path, carries no copied number, and the phase names match the Hevy title's
+# premerge-gate: a contract test — every phase gate, unlock and hold in config/training_charter.json `phases` resolves to a charter path, carries no copied number, and every phase carries the one distinct title the Hevy title prints
 
 `config/training_charter.json` `phases` defines Foundation, Build, Forge and Sustain: an intent, entry gates as
 machine-readable predicates and the unlocks of each (the #5574 ruling, recorded on the issue 2026-11-02). The
@@ -12,8 +12,9 @@ section's promise is that a gate VALUE is never a second copy of a charter numbe
     (#5087) documents — the reference resolves, and neither the value nor the twin's key name enters the charter;
   * every gate has an id, a metric and a comparator, and a `value`, `value_ref` or `gate_ref` (never value and value_ref both);
     a `value` is never a number (a numeric gate value would be a hand copy the derivation guard cannot key);
-  * `order` names every definition once, and the titles are the Hevy title's phases
-    (`config/training_phases.json` `phases`, ADR-067) in the same order.
+  * `order` names every definition once, and every phase carries a distinct, non-empty title — the charter is the ONE
+    source of the names the Hevy title prints (ADR-067); the hand-set config/training_phases.json list it used to be
+    compared against was retired by #5576.
 
 The numbers the section does own (the advance and every_transition rules) are swept by
 tests/test_training_charter_derivation_5068.py's LEAF_PATTERNS. Negative controls below mutate a copy of the
@@ -37,7 +38,6 @@ from training.phase_evaluator import OWNER_TWIN_REFS  # noqa: E402  (#5575: the 
 
 _CHARTER = json.loads((_REPO / "config" / "training_charter.json").read_text())
 _EXAMPLE_TWIN = json.loads((_REPO / "config" / "training_charter.private.example.json").read_text())
-_TITLE_PHASES = json.loads((_REPO / "config" / "training_phases.json").read_text())["phases"]
 
 _REF_KEYS = ("value_ref", "gate_ref", "held_for")
 _INDEX = re.compile(r"^(.*)\[(\d+)\]$")
@@ -83,9 +83,9 @@ def check(charter: dict) -> List[str]:
     order = ph.get("order", [])
     if sorted(order) != sorted(defs) or len(set(order)) != len(order):
         problems.append(f"order {order} does not name each definition {sorted(defs)} exactly once")
-    titles = [defs[i].get("title") for i in order if i in defs]
-    if titles != list(_TITLE_PHASES):
-        problems.append(f"titles {titles} != the Hevy title's phases {_TITLE_PHASES} (config/training_phases.json)")
+    titles = [str(defs[i].get("title") or "").strip() for i in order if i in defs]
+    if not all(titles) or len(set(titles)) != len(titles):
+        problems.append(f"titles {titles}: every phase needs one distinct, non-empty title — the Hevy title prints it")
     gates = []
     for pid, d in defs.items():
         for key in ("entry_gates", "entry_gates_any_of"):
@@ -164,9 +164,9 @@ def test_an_undocumented_private_ref_is_named():
     assert any("private ref" in p for p in _mutated(m))
 
 
-def test_a_renamed_phase_is_named():
+def test_a_blank_or_duplicate_phase_title_is_named():
     def m(ph):
-        ph["definitions"]["forge"]["title"] = "Develop"
+        ph["definitions"]["forge"]["title"] = "Build"
 
     assert any("Hevy title" in p for p in _mutated(m))
 
