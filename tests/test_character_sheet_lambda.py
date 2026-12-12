@@ -20,15 +20,15 @@ What is pinned here:
     aggregation) and the post-store consume marking
   - the #1373 receipt provenance (`collect_input_rows`) and the write path's
     self-replay verdict
-  - `assemble_data`'s completeness/BP/labs/journal derivations and the
-    presence-signal recency fallback
+  - `assemble_data`'s completeness/BP/labs derivations and the presence-signal
+    recency fallback (no journal partition is read since #6293 decision 3 —
+    tests/test_character_compute_no_journal_reads_6293.py)
   - the handler's branches: healthcheck, idempotency, `force`, sick-day EMA
     freeze (both with and without previous state), config-load failure, and the
     full store → consume → receipt → site-writer path
 
 Existing suites already pin `fetch_date`'s phase/tombstone semantics
-(test_character_sheet_phase_947.py) and the journal merge/mood mapping
-(test_character_sheet_journal_890.py); those are deliberately not repeated.
+(test_character_sheet_phase_947.py); those are deliberately not repeated.
 """
 
 import os
@@ -239,34 +239,6 @@ class TestLoadPreviousState:
     def test_nothing_within_seven_days_is_a_cold_start(self, monkeypatch):
         _install(monkeypatch, _PkTable([_sheet_row("2026-07-20", 8)]))
         assert csl.load_previous_state(DATE) is None
-
-
-class TestFetchJournalEntries:
-    def test_only_the_days_templated_entries_come_back(self, monkeypatch):
-        table = _install(
-            monkeypatch,
-            _PkTable(
-                [
-                    _row("notion", f"DATE#{DATE}#journal#morning", enriched_mood=Decimal("4")),
-                    _row("notion", f"DATE#{DATE}#journal#evening"),
-                    _row("notion", "DATE#2026-08-04#journal#morning"),
-                ]
-            ),
-        )
-
-        entries = csl.fetch_journal_entries(DATE)
-
-        assert len(entries) == 2
-        assert {e["sk"] for e in entries} == {f"DATE#{DATE}#journal#morning", f"DATE#{DATE}#journal#evening"}
-        morning = [e for e in entries if e["sk"].endswith("morning")][0]
-        assert morning["enriched_mood"] == 4.0
-        eav = table.query_calls[0]["ExpressionAttributeValues"]
-        assert eav[":s"] == f"DATE#{DATE}#journal#"
-        assert eav[":e"] == f"DATE#{DATE}#journal#zzz"
-
-    def test_query_failure_is_fail_soft(self, monkeypatch):
-        _install(monkeypatch, _PkTable(fail=True))
-        assert csl.fetch_journal_entries(DATE) == []
 
 
 class TestFetchHevyWorkoutDays:
@@ -818,9 +790,9 @@ class TestAssembleData:
         assert data["bp_data"] is None
         assert data["labs_latest"] is None
         assert data["latest_weight"] is None
-        assert data["journal_14d_count"] == 0
         assert data["vice_streaks"] is None
-        assert data["journal"] is None
+        # #6293 decision 3: no journal key is assembled — the compute reads no journal partition
+        assert not {"journal_entries", "journal", "journal_14d_count", "flourishing"} & set(data)
 
     def test_blood_pressure_needs_both_halves(self, monkeypatch, frozen_clock):
         _install(
@@ -845,7 +817,7 @@ class TestAssembleData:
         )
         assert csl.assemble_data(DATE)["bp_data"] == {"systolic": 124.0, "diastolic": 78.0}
 
-    def test_latest_labs_and_journal_day_count_come_from_the_windows(self, monkeypatch, frozen_clock):
+    def test_latest_labs_come_from_the_window_and_journal_rows_are_not_read(self, monkeypatch, frozen_clock):
         _install(
             monkeypatch,
             _PkTable(
@@ -862,7 +834,9 @@ class TestAssembleData:
         data = csl.assemble_data(DATE)
 
         assert data["labs_latest"]["apoB"] == 78.0
-        assert data["journal_14d_count"] == 2
+        # #6293 decision 3: the seeded journal rows are never read (no score uses them)
+        assert "journal_14d_count" not in data
+        assert not [c for c in csl.table.query_calls if PREFIX + "notion" in str(c.get("ExpressionAttributeValues"))]
 
     def test_vice_streaks_are_lifted_out_of_the_habit_record(self, monkeypatch, frozen_clock):
         _install(
