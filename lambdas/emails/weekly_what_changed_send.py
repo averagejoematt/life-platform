@@ -11,6 +11,10 @@ a DynamoDB row, so cut-over and rollback need no deploy), the same slot sends th
 unreadable or any other value is OFF, and OFF changes nothing below by a byte. If the live path cannot build a mail at
 all, the email described above goes out with one line saying so: the slot never skips silently.
 
+THE MONTH (#6395 stage 2, BUILT DARK): while ``outbound_trial.DARK[MONTHLY_INTO_FIRST_SUNDAY]`` is exactly True, the
+month's first-Sunday mail (whichever of the two above goes) carries the month (``emails.monthly_fold``) and the
+``monthly-digest`` handler holds its own letter. It is committed False: then ``with_month`` returns the mail itself.
+
 It lives beside the digest rather than inside it so the digest does not grow past its module-size baseline (#1665).
 Every dependency the digest owns (its table, SES client, gather and ledger write) is passed in.
 """
@@ -100,6 +104,22 @@ def _assessment_window() -> tuple:
     return start.isoformat(), end.isoformat(), (prior_end - timedelta(days=6)).isoformat(), prior_end.isoformat()
 
 
+def with_month(email: dict, *, table: Any, user_id: str, log: Callable[[str], Any]) -> dict:
+    """#6395 stage 2, BUILT DARK: on the month's first Sunday the page carries the month (``emails.monthly_fold``), the
+    Monthly Coach's Letter folded in. Off (``outbound_trial.DARK``, the committed state) returns ``email`` itself."""
+    if not outbound_trial.is_live(outbound_trial.MONTHLY_INTO_FIRST_SUNDAY):
+        return email
+    try:
+        from common.pacific_time import pacific_now
+
+        from emails import monthly_fold
+
+        return monthly_fold.fold(email, table=table, user_id=user_id, day=pacific_now().date(), log=log)
+    except Exception as e:  # noqa: BLE001 — the week still goes; the miss is logged
+        log(f"[#6395] month fold failed ({type(e).__name__}: {e}); the weekly goes without it")
+        return email
+
+
 def send(
     dry_run: bool,
     period_key: str,
@@ -135,6 +155,7 @@ def send(
                 "text": ASSESSMENT_FAILED_NOTE + "\n\n" + email["text"],
                 "html": email["html"].replace("<h2 ", f'<p style="color:#374151;font-size:13px;">{ASSESSMENT_FAILED_NOTE}</p><h2 ', 1),
             }
+    email = with_month(email, table=table, user_id=user_id, log=log)  # #6395 stage 2: built dark; off = unchanged
     guarded_send_email(
         ses,
         dry_run,

@@ -14,6 +14,10 @@ v1.3.0 (#1658): cadence is enforced by the send log (at most one letter per cale
         schedule above — the first SUNDAY — could never satisfy it, so the letter had
         never actually been delivered. The month labels now name the month the data
         covers rather than the month the send happens in.
+#6395 (stage 2, BUILT DARK): while `outbound_trial.DARK[MONTHLY_INTO_FIRST_SUNDAY]` is exactly
+        True the letter is folded into the first-Sunday weekly (`emails.monthly_fold`) and this
+        handler holds its send before any read, logging one `[outbound-trial]` line. Committed
+        False: the letter sends as before, and the schedule is not touched either way.
 """
 
 import json
@@ -23,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 import boto3
 from ai.model_routing import model_for  # #4770: the one model registry
+from common import outbound_trial  # #6395: the letter's fold into the first-Sunday weekly, built dark
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
@@ -812,6 +817,11 @@ def lambda_handler(event, context):
     # is exactly-once (retries, manual re-runs, at-least-once redelivery). So the
     # guard that stays is the one that matters: at most one letter per calendar
     # month, from the send log this handler now writes.
+    if outbound_trial.is_live(outbound_trial.MONTHLY_INTO_FIRST_SUNDAY):  # #6395 stage 2: built dark, committed off
+        # The letter is folded into the first-Sunday weekly (emails.monthly_fold): held before any read or model call.
+        reason = outbound_trial.DARK_DESCRIPTIONS[outbound_trial.MONTHLY_INTO_FIRST_SUNDAY]
+        rec = outbound_trial.suppressed(outbound_trial.MONTHLY_INTO_FIRST_SUNDAY, "monthly-digest", reason, log=logger.info, issue="#6395")
+        return {"statusCode": 200, "body": json.dumps({**rec, "suppressed": True})}
     dry_run = is_dry_run(event)
     today = pacific_now().date()
     if not dry_run and _already_sent_this_month(today):

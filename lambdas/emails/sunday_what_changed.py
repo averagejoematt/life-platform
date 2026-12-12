@@ -87,13 +87,28 @@ def _delta(cur: float, prev: float, unit: str, dec: int) -> str:
 FOOD_KEYS = ("calories", "protein")
 
 
-def _food_withheld(week: dict) -> Optional[str]:
+#: The words a comparison prints for its two windows (#6395). ``WEEK`` is the Sunday email's, unchanged; ``MONTH`` is
+#: the first-Sunday month block's (``emails.monthly_fold``): the same rules over the monthly letter's 30-day windows.
+WEEK: dict = {"this": "this week", "last": "last week", "one": "one week", "mean": "a weekly mean", "thresholds": {}}
+MONTH: dict = {
+    "this": "these 30 days",
+    "last": "the 30 days before",
+    "one": "one window",
+    "mean": "a 30-day mean",
+    "relabel": True,  # "Weight (weekly mean)" reads "Weight (mean)" over 30 days
+    # a count over 30 days moves by one on almost any month: a month's lifting counts as changed at four sessions,
+    # about one a week. Every other threshold is a move in a MEAN and stays the weekly one.
+    "thresholds": {"lifting": 4.0},
+}
+
+
+def _food_withheld(week: dict, period: Optional[dict] = None) -> Optional[str]:
     """Why a week's food mean is withheld, in words, or None when it is not (#6401)."""
     mf = (week or {}).get("macrofactor")
     if not isinstance(mf, dict) or not mf.get("averages_withheld"):
         return None
     n = int(mf.get("complete_days") or 0)
-    return f"{n} complete day{'s' if n != 1 else ''} of food data, under the {mf.get('min_complete_days')} a weekly mean needs"
+    return f"{n} complete day{'s' if n != 1 else ''} of food data, under the {mf.get('min_complete_days')} {(period or WEEK)['mean']} needs"
 
 
 def _over(week: dict) -> str:
@@ -104,36 +119,42 @@ def _over(week: dict) -> str:
     return "" if n is None else f" over {int(n)} complete day{'s' if int(n) != 1 else ''}"
 
 
-def compare(this: dict, prior: dict) -> dict:
+def compare(this: dict, prior: dict, period: Optional[dict] = None) -> dict:
     """Pure: split METRICS into changed / unchanged / unknown lines for this week vs last. A food mean always prints
-    with the complete days it covers, and two food weeks are compared only when BOTH carry a mean and its count."""
+    with the complete days it covers, and two food weeks are compared only when BOTH carry a mean and its count.
+
+    ``period`` (#6395) names the two windows (``WEEK``, the default, or ``MONTH``); the rules are the same."""
+    p = period or WEEK
+    this_w, last_w = p["this"], p["last"]
     changed: list[str] = []
     unchanged: list[str] = []
     unknown: list[str] = []
     for key, label, get, unit, dec, threshold, source in METRICS:
+        threshold = p["thresholds"].get(key, threshold)
+        label = label.replace("weekly mean", "mean") if p.get("relabel") else label
         cur, prev = get(this or {}), get(prior or {})
         food = key in FOOD_KEYS
         n_cur, n_prev = (_over(this), _over(prior)) if food else ("", "")
-        held_now = _food_withheld(this) if food else None
-        held_before = _food_withheld(prior) if food else None
-        last = "" if prev is None else f" (last week {_fmt(prev, unit, dec)}{n_prev})"
+        held_now = _food_withheld(this, p) if food else None
+        held_before = _food_withheld(prior, p) if food else None
+        last = "" if prev is None else f" ({last_w} {_fmt(prev, unit, dec)}{n_prev})"
         if held_now:
             # too few complete days this week: no mean is stated and nothing is compared
-            unknown.append(f"{label}: not stated this week ({held_now}){last}")
+            unknown.append(f"{label}: not stated {this_w} ({held_now}){last}")
             continue
         if cur is not None and held_before:
-            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; last week had {held_before}, so there is no comparison")
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} {this_w}; {last_w} had {held_before}, so there is no comparison")
             continue
         if cur is None:
-            unknown.append(f"{label}: no {source} reading this week{last}")
+            unknown.append(f"{label}: no {source} reading {this_w}{last}")
             continue
         if prev is None:
-            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; no {source} reading last week to compare")
+            unknown.append(f"{label}: {_fmt(cur, unit, dec)}{n_cur} {this_w}; no {source} reading {last_w} to compare")
             continue
         if food and not (n_cur and n_prev):
             # a food mean with no complete-day count behind it (a week block that predates #6401) is never compared
             unknown.append(
-                f"{label}: {_fmt(cur, unit, dec)}{n_cur} this week; the complete-day count for one week is not known, so there is no comparison"
+                f"{label}: {_fmt(cur, unit, dec)}{n_cur} {this_w}; the complete-day count for {p['one']} is not known, so there is no comparison"
             )
             continue
         line = f"{label}: {_fmt(prev, unit, dec)}{n_prev} → {_fmt(cur, unit, dec)}{n_cur} ({_delta(cur, prev, unit, dec)})"
