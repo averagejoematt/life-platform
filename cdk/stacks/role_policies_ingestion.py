@@ -793,13 +793,13 @@ def ingestion_hae() -> list[iam.PolicyStatement]:
 
     Already GetSecretValue-only (#499/X-8) — never had UpdateSecret.
 
-    #5513 (c), the split #499 deferred: the token moves out of the shared
+    #5513 (c), the split #499 deferred: the token moved out of the shared
     life-platform/ingestion-keys bundle (notion/todoist/habitify/dropbox keys too) into
-    its own life-platform/hae-webhook secret, read first by
-    `ingestion/health_auto_export_auth.get_api_key`. DURING THE CUTOVER this role reads
-    BOTH: the code falls back to the bundle while the dedicated secret is absent or this
-    grant is not yet deployed. The follow-up drops the bundle ARN below (and the code
-    fallback) once CloudWatch shows `hae_auth_key_source source=dedicated`.
+    its own life-platform/hae-webhook secret, the only one
+    `ingestion/health_auto_export_auth.get_api_key` reads. The cutover (#6098) granted
+    both while the code fell back to the bundle; the soak saw no fallback read, so this
+    role now reads ONLY the dedicated secret — a leaked webhook role reads one token, not
+    five services' keys (pinned in tests/test_secret_grant_exact_6350.py `EXPECTED`).
     """
     return [
         iam.PolicyStatement(
@@ -864,10 +864,9 @@ def ingestion_hae() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="Secrets",
             actions=["secretsmanager:GetSecretValue"],
-            resources=[
-                _secret_arn("life-platform/hae-webhook"),  # #5513 (c): the dedicated token
-                _secret_arn("life-platform/ingestion-keys"),  # cutover fallback ONLY — the #5513 follow-up removes it
-            ],
+            # #5513 (c): the dedicated token and nothing else — `exact` (`name-??????`) so no future
+            # `life-platform/hae-webhook-*` sibling rides along on the prefix (#6350).
+            resources=[_secret_arn("life-platform/hae-webhook", exact=True)],
         ),
         iam.PolicyStatement(
             sid="DLQ",

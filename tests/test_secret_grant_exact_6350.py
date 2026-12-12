@@ -83,6 +83,10 @@ EXPECTED = {
         (WRITE, "life-platform/eightsleep"),
         (READ, "life-platform/eightsleep-client"),
     },
+    # #5513 (c): the internet-facing HAE webhook reads its own token and nothing else — in
+    # particular not life-platform/ingestion-keys, the notion/todoist/habitify/dropbox bundle it
+    # read until the cutover (#6098) soaked with no fallback read.
+    "ingestion_hae": {(READ, "life-platform/hae-webhook")},
 }
 
 #: Patterns allowed to match more than one declared secret. Dated; each says why.
@@ -228,6 +232,14 @@ def test_the_handlers_read_exactly_what_their_role_names():
     }
     written = {name for verb, name in EXPECTED["ingestion_eightsleep"] if verb == WRITE}
     assert {consts.get("SECRET_NAME")} == written
+
+    # HAE webhook (#5513 c): the token lookup lives in the auth sibling; its only secret id is the
+    # SECRET_NAME default, and the handler module itself names none (the bundle fallback is gone).
+    hae_dir = os.path.join(REPO, "lambdas", "ingestion")
+    hae_reads = _secret_literals(os.path.join(hae_dir, "health_auto_export_auth.py"))
+    hae_reads |= _secret_literals(os.path.join(hae_dir, "health_auto_export_lambda.py"))
+    hae_named = {name for verb, name in EXPECTED["ingestion_hae"] if verb == READ}
+    assert hae_reads == hae_named, f"the HAE webhook code names secrets {sorted(hae_reads)} but its role reads {sorted(hae_named)}"
 
 
 def test_no_role_holds_a_secret_pattern_that_matches_two_declared_secrets():

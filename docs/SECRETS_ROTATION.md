@@ -132,7 +132,7 @@ revoke the old app password. 15-min `secret_cache.py` TTL applies.
 
 These three keys now live inside `life-platform/ingestion-keys`. Rotate by editing the bundle (see `ingestion-keys` procedure below).
 
-**HAE webhook key, #5513 (c):** the webhook reads `life-platform/hae-webhook` (`health_auto_export_api_key`) first and the bundle field only as a cutover fallback. Until the follow-up removes that fallback, a rotation writes the new value to BOTH secrets, then into the Health Auto Export app; the webhook's value cache is 15 minutes.
+**HAE webhook key, #5513 (c):** the webhook reads only `life-platform/hae-webhook` (`health_auto_export_api_key`); the cutover's bundle fallback is gone. A rotation writes the new value to that secret, then into the Health Auto Export app; the webhook's value cache is 15 minutes, so expect up to 15 minutes of 403s between the two steps.
 
 ### `ingestion-keys` (bundled)
 
