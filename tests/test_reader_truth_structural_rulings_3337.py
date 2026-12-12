@@ -99,6 +99,11 @@ RULE_CLASSIFICATION = {
         "category + every cited ISO instant's Pacific date (common.pacific_time) <= today, one's UTC date > today, "
         "no other cited date outside {today, yesterday, those UTC dates}",
     ),
+    "is_utc_date_read_as_future": (
+        "structural",
+        "category + the run's UTC date (phase `utc_today`) + every cited UTC-labeled day <= it and one > today, "
+        "no full instant, no other cited date outside {today, yesterday, those UTC days}",
+    ),
     "is_durable_design_copy": ("structural", "category + every quoted span is registered DURABLE_DESIGN_COPY"),
     "is_vagueness_objection": (
         "tiebreak",
@@ -178,8 +183,8 @@ def test_every_is_rule_is_classified():
         "Classify the new rule structural-vs-tiebreak (see the module header's bar) before merging."
     )
     assert (
-        len(found) == 19
-    ), f"the ledger holds {len(found)} rules; the sweep counts 19 (#3337 + #3379 + #4845 + #4834 x2 + #5402 + #5596) — update the sweep with the count"
+        len(found) == 20
+    ), f"the ledger holds {len(found)} rules; the sweep counts 20 (#3337 + #3379 + #4845 + #4834 x2 + #5402 + #5596 + #6242) — update the sweep with the count"
 
 
 def test_no_rule_is_classified_purely_lexical():

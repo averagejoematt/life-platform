@@ -387,9 +387,16 @@ def _wrong_obituary(coach: str, rec: dict) -> dict:
     oid = hashlib.sha256(f"{coach}|{pid}|refuted".encode()).hexdigest()[:12]
     believed, number, what_changed = _wrong_obituary_text(rec)
 
+    # #6242: ``date`` is the day the call was GRADED (the LEARNING row's date, which can
+    # trail the call by weeks on a late re-grade); ``called_on`` is the day it was MADE
+    # (the ledger row's ``created_date``). The card used to print only ``date``, bare, so a
+    # reader took a 2026-10-11 grade of a 2026-09-12 call — measured on 09-13 — for a call
+    # made a month after the reading that refuted it. Both days are served and labeled.
+    called_on = str(rec.get("called_on") or "")[:10] or None
     return {
         "id": oid,
         "date": rec.get("date"),
+        "called_on": called_on,
         "coach": coach,
         "believed": believed[:240],
         "number": number[:240],
@@ -410,7 +417,9 @@ def _obituary_sources(table, coach: str, refuted: list) -> list:
     learning carries the grader's reason text the card is templated from); a refutation
     with no learning becomes a card that says only what the ledger row can prove (a dated
     refuted call — never its ``actual_value``, which is a slope on a directional call,
-    #4218), dated by its ``outcome_date``. A
+    #4218), dated by its ``outcome_date``. Every source also carries ``called_on``, the
+    ledger row's ``created_date`` (#6242), so a card names the day the call was made as
+    well as the day it was graded. A
     LEARNING# row whose prediction the record does not count — a pre-genesis docket
     re-recorded daily, an archived cycle's verdict — never becomes a card.
     """
@@ -428,7 +437,11 @@ def _obituary_sources(table, coach: str, refuted: list) -> list:
     out = []
     for row in _decimal_to_float(refuted):
         key = coach_record.prediction_key(row)
-        out.append(learned.get(key) or {"prediction_id": key, "status": "refuted", "date": str(row.get("outcome_date") or "")[:10] or None})
+        src = learned.get(key) or {"prediction_id": key, "status": "refuted", "date": str(row.get("outcome_date") or "")[:10] or None}
+        # #6242: the call's own day rides on the card beside its grading day — the ledger
+        # row is the only one that carries it (a LEARNING row is dated when it was graded).
+        called = str(row.get("created_date") or "")[:10]
+        out.append(dict(src, called_on=called) if called else src)
     return out
 
 
