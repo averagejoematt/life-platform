@@ -231,6 +231,8 @@ def tool_get_exercise_notes(args):
         return _record_deload_word(args)
     if action in ("deloads", "list_deloads"):
         return _list_deload_words()
+    if action in ("set_raise", "set_raises"):  # #5796: his word on a set-raise proposal, and the list
+        return _record_set_raise_word(args) if action == "set_raise" else _list_set_raise_words()
     if action in ("disruption", "disruption_end", "disruptions"):
         return {"disruption": _record_disruption, "disruption_end": _end_disruption, "disruptions": _list_disruptions}[action](args)
     if action == "travel_kit":  # #5104: the travel food kit (a read)
@@ -258,6 +260,8 @@ def tool_get_exercise_notes(args):
                 "dismissals",
                 "deload",
                 "deloads",
+                "set_raise",
+                "set_raises",
                 *_DISRUPTION_ACTIONS,
                 "travel_kit",
                 "weekly_menu",
@@ -601,6 +605,99 @@ def _record_deload_word(args):
         "next": (
             "Call plan_next_session — for the days in this window the served session is a deload "
             f"({record['sets_pct']} % sets, loads held, {record['days']} days) and `deload_recommendation.applied` reads true."
+        ),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# #5796 — a set raise changes a prescription only on the owner's word
+# ══════════════════════════════════════════════════════════════════════════════
+# plan_next_session's `set_raise_proposal` names a movement he trained above its prescription three weeks running. It is
+# a proposal: `USER#matthew#SOURCE#training_constraints / SETRAISE#<movement_key>#<decided_on>` records his approve or
+# decline VERBATIM, and only an approval changes the generator's prescription (`training.set_raise_word`, the rule and
+# the record shape). Only a proposal the plan carries on the day can be decided.
+
+
+def _set_raise_records() -> list:
+    """Every recorded set-raise word. Paginated — read by `mcp.tools_plan._set_raise_records`."""
+    from training import set_raise_word
+
+    items: list = []
+    kwargs = {"KeyConditionExpression": Key("pk").eq(set_raise_word.PK) & Key("sk").begins_with(set_raise_word.SK_PREFIX)}
+    while True:
+        resp = table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        if "LastEvaluatedKey" not in resp:
+            break
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+    return [decimal_to_float(i) for i in items]
+
+
+def _set_raise_proposals(day: str) -> dict:
+    """The proposals the plan carries on `day` — the same `set_raise_for_plan` over the same prescription window stage 1
+    reads, before his words are applied (so a held or covered proposal can still be decided again)."""
+    from training import self_added_volume
+
+    from mcp.plan_hevy_windows import _prescription_window
+
+    rows = _prescription_window(day)
+    return self_added_volume.set_raise_for_plan(day, rows, "measured" if rows is not None else None, None)
+
+
+def _list_set_raise_words():
+    """action='set_raises' — every recorded set-raise word and what stands today (OWNER-ONLY: verbatim words)."""
+    from training import set_raise_word
+
+    records = _set_raise_records()
+    st = set_raise_word.standing(records, pacific_now().date().isoformat())
+    return {
+        "count": len(records),
+        "store": set_raise_word.STORE,
+        "rule": set_raise_word.RULE,
+        "approved_in_force": sorted(st["approved"]),
+        "held_by_decline": {k: r.get("holds_until") for k, r in st["held"].items()},
+        "records": sorted(records, key=lambda r: str(r.get("sk")), reverse=True),
+    }
+
+
+def _record_set_raise_word(args):
+    """action='set_raise' — record his approve/decline of one proposal the plan carries today (`movement_key`)."""
+    from training import set_raise_word
+
+    day = str(args.get("decided_on") or pacific_now().date().isoformat())[:10]
+    key = str(args.get("movement_key") or "").strip()
+    current = _set_raise_proposals(day)
+    proposal = next((p for p in current.get("proposals") or [] if p.get("movement_key") == key), None)
+    if proposal is None:
+        listed = [p.get("movement_key") for p in current.get("proposals") or []]
+        return {
+            "error": f"refused: no set-raise proposal for {key!r} on {day} (state {current.get('state')})",
+            "proposals": listed,
+            "wrote": False,
+        }
+    try:
+        record = set_raise_word.build_record(
+            proposal=proposal,
+            decision=args.get("decision"),
+            words=args.get("words") or "",
+            decided_on=day,
+            recorded_at=_now_z(),
+            sets=args.get("sets"),
+        )
+    except ValueError as e:
+        return {"error": f"refused: {e}", "proposal": proposal, "wrote": False}
+    # literal (orphan-gate greppable); == training.set_raise_word.PK
+    table.put_item(Item={"pk": "USER#matthew#SOURCE#training_constraints", **record})
+    approved = record["decision"] == set_raise_word.APPROVED
+    return {
+        "status": "recorded",
+        "wrote": True,
+        "sk": record["sk"],
+        "record": record,
+        "next": (
+            f"From {day} the drafted session serves {record['sets']} working sets on {record['movement']} (set_raises on the prescription)."
+            if approved
+            else f"Not proposed again until after {record['holds_until']}; the prescription is unchanged."
         ),
     }
 

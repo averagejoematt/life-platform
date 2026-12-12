@@ -67,7 +67,9 @@ A movement above its prescription in each of the last `progression.set_raise_pro
 complete weeks (a charter platform default) becomes a PROPOSAL (`propose_set_raises`): the weeks'
 counts, the proposed per-session count, and the headroom under the `volume_ceiling` redline. It
 rides the plan's constraint block beside the ceiling-change proposal (`set_raise_for_plan`) and is
-never applied here (`auto_applied` is always False) — the owner approves it.
+never applied here (`auto_applied` is always False) — the owner approves it. His approve / decline is recorded, and an
+approval reaches the prescription, through `training.set_raise_word` (box (a)2): only an approval changes the drafted
+session, and a decline holds the movement out of these proposals for one block.
 """
 
 from __future__ import annotations

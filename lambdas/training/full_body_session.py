@@ -40,6 +40,7 @@ from training import (
     selection_engine,
     session_shape,
     session_time,
+    set_raise_word,
     variant_rotation,
     warmup_sets,
 )
@@ -359,6 +360,10 @@ def _prescription(
     # #5861 FIX5: the served day's week plan (`live_sequence`, carried on the entry) and the session set cap, read under live only
     set_cap = (week_cfg or {}).get("session_set_ceiling")
     rx = live_session.for_live_draft(rx, rotation, inputs, block_workouts, movements, week=day_entry.get("live_week"), set_cap=set_cap)
+    # #5796: an approved set raise (his recorded word, never his deviation by itself), after the live fit sized the slots
+    words = getattr(inputs, "set_raise_records", None)
+    words = words if words is not None else set_raise_word.load_records_failsoft()
+    set_raise_word.apply(rx, words, inputs.target_date, set_cap, movements)
     session_shape.unpair_station_clashes(rx["exposures"], catalog=movements, record=rx.get("supersets"))
     return in_block, rotation, rx
 
@@ -410,6 +415,7 @@ def full_body_routines(
     ]
     rationale += [*generator_inputs.rationale_lines(inputs), _sequence_line(day_entry)]  # #6461: what each input was read from
     rationale += live_session.rotation_lines(rotation)  # #5861 L6: live drops the pool lines the selection replaced
+    rationale += set_raise_word.rationale_lines(rx)  # #5796: every approved set raise, applied or not
     if deload and rx.get("deload_trim"):
         t = rx["deload_trim"]
         rationale.append(f"deload: sets {t['sets_before']} -> {t['sets_after']} ({t['pct']}%), loads held")

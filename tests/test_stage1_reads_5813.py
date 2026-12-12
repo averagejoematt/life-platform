@@ -81,7 +81,9 @@ from mcp import (  # noqa: E402
 # -24 (#5813, 2026-12-11): `common.call_memo` — the routine pointers read once per stage 1 and together (one BatchGetItem in
 # place of a GetItem per routine per reader), the week's routine-index window once, the clinical partition once — and a
 # `query_source` window that lies inside one already read is sliced from it (`core._covered_read`). Measured 97 -> 73.
-MAX_STAGE_1_DDB_CALLS = 73
+# +1 (#5796): `_owner_word_records` queries the `SETRAISE#` owner-word rows — ONE begins_with Query no other stage-1 reader
+# touches (a new input: his approve/decline of a set-raise proposal, a new read, not a lost memo). Measured 73 -> 74.
+MAX_STAGE_1_DDB_CALLS = 74
 # #5813 (2026-11-15): `health.adherence_calc._load_catalog` reads per stage-1 call. On the Lambda the movement catalog is NOT
 # in the bundle, so each read is a 430 KB S3 GET + parse; the self-added-volume report read it once per movement LABEL —
 # 545 S3 GETs and 23.5 s of a live stage 1 measured on the bundle layout (laptop, read-only), the reason every
@@ -488,7 +490,7 @@ def test_timing_ms_stage_1_names_every_reader_and_the_reader_list_covers_every_s
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("_read", "read_fn") and node.args:
                 if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                     labels.add(node.args[0].value)
-    owner_words = {"deload_records", "disruption_records"}  # `_owner_word_records` reads them through a loop variable
+    owner_words = {"deload_records", "disruption_records", "set_raise_records"}  # `_owner_word_records` reads them through a loop variable
     missing = sorted((labels | owner_words) - set(plan_call_scope.STAGE_1_READERS))
     assert not missing, f"stage-1 read labels missing from plan_call_scope.STAGE_1_READERS: {missing}"
 

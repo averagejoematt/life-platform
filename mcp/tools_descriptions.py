@@ -67,6 +67,8 @@ GET_EXERCISE_NOTES_DESCRIPTION = (
     "action='dismissals' lists them. "
     "action='deload' (#5070, OWNER-ONLY): record his word that a deload starts (words VERBATIM, optional "
     "start_date/days/sets_pct) — the ONLY way a deload ever applies; action='deloads' lists them. "
+    "action='set_raise' (#5796, OWNER-ONLY): his word on a set_raise_proposal (movement_key, decision approve|decline, words VERBATIM, "
+    "optional sets) — the ONLY way a prescription gains sets; a decline holds it out for one block; action='set_raises' lists them. "
     "action='disruption' (#5088, OWNER-ONLY): record his word that disruption mode is ON (words VERBATIM, "
     "template travel|busy|life|lapse, until, optional start_date) — habits held instead of targets, the short session "
     "served; life and lapse (#5122) hold the WHOLE day (targets and grading paused, no streak language; lapse is the "
@@ -104,6 +106,8 @@ GET_EXERCISE_NOTES_INPUT = {
                 "dismissals",
                 "deload",
                 "deloads",
+                "set_raise",
+                "set_raises",
                 "disruption",
                 "disruption_end",
                 "disruptions",
@@ -119,8 +123,9 @@ GET_EXERCISE_NOTES_INPUT = {
                 "read (default) = the note timeline. dismiss = record HIS dismissal of a pain flag on this "
                 "movement (#4036, OWNER-ONLY WRITE). dismissals = list every dismissal on the record. "
                 "deload = record HIS word that a deload starts (#5070, OWNER-ONLY WRITE; `words` verbatim, optional "
-                "`start_date`, `days`, `sets_pct`). deloads = list them. disruption / disruption_end = HIS switch for "
-                "disruption mode (#5088, OWNER-ONLY WRITE; `words` verbatim, `template`, `until` / `ended_on`). disruptions = list. "
+                "`start_date`, `days`, `sets_pct`). deloads = list them. set_raise = record HIS approve/decline of a set-raise "
+                "proposal (#5796, OWNER-ONLY WRITE; `movement_key`, `decision`, `words` verbatim, optional `sets`). set_raises = list. "
+                "disruption / disruption_end = HIS switch for disruption mode (#5088, OWNER-ONLY WRITE; `words` verbatim, `template`, `until` / `ended_on`). disruptions = list. "
                 "travel_kit = the travel food kit (#5104, read): day plan, grocery list, packing list, hotel/restaurant playbook. "
                 "weekly_menu = the week's menu built by code from his anchor foods (#5103, read): per-day fit, feedings, grocery list. "
                 "fitness_test = record fitness-battery results (#5078, OWNER-ONLY WRITE; `results`, optional `notes`, `date`). "
@@ -158,6 +163,10 @@ GET_EXERCISE_NOTES_INPUT = {
         "start_date": {"type": "string", "description": "action='deload': YYYY-MM-DD the deload starts. Defaults to today (Pacific)."},
         "days": {"type": "integer", "description": "action='deload': days the deload covers (default 7)."},
         "sets_pct": {"type": "integer", "description": "action='deload': the set cut, negative (default -40)."},
+        "movement_key": {"type": "string", "description": "action='set_raise': the set_raise_proposal's movement_key."},
+        "decision": {"type": "string", "enum": ["approve", "decline"], "description": "action='set_raise': his decision."},
+        "sets": {"type": "integer", "description": "action='set_raise' approve: a smaller raise (default the proposed count)."},
+        "decided_on": {"type": "string", "description": "action='set_raise': YYYY-MM-DD he said it. Defaults to today (Pacific)."},
         "template": {
             "type": "string",
             "enum": ["travel", "busy", "life", "lapse"],
