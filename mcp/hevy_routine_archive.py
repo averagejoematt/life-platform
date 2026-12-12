@@ -15,6 +15,10 @@ routine is not in.
 
 #6476: and the routine's unpushed generator siblings (same date + archetype) are archived with it — a live floor left
 behind read as an owner routine and made the nightly pre-draft skip the date (`_archive_siblings`).
+
+#6474 ux-9 (owner ruling 2026-12-12): a routine he PERFORMED is renamed out of his list by the nightly pre-draft
+(`auto_archive_performed`) through the same rename (`_rename_on_hevy`). It is not recorded `archived` — that status means a
+plan withdrawn — but stamped `inputs_snapshot["archived_on_hevy"]`, because a performed routine is the plan he got.
 """
 
 from __future__ import annotations
@@ -80,22 +84,14 @@ def _archive_siblings(ir: Any) -> dict[str, Any]:
     return out
 
 
-def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[str, Any]:
-    """Archive (rename) one routine. `make_resolver` / `ensure_folder` are the tool module's, passed in so the
-    tool's seams (and their tests) stay where they are."""
-    routine_id = args.get("routine_id")
-    if not routine_id:
-        return mcp_error("archive requires explicit routine_id — no inferred intent", error_code="MISSING_ARG")
+def _rename_on_hevy(ir: Any, make_resolver) -> dict[str, Any] | None:
+    """The rename itself, shared by `action_archive` and `auto_archive_performed`: read the live title, compile, guarded PUT,
+    read back. None once the readback shows it (``ir.title`` / ``ir.hevy_updated_at`` then carry the new state; nothing is
+    persisted here); otherwise the mcp_error to return, with nothing changed on Hevy beyond what the error names."""
     from training import hevy_write_client as wc
     from training.hevy_compiler import MovementUnmappable, to_update_body
     from training.hevy_template_cache import MovementUnmappable as CatalogUnmappable
-    from training.routine_repo import get_current, put_versioned
 
-    ir = get_current(routine_id)
-    if not ir:
-        return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
-    if not ir.hevy_routine_id:
-        return _archive_local_only(ir)
     # Everything that can fail runs BEFORE the first side effect (#6387).
     try:
         live = wc.routine_of(wc.get_routine(ir.hevy_routine_id))
@@ -128,6 +124,25 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
             error_code="HEVY_WRITE_UNVERIFIED",
         )
     ir.hevy_updated_at = check.get("updated_at") or ir.hevy_updated_at
+    return None
+
+
+def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[str, Any]:
+    """Archive (rename) one routine. `make_resolver` / `ensure_folder` are the tool module's, passed in so the
+    tool's seams (and their tests) stay where they are."""
+    routine_id = args.get("routine_id")
+    if not routine_id:
+        return mcp_error("archive requires explicit routine_id — no inferred intent", error_code="MISSING_ARG")
+    from training.routine_repo import get_current, put_versioned
+
+    ir = get_current(routine_id)
+    if not ir:
+        return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
+    if not ir.hevy_routine_id:
+        return _archive_local_only(ir)
+    err = _rename_on_hevy(ir, make_resolver)
+    if err:
+        return err
     # Resolved through ensure_folder so it walks EVERY page (Hevy caps pageSize at 10) and stays fail-soft. Its id is
     # REPORTED for the hand-drag and never stored: the routine did not move (#6387).
     archive_folder_id = ensure_folder("Archive")[0]
@@ -144,3 +159,71 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         "not moved. Drag it into Archive in the app if you want it out of the list.",
         **_archive_siblings(ir),
     }
+
+
+# ── #6474 ux-9: a routine he performed leaves his Hevy list ─────────────────────────────────────────────────────────────
+AUTO_ARCHIVE_LOOKBACK_DAYS = 7
+"""Workouts ingested this recently are read. Forward-only: the routines already on his list before the rule shipped are not a
+backlog this drains — a bulk rename is a backfill (dry run first, owner ruling R4, 2026-11-29)."""
+AUTO_ARCHIVE_MAX_PER_RUN = 5
+"""At most this many Hevy renames per run; the rest wait for the next run (they stay inside the lookback for days)."""
+PERFORMED_KEY = "archived_on_hevy"
+"""Where the rename of a performed routine is stamped (`inputs_snapshot`). NOT `status = archived`: that status means a
+plan withdrawn, and the off-script detector, the weekly grade and the cardio week drop an archived record — a performed
+routine is the plan he got."""
+
+
+def _performed_routine_ids(start: str, today: str) -> dict[str, str]:
+    """{Hevy routine id: the day it was performed} from the ingested workouts dated [start, today] (`routine_title`'s read of
+    the hevy partition; a failed read is no rows, so nothing is renamed)."""
+    from training.routine_title import _query_performed
+
+    out: dict[str, str] = {}
+    for r in _query_performed(start):
+        hid, day = str(r.get("hevy_routine_id") or "").strip(), str(r.get("date") or "")[:10]
+        if hid and start <= day <= today:
+            out[hid] = max(out.get(hid, ""), day)
+    return out
+
+
+def auto_archive_performed(today: str, run_at: str, make_resolver) -> dict[str, Any]:
+    """Rename every platform routine on Hevy that a recently ingested workout was performed from (#6474 ux-9; owner ruling
+    2026-12-12). The rename is `action_archive`'s (`_rename_on_hevy`: live title, guarded PUT, readback); the record keeps its
+    status, gains `inputs_snapshot[PERFORMED_KEY]`, and is the routine's next version. A refusal (an in-app edit, an
+    unreadable routine, an unverified PUT) is named under `left` and nothing is recorded, so the next run tries again.
+    Only routines the platform pushed are candidates (`list_by_date_range(pushed_only=True)`); his own Hevy routines are not
+    in the repo and are never touched."""
+    from common.pacific_time import shift_day_key
+    from training.routine_repo import list_by_date_range, put_versioned
+
+    start = shift_day_key(today, -AUTO_ARCHIVE_LOOKBACK_DAYS)
+    # a routine is performed on or after its day — or the evening before, for the pre-draft's next-day session
+    pushed = [
+        ir
+        for ir in list_by_date_range(start, shift_day_key(today, 1), limit=100, pushed_only=True)
+        if PERFORMED_KEY not in (getattr(ir, "inputs_snapshot", None) or {})
+    ]
+    performed = _performed_routine_ids(start, today) if pushed else {}
+    archived: list[dict[str, Any]] = []
+    left: list[dict[str, Any]] = []
+    for ir in pushed:
+        day = performed.get(str(ir.hevy_routine_id))
+        if not day:
+            continue
+        if len(archived) >= AUTO_ARCHIVE_MAX_PER_RUN:
+            left.append({"routine_id": ir.routine_id, "reason": "per-run cap"})
+            continue
+        err = _rename_on_hevy(ir, make_resolver)
+        if err:
+            left.append({"routine_id": ir.routine_id, "reason": "rename refused", "error_code": err.get("error_code")})
+            continue
+        snap = dict(getattr(ir, "inputs_snapshot", None) or {})
+        snap[PERFORMED_KEY] = {"at": run_at, "workout_date": day, "title": ir.title, "by": "hevy_routine_archive.auto_archive_performed"}
+        ir.inputs_snapshot, ir.parent_version, ir.version = snap, int(ir.version), int(ir.version) + 1
+        try:
+            put_versioned(ir)
+        except Exception as e:  # noqa: BLE001 — renamed on Hevy, not stamped: the next run re-renames (no second prefix) and stamps
+            left.append({"routine_id": ir.routine_id, "reason": f"renamed, not recorded ({type(e).__name__})"})
+            continue
+        archived.append({"routine_id": ir.routine_id, "hevy_routine_id": ir.hevy_routine_id, "workout_date": day})
+    return {"window": {"start": start, "end": today}, "candidates": len(pushed), "archived": archived, "left": left}
