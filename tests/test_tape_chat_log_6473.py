@@ -94,3 +94,15 @@ def test_rejects_bad_input_and_writes_nothing(monkeypatch):
 def test_csv_path_unchanged():
     s = csvw._parse_csv("date,waist_navel_in,waist_narrowest_in\n2026-12-10,34.5,32.0\n")
     assert s[0]["waist_navel_in"] == Decimal("34.5") and s[0]["measured_by"] == "unrecorded"
+
+
+def test_chat_row_has_the_same_fields_as_the_csv_row(monkeypatch):
+    """The shape contract behind the #2847 seam decision: same keys as the CSV writer's item for the same session."""
+    t = _setup(monkeypatch)
+    tools_tape.tool_log_tape_measurement({"sites": {"waist_navel_in": 34.5, "waist_narrowest_in": 32.0}, "date": "2026-12-10"})
+    chat = t.items[(PK, "DATE#2026-12-10")]
+    sess = csvw._parse_csv("date,waist_navel_in,waist_narrowest_in\n2026-12-10,34.5,32.0\n")[0]
+    derived = csvw._compute_derived({k: v for k, v in sess.items() if k in csvw.MEASUREMENT_FIELDS}, 69)
+    expected = {"pk", "sk", "date", "unit", "session_number", "measured_by", "ingested_at", "source_file", "phase"}
+    expected |= {k for k in sess if k in csvw.MEASUREMENT_FIELDS} | set(derived)
+    assert set(chat) == expected

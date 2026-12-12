@@ -359,6 +359,12 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
         "one daily_checkins entry per (challenge, date): a replay replaces that day with the same value, under a "
         "checkin_rev-conditioned update so a concurrent write is retried on a fresh read, never lost",
     ),
+    # ── #6473 ──────────────────────────────────────────────────────────────────
+    "log_tape_measurement": (
+        DETERMINISTIC_KEY,
+        "sk is DATE#<day> in SOURCE#measurements: idempotent per date and site by construction — a replay merges the same "
+        "sites into the same row and rewrites the same values (derived fields recomputed from the merged row), so no second row",
+    ),
     # ── #6177 ──────────────────────────────────────────────────────────────────
     "manage_chapter_corrections": (
         DETERMINISTIC_KEY,
