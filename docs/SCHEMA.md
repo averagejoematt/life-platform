@@ -2929,7 +2929,7 @@ integrator digest), and the calibration scoreboard (#538), narrated by ONE weekl
 **pk:** `USER#matthew#SOURCE#chronicle`  
 **sk:** `DATE#YYYY-MM-DD` (Wednesday of each installment)
 
-Stores Wednesday Chronicle installments by Elena Voss. Also published to S3 blog and `blog.averagejoematt.com`.
+Stores Wednesday Chronicle installments by Elena Voss. Also published to the S3 `blog/` prefix (`blog.averagejoematt.com` retired 2026-12-12 (#6625); old links no longer resolve).
 
 | Field | Type | Description |
 |-------|------|-------------|

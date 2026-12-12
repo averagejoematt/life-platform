@@ -308,7 +308,9 @@ def test_the_template_carries_one_acl_on_the_main_distribution_only(web_resource
     dists = {k: v["Properties"]["DistributionConfig"] for k, v in web_resources.items() if v["Type"] == "AWS::CloudFront::Distribution"}
     assert dists["AmjDistribution"]["WebACLId"] == {"Fn::GetAtt": [acl_id, "Arn"]}
     others = {k: d.get("WebACLId") for k, d in dists.items() if k != "AmjDistribution"}
-    assert others and all(v is None for v in others.values()), others
+    # #6625: the dash/blog/buddy distributions are retired, so AmjDistribution is the only one left;
+    # if another is ever added it must still carry no ACL.
+    assert all(v is None for v in others.values()), others
 
 
 def test_every_post_behaviour_routes_to_an_origin_the_scope_covers(web_resources):

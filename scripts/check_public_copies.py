@@ -193,13 +193,11 @@ FAMILY_CONTROLS = {
     "generated/covers/*": ("static", "2026-07-05", "book covers, last written July 2026"),
     "generated/board_answers/*": ("static", "2026-07-04", "one reader-AI answer cache from July; retires with the reader write paths"),
 }
-#: Every S3 origin path in cdk/stacks/web_stack.py, classified.
+#: Every S3 origin path in cdk/stacks/web_stack.py, classified. (/dashboard, /blog, /buddy left with the
+#: retired dash./blog./buddy. distributions, #6625; those bucket prefixes still exist but have no origin.)
 ORIGIN_PATHS = {
     "/site": "the averagejoematt.com default origin — copies root, preview, legacy, retired",
     "/generated": "the averagejoematt.com generated origin — copy: archive (the rest: PUBLIC_RESOURCES)",
-    "/dashboard": "another distribution; the bucket policy grants no anonymous read on dashboard/ — not public",
-    "/blog": "another distribution; the bucket policy grants no anonymous read on blog/ — not public",
-    "/buddy": "another distribution; the bucket policy grants no anonymous read on buddy/ — not public",
 }
 #: Top-level site/ locations neither the repo's site/ tree nor the v9 build writes, each in scope for rules C and D.
 #: Empty since #6115: the three it held (chronicle, evidence, now) were audited page by page and moved to
