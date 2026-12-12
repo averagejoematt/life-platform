@@ -10,7 +10,7 @@ ended one under its floor and the draft was refused by its own commit gate (WEEK
 (a): the stale-lift check counts a same-purpose substitute logged in the slot.
 
 THE FIX reuses two existing rules and adds no third notion of "same purpose": the adherence link names the substitute and its
-slot, and THE equivalence rule (`exercise_library.stands_in`, #6019) judges it a stand-in for the drafted lift. Only a capped
+slot, and THE equivalence rule (`library_integrity.substitution_problems`, #6019) judges it a stand-in for the drafted lift. Only a capped
 lift reads the links. The commit gate, `slot_max_sets` and the band floors are untouched.
 
 Every fixture is SYNTHETIC, shaped like the stored rows (a Hevy workout row with its `adherence` map); no reading of the
@@ -228,6 +228,18 @@ def test_control_a_failed_link_read_leaves_the_cap(monkeypatch):
     monkeypatch.setattr(tools_strength, "_read_hevy_all_phases", boom)
     rows = plan_draft_evidence._draft_exercise_rows(ir, DAY)
     assert critics_fatigue.stale_cap(_row(rows, LAT)["stale"]) == 2
+
+
+def test_control_the_library_comes_from_the_selection_engines_reader_and_none_credits_nothing(monkeypatch):
+    """The Lambda bundle stages no config/: the library is read through `selection_engine.load_library_failsoft` (its S3
+    twin), the one sanctioned drafting-path reader (#5769). That reader returning None credits nothing — the cap stands."""
+    from training import selection_engine
+
+    monkeypatch.setattr(selection_engine, "load_library_failsoft", lambda: None)
+    ir = _ir([LAT])
+    slot = f"tmpl:{_tid(LAT)}"
+    lat = _row(_rows(monkeypatch, ir, {LAT: 37}, [_workout(_ago(6), slot, DB_LAT, 1), _workout(_ago(3), slot, DB_LAT, 2)]), LAT)
+    assert critics_fatigue.stale_cap(lat["stale"]) == 2, lat["stale"]
 
 
 def test_a_lift_that_is_not_capped_never_reads_the_links(monkeypatch):

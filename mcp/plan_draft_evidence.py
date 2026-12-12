@@ -169,17 +169,19 @@ def _slot_substitutes(key: str, tid: str | None, target_date: str, resolver: Any
     """#6459: [{date, template_id, movement_key}] — every session in the stale-history window whose stored adherence
     (`health.adherence_calc`, the `substitutions` list and each slot's `substituted_by`, #6379/#6402) links a performed
     exercise INTO this drafted lift's slot (the slot's movement key, or its template id, is this lift's), and that exercise
-    stands in for this lift under THE equivalence rule (`exercise_library.stands_in`, #6019). No new notion of "same
-    purpose": the adherence link names the substitute, the library rule judges it. Read through the SAME memoized 400-day
-    Hevy read `get_exercise_history` makes (`_read_hevy_all_phases`, #5313). No library, no link, no tid: nothing (the cap
-    stands — unjudged is never credited)."""
-    from training import exercise_library, fatigue_model, week_floors
+    stands in for this lift under THE equivalence rule's swap clauses (`library_integrity.substitution_problems`, #6019 — the
+    test `live_session.swap_breaks` puts every live swap to). No new notion of "same purpose": the adherence link names the
+    substitute, the library rule judges it. The library through the selection engine's sanctioned reader
+    (`load_library_failsoft`: the bundle stages no config/, its S3 twin is the runtime copy; #5769 keeps every other module
+    off the loader); the links through the SAME memoized 400-day Hevy read `get_exercise_history` makes
+    (`_read_hevy_all_phases`, #5313). No library, no link, no tid: nothing (the cap stands — unjudged is never credited)."""
+    from training import fatigue_model, library_integrity, selection_engine
 
     from mcp.tools_strength import _read_hevy_all_phases
 
     if not tid:
         return []
-    lib = week_floors.library()
+    lib = selection_engine.load_library_failsoft()
     if not lib:
         return []
     by_tid = fatigue_model.library_index(lib)
@@ -205,7 +207,7 @@ def _slot_substitutes(key: str, tid: str | None, target_date: str, resolver: Any
                 continue
             sub = str(link.get("template_id") or "").upper()
             mid = (by_tid.get(sub) or {}).get("movement_id")
-            if mid and exercise_library.stands_in(lib, own, mid):
+            if mid and not library_integrity.substitution_problems(lib, own, mid):
                 out.setdefault((day, sub), {"date": day, "template_id": sub, "movement_key": link.get("movement_key")})
     return sorted(out.values(), key=lambda s: (s["date"], s["template_id"]))
 
