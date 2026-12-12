@@ -29,6 +29,7 @@ RUN_AT = "2026-11-16T03:00:00Z"
 
 @pytest.fixture
 def env(monkeypatch):
+    """The store, the in-memory Hevy, and the clock frozen at TODAY (`install_commit_env` pins `pacific_today`, #4848)."""
     store = install_store(monkeypatch)
     hevy = install_hevy(monkeypatch)
     install_commit_env(monkeypatch, today=TODAY)
