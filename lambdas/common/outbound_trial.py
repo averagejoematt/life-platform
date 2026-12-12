@@ -16,6 +16,10 @@ exactly ``False``. A missing line, ``None``, ``0``, ``""``, ``"false"`` or any o
 dropped line keeps the suppressed mail suppressed. The set of items is ``ITEMS`` (fixed here, not derived from
 ``TRIAL``), and asking about a name outside it raises: a misspelt item must never read as anything silently.
 
+BUILT DARK (#6395). ``DARK`` is the second, smaller table: changes that are built and NOT live. Its fail-safe is the
+reverse of ``TRIAL``'s, because there the safe direction is the change NOT happening: ``is_live`` reads an item as live
+ONLY when its line is exactly ``True``. It ships ``False``.
+
 ROLLBACK, PER ITEM. Set that one item's line to ``False`` in a reviewed PR, then ``bash deploy/deploy_fleet.sh`` (and
 ``bash deploy/deploy_site_api.sh`` for the status page's wording). Only that item returns to its pre-#6176 behaviour;
 the others stay consolidated (``tests/test_outbound_trial_6176.py`` pins both). Nothing here is read at runtime from
@@ -120,6 +124,27 @@ TRIAL: dict[str, bool] = {
     TELEGRAM_CALIBRATION_DEADMAN_TEXT_HELD: True,
 }
 
+# ── built dark (#6395): the OPPOSITE fail-safe ────────────────────────────────────────────────
+#: On the first Sunday of a month the Sunday weekly carries the month (``emails.monthly_fold``), and the Monthly Coach's
+#: Letter does not send on its own. ONE line drives both sides of the fold, so they can never disagree: the page carries
+#: the month exactly when the letter is held.
+MONTHLY_INTO_FIRST_SUNDAY = "monthly_into_first_sunday"
+
+#: Things that are BUILT and NOT LIVE. Fixed here, like ``ITEMS``, and never mixed into ``ITEMS``/``TRIAL``, whose
+#: fail-safe is the reverse: there a missing line keeps old mail suppressed; here a missing line keeps a change dark.
+DARK_ITEMS: tuple[str, ...] = (MONTHLY_INTO_FIRST_SUNDAY,)
+
+#: OFF = dark (the committed state). Cut-over: that line set to exactly ``True`` in a reviewed PR, after the owner has
+#: approved it, then ``bash deploy/deploy_fleet.sh``. Rollback: back to ``False`` and the same deploy.
+DARK: dict[str, bool] = {
+    MONTHLY_INTO_FIRST_SUNDAY: False,
+}
+
+#: Plain-language description per built-dark item — the suppression log uses it once the item is live.
+DARK_DESCRIPTIONS: dict[str, str] = {
+    MONTHLY_INTO_FIRST_SUNDAY: "folded into the first-Sunday weekly page (#6395); the letter is not sent on its own",
+}
+
 #: Plain-language description per item — the status page note and the suppression log both use it.
 DESCRIPTIONS: dict[str, str] = {
     SUNDAY_WHAT_CHANGED: "replaced by the Sunday 'what changed and what matters' email",
@@ -156,6 +181,16 @@ def is_on(item: str) -> bool:
     if item not in ITEMS:
         raise KeyError(f"unknown outbound-trial item {item!r}; known: {sorted(ITEMS)}")
     return TRIAL.get(item, True) is not False
+
+
+def is_live(item: str) -> bool:
+    """Whether a built-dark ``item`` has been cut over. Live ONLY when its line is exactly ``True``: a missing line,
+    ``None``, ``1``, ``"true"`` or any other value reads dark, so a typo or a dropped line can never start a change.
+
+    An unknown item raises, as in ``is_on``."""
+    if item not in DARK_ITEMS:
+        raise KeyError(f"unknown built-dark item {item!r}; known: {sorted(DARK_ITEMS)}")
+    return DARK.get(item, False) is True
 
 
 def status_page_note(sender_id: str) -> Optional[str]:
