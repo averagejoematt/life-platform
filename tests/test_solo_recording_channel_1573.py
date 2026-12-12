@@ -15,8 +15,9 @@ extended). Pins:
   AC3 — channel provenance is carried on the entry + projected onto the
         flourishing row, and surfaces in get_mood / get_flourishing_trend
         distinctly from journal AND video_diary.
-  AC4 — one synthetic Solo Recording entry produces a flourishing row and is
-        eligible for the character-sheet journal view (dry-run, like #1572).
+  AC4 — one synthetic Solo Recording entry produces a flourishing row. Since
+        #6293 (owner decision 3, 2026-12-12) the character compute reads no
+        journal row of any channel, so it is pinned as NOT a character input.
   AC5 — regression guard: channel is provenance only; the enriched signals a solo
         recording contributes are the same ones typed journal already does.
 """
@@ -278,16 +279,13 @@ def test_e2e_solo_recording_produces_flourishing_row():
     assert row["values_lived_count"] == 2
 
 
-def test_e2e_solo_recording_eligible_for_character_sheet():
+def test_e2e_solo_recording_is_not_a_character_sheet_input():
+    """#6293 decision 3: the character compute reads no journal row, so a solo recording reaches no character score."""
     import character_sheet_lambda as cs
 
-    entry = _enriched_solo_entry()
-    lo, hi = "DATE#2026-07-25#journal#", "DATE#2026-07-25#journal#zzz"
-    assert lo <= entry["sk"] <= hi  # in the character-sheet journal SK range
-    view = cs.merge_journal_view([entry])
-    assert view is not None
-    assert "personal growth" in view["themes"]
-    assert "mood_avg" in view
+    src = open(cs.__file__, encoding="utf-8").read()
+    assert "SOURCE#notion" not in src and "#journal#" not in src
+    assert not {"fetch_journal_entries", "merge_journal_view"} & set(vars(cs))
 
 
 # ── AC5: no new scoring signal ────────────────────────────────────────────────
