@@ -46,7 +46,7 @@ FORM_CHECK_ASKS = [
     "form check?",
 ]
 # Not an ask to check form: a self-note, a report about a set, a past check, a negation.
-NOT_FORM_CHECKS = [
+NON_ASK_NOTES = [
     "may need to lower the weight for perfecting form",
     "felt off on rep 6",
     "Form slipped on the last set",
@@ -72,7 +72,7 @@ def test_a_form_check_question_is_routed_as_a_form_request_not_a_question():
 
 
 def test_non_asks_raise_nothing_and_carry_no_tag():
-    offenders = {n: (tn.owner_request_of(n), el.note_signal_tags(n)) for n in NOT_FORM_CHECKS}
+    offenders = {n: (tn.owner_request_of(n), el.note_signal_tags(n)) for n in NON_ASK_NOTES}
     offenders = {n: v for n, v in offenders.items() if v[0] is not None or "form_check_requested" in v[1]}
     assert not offenders, offenders
 
@@ -82,7 +82,7 @@ def test_the_tag_and_the_request_are_one_pattern():
     request (the consumer is the request row -> the morning form email), and the two read one function
     (`training_notes_requests.form_check_ask`) — the library keeps no pattern of its own."""
     assert not hasattr(el, "_FORM_CHECK_RE")
-    tagged = [n for n in FORM_CHECK_ASKS + NOT_FORM_CHECKS if "form_check_requested" in el.note_signal_tags(n)]
+    tagged = [n for n in FORM_CHECK_ASKS + NON_ASK_NOTES if "form_check_requested" in el.note_signal_tags(n)]
     assert sorted(tagged) == sorted(FORM_CHECK_ASKS)
     unrouted = [n for n in tagged if (tn.owner_request_of(n) or {}).get("subtype") != "form_guidance"]
     assert not unrouted, unrouted
