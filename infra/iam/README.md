@@ -134,12 +134,17 @@ or `FAILED life-platform-site-api` from the twin sync.
 **Rollback:** `git show 271de816d:infra/iam/github-actions-deploy-role.permissions.json > /tmp/deploy-perms.pre-5544.json && aws iam put-role-policy --role-name github-actions-deploy-role --policy-name life-platform-cicd-permissions --policy-document file:///tmp/deploy-perms.pre-5544.json`
 (or `git revert` the PR and re-run `bash deploy/setup_github_oidc.sh`).
 
-### PENDING APPLY — the deploy role sheds `GetSecretValue` and names its CDK bootstrap roles (#5513, 2026-11-13)
+### APPLIED 2026-11-15 — the deploy role sheds `GetSecretValue` and names its CDK bootstrap roles (#5513, 2026-11-13)
 
-> **Status: the checked-in JSON is AHEAD of live — two NARROWINGS, no new grant.** Until the
-> apply below runs, `python3 deploy/verify_oidc_iam.py --strict` reports one deploy-role DRIFT
-> (expected), and `_PENDING_PERMISSIONS_APPLY` in `tests/test_grant_enumeration_drift.py`
-> carries the role. Owner-attended: `bash deploy/setup_github_oidc.sh`.
+> **Status: APPLIED, live equals the checked-in JSON.** The owner ran `bash deploy/setup_github_oidc.sh`
+> ~06:10Z on 2026-11-15 and removed the `_PENDING_PERMISSIONS_APPLY` entry the same day.
+> **Re-read 2026-12-11 (read-only `iam get-role-policy`):** the live `life-platform-cicd-permissions`
+> document is identical to `github-actions-deploy-role.permissions.json`. `SecretsManager` holds
+> `DescribeSecret` + `ListSecrets` only, `CDKBootstrapRoleAssume` names the 12 roles, and no statement
+> grants `GetSecretValue`. CI deploys on the narrowed role have run green since. The no-value-read
+> pin (`tests/test_iam_additive_gate_guards_2834.py::test_deploy_role_needs_no_new_grant_for_the_additive_deploy`)
+> matches IAM action PATTERNS, so a `secretsmanager:Get*` or `*` in any statement reds it, not only the full name.
+> The section below is the record of what changed and why.
 
 `github-actions-deploy-role.permissions.json` changes in two statements:
 
