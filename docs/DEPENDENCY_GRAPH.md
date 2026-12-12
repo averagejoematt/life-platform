@@ -119,7 +119,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 
 ## 3. Consumer Edges (module → partition)
 
-819 edges from the two-pass AST sweep (#2805 mechanism). Directions:
+821 edges from the two-pass AST sweep (#2805 mechanism). Directions:
 `read` (query/get/seam call), `write` (put/update/delete), `unknown` (partition
 reference outside a recognized call). Site resolution is counted in §6 — a partition
 built from a runtime variable is tagged dynamic in the model, never guessed.
@@ -204,7 +204,7 @@ built from a runtime variable is tagged dynamic in the model, never guessed.
 | `macrofactor_meals` | — | — |
 | `macrofactor_workouts` | — | — |
 | `may_tracker` | — | may_tracker.py |
-| `measurements` | measurements_ingestion_lambda.py | ai_expert_analyzer_lambda.py, calibration_cadence.py, site_api_physical.py |
+| `measurements` | measurements_ingestion_lambda.py | ai_expert_analyzer_lambda.py, calibration_cadence.py, site_api_physical.py, tools_tape.py |
 | `milestones` | — | — |
 | `morning_note` | site_api_social_note.py | morning_note.py |
 | `notion` | freshness_checker_lambda.py, notion_lambda.py | adaptive_mode_lambda.py, circadian_compliance_lambda.py, daily_insight_compute_lambda.py, daily_metrics_compute_lambda.py, evening_nudge_lambda.py, field_notes_lambda.py, freshness_checker_lambda.py, intelligence_common.py, notion_lambda.py, tools_journal.py, tools_social_connection.py |
@@ -609,7 +609,7 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1423 total · 1023 resolved · 400 dynamic (unresolvable at AST time, tagged — never guessed)
+- Edge sites: 1426 total · 1025 resolved · 401 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
 - Alarms: 158 literal-named declarations across three idioms, 4 composite; routing digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · urgent 28 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 28 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
