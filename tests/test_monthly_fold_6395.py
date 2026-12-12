@@ -318,7 +318,8 @@ def test_gather_reads_each_source_once_and_splits_the_two_windows():
 
     this, prior, w = mf.gather(object(), "matthew", FIRST_SUNDAY, query_range=q, query_range_list=ql, profile={})
     assert w == W
-    assert sorted(c[0] for c in calls) == sorted(mf.SOURCES + ("hevy",))
+    read = [c[0] for c in calls]
+    assert len(read) == len(set(read)) == 6 and "hevy" in read and "withings" in read  # one read per source
     assert all((s, e) == (W["prior_start"], W["cur_end"]) for _src, s, e in calls)
     assert this["mf_workouts"]["workout_count"] == 1 and prior["mf_workouts"]["workout_count"] == 1
     assert this["withings"] and prior["withings"] and this["withings"] != prior["withings"]

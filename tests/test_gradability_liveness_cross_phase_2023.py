@@ -459,6 +459,16 @@ _KNOWN_CROSS_CYCLE_DEBT: dict[str, str] = {
 # per call or per source rather than fixed at the site. Recording them here is a
 # claim that the deciding expression is sound — cite where that soundness is pinned.
 _PER_SOURCE_READS: dict[str, str] = {
+    "lambdas/emails/monthly_fold.py::gather": (
+        "#6395: the first-Sunday month block (built dark). include_pilot=source_reads_cross_phase(source), the #2109 "
+        "idiom the monthly letter's own fetch_range uses (#2150): its 60-day read (the letter's two 30-day windows) can "
+        "reach behind a genesis, and the month must not blank there. It reads whoop, withings, apple_health, "
+        "macrofactor and habitify; each resolves through the taxonomy, never a fixed flag."
+    ),
+    "lambdas/emails/monthly_fold.py::_ql": (
+        "#6395: the same month block's Hevy read (the flat per-workout list), the same taxonomy-derived flag; hevy is "
+        "RAW_TIMESERIES, so it reads cross-phase over the 60 days, as the letter's fetch_range does."
+    ),
     "lambdas/web/site_api_ai_context.py::_recent_day_rows": (
         "#4979: the /api/ask watch block's trailing-window read. include_pilot=source_reads_cross_phase(source), "
         "the #2109 idiom; it is only ever called for apple_health (RAW_TIMESERIES, so cross-phase) over the VO2 "

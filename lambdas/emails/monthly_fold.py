@@ -57,9 +57,6 @@ WINDOW_DAYS = 30
 #: A Sunday on day 1-7 of its month is the month's first Sunday (EventBridge ``1#1``).
 FIRST_SUNDAY_LAST_DAY = 7
 
-#: The {date: record} sources the month block reads (Hevy is a flat list, read separately).
-SOURCES = ("whoop", "withings", "apple_health", "macrofactor", "habitify")
-
 TITLE = "THE MONTH"
 INTRO = (
     "The Monthly Coach's Letter, folded into the first Sunday's page: the letter's 30-day windows, compared by the "
@@ -106,7 +103,7 @@ def _arm(full: dict, hevy: list, start: str, end: str, profile: dict) -> dict:
     """One 30-day window in the weekly block's shape, through the weekly digest's own extractors."""
     from emails import weekly_digest_extractors as X  # noqa: PLC0415 — the weekly's extractors, one definition each
 
-    raw = {src: {d: r for d, r in (full.get(src) or {}).items() if start <= d <= end} for src in SOURCES}
+    raw = {src: {d: r for d, r in (rows or {}).items() if start <= d <= end} for src, rows in full.items()}
     lifts = [r for r in hevy or () if start <= str(r.get("date") or "") <= end]
     return {
         "whoop": X.ex_whoop(raw["whoop"]),
@@ -129,18 +126,36 @@ def gather(
     profile: Optional[dict] = None,
 ) -> tuple[dict, dict, dict]:
     """(this month, the month before, windows): ONE 60-day read per source, split into the two windows. The reads are
-    the weekly's own (``digest_utils``: day rows only, phase-filtered, intake bounded at the Pacific today)."""
+    the weekly's own (``digest_utils``: day rows only, intake bounded at the Pacific today), and like the letter's
+    ``fetch_range`` (#2150) each reads cross-phase exactly when its source's phase class says so
+    (``source_reads_cross_phase``): sixty days can reach behind a genesis, and a month must not blank there.
+
+    Each source is read beside the extractor that consumes it (``_arm``); there is no list of sources to keep."""
     from common import digest_utils  # noqa: PLC0415
+    from experiment.phase_filter import source_reads_cross_phase  # noqa: PLC0415
 
     w = windows(sunday)
-    q = query_range or (lambda src, s, e: digest_utils.query_range(table, src, s, e, user_id=user_id))
-    ql = query_range_list or (lambda src, s, e: digest_utils.query_range_list(table, src, s, e, user_id=user_id))
+
+    def _q(source: str, start: str, end: str) -> dict:
+        return digest_utils.query_range(table, source, start, end, user_id=user_id, include_pilot=source_reads_cross_phase(source))
+
+    def _ql(source: str, start: str, end: str) -> list:
+        return digest_utils.query_range_list(table, source, start, end, user_id=user_id, include_pilot=source_reads_cross_phase(source))
+
+    q, ql = query_range or _q, query_range_list or _ql
     if profile is None:
         from intelligence.intelligence_common import fetch_profile  # noqa: PLC0415
 
         profile = fetch_profile(table, user_id)
-    full = {src: q(src, w["prior_start"], w["cur_end"]) for src in SOURCES}
-    hevy = ql("hevy", w["prior_start"], w["cur_end"])
+    span = (w["prior_start"], w["cur_end"])
+    full = {
+        "whoop": q("whoop", *span),
+        "withings": q("withings", *span),
+        "apple_health": q("apple_health", *span),
+        "macrofactor": q("macrofactor", *span),
+        "habitify": q("habitify", *span),
+    }
+    hevy = ql("hevy", *span)
     this = _arm(full, hevy, w["cur_start"], w["cur_end"], profile or {})
     prior = _arm(full, hevy, w["prior_start"], w["prior_end"], profile or {})
     return this, prior, w
