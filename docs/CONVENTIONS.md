@@ -1422,7 +1422,7 @@ a grant that moved.
   `deploy/build_bundle.py` stages a short, explicit list into `config/` at the bundle root —
   `food_vocabulary.json`, `personas.json`, `config/coaches/*` (see `bundled_extra_paths()`).
   Anything else that a Lambda loads "from `config/`" resolves the S3 fallback instead. Measured:
-  a PR hand re-anchored `config/training_phases.json`'s `reset_epoch_date` and merged; the S3
+  a PR hand re-anchored `config/training_phases.json`'s `reset_epoch_date` (the file was later retired, #5576) and merged; the S3
   object still held the old value and the live counter never moved. **Before believing a config
   change landed, read the live object** (`aws s3 cp s3://matthew-life-platform/config/<file> -`).
   And prefer **deleting the second copy to synchronising it**: `reset_epoch_date` had drifted
