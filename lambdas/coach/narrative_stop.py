@@ -114,7 +114,7 @@ def as_read(brief: Optional[dict]) -> Optional[dict]:
     if not brief:
         return None
     generated_at = brief.get("generated_at")
-    out = {
+    out: dict = {
         "pk": brief.get("pk"),
         "sk": brief.get("sk"),
         "coach_id": brief.get("coach_id"),
