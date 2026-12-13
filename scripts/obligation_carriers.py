@@ -381,7 +381,10 @@ _SEEDED = "2026-09-23"
 # own date, the count measured that day, what drains it, and an OPEN carrier — in `redated`.
 # Never move these dates in bulk (owner rule 2026-12-07: no blanket waivers).
 _REVIEWED = "2026-12-10"
-_REGISTRY_CARRIER = "#6595"  # the open successor of #4122 for the residue rows below
+# 2026-12-13 (owner ruling): ONE open carrier for every row below that names `_REGISTRY_CARRIER`. #6595 was the
+# successor of #4122; the gate census's carrier (#6596, successor of #3610) and the a11y ledger's owner (#5526)
+# folded into it. Only the pointer moved — no date, row or count below changed in that fold.
+_REGISTRY_CARRIER = "#6595"
 
 # key = `path::SYMBOL` for a Python ledger, or the file path for a data-file ledger.
 RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
@@ -435,7 +438,7 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
         ),
     },
     "ledgers/gate_census_unproven_residue.py::UNPROVEN_RESIDUE": {
-        "carrier": "#6596",  # the open successor of #3610
+        "carrier": _REGISTRY_CARRIER,  # was #6596 (the successor of #3610), folded 2026-12-13
         "condition": "a gate leaves when it is proven able to fail or adjudicated unprovable (#3000/#3610)",
         "declared": _REVIEWED,
         "expires": "2027-03-05",
@@ -483,15 +486,15 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
         ),
     },
     "tests/a11y_baseline.json": {
-        "carrier": "#5526",  # open: owns this ledger's disarmament (tombstone owners, the shrink dead-man)
+        "carrier": _REGISTRY_CARRIER,  # was #5526 (owned the disarm fixes, landed by #6045), folded 2026-12-13
         "condition": "serious/critical rows each carry their own `issue` (#3548); rows leave on a harvest (#3546)",
         "declared": _REVIEWED,
         "expires": "2027-02-05",
         "consumer": "tests/test_a11y_shrink_deadman_3546.py",
         "redated": (
             "40 page rows across four sweeps (dark/light x desktop/mobile), recaptured 2026-12-09; the serious "
-            "rows already cite #5526, the open P2 that owns this ledger's guards (its shrink dead-man cannot "
-            "fire yet). Dated first among the large ledgers because that fix is the live question."
+            "rows cite the registry carrier (#6595; until 2026-12-13 they cited #5526, the P2 that owned this ledger's "
+            "guards). Dated first among the large ledgers because that fix is the live question."
         ),
     },
     "ledgers/training_charter_residue.py::TRAINING_CHARTER_RESIDUE": {
