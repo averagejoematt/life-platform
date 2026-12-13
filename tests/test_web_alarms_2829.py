@@ -159,13 +159,6 @@ def test_every_web_alarms_construct_has_an_action():
 #       renders a template from source and never consults live AWS state.
 #   (2) substantive — the per-alarm reason below.
 MUST_NOT_BE_CONSTRUCTED = {
-    "life-platform-dash-5xx-rate": (
-        "DECIDED NOT TO ADOPT (#2961, 2026-08-27): it already routes correctly to "
-        "life-platform-alerts-us-east-1, so adoption is a naming-only benefit bought with a "
-        "production CloudFormation mutation on LifePlatformWeb — the stack whose breakage "
-        "blocks the entire web deploy path (PR #2913). Reopen only if the alarm needs a "
-        "functional change anyway."
-    ),
     "life-platform-dash-total-errors": (
         "DECIDED NOT TO ADOPT (#2961, 2026-08-27): same trade as dash-5xx-rate. Its "
         "DistributionId dimension (E3S424OXQZ8NBE, the main site) is CORRECT — the 'dash' "
