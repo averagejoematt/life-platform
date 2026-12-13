@@ -17,15 +17,10 @@ The owner walked every contested item in plain-words sittings. The rulings are i
   - 12-14 (fitness-battery day) was redrafted on the fixed engine: committable unchanged, note lint clean. #6459 is closed; a `predraft-not-committable` ALARM reopens it.
   - Each night's warmer run is also the live check that the #6647 secret swap holds: 0 `AccessDenied`.
 - **After the next performed workout's Hevy ingest:** `HEVY_AUTO_ARCHIVE` should archive on the FIRST pass and log `readback` `tolerated`/`unchecked` field names. This is the live proof for #6649's fix. Any `HEVY_WRITE_UNVERIFIED` reopens #6474.
-- **OWNER — Todoist ingestion has been down since the 12-13 07:00 PT run.**
-  - Todoist returns 401 for the stored token; the newest stored row is `DATE#2026-12-11`.
-  - Alarms `ingest-auth-unhealthy-todoist` and `ingest-auth-unhealthy-24h` are lit.
-  - Neither secret changed, so the token was invalidated at Todoist (inference).
-  - **The token lives in TWO secrets:**
-    - `life-platform/ingestion-keys`, field `todoist_api_token`, read by the ingestion Lambda;
-    - `life-platform/todoist`, read by the MCP write tools, Monday Compass and the freshness checker.
-  - The owner regenerates the token (Todoist → Settings → Integrations → Developer) and updates BOTH secrets, keeping each JSON field name. The driver never handles the value.
-  - The gap-aware backfill then refills from 12-12.
+- **Todoist ingestion: fixed 12-13 ~15:05 PT.** A 401 had stopped it since the 07:00 PT run.
+  - The owner replaced the token in BOTH secrets: `life-platform/ingestion-keys.todoist_api_token` (ingestion) and `life-platform/todoist` (MCP tools, Monday Compass).
+  - The driver cleared the auth breaker and re-ran ingestion; 12-12 is backfilled.
+  - Check on 12-14: `ingest-auth-unhealthy-24h` should be OK by about 22:00 PT on 12-13 and `ingest-auth-unhealthy-todoist` by about 07:00 PT on 12-14; `DATE#2026-12-13` should be stored after the 07:00 PT run. If either alarm is still lit after that, read the ingestion log.
 
 ## Shipped — merged, deployed, verified (12-11 → 12-13)
 55 PRs merged (#6581 → #6649); 69 issues closed with evidence. The ones that matter next:
@@ -81,7 +76,7 @@ The owner walked every contested item in plain-words sittings. The rulings are i
 - #6395 — the single option-D go-live, 2027-01-04. Before the flip, the owner answers the five flip questions in PR #6648's body. Section 9's four conditions must hold. Then `PUBLIC_LIVE`, `RETIRED_ON`, the closer script (dry run, then `--apply`), and `deploy_fleet.sh` + `deploy_site_api.sh`.
 - #6635 — close when `qa-smoke-warnings` is OK (about 12-16/17). Reopen trigger: the 12-14 brief holds nutrition.
 - #6595 — the standing carrier: a11y review 2027-02-05, gate census 2027-03-05. Not work.
-- not-work — OWNER: regenerate the Todoist API token and store it in BOTH secrets (READ FIRST). Ingestion has been down since the 12-13 07:00 PT run; incident row 2026-12-13.
+- not-work — check: the two Todoist auth alarms clear by 12-14 07:00 PT (token replaced 12-13; see READ FIRST).
 - not-work — OWNER DECISION, not filed (at rest): the v9 homepage's 'latest weigh-in' line runs a day behind the API whenever the weigh-in lands after the 15:30Z static rebuild. Reader-truth fails it (fingerprint 539c6d; seen 12-02 and 12-13), and it self-clears the next day. It is cited in `docs/alarm_citations.json` (qa-smoke-failures). A ready-to-file draft is in PR #6650's lane report. File it only if the owner wants it fixed: a rebuild on ingest, 'as of' wording, or a client refresh.
 - not-work — OWNER: delete `mw-key` on 2027-01-13 if nothing broke (Todoist task 6j9Fq8GqH6g3C7Pr).
 - not-work — the 2027-01-01 permanent deletion of the two legacy secrets: confirm it happened, then nothing more.
