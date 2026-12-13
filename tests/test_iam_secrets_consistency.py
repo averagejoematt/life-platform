@@ -109,9 +109,8 @@ KNOWN_SECRETS = [
     "life-platform",  # Wildcard prefix — pipeline_health_check reads all secrets to verify they exist
     "life-platform/telegram",  # #2364: Telegram coach chat (tokens + allow-list + webhook_secret)
     # #5513 (c): the HAE webhook's own bearer token, split out of the ingestion-keys bundle (key
-    # `health_auto_export_api_key`). Owner-provisioned by copying the bundle value; the webhook falls back
-    # to the bundle until it exists. Like progress-photos-signing above, it joins ARCHITECTURE.md's live
-    # table on the `--refresh-secrets` run AFTER the create-secret, not before.
+    # `health_auto_export_api_key`). Owner-provisioned 2026-11-16 by copying the bundle value; since the
+    # follow-up it is the webhook's ONLY secret (no bundle fallback, no bundle grant).
     "life-platform/hae-webhook",
 ]
 

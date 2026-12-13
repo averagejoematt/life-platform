@@ -655,8 +655,9 @@ def leg_synthetic(report, args):
         report.add("synthetic", "endpoint discovery", FAIL, "HaeWebhookApiEndpoint output not found on LifePlatformIngestion")
         return
     sm = boto3.client("secretsmanager", region_name=REGION)
-    keys = json.loads(sm.get_secret_value(SecretId="life-platform/ingestion-keys")["SecretString"])
-    api_key = keys.get("health_auto_export_api_key") or keys.get("api_key")
+    # #5513 (c): the webhook authenticates against its own secret only, so the probe reads the same one.
+    keys = json.loads(sm.get_secret_value(SecretId="life-platform/hae-webhook")["SecretString"])
+    api_key = keys.get("health_auto_export_api_key")
 
     def post(payload):
         req = urllib.request.Request(
