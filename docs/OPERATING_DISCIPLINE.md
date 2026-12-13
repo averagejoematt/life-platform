@@ -232,6 +232,13 @@ Working-style corrections the owner has made more than once. They are not author
     settings or environment for an assessment carries credential values and origin headers;
     exclude environment values and origin headers at the source, and never copy them into a
     report, even a private one.
+12. **An issue waiting only on a confirmation event closes now, with a reopen trigger** (owner,
+    2026-12-11 → 12-13). Fixed and deployed work whose last box is a rare or scheduled live event
+    closes as delivered. The closing comment names the event and the exact reopen trigger, and a
+    fired trigger reopens THAT issue rather than filing a new one. Deferral is not a close: unbuilt
+    work stays open. A synthetic proof never crosses consent (no Hevy commit, no publish) and never
+    fakes a pre-registered input such as a prediction round. Before closing, grep
+    `docs/alarm_citations.json`: an alarm lit for more than 14 days still needs an OPEN owner.
 
 ---
 

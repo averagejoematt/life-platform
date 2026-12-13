@@ -43,14 +43,16 @@ section heading is the anchor; where it cites a code file, the file's header doc
 
 ## Coverage — 2026-11-25 (editorial-overhaul wrap: +15 rows — 6 feedback/reference (3 homed-here in ADR-172, ADR-174 and OPERATING_DISCIPLINE §3a.7; 2 already-homed in ADR-170 and the land skill §4; 1 narrative), 9 project (2 homed-here in ADR-172/173, 3 narrative, 4 off-repo); snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-17 (sprint IV second wrap: +2 rows — 1 reference homed-here in the lane-agent brief, 1 feedback narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-16 (paydown wrap: +3 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-16 (sprint IV wrap: +3 rows — 2 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-15 (sprint III wrap: +4 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 2 project narrative (one is the training-lane session's, unledgered at this wrap); snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-14 (paydown wrap: +16 rows — 5 feedback, 3 reference (all already-homed), 8 project, nearly all inherited from the 11-03 → 11-14 sessions whose wraps did not land rows; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-02 (depth-restoration session: +5 project/feedback/reference narrative, +1 feedback narrative inherited from 11-01; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-01 (Session CR: +3 reference already-homed, +1 reference narrative inherited from CP/CQ; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CQ: +2 reference already-homed, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CN: +1 feedback narrative, +1 reference homed-here, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-30 (Session CM: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-28 (Session CK: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-19 (Session BY: +2 project narratives — its own record and a parallel session's training-panel record; snapshot and counters recomputed from the rows)
 
+## Coverage — 2026-12-13 (backlog pay-down wrap: +7 rows — 1 reference already-homed in the wrap skill (e10), 3 feedback (12-07 already-homed in closure_contract.py, 12-11 homed-here as OPERATING_DISCIPLINE §3a.12, 12-10 narrative), 3 project (1 narrative, 2 off-repo) inherited from 12-05..12-12 sessions; snapshot and counters updated in the same edit as the rows).
+
 ## Coverage — 2026-12-06 (joint wrap of Cost Review, Backlog Work and Hevy Troubleshooting: +21 rows, 11 of them inherited from 11-29..11-30 sessions whose wraps never landed the row; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-10-18 (Session BX: +1 feedback already-homed, +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-10-15 (Session BU: +1 reference +1 project, both narrative; snapshot and counters recomputed from the rows in the same edit as the row). Prior: 2026-10-10 (Session BK: +2 project, both narrative, +1 index; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BC: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BB: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-09-29 (Session AZ: +1 project, the session record; snapshot and counters updated in the same edit as the row). Prior: 2026-09-28 (Session AY: +3 feedback +2 reference +4 project — seven inherited from Session AX / the Sonnet burn-down whose wraps had not landed rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-27 (Session AW: +3 feedback +3 reference +4 project, all narrative). Prior: 2026-09-25 (Session AT: +4 reference +3 project +1 index — four of them inherited from Sessions AR/AS, whose wraps never landed the rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-22 (Session AQ: +2 reference +1 project this session — the second, the TTL-0 cache-policy constraint, from the attended afternoon; snapshot and counters updated from the rows in the same edit). Prior: 2026-09-21 (Session AP: +12 reference +1 feedback +4 project rows — 13 of them inherited from Sessions AM–AO whose wraps never landed the row; snapshot regenerated from the live directory). Prior: 2026-09-17 (Session AI: +3 reference +1 project this session, plus **12 inherited rows** for files Sessions AG/AH wrote whose ledger rows never landed — the backlog `--live` reports and the test reports are DIFFERENT SETS, which is why this cleared 10 then still failed on 6: `--live` compares the live directory against the ROWS, the test compares the SNAPSHOT against the rows, and a file missing from both is invisible to the first check. Snapshot regenerated from the live directory and counters recomputed by parsing the row table in the SAME edit as the rows; 450 rows / 450 snapshot files, `tests/test_operating_knowledge_ledger_2848.py` 18 passed). Prior: 2026-09-15 (Session AF: +2 reference +1 project this session; snapshot AND counters regenerated from the rows in the SAME edit as the rows, which is the whole lesson of the Session AE wrap — `--live` reported 0 unledgered and passed while the committed snapshot stayed stale and red-ed main. Counters here were recomputed by parsing the row table, never by arithmetic on the previous line). Prior: 2026-09-13 (Session AD: +1 project this session; snapshot regenerated from the live directory, clearing the 3-file drift the Session AB wrap left on main — the rows were added, the snapshot and counters were not, which red-walled CI/CD on `614990bd4` and every branch merged after it. Counters recomputed from the rows in the same edit). Prior: 2026-09-13 (Session AA: +3 reference this session, +3 inherited rows for files Session Z wrote on the unmerged #3713 branch whose ledger rows never reached main; counters recomputed from the rows themselves in the same edit). Prior: 2026-09-08 (Session Y: +1 reference +1 project this session; snapshot and counters recomputed from the list itself in the same edit). Prior: 2026-09-07 (Session X: +3 reference +1 feedback +1 project this session; snapshot regenerated from the live directory and counters recomputed from the rows, clearing an 11-file drift three earlier wraps had left). Prior: 2026-09-02 (Session S: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session Q: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session P: +2 reference +1 project; regenerated from the rows after CI caught the snapshot/coverage drift). Prior: 2026-08-31 (Session O: +1 reference; reconcile: +1 reference +1 project the N/fin-diligence wraps added as rows but not here; Session M: +3 reference)
 
 <!-- LEDGER-COVERAGE:START -->
-**Files in the memory index snapshot: 699** — feedback 76 · reference 343 · security 1 · project 271 · user 1 · index 7
+**Files in the memory index snapshot: 706** — feedback 79 · reference 344 · security 1 · project 274 · user 1 · index 7
 
-**Rule-class files (feedback + reference + security): 420** — homed-here 105 · already-homed 225 · superseded 7 · narrative 64 · off-repo 19
+**Rule-class files (feedback + reference + security): 424** — homed-here 106 · already-homed 227 · superseded 7 · narrative 65 · off-repo 19
 
-**Program/session files (project): 271** — homed-here 2 · already-homed 15 · superseded 1 · narrative 242 · off-repo 10 · index 1
+**Program/session files (project): 274** — homed-here 2 · already-homed 15 · superseded 1 · narrative 243 · off-repo 12 · index 1
 
 **Out of scope: user 1 · index 6**
 <!-- LEDGER-COVERAGE:END -->
@@ -78,6 +80,8 @@ MEMORY.md
 feedback_agent_rubrics_never_outrank_owner_labels.md
 feedback_at_rest_operating_model_2026_11_30.md
 feedback_autonomy_envelope_week_of_2026_10_26.md
+feedback_backlog_closure_rules_2026_12_07.md
+feedback_backlog_rulings_2026_12_11.md
 feedback_cap_review_rounds_with_a_finish_line.md
 feedback_capture_all_interpret_later_2026_10_04.md
 feedback_cardio_prescriptions_are_wrist_clock_rules.md
@@ -130,6 +134,7 @@ feedback_rulings_2026_09_27_session_ax.md
 feedback_rulings_2026_09_30_session_bb.md
 feedback_rulings_2026_10_02_session_bd.md
 feedback_rulings_2026_10_30_session_cn.md
+feedback_rulings_2026_12_10.md
 feedback_sensitive_content.md
 feedback_session_aw_deploy_grant_2026_09_26.md
 feedback_site_clean_direction_confirmed_2026_10_03.md
@@ -211,6 +216,7 @@ project_elite_uplevel_2026_07.md
 project_epic_1890_live_honesty.md
 project_epic_closeout_2026_07_12.md
 project_epic_tails_drain_2026_08_21.md
+project_estate_plan_2026_12_12.md
 project_experience_editorial_review_2026_11_21.md
 project_fable_graded_the_week_2026_08_16.md
 project_fable_later_paydown.md
@@ -230,6 +236,7 @@ project_gates_paid_for_themselves_2026_08_09.md
 project_genesis_night_close_2026_07_12.md
 project_golden_brief_eval_742.md
 project_green_main_prereg_repo_private_2026_07_13.md
+project_hae_heart_automation_dead_2026_12_05.md
 project_harness_audit_2026_09_26.md
 project_hevy_dev_day_2026_11_29.md
 project_home_overflow_followup.md
@@ -243,6 +250,7 @@ project_launch_dates.md
 project_life_os_foundation_2026_11_01.md
 project_machinery_first_2026_08_22.md
 project_max_opus_paydown_2026_08_22.md
+project_melwood_export_resources.md
 project_mind_and_platform_reviews_2026_10_18.md
 project_mobile_pwa.md
 project_mobile_uplevel_2026_07.md
@@ -553,6 +561,7 @@ reference_ci_extracted_script_needs_checkout.md
 reference_ci_masking_and_creds.md
 reference_cicd_red_and_archive_moves.md
 reference_clear_keeps_the_mcp_bridge.md
+reference_closing_an_alarm_owner_issue_breaks_citations.md
 reference_cloudfront_404_cache_smoke.md
 reference_cloudfront_forwards_client_xff_unchanged.md
 reference_cloudwatch_alarm_week_cap.md
@@ -1494,3 +1503,10 @@ checked against the tree by `tests/test_operating_knowledge_ledger_2848.py`)
 | `reference_deny_one_partition_with_foranyvalue_leadingkeys.md` | reference | `cdk/stacks/lambda_helpers.py` (the ForAnyValue LeadingKeys deny and why) | already-homed |
 | `reference_lane_agents_stop_only_their_own_pids.md` | reference | `docs/INCIDENT_LOG.md` (2026-12-05 row) | already-homed |
 | `reference_wrap_gates_gather_is_not_read_only.md` | reference | `.claude/skills/wrap/SKILL.md` (a)4 (Phase 1 is not read-only) | homed-here |
+| `project_estate_plan_2026_12_12.md` | project | — off-repo: the owner's estate and continuity plan; runbooks live off-repo in a private vault by design | off-repo |
+| `project_hae_heart_automation_dead_2026_12_05.md` | project | — narrative: the HAE heart-data gap (11-13 to 12-04) and its 12-07 backfill; the repo record is the handover and `docs/INCIDENT_LOG.md` | narrative |
+| `project_melwood_export_resources.md` | project | — off-repo: the Melwood NAS-archive export resources belong to the separate Melwood infrastructure repo | off-repo |
+| `reference_closing_an_alarm_owner_issue_breaks_citations.md` | reference | `.claude/skills/wrap/SKILL.md` (e10) (an alarm lit >14 days needs an OPEN `#N`; `--decoded` and prose cannot release it) | already-homed |
+| `feedback_backlog_closure_rules_2026_12_07.md` | feedback | `scripts/closure_contract.py` (the closure DoD registry: evidence-bound closes, homed residuals, live proof for instruments) | already-homed |
+| `feedback_backlog_rulings_2026_12_11.md` | feedback | `docs/OPERATING_DISCIPLINE.md` §3a.12 (close on a pending confirmation event with a reopen trigger; per-issue rulings recorded on their issues) | homed-here |
+| `feedback_rulings_2026_12_10.md` | feedback | — narrative: twelve owner rulings of 12-10, each recorded on its issue | narrative |
