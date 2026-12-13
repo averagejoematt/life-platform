@@ -692,20 +692,25 @@ def _outcome_line(it: dict) -> str:
 
 def _coaches(table, wk: Dict[str, Any], roster: Dict[str, str]) -> List[Dict[str, Any]]:
     from boto3.dynamodb.conditions import Key
+    from coach import narrative_stop
     from experiment.phase_filter import with_phase_filter
 
+    repointed = narrative_stop.repointed()  # #6395 stage 1 (built dark): the week's public brief once live
     out = []
     for cid in _operational():
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}")
-                    & Key("sk").between(f"OUTPUT#{wk['start']}", f"OUTPUT#{wk['end']}~"),
-                    "ScanIndexForward": False,
-                }
+        if repointed:  # the coach's weekly public brief written in this week, as a read; never an older one
+            items = [r for r in [narrative_stop.latest_read(table, cid, start=wk["start"], end=wk["end"])] if r]
+        else:
+            resp = table.query(
+                **with_phase_filter(
+                    {
+                        "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}")
+                        & Key("sk").between(f"OUTPUT#{wk['start']}", f"OUTPUT#{wk['end']}~"),
+                        "ScanIndexForward": False,
+                    }
+                )
             )
-        )
-        items = resp.get("Items", [])
+            items = resp.get("Items", [])
         if not items:
             continue
         # Owner rulings 2026-11-03/06: the public chronicle reads the same publication decision the public API does. A

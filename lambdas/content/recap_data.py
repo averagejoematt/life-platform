@@ -782,12 +782,13 @@ def coach_line(table, date: str, beat: str = "", *, coach_order=None) -> tuple:
                        because a missing quote is a smaller wrong than a missing card —
                        but it renders saying so.
     """
-    from coach import audience_guard
+    from coach import audience_guard, narrative_stop
 
     order = coach_order if coach_order is not None else card_coach_order(beat)
+    read_rows = _brief_reads if narrative_stop.repointed() else _coach_outputs  # #6395 stage 1 (built dark)
     failed = False
     for coach_id in order:
-        rows, ok = _coach_outputs(table, coach_id, date)
+        rows, ok = read_rows(table, coach_id, date)
         failed = failed or not ok
         for item in rows:
             blurb = audience_guard.public_blurb(item, limit=COACH_LINE_MAX_CHARS * 4)
@@ -816,6 +817,22 @@ def _coach_outputs(table, coach_id: str, date: str) -> tuple:
         logger.warning("recap coach-line read failed for %s on %s: %s: %s", coach_id, date, type(e).__name__, e)
         return [], False
     return [d2f(i) for i in resp.get("Items", [])], True
+
+
+def _brief_reads(table, coach_id: str, date: str) -> tuple:
+    """(rows, ok) — #6395 stage 1 (built dark, owner ruling 2026-12-12): once the per-coach narratives have stopped,
+    the card's coach line is selected from the coach's WEEKLY PUBLIC BRIEF of the card's own week (the seven days
+    ending on ``date``), laid onto the narrative read's fields (``coach.narrative_stop.as_read``), and never an older
+    one. Selection is unchanged: a verbatim sentence of what the coach wrote, or no line. Source id
+    ``COACH#<id>|PUBLIC_BRIEF#<cycle>``."""
+    from coach import narrative_stop
+
+    try:
+        read = narrative_stop.latest_read(table, coach_id, start=narrative_stop.week_start(date), end=date)
+    except Exception as e:  # noqa: BLE001 — the same three outcomes as the narrative read (#3768)
+        logger.warning("recap coach-line brief read failed for %s on %s: %s: %s", coach_id, date, type(e).__name__, e)
+        return [], False
+    return ([read] if read else []), True
 
 
 def cycle_series(table, start: str, end: str) -> tuple[list[float | None], list[str | None]]:

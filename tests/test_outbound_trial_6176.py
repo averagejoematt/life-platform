@@ -252,6 +252,7 @@ ALLOWED_READERS = {
     "lambdas/operational/story_season_qa.py",
     "lambdas/web/site_api_status.py",
     "lambdas/operational/coherence_sentinel_lambda.py",  # #6395 stage 0 (dark): stands down from the retired narratives; no mail
+    "lambdas/coach/narrative_stop.py",  # #6395 stage 1 (dark): the narratives' readers read the weekly public brief; no mail
 }
 #: Senders the trial must never touch: subscriber mail, the Morning Brief (#6175 owns it), the chronicle preview and
 #: its approval path, the ADR-170 digest, the continuity switch, qa-smoke's urgent deploy-health mail.

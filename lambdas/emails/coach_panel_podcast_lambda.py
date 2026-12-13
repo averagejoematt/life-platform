@@ -28,7 +28,7 @@ from ai import google_tts
 from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context  # #1086: mandatory phase block
 from ai.model_routing import model_for  # #4770: the one model registry
 from boto3.dynamodb.conditions import Key
-from coach import coach_derived_prose, persona_registry  # #2418: served_summary falls back to gated `content`
+from coach import coach_derived_prose, narrative_stop, persona_registry  # #2418: served_summary falls back to gated `content`
 from common import journal_silence, media_tombstone  # #4365: a tombstone is not an episode; #5131: the public-surface guard
 from common.constants import EXPERIMENT_START_DATE  # ADR-058/077 — current-cycle genesis anchor
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
@@ -100,6 +100,8 @@ def _chronicle_md(date_str: str) -> str | None:
 
 def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
     # #4536: `until` (the reviewed week's last day) bounds the read — a retry never reviews a later week's reads.
+    if narrative_stop.repointed():  # #6395 stage 1 (dark): the weekly public brief of the episode's own week, never older
+        return narrative_stop.panel_read(table, coach_id, until or pacific_today())
     try:
         resp = table.query(
             **with_phase_filter(
@@ -114,9 +116,7 @@ def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
         items = resp.get("Items", [])
     except Exception:
         items = []
-    if not items:
-        return None
-    it = items[0]
+    it = items[0] if items else {}  # no row: served_summary({}) is "", so None — the same answer in two fewer lines (#6395)
     summary = coach_derived_prose.served_summary(it)
     return {"summary": summary, "themes": (it.get("themes") or [])[:4]} if summary else None
 
