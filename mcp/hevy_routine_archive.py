@@ -88,7 +88,7 @@ def _archive_siblings(ir: Any) -> dict[str, Any]:
     return out
 
 
-def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
+def _rename_on_hevy(ir: Any, readback: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The rename itself, shared by `action_archive` and `auto_archive_performed` — a TITLE-ONLY change (#6474).
 
     Read the live routine; build the PUT body from THAT body with only the title changed (`title_only_update_body`); PUT it
@@ -101,7 +101,12 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
 
     None once the readback shows the rename (or the live title already carries the prefix — an archived routine is a
     no-op, no PUT); ``ir.title`` then carries the title Hevy shows, and nothing is persisted here. Otherwise the mcp_error
-    to return, with nothing changed on Hevy beyond what the error names."""
+    to return, with nothing changed on Hevy beyond what the error names.
+
+    #6474 (live run 2026-12-13: 5 renames landed, all 5 reported unverified, and the log said only "rename refused"): every
+    error carries `detail` — the failing comparison by field NAME (`verify_title_only`'s reason), never a value, since it
+    reaches the HEVY_AUTO_ARCHIVE log line. A verified rename fills `readback` (when given) with what Hevy rewrote that the
+    check tolerated or did not compare, also by name."""
     import urllib.error
 
     from training import hevy_write_client as wc
@@ -111,7 +116,9 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
         live = wc.routine_of(wc.get_routine(ir.hevy_routine_id))
     except Exception as e:  # noqa: BLE001 — no live routine, no rename: renaming from the placeholder is the #6387 bug
         return mcp_error(
-            f"Could not read Hevy routine {ir.hevy_routine_id} to rename it ({type(e).__name__}: {e})", error_code="HEVY_RETRYABLE"
+            f"Could not read Hevy routine {ir.hevy_routine_id} to rename it ({type(e).__name__}: {e})",
+            error_code="HEVY_RETRYABLE",
+            detail=_detail(f"read before rename failed ({type(e).__name__})"),
         )
     live_title = str(live.get("title") or "")
     if live_title.strip().startswith(ARCHIVED_PREFIX):
@@ -123,11 +130,15 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
     try:
         wc.update_title_only(ir.hevy_routine_id, body, live)
     except wc.HevyConflict as e:
-        return mcp_error(f"Hevy routine changed while it was being renamed — refusing to overwrite it. {e}", error_code="HEVY_CONFLICT")
+        return mcp_error(
+            f"Hevy routine changed while it was being renamed — refusing to overwrite it. {e}",
+            error_code="HEVY_CONFLICT",
+            detail=_detail(e),
+        )
     except wc.HevyWriteUnverified as e:
-        return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_WRITE_UNVERIFIED")
+        return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_WRITE_UNVERIFIED", detail=_detail(e))
     except wc.HevyRetryable as e:
-        return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_RETRYABLE")
+        return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_RETRYABLE", detail=_detail(e))
     except urllib.error.HTTPError as e:  # a definite 4xx: Hevy's own words name the field (the commit path's handling)
         try:
             said = (e.read() or b"").decode("utf-8", errors="replace")[:1000]
@@ -136,6 +147,7 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
         return mcp_error(
             f"Hevy rejected the rename of {ir.hevy_routine_id} — HTTP {e.code}. Response body: {said or '(empty)'}",
             error_code="HEVY_BAD_REQUEST",
+            detail=_detail(f"HTTP {e.code} on the rename PUT"),  # Hevy's body stays in the message, off the log line
         )
     # #6474 eng-13: a 200 is Hevy agreeing it received a request, not evidence of state (#3718). Read it back: the title is
     # the new one and NOTHING else differs from the routine the body was built from. Nothing is recorded on an unverified
@@ -146,14 +158,25 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
             f"Hevy acknowledged the rename of {ir.hevy_routine_id} but a readback does not show a title-only change "
             f"({check.get('reason')}). Nothing was recorded as archived — re-run archive.",
             error_code="HEVY_WRITE_UNVERIFIED",
+            detail=_detail(f"readback: {check.get('reason')}"),
         )
-    ir.title = new_title
+    ir.title = check.get("title") or new_title  # the title Hevy shows (it may re-space it)
+    if readback is not None:
+        readback.update({k: check[k] for k in ("tolerated", "unchecked") if check.get(k)})
     # The record's `hevy_updated_at` is the compile guard's "Hevy holds OUR version" stamp. It advances only when Hevy held
     # our version before the rename (no in-app edit since the push); after a title-only rename of HIS edit it stays, so a
     # later compiled push of this routine still meets the guard instead of overwriting that edit.
     if ir.hevy_updated_at and str(live.get("updated_at") or "") == str(ir.hevy_updated_at):
         ir.hevy_updated_at = check.get("updated_at") or ir.hevy_updated_at
     return None
+
+
+DETAIL_MAX_CHARS = 300
+
+
+def _detail(what: Any) -> str:
+    """The value-free one-liner an archive error carries into `left[].detail` and the log line (#6474)."""
+    return str(what)[:DETAIL_MAX_CHARS]
 
 
 def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[str, Any]:
@@ -169,7 +192,8 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
     if not ir.hevy_routine_id:
         return _archive_local_only(ir)
-    err = _rename_on_hevy(ir)
+    readback: dict[str, Any] = {}
+    err = _rename_on_hevy(ir, readback)
     if err:
         return err
     # Resolved through ensure_folder so it walks EVERY page (Hevy caps pageSize at 10) and stays fail-soft. Its id is
@@ -186,6 +210,7 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         "archive_folder_id": archive_folder_id,
         "folder": "unchanged — folder_id is create-only in Hevy; the routine was RENAMED, "
         "not moved. Drag it into Archive in the app if you want it out of the list.",
+        **({"readback": readback} if readback else {}),
         **_archive_siblings(ir),
     }
 
@@ -243,9 +268,12 @@ def auto_archive_performed(today: str, run_at: str, make_resolver) -> dict[str, 
         if len(archived) >= AUTO_ARCHIVE_MAX_PER_RUN:
             left.append({"routine_id": ir.routine_id, "reason": "per-run cap"})
             continue
-        err = _rename_on_hevy(ir)
-        if err:
-            left.append({"routine_id": ir.routine_id, "reason": "rename refused", "error_code": err.get("error_code")})
+        readback: dict[str, Any] = {}
+        err = _rename_on_hevy(ir, readback)
+        if err:  # #6474: `detail` names the failing check (field names, never values) — the 2026-12-13 log had only the code
+            left.append(
+                {"routine_id": ir.routine_id, "reason": "rename refused", "error_code": err.get("error_code"), "detail": err.get("detail")}
+            )
             continue
         snap = dict(getattr(ir, "inputs_snapshot", None) or {})
         snap[PERFORMED_KEY] = {"at": run_at, "workout_date": day, "title": ir.title, "by": "hevy_routine_archive.auto_archive_performed"}
@@ -255,5 +283,12 @@ def auto_archive_performed(today: str, run_at: str, make_resolver) -> dict[str, 
         except Exception as e:  # noqa: BLE001 — renamed on Hevy, not stamped: the next run re-renames (no second prefix) and stamps
             left.append({"routine_id": ir.routine_id, "reason": f"renamed, not recorded ({type(e).__name__})"})
             continue
-        archived.append({"routine_id": ir.routine_id, "hevy_routine_id": ir.hevy_routine_id, "workout_date": day})
+        archived.append(
+            {
+                "routine_id": ir.routine_id,
+                "hevy_routine_id": ir.hevy_routine_id,
+                "workout_date": day,
+                **({"readback": readback} if readback else {}),
+            }
+        )
     return {"window": {"start": start, "end": today}, "candidates": len(pushed), "archived": archived, "left": left}
