@@ -14,12 +14,13 @@ a_title_joined_served_key` pins that the check uses the join.
 Every test drives the real `manage_hevy_routine draft_custom` tool with its reads stubbed at their seams (no AWS, no Hevy, no
 AI) over the repo's catalog and library — variants of the library are in-test copies. Loads are synthetic.
 
-Failing first on origin/main (a0696ec6d): all but the authored-kept test red there — the joint-stress, function and two
-authored-drop tests because the line is shown, the rest on the missing `dropped` record and `as_keys`. Mutation controls, run on the lane: (M1) `live_custom.fallbacks` keeping every name (`problems = []`) -> the
-joint-stress and function tests red; (M2) `_engine_fallback_wins` keeping an authored line without the check -> both
-authored-drop tests red; (M3) `live_custom.fallbacks` judging the catalog key itself instead of the library join (the scan's
-read) -> the valid-kept, joint-stress and db_shoulder_press tests red; (M4) `note_fallbacks` returning keys by default -> the engine-path
-test reds.
+Failing first on origin/main (a0696ec6d): the joint-stress, function and two authored-drop tests red there because the line
+is shown; the valid-kept, db_shoulder_press and shared-title tests red on the missing `dropped` record / `_title_problems`.
+Mutation controls, run on the lane: (M1) `live_custom.fallbacks` keeping every name (`problems = []`) -> the joint-stress and
+function tests red; (M2) `_engine_fallback_wins` keeping an authored line without the check -> both authored-drop tests red;
+(M3) `_title_problems` judging the raw catalog key instead of the library join (the scan's read) -> the valid-kept,
+joint-stress, db_shoulder_press, authored-kept and shared-title tests red; (M4) `_title_problems` judging only the first entry of a shared
+title -> the shared-title test reds. `selection_engine` is unchanged (the engine-path test).
 """
 
 from __future__ import annotations
@@ -202,15 +203,21 @@ def test_an_authored_line_on_a_lift_the_library_does_not_hold_is_dropped():
 
 # ── the engine path ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_engine_path_is_unchanged():
-    """`selection_engine.note_fallbacks` without `as_keys` returns titles exactly as before, and never runs the chat check:
-    with the check forced to refuse everything the engine's own names are identical."""
+    """The engine's own `selection_engine.note_fallbacks` (the engine draft's 'If taken' names) never runs the chat check: with
+    the check forced to refuse every name, its output is identical. The check lives on the chat path only."""
     lib = se.load_library_failsoft()
     rot = {"selection": {"mode": se.mode(lib)}}
     keys = ["incline_db_press", SERVED, "lat_pulldown", "db_shoulder_press"]
     titled = se.note_fallbacks(rot, keys, CATALOG, lib=lib, overlay=None)
-    as_keys = se.note_fallbacks(rot, keys, CATALOG, lib=lib, overlay=None, as_keys=True)
-    assert titled["by_key"] and titled["by_key"] == {
-        k: [str(CATALOG[c].get("title") or c) for c in v] for k, v in as_keys["by_key"].items()
-    }
+    assert titled["by_key"].get(SERVED), titled
     with patch.object(live_session, "swap_breaks", lambda *a, **k: ["function"]):
         assert se.note_fallbacks(rot, keys, CATALOG, lib=lib, overlay=None) == titled
+
+
+def test_a_title_two_catalog_entries_share_is_judged_for_each_and_an_unknown_title_cannot_be_judged():
+    """The chat path names a fallback by its catalog title; a title two entries share (the catalog has `Farmers Walk` twice)
+    is judged for each entry and any break drops it. A title no entry carries breaks `function`."""
+    ctx = {"lib": {}, "idx": {}, "by_title": {"twin title": ["twin_a", "twin_b"]}}
+    with patch.object(live_session, "swap_breaks", lambda ck, fk, c: ["joint_stress"] if fk == "twin_b" else []):
+        assert live_custom._title_problems(SERVED, "Twin Title", ctx) == ["joint_stress"]
+        assert live_custom._title_problems(SERVED, "Nobody's Machine", ctx) == ["function"]
