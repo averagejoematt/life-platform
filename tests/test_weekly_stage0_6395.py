@@ -313,10 +313,23 @@ def test_on_the_earlier_sunday_format_keeps_one_decision_from_the_new_source(mon
     assert mail["subject"].startswith("Week 13: nothing new needs you;"), "an open coach ask no longer makes a decision"
 
 
-def test_the_weekly_digest_role_may_read_the_standing_alarms():
+def test_until_the_owner_grants_the_alarm_read_a_denied_read_is_said_on_the_page(monkeypatch):
+    """The weekly-digest role's ``cloudwatch:DescribeAlarms`` is an OWNER-REQUIRED IAM change (the #2834 additive gate:
+    a wildcard resource), so it is NOT in this PR. Until it is applied, the owner-action read is denied, and the page
+    says so in one line while the note's items still show. When the grant lands, this test's first assert is the one
+    to flip."""
     src = (ROOT / "cdk" / "stacks" / "role_policies_email.py").read_text(encoding="utf-8")
     body = src[src.index("def email_weekly_digest") : src.index("def email_monthly_digest")]
-    assert '"cloudwatch:DescribeAlarms"' in body, "weekly_needs_you.standing_alarm_names needs the read on the weekly-digest role"
+    assert '"cloudwatch:DescribeAlarms"' not in body, "the grant landed: flip this assert and drop the 'not read' expectation"
+    got = wny.read(
+        table=None,
+        user_id="matthew",
+        week_end="2026-12-05",
+        log=lambda s: None,
+        cloudwatch=CW(boom=True),
+        queue_items=lambda *a: ([_item("pending_writes", "Queued")], []),
+    )
+    assert wny.as_list(got) == [_item("pending_writes", "Queued").line, wny.unread_line(["owner_actions"])]
 
 
 # ── with the narratives retired: the ledger, the grading and the record keep being produced ──────
