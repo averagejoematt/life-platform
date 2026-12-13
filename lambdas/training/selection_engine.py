@@ -1082,6 +1082,7 @@ def note_fallbacks(
     skill_ceiling: int = 2,
     lib: Any = ...,
     overlay: Any = ...,
+    as_keys: bool = False,
 ) -> dict[str, Any]:
     """Per served lift, the ranked same-stimulus fallback titles its Hevy note names (`lift_note.fit_fallback`, owner ruling
     2026-11-11 on #5771): `{"mode", "render", "by_key": {served key: [Hevy title, ...]}}`.
@@ -1092,7 +1093,9 @@ def note_fallbacks(
     second set of the same lift, not a swap). Unavailable is never named; contention-only equipment still is.
 
     `render` is True only when the library is APPROVED (THE SWITCH): while it is `proposed` the lines are computed and
-    recorded (`inputs_snapshot["note_fallbacks"]`) but stay off the wire. Never raises: a failure is `state: failed`."""
+    recorded (`inputs_snapshot["note_fallbacks"]`) but stay off the wire. Never raises: a failure is `state: failed`.
+    `as_keys` (#6019, the chat path `live_custom.fallbacks`): the same ranked list as catalog keys, not titles, so the caller can
+    judge each name before it is titled; the engine's own draft never sets it."""
     sel = (rotation or {}).get("selection") or {}
     m = sel.get("mode") or MODE_NO_LIBRARY
     if m == MODE_NO_LIBRARY:
@@ -1120,7 +1123,8 @@ def note_fallbacks(
             ranked = _slot_fallbacks(key, sel, role)
             if ranked is None:
                 ranked = _library_fallbacks(key, env)
-            titles = [str((catalog.get(k) or {}).get("title") or k) for k in ranked if k not in served]
+            keep = [k for k in ranked if k not in served]
+            titles = keep if as_keys else [str((catalog.get(k) or {}).get("title") or k) for k in keep]
             if titles:
                 by_key[key] = titles[:MAX_FALLBACKS]
     except Exception as e:  # noqa: BLE001 — a fallback line never blocks a draft
