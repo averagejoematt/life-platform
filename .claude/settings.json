@@ -119,6 +119,7 @@
       "Bash(bash deploy/deploy_site_api.sh:*)",
       "Bash(bash deploy/sync_site_to_s3.sh:*)",
       "Bash(bash deploy/deploy_mcp_split.sh:*)",
+      "Bash(bash deploy/deploy_fleet.sh:*)",
       "Bash(git commit --no-verify:*)",
       "Bash(git commit -n:*)",
       "Bash(mv .git/hooks/pre-commit:*)",
