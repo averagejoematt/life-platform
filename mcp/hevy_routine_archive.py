@@ -128,8 +128,15 @@ def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
         return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_WRITE_UNVERIFIED")
     except wc.HevyRetryable as e:
         return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_RETRYABLE")
-    except urllib.error.HTTPError as e:
-        return mcp_error(f"Hevy rejected the rename of {ir.hevy_routine_id} (HTTP {e.code})", error_code="HEVY_REJECTED")
+    except urllib.error.HTTPError as e:  # a definite 4xx: Hevy's own words name the field (the commit path's handling)
+        try:
+            said = (e.read() or b"").decode("utf-8", errors="replace")[:1000]
+        except Exception:  # noqa: BLE001
+            said = ""
+        return mcp_error(
+            f"Hevy rejected the rename of {ir.hevy_routine_id} — HTTP {e.code}. Response body: {said or '(empty)'}",
+            error_code="HEVY_BAD_REQUEST",
+        )
     # #6474 eng-13: a 200 is Hevy agreeing it received a request, not evidence of state (#3718). Read it back: the title is
     # the new one and NOTHING else differs from the routine the body was built from. Nothing is recorded on an unverified
     # rename; re-running is safe (an already-prefixed title is a no-op).

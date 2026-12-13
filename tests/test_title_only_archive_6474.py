@@ -61,6 +61,8 @@ IN_APP = [
 
 @pytest.fixture
 def env(monkeypatch):
+    """The store, the in-memory Hevy, and the clock frozen at TODAY (`install_commit_env` pins `pacific_today`, #4848): the
+    archive day in the new title is a clock read."""
     store = install_store(monkeypatch)
     hevy = install_hevy(monkeypatch)
     install_commit_env(monkeypatch, today=TODAY)
