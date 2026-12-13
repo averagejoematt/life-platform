@@ -1603,7 +1603,7 @@ def generate_experiment_arc():
     # #5458: the cycle's start (ADR-058 constants) and the change since it travel as facts, never as the model's arithmetic
     facts_block = rollup_facts_block(_load_canonical_facts(), baseline_lbs=EXPERIMENT_BASELINE_WEIGHT_LBS, start_date_iso=EXPERIMENT_START)
 
-    prompt = build_arc_prompt(weeks_text, goals_json, facts_block, len(weeks))
+    prompt = build_arc_prompt(weeks_text, goals_json, facts_block, len(weeks), newest_week=weeks[-1].get("week"), today_iso=pacific_today())
 
     from intelligence.vendor_outage_breaker import call_guarded as call_anthropic_raw  # #5412
 
