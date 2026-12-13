@@ -97,7 +97,7 @@ def _read(this=None, prior=None):
 
 def test_the_fold_ships_dark_and_only_an_exact_true_is_live(monkeypatch):
     """Committed False; a dropped line, 1, "true" or "live" reads dark. Mutation: `return bool(DARK.get(item))`."""
-    assert COMMITTED_DARK == {ot.MONTHLY_INTO_FIRST_SUNDAY: False}
+    assert COMMITTED_DARK[ot.MONTHLY_INTO_FIRST_SUNDAY] is False and not any(v is True for v in COMMITTED_DARK.values())
     assert set(ot.DARK_ITEMS) == set(ot.DARK) == set(ot.DARK_DESCRIPTIONS)
     assert not set(ot.DARK_ITEMS) & set(ot.ITEMS), "a dark item in TRIAL would inherit the reverse fail-safe"
     assert ot.is_live(ot.MONTHLY_INTO_FIRST_SUNDAY) is False

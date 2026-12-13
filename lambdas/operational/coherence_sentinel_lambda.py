@@ -226,6 +226,17 @@ def _facts_as_of_generation(out_date):
         return {}
 
 
+def _narratives_repointed() -> bool:
+    """#6395 stage 0: ``outbound_trial.DARK[NARRATIVE_CONSUMERS_REPOINTED]``. Unknown (an import failure) is False:
+    read the narratives as before."""
+    try:
+        from common import outbound_trial
+
+        return outbound_trial.is_live(outbound_trial.NARRATIVE_CONSUMERS_REPOINTED)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _gather_facts_and_narratives():
     """Canonical facts (computed_metrics) + the day's served narratives.
 
@@ -277,7 +288,14 @@ def _gather_facts_and_narratives():
     # coach, but only if served within the cadence's gap (#4589): the facts are the LATEST record,
     # so checking an old narrative against new facts would manufacture false
     # contradictions (the day-boundary-skew lesson).
-    for coach_id in V2_COACHES:
+    # #6395 stage 0, BUILT DARK: once the narratives' consumers are re-pointed (the step that goes with stopping the
+    # narratives), the sentinel stops reading the per-coach narrative rows and says so, rather than letting them age
+    # past the fresh floor in silence. Off (the committed state): every coach is read, as before.
+    _coaches = V2_COACHES
+    if _narratives_repointed():
+        logger.info("[#6395] coach narratives not judged: the twice-weekly narratives' consumers are re-pointed (stage 0)")
+        _coaches = []
+    for coach_id in _coaches:
         try:
             resp = table.query(
                 KeyConditionExpression=Key("pk").eq(f"COACH#{coach_id}") & Key("sk").begins_with("OUTPUT#"),

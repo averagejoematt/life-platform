@@ -230,16 +230,34 @@ def decision_lines(advice: dict) -> list[str]:
     ]
 
 
-def build(data: dict, advice: dict, *, week_number: Optional[int] = None) -> dict:
-    """Pure: the Sunday email from ``gather_all``'s data dict and ``advice_status.read``'s dict."""
+def needs_decision_lines(needs: dict) -> list[str]:
+    """#6395 stage 0: the ONE DECISION section from ``emails.weekly_needs_you``'s dict (the owner actions and the
+    exception note), still at most one decision: the first line, and a count of the rest with where each lives."""
+    lines = list((needs or {}).get("lines") or [])
+    out = [lines[0]] if lines else ["Nothing new needs you this week."]
+    if len(lines) > 1:
+        rest = len(lines) - 1
+        out.append(f"{rest} more {'needs' if rest == 1 else 'need'} you; each is in the daily note or the owner-action email.")
+    if (needs or {}).get("unread"):
+        out.append(str(needs["unread"]))
+    return out
+
+
+def build(data: dict, advice: dict, *, week_number: Optional[int] = None, needs_you: Optional[dict] = None) -> dict:
+    """Pure: the Sunday email from ``gather_all``'s data dict and ``advice_status.read``'s dict.
+
+    ``needs_you`` (#6395 stage 0, passed only while that dark item is live) replaces the coach ask as the source of the
+    one decision; None, the committed state, is the coach ask exactly as before."""
     dates = data.get("dates") or {}
     cmp_ = compare(data.get("this") or {}, data.get("prior") or {})
-    decision = decision_lines(advice)
+    decision = decision_lines(advice) if needs_you is None else needs_decision_lines(needs_you)
     food = food_log_note(data.get("this") or {})
     unknown = list(cmp_["unknown"]) + ([food] if food else [])
 
     week = f"Week {week_number}: " if week_number else ""
-    if (advice or {}).get("readable") and (advice or {}).get("open_decision"):
+    if needs_you is not None:
+        lead = "one decision" if needs_you.get("lines") else "nothing new needs you"
+    elif (advice or {}).get("readable") and (advice or {}).get("open_decision"):
         lead = "one decision"
     else:
         lead = "nothing new needs you"

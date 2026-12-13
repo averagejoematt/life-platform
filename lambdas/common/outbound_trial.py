@@ -18,7 +18,9 @@ dropped line keeps the suppressed mail suppressed. The set of items is ``ITEMS``
 
 BUILT DARK (#6395). ``DARK`` is the second, smaller table: changes that are built and NOT live. Its fail-safe is the
 reverse of ``TRIAL``'s, because there the safe direction is the change NOT happening: ``is_live`` reads an item as live
-ONLY when its line is exactly ``True``. It ships ``False``.
+ONLY when its line is exactly ``True``. It ships ``False``. Stage 0 of #6395 (``NARRATIVE_CONSUMERS_REPOINTED``) is
+the one dark item read outside a sender: the coherence sentinel reads it to stand down from the retired narratives.
+It changes what the sentinel reads, never a mail.
 
 ROLLBACK, PER ITEM. Set that one item's line to ``False`` in a reviewed PR, then ``bash deploy/deploy_fleet.sh`` (and
 ``bash deploy/deploy_site_api.sh`` for the status page's wording). Only that item returns to its pre-#6176 behaviour;
@@ -130,19 +132,29 @@ TRIAL: dict[str, bool] = {
 #: the month exactly when the letter is held.
 MONTHLY_INTO_FIRST_SUNDAY = "monthly_into_first_sunday"
 
+#: #6395 stage 0: the consumers of the twice-weekly coach narratives read what replaces them, so that the narratives
+#: can stop without breaking anything. Live, (a) the weekly page's "Needs you" is fed by the owner actions standing in
+#: alarm (ADR-170, ``operational.owner_actions``) and the daily exception note's needs-you queues (#6420), not by the
+#: coach asks only the narratives create (owner ruling 2026-12-12, ruling 3: ``emails.weekly_needs_you``); (b) the
+#: coherence sentinel stops reading the per-coach narrative rows and says so. It stops NO narrative and NO sender: the
+#: stop itself is ``coach.narrative_cadence.RETIRED_ON``, a later, separate change. Turn this on with that stop.
+NARRATIVE_CONSUMERS_REPOINTED = "narrative_consumers_repointed"
+
 #: Things that are BUILT and NOT LIVE. Fixed here, like ``ITEMS``, and never mixed into ``ITEMS``/``TRIAL``, whose
 #: fail-safe is the reverse: there a missing line keeps old mail suppressed; here a missing line keeps a change dark.
-DARK_ITEMS: tuple[str, ...] = (MONTHLY_INTO_FIRST_SUNDAY,)
+DARK_ITEMS: tuple[str, ...] = (MONTHLY_INTO_FIRST_SUNDAY, NARRATIVE_CONSUMERS_REPOINTED)
 
 #: OFF = dark (the committed state). Cut-over: that line set to exactly ``True`` in a reviewed PR, after the owner has
 #: approved it, then ``bash deploy/deploy_fleet.sh``. Rollback: back to ``False`` and the same deploy.
 DARK: dict[str, bool] = {
     MONTHLY_INTO_FIRST_SUNDAY: False,
+    NARRATIVE_CONSUMERS_REPOINTED: False,
 }
 
 #: Plain-language description per built-dark item — the suppression log uses it once the item is live.
 DARK_DESCRIPTIONS: dict[str, str] = {
     MONTHLY_INTO_FIRST_SUNDAY: "folded into the first-Sunday weekly page (#6395); the letter is not sent on its own",
+    NARRATIVE_CONSUMERS_REPOINTED: "the narrative consumers read what replaces the twice-weekly coach narratives (#6395 stage 0)",
 }
 
 #: Plain-language description per item — the status page note and the suppression log both use it.
