@@ -15,6 +15,11 @@ THE MONTH (#6395 stage 2, BUILT DARK): while ``outbound_trial.DARK[MONTHLY_INTO_
 month's first-Sunday mail (whichever of the two above goes) carries the month (``emails.monthly_fold``) and the
 ``monthly-digest`` handler holds its own letter. It is committed False: then ``with_month`` returns the mail itself.
 
+"NEEDS YOU" (#6395 stage 0, BUILT DARK): while ``outbound_trial.DARK[NARRATIVE_CONSUMERS_REPOINTED]`` is exactly True,
+both mails' "Needs you" come from ``emails.weekly_needs_you`` (the owner actions standing in alarm and the daily
+exception note's queues; owner ruling 2026-12-12), not from the coach ask only the narratives create. Committed False:
+both read the coach ask exactly as before.
+
 It lives beside the digest rather than inside it so the digest does not grow past its module-size baseline (#1665).
 Every dependency the digest owns (its table, SES client, gather and ledger write) is passed in.
 """
@@ -40,11 +45,33 @@ def week_number(this_end: str) -> Optional[int]:
     return days // 7 + 1 if days >= 0 else None
 
 
-def build(data: dict, *, table: Any, user_id: str) -> dict:
+def build(data: dict, *, table: Any, user_id: str, log: Optional[Callable[[str], Any]] = None) -> dict:
     """The Sunday email from ``gather_all``'s data dict (no send)."""
     dates = data["dates"]
     advice = advice_status.read(table, user_id, dates["this_start"], dates["this_end"], dates["prior_start"], dates["prior_end"])
-    return sunday_what_changed.build(data, advice, week_number=week_number(dates["this_end"]))
+    if not repointed():  # the committed state: the one decision is the coach ask, as before
+        return sunday_what_changed.build(data, advice, week_number=week_number(dates["this_end"]))
+    from emails import weekly_needs_you
+
+    needs = weekly_needs_you.read(table=table, user_id=user_id, week_end=dates["this_end"], log=log or print)
+    return sunday_what_changed.build(data, advice, week_number=week_number(dates["this_end"]), needs_you=needs)
+
+
+def repointed() -> bool:
+    """#6395 stage 0, BUILT DARK: the page's "Needs you" reads the owner actions and the exception note, not the coach
+    ask only the narratives create (owner ruling 2026-12-12). Committed False (``outbound_trial.DARK``)."""
+    return outbound_trial.is_live(outbound_trial.NARRATIVE_CONSUMERS_REPOINTED)
+
+
+def needs_you_lines(advice: Any, *, table: Any, user_id: str, week_end: str, log: Callable[[str], Any]) -> list[str]:
+    """The weekly assessment's "Needs you" lines. Off: the coach ask he marked not yet decided, exactly as before."""
+    from emails import weekly_assessment_mail
+
+    if not repointed():
+        return weekly_assessment_mail.needs_you_from_advice(advice)
+    from emails import weekly_needs_you
+
+    return weekly_needs_you.as_list(weekly_needs_you.read(table=table, user_id=user_id, week_end=week_end, log=log))
 
 
 #: The one line the previous Sunday format carries when the assessment mail was live and could not be built.
@@ -65,13 +92,14 @@ def assessment_email(*, table: Any, user_id: str, context: Any, log: Callable[[s
     from emails import weekly_assessment_mail
 
     try:
-        advice = advice_status.read(table, user_id, *_assessment_window())
+        window = _assessment_window()
+        advice = advice_status.read(table, user_id, *window)
         left = context.get_remaining_time_in_millis() / 1000.0 if hasattr(context, "get_remaining_time_in_millis") else None
         return weekly_assessment_mail.prepare(
             table=table,
             user_id=user_id,
             now=pacific_now(),
-            needs_you=weekly_assessment_mail.needs_you_from_advice(advice),
+            needs_you=needs_you_lines(advice, table=table, user_id=user_id, week_end=window[1], log=log),
             deadline=None if left is None else time.monotonic() + left,
         )
     except Exception as e:  # noqa: BLE001 — never a silent skip: the earlier Sunday format goes out, saying why
@@ -148,7 +176,7 @@ def send(
         result = gather()
         if result is None or result[0] is None:
             return {"statusCode": 500, "body": "Failed to gather data"}
-        email, after_send = build(result[0], table=table, user_id=user_id), None
+        email, after_send = build(result[0], table=table, user_id=user_id, log=log), None
         if live:  # the assessment was live and failed: the earlier format goes out and says so
             email = {
                 **email,

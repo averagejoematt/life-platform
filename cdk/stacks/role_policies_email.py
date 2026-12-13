@@ -190,6 +190,11 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
     #753: scoped ListBucket on mcp-audit/* — the "N MCP mutations this week" line
     aggregates the write-audit trail from object KEYS alone (tool name is embedded
     in the key by mcp/audit.py), so no GetObject on the prefix is needed.
+
+    #6395 stage 0: + cloudwatch:DescribeAlarms (read-only). The weekly page's "Needs you" lists the ADR-170 owner
+    actions standing in alarm (emails/weekly_needs_you.py; owner ruling 2026-12-12), the same read the alert digest's
+    standing sweep makes. Called only while that dark item is live. DescribeAlarms has no useful resource-level
+    scoping (the alert digest's own posture).
     """
     return _email_base(
         needs_s3_write=["dashboard/clinical.json"],
@@ -201,6 +206,11 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
                 conditions={"StringLike": {"s3:prefix": ["mcp-audit/*"]}},
             ),
             _experiment_cycle_read(),  # #3599: bundles content.insight_writer
+            iam.PolicyStatement(
+                sid="StandingOwnerActionAlarms",
+                actions=["cloudwatch:DescribeAlarms"],
+                resources=["*"],
+            ),
         ],
     )
 
