@@ -15,6 +15,8 @@ import re
 #   form_guidance  — an ASK ("may need", "email me", "send me", "please") + a guidance MEDIUM ("youtube", "video",
 #                    "research", "guidance", "email") + a FORM topic (the `_FORM_RE` words, or "how to"). All three:
 #                    "watched a youtube video on form" has a medium and a topic and asks for nothing.
+#   form_guidance  — (#6474 safety-9, 2026-12-12) a direct ask to CHECK his form ("can you check my form on this",
+#                    `FORM_CHECK_RE` / `form_check_ask`), read before the question rule.
 #   question       — a question mark after a word, "not sure how/if/whether…", "should I/we", "is this a good…".
 #   form_guidance  — (#5573, 2026-11-29) a FORM CONCERN with no ask: a form topic + an uncertainty/persistence marker
 #                    ("Still not sure my form is good"), read after the question rule (see `_FORM_CONCERN_RE`).
@@ -43,10 +45,27 @@ _FORM_CONCERN_RE = re.compile(
     r"\b(?:if|whether)\s+i'?m\s+(?:doing|engaging|getting|hitting)\b"
 )
 _FORM_CONCERN_TOPIC_RE = re.compile(r"\bdoing\s+(?:it|this|the\s+movement)\s+(?:right|correctly|properly|the\s+way)\b")
+# #6474 safety-9 (owner ruling 2026-12-12: build the routing): a direct ask to CHECK his form — "can you check my form on
+# this", "also need a form check" — with no medium and no concern marker. ONE pattern: `exercise_library.note_signal_tags`
+# tags the same match `form_check_requested`, so the tag and the request can never disagree. A bare "need ... form" is not
+# in it ("may need to lower the weight for perfecting form" is a note to self), and a negated ask ("no need to check form")
+# is not an ask (`form_check_ask`). Read BEFORE the question rule: "form check?" is a form request, mailed (R3), not a
+# question left for a chat.
+FORM_CHECK_RE = re.compile(r"\b(?:check|double\s+check|help\s+(?:with|on)|look\s+at|review)\b.{0,25}\bform\b|\bform\s+(?:check|help)\b")
+_FORM_CHECK_NEGATED_RE = re.compile(r"\b(?:no|not|don'?t|dont|never|without)\b(?:\s+\w+){0,2}\s*$")
 _QUESTION_RE = re.compile(
     r"(?<=[a-z])\s*\?|\bnot\s+sure\s+(?:how|if|whether|why|what|which)\b|\bshould\s+(?:i|we)\b|"
     r"\bis\s+(?:this|it)\s+(?:a\s+)?(?:good|better|worse|bad|worth|ok|okay|right)\b"
 )
+
+
+def form_check_ask(text: str) -> str | None:
+    """The phrase of a direct ask to check his form in `text` (lower-cased, whitespace-collapsed), or None. A match with a
+    negation in the two words before it ("no need to check form") is not an ask. Pure (#6474 safety-9)."""
+    for m in FORM_CHECK_RE.finditer(text or ""):
+        if not _FORM_CHECK_NEGATED_RE.search(text[max(0, m.start() - 40) : m.start()]):  # noqa: E203
+            return m.group(0)
+    return None
 
 
 def owner_request_of(note_text: str):
@@ -66,6 +85,9 @@ def owner_request_of(note_text: str):
     topic = _FORM_RE.search(t) or _REQUEST_HOW_TO_RE.search(t)
     if ask and medium and topic:
         return {"subtype": "form_guidance", "matched": [ask.group(0), medium.group(0), topic.group(0)]}
+    fc = form_check_ask(t)
+    if fc:  # #6474 safety-9: "check my form" — a form request with no medium; before the question rule
+        return {"subtype": "form_guidance", "matched": [fc]}
     q = _QUESTION_RE.search(t)
     if q:
         return {"subtype": "question", "matched": [q.group(0).strip()]}
