@@ -662,6 +662,30 @@ def _serve_position_summary(entry: dict, table, item: dict, blurb: str) -> None:
         _cd_fresh.judge_into(entry, table, item, blurb)
 
 
+def _cd_latest_reads(table, coach_pk: str) -> list:
+    """The dashboard card's coach read: the coach's newest ``OUTPUT#`` row (ADR-058: pilot rows hidden).
+
+    #6395 stage 1 (built dark, owner ruling 2026-12-12): once ``coach.narrative_stop.repointed()`` is live — set with the
+    narrative stop — it is the coach's newest WEEKLY PUBLIC BRIEF instead, laid onto the same fields
+    (``narrative_stop.as_read``: its reading, dates, no calls), read through this table's publication chokepoint. The
+    card's own guards (the public blurb, the publication slot, correction freshness) then run on it unchanged."""
+    from coach import narrative_stop
+
+    if narrative_stop.repointed():
+        read = narrative_stop.latest_read(table, coach_pk.removeprefix("COACH#"), gated=True)
+        return [read] if read else []
+    resp = table.query(
+        **with_phase_filter(
+            {  # ADR-058: hide pilot coach outputs
+                "KeyConditionExpression": Key("pk").eq(coach_pk) & Key("sk").begins_with("OUTPUT#"),
+                "ScanIndexForward": False,
+                "Limit": 1,
+            }
+        )
+    )
+    return resp.get("Items", [])
+
+
 def _dispatch_route(event, path, method):
     """Resolve `path`/`method` to a response dict, or `None` if unmatched.
 
@@ -1000,16 +1024,7 @@ def _dispatch_route(event, path, method):
 
                 # Latest output for position_summary
                 try:
-                    _cd_out = table.query(
-                        **with_phase_filter(
-                            {  # ADR-058: hide pilot coach outputs
-                                "KeyConditionExpression": Key("pk").eq(_cd_coach_pk) & Key("sk").begins_with("OUTPUT#"),
-                                "ScanIndexForward": False,
-                                "Limit": 1,
-                            }
-                        )
-                    )
-                    _cd_out_items = _cd_out.get("Items", [])
+                    _cd_out_items = _cd_latest_reads(table, _cd_coach_pk)  # #6395 stage 1 (dark): the weekly public brief once live
                     if _cd_out_items:
                         _cd_out_item = _decimal_to_float(_cd_out_items[0])
                         # #2972: this slot is served to site VISITORS, so it carries ONLY the

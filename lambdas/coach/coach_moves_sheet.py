@@ -763,21 +763,25 @@ def _positions(table: Any, coach_ids: list) -> dict:
     from boto3.dynamodb.conditions import Key
     from experiment.phase_filter import with_phase_filter
 
-    from coach import audience_guard
+    from coach import audience_guard, narrative_stop
 
+    repointed = narrative_stop.repointed()  # #6395 stage 1 (built dark): the coach's newest weekly public brief once live
     out = {}
     for cid in coach_ids:
         try:
-            resp = table.query(
-                **with_phase_filter(
-                    {
-                        "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}") & Key("sk").begins_with("OUTPUT#"),
-                        "ScanIndexForward": False,
-                        "Limit": 1,
-                    }
+            if repointed:
+                items = [r for r in [narrative_stop.latest_read(table, cid)] if r]
+            else:
+                resp = table.query(
+                    **with_phase_filter(
+                        {
+                            "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}") & Key("sk").begins_with("OUTPUT#"),
+                            "ScanIndexForward": False,
+                            "Limit": 1,
+                        }
+                    )
                 )
-            )
-            items = resp.get("Items") or []
+                items = resp.get("Items") or []
             if items:
                 text = audience_guard.public_blurb(items[0])  # the SAME blurb /api/coaching-dashboard serves
                 if text:

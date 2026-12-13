@@ -19,8 +19,9 @@ dropped line keeps the suppressed mail suppressed. The set of items is ``ITEMS``
 BUILT DARK (#6395). ``DARK`` is the second, smaller table: changes that are built and NOT live. Its fail-safe is the
 reverse of ``TRIAL``'s, because there the safe direction is the change NOT happening: ``is_live`` reads an item as live
 ONLY when its line is exactly ``True``. It ships ``False``. Stage 0 of #6395 (``NARRATIVE_CONSUMERS_REPOINTED``) is
-the one dark item read outside a sender: the coherence sentinel reads it to stand down from the retired narratives.
-It changes what the sentinel reads, never a mail.
+the one dark item read outside a sender: the coherence sentinel reads it to stand down from the retired narratives,
+and (stage 1) ``coach.narrative_stop`` reads it for the narratives' other readers, which then read the weekly public
+brief. It changes what they read, never a mail.
 
 ROLLBACK, PER ITEM. Set that one item's line to ``False`` in a reviewed PR, then ``bash deploy/deploy_fleet.sh`` (and
 ``bash deploy/deploy_site_api.sh`` for the status page's wording). Only that item returns to its pre-#6176 behaviour;
@@ -136,8 +137,11 @@ MONTHLY_INTO_FIRST_SUNDAY = "monthly_into_first_sunday"
 #: can stop without breaking anything. Live, (a) the weekly page's "Needs you" is fed by the owner actions standing in
 #: alarm (ADR-170, ``operational.owner_actions``) and the daily exception note's needs-you queues (#6420), not by the
 #: coach asks only the narratives create (owner ruling 2026-12-12, ruling 3: ``emails.weekly_needs_you``); (b) the
-#: coherence sentinel stops reading the per-coach narrative rows and says so. It stops NO narrative and NO sender: the
-#: stop itself is ``coach.narrative_cadence.RETIRED_ON``, a later, separate change. Turn this on with that stop.
+#: coherence sentinel stops reading the per-coach narrative rows and says so; (c) stage 1 (``coach.narrative_stop``): the
+#: coach "latest read" routes, the recap cards' coach line, the moves sheet's positions, the chronicle's coach entry and
+#: the Panel (week-bounded) read the weekly public brief (owner ruling 2026-12-12, rulings 2-3). It stops NO narrative
+#: and NO sender: the stop itself is ``coach.narrative_cadence.RETIRED_ON``, a later, separate change. Turn this on with
+#: that stop, then run ``deploy/close_coach_asks_6395.py`` (ruling 4).
 NARRATIVE_CONSUMERS_REPOINTED = "narrative_consumers_repointed"
 
 #: Things that are BUILT and NOT LIVE. Fixed here, like ``ITEMS``, and never mixed into ``ITEMS``/``TRIAL``, whose
