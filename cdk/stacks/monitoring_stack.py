@@ -30,7 +30,7 @@ Covers:
     life-platform-ddb-item-size-warning  LifePlatform/DynamoDB ItemSizeBytes Max >= 307200, 300s
 
   S3 storage size alarm (1):  OBS-08
-    life-platform-s3-bucket-size-high  BucketSizeBytes Max >= 65GiB, 86400s (was 50GB, DIL-026/#2799)
+    life-platform-s3-bucket-size-high  BucketSizeBytes Max >= 85GiB, 86400s (was 65GiB; 50GB before DIL-026/#2799)
 
   #411 / ADR-116 (CloudWatch cost audit, 2026-07 — docs/reviews/CLOUDWATCH_AUDIT_2026-07.md):
     Adopted 2 previously-orphan silent-failure signals into IaC:
@@ -1163,6 +1163,11 @@ class MonitoringStack(Stack):
         # 30d history shows a ~52-55GB post-fix steady state, i.e. 50GB sat AT
         # the median and would page most weeks; 65GiB gives ~20-25% headroom.
         # Revisit on a real steady-state shift — re-derive, never silently re-bump.
+        # Re-derived 65GiB→85GiB 2026-12-12 (owner ruling): 45 daily Maximums 2026-10-28→12-11 run
+        # min 18.5 · median 33.6 · p90 56.8 · max 69.1 GiB. The floor is ~20-25 GiB; every high is a
+        # fleet-deploy day (~100 superseded deploys/ zips live ~1 day — S3 lifecycle's 1-day minimum,
+        # so it cannot expire them sooner). 65GiB fired on 12-10 (69.1) with nothing wrong. 85GiB sits
+        # ~23% over the measured max, so it pages on growth beyond the normal deploy swing, not on it.
         # ══════════════════════════════════════════════════════════════
         _alarm(
             "S3BucketSizeHigh",
@@ -1171,7 +1176,7 @@ class MonitoringStack(Stack):
             "BucketSizeBytes",
             86400,
             "Maximum",
-            65 * 1024**3,
+            85 * 1024**3,
             GTE,
             {"BucketName": S3_BUCKET, "StorageType": "StandardStorage"},
             to_digest=True,
