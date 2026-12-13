@@ -168,6 +168,9 @@ class FakeHevy:
         #: #6474: {routine id: changes} — an in-app edit that lands right AFTER the next GET of that routine is served (he
         #: edits it while a rename is between its read and its PUT). Fires once.
         self.edit_after_next_get: dict[str, dict] = {}
+        #: #6474: how this Hevy rewrites a routine it stores on a PUT — the representation changes a real store plausibly
+        #: makes without changing the routine (`HEVY_PUT_REWRITES`). Empty = stored as sent (the fake's default).
+        self.put_rewrites: set[str] = set()
 
     def seed(self, n: int, folder_id: object, prefix: str = "seeded", start: int = 0) -> list[str]:
         """`n` pre-existing routines in `folder_id`, created before anything the test POSTs (synthetic titles)."""
@@ -272,6 +275,8 @@ class FakeHevy:
                 if undeclared:  # the spec's PutRoutinesRequest* properties; read-only keys (index, title, id...) are not among them
                     raise urllib.error.HTTPError(req.full_url, 400, "Invalid request body", {}, io.BytesIO(json.dumps(undeclared).encode()))
                 rt = self._store(rid, body["routine"])
+                for kind in sorted(self.put_rewrites):
+                    HEVY_PUT_REWRITES[kind](rt)
                 fail, self.fail_next_put = self.fail_next_put, None
                 if fail == "timeout":
                     raise TimeoutError("The read operation timed out")
@@ -285,6 +290,83 @@ class FakeHevy:
             self.folders.append(folder)
             return _Resp({"routine_folder": folder})
         raise AssertionError(f"FakeHevy: unhandled {method} {path}")
+
+
+def _sets(rt: dict):
+    for ex in rt.get("exercises") or []:
+        yield from ex.get("sets") or []
+
+
+def _floats(rt: dict) -> None:
+    for st in _sets(rt):
+        for k, v in st.items():
+            if isinstance(v, int) and not isinstance(v, bool):
+                st[k] = float(v)
+    for ex in rt.get("exercises") or []:
+        if isinstance(ex.get("rest_seconds"), int):
+            ex["rest_seconds"] = float(ex["rest_seconds"])
+
+
+def _round_2dp(rt: dict) -> None:
+    for st in _sets(rt):
+        if isinstance(st.get("weight_kg"), float):
+            st["weight_kg"] = round(st["weight_kg"], 2)
+
+
+def _nulls(rt: dict) -> None:
+    for st in _sets(rt):
+        for k in _PUT_SET_KEYS:
+            st.setdefault(k, None)
+    for ex in rt.get("exercises") or []:
+        ex["notes"] = ex.get("notes") or None
+
+
+def _rpe_null(rt: dict) -> None:
+    for st in _sets(rt):
+        st["rpe"] = None
+
+
+def _renumber_supersets(rt: dict) -> None:
+    for ex in rt.get("exercises") or []:
+        if ex.get("superset_id") is not None:
+            ex["superset_id"] = ex["superset_id"] + 10
+
+
+def _respace_text(rt: dict) -> None:
+    for ex in rt.get("exercises") or []:
+        if isinstance(ex.get("notes"), str):
+            ex["notes"] = " ".join(ex["notes"].split())
+
+
+def _empty_rep_range(rt: dict) -> None:
+    for st in _sets(rt):
+        if st.get("rep_range") is None:
+            st["rep_range"] = {"start": None, "end": None}
+
+
+def _template_titles(rt: dict) -> None:
+    for ex in rt.get("exercises") or []:
+        ex["title"] = f"Hevy catalogue name {ex.get('exercise_template_id')}"
+
+
+def _created_at_ms(rt: dict) -> None:
+    rt["created_at"] = str(rt.get("created_at") or "").replace("Z", ".000Z")
+
+
+#: #6474: each a way a real Hevy store plausibly re-represents a routine on a PUT, the routine unchanged (index regeneration
+#: is the fake's own `_shape_exercises`: every stored exercise and set is re-indexed 0..n, and a set's read-only `rpe` is not
+#: carried by the PUT body, so it is gone from the stored routine unless `rpe_null` writes it back as null).
+HEVY_PUT_REWRITES = {
+    "floats": _floats,  # 20 -> 20.0, 90 -> 90.0
+    "round_2dp": _round_2dp,  # a lb-entered kg float stored at 2 decimals
+    "nulls": _nulls,  # a missing set key returned as null, an empty note as null
+    "rpe_null": _rpe_null,  # the read-only rpe returned as null
+    "superset_ids": _renumber_supersets,  # same grouping, new ids
+    "respace_text": _respace_text,  # note whitespace collapsed
+    "empty_rep_range": _empty_rep_range,  # null rep_range returned as an all-null object
+    "template_titles": _template_titles,  # the exercise title re-derived from the template
+    "created_at_ms": _created_at_ms,  # created_at re-formatted
+}
 
 
 def template_ids(routine: dict) -> list[str]:
