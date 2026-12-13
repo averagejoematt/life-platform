@@ -74,7 +74,9 @@ def test_a_failed_rename_changes_nothing_locally_and_creates_no_folder(env):
     stored_ir("r-arch", "2026-11-15")
     committed = commit("r-arch")
     hevy_id = committed["hevy_routine_id"]
-    hevy.edit_in_app(hevy_id, exercises=[])  # he changed it in the app: the guarded rename must refuse
+    # he changes it in the app WHILE the rename is between its read and its PUT: the guarded rename must refuse (#6474: an
+    # edit made before the archive is kept by the title-only body, not refused)
+    hevy.edit_after_next_get[hevy_id] = {"exercises": []}
     before = routine_repo.get_current("r-arch")
 
     out = _archive("r-arch")

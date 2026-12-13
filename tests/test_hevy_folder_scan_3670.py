@@ -244,19 +244,20 @@ def test_archive_renames_and_does_not_send_a_folder_move():
     ir = _committed_ir("r-archive", None)
     captured: dict = {}
 
-    def fake_update(routine_id, body, expected_updated_at=None):
+    def fake_update(routine_id, body, live_routine):  # #6474: the archive is a title-only PUT of the live body
         captured["body"] = body
         return {"routine": {"id": routine_id, "updated_at": "2026-09-08T12:00:00Z"}}
 
+    live = {"id": "r-archive", "title": "Foundation - Push - 3 - 7", "folder_id": 10, "updated_at": "2026-09-08T11:00:00Z", "exercises": []}
     with (
         patch("training.routine_repo.get_current", return_value=ir),
         patch("training.routine_repo.put_versioned"),
-        patch("training.hevy_template_cache.resolve_movement", return_value="55E6546B"),
         patch.object(wc, "list_folders", side_effect=_pages(_folders("Push", "Archive", start_id=10))),
         patch.object(wc, "create_folder") as create_mock,
-        patch.object(wc, "update_routine_with_guard", side_effect=fake_update),
-        patch.object(wc, "get_routine", return_value={"routine": [{"id": "r-archive", "title": "Foundation - Push - 3 - 7"}]}),
-        _verified(),  # #6474 eng-13: the rename is read back before it is recorded; this test measures foldering
+        patch.object(wc, "update_title_only", side_effect=fake_update),
+        patch.object(wc, "get_routine", return_value={"routine": [live]}),
+        # #6474 eng-13: the rename is read back before it is recorded; this test measures foldering
+        patch.object(wc, "verify_title_only", return_value={"verified": True, "updated_at": "2026-09-08T12:00:00Z"}),
     ):
         result = t.tool_manage_hevy_routine({"action": "archive", "routine_id": "r-archive"})
 
