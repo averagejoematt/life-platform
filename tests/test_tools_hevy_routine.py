@@ -102,11 +102,15 @@ def test_archive_calls_update_not_delete():
         patch("training.hevy_template_cache.resolve_movement", return_value="55E6546B"),
         patch("training.hevy_write_client.list_folders", return_value={"routine_folders": []}),
         patch("training.hevy_write_client.create_folder", return_value={"routine_folder": {"id": 99}}),
-        patch(
-            "training.hevy_write_client.update_routine_with_guard",
+        patch(  # #6474: the archive is a title-only PUT of the live body, not the compiled `update_routine_with_guard`
+            "training.hevy_write_client.update_title_only",
             return_value={"routine": {"id": "abc12345", "updated_at": "2026-05-31T12:00:00Z"}},
         ) as upd,
-        patch("training.hevy_write_client.get_routine", return_value={"routine": {"id": "abc12345", "title": "Upper"}}),
+        patch("training.hevy_write_client.verify_title_only", return_value={"verified": True, "updated_at": "2026-05-31T12:00:00Z"}),
+        patch(
+            "training.hevy_write_client.get_routine",
+            return_value={"routine": {"id": "abc12345", "title": "Upper", "updated_at": "2026-05-31T10:00:00Z", "exercises": []}},
+        ),
     ):
         result = t.tool_manage_hevy_routine({"action": "archive", "routine_id": "r-1"})
     upd.assert_called_once()

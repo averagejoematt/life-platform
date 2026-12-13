@@ -9,9 +9,9 @@ RENAME: `[archived <day>] <the title Hevy shows>`. Three defects, one order of o
   * it renamed from `ir.title`, the draft PLACEHOLDER (`Push — 2026-11-15`), not the rendered title on his phone;
   * it stored `hevy_folder_id` = the Archive folder although nothing moved, so the record lied about where it was.
 
-Now: read the live title and compile the body (through `_make_resolver`, which short-circuits `tmpl:` keys) BEFORE any
-side effect; rename; only then ensure the Archive folder exists for the hand-drag; never record a folder that the
-routine is not in.
+Now: read the live routine BEFORE any side effect; rename; only then ensure the Archive folder exists for the hand-drag;
+never record a folder that the routine is not in. Since #6474 (2026-12-13) the rename is TITLE-ONLY — the PUT body is
+the live routine with only its title changed, so nothing is compiled and no movement is resolved at all (`_rename_on_hevy`).
 
 #6476: and the routine's unpushed generator siblings (same date + archetype) are archived with it — a live floor left
 behind read as an owner routine and made the nightly pre-draft skip the date (`_archive_siblings`).
@@ -19,6 +19,10 @@ behind read as an owner routine and made the nightly pre-draft skip the date (`_
 #6474 ux-9 (owner ruling 2026-12-12): a routine he PERFORMED is renamed out of his list by the nightly pre-draft
 (`auto_archive_performed`) through the same rename (`_rename_on_hevy`). It is not recorded `archived` — that status means a
 plan withdrawn — but stamped `inputs_snapshot["archived_on_hevy"]`, because a performed routine is the plan he got.
+
+#6474 (live run 2026-12-13: 5 of 5 performed routines refused HEVY_CONFLICT): Hevy offers "update routine" after every
+workout, so a performed routine has almost always been edited in the app. A compiled rename either overwrites that edit or
+(guarded) refuses it; the title-only rename keeps it, byte for byte, and refuses only an edit made DURING the rename.
 """
 
 from __future__ import annotations
@@ -84,46 +88,64 @@ def _archive_siblings(ir: Any) -> dict[str, Any]:
     return out
 
 
-def _rename_on_hevy(ir: Any, make_resolver) -> dict[str, Any] | None:
-    """The rename itself, shared by `action_archive` and `auto_archive_performed`: read the live title, compile, guarded PUT,
-    read back. None once the readback shows it (``ir.title`` / ``ir.hevy_updated_at`` then carry the new state; nothing is
-    persisted here); otherwise the mcp_error to return, with nothing changed on Hevy beyond what the error names."""
-    from training import hevy_write_client as wc
-    from training.hevy_compiler import MovementUnmappable, to_update_body
-    from training.hevy_template_cache import MovementUnmappable as CatalogUnmappable
+def _rename_on_hevy(ir: Any) -> dict[str, Any] | None:
+    """The rename itself, shared by `action_archive` and `auto_archive_performed` — a TITLE-ONLY change (#6474).
 
-    # Everything that can fail runs BEFORE the first side effect (#6387).
+    Read the live routine; build the PUT body from THAT body with only the title changed (`title_only_update_body`); PUT it
+    under a strict guard (`update_title_only`: refused if the routine's `updated_at` moved since the read); read it back and
+    require that only the title changed (`verify_title_only`). Nothing is compiled: the 2026-12-13 run refused all 5
+    performed routines with HEVY_CONFLICT because the rename compiled the platform's IR, and every one had been updated in
+    the app after the workout (Hevy's "update routine" prompt) — an archive must keep his in-app version, not refuse it or
+    overwrite it. The callers keep their `make_resolver` argument (their seam; nothing here compiles). The compile path's
+    own guard (`manage_hevy_routine` commit/push, `update_routine_with_guard`) is untouched.
+
+    None once the readback shows the rename (or the live title already carries the prefix — an archived routine is a
+    no-op, no PUT); ``ir.title`` then carries the title Hevy shows, and nothing is persisted here. Otherwise the mcp_error
+    to return, with nothing changed on Hevy beyond what the error names."""
+    import urllib.error
+
+    from training import hevy_write_client as wc
+    from training.hevy_compiler import title_only_update_body
+
     try:
         live = wc.routine_of(wc.get_routine(ir.hevy_routine_id))
-    except Exception as e:  # noqa: BLE001 — no live title, no rename: renaming from the placeholder is the bug
+    except Exception as e:  # noqa: BLE001 — no live routine, no rename: renaming from the placeholder is the #6387 bug
         return mcp_error(
             f"Could not read Hevy routine {ir.hevy_routine_id} to rename it ({type(e).__name__}: {e})", error_code="HEVY_RETRYABLE"
         )
+    live_title = str(live.get("title") or "")
+    if live_title.strip().startswith(ARCHIVED_PREFIX):
+        ir.title = live_title.strip()  # already renamed (a re-run, or a rename that landed unrecorded): no write
+        return None
     # read through the module at call time: the archive day is a clock read (#4848), and a name bound at import ignores a frozen clock
-    ir.title = archived_title(str(live.get("title") or ""), ir.title or ir.archetype, pacific_time.pacific_today())
+    new_title = archived_title(live_title, ir.title or ir.archetype, pacific_time.pacific_today())
+    body = title_only_update_body(live, new_title)
     try:
-        body = to_update_body(ir, make_resolver())
-    except (MovementUnmappable, CatalogUnmappable) as e:
-        return mcp_error(f"Refusing to archive — a movement does not resolve to a Hevy template: {e}", error_code="MOVEMENT_UNMAPPABLE")
-    before_updated_at = ir.hevy_updated_at
-    try:
-        wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=before_updated_at)
+        wc.update_title_only(ir.hevy_routine_id, body, live)
     except wc.HevyConflict as e:
-        return mcp_error(f"Hevy in-app edit detected on archive — refusing to clobber. {e}", error_code="HEVY_CONFLICT")
+        return mcp_error(f"Hevy routine changed while it was being renamed — refusing to overwrite it. {e}", error_code="HEVY_CONFLICT")
+    except wc.HevyWriteUnverified as e:
+        return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_WRITE_UNVERIFIED")
     except wc.HevyRetryable as e:
         return mcp_error(f"Hevy did not confirm the rename: {e}", error_code="HEVY_RETRYABLE")
-    # #6474 eng-13: the rename is a full-body PUT, and a 200 is Hevy agreeing it received a request, not evidence of state
-    # (#3718). Read it back before recording `archived`: a PUT that changed nothing leaves the routine on his phone under
-    # its old title while the record says archived. Nothing is recorded on an unverified rename; re-running is safe
-    # (`archived_title` never stacks a second prefix).
-    check = wc.verify_commit_landed(ir.hevy_routine_id, body, before_updated_at)
+    except urllib.error.HTTPError as e:
+        return mcp_error(f"Hevy rejected the rename of {ir.hevy_routine_id} (HTTP {e.code})", error_code="HEVY_REJECTED")
+    # #6474 eng-13: a 200 is Hevy agreeing it received a request, not evidence of state (#3718). Read it back: the title is
+    # the new one and NOTHING else differs from the routine the body was built from. Nothing is recorded on an unverified
+    # rename; re-running is safe (an already-prefixed title is a no-op).
+    check = wc.verify_title_only(ir.hevy_routine_id, live, new_title)
     if not check.get("verified"):
         return mcp_error(
-            f"Hevy acknowledged the rename of {ir.hevy_routine_id} but a readback does not show it ({check.get('reason')}). "
-            "Nothing was recorded as archived — re-run archive.",
+            f"Hevy acknowledged the rename of {ir.hevy_routine_id} but a readback does not show a title-only change "
+            f"({check.get('reason')}). Nothing was recorded as archived — re-run archive.",
             error_code="HEVY_WRITE_UNVERIFIED",
         )
-    ir.hevy_updated_at = check.get("updated_at") or ir.hevy_updated_at
+    ir.title = new_title
+    # The record's `hevy_updated_at` is the compile guard's "Hevy holds OUR version" stamp. It advances only when Hevy held
+    # our version before the rename (no in-app edit since the push); after a title-only rename of HIS edit it stays, so a
+    # later compiled push of this routine still meets the guard instead of overwriting that edit.
+    if ir.hevy_updated_at and str(live.get("updated_at") or "") == str(ir.hevy_updated_at):
+        ir.hevy_updated_at = check.get("updated_at") or ir.hevy_updated_at
     return None
 
 
@@ -140,7 +162,7 @@ def action_archive(args: dict[str, Any], make_resolver, ensure_folder) -> dict[s
         return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
     if not ir.hevy_routine_id:
         return _archive_local_only(ir)
-    err = _rename_on_hevy(ir, make_resolver)
+    err = _rename_on_hevy(ir)
     if err:
         return err
     # Resolved through ensure_folder so it walks EVERY page (Hevy caps pageSize at 10) and stays fail-soft. Its id is
@@ -188,9 +210,10 @@ def _performed_routine_ids(start: str, today: str) -> dict[str, str]:
 
 def auto_archive_performed(today: str, run_at: str, make_resolver) -> dict[str, Any]:
     """Rename every platform routine on Hevy that a recently ingested workout was performed from (#6474 ux-9; owner ruling
-    2026-12-12). The rename is `action_archive`'s (`_rename_on_hevy`: live title, guarded PUT, readback); the record keeps its
-    status, gains `inputs_snapshot[PERFORMED_KEY]`, and is the routine's next version. A refusal (an in-app edit, an
-    unreadable routine, an unverified PUT) is named under `left` and nothing is recorded, so the next run tries again.
+    2026-12-12). The rename is `action_archive`'s (`_rename_on_hevy`: the live body, title-only PUT, readback); the record keeps its
+    status, gains `inputs_snapshot[PERFORMED_KEY]`, and is the routine's next version. His in-app edits after the workout are
+    kept (the PUT body is the live routine). A refusal (an edit made between the read and the PUT, an unreadable routine,
+    an unverified PUT) is named under `left` and nothing is recorded, so the next run tries again.
     Only routines the platform pushed are candidates (`list_by_date_range(pushed_only=True)`); his own Hevy routines are not
     in the repo and are never touched."""
     from common.pacific_time import shift_day_key
@@ -213,7 +236,7 @@ def auto_archive_performed(today: str, run_at: str, make_resolver) -> dict[str, 
         if len(archived) >= AUTO_ARCHIVE_MAX_PER_RUN:
             left.append({"routine_id": ir.routine_id, "reason": "per-run cap"})
             continue
-        err = _rename_on_hevy(ir, make_resolver)
+        err = _rename_on_hevy(ir)
         if err:
             left.append({"routine_id": ir.routine_id, "reason": "rename refused", "error_code": err.get("error_code")})
             continue

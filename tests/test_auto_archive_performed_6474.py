@@ -6,10 +6,10 @@ auto-archive once the workout is ingested. Owner ruling 2026-12-12: build it.
 THE RULE (`mcp.hevy_routine_archive.auto_archive_performed`, run by the nightly pre-draft, which also runs after each Hevy
 ingest): a platform routine on Hevy whose Hevy id a workout ingested in the last `AUTO_ARCHIVE_LOOKBACK_DAYS` was
 performed from is renamed `[archived <day>] <title>` through the SAME guarded, read-back-verified rename
-`manage_hevy_routine archive` uses. The record KEEPS its committed status — it is the plan he got, and the off-script
+`manage_hevy_routine archive` uses — title-only since the 2026-12-13 live run (`tests/test_title_only_archive_6474.py`). The record KEEPS its committed status — it is the plan he got, and the off-script
 detector, the weekly grade and the cardio week all drop an `archived` record (`off_script.prescription_map`,
 `panel_weekly_grade._committed`, `cardio_menu`): it is stamped `inputs_snapshot["archived_on_hevy"]` instead. An in-app
-edit is never clobbered (the guard refuses; reported, nothing recorded). At most `AUTO_ARCHIVE_MAX_PER_RUN` renames a run.
+edit is never clobbered (kept by the title-only body; one made during the rename is refused, reported, nothing recorded). At most `AUTO_ARCHIVE_MAX_PER_RUN` renames a run.
 
 Fixture = the wire: routines committed through the real commit path into the in-memory Hevy (Hevy's response shapes) and a
 performed-workout row in the hevy partition with the field the ingest writes (`hevy_common`: `hevy_routine_id`).
@@ -96,19 +96,28 @@ def test_a_second_run_writes_nothing(env):
 
 
 def test_an_in_app_edit_is_never_clobbered(env):
-    """He accepted Hevy's 'update routine' after the workout: the guarded rename refuses, nothing is recorded, it is named."""
+    """He accepted Hevy's 'update routine' after the workout: the title-only rename (2026-12-13 fix) keeps his version and
+    renames it. An edit made DURING the rename (between its read and its PUT) is refused, named and not recorded
+    (`tests/test_title_only_archive_6474.py` holds both cases with his exercises byte for byte)."""
     store, hevy = env
     stored_ir("r-done", "2026-11-14")
     done = commit("r-done")["hevy_routine_id"]
     hevy.edit_in_app(done, exercises=[])
     _performed(store, "2026-11-14", "w-1", done)
-    before = routine_repo.get_current("r-done")
+    out = _run()
+    assert [a["routine_id"] for a in out["archived"]] == ["r-done"] and hevy.routines[done]["exercises"] == [], out
+
+    stored_ir("r-two", "2026-11-14")
+    two = commit("r-two")["hevy_routine_id"]
+    _performed(store, "2026-11-14", "w-2", two)
+    hevy.edit_after_next_get[two] = {"exercises": []}
+    before = routine_repo.get_current("r-two")
 
     out = _run()
     assert out["archived"] == [] and out["left"][0]["error_code"] == "HEVY_CONFLICT", out
-    after = routine_repo.get_current("r-done")
+    after = routine_repo.get_current("r-two")
     assert (after.version, after.title) == (before.version, before.title)
-    assert not hevy.routines[done]["title"].startswith("[archived ")
+    assert not hevy.routines[two]["title"].startswith("[archived ")
 
 
 def test_a_workout_older_than_the_lookback_is_not_a_backfill(env):

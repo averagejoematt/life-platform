@@ -7,6 +7,7 @@ PREREQS §A.9). GET-before-PUT conflict guard via updated_at compare.
 
 Public methods:
   list_routines, get_routine, create_routine, update_routine_with_guard
+  update_title_only, verify_title_only  (#6474: the archive rename, title only)
   list_templates, get_template, create_template
   list_folders, create_folder
   get_workouts, get_workout_events  (Phase 2 adherence readback)
@@ -376,6 +377,73 @@ def _reconcile_ambiguous_put(routine_id: str, body: dict[str, Any], expected_upd
         f"PUT routine {routine_id} errored ({type(error).__name__}: {error}) and a readback does not show it landed "
         f"({check.get('reason')}). This is NOT an in-app edit — re-run the commit."
     ) from error
+
+
+def update_title_only(routine_id: str, body: dict[str, Any], live_routine: dict[str, Any]) -> dict[str, Any]:
+    """PUT a title-only body built from `live_routine` (`hevy_compiler.title_only_update_body`, #6474), guarded STRICTLY.
+
+    Hevy's API has no conditional PUT (no ETag, no If-Match in the spec), so the guard is a re-read immediately before the
+    PUT: the routine's `updated_at` must still be the one `live_routine` was read at, or `HevyConflict` — something edited
+    it between the read and this write, and the body no longer holds that edit. Stricter than `update_routine_with_guard`
+    on purpose: there is no "our own earlier write" case here (a title-only body IS the live routine), and #6386's
+    `holds_body` compares template ids, notes, rest and set COUNTS, so it would let a weight edit through. A routine read
+    with no `updated_at` cannot be guarded and is refused the same way. An ambiguous PUT failure is reconciled by
+    `verify_title_only`, as `_reconcile_ambiguous_put` does for a compiled body."""
+    expected = str(live_routine.get("updated_at") or "")
+    if not expected:
+        raise HevyConflict(f"routine {routine_id}: the read carried no updated_at — nothing to guard a title-only PUT on")
+    remote = str(routine_of(get_routine(routine_id)).get("updated_at") or "")
+    if remote != expected:
+        raise HevyConflict(f"routine {routine_id}: updated_at moved from {expected} to {remote} since it was read — edited meanwhile")
+    try:
+        return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+    except urllib.error.HTTPError:
+        raise  # a definite 4xx: the caller reads Hevy's rejection
+    except (HevyRetryable, urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        title = str((body.get("routine") or {}).get("title") or "")
+        check = verify_title_only(routine_id, live_routine, title)
+        if check.get("verified"):
+            logger.warning(f"PUT {routine_id} (title only) errored ({type(e).__name__}) but landed — updated_at={check.get('updated_at')}")
+            return {"routine": {"id": routine_id, "updated_at": check.get("updated_at")}, "reconciled": True}
+        raise HevyWriteUnverified(
+            f"PUT routine {routine_id} (title only) errored ({type(e).__name__}: {e}) and a readback does not show it landed "
+            f"({check.get('reason')}). This is NOT an in-app edit — re-run."
+        ) from e
+
+
+#: The keys a title-only rename may change on the routine Hevy holds: the title, and the write's own `updated_at`.
+TITLE_ONLY_CHANGED_KEYS = frozenset({"title", "updated_at"})
+
+
+def verify_title_only(routine_id: str, live_before: dict[str, Any], title: str) -> dict[str, Any]:
+    """Read the routine back after a title-only PUT and say whether ONLY its title changed (#6474; the #3718 rule — a 200 is
+    not evidence of state). Verified when Hevy now shows `title`, `updated_at` moved, and every other field of the routine
+    — its id, folder and creation time, and its exercises and sets field for field, read-only ones included — equals the
+    read the body was built from. An unequal readback means the PUT did not carry the routine through intact (or something
+    else changed it), and is never reported as a rename."""
+    out: dict[str, Any] = {"verified": False, "reason": None, "updated_at": None}
+    try:
+        rt = routine_of(get_routine(routine_id))
+    except Exception as e:  # noqa: BLE001 - an unreadable routine is an unverified one
+        out["reason"] = f"readback failed ({type(e).__name__}: {e})"
+        return out
+    if not rt:
+        out["reason"] = "readback returned no routine"
+        return out
+    out["updated_at"] = rt.get("updated_at")
+    if str(rt.get("title") or "") != title:
+        out["reason"] = f"title not applied (Hevy shows {rt.get('title')!r})"
+        return out
+    keys = (set(rt) | set(live_before)) - TITLE_ONLY_CHANGED_KEYS
+    changed = sorted(k for k in keys if rt.get(k) != live_before.get(k))
+    if changed:
+        out["reason"] = f"not a title-only change — {', '.join(changed)} differ from the routine it was built from"
+        return out
+    if str(rt.get("updated_at") or "") == str(live_before.get("updated_at") or ""):
+        out["reason"] = f"updated_at did not move (still {live_before.get('updated_at')}) — the write did not apply"
+        return out
+    out["verified"] = True
+    return out
 
 
 # ── Exercise templates ────────────────────────────────────────────────────

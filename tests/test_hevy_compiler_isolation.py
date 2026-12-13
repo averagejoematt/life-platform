@@ -68,6 +68,9 @@ _ALLOWED_FILES = {
     os.path.join(ROOT, "tests", "test_catalog_library_muscles_6384.py"),
     # #6477 — RAW performed workouts graded by adherence_calc for the cardio effort evidence (read side; no write body).
     os.path.join(ROOT, "tests", "test_cardio_effort_evidence_6477.py"),
+    # #6474 — the title-only archive: wire-shaped in-app routine edits in, and the title-only PUT body checked against the
+    # spec's PUT schema (the body itself is built in hevy_compiler.py).
+    os.path.join(ROOT, "tests", "test_title_only_archive_6474.py"),
 }
 
 _KEY = "exercise_template_id"
