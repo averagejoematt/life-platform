@@ -23,6 +23,9 @@ WHAT AN INGEST-TRIGGERED RUN DOES
   It emits NO `PredraftOutcome` datapoint and runs none of the scheduled run's legs (tracker, battery,
   calibration, titration): the 19:00 PT schedule stays, as the fallback and as the run the
   `nightly-predraft-missing` dead-man watches — an ingest run must never mask that run's absence.
+  #6474 ux-9 (owner ruling 2026-12-12): AFTER the pre-draft, whatever its outcome, a platform routine an ingested workout was
+  performed from is renamed `[archived <day>] …` on Hevy (`_auto_archive` → `hevy_routine_archive.auto_archive_performed`),
+  so it leaves his list. It is this path's one Hevy write and never a commit; `nightly_predraft.run` stays write-free.
   #6459: it DOES emit the draft's commit check (`PredraftNotCommittable`, alarm `predraft-not-committable`) and logs the compact
   summary under NIGHTLY_PREDRAFT_INGEST_SUMMARY: the draft it writes is the one the evening chat commits (2026-12-09).
 """
@@ -36,6 +39,7 @@ from typing import Any
 logger = logging.getLogger("nightly_predraft")
 
 INGEST_SUMMARY_MARK = "NIGHTLY_PREDRAFT_INGEST_SUMMARY"
+AUTO_ARCHIVE_MARK = "HEVY_AUTO_ARCHIVE"  # #6474 ux-9: the performed-routine rename's own log line
 NOT_CREDITED = "not_credited"
 SEQUENCE_UNREADABLE = "sequence_unreadable"
 
@@ -82,6 +86,25 @@ def _gate_and_run(ids: list[str], target: str) -> dict[str, Any]:
         pc.release(target, claim)
 
 
+def _auto_archive(today: str) -> dict[str, Any]:
+    """#6474 ux-9 (owner ruling 2026-12-12): a platform routine a just-ingested workout was performed from is renamed out of his
+    Hevy list (`hevy_routine_archive.auto_archive_performed` — the archive's guarded, read-back rename; the record keeps its
+    status). The ONE Hevy write on this path, and never a commit; `nightly_predraft.run` itself stays write-free (#4084).
+    Never raises: a failure is named on the log line and the next ingest tries again."""
+    from datetime import datetime, timezone
+
+    try:
+        from mcp.hevy_routine_archive import auto_archive_performed
+        from mcp.tools_hevy_routine import _make_resolver
+
+        out = auto_archive_performed(today, datetime.now(timezone.utc).isoformat(), _make_resolver)
+        logger.info("%s %s", AUTO_ARCHIVE_MARK, json.dumps(out, default=str)[:2000])  # its own line: the run's line is clipped
+        return out
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"ingest-triggered auto-archive failed ({type(e).__name__}: {e})")
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
+
+
 def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
     """The ingest-triggered entry (dispatched by `nightly_predraft.lambda_entry`). Never raises; never emits the dead-man."""
     from common.pacific_time import pacific_today, shift_day_key
@@ -96,6 +119,7 @@ def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
         logger.exception("ingest-triggered pre-draft failed")
         result = {"outcome": npd.FAILED, "error": f"{type(e).__name__}: {e}"[:300]}
     result = {**result, "job": npd.JOB["name"], "trigger": npd.INGEST_TRIGGER, "target_date": target, "workout_ids": ids}
+    result["auto_archive"] = _auto_archive(pacific_today())  # #6474 ux-9: after the pre-draft, whatever its outcome
     # #6459: the draft this run wrote is the one the evening chat commits, so its commit check feeds the same alarm
     # (`predraft-not-committable`) — on 2026-12-09 this path drafted the refused routine and the alarm, fed by the 19:00 PT run
     # alone, read 0. Not the dead-man: `PredraftOutcome` stays the scheduled run's. The compact line goes first, because the
