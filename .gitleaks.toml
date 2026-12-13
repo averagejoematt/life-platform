@@ -136,3 +136,10 @@ condition = "AND"
 regexTarget = "match"
 regexes = ['''SYNTHETIC-PRIVATE-PROSE-zq81''']
 paths = ['''tests/test_mcp_log_redaction_5542\.py''']
+
+[[allowlists]]
+description = "tests/test_mcp_refresh_tokens_6639.py — the refresh-token suite's fake API key for the patched get_api_key (#6639). It was first committed as `_KEY = \"synthetic-test-key-6639\"` (commit 76b97cb1d on the issue-6639 lane branch), which gitleaks' generic-api-key rule reads as a credential; it is a self-describing test literal, never a live key, and the tree now uses the low-entropy `secret` the sibling tests/test_mcp_oauth.py uses. Scoped to the file and the one literal so that historical commit in the PR's range stays green."
+condition = "AND"
+regexTarget = "match"
+regexes = ['''synthetic-test-key-6639''']
+paths = ['''tests/test_mcp_refresh_tokens_6639\.py''']
