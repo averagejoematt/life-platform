@@ -136,7 +136,9 @@ class McpStack(Stack):
         # Separated from MCP request-serving Lambda so a 90s warm run does not
         # hold MCP concurrency. Same mcp_server.py source; warmer event triggers
         # the nightly_cache_warmer() path inside mcp/handler.py.
-        # Uses same IAM policy as MCP server (reads same DDB partitions, writes cache).
+        # Uses same IAM policy function as MCP server (reads same DDB partitions, writes cache), with
+        # `serves_requests=False` (#5513 g): no mcp-api-key (no transport auth runs here), + habitify
+        # (the pre-draft's titration leg, a warmer-only job).
         warmer = create_platform_lambda(
             self,
             "McpWarmer",
@@ -149,7 +151,7 @@ class McpStack(Stack):
             memory_mb=768,  # R5: matched to MCP server power-tuned value
             alarm_name="mcp-warmer-error",
             environment={"DEPLOY_VERSION": "2.74.0"},
-            custom_policies=rp.mcp_server(),
+            custom_policies=rp.mcp_server(serves_requests=False),
             table=local_table,
             bucket=local_bucket,
             dlq=None,
