@@ -1,6 +1,6 @@
 # Secrets Rotation Procedures
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 Last updated: 2026-07-25 (#1630 — `life-platform/bluesky` app-password row + procedure, ADR-140 precondition; see `docs/RUNBOOK_SYNDICATION.md`. Prior: #1329 — manual-rotation staleness routed to the remediation agent's curated needs-human email instead of raw daily SNS; one-command `deploy/rotate_ai_keys.sh` prep; #935 — Whoop re-auth script moved to `setup/setup_whoop_auth.py`, callback-server flow)
 
@@ -18,13 +18,13 @@ Phase 2.6 (2026-05-16): single source of truth for how each Life Platform secret
 | `life-platform/strava` | OAuth refresh token | **Auto on use** | Hourly | 60 days |
 | ~~`life-platform/garmin`~~ | ~~OAuth refresh token (garth)~~ | **Retired 2026-10-11 (#4640)** — direct-API function retired, no consumer, no checker names it; owner-attended delete pending (`docs/SECRETS_MAP.md`). |
 | `life-platform/eightsleep` | OAuth refresh token | **Auto on use** | Hourly | 60 days |
-| `life-platform/ai-keys` | Anthropic API key | **Retired 2026-11-29 (#6351)** — no reader, no grant, no checker names it; owner revokes the key and deletes the secret (see below). | — | — |
+| `life-platform/ai-keys` | Anthropic API key | **Retired 2026-11-29 (#6351)** — no reader, no grant, no checker names it; vendor key disabled 2026-12-13, secret in its deletion window, permanently removed 2027-01-01 (see below). | — | — |
 | `life-platform/site-api-ai-key` | Anthropic API key (isolated) | **Retired 2026-11-29 (#6351)** — same. | — | — |
 | `life-platform/notion` | Notion integration token | **Retire-candidate, live but idle** — the deletion due 2026-05-24 was reversed (restored); the `ingestion-keys` bundle is authoritative for ingestion; still in the freshness checker's `MANUAL_ROTATION_SECRETS`; deletion is an owner decision (`docs/SECRETS_MAP.md` Cleanup, #2890). | — | 120 days |
 | ~~`life-platform/dropbox`~~ | ~~Dropbox app key~~ | **Retired 2026-05-19, deleted (window closed 2026-05)** — the dropbox fields live in the `ingestion-keys` bundle. |
 | `life-platform/todoist` | Todoist personal token | **Manual** | 365 days | 120 days |
 | `life-platform/habitify` | API key | **Manual** | 180 days | 120 days |
-| `life-platform/ingestion-keys` | Bundle (Notion + Habitify + Todoist + Dropbox + HAE) | **Manual** | follow individual | 120 days |
+| `life-platform/ingestion-keys` | Bundle (Notion + Habitify + Todoist + Dropbox; HAE field vestigial and unread, #6615) | **Manual** | follow individual | 120 days |
 | `life-platform/eightsleep-client` | OAuth client credentials | **Manual** (rare) | 365 days | 120 days |
 | `life-platform/bluesky` | Bluesky **scoped app password** (AT `createSession`; never the account password) | **Manual** — `docs/RUNBOOK_SYNDICATION.md` Runbook 1 | 180 days | — (not yet in the freshness checker's `MANUAL_ROTATION_SECRETS`; add in the #1629 PR when the poster consumer ships) |
 
@@ -99,14 +99,12 @@ every model call and discarded it (`ai-expert-analyzer`, `field-notes-generate`,
 `daily-insight-compute` read `ai-keys`; `life-platform-site-api-ai` read `site-api-ai-key`), so
 the grants could not be removed before that code was.
 
-Owner-only close-out, in this order:
-1. After the IAM deploy: one full day of scheduled AI workloads with no `AccessDenied` naming
-   either secret (CloudTrail `GetSecretValue` on the two names shows no caller at all).
-2. Revoke both keys at https://console.anthropic.com/settings/keys.
-3. `aws secretsmanager delete-secret --secret-id <name> --recovery-window-in-days 30` for each,
-   then move both names to `DELETED_SECRETS` in `tests/test_iam_secrets_consistency.py` and
-   `tests/test_secret_references.py`, strike their rows in `docs/ARCHITECTURE.md`, and run
-   `python3 deploy/sync_doc_metadata.py --refresh-secrets`.
+State (2026-12-13, #6351 closed): the vendor key was disabled by the owner on 2026-12-13, and
+both secrets have been scheduled for deletion since 2026-12-02; Secrets Manager removes them
+permanently on 2027-01-01. Nothing reads them. The one step left is the repo-side tidy once they
+are gone: move both names to `DELETED_SECRETS` in `tests/test_iam_secrets_consistency.py` and
+`tests/test_secret_references.py`, strike their rows in `docs/ARCHITECTURE.md`, and run
+`python3 deploy/sync_doc_metadata.py --refresh-secrets`.
 
 ### `todoist`, `habitify` (dedicated secrets)
 

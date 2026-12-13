@@ -1,6 +1,6 @@
 # Security Posture
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 **Last updated:** 2026-05-19 (v8.0.0)
 
@@ -10,7 +10,7 @@
 
 ## Threat model (top-3 realistic threats)
 
-1. **API key / OAuth token leak** — vendor API keys (Hevy, Todoist, Notion, google-tts … and, until the owner revokes them, the two retired Anthropic keys in `ai-keys` / `site-api-ai-key`), Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
+1. **API key / OAuth token leak** — vendor API keys (Hevy, Todoist, Notion, google-tts … and the two retired Anthropic keys in `ai-keys` / `site-api-ai-key`, vendor key disabled 2026-12-13), Whoop/Strava/Withings tokens, etc. exposed via accidental git commit, screenshot, or external service compromise.
 2. **Public AI endpoint abuse** — `/api/ask` and `/api/board_ask` hit by a bot, racking up Anthropic charges.
 3. **Account compromise** — AWS root or matthew-admin credentials leaked or phished.
 
@@ -42,9 +42,10 @@ Lower-probability but mentioned in ADR-053/055/057:
 
 - ✅ **Secrets Manager only** — never `.env` files, never hardcoded
 - ✅ **`life-platform/*` namespace** — 28 secrets live in us-west-2 (`aws secretsmanager list-secrets`, count re-read 2026-10-17; the reconciled inventory is `docs/SECRETS_MAP.md`)
+- ✅ **AWS account password policy (set 2026-12-13):** minimum length 14; symbols, numbers, upper- and lower-case required; reuse prevention of the last 5; no expiry.
 - ✅ **15-min in-Lambda caching** via `secret_cache.py` — reduces SM API calls ~90%
 - ✅ **mcp-api-key auto-rotates** every 90 days via `lambdas/operational/key_rotator_lambda.py` (`life-platform-key-rotator`; rotation enabled, 90-day rule, live-verified 2026-10-17)
-- ✅ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — retired (#6351)**: no code path reads either secret and no role is granted either; inference is Bedrock/IAM (ADR-062), and a Bedrock failure fails loudly — there is no key to fall back to. Residual until the owner acts: both keys are still valid at Anthropic and both secrets still exist; revoke the keys, then schedule the deletions
+- ✅ **Legacy Anthropic keys (`ai-keys`, `site-api-ai-key`) — retired (#6351)**: no code path reads either secret and no role is granted either; inference is Bedrock/IAM (ADR-062), and a Bedrock failure fails loudly — there is no key to fall back to. Closed 2026-12-13: the vendor key was disabled by the owner and both secrets have been scheduled for deletion since 2026-12-02 (permanently removed 2027-01-01).
 - ⚠️ **OAuth tokens (Whoop, Strava, Withings; Garmin retired 2026-10-11, #4640)** — auto-refreshed on use; manual fallback ~180 days
 - ✅ **No tokens in CloudWatch logs** — confirmed via grep of recent log streams
 
@@ -112,7 +113,7 @@ See `docs/DISASTER_RECOVERY.md`. Summary:
 ### Layer 8 — Endpoint hardening
 
 - ✅ **HAE webhook bearer check** — `Authorization: Bearer` token compared in constant time (`hmac.compare_digest`) in `lambdas/ingestion/health_auto_export_lambda.py` (Phase 2.7); the `?key=` query fallback was removed (#500). It is a shared-secret check, not a body HMAC
-- ✅ **MCP auth, fully hardened 2026-07-10 (#893 A+B):** Desktop path keeps the static HMAC bearer (`life-platform/mcp-api-key`, auto-rotated 90d); the remote OAuth path now mints **short-lived, revocable SESSION bearers** at `/token` (#909) and `/authorize` is a **passcode consent gate** with a 30-day remembered-browser cookie (#912) — URL possession alone yields nothing. NB: the Function URL itself appears in historical `docs/reviews/` bundles from the repo's public era; the control is this auth model + repo visibility, not URL secrecy.
+- ✅ **MCP auth, fully hardened 2026-07-10 (#893 A+B):** Desktop path keeps the static HMAC bearer (`life-platform/mcp-api-key`, auto-rotated 90d); the remote OAuth path now mints **short-lived, revocable SESSION bearers** at `/token` (#909) and `/authorize` is a **passcode consent gate** with a 90-day remembered-browser cookie (#912; `_APPROVAL_COOKIE_TTL_SECS` in `mcp/core.py`, raised from 30 days by #916) — URL possession alone yields nothing. `/token` also issues rotating `lpr_` refresh tokens (#6639/#6640): only an HMAC digest is stored (`REFRESH#<digest>`, with a family row `RFAMILY#<id>`, in `OAUTH#matthew`), tokens are bound to their client_id, the family expires at a 90-day absolute cap (`REFRESH_FAMILY_MAX_SECS`, never extended by rotation), a replayed token revokes its whole family, and rotating `mcp-api-key` invalidates them all; the session bearer itself stays 24 h. NB: the Function URL itself appears in historical `docs/reviews/` bundles from the repo's public era; the control is this auth model + repo visibility, not URL secrecy.
 - ✅ **Function URLs with `AuthType=NONE` carry application-layer auth** — `chronicle-approve` is live (`AuthType NONE`, verified 2026-10-17) and gated by the per-draft 32-byte token validated against DynamoDB; the Telegram webhook gates on the echoed secret token
 - ✅ **Public Function URLs (mcp, site-api, site-api-ai)**: app-layer Bearer/API-key required in code
 
