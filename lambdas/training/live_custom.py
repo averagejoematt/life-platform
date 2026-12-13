@@ -308,7 +308,13 @@ def fallbacks(blocks: list[Any], catalog: dict[str, Any]) -> dict[str, Any]:
     """`selection_engine.note_fallbacks` for the chat's lifts, keyed by the BLOCK's movement key (a `tmpl:` block too) — what
     `lift_note.compose_blocks(fallbacks=…)` reads; `render` is the engine's switch (live only). Ranked by `_tier`: one pass per
     tier over a catalog holding the served lifts and the candidates at or under it, each pass filling what the last left, so a
-    reviewed standard item always leads and an unreviewed custom is never named. Every filter inside is the engine's."""
+    reviewed standard item always leads and an unreviewed custom is never named. Every filter inside is the engine's.
+
+    #6019 (owner ruling 2026-12-13): every name is put to THE equivalence rule the engine's own swaps pass (`_title_problems`
+    -> `live_session.swap_breaks` -> `library_integrity.substitution_problems`: the same purpose, function and stimulus, no
+    added joint stress, skill, impact or ballistic load), both sides joined to the library as the engine joins them
+    (`selection_engine.key_index`). A name the rule breaks, or cannot judge (a side the library does not hold), is dropped,
+    never shown, and recorded on `dropped`; a lift left with none gets no 'If taken' line. A kept name's title is unchanged."""
     from training import selection_engine as se
 
     lib = se.load_library_failsoft()
@@ -317,16 +323,62 @@ def fallbacks(blocks: list[Any], catalog: dict[str, Any]) -> dict[str, Any]:
     keys = {str(b.movement_key): catalog_key(str(b.movement_key), catalog) for b in blocks}
     served = [ck for ck in keys.values() if ck]
     idx = se.key_index(lib, catalog)
+    ctx = {"lib": lib, "idx": idx, "by_title": _by_title(catalog)}
     tiers = {k: _tier(k, lib, idx) for k in catalog if k not in served}
     rotation = {"selection": {"mode": se.mode(lib)}}
     fb: dict[str, Any] = {}
     names: dict[str, list[str]] = {}
+    dropped: dict[tuple[str, str], dict[str, Any]] = {}
     for t in NAMED_TIERS:
         cat = {k: v for k, v in catalog.items() if k in served or tiers.get(k, 9) <= t}
         fb = se.note_fallbacks(rotation, served, cat, lib=lib)
         for ck, titles in (fb.get("by_key") or {}).items():
-            names[ck] = list(dict.fromkeys(names.get(ck, []) + list(titles)))[: se.MAX_FALLBACKS]
-    return fb | {"by_key": {k: names[ck] for k, ck in keys.items() if ck and names.get(ck)}}
+            kept = []
+            for title in titles:
+                problems = _title_problems(ck, title, ctx)
+                if problems:
+                    dropped.setdefault((ck, title), {"movement_key": ck, "fallback": title, "problems": problems})
+                else:
+                    kept.append(title)
+            names[ck] = list(dict.fromkeys(names.get(ck, []) + kept))[: se.MAX_FALLBACKS]
+    by_key = {k: names[ck] for k, ck in keys.items() if ck and names.get(ck)}
+    return fb | {"by_key": by_key, "dropped": list(dropped.values())}
+
+
+def _by_title(catalog: dict[str, Any]) -> dict[str, list[str]]:
+    """Catalog keys by their Hevy title (lowercased) — the title `note_fallbacks` names a key by (`title`, else the key)."""
+    out: dict[str, list[str]] = {}
+    for k, c in catalog.items():
+        out.setdefault(str(c.get("title") or k).strip().lower(), []).append(k)
+    return out
+
+
+def _title_problems(ck: str, title: str, ctx: dict[str, Any]) -> list[str]:
+    """#6019: THE rule's clauses the fallback named `title` breaks standing in for the catalog key `ck`
+    (`live_session.swap_breaks`, both sides through the engine's library join). A title no catalog entry carries cannot be
+    judged: `function`. A title two catalog entries share (`Farmers Walk`) is judged for each, and every break counts."""
+    from training import library_integrity as li, live_session
+
+    fks = ctx["by_title"].get(" ".join(str(title or "").split()).lower())
+    broken = {p for fk in fks or [] for p in live_session.swap_breaks(ck, fk, ctx)} if fks else {"function"}
+    return [c for c in li.SWAP_CLAUSES if c in broken]
+
+
+def authored_fallback_problems(key: str, line: str, catalog: dict[str, Any]) -> list[str]:
+    """#6019 (owner ruling 2026-12-13): the clauses of THE equivalence rule an author's own `If taken: X, then Y.` line breaks
+    for the lift `key` names — each name joined to the catalog by its exact title and judged as the engine's names are
+    (`_title_problems`). A name no catalog title matches, a lift the catalog or library does not hold, or no library at all
+    cannot be judged: `function`. Empty = every name stands in, and the author's line is kept as written."""
+    from training import hevy_note_grammar as g, library_integrity as li, selection_engine as se
+
+    lib = se.load_library_failsoft()
+    ck = catalog_key(str(key), catalog)
+    text = " ".join(str(line or "").split())
+    if not isinstance(lib, dict) or not ck or not text.startswith(g.FALLBACK_HEAD):
+        return ["function"]
+    ctx = {"lib": lib, "idx": se.key_index(lib, catalog), "by_title": _by_title(catalog)}
+    broken = {p for name in text[len(g.FALLBACK_HEAD) :].rstrip(".").split(g.FALLBACK_JOIN) for p in _title_problems(ck, name, ctx)}
+    return [c for c in li.SWAP_CLAUSES if c in broken]
 
 
 def finish(ir: Any, rx: dict[str, Any] | None) -> list[str]:

@@ -265,14 +265,36 @@ def _without_session_block(note: str | None) -> str:
     return "\n".join(ln for ln in own.split("\n") if not session_block.SESSION_LINE_RE.match(ln.strip()) and ln.strip() not in labels)
 
 
-def _engine_fallback_wins(own: dict[str, str], names: list[str] | None) -> dict[str, str]:
+def _engine_fallback_wins(
+    own: dict[str, str],
+    names: list[str] | None,
+    key: str = "",
+    catalog: dict[str, Any] | None = None,
+    dropped: list[dict[str, Any]] | None = None,
+) -> dict[str, str]:
     """#6460: an author's copied `If taken: …` line (kept as the cue slot by `lift_note.authored_lines`) yields to the engine's
-    ranked fallback names for that lift, so the note never carries two; with no engine names the author's line stands."""
+    ranked fallback names for that lift, so the note never carries two. #6019 (owner ruling 2026-12-13): with no engine names
+    the author's line stands only when every name in it passes THE equivalence rule (`live_custom.authored_fallback_problems`);
+    a line the rule breaks or cannot judge is dropped, never shown, and recorded on `dropped`. Fail-closed: a failed check drops."""
     from training import hevy_note_grammar as g
 
-    if names and g.FALLBACK_RE.match(str(own.get("line") or "")):
+    line = str(own.get("line") or "")
+    if not g.FALLBACK_RE.match(line):
+        return own
+    if names:
         return {k: v for k, v in own.items() if k != "line"}
-    return own
+    try:
+        from training import live_custom
+
+        problems = live_custom.authored_fallback_problems(key, line, catalog or {})
+    except Exception as e:  # noqa: BLE001 — an unjudged line is never shown
+        logger.warning(f"draft_custom: authored fallback check failed ({type(e).__name__}: {e}); line dropped")
+        problems = ["function"]
+    if not problems:
+        return own
+    if dropped is not None:
+        dropped.append({"movement_key": key, "authored": line, "problems": problems})
+    return {k: v for k, v in own.items() if k != "line"}
 
 
 def compose_custom_notes(
@@ -295,7 +317,11 @@ def compose_custom_notes(
         lifts = [b for b in ir.exercises or [] if not lift_note._skip(b)]
         before = {id(b): str(b.notes or "") for b in lifts}
         authored = {str(b.movement_key): _gate_safe(lift_note.authored_lines(_without_session_block(b.notes))) for b in lifts}
-        authored = {k: _engine_fallback_wins(v, (fallbacks or {}).get(k)) for k, v in authored.items()}
+        refused: list[dict[str, Any]] = []
+        authored = {k: _engine_fallback_wins(v, (fallbacks or {}).get(k), k, catalog, refused) for k, v in authored.items()}
+        if refused:
+            rec = ir.inputs_snapshot.get("note_fallbacks")
+            ir.inputs_snapshot["note_fallbacks"] = {**(rec if isinstance(rec, dict) else {}), "authored_dropped": refused}
         record = lift_note.compose_blocks(
             list(ir.exercises or []),
             catalog,
