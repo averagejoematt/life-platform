@@ -492,8 +492,18 @@ def site_api_ai() -> list[iam.PolicyStatement]:
 _COVER_PIPELINE_ARN = f"arn:aws:lambda:{REGION}:{ACCT}:function:reading-cover-pipeline"
 
 
-def mcp_server() -> list[iam.PolicyStatement]:
+def mcp_server(*, serves_requests: bool = True) -> list[iam.PolicyStatement]:
     """MCP server: DDB read/write (cache), S3 read (config + CGM only), secrets, no full-bucket access.
+
+    #5513 (g), owner ruling 2026-12-13: ONE policy function for both MCP roles, split on the two
+    secrets only one of them reads.
+      - `serves_requests=True` (life-platform-mcp, the default): + life-platform/mcp-api-key. Only
+        the transport auth in mcp/handler.py reads it (bridge x-api-key, static Bearer, /authorize
+        passcode + remembered-browser cookie, the /token refresh-token HMAC).
+      - `serves_requests=False` (life-platform-mcp-warmer): + life-platform/habitify. Only the
+        nightly pre-draft's titration leg (health/band_description.sync) reads it, and
+        mcp/invoke_gate.py refuses that job anywhere but the warmer.
+    Both keep todoist and hevy-write. A role-scoped pin: tests/test_mcp_warmer_secret_swap_5513.py.
 
     S3 tightened from BUCKET_ARN/* → explicit prefixes only (Yael, item 5, v3.7.27):
       - config/*                      board personas, character config, profile
@@ -581,24 +591,34 @@ def mcp_server() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="Secrets",
             actions=["secretsmanager:GetSecretValue"],
+            # #5513 (g): `exact=True` (`name-??????`) — this secret only, never a `name*` sibling (#6350).
             resources=[
-                _secret_arn("life-platform/mcp-api-key"),
+                # The transport auth key — request-serving role only (#5513 g; see the docstring).
+                *([_secret_arn("life-platform/mcp-api-key", exact=True)] if serves_requests else []),
                 # TD-23 (2026-05-02): MCP write tools for Todoist read this secret
                 # via mcp/tools_todoist.py:22. Without it, all create/update/close
                 # Todoist tools fail with AccessDeniedException.
-                _secret_arn("life-platform/todoist"),
+                _secret_arn("life-platform/todoist", exact=True),
                 # ADR-066: manage_hevy_routine commits/dry-runs through the write secret.
                 # Distinct from life-platform/hevy (read) per Yael bundling rule.
-                _secret_arn("life-platform/hevy-write"),
+                _secret_arn("life-platform/hevy-write", exact=True),
             ],
         ),
-        iam.PolicyStatement(
-            # #5099: the weekly titration leg (mcp/titration_leg.py, run by the warmer's nightly pre-draft on THIS role)
-            # rewrites the Habitify calorie-band habit's description when the band moves (health/band_description.py).
-            # Read-only here; the secret holds the v1 ingestion key and the v2 key, the leg reads the v2 field only.
-            sid="HabitifyBandDescription",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/habitify")],
+        *(
+            []
+            if serves_requests
+            else [
+                iam.PolicyStatement(
+                    # #5099: the weekly titration leg (mcp/titration_leg.py, run by the nightly pre-draft on the
+                    # WARMER role — `serves_requests=False`; mcp/invoke_gate.py refuses the job on the server)
+                    # rewrites the Habitify calorie-band habit's description when the band moves
+                    # (health/band_description.py). Read-only; the secret holds the v1 ingestion key and the v2
+                    # key, the leg reads the v2 field only. #5513 (g): warmer role only.
+                    sid="HabitifyBandDescription",
+                    actions=["secretsmanager:GetSecretValue"],
+                    resources=[_secret_arn("life-platform/habitify", exact=True)],
+                )
+            ]
         ),
         iam.PolicyStatement(
             sid="HevySsmParams",
