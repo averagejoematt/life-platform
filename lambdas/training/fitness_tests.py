@@ -34,7 +34,9 @@ THREE PURE PIECES (the DDB read and write take an injected table; the MCP side i
      `upcoming` but never `due`/`overdue`; with nothing, the state is `unknown`, never `upcoming`.
   3. THE TEST DAY — on the due week the charter's `test_day.role` (the lightest day, never a lower
      day) carries the battery: the generator's ideal session cut to the minimum shape (anchors only,
-     `split.minimum_session.sets_per_movement` working sets) with the tests placed in `order`.
+     `split.minimum_session.sets_per_movement` working sets) with the tests placed in `order`. A slot the program week's
+     commitments need (the generator's `live_protected` stamp — the carry, the side/rear-delt band) is kept at its stamp:
+     a test day never trims a protected slot away (#6459, the 2026-12-14 test day the commit gate refused).
      A battery already on file for the due week leaves the usual session alone. A due week that passed with no battery
      (overdue / missed) is carried by the NEXT test-day session, whatever its week, until one is logged (#5760).
 """
@@ -717,27 +719,68 @@ def minimum_shape() -> tuple[int, int]:
 
 
 MINIMUM_CUT_REASON = "the tests are the session"
+PROTECTED_CUT_REASON = "the week's commitments"
 
 
-def _minimum_blocks(blocks: list[Any], per_movement: int, max_movements: int) -> list[Any]:
-    """The ideal's anchors cut to the minimum shape: warm-ups kept, the first `per_movement` working sets."""
+def protected_sets(ideal: Any) -> dict[str, int]:
+    """#6459: movement key -> the working sets the program week's commitments need from this morning — the generator's
+    `live_commitments.PROTECT` stamp on its session prescription (the fewest sets each exposure may keep with the week's
+    commit-gate verdict no worse). Empty when the draft carries no stamp (shadow, a chat-authored routine)."""
+    from training.live_commitments import PROTECT
+
+    exposures = (((getattr(ideal, "inputs_snapshot", None) or {}).get("session_prescription") or {}).get("exposures")) or []
+    out: dict[str, int] = {}
+    for e in exposures:
+        try:
+            n = int(e.get(PROTECT) or 0)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        key = str(e.get("movement_key") or "")
+        if key and n > 0:
+            out[key] = max(out.get(key, 0), n)
+    return out
+
+
+def _cut(b: Any, working: int, reason: str) -> int:
+    """Keep the warm-ups and the first `working` working sets; a cut writes the lift's one reason line. Returns the count."""
     from training import session_block, warmup_sets
 
-    out: list[Any] = []
-    for b in blocks:
-        if not str(getattr(b, "rationale_tag", "")).startswith("anchor:") or len(out) >= max_movements:
-            continue
-        kept, n = [], 0
-        for s in b.sets:
-            if warmup_sets.is_warmup(s):
-                kept.append(s)
-            elif n < per_movement:
-                kept.append(s)
-                n += 1
-        b.sets = kept
+    before = warmup_sets.working_set_count(b.sets)
+    kept, n = [], 0
+    for s in b.sets:
+        if warmup_sets.is_warmup(s):
+            kept.append(s)
+        elif n < working:
+            kept.append(s)
+            n += 1
+    b.sets = kept
+    if n < before or reason == MINIMUM_CUT_REASON:
         # #5428: the cut is the lift's one reason line (standard §3.8), after its effort line; the why stays in the rationale
-        b.notes = session_block.add_reason(b.notes, session_block.applied_clause("set_count", working_sets=n, reason=MINIMUM_CUT_REASON))
-        out.append(b)
+        b.notes = session_block.add_reason(b.notes, session_block.applied_clause("set_count", working_sets=n, reason=reason))
+    return n
+
+
+def _minimum_blocks(blocks: list[Any], per_movement: int, max_movements: int, protected: Optional[Mapping[str, int]] = None) -> list[Any]:
+    """The ideal's anchors cut to the minimum shape: warm-ups kept, the first `per_movement` working sets.
+
+    #6459 (2026-12-13, the 12-14 test day): a slot the program week's commitments need (`protected`, the generator's own
+    `live_protected` stamp) is never trimmed away by the test day. The minimum shape kept anchors only, so the shoulders+arms
+    test day dropped the farmer's carry (the week's only carries member) and both side/rear-delt band members the generator
+    had held — and the commit gate refused the engine's own draft (WEEK_COMMITMENT carries + side_rear_delt_band). A protected
+    slot stays at its stamp (the fewest sets the week passes with), in its own place, outside the anchor count."""
+    protected = protected or {}
+    out: list[Any] = []
+    anchors = 0
+    for b in blocks:
+        is_anchor = str(getattr(b, "rationale_tag", "")).startswith("anchor:")
+        need = 0 if is_anchor else int(protected.get(str(getattr(b, "movement_key", "") or ""), 0))
+        if is_anchor and anchors < max_movements:
+            _cut(b, per_movement, MINIMUM_CUT_REASON)
+            anchors += 1
+            out.append(b)
+        elif need:
+            _cut(b, need, PROTECTED_CUT_REASON)
+            out.append(b)
     return out
 
 
@@ -772,7 +815,9 @@ def apply_battery(ideal: Any, movements: Mapping[str, Any], due_info: Mapping[st
     from training.training_charter import charter_version
 
     p = protocol() if proto is None else proto
-    lift = _minimum_blocks(list(ideal.exercises), *minimum_shape())
+    protected = protected_sets(ideal)
+    lift = _minimum_blocks(list(ideal.exercises), *minimum_shape(), protected=protected)
+    kept = [str(b.movement_key) for b in lift if str(b.movement_key) in protected and not str(b.rationale_tag).startswith("anchor:")]
     spec = tests_spec(p)
     order = list(p.get("order") or [*spec, "minimum_session"])
     blocks, unresolved = [], []
@@ -806,6 +851,7 @@ def apply_battery(ideal: Any, movements: Mapping[str, Any], due_info: Mapping[st
             "charter_version": charter_version(),
             "issue": ISSUE,
             "replaced_rationale": replaced_rationale,
+            "kept_for_week_commitments": kept,  # #6459: the protected slots the test day keeps (their stamp, `protected_sets`)
         },
     }
     ideal.rationale = [
@@ -817,6 +863,14 @@ def apply_battery(ideal: Any, movements: Mapping[str, Any], due_info: Mapping[st
             else ""
         ),
         *[f"UNRESOLVED — {u}" for u in unresolved],
+        *(
+            [
+                f"fitness battery (#6459): kept {', '.join(kept)} at the sets the week's commitments need (the generator's "
+                "protected slots) — a test day never trims a protected slot away"
+            ]
+            if kept
+            else []
+        ),
         *kept_rationale,
         f"{n_sets} sets over {len(blocks)} movements (the tests plus the minimum session)",
     ]
