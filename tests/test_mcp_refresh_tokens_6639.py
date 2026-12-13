@@ -19,7 +19,6 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -172,7 +171,8 @@ def _pkce_pair():
 
 
 def _passcode():
-    return hmac.new(_KEY.encode(), h._AUTHORIZE_PASSCODE_DOMAIN, hashlib.sha256).hexdigest()
+    """The access code the consent form expects, from the handler's own derivation (get_api_key is patched)."""
+    return h._get_authorize_passcode()
 
 
 def _authorize_code():
@@ -402,9 +402,11 @@ def test_no_plaintext_refresh_token_in_stored_rows_or_logs(caplog, capsys):
         secret_part = token[len(core.REFRESH_TOKEN_PREFIX) :]
         assert secret_part not in stored, "a refresh token's plaintext reached a DynamoDB row"
         assert secret_part not in logged, "a refresh token's plaintext reached a log line or an EMF record"
-    # What IS stored is a keyed hash, not a bare SHA-256 anyone holding a leaked table dump could test guesses against.
-    bare = hashlib.sha256(first["refresh_token"].encode()).hexdigest()
-    assert bare not in stored
+    # What IS stored is the keyed digest (an HMAC under the API key), and nothing else names the token. The
+    # bare-hash alternative is pinned red by the key-rotation test: an unkeyed digest survives a rotation.
+    stored_sks = set(_rows("REFRESH#"))
+    assert f"REFRESH#{core.refresh_token_digest(second['refresh_token'], _KEY)}" in stored_sks
+    assert f"REFRESH#{core.refresh_token_digest(second['refresh_token'], _KEY + '-other')}" not in stored_sks
 
 
 # ── fail closed with no API key, as every other auth path does ───────────────────────────────────────
