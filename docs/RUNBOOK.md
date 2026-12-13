@@ -15,6 +15,68 @@ Last updated: 2026-12-13 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lamb
 
 ---
 
+## Running at rest — the owner's page (from 2026-12-13)
+
+Active development stopped on 2026-12-13 (ADR-175). This section is the whole of what the owner needs to keep the platform healthy without a development session. Everything below was checked against the live account on 2026-12-13; the rest of this runbook is depth.
+
+### What reaches you without asking
+
+- **The weekly page**, Sunday morning. It is the regular sign of life: the daily brief is deliberately not sent on quiet days (#6394), so a missing daily brief means nothing, and a missing Sunday page means something is wrong.
+- **An owner-action email**, 8 AM Pacific, only when a step needs you: reconnect a data source, approve or hold a chronicle draft, an overdue calibration or fitness battery, or AI paused at the monthly ceiling. The list is `lambdas/operational/owner_actions.py` (ADR-170). The subject line is the instruction.
+- **A text message** for four things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, and budget tier 3.
+
+Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age and cited cause. Do that about once a month, or whenever the Sunday page fails to arrive.
+
+### What only you can do, and how often
+
+| What | How often | What happens if it is missed |
+|---|---|---|
+| Log food in MacroFactor and export to the Dropbox folder | Daily logging; export at least weekly, before Monday morning | The nutrition coach is held out of the Monday public brief and `qa-smoke-warnings` lights |
+| Keep Health Auto Export syncing on the phone | Continuous; open the app if Apple Health rows stop | Apple Health days go missing; they do not back-fill by themselves beyond the app's own re-send |
+| Weigh in | As you choose | The site says how many days the scale has been silent |
+| Approve or hold a chronicle draft | When the preview email arrives | Nothing publishes and nothing is emailed until you approve; drafts stay held |
+| Reconnect a source when the "reconnect a data source" email arrives | Rare | That source stops; the gap back-fills after the reconnect (see "When a login expires" below) |
+| Tape measurements, labs, DEXA | Per their calibration bars | The matching owner-action email repeats |
+
+### When a login expires
+
+1. The email names the source. Static tokens (Todoist, Habitify, Hevy) are replaced at the provider and stored in Secrets Manager; OAuth sources (Whoop, Withings, Strava, Eight Sleep, Dropbox) are re-authorised with the script named in `docs/SECRETS_ROTATION.md`.
+2. Clear that source's auth-breaker marker, or the next scheduled run is skipped too: the delete command is under "ingest-auth-unhealthy-24h" in Common Issues below (`sk = AUTH_FAILURE`).
+3. Trigger one run ("How to Manually Trigger a Lambda"). The gap-aware backfill refills the missed days.
+4. The alarms clear by themselves as their windows roll past the last failure — up to 15 hours for the fleet alarm, up to 24 for a daily source.
+
+### When something breaks
+
+| Failure | Where the procedure is |
+|---|---|
+| A bad Lambda deploy | "Rolling Back a Failed Lambda" below. The stored rollback zips expire 30 days after a deploy; after that the rollback is a redeploy from a known-good commit |
+| A bad site deploy | It rolls itself back when the smoke or visual gate fails (`docs/CONVENTIONS.md` §4b). A rolled-back daily rebuild leaves the previous day's snapshot live |
+| Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly export and the NAS copy (`docs/DISASTER_RECOVERY.md`) |
+| Deleted S3 objects | "S3 Safety Rules" at the top of this file (versioning) |
+| AI spend at the ceiling | The tier resets on the 1st; the manual reset is in `CLAUDE.md` → "AI Inference" |
+
+### What is deliberately off
+
+- The self-healing remediation agent: SSM `/life-platform/remediation-mode` = `off`. Never set `shadow` without a separate owner decision.
+- Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes.
+- Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin and the syndication sources).
+- The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395.
+- The Hevy weekly routine cron and the between-chronicle schedule.
+
+### What it costs
+
+A quiet month costs well under the monthly ceiling in `CLAUDE.md` → "AI Inference", and most of it is fixed overhead (alarms, secrets, metrics, the firewall rule) that is spent before any AI runs; a month with development in it costs more. The measured run rate and the dated billing reads live in the private cost workspace, not in this repo.
+
+### Dated things still to happen
+
+- 2026-12-29 — billing read #3 (cost programme).
+- 2027-01-01 — the two legacy Anthropic key secrets are deleted permanently; nothing reads them.
+- 2027-01-08 — the MCP API key rotates; remote MCP clients sign in once afterwards.
+- 2027-01-13 — delete the disabled `mw-key` at Anthropic if nothing broke.
+- Early February 2027 — January is the first full quiet month; read its bill as the at-rest run rate.
+
+---
+
 ## S3 Safety Rules (ADR-032, ADR-033)
 
 **Never run `aws s3 sync --delete` to the bucket root.** On 2026-03-16, this deleted 35,188 objects. Three protection layers are now in place:
