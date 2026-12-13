@@ -25,18 +25,18 @@ Active development stopped on 2026-12-13 (ADR-175). This section is the whole of
 - **An owner-action email**, 8 AM Pacific, only when a step needs you: reconnect a data source, approve or hold a chronicle draft or a held Panel episode, an overdue calibration or fitness battery, or AI paused at the monthly ceiling. The list is `lambdas/operational/owner_actions.py` (ADR-170). The subject line is the instruction.
 - **A text message** for four things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, and budget tier 3.
 
-Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age and cited cause. Do that about once a month, or whenever the Sunday page fails to arrive.
+Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age. Do that about once a month, or whenever the Sunday page fails to arrive.
 
 ### What only you can do, and how often
 
 | What | How often | What happens if it is missed |
 |---|---|---|
 | Log food in MacroFactor and export to the Dropbox folder | Daily logging; export at least weekly, before Monday morning | The nutrition coach is held out of the Monday public brief and `qa-smoke-warnings` lights |
-| Keep Health Auto Export syncing on the phone | Continuous; open the app if Apple Health rows stop | Apple Health days go missing; they do not back-fill by themselves beyond the app's own re-send |
+| Keep Health Auto Export syncing on the phone | Continuous; open the app if Apple Health rows stop | Apple Health days arrive late or go missing |
 | Weigh in | As you choose | The site says how many days the scale has been silent |
-| Approve or hold a chronicle draft | When the preview email arrives | Nothing publishes and nothing is emailed until you approve; drafts stay held |
+| Approve or hold a chronicle draft | When the preview email arrives | Nothing publishes and nothing is emailed until you approve; drafts stay held. Approving a week older than the newest draft publishes it on the site but sends no subscriber email |
 | Reconnect a source when the "reconnect a data source" email arrives | Rare | That source stops; the gap back-fills after the reconnect (see "When a login expires" below) |
-| Tape measurements, labs, DEXA | Per their calibration bars | The matching owner-action email repeats |
+| Tape measurements and the fitness test battery | Per their bars | The matching owner-action email repeats |
 
 ### When a login expires
 
