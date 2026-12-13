@@ -1,10 +1,10 @@
 # Life Platform — Schema & Data Dictionary
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-12-12 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-12-13 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -361,7 +361,7 @@ Every pk/sk family in the `life-platform` table, derived from code (writers = `p
 The former "families NOT in the phase-taxonomy registry" gap is closed — every catalogued family now classifies without raising (`tests/test_phase_taxonomy.py` pins each one). The 2026-07-11 sweep's additions:
 
 - **SOURCE families** (were live-but-unclassified — a restart tagger `KeyError` risk): `weight_episodes` + `training_reference` (cross_phase — BENCH-1 14-year reference, per the writer's contract), `macrofactor_meals` + `training_notes` (raw_timeseries — derived projections of raw facts, following their parent partitions), `coach_gen_cache` + `ingest_liveness` + `personal_baselines` + `experiment_suggestions` + `email_digest` (system_state), plus writer-backed-but-empty `food_responses`/`life_events`/`ruck_log` (raw_timeseries) and `deletion_log` (system_state).
-- **Non-SOURCE ops pks**, now `_PK_RULES` entries: `EVALUATOR#*`, `RATE#*`, `BOARDSESS#*`, `CANARY#*`, `SYSTEM#*` (dlq-ledger), `OAUTH#*` — all system_state; `PERSONA#*` (Elena/Margaret narrator state) — cross_phase, preserving the de-facto spans-cycles behavior.
+- **Non-SOURCE ops pks**, now `_PK_RULES` entries: `EVALUATOR#*`, `RATE#*`, `BOARDSESS#*`, `CANARY#*`, `SYSTEM#*` (dlq-ledger), `OAUTH#*` — all system_state (rows under `OAUTH#matthew`, all with a DynamoDB `ttl`, written by `mcp/core.py`: `SESSION#<token>` — `issued_at`, optional `family`, 24 h; `REFRESH#<hmac digest>` — `family`, `client_id`, `expires`, `issued_at`, the digest being an HMAC-SHA256 under the MCP API key, never the token; `RFAMILY#<id>` — `client_id`, `expires` (90-day absolute cap), `issued_at`, `revoked` once a retired token is replayed; #6639); `PERSONA#*` (Elena/Margaret narrator state) — cross_phase, preserving the de-facto spans-cycles behavior.
 - `INGEST_HEALTH#*`, `ALERTSTATE#*`, `ENTITY_REGISTRY#*`, `BEHAVIOR_REGISTRY#*` needed no rule: they are **sk families on already-classified pks** (`USER#system`, `apple_health`, `journal_analysis`).
 
 ---
@@ -3543,4 +3543,4 @@ Hevy routine write-loop IR (system of record). Versioned, audit-replayable, inde
 
 ### Retention
 
-Indefinite — mirrors the `decisions` partition stance. The IR is the only audit trail of "what was programmed when, and why." Routines may be marked `status=archived` (renamed in Hevy + folder-moved to "Archive"; Hevy has no DELETE), but their IR history stays.
+Indefinite — mirrors the `decisions` partition stance. The IR is the only audit trail of "what was programmed when, and why." Routines may be marked `status=archived` (title-only rename in Hevy to `[archived <day>] …`; Hevy has no DELETE and the API cannot move a routine between folders — the Archive folder is only ensured for a hand-drag, #6474), but their IR history stays.

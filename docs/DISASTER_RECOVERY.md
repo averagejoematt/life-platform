@@ -1,6 +1,6 @@
 # Disaster Recovery
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-08-30 (both #1026 legs — memory AND datadrops — are automated in one daily job; the `BACKUP_DATADROPS` manual trigger described here never existed in the script, and the §3c no-FDA posture was resolved by relocating the repo to ~/dev)
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13 (both #1026 legs — memory AND datadrops — are automated in one daily job; the `BACKUP_DATADROPS` manual trigger described here never existed in the script, and the §3c no-FDA posture was resolved by relocating the repo to ~/dev)
 
 **Last updated:** 2026-12-08 (#6352: monthly export import drilled 2026-12-01, replication failure notice; prior: 2026-07-12 Scenario 2 swap-back, #936)
 
@@ -62,7 +62,7 @@
    `config/`/`uploads/`/`imports/` is recomputable from `raw/` + git; those three are the
    honest residual gap
 ❌ **External secret backup** — if Secrets Manager region is wiped, OAuth tokens are gone (re-auth via setup scripts)
-✅ **No Anthropic API key to back up** — inference is Bedrock/IAM (ADR-062); recovery needs the roles' `bedrock:InvokeModel` grant (CDK) and no vendor key. The legacy `life-platform/ai-keys` secret is retired (#6351) and is NOT restored in a rebuild
+✅ **No Anthropic API key to back up** — inference is Bedrock/IAM (ADR-062); recovery needs the roles' `bedrock:InvokeModel` grant (CDK) and no vendor key. The legacy `life-platform/ai-keys` secret is retired (#6351; vendor key disabled 2026-12-13, secret in its deletion window, permanently removed 2027-01-01) and is NOT restored in a rebuild
 ❌ **Multi-region DDB** — Global Tables not enabled
 ❌ **Cross-account backups** — single AWS account (`aws organizations list-accounts` returns
    exactly one, verified 2026-08-24). The `raw/` replica above lives in the SAME account, so it
@@ -660,8 +660,8 @@ key file paths here (defense-in-depth — this doc is exportable and the repo ca
    (a) internal HMAC signing secrets (`subscriber-token-secret`, `ritual-token-secret`,
    `site-api-origin-secret`) — generate new random values (invalidates outstanding
    tokens, acceptable here); (b) vendor API keys — Hevy / Todoist / Habitify / etc.,
-   revoked at each provider then `put-secret-value` (the two legacy Anthropic keys, if they
-   have not been revoked yet, are REVOKED and not reissued — nothing reads them, #6351); (c) OAuth refresh tokens — revoke the
+   revoked at each provider then `put-secret-value` (the two legacy Anthropic keys are retired, already disabled
+   2026-12-13 and not reissued — nothing reads them, #6351); (c) OAuth refresh tokens — revoke the
    app grant at the provider, then re-run each `setup/` auth flow.
 4. **The Whoop single-use-refresh-token trap.** Whoop rotates the refresh token on every
    use, so a *leaked refresh response permanently invalidates it* — if the attacker
