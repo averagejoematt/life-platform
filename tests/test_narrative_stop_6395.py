@@ -40,6 +40,7 @@ for _p in (ROOT / "lambdas", ROOT / "lambdas" / "web", ROOT / "tests", ROOT / "d
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import close_coach_asks_6395 as closer  # noqa: E402
 from ai import budget_guard  # noqa: E402
 from boto3.dynamodb.conditions import ConditionBase  # noqa: E402
 from coach import coach_moves_sheet, coach_presence_gate, narrative_cadence, narrative_stop  # noqa: E402
@@ -435,26 +436,26 @@ def stopped(monkeypatch):
 def test_the_closer_refuses_unless_the_switch_is_on_and_the_narratives_have_stopped(monkeypatch):
     t = Table(_asks())
     with pytest.raises(RuntimeError, match="NARRATIVE_CONSUMERS_REPOINTED"):
-        narrative_stop.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
+        closer.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
     monkeypatch.setitem(ot.DARK, ITEM, True)
     with pytest.raises(RuntimeError, match="not stopped"):
-        narrative_stop.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
+        closer.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
     monkeypatch.setattr(narrative_cadence, "RETIRED_ON", "2026-12-14")
     with pytest.raises(RuntimeError, match="not stopped"):
-        narrative_stop.close_open_asks(t, IDS, "2026-12-13", apply=True, log=lambda s: None)
+        closer.close_open_asks(t, IDS, "2026-12-13", apply=True, log=lambda s: None)
     assert t.queries == [] and t.updates == [], "a refusal reads and writes nothing"
 
 
 def test_the_dry_run_writes_nothing(live, stopped):
     t = Table(_asks())
-    out = narrative_stop.close_open_asks(t, IDS, "2026-12-14", apply=False, log=lambda s: None)
+    out = closer.close_open_asks(t, IDS, "2026-12-14", apply=False, log=lambda s: None)
     assert out == {"to_close": 2, "left_to_grader": 1, "applied": False} and t.updates == []
 
 
 def test_the_closer_closes_only_the_unchecked_open_asks_with_the_note_and_a_second_run_is_a_no_op(live, stopped):
     t = Table(_asks())
     before = {k: dict(v) for k, v in t.store.items()}
-    out = narrative_stop.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
+    out = closer.close_open_asks(t, IDS, "2026-12-14", apply=True, log=lambda s: None)
     assert out == {"closed": 2, "left_to_grader": 1, "applied": True}
     closed = {k for k, v in t.store.items() if v != before[k]}
     assert closed == {
@@ -466,7 +467,7 @@ def test_the_closer_closes_only_the_unchecked_open_asks_with_the_note_and_a_seco
         assert (row["status"], row["outcome"], row["outcome_date"]) == ("unresolved", "unresolved", "2026-12-14")
         assert json.loads(row["outcome_notes"]) == {"reason": "narratives retired", "algo_version": "narrative_stop/6395"}
     n = len(t.updates)
-    again = narrative_stop.close_open_asks(t, IDS, "2026-12-15", apply=True, log=lambda s: None)
+    again = closer.close_open_asks(t, IDS, "2026-12-15", apply=True, log=lambda s: None)
     assert again == {"closed": 0, "left_to_grader": 1, "applied": True} and len(t.updates) == n, "idempotent"
     assert (
         t.store[("USER#matthew#SOURCE#decisions", "ASKRESPONSE#sleep_coach#commit_20261201_open_no_check#t")]["state"] == "not_yet_decided"
@@ -474,8 +475,7 @@ def test_the_closer_closes_only_the_unchecked_open_asks_with_the_note_and_a_seco
 
 
 def test_the_driver_script_refuses_while_dark_and_closes_once_live(monkeypatch, stopped):
-    import close_coach_asks_6395 as script
-
+    script = closer
     t = Table(_asks())
     assert script.main([], table=t, today="2026-12-14") == 2 and t.queries == []
     monkeypatch.setitem(ot.DARK, ITEM, True)

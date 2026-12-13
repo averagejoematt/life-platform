@@ -116,9 +116,7 @@ def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
         items = resp.get("Items", [])
     except Exception:
         items = []
-    if not items:
-        return None
-    it = items[0]
+    it = items[0] if items else {}  # no row: served_summary({}) is "", so None — the same answer in two fewer lines (#6395)
     summary = coach_derived_prose.served_summary(it)
     return {"summary": summary, "themes": (it.get("themes") or [])[:4]} if summary else None
 

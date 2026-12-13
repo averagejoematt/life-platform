@@ -29,22 +29,19 @@ dropped-item counts never do. Nothing from the narrative store (``OUTPUT#``, ``L
 only the row it reads changes. ``derived_from`` names no call: the reading rests on the observation table, never on a
 graded call, so a later grade correction cannot make it stale.
 
-THE ASK CLOSE-OUT (``close_open_asks``). Run once at the flip by ``deploy/close_coach_asks_6395.py``; never
-scheduled. See that function.
+THE ASK CLOSE-OUT is not here: ``deploy/close_coach_asks_6395.py`` runs it once at the flip, so no Lambda that reads a
+brief also reaches the grader's writer (or its metric namespace).
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "weekly_public_brief"
-#: The note a closed ask carries (owner ruling 2026-12-12, ruling 4).
-CLOSE_NOTE = "narratives retired"
-CLOSE_ALGO = "narrative_stop/6395"
 WEEK_DAYS = 7
 
 
@@ -150,52 +147,3 @@ def panel_read(table: Any, coach_id: str, until: str) -> Optional[dict]:
         return None
     summary = (read or {}).get("public_summary")
     return {"summary": summary, "themes": []} if summary else None
-
-
-# ── the ask close-out ───────────────────────────────────────────────────────────────────────
-def _machine_checked(ask: dict) -> bool:
-    check = ask.get("action_check")
-    return isinstance(check, dict) and bool(check.get("metric")) and bool(check.get("direction"))
-
-
-def open_asks(table: Any, coach_ids: list) -> tuple:
-    """``(to_close, left_to_grader)`` — the coach asks still open (grader status ``pending``), read by the grader's own
-    reader (``commitment_grading.fetch_pending``: every partition, cross-phase).
-
-    ``to_close``: no machine check. Only a coach's follow-up in a narrative could resolve one, and none will come.
-    ``left_to_grader``: a machine check. The grader still decides it from the recorded data; the narratives play no
-    part in that, so it is not closed."""
-    from common.numeric import decimals_to_float
-    from experiment.phase_filter import with_phase_filter
-
-    from coach import commitment_grading as CG
-
-    pending, _corpus = CG.fetch_pending(table, coach_ids, with_phase_filter, decimals_to_float, logger)
-    to_close = [a for a in pending if not _machine_checked(a)]
-    return to_close, [a for a in pending if _machine_checked(a)]
-
-
-def close_open_asks(table: Any, coach_ids: list, today: str, *, apply: bool, log: Callable[[str], Any] = print) -> dict:
-    """Close every open ask with no machine check, with the note ``CLOSE_NOTE`` (owner ruling 2026-12-12, ruling 4).
-
-    Through the grader's own writer (``commitment_grading.write_status``): status ``unresolved`` — the grader's word
-    for an ask no follow-up resolved — dated ``today``, ``outcome_notes`` carrying the note. It never touches his
-    answers to the asks (the owner tool's own family), a prediction or a narrative row.
-
-    Refuses unless the switch is live AND the narratives have stopped on or before ``today``. Idempotent: it selects
-    pending asks only and a closed ask is no longer pending, so a second run finds nothing and writes nothing."""
-    from coach import commitment_grading as CG, narrative_cadence
-
-    if not repointed():
-        raise RuntimeError("refused: outbound_trial.DARK[NARRATIVE_CONSUMERS_REPOINTED] is not True")
-    if not narrative_cadence.RETIRED_ON or not narrative_cadence.retired(today):
-        raise RuntimeError(
-            f"refused: the narratives have not stopped by {today} (narrative_cadence.RETIRED_ON={narrative_cadence.RETIRED_ON!r})"
-        )
-    to_close, left = open_asks(table, coach_ids)
-    for ask in to_close:
-        log(f"{'close' if apply else 'would close'} {ask.get('pk')} {ask.get('sk')}")
-        if apply:
-            CG.write_status(table, ask, CG.STATUS_UNRESOLVED, CLOSE_NOTE, today, CLOSE_ALGO, logger)
-    log(f"open asks: {len(to_close)} {'closed' if apply else 'to close'}; {len(left)} with a machine check left to the grader")
-    return {"closed" if apply else "to_close": len(to_close), "left_to_grader": len(left), "applied": bool(apply)}
