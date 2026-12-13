@@ -30,6 +30,7 @@ from boto3.dynamodb.conditions import Key
 from coach import (
     audience_guard,  # #2972 — the public-audience frame (public_read)
     coach_presence_gate,  # #4217 — the absent coach: one derivation, fail-open
+    narrative_stop,  # #6395 stage 1 (built dark): the weekly public brief once the narratives stop
 )
 from coach.persona_registry import (  # coaching-team v2: names come from the registry
     OPERATIONAL_SHORT_IDS,  # #2334: the ai_analysis EXPERT# keyspace (the ?expert= whitelist)
@@ -303,9 +304,71 @@ def _serve_registers(resp, output, table, coach_id):
     derived_summary_freshness.apply_to_analysis(resp, table, coach_id, output)
 
 
+def _brief_analysis(coach_id, domain, display, *, _g):
+    """#6395 stage 1 (built dark): /api/coach_analysis from the coach's newest WEEKLY PUBLIC BRIEF (owner ruling
+    2026-12-12), with its date, once the per-coach narratives have stopped.
+
+    Only the brief crosses (``coach.narrative_stop.as_read``): its reading, its first recommendation and its dates,
+    under the same reader-register and correction-freshness guards as the read it replaces. Nothing from the narrative
+    store is read on this path: no ``OUTPUT#``, no ``LEARNING#`` revision signal, no ensemble digest. The integrator's
+    weekly lines are not a per-coach narrative and stay as they were. The brief rows come through the site's
+    publication chokepoint (``gated=True``)."""
+    table = _g["table"]
+    empty = {"coach_id": coach_id, "domain": domain, "analysis": None}
+    try:
+        absent_state = coach_presence_gate.coach_absence(coach_id, logger, "[/api/coach_analysis]", table=table)
+        if absent_state:
+            return _ok({**empty, "absent": True, "reason": absent_state.get("reason")}, cache_seconds=300)
+        read = narrative_stop.latest_read(table, coach_id, gated=True)
+        if read is None:
+            return _ok(empty, cache_seconds=300)
+        read = _decimal_to_float(read)
+        generated_at = read.get("generated_at")
+        resp = {
+            "coach_id": coach_id,
+            "coach_name": display.get("name", ""),
+            "coach_initials": display.get("initials", ""),
+            "coach_title": display.get("title", ""),
+            "coach_color": display.get("color", ""),
+            "domain": domain,
+            "analysis": read.get("public_summary"),
+            "public_read": audience_guard.public_read(read),
+            "key_recommendation": read.get("key_recommendation"),
+            "generated_at": generated_at,
+            "data_through": read.get("data_through"),
+            "as_of_day_n": as_of_day_n(generated_at, _g["EXPERIMENT_START"]),
+            "brief_cycle": read.get("brief_cycle"),
+            "read_source": read.get("read_source"),
+            "regeneration_paused": _g["_regeneration_paused"]("coach_narrative"),
+        }
+        vintage = [generated_at] + _integrator_lines(resp, domain, _g)
+        _serve_registers(resp, read, table, coach_id)
+        resp = {k: v for k, v in resp.items() if v is not None}
+        return _ok(resp, cache_seconds=300, content_as_of=content_vintage(*vintage))
+    except Exception as _e:
+        logger.warning(f"[/api/coach_analysis] brief read: {_e}")
+        return _ok(empty, cache_seconds=60, degraded=_e)
+
+
+def _integrator_lines(resp, domain, _g) -> list:
+    """The integrator's cross-domain note and weekly call onto ``resp``; the stamps of what landed (#3252)."""
+    try:
+        _int_item = _g["_integrator_digest"]() or {}  # #946: tombstone/phase-guarded
+        _cdn = _int_item.get("cross_domain_notes", {})
+        _int_used = False
+        if isinstance(_cdn, dict) and domain in _cdn:
+            resp["cross_domain_note"] = _cdn[domain]
+            _int_used = True
+        if _int_item.get("analysis"):
+            resp["weekly_priority"] = _int_item["analysis"]
+            _int_used = True
+        return [_int_item.get("generated_at")] if _int_used else []
+    except Exception:
+        return []
+
+
 def handle_coach_analysis(event, *, _g):
     """GET /api/coach_analysis"""
-    _integrator_digest = _g["_integrator_digest"]
     _latest_cycle_digest = _g["_latest_cycle_digest"]
     _regeneration_paused = _g["_regeneration_paused"]
     table = _g["table"]
@@ -345,6 +408,8 @@ def handle_coach_analysis(event, *, _g):
     # "retired")` keeps the retired training_coach entry resolvable for cross-coach
     # references inside historical OUTPUT#/ENSEMBLE# records.
     _coach_display = _registry_display_map(include=("operational", "retired"))
+    if narrative_stop.repointed():  # #6395 stage 1 (built dark): the coach's newest weekly public brief, not the retired read
+        return _brief_analysis(coach_id, domain, _coach_display.get(coach_id, {}), _g=_g)
 
     try:
         coach_pk = f"COACH#{coach_id}"
@@ -544,23 +609,9 @@ def handle_coach_analysis(event, *, _g):
             "regeneration_paused": _regeneration_paused("coach_narrative"),
         }
 
-        # Add cross-domain context note from the integrator (if available)
-        try:
-            _int_item = _integrator_digest() or {}  # #946: tombstone/phase-guarded
-            _cdn = _int_item.get("cross_domain_notes", {})
-            _int_used = False
-            if isinstance(_cdn, dict) and domain in _cdn:
-                resp["cross_domain_note"] = _cdn[domain]
-                _int_used = True
-            if _int_item.get("analysis"):
-                resp["weekly_priority"] = _int_item["analysis"]
-                _int_used = True
-            # #3252: the integrator's prose landed in the response, so its stamp
-            # joins the vintage set (the same generated_at /api/weekly_priority declares).
-            if _int_used:
-                _vintage_stamps.append(_int_item.get("generated_at"))
-        except Exception:
-            pass
+        # Add cross-domain context note from the integrator (if available). #3252: when its prose lands in the
+        # response, its stamp joins the vintage set (the same generated_at /api/weekly_priority declares).
+        _vintage_stamps += _integrator_lines(resp, domain, _g)
 
         _serve_registers(resp, output, table, coach_id)
         # Strip None values for cleaner JSON
