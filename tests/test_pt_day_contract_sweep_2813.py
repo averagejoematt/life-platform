@@ -351,6 +351,14 @@ def test_quality_gate_wire_chain_agrees_at_a_pt_evening_instant(monkeypatch):
 # not just asserted safe. Add a REAL @pt_day_contract registration instead of
 # an entry here whenever a candidate DOES resolve a clock independently.
 EXEMPT_PT_DAY_CANDIDATES = {
+    "intelligence.integrator_prompts::_phase_context_block": (
+        "#6520: today_iso is passed straight to ai_context.build_experiment_phase_context (registered) as "
+        "current_date_str; None means that function's own PT default. No independent clock read here."
+    ),
+    "intelligence.integrator_prompts::build_arc_prompt": (
+        "#6520: today_iso is passed to _phase_context_block (see that entry) and to arc_span_line, where None "
+        "only disables the in-progress-week clamp; no clock is read. The analyzer always passes pacific_today()."
+    ),
     "ai.ai_context::_build_journey_context": (
         "private helper; its sole call site (ai_context.build_experiment_phase_context, "
         "registered) always passes an explicit today.isoformat() (ai_context.py:243) — the "

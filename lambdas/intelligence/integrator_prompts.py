@@ -59,15 +59,16 @@ def _lead():
     return name, name.split()[-1], title
 
 
-def _phase_context_block():
+def _phase_context_block(today_iso=None):
     """#1086/#1115: the ONE mandatory experiment-phase grounding block for every
     narrative prompt this module builds. No-arg build reads EXPERIMENT_START_DATE
-    + today (PT). Fail-soft to "" only on an import/runtime error — the bundle
+    + today (PT); `today_iso` anchors it to the caller's day (#6520: the arc's gate day).
+    Fail-soft to "" only on an import/runtime error — the bundle
     always ships ai_context, and tests pin the block's presence in every prompt."""
     try:
         from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context
 
-        return format_experiment_phase_context(build_experiment_phase_context())
+        return format_experiment_phase_context(build_experiment_phase_context(current_date_str=today_iso))
     except Exception as e:  # noqa: BLE001 — grounding must never hard-fail generation
         logger.warning("phase-context block unavailable (non-blocking): %s", e)
         return ""
@@ -116,6 +117,40 @@ def rollup_facts_block(facts, *, baseline_lbs=None, start_date_iso=None):
     return "\nAUTHORITATIVE FACTS (cite these exact numbers; invent no others): " + "; ".join(bits) + "\n"
 
 
+def arc_span_line(newest_week, *, start_date_iso, today_iso):
+    """The SPAN line of the experiment arc (#6520): how many days of the experiment the notes cover, computed here.
+
+    The owner-approved arc run of 2026-12-13 was held on "the number 92 appears in the narrative but nowhere in the
+    data provided". 92 was the day count from genesis (2026-09-06, Day 1) through 2026-12-06, the Sunday that ends
+    the newest note's week (2026-W49). The prompt carried both dates and "Today is Day 99", so the model did the
+    arithmetic and the allow-list gate refused a figure no input carried. The span is a natural thing for a
+    journey-altitude narrative to say, so it is supplied, computed from the calendar, and the gate is unchanged.
+
+    `newest_week` is the newest note's ISO week key ("2026-W49"). The span ends on that week's Sunday, or on
+    `today_iso` if the week is still running (no clamp when it is None). "" when no span is computable: no or
+    malformed key, or a week wholly before genesis.
+    """
+    from datetime import datetime
+
+    try:
+        key = str(newest_week or "")
+        end = datetime.fromisocalendar(int(key[:4]), int(key[6:]), 7).date()
+    except (TypeError, ValueError):
+        return ""
+    start, today = parse_day_key(str(start_date_iso or "")[:10]), parse_day_key(str(today_iso or "")[:10])
+    if start is None:
+        return ""
+    end = min(end, today) if today else end
+    days = (end - start).days + 1
+    if days < 1:
+        return ""
+    return (
+        f"\nSPAN (computed from the calendar; quote it exactly, never count days yourself): the weekly notes below run from "
+        f"{_prose_date(start.isoformat())} through {_prose_date(end.isoformat())}, {days} day{'s' if days != 1 else ''} "
+        f"of the experiment.\n"
+    )
+
+
 # #5458: the week notes' sleep / HRV / training figures are each THAT WEEK's average, and the
 # night-scope gate holds a vitals figure that names neither a night nor a window. A named week is
 # a window (`coach.reader_checks._WINDOW_RE`), so this line asks for exactly that form, and for
@@ -143,7 +178,8 @@ ARC_FIGURE_GUIDANCE = (
     "training-volume, nutrition or weight figure from the notes. The only numbers you may write are the AUTHORITATIVE FACTS "
     "line and the BEHAVIORAL PRESENCE counts, quoted exactly as given. Tell each week's movement in words (rose, held, dipped, "
     f"recovered), never as an estimated, rounded or remembered number, and never write {ARC_FIGURE_MASK}.\n"
-    "- Refer to the start by its date, never by a day number."
+    "- Refer to the start by its date, never by a day number. An elapsed span (how long the run or the notes have gone) is "
+    "the SPAN line's day count or the phase context's Day number, quoted exactly; never count days or weeks yourself."
 )
 
 
@@ -292,16 +328,21 @@ Produce EXACTLY this JSON (no markdown, no preamble):
 }}"""
 
 
-def build_arc_prompt(weeks_text, goals_json, facts_block, n_weeks):
+def build_arc_prompt(weeks_text, goals_json, facts_block, n_weeks, *, newest_week=None, today_iso=None):
     """The journey-rollup (experiment-arc) prompt — extracted pure so the #1086
-    phase-context coverage suite can drive it offline (#1115)."""
-    phase_block = _phase_context_block()
+    phase-context coverage suite can drive it offline (#1115). #6520: `newest_week` (the newest note's ISO
+    week) adds the computed SPAN line; `today_iso` anchors the phase block and the span to the gate's day. None reads
+    no clock here: the phase block falls back to `build_experiment_phase_context`'s own PT today, the span is unclamped."""
+    from common.constants import EXPERIMENT_START_DATE
+
+    phase_block = _phase_context_block(today_iso)
+    span_line = arc_span_line(newest_week, start_date_iso=EXPERIMENT_START_DATE, today_iso=today_iso)
     lead_name, lead_surname, lead_title = _lead()
     return f"""You are {lead_name}, {lead_title}. You've read the board's weekly lab notes across Matthew's entire experiment so far. Your job: step back and tell the ARC — not this week, but the whole trajectory.
 
 Matthew's goals: {goals_json}
 {phase_block}
-{facts_block}
+{facts_block}{span_line}
 The board's read, week by week (oldest first):
 {weeks_text}
 
