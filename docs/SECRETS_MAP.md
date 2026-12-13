@@ -56,14 +56,14 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 |---|---|---|---|---|---|
 | Garmin | `life-platform/garmin` | OAuth1 + OAuth2 | RETIRED 2026-10-11 (#4640) — no consumer; delete is owner-attended | n/a | n/a |
 | Withings | `life-platform/withings` | OAuth2 | similar to Garmin (manual refresh on rate-limit) | `setup/fix_withings_oauth.py` | ✅ 2026-07-10 |
-| Strava | `life-platform/strava` | OAuth2 | similar pattern | manual refresh script | ✅ 2026-07-10 |
+| Strava | `life-platform/strava` | OAuth2 | similar pattern | no script exists — by-hand OAuth re-mint, `docs/SECRETS_ROTATION.md` → "Manual OAuth re-auth procedures" → Strava | ✅ 2026-07-10 (procedure pointer corrected 2026-12-13, #6652) |
 | Whoop | `life-platform/whoop` | OAuth2 | similar pattern | `python3 setup/setup_whoop_auth.py` (localhost:3000 callback server, mirrors `fix_withings_oauth.py`; moved from `deploy/` by #935) | ✅ 2026-07-11 |
 | Eight Sleep | `life-platform/eightsleep` + `life-platform/eightsleep-client` | username/password + client credential | static | rotate manually if exposed | ✅ 2026-07-10 (two secrets — user creds + app client ID) |
 | Habitify | `life-platform/habitify` | API key | static | rotate manually if exposed | ✅ 2026-07-10 (dedicated secret, ADR-014) |
 | Hevy (read) | `life-platform/hevy` | API key | static | regenerate in Hevy app settings | ✅ 2026-07-10 — consumed by `lambdas/training/hevy_common.py` |
 | Hevy (write — MCP routines) | `life-platform/hevy-write` | API key | static | regenerate in Hevy app settings | ✅ 2026-07-10 — `lambdas/training/hevy_write_client.py` + `mcp/tools_hevy_routine.py` |
-| Todoist (ingestion) | `life-platform/ingestion-keys` (todoist field) | API key | static | rotate manually | ✅ 2026-07-10 — bundled with Notion / Dropbox keys (the bundle's HAE field is vestigial and unread, #6615) |
-| Todoist (MCP write tools) | `life-platform/todoist` | API key | static | rotate manually | ✅ 2026-07-10 |
+| Todoist (ingestion) | `life-platform/ingestion-keys` (todoist field) | API key | static | rotate both Todoist secrets together — `docs/SECRETS_ROTATION.md` → `todoist` | ✅ 2026-07-10 — bundled with Notion / Dropbox keys (the bundle's HAE field is vestigial and unread, #6615) |
+| Todoist (MCP write tools) | `life-platform/todoist` | API key | static | rotate both Todoist secrets together — `docs/SECRETS_ROTATION.md` → `todoist` | ✅ 2026-07-10 |
 | Notion | `life-platform/ingestion-keys` (notion fields) — dedicated `life-platform/notion` also LIVE but idle (see Cleanup) | Integration token | static | rotate via Notion settings | ⚠️ Bundle path is authoritative for ingestion |
 | Dropbox (MacroFactor poll) | `life-platform/ingestion-keys` (dropbox fields) — dedicated `life-platform/dropbox` **deleted** (window closed 2026-05) | OAuth2 | refresh on expiry | re-auth Dropbox if expired | ✅ 2026-07-10 bundle-only |
 | Apple Health (HAE) webhook key | `life-platform/hae-webhook` (`health_auto_export_api_key`), #5513 (c) — owner-provisioned; the webhook's only secret (the bundle fallback and bundle grant were removed by the follow-up) | bearer | static | regenerate if exposed — write the new value to `life-platform/hae-webhook` only, then into the app | ✅ split (#5513 c) |

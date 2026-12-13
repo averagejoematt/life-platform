@@ -22,7 +22,7 @@ Active development stopped on 2026-12-13 (ADR-175). This section is the whole of
 ### What reaches you without asking
 
 - **The weekly page**, Sunday morning. It is the regular sign of life: the daily brief is deliberately not sent on quiet days (#6394), so a missing daily brief means nothing, and a missing Sunday page means something is wrong.
-- **An owner-action email**, 8 AM Pacific, only when a step needs you: reconnect a data source, approve or hold a chronicle draft, an overdue calibration or fitness battery, or AI paused at the monthly ceiling. The list is `lambdas/operational/owner_actions.py` (ADR-170). The subject line is the instruction.
+- **An owner-action email**, 8 AM Pacific, only when a step needs you: reconnect a data source, approve or hold a chronicle draft or a held Panel episode, an overdue calibration or fitness battery, or AI paused at the monthly ceiling. The list is `lambdas/operational/owner_actions.py` (ADR-170). The subject line is the instruction.
 - **A text message** for four things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, and budget tier 3.
 
 Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age and cited cause. Do that about once a month, or whenever the Sunday page fails to arrive.
@@ -40,8 +40,8 @@ Every other alarm is recorded each morning in the digest log and is not emailed.
 
 ### When a login expires
 
-1. The email names the source. Static tokens (Todoist, Habitify, Hevy) are replaced at the provider and stored in Secrets Manager; OAuth sources (Whoop, Withings, Strava, Eight Sleep, Dropbox) are re-authorised with the script named in `docs/SECRETS_ROTATION.md`.
-2. Clear that source's auth-breaker marker, or the next scheduled run is skipped too: the delete command is under "ingest-auth-unhealthy-24h" in Common Issues below (`sk = AUTH_FAILURE`).
+1. The email names the source. Static tokens (Todoist, Habitify, Hevy) are replaced at the provider and stored in Secrets Manager; OAuth sources (Whoop, Withings, Eight Sleep, Dropbox) are re-authorised with the script named in `docs/SECRETS_ROTATION.md`. Strava has no script; its by-hand steps are in the same file.
+2. Clear that source's auth-breaker marker, or the next scheduled run is skipped too. The Whoop, Withings, Dropbox and Eight Sleep scripts clear it themselves once the new token verifies; for every other source, run the delete command in Common Issues below — the Garmin entry's Step 2, "the same shape clears any source" (`sk = AUTH_FAILURE`). The read-only check for a live marker is under "ingest-auth-unhealthy-24h".
 3. Trigger one run ("How to Manually Trigger a Lambda"). The gap-aware backfill refills the missed days.
 4. The alarms clear by themselves as their windows roll past the last failure — up to 15 hours for the fleet alarm, up to 24 for a daily source.
 
@@ -52,14 +52,14 @@ Every other alarm is recorded each morning in the digest log and is not emailed.
 | A bad Lambda deploy | "Rolling Back a Failed Lambda" below. The stored rollback zips expire 30 days after a deploy; after that the rollback is a redeploy from a known-good commit |
 | A bad site deploy | It rolls itself back when the smoke or visual gate fails (`docs/CONVENTIONS.md` §4b). A rolled-back daily rebuild leaves the previous day's snapshot live |
 | Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly export and the NAS copy (`docs/DISASTER_RECOVERY.md`) |
-| Deleted S3 objects | "S3 Safety Rules" at the top of this file (versioning) |
+| Deleted S3 objects | "S3 Safety Rules" below (versioning) |
 | AI spend at the ceiling | The tier resets on the 1st; the manual reset is in `CLAUDE.md` → "AI Inference" |
 
 ### What is deliberately off
 
 - The self-healing remediation agent: SSM `/life-platform/remediation-mode` = `off`. Never set `shadow` without a separate owner decision.
 - Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes.
-- Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin and the syndication sources).
+- Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin, food delivery and the syndication sources).
 - The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395.
 - The Hevy weekly routine cron and the between-chronicle schedule.
 
@@ -267,7 +267,7 @@ The full per-Lambda cron list used to live in a table here and drifted: ingestio
 
 All EventBridge crons are fixed UTC; PT = UTC-7 in PDT, UTC-8 in PST. The strict compute chain is the "Pipeline Ordering Constraint" block above. Weekly rhythm (which day each email lands): `docs/OPERATOR_GUIDE.md` → "Weekly Operational Rhythm".
 
-**MacroFactor** uses an automated Dropbox pipeline: phone export → Dropbox `/life-platform/` → `dropbox-poll` Lambda (sparse cron — see the registry) → S3 → `macrofactor-data-ingestion`. Auto-detects nutrition vs workout CSVs. Manual S3 upload (`s3://matthew-life-platform/imports/macrofactor/`) still works as fallback.
+**MacroFactor** uses an automated Dropbox pipeline: phone export → Dropbox `/life-platform/` → `dropbox-poll` Lambda (sparse cron — see the registry) → S3 → `macrofactor-data-ingestion`. Auto-detects nutrition vs workout CSVs. Manual S3 upload still works as fallback: put the `.csv` under `s3://matthew-life-platform/uploads/macrofactor/` — that prefix and suffix are the live `MacroFactorCSVIngest` trigger ("S3 bucket notifications" below); a file anywhere else ingests nothing.
 
 **Apple Health** primary path is the Health Auto Export webhook (hourly push from iOS): Stelo/Apple Watch → HealthKit → Health Auto Export app → API Gateway → `health-auto-export-webhook`. The `apple-health-ingestion` export.xml import Lambda was RETIRED 2026-07-04 (#474, ADR-103) — it was a full-replace clobber of the webhook's merged records and its S3 trigger never existed — so there is no manual XML upload path; the HAE webhook is the sole `apple_health` writer (the old XML backfill script is no longer in the tree).
 
@@ -1166,7 +1166,15 @@ Activate the labelling group first; read the before/after numbers before the com
 ## Common Issues
 
 ### Whoop/Withings/Strava: "Token expired" error
-These functions auto-refresh tokens and write back to Secrets Manager. If they fail with auth errors, the refresh token itself may have expired (rare but possible if the function didn't run for weeks). Resolution: re-authenticate via the source app and manually update the secret.
+These functions auto-refresh tokens and write back to Secrets Manager. If they fail with auth errors, the refresh token itself may have expired or been revoked (rare, but possible if the function didn't run for weeks, or a refresh response was lost). Re-authorise with the source's script — each signs you in (a browser consent; Eight Sleep asks for the account login instead), checks the new token and writes the secret:
+
+- Whoop: `python3 setup/setup_whoop_auth.py` (`--backfill` also triggers a run)
+- Withings: `python3 setup/fix_withings_oauth.py`
+- Dropbox (the MacroFactor transport): `python3 setup/setup_dropbox_auth.py`
+- Eight Sleep: `python3 setup/setup_eightsleep_auth.py` (the "Eight Sleep: JWT auth failure" entry below)
+- **Strava: there is no re-auth script.** Re-mint the refresh token by hand through Strava's OAuth authorize flow and write it into `life-platform/strava` — steps in `docs/SECRETS_ROTATION.md` → "Manual OAuth re-auth procedures".
+
+**Re-auth alone did not clear the latch** (2026-08-03: a manual Whoop re-auth left the source suppressed until a separate marker delete and a manual invoke — `docs/INCIDENT_LOG.md`; #2085). Since #2085 the four scripts above clear the `AUTH_FAILURE` marker themselves, but only after the new token verifies (`setup/oauth_reauth_common.py`). After the Strava by-hand path, or if a script stopped before verifying, delete the marker yourself with the command in the Garmin entry's Step 2 below ("the same shape clears any source"), then trigger one run ("How to Manually Trigger a Lambda"); the gap-aware backfill refills the missed days.
 
 ### ingest-auth-unhealthy-24h: red on a verified-healthy fleet (#2004, re-cut by #2976)
 

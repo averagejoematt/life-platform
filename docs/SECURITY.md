@@ -155,7 +155,7 @@ API never returns a value or an expiry) and `grep -rn 'secrets\.' .github/`.
 
 | Secret | Set / last rotated | Read by | Least scope | Could `GITHUB_TOKEN` replace it? |
 |---|---|---|---|---|
-| `RECONCILE_PUSH_TOKEN` | 2026-08-30 | `ci-cd.yml` `reconcile` (checkout `token:`, falls back to `github.token`) | fine-grained, this repo only, Contents: read-and-write | **No.** The `main-required-fast-lane` ruleset's bypass actor is a `User` (#2198); `GITHUB_TOKEN` authenticates as `github-actions[bot]`, which that bypass does not match |
+| `RECONCILE_PUSH_TOKEN` | 2026-11-23 | `ci-cd.yml` `reconcile` (checkout `token:`, falls back to `github.token`) | fine-grained, this repo only, Contents: read-and-write | **No.** The `main-required-fast-lane` ruleset's bypass actor is a `User` (#2198); `GITHUB_TOKEN` authenticates as `github-actions[bot]`, which that bypass does not match |
 | `GH_BILLING_TOKEN` | 2026-07-26 | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_quota.py` (also mirrored in Secrets Manager `life-platform/github-billing`) | user-scoped, billing-usage read only | **No.** `GET /users/{owner}/settings/billing/usage` is a user-level endpoint |
 | `GH_POSTURE_TOKEN` | **set** — verified 2026-12-10 (present in the secrets list, names only) | `drift-sentinel.yml` (#6349; `remediation-agent.yml` before) → `deploy/sentinel_github.py` | fine-grained, this repo, Administration: read + Actions: read + Contents: read | **No.** `GITHUB_TOKEN` cannot carry Administration: read. If it is ever absent, the posture surfaces report `unavailable`, never green |
 | `CONTENT_FILTER_JSON` | 2026-08-12 | `ci-lint` content-filter channel | — (vocabulary, not a token) | n/a |

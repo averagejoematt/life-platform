@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13 (both #1026 legs — memory AND datadrops — are automated in one daily job; the `BACKUP_DATADROPS` manual trigger described here never existed in the script, and the §3c no-FDA posture was resolved by relocating the repo to ~/dev)
 
-**Last updated:** 2026-12-08 (#6352: monthly export import drilled 2026-12-01, replication failure notice; prior: 2026-07-12 Scenario 2 swap-back, #936)
+**Last updated:** 2026-12-13 (#6652: `raw/` copy-back and export-import drills logged, `deploys/` 30-day expiry, NAS off-account assets, credential steps and GitHub settings re-checked live; prior: 2026-12-08 #6352: monthly export import drilled 2026-12-01, replication failure notice; prior: 2026-07-12 Scenario 2 swap-back, #936)
 
 > What can go catastrophically wrong, and the recovery sequence for each. Not exhaustive — meant as a starter playbook.
 
@@ -18,7 +18,7 @@
 | Full DDB table lost | ~15 min measured (PITR restore 4m32s + one-env-var fleet cutover ≈6 min — drilled 2026-07-12, #936) | 35 days |
 | DDB table lost or corrupted **more than 35 days ago** | Hours (ImportTable from the monthly export into a new table, verify, fleet cutover) — **import drilled 2026-12-01** (export `01796122839246-e33d229d` → `life-platform-restore-test`: 54,770 imported, 0 errors; keys only, without the GSIs; the fleet cutover from an import is not drilled) | The first of the month the export ran: up to ~1 month of writes lost. Twelve monthly copies approved as a floor; the 400-day rule keeps 13–14 (#6352) |
 | S3 bucket corruption (specific path) | 5 min (versioned restore) | Versioning enabled — every put |
-| S3 bucket deletion (catastrophic) — **`raw/` zone** | Hours (re-create the bucket, copy back from `matthew-life-platform-raw-backup` in us-east-2 — DIL-027, 2026-08-24). **Restore not yet drilled**; owner-present timed drill is a scheduled appointment | Replication lag (seconds–minutes; delete markers deliberately NOT replicated, so a source delete does not reach the replica) |
+| S3 bucket deletion (catastrophic) — **`raw/` zone** | Hours (re-create the bucket, copy back from `matthew-life-platform-raw-backup` in us-east-2 — DIL-027, 2026-08-24). **Copy-back drilled 2026-11-29**: 41,685 objects into an isolated bucket in 172 s, 0 errors, 0 checksum mismatches (drill log below); re-creating the primary bucket itself is not drilled | Replication lag (seconds–minutes; delete markers deliberately NOT replicated, so a source delete does not reach the replica) |
 | S3 bucket deletion (catastrophic) — **everything except `raw/`** | Hours-days — recompute. `site/` + `generated/` rebuild from git + the generators; `deploys/` rebuild from `deploy/build_bundle.py`; `config/`, `uploads/`, `imports/` have NO replica | ⚠️ `config/` + `uploads/` + `imports/` are **not replicated** — versioning only |
 | Account compromise | Hours (rotate all secrets + audit CloudTrail) | Depends on compromise window |
 | Stolen / lost laptop | Hours (rotate device-resident creds + rebuild on a new machine) | Pushed git = last push; Claude memory AND `datadrops/` both ≤24h behind (#1026 daily backup is live and covers both legs) — but verify the `rc=` line in `~/Library/Logs/claude-backup/`, since the datadrops leg failed silently for 7 weeks — see Scenario 8 |
@@ -51,9 +51,18 @@
 ✅ **S3 lifecycle** — old versions expire (raw/* 7d, config/* 30d keep 3, uploads/* 30d; no Glacier tier is in use — `deploy/s3_lifecycle.json` is the list)
 ✅ **CloudTrail** management events + data events on `raw/*` and `uploads/*` (90-day S3 retention)
 ✅ **Git** — code in 2 places: local + GitHub. Multiple commits per session.
-✅ **Lambda deploy artifacts** in S3: `deploys/<fn>/latest.zip` + `previous.zip` per Lambda
+✅ **Lambda deploy artifacts** in S3: `deploys/<fn>/latest.zip` + `previous.zip` per Lambda — **for 30 days only.** The lifecycle rule `expire-lambda-deploy-artifacts` expires every object under `deploys/` 30 days after it is written, so after a month with no deploy of a function both of its zips are gone and `deploy/rollback_lambda.sh` has nothing to restore. The recovery is then a redeploy from a known-good git commit (Scenario 4)
 ✅ **CDK source-of-truth** — entire infrastructure reproducible from `cdk/` + `cdk deploy --all`
 ✅ **Secrets Manager** versioning — 30-day soft-delete recovery window on every secret
+✅ **Off-account copies on the owner's NAS** (the Melwood estate; the only copies outside this AWS account):
+   - a **weekly full DynamoDB table export** — the `melwood-weekly-export` EventBridge Scheduler schedule
+     (role `melwood-export-scheduler`) exports the table to the `melwood-export/` prefix of the bucket every
+     Sunday, and the NAS pulls it from there;
+   - a **nightly git-bundle mirror** of this repository (`git bundle --all`; code and history only — issues
+     and PR history are not in it).
+   A restore from the NAS copies has not been drilled. **The `melwood-*` resources are intended** — the
+   schedule, the `melwood-export-scheduler` role, the `melwood-lifeplatform-reader` IAM user and the
+   `melwood-export/` prefix belong to this backup. Never clean them up.
 
 ## What is NOT protected (accepted risk per ADR-057)
 
@@ -67,10 +76,7 @@
 ❌ **Cross-account backups** — single AWS account (`aws organizations list-accounts` returns
    exactly one, verified 2026-08-24). The `raw/` replica above lives in the SAME account, so it
    survives regional failure and primary-bucket destruction but **not an account-level
-   compromise**. Dated priced acceptance + revisit triggers: `docs/reviews/DILIGENCE_2026-08-23_RESPONSE.md` (DIL-027)
-❌ **A drilled restore of the `raw/` replica** — the configuration is asserted weekly; the
-   recovery itself has not been performed. Owner-present timed restore drill is a scheduled
-   appointment, not yet held
+   compromise**. The only off-account copies are the NAS ones listed above. Dated priced acceptance + revisit triggers: `docs/reviews/DILIGENCE_2026-08-23_RESPONSE.md` (DIL-027)
 
 ---
 
@@ -405,6 +411,10 @@ cd cdk && npx cdk deploy --all
 
 # 5. If individual Lambda needs rollback faster than CDK deploy:
 bash deploy/rollback_lambda.sh <fn>
+#    Only within 30 days of that function's last deploy: deploys/<fn>/{latest,previous}.zip
+#    expire 30 days after they are written (lifecycle rule expire-lambda-deploy-artifacts).
+#    After that the script has nothing to restore — redeploy from a known-good commit
+#    (steps 3-4, or bash deploy/deploy_fleet.sh from that commit).
 ```
 
 ---
@@ -415,11 +425,14 @@ bash deploy/rollback_lambda.sh <fn>
 
 **Immediate response (within 1 hour):**
 ```bash
-# 1. ROTATE the AWS account root password via Console
-# 2. Rotate IAM access keys for matthew-admin
-aws iam create-access-key --user-name matthew-admin
-# Update local AWS config with new keys
-aws iam delete-access-key --user-name matthew-admin --access-key-id <OLD>
+# 1. ROTATE the AWS account root password via Console (root has MFA and no access keys —
+#    verified 2026-12-13: AccountMFAEnabled=1, AccountAccessKeysPresent=0)
+# 2. Reset the human logins. matthew-admin has NO access keys (verified 2026-12-13,
+#    list-access-keys is empty) — it is a console break-glass user. Reset its console
+#    password and re-register its MFA devices (Console -> IAM -> Users -> matthew-admin ->
+#    Security credentials), and do the same for the IAM Identity Center user
+#    (docs/AWS_ACCESS.md §2). Confirm no key has appeared since:
+aws iam list-access-keys --user-name matthew-admin     # must be empty
 
 # 3. Invalidate ALL platform credentials — rotate-secret alone is FALSE SECURITY here:
 #    only mcp-api-key has a rotation Lambda; the other ~20 secrets would silently
@@ -447,7 +460,7 @@ aws cloudtrail lookup-events --region us-west-2 \
 
 **Follow-up (within 24 hours):**
 - Audit S3 raw/ + uploads/ for data exfiltration (CloudTrail data events catch this)
-- Rotate the Anthropic API key (manually via console.anthropic.com — no programmatic API)
+- No Anthropic API key to rotate — inference is Bedrock/IAM and the legacy key secrets are retired (#6351)
 - Reset Garmin / Whoop / etc. external service passwords (the platform's tokens were potentially compromised)
 - Notify Partner / Matthew of potential email-recipient exposure if SES was used by attacker
 
@@ -490,9 +503,10 @@ scale. The **data** half shipped 2026-08-24 (DIL-027): `raw/*` replicates to us-
 
 **When:** the primary bucket (or its `raw/` prefix) is gone, corrupted, or unreachable.
 
-> ⚠️ **This sequence has NOT been drilled.** It is written from the resource definitions,
-> not from a timed rehearsal — treat the RTO as an estimate until the owner-present restore
-> drill is held. That drill is a scheduled appointment (DIL-027 residual).
+> **Copy-back drilled 2026-11-29** (drill log below): 41,685 objects copied from the replica
+> into an isolated bucket in 172 s, 0 errors, 0 missing against the replica, 0 checksum
+> mismatches. Step 3 — re-creating the primary bucket and re-applying its policy, lifecycle
+> and replication — has NOT been drilled; treat that part's timing as an estimate.
 
 ```bash
 # 1. Confirm the replica is what you think it is BEFORE trusting it.
@@ -641,14 +655,12 @@ and in `docs/SECRETS_ROTATION.md`; this is the device-loss ordering. Do **not** 
 key file paths here (defense-in-depth — this doc is exportable and the repo can flip public again) — the device-resident credential inventory is in
 `docs/AWS_ACCESS.md` and `docs/ACCOUNTS.md`.
 
-1. **AWS break-glass keys — do this first (highest blast radius).** The long-lived
-   access keys on IAM user `matthew-admin` (the break-glass path, `docs/AWS_ACCESS.md` §3)
-   can be present on the laptop and grant admin to account 205930651321. Deactivate then
-   delete them immediately (`aws iam update-access-key … --status Inactive`, then
-   `delete-access-key`; procedure in Scenario 5 step 2). **Because IAM Identity Center
-   (SSO) is currently OFF** (audit gap, tracked in #1029), these long-lived keys *are* the
-   human-access path — killing them is the whole game. If/when SSO is enabled per
-   `docs/AWS_ACCESS.md` §2, also revoke active SSO sessions.
+1. **AWS access — do this first (highest blast radius).** `matthew-admin` has no access
+   keys (verified 2026-12-13), so there are no long-lived AWS keys on the laptop to kill;
+   check that is still true (`aws iam list-access-keys --user-name matthew-admin` → empty)
+   and delete any key that has appeared. The laptop's AWS path is IAM Identity Center
+   (SSO, `docs/AWS_ACCESS.md` §2): revoke its active sessions and reset that user's
+   password and MFA, then the `matthew-admin` console password and MFA (Scenario 5 step 2).
 2. **GitHub session + token revocation.** Revoke all other web sessions
    (github.com → Settings → Sessions → *Revoke all other sessions*), regenerate any `gh`
    CLI token / personal access token the laptop held, and audit registered SSH keys
@@ -722,7 +734,8 @@ aws cloudwatch list-dashboards --region us-west-2 --query 'DashboardEntries[].Da
 #    The shared layer (life-platform-shared-utils) was RETIRED 2026-07-06 (#781);
 #    shared modules now ship inside every function's own bundle. Per-function code
 #    is recoverable from s3://matthew-life-platform/deploys/<fn>/{latest,previous}.zip
-#    (see "What IS protected"), and the whole tree rebuilds from git + build_bundle.py.
+#    for 30 days after its last deploy (lifecycle expiry — see "What IS protected"), and
+#    the whole tree rebuilds from git + build_bundle.py at any time.
 ```
 
 ---
@@ -740,12 +753,14 @@ Document outcomes in `docs/INCIDENT_LOG.md` as "DR drill" entries and in the log
 
 | Date | Scope | Result | Gaps found |
 |---|---|---|---|
+| 2026-12-01 | **Monthly table export → ImportTable** (#6352) — export `01796122839246-e33d229d` imported keys-only into the throwaway `life-platform-restore-test`, verified, then deleted | ✅ **54,770 items imported, 0 errors**; the sampled write-once rows matched (see "Monthly table export" above). Evidence: private cost-programme workspace, gate 2 | The drill imported keys only, without the GSIs (a real restore declares them, Restore step 3); an import carries no PITR, deletion protection or TTL (Restore step 5); the fleet cutover from an imported table was not drilled |
+| 2026-11-29 | **`raw/` replica copy-back** (Scenario 6b) — every object in `matthew-life-platform-raw-backup` (us-east-2) copied into an isolated restore-test bucket, not the primary | ✅ **41,685 objects copied back in 172 s, 0 errors, 0 missing against the replica, 0 checksum mismatches.** The only source objects absent from the replica are the 25 already KMS-unreadable ones (ADR-053 amendment). Evidence: private cost-programme workspace, gate 2 | Re-creating the primary bucket (Scenario 6b step 3) was not exercised |
 | 2026-07-12 | **Scenario-2 swap-back cutover** (#936) — PITR restore into isolated `life-platform-dr-drill-936` + the previously-unexercised repoint path, exercised without touching prod: (a) restored-table content spot-checked against live (whoop DATE#2026-07-12 matched exactly); (b) `iam simulate-principal-policy` on a prod role (site-stats-refresh) vs the restored table; (c) `TABLE_NAME=life-platform-dr-drill-936 cdk diff` on Serve showing IAM + env repointing together; (d) default-`TABLE_NAME` diff showing zero infra change. Drill table torn down after. | ✅ **Cutover path now executable + measured.** Restore to ACTIVE **4m32s**; fleet cutover ≈ 6 min (CI `cdk deploy --all` = 5m31s); **measured RTO ~15 min** vs the asserted 30. | (1) **The documented Path A was broken as written** — every role is least-privilege scoped to the exact `table/life-platform` ARN, so an env-only repoint gets implicitDeny (proven by simulation). (2) **7 hardcoded `"TABLE_NAME": "life-platform"` env literals + 4 `LIFE_PLATFORM_TABLE` literals + core/web/monitoring fallbacks** would have partially reverted any cutover — all now derive from `stacks/constants.py TABLE_NAME` (#936 fix), making Path A a one-env-var deploy. Scenario 2 step 4 rewritten. |
 | 2026-07-10 | **DDB PITR restore** (Scenario 1/2) — `restore-table-to-point-in-time --use-latest-restorable-time` into isolated `life-platform-dr-drill`; **+ S3 versioned restore** (Scenario 3) — prior version of `generated/public_stats.json` copied into isolated `backups/dr-drill/` prefix | ✅ **Both paths work.** Restored table ACTIVE in ~10 min (32,152 items ≈ prod's 32,162); spot-checked partition `USER#matthew#SOURCE#whoop / DATE#2026-07-01` matched prod exactly (recovery 88, hrv 52.87, rhr 56). S3 prior version restored to the drill prefix; **live object untouched**. Both drill artifacts torn down after verification. First verifiably-exercised DDB PITR restore (#755). | (1) This doc's pre-emptive "Snapshot the layer" step referenced the retired `life-platform-shared-utils` layer (#781) — **fixed**. (2) `--use-latest-restorable-time` is simpler than the hardcoded `--restore-date-time` in the Scenario 1/2 examples for a drill; examples left as-is (a real incident restores to *before* the bad write). No functional gaps in the restore procedures themselves. | **Scope caveat:** the drill exercised restore-to-isolated-table only — the Scenario-2 swap-back (repoint prod `TABLE_NAME` / export-import) and its 30-min RTO remain UNEXERCISED; tracked in #936.
 
 ---
 
-**Verified:** 2026-07-12 (Scenario-2 swap-back drill #936; measured RTO ~15 min; prior: Scenario 8 added 2026-07-11, first PITR drill 2026-07-10)
+**Verified:** 2026-12-13 (#6652 — read-only re-check of the drill log, the `raw/` replica and export-import drill rows, the `deploys/` lifecycle expiry, the off-account NAS assets, Scenario 5's and Scenario 8's credential steps and the GitHub table below; the other scenarios were not re-verified. Prior: 2026-07-12 Scenario-2 swap-back drill #936; measured RTO ~15 min; Scenario 8 added 2026-07-11, first PITR drill 2026-07-10)
 
 
 ## GitHub repo-configuration reconstruction
@@ -757,9 +772,11 @@ finding, 2026-07-10). If the repo/org were lost, rebuild:
 |---|---|
 | Default branch | `main`; squash-merge is the merge convention |
 | `production` environment | Required reviewer: Matthew — this is CI's deploy approval gate (`ci-cd.yml` `environment: production`) |
-| OIDC identity provider | `token.actions.githubusercontent.com` in IAM (account 205930651321); trust policies on the 4 CI roles (inventory: `AWS_ACCESS.md` §4) |
+| OIDC identity provider | `token.actions.githubusercontent.com` in IAM (account 205930651321); trust policies on the 5 CI roles — `github-actions-deploy-role`, `-diagnosis-role`, `-golden-eval-role`, `-readonly-role`, `-remediation-role` (inventory: `AWS_ACCESS.md` §4) |
+| Other environments | `ungated-deploy` (branch policy only — the deploy role trusts it; ADR-158 "code ships on green") and `github-pages` (branch policy) |
 | Actions | Enabled; workflows in `.github/workflows/` (all in-repo — nothing console-only) |
-| Repo visibility | PRIVATE (flipped 2026-07-13, owner action — was public through that date; 0 forks at flip so nothing detached; `docs/coaching/` carries Tier-2 personal data and visibility is a load-bearing privacy control, see DATA_GOVERNANCE) |
-| Webhooks / branch protection | None beyond the environment gate (verify: `gh api repos/{owner}/{repo}/branches/main/protection`) |
+| Repo visibility | **PUBLIC** (verified 2026-12-13). Everything committed — including a pushed branch's history — is world-readable; privacy controls are in `docs/DATA_GOVERNANCE.md` |
+| `main` protection | **Two active rulesets**, not classic branch protection (`gh api repos/{owner}/{repo}/branches/main/protection` returns 404 by design): `main-block-force-push-and-deletion` (blocks deletion and non-fast-forward pushes, no bypass) and `main-required-fast-lane` (four required status checks; one `User` bypass actor). Re-derive: `gh api repos/averagejoematt/life-platform/rulesets` |
+| Webhooks | None (verified 2026-12-13) |
 
 Re-derive current truth: `gh api repos/averagejoematt/life-platform` + `gh api repos/averagejoematt/life-platform/environments`.
