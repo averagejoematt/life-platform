@@ -351,8 +351,10 @@ def routine_minutes(blocks: list[Any], catalog_movements: dict[str, Any]) -> dic
 
 def session_shape_problems(blocks: list[Any], catalog_movements: dict[str, Any]) -> list[str]:
     """Where a routine breaks the charter's session shape (owner ruling 5): lifting over the cap, more than one cardio block,
-    a cardio block over its cap, stretching over its cap. Read-only — the chat path flags, the generator enforces."""
-    m, caps, cap = routine_minutes(blocks, catalog_movements), _side_caps(), lifting_minutes_cap()
+    a cardio block over its cap, stretching over its cap. Read-only — the chat path flags, the generator enforces. A fitness-battery
+    test block is outside the shape (`enforce_session_shape`, owner ruling 2026-12-12 on #6459)."""
+    m = routine_minutes([b for b in blocks if not is_fitness_test(b)], catalog_movements)
+    caps, cap = _side_caps(), lifting_minutes_cap()
     out: list[str] = []
     if m["lifting_minutes"] > cap:
         out.append(f"lifting ~{m['lifting_minutes']} min is over the {cap}-min lifting cap (charter split.session_minutes)")
@@ -385,14 +387,35 @@ def _clamp_seconds(block: Any, allowed_s: int) -> int:
     return removed
 
 
+def is_fitness_test(block: Any) -> bool:
+    """A fitness-battery test block (`fitness_tests.FITNESS_TEST_TAG_PREFIX` on its rationale tag, or a `Test · …` note line 1 —
+    the same two readings `lift_note` keeps a test's protocol note by, since a `draft_custom` re-tags its blocks)."""
+    from training import hevy_note_grammar
+    from training.fitness_tests import FITNESS_TEST_TAG_PREFIX
+
+    if str(getattr(block, "rationale_tag", "") or "").startswith(FITNESS_TEST_TAG_PREFIX):
+        return True
+    return hevy_note_grammar.is_test_note(str(getattr(block, "notes", "") or ""))
+
+
 def enforce_session_shape(blocks: list[Any], catalog_movements: dict[str, Any]) -> dict[str, Any]:
     """The generator's session shape, IN PLACE: one cardio block (a second is dropped), the cardio block and the stretching cut to
-    their charter caps. Lifting minutes are the prescription's job (`_trim_to_time`); they are reported here, never cut."""
+    their charter caps. Lifting minutes are the prescription's job (`_trim_to_time`); they are reported here, never cut.
+
+    A fitness-battery test block (`is_fitness_test`) is outside the shape: never the session's one cardio block, never dropped as
+    a second one, never cut to the cardio cap (owner ruling 2026-12-12 on #6459). Before it, the battery day kept only its first timed test —
+    the 20-minute fixed treadmill and the 20-minute bike tests and the day's conditioning block were dropped as 'a second cardio
+    block' (the 2026-12-14 pre-draft carried 3 of 5 tests and no conditioning)."""
     caps = _side_caps()
     actions: list[str] = []
     keep: list[Any] = []
+    tests: list[str] = []
     cardio_seen, stretch_left = 0, caps["stretching_max_minutes"] * 60
     for b in blocks:
+        if is_fitness_test(b):
+            tests.append(str(b.movement_key))
+            keep.append(b)
+            continue
         kind = _block_kind(b, catalog_movements)
         if kind == "cardio":
             if cardio_seen:
@@ -410,4 +433,6 @@ def enforce_session_shape(blocks: list[Any], catalog_movements: dict[str, Any]) 
                 actions.append(f"{b.movement_key}: cut {cut // 60} min to the {caps['stretching_max_minutes']}-min stretching cap")
         keep.append(b)
     blocks[:] = keep
-    return {**routine_minutes(blocks, catalog_movements), **caps, "lifting_cap_minutes": lifting_minutes_cap(), "actions": actions}
+    out = {**routine_minutes(blocks, catalog_movements), **caps, "lifting_cap_minutes": lifting_minutes_cap(), "actions": actions}
+    ruling = "owner ruling 2026-12-12 on #6459: a battery day keeps all five tests and the conditioning block"
+    return out | ({"fitness_test_blocks": tests, "fitness_tests_exempt": ruling} if tests else {})
