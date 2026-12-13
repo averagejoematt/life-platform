@@ -280,6 +280,34 @@ def to_update_body(
     return body
 
 
+# #6474: the keys a PUT /v1/routines/{id} exercise and set may carry — the spec's `PutRoutinesRequestExercise` and
+# `PutRoutinesRequestSet` properties (tests/fixtures/hevy_openapi_5010, 2026-10-18; pinned by test_title_only_archive_6474).
+# A Hevy routine READ carries more: the routine's `id`, `folder_id`, `created_at` and `updated_at`, each exercise's `index`
+# and `title` (the template's display name), each set's `index` (and, on older reads, `rpe`). Those are read-side only.
+PUT_EXERCISE_FIELDS = ("exercise_template_id", "superset_id", "rest_seconds", PINNED_ROUTINE_NOTE_FIELD, "sets")
+PUT_SET_FIELDS = ("type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range")
+
+
+def title_only_update_body(live_routine: dict[str, Any], title: str) -> dict[str, Any]:
+    """The routine Hevy holds NOW (a GET's routine object), as a PUT body that changes only its title (#6474).
+
+    The archive rename. Hevy has no PATCH, so a rename is a full-body PUT; compiling the platform's IR into that body
+    overwrote — and the guard therefore refused — every routine he had updated in the app after a workout (Hevy prompts
+    "update routine"). So the body is the live routine itself, field for field: each exercise and set projected onto the
+    keys the PUT schema declares (values untouched, order kept), plus the new title. Dropped: every read-only field (see
+    `PUT_EXERCISE_FIELDS`), and the routine-level `folder_id` — create-only on the wire the platform sends, as in
+    `to_update_body` — and `notes`, which the read schema never returns (#3938) so there is nothing to carry. Pure; the
+    values are copied, so the caller's live routine is never mutated."""
+    exercises = []
+    for ex in live_routine.get("exercises") or []:
+        out = {k: ex[k] for k in PUT_EXERCISE_FIELDS if k in ex and k != "sets"}
+        out["sets"] = [
+            {k: (dict(s[k]) if isinstance(s[k], dict) else s[k]) for k in PUT_SET_FIELDS if k in s} for s in ex.get("sets") or []
+        ]
+        exercises.append(out)
+    return {"routine": {"title": title, "exercises": exercises}}
+
+
 def from_hevy_response(raw: dict[str, Any]) -> dict[str, Any]:
     """Parse a Hevy routine response into a diff-friendly summary.
 

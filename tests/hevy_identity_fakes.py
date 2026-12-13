@@ -130,6 +130,24 @@ class _Resp:
         return False
 
 
+#: #6474: the keys the Hevy spec declares on a routine PUT (`PutRoutinesRequestBody` / `…Exercise` / `…Set`,
+#: tests/fixtures/hevy_openapi_5010, 2026-10-18). The fake 400s a PUT carrying any other key, so a body that echoes a
+#: routine READ unstripped (`index`, the exercise `title`, `id`, `updated_at`) fails here as a strict API would.
+_PUT_ROUTINE_KEYS = frozenset({"title", "notes", "folder_id", "exercises"})
+_PUT_EXERCISE_KEYS = frozenset({"exercise_template_id", "superset_id", "rest_seconds", "notes", "sets"})
+_PUT_SET_KEYS = frozenset({"type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range"})
+
+
+def _undeclared_put_keys(body: dict) -> list[str]:
+    routine = body.get("routine") or {}
+    bad = [f"routine.{k}" for k in routine if k not in _PUT_ROUTINE_KEYS]
+    for i, ex in enumerate(routine.get("exercises") or []):
+        bad += [f"exercises[{i}].{k}" for k in ex if k not in _PUT_EXERCISE_KEYS]
+        for j, st in enumerate(ex.get("sets") or []):
+            bad += [f"exercises[{i}].sets[{j}].{k}" for k in st if k not in _PUT_SET_KEYS]
+    return bad
+
+
 class FakeHevy:
     """Hevy's routine + folder endpoints, in memory. `fail_next_put` makes the next PUT land and THEN error
     (`"timeout"` raises TimeoutError, an int raises that HTTP status) — #6386's landed-but-errored write."""
@@ -147,6 +165,9 @@ class FakeHevy:
         #: #6465: list FOLDER BY FOLDER (in this folder order), newest first within a folder — the order Hevy lists
         #: routines in. None keeps insertion order.
         self.folder_order: list | None = None
+        #: #6474: {routine id: changes} — an in-app edit that lands right AFTER the next GET of that routine is served (he
+        #: edits it while a rename is between its read and its PUT). Fires once.
+        self.edit_after_next_get: dict[str, dict] = {}
 
     def seed(self, n: int, folder_id: object, prefix: str = "seeded", start: int = 0) -> list[str]:
         """`n` pre-existing routines in `folder_id`, created before anything the test POSTs (synthetic titles)."""
@@ -180,6 +201,27 @@ class FakeHevy:
         self.routines[routine_id].update(changes)
         self.routines[routine_id]["updated_at"] = self._tick()
 
+    @staticmethod
+    def _shape_exercises(sent_exercises: list) -> list[dict]:
+        """Write-shape exercises as Hevy's routine READ returns them (`index`, the template's `title`, set `index`)."""
+        return [
+            {
+                "index": i,
+                "title": f"template {e.get('exercise_template_id')}",
+                "notes": e.get("notes") or "",
+                "exercise_template_id": e.get("exercise_template_id"),
+                "superset_id": e.get("superset_id"),
+                "rest_seconds": e.get("rest_seconds"),
+                "sets": [{"index": j, **s} for j, s in enumerate(e.get("sets") or [])],
+            }
+            for i, e in enumerate(sent_exercises or [])
+        ]
+
+    def update_in_app(self, routine_id: str, exercises: list) -> None:
+        """#6474: he accepts Hevy's post-workout "update routine" — the app rewrites the exercises (write shape in, read
+        shape stored) and `updated_at` moves."""
+        self.edit_in_app(routine_id, exercises=self._shape_exercises(exercises))
+
     def _store(self, rid: str, sent: dict, created_at: str | None = None) -> dict:
         now = self._tick()
         prev = self.routines.get(rid, {})
@@ -189,18 +231,7 @@ class FakeHevy:
             "folder_id": prev.get("folder_id", sent.get("folder_id")),
             "updated_at": now,
             "created_at": created_at or prev.get("created_at") or now,
-            "exercises": [
-                {
-                    "index": i,
-                    "title": f"template {e.get('exercise_template_id')}",
-                    "notes": e.get("notes") or "",
-                    "exercise_template_id": e.get("exercise_template_id"),
-                    "superset_id": e.get("superset_id"),
-                    "rest_seconds": e.get("rest_seconds"),
-                    "sets": [{"index": j, **s} for j, s in enumerate(e.get("sets") or [])],
-                }
-                for i, e in enumerate(sent.get("exercises") or [])
-            ],
+            "exercises": self._shape_exercises(sent.get("exercises") or []),
         }
         self.routines[rid] = rt
         return rt
@@ -232,8 +263,14 @@ class FakeHevy:
             if rid not in self.routines:
                 raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, io.BytesIO(b'{"error":"Routine not found"}'))
             if method == "GET":
-                return _Resp({"routine": self.routines[rid]})
+                resp = _Resp({"routine": self.routines[rid]})
+                if rid in self.edit_after_next_get:
+                    self.edit_in_app(rid, **self.edit_after_next_get.pop(rid))
+                return resp
             if method == "PUT":
+                undeclared = _undeclared_put_keys(body)
+                if undeclared:  # the spec's PutRoutinesRequest* properties; read-only keys (index, title, id...) are not among them
+                    raise urllib.error.HTTPError(req.full_url, 400, "Invalid request body", {}, io.BytesIO(json.dumps(undeclared).encode()))
                 rt = self._store(rid, body["routine"])
                 fail, self.fail_next_put = self.fail_next_put, None
                 if fail == "timeout":
