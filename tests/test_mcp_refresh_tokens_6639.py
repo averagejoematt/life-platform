@@ -39,7 +39,7 @@ from mcp import (
     handler as h,  # noqa: E402
 )
 
-_KEY = "synthetic-test-key-6639"  # noqa: S105 — a fake API key for the patched get_api_key, never a real secret
+_KEY = "secret"  # noqa: S105 — the same low-entropy fake key the sibling tests/test_mcp_oauth.py patches in
 _CLIENT = "lp-0123456789ab"  # the shape /register mints
 _REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 _HOST = "abcdefexample.lambda-url.us-west-2.on.aws"
