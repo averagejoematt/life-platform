@@ -368,6 +368,15 @@ def test_on_a_private_brief_is_never_served_on_any_path(monkeypatch, site, live)
     assert narrative_stop.newest(Table(unstamped), "sleep_coach") is None, "a raw row with no stamp is not publishable"
 
 
+def test_only_the_brief_row_itself_counts_never_its_evidence_revision_or_dispute_rows():
+    """A newer cycle with only a dispute, revision or evidence row has no brief: the newest brief is the older one."""
+    rows = [_brief("sleep_coach", "2026-11-30", READ_OLD)]
+    for tag in ("#DISPUTE#sleep_coach-nutrition_coach#hrv", "#REVISION#2026-12-07T17:00:00+00:00#0", "#EVIDENCE#r1"):
+        rows.append({**_brief("sleep_coach", "2026-12-07", READ_NEW), "sk": f"PUBLIC_BRIEF#2026-12-07{tag}"})
+    assert narrative_stop.newest(Table(rows), "sleep_coach")["sk"] == "PUBLIC_BRIEF#2026-11-30"
+    assert narrative_stop.latest_read(Table(rows), "sleep_coach")["public_summary"] == READ_OLD
+
+
 def test_as_read_carries_only_the_briefs_words_and_dates():
     read = narrative_stop.as_read(_brief("sleep_coach", "2026-12-07", READ_NEW))
     assert set(read) == {
