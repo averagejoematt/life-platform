@@ -1,6 +1,6 @@
 # Data Governance — PII Classification + Retention Policy
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-11-22
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 Phase 7 (2026-05-16, refreshed 2026-07-18 — #1351 current-truth pass: repo visibility,
 delete-lambda status, current data classes, subscriber-retention readiness #1350):
@@ -172,7 +172,7 @@ No Glacier or deep-archive tier is in use today. Could be added if compliance de
 ### Secrets
 - **Auto-refreshed on use**: OAuth (Whoop, Withings, Strava, Garmin, Eight Sleep) — rewritten on every successful ingestion
 - **Auto-rotated 90d**: `life-platform/mcp-api-key` via key-rotator Lambda
-- **Retired, never rotated again (#6351)**: `life-platform/ai-keys`, `life-platform/site-api-ai-key` (legacy Anthropic keys — no reader, no grant; revoke at Anthropic, then delete)
+- **Retired, never rotated again (#6351)**: `life-platform/ai-keys`, `life-platform/site-api-ai-key` (legacy Anthropic keys — no reader, no grant; vendor key disabled 2026-12-13, secrets in their deletion window, permanently removed 2027-01-01)
 - **Manual rotation 180d**: Notion, Habitify, Dropbox, Eight Sleep client
 - **Manual rotation 365d**: Todoist
 - Staleness alerts: OAuth >60d, manual-rotation >120d (freshness checker, P2.6)

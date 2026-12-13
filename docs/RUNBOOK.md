@@ -1,8 +1,8 @@
 # Life Platform — Runbook
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-12 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
+Last updated: 2026-12-13 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
@@ -471,12 +471,12 @@ All secrets are stored in AWS Secrets Manager under `life-platform/` prefix. See
 | `life-platform/strava` | strava-data-ingestion | OAuth2; auto-refresh on expires_at |
 | `life-platform/garmin` | (none — retired #4640) | dormant; owner-attended delete |
 | `life-platform/eightsleep` + `/eightsleep-client` | eightsleep-data-ingestion | User creds + client ID |
-| `life-platform/ai-keys` | (none — retired #6351; all inference is Bedrock/IAM, ADR-062) | legacy Anthropic API key; owner revokes it at Anthropic, then schedules the deletion |
-| `life-platform/site-api-ai-key` | (none — retired #6351) | legacy Anthropic API key for the site API; same owner-attended revoke + delete |
-| `life-platform/mcp-api-key` | life-platform-mcp, canary, qa-smoke, key-rotator | HMAC bearer; 90-day auto-rotation |
+| `life-platform/ai-keys` | (none — retired #6351; all inference is Bedrock/IAM, ADR-062) | legacy Anthropic API key; retired: vendor key disabled 2026-12-13; secret in its deletion window, permanently removed 2027-01-01 |
+| `life-platform/site-api-ai-key` | (none — retired #6351) | legacy Anthropic API key for the site API; same: vendor key disabled 2026-12-13, secret in its deletion window, permanently removed 2027-01-01 |
+| `life-platform/mcp-api-key` | life-platform-mcp (not the warmer, #5513 g), canary, qa-smoke, key-rotator | HMAC bearer; 90-day auto-rotation |
 | `life-platform/todoist` | life-platform-mcp (write tools) | Dedicated; bundle still used by ingestion |
-| `life-platform/habitify` | habitify-data-ingestion | API key |
-| `life-platform/ingestion-keys` | todoist-data-ingestion, notion-journal-ingestion, dropbox-poll, health-auto-export-webhook (cutover fallback, #5513) | Bundle: Notion + Dropbox + Todoist + Habitify + HAE webhook key |
+| `life-platform/habitify` | habitify-data-ingestion, life-platform-mcp-warmer (titration leg, #6647) | API key |
+| `life-platform/ingestion-keys` | todoist-data-ingestion, notion-journal-ingestion, dropbox-poll | Bundle: Notion + Dropbox + Todoist + Habitify (HAE webhook field vestigial and unread, #6615) |
 | `life-platform/hae-webhook` | health-auto-export-webhook | The webhook's own bearer token (#5513 c), the only secret it reads |
 | `life-platform/notion` (live, idle) | none read by ingestion — the bundle is authoritative | Retire-candidate; owner decision (`docs/SECRETS_MAP.md`) |
 | `life-platform/dropbox`, `life-platform/anthropic-api-key` | — | Deleted (windows closed 2026-05) |

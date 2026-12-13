@@ -1,8 +1,8 @@
 # Life Platform — Architecture
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-12 (v8.6.0 — 100 tools, 114-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 154 alarms, 10 CDK stacks deployed).
+Last updated: 2026-12-13 (v8.6.0 — 100 tools, 114-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 154 alarms, 10 CDK stacks deployed).
 
 > **v4 "The Measured Life" front-end is live** (ADR-071) — `averagejoematt.com` is a static S3 + CloudFront site over the unchanged engine, with **Home + five doors** (v5 IA): the cockpit (`/cockpit/`, live data), the data (`/data/`, the evidence archive — old `/evidence/*` slugs 301), the coaching, the protocols, and the story (`/story/`, the writing hub); the pre-v4 site is preserved verbatim at `/legacy`. Shared code ships **bundled inside every function** (#781/ADR-131 — the shared layer is retired; see [CONVENTIONS.md §1](CONVENTIONS.md)). **173 ADRs** (ADR-001 → ADR-175 — full index auto-generated in [DECISIONS.md](DECISIONS.md)). The count line above is auto-maintained by `deploy/sync_doc_metadata.py` (pre-commit hook) — edit `PLATFORM_FACTS` there, not by hand.
 
@@ -172,7 +172,7 @@ coaching / generation logic
 - **Shared modules (bundled, `lambdas/training/` + `lambdas/health/adherence_calc.py`):** `routine_ir`, `hevy_compiler`, `hevy_write_client`, `hevy_template_cache`, `routine_repo`, `routine_generator`, `adherence_calc`.
 - **Subtract-only autoregulation** until N≥30 readiness validation passes (PREREQS §C). Add-load SSM (`/life-platform/hevy/autoreg_add_load_enabled`) defaults `false`.
 - **Conflict guard:** GET-before-PUT compares `updated_at`; refuses to clobber in-app edits.
-- **Hevy API surprises:** no DELETE (archive = rename + folder-move), no webhooks (Phase 2 adherence polls `/v1/workouts/events`), no documented rate limits (client-side ≤1 req/s throttle on writes; the paged routine lookup reads its pages unthrottled, #6465).
+- **Hevy API surprises:** no DELETE and no folder move (`folder_id` is create-only; archive = a title-only rename to `[archived <day>] …`, never a move — a PUT of the live routine with only the title changed, a re-read race guard that refuses with `HEVY_CONFLICT`, and a readback comparing only the PUT-able fields; the nightly Hevy-ingest pre-draft also auto-archives performed platform routines from the last 7 days, at most `AUTO_ARCHIVE_MAX_PER_RUN` = 5 per run; #6474), no webhooks (Phase 2 adherence polls `/v1/workouts/events`), no documented rate limits (client-side ≤1 req/s throttle on writes; the paged routine lookup reads its pages unthrottled, #6465).
 
 ### Reading / Mind Pillar data layer (ADR-097, Phase A)
 
@@ -365,15 +365,15 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | ~~`life-platform/garmin`~~ | **DELETED** — retired #4640; deletion window began 2026-10-12, no longer listed live |
 | `life-platform/eightsleep` | Eight Sleep Lambda — username + password |
 | `life-platform/eightsleep-client` | Eight Sleep Lambda — client credential alongside user creds |
-| `life-platform/ai-keys` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the legacy Anthropic API key |
-| `life-platform/ingestion-keys` | Notion, Todoist, Habitify, Dropbox, HAE webhook — COST-B bundle (sole source for Dropbox) |
+| `life-platform/ai-keys` | **RETIRED (retired: vendor key disabled 2026-12-13 (#6351); secret in its deletion window, permanently removed 2027-01-01)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). Was: the legacy Anthropic API key |
+| `life-platform/ingestion-keys` | Notion, Todoist, Habitify, Dropbox — COST-B bundle (sole source for Dropbox); its `health_auto_export_api_key` field is a vestigial, unread copy (the HAE webhook reads only `life-platform/hae-webhook`, #6615) |
 | `life-platform/habitify` | Habitify Lambda — dedicated key (ADR-014) |
 | `life-platform/todoist` | MCP write tools — Todoist API token (TD-23, added to MCP IAM 2026-05-02) |
 | `life-platform/notion` | **LIVE** — referenced by `life-platform-freshness-checker` + `pipeline-health-check`; journal ingestion reads the bundle. Retire-candidate, unresolved: see `docs/SECRETS_MAP.md` |
 | `life-platform/hevy` | Hevy ingestion — read API key (ADR-060) |
 | `life-platform/hevy-write` | MCP routine tools — Hevy write key |
 | `life-platform/mcp-api-key` | MCP Key Rotator — bearer token (90-day auto-rotation) |
-| `life-platform/site-api-ai-key` | **RETIRED, awaiting deletion (#6351)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). The secret still exists until the owner revokes the key at Anthropic and schedules the deletion. Was: the site API's dedicated Anthropic key (R17-04) |
+| `life-platform/site-api-ai-key` | **RETIRED (retired: vendor key disabled 2026-12-13 (#6351); secret in its deletion window, permanently removed 2027-01-01)** — no code path reads it and no role is granted it; inference is Bedrock/IAM (ADR-062). Was: the site API's dedicated Anthropic key (R17-04) |
 | `life-platform/site-api-origin-secret` | CloudFront ↔ site-api origin verification header (CDK-injected) |
 | `life-platform/subscriber-token-secret` | Site API — HMAC signing for subscriber tokens |
 | `life-platform/ritual-token-secret` | Site API + `evening-nudge` — HMAC signing for ritual links |
