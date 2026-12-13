@@ -160,13 +160,23 @@ def _all_policy_functions():
     return found
 
 
+def _policy_variants(fn):
+    """Every statement set a policy function can return: the defaults, plus each keyword-only
+    boolean flipped. #5513 (g): `mcp_server(serves_requests=False)` is the warmer's role and the
+    ONLY one holding life-platform/habitify — calling with defaults alone would drop it from S1/S2."""
+    yield fn()
+    for name, param in inspect.signature(fn).parameters.items():
+        if param.kind is inspect.Parameter.KEYWORD_ONLY and isinstance(param.default, bool):
+            yield fn(**{name: not param.default})
+
+
 def _extract_secret_names_from_policies():
     """Extract all secret names referenced in IAM policy ARN patterns."""
     secret_refs = {}  # secret_name → [function_names]
     pattern = re.compile(r"arn:aws:secretsmanager:[^:]+:[^:]+:secret:([^\*\"]+)")
 
     for fn_name, fn in _all_policy_functions().items():
-        stmts = fn()
+        stmts = [s for variant in _policy_variants(fn) for s in variant]
         for stmt in stmts:
             secrets_actions = {
                 "secretsmanager:getsecretvalue",
@@ -186,7 +196,8 @@ def _extract_secret_names_from_policies():
                         secret_name = secret_name[: -len("-??????")]
                     if secret_name not in secret_refs:
                         secret_refs[secret_name] = []
-                    secret_refs[secret_name].append(fn_name)
+                    if fn_name not in secret_refs[secret_name]:
+                        secret_refs[secret_name].append(fn_name)
 
     return secret_refs
 

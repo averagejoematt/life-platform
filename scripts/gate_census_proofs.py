@@ -5880,3 +5880,32 @@ STRUCTURAL_HAND_PROOFS["structural::test_training_phases_retired_5576.py"] = {
     ),
     "proved_on": "2026-12-11",
 }
+
+# #5513 (g) — the MCP warmer and server roles each hold exactly the secrets their code reads (owner ruling 2026-12-13):
+# the warmer has no mcp-api-key, the server has no habitify. A structural gate by its rglob sweep of mcp/ for readers.
+STRUCTURAL_HAND_PROOFS["structural::test_mcp_warmer_secret_swap_5513.py"] = {
+    "gate_name": "test_mcp_warmer_secret_swap_5513.py",
+    "command": "python3 -m pytest tests/test_mcp_warmer_secret_swap_5513.py -q -p no:cacheprovider   # baseline 4 passed",
+    "mutation": (
+        "Seven plants, ONE AT A TIME on the committed lane tree, each restored with git checkout (md5 read before and after): "
+        "M1 the flag inverted inside role_policies_serve.mcp_server() (both conditions `if not serves_requests`); M2 the "
+        "warmer call site's `serves_requests=False` dropped in cdk/stacks/mcp_stack.py; M3 the two call sites swapped; M4 "
+        "the todoist grant back to the `name*` prefix form; M5 a function calling mcp.core.get_api_key appended to "
+        "mcp/warmer.py; M6 a function calling titration_leg.run appended to mcp/tools_weekly_checkin.py; M7 a module "
+        "constant naming the habitify secret appended to mcp/tools_habits.py."
+    ),
+    "observed": (
+        "2026-12-13, #5513 (g) lane. BASELINE 4 passed. M1 2 failed (the CALL SITE leg and the synthesized TEMPLATE leg). "
+        "M2 2 failed (same two). M3 2 failed (same two). M4 2 failed (same two). M5 1 failed "
+        "(test_only_the_transport_auth_reads_the_mcp_api_key). M6 1 failed and M7 1 failed "
+        "(test_only_the_warmer_only_titration_leg_reads_habitify). REVERTED 4 passed."
+    ),
+    "scope": (
+        "The two create_platform_lambda sites in cdk/stacks/mcp_stack.py and the policy function they call; the "
+        "synthesized LifePlatformMcp template where aws-cdk-lib imports (skips, loudly, where it does not — the CALL SITE "
+        "leg is then the gate); every .py under mcp/ plus mcp_server.py (AST). NOT SEEN: a key or secret id assembled "
+        "at run time from parts; a reader under lambdas/ reached through a path this AST walk does not follow; the live "
+        "role (the deploy read-back with simulate-principal-policy is the issue's live proof)."
+    ),
+    "proved_on": "2026-12-13",
+}
