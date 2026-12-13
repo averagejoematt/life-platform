@@ -16,9 +16,11 @@ security boundary; it implements a real OAuth 2.1 + PKCE flow, see below):
   a 90-day remembered-browser cookie, #916) before it will mint anything — the
   Function URL is no longer sufficient on its own (#893-B). `/token` exchanges
   the single-use, PKCE-bound code for a short-lived, revocable session Bearer
-  (#893-A). Every `tools/list`/`tools/call` request is then checked by
-  `_validate_bearer()`: the static HMAC-derived key Bearer (constant-time
-  compare) OR a live session Bearer, fail-closed with no API key configured
+  (#893-A) plus, for a client that names its client_id, a rotating refresh
+  token (#6639: hashed at rest, client-bound, 90-day family, replay revokes the
+  family — see the refresh section of mcp/core.py). Every `tools/list`/
+  `tools/call` request is then checked by `_validate_bearer()`: the static
+  HMAC-derived key Bearer (constant-time compare) OR a live session Bearer, fail-closed with no API key configured
   (R13-F05 — see `_get_bearer_token`/`_validate_bearer` below).
 - Local bridge: AWS IAM/SigV4 on the direct `boto3` Lambda invoke — no HTTP,
   no Bearer token, a completely different mechanism from the remote path above —
@@ -51,10 +53,13 @@ from mcp import (
 )
 from mcp.config import __version__, logger
 from mcp.core import (
+    REFRESH_CLIENT_ID_MAX_LEN,
     SESSION_TOKEN_TTL_SECS,
     get_api_key,
     oauth_code_consume,
     oauth_code_store,
+    refresh_family_start,
+    refresh_token_rotate,
     session_token_issue,
     session_token_valid,
 )
@@ -929,6 +934,11 @@ def _issue_code_and_redirect(redirect_uri, state, code_challenge, code_challenge
     return resp
 
 
+# #6639: the grants /token honours — advertised in the RFC 8414 metadata and the RFC 7591
+# registration response, so a client knows it may use the refresh token it is handed.
+_GRANT_TYPES = ("authorization_code", "refresh_token")
+
+
 def _handle_oauth_server_metadata(event):
     """GET /.well-known/oauth-authorization-server — RFC 8414"""
     base = _get_base_url(event)
@@ -942,7 +952,7 @@ def _handle_oauth_server_metadata(event):
                 "token_endpoint": f"{base}/token",
                 "registration_endpoint": f"{base}/register",
                 "response_types_supported": ["code"],
-                "grant_types_supported": ["authorization_code"],
+                "grant_types_supported": list(_GRANT_TYPES),
                 "code_challenge_methods_supported": ["S256"],
                 "token_endpoint_auth_methods_supported": ["none"],
             }
@@ -978,7 +988,7 @@ def _handle_register(event):
                 "client_id": client_id,
                 "client_name": body.get("client_name", "claude"),
                 "redirect_uris": body.get("redirect_uris", []),
-                "grant_types": ["authorization_code"],
+                "grant_types": list(_GRANT_TYPES),
                 "response_types": ["code"],
                 "token_endpoint_auth_method": "none",
             }
@@ -1111,8 +1121,35 @@ def _handle_authorize_submit(event):
     return _issue_code_and_redirect(redirect_uri, state, code_challenge, code_challenge_method, set_cookie=_issue_approval_cookie())
 
 
+# RFC 6749 §5.1: a response carrying tokens is never cached.
+_TOKEN_RESPONSE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
+def _token_response(session_token, refresh_token=None):
+    body = {"access_token": session_token, "token_type": "Bearer", "expires_in": SESSION_TOKEN_TTL_SECS}
+    if refresh_token:
+        body["refresh_token"] = refresh_token
+    return _remote_response(200, json.dumps(body), _TOKEN_RESPONSE_HEADERS)
+
+
+def _str_field(body, name):
+    """A /token body field as a string — a JSON body can carry any type, and a non-string is never a match."""
+    value = body.get(name)
+    return value if isinstance(value, str) else ""
+
+
+def _token_api_key():
+    """The API key for a /token grant, or None — fail closed (#893) when none is configured. The
+    cached bearer sentinel and a live read must both show a key, so a removed key stops the grants
+    at once rather than after the bearer cache's 5 minutes."""
+    if _get_bearer_token() == "__NO_KEY_CONFIGURED__":
+        return None
+    return get_api_key() or None
+
+
 def _handle_token(event):
-    """POST /token — exchange a server-issued, single-use, PKCE-verified code for the bearer.
+    """POST /token — exchange a server-issued, single-use, PKCE-verified code for the bearer, or
+    redeem a rotating refresh token (#6639).
 
     SEC-01: previously returned the real bearer for ANY POST (fully unauthenticated). Now the
     request must present a code /authorize issued; the code is consumed atomically (single-use),
@@ -1120,6 +1157,8 @@ def _handle_token(event):
     """
     body = _parse_body(event)
     grant_type = body.get("grant_type", "")
+    if grant_type == "refresh_token":
+        return _handle_refresh_grant(body)
     code = (body.get("code") or "").strip()
     code_verifier = body.get("code_verifier") or ""
     redirect_uri = body.get("redirect_uri") or ""
@@ -1146,17 +1185,47 @@ def _handle_token(event):
     # otherwise off). Then mint a random, short-lived, revocable SESSION bearer rather
     # than returning the permanent key-derived Desktop bearer — so completing the
     # (auto-approving) OAuth flow no longer yields a credential that never expires.
-    if _get_bearer_token() == "__NO_KEY_CONFIGURED__":
+    api_key = _token_api_key()
+    if not api_key:
         return _remote_response(500, json.dumps({"error": "server_error"}))
-    session_token = session_token_issue()
+
+    # #6639: open a refresh family bound to the client_id this exchange presented (a public
+    # client sends it in the body, RFC 6749 §4.1.3). No client_id → nothing to bind, so no
+    # refresh token, and a family store failure degrades the same way: the exchange then
+    # behaves exactly as it did before #6639 (access token only, re-authorize in 24 h).
+    client_id = _str_field(body, "client_id")
+    bindable = 0 < len(client_id) <= REFRESH_CLIENT_ID_MAX_LEN
+    family = refresh_family_start(client_id, api_key) if bindable else None
+    session_token = session_token_issue(family=family[0] if family else None)
     if not session_token:
         return _remote_response(500, json.dumps({"error": "server_error"}))
 
-    logger.info("[OAuth] Token exchange OK — session bearer issued")
-    return _remote_response(
-        200,
-        json.dumps({"access_token": session_token, "token_type": "Bearer", "expires_in": SESSION_TOKEN_TTL_SECS}),
-    )
+    logger.info(f"[OAuth] Token exchange OK — session bearer issued, refresh token {'issued' if family else 'not issued'}")
+    return _token_response(session_token, family[1] if family else None)
+
+
+def _handle_refresh_grant(body):
+    """grant_type=refresh_token (RFC 6749 §6, #6639): rotate the presented refresh token and mint a
+    new session bearer in the same family. Every refusal is 400 invalid_grant and counts as an auth
+    failure; neither the token nor its digest is ever logged."""
+    api_key = _token_api_key()
+    if not api_key:
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    token = _str_field(body, "refresh_token").strip()
+    client_id = _str_field(body, "client_id")
+    result = refresh_token_rotate(token, client_id, api_key)
+    status = result.get("status")
+    if status == "error":
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    if status != "ok":
+        logger.warning(f"[OAuth] Refresh rejected: {'replayed token, family revoked' if status == 'replay' else 'invalid grant'}")
+        _emit_auth_failure_metric()
+        return _remote_response(400, json.dumps({"error": "invalid_grant", "error_description": "invalid or expired refresh token"}))
+    session_token = session_token_issue(family=result["family"])
+    if not session_token:
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    logger.info("[OAuth] Refresh OK — refresh token rotated, session bearer issued")
+    return _token_response(session_token, result["refresh_token"])
 
 
 # ── Remote MCP request handler ────────────────────────────────────────────────

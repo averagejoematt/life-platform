@@ -32,6 +32,8 @@ Phase 2.6 (2026-05-16): single source of truth for how each Life Platform secret
 
 Implemented by `lambdas/operational/key_rotator_lambda.py` (function `life-platform-key-rotator`). Secrets Manager triggers the Lambda on a 90-day schedule (`AutomaticallyAfterDays: 90`; live-verified 2026-10-17: rotation enabled, last rotated 2026-10-09). 4-step protocol: `createSecret → setSecret → testSecret → finishSecret`. The MCP Lambda picks up the new key within ~5 min via the Bearer cache TTL.
 
+**What a rotation ends (#6639).** The remote OAuth path's refresh tokens are stored only as an HMAC under this key, so a rotation makes every outstanding refresh token unmatchable at once: each remote client (claude.ai, the mobile app) refreshes into `invalid_grant` and walks `/authorize` again (the access code, unless its browser still holds the approval cookie — which is also HMAC-bound to the key). Live `lps_` session bearers are not key-bound and run out their 24 h. To end every remote refresh family *without* a rotation, set `revoked=true` on the `OAUTH#matthew` / `RFAMILY#<id>` rows (`mcp/core.py` refresh section).
+
 **No manual action needed.** Verify enablement:
 ```bash
 aws secretsmanager describe-secret --secret-id life-platform/mcp-api-key \
