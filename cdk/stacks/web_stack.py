@@ -37,7 +37,6 @@ from aws_cdk import (
     aws_iam as iam,
     aws_lambda as _lambda,
     aws_s3 as s3,
-    aws_sns as sns,
     aws_sqs as sqs,
 )
 from constructs import Construct
@@ -103,62 +102,11 @@ class WebStack(Stack):
         # Resolve shared resources (accept injected or import by name)
         local_table = table or dynamodb.Table.from_table_name(self, "LifePlatformTable", TABLE_NAME)
         local_bucket = bucket or s3.Bucket.from_bucket_name(self, "LifePlatformBucket", BUCKET)
-        local_dlq = dlq or sqs.Queue.from_queue_arn(self, "IngestionDLQ", INGESTION_DLQ_ARN)
-        local_alerts = alerts_topic or sns.Topic.from_topic_arn(self, "AlertsTopic", ALERTS_TOPIC_ARN)
 
         # ADR-149 (#1678): native social embeds — OFF unless cdk.json (or -c) says
         # otherwise. Read ONCE and passed to both CSP builders so the two policies
         # cannot disagree.
         native_embeds = native_embeds_enabled(self.node.try_get_context(NATIVE_EMBED_CONTEXT_KEY))
-
-        # ══════════════════════════════════════════════════════════════
-        # Phase 2.3 (2026-05-16): security headers policy that served the
-        # dash/blog/buddy subdomain distributions, retired 2026-12-12 (#6625).
-        # No distribution references it now; it is kept (not deleted) so this PR
-        # changes only the three distributions. Retiring the policy and its
-        # csp.py compat profile is a separate follow-up.
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnResponseHeadersPolicy(
-            self,
-            "SubdomainSecurityHeadersPolicy",
-            response_headers_policy_config=cloudfront.CfnResponseHeadersPolicy.ResponseHeadersPolicyConfigProperty(
-                name="life-platform-subdomain-security-headers",
-                comment="CSP + HSTS + X-Frame-Options for dash/blog/buddy subdomains",
-                security_headers_config=cloudfront.CfnResponseHeadersPolicy.SecurityHeadersConfigProperty(
-                    content_security_policy=cloudfront.CfnResponseHeadersPolicy.ContentSecurityPolicyProperty(
-                        # Dashboard pages fetch only relative paths (/public_stats.json,
-                        # /api/*) — 'self' is sufficient. Allow main domain too for any
-                        # cross-subdomain inclusion (e.g., shared site_api endpoints).
-                        # ADR-149: built, not hand-written — see build_site_csp().
-                        content_security_policy=build_site_csp(
-                            connect_src="'self' https://averagejoematt.com https://*.averagejoematt.com",
-                            # #3048: the subdomain dashboards still carry inline
-                            # scripts — they keep the compat profile and are out
-                            # of DIL-015's scope (main domain only).
-                            hardened_scripts=False,
-                            native_social_embeds=native_embeds,
-                        ),
-                        override=True,
-                    ),
-                    frame_options=cloudfront.CfnResponseHeadersPolicy.FrameOptionsProperty(
-                        frame_option="DENY",
-                        override=True,
-                    ),
-                    content_type_options=cloudfront.CfnResponseHeadersPolicy.ContentTypeOptionsProperty(
-                        override=True,
-                    ),
-                    referrer_policy=cloudfront.CfnResponseHeadersPolicy.ReferrerPolicyProperty(
-                        referrer_policy="strict-origin-when-cross-origin",
-                        override=True,
-                    ),
-                    strict_transport_security=cloudfront.CfnResponseHeadersPolicy.StrictTransportSecurityProperty(
-                        access_control_max_age_sec=31536000,
-                        include_subdomains=True,
-                        override=True,
-                    ),
-                ),
-            ),
-        )
 
         # ══════════════════════════════════════════════════════════════
         # Site API Lambda — life-platform-site-api
