@@ -103,6 +103,7 @@ class LintRoutine:
     title: str = ""
     not_checked: list[str] = field(default_factory=list)
     live: bool = False  # #5861: the draft ran the live session fit (`LIVE_MARK` on its prescription) — no in-session load rule
+    test_first: bool = False  # #6459: the IR's exercise 1 is a fitness-battery test (its `fitness_test:` tag) — see `_test_first`
 
 
 @dataclass
@@ -164,7 +165,13 @@ def cardio_kinds(rt: "LintRoutine") -> list[str]:
     return out
 
 
-def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["LintRoutine"] = None) -> None:
+def _test_first(rt: "LintRoutine", body: str) -> bool:
+    """#6459 (owner ruling 2026-12-13): a TEST-FIRST session — exercise 1 is a fitness-battery test, read the way the session
+    shape reads a test (`session_shape.is_fitness_test`): its `fitness_test:` tag on the IR, or its own note opening `Test · …`."""
+    return bool(rt.test_first or g.is_test_note(body))
+
+
+def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["LintRoutine"] = None, ex1_max: int = g.EX1_MAX_LINES) -> None:
     lines = session.split("\n")
     if len(lines[0]) > g.SESSION_LINE_MAX_CHARS:
         out.append(Problem("L7", "session line", f"{len(lines[0])} chars > {g.SESSION_LINE_MAX_CHARS}"))
@@ -184,12 +191,12 @@ def _lint_session(session: str, note: str, out: list[Problem], rt: Optional["Lin
         out.append(Problem("L3", "session block", f"is {len(lines)} line(s); the grammar is the session line and the low-energy line"))
     if g.phone_lines(session) > g.SESSION_BLOCK_MAX_LINES:
         out.append(Problem("L7", "session block", f"{g.phone_lines(session)} phone lines > {g.SESSION_BLOCK_MAX_LINES}"))
-    if g.phone_lines(note) > g.EX1_MAX_LINES:
+    if g.phone_lines(note) > ex1_max:
         out.append(
             Problem(
                 "L7",
                 "[1]",
-                f"exercise 1 note is {g.phone_lines(note)} phone lines > {g.EX1_MAX_LINES}: its set rows leave the first screen",
+                f"exercise 1 note is {g.phone_lines(note)} phone lines > {ex1_max}: its set rows leave the first screen",
             )
         )
 
@@ -345,12 +352,12 @@ def _lint_previous(ex: LintExercise, lines: list[str], where: str, out: list[Pro
             return
 
 
-def _lint_test(body: str, where: str, out: list[Problem]) -> None:
+def _lint_test(body: str, where: str, out: list[Problem], budget: int = g.TEST_MAX_LINES) -> None:
     """A fitness-test block (§3.8): line 1 `Test · ‹protocol›`, then the protocol one sentence per line within the phone
     budget. No effort grammar: the protocol is the effort (the charter's own bike test is "at RPE 6"). Every line's
     length and the banned scan run for it as for any note."""
-    if g.phone_lines(body) > g.TEST_MAX_LINES:
-        out.append(Problem("L7", where, f"test note {g.phone_lines(body)} phone lines > {g.TEST_MAX_LINES}"))
+    if g.phone_lines(body) > budget:
+        out.append(Problem("L7", where, f"test note {g.phone_lines(body)} phone lines > {budget}"))
 
 
 def _lint_lift(ex: LintExercise, body: str, where: str, out: list[Problem], live: bool = False) -> None:
@@ -684,13 +691,15 @@ def lint_routine(rt: LintRoutine) -> LintResult:
         where = f"[{i + 1}] {ex.name}"
         note = ex.note or ""
         body = note
+        test_first = False
         if i == 0:
             session, body = _split_session(note)
+            test_first = _test_first(rt, body)
             if session is None and any(e.kind not in ("cardio", "mobility") for e in exs):
                 # a cardio-only session has no big lifts and no load rule: no block (session_block.place_on_first)
                 out.append(Problem("L12", where, "exercise 1 does not open with the session block"))
             else:
-                _lint_session(session, note, out, rt)
+                _lint_session(session, note, out, rt, g.EX1_TEST_FIRST_MAX_LINES if test_first else g.EX1_MAX_LINES)
                 eff = _session_effort(session)
                 first = body.split("\n", 1)[0]
                 if eff and first == eff:
@@ -703,7 +712,7 @@ def lint_routine(rt: LintRoutine) -> LintResult:
         _lint_set_words(ex, note, where, out)
         if g.is_test_note(body):
             # a fitness-test block (§3.8): its own grammar, whatever the movement's kind (#5428, 2026-11-08)
-            _lint_test(body, where, out)
+            _lint_test(body, where, out, g.TEST_FIRST_MAX_LINES if test_first else g.TEST_MAX_LINES)
         elif ex.kind == "cardio":
             followed = any(e.kind != "cardio" for e in exs[i + 1 :])
             _lint_cardio(body, where, followed, out)
@@ -874,11 +883,16 @@ def from_wire(
     routine = (body or {}).get("routine") or body or {}
     wire = routine.get("exercises") or []
     keys: list[str] = []
+    first_tag = ""
     snap: dict[str, Any] = {}
+    from training.fitness_tests import FITNESS_TEST_TAG_PREFIX
+
     if ir is not None:
         from training.hevy_compiler import _primary_exercises
 
-        keys = [str(b.movement_key) for b in _primary_exercises(ir)]
+        primary = _primary_exercises(ir)
+        keys = [str(b.movement_key) for b in primary]
+        first_tag = str(getattr(primary[0], "rationale_tag", "") or "") if primary else ""
         snap = getattr(ir, "inputs_snapshot", None) or {}
     not_checked: list[str] = []
     if catalog is None:
@@ -920,6 +934,7 @@ def from_wire(
         title=str(routine.get("title") or ""),
         not_checked=not_checked,
         live=LIVE_MARK in (snap.get("session_prescription") or {}),
+        test_first=bool(first_tag.startswith(FITNESS_TEST_TAG_PREFIX)),
     )
 
 

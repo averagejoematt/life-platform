@@ -136,6 +136,13 @@ TEST_DAY = "Test"
 # protocol is a lint problem to shorten in the charter, never a note cut.
 TEST_LINE1_RE = re.compile(r"^" + re.escape(TEST_DAY) + r" · \S.*$")
 TEST_MAX_LINES = 6
+# #6459 (owner ruling 2026-12-13, option (c)): on a TEST-FIRST session (a fitness-battery day, whose exercise 1 is the 6-minute
+# walk test) exercise 1 carries the session block, the walk test's protocol, the session block's `Walk: ~` line and the optional
+# walk prompt, which stay where they are. Measured on the 2026-12-14 battery pre-draft: exercise 1 at 13 phone lines, its test note at 7.
+# The raised budgets are those plus a small margin (one wrapped line on exercise 1, one line on its test note). They apply to
+# exercise 1 on a test-first session ONLY; every other day and every other block (the other tests' 6 included) keep theirs.
+EX1_TEST_FIRST_MAX_LINES = 15
+TEST_FIRST_MAX_LINES = 8
 
 
 def is_test_note(note: str) -> bool:
