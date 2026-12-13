@@ -786,7 +786,7 @@ MUTATION_SPECS: dict[str, MutationSpec] = {
         detects=(
             "a NEW put_item writer landing a row on an EXPERIMENT_SCOPED `USER#matthew#SOURCE#*` "
             "partition with no write-time stamp (experiment_stamp_for/experiment_stamp/tag_record) "
-            "and no dated line in tests/scoped_writer_residue_3599.py — the #3513/#3877 class, which "
+            "(the dated waiver ledger drained and was retired in #6594, so no waiver path remains) — the #3513/#3877 class, which "
             "the #2119 guard cannot see because its scan set is COACH#/ENSEMBLE# only"
         ),
         plants=(("lambdas/emails/_census_probe_3599.py", _UNSTAMPED_SCOPED_WRITER_PY),),
@@ -1795,8 +1795,9 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
     ),
     "structural::test_scoped_writer_provenance_guard_3599.py": _proof(
         "structural::test_scoped_writer_provenance_guard_3599.py",
-        "ARMED 1/1 — baseline: 13 passed, 1 xfailed in 12.04s | mutated: 1 failed, 12 passed, 1 xfailed in 11.80s :: "
-        "test_every_scoped_source_writer_stamps_or_carries_a_dated_waiver | reverted: 13 passed, 1 xfailed in 11.72s",
+        "ARMED 1/1 — re-measured 2026-12-12 (#6594: the residue ledger and its clauses retired, the set test renamed) — "
+        "baseline: 10 passed, 1 xfailed in 23.94s | mutated: 1 failed, 9 passed, 1 xfailed in 24.25s :: "
+        "test_every_scoped_source_writer_stamps | reverted: 10 passed, 1 xfailed in 24.03s",
         "lambdas/ mcp/ deploy/ scripts/ on disk (rglob, .py only, deploy/archive excluded), so an "
         "UNTRACKED module is in scope. It sees a writer only through a LITERAL `#SOURCE#<name>` "
         "fragment — in the function's own body, or one hop away in a module-scoped string binding "
@@ -1811,7 +1812,7 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
         "(COACH#outbound_events reads EXPERIMENT_SCOPED against a DATE# sk and SYSTEM_STATE against "
         "its real EVENT# rows). It judges SOURCE SHAPE, never live rows: whether an unstamped row "
         "actually exists is the qa-smoke inverse leg's question, not this gate's.",
-        proved_on="2026-09-20",
+        proved_on="2026-12-12",
     ),
     "structural::test_reader_surface_sweep_4604.py": _proof(
         "structural::test_reader_surface_sweep_4604.py",
