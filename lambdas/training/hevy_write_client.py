@@ -411,39 +411,196 @@ def update_title_only(routine_id: str, body: dict[str, Any], live_routine: dict[
         ) from e
 
 
-#: The keys a title-only rename may change on the routine Hevy holds: the title, and the write's own `updated_at`.
-TITLE_ONLY_CHANGED_KEYS = frozenset({"title", "updated_at"})
+#: #6474: two numbers in a Hevy routine (kg, reps, seconds, metres, a rep-range end) are the same number within this. A
+#: lb-entered load is a long kg float that a store may round; 0.01 is far below any real change (the smallest plate step is
+#: ~0.23 kg, a rep is 1), so a rounding never reads as an edit and an edit never reads as a rounding.
+TITLE_ONLY_NUMBER_TOLERANCE = 0.01
+#: How many field names a readback result carries per list (each a pattern with a count, never a value).
+_READBACK_NAME_CAP = 12
+
+
+def _norm_text(s: str) -> str:
+    """Unicode-NFC and whitespace-collapsed: the same text, however a store re-spaces or re-composes it (#3938's note rule)."""
+    import unicodedata
+
+    return " ".join(unicodedata.normalize("NFC", s).split())
+
+
+def _norm_value(v: Any) -> Any:
+    """A PUT-able value as a comparison sees it (#6474): None, missing, an empty or blank string and an object whose every
+    member is empty are ONE value (nothing) — a store may write any of them for "not set"."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        return _norm_text(v) or None
+    if isinstance(v, dict):
+        kept = {k: x for k, x in ((k, _norm_value(x)) for k, x in v.items()) if x is not None}
+        return kept or None
+    return v
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    """Equal after `_norm_value`, numbers numerically (20 == 20.0, within `TITLE_ONLY_NUMBER_TOLERANCE`)."""
+    a, b = _norm_value(a), _norm_value(b)
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) <= TITLE_ONLY_NUMBER_TOLERANCE
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(_same_value(a[k], b[k]) for k in a)
+    return a == b
+
+
+def _raw_differs(a: dict, b: dict, key: str) -> bool:
+    """The two reads disagree byte-wise on `key` — presence, type or value (20 vs 20.0, null vs missing)."""
+    if (key in a) != (key in b):
+        return True
+    return json.dumps(a.get(key), sort_keys=True, default=str) != json.dumps(b.get(key), sort_keys=True, default=str)
+
+
+def _superset_groups(exercises: list) -> list:
+    """Each exercise's superset as the order its group first appears (None = no superset): the GROUPING the PUT carries,
+    so a store that renumbers superset ids (0, 1 -> 1, 2) reads as unchanged and a regrouping does not."""
+    seen: dict[str, int] = {}
+    out: list = []
+    for ex in exercises:
+        sid = _norm_value(ex.get("superset_id")) if isinstance(ex, dict) else None
+        if sid is None:
+            out.append(None)
+            continue
+        key = repr(float(sid)) if isinstance(sid, (int, float)) and not isinstance(sid, bool) else repr(sid)
+        out.append(seen.setdefault(key, len(seen)))
+    return out
+
+
+def _named(names: list[str]) -> list[str]:
+    """Field paths collapsed to patterns with a count (`exercises[*].sets[*].rpe x6`), capped — names only, never values."""
+    import re
+
+    counts: dict[str, int] = {}
+    for n in names:
+        pat = re.sub(r"\[\d+\]", "[*]", n)
+        counts[pat] = counts.get(pat, 0) + 1
+    out = [p if c == 1 else f"{p} x{c}" for p, c in counts.items()]
+    return out[:_READBACK_NAME_CAP] + ([f"(+{len(out) - _READBACK_NAME_CAP} more)"] if len(out) > _READBACK_NAME_CAP else [])
+
+
+def title_only_differences(before: dict[str, Any], after: dict[str, Any]) -> dict[str, list[str]]:
+    """How the routine Hevy holds after a title-only PUT (`after`) differs from the read the body was built from (`before`),
+    by field NAME (#6474). Three lists, each of patterns, never values (loads and reps are health-adjacent; these reach logs):
+
+      * `differs` — a PUT-ABLE field (`hevy_compiler.PUT_EXERCISE_FIELDS` / `PUT_SET_FIELDS`, the keys the body carried)
+        that is not the same value (`_same_value`), the exercise or set count, or the superset grouping. Any entry means
+        the routine Hevy holds is not his routine renamed.
+      * `tolerated` — a PUT-able field equal after normalisation but not byte-for-byte (20 vs 20.0, null vs missing,
+        re-spaced text, renumbered superset ids). Not a change; named so the next live run shows what Hevy rewrites.
+      * `unchecked` — a field the PUT cannot carry that differs: the routine's own keys other than its title (`folder_id`,
+        `created_at`, `updated_at`, any key the spec does not declare) and each exercise's or set's read-only keys
+        (`index`, the template `title`, `rpe`, ...). Hevy regenerates these on a write, so they are not compared; named.
+
+    The 2026-12-13 live run: all 5 renames landed and this check, comparing every read field including the read-only ones,
+    called each one unverified."""
+    from training.hevy_compiler import PUT_EXERCISE_FIELDS, PUT_SET_FIELDS
+
+    differs: list[str] = []
+    tolerated: list[str] = []
+    unchecked: list[str] = []
+
+    def put_able(a: dict, b: dict, key: str, name: str, same: bool | None = None) -> None:
+        if not (_same_value(a.get(key), b.get(key)) if same is None else same):
+            differs.append(name)
+        elif _raw_differs(a, b, key):
+            tolerated.append(name)
+
+    for k in sorted((set(before) | set(after)) - {"title", "exercises"}):
+        if _raw_differs(before, after, k) and k != "updated_at":
+            unchecked.append(k)
+    b_ex = [e for e in (before.get("exercises") or []) if isinstance(e, dict)]
+    a_ex = [e for e in (after.get("exercises") or []) if isinstance(e, dict)]
+    if len(b_ex) != len(a_ex):
+        differs.append("exercises (count)")
+        return {"differs": _named(differs), "tolerated": _named(tolerated), "unchecked": _named(unchecked)}
+    b_groups, a_groups = _superset_groups(b_ex), _superset_groups(a_ex)
+    for i, (be, ae) in enumerate(zip(b_ex, a_ex)):
+        for k in sorted((set(be) | set(ae)) - {"sets"}):
+            name = f"exercises[{i}].{k}"
+            if k == "superset_id":
+                put_able(be, ae, k, name, same=b_groups[i] == a_groups[i])
+            elif k in PUT_EXERCISE_FIELDS:
+                put_able(be, ae, k, name)
+            elif _raw_differs(be, ae, k):
+                unchecked.append(name)
+        b_sets = [x for x in (be.get("sets") or []) if isinstance(x, dict)]
+        a_sets = [x for x in (ae.get("sets") or []) if isinstance(x, dict)]
+        if len(b_sets) != len(a_sets):
+            differs.append(f"exercises[{i}].sets (count)")
+            continue
+        for j, (bs, as_) in enumerate(zip(b_sets, a_sets)):
+            for k in sorted(set(bs) | set(as_)):
+                name = f"exercises[{i}].sets[{j}].{k}"
+                if k in PUT_SET_FIELDS:
+                    put_able(bs, as_, k, name)
+                elif _raw_differs(bs, as_, k):
+                    unchecked.append(name)
+    return {"differs": _named(differs), "tolerated": _named(tolerated), "unchecked": _named(unchecked)}
 
 
 def verify_title_only(routine_id: str, live_before: dict[str, Any], title: str) -> dict[str, Any]:
-    """Read the routine back after a title-only PUT and say whether ONLY its title changed (#6474; the #3718 rule — a 200 is
-    not evidence of state). Verified when Hevy now shows `title`, `updated_at` moved, and every other field of the routine
-    — its id, folder and creation time, and its exercises and sets field for field, read-only ones included — equals the
-    read the body was built from. An unequal readback means the PUT did not carry the routine through intact (or something
-    else changed it), and is never reported as a rename."""
-    out: dict[str, Any] = {"verified": False, "reason": None, "updated_at": None}
+    """Read the routine back after a title-only PUT and say whether it is the routine it was read as, renamed (#6474; the
+    #3718 rule — a 200 is not evidence of state).
+
+    Verified when Hevy now shows `title` (whitespace/Unicode-normalised) and every PUT-ABLE field — the fields the body
+    carried, each exercise and set — is the same value as in the read the body was built from (`title_only_differences`:
+    numbers numerically, None = missing = empty). Read-only fields (ids, `index`, the exercise `title`, `created_at`,
+    `folder_id`, `rpe`) are NOT compared: Hevy regenerates them on a write, and comparing them made the 2026-12-13 live run
+    report all 5 landed renames unverified. They are named in the result instead (`unchecked`), as are values equal only
+    after normalisation (`tolerated`), so a live run records what Hevy rewrote — by field name, never by value.
+
+    `updated_at` moving is not required when the title changed: the read did not carry this title, so Hevy showing it IS
+    the write. Only when the title was already the new one (it proves nothing) must `updated_at` have moved.
+
+    `reason` (on failure) names the failing comparison and field names only — it reaches the archive result and its log."""
+    out: dict[str, Any] = {"verified": False, "reason": None, "updated_at": None, "title": None}
     try:
         rt = routine_of(get_routine(routine_id))
     except Exception as e:  # noqa: BLE001 - an unreadable routine is an unverified one
         out["reason"] = f"readback failed ({type(e).__name__}: {e})"
-        return out
+        return _logged(routine_id, out)
     if not rt:
         out["reason"] = "readback returned no routine"
-        return out
+        return _logged(routine_id, out)
     out["updated_at"] = rt.get("updated_at")
-    if str(rt.get("title") or "") != title:
-        out["reason"] = f"title not applied (Hevy shows {rt.get('title')!r})"
-        return out
-    keys = (set(rt) | set(live_before)) - TITLE_ONLY_CHANGED_KEYS
-    changed = sorted(k for k in keys if rt.get(k) != live_before.get(k))
-    if changed:
-        out["reason"] = f"not a title-only change — {', '.join(changed)} differ from the routine it was built from"
-        return out
-    if str(rt.get("updated_at") or "") == str(live_before.get("updated_at") or ""):
-        out["reason"] = f"updated_at did not move (still {live_before.get('updated_at')}) — the write did not apply"
-        return out
+    shown, wanted, was = (_norm_text(str(x or "")) for x in (rt.get("title"), title, live_before.get("title")))
+    if shown != wanted:
+        which = "Hevy still shows the title it was read with" if shown == was else "Hevy shows a different title"
+        out["reason"] = f"title not applied ({which})"
+        return _logged(routine_id, out)
+    out["title"] = str(rt.get("title") or "").strip()
+    diff = title_only_differences(live_before, rt)
+    out["tolerated"], out["unchecked"] = diff["tolerated"], diff["unchecked"]
+    if diff["differs"]:
+        out["differs"] = diff["differs"]
+        out["reason"] = f"not a title-only change — {', '.join(diff['differs'])} differ from the routine it was built from"
+        return _logged(routine_id, out)
+    if was == wanted and str(rt.get("updated_at") or "") == str(live_before.get("updated_at") or ""):
+        out["reason"] = (
+            f"updated_at did not move (still {live_before.get('updated_at')}) and the title was already this one — no write shown"
+        )
+        return _logged(routine_id, out)
     out["verified"] = True
-    return out
+    return _logged(routine_id, out)
+
+
+def _logged(routine_id: str, check: dict[str, Any]) -> dict[str, Any]:
+    """One log line per title-only readback, names only: the failure reason, or what a verified readback tolerated or did
+    not compare (the evidence the 2026-12-13 run lacked)."""
+    if not check.get("verified"):
+        logger.warning(f"title-only readback of {routine_id} NOT verified: {check.get('reason')}")
+    elif check.get("tolerated") or check.get("unchecked"):
+        logger.warning(
+            f"title-only readback of {routine_id} verified; tolerated={check.get('tolerated')} unchecked={check.get('unchecked')}"
+        )
+    return check
 
 
 # ── Exercise templates ────────────────────────────────────────────────────
