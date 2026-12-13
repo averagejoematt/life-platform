@@ -30,16 +30,43 @@ cycle number (the 2026-07-11 reset archived cycle-4's closing totals as
 CYCLE_TOTALS#005/cycle=5 while the wipe's tombstones said cycle=4). Pass
 --closing-cycle explicitly (the pipeline now does); the SSM read remains only
 as the standalone-invocation fallback.
+
+Write-time provenance (#6594): every put goes through
+`phase_taxonomy.experiment_stamp_for`, which reads the row's class from the taxonomy
+(`SOURCE_SK_CLASS["ledger"]`) and returns `{}` where the class forbids a stamp. Both
+dates come from ONE anchor, the opening run's genesis (`EXPERIMENT_START_DATE`, which
+the pipeline regenerates at step 3, before this step runs):
+
+  * LIFETIME#aggregate  CROSS_PHASE          -> no stamp at all. It spans every cycle.
+  * CYCLE_TOTALS#<NNN>  EXPERIMENT_SCOPED    -> stamped as of the CLOSING run's last day
+                                               (genesis - 1): `phase=pilot` + that run's
+                                               cycle. The explicit `cycle` (#951's
+                                               --closing-cycle) is written last and wins.
+  * TOTALS#current      EXPERIMENT_SCOPED    -> stamped as of the OPENING run's first day
+                                               (genesis): the current phase + the new cycle.
+
+TOTALS#current is the one deliberate choice. Stamped with the write's own date it would
+read `pilot` + the closing cycle, because a reset writes it in the countdown window. But
+every value on the row is zero: it holds no closing-run data, and it exists only as the
+new run's opening balance, so its provenance is the run it opens. This is also read-
+neutral. `/api/ledger` (`lambdas/web/site_api_ledger.py`) reads the row with a bare
+`get_item`, and the current phase passes every current-phase filter, so the page shows
+$0 between the reset and genesis exactly as it did before the stamp. A `pilot` stamp
+would be invisible today and would hide the row from the first reader that adds
+`singleton_visible`. That would be a product change made in a provenance pass.
 """
 
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import boto3
 from boto3.dynamodb.conditions import Key
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lambdas"))  # experiment/, common/ (the bundled tree)
 
 TABLE = "life-platform"
 REGION = "us-west-2"
@@ -74,6 +101,34 @@ def parse_closing_cycle(argv: list[str]) -> int | None:
         if arg.startswith("--closing-cycle="):
             return int(arg.split("=", 1)[1])
     return None
+
+
+def _opening_genesis() -> str:
+    """The genesis of the run this reset OPENS: `EXPERIMENT_START_DATE`, read when the step runs.
+
+    Inside the pipeline that is the NEW genesis, because step 3 regenerates
+    `lambdas/common/constants.py` before step 6b launches this script as a fresh process.
+    Read lazily so a test can pin it."""
+    from common.constants import EXPERIMENT_START_DATE
+
+    return str(EXPERIMENT_START_DATE)[:10]
+
+
+def _row_stamps(genesis: str) -> dict:
+    """sk -> the write-time provenance for each row this reset puts (#6594).
+
+    Every value comes from `experiment_stamp_for`, so the TAXONOMY decides whether a row
+    takes a stamp at all. The `as_of` is the only thing chosen here, from one anchor (see
+    the module docstring): the closing run's last day for its archive row, and the
+    opening run's first day for the new run's zeroed accumulator."""
+    from experiment.phase_taxonomy import experiment_stamp_for
+
+    closing_last_day = (date.fromisoformat(genesis) - timedelta(days=1)).isoformat()
+    return {
+        "LIFETIME#aggregate": experiment_stamp_for(LEDGER_PK, "LIFETIME#aggregate", as_of=genesis),
+        "CYCLE_TOTALS#": experiment_stamp_for(LEDGER_PK, "CYCLE_TOTALS#000", as_of=closing_last_day),
+        "TOTALS#current": experiment_stamp_for(LEDGER_PK, "TOTALS#current", as_of=genesis),
+    }
 
 
 def main() -> int:
@@ -112,21 +167,31 @@ def main() -> int:
     )
     print("  closing-run totals: " + ", ".join(f"{f}={totals.get(f, 0)}" for f in _MONEY_FIELDS))
     print("  lifetime after roll-forward: " + ", ".join(f"{f}={new_lifetime[f]}" for f in _MONEY_FIELDS))
+    genesis = _opening_genesis()
+    stamps = _row_stamps(genesis)
+    for sk, stamp in stamps.items():
+        print(f"  provenance {sk:<20} {stamp or '{} (class forbids a stamp)'}  (opening genesis {genesis})")
+    stamped_cycle = stamps["CYCLE_TOTALS#"].get("cycle")
+    if stamped_cycle is not None and stamped_cycle != cycle:
+        print(
+            f"  WARN: closing cycle {cycle}, but the genesis registry puts the day before {genesis} in cycle {stamped_cycle}; {cycle} is written"
+        )
     print(f"  mode: {'APPLY' if apply else 'DRY RUN (pass --apply to commit)'}")
     if not apply:
         print("  (dry run — nothing changed; would tombstone txns, roll LIFETIME, zero TOTALS)")
         return 0
 
     # 1. Roll the closing totals into the durable LIFETIME aggregate (+ per-cycle row).
-    item = {"pk": LEDGER_PK, "sk": "LIFETIME#aggregate", "updated_at": now_iso}
+    item = {**stamps["LIFETIME#aggregate"], "pk": LEDGER_PK, "sk": "LIFETIME#aggregate", "updated_at": now_iso}
     item.update({f: new_lifetime[f] for f in _MONEY_FIELDS})
     item.update({f: new_counts[f] for f in _COUNT_FIELDS})
     table.put_item(Item=item)
     table.put_item(
         Item={
+            **stamps["CYCLE_TOTALS#"],
             "pk": LEDGER_PK,
             "sk": f"CYCLE_TOTALS#{cycle:03d}",
-            "cycle": cycle,
+            "cycle": cycle,  # #951: the explicit closing cycle wins over the stamp's registry lookup
             "closed_at": now_iso,
             **{f: _num(totals.get(f)) for f in _MONEY_FIELDS},
             **{f: int(_num(totals.get(f))) for f in _COUNT_FIELDS},
@@ -145,6 +210,7 @@ def main() -> int:
     # 3. Zero TOTALS#current for the fresh run.
     table.put_item(
         Item={
+            **stamps["TOTALS#current"],
             "pk": LEDGER_PK,
             "sk": "TOTALS#current",
             "total_donated_usd": 0,

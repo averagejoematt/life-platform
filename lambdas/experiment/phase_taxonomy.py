@@ -441,7 +441,7 @@ SOURCE_CLASS: dict[str, str] = {
     "field_notes": EXPERIMENT_SCOPED,
     "field_notes_held": EXPERIMENT_SCOPED,  # #5128: held-edition markers (WEEK#YYYY-WNN), same lifecycle as field_notes
     "discovery_annotations": EXPERIMENT_SCOPED,
-    "ledger": EXPERIMENT_SCOPED,  # TOTALS#current resets; txns tombstone + LIFETIME# (dec F)
+    "ledger": EXPERIMENT_SCOPED,  # TOTALS#current resets; txns tombstone + LIFETIME# (dec F). Per-sk: SOURCE_SK_CLASS (#6594)
     # #1624: the achievement first-earn ledger (BADGE#<id> — written once, on first
     # crossing, by daily-metrics-compute; read by /api/achievements). EXPERIMENT_SCOPED,
     # deliberately, and the argument is worth keeping: EVERY badge condition is
@@ -610,6 +610,38 @@ MEMORY_SCOPED_CATEGORIES = frozenset(
         "hypothesis_monitoring",
     }
 )
+
+# ── Per-sk classes inside one SOURCE partition (#6594) ────────────────────────
+# source -> ((sk prefix, class), ...), first match wins, consulted BEFORE SOURCE_CLASS. An
+# sk that matches no prefix takes the partition's SOURCE_CLASS default. Only a partition
+# that really holds rows of two classes belongs here; everything else stays a one-line
+# SOURCE_CLASS entry.
+#
+# `ledger` (ADR-072/077 decision F). The partition holds four sk families, written by
+# `deploy/restart_ledger_reset.py` at a reset (the MCP `log_ledger_entry` writer is gone):
+#   * `LIFETIME#aggregate` — CROSS_PHASE. The running sum of every closed run's totals.
+#     It spans all cycles by construction, and decision F's reason for it is that "lifetime
+#     donated dollars must survive every reset". A phase or a cycle stamp would give one
+#     cycle's label to a row that belongs to all of them. Never tagged, never wiped, never
+#     phase-filtered. Live 2026-12-12: one row, no phase/cycle/tombstone attribute, so the
+#     reclass leaves no residue for `forbidden_provenance` to report.
+#   * `CYCLE_TOTALS#<NNN>` — EXPERIMENT_SCOPED, on purpose. Each row is ONE closed run's
+#     closing totals: it belongs to exactly one cycle, its sk names that cycle, and it
+#     already carries `cycle=<NNN>` (live 2026-12-12: 16 rows, cycles 2-17, `cycle` only).
+#     That is the archive shape the wipe gives every scoped row (`cycle=N`), so the
+#     cross-cycle objection to LIFETIME does not apply. The writer stamps it as the
+#     CLOSING run's row (`phase=pilot`, as of the closing run's last day), and the wipe's
+#     `pregenesis` mode never tombstones it because the row carries no extractable date.
+#     Classed CROSS_PHASE instead, the 16 live `cycle` labels would become an unruled
+#     finding in the #3915 inverse census, which is an owner-ruled registry.
+#   * `TOTALS#current` / `LEDGER#<id>` — the partition default (EXPERIMENT_SCOPED): the
+#     current run's accumulator and its transactions, which reset/tombstone with the run.
+SOURCE_SK_CLASS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ledger": (
+        ("LIFETIME#", CROSS_PHASE),
+        ("CYCLE_TOTALS#", EXPERIMENT_SCOPED),
+    ),
+}
 
 # ── Classification for non-SOURCE pks (full pk or pk prefix) ───────────────────
 # Evaluated in order; first match wins. Each entry: (predicate(pk, sk) -> bool, class).
@@ -867,6 +899,9 @@ def classify(pk: str, sk: str = "", *, category: str | None = None, memory_type:
                     return EXPERIMENT_SCOPED
             # Unknown memory category → treat as scoped (safe: tombstoned, recoverable).
             return EXPERIMENT_SCOPED
+        for prefix, sk_cls in SOURCE_SK_CLASS.get(source, ()):  # #6594: a per-sk class inside one partition
+            if sk.startswith(prefix):
+                return sk_cls
         try:
             return SOURCE_CLASS[source]
         except KeyError:
