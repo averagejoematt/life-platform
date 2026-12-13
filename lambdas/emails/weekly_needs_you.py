@@ -89,7 +89,7 @@ def as_list(needs: dict) -> list[str]:
 def standing_alarm_names(cloudwatch: Any) -> list[str]:
     """Every alarm name standing in ALARM (one read-only, paginated ``describe_alarms``). Raises on a read error."""
     names: list[str] = []
-    params: dict = {"StateValue": "ALARM", "AlarmTypes": ["CompositeAlarm", "MetricAlarm"]}
+    params = {"StateValue": "ALARM", "AlarmTypes": ["CompositeAlarm", "MetricAlarm"]}
     while True:
         resp = cloudwatch.describe_alarms(**params)
         for a in list(resp.get("MetricAlarms") or []) + list(resp.get("CompositeAlarms") or []):
