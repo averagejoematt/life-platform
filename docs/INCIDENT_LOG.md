@@ -2,7 +2,7 @@
 
 > **Status:** log · **Owner:** Matthew · **Verified:** 2026-05-19
 
-Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 minutes because YAML ended a one-line `run:` script at ` #`)
+Last updated: 2026-12-13 (+2 rows — Todoist ingestion stopped on a 401 from Todoist, open on the owner's new token; main's deploys stranded ~29 min at Plan after two acknowledged owner-required IAM merges)
 
 > Tracks operational incidents, outages, and bugs that affected data flow or system behavior.
 > For full details on any incident, check the corresponding CHANGELOG entry or handover file.
@@ -24,6 +24,8 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 
 | Date | Severity | Summary | Root Cause | TTD* | TTR* | Data Loss? |
 |------|----------|---------|------------|------|------|------------|
+| 2026-12-13 | **P3** (single source; LOUD — `ingest-auth-unhealthy-todoist` and `ingest-auth-unhealthy-24h` went ALARM to `life-platform-alerts` about a minute after the first 401; OPEN, waiting on the owner) | **Todoist ingestion stopped on a 401 from Todoist; the newest stored row is `DATE#2026-12-11`.** The 07:00 PT daily run on 13 Dec (15:00:40Z) tried to gap-fill 2026-12-12, got `HTTP Error 401: Unauthorized`, and logged `auth_breaker_marked source=todoist ttl=24h`. The alarms went ALARM at 07:01 PT. The 07:00 PT run on 12 Dec had succeeded (1 record, 0 errors). The `:30` runs in between are 2 ms no-ops that make no API call. | The token was invalidated on Todoist's side. This is an inference: the platform changed nothing. The ingestion Lambda reads its token from `life-platform/ingestion-keys` (field `todoist_api_token`, last changed 2026-04-01). The MCP write tools and Monday Compass read `life-platform/todoist` (last changed 2026-03-29). Neither secret changed. The day's IAM work did not cause it: the first 401 predates the #6601/#6615 CDK deploys (17:54Z), the error is Todoist's 401 rather than an AccessDenied, and the role still grants `life-platform/ingestion-keys*`. **Owner action:** regenerate the Todoist API token and store it in `ingestion-keys` (`todoist_api_token`) and in `life-platform/todoist`. The gap-aware backfill then refills from 2026-12-12. Whether the MCP Todoist tools also fail was not checked. | ~1 min (401 at 07:00:40 PT, alarm at 07:01 PT) | Open — waiting on the owner's new token | No, if the backfill runs once the token is replaced; 2026-12-12 onward is missing until then |
+| 2026-12-13 | **P3** (main's deploys stranded ~29 min; nothing served was wrong — #6601 and #6615 were simply not live; LOUD — Plan red on the push run) | **Run 49142666012 (`1533cbcba`, #6615) failed "Plan deployments" with LifePlatformEmail OWNER-REQUIRED, and Deploy was skipped.** #6601 (Email stack: the Panel role's `posts.json` read moved from `site/chronicle/` to `generated/journal/`) and #6615 (Ingestion stack: the HAE webhook drops the `ingestion-keys` grant) both carried `owner-required-ack`. They merged 24 s apart (17:47:06Z, 17:47:30Z), and the newer run cancelled #6601's own run. The PR-time IAM gate passed both, as designed for the ack label. | The known stranded class (#1901, CONVENTIONS §4d(2)). An acknowledged OWNER-REQUIRED merge still reds main's Plan until the owner change is applied, because CI never deploys an owner-required stack. The driver had already started `cdk_deploy.sh LifePlatformIngestion` at 17:54:06Z, so Plan's diff (17:54:33Z) read Ingestion as NO-IAM-CHANGE and named only Email. Recovery: the driver ran `cdk_deploy.sh LifePlatformIngestion` / `LifePlatformEmail` locally with `-- --require-approval never`, which a no-TTY run needs for security changes. Email completed 17:55:43Z. ci-cd.yml was then re-dispatched: run 49144490883 passed Plan 18:11Z, Deploy 18:23:55Z, Smoke 18:26Z and visual QA 18:48Z. Class tracker #5221 was closed 2026-11-30 (at-rest disposition). | ~0 min (first Plan run) | ~29 min (Plan red 17:54:52Z → Deploy green 18:23:55Z) | No |
 | 2026-12-02 | **P4** (deploy plane; LOUD — the scheduled v9 root runs went red on the public-copies guard; no rollback, by design for a copies-guard red alone) | **An orphaned page for a held week stayed public for about 3.4 days.** The 2 Dec 15:41Z root build wrote `site/story/program-week-13/index.html`; the 16:00Z Wednesday draft then made week 13 held, and held weeks get no page (ruling 11-10 item 5). The next build orphaned the page, and the copies guard failed the scheduled root runs on 3, 4 and 5 Dec (47141280430, 47366156319, 47536847122). The page showed only a "No chapter yet" placeholder. | A root build ran about 20 minutes before the Wednesday draft decided the week's state, and the sync never deletes a page a later build stops writing. Fix: quarantined with owner authorization 6 Dec 01:33Z (`deploy/quarantine_public_copy.sh`, copy kept under `backups/quarantine/public-copies/`); archive rebuilt 07:02Z; root run 47667570486 green 15:32Z. Owner ruling: quarantine on recurrence; no new machinery. Tracker: #6504 (closes on the next cron-freshness run). | ~1 d (first red run 3 Dec) | ~3.4 d | No |
 | 2026-12-01 | **P3** (main red ~2 h; LOUD — the post-merge suite failed) | **Date-bound test fixtures turned main red at the UTC month change.** From the run at 00:35Z (`1c484c942`) the suite failed on fixtures pinned to dates that became past at 1 Dec 00:00Z; the next green run on main was 02:32Z (`7d2e89d07`). | Tests used near-future literal dates. Fix: #6475 (fixtures moved to far-future or anchor dates). Rule carried to memory: a fixture date must be 2099 or an anchor constant. Reported by the Hevy lane. | <15 min | ~2 h | No |
 | 2026-11-30 | **P4** (training feature; SILENT — the nightly pre-draft skipped without alarming) | **Archiving a stale draft left its sibling routine behind, so the next nightly pre-draft skipped.** The 11-29 stale draft was archived by the session (owner informed); its unpushed floor sibling stayed live, the 11-30 pre-draft read it as the owner's routine and recorded `skipped_owner_routine`. | The archive path did not take a routine's unpushed live siblings. Fix: #6514 (the archive takes siblings); live observation tracked on #6476. Reported by the Hevy lane. | ~1 d | ~6 d (fix deployed 12-06) | No |
@@ -327,7 +329,7 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 > that looks maintained and is three months stale is worse than one that is obviously old.
 
 <!-- INCIDENT-PATTERNS:DISTRIBUTION:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**Distribution — 281 dated rows, 246 post-June** (newest row 2026-12-05):
+**Distribution — 283 dated rows, 248 post-June** (newest row 2026-12-13):
 
 | month | rows |
 |---|---|
@@ -341,23 +343,23 @@ Last updated: 2026-11-29 (+1 row — a v9 root deploy rolled back for about 96 m
 | 2026-09 | 41 |
 | 2026-10 | 15 |
 | 2026-11 | 25 |
-| 2026-12 | 3 |
+| 2026-12 | 5 |
 
-**By severity:** P1 6 · P2 43 · P3 112 · P4 115 · Low 3 · Info 1 · DR drill 1.
+**By severity:** P1 6 · P2 43 · P3 114 · P4 115 · Low 3 · Info 1 · DR drill 1.
 
 **By root-cause class** (keyword-derived over Summary + Root Cause; a row may match more
 than one, and 38 match none):
 
 | n | class |
 |---|---|
-| 174 | deployment error |
+| 176 | deployment error |
 | 73 | stale config / literal drift |
 | 53 | QA-oracle false positive |
 | 49 | QA false positive — deploy-race (#2978) |
+| 39 | deploy-plane wedge / strand / race |
 | 39 | lane-subset / union-breach main red |
-| 38 | deploy-plane wedge / strand / race |
-| 35 | secret / credential |
-| 30 | IAM / permission |
+| 36 | secret / credential |
+| 32 | IAM / permission |
 | 24 | timezone / wallclock |
 | 19 | QA false positive — semantic oracle (#2959) |
 | 8 | data quality / scoring |
@@ -374,7 +376,7 @@ than one, and 38 match none):
 > 2026-08-22: 14 rows in July (1 per 2.2 days), 15 in 2026-08-01→22 (1 per 1.5 days).
 
 <!-- INCIDENT-PATTERNS:TOPCLASSES:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-The three classes the old list omitted entirely — **QA-oracle false positives (53)**, **lane-subset/union-breach main reds (39)** and **deploy-plane wedges/strands/races (38)** — are now the 3rd, 5th and 6th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
+The three classes the old list omitted entirely — **QA-oracle false positives (53)**, **lane-subset/union-breach main reds (39)** and **deploy-plane wedges/strands/races (39)** — are now the 3rd, 6th and 5th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
 <!-- INCIDENT-PATTERNS:TOPCLASSES:END -->
 
 ### Silence is an axis, not a class
@@ -387,17 +389,17 @@ scored orthogonally (loud/silent × class) rather than as a tenth category.
 but modest*, and materially weaker than this axis was described as when filed:
 
 <!-- INCIDENT-PATTERNS:SILENCE:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**66 of 281 rows are silent.**
+**66 of 283 rows are silent.**
 
 | | silent | loud |
 |---|---|---|
-| rows | 66 | 215 |
-| TTD parseable | 48 | 148 |
+| rows | 66 | 217 |
+| TTD parseable | 48 | 150 |
 | median TTD | **32 min** | 20 min |
-| mean TTD | 5,959 min | 2,564 min |
+| mean TTD | 5,959 min | 2,530 min |
 | exceeded 1 day | 8 (17% of parsed) | 14 (9% of parsed) |
 
-Silent rows take **~1.6× longer to detect at the median** and are **~1.9× more likely to run past a day**. But the *means* are only 57% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **85 of 281 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
+Silent rows take **~1.6× longer to detect at the median** and are **~1.9× more likely to run past a day**. But the *means* are only 58% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **85 of 283 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
 <!-- INCIDENT-PATTERNS:SILENCE:END -->
 
 The durable finding is not the multiplier. It is that **38 failures in this corpus
@@ -408,7 +410,7 @@ by making a silent class loud.
 ### Pre-July frequencies are FLOORS, not counts
 
 <!-- INCIDENT-PATTERNS:FLOORS:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October, 25 in November and 3 in December. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
+**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October, 25 in November and 5 in December. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
 <!-- INCIDENT-PATTERNS:FLOORS:END -->
 
 ### Row-inclusion rule (extends #1332)
