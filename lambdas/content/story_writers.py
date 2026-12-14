@@ -331,7 +331,7 @@ _CAUSAL_RE = re.compile(
 # #6664 G7: the same causal shapes, read over the chronicle BODY as a review note (``craft:`` — the owner's preview, the
 # corrective rewrite's input; never a hold, never rewritten by code). Tuned read-only against the published installments:
 # a quoted span (a pre-registered prediction, his own words) is a record of what someone said, not the narrator's claim,
-# and a negated shape ("no one made him") asserts no cause.
+# and a negated shape ("nobody made him") asserts no cause.
 _BODY_CAUSAL_RE = re.compile(
     r"\b(?:caus(?:ed|es|ing)|because of (?:the|his|her|your)|led to|resulted in|made (?:him|her|them|you) |thanks to|is why (?:his|her|the|your))\b",
     re.I,

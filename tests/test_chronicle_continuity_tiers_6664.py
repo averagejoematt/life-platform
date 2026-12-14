@@ -414,7 +414,7 @@ def test_causal_phrasing_in_the_body_is_a_craft_note(text):
 @pytest.mark.parametrize(
     "text",
     [
-        "Weeks of early mornings that no one made him keep.",
+        "A routine that nobody made him start.",
         'The pre-registered call read: "a lower calorie target causing the weight to trend down."',
         "The walks and the better sleep arrived in the same week; the data cannot say whether one drove the other.",
         "Perhaps the quieter week mattered. It is hard not to read the steadier mornings as relief, but one week is one week.",
@@ -439,5 +439,5 @@ def test_the_causal_note_reaches_the_review_and_never_the_hard_gates():
 
 def test_the_episode_gate_is_unchanged():
     """The Panel's spoken-word causal check keeps its own (hard) pattern; #6664 adds the body read beside it."""
-    turns = [{"speaker": "elena", "line": "No one made him keep it. I'm Elena Voss. This has been The Measured Life."}]
+    turns = [{"speaker": "elena", "line": "Nobody made him start. I'm Elena Voss. This has been The Measured Life."}]
     assert any("causal phrasing" in f for f in story_writers.spoken_word_findings(turns))
