@@ -154,6 +154,8 @@ def nightly(monkeypatch):
         monkeypatch.setattr(q, "_fetch_reader_truth_surfaces", lambda: ([dict(s) for s in _SURFACES], []))
         monkeypatch.setattr(q, "_check_phase_plausibility", lambda surfaces: [])
         monkeypatch.setattr(q, "_check_frozen_artifacts", lambda surfaces: [])
+        # #6654: the snapshot-age pass is another deterministic sibling; this file measures the judge's routing only.
+        monkeypatch.setattr(q, "check_snapshot_age", lambda surfaces: [])
         # No SSM in tests: pin the cycle probe rather than letting it time out.
         monkeypatch.setattr(rtq, "_cycle_probe", {"done": True, "value": 14})
         _stub_ai("budget_guard", types.SimpleNamespace(allow=lambda f: True, current_tier=lambda: 0))

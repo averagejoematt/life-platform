@@ -23,8 +23,9 @@ WHAT THIS IS (charter primitives 1 + 5)
   ``docs/OPERATING_CALENDAR.md`` (#2986 DERIVED artifact, guard in the docs-ci lane).
 * **The dead-man** — ``--due`` reds when a ritual's newest run artifact is older than
   its cadence window. It runs daily in ``.github/workflows/operating-calendar.yml``;
-  a red scheduled workflow lands in the remediation agent's triage email, so a missed
-  ritual screams instead of waiting for a session to remember it. This is the
+  a red surfaces in that workflow's run status and in the session pre-flight's
+  scheduled-workflow line (the remediation agent's triage email it used to land in is OFF,
+  ADR-129), so a missed ritual is visible without a session remembering it. This is the
   ``test_heartbeat_completeness`` pattern applied to reviews: absence must be louder
   than failure.
 
@@ -132,6 +133,17 @@ Two facts the clocks above could not see, added by #3603 and assembled in
   Runs predating #3603 state no calibration; ``UNSTATED`` is reported, never disqualifying —
   arming a gate retroactively over history is how a gate is born red and then ignored.
 
+RETIRED AT REST (the ``retired`` field, owner ruling 2026-12-13, ADR-175 amendment, #6654)
+------------------------------------------------------------------------------------------
+Under the at-rest model (ADR-175, 2026-11-30) nobody runs the monthly review, the monthly
+accuracy audit or the quarterly proportionality re-read, so their rows went red and stayed
+red — a red nobody acts on is the gate-that-gets-ignored failure this file warns about. An
+entry may carry ``retired=(ruling date, reason)``: its state is ``RETIRED``, it never reds
+``--due``, and it stays in the registry (and the set guard) so reviving it is deleting one
+field. The carry-forward cap rides ``fullreview-full`` and retires with it. CHECK rows (the
+EMF census, the live-contract recapture), the expired-carrier leg and the rituals the owner
+re-ruled on 2026-12-10 are untouched.
+
 USAGE
 -----
     python3 scripts/operating_calendar.py            # human table, exit 0 always
@@ -146,7 +158,7 @@ been carried forward past the 28-day cap (#3603) · 5 none of those, but a resid
 dated obligation is past its `expires`, or a Load-bearing proportionality row is past its
 `demote_by:` (#3597 — `scripts/obligation_carriers.py`).
 
-v1.4.0 — 2026-09-19 (#3603, the carry-forward cap + a calibration-aware probe) ·
+v1.5.0 — 2026-12-13 (#6654, rituals retired at rest) · v1.4.0 — 2026-09-19 (#3603, the carry-forward cap + a calibration-aware probe) ·
 v1.3.0 — 2026-08-31 (launch checkpoints, `starts`) · v1.2.0 — 2026-08-30 (#3250, lens set) ·
 v1.1.0 — 2026-08-27 (#3250) · v1.0.0 — 2026-08-22 (#2832)
 """
@@ -190,7 +202,19 @@ REVIEW_SPINE = "review"
 
 
 def _entry(
-    skill, cadence_days, grace_days, attendance, probe, obligations, reason, hold=None, lens=None, starts=None, qualifier=None, skipped=()
+    skill,
+    cadence_days,
+    grace_days,
+    attendance,
+    probe,
+    obligations,
+    reason,
+    hold=None,
+    lens=None,
+    starts=None,
+    qualifier=None,
+    skipped=(),
+    retired=None,
 ):
     return {
         "skill": skill,  # resolved via skill_registry.skill_path(), or None for a doc-only ritual
@@ -223,7 +247,20 @@ def _entry(
         # exactly that missed occurrence (state EXEMPT, no red) and nothing else: a run, a
         # later occurrence or a re-anchor moves the due date and the skip stops matching.
         "skipped": tuple(skipped),
+        # (ruling YYYY-MM-DD, reason) — the clock is retired by an owner ruling (#6654). State
+        # RETIRED, never a red; revive the ritual by deleting this field.
+        "retired": retired,
     }
+
+
+#: Owner ruling 2026-12-13 (#6654): the at-rest retirement every retired row carries verbatim.
+AT_REST_RETIREMENT = (
+    "2026-12-13",
+    "Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this "
+    "review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable "
+    "on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment "
+    "checks are not retired.",
+)
 
 
 # A hold may buy at most this many days. Longer than one cadence-and-a-bit is not a
@@ -270,6 +307,7 @@ CALENDAR: dict[str, dict] = {
             "full run whenever the owner asks. Continuous coverage between runs is the automated gates "
             "on every PR and deploy. The change reset no clock: the next calibrated run is the baseline."
         ),
+        retired=AT_REST_RETIREMENT,
     ),
     "accuracy-full": _entry(
         skill=REVIEW_SPINE,
@@ -288,6 +326,7 @@ CALENDAR: dict[str, dict] = {
             "does not advance this clock, because it cannot see the defect class (a computed "
             "value that is internally consistent and semantically wrong) that `full` exists for."
         ),
+        retired=AT_REST_RETIREMENT,
     ),
     "managed-where-reverify": _entry(
         skill=None,  # not a command — a ledger re-verification, recorded as a dated line
@@ -423,6 +462,7 @@ CALENDAR: dict[str, dict] = {
             "cannot distinguish a real re-read from a literal bump (the "
             "stale-behind-a-fresh-timestamp class, #2986)."
         ),
+        retired=AT_REST_RETIREMENT,
     ),
     "frontier-plan": _entry(
         skill="frontier-plan",
@@ -597,6 +637,16 @@ SCHEDULED = "SCHEDULED"  # #3378 — declared `starts`; the first occurrence has
 DUE = "DUE"  # inside the grace window — run it now, nothing screams yet
 SKIPPED = "SKIPPED"  # #6026 — this occurrence carries a dated, reasoned owner skip (see `skipped`)
 OVERDUE = "OVERDUE"  # past cadence + grace — the scheduled workflow reds on this
+RETIRED = "RETIRED"  # #6654 — retired at rest by a dated owner ruling (see `retired`); never reds
+
+#: The calendar entry whose clock the review carry-forward cap rides (#3603). Retiring it retires the cap's red.
+CARRY_FORWARD_CLOCK = "fullreview-full"
+
+
+def carry_forward_retired() -> tuple[str, str] | None:
+    """The (ruling date, reason) that retired the carry-forward cap's clock, else None."""
+    return CALENDAR[CARRY_FORWARD_CLOCK].get("retired")
+
 
 # The exit codes `main()` returns under --due. Named because the workflow log and the
 # tests both read them, and an undocumented integer is how a distinct signal becomes
@@ -697,6 +747,8 @@ def status(entry: dict, today: date, repo: str = REPO) -> dict:
     skip = skip_for(entry, due_by)
     if skip and state in (DUE, OVERDUE):
         state = SKIPPED
+    if entry.get("retired"):
+        state = RETIRED
     return {
         "skip": skip,
         "last": last,
@@ -718,6 +770,7 @@ def due_report(today: date, repo: str = REPO) -> tuple[str, list[str], list[str]
     held: list[str] = []
     scheduled: list[str] = []
     skipped: list[str] = []
+    retired: list[str] = []
     width = max(len(n) for n in CALENDAR)
     for name in sorted(CALENDAR, key=lambda n: CALENDAR[n]["cadence_days"]):
         st = status(CALENDAR[name], today, repo)
@@ -746,6 +799,11 @@ def due_report(today: date, repo: str = REPO) -> tuple[str, list[str], list[str]
             skipped.append(name)
         if st["state"] == SCHEDULED:
             scheduled.append(name)
+        if st["state"] == RETIRED:
+            retired.append(name)
+    if retired:
+        lines += ["", "⏹  retired at rest by a dated owner ruling (ADR-175 amendment, #6654) — never a red; revive by deleting `retired`:"]
+        lines += [f"   {name}: retired {CALENDAR[name]['retired'][0]}" for name in retired]
     if held:
         lines += ["", "⏸  held by a dated decision (clock re-anchored once, reason in the registry):"]
         for name in held:
@@ -866,8 +924,8 @@ def render_doc() -> str:
         "> **GENERATED** from `scripts/operating_calendar.py` (#2832, epic #2800) — edit the",
         "> registry, run `python3 scripts/operating_calendar.py --apply`, never this file.",
         "> Live due-state: `python3 scripts/operating_calendar.py --due` (the dead-man runs",
-        "> daily in `.github/workflows/operating-calendar.yml`; a red run reaches the",
-        "> remediation agent's triage email). This file is the ONE cadence truth —",
+        "> daily in `.github/workflows/operating-calendar.yml`; a red shows in that run's status",
+        "> and the session pre-flight). This file is the ONE cadence truth —",
         "> `docs/REVIEW_METHODOLOGY.md`'s cadence section is retired in its favor.",
         "",
         "A judgment ritual that silently stops running is the filing rate dropping to zero",
@@ -888,11 +946,22 @@ def render_doc() -> str:
             skill = "ledger re-read"
         kind, target, pattern = e["probe"]
         probe_s = f"`{target}/` · `{pattern}`" if kind == NEWEST_DATED_FILE else f"dated line in `{target}` · `{pattern}`"
-        out.append(f"| {name} | {skill} | {e['cadence_days']}d | +{e['grace_days']}d | {e['attendance']} | {probe_s} |")
+        label = f"{name} (RETIRED {e['retired'][0]})" if e["retired"] else name
+        out.append(f"| {label} | {skill} | {e['cadence_days']}d | +{e['grace_days']}d | {e['attendance']} | {probe_s} |")
     out += ["", "## Standing obligations (re-homed onto entries — they die with sessions otherwise)", ""]
     for name in sorted(CALENDAR):
         for ob in CALENDAR[name]["obligations"]:
             out.append(f"- **{name}**: {ob}")
+    out += ["", "## Retired at rest (owner ruling 2026-12-13, ADR-175 amendment, #6654)", ""]
+    retired = [n for n in sorted(CALENDAR) if CALENDAR[n]["retired"]]
+    for name in retired:
+        out.append(f"- **{name}** ({CALENDAR[name]['retired'][0]}) — {CALENDAR[name]['retired'][1]}")
+    if CALENDAR[CARRY_FORWARD_CLOCK]["retired"]:
+        out.append(
+            f"- **review carry-forward cap** (#3603) — rides `{CARRY_FORWARD_CLOCK}` and retires with it; `--due` no longer exits 4."
+        )
+    if not retired:
+        out.append("_None retired._")
     out += ["", "## Why each entry (registry reasons, verbatim)", ""]
     for name in sorted(CALENDAR):
         out.append(f"- **{name}** — {CALENDAR[name]['reason']}")
@@ -1022,7 +1091,14 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_BAD_ARG
     report, overdue, never = due_report(today)
     print(report)
-    carry_lines, expired = carry_forward_report(today)
+    carry_retired = carry_forward_retired()
+    if carry_retired:
+        carry_lines = [
+            f"carry-forward cap: retired with `{CARRY_FORWARD_CLOCK}` on {carry_retired[0]} (ADR-175 amendment, #6654) — not checked."
+        ]
+        expired: list = []
+    else:
+        carry_lines, expired = carry_forward_report(today)
     print("\n".join(carry_lines))
     carrier_lines, lapsed = carrier_report(today)
     print("\n".join(carrier_lines))

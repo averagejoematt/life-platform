@@ -422,3 +422,105 @@ def test_rule_h_reports_a_public_key_no_family_claims(monkeypatch):
 
     hits = G.family_issues([{"Key": "generated/newfamily/a.json", "LastModified": _dt(2026, 11, 30, tzinfo=_tz.utc), "Size": 1}])
     assert hits and "no family in FAMILY_CONTROLS claims" in hits[0][2]
+
+
+# ── rule I (#6654): a withdrawn asset does not stay public ──────────────────────────────────────────────────────────
+# An image the owner withdrew (ruling 2026-10-03, #3761) was deleted from the repo's site/ tree and stayed served for ten
+# weeks: the sync only adds. Every key below is invented; the planted objects are older than the root build, so they
+# fall in the legacy copy unless the v9 build claims them.
+OLD = T0 - timedelta(days=30)
+WITHDRAWN = "site/assets/images/photo-example.jpg"
+
+
+def withdrawn_keys(v):
+    return [d.split(" — ", 1)[0] for _c, r, d in v if r == "I"]
+
+
+def test_an_uncommitted_served_image_is_a_withdrawn_asset_and_its_committed_twin_is_not_6654(snapshot, site_dir):
+    v, facts = run(clean_bucket() + [obj(WITHDRAWN, OLD, "x")], clean_archive(), snapshot, site_dir)
+    assert rules(v) == [("legacy", "I")], v
+    assert withdrawn_keys(v) == [WITHDRAWN] and "a withdrawn asset still public" in v[0][2]
+    assert facts["withdrawn"] == [WITHDRAWN]
+    twin = os.path.join(site_dir, "assets", "images")
+    os.makedirs(twin)
+    with open(os.path.join(twin, "photo-example.jpg"), "wb") as fh:
+        fh.write(b"x")
+    v, facts = run(clean_bucket() + [obj(WITHDRAWN, OLD, "x")], clean_archive(), snapshot, site_dir)
+    assert v == [] and facts["withdrawn"] == []  # the source tree still holds it: a kept asset
+
+
+def test_every_media_suffix_is_caught_and_a_document_or_build_code_is_not_6654(snapshot, site_dir):
+    planted = [obj(f"site/media/example{suf}", OLD, "x") for suf in G.MEDIA_SUFFIXES]
+    v, _ = run(clean_bucket() + planted, clean_archive(), snapshot, site_dir)
+    assert sorted(withdrawn_keys(v)) == sorted(o["Key"] for o in planted), v
+    # hashed build code and fonts the sync never deletes either: not media, not rule I
+    code = [obj("site/assets/js/app.3f9a1c.js", OLD, "x"), obj("site/assets/css/app.3f9a1c.css", OLD, "x")]
+    code += [obj("site/assets/fonts/face.3f9a1c.woff2", OLD, "x")]
+    v, _ = run(clean_bucket() + code, clean_archive(), snapshot, site_dir)
+    assert not withdrawn_keys(v), v
+
+
+def test_a_generated_link_preview_card_and_a_v9_claimed_image_are_not_withdrawn_6654(snapshot, site_dir):
+    exempt = [
+        obj("site/assets/og/v9/home.0123abcd.png", OLD, "x"),  # a past link-preview card: a generated family
+        obj("site/_astro/hero.0123abcd.webp", OLD, "x"),  # under a prefix the v9 build owns
+        obj("site/assets/images/fresh-example.png", T0, "x"),  # written by the newest root build
+    ]
+    v, facts = run(clean_bucket() + exempt, clean_archive(), snapshot, site_dir)
+    assert v == [] and facts["withdrawn"] == [], v
+    # the generated family is a glob over ONE directory, not a prefix: a sibling directory is still checked
+    v, _ = run(clean_bucket() + [obj("site/assets/og/photo-example.png", OLD, "x")], clean_archive(), snapshot, site_dir)
+    assert withdrawn_keys(v) == ["site/assets/og/photo-example.png"], v
+
+
+def test_a_withdrawn_asset_joins_the_quarantine_keys_and_the_printed_remediation_6654(snapshot, site_dir, tmp_path, monkeypatch):
+    listing = clean_bucket() + [obj(WITHDRAWN, OLD, "x")]
+    v, facts = run(listing, clean_archive(), snapshot, site_dir)
+    assert G.quarantine_keys(facts) == [WITHDRAWN]
+    fix = G.remediation_commands(v, facts)
+    assert "bash deploy/quarantine_public_copy.sh --keys /tmp/orphans-6083.txt" in fix and "rules A, I" in fix
+    # main(): --orphans-out carries the key, and the workflow's --github-output summary still parses
+    bodies = {o["Key"]: o.get("_body", PAGE).encode() for o in listing}
+    real = G.evaluate
+    monkeypatch.setattr(G, "list_bucket", lambda: [{k: x for k, x in o.items() if k != "_body"} for o in listing])
+    monkeypatch.setattr(G, "http_get", lambda url, **_kw: clean_archive())
+    monkeypatch.setattr(
+        G,
+        "evaluate",
+        lambda lst, blob, snap, mode, now: real(
+            lst, blob, snap, mode, T0 + timedelta(hours=1), bodies.__getitem__, lambda r: {}, OWNED, site_dir
+        ),
+    )
+    out, gh = tmp_path / "keys.txt", tmp_path / "gh.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(gh))
+    assert G.main(["--check", "--snapshot", snapshot, "--orphans-out", str(out), "--github-output"]) == 1
+    assert out.read_text().splitlines() == [WITHDRAWN]
+    assert gh.read_text() == "summary=1 violation(s) across ['legacy']\n"
+
+
+def test_mutation_the_suffix_set_the_committed_file_check_and_the_family_list_each_carry_rule_i_6654(snapshot, site_dir, monkeypatch):
+    """Each part of the rule is load-bearing: emptying the suffix set, making every key read as committed, or widening
+    the generated family to all of site/ hides the planted asset — so the first rule-I test above would go red."""
+    copies = G.classify([{k: x for k, x in obj(WITHDRAWN, OLD, "x").items() if k != "_body"}], OWNED, site_dir)
+    assert G.withdrawn_media(copies, site_dir) == [WITHDRAWN]
+    with monkeypatch.context() as m:
+        m.setattr(G, "MEDIA_SUFFIXES", ())
+        assert G.withdrawn_media(copies, site_dir) == []
+    with monkeypatch.context() as m:
+        m.setattr(G.os.path, "isfile", lambda _p: True)
+        assert G.withdrawn_media(copies, site_dir) == []
+    with monkeypatch.context() as m:
+        m.setattr(G, "GENERATED_MEDIA_FAMILIES", {"site/*": "a widened exemption"})
+        assert G.withdrawn_media(copies, site_dir) == []
+    assert G.withdrawn_media(copies, site_dir) == [WITHDRAWN]  # restored
+
+
+def test_every_generated_media_family_names_a_generator_that_writes_it_6654():
+    """The exemption list stays narrow: one directory per family, under site/, each written by a generator in this repo."""
+    assert G.GENERATED_MEDIA_FAMILIES, "rule I needs its generated families declared (the live og cards would all go red)"
+    for glob, reason in G.GENERATED_MEDIA_FAMILIES.items():
+        assert glob.startswith("site/") and glob.endswith("/*") and "*" not in glob[:-1], glob
+        gen = re.search(r"scripts/\S+\.py", reason)
+        assert gen and os.path.isfile(os.path.join(REPO, gen.group(0))), f"{glob}: its reason must name its generator"
+        src = open(os.path.join(REPO, gen.group(0)), encoding="utf-8").read()
+        assert glob[len("site/") : -1] in src, f"{glob}: {gen.group(0)} does not write that directory"

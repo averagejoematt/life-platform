@@ -2441,6 +2441,10 @@ figure.moment-own {
   margin: 0 0 20px;
   line-height: 1.5;
 }
+/* #6654: the snapshot stamp sits directly under the data line, as its second line */
+.ed-dataline:has(+ .ed-stamp) {
+  margin-bottom: 2px;
+}
 .ed-tagline {
   font-family: var(--serif);
   font-style: italic;

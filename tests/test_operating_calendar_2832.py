@@ -828,3 +828,43 @@ def test_the_skip_well_formedness_check_rejects_undated_and_reasonless_skips():
     assert _skip_defects(("2026-10-01", "", _SKIP_REASON)) == ["undated"]
     assert _skip_defects(("2026-10-01", "2026-11-16", "x")) == ["reasonless"]
     assert _skip_defects(("2026-10-01", "2026-11-16", _SKIP_REASON)) == []
+
+
+# ── #6654: review rituals retired at rest (owner ruling 2026-12-13, ADR-175 amendment) ──────
+# The owner retired the rituals nobody performs at rest and kept every check. These pin WHICH rows
+# are retired (a new retirement is a reviewed edit here, never a quiet field), that a retired row
+# never reds while an identical live row still does, and that the carry-forward cap's exit 4 is
+# disarmed only while its clock is retired.
+_RETIRED_AT_REST = {"fullreview-full", "accuracy-full", "proportionality-reread"}
+_KEPT_CHECK_ROWS = {"emf-series-census", "live-contract-recapture"}
+
+
+def test_only_the_ruled_rituals_are_retired_and_each_is_dated_to_the_ruling():
+    retired = {n for n, e in oc.CALENDAR.items() if e["retired"]}
+    assert retired == _RETIRED_AT_REST, f"retired set moved without a ruling: {sorted(retired ^ _RETIRED_AT_REST)}"
+    assert not retired & _KEPT_CHECK_ROWS, "a cost/freshness CHECK row may not be retired as a ritual"
+    for name in sorted(retired):
+        ruled, reason = oc.CALENDAR[name]["retired"]
+        assert oc._parse_date(ruled) == date(2026, 12, 13), f"{name}: retirement must carry the owner ruling date"
+        assert "ADR-175" in reason and "#6654" in reason, f"{name}: retirement must cite ADR-175 and #6654"
+
+
+def test_a_retired_row_never_reds_but_the_same_live_row_still_does(tmp_path):
+    """Mutation control: the identical stale entry is OVERDUE live and RETIRED with the field."""
+    live = _synthetic(tmp_path, "grades_2026-09-01.json")
+    retired = dict(live, retired=oc.AT_REST_RETIREMENT)
+    assert oc.status(live, date(2026, 12, 13), str(tmp_path))["state"] == oc.OVERDUE
+    assert oc.status(retired, date(2026, 12, 13), str(tmp_path))["state"] == oc.RETIRED
+    _, overdue, never = oc.due_report(date(2099, 1, 1))
+    assert not _RETIRED_AT_REST & (set(overdue) | set(never)), "a retired row reached the red lists"
+    assert overdue, "the live rows must still red far in the future"
+
+
+def test_the_carry_forward_red_is_disarmed_only_while_its_clock_is_retired(monkeypatch):
+    stale = (["❌ stale carry-forward: qs"], [{"lens": "qs", "age_days": 40}])
+    monkeypatch.setattr(oc, "carry_forward_report", lambda today: stale)
+    monkeypatch.setattr(oc, "due_report", lambda today: ("report", [], []))
+    monkeypatch.setattr(oc, "carrier_report", lambda today: (["carriers ok"], []))
+    assert oc.main(["--due", "--today", "2026-12-13"]) == oc.EXIT_CLEAN
+    monkeypatch.setitem(oc.CALENDAR, oc.CARRY_FORWARD_CLOCK, dict(oc.CALENDAR[oc.CARRY_FORWARD_CLOCK], retired=None))
+    assert oc.main(["--due", "--today", "2026-12-13"]) == oc.EXIT_STALE_CARRY, "un-retiring the clock must re-arm exit 4"

@@ -1,0 +1,41 @@
+{
+  "_provenance": "WIRE: /aws/lambda/life-platform-qa-smoke, finding 539c6d, the `[QA] DETAIL ... reader_truth:verdict ... full note (N chars)` lines, 2026-12-02 → 2026-12-13 (read 2026-12-13, #6654). Public page copy and public /api/vitals values only.",
+  "notes": [
+    {
+      "run_at": "2026-12-02T19:33:05Z",
+      "today": "2026-12-02",
+      "page": "/",
+      "category": "temporal_contradiction",
+      "severity": "high",
+      "chars": 482,
+      "note": "Surface 1 states 'Latest weigh-in 282.2 lb on 1 December 2026' but Surface 5 (/api/vitals) reports 'weight_lbs': 280 and 'weight_as_of': '2026-12-02' (today, Day 88). The API payload shows a more recent weigh-in on 2 December at 280 lb than the home page's claim of a 1 December weigh-in at 282.2 lb. These are two incompatible claims about which day holds the latest weigh-in and what that weight was. The home page's 'latest' is factually stale relative to the API's current data."
+    },
+    {
+      "run_at": "2026-12-07T19:33:03Z",
+      "today": "2026-12-07",
+      "page": "/",
+      "category": "temporal_contradiction",
+      "severity": "high",
+      "chars": 773,
+      "note": "Surface 1 states 'Day 92 · 6 December 2026' and 'An experiment, in public · began 6 September 2026 · day 92'. The ground truth phase specifies today is 2026-12-07, which is Day 93. The page's header and opening narrative contradict the phase by one day. Surface 1 also states 'latest weigh-in 278.3 lb on 5 December 2026' but Surface 5 (API, generated 2026-12-07) reports 'weight_as_of: 2026-12-07' with weight 281 lbs. The 278.3 lb figure on Surface 1 is dated 5 Dec but should reflect today's (Day 93 / 7 Dec in UTC terms, Pacific 7 Dec) measurement or acknowledge staleness. The page is timestamped as 'as of 6 December 2026' but today is 7 December 2026 Pacific. This is a first-time reader facing contradictory day numbers and stale weigh-in data presented as current."
+    },
+    {
+      "run_at": "2026-12-08T19:33:08Z",
+      "today": "2026-12-08",
+      "page": "/",
+      "category": "temporal_contradiction",
+      "severity": "high",
+      "chars": 855,
+      "note": "Home page states 'latest weigh-in 280.7 lb on 7 December 2026' but API vitals surface (/api/vitals) reports 'weight_lbs': 282, 'weight_as_of': '2026-12-08'. These are two different weights on two different dates. On Day 94 (2026-12-08), the home page should reflect the most recent weigh-in available. If the latest weigh-in is truly 7 December at 280.7 lb, it is stale on 8 December and should not be labeled 'latest'. If 282 lb on 8 December is the latest, the home page contradicts itself. The home page also later states 'Weight · 280.7 lb, up 1.1 across 6 weigh-ins' in the last-seven-days section, but the API reports weight_as_of 2026-12-08 at 282 lb—a discrepancy of 1.3 lb that cannot be reconciled by a single new weigh-in on 8 December, since 282 is heavier than 280.7. This is a first-order factual contradiction about which weight is current."
+    },
+    {
+      "run_at": "2026-12-13T19:32:27Z",
+      "today": "2026-12-13",
+      "page": "/",
+      "category": "temporal_contradiction",
+      "severity": "high",
+      "chars": 693,
+      "note": "Surface 1 states 'Latest weigh-in 277.4 lb on 12 December 2026' and 'As of 13 December 2026: of 217 coach predictions graded'. However, Surface 5 (API payload) shows 'weight_as_of': '2026-12-13' and 'generated_at': '2026-12-13T19:30:30.963725+00:00'. Today is Day 99, which is 2026-12-13 (Sunday). The home page claims the latest weigh-in is from yesterday (12 Dec) with weight 277.4 lb, but the API payload indicates weight data as of today (13 Dec) showing 276 lb. This is a direct contradiction: either today's weigh-in exists (weight 276 lb, as of 2026-12-13) or it does not (latest is 277.4 from 12 Dec). The two surfaces disagree about whether a weigh-in was recorded on the current day."
+    }
+  ]
+}
