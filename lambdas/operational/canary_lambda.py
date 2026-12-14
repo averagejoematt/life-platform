@@ -566,9 +566,9 @@ def check_subscribe_flow(canary_ts: str) -> tuple[bool, str, float, dict]:
 
 
 #: #6176 item 6b: each canary check whose failure a DECLARED CloudWatch alarm already carries to the daily digest
-#: record (operational_stack._canary_alarm; dynamodb and s3 also page by SMS). While the trial's OPS_CANARY_ALARMED
-#: item is on, a failure of one of these is not emailed as well. A check NOT listed here (the subscribe flow) still
-#: emails. tests/test_outbound_trial_6176.py holds every alarm name to a declared CDK alarm.
+#: record (operational_stack._canary_alarm; dynamodb and s3 also page, by email since 2026-12-13). While the trial's
+#: OPS_CANARY_ALARMED item is on, a failure of one of these is not emailed as well. A check NOT listed here (the
+#: subscribe flow) still emails. tests/test_outbound_trial_6176.py holds every alarm name to a declared CDK alarm.
 CHECK_ALARM_NAMES: dict[str, str] = {
     "dynamodb": "life-platform-canary-ddb-failure",
     "s3": "life-platform-canary-s3-failure",

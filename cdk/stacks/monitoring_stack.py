@@ -1228,8 +1228,14 @@ class MonitoringStack(Stack):
         # ADR-095's "error alarm omitted by design" is specific to the traffic
         # digest (CF logs retained 90d, next run recovers) and does NOT transfer to
         # a 25h-retention queue. ADR-103: load-bearing notification path (~$0.20/mo).
+        # ADR-143 amendment 2026-12-13 (#6654): the urgent topic feeds the very queue
+        # this function drains, so on its own it cannot announce the function's
+        # death. Both alarms ALSO page (life-platform-paging, an SNS email that does
+        # not pass through this function, its queue or SES) — the paging actions are
+        # attached below, after the paging topic import. The urgent action stays, so
+        # the red is also in the logged record and the next email once it recovers.
         # ══════════════════════════════════════════════════════════════
-        _alarm(
+        alert_digest_errors = _alarm(
             "AlertDigestErrors",
             "life-platform-alert-digest-errors",
             "AWS/Lambda",
@@ -1243,17 +1249,23 @@ class MonitoringStack(Stack):
 
         # ApproximateAgeOfOldestMessage is in SECONDS. The queue drains once daily
         # (Invocations=1/day), so a healthy oldest-message age tops out near ~24h
-        # (86400s) between drains. 48h (172800s) means the daily drainer missed at
-        # least a full cycle — notifications are now stranded. Period 3600s with
-        # evaluation_periods=1 (in _alarm) stays well under the 604800s week cap.
-        _alarm(
+        # (86400s) between drains. Period 3600s with evaluation_periods=1 (in _alarm)
+        # stays well under the 604800s week cap.
+        # #6654 (2026-12-13): the threshold was 172800s (48h), but the queue's retention
+        # is 25h (90000s, operational_stack) — no message lives long enough to reach 48h,
+        # so this alarm could never fire. Measured daily Maximum over the 14 days to
+        # 2026-12-12: 80,089-86,292s (healthy, just under 24h). 88200s (24.5h) sits 30 min
+        # above the daily cadence and 30 min under retention: a missed drain with anything
+        # in the queue crosses it before the message expires. Pinned under the retention by
+        # tests/test_alert_digest_important_6654.py.
+        alert_digest_queue_age = _alarm(
             "AlertDigestQueueAge",
             "life-platform-alert-digest-queue-age",
             "AWS/SQS",
             "ApproximateAgeOfOldestMessage",
             3600,
             "Maximum",
-            172800,  # 48h in seconds
+            88200,  # 24.5h in seconds — under the 25h retention (was 48h, unreachable)
             GTE,
             {"QueueName": "life-platform-alerts-digest-queue"},
         )
@@ -1273,14 +1285,20 @@ class MonitoringStack(Stack):
         )
 
         # ══════════════════════════════════════════════════════════════
-        # ADR-143 (#1333): the paging P1 set — the ONLY alarms that reach the
-        # phone, via the DEDICATED life-platform-paging topic (CoreStack). The
-        # SMS subscription is operator-wired from SSM /life-platform/paging-phone
-        # by deploy/wire_paging_phone.sh. Set membership (≤5, incl. the two
-        # canary outage legs in operational_stack) is pinned by
-        # tests/test_paging_alarms_1333.py; growing it is an ADR-143 amendment.
+        # ADR-143 (#1333): the paging P1 set — the ONLY alarms that page, via the
+        # DEDICATED life-platform-paging topic (CoreStack). Since the 2026-12-13
+        # amendment (#6654) the page is an SNS EMAIL subscription; the SMS
+        # subscription is still wired but measured non-delivering (SNS SMS sandbox).
+        # Set membership — the named six: these two, the two canary outage legs in
+        # operational_stack, and the two alert-digest sender alarms below — is pinned
+        # by tests/test_paging_alarms_1333.py; growing it is an ADR-143 amendment.
         # ══════════════════════════════════════════════════════════════
         paging = sns.Topic.from_topic_arn(self, "PagingTopic", PAGING_TOPIC_ARN)
+
+        # ADR-143 amendment 2026-12-13 (#6654): the daily alert email's sender pages its
+        # own failure, on a path that does not run through it (see the #1229 block above).
+        alert_digest_errors.add_alarm_action(cw_actions.SnsAction(paging))
+        alert_digest_queue_age.add_alarm_action(cw_actions.SnsAction(paging))
 
         # Budget tier 3 = the ADR-063 hard cutoff (website AI dark, brief degraded).
         # Distinct from life-platform-budget-tier-escalation above (>=2, digest):
