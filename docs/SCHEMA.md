@@ -776,6 +776,9 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `apple_workouts` | map | `{<HAE workout id>: summary}`. Each summary keeps every vendor scalar and dict under HAE's own key (`id`, `name` = workout type, `start`/`end` with the device offset, `duration` s, `isIndoor`, `location` = Indoor/Outdoor, `activeEnergyBurned`/`totalEnergy` kcal, `distance`, `avgHeartRate`/`maxHeartRate`/`heartRate.{avg,max,min}` bpm, `estimatedEffortScore`, `intensity`, `elevationUp`, `stepCadence`, `temperature`, `humidity`, `source.{name,identifier}` = recording device/app, `metadata` …; each a `{qty, units}` dict as sent), `activities` (a multi-sport workout's legs, scalars/dicts only), and `derived`: `version`, `series.<vendor key>` = `{n, mean, min, max, units}` for every per-sample list (heart rate, active energy, steps, running power / stride length / ground-contact time / vertical oscillation — whatever HAE sends), `hr_seconds_by_bpm5` (seconds per 5-bpm bin of the HR series; no zone band assumed — #4627), `hr_recovery` (`end_bpm`, `bpm_60s`/`bpm_120s`, `drop_60s`/`drop_120s`, `samples`), `counts.<key>` for segments/splits/events, `route_points` (count only) |
 
 ### eightsleep
+
+> **Device boundary (#6670):** the Pod 3 → Pod 6 swap takes effect at wake date **2026-12-13** (`device_boundaries` on the `eightsleep` registry entry; read it with `source_registry.device_epoch_start()` — two dates share a device when it returns the same for both). A trend or baseline that spans it compares two sensors.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `sleep_score` | number | Eight Sleep sleep score |
@@ -784,6 +787,21 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `respiratory_rate` | number | Breaths per minute |
 | `toss_turn_count` | number | Movement count — omitted when the device did not report tosses (Pod 6 from 2026-12-13: vendor `tnt` 0 with an empty series, #6670) |
 | `toss_turn_count_omitted_reason` | string | Present only when `toss_turn_count` is omitted; states why (ADR-104) |
+| `snore_minutes` | number | Vendor snoring time (min). **Owner-only** (#6670) |
+| `heavy_snore_minutes` | number | Vendor heavy-snoring time (min). Owner-only |
+| `snore_pct / heavy_snore_pct` | number | Snoring as % of sleep time (vendor). Owner-only |
+| `vendor_waso_minutes` | number | The vendor's own WASO (min) — not `waso_hours`, which is derived (awake − latency). Owner-only |
+| `wakeup_count` | number | Vendor wake-up count. Owner-only |
+| `sleep_debt_minutes / sleep_debt_baseline_hours / sleep_debt_calibrating` | number / number / bool | Vendor sleep-debt model (daily debt, its baseline duration, whether it is still calibrating). Owner-only |
+| `vendor_sleep_quality_score / vendor_sleep_routine_score` | number | The two vendor sub-scores behind `sleep_score`. Owner-only |
+| `latency_out_min` | number | Minutes from waking to leaving bed (vendor). Owner-only |
+| `vendor_session_count` | number | Sessions the vendor returned for the night (fuller call only). Owner-only |
+| `device_id` | string | Vendor device id of the main session — the device boundary's evidence. Owner-only |
+| `awake_before_sleep_min / awake_after_sleep_min / out_of_bed_min` | number | Main-session `stageSummary` (min). Owner-only |
+| `short_awake_count` | number | Short awakenings in the main session's series. Owner-only |
+| `bed_temp_c_avg/min/max`, `room_temp_c_avg/min/max` | number | Hourly bed-surface and room temperature over the main session (°C). Replaces the retired `bed_temp_*` (ADR-118). Ancillary: no other source measures bed temperature. Owner-only |
+| `hr_min_5m` | number | Lowest 5-minute heart rate of the main session (bpm). Ancillary to Whoop (HR SoT). Owner-only |
+| `rmssd_median` | number | Median 5-minute RMSSD of the main session (ms) — a median because single epochs carry artifacts. Ancillary to Whoop HRV. Owner-only |
 | `sleep_duration_hours` | number | Time actually asleep (hours) |
 | `time_in_bed_hours` | number | Total time in bed (hours, derived) |
 | `sleep_efficiency_pct` | number | Sleep efficiency % (derived) |

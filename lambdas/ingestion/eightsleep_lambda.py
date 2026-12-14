@@ -537,6 +537,102 @@ def _tnt_unreported(day: dict) -> str | None:
     return "vendor tnt is 0 with an empty per-session tnt series: the device did not report tosses for this night (sensor gap, not a measured zero)"
 
 
+# ── Fuller-response fields (#6670) ─────────────────────────────────────────────
+# Night-level summaries only. Series, the stage timeline, snoring episodes, the
+# routine time windows and performanceWindows stay in the raw archive (S3) — a
+# consumer that wants them reads raw; DynamoDB carries what a reader queries per night.
+# Every field here is TIER_OWNER_ONLY (lambdas/privacy/field_tiers.py) until the owner
+# rules per surface. Absence semantics: a field is absent when the vendor did not send
+# its input — never 0 (ADR-104). The day-level fields were already in the plain trends
+# payload; the session fields need the fuller call's `sessions[]`.
+
+
+def _secs_to_min(v):
+    n = _vendor_number(v)
+    return round(n / 60.0, 1) if n is not None else None
+
+
+def _series_values(session: dict, key: str) -> list:
+    out = []
+    for pt in ((session.get("timeseries") or {}).get(key)) or []:
+        if isinstance(pt, (list, tuple)) and len(pt) == 2 and _vendor_number(pt[1]) is not None:
+            out.append(float(pt[1]))
+    return out
+
+
+def _main_session(day: dict) -> dict | None:
+    """The day's main session by the vendor's own `mainSessionId`; None when it is not
+    present or not found — the main session is never guessed (5 of 112 measured nights
+    carried two sessions)."""
+    sessions = day.get("sessions")
+    main_id = day.get("mainSessionId")
+    if not isinstance(sessions, list) or main_id is None:
+        return None
+    return next((s for s in sessions if isinstance(s, dict) and str(s.get("id")) == str(main_id)), None)
+
+
+def parse_fuller_fields(day: dict) -> dict:
+    """Night-level fields from the fuller trends day entry. Returns only present values."""
+    import statistics
+
+    sq = day.get("sleepQualityScore") or {}
+    sr = day.get("sleepRoutineScore") or {}
+    raw_debt = sq.get("sleepDebt")
+    debt: dict = raw_debt if isinstance(raw_debt, dict) else {}
+    out = {
+        # day level — vendor-computed totals
+        "snore_minutes": _secs_to_min(day.get("snoreDuration")),
+        "heavy_snore_minutes": _secs_to_min(day.get("heavySnoreDuration")),
+        "snore_pct": _vendor_number(day.get("snorePercent")),  # % of sleep time (4050 s / 20130 s -> 20)
+        "heavy_snore_pct": _vendor_number(day.get("heavySnorePercent")),
+        # vendor WASO is not waso_hours: waso_hours is derived (awake - latency); this is the vendor's own
+        "vendor_waso_minutes": _secs_to_min(day.get("wasoDuration")),
+        "wakeup_count": _vendor_number(day.get("wakeupCount")),
+        "sleep_debt_minutes": _secs_to_min(debt.get("dailySleepDebtSeconds")),
+        "sleep_debt_baseline_hours": (
+            round(debt["baselineSleepDurationSeconds"] / 3600.0, 2)
+            if _vendor_number(debt.get("baselineSleepDurationSeconds")) is not None
+            else None
+        ),
+        "sleep_debt_calibrating": _vendor_bool(debt.get("isCalibrating")),
+        "vendor_sleep_quality_score": _vendor_number(sq.get("total")),
+        "vendor_sleep_routine_score": _vendor_number(sr.get("total")),
+        "latency_out_min": _secs_to_min((sr.get("latencyOutSeconds") or {}).get("current")),
+        "vendor_session_count": len(day["sessions"]) if isinstance(day.get("sessions"), list) else None,
+    }
+    main = _main_session(day)
+    if main is not None:
+        ss = main.get("stageSummary") or {}
+        out.update(
+            {
+                "device_id": (main.get("device") or {}).get("id") or None,
+                "awake_before_sleep_min": _secs_to_min(ss.get("awakeBeforeSleepDuration")),
+                "awake_after_sleep_min": _secs_to_min(ss.get("awakeAfterSleepDuration")),
+                "out_of_bed_min": _secs_to_min(ss.get("outDuration")),
+                "short_awake_count": len(_series_values(main, "shortAwakes")) if "shortAwakes" in (main.get("timeseries") or {}) else None,
+            }
+        )
+        # literal names, never built: tests/privacy_tier_wiring.py finds owner-only fields by name
+        for key, f_avg, f_min, f_max in (
+            ("tempBedC", "bed_temp_c_avg", "bed_temp_c_min", "bed_temp_c_max"),
+            ("tempRoomC", "room_temp_c_avg", "room_temp_c_min", "room_temp_c_max"),
+        ):
+            vals = _series_values(main, key)
+            if vals:
+                out[f_avg] = round(statistics.fmean(vals), 2)
+                out[f_min] = round(min(vals), 2)
+                out[f_max] = round(max(vals), 2)
+        hr = _series_values(main, "heartRate")
+        if hr:
+            out["hr_min_5m"] = round(min(hr), 1)
+        # median, not mean: the 5-minute HRV/RMSSD series carry single-epoch artifacts
+        # (a 503 ms point between 48 and 44 on a measured night)
+        rmssd = _series_values(main, "rmssd")
+        if rmssd:
+            out["rmssd_median"] = round(statistics.median(rmssd), 1)
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def parse_trends_for_date(
     trends_data: dict,
     wake_date: str,
@@ -635,6 +731,10 @@ def parse_trends_for_date(
         "vendor_processing": _vendor_bool(target.get("processing")),
         "vendor_lag_minutes": _vendor_number(target.get("lagMinutes")),
     }
+    # #6670: night-level fields from the fuller response (owner-only); never overrides a
+    # field set above — a name collision would be a defect, so the parser's own wins.
+    for k, v in parse_fuller_fields(target).items():
+        record.setdefault(k, v)
     # Strip None values before computing derived fields
     record = {k: v for k, v in record.items() if v is not None}
 

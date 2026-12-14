@@ -237,6 +237,42 @@ FIELD_TIERS: dict[str, dict[str, int]] = {
             "rhythm_med_status",
         )
     },
+    # #6670 (owner ruling 2026-12-14): the night-level fields from the fuller Eight Sleep
+    # trends response start owner-only — off every public surface and out of AI narrative
+    # context — until the owner rules per surface (ADR-118 retired the temperature surfaces;
+    # bringing any back is a per-surface call). The pre-existing Eight Sleep fields keep
+    # their tier (public by omission).
+    "eightsleep": {
+        f: TIER_OWNER_ONLY
+        for f in (
+            "snore_minutes",
+            "heavy_snore_minutes",
+            "snore_pct",
+            "heavy_snore_pct",
+            "vendor_waso_minutes",
+            "wakeup_count",
+            "sleep_debt_minutes",
+            "sleep_debt_baseline_hours",
+            "sleep_debt_calibrating",
+            "vendor_sleep_quality_score",
+            "vendor_sleep_routine_score",
+            "latency_out_min",
+            "vendor_session_count",
+            "device_id",
+            "awake_before_sleep_min",
+            "awake_after_sleep_min",
+            "out_of_bed_min",
+            "short_awake_count",
+            "bed_temp_c_avg",
+            "bed_temp_c_min",
+            "bed_temp_c_max",
+            "room_temp_c_avg",
+            "room_temp_c_min",
+            "room_temp_c_max",
+            "hr_min_5m",
+            "rmssd_median",
+        )
+    },
 }
 
 # ── The source registry (partition-level tiers, #3045) ────────────────────────

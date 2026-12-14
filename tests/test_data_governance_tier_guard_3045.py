@@ -249,6 +249,14 @@ ROW_MAP: list[dict] = [
         "requirements": [("field", "clinical", f, OO) for f in sorted(RHYTHM_CHANNEL_FIELDS)],
         "claims": [],
     },
+    # #6670: the night-level fields from the fuller Eight Sleep trends response — owner-only
+    # until the owner rules per surface (owner ruling 2026-12-14).
+    {
+        "key": "eightsleep_fuller",
+        "pattern": r"^Eight Sleep fuller-response fields",
+        "requirements": [("field", "eightsleep", f, OO) for f in sorted(FIELD_TIERS["eightsleep"])],
+        "claims": [],
+    },
 ]
 
 # The #2782/#2809 trio is ruled Tier-2 by docs/SCHEMA.md (its prose home predates this

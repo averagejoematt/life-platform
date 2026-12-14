@@ -328,6 +328,38 @@ CONSUMERS: dict[tuple[str, str], dict] = {
 # the entries are generated rather than hand-restated 25 times; any NEW consumer of any
 # of these names still reds the build until it gets its own hand-written entry above.
 _WRITER_ONLY = {
+    # #6670 (verified 2026-12-14, tree-wide grep after the vendor_ renames that cleared the
+    # sleep_quality_score / session_count collisions): the Eight Sleep fuller-response
+    # fields are named only by their extractor, `parse_fuller_fields`. Wiring any reader is
+    # a separate owner ruling per surface.
+    "lambdas/ingestion/eightsleep_lambda.py": (
+        "awake_after_sleep_min",
+        "awake_before_sleep_min",
+        "bed_temp_c_avg",
+        "bed_temp_c_max",
+        "bed_temp_c_min",
+        "device_id",
+        "heavy_snore_minutes",
+        "heavy_snore_pct",
+        "hr_min_5m",
+        "latency_out_min",
+        "out_of_bed_min",
+        "rmssd_median",
+        "room_temp_c_avg",
+        "room_temp_c_max",
+        "room_temp_c_min",
+        "short_awake_count",
+        "sleep_debt_baseline_hours",
+        "sleep_debt_calibrating",
+        "sleep_debt_minutes",
+        "snore_minutes",
+        "snore_pct",
+        "vendor_session_count",
+        "vendor_sleep_quality_score",
+        "vendor_sleep_routine_score",
+        "vendor_waso_minutes",
+        "wakeup_count",
+    ),
     "lambdas/ingestion/withings_lambda.py": (
         "body_temperature_c",
         "bone_mass_kg",
