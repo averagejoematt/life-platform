@@ -125,7 +125,7 @@ ALARM_WORDS: tuple[AlarmWords, ...] = (
         patterns=("life-platform-alert-digest-errors", "life-platform-alert-digest-queue-age"),
         family="the alert email's sender failed",
         condition=(
-            "The function that sends this email errored, or its queue has held a notification for 48 hours "
+            "The function that sends this email errored, or its queue has held a notification for more than a day "
             "(the queue keeps them 25 hours, so older ones are lost). These two also page."
         ),
     ),

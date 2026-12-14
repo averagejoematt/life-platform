@@ -877,7 +877,8 @@ def _render_reader_audience(model: dict, add) -> None:
     if reader_alarms:
         add(
             f"**Reader-audience alarms ({len(reader_alarms)}, #3423):** escalate on FIRST red — 0h bar, not the "
-            "72h citation/aging window — in `scripts/check_alarm_citations.py` and `remediation/agent.py`. "
+            "72h citation/aging window — in `scripts/check_alarm_citations.py` (the remediation agent, its "
+            "other reader, was retired 2026-12-13, #6654). "
             "Curated in `scripts/platform_model_alarms.py::READER_AUDIENCE_ALARMS`, each with its blast-radius "
             "ruling."
         )

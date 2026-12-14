@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-13 (v8.6.0 — 100 tools, 114-module MCP package, 20 data sources, 108 Lambdas, 29 secrets, 154 alarms, 10 CDK stacks deployed).
+Last updated: 2026-12-13 (v8.6.0 — 100 tools, 114-module MCP package, 20 data sources, 999 Lambdas, 29 secrets, 154 alarms, 10 CDK stacks deployed).
 
 > **v4 "The Measured Life" front-end is live** (ADR-071) — `averagejoematt.com` is a static S3 + CloudFront site over the unchanged engine, with **Home + five doors** (v5 IA): the cockpit (`/cockpit/`, live data), the data (`/data/`, the evidence archive — old `/evidence/*` slugs 301), the coaching, the protocols, and the story (`/story/`, the writing hub); the pre-v4 site is preserved verbatim at `/legacy`. Shared code ships **bundled inside every function** (#781/ADR-131 — the shared layer is retired; see [CONVENTIONS.md §1](CONVENTIONS.md)). **173 ADRs** (ADR-001 → ADR-175 — full index auto-generated in [DECISIONS.md](DECISIONS.md)). The count line above is auto-maintained by `deploy/sync_doc_metadata.py` (pre-commit hook) — edit `PLATFORM_FACTS` there, not by hand.
 
@@ -201,7 +201,7 @@ Later phases (B–E): MCP tools + rules-based recommender, the `/mind/` page, th
 
 ### Failure handling
 
-DLQ coverage: every async-invoked Lambda routes terminal failures to `life-platform-ingestion-dlq` EXCEPT these, whose CDK construct passes no DLQ at all — `life-platform-data-export` (scheduled since #6352; a DLQ re-drive would start a second monthly export, so its failures go to its own error alarm), `life-platform-delete-user-data`, `life-platform-dlq-consumer`, `life-platform-mcp-warmer`, `life-platform-remediation-dispatcher`, `telegram-coach-worker` (#3500 owns closing the gap; the set is derived from CDK and diffed against this sentence by `scripts/doc_facts_infra.py`). Alarm actions route to SNS `life-platform-alerts`.
+DLQ coverage: every async-invoked Lambda routes terminal failures to `life-platform-ingestion-dlq` EXCEPT these, whose CDK construct passes no DLQ at all — `life-platform-data-export` (scheduled since #6352; a DLQ re-drive would start a second monthly export, so its failures go to its own error alarm), `life-platform-delete-user-data`, `life-platform-dlq-consumer`, `life-platform-mcp-warmer`, `telegram-coach-worker` (#3500 owns closing the gap; the set is derived from CDK and diffed against this sentence by `scripts/doc_facts_infra.py`). Alarm actions route to SNS `life-platform-alerts`.
 
 CloudWatch carries **~154 metric alarms** (CDK-declared; the count is auto-discovered by `deploy/sync_doc_metadata.py` and the inventory is regenerated into `docs/MONITORING.md`).
 
@@ -377,7 +377,7 @@ The count and the table below must agree, and the count's `live-verified` stamp 
 | `life-platform/site-api-origin-secret` | CloudFront ↔ site-api origin verification header (CDK-injected) |
 | `life-platform/subscriber-token-secret` | Site API — HMAC signing for subscriber tokens |
 | `life-platform/ritual-token-secret` | Site API + `evening-nudge` — HMAC signing for ritual links |
-| `life-platform/github-dispatch-token` | `life-platform-remediation-dispatcher` — repo-scoped PAT |
+| `life-platform/github-dispatch-token` | `life-platform-qa-smoke` (the #4022 closure-probe leg) — repo-scoped PAT (the remediation dispatcher, its first reader, was retired 2026-12-13, #6654) |
 | `life-platform/github-billing` | `deploy/sentinel_quota.py` — Actions-minutes quota probe (user-scoped PAT) |
 | `life-platform/google-tts` | Podcast pipeline — TTS credentials (ADR-087) |
 | `life-platform/pexels` | Editorial image fetcher — free-tier API key |

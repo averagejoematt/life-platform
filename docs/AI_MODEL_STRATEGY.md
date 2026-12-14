@@ -183,7 +183,7 @@ These costs are on the Claude plan, not AWS, so the governor does not see them.
 
 **Measured effect (2026-10-11, #4773).** The 2026-10-11 zero-startable triage ran 88 Sonnet readers, one per open issue, and 27 of the A/E rows were adversarially verified by Opus. 7 of the 27 were refuted (26%) and moved to B, C or D; the other 20 stood, and every refuted row was caught before it reached a lane. For context only: the historical first-pass false-positive rate for agent findings was ~50% (`.claude/skills/review/SKILL.md` Phase 2), and the brief discipline then took first-pass survival to 67/70 on 2026-07-11, about 4% refuted (same file, Phase 1 brief). 7/27 is a triage-row number (an A/E bucket call on issue state), not a `/review` finding refutation rate, so it is not comparable to either figure and no conclusion about quality holding is drawn from it. This is one triage run, not a controlled before/after of a `/review` lens: no paired `/review` lens run was made, so finding counts per lens and verifier pass rate are not claimed here.
 
-CI judges run Haiku on Bedrock through OIDC; their cost and cadence are #4652. The remediation agent is #4651.
+CI judges run Haiku on Bedrock through OIDC; their cost and cadence are #4652. The remediation agent (#4651) was retired 2026-12-13 (#6654).
 
 ## 7. Expected effect
 
@@ -193,7 +193,7 @@ These are estimates. Each story's closure carries the measured number.
 |---|---|
 | Workhorse → Haiku 5.5 (#4772) | −35 to −45 |
 | CI judges (#4652) | −15 to −25 |
-| Remediation agent (#4651, currently off) | up to −30 |
+| Remediation agent (#4651, retired 2026-12-13, #6654) | up to −30 |
 | Narrative → Sonnet 5.5 (#4775, if ruled yes) | −10 to −15 |
 | Batch for bulk rebuilds (#4777) | −50% of each rebuild spike |
 | Caching re-decisions (#4778) | small (correctness) |

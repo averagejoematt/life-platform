@@ -24,7 +24,7 @@ platform rendered as `raw alarm missing: [...]`. Truthiness of the thing whose e
 means success can never be the branch.
 
 WHY THIS GUARD IS NOW REPO-WIDE (#3503). The #3390 fix pinned exactly ONE file, so the
-class survived in every other caller: `remediation/agent.py`, `scripts/check_alarm_citations.py`
+class survived in every other caller: `remediation/agent.py` (retired #6654), `scripts/check_alarm_citations.py`
 (both `describe_alarms` and `describe_alarm_history`), `lambdas/web/site_api_status.py`,
 `deploy/drift_sentinel.py`, `deploy/restart_integration_check.py`. Measured live
 2026-09-05 in us-west-2: `describe_alarms` paginated with no `AlarmTypes` → 116 metric +
@@ -68,7 +68,7 @@ _VERIFY = os.path.join(_REPO, "deploy", "restart_verify.py")
 
 # Every first-party tree that may talk to CloudWatch. `tests/` is excluded on purpose:
 # its `describe_alarms` definitions are FAKES implementing the wire, not callers of it.
-_SCANNED_DIRS = ("remediation", "scripts", "lambdas", "deploy", "cdk", "mcp")
+_SCANNED_DIRS = ("scripts", "lambdas", "deploy", "cdk", "mcp")
 
 _ALARM_READ_METHODS = ("describe_alarms", "describe_alarm_history")
 
@@ -277,14 +277,17 @@ def test_the_metric_only_exemptions_are_all_still_needed():
 
 
 def test_the_guard_reds_when_alarm_types_is_removed():
-    """NEGATIVE CONTROL for rule 1, on the real agent source. A guard nobody has watched
-    fail is exactly the class #3390 was."""
-    path = os.path.join(_REPO, "remediation", "agent.py")
+    """NEGATIVE CONTROL for rule 1, on a real whole-estate sweep (the /wrap citation gate;
+    it was the remediation agent's sweep until the agent was retired, #6654). A guard
+    nobody has watched fail is exactly the class #3390 was."""
+    path = os.path.join(_REPO, "scripts", "check_alarm_citations.py")
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
     broken = src.replace(', AlarmTypes=["CompositeAlarm", "MetricAlarm"]', "", 1)
-    assert broken != src, "the agent's AlarmTypes kwarg moved — re-point this negative control"
-    assert alarm_read_violations(broken, "remediation/agent.py"), "removing AlarmTypes from the live agent sweep did NOT red the guard"
+    assert broken != src, "the citation gate's AlarmTypes kwarg moved — re-point this negative control"
+    assert alarm_read_violations(
+        broken, "scripts/check_alarm_citations.py"
+    ), "removing AlarmTypes from the live citation sweep did NOT red the guard"
 
 
 def test_the_guard_reds_when_a_kwargs_dict_drops_alarm_types():
@@ -399,35 +402,10 @@ def test_the_alarm_sweeps_consult_the_by_construction_registry():
     """The registry has to be READ. #3503's ledger evidence: the agent renewed an ack on
     `token-alarm-genesis-window-active` seven times and concluded "genesis window now
     closed" while the window ran 2026-09-04 → 09-12 and the gauge was 1."""
-    for rel in ("remediation/agent.py", "scripts/check_alarm_citations.py"):
+    for rel in ("scripts/check_alarm_citations.py",):
         with open(os.path.join(_REPO, rel), encoding="utf-8") as fh:
             src = fh.read()
         assert "suppression_holds" in src, f"{rel} does not consult the suppressor registry by type + window (#3503/#4034)"
-
-
-def test_a_by_construction_gauge_is_not_escalated_as_an_aged_alarm():
-    """BEHAVIOURAL negative control: the same alarm, red for 30 days, escalates when it is
-    not in the registry and does not when it is."""
-    import sys
-    from datetime import datetime, timedelta, timezone
-
-    sys.path.insert(0, os.path.join(_REPO, "remediation"))
-    import agent  # noqa: PLC0415
-
-    now = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc)
-    # #4034: the gauge is held only INSIDE its declared window (240h), so the control ages
-    # both alarms 8 days — past the 72h aging bar, inside the suppressor window. Past the
-    # window the gauge IS escalated, by the suppressor dead-man
-    # (tests/test_suppressor_registry_4034.py owns that half).
-    old = (now - timedelta(days=8)).isoformat()
-    gauge = {"name": "token-alarm-genesis-window-active", "updated": old}
-    ordinary = {"name": "some-real-failure", "updated": old}
-
-    escalated = dict(agent.aged_alarm_escalations({"alarms": [ordinary]}, now=now, audience={}))
-    assert "some-real-failure" in escalated, "the aging escalator stopped firing at all — this control proves nothing"
-
-    gauge_esc = dict(agent.aged_alarm_escalations({"alarms": [gauge]}, now=now, audience={}))
-    assert gauge_esc == {}, f"a by-construction gauge was escalated as an aged incident: {gauge_esc}"
 
 
 # premerge-gate: #3503: AST sweep — every CloudWatch alarm read in first-party source states its AlarmTypes

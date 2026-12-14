@@ -163,15 +163,13 @@ RECORDED_RUNTIME = {
     "remediation_mode": {
         "param": "/life-platform/remediation-mode",
         "value": "off",
-        "recorded": "2026-11-24",
+        "recorded": "2026-12-13",
         "source": (
-            "Owner ruling 2026-11-24: OFF, restoring the 2026-10-11 ruling on #4651 (the parameter had read `off` "
-            "since 2026-10-03 and was set back to `shadow` on 2026-10-17 without a recorded decision). `shadow` needs "
-            "a separate owner approval. Earlier history: "
-            "ADR-129 (demoted 2026-07-06 on zero merged safe-class PRs in ~6 weeks) + its 2026-08-30 amendment "
-            "(#2833): shadow is PERMANENT. `auto` is a retired value — remediation/agent.py coerces it to shadow "
-            "and reports it — and the numeric re-promotion bar (#1337) was retired with it. The recorded value "
-            "still has a shelf life in the other direction: an operator can flip it to `off`."
+            "Owner direction 2026-12-13 (#6654, ADR-129 amendment): the agent, its workflow and its dispatcher are "
+            "RETIRED; the parameter is kept at `off` and nothing reads it as a switch. Before that: OFF by owner "
+            "rulings 2026-10-11 (#4651) and 2026-11-24 (version 6); `shadow` permanent from 2026-08-30 (#2833) with "
+            "`auto` retired; demoted to shadow 2026-07-06 (ADR-129). Setting `shadow` again would contradict the "
+            "published retirement — it needs a new owner approval and ADR."
         ),
     },
 }
@@ -188,67 +186,56 @@ def recorded_runtime(key: str) -> str:
 # from a mutation proof, which is the only way to know a comparator can fail at all.
 
 
-def compare_remediation_mode(runtime_mode: str | None = None) -> list[str]:
-    """CLAIM: the remediation agent has no self-merge path — every fix, safe class
-    included, lands as a pull request a human merges.
+def _exists(rel: str) -> bool:
+    return (REPO / rel).exists()
 
-    READS   the recorded SSM value for `/life-platform/remediation-mode` (injectable, so
-            a live or mutated value can be passed straight in), `remediation/agent.py`
-            (the mode gate + the in-band merge prohibition) and
-            `.github/workflows/remediation-agent.yml` (the only thing that runs it).
-    COMPARES the claim against the facts that make it true BY CONSTRUCTION since #2833
-            retired the auto-merge gate (ADR-129 amendment 2026-08-30): the gate module is
-            absent, the workflow has no merge step, the agent's disallowed_tools forbids
-            `gh pr merge`, and the mode gate's live values are exactly `off|shadow` — a
-            live `auto` (the retired value) is a stale parameter the code refuses, not a
-            grant. Also checks the SSM-unreadable fallback still lands on `shadow`.
+
+def _workflow_paths() -> list[str]:
+    return sorted(str(p.relative_to(REPO)) for p in (REPO / ".github" / "workflows").glob("*.y*ml"))
+
+
+def compare_remediation_mode(runtime_mode: str | None = None) -> list[str]:
+    """CLAIM: the remediation agent was retired on 2026-12-13 — nothing triages the platform
+    automatically or opens, let alone merges, a fix by itself.
+
+    READS   the recorded SSM value for `/life-platform/remediation-mode` (injectable, so a live
+            or mutated value can be passed straight in), the repo tree (the agent's workflow and
+            its `remediation/` modules) and every workflow under `.github/workflows/`.
+    COMPARES the claim against the facts that make it true BY CONSTRUCTION since #6654: the
+            agent's workflow and modules are absent, the retired self-merge gate is absent, no
+            workflow listens for the `urgent_alarm` dispatch that used to start a triage run, and
+            the switch reads `off` — `shadow` or the long-retired `auto` would be an operator
+            asking for a triage path the published pages say is gone.
     """
     mode = runtime_mode if runtime_mode is not None else recorded_runtime("remediation_mode")
-    consts = _module_constants("remediation/agent.py")
-    agent_src = _read("remediation/agent.py")
-    workflow = _strip_yaml_comments(_read(".github/workflows/remediation-agent.yml"))
     findings: list[str] = []
 
-    if consts.get("MODE_PARAM") != RECORDED_RUNTIME["remediation_mode"]["param"]:
-        findings.append(
-            f"agent.py reads mode from {consts.get('MODE_PARAM')!r}, but the registry records "
-            f"{RECORDED_RUNTIME['remediation_mode']['param']!r} — the recorded value describes a different parameter"
-        )
+    for rel, what in (
+        (".github/workflows/remediation-agent.yml", "the agent's workflow"),
+        ("remediation/agent.py", "the agent"),
+        ("remediation/automerge.py", "the self-merge gate (retired #2833)"),
+    ):
+        if _exists(rel):
+            findings.append(
+                f"{rel} is back on disk ({what}) — /method/build and the org-chart essay tell readers the "
+                "remediation agent was retired on 2026-12-13"
+            )
 
-    if (REPO / "remediation" / "automerge.py").exists():
-        findings.append(
-            "remediation/automerge.py is back on disk — #2833 retired the self-merge gate, and the published claim "
-            "'a human merges' is derived from there being no merge path at all"
-        )
+    for rel in _workflow_paths():
+        text = _strip_yaml_comments(_read(rel))
+        if re.search(r"repository_dispatch\s*:[\s\S]{0,200}?urgent_alarm", text):
+            findings.append(
+                f"{rel} listens for the `urgent_alarm` repository_dispatch again — an automatic triage run, which the "
+                "published retirement says no longer exists"
+            )
+        if re.search(r"gh pr merge", text) and "remediation" in rel:
+            findings.append(f"{rel} runs a merge step — the agent's workflow can self-merge")
 
-    if re.search(r"automerge|gh pr merge", workflow):
+    if mode != "off":
         findings.append(
-            ".github/workflows/remediation-agent.yml runs a merge step again — the agent's workflow can self-merge, "
-            "contradicting 'lands as a pull request a human merges'"
-        )
-
-    if '"Bash(gh pr merge *)"' not in agent_src:
-        findings.append("remediation/agent.py no longer disallows `gh pr merge` in-band — the agent itself could self-merge a proposal")
-
-    live_modes = consts.get("_LIVE_MODES")
-    if live_modes != ("off", "shadow"):
-        findings.append(
-            f"remediation/agent.py's live mode set is {live_modes!r}, not ('off', 'shadow') — a mode outside those two "
-            "is exactly what the published claim says cannot exist"
-        )
-
-    if mode not in ("off", "shadow"):
-        findings.append(
-            f"remediation mode is {mode!r}: the parameter asks for self-merge, but /method/build and the org-chart "
-            "essay both tell readers every fix lands as a pull request a human merges. `auto` was retired by #2833 — "
-            "agent.py coerces it to shadow and reports it — so the parameter is stale: reset it to `shadow`."
-        )
-
-    fallback = _default_of_param_call("remediation/agent.py", "_param", "MODE_PARAM")
-    if fallback != "shadow":
-        findings.append(
-            f"remediation/agent.py falls back to {fallback!r} when SSM is unreadable — the safe default the published "
-            "claim relies on is `shadow`"
+            f"remediation mode is {mode!r}: the parameter asks for an automatic triage run, but the agent was retired "
+            "on 2026-12-13 (#6654) and the published pages say so. Reset it to `off`; reviving any mode is a new owner "
+            "approval and ADR."
         )
     return findings
 
@@ -442,33 +429,35 @@ def _sweep_cadence_days() -> int | None:
 
 CLAIMS: dict[str, dict] = {
     "remediation_agent_mode": {
-        "subject": "the remediation agent's merge authority (shadow; opens PRs, does not self-merge)",
+        "subject": "the remediation agent is retired (2026-12-13) — nothing triages or self-merges automatically",
         "stated": (
             "scripts/v4_build_evidence.py",
+            "scripts/v4_build_agent_review.py",
             "site/method/index.html",
             "site/method/*/index.html",
             "site/journal/essays/org-chart-of-one/body.html",
             "site/journal/essays/org-chart-of-one/index.html",
         ),
         "phrases": (
+            r"retired on 2026-12-13",
             r"runs in shadow mode",
             r"lands as a pull request a human merges",
             r"demoted to shadow mode",
         ),
         "derived_from": (
             "SSM /life-platform/remediation-mode (recorded; reconciled live when reachable)",
-            'remediation/agent.py (_LIVE_MODES, the `_param(MODE_PARAM, "shadow")` fallback, the gh-pr-merge disallow)',
-            ".github/workflows/remediation-agent.yml",
+            "the repo tree: .github/workflows/remediation-agent.yml, remediation/agent.py and remediation/automerge.py absent",
+            "every .github/workflows/*.yml: no `urgent_alarm` repository_dispatch listener",
         ),
         "comparator": "compare_remediation_mode",
         "runtime": True,
         "reason": (
-            "The one claim here whose truth is partly live state, and the one that already went stale once: ADR-129 "
-            "demoted the agent on 2026-07-06 and the essay was corrected by hand afterwards. Since #2833 (2026-08-30) "
-            "the claim is structural — no gate module, no merge step, `gh pr merge` disallowed, live modes off|shadow "
-            "— so the comparator guards the SHAPE against a PR that quietly reintroduces a merge path, and the "
-            "recorded SSM value against an operator flip to the retired `auto`, which the code refuses but the prose "
-            "would still contradict."
+            "The one claim here whose truth is partly live state, and the one that has gone stale twice: ADR-129 "
+            "demoted the agent on 2026-07-06 and the essay was corrected by hand afterwards; the pages then said "
+            "'runs three mornings a week' for two months after the owner switched it off. Since #6654 (2026-12-13) "
+            "the claim is retirement, held structurally — no workflow, no agent, no gate, no dispatch listener — and "
+            "the recorded SSM value guards against an operator flip to `shadow`, which nothing would run but the "
+            "published retirement would contradict."
         ),
     },
     "deploy_approval_lanes": {

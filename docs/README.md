@@ -103,7 +103,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 | [SECURITY.md](SECURITY.md) | Threat model, defense layers, accepted risks |
 | [CI_CONTINUE_ON_ERROR_REGISTRY.md](CI_CONTINUE_ON_ERROR_REGISTRY.md) | **Every `continue-on-error` site in `.github/workflows/`, with a dated verdict** — covered / accepted / residual / resolved; a swallowed step reports `success`, which is how one build shipped with no SBOM while both steps read green (3848). Guarded by `tests/test_continue_on_error_registry_3848.py` |
 | [LICENSES.md](LICENSES.md) | Third-party license inventory (3 binary layers · CDK · dev deps), the LGPL-LAME edge as a written non-issue, repo LICENSE posture + AI-content ownership stance (#1352) |
-| [REMEDIATION_TAXONOMY.md](REMEDIATION_TAXONOMY.md) | The self-healing agent's classifier rubric |
+| [REMEDIATION_TAXONOMY.md](REMEDIATION_TAXONOMY.md) | Retired 2026-12-13 (#6654): the self-healing agent's former classifier rubric, kept as a stub |
 | [MANAGED_WHERE_LEDGER.md](MANAGED_WHERE_LEDGER.md) | Out-of-IaC resources — what's managed where |
 | [SITE_MAP_AND_INTENT.md](SITE_MAP_AND_INTENT.md) · [DESIGN_SYSTEM_V5.md](DESIGN_SYSTEM_V5.md) · [SITE_UPLEVEL_PLAYBOOK.md](SITE_UPLEVEL_PLAYBOOK.md) | The v5 site brief (intent · standards · change discipline) |
 | [design/JOURNEYS.md](design/JOURNEYS.md) | The four audience journeys — map, exit-link audit, the `.loop-forward` close mechanism (#1468) |

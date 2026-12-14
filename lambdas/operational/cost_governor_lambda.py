@@ -157,10 +157,9 @@ except ImportError:  # pragma: no cover - packaging drift; the class split degra
 # The projection multiplies a trailing daily rate by the days REMAINING in the
 # month, so the only spend that belongs in it is spend that will actually recur.
 #   • prod-cron   — EventBridge-scheduled Lambdas. Recurs by definition.
-#   • remediation — the Mon/Wed/Fri remediation-agent cron. Also calendar-driven,
-#                   so its trailing rate genuinely repeats; excluding a real
-#                   recurring cost would systematically UNDER-project, which is
-#                   the opposite of what this guard is for.
+#   • remediation — the Mon/Wed/Fri remediation-agent cron, retired 2026-12-13 (#6654).
+#                   Kept in the tuple: its trailing rate is now zero, so projecting it
+#                   adds nothing, and the class keeps the series' history readable.
 #   • ci          — GitHub Actions. JOINED THE PROJECTION 2026-10-04 (#4652). It was
 #                   excluded as "tracks merge cadence, which tracks a human's session",
 #                   and the #3554 premise guard then measured that claim false on every

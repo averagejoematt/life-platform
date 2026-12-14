@@ -13,9 +13,9 @@
     "contracts_enrolled": 8,
     "error": null,
     "lambdas": 104,
-    "remediation_mode": "shadow (permanent \u2014 `auto` retired 2026-08-30, ADR-129 amendment; it merges nothing in any mode)",
+    "remediation_mode": "retired 2026-12-13 (ADR-129 amendment; off since 2026-10-11, it never merged anything)",
     "scheduled": 81,
-    "source": "model/platform_model.json + remediation/ADR-129"
+    "source": "model/platform_model.json + ADR-129"
   },
   "bets": {
     "as_of": "2026-09-07T23:33:52Z",

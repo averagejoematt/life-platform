@@ -18,8 +18,9 @@ yet, throttling, a bad ARN), and every caller then sends the email it sent befor
 the notice is worse than one more email. Under a dry run nothing is published and the call
 returns True — the build path is exercised and nothing leaves the process.
 
-Stdlib only, and the SNS client is a parameter, so the remediation agent (a GitHub Actions job,
-not a Lambda) imports it the same way the Lambdas do.
+Stdlib only, and the SNS client is a parameter. Producers today: qa_smoke_lambda (a content-truth-only
+failure) and cost_governor_lambda (a non-cutoff tier change); the remediation agent, a third, was
+retired 2026-12-13 (#6654).
 """
 
 from __future__ import annotations

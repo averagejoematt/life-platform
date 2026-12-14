@@ -423,57 +423,8 @@ def test_liveness_alarm_window_matches_the_daily_scan():
     assert _alarm_period(node) == 86400, "ingest-liveness-unhealthy must keep the 86400s daily-scan window"
 
 
-# ── The page payload actually names the source (#1960) ──────────────────────
-# The acceptance criterion is operator-facing, not structural: "an auth death on ANY
-# OAuth source produces a page that NAMES the source". So drive the real urgent
-# dispatcher with a synthetic CloudWatch alarm notification and read what the
-# operator would receive.
-
-
-def _sns_event(alarm_name, dimensions):
-    import json
-
-    message = {
-        "AlarmName": alarm_name,
-        "NewStateValue": "ALARM",
-        "NewStateReason": "Threshold Crossed: 1 datapoint [0.0] was less than the threshold (1.0).",
-        "StateChangeTime": "2026-08-02T12:00:00.000+0000",
-        "Trigger": {
-            "MetricName": "IngestAuthHealthy",
-            "Namespace": "LifePlatform/OAuth",
-            "Dimensions": [{"name": k, "value": v} for k, v in dimensions.items()],
-        },
-    }
-    return {"Records": [{"Sns": {"Message": json.dumps(message)}}]}
-
-
-def _drive_dispatcher(monkeypatch, event):
-    sys.path.insert(0, os.path.join(_REPO, "lambdas"))
-    from operational import remediation_dispatcher_lambda as disp
-
-    sent = []
-    monkeypatch.setattr(disp, "_dispatch", lambda payload: sent.append(payload))
-    monkeypatch.setattr(disp, "_seen", lambda key: False)
-    monkeypatch.setattr(disp, "_mark", lambda key, payload: None)
-    disp.lambda_handler(event, None)
-    return sent
-
-
-def test_per_source_page_payload_names_the_dead_source(monkeypatch):
-    """A todoist auth death now pages with the SOURCE IN THE ALARM NAME — the
-    operator knows which credential to rotate before opening a console."""
-    sent = _drive_dispatcher(monkeypatch, _sns_event("ingest-auth-unhealthy-todoist", {"Source": "todoist"}))
-    assert len(sent) == 1, "the per-source auth alarm must still match an URGENT pattern and dispatch"
-    assert "todoist" in sent[0]["alarm_name"]
-    assert sent[0]["metric"] == "IngestAuthHealthy"
-
-
-def test_aggregate_page_payload_still_cannot_name_a_source(monkeypatch):
-    """The control that makes the test above non-vacuous: the aggregate alarm — the
-    ONLY thing that fired for garmin/notion/todoist before #1960 — carries no source
-    anywhere in the payload. This is the defect, reproduced."""
-    sent = _drive_dispatcher(monkeypatch, _sns_event("ingest-auth-unhealthy-24h", {}))
-    assert len(sent) == 1
-    blob = " ".join(str(v) for v in sent[0].values())
-    for src in reg.oauth_source_ids():
-        assert src not in blob, "the aggregate payload unexpectedly names a source — re-derive this control"
+# ── (retired #6654) The page payload names the source (#1960) ──────────────
+# These two tests drove the remediation dispatcher with a synthetic alarm and read the
+# repository_dispatch payload. The dispatcher was retired; the per-source alarm NAME,
+# which is what the owner's digest line carries, is pinned by
+# test_every_oauth_source_has_a_per_source_alarm above.

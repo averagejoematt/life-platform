@@ -98,9 +98,10 @@ The stacks are `cdk/stacks/*_stack.py`, entry point `cdk/app.py`; each stack cre
 
 The daily brief is "protect longest". Manual reset: `aws ssm put-parameter --name /life-platform/budget-tier --value 0 --type String --overwrite`.
 
-## Self-healing Remediation Agent (ADR-064/065/129 — a triage instrument, OFF by owner ruling)
+## Self-healing Remediation Agent (ADR-064/065/129 — RETIRED 2026-12-13)
 
-**OFF** — SSM `/life-platform/remediation-mode` = `off` (owner rulings 2026-10-11 on #4651 and 2026-11-24, ADR-129 amendment). **Never set `shadow` without a separate, explicit owner approval**; `auto` is retired and never honoured. `.github/workflows/remediation-agent.yml` still fires Mon/Wed/Fri and no-ops at the gate; monitoring and alarms do not depend on it. In `shadow` it classifies alarms, failed CI, DLQ depth and QA-smoke per `docs/REMEDIATION_TAXONOMY.md` and opens PRs a human merges — **it merges nothing, in any mode**. Auth: OIDC → `github-actions-remediation-role` (no deploy/IAM mutate). Audit log: `s3://matthew-life-platform/remediation-log/`. Rent: `docs/PROPORTIONALITY.md`.
+Retired by owner direction 2026-12-13 (ADR-129 amendment): the workflow, the `remediation/` agent and the `life-platform-remediation-dispatcher` Lambda are gone; important alarms reach the owner through the daily alert email and the paging alarms. **Never set SSM `/life-platform/remediation-mode` to `shadow`, and never rebuild automatic triage or PR generation without a new, explicit owner approval** — the parameter stays at `off` and nothing reads it as a switch.
+The IAM role `github-actions-remediation-role`, the secret `life-platform/github-dispatch-token` and the S3 prefix `remediation-log/` are SHARED by surviving workflows and the qa-smoke closure probe — they keep their names and stay.
 
 ## Experiment Restart Pipeline (ADR-058/059/077)
 

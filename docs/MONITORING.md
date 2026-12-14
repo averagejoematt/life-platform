@@ -29,7 +29,7 @@ Empty list / `green` = nothing's currently firing.
 
 | Tier | SNS Topic | Action | When |
 |---|---|---|---|
-| **Urgent** | `life-platform-alerts` | Remediation dispatcher in real time + the digest queue | Lambda outright failing, data loss risk, security incident |
+| **Urgent** | `life-platform-alerts` | The digest queue (its one subscriber since the remediation dispatcher was retired 2026-12-13, #6654) | Lambda outright failing, data loss risk, security incident |
 | **Digest** | `life-platform-alerts-digest` | Batched daily via `alert-digest` Lambda | Warnings, slow trends, single-eval failures |
 | **Paging** | `life-platform-paging` | Email (SNS subscription; the SMS one measured non-delivering 2026-12-13) | Dead pipeline, canary storage failure, budget tier 3, the alert email's own sender failing (ADR-143, amended 2026-12-13) |
 
@@ -55,7 +55,7 @@ In code (CDK), alarm constructor chooses the topic via `digest=True/False` flag 
 The **canonical set is generated below straight from the CDK stacks** — it cannot drift
 from `cdk/stacks/*.py` (that was the failure mode: this doc once named four alarms that
 didn't exist, hand-fixed in #932; #934 machine-maintains it). Alarms route to one of two
-SNS topics by tier (ADR-050/052): **urgent** (`life-platform-alerts`, real-time remediation dispatch, no raw email since ADR-170 —
+SNS topics by tier (ADR-050/052): **urgent** (`life-platform-alerts`, queued for the daily digest; no raw email since ADR-170, and the remediation dispatch it once fed was retired, #6654 —
 e.g. `life-platform-daily-brief-errors`, `life-platform-canary-anthropic-failure`,
 `life-platform-dlq-depth-warning`) or **digest** (`life-platform-alerts-digest`, batched
 daily — e.g. `slo-source-freshness`, `ingest-consecutive-failures-*`). Which tier an alarm
@@ -229,7 +229,6 @@ _**154** CloudWatch alarms are defined in `cdk/stacks/*.py` and AST-discovered b
 - `life-platform-ddb-throttled-requests`
 - `life-platform-dlq-consumer-errors`
 - `life-platform-ingestion-dlq-messages`
-- `life-platform-remediation-dispatcher-errors`
 - `life-platform-s3-bucket-size-high`
 - `life-platform-weekly-signal-kill-switch-skip`
 - `mcp-auth-failures`

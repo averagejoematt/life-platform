@@ -69,7 +69,6 @@ ALLOWLIST = {
     ".claude/README.md",
     "CONTRIBUTING.md",
     "docs/CONVENTIONS.md",
-    "remediation/prompt.md",
     "scripts/gate_census_mutations.py",
     "scripts/install_hooks.sh",  # the commit-msg hook that REFUSES the forms names them to grep for them (#4000 fix-forward)
     "handovers/HANDOVER_LATEST.md",  # a session's own incident narrative, not an instruction

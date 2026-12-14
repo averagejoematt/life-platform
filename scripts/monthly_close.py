@@ -740,14 +740,9 @@ def main(argv=None) -> int:
     for label, msg in problems:
         _problem(msg, label)
 
-    # #4034: pages-sent / pages-acted-on / ratio + DEMOTE candidates, from the signal ledger.
-    import alarm_page_close  # sibling module — scripts/ is this file's own directory
-
-    lines, problems = alarm_page_close.page_block_lines(boto3.client("s3", region_name=REGION), start, end)
-    for ln in lines:
-        print(ln)
-    for label, msg in problems:
-        _problem(msg, label)
+    # #4034's alarm-page block (pages-sent / acted-on / DEMOTE candidates from
+    # remediation-log/signal_ledger.json) retired 2026-12-13 (#6654): the remediation agent was
+    # the ledger's only writer, so the block could only ever report a stale merger.
 
     # The candidate row
     fmt = lambda v, spec=".2f": format(v, spec) if v is not None else "??"  # noqa: E731

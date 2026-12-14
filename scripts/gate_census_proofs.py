@@ -2561,7 +2561,6 @@ _ATTRIBUTION_ALLOWLIST_ENTRANTS = {
     "CONTRIBUTING.md": "its own commit-step line restating the same owner decision",
     "docs/CONVENTIONS.md": "the §9 registry row citing #3005's guard and naming what it bans",
     "handovers/HANDOVER_LATEST.md": "a session's own incident narrative reporting that a lane emitted the banned form",
-    "remediation/prompt.md": "the remediation agent's own prompt restating the owner authorship decision",
     "scripts/gate_census_mutations.py": "a mutation-spec `detects=` string describing this very guard's own coverage",
     "tests/test_worktree_implementer_no_footer_instruction_3645.py": (
         "this PR's own regression test, which spells out all three forms in docstrings/fixtures to prove " "the widened sweep catches them"
@@ -5936,3 +5935,46 @@ STRUCTURAL_HAND_PROOFS["structural::test_mcp_warmer_secret_swap_5513.py"] = {
     ),
     "proved_on": "2026-12-13",
 }
+
+# ── #6654 (2026-12-13): the agent-review privacy allowlist moved into the census roots ─────
+# remediation/track_record.py moved to scripts/agent_track_record.py when the remediation agent
+# was retired; `remediation/` was never a census root, so its R22 public-alarm-class allowlist
+# entered the census by the move, unchanged. Each entry's own line was deleted from
+# PUBLIC_ALARM_CLASSES, nothing else changed, the file run, then restored from a copy.
+_ATR_SUITE = "python3 -m pytest tests/test_agent_track_record.py -q -p no:cacheprovider   # baseline 12 passed"
+_ATR_PROVEN = {
+    "source-freshness": "test_survival_summary_excludes_not_yet_from_denominator, test_security_alarm_never_reaches_a_published_"
+    "case_file, test_real_alarm_names_classify_to_public_classes (3 failed)",
+    "dlq-depth": "test_survival_summary_excludes_not_yet_from_denominator, test_real_alarm_names_classify_to_public_classes (2 failed)",
+    "ingest-liveness": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "ingest-error": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "oauth-health": "test_oauth_token_health_alarm_stays_public (1 failed)",
+    "reconciliation": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "ai-quality": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "content-cadence": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "budget": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+    "qa-smoke": "test_real_alarm_names_classify_to_public_classes (1 failed)",
+}
+REGISTRY_PROOFS.update(
+    {
+        f"registry::scripts/agent_track_record.py::PUBLIC_ALARM_CLASSES::{cls}": {
+            "gate_name": f"PUBLIC_ALARM_CLASSES[{cls}]",
+            "command": _ATR_SUITE,
+            "mutation": f"the `{cls}` entry's own line deleted from PUBLIC_ALARM_CLASSES, nothing else changed.",
+            "observed": f"MUTATED: {seen}. REVERTED: 12 passed. Watched 2026-12-13 on issue-6654-retire-remediation-agent.",
+            "scope": (
+                "Proves the entry admits a real alarm class to the published case files. It does not prove the "
+                "allowlist is narrow: the default-deny direction is test_unknown_alarm_class_is_default_denied."
+            ),
+            "proved_on": "2026-12-13",
+        }
+        for cls, seen in _ATR_PROVEN.items()
+    }
+)
+for _cls in ("ci", "iam-grant", "lambda-map", "alarm-threshold"):
+    ATTEMPTED_UNPROVEN_EXTRACTED[f"registry::scripts/agent_track_record.py::PUBLIC_ALARM_CLASSES::{_cls}"] = (
+        f"#6654 — ATTEMPTED 2026-12-13: the `{_cls}` line deleted from PUBLIC_ALARM_CLASSES and "
+        "tests/test_agent_track_record.py run — 12 passed, the mutant SURVIVED. The class labels the retired agent's own PR "
+        "kinds (CI-run failures and its Bucket A auto-fix templates); no fixture classifies to it, and with the agent "
+        "retired (#6654) no new record can carry it. Moved into the census by the remediation/ -> scripts/ move, unchanged."
+    )

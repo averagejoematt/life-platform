@@ -24,8 +24,8 @@ WHAT THIS IS (charter primitives 1 + 5)
 * **The dead-man** — ``--due`` reds when a ritual's newest run artifact is older than
   its cadence window. It runs daily in ``.github/workflows/operating-calendar.yml``;
   a red surfaces in that workflow's run status and in the session pre-flight's
-  scheduled-workflow line (the remediation agent's triage email it used to land in is OFF,
-  ADR-129), so a missed ritual is visible without a session remembering it. This is the
+  scheduled-workflow line (the remediation agent's triage email it used to land in was
+  retired, #6654), so a missed ritual is visible without a session remembering it. This is the
   ``test_heartbeat_completeness`` pattern applied to reviews: absence must be louder
   than failure.
 

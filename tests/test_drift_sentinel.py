@@ -1,5 +1,5 @@
-"""Tests for the weekly drift sentinel (#394) — deploy/drift_sentinel.py and the
-remediation/drift_report.py report seam. All hermetic (no AWS): AWS-touching checks are
+"""Tests for the weekly drift sentinel (#394) — deploy/drift_sentinel.py (the
+remediation/drift_report.py report seam retired with the agent, #6654). All hermetic (no AWS): AWS-touching checks are
 monkeypatched or fed fake clients."""
 
 import json
@@ -10,11 +10,10 @@ from datetime import datetime, timezone
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for p in (os.path.join(_ROOT, "deploy"), os.path.join(_ROOT, "remediation")):
+for p in (os.path.join(_ROOT, "deploy"),):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import drift_report  # noqa: E402
 import drift_sentinel as ds  # noqa: E402
 import sentinel_cadence as scad  # noqa: E402  — the cadence dead-man lives here (#3130 split)
 import sentinel_github as sg  # noqa: E402  — the GitHub legs live here (#1665 split); a re-export is NOT a patch point
@@ -473,13 +472,10 @@ def test_sweep_s3_lifecycle_drift(monkeypatch):
     rec = ds.run_sweep()
     assert rec["status"] == "drift"
     assert "S3 lifecycle configuration diverges from declared rules" in rec["summary"]
-    # AC4 / #2578-class check: the drift must actually reach the triage path, not just
-    # the sweep record — this is what run_sweep's generic checks-dict → as_signal
-    # plumbing (drift_report.py) turns into a needs-human item on the curated report.
-    sig = drift_report.as_signal(rec)
-    assert sig is not None
-    assert "s3_lifecycle" in sig["flagging"]
-    assert sig["flagging"]["s3_lifecycle"]["status"] == "drift"
+    # AC4 / #2578-class check: the drift must reach a verdict that can red the run, not
+    # just the sweep record (drift_report.py's needs-human seam retired with the
+    # remediation agent, #6654; fail_on_findings is the surviving path).
+    assert ds.fail_on_findings(rec, ["s3_lifecycle"]), "the drift must be a verdict fail_on_findings reds on (--fail-on)"
 
 
 def test_sweep_dynamodb_ttl_drift(monkeypatch):
@@ -500,141 +496,11 @@ def test_sweep_dynamodb_ttl_drift(monkeypatch):
     rec = ds.run_sweep()
     assert rec["status"] == "drift"
     assert "DynamoDB TTL config diverges from the declared attribute" in rec["summary"]
-    sig = drift_report.as_signal(rec)
-    assert sig is not None
-    assert "dynamodb_ttl" in sig["flagging"]
-    assert sig["flagging"]["dynamodb_ttl"]["status"] == "drift"
+    assert ds.fail_on_findings(rec, ["dynamodb_ttl"]), "the drift must be a verdict fail_on_findings reds on (--fail-on)"
 
 
-# ── report seam (AC4) ────────────────────────────────────────────────────────
-
-
-def test_as_signal_only_on_real_drift():
-    assert drift_report.as_signal({"status": "clean"}) is None
-    assert drift_report.as_signal({"status": "degraded"}) is None
-    assert drift_report.as_signal(None) is None
-    sig = drift_report.as_signal(
-        {
-            "status": "drift",
-            "date": "2026-07-06",
-            "summary": "1 stack drifted",
-            "checks": {"cfn_drift": {"status": "drift"}, "bucket_policy": {"status": "clean"}},
-        }
-    )
-    assert sig["class"] == "needs-human"
-    assert "cfn_drift" in sig["flagging"]
-    assert "bucket_policy" not in sig["flagging"]
-
-
-# ── #3508 box 2: a drift section a later deploy already answered ─────────────
-# The 2026-09-04 17:49Z remediation report carried the 09-02 sentinel record verbatim:
-# "6 stack(s) drifted: LifePlatformIngestion, LifePlatformCompute, …" — while all six had
-# been redeployed at 16:32–16:36Z that morning. Under the Mon-only sentinel guard the
-# freshest available record was always up to two days old, so this was structural, not
-# bad luck.
-_SUPERSEDED_RECORD = {
-    "status": "drift",
-    "date": "2026-09-02",
-    "summary": "6 stack(s) drifted",
-    "checks": {
-        "cfn_drift": {
-            "status": "drift",
-            "stacks": {
-                "LifePlatformCore": {"status": "clean"},
-                "LifePlatformIngestion": {"status": "drift", "drifted": [{"logical_id": "X"}]},
-                "LifePlatformCompute": {"status": "drift", "drifted": [{"logical_id": "Y"}]},
-            },
-        }
-    },
-}
-
-
-class _FakeSupersedeCfn:
-    """describe_stacks on the wire: LastUpdatedTime is a datetime, and a stack CFN has
-    never updated carries only CreationTime."""
-
-    def __init__(self, updated):
-        self._updated = updated
-
-    def describe_stacks(self, StackName):  # noqa: N803 — boto3 kwarg casing
-        if StackName not in self._updated:
-            raise RuntimeError(f"planted: Stack with id {StackName} does not exist")
-        return {"Stacks": [{"StackName": StackName, "LastUpdatedTime": self._updated[StackName]}]}
-
-
-def _sup_at(day, hour=16):
-    return datetime(2026, 9, day, hour, 30, tzinfo=timezone.utc)
-
-
-def test_a_fully_redeployed_cfn_section_is_dropped_from_the_signal():
-    cfn = _FakeSupersedeCfn({"LifePlatformIngestion": _sup_at(4), "LifePlatformCompute": _sup_at(4)})
-    assert drift_report.superseded_cfn_stacks(_SUPERSEDED_RECORD, cfn) == {
-        "LifePlatformIngestion": _sup_at(4).isoformat(),
-        "LifePlatformCompute": _sup_at(4).isoformat(),
-    }
-    sig = drift_report.as_signal(_SUPERSEDED_RECORD, cfn_client=cfn)
-    assert sig is None, "a drift record whose only finding was already redeployed is not a needs-human signal"
-
-
-def test_one_un_redeployed_stack_keeps_the_whole_section():
-    """A PARTIALLY answered finding is still a finding — suppressing on 'most of them'
-    would be the tolerant-branch shape these issues are about."""
-    cfn = _FakeSupersedeCfn({"LifePlatformIngestion": _sup_at(4), "LifePlatformCompute": _sup_at(1)})
-    sig = drift_report.as_signal(_SUPERSEDED_RECORD, cfn_client=cfn)
-    assert sig is not None and "cfn_drift" in sig["flagging"]
-    assert sig["superseded_stacks"] == {"LifePlatformIngestion": _sup_at(4).isoformat()}
-    assert sig["record_date"] == "2026-09-02"
-
-
-def test_an_unreadable_stack_is_never_treated_as_superseded():
-    """NEGATIVE CONTROL: describe_stacks raising must not manufacture a suppression —
-    'couldn't check' is not 'already fixed'."""
-    cfn = _FakeSupersedeCfn({"LifePlatformIngestion": _sup_at(4)})  # Compute raises
-    sig = drift_report.as_signal(_SUPERSEDED_RECORD, cfn_client=cfn)
-    assert sig is not None and "cfn_drift" in sig["flagging"]
-    assert "LifePlatformCompute" not in sig["superseded_stacks"]
-
-
-def test_a_same_day_redeploy_is_not_counted_as_superseding():
-    """Conservative by design: a deploy on the record's own day is not provably after the
-    drift read, so it does not silence the finding."""
-    cfn = _FakeSupersedeCfn({"LifePlatformIngestion": _sup_at(2), "LifePlatformCompute": _sup_at(2, 23)})
-    assert drift_report.superseded_cfn_stacks(_SUPERSEDED_RECORD, cfn) == {}
-
-
-def test_without_a_cfn_client_the_signal_is_exactly_what_it_always_was():
-    """The suppression is opt-in — every existing caller keeps its behaviour."""
-    sig = drift_report.as_signal(_SUPERSEDED_RECORD)
-    assert sig is not None and "cfn_drift" in sig["flagging"]
-    assert sig["superseded_stacks"] == {}
-
-
-def test_status_html_names_the_superseded_stacks_and_the_record_date():
-    cfn = _FakeSupersedeCfn({"LifePlatformIngestion": _sup_at(4), "LifePlatformCompute": _sup_at(4)})
-    html = drift_report.status_html(_SUPERSEDED_RECORD, cfn_client=cfn)
-    assert "already superseded" in html
-    assert "LifePlatformIngestion" in html and "LifePlatformCompute" in html
-    assert "2026-09-02" in html
-
-
-def test_status_html_is_loud_for_every_state():
-    assert drift_report.status_html(None) == ""
-    clean = drift_report.status_html({"status": "clean", "date": "d", "summary": "All clear"})
-    assert "in sync" in clean and "All clear" in clean
-    drift = drift_report.status_html({"status": "drift", "date": "d", "summary": "x"})
-    assert "DRIFT" in drift
-    degraded = drift_report.status_html({"status": "degraded", "date": "d", "summary": "y"})
-    assert "degraded" in degraded
-
-
-def test_read_latest_fail_soft():
-    class _Boom:
-        def get_object(self, **k):
-            raise RuntimeError("nope")
-
-    assert drift_report.read_latest(_Boom(), "bucket") is None
-
-
+# ── report seam (AC4) + #3508 box 2 (superseded cfn sections): retired with the
+# remediation agent's drift_report.py reader, #6654. The sweep-side verdicts stay above.
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
 
@@ -1529,40 +1395,6 @@ def test_sweep_stays_clean_on_github_scope_gaps(monkeypatch):
     assert rec["status"] == "clean"
 
 
-def test_status_html_carries_needs_owner_once():
-    record = {
-        "status": "clean",
-        "date": "2026-07-20",
-        "summary": "All clear",
-        "checks": {
-            "github_config": {
-                "status": "unavailable",
-                "needs_owner": "unreadable: rulesets; vulnerability-alerts. fix: PAT Administration:read",
-            },
-            "github_push_runs": {"status": "clean"},
-        },
-    }
-    html = drift_report.status_html(record)
-    assert html.count("needs-owner") == 1
-    assert "Administration:read" in html
-
-
-def test_as_signal_includes_github_checks_in_flagging():
-    sig = drift_report.as_signal(
-        {
-            "status": "drift",
-            "date": "2026-07-20",
-            "summary": "main-push workflow runs not queuing",
-            "checks": {
-                "github_push_runs": {"status": "drift", "detail": "push-event runs are NOT QUEUING: 3 …", "stalled": [{"sha": "x"}]},
-                "cfn_drift": {"status": "clean", "stacks": {}},
-            },
-        }
-    )
-    assert sig is not None and sig["class"] == "needs-human"
-    assert "github_push_runs" in sig["flagging"]
-
-
 def test_push_runs_exempts_bot_reconcile_commits(monkeypatch):
     # Verified live 2026-07-19: reconcile commits (committed by github-actions[bot],
     # pushed with the workflow's GITHUB_TOKEN) NEVER get push-event runs — GitHub's
@@ -1782,42 +1614,6 @@ def test_sweep_drifts_when_quota_warns(monkeypatch):
     assert "90.0%" in rec["summary"]
 
 
-def test_quota_html_renders_unavailable_reason():
-    record = {
-        "checks": {
-            "github_quota": {
-                "status": "unavailable",
-                "billing_api": {"available": False, "detail": "billing API unavailable: needs the user scope"},
-                "top_workflows_7d": [{"workflow": "CI/CD", "wall_clock_minutes": 42.0}],
-            }
-        }
-    }
-    html = drift_report.quota_html(record)
-    assert "unavailable" in html
-    assert "needs the user scope" in html
-    assert "CI/CD" in html and "42.0" in html
-
-
-def test_quota_html_renders_warn_bold_when_over_threshold():
-    record = {
-        "checks": {
-            "github_quota": {
-                "status": "drift",
-                "warn": "GitHub Actions minutes at 85.0% of the 3000-min allowance (warn threshold 70%)",
-                "billing_api": {"available": True, "pct_used": 85.0, "total_minutes_used": 2550, "included_minutes": 3000},
-                "top_workflows_7d": [],
-            }
-        }
-    }
-    html = drift_report.quota_html(record)
-    assert "<b>" in html and "85.0%" in html
-
-
-def test_quota_html_empty_when_no_record_or_no_quota_check():
-    assert drift_report.quota_html(None) == ""
-    assert drift_report.quota_html({"checks": {}}) == ""
-
-
 # ── codeql_alerts regrowth check (#1902) + its can-it-fail proof (#2578) ─────
 #
 # `check_codeql_alerts` is DEFINED in drift_sentinel, so `ds._gh_api_result` /
@@ -1929,8 +1725,8 @@ def _sweep_with_real_codeql(monkeypatch, codeql_api):
 def test_planted_open_alert_reaches_the_triage_path(capsys, monkeypatch):
     """#2578 can-it-fail proof, regrowth leg: a planted OPEN alert must BOTH appear in
     the report AND reach a triage path. Surfacing that lands nowhere is the same as
-    not firing — so the assert runs all the way through drift_report.as_signal, which
-    is what remediation/agent.py feeds into `signals["drift"]`."""
+    not firing — so the assert runs all the way through fail_on_findings, the verdict
+    that reds the scheduled run (drift_report.as_signal fed the retired agent, #6654)."""
     rec = _sweep_with_real_codeql(monkeypatch, lambda path, timeout=60: ([_PLANTED_ALERT], None))
 
     # (1) it appears in the report
@@ -1942,26 +1738,22 @@ def test_planted_open_alert_reaches_the_triage_path(capsys, monkeypatch):
     assert "codeql_alerts: drift" in printed
     assert "open CodeQL alert(s) on main" in printed  # the detail, not a bare status word
 
-    # (2) it reaches the triage path
-    sig = drift_report.as_signal(rec)
-    assert sig is not None, "an open CodeQL alert produced no triage signal"
-    assert sig["class"] == "needs-human"
-    assert "codeql_alerts" in sig["flagging"]
-    assert drift_report.status_html(rec).count("CodeQL") >= 1
+    # (2) it reaches the path that reds the run (codeql_alerts is in drift-sentinel.yml's --fail-on)
+    findings = ds.fail_on_findings(rec, ["codeql_alerts"])
+    assert findings, "an open CodeQL alert produced no failing verdict"
+    assert findings[0].startswith("codeql_alerts: drift")
 
 
 def test_unreadable_alert_list_also_reaches_the_triage_path(monkeypatch):
     """The fail-closed leg of the same proof — the shape that actually occurred. Under
-    the old `error` status this record was `degraded`, as_signal returned None, and the
+    the old `error` status this record was `degraded`, the agent's reader returned None, and the
     only trace was a summary tail-clause behind six drifted stacks."""
     err = {"classification": "scope", "detail": "HTTP 403: Resource not accessible by integration"}
     rec = _sweep_with_real_codeql(monkeypatch, lambda path, timeout=60: (None, err))
 
     assert rec["status"] == "drift"  # not "degraded"
     assert "CodeQL alert list UNREADABLE (fail-closed)" in rec["summary"]
-    sig = drift_report.as_signal(rec)
-    assert sig is not None, "an unreadable CodeQL alert list produced no triage signal (#2578)"
-    assert "codeql_alerts" in sig["flagging"]
+    assert ds.fail_on_findings(rec, ["codeql_alerts"]), "an unreadable CodeQL alert list produced no failing verdict (#2578)"
 
 
 def test_sentinel_workflow_grants_security_events_read():
@@ -2342,23 +2134,6 @@ def test_the_workflow_step_gate_does_not_re_state_the_cron():
     assert "repository_dispatch" not in executable
 
 
-def test_the_remediation_role_can_read_the_stacks_it_now_checks():
-    """#3508's supersession check calls `cloudformation:DescribeStacks`. Without the grant
-    it would fail on every stack, log a warning and suppress nothing — a feature that is
-    dark by construction, which is the class this batch is about."""
-    policy_path = os.path.join(_ROOT, "infra", "iam", "github-actions-remediation-role.permissions.json")
-    with open(policy_path, encoding="utf-8") as f:
-        policy = json.load(f)
-    actions = set()
-    for stmt in policy.get("Statement", []):
-        act = stmt.get("Action")
-        actions.update([act] if isinstance(act, str) else act or [])
-    assert "cloudformation:DescribeStacks" in actions, (
-        "drift_report.superseded_cfn_stacks needs cloudformation:DescribeStacks on "
-        "github-actions-remediation-role; without it the suppression can never fire (#3508)"
-    )
-
-
 def test_should_run_today_agrees_with_the_expectation():
     """The predicate the workflow calls and the set the check grades against are the same
     fact, evaluated on every day of one week."""
@@ -2398,10 +2173,7 @@ def test_sweep_surfaces_sentinel_cadence_drift_in_summary(monkeypatch):
     rec = ds.run_sweep()
     assert rec["status"] == "drift"
     assert "sentinel cadence gap" in rec["summary"]
-    sig = drift_report.as_signal(rec)
-    assert sig is not None
-    assert "sentinel_cadence" in sig["flagging"]
-    assert sig["flagging"]["sentinel_cadence"]["status"] == "drift"
+    assert ds.fail_on_findings(rec, ["sentinel_cadence"]), "the drift must be a verdict fail_on_findings reds on (--fail-on)"
 
 
 def test_sweep_stays_clean_when_cadence_is_clean(monkeypatch):

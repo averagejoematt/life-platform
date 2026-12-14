@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>The Agent&#x27;s Performance Review — The Story — averagejoematt</title>
-  <meta name="description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent already writes; security-shaped items are withheld.">
+  <meta name="description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent wrote; security-shaped items are withheld.">
   <link rel="canonical" href="https://averagejoematt.com/story/build/agent-review/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="averagejoematt">
   <meta property="og:url" content="https://averagejoematt.com/story/build/agent-review/">
   <meta property="og:title" content="The Agent&#x27;s Performance Review — The Story — averagejoematt">
-  <meta property="og:description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent already writes; security-shaped items are withheld.">
+  <meta property="og:description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent wrote; security-shaped items are withheld.">
   <meta property="og:image" content="https://averagejoematt.com/assets/images/og-builders.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="The Agent&#x27;s Performance Review — The Story — averagejoematt">
-  <meta name="twitter:description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent already writes; security-shaped items are withheld.">
+  <meta name="twitter:description" content="The self-healing remediation agent&#x27;s public track record — triaged alarms, PRs opened, auto-merge gate decisions, and honest fix-survival-at-14-days grading. Computed from the audit log the agent wrote; security-shaped items are withheld.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4EFE4">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E0C08">
   <link rel="icon" href="/favicon.ico">
@@ -73,7 +73,7 @@
     <div class="page-hero">
       <p class="ph-kicker label">the story &middot; the honesty machinery, graded</p>
       <h1 class="ph-title">The Agent's Performance Review</h1>
-      <p class="ph-promise">The self-healing remediation agent gets the same treatment as the coaches: a public track record. Everything below is computed from the audit log the agent already writes &mdash; what it triaged, what it proposed, what the auto-merge gate decided, and whether each landed fix actually <em>held</em> for 14 days or the alarm re-fired. It is currently in <strong>shadow</strong> mode.</p>
+      <p class="ph-promise">The self-healing remediation agent gets the same treatment as the coaches: a public track record. Everything below is computed from the audit log the agent wrote &mdash; what it triaged, what it proposed, what the auto-merge gate decided, and whether each landed fix actually <em>held</em> for 14 days or the alarm re-fired. It was switched off in October 2026 and retired on 2026-12-13; this record is closed.</p>
       <nav class="loop-ribbon" aria-label="Where this sits in the loop"><a href="/cockpit/">Today</a><span class="lr-sep" aria-hidden="true">&middot;</span><a href="/data/">The numbers</a><span class="lr-arrow" aria-hidden="true">&rarr;</span><a href="/coaching/">The coaches</a><span class="lr-arrow" aria-hidden="true">&rarr;</span><a href="/protocols/">What he tries</a><span class="lr-arrow" aria-hidden="true">&rarr;</span><span class="lr-here" aria-current="page">The story</span><span class="lr-arrow" aria-hidden="true">&#8635;</span></nav>
     </div>
 
@@ -89,7 +89,7 @@
     
 
     <section class="ar-provenance">
-      <p class="provenance"><span class="pv-src">Computed by <code>scripts/v4_build_agent_review.py</code> from <code>remediation-log/</code> (the agent + auto-merge-gate audit log) via <code>remediation/track_record.py</code> &middot; as of 2026-07-25</span></p>
+      <p class="provenance"><span class="pv-src">Computed by <code>scripts/v4_build_agent_review.py</code> from <code>remediation-log/</code> (the agent + auto-merge-gate audit log) via <code>scripts/agent_track_record.py</code> &middot; as of 2026-07-25</span></p>
       <p class="ar-note">No new inference and no hand-kept numbers: this page reads records the platform wrote about itself. Case files pass an alarm-type allowlist before they render &mdash; security- or exploit-adjacent classes are excluded by design (R22), and the count withheld is shown above rather than hidden.</p>
     </section>
   </main>

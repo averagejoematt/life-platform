@@ -503,8 +503,8 @@ class ServeStack(Stack):
         # in the batched daily email. What #3499 adds is a SECOND action on the members of
         # `scripts/platform_model_alarms.py::READER_AUDIENCE_ALARMS` (#3423), the curated
         # set whose ALARM state means a real reader is hitting a broken door. Those now
-        # also publish to `life-platform-alerts` — immediate SES email, and the topic the
-        # remediation dispatcher Lambda subscribes to — so escalation runs on the
+        # also publish to `life-platform-alerts` — the urgent topic, whose one subscriber is
+        # the digest queue since the remediation dispatcher was retired (#6654) — so escalation runs on the
         # DETECTOR's clock instead of the next 15:00Z digest or the next human session.
         #
         # The membership test is the facet's, never this file's: adding `audience: reader`

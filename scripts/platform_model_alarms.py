@@ -25,12 +25,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # and nothing routed it to a human sooner — "immediate detection, ~31h escalation.
 # The canary worked; nothing read it." (docs/INCIDENT_LOG.md row). The fix is an
 # audience-conditional bar in the check_alarm_citations.py / remediation/agent.py
-# family (both readers of `model/platform_model.json`'s alarms plane): a
+# family (the agent was retired 2026-12-13, #6654; both were readers of `model/platform_model.json`'s alarms plane): a
 # reader-audience alarm escalates on FIRST red, everything else keeps the 72h bar.
 #
 # The facet is a CURATED registry, not a derivation from stack/routing/name —
 # same shape as `docs/alarm_citations.json` ("hand-maintained the same way
-# remediation/agent.py's MANUAL_ROTATION_SECRETS is — citations are asserted by
+# remediation/agent.py's MANUAL_ROTATION_SECRETS was, before its retirement in #6654 — citations are asserted by
 # an operator, not pattern-matched out of prose"). "Reader-audience" is a
 # judgment about blast radius (does this alarm's failure reach a real reader of
 # averagejoematt.com?), which a stack name or an SNS topic cannot answer on its
@@ -97,7 +97,7 @@ READER_AUDIENCE_ALARMS: dict[str, str] = {
 #
 # Until #5821 membership of READER_AUDIENCE_ALARMS meant two things at once: the first-red
 # escalation bar (#3423 — the /wrap citation gate and remediation/agent.py's
-# aged_alarm_escalations) AND a second SNS action on the urgent topic (#3499,
+# aged_alarm_escalations, the latter retired with the agent in #6654) AND a second SNS action on the urgent topic (#3499,
 # cdk/stacks/reader_audience.py). docs/PROPORTIONALITY.md's #3499 row named the trigger for
 # splitting them: "if `site-api-invocation-spike` sends more urgent mail in any 30-day window
 # than the other ten members combined … split the facet into an escalation tag and a routing

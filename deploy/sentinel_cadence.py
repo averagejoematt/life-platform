@@ -35,8 +35,8 @@ trusting any single record's self-history.
 THE #2578 / #3112 FAIL-CLOSED LESSON, APPLIED HERE
 ──────────────────────────────────────────────────
 `check_codeql_alerts` (#1902) shipped with an unreadable-list case that returned a soft
-`status: "error"` — and `error` never reaches `remediation/drift_report.as_signal`
-(which only escalates on `status == "drift"`), so an unreadable check was invisible for
+`status: "error"` — and `error` never reached the agent's `drift_report.as_signal`
+(retired #6654; it only escalated on `status == "drift"`), so an unreadable check was invisible for
 weeks while real findings sat untriaged (the #2578 fix, #3112 autopsy). The identical
 trap applies here: if `list_objects_v2` on `drift-log/` raises, or returns something
 this check cannot parse, that is NOT "no gap found" and NOT a soft `error` — it is

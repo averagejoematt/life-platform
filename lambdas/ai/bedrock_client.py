@@ -336,9 +336,10 @@ CALLER_CLASSES = (
 # into dev-session, never the other way. See caller_class() for why that direction is
 # the whole security property.
 _SELF_DECLARED_DEV_VALUES = frozenset({"dev", "dev-session", "interactive", "local"})
-# GitHub Actions marks its own environment; the remediation agent's workflow is
-# `name: Remediation Agent` (.github/workflows/remediation-agent.yml), which GHA
-# exports as GITHUB_WORKFLOW (and inside GITHUB_WORKFLOW_REF as the file path).
+# GitHub Actions marks its own environment; the remediation agent's workflow was
+# `name: Remediation Agent` (remediation-agent.yml, retired 2026-12-13, #6654), which GHA
+# exported as GITHUB_WORKFLOW; the class stays so the CallerClass series
+# keeps its history, and no live caller lands in it now.
 _REMEDIATION_WORKFLOW_MARKER = "remediation"
 # $/1M tokens, keyed by a substring of the resolved model id. Matching is LONGEST KEY
 # FIRST (`price_key_for`), so a specific row ("sonnet-5") beats its family row

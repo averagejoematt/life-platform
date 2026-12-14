@@ -117,7 +117,6 @@ def test_dlq_derivation_resolves_every_construct_and_every_spread():
         "life-platform-delete-user-data",
         "life-platform-dlq-consumer",
         "life-platform-mcp-warmer",
-        "life-platform-remediation-dispatcher",
         "telegram-coach-worker",
     }
 

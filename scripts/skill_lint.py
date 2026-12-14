@@ -107,7 +107,6 @@ _REPO_PREFIXES = (
     "handovers/",
     "ci/",
     "model/",
-    "remediation/",
 )
 
 #: A path carrying one of these is a TEMPLATE (`docs/reviews/REVIEW_<date>.md`) and is

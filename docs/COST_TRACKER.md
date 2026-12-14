@@ -331,8 +331,8 @@ Then update the two **Verified:** stamps in this doc — CI flags the doc at 45 
 **The $215 AWS budget governor above covers AWS spend only.** GitHub became a
 *metered production dependency* the moment the repo went private (2026-07-13,
 `project_repo_visibility.md`): CI (`ci-cd.yml`), the standing site-deploy path
-(`site-deploy.yml`), and the remediation agent (`remediation-agent.yml`) all now
-run on GitHub Actions minutes billed against the account's plan allowance — a
+(`site-deploy.yml`), and the remediation agent (its workflow since retired, #6654) all
+then ran on GitHub Actions minutes billed against the account's plan allowance — a
 private repo has no unlimited-minutes free tier the way a public repo does.
 
 **Update 2026-08-18: the repo has been PUBLIC again since 2026-07-20**, so current
@@ -374,7 +374,8 @@ Source: [GitHub Actions billing docs](https://docs.github.com/en/billing/managin
 
 **The monthly glance (automated, #1334 AC2 + #1453):** `deploy/drift_sentinel.py`'s
 `check_github_quota()` check runs as part of the Mon/Wed/Fri drift sentinel in its
-own workflow, `drift-sentinel.yml` (a step in `remediation-agent.yml` until #6349). It:
+own workflow, `drift-sentinel.yml` (a step in the remediation workflow until #6349; that
+workflow was retired, #6654). It:
 1. Attempts the real billing-usage API and warns at **70%** of the included allowance
    when it can read one (`GITHUB_ACTIONS_WARN_PCT` in `drift_sentinel.py`); today this
    always reports the fail-soft "billing API unavailable: …" line above for the
@@ -385,10 +386,9 @@ own workflow, `drift-sentinel.yml` (a step in `remediation-agent.yml` until #634
    opposite direction from billable-minute totals) good enough to attribute a
    run-rate regression to a specific workflow.
 
-Both land in the remediation agent's one curated weekly email
-(`remediation/drift_report.quota_html()`, called from `remediation/agent.py`; the
-retired `automerge.py` email path went with `auto` mode, #2833) alongside the existing
-infra-drift status line — see
+Both land in the sentinel's run log and its `drift-log/latest.json` record (the
+remediation agent's curated email that also rendered them was retired with the agent,
+#6654) — see
 `docs/RUNBOOK.md` §"GitHub Actions quota glance" for the manual fallback command.
 
 **CI-minutes run-rate levers already in place:** `concurrency: cancel-in-progress:

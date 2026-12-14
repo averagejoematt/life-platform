@@ -182,19 +182,15 @@ This is a single secret containing keys for multiple sources (Notion + Habitify 
 
 The `life-platform-freshness-checker` Lambda (schedule: its `schedule=` in `cdk/stacks/operational_stack.py`) checks the `LastChangedDate` of every monitored secret:
 - **OAuth secrets** stale >60 days → urgent alert (single email, unchanged)
-- **Manual-rotation secrets** stale >120 days → **routed to the self-healing remediation
-  agent (#1329, 2026-07-19), NOT raw SNS.** Before #1329, freshness-checker SNS-published
-  this straight to the daily digest on every run once a secret crossed the threshold —
-  `life-platform/ai-keys` crossed it ~2026-07-06 and re-fired for 12+ consecutive days
-  with zero action, training the channel into noise. Now the checker only logs +
-  emits the `ManualRotationStaleCount` metric; `remediation/agent.py::stale_secret_signals`
-  reads the same `DescribeSecret` data (read-only, `secretsmanager:DescribeSecret` only —
-  the agent never sees key material) and `stale_secret_escalations` surfaces any secret
-  whose *active* staleness (days past the SLA) exceeds 7 days as a NAMED, persistent line
-  in the agent's Mon/Wed/Fri curated needs-human email — zero new cadence, deterministic
-  (independent of the LLM triage), and it keeps recurring every run until the secret is
-  actually rotated (`LastChangedDate` advances). See `remediation/agent.py` §"Manual-
-  rotation secret staleness escalation (#1329)".
+- **Manual-rotation secrets** stale >120 days → **logged and metered only, NOT raw SNS, and
+  reaching no one today.** Before #1329 (2026-07-19), freshness-checker SNS-published this
+  straight to the daily digest on every run once a secret crossed the threshold —
+  `life-platform/ai-keys` crossed it ~2026-07-06 and re-fired for 12+ consecutive days with
+  zero action, training the channel into noise. #1329 routed it to the remediation agent's
+  needs-human email instead; that agent was OFF from 2026-10-11 and was retired 2026-12-13
+  (#6654). So the checker only logs + emits the `ManualRotationStaleCount` metric, and no
+  alarm or email reads it — check the metric, or `aws secretsmanager describe-secret
+  --query LastChangedDate`, when planning rotations.
 
 Metrics emitted to CloudWatch namespace `LifePlatform/Freshness`:
 - `OAuthTokenStaleCount` — count of OAuth secrets past threshold

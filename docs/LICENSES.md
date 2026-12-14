@@ -88,7 +88,6 @@ Lambda bundle or the published site.
 | `playwright` | Visual-QA browser automation | **Apache-2.0** |
 | `pyyaml` | Workflow parsing in `scripts/apply_branch_protection.py`'s preflight (#2200) | **MIT** |
 | `pillow` (#2973) | Dev-side image tests/QA; the shipped copy is the Lambda layer in §1 | **HPND** |
-| `claude-agent-sdk` | Remediation-agent runtime (`remediation-agent.yml`, ADR-064/065) | **MIT** (per PyPI metadata) |
 | `boto3`, `botocore` | AWS SDK for tests that call boto3 directly | **Apache-2.0** |
 | `flake8` | Lint | **MIT** |
 | `ruff` | Lint + import-sort | **MIT** |

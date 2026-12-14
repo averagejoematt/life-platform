@@ -203,7 +203,6 @@ Generated from `ci/lambda_map.json` by `deploy/sync_deploy_doc_map.py` (#2005);
 - life-platform-key-rotator → `lambdas/operational/key_rotator_lambda.py`
 - life-platform-permanence → `lambdas/operational/permanence_lambda.py`
 - life-platform-qa-smoke → `lambdas/operational/qa_smoke_lambda.py`
-- life-platform-remediation-dispatcher → `lambdas/operational/remediation_dispatcher_lambda.py`
 - life-platform-traffic-digest → `lambdas/operational/traffic_digest_lambda.py`
 - pipeline-health-check → `lambdas/operational/pipeline_health_check_lambda.py`
 

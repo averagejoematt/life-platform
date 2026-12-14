@@ -252,7 +252,7 @@ def test_qa_smoke_failures_and_warnings_alarms_declared():
     warns = alarms["qa-smoke-warnings"]
     assert warns["namespace"] == "LifePlatform/QaSmoke"
     assert warns["metric_name"] == "PersistentWarnCount"  # #5928: an id present 3 Pacific days running, not any warn
-    # Digest, not urgent: matches remediation_dispatcher_lambda.py's own
+    # Digest, not urgent: matches the retired remediation dispatcher's (#6654)
     # philosophy that routine QA findings are the daily-sweep's job, and
     # means a warnings-only run appears in the digest, not a full alert.
     assert (

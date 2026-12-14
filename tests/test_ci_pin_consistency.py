@@ -114,7 +114,8 @@ def _ci_gate_text():
 # installed for local dev. Extended #1963 to add mypy/hypothesis/pytest/pytest-cov/
 # boto3/botocore; extended #2760 to add flake8 (was installed unpinned), pip-audit/
 # pip-licenses (were pinned only as workflow literals — no Dependabot leg), and
-# claude-agent-sdk (was installed unpinned in remediation-agent.yml). Kept as a
+# claude-agent-sdk (was installed unpinned in remediation-agent.yml; left with the
+# agent's retirement, #6654). Kept as a
 # literal tuple for readability, but
 # test_gated_tools_matches_requirements_dev_pins below DERIVES the expected
 # membership from requirements-dev.txt itself, so a future Dependabot-managed pin
@@ -137,7 +138,6 @@ _GATED_TOOLS = (
     "flake8",
     "pip-audit",
     "pip-licenses",
-    "claude-agent-sdk",
 )
 
 # requirements-dev.txt pins deliberately OUTSIDE this guard's coverage, each with why:

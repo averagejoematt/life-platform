@@ -254,7 +254,7 @@ The full index of `config/` is `config/README.md`.
 ├── site/                  # Static website (generator-owned shells, scripts/v4_build_*.py)
 ├── docs/                  # All documentation (.md)
 ├── handovers/             # Live session pointer only (history: session-archive branch)
-├── scripts/ tests/ qa/ seeds/ setup/ infra/ ci/ remediation/ ledgers/
+├── scripts/ tests/ qa/ seeds/ setup/ infra/ ci/ ledgers/
 └── .config.json           # Local MCP bridge credentials (gitignored)
 ```
 

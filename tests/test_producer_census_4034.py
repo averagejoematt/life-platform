@@ -210,14 +210,14 @@ def test_check_is_error_when_invocations_are_unreadable():
 
 
 def test_a_census_drift_reaches_the_needs_human_signal():
-    """Through run_sweep's contract: drift_report.as_signal flags any check whose status is 'drift'."""
-    sys.path.insert(0, os.path.join(_ROOT, "remediation"))
-    import drift_report
+    """Through run_sweep's contract: fail_on_findings flags any named check that is not clean
+    (drift_report.as_signal, the retired agent's reader, did the same for 'drift', #6654)."""
+    import drift_sentinel as ds
 
     record = {
         "status": "drift",
         "date": "2026-09-23",
         "checks": {"producer_census": pc.check_producer_census(cw=_CW(silent={"daily-brief"}), now=NOW)},
     }
-    sig = drift_report.as_signal(record)
-    assert sig and "producer_census" in str(sig), sig
+    findings = ds.fail_on_findings(record, ["producer_census"])
+    assert findings and findings[0].startswith("producer_census: drift"), findings

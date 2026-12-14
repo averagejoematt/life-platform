@@ -6,10 +6,10 @@ The self-healing remediation agent already writes every triage and every auto-me
 gate decision to the S3 audit log. This page RENDERS that log as a track record —
 triages, PRs opened, gate merges/holds, and fix-survival-at-14-days grading (did the
 fix hold, or did the alarm re-fire?). NO new logging path; every count is COMPUTED
-from the existing records by `remediation/track_record.py`, the pure module the
+from the existing records by `scripts/agent_track_record.py`, the pure module the
 tests also drive.
 
-Two disciplines, both enforced in `track_record.py` and re-proven by
+Two disciplines, both enforced in `agent_track_record.py` and re-proven by
 `tests/test_agent_track_record.py`:
 
   • R22 PRIVACY — public case files render only alarm CLASSES on a default-deny
@@ -27,8 +27,8 @@ DATA SOURCE — build-time, read-only (no new /api endpoint, so no autodeploy ra
       python3 scripts/v4_build_agent_review.py --no-s3         # honest empty page
 
   If S3 is unreachable and no snapshot is given, the page renders its honest empty
-  state (the agent is in shadow mode, permanently since #2833 — it proposes but
-  does not merge, so there are zero landed auto-fixes to grade).
+  state (the agent ran in shadow mode from #2833 until its retirement, #6654 — it proposed but
+  did not merge, so there are zero landed auto-fixes to grade).
 
 CHROME NOTE (#1009/#1639): the doors nav / footer / head-chrome emitted here are the
 canonical partials from `v4_chrome.py`; `scripts/v4_apply_chrome.py` re-flattens them
@@ -49,11 +49,10 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "remediation"))
 sys.path.insert(0, str(ROOT / "lambdas"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import track_record as tr  # noqa: E402 — the pure computation module (also under test)
+import agent_track_record as tr  # noqa: E402 — the pure computation module (also under test)
 import v4_apply_chrome as _apply_chrome  # noqa: E402 — the post-build chrome normalizer (#3721)
 from v4_chrome import doors_nav, head_chrome, loop_forward, site_footer  # noqa: E402 — shared chrome (#1009/#1639)
 from v4_kit import loop_ribbon  # noqa: E402 — shared .loop-ribbon (#578)
@@ -69,7 +68,7 @@ TITLE = "The Agent's Performance Review — The Story — averagejoematt"
 DESCRIPTION = (
     "The self-healing remediation agent's public track record — triaged alarms, PRs opened, "
     "auto-merge decisions, and honest fix-survival-at-14-days grading. Computed from the "
-    "audit log the agent already writes; security-shaped items are withheld."
+    "audit log the agent wrote; security-shaped items are withheld."
 )
 S3_BUCKET = "matthew-life-platform"
 AGENT_PREFIX = "remediation-log/"
@@ -330,8 +329,8 @@ def render(rec: dict) -> str:
             '<div class="ar-empty">'
             "<p>No public case files. The auto-merge check recorded no merged or held decisions in its "
             "lifetime and was retired on 2026-08-30, so there is nothing to grade — which is itself the "
-            "honest read on an agent that runs in <strong>shadow mode</strong>, permanently (it triages "
-            "and proposes, but a human merges). Proposed PRs still appear here as they are opened.</p>"
+            "honest read on an agent that ran in <strong>shadow mode</strong> until it was retired on "
+            "2026-12-13 (it triaged and proposed, but a human merged).</p>"
             "</div>"
         )
 
@@ -346,7 +345,9 @@ def render(rec: dict) -> str:
     run_span = ""
     if rec.get("first_run") and rec.get("last_run"):
         run_span = f" spanning {esc(rec['first_run'])} → {esc(rec['last_run'])}"
-    mode_line = f" It is currently in <strong>{esc(rec['mode'])}</strong> mode." if rec.get("mode") else ""
+    # #6654: the agent was retired 2026-12-13 (OFF since 2026-10-11), so the record is closed —
+    # the last run's mode is history, not a present state.
+    mode_line = " It was switched off in October 2026 and retired on 2026-12-13; this record is closed."
 
     return f"""<!DOCTYPE html>
 <html lang="en" data-door="story">
@@ -383,7 +384,7 @@ def render(rec: dict) -> str:
     <div class="page-hero">
       <p class="ph-kicker label">the story &middot; the honesty machinery, graded</p>
       <h1 class="ph-title">The Agent's Performance Review</h1>
-      <p class="ph-promise">The self-healing remediation agent gets the same treatment as the coaches: a public track record. Everything below is computed from the audit log the agent already writes &mdash; what it triaged, what it proposed, what the auto-merge check decided, and whether each landed fix actually <em>held</em> for 14 days or the alarm re-fired.{mode_line}</p>
+      <p class="ph-promise">The self-healing remediation agent gets the same treatment as the coaches: a public track record. Everything below is computed from the audit log the agent wrote &mdash; what it triaged, what it proposed, what the auto-merge check decided, and whether each landed fix actually <em>held</em> for 14 days or the alarm re-fired.{mode_line}</p>
       {loop_ribbon("story")}
     </div>
 
@@ -399,7 +400,7 @@ def render(rec: dict) -> str:
     {withheld_note}
 
     <section class="ar-provenance">
-      <p class="provenance"><span class="pv-src">Computed by <code>scripts/v4_build_agent_review.py</code> from <code>remediation-log/</code> (the agent + auto-merge audit log) via <code>remediation/track_record.py</code> &middot; written {esc(asof_words) if asof_words else esc(asof)}</span></p>
+      <p class="provenance"><span class="pv-src">Computed by <code>scripts/v4_build_agent_review.py</code> from <code>remediation-log/</code> (the agent + auto-merge audit log) via <code>scripts/agent_track_record.py</code> &middot; written {esc(asof_words) if asof_words else esc(asof)}</span></p>
       <p class="ar-note">No new inference and no hand-kept numbers: this page reads records the platform wrote about itself. Case files pass an alarm-type allowlist before they render &mdash; security- or exploit-adjacent classes are excluded by design (R22), and the count withheld is shown above rather than hidden.</p>
     </section>
   </main>

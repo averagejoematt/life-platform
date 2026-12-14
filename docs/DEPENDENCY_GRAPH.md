@@ -97,7 +97,7 @@ f-string schedule resolved through module constants; `constructed` = built from 
 | `whoop-data-ingestion` | ingestion_stack | `cron(0 5,9,13,17,21 * * ? *)` (America/Los_Angeles, not UTC) + `cron(20 11 * * ? *)` (America/Los_Angeles, not UTC) + `cron(30 10 * * ? *)` (America/Los_Angeles, not UTC) | table, table, table |
 | `withings-data-ingestion` | ingestion_stack | `cron(5 7,10,14,17 * * ? *)` (America/Los_Angeles, not UTC) | table |
 
-**Unscheduled lambdas (27)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-recommendation-writer`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-remediation-dispatcher`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
+**Unscheduled lambdas (26)** — webhook/S3-trigger/invoked-on-demand: `bluesky-social-ingestion`, `chronicle-podcast`, `coach-computation-engine`, `coach-ensemble-digest`, `coach-narrative-orchestrator`, `coach-observatory-renderer`, `coach-quality-gate`, `coach-recommendation-writer`, `coach-state-updater`, `elena-state-updater`, `email-subscriber`, `food-delivery-ingestion`, `health-auto-export-webhook`, `inbound-auth-gate`, `insight-email-parser`, `life-platform-key-rotator`, `life-platform-og-image`, `life-platform-site-api`, `life-platform-site-api-ai`, `macrofactor-data-ingestion`, `mastodon-social-ingestion`, `measurements-ingestion`, `progress-viewer`, `reading-cover-pipeline`, `telegram-webhook`, `youtube-social-ingestion`
 
 ## 2. DynamoDB Partitions (ADR-077 census)
 
@@ -293,7 +293,7 @@ traced through the stack, the factory body under that call's own arguments, or t
 helper the alarm variable is handed to. `via-composite` = the member routes nowhere
 itself; its composite does. `unresolved` is stated, never guessed.
 
-Routing: digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 — of 158 alarms (4 composite)
+Routing: digest 112 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 — of 157 alarms (4 composite)
 
 | Alarm | Stack | Kind | Routing | Via | Audience |
 |-------|-------|------|---------|-----|----------|
@@ -402,7 +402,6 @@ Routing: digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging
 | `life-platform-insight-email-parser-parse-failure` | operational_stack | metric | digest | declaration |  |
 | `life-platform-og-image-errors` | web_stack | metric | urgent | helper:add_web_alarms |  |
 | `life-platform-recursive-loop` | mcp_stack | metric | digest | declaration |  |
-| `life-platform-remediation-dispatcher-errors` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `life-platform-s3-bucket-size-high` | monitoring_stack | metric | digest | factory:_alarm |  |
 | `life-platform-weekly-signal-kill-switch-skip` | monitoring_stack | metric | digest | declaration |  |
 | `mcp-auth-failures` | monitoring_stack | metric | digest | factory:_alarm |  |
@@ -456,7 +455,7 @@ Routing: digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging
 | `token-alarm-genesis-window-active` | monitoring_token_alarms | metric | via-composite | declaration |  |
 | `weekly-signal-delivery-heartbeat` | email_stack | metric | urgent | declaration |  |
 
-**Reader-audience alarms (11, #3423):** escalate on FIRST red — 0h bar, not the 72h citation/aging window — in `scripts/check_alarm_citations.py` and `remediation/agent.py`. Curated in `scripts/platform_model_alarms.py::READER_AUDIENCE_ALARMS`, each with its blast-radius ruling.
+**Reader-audience alarms (11, #3423):** escalate on FIRST red — 0h bar, not the 72h citation/aging window — in `scripts/check_alarm_citations.py` (the remediation agent, its other reader, was retired 2026-12-13, #6654). Curated in `scripts/platform_model_alarms.py::READER_AUDIENCE_ALARMS`, each with its blast-radius ruling.
 
 - `ai-canary-blind` — same LifePlatform/AICanary probe family as ai-canary-overall — fires when the probe itself cannot reach the reader-facing /api/ask, /api/board_ask endpoints (distinguishes 'the watcher is broken' from 'the answers are bad', but both states mean the reader-facing AI surface is unwatched).
 - `ai-canary-heartbeat` — dead-man's-switch on the same public-AI canary — a missed heartbeat means the reader-facing AI watch has gone dark, silently, exactly the failure mode #3413 hid inside.
@@ -610,8 +609,8 @@ Field-level rulings (only non-default fields are declared):
 ## 6. Coverage (honest numbers, ADR-104)
 
 - Edge sites: 1426 total · 1024 resolved · 402 dynamic (unresolvable at AST time, tagged — never guessed)
-- Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
-- Alarms: 158 literal-named declarations across three idioms, 4 composite; routing digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
+- Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (107 lambdas total)
+- Alarms: 157 literal-named declarations across three idioms, 4 composite; routing digest 112 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 28 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
 - Schedules: 99 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
 - Record families referenced in code but outside the SOURCE_CLASS census (6): `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
@@ -628,7 +627,7 @@ baseline in the same diff, so a new cost-bearing surface cannot appear silently.
 | Surface | Count | Registry |
 |---------|-------|----------|
 | ai_features | 31 | `lambdas/ai/budget_guard.py::_FEATURE_CUTOFF` |
-| alarms | 158 | this model's alarms plane (CDK AST) |
+| alarms | 157 | this model's alarms plane (CDK AST) |
 | emf_namespaces | 34 | `deploy/emf_namespace_ledger.py::LEDGER` |
 | schedules | 99 | this model's schedules plane (CDK AST) |
 | secrets | 31 | `tests/test_secret_references.py::KNOWN_SECRETS` |

@@ -19,8 +19,8 @@
 # The pipeline copy in ci-cd.yml (job `visual-qa`, needs: deploy) is unchanged
 # and still GATES the pipeline post-deploy; this standalone run gates nothing —
 # a failure reds this run and files a deduped advisory issue via the #1447
-# `advisory-failure-issue` helper (the remediation agent also triages failed
-# runs). It does NOT notify SNS — the `aws sns publish` step that claimed to was
+# `advisory-failure-issue` helper (the remediation agent that also triaged failed
+# runs was retired 2026-12-13, #6654). It does NOT notify SNS — the `aws sns publish` step that claimed to was
 # deleted 2026-08-30 (epic #2799): the diagnosis role has no `sns:*` grant, so
 # every publish returned AuthorizationError into a swallowing `|| echo`.
 # Steps mirror the pipeline job exactly (same pinned Playwright,
