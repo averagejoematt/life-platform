@@ -176,10 +176,6 @@ _FEATURE_CUTOFF = {
     # publishes audio at $0 AI cost), so it pauses in lockstep with state_of_matthew
     # — after all internal AI, before the two irreducible reader promises.
     "daily_debrief": 2,
-    # chronicle: the weekly Story installment + its Friday Panel podcast (the
-    # podcast's only input). Kept at 2 in lockstep with the Panel lambda's own
-    # SKIP_TIER=2. Weekly Bedrock cost is ~$1 — negligible vs the ceiling.
-    "chronicle": 2,
     # horizons_retrospective (#1707, epic #1686 S3): the Mind coach's weekly grounded
     # "why I recommended it" retrospective on the /data/horizons/ feed — a reader
     # NARRATIVE surface, so it pauses in band 2 with the rest of the reader narrative,
@@ -276,6 +272,14 @@ _FEATURE_CUTOFF = {
     # rounds it can never file later, so it runs until the platform's hard stop; a round the stop or the allowance
     # refuses is recorded as missed.
     "structured_forecast": 3,
+    # chronicle (#6664, owner decision 2026-12-13 — "Approve moving the Chronicle from budget tier 2 to tier 3"): the
+    # weekly Story installment is the owner's contemporaneous record, and a week it skips can never be written as it
+    # happened. ~$1 a week. It now runs until the hard stop, where bedrock_client stops everything anyway; a week the
+    # stop blocks is RECORDED as missed (emails/chronicle_heartbeat.py) and pages through chronicle-delivery-heartbeat.
+    # Was 2, in lockstep with the Panel podcast's SKIP_TIER=2 — the podcast keeps 2, so at tier 2 the week is written
+    # and its episode is skipped. Everything spent under this key moves with it (the Story Desk, its fact reads and,
+    # when STORY_EDITOR=on, the story editor); chronicle_editor (band 1) and semantic_recall (band 2) do not.
+    "chronicle": 3,
     "journal_enrichment": 3,
     # social_enrichment: the same extraction over inbound social posts (#1671).
     "social_enrichment": 3,

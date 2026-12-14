@@ -136,8 +136,11 @@ from common.digest_utils import d2f  # shared bundled helpers (#970)
 # facade's live (possibly monkeypatched) module state through a per-call globals()
 # hand-off (`_g`), so routes, contracts, and the test monkeypatch surface are
 # unchanged. The helpers do NOT import this module, so there is no import cycle.
+from common.pacific_time import pacific_now  # noqa: E402 — #6664: the week a missed record names (frozen by the tests)
+
 from emails import (  # noqa: E402
     chronicle_data as _data,
+    chronicle_heartbeat as _heartbeat,
     chronicle_personas as _personas,
     chronicle_prompt as _prompt,
     chronicle_recap as _recap,
@@ -275,7 +278,49 @@ def _send_preview_email(title, week_num, date_str, approval_token, email_html, k
 
 
 def _held_week(week_num, reason, display, body, status_code=500, dry_run=False):
+    _record_missed_week(reason, week_num, dry_run=dry_run)
     return _store.held_week(week_num, reason, display, body, status_code=status_code, dry_run=dry_run, _g=globals())
+
+
+#: #6664: the held-week reason the budget guard writes. Since the cutoff moved to 3 it fires only at the hard stop.
+_BUDGET_HELD_REASON = "budget_tier"
+
+
+def _record_missed_week(held_reason, week_num=None, dry_run=False):
+    """#6664: a run that ends without storing an installment records the week as missed (owner decision 2026-12-13).
+
+    The week is the one the delivery heartbeat asks about (``chronicle_heartbeat.expected_week_end``); on the Wednesday
+    run that is this run's own window end. The budget hard stop records ``budget_hard_stop``; every other exit —
+    gather, packet or model failure, a gate that withheld the text — records ``generation_failed`` with the exit's
+    reason code as its detail. Nothing is written when a visible installment exists for the week (a forced re-run
+    that failed over a stored draft). An exception that escapes the handler is NOT recorded here: Lambda retries it
+    and a retry may still write the week; the delivery heartbeat records it once the generation window has closed.
+    A rehearsal (``dry_run``) records nothing."""
+    if dry_run:
+        return
+    reason = _heartbeat.BUDGET_HARD_STOP if held_reason == _BUDGET_HELD_REASON else _heartbeat.GENERATION_FAILED
+    try:
+        _heartbeat.record_missed(
+            table,
+            f"USER#{USER_ID}#SOURCE#chronicle",
+            _heartbeat.expected_week_end(pacific_now()),
+            reason,
+            detail=str(held_reason),
+            detected_by="wednesday-chronicle",
+            week_number=week_num,
+            log=logger.info,
+        )
+    except Exception as e:  # noqa: BLE001 — recording a miss never changes the run's outcome
+        logger.warning(f"[missed-week] record failed (non-fatal): {e}")
+
+
+def _draft_not_stored(week_num, date_str):
+    """#2254: the conditional draft put was refused (a protected row exists) — no preview email, no second draft."""
+    logger.warning(f"[#2254] Week {week_num} draft NOT stored (protected row exists) — preview email suppressed")
+    return {
+        "statusCode": 200,
+        "body": json.dumps({"status": "already_generated", "date": date_str, "week": week_num, "detail": "conditional put refused"}),
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -428,16 +473,15 @@ def _handler_core(event: dict, context) -> dict:
     try:
         from ai.budget_guard import allow
 
-        # Chronicle is weekly flagship content (~$1/wk of Bedrock) and the Friday Panel
-        # podcast's ONLY input — so it must survive tier 1 and only pause at tier 2,
-        # in lockstep with the Panel lambda's SKIP_TIER=2. The cutoff lives in exactly
-        # one place — budget_guard._FEATURE_CUTOFF["chronicle"] (==2) — and allow()
-        # reads it, so the tier band can be rebanded there without editing this lambda.
+        # Chronicle is the owner's contemporaneous weekly record (~$1/wk of Bedrock). Owner decision 2026-12-13
+        # (#6664): it stops only at the tier-3 hard stop — budget_guard._FEATURE_CUTOFF["chronicle"] (==3), read by
+        # allow(), so the band lives in one place. The Panel podcast keeps its own SKIP_TIER=2. A hard-stop week is
+        # recorded as missed (_held_week -> _record_missed_week) and pages through the delivery heartbeat.
         if not allow("chronicle"):
-            logger.info("Budget guard paused 'chronicle' — Wednesday chronicle skipped this week (no Bedrock spend)")
+            logger.info("Budget guard stopped 'chronicle' (hard stop) — Wednesday chronicle not written this week (no Bedrock spend)")
             return _held_week(
                 None,
-                "budget_tier",
+                _BUDGET_HELD_REASON,
                 "This week's chronicle is paused — the platform's AI budget guard is protecting monthly spend. "
                 "It resumes automatically once usage drops below the threshold.",
                 "skipped: budget tier",
@@ -962,6 +1006,7 @@ def _handler_core(event: dict, context) -> dict:
         # CloudWatch log line. Record a non-content marker so the site can say Week
         # {week_num} was attempted and withheld, instead of the numbering just skipping
         # ahead unexplained next time a clean draft ships.
+        _record_missed_week("privacy_hold", week_num, dry_run=_dry)  # #6664: a withheld week is a missed week, recorded
         _set_chronicle_pending(
             week_num,
             "privacy_hold",
@@ -983,6 +1028,7 @@ def _handler_core(event: dict, context) -> dict:
         week_num, title, stats_line, raw_installment, _desk, _dry, PREVIEW_MODE, _g=globals(), date_str=_week_end
     )
     if _held:
+        _record_missed_week("story_door_hold", week_num, dry_run=_dry)  # #6664: a withheld week is a missed week, recorded
         return _held
 
     # ── #405: the per-chronicle share kit — machine-made from ALREADY-PUBLISHED fields
@@ -1088,16 +1134,11 @@ def _handler_core(event: dict, context) -> dict:
         # preview itself would be a second, different draft for a week he may have
         # already approved. Stop here instead.
         if not _stored:
-            logger.warning(f"[#2254] Week {week_num} draft NOT stored (protected row exists) — preview email suppressed")
-            return {
-                "statusCode": 200,
-                "body": json.dumps(
-                    {"status": "already_generated", "date": date_str, "week": week_num, "detail": "conditional put refused"}
-                ),
-            }
+            return _draft_not_stored(week_num, date_str)
 
         _send_preview_email(title, week_num, date_str, approval_token, draft_email_html, share_kit_block, _fallback, _craft)
         _store.mark_awaiting_approval(week_num, _g=globals())  # #5520: the door names the waiting draft
+        _heartbeat.emit_draft_hold(week_num, date_str, log=logger.info)  # #6664: this week's hold, even if the 08:10 sender ran first
 
     else:
         # ── Standard flow: publish immediately ───────────────────────────────

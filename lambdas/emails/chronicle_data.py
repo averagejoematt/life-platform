@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context
 from common import activity_publication  # owner ruling 2026-11-05: only PUBLIC habits reach the public packet
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G
+from common.content_cadence import installment_window  # #6664: the ONE window, shared with the delivery heartbeat
 from common.digest_utils import d2f, safe_float
 from common.pacific_time import pacific_now  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from content import chapter_reads  # #6199 G1: a withdrawn/unlisted/tombstoned/draft chapter is never writer input
@@ -73,8 +74,11 @@ def gather_chronicle_data(*, _g):
     EXPERIMENT_START_DATE = _g["EXPERIMENT_START_DATE"]
     logger = _g["logger"]
     today = pacific_now().date()
-    end = (today - timedelta(days=1)).isoformat()  # yesterday
-    start = (today - timedelta(days=7)).isoformat()  # 7 days back
+    # #6664: the window is content_cadence's one statement of it (the seven days ending yesterday); the delivery
+    # heartbeat derives the week it asks about from the same function, so the two name the same DATE# key.
+    _first, _last = installment_window(today)
+    end = _last.isoformat()  # yesterday
+    start = _first.isoformat()  # 7 days back
     weight_start = (today - timedelta(days=30)).isoformat()
 
     profile = fetch_profile()
