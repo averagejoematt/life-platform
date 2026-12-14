@@ -198,6 +198,14 @@ FIELD_TIERS: dict[str, dict[str, int]] = {
     # as literal item attributes; the rest of the row (RECALL# records, calibration
     # internals) is partition-shaped and carried by SOURCE_TIERS["reading"]. Enforcement
     # point: `reading_visibility.project_public` (server-side, spec §10).
+    # #6664 (owner decision 2026-12-13, "keep sensitive source metadata private"): the chronicle generation's provenance
+    # (source fingerprint + per-section digests + export watermarks, model ids, prompt hashes, quality findings) and the
+    # whole prior edition a regeneration keeps (`PRIOR_EDITION#` records). INTERNAL: owner tooling may read them; no
+    # public route, publisher or email does (content.chronicle_preservation; tests/test_chronicle_original_preservation_6664.py).
+    "chronicle": {
+        "generation_provenance_json": TIER_INTERNAL,
+        "preserved_item": TIER_INTERNAL,
+    },
     "reading": {
         "retentionScore": TIER_OWNER_ONLY,
         "moodSnapshot": TIER_OWNER_ONLY,

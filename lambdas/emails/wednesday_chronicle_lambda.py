@@ -30,6 +30,8 @@ import boto3
 from common import digest_utils  # shared query_range implementations (#970)
 from common.constants import EXPERIMENT_START_DATE  # ADR-058
 from common.text_utils import truncate_at_word  # #1224: word-boundary excerpt truncation (no mid-word cut)
+from content import chronicle_preservation as _preservation  # #6664: provenance + the prior edition kept
+from content.chronicle_preservation import PreservationFailed  # #6664: a regeneration that could not keep the original
 from privacy import privacy_guard  # deterministic real-name + vice gate (layer module)
 
 # ADR-058 / #946: query paths get the phase filter via digest_utils (#970); the
@@ -768,6 +770,7 @@ def _handler_core(event: dict, context) -> dict:
     # human-reviewed (PREVIEW_MODE) + privacy-gated downstream, so a residual
     # finding degrades to the best draft instead of going dark.
     _allowed = None
+    _quality: dict = {}  # #6664: the quality checks' findings, kept on the row (until now they lived only in the logs)
     if _skip_model_passes:
         logger.info("[#2669] cached generation reused — grounding/Margaret/presence passes already ran on this text")
     else:
@@ -781,6 +784,7 @@ def _handler_core(event: dict, context) -> dict:
             _findings_fn = lambda t: installment_grounding_findings(elena_prompt, user_message, t, archive_text=_archive_text)  # noqa: E731
             _regen_fn = lambda corr: call_anthropic(elena_prompt, user_message + "\n\n" + corr, archive_text=_archive_text)  # noqa: E731
             raw_installment, _residual, _corrected = _gg.regen_once(raw_installment, _findings_fn, _regen_fn, surface="wednesday_chronicle")
+            _quality.update(grounding_residual=list(_residual or []), grounding_corrected=bool(_corrected))
             if _corrected:
                 logger.info(f"[ADR-104] chronicle corrected once; residual findings: {len(_residual)}")
             elif _residual:
@@ -828,6 +832,7 @@ def _handler_core(event: dict, context) -> dict:
                 )
                 if _ack_finding:
                     logger.warning(f"[#914] chronicle presence-ack gate fired: {_ack_finding.get('detail')}")
+                    _quality["presence_ack"] = str(_ack_finding.get("detail") or "")
                 if raw_installment is None:
                     logger.error("[#914] chronicle HELD by presence-ack gate — not publishing this week")
                     return _held_week(
@@ -855,6 +860,7 @@ def _handler_core(event: dict, context) -> dict:
         _ai3_writer = "story_desk" if _desk else "legacy"
         _ai3_max = AI3_DESK_MAX_CHARS if _desk else AI3_LEGACY_MAX_CHARS
         _val = validate_ai_output(raw_installment, AIOutputType.CHRONICLE, min_length=200, max_length=_ai3_max)
+        _quality["ai3_warnings"] = list(getattr(_val, "warnings", None) or [])
         if _val.blocked:
             logger.error(f"[AI-3] Chronicle BLOCKED: {_val.block_reason}")
             return _held_week(
@@ -888,6 +894,7 @@ def _handler_core(event: dict, context) -> dict:
         else:
             _envelope = chronicle_schema.installment_from_stats(title, chronicle_schema.parse_stats_line(stats_line), body_md)
             _schema_errs = chronicle_schema.validate_installment(_envelope)
+        _quality["schema_errors"] = list(_schema_errs or [])
         if _schema_errs:
             logger.warning(f"[#1385] installment envelope failed schema validation (non-blocking): {_schema_errs}")
     except Exception as _sc_e:  # noqa: BLE001 — validation is a safety net, never load-bearing
@@ -932,44 +939,7 @@ def _handler_core(event: dict, context) -> dict:
 
     # Collect all installments for index pages (including the new one)
     date_str = _week_end
-    all_installments: list = []
-    try:
-        # ADR-058: phase=pilot hidden by default.
-        from experiment.phase_filter import with_phase_filter
-
-        # #2254: this list is what publish_to_journal REGENERATES generated/journal/posts.json
-        # from — wholesale, not merged with the existing manifest — and it is also what
-        # derives every post's week-NN sequence. A single DynamoDB Query response is
-        # capped at 1 MB of items scanned BEFORE the phase FilterExpression is applied,
-        # so an un-paginated read silently drops the oldest installments once the archive
-        # outgrows one page: the manifest rewrite would delete those posts from the public
-        # listing AND renumber the survivors' URLs. Loop on LastEvaluatedKey.
-        _query_kwargs = with_phase_filter(
-            {
-                "KeyConditionExpression": "pk = :pk AND begins_with(sk, :prefix)",
-                "ExpressionAttributeValues": {":pk": f"USER#{USER_ID}#SOURCE#chronicle", ":prefix": "DATE#"},
-                "ScanIndexForward": False,
-            }
-        )
-        _pages = 0
-        while True:
-            resp = table.query(**_query_kwargs)
-            all_installments.extend(d2f(i) for i in resp.get("Items", []))
-            _pages += 1
-            _lek = resp.get("LastEvaluatedKey")
-            if not _lek or _pages >= _MAX_INSTALLMENT_PAGES:
-                if _lek:
-                    logger.warning(f"[#2254] installment query stopped at the {_MAX_INSTALLMENT_PAGES}-page cap — manifest may be short")
-                break
-            _query_kwargs = dict(_query_kwargs, ExclusiveStartKey=_lek)
-        logger.info(f"[chronicle] read {len(all_installments)} installments across {_pages} page(s)")
-    except Exception as e:
-        logger.warning(f"Failed to query all installments: {e}")
-        # #1803: sk must be set so chronicle_render.publish_to_journal's sk-based
-        # "is this the post being published right now" match (ac753774) can find
-        # this synthesized placeholder — otherwise the freshly-fetched cover image
-        # never lands in this post's posts.json manifest entry.
-        all_installments = [{"title": title, "week_number": week_num, "date": date_str, "sk": f"DATE#{date_str}"}]
+    all_installments = _read_all_installments(title, week_num, date_str)
 
     # Ensure new installment is in the list (not yet stored at this point)
     if not any(i.get("date") == date_str for i in all_installments):
@@ -1074,6 +1044,13 @@ def _handler_core(event: dict, context) -> dict:
     )
     draft_recap_json = json.dumps(recap, default=str) if recap else None
 
+    # #6664: what this edition was made from, by which models and prompts, and what the checks said — private, stored
+    # in the same write as the row. Never blocks the week: a provenance failure is logged and the row is written without it.
+    _prov = _preservation.generation_provenance(
+        _desk, data, elena_prompt, user_message, _archive_text, _quality, reused_cache=_cached is not None and not _desk,
+        margaret_model=AI_MODEL_HAIKU, log=logger.error,
+    )  # fmt: skip
+
     if _dry:
         # #2221: the rehearsal exit. Everything above this line is pure computation —
         # every write in this handler lives in the two branches below and in the
@@ -1123,6 +1100,7 @@ def _handler_core(event: dict, context) -> dict:
             draft_recap_json=draft_recap_json,
             draft_share_kit_json=share_kit_json,
             allow_overwrite=bool(event.get("force")),
+            provenance=_prov,
         )
 
         if _stored:
@@ -1154,6 +1132,7 @@ def _handler_core(event: dict, context) -> dict:
             confidence_level=_conf_level,
             confidence_badge_html=_conf_badge_html,
             allow_overwrite=bool(event.get("force")),
+            provenance=_prov,
         )
 
         # This path publishes immediately → commit the recap now (fail-soft).
@@ -1247,6 +1226,50 @@ def _handler_core(event: dict, context) -> dict:
         "statusCode": 200,
         "body": f'Chronicle Week {week_num} published: "{title}" ({len(raw_installment.split())} words)',
     }
+
+
+def _read_all_installments(title, week_num, date_str):
+    """Every visible installment row, newest first, read across every page (#2254) — the list publish_to_journal
+    rebuilds the manifest from. A failed read yields the one synthesized row for this week (#1803)."""
+    all_installments: list = []
+    try:
+        # ADR-058: phase=pilot hidden by default.
+        from experiment.phase_filter import with_phase_filter
+
+        # #2254: this list is what publish_to_journal REGENERATES generated/journal/posts.json
+        # from — wholesale, not merged with the existing manifest — and it is also what
+        # derives every post's week-NN sequence. A single DynamoDB Query response is
+        # capped at 1 MB of items scanned BEFORE the phase FilterExpression is applied,
+        # so an un-paginated read silently drops the oldest installments once the archive
+        # outgrows one page: the manifest rewrite would delete those posts from the public
+        # listing AND renumber the survivors' URLs. Loop on LastEvaluatedKey.
+        _query_kwargs = with_phase_filter(
+            {
+                "KeyConditionExpression": "pk = :pk AND begins_with(sk, :prefix)",
+                "ExpressionAttributeValues": {":pk": f"USER#{USER_ID}#SOURCE#chronicle", ":prefix": "DATE#"},
+                "ScanIndexForward": False,
+            }
+        )
+        _pages = 0
+        while True:
+            resp = table.query(**_query_kwargs)
+            all_installments.extend(d2f(i) for i in resp.get("Items", []))
+            _pages += 1
+            _lek = resp.get("LastEvaluatedKey")
+            if not _lek or _pages >= _MAX_INSTALLMENT_PAGES:
+                if _lek:
+                    logger.warning(f"[#2254] installment query stopped at the {_MAX_INSTALLMENT_PAGES}-page cap — manifest may be short")
+                break
+            _query_kwargs = dict(_query_kwargs, ExclusiveStartKey=_lek)
+        logger.info(f"[chronicle] read {len(all_installments)} installments across {_pages} page(s)")
+    except Exception as e:
+        logger.warning(f"Failed to query all installments: {e}")
+        # #1803: sk must be set so chronicle_render.publish_to_journal's sk-based
+        # "is this the post being published right now" match (ac753774) can find
+        # this synthesized placeholder — otherwise the freshly-fetched cover image
+        # never lands in this post's posts.json manifest entry.
+        all_installments = [{"title": title, "week_number": week_num, "date": date_str, "sk": f"DATE#{date_str}"}]
+    return all_installments
 
 
 def _attach_desk_artifacts(date_str, desk, legacy_findings=()):
@@ -1403,6 +1426,12 @@ def lambda_handler(event: dict, context) -> dict:
             return _send_story_questions(event)  # #4546: Monday's optional questions — never touches the week's chronicle
         if isinstance(event, dict) and event.get("tuesday_question"):
             return _send_tuesday_question(event)  # #4584: Tuesday's one question — never touches the week's chronicle
-        return _handler_core(event, context)
+        try:
+            return _handler_core(event, context)
+        except PreservationFailed as e:
+            # #6664: the existing edition could not be kept, so it was not replaced. Nothing was stored, published or
+            # mailed for this run; the row is exactly as it was. Loud, and not retried by itself (a retry regenerates).
+            logger.error(f"[#6664] PRESERVATION FAILED — the existing installment was left untouched: {e}")
+            return {"statusCode": 500, "body": json.dumps({"status": "preservation_failed", "detail": str(e)[:500]})}
     finally:
         disarm(timer)
