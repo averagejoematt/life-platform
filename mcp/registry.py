@@ -527,8 +527,11 @@ TOOLS = {
                 "properties": {
                     "view": {
                         "type": "string",
-                        "description": "movement (default), energy, hydration, or watch (the Apple Watch's signals, labelled by source).",
-                        "enum": ["movement", "energy", "hydration", "watch"],
+                        "description": (
+                            "movement (default), energy, hydration, watch (the Apple Watch's signals, labelled by source), "
+                            "or bed (the Eight Sleep night-level fields, each night labelled by device)."
+                        ),
+                        "enum": ["movement", "energy", "hydration", "watch", "bed"],
                     },
                     "start_date": {"type": "string", "description": "Start date YYYY-MM-DD (default: 30d ago)."},
                     "end_date": {"type": "string", "description": "End date YYYY-MM-DD (default: today)."},
