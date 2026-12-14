@@ -894,44 +894,7 @@ def _handler_core(event: dict, context) -> dict:
 
     # Collect all installments for index pages (including the new one)
     date_str = _week_end
-    all_installments: list = []
-    try:
-        # ADR-058: phase=pilot hidden by default.
-        from experiment.phase_filter import with_phase_filter
-
-        # #2254: this list is what publish_to_journal REGENERATES generated/journal/posts.json
-        # from — wholesale, not merged with the existing manifest — and it is also what
-        # derives every post's week-NN sequence. A single DynamoDB Query response is
-        # capped at 1 MB of items scanned BEFORE the phase FilterExpression is applied,
-        # so an un-paginated read silently drops the oldest installments once the archive
-        # outgrows one page: the manifest rewrite would delete those posts from the public
-        # listing AND renumber the survivors' URLs. Loop on LastEvaluatedKey.
-        _query_kwargs = with_phase_filter(
-            {
-                "KeyConditionExpression": "pk = :pk AND begins_with(sk, :prefix)",
-                "ExpressionAttributeValues": {":pk": f"USER#{USER_ID}#SOURCE#chronicle", ":prefix": "DATE#"},
-                "ScanIndexForward": False,
-            }
-        )
-        _pages = 0
-        while True:
-            resp = table.query(**_query_kwargs)
-            all_installments.extend(d2f(i) for i in resp.get("Items", []))
-            _pages += 1
-            _lek = resp.get("LastEvaluatedKey")
-            if not _lek or _pages >= _MAX_INSTALLMENT_PAGES:
-                if _lek:
-                    logger.warning(f"[#2254] installment query stopped at the {_MAX_INSTALLMENT_PAGES}-page cap — manifest may be short")
-                break
-            _query_kwargs = dict(_query_kwargs, ExclusiveStartKey=_lek)
-        logger.info(f"[chronicle] read {len(all_installments)} installments across {_pages} page(s)")
-    except Exception as e:
-        logger.warning(f"Failed to query all installments: {e}")
-        # #1803: sk must be set so chronicle_render.publish_to_journal's sk-based
-        # "is this the post being published right now" match (ac753774) can find
-        # this synthesized placeholder — otherwise the freshly-fetched cover image
-        # never lands in this post's posts.json manifest entry.
-        all_installments = [{"title": title, "week_number": week_num, "date": date_str, "sk": f"DATE#{date_str}"}]
+    all_installments = _read_all_installments(title, week_num, date_str)
 
     # Ensure new installment is in the list (not yet stored at this point)
     if not any(i.get("date") == date_str for i in all_installments):
@@ -1220,6 +1183,50 @@ def _handler_core(event: dict, context) -> dict:
         "statusCode": 200,
         "body": f'Chronicle Week {week_num} published: "{title}" ({len(raw_installment.split())} words)',
     }
+
+
+def _read_all_installments(title, week_num, date_str):
+    """Every visible installment row, newest first, read across every page (#2254) — the list publish_to_journal
+    rebuilds the manifest from. A failed read yields the one synthesized row for this week (#1803)."""
+    all_installments: list = []
+    try:
+        # ADR-058: phase=pilot hidden by default.
+        from experiment.phase_filter import with_phase_filter
+
+        # #2254: this list is what publish_to_journal REGENERATES generated/journal/posts.json
+        # from — wholesale, not merged with the existing manifest — and it is also what
+        # derives every post's week-NN sequence. A single DynamoDB Query response is
+        # capped at 1 MB of items scanned BEFORE the phase FilterExpression is applied,
+        # so an un-paginated read silently drops the oldest installments once the archive
+        # outgrows one page: the manifest rewrite would delete those posts from the public
+        # listing AND renumber the survivors' URLs. Loop on LastEvaluatedKey.
+        _query_kwargs = with_phase_filter(
+            {
+                "KeyConditionExpression": "pk = :pk AND begins_with(sk, :prefix)",
+                "ExpressionAttributeValues": {":pk": f"USER#{USER_ID}#SOURCE#chronicle", ":prefix": "DATE#"},
+                "ScanIndexForward": False,
+            }
+        )
+        _pages = 0
+        while True:
+            resp = table.query(**_query_kwargs)
+            all_installments.extend(d2f(i) for i in resp.get("Items", []))
+            _pages += 1
+            _lek = resp.get("LastEvaluatedKey")
+            if not _lek or _pages >= _MAX_INSTALLMENT_PAGES:
+                if _lek:
+                    logger.warning(f"[#2254] installment query stopped at the {_MAX_INSTALLMENT_PAGES}-page cap — manifest may be short")
+                break
+            _query_kwargs = dict(_query_kwargs, ExclusiveStartKey=_lek)
+        logger.info(f"[chronicle] read {len(all_installments)} installments across {_pages} page(s)")
+    except Exception as e:
+        logger.warning(f"Failed to query all installments: {e}")
+        # #1803: sk must be set so chronicle_render.publish_to_journal's sk-based
+        # "is this the post being published right now" match (ac753774) can find
+        # this synthesized placeholder — otherwise the freshly-fetched cover image
+        # never lands in this post's posts.json manifest entry.
+        all_installments = [{"title": title, "week_number": week_num, "date": date_str, "sk": f"DATE#{date_str}"}]
+    return all_installments
 
 
 def _generation_provenance(desk, data, elena_prompt, user_message, archive_text, quality, reused_cache=False):

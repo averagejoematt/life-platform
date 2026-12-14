@@ -8,6 +8,8 @@ from decimal import Decimal
 
 from common.journal_silence import public_body  # #5131: the one public-surface guard
 from common.pacific_time import pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from content import chronicle_preservation as _pres  # #6664: provenance + the prior edition kept before a replace
+from content.chronicle_preservation import PreservationFailed
 
 # #2254: the statuses a stored installment can be in that a regenerating run must
 # NOT clobber. `draft` = awaiting Matthew's approval (its approval_token is live and
@@ -36,6 +38,77 @@ def _is_conditional_check_failure(exc):
     except Exception:  # noqa: BLE001 — a non-dict response must not mask the real error
         code = ""
     return code == "ConditionalCheckFailedException" or type(exc).__name__ == "ConditionalCheckFailedException"
+
+
+def _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger):
+    """Write ``item``: True when written, False when a protected row (#2254, #6194) or a changed row refuses it.
+
+    #6664: reads the row at this key consistently first. A failed read leaves it unknown, so the put may only CREATE;
+    an existing row is copied whole to its write-once prior-edition record (content.chronicle_preservation, which raises
+    PreservationFailed and so blocks the write) and the put is conditional on the row still being the one copied.
+    ``provenance`` (what the writer saw, models, prompt hashes, quality findings) rides in the same put, private."""
+    item.update(_pres.row_attributes(provenance))
+    if not allow_overwrite:
+        # Allowed when: no row yet, the row carries no status at all, or the row is
+        # in a status outside PROTECTED_STATUSES (changes_requested, a legacy row).
+        names = ", ".join(f":s{i}" for i in range(len(PROTECTED_STATUSES)))
+        policy = f"attribute_not_exists(sk) OR attribute_not_exists(#s) OR NOT #s IN ({names})"
+        policy_values = {f":s{i}": v for i, v in enumerate(PROTECTED_STATUSES)}
+    else:
+        # #6194: even a deliberate {"force": true} regeneration never writes over a week the owner RETIRED — its
+        # original text is the record he ruled kept. Un-retiring is a separate, owner-approved status write.
+        policy = "attribute_not_exists(sk) OR attribute_not_exists(#s) OR #s <> :retired"
+        policy_values = {":retired": RETIRED_STATUS}
+    put_kwargs = {
+        "Item": item,
+        "ConditionExpression": policy,
+        "ExpressionAttributeNames": {"#s": "status"},
+        "ExpressionAttributeValues": policy_values,
+    }
+    # #6664: what stands at this key now. A failed read leaves `prior` unknown, so the write may only CREATE.
+    prior, read_ok = None, False
+    try:
+        prior = table.get_item(Key={"pk": item["pk"], "sk": item["sk"]}, ConsistentRead=True).get("Item") or None
+        read_ok = True
+    except Exception as read_e:  # noqa: BLE001
+        logger.warning(f"[#6664] existing-row read failed ({read_e}) — writing only if no row exists")
+    if prior is None:
+        put_kwargs["ConditionExpression"] = f"({policy}) AND attribute_not_exists(sk)"
+        if read_ok is False:
+            logger.info("[#6664] no consistent read: an existing row will refuse this write rather than be replaced unkept")
+    else:
+        prior_status = prior.get("status")
+        if prior_status == RETIRED_STATUS or (not allow_overwrite and prior_status in PROTECTED_STATUSES):
+            logger.warning(
+                f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
+                f"protected status {PROTECTED_STATUSES}. Nothing was written; the existing draft/published/retired "
+                "installment and its approval token are intact."
+            )
+            return False
+        reason = "regeneration (force)" if allow_overwrite else f"regeneration over a {prior_status or 'status-less'} row"
+        try:
+            backup_sk, _digest = _pres.preserve_prior_edition(table, prior, reason=reason)
+        except PreservationFailed as e:
+            logger.error(f"[#6664] Week {week_num} ({date_str}) NOT written — the existing edition could not be kept: {e}")
+            raise
+        logger.info(f"[#6664] Week {week_num} ({date_str}): the existing edition is kept at {backup_sk}")
+        put_kwargs["Item"] = _pres.with_revision(item, prior, _pres.revision_record(prior, item, backup_sk=backup_sk, reason=reason))
+        same, same_names, same_values = _pres.unchanged_condition(prior)
+        put_kwargs["ConditionExpression"] = f"({policy}) AND {same}"
+        put_kwargs["ExpressionAttributeNames"] = {**put_kwargs["ExpressionAttributeNames"], **same_names}
+        put_kwargs["ExpressionAttributeValues"] = {**policy_values, **same_values}
+    try:
+        table.put_item(**put_kwargs)
+    except Exception as put_e:
+        if _is_conditional_check_failure(put_e):
+            logger.warning(
+                f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
+                f"protected status {PROTECTED_STATUSES}, or the row changed since it was read and kept. Nothing was "
+                "written; the existing installment and its approval token are intact."
+            )
+            return False
+        raise
+    return True
 
 
 def store_installment(
@@ -146,9 +219,6 @@ def store_installment(
             )
         if weekly_signal_board_quote:
             item["weekly_signal_board_quote"] = weekly_signal_board_quote
-        from content import chronicle_preservation as _pres
-
-        item.update(_pres.row_attributes(provenance))  # #6664: private provenance, in the same write as the row
         # #3599/#6591: the class-gated write-time stamp, dated by the WRITE (not the sk): a forced
         # regeneration of a served lead-in whose sk predates genesis must not be stamped pilot and
         # hidden (the 2026-09-22 served-lead-in incident, phase_taxonomy v1.3.0). _commit_recap
@@ -156,62 +226,8 @@ def store_installment(
         from experiment.phase_taxonomy import experiment_stamp_for
 
         item.update(experiment_stamp_for(item["pk"], item["sk"]))
-        if not allow_overwrite:
-            # Allowed when: no row yet, the row carries no status at all, or the row is
-            # in a status outside PROTECTED_STATUSES (changes_requested, a legacy row).
-            names = ", ".join(f":s{i}" for i in range(len(PROTECTED_STATUSES)))
-            policy = f"attribute_not_exists(sk) OR attribute_not_exists(#s) OR NOT #s IN ({names})"
-            policy_values = {f":s{i}": v for i, v in enumerate(PROTECTED_STATUSES)}
-        else:
-            # #6194: even a deliberate {"force": true} regeneration never writes over a week the owner RETIRED — its
-            # original text is the record he ruled kept. Un-retiring is a separate, owner-approved status write.
-            policy = "attribute_not_exists(sk) OR attribute_not_exists(#s) OR #s <> :retired"
-            policy_values = {":retired": RETIRED_STATUS}
-        put_kwargs = {
-            "Item": item,
-            "ConditionExpression": policy,
-            "ExpressionAttributeNames": {"#s": "status"},
-            "ExpressionAttributeValues": policy_values,
-        }
-        # #6664: what stands at this key now. A failed read leaves `prior` unknown, so the write may only CREATE.
-        prior, read_ok = None, False
-        try:
-            prior = table.get_item(Key={"pk": item["pk"], "sk": item["sk"]}, ConsistentRead=True).get("Item") or None
-            read_ok = True
-        except Exception as read_e:  # noqa: BLE001
-            logger.warning(f"[#6664] existing-row read failed ({read_e}) — writing only if no row exists")
-        if prior is None:
-            put_kwargs["ConditionExpression"] = f"({policy}) AND attribute_not_exists(sk)"
-            if read_ok is False:
-                logger.info("[#6664] no consistent read: an existing row will refuse this write rather than be replaced unkept")
-        else:
-            prior_status = prior.get("status")
-            if prior_status == RETIRED_STATUS or (not allow_overwrite and prior_status in PROTECTED_STATUSES):
-                logger.warning(
-                    f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
-                    f"protected status {PROTECTED_STATUSES}. Nothing was written; the existing draft/published/retired "
-                    "installment and its approval token are intact."
-                )
-                return False
-            reason = "regeneration (force)" if allow_overwrite else f"regeneration over a {prior_status or 'status-less'} row"
-            backup_sk, _digest = _pres.preserve_prior_edition(table, prior, reason=reason)  # raises PreservationFailed
-            logger.info(f"[#6664] Week {week_num} ({date_str}): the existing edition is kept at {backup_sk}")
-            put_kwargs["Item"] = _pres.with_revision(item, prior, _pres.revision_record(prior, item, backup_sk=backup_sk, reason=reason))
-            same, same_names, same_values = _pres.unchanged_condition(prior)
-            put_kwargs["ConditionExpression"] = f"({policy}) AND {same}"
-            put_kwargs["ExpressionAttributeNames"] = {**put_kwargs["ExpressionAttributeNames"], **same_names}
-            put_kwargs["ExpressionAttributeValues"] = {**policy_values, **same_values}
-        try:
-            table.put_item(**put_kwargs)
-        except Exception as put_e:
-            if _is_conditional_check_failure(put_e):
-                logger.warning(
-                    f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
-                    f"protected status {PROTECTED_STATUSES}, or the row changed since it was read and kept. Nothing was "
-                    "written; the existing installment and its approval token are intact."
-                )
-                return False
-            raise
+        if not _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger):
+            return False
         logger.info(f"Installment stored: Week {week_num} (status={status})")
         # #1441: generation-time archive — the final installment markdown (both
         # the draft/preview and direct-publish paths land here) to
@@ -227,12 +243,9 @@ def store_installment(
         except Exception as qa_e:  # noqa: BLE001 — the archive is never load-bearing
             logger.warning(f"[chronicle] qa_archive failed (non-fatal): {qa_e}")
         return True
+    except PreservationFailed:
+        raise  # #6664: the existing edition could not be kept, so nothing was written — the handler reports it
     except Exception as e:
-        from content.chronicle_preservation import PreservationFailed
-
-        if isinstance(e, PreservationFailed):
-            logger.error(f"[#6664] Week {week_num} ({date_str}) NOT written — the existing edition could not be kept: {e}")
-            raise
         logger.warning(f"Failed to store installment: {e}")
         return False
 

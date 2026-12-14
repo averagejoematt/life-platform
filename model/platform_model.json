@@ -8601,8 +8601,8 @@
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 402,
-        "sites_resolved": 1025,
-        "sites_total": 1427
+        "sites_resolved": 1024,
+        "sites_total": 1426
       },
       "schedule_resolution": {
         "dynamic": 0,
