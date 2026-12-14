@@ -72,13 +72,12 @@ The 8 AM email is silent by design on a day with nothing to act on, so a quiet m
 ### What is deliberately off
 
 - The self-healing remediation agent: SSM `/life-platform/remediation-mode` = `off`. Never set `shadow` without a separate owner decision.
-- Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes.
+- Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes. The weekly generation itself stays on by owner decision (2026-12-13): the Chronicle is the contemporaneous record of the journey and is not paused for cost. A draft you never approve stays private and is kept.
 - Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin, food delivery and the syndication sources).
 - The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395. The coach-page switch is held by owner ruling (2026-12-13): it would leave five of seven coach pages empty or stale. Public predictions wait for a separate, explicit owner go; 2027-01-05 is a checkpoint, not a launch date.
 - The Hevy weekly routine cron and the between-chronicle schedule.
 - Text-message paging: not in use (see "What reaches you without asking").
 - The development review rituals (full review, accuracy review, proportionality re-read): retired at rest (ADR-175 amendment, 2026-12-13). Every data, security, freshness and deployment check still runs.
-- A pause of new weekly Chronicle drafts is prepared and NOT active (draft PR #6659). Activating it is one merge plus `bash deploy/cdk_deploy.sh LifePlatformEmail`, done together; it keeps every existing draft and its approve link.
 
 ### What it costs
 
