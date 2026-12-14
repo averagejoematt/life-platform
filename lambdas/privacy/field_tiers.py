@@ -205,6 +205,10 @@ FIELD_TIERS: dict[str, dict[str, int]] = {
     "chronicle": {
         "generation_provenance_json": TIER_INTERNAL,
         "preserved_item": TIER_INTERNAL,
+        # owner decision 2026-12-14 (evidence packs): the writer's input itself, kept once per (week, input) in an
+        # `EVIDENCE#` record, and the row's pointer to it. Same rule: owner tooling only.
+        "evidence_json": TIER_INTERNAL,
+        "evidence_ref": TIER_INTERNAL,
     },
     "reading": {
         "retentionScore": TIER_OWNER_ONLY,
