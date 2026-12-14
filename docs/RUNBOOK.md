@@ -63,7 +63,7 @@ The 8 AM email is silent by design on a day with nothing to act on, so a quiet m
 |---|---|
 | A bad Lambda deploy | "Rolling Back a Failed Lambda" below. The stored rollback zips expire 30 days after a deploy; after that the rollback is a redeploy from a known-good commit |
 | A bad site deploy | It rolls itself back when the smoke or visual gate fails (`docs/CONVENTIONS.md` §4b). A rolled-back daily rebuild leaves the previous day's snapshot live |
-| Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly export and the NAS copy (`docs/DISASTER_RECOVERY.md`) |
+| Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly and weekly in-account exports — the NAS does not hold a table copy yet (`docs/DISASTER_RECOVERY.md`) |
 | Deleted S3 objects | "S3 Safety Rules" below (versioning). Earlier versions under `site/`, `raw/`, `generated/` and `imports/` are kept for only 7 days; after that, `raw/` comes back from the us-east-2 replica (`docs/DISASTER_RECOVERY.md`) |
 | The homepage's "Snapshot taken" line is more than a day old | The daily rebuild did not run or was rolled back. The site keeps serving the last good snapshot. This is recorded, not emailed. If it persists, the usual cause after a long quiet spell is GitHub switching off scheduled workflows in a public repository after 60 days without activity (GitHub normally emails a warning first): re-enable them in the repository's Actions tab ("Enable workflow") or with `gh workflow enable <file>`, starting with `web-preview-deploy.yml` |
 | A data gap longer than a week after a reconnect | "When a login expires" step 3: one `date_override` run per missing day |
