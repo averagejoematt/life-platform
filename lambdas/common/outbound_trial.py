@@ -140,8 +140,9 @@ MONTHLY_INTO_FIRST_SUNDAY = "monthly_into_first_sunday"
 #: coherence sentinel stops reading the per-coach narrative rows and says so; (c) stage 1 (``coach.narrative_stop``): the
 #: coach "latest read" routes, the recap cards' coach line, the moves sheet's positions, the chronicle's coach entry and
 #: the Panel (week-bounded) read the weekly public brief (owner ruling 2026-12-12, rulings 2-3). It stops NO narrative
-#: and NO sender: the stop itself is ``coach.narrative_cadence.RETIRED_ON``, a later, separate change. Turn this on with
-#: that stop, then run ``deploy/close_coach_asks_6395.py`` (ruling 4).
+#: and NO sender: the stop itself is ``coach.narrative_cadence.RETIRED_ON``. The two are set together in ONE reviewed PR
+#: and never apart (owner ruling 2026-12-12); then run ``deploy/close_coach_asks_6395.py`` (ruling 4). The runbook is
+#: ``docs/PREDICTIONS_METHOD_V2.md`` section 10.
 NARRATIVE_CONSUMERS_REPOINTED = "narrative_consumers_repointed"
 
 #: Things that are BUILT and NOT LIVE. Fixed here, like ``ITEMS``, and never mixed into ``ITEMS``/``TRIAL``, whose

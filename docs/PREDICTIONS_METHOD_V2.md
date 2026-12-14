@@ -115,7 +115,7 @@ This page writes down the method the weekly structured round already runs, says 
 - **No re-grading:** a method 1 row is never stamped, edited, re-graded or voided. Its version is a read-time label: no stamp means "1" (`method_version_of`).
 - **How the v1 record is shown:** the method 1 track record is computed on read from the ledger (`web/site_api_coach_ledger.handle_calibration`) and is never stored. Its open calls keep being graded under the rules they were filed with.
 
-**The issue's own read still to do (not yet ticked):**
+**The issue's own reads (both done 2026-12-13, read-only; results in section 10):**
 1. Confirm that no `COACH#*` / `PREDICTION#` row carries a `method_version` field.
 2. Confirm that no method 1 row changed status since 2026-12-07 except through ordinary grading of pending calls.
 
@@ -127,7 +127,7 @@ The wording below already sits in `www/src/lib/structured.js` (`earlierBlock`) b
 
 > **Retrospective selection of the graded predictions.** The set of graded predictions was chosen after the outcomes were known. `<ever_graded>` public calls were at some point graded right or wrong. `<removed>` of them were later removed from the graded set under rules written afterwards: `<removed_wrong>` that had been graded wrong and `<removed_right>` that had been graded right. As first graded `<first_pct>`% were right; of the `<now_n>` graded now, `<now_pct>`%. Neither figure is a fair summary of this experiment. Every original grade is kept and every change is recorded with its reason. (As of `<as_of>`.)
 
-**Gap:** I found no script that computes `METHOD_1_FIGURES`. Searching `scripts/`, `deploy/`, `lambdas/` and `mcp/` for its field names finds only the reader. The "owner's one command" still has to be written, and it should be read-only (decision 6). Owner decision 6 approves building it, as a separate read-only change.
+**Built since:** the read-only command is `scripts/build_method1_disclosure_figures.py` (`--write` on publication day, decision 6); `METHOD_1_FIGURES` is committed with its as-of date.
 
 ## 8. No new AI judge, no new public page
 
@@ -148,13 +148,28 @@ The wording below already sits in `www/src/lib/structured.js` (`earlierBlock`) b
 3. At least one sealed answer released, with its commitment verified from the public payload.
 4. The section 6 reads done.
 
+**How condition 3 is verified before `PUBLIC_LIVE` (#6395, 2026-12-13).** The public payload exists only once
+`PUBLIC_LIVE` is on, and decision 7 needs condition 3 first. The answer is an isolated pre-publication check:
+`python3 scripts/verify_structured_prepublication.py`. It sets `PUBLIC_LIVE` on the imported module only, serves
+`GET /api/calibration` through the Site API's own `lambda_handler`, takes the `method_2` block through the static
+exporter's reader (`publish_snapshot_structured.live_structured`), and checks every served question against its stored
+row: a sealed answer is absent and shows the commitment it filed; a released one carries its answer, references and
+nonce, reproduces its commitment from the served fields alone, and equals the stored answer. Run it once with
+`--capture FILE` while the blinded questions are open, then with `--against FILE --require-release` after they
+resolve: the second run also proves the commitment served at release is the one served while sealed. AWS access is
+read-only by construction (a botocore hook refuses every non-read operation). Tests: `tests/test_structured_prepublication_6395.py`.
+It proves the checked-out code serves the stored rows correctly. Only the real flip proves the deployed bundle, the
+deployed role's read of the partition, CloudFront's copy and the built pages; the first live
+`/api/calibration` carrying `method_2` is re-checked against the same capture.
+
 **Already re-pointed for the day the narratives stop** (PR #6433/#6414):
 - `grading-stalled` resets on a method 2 resolution.
 - On and after `RETIRED_ON`, `GradableShare` stops being emitted and `prediction-gradable-share-low` stands down.
 - The `ENSEMBLE#digest` dead-man sees no cycle due.
 - `coach_read_freshness_qa` needs no change, because every coach stops on the same day.
+- `inter-coach-dialogue` returns `narratives_retired` before any read (#6395, 2026-12-13). Its input, the ensemble digest's disagreement positions, stops being written that day, so a later airing would argue frozen positions and write new `OUTPUT#` rows through coach-state-updater. No schedule edit is needed.
 
-**Must be re-pointed or stood down first** (the #6395 dependency inventory, 2026-12-11, stage 0):
+**Must be re-pointed or stood down first** (the #6395 dependency inventory, 2026-12-11, stage 0). Items 1 to 6 and 8 are built dark behind `outbound_trial.DARK[NARRATIVE_CONSUMERS_REPOINTED]` (PR #6634 stage 0, PR #6648 stage 1; the coach asks close through `deploy/close_coach_asks_6395.py`, owner ruling 2026-12-12). Item 7 does not apply: the Monday public brief keeps running and is what the re-pointed readers read.
 1. The coherence sentinel's narrative coverage. It raises no alarm, but it loses its narrative input.
 2. The coach "latest read" site routes.
 3. The recap cards and the moves sheet.
@@ -164,9 +179,113 @@ The wording below already sits in `www/src/lib/structured.js` (`earlierBlock`) b
 7. The Monday public brief and `check_public_brief_liveness`, if the brief retires with the narratives.
 8. The coach-ask flow. The weekly page's "needs you" line is fed only by undecided coach asks, which only the narratives create (#6394 is the proposed feed). This is the owner's decision.
 
-**Then,** following #6395: stage 1 disables the no-op suppressed senders; stage 2 folds the monthly letter into the first-Sunday page; stage 3 sets `narrative_cadence.RETIRED_ON` to a Pacific date and retires inter-coach-dialogue with it. Three things keep running throughout: the evaluator, the summarizer, and the stored v1 ledger.
+**Then,** following #6395: the monthly letter's fold into the first-Sunday page is its own switch
+(`outbound_trial.DARK[MONTHLY_INTO_FIRST_SUNDAY]`, section 10); the flip sets `narrative_cadence.RETIRED_ON` to a
+Pacific date, which also stops inter-coach-dialogue. Three things keep running throughout: the evaluator, the
+summarizer, and the stored v1 ledger.
 
-**Setting `RETIRED_ON` is one reviewed line, and the owner's act.** It is never set in the same change as anything else on this list.
+**Setting `RETIRED_ON` is the owner's act, in one reviewed PR.** Amended by the owner ruling of 2026-12-12 (on PR
+#6634): `RETIRED_ON` and `DARK[NARRATIVE_CONSUMERS_REPOINTED] = True` are set together in that one PR, never apart,
+and nothing else rides with them. `PUBLIC_LIVE` is a separate PR (decision 7).
+
+## 10. The flip: evidence and runbook (#6395, 2026-12-13)
+
+**Earliest date: not before Tuesday 2027-01-05, tentative.** The owner's go/no-go is required (owner direction
+2026-12-13: "Treat January 5 as a tentative earliest date rather than a mandatory launch"). The flip is two PRs:
+(a) `DARK[NARRATIVE_CONSUMERS_REPOINTED] = True` with `narrative_cadence.RETIRED_ON`, (b) `PUBLIC_LIVE` with the
+rebuilt `METHOD_1_FIGURES`. The weekly page itself has been live to the owner since 2026-12-06 and is not part of it.
+
+**Why not earlier.** Section 9 condition 1 completes with the 2026-12-28 round at the soonest. The Strava host changes
+by clock at 16:00 PT on 2027-01-03 (`strava_lambda.STRAVA_API_BASE_SWITCH_DATE`), and every merged code change
+redeploys the whole fleet, the Strava ingester included (CONVENTIONS section 1: one bundle; CI deploys each code
+merge with `deploy_fleet.sh`). A partial deploy of only the changed functions is not a sanctioned path, so the two are
+kept apart by date: Monday 2027-01-04 is one full, clean Strava ingest day between them.
+
+### What a reader sees, seven coaches (isolated render, 2026-12-13)
+
+Rendered in-process: the Site API's own handlers against the live table, read-only (a botocore hook refused every
+non-read; none was attempted), with the switch set True on the imported module only. Production was checked against
+the off render with `curl`: the same keys. Today the narratives' text is already withheld on every public route (the
+2026-11-03 provenance chokepoint), so the "latest read" routes show a date and no reading for every coach.
+
+| Coach | Today (switch off): `/api/coach_analysis`, dashboard card | After the switch | Recap, chronicle, Panel (week-bounded) | Why |
+|---|---|---|---|---|
+| Sleep | dated 12-07, no reading | 12-07 brief: reading + one recommendation | 12-07 brief | brief written 12-07 |
+| Physical | dated 12-10, no reading | 12-07 brief | 12-07 brief | brief written 12-07 |
+| Nutrition | dated 12-10, no reading | 11-23 brief, 20 days old (stale) | none | brief held `inputs_stale` 11-16 and 12-07, paused at tier 2 on 11-30 |
+| Glucose | absent (instrument dark) | absent | none | brief held `required_inputs_absent` every cycle |
+| Mind | dated 12-10, no reading | empty (`analysis: null`) | none | no public brief: no eligible public metric configured |
+| Labs | dated 12-10, no reading | empty | none | no public brief: no eligible public metric configured |
+| Explorer | dated 12-10, no reading | empty | none | no public brief: no `public_brief_metrics` configured |
+
+Not re-pointed, and identical off and on in the render: `/api/coach/<id>` (the v9 `/system/coaches/<id>/` pages),
+`/api/coaches`, `/api/coach_team`, `/api/coach_timeline`, `/api/coach_docket`, `/api/coach_moves`, `/api/edition`.
+After `RETIRED_ON` their narrative-fed parts freeze at the stop: recent reads (dates only today), stance, new
+method 1 calls (the homepage calls block shows settled calls, newest 2026-12-11), and the `/api/coach_team` dispute.
+
+**Count by the owner's rule** ("If five of seven coach pages would become empty or materially worse, recommend holding
+the public flip"): after the switch, four are empty (glucose, mind, labs, explorer) and one is stale (nutrition): five
+of seven. Two improve (sleep, physical). The brief also pauses for every coach at budget tier 2 (feature
+`coach_narrative`). What would populate the empty ones without fabrication: glucose needs its instrument live again;
+nutrition needs two fresh days of calorie logging before Monday (both owner inputs); explorer could be given eligible
+public metrics in `config/personas.json` (a config change, about one more brief a week, owner call); mind and labs have
+no eligible public metric, so honest empty is the only non-fabricated state.
+
+### Section 9 status (2026-12-13)
+
+1. Four Mondays filed: 1 of 4 (`ROUND#2026-12-07`, 19 questions). On track; completes with 2026-12-28 09:30 PT. A
+   missed Monday restarts the count and moves the earliest date past 2027-01-05.
+2. One fully resolved round: on track. Of the 2026-12-07 round, 10 resolved, 9 open; the last resolves from
+   2026-12-17 (void from 2026-12-21).
+3. One sealed answer released and verified: on track. Three blinded questions are open and sealed; release from
+   2026-12-16/17. Verified with `scripts/verify_structured_prepublication.py` (section 9). On 2026-12-13 it served
+   19 questions: 3 sealed, 0 released, 16 not blinded, 0 violations; the sealed commitments were captured for the
+   `--against` run.
+4. The section 6 reads: met. Read 1: 3,515 `COACH#*/PREDICTION#` rows across 8 seats, none with `method_version`.
+   Read 2: no row carries a tombstone, respecification, backfill, correction, verdict correction, baseline correction
+   or verification dated on or after 2026-12-07; the only changes are ordinary grading (9 rows with an outcome date on
+   or after 2026-12-07). Limit: a status overwritten without any dated field would not show; the table keeps no
+   change log.
+
+### Runbook
+
+Before the go/no-go:
+1. `bash deploy/cdk_deploy.sh LifePlatformEmail` (owner): the weekly-digest role's `cloudwatch:DescribeAlarms`
+   (`OwnerActionAlarmRead`). Check with `aws iam simulate-principal-policy` on the role: `allowed`.
+2. `python3 scripts/verify_structured_prepublication.py --against <capture> --require-release`: exit 0.
+3. `python3 deploy/close_coach_asks_6395.py` dry-run cannot run until the flip (it refuses unless the switch is True
+   and `RETIRED_ON` has passed). Read in-process on 2026-12-13: 54 asks would close, 16 with a machine check left to
+   the grader.
+
+The flip (owner-approved PR a): merge; CI deploys the fleet; `bash deploy/deploy_site_api.sh`;
+`python3 deploy/close_coach_asks_6395.py`, then `--apply`. `RETIRED_ON` is the flip day, so the last narrative is
+the Monday or Thursday before it. inter-coach-dialogue stops on the same day with no schedule change.
+
+`PUBLIC_LIVE` (owner-approved PR b, decision 7): `python3 scripts/build_method1_disclosure_figures.py --write` the
+same day; merge; CI deploys; `bash deploy/deploy_site_api.sh`; the v9 deploy writes `structured.json`; re-run
+step 2 against the live `/api/calibration`.
+
+**The monthly fold is not part of the flip.** `DARK[MONTHLY_INTO_FIRST_SUNDAY]` has its own date: January's first
+Sunday is 2027-01-03 and the letter's first Monday 2027-01-04. To fold January it must be merged and deployed before
+Sunday 2027-01-03 09:00 PT. Merge it by Friday 2027-01-01 to keep the Strava day clean. Otherwise the first fold is
+Sunday 2027-02-07.
+
+### Rollback, and what persists
+
+- Un-flip (a): set the line back to `False` and `RETIRED_ON` back to `None`; the same deploys. The narratives resume
+  at the next Monday or Thursday; skipped cycles are not backfilled. Closed asks stay `unresolved` with the note
+  "narratives retired", and count in the public follow-through tally's `unresolved` column.
+- Un-flip (b): `PUBLIC_LIVE = False`; CI deploys; `bash deploy/deploy_site_api.sh`. Then the public copies:
+  - `/api/calibration`: drops `method_2` at the deploy; a CloudFront invalidation of `/api/calibration*` clears the
+    cached copy at once.
+  - The v9 pages: the next v9 deploy (`gh workflow run web-preview-deploy.yml --ref main -f target=root`) exports
+    no `structured.json` (`publish_snapshot_structured.write` removes a stale one) and rebuilds the pages without
+    method 2.
+  - The nightly archive `/archive/latest.tar.gz` archives `/api/calibration` and `/api/ledger_export`: it is
+    replaced by the next `life-platform-permanence` run, never removed.
+  - Orphans: `python3 scripts/check_public_copies.py --remediation`, then what it prints
+    (`deploy/quarantine_public_copy.sh` copies before it removes); repeat until exit 0.
+  - Nothing of method 2 is in `generated/` other than the archive, and no email carries it.
 
 ## Owner decisions needed
 
