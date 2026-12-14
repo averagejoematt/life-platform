@@ -5793,6 +5793,30 @@ GUARD_PROOFS["guard::scripts/verify_form_video_library.py"] = {
     "proved_on": "2026-12-01",
 }
 
+# #6395 — section 9 condition 3 verified before PUBLIC_LIVE: the read-only pre-publication check of the sealed answers.
+GUARD_PROOFS["guard::scripts/verify_structured_prepublication.py"] = {
+    "gate_name": "scripts/verify_structured_prepublication.py",
+    "command": "python3 -m pytest tests/test_structured_prepublication_6395.py -q -p no:warnings   # baseline 5 passed",
+    "mutation": (
+        "Five plants in the real tracked file, ONE AT A TIME, each restored from a byte copy (md5 d7b9b346… before and "
+        "after): V1 the sealed-leak check -> `if k in view and False`; V2 `verify_commitment` skipped -> `if False and …`; "
+        "V3 the switch not restored after the call (`POL.PUBLIC_LIVE = was` -> `pass`); V4 the capture comparison -> "
+        '`if False:`; V5 main\'s violation exit (`if res["violations"]:` -> `if False:`).'
+    ),
+    "observed": (
+        "2026-12-13, the #6395 launch-plan lane. V1-V4 each 1 failed / 4 passed; V5 1 failed / 4 passed after the "
+        "exit-code assert was added (it first survived, 5 passed, which is why that assert exists). RESTORED 5 passed. LIVE "
+        "read-only run: questions stored 19, sealed 3, released 0, violations 0, exit 0; --require-release exit 3."
+    ),
+    "scope": (
+        "The method 2 public payload built in-process with PUBLIC_LIVE on, through the Site API's calibration route and the "
+        "static exporter's reader, against the stored rows: sealed answers absent with their filed commitment, released "
+        "answers reproducing their commitment and equal to the stored answer and to an earlier capture. NOT SEEN: the "
+        "deployed bundle, the deployed role's read, CloudFront's copy and the built pages (only the real flip shows those)."
+    ),
+    "proved_on": "2026-12-13",
+}
+
 # #6484 — the Sunday check-in: the owner-only import sweep of lambdas/web + lambdas/emails, the first-match rules, the
 # C3 pace guard, the two-Sunday 'behind', the two-lever cap and the dead-man's place in the calibration block.
 STRUCTURAL_HAND_PROOFS["structural::test_weekly_checkin_6484.py"] = {

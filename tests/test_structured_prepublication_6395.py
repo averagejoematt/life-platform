@@ -81,6 +81,9 @@ def test_once_resolved_every_blinded_answer_is_released_unchanged_and_hash_match
     res = V.check(V.served_block(_route(table), log=lambda _m: None), V.stored_questions(table), json.loads(cap.read_text()))
     assert res["violations"] == [] and res["sealed"] == 0 and res["released_verified"] == 3
     assert V.main(["--against", str(cap), "--require-release"], get=_route(table), table=table) == 0
+    moved = tmp_path / "moved.json"
+    moved.write_text(json.dumps({k: "0" * 64 for k in json.loads(cap.read_text())}))
+    assert V.main(["--against", str(moved)], get=_route(table), table=table) == 1, "a violation fails the command"
 
 
 def test_a_leak_a_tamper_a_moved_commitment_and_a_dropped_question_are_each_violations(monkeypatch):
