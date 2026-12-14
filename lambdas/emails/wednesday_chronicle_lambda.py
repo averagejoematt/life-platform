@@ -30,6 +30,7 @@ import boto3
 from common import digest_utils  # shared query_range implementations (#970)
 from common.constants import EXPERIMENT_START_DATE  # ADR-058
 from common.text_utils import truncate_at_word  # #1224: word-boundary excerpt truncation (no mid-word cut)
+from content import chronicle_preservation as _preservation  # #6664: provenance + the prior edition kept
 from content.chronicle_preservation import PreservationFailed  # #6664: a regeneration that could not keep the original
 from privacy import privacy_guard  # deterministic real-name + vice gate (layer module)
 
@@ -1045,9 +1046,10 @@ def _handler_core(event: dict, context) -> dict:
 
     # #6664: what this edition was made from, by which models and prompts, and what the checks said — private, stored
     # in the same write as the row. Never blocks the week: a provenance failure is logged and the row is written without it.
-    _prov = _generation_provenance(
-        _desk, data, elena_prompt, user_message, _archive_text, _quality, reused_cache=_cached is not None and not _desk
-    )
+    _prov = _preservation.generation_provenance(
+        _desk, data, elena_prompt, user_message, _archive_text, _quality, reused_cache=_cached is not None and not _desk,
+        margaret_model=AI_MODEL_HAIKU, log=logger.error,
+    )  # fmt: skip
 
     if _dry:
         # #2221: the rehearsal exit. Everything above this line is pure computation —
@@ -1268,47 +1270,6 @@ def _read_all_installments(title, week_num, date_str):
         # never lands in this post's posts.json manifest entry.
         all_installments = [{"title": title, "week_number": week_num, "date": date_str, "sk": f"DATE#{date_str}"}]
     return all_installments
-
-
-def _generation_provenance(desk, data, elena_prompt, user_message, archive_text, quality, reused_cache=False):
-    """#6664: the provenance record for this edition (content.chronicle_preservation). The desk path fingerprints the
-    dossier the desk's writer was handed (``desk["source_record"]``, computed in story_pipeline.live_week); the legacy path
-    fingerprints the gathered data its packet was built from and hashes the exact system prompt and user message it sent.
-    Models are the ones each call site passes. None (and a log line) when the record cannot be built — never a held week."""
-    try:
-        from common import retry_utils
-        from content import chronicle_preservation as cp
-
-        if desk:
-            return cp.build(
-                writer="story_desk",
-                sources=desk.get("source_record") or {},
-                models=cp.desk_models(desk.get("editor")),
-                prompts=cp.desk_prompts(),
-                quality=quality,
-            )
-        sources = cp.source_record(
-            {k: v for k, v in (data or {}).items() if k != "dates"},
-            window=(data or {}).get("dates"),
-        )
-        return cp.build(
-            # a reused cache text was written by an earlier run of this same week; its models are this deploy's routes
-            writer="legacy_cached_text" if reused_cache else "legacy",
-            sources=sources,
-            models={
-                "writer": cp.resolved(getattr(retry_utils, "AI_MODEL", None)),  # call_anthropic -> call_anthropic_api default
-                "margaret_editor": cp.resolved(AI_MODEL_HAIKU),  # the red-pen pass (_margaret_haiku_call)
-            },
-            prompts={
-                "system": cp.text_sha(elena_prompt),
-                "user_message": cp.text_sha(user_message),
-                "archive": cp.text_sha(archive_text),
-            },
-            quality=quality,
-        )
-    except Exception as e:  # noqa: BLE001 — provenance is a record, never a reason to lose the week
-        logger.error(f"[#6664] generation provenance could not be built (row written without it): {type(e).__name__}: {e}")
-        return None
 
 
 def _attach_desk_artifacts(date_str, desk, legacy_findings=()):

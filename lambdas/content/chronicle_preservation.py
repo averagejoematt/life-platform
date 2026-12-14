@@ -224,6 +224,48 @@ def build(
     }
 
 
+def generation_provenance(
+    desk: Optional[Mapping[str, Any]],
+    data: Optional[Mapping[str, Any]],
+    elena_prompt: Optional[str],
+    user_message: Optional[str],
+    archive_text: Optional[str],
+    quality: Optional[Mapping[str, Any]],
+    *,
+    reused_cache: bool = False,
+    margaret_model: Optional[str] = None,
+    log=print,
+) -> Optional[Dict[str, Any]]:
+    """The provenance record for one edition. The desk path fingerprints the dossier the desk's writer was handed
+    (``desk["source_record"]``, computed in story_pipeline.live_week); the legacy path fingerprints the gathered data its
+    packet was built from and hashes the exact system prompt and user message it sent. Models are the ones each call
+    site passes: the legacy writer's ``call_anthropic_api`` default (``retry_utils.AI_MODEL``) and the red-pen pass's
+    ``margaret_model``. None (and a log line) when the record cannot be built — never a held week."""
+    try:
+        if desk:
+            return build(
+                writer="story_desk",
+                sources=desk.get("source_record") or {},
+                models=desk_models(desk.get("editor")),
+                prompts=desk_prompts(),
+                quality=quality,
+            )
+        from common import retry_utils
+
+        sources = source_record({k: v for k, v in (data or {}).items() if k != "dates"}, window=(data or {}).get("dates"))
+        return build(
+            # a reused cache text was written by an earlier run of this same week; its models are this deploy's routes
+            writer="legacy_cached_text" if reused_cache else "legacy",
+            sources=sources,
+            models={"writer": resolved(getattr(retry_utils, "AI_MODEL", None)), "margaret_editor": resolved(margaret_model)},
+            prompts={"system": text_sha(elena_prompt), "user_message": text_sha(user_message), "archive": text_sha(archive_text)},
+            quality=quality,
+        )
+    except Exception as e:  # noqa: BLE001 — provenance is a record, never a reason to lose the week
+        log(f"[#6664] generation provenance could not be built (row written without it): {type(e).__name__}: {e}")
+        return None
+
+
 def row_attributes(provenance: Optional[Mapping[str, Any]]) -> Dict[str, str]:
     """The attribute(s) a row write adds for ``provenance`` — ``{}`` when there is none to record."""
     if not provenance:
