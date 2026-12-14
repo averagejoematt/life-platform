@@ -170,7 +170,11 @@ def test_an_owner_alarm_sends_one_instruction_email(env):
     assert subject == "Do: approve or hold the chronicle draft"
     assert "press Approve" in body and "Why you:" in body and "chronicle-delivery-heartbeat" in body
     assert "site-api-errors" not in body, "a code alarm must not ride along in the owner email"
-    assert "Not for you: 1 other alarm(s)" in body
+    # ADR-170 amendment 2026-12-13 (#6654): the old "Not for you: N other alarm(s) … remediation agent"
+    # trailer is gone. Only alarms still red at send time are listed or counted, and site-api-errors
+    # here is a transition with no standing red, so there is nothing to count.
+    assert "Not for you" not in body and "remediation" not in body
+    assert "lower-priority" not in body
 
 
 def test_a_plain_text_urgent_notice_is_matched_by_its_subject(env):
@@ -225,7 +229,9 @@ def test_a_standing_owner_red_is_a_monday_reminder_not_a_daily_one(env):
         assert result["sent"] is expect, f"{today}: standing owner red sent={result['sent']}"
     _, body = _sent(mod)
     assert "still waiting on you, red for 28d" in body
-    assert "Not for you: 1 other alarm(s)" in body
+    # qa-smoke-warnings is digest-only (no urgent/paging action): counted, never listed (#6654)
+    assert "1 lower-priority alarm(s) are also red; they wait for the next session." in body
+    assert "qa-smoke-warnings" not in body
 
 
 def test_mutation_a_registry_that_claims_everything_emails_the_code_alarm(env, monkeypatch):

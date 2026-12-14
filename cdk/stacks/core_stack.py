@@ -20,6 +20,7 @@ from aws_cdk import (
     aws_iam as iam,
     aws_s3 as s3,
     aws_sns as sns,
+    aws_sns_subscriptions as sns_subs,
     aws_sqs as sqs,
 )
 from constructs import Construct
@@ -107,16 +108,24 @@ class CoreStack(Stack):
             "DigestTopic",
             topic_name="life-platform-alerts-digest",
         )
-        # ADR-143 (#1333): the paging channel — SMS for the named ≤5-alarm P1 set
-        # ONLY (never the alerts topic; that would page on every alarm). The phone
-        # subscription is wired out-of-band from SSM /life-platform/paging-phone by
-        # deploy/wire_paging_phone.sh — a SecureString can't be a CFN SNS endpoint,
-        # and the number stays out of git and the template.
+        # The owner's ops address — the one the AWS Budget below and the paging email both reach.
+        budget_email = ctx("budget_email") or "awsdev@mattsusername.com"
+
+        # ADR-143 (#1333): the paging channel for the named P1 set ONLY (never the alerts
+        # topic; that would page on every alarm). ADR-143 amendment 2026-12-13 (#6654): the
+        # channel is EMAIL. The SMS subscription (wired out-of-band from SSM
+        # /life-platform/paging-phone by deploy/wire_paging_phone.sh) is left in place, but SMS
+        # does not deliver: the account's SNS SMS is in the sandbox with no verified number, and
+        # a labelled test publish on 2026-12-13 measured 1 published, 0 delivered, 1 failed.
+        # SNS email is independent of SES, of the alert-digest function and of its queue, so a
+        # failure of the daily alert email still reaches the owner. The subscription stays
+        # PendingConfirmation until the owner clicks the AWS confirmation email once.
         self.paging_topic = sns.Topic(
             self,
             "PagingTopic",
             topic_name="life-platform-paging",
         )
+        self.paging_topic.add_subscription(sns_subs.EmailSubscription(budget_email))
 
         # ── S3 CMK retired (ADR-058, 2026-05-24) ───────────────────────
         # The Phase 2.4 customer-managed S3 KMS key (5c50ca02-...) was
@@ -148,7 +157,6 @@ class CoreStack(Stack):
         # surge mode or a dated raise window. In either, the percentage alert emails just
         # arrive a little earlier than the governor's tiers, which is acceptable for a
         # notice-only channel.
-        budget_email = ctx("budget_email") or "awsdev@mattsusername.com"
         _budget_notifications = []
         for _thr, _type in [(50, "ACTUAL"), (70, "ACTUAL"), (85, "ACTUAL"), (100, "ACTUAL"), (100, "FORECASTED")]:
             _budget_notifications.append(
