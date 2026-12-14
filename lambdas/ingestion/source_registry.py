@@ -667,6 +667,14 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
         "method": "API pull, 4x daily mornings",
         "metrics": "Sleep stages, HR/HRV, restlessness",  # bed temp retired — ADR-118, #489
         "posture": "portfolio",
+        # #6670: the hardware changed under the same source. A trend, baseline or comparison
+        # that spans a boundary is reading a sensor change as much as a change in Matthew —
+        # read it through device_epoch_start() (two dates share a device when it returns the same for both), never by hand-stating the date.
+        # Evidence (read-only, 2026-12-14): the vendor device id changes at this wake date; the API
+        # schema is unchanged; the Pod 6 sends tnt 0 with an empty series (tosses unreported).
+        "device_boundaries": (
+            {"date": "2026-12-13", "from_device": "Pod 3", "to_device": "Pod 6", "evidence": "vendor device id change, #6670"},
+        ),
         "raw_layout": {
             "prefix": "raw/matthew/eightsleep",
             "scheme": "date-tree",
@@ -2800,6 +2808,45 @@ def unregistered_source_partitions(live_sources, class_of) -> list:
             continue
         undisposed.append(name)
     return sorted(undisposed)
+
+
+# ── Device boundaries (#6670) ───────────────────────────────────────────────────
+# A hardware change inside one source: same partition, same schema, different sensor.
+# `date` is the first wake/record date on the new device.
+
+
+def device_boundaries(source: str) -> tuple:
+    """The source's dated device boundaries, oldest first (empty when it has none)."""
+    return tuple(SOURCE_REGISTRY.get(source, {}).get("device_boundaries") or ())
+
+
+def device_epoch_start(source: str, day: str) -> Optional[str]:
+    """The first date of the device epoch `day` falls in — the newest boundary on or before
+    `day` — or None when `day` precedes every boundary (or the source has none)."""
+    dates = [b["date"] for b in device_boundaries(source) if b["date"] <= str(day)[:10]]
+    return max(dates) if dates else None
+
+
+def _validate_device_boundaries() -> None:
+    for src, entry in SOURCE_REGISTRY.items():
+        bounds = entry.get("device_boundaries")
+        if bounds is None:
+            continue
+        prev = ""
+        for b in bounds:
+            d = b.get("date")
+            if not (isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-"):
+                raise ValueError(f"SOURCE_REGISTRY[{src!r}].device_boundaries: date must be an ISO day, got {d!r}")
+            if not {"date", "from_device", "to_device", "evidence"} <= set(b):
+                raise ValueError(
+                    f"SOURCE_REGISTRY[{src!r}].device_boundaries: each boundary carries date, from_device, to_device, evidence"
+                )
+            if d <= prev:
+                raise ValueError(f"SOURCE_REGISTRY[{src!r}].device_boundaries: dates must be strictly ascending")
+            prev = d
+
+
+_validate_device_boundaries()
 
 
 def retired_source_ids() -> list:

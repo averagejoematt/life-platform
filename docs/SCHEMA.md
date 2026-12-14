@@ -4,7 +4,7 @@
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-12-13 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-12-14 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -776,6 +776,9 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `apple_workouts` | map | `{<HAE workout id>: summary}`. Each summary keeps every vendor scalar and dict under HAE's own key (`id`, `name` = workout type, `start`/`end` with the device offset, `duration` s, `isIndoor`, `location` = Indoor/Outdoor, `activeEnergyBurned`/`totalEnergy` kcal, `distance`, `avgHeartRate`/`maxHeartRate`/`heartRate.{avg,max,min}` bpm, `estimatedEffortScore`, `intensity`, `elevationUp`, `stepCadence`, `temperature`, `humidity`, `source.{name,identifier}` = recording device/app, `metadata` …; each a `{qty, units}` dict as sent), `activities` (a multi-sport workout's legs, scalars/dicts only), and `derived`: `version`, `series.<vendor key>` = `{n, mean, min, max, units}` for every per-sample list (heart rate, active energy, steps, running power / stride length / ground-contact time / vertical oscillation — whatever HAE sends), `hr_seconds_by_bpm5` (seconds per 5-bpm bin of the HR series; no zone band assumed — #4627), `hr_recovery` (`end_bpm`, `bpm_60s`/`bpm_120s`, `drop_60s`/`drop_120s`, `samples`), `counts.<key>` for segments/splits/events, `route_points` (count only) |
 
 ### eightsleep
+
+> **Device boundary (#6670):** the Pod 3 → Pod 6 swap takes effect at wake date **2026-12-13** (`device_boundaries` on the `eightsleep` registry entry; read it with `source_registry.device_epoch_start()` — two dates share a device when it returns the same for both). A trend or baseline that spans it compares two sensors.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `sleep_score` | number | Eight Sleep sleep score |
