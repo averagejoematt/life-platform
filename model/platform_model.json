@@ -9499,6 +9499,8 @@
         "wrist_temp_sleep_c_apple": "owner_only"
       },
       "chronicle": {
+        "evidence_json": "internal",
+        "evidence_ref": "internal",
         "generation_provenance_json": "internal",
         "preserved_item": "internal"
       },

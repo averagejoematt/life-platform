@@ -1050,6 +1050,9 @@ def _handler_core(event: dict, context) -> dict:
         _desk, data, elena_prompt, user_message, _archive_text, _quality, reused_cache=_cached is not None and not _desk,
         margaret_model=AI_MODEL_HAIKU, log=logger.error,
     )  # fmt: skip
+    # owner decision 2026-12-14: the input itself (the desk dossier, or the legacy user message), kept once beside the
+    # row by the store. Assembled here, written only on the two store paths below — a rehearsal keeps nothing.
+    _evidence = _preservation.evidence_pack(_desk, user_message, reused_cache=_cached is not None and not _desk, log=logger.error)
 
     if _dry:
         # #2221: the rehearsal exit. Everything above this line is pure computation —
@@ -1101,6 +1104,7 @@ def _handler_core(event: dict, context) -> dict:
             draft_share_kit_json=share_kit_json,
             allow_overwrite=bool(event.get("force")),
             provenance=_prov,
+            evidence=_evidence,
         )
 
         if _stored:
@@ -1133,6 +1137,7 @@ def _handler_core(event: dict, context) -> dict:
             confidence_badge_html=_conf_badge_html,
             allow_overwrite=bool(event.get("force")),
             provenance=_prov,
+            evidence=_evidence,
         )
 
         # This path publishes immediately → commit the recap now (fail-soft).

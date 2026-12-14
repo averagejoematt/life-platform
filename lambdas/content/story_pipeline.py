@@ -605,6 +605,9 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
     source_record = chronicle_preservation.source_record(
         dossier, window=dossier.get("window"), extra={"ledger_read": ledger, "previous_posts": previous}
     )
+    # owner decision 2026-12-14: the dossier itself, in the canonical form the fingerprint above hashes, so it can be
+    # kept once beside the row (its SHA-256 is source_record's). Not the ledger or the previous posts: those are rows.
+    evidence = chronicle_preservation.dossier_evidence(dossier)
     if editor is not None:
         # the craft verdict is the editor's input and the owner's ADVISORY notes; never empty, so a revised week always
         # routes to the preview and waits for his click (publish_holds / craft_hold), whatever PREVIEW_MODE says
@@ -623,6 +626,7 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
             "craft_findings": craft,
             "editor": editor,
             "source_record": source_record,
+            "evidence": evidence,
         }
     return {
         "week": n,
@@ -636,4 +640,5 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
         # story_craft's residual verdict on the final texts: any of these routes the week to the preview, never auto-published (#4545 "b")
         "craft_findings": g.craft_post(f'"{title}"\n\n{body}') + g.craft_episode(ep) + g.craft_dek(budget.get("top_line") or ""),
         "source_record": source_record,
+        "evidence": evidence,
     }
