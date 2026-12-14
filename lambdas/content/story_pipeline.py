@@ -599,6 +599,12 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
     md = with_dek(md, dossier, new_ledger, budget, n)
     _t, body_with_dek = story_writers.split_title(md)
     sl = stats_line(n, dossier)
+    # #6664: what the writer was handed, as digests only (content.chronicle_preservation) — stored privately on the row
+    from content import chronicle_preservation
+
+    source_record = chronicle_preservation.source_record(
+        dossier, window=dossier.get("window"), extra={"ledger_read": ledger, "previous_posts": previous}
+    )
     if editor is not None:
         # the craft verdict is the editor's input and the owner's ADVISORY notes; never empty, so a revised week always
         # routes to the preview and waits for his click (publish_holds / craft_hold), whatever PREVIEW_MODE says
@@ -616,6 +622,7 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
             "findings": {"post": findings, "episode": efind},
             "craft_findings": craft,
             "editor": editor,
+            "source_record": source_record,
         }
     return {
         "week": n,
@@ -628,4 +635,5 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
         "findings": {"post": findings, "episode": efind},
         # story_craft's residual verdict on the final texts: any of these routes the week to the preview, never auto-published (#4545 "b")
         "craft_findings": g.craft_post(f'"{title}"\n\n{body}') + g.craft_episode(ep) + g.craft_dek(budget.get("top_line") or ""),
+        "source_record": source_record,
     }
