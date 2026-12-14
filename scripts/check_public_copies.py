@@ -4,7 +4,7 @@
 A privacy fix to the root is not finished while another address still serves the old content. On 2026-11-15 two did:
 the rehearsal preview `/next/v9/` (ten days stale, plus 500 call pages on retired addresses — the sync never deletes)
 and the nightly archive `/archive/latest.tar.gz` (pre-fix API responses, and every stale preview page, re-published
-nightly). This is the one guard over all of them (owner ruling 2026-11-16): a declared inventory and four rules.
+nightly). This is the one guard over all of them (owner ruling 2026-11-16): a declared inventory and its rules.
 
 THE INVENTORY (`COPIES`, derived from the bucket listing; `PUBLIC_RESOURCES` and `ORIGIN_PATHS` classify every
 anonymously readable resource in deploy/bucket_policy.json and every S3 origin path in cdk/stacks/web_stack.py, and
@@ -13,6 +13,7 @@ tests/test_check_public_copies_6083.py fails on one that is not classified — g
   root      the v9 build's documents at site/            (rules A C D)
   preview   site/next/v9/                                  (rules A B C)
   legacy    site/ documents the v9 build does not own      (rules C D E; the location check)
+            site/ media the v9 build does not own          (rule I)
   retired   site/_v9_previous/ — the old public rollback copy, retired 2026-11-14; site/chronicle/, site/evidence/ and
             site/now/ — the pre-v9 legacy locations, retired 2026-11-16 (#6115); site/next/ outside the v9 preview —
             the v7 and v8 preview pages, retired 2026-11-23 (#6223)   (rule B: must hold nothing)
@@ -56,6 +57,13 @@ THE RULES
      archive member and the committed file under site/ are each no larger than the "no longer available" stub. Three
      full pages sat at such slugs until their quarantine on 2026-11-22, and site/ syncs legacy/ with no exclusion, so a
      committed full page is a re-publication waiting for the next site deploy.
+  I  a withdrawn asset does not stay public (#6654): a served MEDIA object (MEDIA_SUFFIXES) in the legacy copy — one the
+     v9 build does not claim — must have a committed file at the same path under the repo's site/ tree, or belong to a
+     declared build-generated media family (GENERATED_MEDIA_FAMILIES). The site sync only adds (ADR-032/033, never
+     --delete), so a file removed from site/ stays served until someone removes the object: an image the owner withdrew
+     (ruling 2026-10-03, #3761) stayed public for ten weeks that way. Keys only — no object is fetched. Its keys join
+     --orphans-out, so the fix is the same attended deploy/quarantine_public_copy.sh --keys run (copy privately, verify,
+     then remove). Not a sync with --delete: the guard names the key, a human removes it.
 
 Usage:
   python3 scripts/check_public_copies.py --check          # read-only; exit 1 on any violation (the deploy's gate)
@@ -137,7 +145,7 @@ ARCHIVE_PUBLIC_URL = SITE_ORIGIN + reg.ARCHIVE_PUBLIC_PATH
 COPIES = {
     "root": ("site/ (the v9 build's paths)", "/", "A C D"),
     "preview": (PREVIEW_PREFIX, "/next/v9/", "A B C"),
-    "legacy": ("site/ (not the v9 build's)", "/", "C D E"),
+    "legacy": ("site/ (not the v9 build's)", "/", "C D E I"),
     "retired": ("site/{_v9_previous,chronicle,evidence,now,next}/", "(none: must be empty)", "B"),  # next/: all but next/v9/
     "audio": ("generated/{panelcast,podcast}/", "/panelcast/, /podcast/", "F"),
     "archive": (reg.ARCHIVE_TARBALL_KEY, reg.ARCHIVE_PUBLIC_PATH, "A B C E G"),
@@ -147,6 +155,20 @@ PRIVATE = {
     "www-previous/": "the previous green root builds (the rollback source) — no anonymous read in deploy/bucket_policy.json",
     "backups/": "root snapshots, the preview snapshot, quarantined copies — no anonymous read in deploy/bucket_policy.json",
     "prior object versions": "the bucket is versioned; s3:GetObjectVersion is granted to no anonymous principal",
+}
+#: Rule I (#6654): the served suffixes that are media, not documents or build code. Measured on the live listing
+#: 2026-12-13: legacy media under site/ is .png .jpg .svg; the rest are the formats a withdrawn asset could take.
+#: Hashed .js/.css/.woff2 are build output the sync never deletes either, but they publish nothing of the owner's.
+_IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".svg", ".heic")
+MEDIA_SUFFIXES = _IMAGE_SUFFIXES + (".mp4", ".webm", ".mov", ".mp3", ".m4a", ".wav", ".pdf")
+#: Rule I: media families the build GENERATES (so the source tree never holds them), each with its reason. A served
+#: media object matching one is not a withdrawn asset. Neither PUBLIC_RESOURCES nor FAMILY_CONTROLS splits site/*, so
+#: this is the one list; keep it to families a generator in this repo writes.
+GENERATED_MEDIA_FAMILIES = {
+    "site/assets/og/v9/*": (
+        "link-preview cards scripts/v9_og_images.py draws in every v9 build into www/public/assets/og/v9/, named by a hash "
+        "of their bytes and cached a year, so every past card stays served — 39 on 2026-12-13, all of them this family"
+    ),
 }
 #: Every resource deploy/bucket_policy.json lets `Principal: *` GetObject, classified: a copy of the site, or why not.
 NOT_A_COPY = "a Lambda-written artefact served once at its own path, not a copy of a site page; no older copy is published"
@@ -171,7 +193,7 @@ PUBLIC_RESOURCES = {
 #: producer, so what the API withholds never reaches the family; "record" = a write-once public record by design;
 #: "static" = no producer writes it any more — a newer object fails rule H until it is classified.
 FAMILY_CONTROLS = {
-    "site/*": ("rules", "A B C D E (root, preview, legacy, retired)"),
+    "site/*": ("rules", "A B C D E I (root, preview, legacy, retired)"),
     "generated/archive/*": ("rules", "A B C E G"),
     "generated/podcast/*": ("rules", "F"),
     "generated/panelcast/*": ("rules", "F"),
@@ -299,6 +321,28 @@ def location_issues(copies: dict[str, list[dict]], owned: dict, site_dir: str = 
         ("legacy", "location", f"site/{loc}/ holds {n} public document(s) and is not a declared location")
         for loc, n in sorted(seen.items())
     ]
+
+
+# ── rule I: a withdrawn asset does not stay public (#6654) ───────────────────────────────────────────────────────────
+def is_media(key: str) -> bool:
+    return key.lower().endswith(MEDIA_SUFFIXES)
+
+
+def withdrawn_media(copies: dict[str, list[dict]], site_dir: str = SITE_DIR) -> list[str]:
+    """Served legacy media with no committed file at its path and no generated family — sorted keys. The legacy copy
+    is everything under site/ the v9 build does not claim (``classify``), so a v9-written image is never here."""
+    out = []
+    for o in copies["legacy"]:
+        key = o["Key"]
+        if not is_media(key) or any(fnmatch.fnmatchcase(key, g) for g in GENERATED_MEDIA_FAMILIES):
+            continue
+        if not os.path.isfile(os.path.join(site_dir, key[len("site/") :])):
+            out.append(key)
+    return sorted(out)
+
+
+def withdrawn_media_issues(keys: list[str]) -> list[tuple[str, str, str]]:
+    return [("legacy", "I", f"{k} — served, but the source tree no longer holds it — a withdrawn asset still public") for k in keys]
 
 
 # ── rules A and B over the bucket ─────────────────────────────────────────────────────────────────────────────────────
@@ -818,10 +862,13 @@ def evaluate(
     )
     violations += audio_issues(listing, index_reader)
     violations += family_issues(listing)
+    facts["withdrawn"] = withdrawn_media(copies, site_dir)
+    violations += withdrawn_media_issues(facts["withdrawn"])
     keys = {o["Key"] for o in listing}
     orphan_keys = {k for ks in facts["orphans"].values() for k in ks}
     fetch_key = fetch_key or (lambda k: http_get(s3_object_url(k)))
     facts["counts"] = {name: sum(1 for o in objs if is_doc(o["Key"])) for name, objs in copies.items()}
+    facts["counts"]["media"] = sum(1 for o in copies["legacy"] if is_media(o["Key"]))
     facts["counts"]["audio"] = sum(1 for o in listing if o["Key"].startswith(AUDIO_PREFIXES) and o["Key"].lower().endswith(AUDIO_SUFFIXES))
     with tempfile.TemporaryDirectory(prefix="public-copies-") as tmp:
         for name, strip in (("preview", PREVIEW_PREFIX), ("site", "site/")):
@@ -940,6 +987,11 @@ def report(violations, facts, mode: str) -> str:
                 f"archive api/: {facts['api_volatile_null']} declared time-varying status field(s) the live route now serves null — "
                 "state that moved, not a withholding (VOLATILE_FIELDS, #6223)"
             )
+    if "media" in facts.get("counts", {}):
+        lines.append(
+            f"legacy media: {facts['counts']['media']} served object(s), each committed under site/ or a generated family "
+            f"(rule I) except {len(facts.get('withdrawn') or [])}"
+        )
     lines.append("")
     if not violations:
         lines.append("✅ no violation: no orphan, no stale copy, the publication policy holds on every copy")
@@ -949,10 +1001,15 @@ def report(violations, facts, mode: str) -> str:
     return "\n".join(lines)
 
 
+def quarantine_keys(facts) -> list[str]:
+    """The site/ keys deploy/quarantine_public_copy.sh --keys takes: the rule-A orphans, then the rule-I withdrawn media."""
+    return [k for ks in facts["orphans"].values() for k in ks] + list(facts.get("withdrawn") or [])
+
+
 def remediation_commands(violations, facts) -> str:
     """What a human runs, attended, in this order. The guard runs none of them."""
     copies = {c for c, _r, _d in violations}
-    orphan = [k for ks in facts["orphans"].values() for k in ks]
+    orphan = quarantine_keys(facts)
     out = ["", "Remediation — run by a human, in this order (nothing below has run):"]
     if "preview" in copies:
         out += [
@@ -962,7 +1019,7 @@ def remediation_commands(violations, facts) -> str:
         ]
     if orphan:
         out += [
-            f"  # {len(orphan)} orphan(s): copy to a private prefix, verify, then remove the public object",
+            f"  # {len(orphan)} orphan(s) and withdrawn asset(s) (rules A, I): copy to a private prefix, verify, then remove the public object",
             "  python3 scripts/check_public_copies.py --check --orphans-out /tmp/orphans-6083.txt",
             "  bash deploy/quarantine_public_copy.sh --keys /tmp/orphans-6083.txt [--apply]",
         ]
@@ -999,7 +1056,10 @@ def main(argv=None) -> int:
     mode.add_argument("--check", action="store_true", help="read-only; exit 1 on any violation")
     mode.add_argument("--remediation", action="store_true", help="the stricter archive rule + the human's commands")
     ap.add_argument("--snapshot", help="a live snapshot dir to reuse (default: export a fresh one)")
-    ap.add_argument("--orphans-out", help="write the rule-A orphan keys here, one per line (input to quarantine_public_copy.sh)")
+    ap.add_argument(
+        "--orphans-out",
+        help="write the rule-A orphan and rule-I withdrawn-media keys here, one per line (input to quarantine_public_copy.sh)",
+    )
     ap.add_argument("--github-output", action="store_true", help="write summary= to $GITHUB_OUTPUT")
     args = ap.parse_args(argv)
     run_mode = "remediation" if args.remediation else "check"
@@ -1018,7 +1078,7 @@ def main(argv=None) -> int:
     print(report(violations, facts, run_mode))
     if args.orphans_out:
         with open(args.orphans_out, "w", encoding="utf-8") as fh:
-            fh.write("".join(k + "\n" for ks in facts["orphans"].values() for k in ks))
+            fh.write("".join(k + "\n" for k in quarantine_keys(facts)))
     if violations and run_mode == "remediation":
         print(remediation_commands(violations, facts))
     if args.github_output and os.environ.get("GITHUB_OUTPUT"):

@@ -20,6 +20,7 @@ chrome drift in the CI Unit Tests gate (`--check` was previously only run by the
    than a hand-maintained list.
 """
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -208,20 +209,78 @@ def test_v7_edition_pours_the_bar_and_the_footer_tier_from_the_same_call_sites(m
     assert '<a href="/next/method/">Under the hood</a>' in foot
 
 
-def test_the_shirtless_day_one_photograph_is_on_no_reader_surface():
-    """OWNER RULING 2026-10-03 (#3761): no shirtless photograph on any reader surface. The
-    day-1 photograph is the one that was published; it is deleted from `site/` and nothing
-    under `site/` — a shell, a module, a sheet, a manifest, the sitemap — may name it again.
-    (The v7 generators that could pour it were retired with the /next/ preview, #6223.)
-    One sweep, every offender reported."""
-    stem = "photo-2026-09-06-day1"
-    offenders = [f"file exists: {p.relative_to(ROOT)}" for p in sorted(SITE.rglob(f"{stem}*"))]
-    for p in sorted(SITE.rglob("*")):
-        if not p.is_file() or p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".ico", ".woff", ".woff2", ".mp4", ".pdf"}:
+#: Assets the owner withdrew from every reader surface, registered by the SHA-256 of their file stem — never by name, so
+#: this public repo does not advertise where a withdrawn asset lived (owner direction 2026-12-13, #6654). To register
+#: one: hashlib.sha256(stem.encode()).hexdigest() of the file name without its extension.
+WITHDRAWN_ASSET_DIGESTS = (
+    # an image the owner withdrew (ruling 2026-10-03, #3761)
+    "68450ea1aff88becb580cb5b290749d492a1f56d0b43f24dccaee93da0b41001",
+)
+_ASSET_TOKEN_RE = re.compile(r"[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp|avif|gif|svg|heic|ico|mp4|webm|mov|mp3|m4a|wav|pdf)\b", re.IGNORECASE)
+_BINARY_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".heic", ".ico", ".woff", ".woff2", ".mp4", ".webm", ".pdf"}
+
+
+def _stem_candidates(name: str) -> set[str]:
+    """A file name's stem and every `-`-delimited prefix of it, so a variant (`<stem>-sm`, `<stem>.v2`) still matches."""
+    base = name.rsplit("/", 1)[-1]
+    out: set[str] = set()
+    for stem in {base.split(".")[0], base.rsplit(".", 1)[0]}:
+        parts = stem.split("-")
+        out |= {"-".join(parts[: i + 1]) for i in range(len(parts))}
+    return out
+
+
+def _withdrawn_asset_offenders(root: Path, digests) -> list[str]:
+    """Every file under `root` whose stem (or a prefix of it) hashes to a registered digest, and every image-like file
+    name a text file under `root` mentions that does. Offenders are reported by path, never by the matched name."""
+    registered = set(digests)
+
+    def hit(name: str) -> bool:
+        return any(hashlib.sha256(c.encode()).hexdigest() in registered for c in _stem_candidates(name))
+
+    offenders = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
             continue
-        if stem.encode() in p.read_bytes():
-            offenders.append(f"reference in: {p.relative_to(ROOT)}")
-    assert not offenders, "the shirtless day-1 photograph is back on a reader surface:\n  " + "\n  ".join(offenders)
+        rel = p.relative_to(root)
+        if hit(p.name):
+            offenders.append(f"file exists: {rel}")
+        if p.suffix.lower() in _BINARY_SUFFIXES:
+            continue
+        data = p.read_bytes()
+        if b"\0" in data:
+            continue
+        if any(hit(tok) for tok in _ASSET_TOKEN_RE.findall(data.decode("utf-8", "replace"))):
+            offenders.append(f"reference in: {rel}")
+    return offenders
+
+
+def test_no_withdrawn_asset_is_on_a_reader_surface():
+    """An image the owner withdrew (ruling 2026-10-03, #3761) is deleted from `site/`, and nothing under `site/` — a
+    file, a shell, a module, a sheet, a manifest, the sitemap — may hold or name it again. The asset is registered by
+    the digest of its stem only (#6654). One sweep, every offender reported."""
+    offenders = _withdrawn_asset_offenders(SITE, WITHDRAWN_ASSET_DIGESTS)
+    assert not offenders, "a withdrawn asset is back on a reader surface:\n  " + "\n  ".join(offenders)
+
+
+def test_the_withdrawn_asset_sweep_catches_a_file_a_variant_and_a_reference(tmp_path):
+    """The sweep still bites, proved with an invented stem (never the real one): the file itself, a `-sm` variant via
+    the prefix rule, and a page that names it are each offenders; an unrelated tree is clean."""
+    stem = "example-withdrawn-photo"
+    digests = (hashlib.sha256(stem.encode()).hexdigest(),)
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "photo-example.jpg").write_bytes(b"\xff\xd8 not registered")
+    (tmp_path / "index.html").write_text('<img src="/assets/photo-example.jpg" alt="">')
+    assert _withdrawn_asset_offenders(tmp_path, digests) == []
+    (tmp_path / "assets" / f"{stem}.jpg").write_bytes(b"\xff\xd8")
+    assert _withdrawn_asset_offenders(tmp_path, digests) == [f"file exists: assets/{stem}.jpg"]
+    (tmp_path / "assets" / f"{stem}.jpg").unlink()
+    (tmp_path / "assets" / f"{stem}-sm.webp").write_bytes(b"RIFF")
+    assert _withdrawn_asset_offenders(tmp_path, digests) == [f"file exists: assets/{stem}-sm.webp"]
+    (tmp_path / "assets" / f"{stem}-sm.webp").unlink()
+    (tmp_path / "data.json").write_text(f'{{"hero": "/assets/{stem}-1200w.png"}}')
+    assert _withdrawn_asset_offenders(tmp_path, digests) == ["reference in: data.json"]
+    assert _withdrawn_asset_offenders(tmp_path, ()) == []  # mutation: an empty register catches nothing
 
 
 # premerge-gate: structural gate that sweeps the repo tree (#2372)

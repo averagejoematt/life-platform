@@ -4920,7 +4920,12 @@ GUARD_PROOFS["guard::scripts/check_public_copies.py"] = {
         'dropped 1 failed / 23 (a string the gate emptied to "" would pass); volatile_fields\' OPERATIONAL_ROUTES '
         "check dropped 1 failed / 23 (a planted /api/ledger_export entry is honoured); the field-shape match → "
         "`volatile` alone 1 failed / 23 (the whole route excused); the words test → False 4 failed / 20. Restored 24 "
-        "passed. LIVE read-only `--check` after the change: see the PR."
+        "passed. LIVE read-only `--check` after the change: see the PR. #6654 (2026-12-13) added rule I (a served legacy "
+        "media object with no committed file under site/ and no declared generated family — a withdrawn asset still "
+        "public). Four plants in the real tracked file, ONE AT A TIME, restored from a byte copy (md5 658c9ee6… before "
+        "and after), `-k 6654` (6 rule-I tests): MEDIA_SUFFIXES emptied 4 failed / 2 passed; the committed-file check → "
+        "`if False:` 5 failed / 1; evaluate's rule-I line → `pass` 4 failed / 2; quarantine_keys without the withdrawn "
+        "keys 1 failed / 5. Restored 34 passed. LIVE read-only `--check`: exit 0, 194 legacy media, 0 rule-I keys."
     ),
     "proved_on": "2026-11-16",
 }
