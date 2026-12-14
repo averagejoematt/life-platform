@@ -328,8 +328,10 @@ def test_the_urgent_escalation_set_still_escalates():
     for alarm, short in URGENT_OWNER_ACTIONS.items():
         hit = owner_actions.owner_action_for(alarm)
         assert hit is not None and hit.short == short, f"{alarm} no longer mails the owner a `Do:` step"
-    # the urgent topic's real-time triage (ADR-170 §5) is still subscribed
-    assert "local_alerts_topic.add_subscription(sns_subs.LambdaSubscription(dispatcher_lambda))" in stacks
+    # the urgent topic still reaches the owner through the digest queue (ADR-170); its real-time
+    # triage subscriber, the remediation dispatcher (ADR-170 §5), was retired by #6654
+    assert "sns_subs.SqsSubscription(digest_queue, raw_message_delivery=False)" in stacks
+    assert "LambdaSubscription(dispatcher_lambda)" not in stacks
     # a routine qa-smoke line is NOT an owner action (it is a digest record + the qa-smoke-failures alarm), by design
     assert owner_actions.owner_action_for("qa-smoke: deploy-health failures") is None
 
