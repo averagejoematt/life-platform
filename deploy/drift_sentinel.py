@@ -84,8 +84,8 @@ What it checks (all read-only; CloudFormation drift-detection API calls are free
      this check.
 
 Output: a findings record written to s3://<bucket>/drift-log/{latest,<date>}.json
-(mirrors the Coherence Sentinel's coherence-log pattern) so the remediation agent can
-ingest it into its curated report — and a loud human summary to stdout. A clean week
+(mirrors the Coherence Sentinel's coherence-log pattern; the remediation agent that
+ingested it into a curated report was retired, #6654) — and a loud human summary to stdout. A clean week
 reports explicitly clean; it is never silent.
 
 This runs from its own scheduled workflow, `.github/workflows/drift-sentinel.yml`, on that
@@ -844,7 +844,7 @@ from sentinel_quota import (  # noqa: E402,F401
 #       which GET /code-scanning/alerts requires, so even the built-in GITHUB_TOKEN
 #       403'd. Granted in that workflow by this change.
 #   (c) FAIL-SOFT — an unreadable list returned `status: "error"`, and `error` is
-#       NOT `drift`: `remediation/drift_report.as_signal` only emits a needs-human
+#       NOT `drift`: the agent's `drift_report.as_signal` (retired #6654) only emitted a needs-human
 #       triage signal for `drift`, and only checks whose own status is `drift` land
 #       in its `flagging` map. The check's entire trace was one clause at the tail
 #       of a summary already reading "6 stack(s) drifted; …". Surfacing that lands

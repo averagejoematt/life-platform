@@ -3,7 +3,7 @@
 #3423 curated `scripts/platform_model_alarms.py::READER_AUDIENCE_ALARMS` — the alarms
 whose ALARM state means a real reader of averagejoematt.com is hitting a broken door —
 and taught two READERS of the alarm board (the `/wrap` citation gate and
-`remediation/agent.py::aged_alarm_escalations`) to escalate those on first red instead of
+`remediation/agent.py::aged_alarm_escalations`, retired #6654) to escalate those on first red instead of
 after 72h. It deliberately added no notification surface.
 
 The consequence #3499 found: both of those readers run on a *slower or inverted* clock
@@ -15,8 +15,8 @@ immediately, digested Saturday and agent-escalated *Monday*. A detector whose re
 all run later than it — or worse, earlier — is a detector with no responder.
 
 The fix is routing, not a new alarm: **a facet member ALSO publishes to the urgent topic**
-(`life-platform-alerts`, ADR-052's real-time tier — immediate SES email, and the topic the
-remediation dispatcher Lambda is SNS-subscribed to). The existing digest action stays, so
+(`life-platform-alerts`, ADR-052's real-time tier; its one subscriber is the digest queue
+since the remediation dispatcher was retired 2026-12-13, #6654). The existing digest action stays, so
 the batched daily record is unchanged and nothing is removed; the member simply gains a
 second, immediate path to a human. No alarm is created, no topic is created, no schedule
 is created — the live alarm inventory count is untouched.

@@ -131,15 +131,15 @@ def test_every_excluded_tree_is_real_and_reasoned():
 
 
 def test_a_flipped_runtime_mode_reds_the_comparator():
-    """Direction (a), proven. The published claim is 'every fix lands as a pull request a
-    human merges'. Flip the runtime mode to `auto` — an operator SSM action with NO repo
-    diff — and the comparator must red. If it did not, the recorded-value pattern would
-    be decoration: it would pass identically whatever the parameter said."""
-    assert reg.compare_remediation_mode("shadow") == [], "the comparator should be clean at the recorded mode"
-    assert reg.compare_remediation_mode("off") == [], "`off` also means no self-merge — the claim still holds"
-    findings = reg.compare_remediation_mode("auto")
-    assert findings, "flipping the runtime mode to `auto` did not red the comparator — it cannot detect the drift it exists for"
-    assert any("self-merge" in f for f in findings), f"the finding should name the contradiction, got: {findings}"
+    """Direction (a), proven. The published claim is 'the remediation agent was retired on
+    2026-12-13'. Flip the runtime mode to `shadow` (or the long-retired `auto`) — an operator
+    SSM action with NO repo diff — and the comparator must red. If it did not, the
+    recorded-value pattern would be decoration: it would pass whatever the parameter said."""
+    assert reg.compare_remediation_mode("off") == [], "the comparator should be clean at the recorded mode"
+    for flipped in ("shadow", "auto"):
+        findings = reg.compare_remediation_mode(flipped)
+        assert findings, f"flipping the runtime mode to {flipped!r} did not red the comparator — it cannot detect the drift it exists for"
+        assert any("retired on 2026-12-13" in f for f in findings), f"the finding should name the contradiction, got: {findings}"
 
 
 def test_discovery_reds_on_an_unregistered_claim_generator(tmp_path):
@@ -180,38 +180,33 @@ def test_an_excluded_tree_is_actually_skipped(tmp_path):
     assert reg.discover_claim_statements(root=tmp_path) == {}
 
 
-def test_a_merge_step_back_in_the_workflow_reds_the_comparator(monkeypatch):
-    """Fixture must be the wire, proven. Since #2833 the 'a human merges' claim is derived
-    from the workflow having no merge step. Plant one and the comparator must red — which
-    shows it reads `.github/workflows/remediation-agent.yml` rather than a recorded
-    assertion about it."""
+def test_an_urgent_alarm_listener_back_in_a_workflow_reds_the_comparator(monkeypatch):
+    """Fixture must be the wire, proven. Since #6654 the retirement claim is derived from no
+    workflow listening for the `urgent_alarm` dispatch that used to start a triage run. Plant
+    one in a real workflow's text and the comparator must red — which shows it reads every
+    `.github/workflows/*.yml` rather than a recorded assertion about them."""
+    assert reg.compare_remediation_mode("off") == [], "the committed tree should already be clean"
     real = reg._read
 
-    def with_merge_step(path):
+    def with_listener(path):
         text = real(path)
-        if str(path).endswith("remediation-agent.yml"):
-            text += "\n      - name: Merge safe PRs\n        run: gh pr merge --squash 1\n"
+        if str(path).endswith("drift-sentinel.yml"):
+            text = text.replace("on:\n", "on:\n  repository_dispatch:\n    types: [urgent_alarm]\n", 1)
         return text
 
-    monkeypatch.setattr(reg, "_read", with_merge_step)
-    findings = reg.compare_remediation_mode("shadow")
-    assert any("merge step" in f for f in findings), f"a planted merge step did not red the comparator: {findings}"
+    monkeypatch.setattr(reg, "_read", with_listener)
+    findings = reg.compare_remediation_mode("off")
+    assert any("urgent_alarm" in f for f in findings), f"a planted urgent_alarm listener did not red the comparator: {findings}"
 
 
-def test_the_agent_merge_prohibition_is_load_bearing(monkeypatch):
-    """Same proof for the in-band guard: strip `gh pr merge` from the agent's disallowed
-    tools and the comparator must red."""
-    real = reg._read
-
-    def without_disallow(path):
-        text = real(path)
-        if str(path).endswith("remediation/agent.py"):
-            text = text.replace('"Bash(gh pr merge *)"', '"Bash(gh pr view *)"')
-        return text
-
-    monkeypatch.setattr(reg, "_read", without_disallow)
-    findings = reg.compare_remediation_mode("shadow")
-    assert any("gh pr merge" in f for f in findings), f"removing the in-band merge prohibition did not red: {findings}"
+def test_the_agent_back_on_disk_reds_the_comparator(monkeypatch):
+    """Same proof for the tree: restore the agent's workflow or module and the comparator must
+    red, whatever the switch reads."""
+    real = reg._exists
+    for planted in (".github/workflows/remediation-agent.yml", "remediation/agent.py", "remediation/automerge.py"):
+        monkeypatch.setattr(reg, "_exists", lambda rel, _p=planted: rel == _p or real(rel))
+        findings = reg.compare_remediation_mode("off")
+        assert any(planted in f for f in findings), f"restoring {planted} did not red the comparator: {findings}"
 
 
 def test_an_unscoped_affiliate_claim_reds_the_comparator(monkeypatch):

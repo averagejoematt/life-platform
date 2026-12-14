@@ -429,38 +429,17 @@ class OperationalStack(Stack):
         cost_drift_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
         cost_drift_alarm.add_ok_action(cw_actions.SnsAction(local_digest_topic))
 
-        # ── 3c. Remediation Dispatcher — SNS-subscribed urgent-alarm → GH dispatch
-        # Closes the urgent-alarm latency the Mon/Wed/Fri ~10:35 PT sweep can't cover.
-        # Subscribes to life-platform-alerts (urgent topic), filters to a narrow
-        # urgent-pattern list, dedupes per 30-min window, calls GH repository_dispatch.
-        # Operator step: populate life-platform/github-dispatch-token with a
-        # fine-grained PAT (Contents: read+write on this repo only).
-        dispatcher_lambda = create_platform_lambda(
-            self,
-            "RemediationDispatcher",
-            function_name="life-platform-remediation-dispatcher",
-            source_file="lambdas/operational/remediation_dispatcher_lambda.py",
-            handler="operational.remediation_dispatcher_lambda.lambda_handler",
-            timeout_seconds=30,
-            memory_mb=128,
-            environment={
-                "REPO_OWNER": "averagejoematt",
-                "REPO_NAME": "life-platform",
-                "TOKEN_SECRET": "life-platform/github-dispatch-token",
-            },
-            custom_policies=rp.operational_remediation_dispatcher(),
-            table=local_table,
-            bucket=local_bucket,
-            dlq=None,
-            alerts_topic=None,
-        )
-        local_alerts_topic.add_subscription(sns_subs.LambdaSubscription(dispatcher_lambda))
+        # ── 3c. (retired 2026-12-13, #6654) Remediation Dispatcher — `life-platform-remediation-dispatcher`
+        # was SNS-subscribed to the urgent topic and fired a GitHub `repository_dispatch` per urgent alarm
+        # into the remediation-agent workflow. The agent was OFF from 2026-10-11 and merged nothing in its
+        # life; owner direction 2026-12-13 retired both (ADR-129 amendment). Its role, subscription,
+        # errors alarm and denial-alarm log group left with it. The urgent topic's one subscriber is now
+        # the digest queue above; the secret it read stays (qa-smoke's closure probe reads it).
 
         # ADR-170 (2026-11-21): the raw "ALARM: …" email subscription (#1444) is retired. In six
         # months its mail was never acted on; the urgent topic now reaches the owner only through
         # the digest queue above, which emails just the steps only he can take
-        # (operational/owner_actions.py). The dispatcher above keeps the real-time triage path,
-        # and the life-platform-paging alarms page by email (ADR-143, amended 2026-12-13: SMS measured non-delivering).
+        # (operational/owner_actions.py), and the life-platform-paging alarms page by email (ADR-143, amended 2026-12-13: SMS measured non-delivering).
 
         # ── 4. (retired 2026-10-30, #5474) Pip Audit — `life-platform-pip-audit` scanned the pinned layer manifests on
         # a Monday cron, but the python3.12 runtime ships no pip, so every scan errored and read "0 vulnerabilities"

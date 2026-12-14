@@ -6,12 +6,13 @@ After a parallel week with matching verdicts (2026-11-30, 12-02, 12-04, recorded
 the remediation step, the report lane and the comparison module were removed. Held here:
 
   1. the cadence source is the standalone workflow's cron, and the remediation workflow
-     no longer runs the sentinel in any form;
+     is gone (retired with the agent 2026-12-13, #6654);
   2. the standalone workflow is the sentinel step as it ran before: the run guard, the
      env, the role, the read scopes, no write-scoped token, no artifact upload (the repo
      is public), a crash reds the run;
   3. the report goes to the canonical `drift-log/{date}.json` + `drift-log/latest.json`
-     that `remediation/drift_report.py` and the cadence dead-man read — a leftover
+     that the cadence dead-man reads (the agent's `remediation/drift_report.py` reader
+     retired with it, #6654) — a leftover
      `DRIFT_REPORT_LANE` cannot move it;
   4. the parallel week's `drift-log/standalone/` objects, still in the bucket, are not
      read as dates by the cadence dead-man.
@@ -59,7 +60,7 @@ def _triggers(wf):
 
 
 def _steps(wf):
-    return [s for job in wf["jobs"].values() for s in job["steps"]]
+    return [s for job in wf["jobs"].values() for s in job.get("steps", [])]  # a reusable-workflow call job has none
 
 
 def _step(wf, name):
@@ -101,18 +102,19 @@ def test_the_cadence_source_is_the_standalone_workflows_cron():
 
 
 def test_the_remediation_workflow_no_longer_runs_the_sentinel():
-    """The duplicate is gone: no step by the old name, and nothing in the remediation
-    workflow executes the sentinel or its cadence guard. Comments may still name them."""
-    old = _load(_REMEDIATION)
-    problems = [f"step {s.get('name')!r} is still present" for s in _steps(old) if s.get("name") == _STEP]
-    for s in _steps(old):
-        for line in _executable(s.get("run", "")):
-            if "drift_sentinel.py" in line or "sentinel_cadence.py" in line:
-                problems.append(f"step {s.get('name')!r} executes {line!r}")
-    # The scope that existed only for the sentinel's code-scanning read moved with it.
-    if "security-events" in (old.get("permissions") or {}):
-        problems.append("remediation-agent.yml still grants security-events (only the sentinel used it)")
-    assert not problems, "remediation-agent.yml:\n  " + "\n  ".join(problems)
+    """The duplicate is gone with its host: remediation-agent.yml was retired (#6654), and no
+    other workflow but the standalone one executes the sentinel or its cadence guard."""
+    assert not os.path.exists(_REMEDIATION), "remediation-agent.yml is back — it was retired 2026-12-13 (#6654)"
+    problems = []
+    for name in sorted(os.listdir(_WF_DIR)):
+        path = os.path.join(_WF_DIR, name)
+        if path == _STANDALONE or not name.endswith((".yml", ".yaml")):
+            continue
+        for s in _steps(_load(path)):
+            for line in _executable(s.get("run", "")):
+                if "drift_sentinel.py" in line or "sentinel_cadence.py" in line:
+                    problems.append(f"{name}: step {s.get('name')!r} executes {line!r}")
+    assert not problems, "the sentinel runs outside drift-sentinel.yml:\n  " + "\n  ".join(problems)
 
 
 def test_the_standalone_workflow_is_the_sentinel_step():
@@ -225,7 +227,7 @@ def test_persist_writes_the_canonical_pair_and_ignores_a_leftover_lane(monkeypat
     assert fake.keys == _CANONICAL
 
     # A runner or shell that still exports the retired lane variable must not move the
-    # report away from what drift_report.py and the cadence dead-man read.
+    # report away from what the cadence dead-man reads.
     fake.keys.clear()
     monkeypatch.setenv(_LANE_ENV, "standalone")
     assert ds.persist(dict(_RECORD)).endswith("/drift-log/latest.json")
@@ -233,11 +235,8 @@ def test_persist_writes_the_canonical_pair_and_ignores_a_leftover_lane(monkeypat
 
 
 def test_the_report_is_where_its_readers_look():
-    """The agent's reader and the dead-man's prefix name the keys persist() writes."""
-    sys.path.insert(0, os.path.join(_ROOT, "remediation"))
-    import drift_report  # noqa: PLC0415
-
-    assert drift_report.LOG_KEY == _CANONICAL[1]
+    """The dead-man's prefix names the keys persist() writes (the agent's reader, the other
+    consumer, retired with it, #6654)."""
     assert all(k.startswith(scad.DRIFT_LOG_PREFIX) and "/" not in k[len(scad.DRIFT_LOG_PREFIX) :] for k in _CANONICAL)
 
 

@@ -1002,8 +1002,8 @@ def lambda_handler(event, context):
     # Phase 2.6 (2026-05-16): also monitor manually-rotated secrets (Anthropic + 3rd-party
     # API tokens) at a longer 120-day threshold. These don't auto-refresh and need human
     # rotation; surfacing staleness lets the operator schedule rotation proactively.
-    # #1329 (2026-07-19): this list is mirrored in remediation/agent.py's
-    # MANUAL_ROTATION_SECRETS — keep both in sync if a secret is added/removed here.
+    # #1329 (2026-07-19) mirrored this list in remediation/agent.py, retired with the agent
+    # (#6654), so this is the one list.
     OAUTH_SECRETS = [
         "life-platform/whoop",
         "life-platform/withings",
@@ -1081,17 +1081,14 @@ def lambda_handler(event, context):
         # here. It used to page the raw daily digest on every run once a secret crossed
         # MANUAL_ROTATION_STALE_DAYS — life-platform/ai-keys crossed the threshold
         # ~2026-07-06 and re-fired daily for 12+ consecutive days with zero action
-        # (#1329 evidence), training the channel into noise. The condition is now routed
-        # to the remediation agent instead (`remediation/agent.py::stale_secret_signals` /
-        # `stale_secret_escalations`, zero new cadence — it already runs Mon/Wed/Fri),
-        # which surfaces it as a persistent tracked item in the curated needs-human email
-        # until the secret is rotated. This log line + the ManualRotationStaleCount metric
-        # below are the only local signal now; see docs/SECRETS_ROTATION.md "Monitoring".
+        # (#1329 evidence), training the channel into noise. It was then routed to the
+        # remediation agent's needs-human email; that agent was OFF from 2026-10-11 and was
+        # retired 2026-12-13 (#6654), so this log line + the ManualRotationStaleCount metric
+        # below are the ONLY signal now and nothing pages on them (#6654 PR names the gap;
+        # docs/SECRETS_ROTATION.md "Monitoring").
         if manual_stale:
             stale_list = "\n".join([f"  - {name}: {days} days since last rotation" for name, days in manual_stale])
-            logger.warning(
-                "Manual-rotation secret(s) stale (%d) — routed to remediation agent, not SNS:\n%s", len(manual_stale), stale_list
-            )
+            logger.warning("Manual-rotation secret(s) stale (%d) — logged and metered only, not SNS:\n%s", len(manual_stale), stale_list)
 
         # Emit CloudWatch metric for OAuth + manual-rotation token staleness
         cw.put_metric_data(

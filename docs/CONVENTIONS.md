@@ -1076,9 +1076,11 @@ where an operator will be standing when they hit them.
    session-status block, distinct from this ledger's #5) went red 6× over ~9h with no
    human paged until a manual run. `deploy-wedge-watch.yml`'s classify step now runs
    `--alert`: on a CONFIRMED wedge/stranded-approval it fires the same
-   `repository_dispatch` `urgent_alarm` event `remediation_dispatcher_lambda.py`
-   already fires for urgent CloudWatch alarms, so `remediation-agent.yml`'s existing
-   curated-email path pages the operator — no new channel. Throttled to one alert per
+   `repository_dispatch` `urgent_alarm` event the remediation dispatcher Lambda
+   fired for urgent CloudWatch alarms, so the remediation workflow's curated-email path
+   paged the operator — no new channel. Both were retired 2026-12-13 (#6654): the dispatch
+   now has no listener, and the `deploy-deadman` issue plus the red scheduled run are the
+   live channels. Throttled to one alert per
    episode via a GitHub issue marker (label `deploy-wedge-alert`), not an AWS-written
    marker — this workflow holds no AWS credentials and gains none for this. Throttle/
    payload logic: `alert_candidate`/`should_fire_alert`/`build_dispatch_payload`/

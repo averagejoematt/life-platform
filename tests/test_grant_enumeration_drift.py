@@ -160,8 +160,6 @@ _DYNAMIC_REFERENCES: dict[str, str] = {
     "secret:lambdas.operational.key_rotator_lambda.test_secret": "rotation Lambda — the id IS the event payload",
     "ssm:lambdas.operational.hevy_restamp_lambda._ssm_get": "param name is the wrapper's argument",
     "ssm:lambdas.operational.hevy_routine_cron_lambda._ssm_get": "param name is the wrapper's argument",
-    "ssm:remediation.agent._param": "kill-switch/mode reader — param name is the wrapper's argument "
-    "(the remediation role holds `parameter/life-platform/*`, so the whole namespace is granted)",
 }
 
 #: `config/` objects with no repo file behind them, and why that is correct.

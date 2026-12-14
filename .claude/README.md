@@ -52,7 +52,7 @@ stop re-improvising briefs from memory prose (#796).
   command's own `cd`/`git -C`), so a lane's push and deploy are judged where they run.
   Every one fails open on a bad payload, because a hook that can crash can halt a session.
 - **Doc-sync pre-commit hook** (`scripts/install_hooks.sh` → `deploy/sync_doc_metadata.py`) — auto-updates doc headers (tool/Lambda/secret/alarm counts, version) on every commit, so docs can't silently drift from code.
-- **Self-healing remediation agent** (`.github/workflows/remediation-agent.yml`, ADR-064/065) — Claude on a schedule via GitHub Actions + Bedrock: triages alarms/CI/DLQ, but is currently OFF (SSM `remediation-mode` = `off`, owner ruling); when switched to `shadow` it opens PRs a human merges. The auto-merge gate is retired and it merges nothing in any mode. Read-only AWS role.
+- **Self-healing remediation agent** (ADR-064/065) — retired 2026-12-13 (#6654, ADR-129 amendment): its workflow, `remediation/` code and dispatcher Lambda are gone; it had been OFF since 2026-10-11 and never merged anything. SSM `remediation-mode` stays `off`; never set `shadow`. Its read-only AWS role `github-actions-remediation-role` stays — four scheduled checks assume it.
 - **MCP server** (`mcp/`, `mcp_bridge.py`, `.mcp.json`) — 100 tools that let Claude query the live platform data directly during a session.
 
 **5. Verification — Claude checks its own work**

@@ -37,12 +37,11 @@ from pathlib import Path
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _p in (os.path.join(_ROOT, "deploy"), os.path.join(_ROOT, "remediation"), os.path.join(_ROOT, "cdk")):
+for _p in (os.path.join(_ROOT, "deploy"), os.path.join(_ROOT, "cdk")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import apply_log_retention as apply_cli  # noqa: E402
-import drift_report  # noqa: E402
 import drift_sentinel as ds  # noqa: E402
 import sentinel_log_retention as slr  # noqa: E402  — the OWNING module; a re-export is NOT a patch point
 from stacks import constants as C  # noqa: E402
@@ -478,9 +477,8 @@ def test_sweep_log_retention_drift_reaches_the_triage_path(monkeypatch):
     rec = ds.run_sweep()
     assert rec["status"] == "drift"
     assert "security-tier log retention diverges" in rec["summary"]
-    sig = drift_report.as_signal(rec)
-    assert sig is not None and sig["flagging"]["log_retention"]["status"] == "drift"
-    assert sig["class"] == "needs-human"
+    findings = ds.fail_on_findings(rec, ["log_retention"])
+    assert findings and findings[0].startswith("log_retention: drift"), findings
 
 
 # ═════════════════════════════════════════════════════════════════════════════

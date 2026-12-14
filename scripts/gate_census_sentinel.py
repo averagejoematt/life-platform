@@ -12,8 +12,9 @@ identical — same public entrypoint, only the implementation moved.
 WHY THIS FAMILY EXISTS
 -----------------------
 deploy/drift_sentinel.py's run_sweep() builds a `checks = {...}` dict whose entries are
-exactly what remediation/drift_report.py's as_signal() reads to decide needs-human
-triage (`flagging = {k: v for k, v in checks.items() if v.get("status") == "drift"}`) —
+exactly what the run's --fail-on verdict (`fail_on_findings`) reads, and what the
+retired remediation agent's drift_report.as_signal() read to decide needs-human triage
+(#6654) —
 each check_* function behind those entries is a real, armed gate. None of the other
 five families walked deploy/ for this shape, so a can-it-fail proof for e.g.
 check_codeql_alerts (#3112, the #2578 autopsy) had no registerable home and this whole
@@ -124,8 +125,8 @@ def discover_sentinel_gates(
 
     def _registered(name: str) -> bool:
         # "Registered" = referenced somewhere beyond its own def/import line in
-        # drift_sentinel.py — the file whose run_sweep() checks dict is what
-        # remediation/drift_report.py actually reads. Same idiom as Family 4's
+        # drift_sentinel.py — the file whose run_sweep() checks dict is what the
+        # --fail-on verdict reads (and the retired drift_report.py did, #6654). Same idiom as Family 4's
         # `registry_text.count(node.name) <= 1`.
         return main_text.count(name) > 1
 

@@ -280,6 +280,20 @@ RETIREMENTS = {
         "PROPORTIONALITY row's stated removal condition (demote_by 2026-12-14).",
         "posture_row": True,
     },
+    "remediation-agent": {
+        "what": "the self-healing remediation agent: `.github/workflows/remediation-agent.yml`, the `remediation/` modules "
+        "(agent, email_change, drift_report, signal_identity, prompt, package.json + its Dependabot npm leg), the "
+        "`life-platform-remediation-dispatcher` Lambda with its role, urgent-topic subscription and errors alarm, and the "
+        "monthly close's alarm-page block",
+        "story": 6654,
+        "status": "retired",
+        "date": "2026-12-13",
+        "record": "owner direction 2026-12-13 on #6654: 'Once the human alert path is working, I approve retiring the disabled "
+        "remediation-agent workflow and dispatcher ... Preserve shared IAM roles, secrets, switches, logs and any functions "
+        "still used by other workflows. Do not reactivate self-healing, shadow mode or automatic PR generation.' ADR-129 "
+        "amendment 2026-12-13.",
+        "posture_row": True,
+    },
 }
 
 ADDS_ONLY = {

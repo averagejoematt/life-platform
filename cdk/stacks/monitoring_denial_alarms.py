@@ -132,7 +132,6 @@ WATCHED_LOG_GROUPS = (
     "/aws/lambda/life-platform-key-rotator",
     "/aws/lambda/life-platform-permanence",
     "/aws/lambda/life-platform-qa-smoke",
-    "/aws/lambda/life-platform-remediation-dispatcher",
     "/aws/lambda/life-platform-traffic-digest",
     "/aws/lambda/og-image-generator",
     "/aws/lambda/pipeline-health-check",

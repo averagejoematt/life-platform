@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-track_record.py — compute the Remediation Agent's PUBLIC track record from the
-EXISTING S3 audit log (#1399, epic #1367). There is NO new logging path: every
+scripts/agent_track_record.py — compute the Remediation Agent's PUBLIC track record from the
+EXISTING S3 audit log (#1399, epic #1367). Moved here from remediation/track_record.py when
+the agent was retired (2026-12-13, #6654): the agent-review page's generator is its one
+consumer, and the audit log it reads is now a closed historical record. There is NO new logging path: every
 number here is DERIVED from records the agent and the auto-merge gate already
 write.
 
@@ -12,7 +14,7 @@ Source records (schema observed on the live log, not invented):
          ci_failures:[…], dlq:{depth}, urgent:[…]},
          report:{auto_fixed:[{summary,pr}], prs:[{summary,…}],
                  needs_human:[{issue,action}], stale:[{summary}], _raw}}
-        (.github/workflows/remediation-agent.yml, remediation/agent.py)
+        (written by the retired remediation agent, 2026-05 → 2026-11; #6654)
 
   • gate decisions  remediation-log/automerge/{YYYY}/{MM}/{DD}/pr{N}-{HHMMSS}.{merged|held}.json
         {pr, title, url, action:"merged"|"held", reason, infra}

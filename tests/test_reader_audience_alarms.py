@@ -5,8 +5,8 @@ Defect class owned: `ai-canary-overall` went ALARM 2026-08-31 09:22 PT (the #341
 because it was under the citation gate's 72h bar and nothing routed it to a human
 sooner. The fix attaches a curated `audience: "reader"` facet to
 `model/platform_model.json`'s alarms plane (`scripts/platform_model_alarms.py::
-READER_AUDIENCE_ALARMS`), which `scripts/check_alarm_citations.py` and
-`remediation/agent.py` both read to lower an otherwise-72h bar to 0h (first red) for
+READER_AUDIENCE_ALARMS`), which `scripts/check_alarm_citations.py` (and, until #6654
+retired it, `remediation/agent.py`) read to lower an otherwise-72h bar to 0h (first red) for
 exactly those alarms.
 
 This file pins:

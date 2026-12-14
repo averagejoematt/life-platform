@@ -152,7 +152,7 @@ DEMOTE_FIELD_RESIDUE: dict[str, str] = {
     "docs/PROPORTIONALITY.md::14f1ddda2e18": "2026-09-23",  # Producer/consumer pair-contract framework (`tests/pair_contract*.py`, #2847)
     "docs/PROPORTIONALITY.md::db1d9a3473cf": "2026-09-23",  # Deploy-race convergence gate (`deploy/deploy_convergence.py`, #2978)
     "docs/PROPORTIONALITY.md::26962cedbcb4": "2026-09-23",  # Lambda enrollment kernel (`cdk/stacks/lambda_enrollment.py` + the outside-constructor ratc
-    "docs/PROPORTIONALITY.md::215d1272f2fc": "2026-09-23",  # Reader-audience first-red alarm escalation (`scripts/platform_model_alarms.py::READER_AUDI
+    "docs/PROPORTIONALITY.md::22f1c70455f3": "2026-09-23",  # Reader-audience first-red alarm escalation (`scripts/platform_model_alarms.py::READER_AUDI
     "docs/PROPORTIONALITY.md::2422dbddf311": "2026-09-23",  # Security standing instruments (#3620): salted reader `ip_hash`, private-prefix deny assert
     "docs/PROPORTIONALITY.md::5e9e5f56f3d2": "2026-09-23",  # No-reset-world provenance stamping (#4040): the widened `data:coach_ensemble_phase_stamp_c
 }

@@ -60,6 +60,13 @@ auto_earn_marker	retired 2026-08-30 (#2833) — there is no auto-earn path; shad
 earn_or_shadow_check	retired 2026-08-30 (#2833) — there is no auto-earn path; shadow is permanent
 10[- ]consecutive[- ]clean[- ]run	the ADR-129 re-promotion bar was retired 2026-08-30 (#2833) — shadow is permanent, there is nothing to re-promote to
 off\s*\|\s*shadow\s*\|\s*auto	`auto` is a retired remediation-mode value (#2833, 2026-08-30) — the kill-switch is `off | shadow`
+# #6654 (2026-12-13): the remediation agent, its workflow and its dispatcher Lambda are RETIRED
+# (owner direction, ADR-129 amendment 2026-12-13). A live doc that still names them as running
+# is teaching a triage path that does not exist. The role, secret, log prefix and SSM switch are
+# kept under their old names and are NOT tombstoned.
+remediation/agent\.py	retired 2026-12-13 (#6654, ADR-129 amendment) — the agent is gone; important alarms reach the owner through the daily alert email and the paging alarms. If the line describes the retirement, say "retired".
+remediation-agent\.yml	retired 2026-12-13 (#6654) — the workflow is gone; the drift sentinel runs from drift-sentinel.yml. If the line describes the retirement, say "retired".
+remediation[-_]dispatcher	retired 2026-12-13 (#6654) — the urgent-alarm dispatcher Lambda is gone; the urgent topic's one subscriber is the digest queue. If the line describes the retirement, say "retired".
 # #3539 (2026-09-05): there has never been a `deploy.md` in this repo. CLAUDE.md's
 # Commands block sent every reader to one for the function->source mapping table, and
 # check_doc_links.py could not see it because the line sits inside a fenced block

@@ -19,7 +19,6 @@ from stacks.role_policies_base import (
     CF_DIST_ARN,
     DLQ_ARN,
     KMS_KEY_ARN,
-    KMS_KEY_ID,
     NS_AI,
     NS_AI_CANARY,
     NS_BUDGET,
@@ -33,7 +32,6 @@ from stacks.role_policies_base import (
     NS_READING,
     NS_TRAFFIC,
     REGION,
-    S3_BUCKET,
     SES_CONFIG_SET_ARN,
     SES_IDENTITY,
     TABLE_ARN,
@@ -411,38 +409,6 @@ def operational_dlq_consumer() -> list[iam.PolicyStatement]:
     ]
 
 
-def operational_remediation_dispatcher() -> list[iam.PolicyStatement]:
-    """Remediation dispatcher (ADR-064 urgent fast path): subscribed to the
-    life-platform-alerts SNS topic; reads the GH dispatch PAT from Secrets
-    Manager; writes a 30-min dedupe marker to S3."""
-    return [
-        iam.PolicyStatement(
-            sid="GHToken",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/github-dispatch-token")],
-        ),
-        iam.PolicyStatement(
-            sid="KMS",
-            actions=["kms:Decrypt"],
-            resources=[f"arn:aws:kms:{REGION}:{ACCT}:key/{KMS_KEY_ID}"],
-        ),
-        iam.PolicyStatement(
-            sid="Dedupe",
-            actions=["s3:GetObject", "s3:PutObject"],
-            resources=_s3("remediation-log/dispatch-dedupe/*"),
-        ),
-        # HeadObject on a non-existent key returns 403 instead of 404 without
-        # ListBucket — the Lambda's existence check (_seen) needs the 404 to
-        # signal "first time, go ahead and dispatch."
-        iam.PolicyStatement(
-            sid="DedupeList",
-            actions=["s3:ListBucket"],
-            resources=[f"arn:aws:s3:::{S3_BUCKET}"],
-            conditions={"StringLike": {"s3:prefix": ["remediation-log/dispatch-dedupe/*"]}},
-        ),
-    ]
-
-
 def operational_cost_governor() -> list[iam.PolicyStatement]:
     """Cost governor (budget guardrails): estimate spend (Cost Explorer non-AI +
     Bedrock per-model token metrics), write the budget tier to SSM, emit metrics,
@@ -746,8 +712,9 @@ def operational_qa_smoke() -> list[iam.PolicyStatement]:
             resources=[SES_IDENTITY, SES_CONFIG_SET_ARN],
         ),
         # #4022: close-on-first-live-output leg (operational.closure_probe_qa). Reuses the
-        # remediation dispatcher's scoped GitHub identity (ADR-064) rather than minting a
-        # second PAT. `describe-secret` on life-platform/github-dispatch-token shows
+        # scoped GitHub identity the retired remediation dispatcher held (ADR-064; the
+        # dispatcher went 2026-12-13, #6654, and this leg is now the secret's one reader)
+        # rather than minting a second PAT. `describe-secret` on life-platform/github-dispatch-token shows
         # KmsKeyId=null (the AWS-managed aws/secretsmanager key, not the platform CMK) —
         # no separate kms:Decrypt grant is needed here; the pre-existing "KMS" statement
         # above (kms:Decrypt + GenerateDataKey on KMS_KEY_ARN) is for the DDB table's CMK

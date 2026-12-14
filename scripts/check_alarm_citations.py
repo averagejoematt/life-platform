@@ -16,7 +16,7 @@ THE FIX
   no writes, no alarm mutation), and require every one that has been red longer than
   ALARM_AGE_CITATION_HOURS to have an entry in the curated registry
   `docs/alarm_citations.json` (an issue `#N` or an incident-row reference, hand-
-  maintained the same way `remediation/agent.py`'s MANUAL_ROTATION_SECRETS is —
+  maintained the same way the retired remediation agent's MANUAL_ROTATION_SECRETS was —
   citations are asserted by an operator, not pattern-matched out of prose, because an
   alarm name rarely appears verbatim in the issue that explains it). An alarm with no
   entry is printed by name; the gate exits 1 unless `--decoded` (the operator wrote
@@ -25,8 +25,8 @@ THE FIX
   This folds the #1329 step's scope: freshness/staleness alarms ARE CloudWatch
   alarms and are covered here for free. Manual-rotation SECRET staleness is NOT a
   CloudWatch alarm (Secrets Manager DescribeSecret, not describe-alarms) and stays a
-  separate reminder (docs/SECRETS_ROTATION.md "Monitoring" +
-  remediation/agent.py's stale_secret_escalations) — one owner per signal type.
+  separate reminder (docs/SECRETS_ROTATION.md "Monitoring"; the remediation agent's
+  stale_secret_escalations that carried it was retired, #6654) — one owner per signal type.
 
 A CITATION STRING IS NOT AN OWNER (#2996)
   The two checks above ask whether a reference EXISTS. Neither asks whether it still
@@ -78,9 +78,9 @@ READER-AUDIENCE ALARMS ESCALATE ON FIRST RED, NOT 72H (#3423)
   window, the #2996 dead-citation check — is UNCHANGED for every alarm, reader or
   not; this is routing/windowing on the one 72h citation bar, nothing else. The
   escalation channel is this gate's existing exit-1/`--decoded` contract (the
-  `/wrap` e10 step) PLUS the mirrored bar in `remediation/agent.py`'s
-  `aged_alarm_escalations` (the actual scheduled Mon/Wed/Fri needs-human email —
-  see that module's #1204 section) — no new alarm, no new notification surface.
+  `/wrap` e10 step); the mirrored bar in the remediation agent's
+  `aged_alarm_escalations` (its Mon/Wed/Fri needs-human email) was retired with the
+  agent (#6654) — no new alarm, no new notification surface.
 
 CAUSE IDENTITY — A CITATION MATCHES A NAME, NOT A DEFECT (#3501)
   Measured 2026-09-05: `qa-smoke-failures` had been ALARM since 09-03 11:31 PT on ONE
@@ -168,12 +168,9 @@ CITATIONS_PATH = ROOT / "docs" / "alarm_citations.json"
 MODEL_PATH = ROOT / "model" / "platform_model.json"
 REGION = "us-west-2"
 
-# Matches remediation/agent.py's ALARM_AGE_ESCALATION_HOURS (#1204) — the same 72h
-# aging window, now also the citation-required threshold (#1959 widens the #1329
-# step to the full alarm board). Kept as an INDEPENDENT constant on purpose: this
-# script must run standalone and read-only without importing remediation/agent.py's
-# module-level boto3 clients / drift_report dependency. tests/test_check_alarm_
-# citations.py greps both source files to keep the two literals from drifting apart.
+# The 72h aging window (#1204), now also the citation-required threshold (#1959 widens
+# the #1329 step to the full alarm board). It had a twin, the remediation agent's
+# ALARM_AGE_ESCALATION_HOURS, until the agent was retired (#6654); this is the one copy.
 ALARM_AGE_CITATION_HOURS = 72
 
 # #2378 (acceptance 3): an alarm in ALARM beyond this tenure is a MANDATORY

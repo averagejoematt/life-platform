@@ -4,7 +4,7 @@ name: Operating calendar dead-man
 # judgment rituals). Daily sweep of scripts/operating_calendar.py --due: a ritual whose
 # newest run artifact is outside its cadence window REDS this run. A red surfaces in this
 # run's status and in the session pre-flight's scheduled-workflow line only (the remediation
-# agent's triage email is OFF). Review rituals retired at rest (#6654) never red here.
+# agent's triage email was retired, #6654). Review rituals retired at rest (#6654) never red here.
 #
 # Deliberately NOT part of docs-ci or ci-cd: an overdue ritual is a fact about the
 # calendar date, and a time-based red must land on the schedule, never on whichever
@@ -23,7 +23,7 @@ name: Operating calendar dead-man
 #
 # 15:40 UTC daily — offset from the other scheduled workflows (fresh-eyes Sun 15:00,
 # golden-brief-eval Mon 15:17, config-drift daily 15:20, eval-harvest 3rd 16:23,
-# remediation MWF 14:45, CodeQL Sat 12:13). Fixed UTC, no DST drift.
+# drift-sentinel MWF 19:50, CodeQL Sat 12:13). Fixed UTC, no DST drift.
 
 on:
   schedule:

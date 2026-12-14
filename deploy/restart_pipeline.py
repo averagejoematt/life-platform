@@ -25,8 +25,8 @@ Steps (each can be skipped with --skip-<name>):
         in lambdas/web/site_api_data.py (drives /api/cycle_compare + /api/timeline)
     2f. stamp the genesis rebuild token-alarm suppression window (#1961,
         lambdas/common/token_alarm_window.py — the _TEMP_CEILING_WINDOW pattern;
-        consulted by remediation_dispatcher_lambda.py to keep the predicted
-        post-genesis token spike out of the urgent automated-triage path)
+        consulted by cost_governor_lambda.py's genesis-window gauge, which keeps the
+        predicted post-genesis token spike off the urgent composite alarms)
     3. regenerate lambdas/common/constants.py via sync_constants_from_config.py
     4. cdk deploy --all (full-tree bundles carry constants + CYCLE_GENESES)
     5. restart_phase_tag.py
@@ -282,7 +282,8 @@ def stamp_token_alarm_window(genesis: str, apply: bool) -> str:
 
     Idempotent: no-op when the file already carries this genesis's window.
     Must run BEFORE the CDK deploy step so the full-tree bundle (#781) ships the
-    updated window to remediation_dispatcher_lambda.py."""
+    updated window to cost_governor_lambda.py (the remediation dispatcher, its other
+    reader, was retired 2026-12-13, #6654)."""
     from common.token_alarm_window import window_for_genesis
 
     start, end = window_for_genesis(genesis)
@@ -1021,7 +1022,7 @@ def main():
     # Unconditional (not gated on close_cycle): a re-converge of the CURRENT
     # genesis should still refresh the window if it's drifted. Must run BEFORE
     # the CDK deploy step so the full-tree bundle ships it to
-    # remediation_dispatcher_lambda.py.
+    # cost_governor_lambda.py.
     token_window_status = stamp_token_alarm_window(target, args.apply)
     print(f"\n[2f] Token-alarm genesis window (lambdas/common/token_alarm_window.py): {token_window_status}")
 

@@ -1,7 +1,8 @@
 """tests/test_urgent_alarm_routing.py — #1444: the urgent SNS topic must have
 an IaC-declared email subscription, and the remediation dispatcher's
 URGENT_PATTERNS must actually match alarms routed to the topic it subscribes
-to (not the digest topic it never receives).
+to (not the digest topic it never receives). (#6654: the dispatcher was retired;
+the routing derivation stays, the pattern half went with it.)
 
 Static-analysis tests (no CDK install / no AWS, mirrors
 tests/test_serve_throttles_alarms.py's / tests/test_budget_tier_alarms.py's
@@ -33,7 +34,6 @@ import os
 
 MONITORING = os.path.join(os.path.dirname(__file__), "..", "cdk", "stacks", "monitoring_stack.py")
 OPERATIONAL = os.path.join(os.path.dirname(__file__), "..", "cdk", "stacks", "operational_stack.py")
-DISPATCHER = os.path.join(os.path.dirname(__file__), "..", "lambdas", "operational", "remediation_dispatcher_lambda.py")
 
 
 def _tree(path):
@@ -235,42 +235,15 @@ def _urgent_topic_alarm_names():
     return urgent
 
 
-def _dispatcher_urgent_patterns():
-    tree = _tree(DISPATCHER)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "_DEFAULT_PATTERNS" for t in node.targets):
-            value = _render_name(node.value)
-            assert value, "_DEFAULT_PATTERNS is not a static string literal — parser broke, investigate"
-            return tuple(p.strip().lower() for p in value.split(",") if p.strip())
-    raise AssertionError("_DEFAULT_PATTERNS assignment not found in remediation_dispatcher_lambda.py")
-
-
-def test_every_urgent_pattern_matches_a_real_urgent_topic_alarm():
-    """AC: 'A unit/CDK test asserts each URGENT_PATTERN matches >=1 alarm
-    routed to a topic the dispatcher actually subscribes to.' The dispatcher
-    is SNS-subscribed only to the urgent (alerts) topic — a pattern matching
-    only a digest-topic alarm (or nothing at all) is dead and must not exist.
-    """
-    urgent_names = _urgent_topic_alarm_names()
-    patterns = _dispatcher_urgent_patterns()
-    assert patterns, "URGENT_PATTERNS parsed empty — investigate remediation_dispatcher_lambda.py"
-
-    dead = []
-    for pattern in patterns:
-        if not any(pattern in name.lower() for name in urgent_names):
-            dead.append(pattern)
-    assert not dead, f"URGENT_PATTERNS entries with zero matching urgent-topic alarm (dead patterns): {dead}"
-
-
 def test_high_severity_urgent_alarm_classes_are_covered():
-    """Reconciliation isn't just 'no dead patterns' — the classes of alarm
-    that motivated the fast urgent topic in the first place (OAuth-token
-    death, auth-suppressed ingestion, DynamoDB throttling, DLQ pileup, a cost
-    runaway, the digest watchdog's own death) must each have >=1 matching
-    pattern, not just the two survivors (budget-tier, slo-) from the old list.
+    """The classes of alarm that motivated the fast urgent topic in the first place
+    (OAuth-token death, auth-suppressed ingestion, DynamoDB throttling, DLQ pileup, a
+    cost runaway, the digest watchdog's own death) must each still route to it. Until
+    #6654 this also checked the remediation dispatcher's URGENT_PATTERNS covered each
+    class; the dispatcher was retired, and the urgent topic now reaches the owner
+    through the digest queue only.
     """
     urgent_names = _urgent_topic_alarm_names()
-    patterns = _dispatcher_urgent_patterns()
 
     must_cover = [
         "ingest-consecutive-failures",  # the Whoop 49-consecutive-failure OAuth-death class
@@ -284,9 +257,6 @@ def test_high_severity_urgent_alarm_classes_are_covered():
         assert any(
             expected_name_fragment in name.lower() for name in urgent_names
         ), f"expected an urgent-topic alarm containing {expected_name_fragment!r} — monitoring_stack.py routing changed, update this test"
-        assert any(
-            p in expected_name_fragment or expected_name_fragment.startswith(p) for p in patterns
-        ), f"no URGENT_PATTERN covers the {expected_name_fragment!r} alarm class"
 
 
 def test_the_sibling_derivation_sees_its_subject():
@@ -306,9 +276,10 @@ def test_the_sibling_derivation_sees_its_subject():
 
 
 def test_alerts_topic_reaches_the_owner_only_through_the_digest_queue():
-    """ADR-170 (supersedes #1444's codified raw email): the urgent topic keeps its dispatcher
-    LambdaSubscription (real-time triage) and feeds the digest queue (the one owner-action
-    email); a raw EmailSubscription — mail nobody acted on in six months — must not return.
+    """ADR-170 (supersedes #1444's codified raw email): the urgent topic feeds the digest
+    queue (the one owner-action email); a raw EmailSubscription — mail nobody acted on in
+    six months — must not return. Since #6654 the remediation dispatcher's LambdaSubscription
+    is gone too, and must not return: nothing triages or opens PRs off an urgent alarm.
     """
     tree = _tree(OPERATIONAL)
     init = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "__init__")
@@ -327,7 +298,10 @@ def test_alerts_topic_reaches_the_owner_only_through_the_digest_queue():
             if isinstance(sub_call, ast.Call) and isinstance(sub_call.func, ast.Attribute):
                 subscription_kinds.append(sub_call.func.attr)
 
-    assert "LambdaSubscription" in subscription_kinds, "local_alerts_topic lost its dispatcher LambdaSubscription"
+    assert "LambdaSubscription" not in subscription_kinds, (
+        "a LambdaSubscription is back on the urgent topic — the remediation dispatcher was retired (#6654, "
+        "ADR-129 amendment); an automated responder needs a new owner decision, not a quiet re-subscribe"
+    )
     assert "SqsSubscription" in subscription_kinds, (
         "local_alerts_topic no longer feeds the digest queue — an owner action raised on the urgent "
         "topic (a Panel hold, a tier-3 stop) would reach nobody (ADR-170)"

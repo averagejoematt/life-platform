@@ -84,7 +84,7 @@ on:
   schedule:
     # Saturdays 12:13 UTC (fixed UTC — no DST drift). Doesn't collide with the other
     # scheduled workflows: fresh-eyes=Sun 15:00, golden-brief-eval=Mon 15:17,
-    # webkit-mobile-qa=Tue 21:37, remediation-agent=Mon/Wed/Fri 14:45,
+    # webkit-mobile-qa=Tue 21:37, drift-sentinel=Mon/Wed/Fri 19:50,
     # visual-qa=daily 20:07 UTC, eval-harvest=monthly.
     - cron: '13 12 * * 6'
   workflow_dispatch: {}
