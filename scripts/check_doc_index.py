@@ -73,6 +73,17 @@ INDEX = DOCS / "README.md"
 
 FRESHNESS_DAYS = 90  # advisory report threshold
 FRESHNESS_HARD_DAYS = 180  # BLOCKING — a canonical page unverified this long fails CI (CTO-grader rec, 2026-07-10)
+# #6654 (owner direction 2026-12-13, ADR-175 amendment): the 180-day BLOCKING leg is retired at rest. It asks a
+# session to re-read a canonical page and re-stamp it on a calendar, which is a development ritual: while no code
+# changes, a page cannot drift from the code it describes, and the leg would red main by the date alone from
+# 2026-12-25 (docs/PLATFORM_NORTH_STAR.md, Verified 2026-06-27), blocking every deploy for nothing live. What
+# stays: every page past FRESHNESS_DAYS is still printed by the advisory report; coverage, status headers and the
+# change-tied engine-doc source-drift gate (#973) stay BLOCKING. Reviving the ceiling is setting this to None.
+FRESHNESS_HARD_RETIRED_AT_REST: tuple[str, str] | None = (
+    "2026-12-13",
+    "Retired at rest (#6654): a calendar re-stamp of an unchanged page protects nothing live; the advisory report "
+    "still lists every page past 90 days and the source-drift gate still reds a doc whose sources moved.",
+)
 
 VALID_STATUSES = ("canonical", "generated", "log", "superseded", "archive")
 
@@ -383,7 +394,7 @@ def engine_doc_headroom(git_date_fn=_source_change_date):
     return sorted(rows)
 
 
-def check_deploy_docs(deploy_dir=None, today=None):
+def check_deploy_docs(deploy_dir=None, today=None, hard_retired=FRESHNESS_HARD_RETIRED_AT_REST):
     """Gate 4 (#1322): the deploy directory's own docs are header-stamped and fresh.
 
     Every top-level deploy/*.md must carry the standard status header; canonical
@@ -416,7 +427,7 @@ def check_deploy_docs(deploy_dir=None, today=None):
         d = date.fromisoformat(v.group(1))
         if today - d > timedelta(days=FRESHNESS_DAYS):
             stale.append((str(today - d).split(",")[0], rel, v.group(1)))
-        if today - d > timedelta(days=FRESHNESS_HARD_DAYS):
+        if today - d > timedelta(days=FRESHNESS_HARD_DAYS) and not hard_retired:
             problems.append(f"deploy-surface doc unverified > {FRESHNESS_HARD_DAYS}d (re-verify + bump the header): {rel} ({v.group(1)})")
     return problems, stale
 
@@ -459,7 +470,7 @@ def main():
             d = date.fromisoformat(v.group(1))
             if today - d > timedelta(days=FRESHNESS_DAYS):
                 stale.append((str(today - d).split(",")[0], f"docs/{rel}", v.group(1)))
-            if not fresh_only and today - d > timedelta(days=FRESHNESS_HARD_DAYS):
+            if not fresh_only and today - d > timedelta(days=FRESHNESS_HARD_DAYS) and not FRESHNESS_HARD_RETIRED_AT_REST:
                 problems.append(
                     f"canonical page unverified > {FRESHNESS_HARD_DAYS}d (re-verify + bump the header): docs/{rel} ({v.group(1)})"
                 )
@@ -513,6 +524,8 @@ def main():
         print("✅ wiki index coverage + status headers OK.")
     if stale:
         print(f"\n📋 freshness report (advisory) — canonical pages unverified > {FRESHNESS_DAYS}d:")
+        if FRESHNESS_HARD_RETIRED_AT_REST:
+            print(f"   (the {FRESHNESS_HARD_DAYS}d blocking ceiling is retired at rest since {FRESHNESS_HARD_RETIRED_AT_REST[0]}, #6654)")
         for age, path, when in sorted(stale, reverse=True):
             print(f"   {path} (verified {when}, {age} ago)")
     else:

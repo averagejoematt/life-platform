@@ -392,6 +392,104 @@ def test_the_probe_names_a_lapsed_ledger_and_is_silent_before_it():
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════
+# 4b. #6654 — a residue row's dated REVIEW retired at rest (owner direction 2026-12-13)
+# ═══════════════════════════════════════════════════════════════════════════════════════
+# Which rows are retired is pinned here, so a new retirement is a reviewed edit with its own
+# reason, never a quiet field. The ledgers, their rows and their ratchets are untouched.
+_RETIRED_ROWS = {
+    "ledgers/conformance_residue.py::CONFORMANCE_RESIDUE",
+    "ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE",
+    "ledgers/obligation_residue_3597.py::DEMOTE_FIELD_RESIDUE",
+    "ledgers/obligation_residue_3597.py::OBLIGATION_RESIDUE",
+    "ledgers/gate_census_unproven_residue.py::UNPROVEN_RESIDUE",
+    "tests/test_fixture_frame_pairing_3222.py::_PT_PAIRED_RESIDUE",
+    "tests/test_reader_truth_structural_rulings_3337.py::TIEBREAK_RESIDUE",
+    "tests/test_time_invariant_helpers_1964.py::_ISO_IDIOM_RESIDUE",
+    "tests/a11y_baseline.json",
+    "ledgers/training_charter_residue.py::TRAINING_CHARTER_RESIDUE",
+}
+_FAR_FUTURE = date(2099, 1, 1)
+
+
+def _live_registry_copy() -> dict:
+    return {k: dict(v) for k, v in oc.RESIDUE_LEDGERS.items()}
+
+
+def test_the_live_retirements_meet_their_contract_and_only_the_ruled_rows_are_retired():
+    assert oc.retirement_findings() == []
+    retired = {k for k, v in oc.RESIDUE_LEDGERS.items() if v.get(oc.RETIRED_AT_REST_FIELD)}
+    assert retired == _RETIRED_ROWS, f"retired set moved without a ruling: {sorted(retired ^ _RETIRED_ROWS)}"
+    for key in sorted(retired):
+        ruled, reason, guard = oc.RESIDUE_LEDGERS[key][oc.RETIRED_AT_REST_FIELD]
+        assert ruled == "2026-12-13" and "#6654" in reason, key
+        assert (oc.ROOT / guard).is_file(), f"{key}: the guard that still holds it must exist"
+
+
+def test_a_retired_row_never_reds_and_deleting_the_field_re_arms_it():
+    """Mutation control, on the LIVE registry: far in the future no retired row reds; the same
+    rows with `retired_at_rest` deleted all red again."""
+    text = oc._proportionality_text()
+    live = oc.expired_carriers(_FAR_FUTURE, dated={}, proportionality_text=text)
+    assert not [e for e in live if any(k in e for k in _RETIRED_ROWS)], live
+    printed = oc.retired_at_rest(proportionality_text=text)
+    assert all(any(k in line for line in printed) for k in _RETIRED_ROWS), "a retired row must still be printed"
+    reg = _live_registry_copy()
+    for k in _RETIRED_ROWS:
+        reg[k].pop(oc.RETIRED_AT_REST_FIELD)
+    armed = oc.expired_carriers(_FAR_FUTURE, registry=reg, dated={}, proportionality_text=text)
+    assert all(any(k in e for e in armed) for k in _RETIRED_ROWS), "deleting the field must re-arm every row"
+
+
+def test_a_malformed_retirement_stays_live_and_is_a_finding():
+    reg = _live_registry_copy()
+    key = "ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE"
+    reg[key][oc.RETIRED_AT_REST_FIELD] = ("someday", "x", "")
+    assert any(key in e for e in oc.expired_carriers(_FAR_FUTURE, registry=reg, dated={}, proportionality_text="")), "fail closed"
+    assert any(
+        key in p and "retired_at_rest" in p for p in oc.retirement_findings(registry=reg, retired_demotes={}, proportionality_text="")
+    )
+
+
+def test_a_row_cannot_be_retired_without_a_guard_that_exists_and_names_it():
+    key = "ledgers/conformance_residue.py::CONFORMANCE_RESIDUE"
+    ruled, reason, _guard = oc.RESIDUE_LEDGERS[key][oc.RETIRED_AT_REST_FIELD]
+    # a guard that is not there, and a real test file that never names this ledger
+    for guard, why in (("tests/test_nowhere_6654.py", "does not exist"), ("tests/test_quarter_utils.py", "never names")):
+        reg = {key: dict(oc.RESIDUE_LEDGERS[key], retired_at_rest=(ruled, reason, guard))}
+        problems = oc.retirement_findings(registry=reg, retired_demotes={}, proportionality_text="")
+        assert any(why in p for p in problems), (guard, problems)
+
+
+def test_two_rows_sharing_one_reason_is_a_blanket_waiver_and_reds():
+    reg = _live_registry_copy()
+    shared = reg["ledgers/conformance_residue.py::CONFORMANCE_RESIDUE"][oc.RETIRED_AT_REST_FIELD][1]
+    ruled, _reason, guard = reg["ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE"][oc.RETIRED_AT_REST_FIELD]
+    reg["ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE"][oc.RETIRED_AT_REST_FIELD] = (ruled, shared, guard)
+    problems = oc.retirement_findings(registry=reg, retired_demotes={}, proportionality_text="")
+    assert any("shares its reason" in p for p in problems), problems
+
+
+def test_a_retired_demote_by_is_silent_its_removal_re_arms_it_and_it_needs_a_demote_when():
+    doc = _HEADER + "| Nightly prompt | Load-bearing | $0 | **demote_when:** 28 silent nights. **demote_by:** 2027-01-31 re-read |\n"
+    key = oc.demote_row_key("Nightly prompt")
+    value = oc.RETIRED_DEMOTE_BY["docs/PROPORTIONALITY.md::c4c7d14f975a"]
+    assert oc.expired_carriers(_FAR_FUTURE, registry={}, dated={}, proportionality_text=doc, retired_demotes={key: value}) == []
+    assert len(oc.expired_carriers(_FAR_FUTURE, registry={}, dated={}, proportionality_text=doc, retired_demotes={})) == 1
+    assert oc.retirement_findings(registry={}, retired_demotes={key: value}, proportionality_text=doc) == []
+    bare = _HEADER + "| Nightly prompt | Load-bearing | $0 | **demote_by:** 2027-01-31 re-read |\n"
+    assert any("demote_when" in p for p in oc.retirement_findings(registry={}, retired_demotes={key: value}, proportionality_text=bare))
+    assert any("phantom" in p for p in oc.retirement_findings(registry={}, retired_demotes={key: value}, proportionality_text=_HEADER))
+
+
+def test_the_live_demote_retirement_names_the_evening_check_in_row_only():
+    text = oc._proportionality_text()
+    rows = {oc.demote_row_key(sub): sub for sub, _row in oc.load_bearing_rows(text)}
+    assert set(oc.RETIRED_DEMOTE_BY) == {"docs/PROPORTIONALITY.md::c4c7d14f975a"}
+    assert "Evening check-in" in rows["docs/PROPORTIONALITY.md::c4c7d14f975a"]
+    assert not [e for e in oc.expired_carriers(date(2027, 3, 31), dated={}, proportionality_text=text) if "Evening check-in" in e]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════
 # 5. the rent the RCA rejected stays rejected
 # ═══════════════════════════════════════════════════════════════════════════════════════
 
