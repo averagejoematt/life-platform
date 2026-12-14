@@ -972,7 +972,15 @@ class TestFetchDay:
         monkeypatch.setattr(es, "api_get", fake_api_get)
         raw = es.fetch_day(dict(BASE_SECRET), WAKE_DATE)
         assert seen["path"] == "/v1/users/es-user-1/trends"
-        assert seen["params"] == {"from": "2026-05-09", "to": WAKE_DATE, "tz": "America/Los_Angeles"}
+        # #6670: the fuller response's three parameters ride the SAME request.
+        assert seen["params"] == {
+            "from": "2026-05-09",
+            "to": WAKE_DATE,
+            "tz": "America/Los_Angeles",
+            "include-main": "false",
+            "include-all-sessions": "true",
+            "model-version": "v2",
+        }
         assert seen["token"] == "tok-current"
         assert raw["bed_side"] == "left"
         assert raw["tz"] == "America/Los_Angeles"
