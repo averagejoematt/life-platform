@@ -517,6 +517,15 @@ def test_the_run_reports_preservation_failed_and_mails_nothing(chron_env):
     (row,) = [r for r in chron_env["table"].rows if r.get("sk") == f"DATE#{WEEK_END}"]
     assert cp.canonical_json(row) == cp.canonical_json(original)
     assert _stored_date_rows(chron_env) == []
+    # #6668 interaction: the week is not missed — its earlier edition stands. The run writes no MISSED# record, and the
+    # missed-week recorder (generator or delivery heartbeat) sees the visible row and declines.
+    assert not [p for p in chron_env["table"].puts if str(p.get("sk", "")).startswith("MISSED#")]
+    from emails import chronicle_heartbeat
+
+    verdict = chronicle_heartbeat.record_missed(
+        chron_env["table"], PK, WEEK_END, chronicle_heartbeat.GENERATION_FAILED, detected_by="test", log=lambda *_: None
+    )
+    assert verdict == "installment_exists"
 
 
 def test_a_rerun_is_idempotent_one_copy_per_edition(no_archive):
