@@ -1292,70 +1292,12 @@ def _get_hydration_score(args):
     }
 
 
-# ── #6670: get_daily_metrics view="bed" — the Eight Sleep night-level fields ──────────────
-BED_DEFAULT_DAYS = 14
-BED_MAX_DAYS = 120
-_BED_CONTEXT_FIELDS = ("sleep_score", "toss_turn_count", "toss_turn_count_omitted_reason")
-
-
-def _bed_device(day: str) -> str | None:
-    """The device that measured `day`, from the registry's dated device boundaries (#6670)."""
-    from ingestion.source_registry import device_boundaries, device_epoch_start
-
-    bounds = device_boundaries("eightsleep")
-    start = device_epoch_start("eightsleep", day)
-    if start is None:
-        return bounds[0]["from_device"] if bounds else None
-    return next(b["to_device"] for b in bounds if b["date"] == start)
-
-
-def _bed_daily_view(args):
-    """The owner's per-night Eight Sleep read: the owner-only fuller-response fields, each night labelled
-    with the device that measured it. Field-selective: the owner-only names come from FIELD_TIERS, never
-    a row dump. A field the night does not carry is absent, never zero (ADR-104)."""
-    from privacy.field_tiers import FIELD_TIERS, TIER_OWNER_ONLY
-
-    end = args.get("end_date") or pacific_today()
-    try:
-        end_dt = datetime.strptime(str(end), "%Y-%m-%d")
-        start = args.get("start_date") or (end_dt - timedelta(days=BED_DEFAULT_DAYS - 1)).strftime("%Y-%m-%d")
-        start_dt = datetime.strptime(str(start), "%Y-%m-%d")
-    except ValueError:
-        return {"error": f"Could not parse start_date/end_date ({args.get('start_date')!r}, {end!r}) — expected YYYY-MM-DD."}
-    if start_dt > end_dt or (end_dt - start_dt).days >= BED_MAX_DAYS:
-        return {"error": f"start_date must be on or before end_date and the window at most {BED_MAX_DAYS} days."}
-    owner_fields = sorted(f for f, t in FIELD_TIERS.get("eightsleep", {}).items() if t == TIER_OWNER_ONLY)
-    nights = []
-    for row in sorted(query_source("eightsleep", str(start), str(end)), key=lambda r: str(r.get("date") or r.get("sk") or "")):
-        day = str(row.get("date") or str(row.get("sk", "")).replace("DATE#", ""))[:10]
-        night = {"date": day, "device": _bed_device(day)}
-        for f in (*_BED_CONTEXT_FIELDS, *owner_fields):
-            if row.get(f) is not None:
-                night[f] = row[f]
-        nights.append(night)
-    from ingestion.source_registry import device_boundaries
-
-    return decimal_to_float(
-        {
-            "start_date": str(start),
-            "end_date": str(end),
-            "nights": nights,
-            "nights_with_fuller_fields": sum(1 for n in nights if any(f in n for f in owner_fields)),
-            "device_boundaries": list(device_boundaries("eightsleep")),
-            "note": (
-                "Dates are wake dates. Each night names the bed that measured it; compare levels across a device "
-                "boundary with care. A missing field is absent, not zero. Temperatures are the main session's hourly "
-                "bed/room readings (C); rmssd_median is the median 5-minute RMSSD (ms)."
-            ),
-            "privacy": "Owner channel: these Eight Sleep fields are owner-only — never public and never quoted into an AI narrative.",
-        }
-    )
-
-
 def tool_get_daily_metrics(args):
     """Unified daily metrics dispatcher.
     movement_score lives in tools_lifestyle; energy_expenditure and hydration_score are local.
     """
+    from health.bed_view import bed_daily_view as _bed_daily_view  # #6670: the Eight Sleep night-level view
+
     from mcp.tools_lifestyle import _get_movement_score
 
     VALID_VIEWS = {
@@ -1363,7 +1305,7 @@ def tool_get_daily_metrics(args):
         "energy": _get_energy_expenditure,
         "hydration": _get_hydration_score,
         "watch": lambda a: _watch_daily_view(a, query_source),  # #4979: the Apple Watch's signals, labelled by source
-        "bed": _bed_daily_view,  # #6670: the Eight Sleep night-level fields, labelled by device epoch
+        "bed": lambda a: _bed_daily_view(a, query_source),  # #6670: the Eight Sleep night-level fields, labelled by device epoch
     }
     view = (args.get("view") or "movement").lower().strip()
     if view not in VALID_VIEWS:
