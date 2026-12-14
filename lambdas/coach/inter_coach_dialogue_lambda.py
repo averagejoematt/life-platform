@@ -228,6 +228,17 @@ def _record_on_coach(lambda_client, coach_id, thread_text, date_str):
 
 
 def lambda_handler(event: dict, context) -> dict:
+    # #6395: retired WITH the twice-weekly narratives (``narrative_cadence.RETIRED_ON``), the same one constant the
+    # narrative stage and the ensemble fan-out honour. Its input (the digest's ACTIVE# disagreement positions) stops
+    # being written on that day, so a later airing would argue frozen positions and write fresh OUTPUT# rows through
+    # coach-state-updater. Inert while RETIRED_ON is None (``retired`` is then False for every day).
+    from coach import narrative_cadence
+
+    today = pacific_today()
+    if narrative_cadence.retired(today):
+        logger.info(f"narratives retired on {narrative_cadence.RETIRED_ON} — no dispute airs")
+        return {"skipped": "narratives_retired", "retired_on": narrative_cadence.RETIRED_ON, "day": today}
+
     # Tier gate: the dispute is a luxury — first thing paused (issue: tier-1).
     try:
         from ai.budget_guard import current_tier
