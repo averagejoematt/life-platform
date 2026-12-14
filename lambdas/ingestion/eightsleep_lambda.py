@@ -653,8 +653,27 @@ def authenticate(secret_data: dict) -> dict:
     return secret
 
 
+# #6670: the FULLER trends response, on the same single request. These three
+# parameters add `days[].sessions[]` (stage timeline + stageSummary, 5-minute
+# heartRate/hrv/rmssd, hourly tempBedC/tempRoomC, respiratoryRate, tnt, shortAwakes,
+# snoring episodes) and change nothing else: measured live 2026-12-14 over 112 nights
+# (2026-08-20..12-14), every shared day-level value was identical and the parser
+# produced byte-identical records from both responses. Added to the existing call,
+# never a second request — this is an unofficial API, and the request count and
+# schedule stay where they are. The whole response is archived raw (the framework's
+# `{"fetched_at", "raw"}` object); what reaches DynamoDB is still only what
+# `parse_trends_for_date` extracts.
+TRENDS_FULL_PARAMS = {"include-main": "false", "include-all-sessions": "true", "model-version": "v2"}
+
+
+def _trends_params(from_date: str, to_date: str, tz: str) -> dict:
+    return {"from": from_date, "to": to_date, "tz": tz, **TRENDS_FULL_PARAMS}
+
+
 def fetch_day(credentials: dict, date_str: str) -> dict | None:
-    """Fetch trends for one wake_date. Bed-temperature ingestion retired (ADR-118)."""
+    """Fetch the fuller trends response for one wake_date (#6670). Bed temperature now
+    arrives in the session series of this same call; the retired /v2/intervals fetch
+    stays retired (ADR-118)."""
     secret = _secret_cache_simp2["secret"] or credentials
     user_id_es = secret["user_id"]
     token = secret["access_token"]
@@ -662,7 +681,7 @@ def fetch_day(credentials: dict, date_str: str) -> dict | None:
     tz = secret.get("timezone", "America/Los_Angeles")
     from_date = (datetime.strptime(date_str, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
     try:
-        trends = api_get(f"/v1/users/{user_id_es}/trends", token, params={"from": from_date, "to": date_str, "tz": tz})
+        trends = api_get(f"/v1/users/{user_id_es}/trends", token, params=_trends_params(from_date, date_str, tz))
     except urllib.error.HTTPError as e:
         if e.code == 401:
             logger.info("Eight Sleep 401 — re-logging in and retrying...")
@@ -679,7 +698,7 @@ def fetch_day(credentials: dict, date_str: str) -> dict | None:
                 logger.info("Eight Sleep fresh token persisted (401-path re-login)")
             except Exception as se:
                 logger.warning("Eight Sleep token persist failed (non-fatal): %s", se)
-            trends = api_get(f"/v1/users/{user_id_es}/trends", secret["access_token"], params={"from": from_date, "to": date_str, "tz": tz})
+            trends = api_get(f"/v1/users/{user_id_es}/trends", secret["access_token"], params=_trends_params(from_date, date_str, tz))
         else:
             raise
     return {"trends": trends, "bed_side": bed_side, "tz": tz}
