@@ -393,9 +393,11 @@ def test_the_editor_runs_on_a_different_model_from_the_writer():
     assert story_editor.EDITOR_MODEL != story_writers.WRITER_MODEL
 
 
-def test_the_editor_spends_under_the_band_2_reader_narrative_feature():
+def test_the_editor_spends_under_the_chronicle_feature():
+    # #6664: the chronicle moved from band 2 to the hard stop (owner decision 2026-12-13); the editor spends under the
+    # same key, so when STORY_EDITOR=on it now runs wherever the week itself is written.
     assert model_routing.ROUTES["story.editor"].feature == story_editor.BUDGET_FEATURE == "chronicle"
-    assert budget_guard._FEATURE_CUTOFF["chronicle"] == 2
+    assert budget_guard._FEATURE_CUTOFF["chronicle"] == budget_guard._HARD_STOP_TIER == 3
 
 
 def test_the_same_model_is_self_review_and_the_edit_is_skipped(gates):

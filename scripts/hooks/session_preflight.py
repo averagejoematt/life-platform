@@ -125,6 +125,29 @@ def chronicle_queue_lines(items: list, now: _dt.datetime) -> list[str]:
     return out
 
 
+def chronicle_missed_lines(missed: list, installments: list) -> list[str]:
+    """Pure (#6664): one line per recorded missed week (`MISSED#<week end>`, `emails/chronicle_heartbeat.py`) that
+    still has no visible installment — the week and why, in the record's own words. A tombstoned record or a week an
+    installment was later written for is history and is not printed. Nothing when there is none."""
+    written = {
+        str(it.get("sk") or "")[len("DATE#") :]
+        for it in installments
+        if not it.get("tombstone") and it.get("phase") in (None, "", "experiment")
+    }
+    out: list[str] = []
+    for it in sorted(missed, key=lambda it: str(it.get("sk") or "")):
+        if it.get("tombstone") or it.get("phase") not in (None, "", "experiment"):
+            continue
+        week_end = str(it.get("week_end") or str(it.get("sk") or "")[len("MISSED#") :])
+        if week_end in written:
+            continue
+        detail = f" ({it.get('detail')})" if it.get("detail") else ""
+        out.append(
+            f"  chronicle   MISSED week ending {week_end} — {it.get('reason') or 'reason unknown'}{detail}, recorded {it.get('detected_at') or '?'}"
+        )
+    return out
+
+
 def _chronicle_queue() -> list[str]:
     """The chronicle approve queue at boot (#4531). Read-only DynamoDB; any failure prints
     UNVERIFIED, never a blank or an empty-queue line the read did not earn."""
@@ -151,9 +174,24 @@ def _chronicle_queue() -> list[str]:
             if not resp.get("LastEvaluatedKey"):
                 break
             kw["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-        return chronicle_queue_lines(items, _dt.datetime.now(_dt.timezone.utc))
+        lines = chronicle_queue_lines(items, _dt.datetime.now(_dt.timezone.utc))
     except Exception as exc:  # noqa: BLE001 — fail open, say so
         return [f"  chronicle   UNVERIFIED ({type(exc).__name__}: {exc})"]
+    try:  # #6664: the recorded missed weeks — the reason the 08:00 email's heartbeat line cannot carry
+        kw = {
+            "KeyConditionExpression": Key("pk").eq(CHRONICLE_PK) & Key("sk").begins_with("MISSED#"),
+            "ProjectionExpression": "sk, week_end, reason, detail, detected_at, tombstone, phase",
+        }
+        missed: list = []
+        while True:
+            resp = table.query(**kw)
+            missed += list(resp.get("Items") or [])
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kw["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+        return lines + chronicle_missed_lines(missed, items)
+    except Exception as exc:  # noqa: BLE001 — fail open, say so
+        return lines + [f"  chronicle   missed weeks UNVERIFIED ({type(exc).__name__}: {exc})"]
 
 
 SEVERITIES = ("critical", "high", "medium", "low")

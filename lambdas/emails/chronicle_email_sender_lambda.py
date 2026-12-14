@@ -50,6 +50,8 @@ from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific
 from common.reader_email import FOOTER_TEXT, head_meta, html_to_text, preheader_html, simple_content  # #6151 — the ONE reader envelope
 from experiment.phase_filter import with_phase_filter  # ADR-058: default-deny pilot data
 
+from emails import chronicle_heartbeat  # #6664: the week the heartbeat asks about + the missed-week record
+
 try:
     from common.platform_logger import get_logger
 
@@ -110,11 +112,14 @@ cw = boto3.client("cloudwatch", region_name=REGION)
 # a week of successful delivery: the alarm could be silenced by the very state it
 # exists to distinguish. The pause now has its own metric:
 #
-#   ChroniclePaused  1  sanctioned budget pause (tier >= 2 pauses generation per
-#                       ADR-125 — an absent installment is a sanctioned state, not a
-#                       failure; the #2490 emit-and-skip pattern, logged loudly)
+#   ChroniclePaused  1  a sanctioned hold — since #6664 ONLY the owner's editorial hold on
+#                       the installment the heartbeat is asking about (a draft awaiting him, a
+#                       week he retired, a publish he marked no-send). Until #6664 a budget
+#                       pause (tier >= 2) was sanctioned too; owner decision 2026-12-13: the
+#                       chronicle now stops only at the tier-3 hard stop, and a hard-stop week
+#                       is RECORDED as missed and pages like any other missed week.
 #
-# The alarm's MEANING is unchanged — a sanctioned pause still keeps the dead-man
+# The alarm's MEANING is unchanged — a sanctioned hold still keeps the dead-man
 # quiet — because `chronicle-delivery-heartbeat` now evaluates the SUM of the two
 # metrics rather than one overloaded number. What changed is that the two states are
 # now separable by anything that reads them: the alarm, a dashboard, or a human.
@@ -148,10 +153,9 @@ def _emit_sent_metric(value: float, reason: str, metric_name: str = SENT_METRIC_
 
 
 def _chronicle_budget_paused() -> bool:
-    """True when chronicle generation is budget-paused (tier >= 2, ADR-125) —
-    the one state where an absent installment is sanctioned rather than a
-    missed promise. Fail direction on any error: NOT paused, so a broken tier
-    read makes the dead-man MORE likely to page, never less (#2820)."""
+    """True when chronicle generation is budget-stopped — since #6664 only at the tier-3 hard stop
+    (``budget_guard._FEATURE_CUTOFF["chronicle"] == 3``). NOT a sanctioned state any more: it only names the
+    cause in the log line of a missed week, which pages like any other. Fails toward "not paused" (#2820)."""
     try:
         from ai.budget_guard import allow
 
@@ -181,45 +185,53 @@ def _fmt_week(week_num) -> str:
         return str(week_num)
 
 
-#: How far back the editorial-hold read looks for the newest chronicle row (a held draft outlives the 7-day send window).
-EDITORIAL_HOLD_LOOKBACK_DAYS = 60
-
-
 def _editorial_hold() -> str | None:
-    """Why no installment is deliverable, when the reason is the owner's own editorial decision — else None.
+    """Why no installment is deliverable, when the reason is the owner's own editorial decision ON THIS WEEK — else None.
 
-    The newest chronicle row in the lookback decides: a ``draft`` awaits his approval, a ``retired`` week was sent back
-    or dropped by him, a published row marked ``delivery_decision: no-send`` was published without a mailing. No row at
-    all is NOT a hold (generation failed or never ran), so it keeps paging. Fails toward paging on a read error."""
-    today = pacific_now().date()
-    start = (today - timedelta(days=EDITORIAL_HOLD_LOOKBACK_DAYS)).isoformat()
+    #6664 (owner decision 2026-12-13): "A legitimate hold should only explain the installment to which it applies."
+    Only the installment the heartbeat is asking about can be a hold — ``chronicle_heartbeat.expected_week_end``, the
+    key the latest scheduled Wednesday run writes (its window is the generator's own, ``content_cadence``). That row
+    decides: a ``draft`` awaits his approval, a ``retired`` week was sent back or dropped by him, a published row marked
+    ``delivery_decision: no-send`` was published without a mailing. Until #6664 the NEWEST row in 60 days decided, so
+    a draft from an older week kept the heartbeat quiet over a week that was never written. No row for this week
+    (generation failed, stopped at the hard stop, or never ran) is NOT a hold, whatever older rows say. A tombstoned
+    (non-current phase) row is history and is ignored. Fails toward paging on a read error."""
+    week_end = chronicle_heartbeat.expected_week_end(pacific_now())
     try:
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
-                    "ExpressionAttributeValues": {":pk": CHRONICLE_PK, ":s": f"DATE#{start}", ":e": f"DATE#{today.isoformat()}"},
-                    "ScanIndexForward": False,
-                    "Limit": 1,
-                }
-            )
-        )
-        items = resp.get("Items", [])
+        row = chronicle_heartbeat.installment_row(table, CHRONICLE_PK, week_end)
     except Exception as exc:  # noqa: BLE001 — fail toward paging
         logger.warning("[editorial-hold] chronicle read failed (%s) — not treated as a hold", exc)
         return None
-    if not items:
+    if not row:
         return None
-    row = items[0]
     week = _fmt_week(row.get("week_number", "?"))
     status = str(row.get("status") or "published").strip().lower()
     if status == "draft":
-        return f"week {week} drafted {str(row.get('sk', ''))[5:15]}, awaiting the owner's approval"
+        return f"week {week} drafted {week_end}, awaiting the owner's approval"
     if status == "retired":
         return f"week {week} was sent back or retired by the owner"
     if status == "published" and row.get("delivery_decision") == "no-send":
         return f"week {week} was published with a no-send decision"
     return None
+
+
+def _record_due_missed_week(budget_stopped: bool) -> str:
+    """#6664: record the week whose generation window closed most recently, when it has no installment and no record.
+
+    At the Wednesday 08:10 cron this is LAST week (this week's run may still be writing); on any later invoke it is
+    this week. ``chronicle_heartbeat.record_missed`` writes nothing when a visible ``DATE#`` row exists, when the
+    generator already recorded the week (its reason stands), or when the installment read fails. Never raises."""
+    week_end = chronicle_heartbeat.due_week_end(pacific_now())
+    detail = "no installment row and no generator record" + ("; the budget hard stop is in force" if budget_stopped else "")
+    return chronicle_heartbeat.record_missed(
+        table,
+        CHRONICLE_PK,
+        week_end,
+        chronicle_heartbeat.NOT_GENERATED,
+        detail=detail,
+        detected_by="chronicle-email-sender",
+        log=logger.info,
+    )
 
 
 def _get_this_weeks_installment() -> dict | None:
@@ -591,30 +603,26 @@ def lambda_handler(event, context):
         installment = _get_this_weeks_installment()
         if not installment:
             logger.info("No installment found this week — clean no-op")
-            # #2820: the no-op stays clean but no longer SILENT. On a budget-paused
-            # week (tier >= 2 pauses generation, ADR-125) the absence is sanctioned
-            # — emit the #2490-style emit-and-skip datapoint so the dead-man stays
-            # quiet. Any other absent/draft/undelivered state emits 0: if no later
-            # run delivers within the week, chronicle-delivery-heartbeat pages.
-            # (An already-delivered installment also lands here on the second
-            # trigger — its 0 is absorbed by the real send's earlier datapoint.)
-            paused = _chronicle_budget_paused()
-            hold = None if paused else _editorial_hold()
-            if paused:
-                _emit_sent_metric(
-                    1,
-                    "sanctioned budget pause — generation paused at tier >= 2",
-                    metric_name=PAUSED_METRIC_NAME,
-                )
-            elif hold:
-                # Owner, 2026-11-30: an intentionally pending editorial decision is not an operational failure —
-                # "I should not need to publish a chapter to maintain healthy operational status". A draft awaiting
-                # his decision, a week he retired or sent back, or a publish he marked no-send is sanctioned like the
-                # budget pause. A missing row (generation died), a kill switch, no subscribers or a failed send
-                # still emit 0 and page.
+            # #2820: the no-op stays clean but no longer SILENT. #6664: the only sanctioned no-send is the owner's
+            # editorial hold on THIS week's installment (owner, 2026-11-30: "I should not need to publish a chapter to
+            # maintain healthy operational status") — a draft awaiting his decision, a week he retired or sent back,
+            # or a publish he marked no-send. Everything else emits 0 and, if no later run delivers within the week,
+            # chronicle-delivery-heartbeat pages: a missing row (generation failed, never ran, or the tier-3 budget
+            # hard stop — owner decision 2026-12-13, no longer sanctioned), a kill switch, no subscribers, a failed
+            # send. (An already-delivered installment also lands here on the second trigger — its 0 is absorbed by
+            # the real send's earlier datapoint.)
+            hold = _editorial_hold()
+            budget_stopped = False if hold else _chronicle_budget_paused()
+            if hold:
                 _emit_sent_metric(1, f"sanctioned editorial hold — {hold}", metric_name=PAUSED_METRIC_NAME)
             else:
-                _emit_sent_metric(0, "no deliverable installment this week")
+                _emit_sent_metric(
+                    0,
+                    "no deliverable installment this week"
+                    + (" — the budget hard stop (tier 3) stopped generation" if budget_stopped else ""),
+                )
+            if not dry_run:
+                logger.info("[missed-week] due-week check: %s", _record_due_missed_week(budget_stopped))
             return {
                 "statusCode": 200,
                 "body": "No Chronicle installment found this week — no-op",

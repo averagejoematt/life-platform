@@ -34,7 +34,10 @@ class OwnerAction:
 
 OWNER_ACTIONS: tuple[OwnerAction, ...] = (
     OwnerAction(
-        patterns=("chronicle-delivery-heartbeat", "chronicle-autopublish-held"),
+        # #6664: `chronicle-delivery-heartbeat` left this entry. A draft awaiting approval is a sanctioned hold that
+        # keeps the heartbeat OK, so the heartbeat red never means "approve the draft" — it means this week's
+        # installment was not written or not delivered (ALARM_WORDS below).
+        patterns=("chronicle-autopublish-held",),
         short="approve or hold the chronicle draft",
         do=(
             "Open the chronicle preview email and press Approve — or reply in a Claude session "
@@ -149,6 +152,19 @@ ALARM_WORDS: tuple[AlarmWords, ...] = (
         family="the Morning Brief did not send",
         condition="The Morning Brief did not go out: no send for a full day, the function did not run, or a run raised an error.",
         check="Check your inbox for this morning's brief.",
+    ),
+    AlarmWords(
+        # #6664 (owner decision 2026-12-13): a missed Chronicle week reaches the owner here, in plain words. Only his
+        # editorial hold on THIS week's installment keeps the heartbeat OK; a hold on an older week does not.
+        patterns=("chronicle-delivery-heartbeat",),
+        family="a Chronicle week was not written or not delivered",
+        condition=(
+            "No Chronicle installment reached subscribers for 7 days and no draft or decision of yours covers this "
+            "week's: this week's installment was not written (the AI budget hard stop, a generation failure, or the "
+            "generator did not run) or it was published and not delivered. Each missed week is recorded with its "
+            "reason, which the session's pre-flight prints; nothing is written in its place."
+        ),
+        check="If this email also says AI is paused at the ceiling, the budget hard stop is why the week was not written.",
     ),
     AlarmWords(
         patterns=("weekly-signal-delivery-heartbeat",),

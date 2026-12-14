@@ -40,14 +40,15 @@ Cron facts (read from source, not guessed):
     independent schedule of its own).
 
 Both surfaces share ONE budget_guard feature key, ``"chronicle"``
-(lambdas/ai/budget_guard.py's ``_FEATURE_CUTOFF`` groups "the weekly
-chronicle + Friday Panel podcast" under it, cutoff tier 2) — callers read
-``budget_guard.allow("chronicle")`` once and pass the same ``allowed`` bool in
-for both surfaces here.
+(lambdas/ai/budget_guard.py's ``_FEATURE_CUTOFF``; cutoff tier 3 — the hard stop —
+since #6664, tier 2 before that) — callers read ``budget_guard.allow("chronicle")``
+once and pass the same ``allowed`` bool in for both surfaces here. Known residual
+(#6664): the Panel podcast keeps its own ``SKIP_TIER=2``, so at tier 2 the podcast
+line still reads as due while that week's episode is skipped.
 """
 
 from datetime import date, datetime, time, timedelta
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 # Mirrors config/schedules.json's `wednesday-chronicle` row — Pacific wall clock (#4284, ADR-165).
 CHRONICLE_CRON_LITERAL = "cron(0 8 ? * WED *)"
@@ -88,6 +89,23 @@ def next_chronicle_draft_date(now: datetime) -> date:
     if days_ahead == 0 and now_pt.time() >= time(CHRONICLE_CRON_HOUR_PT, 0):
         candidate = candidate + timedelta(days=7)
     return candidate
+
+
+def installment_window(run_day: date) -> Tuple[date, date]:
+    """``(first_day, last_day)`` of the week a chronicle run on ``run_day`` covers: the seven days ending yesterday.
+
+    #6664: THE one statement of the generator's window. ``chronicle_data.gather_chronicle_data`` reads its window
+    here and stores the installment under ``last_day``; the delivery heartbeat (``emails.chronicle_heartbeat``)
+    asks about the same key, so the two cannot drift apart."""
+    return run_day - timedelta(days=7), run_day - timedelta(days=1)
+
+
+def last_scheduled_run(now: datetime) -> date:
+    """The Pacific Wednesday of the latest scheduled generation at or before ``now`` (aware).
+
+    The boundary is ``next_chronicle_draft_date``'s own: before 08:00 PT on a Wednesday the latest run is the previous
+    Wednesday's; from 08:00 PT it is today's."""
+    return next_chronicle_draft_date(now) - timedelta(days=7)
 
 
 def _human_date(d: date) -> str:

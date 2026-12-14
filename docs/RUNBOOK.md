@@ -1042,6 +1042,29 @@ Retiring a week is the owner's decision and a DynamoDB write the owner approves:
 never selects the row, and the publish audit refuses it. The Story page shows the retired line only once
 `CHAPTERS_RETIRED_STATE=on`.
 
+## Chronicle: missed weeks (#6664)
+
+A week the Chronicle did not write is recorded, never filled in. Owner decision 2026-12-13: "Do not silently fabricate
+or retrospectively generate an installment and present it as contemporaneous."
+
+- **Where it is recorded.** `USER#matthew#SOURCE#chronicle` / `MISSED#<week end>` (`docs/SCHEMA.md`): the week, the
+  reason (`budget_hard_stop`, `generation_failed`, `not_generated`) and when it was detected. The generator writes it
+  when the budget hard stop or a failure ends the run; the delivery heartbeat writes it when the week still has no row
+  an hour after the Wednesday 08:00 PT run. No site page, API, subscriber email or later chapter reads it.
+- **How the owner hears.** `chronicle-delivery-heartbeat` goes red within the week and the 08:00 PT email lists it as
+  "a Chronicle week was not written or not delivered". The session pre-flight prints each recorded week and its reason.
+  If the same email says AI is paused at the ceiling, the hard stop is why.
+- **What a hold is.** Only the owner's own decision on that week's installment (a draft awaiting approval, a retired
+  week, a no-send publish) keeps the heartbeat OK. A draft from an earlier week does not.
+- **Writing a missed week later** is the owner's call, and only as a separately authorized, labelled retrospective
+  reconstruction. Nothing here generates one.
+
+**Known historical gap.** Program week 7, the week ending **2026-10-20**, was never written: the chronicle partition has
+no row for it. The likely cause is the budget guard (tier 2 from 2026-10-19 to 2026-10-23, when the chronicle still
+stopped at tier 2); the generator's logs from that day have expired, so this is an inference. It stays a documented gap.
+It has no missed-week record unless the owner authorizes writing one (the command is in the #6664 pull request's
+post-merge notes).
+
 ## The coach-context pilot and the recommendation record (#6158)
 
 **Live on merge (Part A):** the owner-only recommendation record (`USER#matthew#SOURCE#coach_recommendations`,
