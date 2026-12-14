@@ -30,6 +30,7 @@ import boto3
 from common import digest_utils  # shared query_range implementations (#970)
 from common.constants import EXPERIMENT_START_DATE  # ADR-058
 from common.text_utils import truncate_at_word  # #1224: word-boundary excerpt truncation (no mid-word cut)
+from content.chronicle_preservation import PreservationFailed  # #6664: a regeneration that could not keep the original
 from privacy import privacy_guard  # deterministic real-name + vice gate (layer module)
 
 # ADR-058 / #946: query paths get the phase filter via digest_utils (#970); the
@@ -724,6 +725,7 @@ def _handler_core(event: dict, context) -> dict:
     # human-reviewed (PREVIEW_MODE) + privacy-gated downstream, so a residual
     # finding degrades to the best draft instead of going dark.
     _allowed = None
+    _quality: dict = {}  # #6664: the quality checks' findings, kept on the row (until now they lived only in the logs)
     if _skip_model_passes:
         logger.info("[#2669] cached generation reused — grounding/Margaret/presence passes already ran on this text")
     else:
@@ -737,6 +739,7 @@ def _handler_core(event: dict, context) -> dict:
             _findings_fn = lambda t: installment_grounding_findings(elena_prompt, user_message, t, archive_text=_archive_text)  # noqa: E731
             _regen_fn = lambda corr: call_anthropic(elena_prompt, user_message + "\n\n" + corr, archive_text=_archive_text)  # noqa: E731
             raw_installment, _residual, _corrected = _gg.regen_once(raw_installment, _findings_fn, _regen_fn, surface="wednesday_chronicle")
+            _quality.update(grounding_residual=list(_residual or []), grounding_corrected=bool(_corrected))
             if _corrected:
                 logger.info(f"[ADR-104] chronicle corrected once; residual findings: {len(_residual)}")
             elif _residual:
@@ -784,6 +787,7 @@ def _handler_core(event: dict, context) -> dict:
                 )
                 if _ack_finding:
                     logger.warning(f"[#914] chronicle presence-ack gate fired: {_ack_finding.get('detail')}")
+                    _quality["presence_ack"] = str(_ack_finding.get("detail") or "")
                 if raw_installment is None:
                     logger.error("[#914] chronicle HELD by presence-ack gate — not publishing this week")
                     return _held_week(
@@ -811,6 +815,7 @@ def _handler_core(event: dict, context) -> dict:
         _ai3_writer = "story_desk" if _desk else "legacy"
         _ai3_max = AI3_DESK_MAX_CHARS if _desk else AI3_LEGACY_MAX_CHARS
         _val = validate_ai_output(raw_installment, AIOutputType.CHRONICLE, min_length=200, max_length=_ai3_max)
+        _quality["ai3_warnings"] = list(getattr(_val, "warnings", None) or [])
         if _val.blocked:
             logger.error(f"[AI-3] Chronicle BLOCKED: {_val.block_reason}")
             return _held_week(
@@ -844,6 +849,7 @@ def _handler_core(event: dict, context) -> dict:
         else:
             _envelope = chronicle_schema.installment_from_stats(title, chronicle_schema.parse_stats_line(stats_line), body_md)
             _schema_errs = chronicle_schema.validate_installment(_envelope)
+        _quality["schema_errors"] = list(_schema_errs or [])
         if _schema_errs:
             logger.warning(f"[#1385] installment envelope failed schema validation (non-blocking): {_schema_errs}")
     except Exception as _sc_e:  # noqa: BLE001 — validation is a safety net, never load-bearing
@@ -1028,6 +1034,12 @@ def _handler_core(event: dict, context) -> dict:
     )
     draft_recap_json = json.dumps(recap, default=str) if recap else None
 
+    # #6664: what this edition was made from, by which models and prompts, and what the checks said — private, stored
+    # in the same write as the row. Never blocks the week: a provenance failure is logged and the row is written without it.
+    _prov = _generation_provenance(
+        _desk, data, elena_prompt, user_message, _archive_text, _quality, reused_cache=_cached is not None and not _desk
+    )
+
     if _dry:
         # #2221: the rehearsal exit. Everything above this line is pure computation —
         # every write in this handler lives in the two branches below and in the
@@ -1077,6 +1089,7 @@ def _handler_core(event: dict, context) -> dict:
             draft_recap_json=draft_recap_json,
             draft_share_kit_json=share_kit_json,
             allow_overwrite=bool(event.get("force")),
+            provenance=_prov,
         )
 
         if _stored:
@@ -1113,6 +1126,7 @@ def _handler_core(event: dict, context) -> dict:
             confidence_level=_conf_level,
             confidence_badge_html=_conf_badge_html,
             allow_overwrite=bool(event.get("force")),
+            provenance=_prov,
         )
 
         # This path publishes immediately → commit the recap now (fail-soft).
@@ -1206,6 +1220,47 @@ def _handler_core(event: dict, context) -> dict:
         "statusCode": 200,
         "body": f'Chronicle Week {week_num} published: "{title}" ({len(raw_installment.split())} words)',
     }
+
+
+def _generation_provenance(desk, data, elena_prompt, user_message, archive_text, quality, reused_cache=False):
+    """#6664: the provenance record for this edition (content.chronicle_preservation). The desk path fingerprints the
+    dossier the desk's writer was handed (``desk["source_record"]``, computed in story_pipeline.live_week); the legacy path
+    fingerprints the gathered data its packet was built from and hashes the exact system prompt and user message it sent.
+    Models are the ones each call site passes. None (and a log line) when the record cannot be built — never a held week."""
+    try:
+        from common import retry_utils
+        from content import chronicle_preservation as cp
+
+        if desk:
+            return cp.build(
+                writer="story_desk",
+                sources=desk.get("source_record") or {},
+                models=cp.desk_models(desk.get("editor")),
+                prompts=cp.desk_prompts(),
+                quality=quality,
+            )
+        sources = cp.source_record(
+            {k: v for k, v in (data or {}).items() if k != "dates"},
+            window=(data or {}).get("dates"),
+        )
+        return cp.build(
+            # a reused cache text was written by an earlier run of this same week; its models are this deploy's routes
+            writer="legacy_cached_text" if reused_cache else "legacy",
+            sources=sources,
+            models={
+                "writer": cp.resolved(getattr(retry_utils, "AI_MODEL", None)),  # call_anthropic -> call_anthropic_api default
+                "margaret_editor": cp.resolved(AI_MODEL_HAIKU),  # the red-pen pass (_margaret_haiku_call)
+            },
+            prompts={
+                "system": cp.text_sha(elena_prompt),
+                "user_message": cp.text_sha(user_message),
+                "archive": cp.text_sha(archive_text),
+            },
+            quality=quality,
+        )
+    except Exception as e:  # noqa: BLE001 — provenance is a record, never a reason to lose the week
+        logger.error(f"[#6664] generation provenance could not be built (row written without it): {type(e).__name__}: {e}")
+        return None
 
 
 def _attach_desk_artifacts(date_str, desk, legacy_findings=()):
@@ -1362,6 +1417,12 @@ def lambda_handler(event: dict, context) -> dict:
             return _send_story_questions(event)  # #4546: Monday's optional questions — never touches the week's chronicle
         if isinstance(event, dict) and event.get("tuesday_question"):
             return _send_tuesday_question(event)  # #4584: Tuesday's one question — never touches the week's chronicle
-        return _handler_core(event, context)
+        try:
+            return _handler_core(event, context)
+        except PreservationFailed as e:
+            # #6664: the existing edition could not be kept, so it was not replaced. Nothing was stored, published or
+            # mailed for this run; the row is exactly as it was. Loud, and not retried by itself (a retry regenerates).
+            logger.error(f"[#6664] PRESERVATION FAILED — the existing installment was left untouched: {e}")
+            return {"statusCode": 500, "body": json.dumps({"status": "preservation_failed", "detail": str(e)[:500]})}
     finally:
         disarm(timer)
