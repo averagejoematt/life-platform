@@ -786,6 +786,21 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `hr_avg` | number | Average heart rate (bpm) |
 | `respiratory_rate` | number | Breaths per minute |
 | `toss_turn_count` | number | Movement count |
+| `snore_minutes` | number | Vendor snoring time (min). **Owner-only** (#6670) |
+| `heavy_snore_minutes` | number | Vendor heavy-snoring time (min). Owner-only |
+| `snore_pct / heavy_snore_pct` | number | Snoring as % of sleep time (vendor). Owner-only |
+| `vendor_waso_minutes` | number | The vendor's own WASO (min) — not `waso_hours`, which is derived (awake − latency). Owner-only |
+| `wakeup_count` | number | Vendor wake-up count. Owner-only |
+| `sleep_debt_minutes / sleep_debt_baseline_hours / sleep_debt_calibrating` | number / number / bool | Vendor sleep-debt model (daily debt, its baseline duration, whether it is still calibrating). Owner-only |
+| `vendor_sleep_quality_score / vendor_sleep_routine_score` | number | The two vendor sub-scores behind `sleep_score`. Owner-only |
+| `latency_out_min` | number | Minutes from waking to leaving bed (vendor). Owner-only |
+| `vendor_session_count` | number | Sessions the vendor returned for the night (fuller call only). Owner-only |
+| `device_id` | string | Vendor device id of the main session — the device boundary's evidence. Owner-only |
+| `awake_before_sleep_min / awake_after_sleep_min / out_of_bed_min` | number | Main-session `stageSummary` (min). Owner-only |
+| `short_awake_count` | number | Short awakenings in the main session's series. Owner-only |
+| `bed_temp_c_avg/min/max`, `room_temp_c_avg/min/max` | number | Hourly bed-surface and room temperature over the main session (°C). Replaces the retired `bed_temp_*` (ADR-118). Ancillary: no other source measures bed temperature. Owner-only |
+| `hr_min_5m` | number | Lowest 5-minute heart rate of the main session (bpm). Ancillary to Whoop (HR SoT). Owner-only |
+| `rmssd_median` | number | Median 5-minute RMSSD of the main session (ms) — a median because single epochs carry artifacts. Ancillary to Whoop HRV. Owner-only |
 | `sleep_duration_hours` | number | Time actually asleep (hours) |
 | `time_in_bed_hours` | number | Total time in bed (hours, derived) |
 | `sleep_efficiency_pct` | number | Sleep efficiency % (derived) |
