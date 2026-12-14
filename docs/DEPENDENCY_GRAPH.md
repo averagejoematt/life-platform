@@ -545,6 +545,8 @@ Field-level rulings (only non-default fields are declared):
 | `apple_health` | `walking_steadiness_pct` | internal |
 | `apple_health` | `watch_last_reading_epoch_apple` | internal |
 | `apple_health` | `wrist_temp_sleep_c_apple` | owner_only |
+| `chronicle` | `generation_provenance_json` | internal |
+| `chronicle` | `preserved_item` | internal |
 | `clinical` | `cross_device_same_day` | owner_only |
 | `clinical` | `rhythm_ecg_avg_hr_bpm` | owner_only |
 | `clinical` | `rhythm_ecg_classification` | owner_only |
@@ -609,7 +611,7 @@ Field-level rulings (only non-default fields are declared):
 
 ## 6. Coverage (honest numbers, ADR-104)
 
-- Edge sites: 1426 total · 1024 resolved · 402 dynamic (unresolvable at AST time, tagged — never guessed)
+- Edge sites: 1427 total · 1025 resolved · 402 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
 - Alarms: 158 literal-named declarations across three idioms, 4 composite; routing digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
 - Privacy: 28 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only

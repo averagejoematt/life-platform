@@ -137,6 +137,7 @@ def test_the_recall_corpus_skips_a_withdrawn_chapter():
 NOT_A_WRITER_READ = {
     "lambdas/content/autopublish_audit.py": "audits the row being published (and runs the private-call check on it)",
     "lambdas/content/chronicle_revision.py": "names the revisable fields; reads no row",
+    "lambdas/content/chronicle_preservation.py": "copies a whole row verbatim before a regeneration replaces it (#6664); reads no text to write",
     "lambdas/content/chronicle_schema.py": "pure helpers over a body handed in by the caller",
     "lambdas/content/chronicle_share_kit.py": "builds the share kit from the installment being published",
     "lambdas/emails/chronicle_render.py": "renders a published installment for readers (serving; the routes refuse a withdrawn row)",
