@@ -296,11 +296,13 @@ def test_only_the_owner_facing_senders_read_the_switchboard():
 
 #: The immediate-escalation set the consolidation and the qa-smoke routing leave untouched. Each is pinned below to the
 #: thing that delivers it, so a later "noise" change that drops one reds here as well as in its own test.
-URGENT_PAGED = {  # ADR-143 SMS — production outage / spend hard stop (tests/test_paging_alarms_1333.py owns the wiring)
+URGENT_PAGED = {  # ADR-143 page (email since 2026-12-13) — outage / spend hard stop / the alert email's sender (tests/test_paging_alarms_1333.py owns the wiring)
     "paging-budget-tier-3",
     "paging-pipeline-dead",
     "life-platform-canary-ddb-failure",
     "life-platform-canary-s3-failure",
+    "life-platform-alert-digest-errors",
+    "life-platform-alert-digest-queue-age",
 }
 URGENT_OWNER_ACTIONS = {  # ADR-170 `Do:` email — publication holds, a dead login, the tier-3 decision
     "chronicle-autopublish-held": "approve or hold the chronicle draft",

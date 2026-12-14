@@ -22,12 +22,19 @@ If the queue is empty AND nothing is standing in ALARM, sends nothing
 
 ADR-170 (2026-11-21): the EMAIL carries only what the owner himself must do. The full
 record above (every transition, every standing red) is still built each run and LOGGED
-(`digest_record`), where a Claude session reads it; the email is sent only when an entry
-in operational/owner_actions.py is live, with the instruction as its subject. Nobody acted
-on the all-alarms email in six months — code and config reds belong to sessions (the
-SessionStart pre-flight prints every red) and the remediation agent. The urgent topic
-(`life-platform-alerts`) now feeds this queue too, in place of its raw "ALARM: …" email
-subscription, so an owner action raised there lands here as well.
+(`digest_record`); the email's first section is the live entries of
+operational/owner_actions.py, with the instruction as its subject. The urgent topic
+(`life-platform-alerts`) feeds this queue too, so an owner action raised there lands here.
+
+ADR-170 amendment 2026-12-13 (#6654, owner direction: "one concise daily email for other
+unresolved important alarms, identifying the condition, duration and required action"): the
+same email also lists every IMPORTANT alarm still in ALARM at send time — important = its
+AlarmActions name the urgent or the paging topic — with its condition, how long it has been
+red (since when, Pacific) and the action (owner_actions.ALARM_WORDS). It is sent when an owner
+action is live OR an important alarm is standing red. A fire that recovered before the send is
+never listed (it stays in the logged record); a digest-only red is counted in one line. One
+email a day at most; a red still standing tomorrow is listed again with its new age. This
+function's own failure does not depend on this email: its two alarms page (ADR-143).
 
 Replaces the previous model where every CloudWatch alarm produced an
 immediate email — see DECISIONS.md ADR-050 for rationale.
@@ -46,10 +53,15 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 import boto3
-from common.pacific_time import pacific_today  # #2798: the digest names the Pacific day
+from common.pacific_time import PACIFIC, pacific_today  # #2798: the digest names the Pacific day
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
 
-from operational.owner_actions import STANDING_REMINDER_WEEKDAY, owner_action_for  # ADR-170
+from operational.owner_actions import (  # ADR-170
+    SESSION_ACTION,
+    STANDING_REMINDER_WEEKDAY,
+    alarm_words_for,
+    owner_action_for,
+)
 
 try:
     from common.platform_logger import get_logger
@@ -63,6 +75,10 @@ REGION = os.environ.get("AWS_REGION", "us-west-2")
 DIGEST_QUEUE_URL = os.environ["DIGEST_QUEUE_URL"]
 EMAIL_RECIPIENT = os.environ.get("EMAIL_RECIPIENT", "awsdev@mattsusername.com")
 EMAIL_SENDER = os.environ.get("EMAIL_SENDER", "awsdev@mattsusername.com")
+
+# ADR-170 amendment 2026-12-13: an alarm is IMPORTANT when one of its AlarmActions is one of these
+# topics. Matched on the ARN's last segment (the topic name), so no account id is hard-coded.
+IMPORTANT_TOPICS = ("life-platform-alerts", "life-platform-paging")
 
 # SQS receive-message caps at 10 per call. Loop until empty.
 MAX_RECEIVE_BATCH = 10
@@ -169,13 +185,28 @@ def _format_age(since):
     return f"{minutes}m"
 
 
+def _is_important(actions) -> bool:
+    """ADR-170 amendment 2026-12-13: routed to the urgent or the paging topic (not digest-only)."""
+    return any(str(arn).rsplit(":", 1)[-1] in IMPORTANT_TOPICS for arn in (actions or []))
+
+
+def _since_pacific(since) -> str:
+    """'Sat 12 Dec, 8:15 AM PT' — the owner reads Pacific time."""
+    if not isinstance(since, datetime):
+        return "an unknown time"
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    local = since.astimezone(PACIFIC)
+    return f"{local.strftime('%a')} {local.day} {local.strftime('%b')}, {local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'} PT"
+
+
 def _fetch_standing_alarms():
     """#2827: one read-only describe-alarms sweep for everything currently in ALARM.
 
-    Returns [{name, since, age, reason}] sorted oldest-red first. Fail-open by
-    design: a CloudWatch error must never block the transition digest that
-    already works, so any failure logs and returns [] (the section is simply
-    absent that day — the Mon/Wed/Fri remediation agent remains the backstop).
+    Returns [{name, since, age, reason, important, description}] sorted oldest-red
+    first, or None when the sweep failed. Fail-open by design: a CloudWatch error
+    must never block the owner-action email, so any failure logs and returns None,
+    and the email says the alarm list could not be read.
     """
     standing = []
     try:
@@ -190,6 +221,8 @@ def _fetch_standing_alarms():
                         "since": since,
                         "age": _format_age(since),
                         "reason": (a.get("StateReason") or "")[:200],
+                        "important": _is_important(a.get("AlarmActions")),
+                        "description": (a.get("AlarmDescription") or "")[:400],
                     }
                 )
             token = resp.get("NextToken")
@@ -198,7 +231,7 @@ def _fetch_standing_alarms():
             params["NextToken"] = token
     except Exception as e:  # noqa: BLE001 — deliberate fail-open, see docstring
         logger.error("standing_alarm_sweep_failed: %s", e)
-        return []
+        return None
 
     def _sort_key(s):
         since = s["since"]
@@ -240,7 +273,7 @@ def _format_email(grouped, standing=None):
     if standing:
         # #2827: re-surface every standing red daily — SNS only fires on
         # transitions, so without this section a long-red alarm is invisible
-        # between Mon/Wed/Fri remediation-agent runs.
+        # after its one transition.
         lines.append(f"STILL IN ALARM ({len(standing)}) — standing reds, oldest first:")
         lines.append("")
         for s in standing:
@@ -251,8 +284,7 @@ def _format_email(grouped, standing=None):
             lines.append("")
         lines.append("A standing red stays in this section every day until it returns to OK.")
         lines.append("")
-    lines.append("Urgent alarms still dispatch the remediation agent in real time, and the four")
-    lines.append("paging alarms still text. Only owner actions (ADR-170) are emailed.")
+    lines.append("The email carries owner actions and important standing reds (ADR-170, amended 2026-12-13).")
     return subject, "\n".join(lines)
 
 
@@ -279,26 +311,80 @@ def _owner_items(grouped, standing, weekday):
     return list(items.values())
 
 
-def _format_owner_email(items, grouped, standing):
+def _first_sentence(text: str) -> str:
+    text = " ".join((text or "").split())
+    if not text:
+        return ""
+    cut = text.find(". ")
+    return text if cut < 0 else text[: cut + 1]
+
+
+def _important_groups(standing):
+    """ADR-170 amendment 2026-12-13: the important standing reds, one group per family, oldest first.
+
+    `standing` is already sorted oldest-red first, so each group's first member is its oldest and the
+    groups come out in order of their oldest red. Owner-action alarms are not listed here — they have
+    their own section and its weekly reminder rule.
+    """
+    groups: dict[str, dict] = {}
+    for s in standing:
+        if not s.get("important") or owner_action_for(s["name"]):
+            continue
+        words = alarm_words_for(s["name"])
+        if words is not None:
+            key, family, condition, check = words.family, words.family, words.condition, words.check
+        else:
+            # An important alarm with no words still appears: its own description, else its name.
+            key, family = s["name"], s["name"]
+            condition = (
+                _first_sentence(s.get("description", "")) or f"The alarm {s['name']} is red ({s.get('reason') or 'no reason given'})."
+            )
+            check = ""
+        g = groups.setdefault(key, {"family": family, "condition": condition, "check": check, "members": []})
+        g["members"].append(s)
+    return list(groups.values())
+
+
+def _lower_priority_count(standing) -> int:
+    return sum(1 for s in standing if not s.get("important") and not owner_action_for(s["name"]))
+
+
+def _format_owner_email(items, groups, lower_count, sweep_ok=True):
+    """The one daily email: owner actions first (unchanged), then the important standing reds."""
     today = pacific_today()
-    first = items[0]["action"].short
-    subject = f"Do: {first}" + (f" (+{len(items) - 1} more)" if len(items) > 1 else "")
-    lines = [f"Life Platform — what only you can do ({today})", ""]
-    for i, item in enumerate(items, 1):
-        a = item["action"]
-        lines.append(f"{i}. {a.do}")
-        lines.append(f"   Why you: {a.why_you}")
-        for sig in item["signals"]:
-            lines.append(f"   Signal: {sig[:300]}")
-        lines.append("")
-    owner_names = {n for n in grouped if owner_action_for(n)} | {s["name"] for s in standing if owner_action_for(s["name"])}
-    others = len((set(grouped) | {s["name"] for s in standing}) - owner_names)
-    if others:
-        lines.append(
-            f"Not for you: {others} other alarm(s) are with the remediation agent and the next Claude "
-            "session (its pre-flight lists every red). Nothing to do about them here."
-        )
-    return subject, "\n".join(lines)
+    lines = []
+    if items:
+        first = items[0]["action"].short
+        subject = f"Do: {first}" + (f" (+{len(items) - 1} more)" if len(items) > 1 else "")
+        lines += [f"Life Platform — what only you can do ({today})", ""]
+        for i, item in enumerate(items, 1):
+            a = item["action"]
+            lines.append(f"{i}. {a.do}")
+            lines.append(f"   Why you: {a.why_you}")
+            for sig in item["signals"]:
+                lines.append(f"   Signal: {sig[:300]}")
+            lines.append("")
+    else:
+        n = sum(len(g["members"]) for g in groups)
+        subject = f"Still red: {groups[0]['family']}" + (f" (+{n - 1} more)" if n > 1 else "")
+    if groups:
+        n = sum(len(g["members"]) for g in groups)
+        lines += [f"Still red — {n} important alarm(s) ({today})", ""]
+        for i, g in enumerate(groups, 1):
+            oldest = g["members"][0]
+            lines.append(f"{i}. {g['condition']}")
+            lines.append(f"   Red for {oldest['age']}, since {_since_pacific(oldest['since'])}.")
+            names = ", ".join(m["name"] + (f" ({m['age']})" if len(g["members"]) > 1 else "") for m in g["members"])
+            lines.append(f"   Alarm(s): {names}")
+            if g["check"]:
+                lines.append(f"   First: {g['check']}")
+            lines.append(f"   Then: {SESSION_ACTION}")
+            lines.append("")
+    if not sweep_ok:
+        lines.append("The alarm list could not be read this morning (the CloudWatch read failed), so standing alarms are not listed.")
+    elif lower_count:
+        lines.append(f"{lower_count} lower-priority alarm(s) are also red; they wait for the next session.")
+    return subject, "\n".join(lines).rstrip()
 
 
 # #5573 R3 (owner, 2026-11-29: "Email per note, next morning") — the ADR-170 amendment: this path also mails each Hevy
@@ -351,23 +437,40 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
 def _digest(event: dict, dry_run: bool) -> dict:
     try:
         alarms = _drain_queue()
-        standing = _fetch_standing_alarms()  # #2827: read-only, fail-open
+        swept = _fetch_standing_alarms()  # #2827: read-only, fail-open (None = the read failed)
+        sweep_ok = swept is not None
+        standing = swept or []
         if not alarms and not standing:
-            logger.info("digest_empty")
+            logger.info("digest_empty sweep_ok=%s", sweep_ok)
             return {"statusCode": 200, "drained": 0, "standing": 0, "sent": False}
 
         grouped = _group_by_alarm(alarms)
         record_subject, record = _format_email(grouped, standing)
-        # ADR-170: the full record is for sessions, not the inbox — log it whole.
+        # ADR-170: the full record is logged whole, every transition and every standing red.
         logger.info("digest_record %s\n%s", record_subject, record)
 
         weekday = datetime.strptime(pacific_today(), "%Y-%m-%d").weekday()
         items = _owner_items(grouped, standing, weekday)
-        base = {"statusCode": 200, "drained": len(alarms), "distinct": len(grouped), "standing": len(standing)}
-        if not items:
-            logger.info("digest_no_owner_action drained=%d distinct=%d standing=%d", len(alarms), len(grouped), len(standing))
-            return {**base, "owner_items": 0, "sent": False, "record_subject": record_subject, "record": record}
-        subject, body = _format_owner_email(items, grouped, standing)
+        groups = _important_groups(standing)  # ADR-170 amendment 2026-12-13
+        lower = _lower_priority_count(standing)
+        base = {
+            "statusCode": 200,
+            "drained": len(alarms),
+            "distinct": len(grouped),
+            "standing": len(standing),
+            "sweep_ok": sweep_ok,
+            "owner_items": len(items),
+            "important": sum(len(g["members"]) for g in groups),
+            "lower_priority": lower,
+            "record_subject": record_subject,
+            "record": record,
+        }
+        if not items and not groups:
+            logger.info(
+                "digest_nothing_to_mail drained=%d distinct=%d standing=%d lower=%d", len(alarms), len(grouped), len(standing), lower
+            )
+            return {**base, "sent": False}
+        subject, body = _format_owner_email(items, groups, lower, sweep_ok)
 
         guarded_send_email(
             ses,
@@ -381,8 +484,16 @@ def _digest(event: dict, dry_run: bool) -> dict:
                 }
             },
         )
-        logger.info("owner_action_sent items=%d drained=%d distinct=%d standing=%d", len(items), len(alarms), len(grouped), len(standing))
-        return {**base, "owner_items": len(items), "sent": True, "record_subject": record_subject, "record": record}
+        logger.info(
+            "owner_email_sent items=%d important=%d lower=%d drained=%d standing=%d sweep_ok=%s",
+            len(items),
+            base["important"],
+            lower,
+            len(alarms),
+            len(standing),
+            sweep_ok,
+        )
+        return {**base, "sent": True, "subject": subject, "body": body}
     except Exception as e:
         logger.error("alert_digest_failed: %s", e)
         raise

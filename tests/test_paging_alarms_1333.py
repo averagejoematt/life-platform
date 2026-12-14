@@ -6,12 +6,15 @@ the ADR-143 posture holds in code:
 
   1. The dedicated topic exists in CoreStack (life-platform-paging) — never
      the alerts topic.
-  2. The paged P1 set is exactly the ADR's named set and stays <= 5.
+  2. The paged P1 set is exactly the ADR's named set (the named six since the
+     2026-12-13 amendment, #6654 — the cap is the names, not a number).
   3. Each paging alarm in monitoring_stack routes to the paging topic; the
      paged canary legs in operational_stack pass page=True and the helper
      actually attaches the paging action on that flag.
   4. The out-of-band wire script exists and reads the sanctioned SecureString
      (the phone number itself must never appear in the repo).
+  5. (#6654) The page is an EMAIL subscription on the paging topic (SMS measured
+     non-delivering 2026-12-13), and the alert-digest sender's two alarms page.
 
 Growing the paged set is an ADR-143 amendment: change the ADR first, then
 this registry.
@@ -24,12 +27,15 @@ import re
 _STACKS = os.path.join(os.path.dirname(__file__), "..", "cdk", "stacks")
 _DEPLOY = os.path.join(os.path.dirname(__file__), "..", "deploy")
 
-# The canonical paged P1 set (ADR-143). ≤5, forever — see the ADR's revisit triggers.
+# The canonical paged P1 set (ADR-143, amended 2026-12-13 — #6654). The cap is these six NAMES:
+# growing or changing the set is an ADR-143 amendment first, then this registry.
 PAGED_P1_SET = {
     "paging-budget-tier-3",
     "paging-pipeline-dead",
     "life-platform-canary-ddb-failure",
     "life-platform-canary-s3-failure",
+    "life-platform-alert-digest-errors",  # #6654: the daily alert email's sender pages its own failure
+    "life-platform-alert-digest-queue-age",
 }
 
 
@@ -49,8 +55,16 @@ def _alarm_calls(tree):
     return out
 
 
-def test_set_is_at_most_five():
-    assert len(PAGED_P1_SET) <= 5, "ADR-143: the paged set must stay <=5 — amend the ADR before growing it"
+def test_set_is_the_named_six_in_the_adr():
+    """ADR-143 amendment 2026-12-13: the cap is the named six. Every name is written in the ADR's amendment."""
+    assert len(PAGED_P1_SET) == 6, "ADR-143: the paged set is the named six — amend the ADR before changing it"
+    with open(os.path.join(os.path.dirname(__file__), "..", "docs", "DECISIONS.md"), encoding="utf-8") as f:
+        adr = f.read()
+    start = adr.index("## ADR-143:")
+    section = adr[start : adr.index("\n## ADR-144:", start)]
+    assert "Amendment 2026-12-13 (#6654)" in section
+    for name in PAGED_P1_SET:
+        assert f"`{name}`" in section, f"{name} is paged but not named in ADR-143"
 
 
 def test_core_stack_creates_dedicated_paging_topic():
@@ -97,15 +111,45 @@ def test_operational_canary_outage_legs_page():
 
 
 def test_paged_set_matches_wired_reality():
-    """The registry above == the union of what the two stacks actually page."""
-    mon = ast.parse(_src("monitoring_stack.py"))
-    wired = {n for n in _alarm_calls(mon) if n.startswith("paging-")}
-    op = ast.parse(_src("operational_stack.py"))
-    for node in ast.walk(op):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_canary_alarm":
-            if any(kw.arg == "page" and getattr(kw.value, "value", None) for kw in node.keywords):
-                wired.add(node.args[1].value)
+    """The registry above == every alarm the platform model traces to the paging topic, in any stack."""
+    import sys
+
+    scripts = os.path.join(os.path.dirname(__file__), "..", "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import platform_model_alarms as pma
+
+    wired = {name for name, rec in pma.extract_alarms().items() if "paging" in rec["routing"].split("+")}
     assert wired == PAGED_P1_SET, f"paged wiring drifted from the ADR-143 registry: {wired ^ PAGED_P1_SET}"
+
+
+def test_the_alert_digest_sender_pages_its_own_failure():
+    """#6654: both sender alarms carry the paging action on a variable bound to the _alarm result."""
+    src = _src("monitoring_stack.py")
+    for var, name in (
+        ("alert_digest_errors", "life-platform-alert-digest-errors"),
+        ("alert_digest_queue_age", "life-platform-alert-digest-queue-age"),
+    ):
+        assert re.search(rf'{var} = _alarm\(\s*"\w+",\s*"{name}"', src), f"{name} must be bound to {var}"
+        assert f"{var}.add_alarm_action(cw_actions.SnsAction(paging))" in src, f"{name} must page (ADR-143 amendment 2026-12-13)"
+
+
+def test_the_paging_topic_has_an_email_subscription():
+    """#6654: SMS measured 0 delivered on 2026-12-13; the page is an SNS email subscription in CoreStack."""
+    tree = ast.parse(_src("core_stack.py"))
+    subs = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_subscription"
+        and isinstance(node.func.value, ast.Attribute)
+        and node.func.value.attr == "paging_topic"
+    ]
+    assert len(subs) == 1, "CoreStack must subscribe exactly one endpoint to the paging topic in CDK"
+    inner = subs[0].args[0]
+    assert isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "EmailSubscription"
+    assert isinstance(inner.args[0], ast.Name) and inner.args[0].id == "budget_email", "reuse the ops address, not a second literal"
 
 
 def test_wire_script_reads_securestring_never_a_literal_number():

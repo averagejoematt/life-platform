@@ -506,13 +506,13 @@
     },
     "life-platform-alert-digest-errors": {
       "kind": "metric",
-      "routing": "urgent",
+      "routing": "paging+urgent",
       "stack": "monitoring_stack",
       "via": "factory:_alarm"
     },
     "life-platform-alert-digest-queue-age": {
       "kind": "metric",
-      "routing": "urgent",
+      "routing": "paging+urgent",
       "stack": "monitoring_stack",
       "via": "factory:_alarm"
     },
@@ -8577,7 +8577,8 @@
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,
-        "urgent": 28,
+        "paging+urgent": 2,
+        "urgent": 26,
         "via-composite": 3
       },
       "alarms_composite": 4,

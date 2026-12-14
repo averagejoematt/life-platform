@@ -127,7 +127,7 @@ The dash./blog./buddy. subdomains and their CloudFront distributions, certificat
 
 | Field | Value |
 |-------|-------|
-| Alert topics | `life-platform-alerts` (urgent → email to `awsdev@mattsusername.com`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (SMS, the named P1 set only, ADR-143) · `life-platform-ses-events` |
+| Alert topics | `life-platform-alerts` (urgent → email to `awsdev@mattsusername.com`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (email to the same address; the named P1 set only, ADR-143 — its SMS subscription measured non-delivering 2026-12-13) · `life-platform-ses-events` |
 | CloudWatch alarms | **~154 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
 
 ---

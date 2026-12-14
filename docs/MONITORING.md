@@ -31,12 +31,20 @@ Empty list / `green` = nothing's currently firing.
 |---|---|---|---|
 | **Urgent** | `life-platform-alerts` | Remediation dispatcher in real time + the digest queue | Lambda outright failing, data loss risk, security incident |
 | **Digest** | `life-platform-alerts-digest` | Batched daily via `alert-digest` Lambda | Warnings, slow trends, single-eval failures |
-| **Paging** | `life-platform-paging` | SMS | Dead pipeline, canary storage failure, budget tier 3 |
+| **Paging** | `life-platform-paging` | Email (SNS subscription; the SMS one measured non-delivering 2026-12-13) | Dead pipeline, canary storage failure, budget tier 3, the alert email's own sender failing (ADR-143, amended 2026-12-13) |
 
 **Who gets email (ADR-170, 2026-11-21):** neither topic emails the owner raw. The daily `alert-digest`
 logs the full record (`digest_record`) for sessions and emails only the steps only the owner can take —
 the registry `lambdas/operational/owner_actions.py` — with `Do: <action>` as the subject. Code and
 config reds are a Claude session's (the SessionStart pre-flight lists every red).
+
+**Amended 2026-12-13 (#6654, ADR-170/ADR-143 amendments):** the same 08:00 PT email also lists every
+IMPORTANT alarm still in ALARM at send time — important = its alarm actions name `life-platform-alerts`
+or `life-platform-paging` — with the condition, how long it has been red (since when, Pacific) and the
+action (`owner_actions.ALARM_WORDS`). It is sent when an owner action is live or an important alarm is
+standing red; a fire that recovered before the send is not listed, and digest-only reds are counted in
+one line. The two alert-digest sender alarms page, so the email's own failure reaches the owner by a
+path that does not run through it.
 
 In code (CDK), alarm constructor chooses the topic via `digest=True/False` flag in `lambda_helpers.create_platform_lambda()`.
 

@@ -460,7 +460,7 @@ class OperationalStack(Stack):
         # months its mail was never acted on; the urgent topic now reaches the owner only through
         # the digest queue above, which emails just the steps only he can take
         # (operational/owner_actions.py). The dispatcher above keeps the real-time triage path,
-        # and the four life-platform-paging alarms keep their SMS for a dead pipeline / tier 3.
+        # and the life-platform-paging alarms page by email (ADR-143, amended 2026-12-13: SMS measured non-delivering).
 
         # ── 4. (retired 2026-10-30, #5474) Pip Audit — `life-platform-pip-audit` scanned the pinned layer manifests on
         # a Monday cron, but the python3.12 runtime ships no pip, so every scan errored and read "0 vulnerabilities"
@@ -838,7 +838,8 @@ class OperationalStack(Stack):
         # ── Canary custom metric alarms ──
         # ADR-143 (#1333): the DDB + S3 canary legs are the serving path's
         # true-outage signals (serve_stack routes site-api degradation alarms to
-        # digest and names these as the outage detectors) — they page via the
+        # digest and names these as the outage detectors) — they page (by email since the
+        # ADR-143 amendment of 2026-12-13) via the
         # dedicated life-platform-paging topic IN ADDITION to the digest. MCP
         # failure is not a reader outage; it stays digest-only.
         local_paging_topic = sns.Topic.from_topic_arn(self, "PagingTopic", PAGING_TOPIC_ARN)
