@@ -1046,12 +1046,26 @@ a fence that denies nothing look identical from one probe.
 
 The daily Claude-memory backup on the owner's Mac (`setup/claude_memory_backup.sh`, launchd
 `com.matthewwalker.claude-memory-backup`) runs under a dedicated IAM user instead of the
-administrator key (Life OS M0A, change C2). Its only policy is
-`laptop-memory-backup-user.permissions.json`: `s3:ListBucket` limited by `s3:prefix` to
+administrator key (Life OS M0A, change C2). Its only policy is the
+inline policy `memory-backup-s3`, shown below (it is a user policy, not a CI role document, so it
+is deliberately not an `infra/iam/*.json` file): `s3:ListBucket` limited by `s3:prefix` to
 `claude-memory-backup/` and `datadrops-archive/`, and `s3:PutObject` on those two prefixes.
 No reads of object bodies, no deletes, no other bucket. The access key lives in the macOS login
 Keychain (service `aws-laptop-memory-backup`) and is read by a `credential_process` script for
 profile `memory-backup`; nothing is stored in `~/.aws/credentials`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "ListOnlyTheTwoPrefixes", "Effect": "Allow", "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::matthew-life-platform",
+      "Condition": { "StringLike": { "s3:prefix": ["claude-memory-backup/*", "datadrops-archive/*", "claude-memory-backup", "datadrops-archive"] } } },
+    { "Sid": "WriteOnlyTheTwoPrefixes", "Effect": "Allow", "Action": "s3:PutObject",
+      "Resource": ["arn:aws:s3:::matthew-life-platform/claude-memory-backup/*", "arn:aws:s3:::matthew-life-platform/datadrops-archive/*"] }
+  ]
+}
+```
 
 Operate it:
 - Rotate (every 90 days): `aws iam create-access-key --user-name laptop-memory-backup` → store the
@@ -1060,5 +1074,5 @@ Operate it:
 - Monitor: `aws iam get-access-key-last-used` should advance daily; the heartbeat object
   `claude-memory-backup/_backup_heartbeat.json` is the liveness signal. Unused access → Access Analyzer.
 - Revoke: `aws iam update-access-key --status Inactive`, then delete the key and the user.
-- Verify live == repo: `aws iam get-user-policy --user-name laptop-memory-backup --policy-name memory-backup-s3`.
+- Verify live == the JSON block above: `aws iam get-user-policy --user-name laptop-memory-backup --policy-name memory-backup-s3`.
 - Exit: this user is retired when the backup moves to the Life OS account (separately approved).
