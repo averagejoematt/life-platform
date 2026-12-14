@@ -17,8 +17,8 @@ The watchdog agents each persist dated, durable records to S3:
         in the canonical facts gets caught — the honesty machinery made visible.
   • Remediation Agent   → remediation-log/{YYYY}/{MM}/{DD}/{HHMMSS}.json
         RETIRED 2026-12-13 (#6654, ADR-129 amendment; OFF since 2026-10-11).
-        It triaged CloudWatch alarms, failed CI, DLQ depth and proposed PRs a
-        human merged. Kept on the roster, like the gate below, because its
+        It triaged CloudWatch alarms, failed CI, DLQ depth and proposed PRs for a
+        human to merge. Kept on the roster, like the gate below, because its
         audit prefix is a historical record the feed still reads.
   • Auto-merge Gate     → remediation-log/automerge/{YYYY}/{MM}/{DD}/pr{N}-*.json
         the deterministic merge gate for auto-fix-safe PRs (ADR-065), RETIRED
@@ -99,7 +99,7 @@ ROSTER = [
         "role": "Retired 2026-12-13 — off since October, it never merged anything.",
         "detail": (
             "Read CloudWatch alarms, failed CI runs, and dead-letter-queue depth, "
-            "proposed fixes as pull requests a human merged, and escalated what needed "
+            "proposed fixes as pull requests for a human to merge, and escalated what needed "
             "a human. Switched off in October 2026 and retired on 2026-12-13 (ADR-129 "
             "amendment): important alarms now reach the owner directly in the daily "
             "email, and the worst page by email. Its audit log stays readable here as history."
