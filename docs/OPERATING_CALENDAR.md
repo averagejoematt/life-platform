@@ -5,8 +5,8 @@
 > **GENERATED** from `scripts/operating_calendar.py` (#2832, epic #2800) — edit the
 > registry, run `python3 scripts/operating_calendar.py --apply`, never this file.
 > Live due-state: `python3 scripts/operating_calendar.py --due` (the dead-man runs
-> daily in `.github/workflows/operating-calendar.yml`; a red run reaches the
-> remediation agent's triage email). This file is the ONE cadence truth —
+> daily in `.github/workflows/operating-calendar.yml`; a red shows in that run's status
+> and the session pre-flight). This file is the ONE cadence truth —
 > `docs/REVIEW_METHODOLOGY.md`'s cadence section is retired in its favor.
 
 A judgment ritual that silently stops running is the filing rate dropping to zero
@@ -17,13 +17,13 @@ dated artifact, and the dead-man reds when a window closes empty.
 | Ritual | Procedure | Cadence | Grace | Attendance | Run artifact (the clock) |
 |---|---|---|---|---|---|
 | live-contract-recapture | ledger re-read | 25d | +4d | session | dated line in `tests/api_schemas/api_edition.json` · `^  "captured_at": "(\d{4}-\d{2}-\d{2})T` |
-| accuracy-full | `/review accuracy` | 31d | +7d | session | `docs/reviews/` · `^EDITORIAL_ACCURACY_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
+| accuracy-full (RETIRED 2026-12-13) | `/review accuracy` | 31d | +7d | session | `docs/reviews/` · `^EDITORIAL_ACCURACY_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
 | emf-series-census | ledger re-read | 31d | +7d | session | dated line in `docs/PROPORTIONALITY.md` · `^- EMF census: (\d{4}-\d{2}-\d{2})` |
-| fullreview-full | `/review full` | 31d | +7d | session | `docs/reviews/` · `^fullreview_grades_(\d{4}-\d{2}-\d{2})\.json$` |
+| fullreview-full (RETIRED 2026-12-13) | `/review full` | 31d | +7d | session | `docs/reviews/` · `^fullreview_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | managed-where-reverify | ledger re-read | 31d | +7d | session | dated line in `docs/MANAGED_WHERE_LEDGER.md` · `^- Re-verified: (\d{4}-\d{2}-\d{2})` |
 | craft-review | `/review craft` | 92d | +14d | session | `docs/reviews/` · `^craft_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | frontier-plan | `/frontier-plan` | 92d | +14d | owner-attended | `docs/reviews/` · `^FRONTIER_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
-| proportionality-reread | ledger re-read | 92d | +14d | owner-attended | dated line in `docs/PROPORTIONALITY.md` · `^- Re-read: (\d{4}-\d{2}-\d{2})` |
+| proportionality-reread (RETIRED 2026-12-13) | ledger re-read | 92d | +14d | owner-attended | dated line in `docs/PROPORTIONALITY.md` · `^- Re-read: (\d{4}-\d{2}-\d{2})` |
 | sdlc-review | `/review sdlc` | 92d | +14d | owner-attended | `docs/reviews/` · `^sdlc_review_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | usage-read | ledger re-read | 92d | +7d | session | `docs/reviews/` · `^USAGE_READ_(\d{4}-\d{2}-\d{2})\.md$` |
 
@@ -38,6 +38,13 @@ dated artifact, and the dead-man reds when a window closes empty.
 - **sdlc-review**: Revisit ADR-138's release-topology posture: are the compensating controls (3-layer QA, gating visual-QA, auto-rollback) still the honest staging substitute, and has the revisit trigger (real multi-user traffic) fired? (the #1338 obligation)
 - **usage-read**: Run `python3 scripts/usage_read.py --site` (print-only, read-only) and read its USED / IGNORED / ZERO-INVOCATION lists against the registry's paused state; keep the printed counts in a private note
 - **usage-read**: Feed the zero-invocation tail to the existing audit ratchets (docs/MCP_TOOL_AUDIT.md, the registry's paused facets) — never a silent keep, never a bespoke deletion — then commit docs/reviews/USAGE_READ_<date>.md with the date, the window and the decision, and NO counts (public repo)
+
+## Retired at rest (owner ruling 2026-12-13, ADR-175 amendment, #6654)
+
+- **accuracy-full** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
+- **fullreview-full** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
+- **proportionality-reread** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
+- **review carry-forward cap** (#3603) — rides `fullreview-full` and retires with it; `--due` no longer exits 4.
 
 ## Why each entry (registry reasons, verbatim)
 

@@ -207,7 +207,7 @@ def stale_review_lenses(today: _dt.date | None = None, repo: pathlib.Path = ROOT
     every session, so a failure here prints its own reason on the line instead of a
     traceback. The verdict itself is the calendar's — the cap and the parser live there.
     """
-    out: dict = {"expired": [], "newest": None, "cap_days": None, "error": None}
+    out: dict = {"expired": [], "newest": None, "cap_days": None, "error": None, "retired": None}
     try:
         import importlib.util
 
@@ -215,8 +215,12 @@ def stale_review_lenses(today: _dt.date | None = None, repo: pathlib.Path = ROOT
         spec = importlib.util.spec_from_file_location("_operating_calendar_for_boot", path)
         oc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(oc)
-        runs = oc.load_grade_runs(str(repo))
         out["cap_days"] = oc.CARRY_FORWARD_MAX_DAYS
+        # #6654: the cap rides a review clock retired at rest (owner ruling 2026-12-13) — say so, list nothing.
+        out["retired"] = oc.carry_forward_retired()
+        if out["retired"]:
+            return out
+        runs = oc.load_grade_runs(str(repo))
         if runs:
             out["newest"] = max(runs, key=lambda r: r[0])[0].isoformat()
         out["expired"] = [
@@ -264,6 +268,8 @@ def render_lines(model: dict, now: _dt.datetime | None = None) -> list[str]:
     cap = carry["cap_days"] if carry["cap_days"] is not None else "?"
     if carry["error"]:
         stale = f"UNREAD ({carry['error']})"
+    elif carry.get("retired"):
+        stale = f"not tracked — the review clock was retired at rest {carry['retired'][0]} (ADR-175 amendment, #6654)"
     elif not carry["expired"]:
         stale = f"[] (newest full-lens grades {carry['newest'] or 'none'})"
     else:
