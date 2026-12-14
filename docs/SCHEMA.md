@@ -777,7 +777,7 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 
 ### eightsleep
 
-> **Device boundary (#6670):** the Pod 3 → Pod 6 swap takes effect at wake date **2026-12-13** (`device_boundaries` on the `eightsleep` registry entry; read it with `source_registry.device_epoch_start()` / `same_device_epoch()`). A trend or baseline that spans it compares two sensors.
+> **Device boundary (#6670):** the Pod 3 → Pod 6 swap takes effect at wake date **2026-12-13** (`device_boundaries` on the `eightsleep` registry entry; read it with `source_registry.device_epoch_start()` — two dates share a device when it returns the same for both). A trend or baseline that spans it compares two sensors.
 
 | Field | Type | Description |
 |-------|------|-------------|

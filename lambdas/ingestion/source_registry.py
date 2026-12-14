@@ -669,7 +669,7 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
         "posture": "portfolio",
         # #6670: the hardware changed under the same source. A trend, baseline or comparison
         # that spans a boundary is reading a sensor change as much as a change in Matthew —
-        # read it through device_epoch_start()/same_device_epoch(), never by hand-stating the date.
+        # read it through device_epoch_start() (two dates share a device when it returns the same for both), never by hand-stating the date.
         # Evidence (read-only, 2026-12-14): the vendor device id changes at this wake date; the API
         # schema is unchanged; the Pod 6 sends tnt 0 with an empty series (tosses unreported).
         "device_boundaries": (
@@ -2825,11 +2825,6 @@ def device_epoch_start(source: str, day: str) -> Optional[str]:
     `day` — or None when `day` precedes every boundary (or the source has none)."""
     dates = [b["date"] for b in device_boundaries(source) if b["date"] <= str(day)[:10]]
     return max(dates) if dates else None
-
-
-def same_device_epoch(source: str, a: str, b: str) -> bool:
-    """True when dates `a` and `b` were recorded by the same device of `source`."""
-    return device_epoch_start(source, a) == device_epoch_start(source, b)
 
 
 def _validate_device_boundaries() -> None:

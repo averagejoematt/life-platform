@@ -29,15 +29,16 @@ def test_device_epoch_start(day, epoch):
     assert sr.device_epoch_start("eightsleep", day) == epoch
 
 
-def test_same_device_epoch_splits_at_the_boundary():
-    assert sr.same_device_epoch("eightsleep", "2026-12-13", "2026-12-20")
-    assert sr.same_device_epoch("eightsleep", "2026-11-01", "2026-12-12")
-    assert not sr.same_device_epoch("eightsleep", "2026-12-12", "2026-12-13")
+def test_the_epoch_splits_at_the_boundary():
+    e = sr.device_epoch_start
+    assert e("eightsleep", "2026-12-13") == e("eightsleep", "2026-12-20")
+    assert e("eightsleep", "2026-11-01") == e("eightsleep", "2026-12-12")
+    assert e("eightsleep", "2026-12-12") != e("eightsleep", "2026-12-13")
 
 
 def test_a_source_without_boundaries_is_one_epoch():
     assert sr.device_boundaries("whoop") == ()
-    assert sr.same_device_epoch("whoop", "2020-01-01", "2030-01-01")
+    assert sr.device_epoch_start("whoop", "2030-01-01") is None
     assert sr.device_boundaries("no-such-source") == ()
 
 
