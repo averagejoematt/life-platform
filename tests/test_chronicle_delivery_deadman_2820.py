@@ -13,7 +13,8 @@ A. EMISSION — the handlers' REAL paths emit the right datapoint per state,
    including a missed Wednesday injected into the real checker path (the DDB
    query returns no installment; `_get_this_weeks_installment` itself runs):
      - missed week, budget healthy      -> 0   (the datapoint that lets it page)
-     - missed week, budget-paused       -> 1   (sanctioned emit-and-skip, #2490)
+     - missed week, budget hard stop    -> 0   (#6664: no longer sanctioned; recorded as missed)
+     - this week's draft / retired / no-send -> 1 on ChroniclePaused (the owner's hold)
      - real send                        -> N   (actual SES sends)
      - kill-switch / zero subscribers   -> 0   (outcome-honest; #1951 names cause)
      - dry_run                          -> no emit at all
@@ -51,6 +52,14 @@ for _p in (os.path.join(_REPO, "lambdas"), os.path.join(_REPO, "lambdas", "email
 cel = importlib.import_module("chronicle_email_sender_lambda")
 wsl = importlib.import_module("weekly_signal_lambda")
 
+# #6664: the editorial hold reads the ONE installment the heartbeat asks about, keyed off the clock, so every run here
+# is pinned to the Wednesday 08:10 PT cron of 2026-11-25 (16:10:30 UTC): the expected week ends Tuesday 2026-11-24.
+from datetime import datetime, timezone  # noqa: E402
+
+from common.pacific_time import PACIFIC  # noqa: E402
+
+CRON_NOW = datetime(2026, 11, 25, 16, 10, 30, tzinfo=timezone.utc).astimezone(PACIFIC)
+
 
 def _emitted(cw_mock):
     """Unpack (metric_name, value) pairs from a mocked put_metric_data client."""
@@ -79,9 +88,17 @@ def _run_chronicle(monkeypatch, *, ddb_items, tier, subscribers=None, event=None
             raise RuntimeError("SES down")
         return {"MessageId": "fake"}
 
+    by_key = {(i.get("pk"), i.get("sk")): i for i in ddb_items}
+
+    def _get_item(Key=None, **_kw):  # the wire the #6664 hold read takes: one key, the expected week's
+        item = by_key.get((Key["pk"], Key["sk"]))
+        return {"Item": item} if item else {}
+
     with (
         mock.patch.object(cel, "cw", cw_mock),
+        mock.patch.object(cel, "pacific_now", lambda: CRON_NOW),
         mock.patch.object(cel.table, "query", return_value={"Items": ddb_items}),
+        mock.patch.object(cel.table, "get_item", side_effect=_get_item),
         mock.patch.object(cel.table, "update_item"),
         mock.patch.object(cel.table, "put_item"),
         mock.patch.object(cel, "_get_confirmed_subscribers", return_value=subscribers or []),
@@ -117,27 +134,27 @@ def test_missed_wednesday_emits_zero_through_the_real_checker_path(monkeypatch):
     assert _emitted(cw_mock) == [("ChronicleSent", 0.0)]
 
 
-def test_missed_wednesday_on_budget_paused_week_emits_sanctioned_datapoint(monkeypatch):
-    """Tier >= 2 pauses chronicle generation (ADR-125), so an absent installment
-    is a sanctioned state: the #2490 emit-and-skip datapoint keeps the dead-man
-    quiet without inventing a delivery.
+def test_a_budget_hard_stop_week_is_not_a_sanctioned_pause(monkeypatch):
+    """#6664 (owner decision 2026-12-13): the chronicle now stops only at the tier-3 hard stop, and a hard-stop week is
+    recorded and visible — not silent. Until #6664 a budget pause (tier >= 2) emitted ChroniclePaused=1 and kept the
+    heartbeat OK; now it emits the same 0 as any missed week. At tier 2 the chronicle runs, so an absent row there is
+    a plain missed week too."""
+    for tier in (2, 3):
+        result, cw_mock = _run_chronicle(monkeypatch, ddb_items=[], tier=tier)
+        assert result["skipped"] is True
+        assert _emitted(cw_mock) == [("ChronicleSent", 0.0)], f"tier {tier}"
 
-    #3865: it lands on ChroniclePaused, NOT as a `1` on ChronicleSent. It used to be
-    the latter, which is indistinguishable from a real send to a single subscriber."""
-    result, cw_mock = _run_chronicle(monkeypatch, ddb_items=[], tier=2)
-    assert result["skipped"] is True
-    assert _emitted(cw_mock) == [("ChroniclePaused", 1.0)]
 
-
-def test_MUTATION_a_pause_and_a_one_subscriber_send_are_DISTINGUISHABLE(monkeypatch):
+def test_MUTATION_a_hold_and_a_one_subscriber_send_are_DISTINGUISHABLE(monkeypatch):
     """#3865's control, and the whole point of the issue: run the two states that used
     to be byte-identical and assert the emissions differ.
 
     Before this fix both produced ChronicleSent=1.0. The heartbeat fires on a trailing
     7-day Sum < 1, so a week of sanctioned pauses was worth exactly as much to the
     dead-man as a week of real delivery — the alarm could be silenced by the very state
-    it exists to tell apart."""
-    _, paused_cw = _run_chronicle(monkeypatch, ddb_items=[], tier=2)
+    it exists to tell apart. (#6664: the sanctioned state is now the owner's editorial
+    hold on this week's installment; the budget pause is no longer sanctioned.)"""
+    _, paused_cw = _run_chronicle(monkeypatch, ddb_items=[_row("draft")], tier=0)
     subs = [{"email": "a@example.com", "status": "confirmed"}]
     _, sent_cw = _run_chronicle(monkeypatch, ddb_items=[_published_installment()], tier=0, subscribers=subs)
 
@@ -259,7 +276,10 @@ def test_budget_paused_helper_fails_toward_paging(monkeypatch):
         assert cel._chronicle_budget_paused() is False
     with mock.patch("ai.budget_guard.current_tier", return_value=0):
         assert cel._chronicle_budget_paused() is False
+    # #6664: the chronicle stops only at the hard stop now — tier 2 runs it.
     with mock.patch("ai.budget_guard.current_tier", return_value=2):
+        assert cel._chronicle_budget_paused() is False
+    with mock.patch("ai.budget_guard.current_tier", return_value=3):
         assert cel._chronicle_budget_paused() is True
 
 
@@ -501,5 +521,6 @@ def test_genuine_failures_still_page(monkeypatch):
 
 
 def test_a_failed_hold_read_fails_toward_paging(monkeypatch):
-    monkeypatch.setattr(cel.table, "query", mock.MagicMock(side_effect=RuntimeError("ddb down")))
+    monkeypatch.setattr(cel, "pacific_now", lambda: CRON_NOW)
+    monkeypatch.setattr(cel.table, "get_item", mock.MagicMock(side_effect=RuntimeError("ddb down")))
     assert cel._editorial_hold() is None

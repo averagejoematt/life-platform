@@ -145,8 +145,8 @@ Three layers — `lambdas/ai/budget_guard.py`, `lambdas/operational/cost_governo
    |------|------------------------------|---------------------|-----------------------|--------|
    | 0 Normal | < 73% | < $157.67 | < $184.80 | everything runs |
    | 1 Caution | 73–87% | $157.67 | $184.80 | internal/dev AI paused (ensemble, chronicle editor, coherence-semantic) |
-   | 2 Restrict | 87–97% | $186.33 | $218.40 | + reader narratives paused (coach commentary, State of Matthew, chronicle) |
-   | 3 Hard stop | ≥ 97% | $209.27 | $245.28 | + website AI returns "paused", daily brief data-only; `bedrock_client` refuses |
+   | 2 Restrict | 87–97% | $186.33 | $218.40 | + reader narratives paused (coach commentary, State of Matthew, Panel podcast) |
+   | 3 Hard stop | ≥ 97% | $209.27 | $245.28 | + website AI returns "paused", daily brief data-only, the weekly chronicle stops and the week is recorded as missed (#6664); `bedrock_client` refuses |
 
    Trip amounts computed by executing `cost_governor_lambda._tier_for`'s own band
    scaling (thresholds `[(73,3),(65,2),(55,1)]` against the $75 reference ceiling),

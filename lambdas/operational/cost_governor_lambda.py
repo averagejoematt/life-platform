@@ -37,10 +37,10 @@ in _TIER_THRESHOLDS, scaled by _tier_for):
   1 Caution   73–87%            → pause internal/dev AI (ensemble, chronicle editor,
                                   coherence-semantic)
   2 Restrict  87–97%            → + pause reader narratives (coach commentary,
-                                  State of Matthew, chronicle)
+                                  State of Matthew, Panel podcast)
   3 Hard stop ≥ 97% of ceiling  → + pause the ask endpoints
-                                  (/api/ask, /api/board_ask) and daily-brief AI;
-                                  brief goes data-only
+                                  (/api/ask, /api/board_ask), daily-brief AI and
+                                  the weekly chronicle (#6664); brief goes data-only
 (NO dollar figures here, deliberately. This block carried the $85-base table for
 two amendments after the base left $85, and separately claimed a base and surge
 pair that were both wrong — a hardcoded ceiling figure in a docstring is exactly
@@ -959,9 +959,9 @@ def _write_breakdown(
 _TIER_LABELS = {
     0: "Normal — all AI features active",
     1: "Caution — internal/dev AI paused (ensemble, chronicle editor, coherence-semantic)",
-    2: "Restrict — + reader narratives paused (coach commentary, State of Matthew, chronicle)",
+    2: "Restrict — + reader narratives paused (coach commentary, State of Matthew, Panel podcast)",
     3: (
-        "Hard stop — + ask endpoints (/api/ask, /api/board_ask), daily-brief AI, and the two AI CI gates "
+        "Hard stop — + ask endpoints (/api/ask, /api/board_ask), daily-brief AI, the weekly chronicle and the two AI CI gates "
         "(reader-truth, visual-vision) paused; brief is data-only"
     ),
 }

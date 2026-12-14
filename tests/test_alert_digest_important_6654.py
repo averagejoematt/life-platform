@@ -188,15 +188,15 @@ def test_nothing_important_and_no_owner_action_sends_nothing(env):
 def test_owner_actions_render_exactly_as_before(env):
     """The owner section is byte-for-byte the pre-#6654 rendering; the important section follows it."""
     mod = _mod(standing=[_standing("site-api-errors", URGENT + DIGEST)])
-    _run(mod, _alarm("chronicle-delivery-heartbeat"))
+    _run(mod, _alarm("chronicle-autopublish-held"))
     subject, body = _sent(mod)
-    a = oa.owner_action_for("chronicle-delivery-heartbeat")
+    a = oa.owner_action_for("chronicle-autopublish-held")
     assert subject == f"Do: {a.short}"
     expected_owner = (
         f"Life Platform — what only you can do ({SATURDAY})\n\n"
         f"1. {a.do}\n"
         f"   Why you: {a.why_you}\n"
-        "   Signal: chronicle-delivery-heartbeat — threshold crossed\n\n"
+        "   Signal: chronicle-autopublish-held — threshold crossed\n\n"
     )
     assert body.startswith(expected_owner)
     assert body.index("Still red — 1 important alarm(s)") > len(expected_owner) - 1
@@ -220,7 +220,7 @@ def test_an_owner_alarm_standing_red_is_not_listed_twice(env):
 
 def test_a_failed_alarm_read_still_sends_the_owner_email_and_says_so(env):
     mod = _mod(sweep_error=Exception("throttled"))
-    result = _run(mod, _alarm("chronicle-delivery-heartbeat"))
+    result = _run(mod, _alarm("chronicle-autopublish-held"))
     assert result["sent"] is True and result["sweep_ok"] is False
     subject, body = _sent(mod)
     assert subject.startswith("Do: ")
@@ -333,3 +333,20 @@ def test_the_digest_queue_age_threshold_sits_under_the_queue_retention():
     assert (
         86400 < threshold < retention_s
     ), f"queue-age threshold {threshold}s must sit above the daily cadence and under retention {retention_s}s"
+
+
+def test_a_missed_chronicle_week_reads_in_plain_words_in_the_daily_email(env):
+    """#6664 (owner decision 2026-12-13): a missed Chronicle week reaches the owner through the existing heartbeat and
+    this email's important-alarm list — in plain words, not as "approve the chronicle draft". A draft awaiting approval
+    keeps the heartbeat OK, so its red never means that; it is no longer an owner action."""
+    assert oa.owner_action_for("chronicle-delivery-heartbeat") is None
+    words = oa.alarm_words_for("chronicle-delivery-heartbeat")
+    assert words is not None and "not written" in words.family
+    mod = _mod(standing=[_standing("chronicle-delivery-heartbeat", URGENT)])
+    result = _run(mod)
+    assert result["sent"] is True and result["important"] == 1
+    subject, body = _sent(mod)
+    assert subject == f"Still red: {words.family}"
+    for phrase in ("installment was not written", "budget hard stop", "generation failure", "recorded with its reason"):
+        assert phrase in body, phrase
+    assert "press Approve" not in body

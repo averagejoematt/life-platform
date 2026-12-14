@@ -4,7 +4,7 @@ ADR-100 + ADR-125 — the degradation ladder sacrifices by AUDIENCE, readers las
 Simulated budget-tier escalation pins the band order (ADR-125, as amended
 2026-08-03 by #1927):
   band 1 INTERNAL/dev AI          (ensemble, coherence_semantic, chronicle_editor, ...)
-  band 2 reader NARRATIVE content (coach_narrative, state_of_matthew, chronicle, ...)
+  band 2 reader NARRATIVE content (coach_narrative, state_of_matthew, ...)
   band 3 irreducible reader       (website_ai = /api/ask+board_ask, daily_brief_ai)
        + OPERATOR-TRUTH CI gates  (reader_truth_qa, visual_ai_qa)
 
@@ -48,7 +48,6 @@ _READER_NARRATIVE = (
     "coach_narrative",
     "state_of_matthew",
     "daily_debrief",
-    "chronicle",
     "semantic_recall",
     "horizons_retrospective",
     "coach_diary_reaction",
@@ -74,6 +73,11 @@ _INGEST_PATH = ("journal_enrichment", "social_enrichment", "broadcast_sensitivit
 # that pauses with the narratives at tier 2 is a round that can never be filed later, so it runs until Bedrock stops
 # for everything; its own $0.75 monthly allowance is enforced by the producer (structured_round.allowance_spent).
 _PREREGISTERED_ROUND = ("structured_forecast",)
+# #6664 (owner decision 2026-12-13 — "Approve moving the Chronicle from budget tier 2 to tier 3"): the weekly chronicle
+# is the owner's contemporaneous record — a week it skips can never be written as it happened — so it runs until the
+# hard stop, BY DECLARATION. It was band 2 (reader narrative) in lockstep with the Panel podcast's SKIP_TIER=2; the
+# podcast stays at 2. A week the hard stop blocks is recorded as missed (emails/chronicle_heartbeat.py).
+_CONTEMPORANEOUS_RECORD = ("chronicle",)
 
 
 def _at_tier(monkeypatch, tier):
@@ -149,10 +153,30 @@ def test_all_gated_features_are_classified():
     """No feature may drift back into the default (cutoff 3) bucket unclassified —
     the coherence_semantic bug (internal QA silently outliving readers) recurs
     exactly that way."""
-    classified = set(_INTERNAL + _READER_NARRATIVE + _IRREDUCIBLE_READER + _OPERATOR_TRUTH + _INGEST_PATH + _PREREGISTERED_ROUND)
+    classified = set(
+        _INTERNAL
+        + _READER_NARRATIVE
+        + _IRREDUCIBLE_READER
+        + _OPERATOR_TRUTH
+        + _INGEST_PATH
+        + _PREREGISTERED_ROUND
+        + _CONTEMPORANEOUS_RECORD
+    )
     assert set(budget_guard._FEATURE_CUTOFF) == classified
     for f in _PREREGISTERED_ROUND:
         assert budget_guard._FEATURE_CUTOFF[f] == budget_guard._HARD_STOP_TIER, f"{f}: re-banding it is an owner decision (#6408)"
+    for f in _CONTEMPORANEOUS_RECORD:
+        assert budget_guard._FEATURE_CUTOFF[f] == budget_guard._HARD_STOP_TIER, f"{f}: re-banding it is an owner decision (#6664)"
+
+
+def test_the_chronicle_runs_at_every_tier_below_the_hard_stop(monkeypatch):
+    """#6664: tier 1 and tier 2 write the week; only the hard stop stops it. The Panel podcast keeps its own
+    SKIP_TIER=2 (coach_panel_podcast_lambda), so the two are no longer in lockstep — deliberately."""
+    for tier in (0, 1, 2):
+        _at_tier(monkeypatch, tier)
+        assert budget_guard.allow("chronicle"), f"the chronicle must be written at tier {tier}"
+    _at_tier(monkeypatch, 3)
+    assert not budget_guard.allow("chronicle"), "the absolute hard stop still stops the chronicle"
 
 
 def test_ingest_path_callers_sit_at_the_hard_stop_by_declaration():
@@ -242,11 +266,14 @@ def test_reader_narrative_tier_label_names_the_narrative_pause():
     say a reader narrative paused, not omit it (the stale label named only the ask
     endpoint)."""
     narr_tier = _tier_of("coach_narrative")
-    assert narr_tier == _tier_of("state_of_matthew") == _tier_of("chronicle")
+    assert narr_tier == _tier_of("state_of_matthew")
     label = cost_governor_lambda._TIER_LABELS[narr_tier].lower()
     assert any(
-        k in label for k in ("reader narrative", "coach commentary", "coach", "state of matthew", "chronicle")
+        k in label for k in ("reader narrative", "coach commentary", "coach", "state of matthew")
     ), f"tier-{narr_tier} label must name the reader-narrative pause: {label!r}"
+    # #6664: the chronicle left band 2 — the tier-2 label must not say it pauses there, and the hard-stop label must.
+    assert "chronicle" not in label, f"tier-{narr_tier} label still claims the chronicle pauses there: {label!r}"
+    assert "chronicle" in cost_governor_lambda._TIER_LABELS[_tier_of("chronicle")].lower()
     assert "/api/ask" not in label and "board_ask" not in label, f"tier-{narr_tier} label must NOT claim the ask endpoint paused: {label!r}"
 
 

@@ -164,11 +164,11 @@ def test_the_2026_11_21_night_sends_nothing(env):
 
 def test_an_owner_alarm_sends_one_instruction_email(env):
     mod = _mod()
-    result = _run(mod, _alarm("chronicle-delivery-heartbeat"), _alarm("site-api-errors"))
+    result = _run(mod, _alarm("chronicle-autopublish-held"), _alarm("site-api-errors"))
     assert result["sent"] is True and result["owner_items"] == 1
     subject, body = _sent(mod)
     assert subject == "Do: approve or hold the chronicle draft"
-    assert "press Approve" in body and "Why you:" in body and "chronicle-delivery-heartbeat" in body
+    assert "press Approve" in body and "Why you:" in body and "chronicle-autopublish-held" in body
     assert "site-api-errors" not in body, "a code alarm must not ride along in the owner email"
     # ADR-170 amendment 2026-12-13 (#6654): the old "Not for you: N other alarm(s) … remediation agent"
     # trailer is gone. Only alarms still red at send time are listed or counted, and site-api-errors
@@ -200,16 +200,16 @@ def test_a_recovered_owner_alarm_sends_nothing(env):
     mod = _mod()
     result = _run(
         mod,
-        _alarm("chronicle-delivery-heartbeat", t="2026-11-21T01:00:00Z"),
-        _alarm("chronicle-delivery-heartbeat", state="OK", t="2026-11-21T03:00:00Z"),
+        _alarm("chronicle-autopublish-held", t="2026-11-21T01:00:00Z"),
+        _alarm("chronicle-autopublish-held", state="OK", t="2026-11-21T03:00:00Z"),
     )
     assert result["sent"] is False
 
 
 def test_one_transition_through_both_topics_is_one_fire(env):
     mod = _mod()
-    raw = _alarm("chronicle-delivery-heartbeat")
-    result = _run(mod, raw, _envelope(raw, subject='ALARM: "chronicle-delivery-heartbeat"'))
+    raw = _alarm("chronicle-autopublish-held")
+    result = _run(mod, raw, _envelope(raw, subject='ALARM: "chronicle-autopublish-held"'))
     assert "×1" in result["record"] and "×2" not in result["record"]
 
 
