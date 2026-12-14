@@ -190,6 +190,13 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
     #753: scoped ListBucket on mcp-audit/* — the "N MCP mutations this week" line
     aggregates the write-audit trail from object KEYS alone (tool name is embedded
     in the key by mcp/audit.py), so no GetObject on the prefix is needed.
+
+    #6395 (stage 0's held item, owner ruling 2026-12-12): + cloudwatch:DescribeAlarms, read-only, so the weekly
+    page's "Needs you" can list the owner actions whose alarm is standing in ALARM (``emails/weekly_needs_you.py``).
+    Without it the read is denied and the page says "Not read this week: owner actions". DescribeAlarms is not scoped
+    to an alarm ARN here: the alarm APIs are granted on ``*`` everywhere on this platform (the alert digest's
+    StandingAlarmSweep, the site API), and no condition is invented. OWNER-REQUIRED under the #2834 additive gate
+    (wildcard resource): it lands through an owner-acknowledged PR and ``bash deploy/cdk_deploy.sh LifePlatformEmail``.
     """
     return _email_base(
         needs_s3_write=["dashboard/clinical.json"],
@@ -199,6 +206,11 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
                 actions=["s3:ListBucket"],
                 resources=[BUCKET_ARN],
                 conditions={"StringLike": {"s3:prefix": ["mcp-audit/*"]}},
+            ),
+            iam.PolicyStatement(
+                sid="OwnerActionAlarmRead",
+                actions=["cloudwatch:DescribeAlarms"],
+                resources=["*"],
             ),
             _experiment_cycle_read(),  # #3599: bundles content.insight_writer
         ],

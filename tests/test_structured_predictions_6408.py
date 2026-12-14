@@ -1069,6 +1069,9 @@ OTHER_NAMERS = {
     "www/src/lib/structured.js": "the pages' words around that data file (text: names the sealing rule it mirrors)",
     "scripts/gate_census_proofs.py": "this gate's own mutation record (text only)",
     "scripts/ai_budget_ledger.py": "the feature's AI budget ledger row (text only)",
+    # #6395: section 9 condition 3 before PUBLIC_LIVE. Read-only by construction (a botocore hook refuses every non-read);
+    # it builds the public payload in its own process and publishes nothing; --capture writes only where it is told.
+    "scripts/verify_structured_prepublication.py": "the pre-publication check of the sealed answers: reads only, publishes nothing",
     # #6591: a MEASUREMENT artifact, not a builder or a publisher — deploy/write_pk_family_census.py writes the live
     # table's pk-family list there (one family key per live partition, a representative sk, no row content); CI tests and
     # the offline audit scripts read it, and no build, sync or publish path ships it. Exempted by its exact path: any

@@ -313,14 +313,29 @@ def test_on_the_earlier_sunday_format_keeps_one_decision_from_the_new_source(mon
     assert mail["subject"].startswith("Week 13: nothing new needs you;"), "an open coach ask no longer makes a decision"
 
 
-def test_until_the_owner_grants_the_alarm_read_a_denied_read_is_said_on_the_page(monkeypatch):
+def test_the_alarm_read_is_granted_and_a_denied_read_is_still_said_on_the_page(monkeypatch):
     """The weekly-digest role's ``cloudwatch:DescribeAlarms`` is an OWNER-REQUIRED IAM change (the #2834 additive gate:
-    a wildcard resource), so it is NOT in this PR. Until it is applied, the owner-action read is denied, and the page
-    says so in one line while the note's items still show. When the grant lands, this test's first assert is the one
-    to flip."""
-    src = (ROOT / "cdk" / "stacks" / "role_policies_email.py").read_text(encoding="utf-8")
-    body = src[src.index("def email_weekly_digest") : src.index("def email_monthly_digest")]
-    assert '"cloudwatch:DescribeAlarms"' not in body, "the grant landed: flip this assert and drop the 'not read' expectation"
+    a wildcard resource). #6395's launch-plan PR adds it to the role, so the first assert is flipped as this test said
+    it would be. The grant reaches the live role only with ``bash deploy/cdk_deploy.sh LifePlatformEmail``; until then
+    (and on any later denial) the owner-action read is denied, and the page says so in one line while the note's items
+    still show. That fail-soft half is unchanged."""
+    import ast
+
+    tree = ast.parse((ROOT / "cdk" / "stacks" / "role_policies_email.py").read_text(encoding="utf-8"))
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "email_weekly_digest")
+    stmts = []
+    for call in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "PolicyStatement"):
+        kw = {k.arg: k.value for k in call.keywords}
+        stmts.append(
+            {
+                k: (ast.unparse(v) if k in ("resources", "conditions") else ast.literal_eval(v) if k in ("sid", "actions") else v)
+                for k, v in kw.items()
+            }
+        )
+    alarm = [s for s in stmts if "cloudwatch:DescribeAlarms" in s.get("actions", [])]
+    assert len(alarm) == 1, "the weekly-digest role carries exactly one alarm-read statement"
+    assert alarm[0]["sid"] == "OwnerActionAlarmRead" and alarm[0]["actions"] == ["cloudwatch:DescribeAlarms"]
+    assert alarm[0]["resources"] == "['*']" and "conditions" not in alarm[0] and "effect" not in alarm[0]  # Allow, read-only
     got = wny.read(
         table=None,
         user_id="matthew",
