@@ -56,6 +56,10 @@ FACTS (absolute):
 - Recovery, HRV and resting heart rate describe the night before; workouts and meals describe the day.
 - Correlation is not cause. Say "alongside", "in the same week", "while" — not "because", "led to", "thanks to".
 - Uncertainty is part of the reporting: a single night is a single night; a week of data is a week.
+- An earlier installment marked UNAPPROVED DRAFT is not evidence. Use it only for continuity (the open threads, the
+  tone, what was already said). Never state an event, a fact or a cause on the strength of a draft alone: it must also
+  be in this week's dossier or an approved installment, or it stays out or is named as an open question.
+- A week listed as having no installment stays a gap: say nothing about it beyond what this week's dossier shows.
 
 PRIVACY (absolute):
 - No cycle, reset, restart or attempt counts, ever. The frame is THE experiment and the day.
@@ -142,9 +146,63 @@ def _text(resp: Dict[str, Any]) -> str:
     return "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text").strip()
 
 
-def _context(dossier: Dict[str, Any], budget: Dict[str, Any], ledger: Dict[str, Any], week: int, previous: Optional[str]) -> str:
+PROVISIONAL_MARK = "UNAPPROVED DRAFT — PROVISIONAL, NOT EVIDENCE"
+
+
+def continuity_block(continuity: Dict[str, Any]) -> str:
+    """The writer's view of the series so far (#6664), in two tiers that never blur: the latest APPROVED installment
+    (authoritative, labelled by its own week and date, its current edition and recorded corrections), then any drafts
+    still awaiting approval, each marked ``PROVISIONAL_MARK``, then the weeks no installment covers. Empty when there is
+    nothing before this week."""
+    parts: List[str] = []
+    auth = (continuity.get("authoritative") or [])[:1]
+    for e in auth:
+        # the dates only: a correction's reason can name what was taken out (a privacy correction), so it is not prompt text
+        dates = sorted({str(c.get("at") or "") for c in e.get("corrections") or [] if c.get("at")})
+        note = (
+            f"\n(Corrected on {', '.join(dates)}: the text above is the current edition; earlier editions are superseded.)" if dates else ""
+        )
+        parts.append(
+            f"THE LAST APPROVED INSTALLMENT — Week {e['week']} ({e['date']}), approved and published; for continuity, "
+            f"do not repeat it:\n{e['text']}{note}"
+        )
+    prov = sorted(continuity.get("provisional") or [], key=lambda e: e["week"])
+    if prov:
+        drafts = "\n\n".join(f"--- Week {e['week']} ({e['date']}) — {PROVISIONAL_MARK} ---\n{e['text']}" for e in prov)
+        parts.append(
+            "LATER DRAFTS STILL AWAITING THE OWNER'S APPROVAL (" + PROVISIONAL_MARK + "). Nothing in them is verified and "
+            "no reader has seen them. Use them only for narrative continuity: the threads that were open, the tone, what "
+            "was already said. Nothing may be asserted as a fact, an event or a cause on the strength of a draft alone — "
+            "it must also be supported by this week's dossier or the approved installment above; otherwise leave it out "
+            "or state it as an open thread.\n\n" + drafts
+        )
+    gaps = continuity.get("missing") or []
+    if gaps:
+        parts.append(
+            "WEEKS WITH NO INSTALLMENT: "
+            + "; ".join(f"no installment covers Week {w}" for w in gaps)
+            + ". Do not invent what happened in them; say only what this week's dossier shows, or that they went unrecorded."
+        )
+    return "\n\n".join(parts)
+
+
+def authoritative_only(previous: Any) -> Any:
+    """The same continuity with the provisional tier removed — what a CRITIC may hold a claim against (#6664). A plain
+    string (the season runner's previous installment) passes through unchanged."""
+    if isinstance(previous, dict):
+        return {**previous, "provisional": []}
+    return previous
+
+
+def _context(dossier: Dict[str, Any], budget: Dict[str, Any], ledger: Dict[str, Any], week: int, previous: Any) -> str:
+    """``previous`` is the previous installment's text (the season runner), or a ``story_pipeline.continuity_before``
+    view, rendered by ``continuity_block`` (#6664)."""
     view = story_ledger.ledger_for_prompt(ledger, week)
-    prev = f"THE PREVIOUS INSTALLMENT (for continuity — do not repeat it):\n{previous}\n\n" if previous else ""
+    if isinstance(previous, dict):
+        block = continuity_block(previous)
+        prev = f"{block}\n\n" if block else ""
+    else:
+        prev = f"THE PREVIOUS INSTALLMENT (for continuity — do not repeat it):\n{previous}\n\n" if previous else ""
     return (
         f"STORY BUDGET (the desk's call for week {week}):\n{json.dumps(budget, indent=1)}\n\n"
         f"SEASON LEDGER:\n{json.dumps(view, indent=1, default=str)}\n\n"
@@ -153,7 +211,7 @@ def _context(dossier: Dict[str, Any], budget: Dict[str, Any], ledger: Dict[str, 
     )
 
 
-def evidence_packet(dossier: Dict[str, Any], budget: Dict[str, Any], ledger: Dict[str, Any], week: int, previous: Optional[str]) -> str:
+def evidence_packet(dossier: Dict[str, Any], budget: Dict[str, Any], ledger: Dict[str, Any], week: int, previous: Any) -> str:
     """The evidence the chronicle writer is given, as one string — the same bytes the editor (#6179) works from, so the
     editor can never see a fact the writer did not."""
     return _context(dossier, budget, ledger, week, previous)
@@ -165,7 +223,7 @@ def write_chronicle(
     ledger: Dict[str, Any],
     *,
     week: int,
-    previous: Optional[str] = None,
+    previous: Any = None,
     fix: Optional[List[str]] = None,
     prior_draft: Optional[str] = None,
     invoke: Optional[Callable[..., Dict[str, Any]]] = None,
@@ -270,6 +328,35 @@ _CAUSAL_RE = re.compile(
 )
 
 
+# #6664 G7: the same causal shapes, read over the chronicle BODY as a review note (``craft:`` — the owner's preview, the
+# corrective rewrite's input; never a hold, never rewritten by code). Tuned read-only against the published installments:
+# a quoted span (a pre-registered prediction, his own words) is a record of what someone said, not the narrator's claim,
+# and a negated shape ("no one made him") asserts no cause.
+_BODY_CAUSAL_RE = re.compile(
+    r"\b(?:caus(?:ed|es|ing)|because of (?:the|his|her|your)|led to|resulted in|made (?:him|her|them|you) |thanks to|is why (?:his|her|the|your))\b",
+    re.I,
+)
+_QUOTED_SPAN = re.compile(r"“[^”\n]*”|\"[^\"\n]*\"")
+_NEGATED = re.compile(r"\b(?:no one|nobody|nothing|never|not|n't)\s+(?:\w+\s+)?$", re.I)
+
+
+def causal_findings(body: str) -> List[str]:
+    """``craft:`` notes for causal phrasing in the narrator's own prose (#6664 G7). The fact read decides whether the
+    dossier supports a cause; this deterministic read only makes every such sentence visible for correction or review."""
+    scrubbed = _QUOTED_SPAN.sub(lambda m: " " * len(m.group(0)), body or "")
+    out: List[str] = []
+    for m in _BODY_CAUSAL_RE.finditer(scrubbed):
+        if _NEGATED.search(scrubbed[max(0, m.start() - 30) : m.start()]):
+            continue
+        start = max(scrubbed.rfind(". ", 0, m.start()), scrubbed.rfind("\n", 0, m.start())) + 1
+        sent = (body or "")[start : m.end() + 60].strip()
+        out.append(
+            f"craft: causal phrasing {m.group(0).strip()!r} — keep it only if the record shows the cause; otherwise say what "
+            f"happened alongside what, or frame the cause as an open question: {sent[:140]!r}"
+        )
+    return out
+
+
 def spoken_word_findings(turns: List[Dict[str, Any]], body_weights: Optional[List[float]] = None) -> List[str]:
     """The renderer's checks, run before staging so a script is never written only to be held.
     ``body_weights`` are the dossier's weigh-ins: a spoken body weight is a body number with or without its unit."""
@@ -341,6 +428,20 @@ Hold EVERY factual statement in the text against the dossier. Report only real p
   a scene, a device, a habit the dossier does not carry. (Quotes from the fictional coaches are the series' form and
   are fine when what they say is consistent with their dossier record.)
 - anything that breaks the privacy rules: a cycle/reset/attempt count, a vice, a family member or partner, journal specifics.
+- a causal claim — X caused, led to, drove or explained Y, Y happened because of X — that the dossier does not support as
+  a cause. The dossier records what happened and when, rarely why; two things in the same week or on the same day are
+  co-occurrence. The fix says what happened alongside what, or frames the cause as an open question or the narrator's
+  stated uncertainty — never a firmer cause.
+- a feeling, motive, thought or inner state attributed to Matthew that no source records. His own words the dossier
+  records (his answers, quoted or faithfully paraphrased) are a source; so is an interpretation clearly framed as the
+  narrator's uncertainty ("perhaps", "it is hard not to read this as", "the data cannot say whether"). An inner state
+  stated as fact with no such source (e.g. "he felt defeated", "he was secretly relieved") is a finding. The fix ties it
+  to his recorded words, recasts it as the narrator's hedged reading, or removes it; never invent a source and never
+  harden a hedge into a fact.
+- a claim about an earlier week that neither the dossier nor the SERIES RECORD supports. An earlier draft that was
+  never approved is not a source.
+Do not report reflective writing that is honest about its footing: the narrator's clearly hedged interpretation, an open
+question, a stated uncertainty the evidence grounds ("one week is one week"), or a coach's view presented as that coach's.
 Ordinary common knowledge is not invented detail: how a named device is worn or works, what a named metric means,
 what a plan term means. Do not report style. Do not report rounding that stays honest. Do not report a statement you checked and found
 correct — return ONLY claims that must change. If the installment is clean, return an empty list.

@@ -98,15 +98,16 @@ def main(argv: List[str]) -> int:
     dossier, _nye = story_dossier.week_dossier(table, wk)
     ledger = story_ledger.latest_visible(table, CHRONICLE_PK, args.week_end)
     previous = story_pipeline._published_before(table, CHRONICLE_PK, args.week_end, n)
+    latest = previous[max(previous)] if previous else None  # #6664: the newest approved week, by its own label — never n-1 by position
     budget = json.loads(row.get("desk_budget_json") or "{}")
     g = story_pipeline._Gates(n, dossier, budget, ledger, None, previous)
 
     if args.draft == "write":
-        draft, stop = story_writers.write_chronicle(dossier, budget, ledger, week=n, previous=previous.get(n - 1))
+        draft, stop = story_writers.write_chronicle(dossier, budget, ledger, week=n, previous=latest)
     else:
         draft, stop = _strip_stored(str(row.get("content_markdown") or "")), "end_turn"
 
-    packet = story_editor.packet_for(dossier, budget, ledger, n, previous.get(n - 1))
+    packet = story_editor.packet_for(dossier, budget, ledger, n, latest)
     allowed = g.allowed | story_editor.packet_numbers(dossier, budget, ledger)
     rec = story_editor.revise(
         draft,
