@@ -835,8 +835,8 @@ def test_the_skip_well_formedness_check_rejects_undated_and_reasonless_skips():
 # are retired (a new retirement is a reviewed edit here, never a quiet field), that a retired row
 # never reds while an identical live row still does, and that the carry-forward cap's exit 4 is
 # disarmed only while its clock is retired.
-_RETIRED_AT_REST = {"fullreview-full", "accuracy-full", "proportionality-reread"}
-_KEPT_CHECK_ROWS = {"emf-series-census", "live-contract-recapture"}
+_RETIRED_AT_REST = {"fullreview-full", "accuracy-full", "proportionality-reread", "craft-review", "sdlc-review", "frontier-plan"}
+_KEPT_CHECK_ROWS = {"emf-series-census", "live-contract-recapture", "managed-where-reverify", "usage-read"}
 
 
 def test_only_the_ruled_rituals_are_retired_and_each_is_dated_to_the_ruling():
