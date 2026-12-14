@@ -69,6 +69,21 @@ _PODCAST_PAUSED_DISPLAY = (
 )
 
 
+#: Owner direction 2026-12-13: new weekly drafts are PAUSED while the held drafts await his publication decisions —
+#: config/schedules.json's `wednesday-chronicle` row carries "enabled": false. Mirrors that row (the Lambda bundle does
+#: not ship config/schedules.json); tests/test_content_cadence_1972.py pins the two together, so resuming one without
+#: the other reds. Resume = set False here AND drop the row's "enabled" line, in one change.
+CHRONICLE_DRAFTS_PAUSED = True
+_CHRONICLE_DRAFTS_PAUSED_DISPLAY = (
+    "New Chronicle chapters are paused for now — no weekly draft is being written while the chapters "
+    "already drafted wait for Matthew's review."
+)
+_PODCAST_DRAFTS_PAUSED_DISPLAY = (
+    "The next Panel podcast episode is paused — it only ships once a Chronicle chapter publishes, "
+    "and new Chronicle chapters are paused for now."
+)
+
+
 def next_chronicle_draft_date(now: datetime) -> date:
     """The next Wednesday-08:00-Pacific schedule boundary at or after `now`.
 
@@ -96,7 +111,7 @@ def _human_date(d: date) -> str:
     return f"{d.strftime('%A, %B')} {day}"
 
 
-def build_payload(now: datetime, allowed: bool) -> Dict[str, Dict[str, Optional[object]]]:
+def build_payload(now: datetime, allowed: bool, drafts_paused: bool = False) -> Dict[str, Dict[str, Optional[object]]]:
     """Full cadence payload for BOTH surfaces. Pure — no datetime.now()/AWS
     calls; callers pass `now` and the already-read `allowed` bool
     (`budget_guard.allow("chronicle")`).
@@ -118,6 +133,11 @@ def build_payload(now: datetime, allowed: bool) -> Dict[str, Dict[str, Optional[
         return {
             "chronicle": {"paused": True, "next_date": None, "display": _CHRONICLE_PAUSED_DISPLAY},
             "podcast": {"paused": True, "next_date": None, "display": _PODCAST_PAUSED_DISPLAY},
+        }
+    if drafts_paused:  # the owner's pause of new weekly drafts (CHRONICLE_DRAFTS_PAUSED): honest-pending, never a date
+        return {
+            "chronicle": {"paused": True, "next_date": None, "display": _CHRONICLE_DRAFTS_PAUSED_DISPLAY},
+            "podcast": {"paused": True, "next_date": None, "display": _PODCAST_DRAFTS_PAUSED_DISPLAY},
         }
     next_date = next_chronicle_draft_date(now)
     iso = next_date.isoformat()

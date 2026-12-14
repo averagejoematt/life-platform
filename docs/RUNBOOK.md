@@ -1042,6 +1042,31 @@ Retiring a week is the owner's decision and a DynamoDB write the owner approves:
 never selects the row, and the publish audit refuses it. The Story page shows the retired line only once
 `CHAPTERS_RETIRED_STATE=on`.
 
+## Weekly Chronicle drafts are paused (owner decision; prepared 2026-12-13)
+
+**What it does.** The Wednesday 08:00 PT `wednesday-chronicle` schedule is disabled, so no new draft, preview email
+or Bedrock spend (about $4/month) lands while the held drafts await the owner's decisions. One
+change carries three edits that move together: the `wednesday-chronicle` row in `config/schedules.json` gets
+`"enabled": false`; `CHRONICLE_DRAFTS_PAUSED = True` in `lambdas/common/content_cadence.py` (the public "next chapter"
+line says paused instead of promising a Wednesday); and `chronicle-email-sender` counts a week with no draft as a
+decided pause, so `chronicle-delivery-heartbeat` does not page. `tests/test_content_cadence_1972.py` fails if the
+row and the constant disagree.
+
+**What it does not touch.** No row, draft, approval token, S3 object, posts.json marker or season ledger is deleted.
+The Monday and Tuesday question schedules stay as they are (their mail is already suppressed by the outbound
+switchboard). Approve and Request Changes links in the old preview emails keep working.
+
+**How it was activated / how to check.** Merge, then from an up-to-date `main` `bash deploy/cdk_deploy.sh LifePlatformEmail`
+straight away (a merge without the deploy leaves the schedule firing and post-deploy check I6 red). Check: `aws scheduler list-schedules --name-prefix LifePlatformEmail-WednesdayChronicle` shows `DISABLED`, and `/api/content_cadence` serves `paused: true`.
+
+**Resume.** Make the reverse edit (remove the `enabled` line, set the constant to `False`), merge, and run the same deploy.
+The next Wednesday drafts the current season week only. Skipped weeks are never backfilled, and `/api/chapters` lists
+them as skipped.
+
+**What the owner sees while paused.** No new Wednesday preview emails. The Story page lists each passing week as
+skipped, and the site says new chapters are paused. Approving a held week still publishes it to the site. It reaches
+subscribers by email only if its date falls in the last 7 days, which no held week does after 2026-12-15.
+
 ## The coach-context pilot and the recommendation record (#6158)
 
 **Live on merge (Part A):** the owner-only recommendation record (`USER#matthew#SOURCE#coach_recommendations`,

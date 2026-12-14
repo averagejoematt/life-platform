@@ -67,7 +67,7 @@ def _emitted(cw_mock):
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _run_chronicle(monkeypatch, *, ddb_items, tier, subscribers=None, event=None, ses_ok=True):
+def _run_chronicle(monkeypatch, *, ddb_items, tier, subscribers=None, event=None, ses_ok=True, drafts_paused=False):
     """Run the REAL handler: the installment checker executes against a mocked
     table.query (the wire the missed Wednesday is injected on), the budget tier
     is pinned via ai.budget_guard.current_tier, and cw is a mock we inspect."""
@@ -88,6 +88,7 @@ def _run_chronicle(monkeypatch, *, ddb_items, tier, subscribers=None, event=None
         mock.patch.object(cel.ses, "send_email", side_effect=_send),
         mock.patch.object(cel, "time") as fake_time,
         mock.patch("ai.budget_guard.current_tier", return_value=tier),
+        mock.patch.object(cel, "CHRONICLE_DRAFTS_PAUSED", drafts_paused),
     ):
         fake_time.sleep.return_value = None
         fake_time.time.return_value = 1_700_000_000.0
@@ -125,6 +126,14 @@ def test_missed_wednesday_on_budget_paused_week_emits_sanctioned_datapoint(monke
     #3865: it lands on ChroniclePaused, NOT as a `1` on ChronicleSent. It used to be
     the latter, which is indistinguishable from a real send to a single subscriber."""
     result, cw_mock = _run_chronicle(monkeypatch, ddb_items=[], tier=2)
+    assert result["skipped"] is True
+    assert _emitted(cw_mock) == [("ChroniclePaused", 1.0)]
+
+
+def test_owner_draft_pause_emits_sanctioned_datapoint(monkeypatch):
+    """Owner direction 2026-12-13: with new weekly drafts paused, an absent row is the decided state — the
+    sanctioned datapoint keeps chronicle-delivery-heartbeat quiet (the same metric as the budget pause)."""
+    result, cw_mock = _run_chronicle(monkeypatch, ddb_items=[], tier=0, drafts_paused=True)
     assert result["skipped"] is True
     assert _emitted(cw_mock) == [("ChroniclePaused", 1.0)]
 

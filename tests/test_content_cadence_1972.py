@@ -122,6 +122,25 @@ def test_module_constants_match_the_live_cdk_cron_literal():
     assert content_cadence.CHRONICLE_CRON_WEEKDAY == 2  # Monday=0 .. Wednesday=2
 
 
+def test_drafts_paused_mirrors_the_schedule_row():
+    """Owner direction 2026-12-13: the public "next chapter" line may not promise a Wednesday draft the schedule
+    will not make. CHRONICLE_DRAFTS_PAUSED mirrors the wednesday-chronicle row's `enabled`, both ways."""
+    row_enabled = schedule_rows.rows()["wednesday-chronicle"].get("enabled", True)
+    assert content_cadence.CHRONICLE_DRAFTS_PAUSED is (row_enabled is False), (
+        "common/content_cadence.py's CHRONICLE_DRAFTS_PAUSED disagrees with config/schedules.json's wednesday-chronicle "
+        "`enabled` — pause or resume both in one change."
+    )
+
+
+def test_drafts_paused_payload_is_honest_pending():
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+    payload = content_cadence.build_payload(now, allowed=True, drafts_paused=True)
+    for key in ("chronicle", "podcast"):
+        assert payload[key]["paused"] is True and payload[key]["next_date"] is None and payload[key]["display"]
+        assert "budget" not in payload[key]["display"].lower()  # not the budget guard's pause
+    assert qcc.assess_content_cadence(payload)[0]  # the nightly guard accepts it (display + paused:true)
+
+
 # ── AC2: the qa_smoke regression guard — pure assessor ─────────────────────────
 
 

@@ -15,7 +15,7 @@ convention for web/site_api_*.py.
 
 from datetime import datetime, timezone
 
-from common.content_cadence import BUDGET_FEATURE, build_payload
+from common.content_cadence import BUDGET_FEATURE, CHRONICLE_DRAFTS_PAUSED, build_payload
 
 from web.site_api_common import _error, _ok, logger
 
@@ -34,7 +34,7 @@ def handle_content_cadence() -> dict:
         from ai.budget_guard import allow
 
         allowed = allow(BUDGET_FEATURE)
-        payload = build_payload(datetime.now(timezone.utc), allowed)
+        payload = build_payload(datetime.now(timezone.utc), allowed, drafts_paused=CHRONICLE_DRAFTS_PAUSED)
         return _ok(payload, cache_seconds=300)
     except Exception as e:
         logger.error(f"[site_api] /api/content_cadence failed: {e}")

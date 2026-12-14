@@ -664,8 +664,9 @@
       "function": "wednesday-chronicle",
       "stack": "LifePlatformEmail",
       "expression": "cron(0 8 ? * WED *)",
+      "enabled": false,
       "facing": "reader",
-      "purpose": "Wednesday Chronicle Lambda — v1.1.0 (Board Centralization)"
+      "purpose": "Wednesday Chronicle Lambda — v1.1.0 (Board Centralization). New weekly drafts PAUSED per owner direction 2026-12-13 while the held drafts await his publication decisions; nothing deleted. Resume = delete the enabled line + deploy LifePlatformEmail."
     },
     "weekly-correlation-compute": {
       "function": "weekly-correlation-compute",
