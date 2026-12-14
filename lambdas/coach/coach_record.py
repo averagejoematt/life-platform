@@ -73,6 +73,7 @@ from common import pacific_time
 from common.pacific_time import shift_day_key
 from experiment.phase_filter import singleton_visible
 
+from coach import classification_review
 from coach.prediction_windows import due_date
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,7 @@ _PROJECTION_NAMES = {
     # rows the record counts — its frozen verdict, which of the four records a call is, and
     # the stated confidence the engine's skill score uses. Never a second query.
     "#bl": "baseline",
+    "#blc": "baseline_corrections",  # owner ruling 2026-11-09 (A): the overlay coach_baseline.effective reads
     "#ev": "evaluation",
     "#pr": "pre_registered",
     "#src": "source",
@@ -110,6 +112,11 @@ _PROJECTION_NAMES = {
     # #5356: an open call's due day (``prediction_windows.due_date``) bounds ``through``.
     "#cd": "created_date",
     "#sd": "subdomain",
+    # #5533: the grader's own flags on a graded row — ``quality_counts`` reads them off the
+    # SAME projected rows, so the clean count beside K of N can never come from a second read.
+    "#qf": "quality_flags",
+    # Owner ruling 2026-11-03: ``decided_rows`` leaves a disputed verdict out of K of N — the flag must be read.
+    "#cr": "classification_review",
 }
 
 
@@ -180,7 +187,21 @@ def decided_rows(rows: Iterable[Any], *, genesis: str | None, career: bool = Fal
     obituary cards are drawn from its refuted members (#4220 — the obituaries were a
     second derivation over ``LEARNING#`` that printed 23 explorer refutations beside a
     record of 3, twenty of them one pre-genesis docket re-recorded daily).
+
+    Owner ruling 2026-11-03: a verdict under classification review (``coach.classification_review``) is NOT
+    in this set — it is "excluded from any claim that its outcome has been reliably verified" — and is
+    disclosed beside the record by ``under_review_rows`` instead. Its stored status is unchanged.
     """
+    return [r for r in _graded_in_scope(rows, genesis=genesis, career=career) if not classification_review.is_under_review(r)]
+
+
+def under_review_rows(rows: Iterable[Any], *, genesis: str | None, career: bool = False) -> list[dict]:
+    """The graded rows the record WOULD count but that are under classification review — the
+    ``under_review: N`` disclosure beside a K of N (owner ruling 2026-11-03), never part of it."""
+    return [r for r in _graded_in_scope(rows, genesis=genesis, career=career) if classification_review.is_under_review(r)]
+
+
+def _graded_in_scope(rows: Iterable[Any], *, genesis: str | None, career: bool) -> list[dict]:
     out: list[dict] = []
     for row in resolved_once(rows):
         if graded_status(row) is None:
@@ -245,6 +266,41 @@ def record_from_rows(rows: Iterable[Any], *, genesis: str | None, career: bool =
     if through and not career:
         through = complete_through(rows, latest_decided=through, as_of=as_of or today_pt())
     return {"confirmed": confirmed, "refuted": refuted, "n": confirmed + refuted, "through": through or None}
+
+
+# ── #5533: the grader's own flags, counted beside the record ─────────────────────────────
+# The record is ``K of N`` and stays ``K of N`` (ADR-157: the full count is never replaced).
+# Beside it a reader can see how many of the N were graded clean — no logging gap in the
+# window, no low-power band, no proxy metric — and how many predate the flags altogether.
+
+
+def quality_counts(decided: Iterable[Any]) -> dict:
+    """``{clean, flagged, unassessed, n}`` over DECIDED rows (``decided_rows``).
+
+    ``clean`` counts rows the grader assessed and left unflagged; ``flagged`` rows carry at
+    least one flag; ``unassessed`` rows were graded before the flags existed (no
+    ``quality_flags`` attribute) and are NEVER counted as clean. ``by_flag`` carries each
+    flag's own count. ``clean + flagged + unassessed == n``.
+    """
+    from coach.grading_quality import FLAGS, is_clean  # local: coach_record is imported by the grader's own helpers
+
+    out: dict = {"clean": 0, "flagged": 0, "unassessed": 0, "n": 0, "by_flag": {f: 0 for f in FLAGS}}
+    for row in decided or []:
+        if not isinstance(row, dict) or graded_status(row) is None:
+            continue
+        out["n"] += 1
+        verdict = is_clean(row)
+        if verdict is None:
+            out["unassessed"] += 1
+            continue
+        if verdict:
+            out["clean"] += 1
+            continue
+        out["flagged"] += 1
+        for f in row.get("quality_flags") or []:
+            if f in out["by_flag"]:
+                out["by_flag"][f] += 1
+    return out
 
 
 # ── #4617: what the record counts ─────────────────────────────────────────────────────────
@@ -363,6 +419,82 @@ def headline(record: dict | None) -> str:
     if n < PERCENT_FLOOR:
         return f"{k} of {n} {calls} right{tail}"
     return f"{k} of {n} {calls} right ({round(k / n * 100):.0f}%){tail}"
+
+
+# ── #6172: what a coach is TOLD about its own record ────────────────────────────────────
+# The chat facts (``coach_team_texture.terminal_prediction_lines``) and the daily brief
+# (``coach_narrative_orchestrator._graded_record``) each derived a coach's record on their
+# own: the chat path over phase-filtered PREDICTION# rows with none of the rules above (no
+# one-resolution-per-prediction, no genesis test, no classification-review exclusion), the
+# brief over a rolling 60 days of LEARNING# rows with no window label. On 2026-11-21 the
+# sleep coach was told one count in chat and a different count in the brief, beside a third
+# on its public page. Both prompt surfaces now read ``self_report`` here — the SAME
+# ``record_from_rows`` / ``headline`` the public pages and the MCP headline print — behind
+# the switch below, because what a coach is told changes live coaching text.
+
+#: ON by owner ruling 2026-11-22 (it began dark: owner Phase 2 rule 12). True puts ``self_record_line``
+#: into the chat facts and the brief; False restores both prompt texts byte-identical to before #6172.
+#: ROLLBACK: set False, then ``bash deploy/deploy_fleet.sh``. The broader coach-context
+#: pilot switch is separate and stays False.
+SELF_RECORD_UNIFIED = True
+
+
+def self_headline(record: dict | None) -> str:
+    """``headline`` for a coach's OWN prompt: right AND wrong stated as counts, never only "K of N".
+
+    "16 of 34 checked calls" let a coach answer with a bare fraction and a percentage; a miss has to be
+    named as a miss. Same numbers as ``headline`` (K = confirmed, N = confirmed + refuted — a pending,
+    inconclusive, expired or under-review call is in neither, so M = N - K is exactly the refuted count).
+    Below ``PERCENT_FLOOR`` no percentage is printed (ADR-104/105).
+    """
+    if record is None or not int(record.get("n") or 0):
+        return headline(record)
+    n = int(record["n"])
+    k = int(record.get("confirmed") or 0)
+    calls = "checked call" if n == 1 else "checked calls"
+    through = day_words(record.get("through"))
+    tail = f" through {through}" if through else ""
+    pct = f" ({round(k / n * 100):.0f}%)" if n >= PERCENT_FLOOR else ""
+    return f"{k} right and {n - k} wrong of {n} {calls}{pct}{tail}"
+
+
+def self_record_line(record: dict | None, under_review: int = 0) -> str:
+    """The one sentence a coach is told about its own record — ``headline`` labelled as this cycle's,
+    with the under-review disclosure beside it (owner ruling 2026-11-03), never inside it."""
+    if record is None:
+        return "Your record this cycle could not be read just now — claim no record either way."
+    text = f"Your record this cycle (the prediction ledger, the same count your public page prints): {self_headline(record)}."
+    if under_review:
+        verb = "is" if under_review == 1 else "are"
+        calls = "graded call" if under_review == 1 else "graded calls"
+        text += f" {under_review} further {calls} {verb} under classification review and counted neither way."
+    return text
+
+
+def self_report_from_rows(rows: Iterable[Any], *, genesis: str | None, as_of: str | None = None) -> dict:
+    """``{record, decided, under_review, line}`` over a coach's UNFILTERED PREDICTION# rows (pure)."""
+    rows = list(rows or [])
+    record = record_from_rows(rows, genesis=genesis, as_of=as_of)
+    n_review = len(under_review_rows(rows, genesis=genesis))
+    return {
+        "record": record,
+        "decided": decided_rows(rows, genesis=genesis),
+        "under_review": n_review,
+        "line": self_record_line(record, n_review),
+    }
+
+
+def self_report(table: Any, coach_id: str, *, genesis: str | None, as_of: str | None = None) -> dict:
+    """``self_report_from_rows`` over ONE read of the coach's partition; a failed read is absence
+    (``record`` None, the "could not be read" line), never a zero record."""
+    try:
+        if not coach_id or table is None:
+            raise ValueError("no coach or no table")
+        rows = _query_rows(table, coach_id)
+    except Exception as exc:  # noqa: BLE001 — absence is the honest degradation, logged
+        logger.warning("[coach_record] self_report %s: %s", coach_id, exc)
+        return {"record": None, "decided": [], "under_review": 0, "line": self_record_line(None)}
+    return self_report_from_rows(rows, genesis=genesis, as_of=as_of)
 
 
 def _query_rows(table: Any, coach_id: str) -> list:

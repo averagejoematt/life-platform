@@ -17,8 +17,6 @@ import json
 import logging
 import os
 import re
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -29,6 +27,8 @@ from coach import (  # #2972 public frame; #2418 derived-prose SET; #2575 vitals
     audience_guard,
     coach_derived_prose,
     coach_json_schemas as _schemas,  # #4276: structured-output schemas
+    coach_output_provenance as _cop,  # owner ruling 2026-11-03: every row this run writes carries the read's sources
+    derived_text_guard,
     published_vitals,
 )
 from coach.reading_date_fidelity import guard_derived_summary  # #2343
@@ -53,7 +53,6 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL_HAIKU = model_for("coach_narrative.state_update")
@@ -62,6 +61,7 @@ AI_MODEL_HAIKU = model_for("coach_narrative.state_update")
 _cw = boto3.client("cloudwatch", region_name=REGION)
 _LAMBDA_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "coach-state-updater")
 _CW_NAMESPACE = "LifePlatform/AI"
+_RUN: dict = {}  # this invocation's provenance record — set first thing in lambda_handler, read by _put_item
 
 # #4279: no retry schedule here — `_call_haiku` routes through retry_utils.call_anthropic_raw
 # → ai.bedrock_client.invoke_with_retry, the one policy. (A dead 5/15/45 copy lived here.)
@@ -93,7 +93,10 @@ from experiment.measurable_metrics import (  # noqa: E402,F401
     normalize_metric_hint as _normalize_metric_hint,  # noqa: E402
 )
 
-from coach import commitment_grading  # noqa: E402  (#3553: the follow-through ledger's ONE vocabulary)
+from coach import (
+    classification_review as _classification_review,  # noqa: E402  (owner ruling 2026-11-03)
+    commitment_grading,  # noqa: E402  (#3553: the follow-through ledger's ONE vocabulary)
+)
 
 
 def _parse_confidence(raw) -> float:
@@ -129,7 +132,12 @@ def _parse_confidence(raw) -> float:
 # builder that decides status/gradeable_by (qualitative → "observation", never
 # "pending"). Re-exported because the suite pins the spec builder off this module.
 from coach import prediction_scope as _prediction_scope  # noqa: E402  (#5126: a coach predicts about its own domain)
-from coach.metric_trailing_series import point_tolerance as _point_tolerance, source_items as _source_items  # noqa: E402  (#3551, #4630)
+from coach.filing_rules import validate_filing as _validate_filing  # noqa: E402  (#5607: the filing-time rules)
+from coach.metric_trailing_series import (  # noqa: E402  (#3551, #4630)
+    point_tolerance as _point_tolerance,
+    source_items as _source_items,
+    window_readings as _window_readings,  # #5607
+)
 from coach.prediction_emission import (  # noqa: E402,F401  (F401: _build_prediction_eval_spec/_prediction_window_days are the #3046 contract's re-exports; the loop routes through _resolve_eval_spec since #3551)
     POINT_TYPE as _POINT_TYPE,  # #3551
     build_prediction_eval_spec as _build_prediction_eval_spec,
@@ -254,38 +262,30 @@ def _emit_failure_metric():
 
 
 def _emit_prediction_gradability(gradable: int, qualitative: int) -> None:
-    """SS-06: emit the write-time gradability of this run's predictions.
+    """SS-06: log the write-time gradability of this run's predictions.
 
     The C-3 fix routes metric+direction claims to the gradable `directional`
     evaluator; everything else falls to `qualitative` (ungradable — it expires
-    inconclusive and never fills the track record). The Coherence Sentinel watches
-    the *accumulated board* qualitative share daily, but it needs ≥8 CLOSED
-    predictions to judge — so a coach run that suddenly emits all-qualitative output
-    isn't visible until its windows elapse (weeks later). This metric is the leading
-    indicator: it catches a gradability regression the same day, at the source.
-    Emits counts + a 0-1 gradable share (only when predictions were written, so an
-    empty run doesn't drag the share to 0). Non-fatal.
+    inconclusive and never fills the track record). This line is the same-day
+    trace of a gradability regression at the source; the ALARMED gradability signal
+    is the evaluator's pending-corpus `LifePlatform/Predictions::GradableShare`
+    (prediction-gradable-share-low), which this run's predictions feed.
+
+    #5888: this used to also put PredictionsGradable / PredictionsQualitative /
+    PredictionGradableShare to `LifePlatform/Predictions` — three series with no
+    alarm, no dashboard and no reader, which pushed the namespace over its census
+    budget. Log-only now. Logs only when predictions were written, so an empty run
+    says nothing. Non-fatal.
     """
     total = gradable + qualitative
     if total == 0:
         return
-    try:
-        _cw.put_metric_data(
-            Namespace="LifePlatform/Predictions",
-            MetricData=[
-                {"MetricName": "PredictionsGradable", "Value": float(gradable), "Unit": "Count"},
-                {"MetricName": "PredictionsQualitative", "Value": float(qualitative), "Unit": "Count"},
-                {"MetricName": "PredictionGradableShare", "Value": gradable / total, "Unit": "None"},
-            ],
-        )
-        logger.info(
-            "Prediction gradability this run: %d gradable / %d qualitative (%.0f%% gradable)",
-            gradable,
-            qualitative,
-            100.0 * gradable / total,
-        )
-    except Exception as e:
-        logger.warning("Prediction gradability metric emit failed (non-fatal): %s", e)
+    logger.info(
+        "Prediction gradability this run: %d gradable / %d qualitative (%.0f%% gradable)",
+        gradable,
+        qualitative,
+        100.0 * gradable / total,
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -320,17 +320,8 @@ def _call_haiku(system, user_message, max_tokens=3000, temperature=0.1, schema=N
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: with `schema`, the reply is requested under `output_config.format` (structured
     # outputs); ai.structured_json.call_json re-sends without it if Bedrock refuses the schema,
@@ -381,6 +372,10 @@ def _put_item(item):
     """
     from experiment.phase_taxonomy import experiment_stamp_for
 
+    # Owner ruling 2026-11-03: a row derived from this run's read carries the read's provenance (merged with a prior
+    # state's own record when rewritten from one). No run record -> unrecorded: withheld publicly.
+    if str(item.get("sk", "")).startswith(_cop.UPDATER_DERIVED_SK_PREFIXES):
+        item = {**item, "provenance": _cop.merged(item.get("provenance"), _RUN.get("provenance") or _cop.updater_record(None))}
     try:
         table.put_item(Item=floats_to_decimal({**experiment_stamp_for(item.get("pk", ""), item.get("sk", "")), **item}))
         return True
@@ -594,6 +589,8 @@ def _write_output_record(coach_id, date, output_type, output_text, extraction, d
     published_vitals.stamp_published_vitals(item, table, f"USER#{USER_ID}#SOURCE#")
     if extraction.get("derived_prose_held"):
         item["derived_prose_held"] = True  # #2418: a grounding HOLD, not an empty extraction
+    # Owner ruling 2026-11-03: no verdict the current grade contradicts; `derived_from` + as_of stamped (derived_text_guard).
+    derived_text_guard.guard_output_item(item, table, coach_id, date, now=now_iso)
 
     success = _put_item(item)
     if success:
@@ -1002,6 +999,8 @@ def _gather_relationship_signals(coach_id, since_date):
             if not outcome_date or outcome_date <= since_date:
                 continue
             status = p.get("status")
+            if _classification_review.is_under_review(p):
+                continue  # owner ruling 2026-11-03: a disputed verdict is no signal of being right or wrong
             if status == "confirmed":
                 signals["confirmed_predictions"] += 1
             elif status == "refuted":
@@ -1076,6 +1075,8 @@ def lambda_handler(event, context):
     output_type = event.get("output_type", "weekly_email")
     generation_date = event.get("generation_date")
 
+    # Owner ruling 2026-11-03: the producer's record of the read's sources (absent -> unrecorded, withheld publicly).
+    _RUN["provenance"] = _cop.updater_record(event.get("provenance"))
     if not coach_id:
         raise ValueError("Missing required field: coach_id")
     if not output_text:
@@ -1167,6 +1168,10 @@ def lambda_handler(event, context):
     _liveness_cache = {}  # #813: one data-liveness read per source per run
     _tolerance_cache = {}  # #3551: one trailing-SD read per metric per run, for level claims only
     _tolerance_for = lambda m: _metric_point_tolerance(m, _tolerance_cache)  # noqa: E731
+
+    def _readings(m, start, end):  # #5607: a KNOWN antecedent's window, read at filing
+        return _window_readings(table, USER_ID, m, start, end)
+
     for pred in predictions_made:
         claim = pred.get("claim_natural", "")
         if not claim:
@@ -1208,7 +1213,14 @@ def lambda_handler(event, context):
         eval_spec, window_days, _shape = _resolve_eval_spec(claim, metric_hint, pred, generation_date, _tolerance_for, _infer_direction)
         if _shape == "level" and eval_spec.get("type") != _POINT_TYPE:
             logger.info("Level claim for %s: no derivable tolerance — emitted as observation (coach=%s)", metric_hint, coach_id)
-        if eval_spec.get("type") in ("directional", _POINT_TYPE):
+        # #5607 filing rules: measurable outcome, frozen window, a tested condition — else an observation.
+        _filed = _validate_filing(
+            claim, eval_spec, generation_date, timeframe_hint=pred.get("timeframe_hint"), antecedent_readings=_readings
+        )
+        eval_spec = _filed["eval_spec"]
+        if not _filed["gradeable"]:
+            logger.info("Filed as observation (coach=%s): %s", coach_id, _filed["filing"]["reason"])
+        if eval_spec.get("type") in ("directional", _POINT_TYPE, "conditional"):
             _gradable_n += 1
         else:
             _qualitative_n += 1
@@ -1223,6 +1235,7 @@ def lambda_handler(event, context):
             eval_spec,
             _parse_confidence(pred.get("confidence_stated")),
             (extraction.get("decision_classes_used", ["observational"])[0] if extraction.get("decision_classes_used") else "observational"),
+            filing=_filed["filing"],
         )
         _put_item(pred_record)
         logger.info("Created PREDICTION# %s for %s (%s)", pred_record["prediction_id"], coach_id, pred_record["status"])

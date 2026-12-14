@@ -356,16 +356,15 @@ register(
 
 def _produce_engagement_state():
     from compute import adaptive_mode_lambda as amode
-    from content.engagement_core import compute_presence
+    from content.engagement_core import PUBLIC_PROJECTION_KEY, compute_presence, compute_public_presence
 
     day = _in_cycle_day(offset=12)
     quiet_since = (date.fromisoformat(day) - timedelta(days=9)).isoformat()
-    signal = compute_presence(
-        day,
-        {"nutrition": [quiet_since], "training_notes": [quiet_since]},
-        wearable_latest={"whoop": day},
-        experiment_start=_in_cycle_day(offset=0),
-    )
+    dates = {"macrofactor": [quiet_since], "hevy": [quiet_since], "notion": [day]}
+    kw = {"wearable_latest": {"whoop": day}, "experiment_start": _in_cycle_day(offset=0)}
+    signal = compute_presence(day, dates, **kw)
+    # Owner ruling 2026-11-03: the site reads the PUBLIC projection the producer stores beside it.
+    signal[PUBLIC_PROJECTION_KEY] = compute_public_presence(day, dates, **kw)
     table = CapturingTable()
     real_table = amode.table
     amode.table = table
@@ -385,6 +384,12 @@ def _consume_engagement_state(record):
         def get_item(self, Key, **_kw):  # noqa: N803
             return {"Item": dict(record)} if record.get("sk") == Key.get("sk") and record.get("pk") == Key.get("pk") else {}
 
+        def query(self, **_kw):
+            # #5955: the consumer re-checks the food registry after the record's last food log. The
+            # producer's food channel last logged before the stated gap, so the registry holds nothing
+            # after it — the registry agrees with the record.
+            return {"Items": []}
+
     # `_g` is the facade's injectable state. `_ENGAGEMENT_CHANNELS` is taken from the
     # module that really owns it (site_api_data) rather than rebuilt here — the channel
     # set + labels must be the engine's own, which is the point of that indirection.
@@ -396,26 +401,34 @@ def _consume_engagement_state(record):
 
 
 def _agree_engagement_state(produced, consumed):
+    pub = produced["public"]
     assert consumed["available"] is True, "the site could not see the record the compute lambda just wrote"
-    assert consumed["presence_class"] == produced["presence_class"]
-    assert consumed["gap_days"] == produced["gap_days"]
-    assert consumed["as_of"] == produced["date"]
+    assert consumed["presence_class"] == pub["presence_class"]
+    assert consumed["gap_days"] == pub["gap_days"]
+    assert consumed["as_of"] == pub["date"]
+    assert "notion" not in {c["id"] for c in consumed["channels"]}, "the private journal channel reached the wire"
 
 
 register(
     PairContract(
         name="engagement_state -> /api/presence",
-        producer="content.engagement_core::compute_presence",
+        producer="content.engagement_core::compute_public_presence",
         consumer="web.site_api_freshness::presence",
         partition="engagement_state",
         produce=_produce_engagement_state,
         consume=_consume_engagement_state,
         agree=_agree_engagement_state,
         mutations=(
-            Mutation(("presence_class",), "drop", why="the headline class; the reader DEFAULTS it to 'present' when absent"),
-            Mutation(("gap_days",), "drop", why="the canonical lag-adjusted quiet stretch"),
-            Mutation(("last_food_log_date",), "drop", why="published as `last_log_date` — a rename across the wire"),
-            Mutation(("date",), "rename", to="as_of", why="the reader publishes `as_of` FROM `date`; the two names must not swap"),
+            Mutation(("public", "presence_class"), "drop", why="the headline class; the reader DEFAULTS it to 'present' when absent"),
+            Mutation(("public", "gap_days"), "drop", why="the canonical lag-adjusted quiet stretch"),
+            Mutation(("public", "last_food_log_date"), "drop", why="published as `last_log_date` — a rename across the wire"),
+            Mutation(("public", "date"), "rename", to="as_of", why="the reader publishes `as_of` FROM `date`; the two names must not swap"),
+            Mutation(
+                ("public",),
+                "rename",
+                to="public_v0",
+                why="the site serves the public projection and nothing else (owner ruling 2026-11-03)",
+            ),
         ),
         note=(
             "The reader defaults `presence_class` to 'present' on an absent field — a producer rename "
@@ -427,81 +440,66 @@ register(
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# PAIR 5 — adaptive_mode -> the /api/ask grounding reads
-#   compute.adaptive_mode_lambda.store_adaptive_mode
-#     -> web.site_api_ai_context._ask_fetch_computed_reads
+# PAIR 5 — RETIRED 2026-11-03: adaptive_mode -> the /api/ask grounding reads. The public ask
+#   surface no longer reads adaptive_mode at all (its engagement score weights the private
+#   journal at 25% and its factors name the journal's state — owner ruling 2026-11-03), so the
+#   pair is genuinely gone, not merely inconvenient to test. Its slot is taken by the seam the
+#   same change created: the ask surface's presence read now reads the PUBLIC projection.
+#
+# PAIR 5b — engagement_state public projection -> the /api/ask grounding presence read
+#   content.engagement_core.compute_public_presence (+ store_engagement_state)
+#     -> web.site_api_ai_context._ask_fetch_computed_reads["presence"]
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def _produce_adaptive_mode():
-    from compute import adaptive_mode_lambda as amode
-
-    day = _in_cycle_day()
-    table = CapturingTable()
-    real_table = amode.table
-    amode.table = table
-    try:
-        amode.store_adaptive_mode(
-            day,
-            {
-                "engagement_score": 74,
-                "brief_mode": "standard",
-                "mode_label": "Steady",
-                "factors": {"logging": "5 of 7 days", "training": "3 sessions"},
-                "component_scores": {"logging": 40, "training": 34},
-            },
-        )
-    finally:
-        amode.table = real_table
-    assert table.items, "store_adaptive_mode refused the write — no payload to contract on"
-    return table.items[0]
-
-
-def _consume_adaptive_mode(item):
+def _consume_ask_presence(record):
     from web import site_api_ai_context as ctx, site_api_ai_lambda as ai
 
-    class _EmptyTable:
-        def get_item(self, **_kw):
-            return {}
+    class _Singleton:
+        def get_item(self, Key, **_kw):  # noqa: N803
+            return {"Item": dict(record)} if record.get("sk") == Key.get("sk") and record.get("pk") == Key.get("pk") else {}
 
         def query(self, **_kw):
             return {"Items": []}
 
     real_latest, real_table = ai._latest_item, ctx._table
-    ai._latest_item = lambda source, **_kw: dict(item) if source == "adaptive_mode" else {}
-    ctx._table = lambda: _EmptyTable()
+    ai._latest_item = lambda source, **_kw: {}
+    ctx._table = lambda: _Singleton()
     try:
-        return (ctx._ask_fetch_computed_reads() or {}).get("adaptive_mode")
+        return (ctx._ask_fetch_computed_reads() or {}).get("presence")
     finally:
         ai._latest_item, ctx._table = real_latest, real_table
 
 
-def _agree_adaptive_mode(produced, consumed):
-    assert consumed is not None, "the ask surface dropped the adaptive-mode read entirely"
-    assert consumed["label"] == produced["mode_label"]
-    assert consumed["score"] == produced["engagement_score"]
-    assert set(consumed["factors"]) == set(produced["factors"])
+def _agree_ask_presence(produced, consumed):
+    pub = produced["public"]
+    assert consumed is not None, "the ask surface dropped the presence read entirely"
+    assert consumed["class"] == pub["presence_class"]
+    assert consumed["gap_days"] == pub["gap_days"]
 
 
 register(
     PairContract(
-        name="adaptive_mode -> /api/ask grounding reads",
-        producer="compute.adaptive_mode_lambda::store_adaptive_mode",
+        name="engagement_state public projection -> /api/ask grounding presence",
+        producer="content.engagement_core::compute_public_presence",
         consumer="web.site_api_ai_context::_ask_fetch_computed_reads",
-        partition="adaptive_mode",
-        produce=_produce_adaptive_mode,
-        consume=_consume_adaptive_mode,
-        agree=_agree_adaptive_mode,
+        partition="engagement_state",
+        produce=_produce_engagement_state,
+        consume=_consume_ask_presence,
+        agree=_agree_ask_presence,
         mutations=(
-            Mutation(("mode_label",), "drop", why="the whole block is gated on this key's truthiness"),
-            Mutation(("factors",), "rename", to="reasons", why="the platform's own stated reasons, published verbatim"),
-            Mutation(("engagement_score",), "drop", why="the score beside the label"),
+            Mutation(("public", "presence_class"), "drop", why="the whole presence block is gated on this key's truthiness"),
+            Mutation(("public", "gap_days"), "drop", why="the quiet stretch the model is grounded on"),
+            Mutation(
+                ("public",),
+                "rename",
+                to="public_v0",
+                why="the ask surface reads the public projection and nothing else (owner ruling 2026-11-03)",
+            ),
         ),
         note=(
-            "The runtime `ingestion_validator` schema for adaptive_mode requires pk/sk/date/"
-            "engagement_score/brief_mode/computed_at — it does NOT require `mode_label` or `factors`, "
-            "and `mode_label` is the key the entire consumer block is gated on. Every AI answer "
-            "loses its precomputed 'what drove today' silently."
+            "Owner ruling 2026-11-03: the public AI surface is grounded on the presence state computed over PUBLIC "
+            "channels only; reading the full record would ground public answers on the private journal channel."
         ),
     )
 )
@@ -667,7 +665,6 @@ def _produce_journaling_prompt():
         az._HAS_AI_VALIDATOR,
         az._persona_core,
         az._load_canonical_facts,
-        az._get_api_key,
         retry_utils.call_anthropic_raw,
     )
     az.table = table
@@ -675,7 +672,6 @@ def _produce_journaling_prompt():
     az._HAS_AI_VALIDATOR = False
     az._persona_core = None
     az._load_canonical_facts = dict
-    az._get_api_key = lambda: "sk-test"
     # The Anthropic call IS the transport here (stubbing it is the exact "fake
     # table/s3_client that captures the item" idiom, applied to the one wire kind
     # this producer speaks over that the other 6 pairs never needed). The tag
@@ -696,7 +692,6 @@ def _produce_journaling_prompt():
             az._HAS_AI_VALIDATOR,
             az._persona_core,
             az._load_canonical_facts,
-            az._get_api_key,
             retry_utils.call_anthropic_raw,
         ) = saved
     assert table.items, "generate_and_cache refused the write (empty/gated response?) — no payload to contract on"
@@ -1173,7 +1168,7 @@ KNOWN_MUST_AGREE_PAIRS = (
     "send_ledger row -> replay guard + status page",
     "computed_metrics -> canonical facts",
     "engagement_state -> /api/presence",
-    "adaptive_mode -> /api/ask grounding reads",
+    "engagement_state public projection -> /api/ask grounding presence",
     "public_stats.json -> fingerprint broadcast projection",
     # #3172 — the two live mismatches found while seeding this registry (PR #3169),
     # now root-caused, fixed, and enrolled.
@@ -1544,9 +1539,176 @@ register(
 )
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# #5533 — the correction ledger: a changed grade keeps its history, and every
+# aggregate reads the CORRECTED grade.
+#   coach.grade_corrections.apply_correction (after the REAL grader wrote the first grade)
+#     -> coach.coach_record.record_from_rows  (+ calibration_core.pairs_from_prediction_records)
+# The producer is the real grader's write-back followed by the real correction write,
+# over a table that applies both update expressions; the consumer is the one record
+# producer and the Brier pairs. ``agree`` holds the record and the Brier pair to the
+# corrected status, the ledger entry to the snapshot the row kept, and the first write
+# to be the ledger row (owner requirement B, 2026-10-31).
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class _LedgerTable:
+    """Applies the grader's and the ledger's own ``SET`` expressions (``list_append`` /
+    ``if_not_exists`` included) to the one row it holds; records write order."""
+
+    def __init__(self, row):
+        self.row = dict(row)
+        self.puts = []
+        self.order = []
+
+    def put_item(self, Item, **_kw):  # noqa: N803
+        self.puts.append(dict(Item))
+        self.order.append(str(Item["sk"]).split("#")[0])
+
+    def update_item(
+        self, Key=None, UpdateExpression="", ExpressionAttributeNames=None, ExpressionAttributeValues=None, **_kw
+    ):  # noqa: N803
+        assert Key == {"pk": self.row["pk"], "sk": self.row["sk"]}, "a write to a different row"
+        names, values = ExpressionAttributeNames or {}, ExpressionAttributeValues or {}
+        self.order.append("PREDICTION")
+        depth, cur, parts = 0, "", []
+        for ch in UpdateExpression.split("SET", 1)[-1]:
+            depth += (ch == "(") - (ch == ")")
+            if ch == "," and depth == 0:
+                parts.append(cur)
+                cur = ""
+            else:
+                cur += ch
+        parts.append(cur)
+        for assignment in parts:
+            lhs, rhs = (x.strip() for x in assignment.split("=", 1))
+            attr = names.get(lhs, lhs)
+            if rhs.startswith("list_append(if_not_exists("):
+                base_attr, empty, appended = rhs[len("list_append(if_not_exists(") : -1].replace(")", "").replace(" ", "").split(",")
+                self.row[attr] = list(self.row.get(base_attr, values[empty])) + list(values[appended])
+            elif rhs.startswith("if_not_exists("):
+                base_attr, default = rhs[len("if_not_exists(") : -1].replace(" ", "").split(",")
+                self.row.setdefault(attr, values[default])
+            else:
+                self.row[attr] = values[rhs]
+        return {}
+
+    def query(self, **_kw):
+        return {"Items": [dict(self.row)]}
+
+
+def _produce_grade_correction():
+    import json
+
+    from coach import coach_prediction_evaluator as ev, grade_corrections
+    from coach.prediction_emission import build_prediction_record
+    from web.site_api_common import _decimal_to_float
+
+    made, graded_on, corrected_on = _in_cycle_day(2), _in_cycle_day(17), _in_cycle_day(20)
+    spec = {"type": "directional", "metric": "total_protein_g", "condition": "up", "evaluation_window_days": 14, "threshold": None}
+    call = build_prediction_record("nutrition_coach", made, "Protein intake will rise over the next two weeks.", spec, 0.6, "coach_read")
+    table = _LedgerTable(call)
+    real = ev.table
+    ev.table = table
+    try:
+        # The first grade, by the real grader's write-back — refuted through a logging gap.
+        ev._update_prediction_status(
+            call,
+            {
+                "prediction_id": call["prediction_id"],
+                "status": "refuted",
+                "evaluated_date": graded_on,
+                "actual_value": -0.01,
+                "reason": "flat",
+            },
+        )
+    finally:
+        ev.table = real
+    before = dict(table.row)
+    corrected = {
+        "status": "confirmed",
+        "outcome_date": corrected_on,
+        "outcome_notes": json.dumps({"reason": "[window] re-graded with the zero-entry day missing", "algo_version": "1.1"}),
+        "quality_flags": ["logging_gap"],
+    }
+    entry = grade_corrections.apply_correction(
+        table, before, corrected, reason="#5533 (c): the window held a zero-entry day", evaluator_version="1.1", now=None
+    )
+    ledger = [p for p in table.puts if str(p["sk"]).startswith("CORRECTION#")]
+    return {
+        "row": _decimal_to_float(dict(table.row)),
+        "ledger": [_decimal_to_float(p) for p in ledger],
+        "entry": entry,
+        "order": list(table.order),
+    }
+
+
+def _consume_grade_correction(payload):
+    from coach import coach_record, grade_corrections
+    from common.constants import EXPERIMENT_START_DATE
+    from experiment import calibration_core
+
+    rows = [payload["row"]]
+    return {
+        "record": coach_record.record_from_rows(rows, genesis=EXPERIMENT_START_DATE, as_of=str(payload["row"].get("outcome_date") or "")),
+        "pairs": calibration_core.pairs_from_prediction_records(rows),
+        "quality": coach_record.quality_counts(coach_record.decided_rows(rows, genesis=EXPERIMENT_START_DATE)),
+        # The re-grade planner's idempotence read: a row corrected under this version is never selected again.
+        "corrected_under_1_1": grade_corrections.already_corrected(payload["row"], evaluator_version="1.1"),
+    }
+
+
+def _agree_grade_correction(produced, consumed):
+    row, ledger = produced["row"], produced["ledger"]
+    # order = [the grader's first write-back, then the correction's two writes]: ledger row, THEN the grade.
+    assert produced["order"][-2:] == ["CORRECTION", "PREDICTION"], "the ledger row must be written before the grade changes"
+    assert (consumed["record"]["confirmed"], consumed["record"]["refuted"], consumed["record"]["n"]) == (1, 0, 1), consumed
+    assert consumed["pairs"] == [(0.6, 1)], "the Brier pair scores the CORRECTED status"
+    assert consumed["corrected_under_1_1"] is True, "the planner must see the correction it wrote"
+    assert consumed["quality"] == {
+        "clean": 0,
+        "flagged": 1,
+        "unassessed": 0,
+        "n": 1,
+        "by_flag": {"logging_gap": 1, "low_power": 0, "proxy_metric": 0},
+    }
+    assert len(ledger) == 1 and ledger[0]["original_status"] == "refuted" == row["original_grade"]["status"]
+    assert row["corrections"] == [produced["entry"]] and row["corrections"][0]["corrected_status"] == row["status"] == "confirmed"
+    assert ledger[0]["sk"].startswith(f"CORRECTION#{row['prediction_id']}#")
+
+
+register(
+    PairContract(
+        name="coach grade correction -> the record, the Brier pair and the clean count read the corrected grade",
+        producer="coach.grade_corrections::apply_correction",
+        consumer="coach.coach_record::record_from_rows",
+        partition=None,  # COACH# rows are outside the ADR-077 USER#…#SOURCE# partition census
+        produce=_produce_grade_correction,
+        consume=_consume_grade_correction,
+        agree=_agree_grade_correction,
+        mutations=(
+            Mutation(
+                ("row", "status"), "retype", to="refuted", why="a correction that leaves the old status in place is a ledger with no effect"
+            ),
+            Mutation(
+                ("row", "corrections"),
+                "drop",
+                why="the appended entry IS the row's own account of its correction — and the planner's idempotence",
+            ),
+            Mutation(("row", "quality_flags"), "drop", why="an unassessed row is never counted clean — and never counted flagged"),
+        ),
+        note=(
+            "#5533 (epic #5529): owner requirement B — never a silent rewrite. `agree` also holds the ledger row to land BEFORE the grade "
+            "changes and `original_grade` to be the grade before it (no shipped consumer reads those two yet — the v9 ledger will; they are "
+            "asserted, not mutated). The CONFIDENCE# Beta and the LEARNING# row are not rewritten (same residual as #4617/#4618)."
+        ),
+    )
+)
+
+
 #: The enrollment ratchet (see the sweep's module docstring for why this, and not
 #: a 299-entry exemption ledger, is the coverage instrument). Raise it in the same
 #: PR that enrolls a pair; it may never be lowered.
-ENROLLED_FLOOR = 15  # 9 -> 10 (2026-09-26, #4217: the absent coach) -> 11 (2026-09-27, #4220: the one record) -> 12 (2026-09-27, #4189: the morning note) -> 15 (2026-10-24, #5353: the apple_workouts map -> the three Zone 2 readers)
+ENROLLED_FLOOR = 16  # 9 -> 10 (2026-09-26, #4217: the absent coach) -> 11 (2026-09-27, #4220: the one record) -> 12 (2026-09-27, #4189: the morning note) -> 15 (2026-10-24, #5353: the apple_workouts map -> the three Zone 2 readers) -> 16 (2026-10-31, #5533: the grade-correction ledger -> the record)
 
 __all__ = ["ENROLLED_FLOOR", "KNOWN_MUST_AGREE_PAIRS"]

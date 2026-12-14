@@ -147,7 +147,7 @@ jobs:
 
       - name: Install Playwright + Chromium
         run: |
-          python -m pip install --upgrade pip
+          PINS=$(python3 scripts/ci_pins.py pip) && python -m pip install $PINS   # #5514: pinned pip, never a floating --upgrade
           PINS=$(python3 scripts/ci_pins.py playwright)   # version from requirements-dev.txt (CQ-01, #2609)
           python -m pip install $PINS
           python -m playwright install --with-deps chromium
@@ -161,10 +161,6 @@ jobs:
       - name: Kit page gate (height budget, overflow, axe)
         run: python3 tests/kit_page_gate.py --out qa-render-gate/kit
 
-      - name: Upload render-gate capture
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pr-render-gate-capture
-          path: qa-render-gate/
-          retention-days: 14
+      # #6223 (owner ruling 2026-11-23): the render-gate capture is NOT uploaded as an artifact. On a public repo any
+      # signed-in account can download an artifact, and this job renders unmerged branches; nothing downloaded it. The
+      # gate's findings are in the step logs above; to see the capture, run qa/pr_render_gate.py --keep locally.

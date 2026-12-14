@@ -312,6 +312,9 @@ def _podcast_part(panelcast: dict | None, week: Any, persona_of: Callable[[str],
         retired = {str(r.get("week")) for r in panelcast.get("retired") or [] if isinstance(r, dict)}
         if str(week) in retired:  # #4536: retired by name — there will be no episode, so never "yet"
             return _block("absent", None, src, "This chapter has no podcast episode.")
+        held = {str(h.get("week")) for h in panelcast.get("held") or [] if isinstance(h, dict)}
+        if str(week) in held:  # #6112: the owner holds it — say so, never "yet" (no reason or date: those stay off the page)
+            return _block("absent", None, src, "This chapter's podcast episode is on hold.")
         return _block("absent", None, src, "No podcast episode for this chapter yet.")
     ep = max(eps, key=lambda e: str(e.get("date") or ""))
     secs = ep.get("duration_sec")
@@ -765,7 +768,7 @@ def _record(predictions: dict | None, calibration: dict | None, today: str) -> d
         return _block("absent", as_of, src, "No coach call has been checked yet.")
     skill = coaches_stratum.get("brier_skill")
     known = isinstance(skill, (int, float))
-    beats = bool(known and skill > 0)
+    beats = bool(known and record_words.claimable_advantage(skill))  # owner 2026-11-09: no win claimed untested
     data = {
         "right": right,
         "decided": decided,
@@ -861,7 +864,8 @@ def _catch_up(journal: dict | None, today: str) -> dict:
 def _follow(cadence: dict | None, now: datetime, today: str) -> dict:
     src = ["common.subscriber_cadence", SOURCES["cadence"]]
     sends = [
-        {"sender": s.function_name, "next_date": next_send_date(s.cron, now), "conditional": s.conditional} for s in sc.SUBSCRIBER_SENDERS
+        {"sender": s.function_name, "next_date": next_send_date(s.cron, now), "conditional": s.conditional}
+        for s in sc.promised_senders()  # #6224: a held sender sends nothing
     ]
     ch = (cadence or {}).get("chronicle") or {}
     data = {

@@ -59,15 +59,16 @@ def _lead():
     return name, name.split()[-1], title
 
 
-def _phase_context_block():
+def _phase_context_block(today_iso=None):
     """#1086/#1115: the ONE mandatory experiment-phase grounding block for every
     narrative prompt this module builds. No-arg build reads EXPERIMENT_START_DATE
-    + today (PT). Fail-soft to "" only on an import/runtime error — the bundle
+    + today (PT); `today_iso` anchors it to the caller's day (#6520: the arc's gate day).
+    Fail-soft to "" only on an import/runtime error — the bundle
     always ships ai_context, and tests pin the block's presence in every prompt."""
     try:
         from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context
 
-        return format_experiment_phase_context(build_experiment_phase_context())
+        return format_experiment_phase_context(build_experiment_phase_context(current_date_str=today_iso))
     except Exception as e:  # noqa: BLE001 — grounding must never hard-fail generation
         logger.warning("phase-context block unavailable (non-blocking): %s", e)
         return ""
@@ -116,6 +117,40 @@ def rollup_facts_block(facts, *, baseline_lbs=None, start_date_iso=None):
     return "\nAUTHORITATIVE FACTS (cite these exact numbers; invent no others): " + "; ".join(bits) + "\n"
 
 
+def arc_span_line(newest_week, *, start_date_iso, today_iso):
+    """The SPAN line of the experiment arc (#6520): how many days of the experiment the notes cover, computed here.
+
+    The owner-approved arc run of 2026-12-13 was held on "the number 92 appears in the narrative but nowhere in the
+    data provided". 92 was the day count from genesis (2026-09-06, Day 1) through 2026-12-06, the Sunday that ends
+    the newest note's week (2026-W49). The prompt carried both dates and "Today is Day 99", so the model did the
+    arithmetic and the allow-list gate refused a figure no input carried. The span is a natural thing for a
+    journey-altitude narrative to say, so it is supplied, computed from the calendar, and the gate is unchanged.
+
+    `newest_week` is the newest note's ISO week key ("2026-W49"). The span ends on that week's Sunday, or on
+    `today_iso` if the week is still running (no clamp when it is None). "" when no span is computable: no or
+    malformed key, or a week wholly before genesis.
+    """
+    from datetime import datetime
+
+    try:
+        key = str(newest_week or "")
+        end = datetime.fromisocalendar(int(key[:4]), int(key[6:]), 7).date()
+    except (TypeError, ValueError):
+        return ""
+    start, today = parse_day_key(str(start_date_iso or "")[:10]), parse_day_key(str(today_iso or "")[:10])
+    if start is None:
+        return ""
+    end = min(end, today) if today else end
+    days = (end - start).days + 1
+    if days < 1:
+        return ""
+    return (
+        f"\nSPAN (computed from the calendar; quote it exactly, never count days yourself): the weekly notes below run from "
+        f"{_prose_date(start.isoformat())} through {_prose_date(end.isoformat())}, {days} day{'s' if days != 1 else ''} "
+        f"of the experiment.\n"
+    )
+
+
 # #5458: the week notes' sleep / HRV / training figures are each THAT WEEK's average, and the
 # night-scope gate holds a vitals figure that names neither a night nor a window. A named week is
 # a window (`coach.reader_checks._WINDOW_RE`), so this line asks for exactly that form, and for
@@ -127,6 +162,37 @@ ROLLUP_FIGURE_GUIDANCE = (
     "- Quote figures exactly as the notes and facts give them. Never round one to a round number, never compute a new "
     "one (a difference, a total, a change in points), and refer to the start by its date, never by a day number."
 )
+
+
+# #6520: the experiment arc reads the notes' prose with every figure MASKED. The arc speaks at journey altitude
+# (the start, the turns, the throughline); the week list beside it already carries each week's numbers. The arc
+# was held on 2026-10-31, 11-30 and 12-07 (11-23 needed a rewrite to clear five findings), and every residual was
+# a figure lifted from, or rounded from, a week note: a week's average restated with no week named, a training
+# total rounded to a round number, a figure from a quoted earlier week. A held arc keeps serving the prior record, so its `week_count` falls behind the
+# week list and the coherence sentinel's count_agreement goes red, correctly. The gate is unchanged. The arc no
+# longer receives the figures it kept restating. Its numbers come only from the AUTHORITATIVE FACTS line and
+# the deterministic BEHAVIORAL PRESENCE counts. The month rollup keeps the #5458 week-form path below.
+ARC_FIGURE_MASK = "[figure]"
+ARC_FIGURE_GUIDANCE = (
+    f"- The weekly notes' own figures are withheld from you and appear as {ARC_FIGURE_MASK}. Write NO sleep, HRV, recovery, "
+    "training-volume, nutrition or weight figure from the notes. The only numbers you may write are the AUTHORITATIVE FACTS "
+    "line and the BEHAVIORAL PRESENCE counts, quoted exactly as given. Tell each week's movement in words (rose, held, dipped, "
+    f"recovered), never as an estimated, rounded or remembered number, and never write {ARC_FIGURE_MASK}.\n"
+    "- Refer to the start by its date, never by a day number. An elapsed span (how long the run or the notes have gone) is "
+    "the SPAN line's day count or the phase context's Day number, quoted exactly; never count days or weeks yourself."
+)
+
+
+def arc_week_prose(text):
+    """A week note's prose as the ARC prompt carries it (#6520): every figure masked, week and date references kept
+    ("Week 5", "W40", "2026-W40", "2026-10-04") so each block still says which week it is and what it compares to."""
+    text = str(text or "")
+    keep = [m.span() for m in _DATE_OR_WEEK.finditer(text)]
+
+    def _mask(m):
+        return m.group(0) if any(a <= m.start() < b for a, b in keep) else ARC_FIGURE_MASK
+
+    return _NOTE_FIGURE.sub(_mask, text)
 
 
 # #5458 (2026-10-31 run): the arc held on "HRV climbed to 69.9 ms in Week 6", which IS Week 6's note. A rollup's
@@ -262,16 +328,21 @@ Produce EXACTLY this JSON (no markdown, no preamble):
 }}"""
 
 
-def build_arc_prompt(weeks_text, goals_json, facts_block, n_weeks):
+def build_arc_prompt(weeks_text, goals_json, facts_block, n_weeks, *, newest_week=None, today_iso=None):
     """The journey-rollup (experiment-arc) prompt — extracted pure so the #1086
-    phase-context coverage suite can drive it offline (#1115)."""
-    phase_block = _phase_context_block()
+    phase-context coverage suite can drive it offline (#1115). #6520: `newest_week` (the newest note's ISO
+    week) adds the computed SPAN line; `today_iso` anchors the phase block and the span to the gate's day. None reads
+    no clock here: the phase block falls back to `build_experiment_phase_context`'s own PT today, the span is unclamped."""
+    from common.constants import EXPERIMENT_START_DATE
+
+    phase_block = _phase_context_block(today_iso)
+    span_line = arc_span_line(newest_week, start_date_iso=EXPERIMENT_START_DATE, today_iso=today_iso)
     lead_name, lead_surname, lead_title = _lead()
     return f"""You are {lead_name}, {lead_title}. You've read the board's weekly lab notes across Matthew's entire experiment so far. Your job: step back and tell the ARC — not this week, but the whole trajectory.
 
 Matthew's goals: {goals_json}
 {phase_block}
-{facts_block}
+{facts_block}{span_line}
 The board's read, week by week (oldest first):
 {weeks_text}
 
@@ -283,7 +354,7 @@ HOW TO JUDGE THE ARC (read before writing):
 - Credit the throughline of effort and consistency. If the weeks rhymed (the same pattern recurring), say so plainly — that's the signal.
 - Only {n_weeks} weeks exist; do not pretend to more history than the notes contain.
 - BEHAVIORAL PRESENCE lines are deterministic counts from the raw logs — they are AUTHORITATIVE and override any rosier read in that week's notes. A week whose counts are zero (or near-zero) is an ABSENCE week: narrate it AS absence — the logging stopped, and that is the week's story — never as progress or triumph. Recovery/HRV that looks good during an absence week is REST-INFLATED (no training, no logged deficit behind it) and must NOT be credited as progress or "the best of the arc". Never call a fully-dark week's missing data "a minor logging problem".
-{ROLLUP_FIGURE_GUIDANCE}
+{ARC_FIGURE_GUIDANCE}
 
 Produce EXACTLY this JSON (no markdown, no preamble):
 {{
@@ -297,7 +368,7 @@ Produce EXACTLY this JSON (no markdown, no preamble):
 For chapters: one entry per week given, in order. The headline is the chapter title that week earns in the larger story."""
 
 
-def gate_json_record(label, parsed, key, partial, prompt, api_key, *, gate_prose, lenient_json, reader_keys=()):
+def gate_json_record(label, parsed, key, partial, prompt, *, gate_prose, lenient_json, reader_keys=()):
     """#2421: gate the reader-bound field(s) of a JSON-shaped generator (the weekly-
     priority synthesis, the experiment arc, the month rollup). A rewrite comes back as
     raw JSON, so the extractor re-parses it and keeps the WHOLE rewritten record —
@@ -340,7 +411,7 @@ def gate_json_record(label, parsed, key, partial, prompt, api_key, *, gate_prose
     _kw = {"reader": _reader} if reader_keys else {}
     # #5458: a prompt that asked for a week's average named with its week gets that form offered in the
     # rewrite too — derived from the prompt itself, so a new rollup carrying the guidance is covered.
-    text = gate_prose(label, joined, prompt, api_key, extract=_extract, week_window=ROLLUP_FIGURE_GUIDANCE in prompt, **_kw)
+    text = gate_prose(label, joined, prompt, extract=_extract, week_window=ROLLUP_FIGURE_GUIDANCE in prompt, **_kw)
     if not text:
         logger.warning("%s HELD by the grounding gate (#2421/#2391) — prior cached record keeps serving", label)
         return None

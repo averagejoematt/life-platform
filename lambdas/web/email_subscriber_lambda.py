@@ -101,8 +101,10 @@ import boto3
 # deploy path ships the full-tree bundle (#781), so web/site_api_common.py is
 # guaranteed present alongside this module.
 from common.client_ip import extract_client_ip, salted_ip_hash  # #1221 / #3620 (security ROW4)
+from common.constants import EXPERIMENT_START_DATE  # #5939 — the welcome email's day counter
 from common.email_identity import TRANSACTIONAL_SENDER  # #3568 — ONE sending vocabulary, gated against the SES-verified set
-from common.pacific_time import PACIFIC  # #2414 — the site's day boundary is Pacific (legacy-link sunset check)
+from common.pacific_time import PACIFIC, pacific_day_n, pacific_today  # #2414 Pacific day boundary; #5939 the one day-index formula
+from common.reader_email import FOOTER_TEXT, head_meta, preheader_html, simple_content  # #6151 — the ONE reader envelope
 from common.send_guard import guarded_send_email, is_dry_run  # #2291 — explicit dry_run honored
 from common.subscriber_cadence import (  # #3564/#3565 — copy RENDERED from the senders' crons + the source registry, never re-typed
     confirmation_cadence_phrase,
@@ -242,27 +244,40 @@ def _redirect(url: str) -> dict:
 _RATE_LIMIT_MAX = 60
 _RATE_LIMIT_WINDOW_SEC = 300
 _RATE_LIMIT_PK = "SUBSCRIBE#rate_limit"
+_LIMITER_UNAVAILABLE_RETRY_AFTER_SEC = 60
+
+
+class _SubscribeLimiterUnavailable(Exception):
+    """The per-IP subscribe limiter could not count this request (#6353)."""
 
 
 def _check_subscribe_rate_limit(source_ip: str) -> tuple[bool, int]:
     """Per-IP rate-limit via DDB atomic counter on a 5-min time bucket.
 
     Mirrors the WAF rule it replaces (60 requests / 5min window / source IP).
-    Fail-open on DDB errors — we'd rather accept a request than lock out a
-    legitimate user on a transient hiccup.
 
-    Returns (allowed, count_in_window).
+    #6353: FAILS CLOSED. This door writes a subscriber row and sends mail to an
+    address the caller chose, so a request the limiter could not count is refused
+    (`_SubscribeLimiterUnavailable` -> the handler's 503), never admitted. It used
+    to admit on any counter error and on a missing salt, which made the per-IP
+    budget a control that switched itself off exactly when DynamoDB or Secrets
+    Manager was degraded. The cost, stated: a signup attempted during such an
+    outage gets a 503 and has to be retried; the write and the send it would
+    have needed were at risk in the same outage anyway.
+
+    Returns (allowed, count_in_window); raises _SubscribeLimiterUnavailable when
+    the request could not be counted.
     """
     if not source_ip or source_ip == "unknown":
+        # Not reachable from lambda_handler: extract_client_ip never returns an empty
+        # identity (an absent trusted header collapses into ONE shared bucket, #1221).
         return True, 0
 
-    # #3620 (security ROW4): fail OPEN here, matching this function's own stated
-    # posture ("we'd rather accept a request than lock out a legitimate user") —
-    # a missing salt skips the rate-limit bucket rather than either writing an
-    # unsalted digest or blocking every subscribe attempt on a diagnostic secret.
+    # #3620 (security ROW4): never an unsalted digest. #6353: and never an uncounted
+    # request either: without the salt there is no bucket key, so there is no limit.
     ip_hash = salted_ip_hash(source_ip, logger)
     if ip_hash is None:
-        return True, 0
+        raise _SubscribeLimiterUnavailable("ip-hash salt unavailable")
     now_epoch = int(datetime.now(timezone.utc).timestamp())
     bucket = now_epoch // _RATE_LIMIT_WINDOW_SEC
     sk = f"IP#{ip_hash}#BUCKET#{bucket}"
@@ -284,8 +299,7 @@ def _check_subscribe_rate_limit(source_ip: str) -> tuple[bool, int]:
         )
         count = int(result.get("Attributes", {}).get("req_count", 1))
     except Exception as e:
-        logger.warning(f"Subscribe rate-limit check failed (fail-open): {e}")
-        return True, 0
+        raise _SubscribeLimiterUnavailable(f"{type(e).__name__}: {e}") from e
 
     return (count <= _RATE_LIMIT_MAX), count
 
@@ -452,8 +466,12 @@ def handle_subscribe(
     if is_canary:
         logger.info("subscribe: canary synthetic — skipping confirmation email for %s", email_hash[:8])
     else:
-        _send_confirmation_email(email, confirm_url, dry_run=dry_run)
-        logger.info("subscribe: pending confirmation sent to %s", email_hash[:8])
+        if _send_confirmation_email(email, confirm_url, dry_run=dry_run):
+            logger.info("subscribe: pending confirmation sent to %s", email_hash[:8])
+        elif dry_run:
+            logger.info("subscribe: DRY-RUN pending confirmation not sent to %s", email_hash[:8])
+        else:
+            logger.error("subscribe: pending confirmation NOT sent to %s (send failed)", email_hash[:8])
     body = {"status": "pending_confirmation", "message": "Check your inbox."}
     if dry_run:
         body["dry_run"] = True
@@ -471,8 +489,9 @@ def _confirmation_email_content(confirm_url: str) -> tuple[str, str]:
     subject = f"One click to confirm — then the actual numbers {confirmation_cadence_phrase()}"
     html = f"""<!DOCTYPE html>
 <html>
-<head><meta charset="utf-8"></head>
+<head>{head_meta()}</head>
 <body style="margin:0;padding:0;background:#0D1117;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+{preheader_html("One click confirms your subscription. The link expires in 48 hours.")}
 <div style="max-width:520px;margin:40px auto;padding:40px 32px;background:#161b22;border-radius:8px;border:1px solid rgba(230,237,243,0.08);">
 
   <p style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#F0B429;margin:0 0 24px;">The Weekly Signal</p>
@@ -497,7 +516,7 @@ def _confirmation_email_content(confirm_url: str) -> tuple[str, str]:
     Confirm my subscription &rarr;
   </a>
 
-  <p style="font-size:12px;color:#484f58;margin:28px 0 0;line-height:1.6;">
+  <p style="font-size:12px;color:{FOOTER_TEXT};margin:28px 0 0;line-height:1.6;">
     This link expires in 48 hours. If you didn't request this, you can safely ignore it.
   </p>
 
@@ -507,24 +526,26 @@ def _confirmation_email_content(confirm_url: str) -> tuple[str, str]:
     return subject, html
 
 
-def _send_confirmation_email(email: str, confirm_url: str, dry_run: bool = False) -> None:
+def _send_confirmation_email(email: str, confirm_url: str, dry_run: bool = False) -> bool:
+    """True only when the send call returned; a failure (or a dry run) is False (#6152)."""
     subject, html = _confirmation_email_content(confirm_url)
+    unsub_url = unsub_url_or_fallback(email, SITE_URL)  # #6173: safe now that unsubscribe voids the confirm token
     try:
         guarded_send_email(
             ses,
             dry_run,
             FromEmailAddress=SENDER,
             Destination={"ToAddresses": [email]},
-            Content={
-                "Simple": {
-                    "Subject": {"Data": subject, "Charset": "UTF-8"},
-                    "Body": {"Html": {"Data": html, "Charset": "UTF-8"}},
-                }
-            },
+            # #6151: a text part derived from the HTML. #6173: it now carries List-Unsubscribe too — unsubscribing a
+            # PENDING row removes its confirm_token, and handle_confirm confirms only a pending row, so a late confirm
+            # click can no longer confirm an address that was already redacted.
+            Content=simple_content(subject, html=html, unsub_url=unsub_url),
         )
-        logger.info("confirmation email sent")
+        logger.info("DRY-RUN confirmation email not sent" if dry_run else "confirmation email sent")
+        return not dry_run
     except Exception as exc:
         logger.error("_send_confirmation_email failed: %s", exc)
+        return False
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -573,6 +594,13 @@ def handle_confirm(token: str, email_hash_prefix: str, dry_run: bool = False) ->
     if record.get("status") == "confirmed":
         return _redirect(f"{SITE_URL}/subscribe/confirm/?confirmed=already")
 
+    # #6173: only a PENDING row can be confirmed. An unsubscribed row (including one unsubscribed before
+    # unsubscribe began removing the token) answers "invalid link" and confirms nothing; re-subscribing issues a
+    # fresh pending row and a new token.
+    if record.get("status") != "pending_confirmation":
+        logger.warning("confirm: token for a non-pending row (%s) refused", record.get("status"))
+        return _redirect(f"{SITE_URL}/subscribe/confirm/?error=invalid_token")
+
     # Confirm
     now_iso = datetime.now(timezone.utc).isoformat()
     if dry_run:
@@ -583,10 +611,16 @@ def handle_confirm(token: str, email_hash_prefix: str, dry_run: bool = False) ->
             table.update_item(
                 Key={"pk": SUBSCRIBERS_PK, "sk": record["sk"]},
                 UpdateExpression="SET #s = :s, confirmed_at = :c, updated_at = :u REMOVE confirm_token, token_expires",
+                # #6173: the flip happens only if the row is still pending on this token — an unsubscribe that lands
+                # between the read above and this write wins.
+                ConditionExpression="#s = :p AND confirm_token = :t",
                 ExpressionAttributeNames={"#s": "status"},
-                ExpressionAttributeValues={":s": "confirmed", ":c": now_iso, ":u": now_iso},
+                ExpressionAttributeValues={":s": "confirmed", ":c": now_iso, ":u": now_iso, ":p": "pending_confirmation", ":t": token},
             )
         except Exception as exc:
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                logger.warning("confirm: row left pending before the flip (%s) — nothing confirmed", record.get("email_hash", "")[:8])
+                return _redirect(f"{SITE_URL}/subscribe/confirm/?error=invalid_token")
             logger.error("confirm: DDB update failed: %s", exc)
             return _redirect(f"{SITE_URL}/subscribe/confirm/?error=server_error")
 
@@ -595,15 +629,46 @@ def handle_confirm(token: str, email_hash_prefix: str, dry_run: bool = False) ->
     return _redirect(f"{SITE_URL}/subscribe/confirm/?confirmed=true")
 
 
-def _welcome_email_content(email: str) -> tuple[str, str]:
+# #5939 (r2:cpo-3): the "brand new" paragraph is true for the first two weeks only. A Day-69
+# subscriber was told "the data is just starting to accumulate"; past this day the email says
+# which day it is instead, from the experiment constants.
+WELCOME_BRAND_NEW_MAX_DAY = 14
+
+# #5939: the v9 doors (www/src/pages — `/`, `/story/`, `/data/`, `/system/`). The welcome email
+# used to send a new reader to the legacy `/cockpit/` (placeholders until its JS ran) and
+# `/story/chronicle/`. Never a `/legacy` link.
+WELCOME_DOORS = (
+    ("Today, on the front page (rebuilt every morning)", "/"),
+    ("The story, chapter by chapter from the first one", "/story/"),
+    ("The evidence (every number, every source)", "/data/"),
+    ("How it works, and how the coaches' calls are graded", "/system/"),
+)
+
+
+def _welcome_day_paragraph(day: int) -> str:
+    """The where-we-are paragraph, by experiment day (Pacific frame, Day 1 = genesis)."""
+    if day <= WELCOME_BRAND_NEW_MAX_DAY:
+        return (
+            "Right now, the site is brand new and the data is just starting to accumulate. That's on purpose — I wanted you to be "
+            "able to see the whole journey from the beginning, not just the polished version."
+        )
+    return (
+        f"You're joining on day {day} of the experiment. Every day so far is on the site, from day 1 — the good weeks and the "
+        "bad ones, not just the polished version."
+    )
+
+
+def _welcome_email_content(email: str, on_date: str | None = None) -> tuple[str, str]:
     """Build the welcome email (subject, plaintext body). Factored out of the
     sender so the copy + links can be verified offline without hitting SES.
 
-    Links are v4 ("three doors": Story / Cockpit / Evidence) and lead with the
-    first dispatch so a new subscriber can read the journey from the beginning
-    (PG-03's "start from the beginning")."""
+    #5939: day-aware — the day comes from EXPERIMENT_START_DATE through
+    `pacific_day_n` (``on_date`` defaults to the Pacific today), and the links are
+    the v9 doors in WELCOME_DOORS, not the legacy cockpit/chronicle pages."""
     subject = "You're in. Here's what you just signed up for."
     unsub_url = unsub_url_or_fallback(email, SITE_URL)  # #3044 — signed token, never plaintext email
+    day = pacific_day_n(EXPERIMENT_START_DATE, on_date or pacific_today())
+    doors = "\n".join(f"-> {label}: {SITE_URL}{path}" for label, path in WELCOME_DOORS)
     body_text = f"""Hey —
 
 You just subscribed to The Measured Life. Here is exactly what that means. {promise_sentence()}
@@ -612,14 +677,11 @@ Each one is a dispatch from the experiment: what the data showed, what I tried, 
 
 This is a real experiment with real data. Not a highlight reel. The weeks the numbers go the wrong direction are in there too.
 
-Right now, the site is brand new and the data is just starting to accumulate. That's on purpose — I wanted you to be able to see the whole journey from the beginning, not just the polished version.
+{_welcome_day_paragraph(day)}
 
 A few things worth looking at while you're here:
 
--> Start from the beginning — the first dispatch: {SITE_URL}/story/chronicle/
--> The live cockpit (today's score, updated every morning): {SITE_URL}/cockpit/
--> The evidence (every number, every source): {SITE_URL}/data/
--> The Story (why I started): {SITE_URL}/story/
+{doors}
 
 See you {weekday_name(signal_weekday())}.
 
@@ -634,6 +696,7 @@ def _send_welcome_email(email: str, dry_run: bool = False) -> None:
     """Welcome email — direct dispatch from Matthew. Sets honest expectations
     and gives the subscriber one concrete thing to do right now."""
     subject, body_text = _welcome_email_content(email)
+    unsub_url = unsub_url_or_fallback(email, SITE_URL)  # #6151: the List-Unsubscribe header (the body carries its own)
 
     try:
         guarded_send_email(
@@ -641,14 +704,10 @@ def _send_welcome_email(email: str, dry_run: bool = False) -> None:
             dry_run,
             FromEmailAddress=SENDER,
             Destination={"ToAddresses": [email]},
-            Content={
-                "Simple": {
-                    "Subject": {"Data": subject, "Charset": "UTF-8"},
-                    "Body": {"Text": {"Data": body_text, "Charset": "UTF-8"}},
-                }
-            },
+            # #6151: still text-only (its first line is its preview); gains List-Unsubscribe
+            Content=simple_content(subject, text=body_text, unsub_url=unsub_url),
         )
-        logger.info("welcome email sent")
+        logger.info("DRY-RUN welcome email not sent" if dry_run else "welcome email sent")
     except Exception as exc:
         logger.error("_send_welcome_email failed: %s", exc)
 
@@ -683,7 +742,11 @@ def handle_unsubscribe(email_hash: str, dry_run: bool = False) -> dict:
     try:
         table.update_item(
             Key={"pk": SUBSCRIBERS_PK, "sk": f"EMAIL#{email_hash}"},
-            UpdateExpression="SET #s = :s, unsubbed_at = :u, updated_at = :u, email = :r, anonymized_at = :u REMOVE ip_hash",
+            # #6173: REMOVE the confirm token too, so a pending requester who unsubscribes has left for good.
+            UpdateExpression=(
+                "SET #s = :s, unsubbed_at = :u, updated_at = :u, email = :r, anonymized_at = :u "
+                "REMOVE ip_hash, confirm_token, token_expires"
+            ),
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":s": "unsubscribed", ":u": now_iso, ":r": REDACTED_EMAIL},
         )
@@ -762,7 +825,14 @@ def lambda_handler(event, context):
         # Default: subscribe (POST body)
         if method == "POST":
             # Replaces WAF SubscribeRateLimit: 60 requests / 5min / IP.
-            allowed, count = _check_subscribe_rate_limit(source_ip)
+            try:
+                allowed, count = _check_subscribe_rate_limit(source_ip)
+            except _SubscribeLimiterUnavailable as exc:
+                # #6353: refuse BEFORE the body is parsed. No subscriber write, no send.
+                logger.error(f"Subscribe rate-limit check failed (fail-closed, request refused): {exc}")
+                resp = _json_response(503, {"error": "Signups are briefly unavailable. Try again in a minute."})
+                resp["headers"]["Retry-After"] = str(_LIMITER_UNAVAILABLE_RETRY_AFTER_SEC)
+                return resp
             if not allowed:
                 logger.info(f"Subscribe rate-limit hit ip={source_ip[:8]}... count={count}")
                 return _json_response(429, {"error": "Too many requests. Try again in a few minutes."})

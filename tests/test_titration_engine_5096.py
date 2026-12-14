@@ -34,6 +34,8 @@ from health import (
 )
 from training import training_charter as tc  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 WEEK = "2026-10-26"  # the Monday a Friday 2026-10-23 run decides for
 PREV = "2026-10-19"
 BAND = {"floor_lb_wk": 3.0, "ceiling_lb_wk": 3.5, "source": "charter rate band", "guidance_capped": False}
@@ -55,6 +57,10 @@ CFG = {
     "walking_first_action": "walking first; then food",
     "target_kcal": 2100,
     "band_kcal": [2000, 2100],
+    # the titrated band's rule values (#5794, owner ruling 2026-11-13): the live charter's floors and lifting uplift
+    "floor_any_day_kcal": 1600,
+    "floor_lifting_day_kcal": 1900,
+    "band_uplift_kcal": 150,
     "minimum_kcal": 1700,
     # the pre-ruling 'up' arm keeps the step mechanics covered; the charter's live value is 'warn' (owner ruling
     # 2026-10-23 R1) — test_above_the_ceiling_the_charter_warns_and_never_pushes_food_up pins it
@@ -128,7 +134,8 @@ def test_insufficient_data_holds_and_never_guesses(kw, detail):
 def test_a_hold_carries_the_previous_target_forward_and_stamps_the_charter():
     d = decide(history=[{"week": PREV, "action": "down", "kcal": 1950, "position": "below"}])
     assert (d["action"], d["reason_code"], d["kcal"], d["new_target_kcal"], d["base_kcal"]) == ("hold", "in_band", 1950, 1950, 1950)
-    assert (d["band_low"], d["band_high"]) == (1850, 1950)  # the prescribed band moved by the titration's offset
+    # #5794 (owner ruling 2026-11-13): a titrated band is [max(base, any-day floor), max(base + uplift, lifting floor)]
+    assert (d["band_low"], d["band_high"]) == (1950, 2100)
     assert d["charter_version"] == "9.9.9" and d["engine_version"] == ti.ENGINE_VERSION
     assert d["inputs"]["base_source"] == f"titration record WEEK#{PREV}"
 
@@ -303,7 +310,7 @@ def test_a_day_under_the_dark_day_line_is_not_a_complete_log():
 
     from mcp import titration_leg as tl
 
-    rows = [{"date": "2026-10-20", "total_calories_kcal": 300}, {"date": "2026-10-21", "total_calories_kcal": 1900}]
+    rows = [stamped({"date": "2026-10-20", "total_calories_kcal": 300}), stamped({"date": "2026-10-21", "total_calories_kcal": 1900})]
     assert tl.complete_days(rows, 600, macro_value) == {"2026-10-21"}
     assert tl.complete_days(rows, None, macro_value) is None and tl.complete_days(None, 600, macro_value) is None
 
@@ -339,15 +346,17 @@ def test_above_the_ceiling_the_charter_warns_and_never_pushes_food_up():
 
 def test_the_charter_is_re_targeted_to_1500_and_a_pre_re_target_record_is_not_the_base():
     c = ti.settings()
-    assert c["target_kcal"] == 1500 and c["band_kcal"][0] < 1500 < c["band_kcal"][1]
+    # #5794 (owner ruling 2026-11-11): the habit band runs from the any-day to the lifting-day floor, above the base
+    assert c["target_kcal"] == 1500 and c["band_kcal"] == [1600.0, 1900.0]
     assert c["records_from_version"] == tc.charter_value("nutrition.calories.records_from_version")
     old = {**prev_hold("in", kcal=2100), "charter_version": "1.19.1"}
     cfg = {**CFG, "target_kcal": c["target_kcal"], "band_kcal": c["band_kcal"], "records_from_version": c["records_from_version"]}
     d = decide(trend_lb_wk=3.2, history=[old], cfg=cfg)
     assert (d["base_kcal"], d["inputs"]["base_source"]) == (1500, "charter nutrition.calories.target_kcal")
-    assert ct.resolve(WEEK, titration_reader=lambda week: old)["kcal"] == 1500, "the resolver skips the pre-re-target record too"
+    # base_kcal: the served kcal is then clamped at the day's floor (#5794), a different rule
+    assert ct.resolve(WEEK, titration_reader=lambda week: old)["base_kcal"] == 1500, "the resolver skips the pre-re-target record too"
     # main's 1.20.0 (#5261, food_delivery) predates the re-target, which landed as 1.21.0: its records are not the base either
-    assert ct.resolve(WEEK, titration_reader=lambda week: {**old, "charter_version": "1.20.0"})["kcal"] == 1500
+    assert ct.resolve(WEEK, titration_reader=lambda week: {**old, "charter_version": "1.20.0"})["base_kcal"] == 1500
     assert ct.resolve(WEEK, titration_reader=lambda week: {**old, "charter_version": "1.21.0"})["kcal"] == 2100
 
 
@@ -591,7 +600,7 @@ def test_gather_counts_complete_days_and_withholds_a_mismatched_trend_window(mon
     monkeypatch.setattr(steps_resolver, "steps_range", lambda *a, **k: {"summary": {"mean_steps": 12500}})
     monkeypatch.setattr(tools_nutrition, "expenditure_reconciliation", lambda end: {})
     days = [f"2026-10-{d:02d}" for d in range(9, 23)]  # 14 completed days ending 10-22
-    rows = [{"date": d, "total_calories_kcal": 300 if d == "2026-10-20" else 1900} for d in days]
+    rows = [stamped({"date": d, "total_calories_kcal": 300 if d == "2026-10-20" else 1900}) for d in days]  # #6401: stamped
     monkeypatch.setattr(core, "query_source", lambda src, lo, hi: [r for r in rows if lo <= r["date"] <= hi])
     g = tl.gather("2026-10-23")
     assert (g["complete_log_days"], g["complete_days_trailing"], g["trend_lb_wk"]) == (6, 13, 4.0)

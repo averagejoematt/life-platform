@@ -308,6 +308,25 @@ HOOK_REGISTRY: tuple = (
         post_endpoints=("*/cohort_submit",),
         artifacts=(Artifact(id="door", label="POST door mounted", kind=HTTP_DOOR, locator="/api/cohort_submit"),),
     ),
+    Hook(
+        id="reader_call",
+        label="Your call beside the coaches (#6088, #6114)",
+        why=(
+            "a reader's own call beside a coach's open call; the bare GET answers {available: true} while the door is "
+            "open (committed READER_CALL_LIVE AND SSM /life-platform/reader-call = on) — {available: false} means the "
+            "kill switch is off, a 404 that the route is gone, and either way the 'Make your own call' block reads empty"
+        ),
+        post_endpoints=("*/reader_call",),
+        artifacts=(
+            Artifact(
+                id="door",
+                label="the bare GET answers available",
+                kind=HTTP_JSON,
+                locator="/api/reader_call",
+                expect={"truthy_path": "available"},
+            ),
+        ),
+    ),
 )
 
 

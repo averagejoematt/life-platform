@@ -80,10 +80,14 @@ deploy/qa_report/
 # Experiment-restart pipeline run-reports + scratch grep dumps (regenerated on EVERY
 # reset run — the scripts write here by design, RUNBOOK §restart). Tracking them was
 # pure churn: a dry-run dirtied 9 of them. Keep the DIRECTORY and the hand-written
-# RESET_*/RESTART_*/README docs + leadin_backups/; ignore the generated _*.txt outputs.
+# RESET_*/RESTART_*/README docs; ignore the generated _*.txt outputs.
 # (untracked 2026-07-13; same rationale as deploy/qa_report/ above)
 docs/restart/_*.txt
 docs/restart/_*.log
+# Pre-genesis chronicle lead-in backups are UNVETTED prose and never live in this public
+# repo (owner ruling 2026-12-10, #6238): the repair/vet scripts back up to /tmp, and the
+# two historical copies are kept privately at s3://matthew-life-platform/backups/privacy/.
+docs/restart/leadin_backups/
 
 # Local scratch / superseded harnesses (PDF builder venv, pre-v4 page captures)
 show_and_tell/
@@ -117,6 +121,12 @@ config/content_filter.local.json
 # #5087: the owner-only half of the training charter (body/appearance targets) lives in
 # the same non-committed channel. Only training_charter.private.example.json is tracked.
 config/training_charter.private.local.json
+config/exercise_library.private.local.json
+# Owner ruling 2026-11-11 (item 2): the plan root's private part (common.user_goals) never enters this PUBLIC repo —
+# it lives in S3 config/private/ and, locally, under ~/.config/life-platform/. Belt and braces for a stray copy.
+config/private/
+user_goals_private*.json
+config/exercise_library.private.local.json
 cdk/_bundle_staging/
 .worktrees/
 # Agent worktrees. These were ignored ONLY via .git/info/exclude, which is untracked —
@@ -138,3 +148,4 @@ handovers/*
 www/content/snapshot/
 www/.astro/
 www/dist/
+www/public/assets/og/v9/

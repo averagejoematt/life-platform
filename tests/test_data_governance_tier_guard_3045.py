@@ -165,6 +165,8 @@ ROW_MAP: list[dict] = [
     {"key": "coach_vision", "pattern": r"^Coach vision observations", "requirements": [("source", "coach_vision", OO)], "claims": []},
     # #5073: the May tracker — the target date and band are owner-only by ruling; no public projection, so no `claims`.
     {"key": "may_tracker", "pattern": r"^May tracker", "requirements": [("source", "may_tracker", OO)], "claims": []},
+    # #6484: the Sunday check-in — owner-only by the 2026-11-30 design approval; no public projection, so no `claims`.
+    {"key": "weekly_checkin", "pattern": r"^Weekly check-in", "requirements": [("source", "weekly_checkin", OO)], "claims": []},
     # #5078: the fitness test battery — feeds the owner-only May tracker; no public projection, so no `claims`.
     {"key": "fitness_tests", "pattern": r"^Fitness test battery", "requirements": [("source", "fitness_tests", OO)], "claims": []},
     # #5096: the weekly calorie titration decision — its inputs carry the owner-only band; no public projection, so no `claims`.
@@ -219,6 +221,22 @@ ROW_MAP: list[dict] = [
     # #4078: the chat pending-writes queue — owner-only because a queued row carries whatever
     # the target write tool accepts. Declared before the first row exists.
     {"key": "pending_writes", "pattern": r"^Chat pending-writes queue", "requirements": [("source", "pending_writes", OO)], "claims": []},
+    # #6158: the recommendation record — a coach's exact advice, his answer in his words, the follow-up and the outcome.
+    # Owner-only, declared before the first row exists. No `claims`: no public projection at all.
+    {
+        "key": "coach_recommendations",
+        "pattern": r"^Recommendation record",
+        "requirements": [("source", "coach_recommendations", OO)],
+        "claims": [],
+    },
+    # #6208: the research findings store — his research questions, sources, decisions and personal results.
+    # Owner-only, declared before the first row exists. No `claims`: no public projection at all.
+    {
+        "key": "research_findings",
+        "pattern": r"^Research findings store",
+        "requirements": [("source", "research_findings", OO)],
+        "claims": [],
+    },
     # ADR-155 amendment (2026-10-12): the owner clinical record. Owner-only in THIS document's
     # sense (never on a public surface) but registry tier TIER_INTERNAL, because the owner
     # ruled it may enter AI coach context. No `claims`: no public projection at all.

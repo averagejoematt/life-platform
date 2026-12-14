@@ -285,6 +285,11 @@ def test_coach_analysis_flags_regeneration_paused_at_tier_2(monkeypatch):
     monkeypatch.setattr(api.table, "query", _fake_query_first_call_only(out_item))
     monkeypatch.setattr(api.table, "get_item", lambda Key: {})
     monkeypatch.setattr(budget_guard, "current_tier", lambda: 2)
+    # Owner ruling 2026-11-03: the read is judged against the coach's grade corrections — none here (a failed
+    # CORRECTION# read would withhold it: tests/test_narratives_follow_authoritative_grades.py).
+    from coach import authoritative_grades
+
+    monkeypatch.setattr(authoritative_grades, "verdict_corrections", lambda table, coach_id: [])
     data = _body(api.handle_coach_analysis({"queryStringParameters": {"domain": "sleep"}}))
     assert data["analysis"] == "the analysis text"
     assert data["regeneration_paused"] is True
@@ -463,7 +468,10 @@ def _fake_pk(kwargs):
 def _two_coach_routes():
     older = _graded(_emitted("sleep_coach", "2026-09-06", "Matthew's HRV average will trend up."), "refuted", "2026-09-13", 41.2)
     newest = _graded(
-        _emitted("sleep_coach", "2026-09-10", "Matthew's 7-day HRV average will reach 50 ms."), "confirmed", "2026-09-24", 51.73
+        _emitted("sleep_coach", "2026-09-10", "Matthew's 7-day HRV average will reach 50 ms within two weeks."),
+        "confirmed",
+        "2026-09-24",
+        51.73,
     )
     pending_newer = _emitted("sleep_coach", "2026-09-25", "Matthew's sleep will hold 7.5 hours.")
     nutrition_pending = _emitted("nutrition_coach", "2026-09-20", "Protein will average 180 g this week.", metric="protein_g")
@@ -480,7 +488,7 @@ def test_latest_checked_serves_the_most_recent_graded_call_and_null_otherwise(mo
     sleep = _body(api.handle_coach({"rawPath": "/api/coach/sleep_coach"}))["latest_checked"]
     assert sleep == {
         "prediction_id": routes["COACH#sleep_coach"][1]["prediction_id"],  # the producer's own id
-        "claim": "Matthew's 7-day HRV average will reach 50 ms.",
+        "claim": "Matthew's 7-day HRV average will reach 50 ms within two weeks.",
         "created_date": "2026-09-10",
         "pre_registered_at": None,
         "outcome_date": "2026-09-24",
@@ -1036,6 +1044,60 @@ def test_4220_every_measurable_metric_has_reader_words():
     from web import prediction_reason
 
     assert {base_metric(k) for k in METRIC_SOURCES} == set(prediction_reason.METRIC_WORDS)
+
+
+def test_6102_a_call_an_owner_ruling_took_out_of_the_record_never_reads_as_not_enough_data():
+    """A ruled, no-verdict call WAS graded on readings; "not enough data" is false for it. Its reason points at the
+    correction. The data sentence still stands for a call no ruling touched, and a ruled call that keeps a verdict
+    keeps its verdict's sentence."""
+    from web import prediction_reason as pr
+
+    spec = {"type": "directional", "metric": "deep_pct", "condition": "up"}
+    ruled = {
+        **_pred_row("expired", spec, actual_value=None, reason="Could not be checked as filed: a stated condition was never tested."),
+        "corrections": [{"basis": "ruling"}],
+    }
+    assert pr.reason_words(ruled) == (pr.RULED_REASON, False)
+    assert "not enough" not in pr.RULED_REASON and "correction" in pr.RULED_REASON
+    # the control: the same row with no ruling still says what the grader found — not enough data
+    untouched = _pred_row("expired", spec, actual_value=None, reason="Insufficient data to determine trend for 'deep_pct'")
+    assert pr.reason_words(untouched)[0].startswith("not gradable yet — not enough")
+    # a re-grade (not a ruling) that expires a call is not a ruling; only the LATEST entry decides
+    assert pr.reason_words({**untouched, "corrections": [{"basis": "regrade"}]})[0].startswith("not gradable yet")
+    assert pr.reason_words({**untouched, "corrections": [{"basis": "ruling"}, {"basis": "regrade"}]})[0].startswith("not gradable yet")
+    # a ruled call that still carries a verdict keeps the verdict's own sentence
+    kept = {
+        **_pred_row("refuted", _DIR_DOWN, actual_value=0.4, reason="recovery_score trend=up (slope=0.4), predicted=down"),
+        "corrections": [{"basis": "ruling"}],
+    }
+    assert pr.reason_words(kept)[1] is True and "not enough" not in pr.reason_words(kept)[0] and pr.reason_words(kept)[0] != pr.RULED_REASON
+
+
+def test_6102_the_ruled_reason_survives_the_publication_gate():
+    """The gate empties a served string that shares a six-word run with a withheld row's stored text. A ruled row's
+    stored notes are the rulings' own sentences, so the reason must share no such run with any of them — the first
+    wording did ("could not be checked as filed"), and was served empty on every ruled call.
+    #6111: the taint is now the request's own reads — the ruled row is read by the request that serves its reason, so
+    the premise holds on a cold container exactly as on a warm one."""
+    from web import narrative_publication as NP, prediction_reason as pr
+
+    stored = [
+        "Could not be checked as filed: it depends on a condition that no record measures. The original grade is kept.",
+        "Could not be checked as filed: the forecast depends on a stated condition that the stored test never checked, and the condition "
+        "names no line that could be checked without choosing one after the fact. The stated condition was not established. The original grade is kept.",
+        "Could not be checked as filed: the stored test checks a different claim from the sentence. The original grade is kept.",
+        "Its condition was measured over the call's own window and did not happen, so the forecast was never tested. It was never graded.",
+        "Not a forecast: what it reported was already on the record when the call was made. Kept as an observation. The original grade is kept.",
+    ]
+    NP.reset_taint()
+    try:
+        for text in stored:
+            NP._taint_text(text)
+        assert not NP.is_tainted(pr.RULED_REASON)
+        # the control: the wording that was served empty is caught by the same check
+        assert NP.is_tainted("could not be checked as filed — the correction recorded on this call says why")
+    finally:
+        NP.reset_taint()
 
 
 def test_4220_predictions_serve_reason_and_graded_on_data_beside_the_raw_notes(monkeypatch):

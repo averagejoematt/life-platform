@@ -172,30 +172,38 @@ def wired(monkeypatch):
 
 
 class TestFloatsToDecimal:
+    """#5524: HAE now routes through the canonical `common.numeric.floats_to_decimal` with
+    `precision=HAE_DECIMAL_PLACES`; these pin that the private copy's behaviour survived."""
+
+    def test_the_walker_is_the_canonical_one_not_a_copy(self):
+        from common import numeric
+
+        assert hae.floats_to_decimal is numeric.floats_to_decimal
+
     def test_nan_and_inf_become_none_not_decimal_nan(self):
         """DynamoDB rejects Decimal('NaN'); a sensor NaN must become an absent
         value, never a stored one."""
-        assert hae.floats_to_decimal(float("nan")) is None
-        assert hae.floats_to_decimal(float("inf")) is None
-        assert hae.floats_to_decimal(float("-inf")) is None
+        assert hae.floats_to_decimal(float("nan"), precision=hae.HAE_DECIMAL_PLACES) is None
+        assert hae.floats_to_decimal(float("inf"), precision=hae.HAE_DECIMAL_PLACES) is None
+        assert hae.floats_to_decimal(float("-inf"), precision=hae.HAE_DECIMAL_PLACES) is None
 
     def test_float_becomes_decimal_rounded_to_four_places(self):
-        out = hae.floats_to_decimal(1.23456789)
+        out = hae.floats_to_decimal(1.23456789, precision=hae.HAE_DECIMAL_PLACES)
         assert isinstance(out, Decimal)
         assert out == Decimal("1.2346")
 
     def test_decimal_is_exact_not_binary_float_repr(self):
         """Decimal(str(...)) not Decimal(float) — the latter stores 0.1 as
         0.1000000000000000055511151231257827."""
-        assert hae.floats_to_decimal(0.1) == Decimal("0.1")
+        assert hae.floats_to_decimal(0.1, precision=hae.HAE_DECIMAL_PLACES) == Decimal("0.1")
 
     def test_ints_bools_and_strings_pass_through_untouched(self):
-        assert hae.floats_to_decimal(7) == 7
-        assert hae.floats_to_decimal("dexcom_stelo") == "dexcom_stelo"
-        assert hae.floats_to_decimal(None) is None
+        assert hae.floats_to_decimal(7, precision=hae.HAE_DECIMAL_PLACES) == 7
+        assert hae.floats_to_decimal("dexcom_stelo", precision=hae.HAE_DECIMAL_PLACES) == "dexcom_stelo"
+        assert hae.floats_to_decimal(None, precision=hae.HAE_DECIMAL_PLACES) is None
 
     def test_nested_dicts_and_lists_are_converted_recursively(self):
-        out = hae.floats_to_decimal({"a": [1.5, {"b": 2.25}], "c": float("nan")})
+        out = hae.floats_to_decimal({"a": [1.5, {"b": 2.25}], "c": float("nan")}, precision=hae.HAE_DECIMAL_PLACES)
         assert out == {"a": [Decimal("1.5"), {"b": Decimal("2.25")}], "c": None}
 
 
@@ -803,11 +811,13 @@ class TestS3ArchiveWriters:
         assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 0
         assert s3.puts == []
 
-    def test_an_unreadable_existing_object_does_not_lose_the_new_readings(self, wired):
-        """Fail-soft on a transient S3 error — the ingest still archives."""
+    def test_an_unreadable_existing_object_is_never_overwritten(self, wired):
+        """#4625: a transient S3 read error writes NOTHING — merging onto an unread file would replace the day's earlier
+        readings with this delivery's. The delivery's raw payload is archived separately; a later delivery merges."""
         s3, _ = wired
         s3.get_error = RuntimeError("500 from S3")
-        assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 1
+        assert hae.save_cgm_readings_to_s3("2026-05-02", [{"time": "t1", "value": 100}]) == 0
+        assert not any("cgm" in k for k in s3.objects)
 
     def test_bp_readings_land_on_the_blood_pressure_prefix_and_dedup_by_time(self, wired):
         s3, _ = wired
@@ -1166,6 +1176,138 @@ class TestHandlerAuth:
         encoded = base64.b64encode(json.dumps(payload).encode()).decode()
         resp = hae.lambda_handler(_event(None, is_b64=True, raw_body=encoded), _Ctx())
         assert resp["statusCode"] == 200
+
+
+# ── #5513 (c): which secret the expected token comes from ─────────────────────
+# The REAL `get_api_key` (not the handler_env stub), driven through a fake Secrets Manager.
+# After the cutover soaked with no fallback read, the lookup reads ONE secret,
+# life-platform/hae-webhook. The ingestion-keys bundle is never read, even when present and
+# even when the dedicated read fails; a failure is the handler's existing auth-error path
+# (500), a missing field is a refusal (403). The value is never logged.
+
+_DEDICATED = "life-platform/hae-webhook"
+_BUNDLE = "life-platform/ingestion-keys"
+_BUNDLE_BEARER = "bundle-bearer-value"  # not a real credential
+
+
+class ClientError(Exception):
+    """botocore's shape: the code lives in `.response["Error"]["Code"]`. An UNMODELLED code
+    (AccessDeniedException on Secrets Manager) is raised as this generic class name."""
+
+    def __init__(self, code):
+        super().__init__(f"An error occurred ({code})")
+        self.response = {"Error": {"Code": code}}
+
+
+class ResourceNotFoundException(ClientError):
+    """A MODELLED code: botocore names the raised class after it (verified with `from_code`)."""
+
+    def __init__(self):
+        super().__init__("ResourceNotFoundException")
+
+
+class _FakeSecrets:
+    def __init__(self, store):
+        self.store = store  # secret id -> SecretString, or an exception to raise
+        self.reads = []
+
+    def get_secret_value(self, SecretId):
+        self.reads.append(SecretId)
+        value = self.store.get(SecretId, ResourceNotFoundException())
+        if isinstance(value, Exception):
+            raise value
+        return {"SecretString": value}
+
+
+class _Lines:
+    def __init__(self):
+        self.lines = []
+
+    def _rec(self, msg, *args, **_kw):
+        self.lines.append(msg % args if args else msg)
+
+    info = warning = error = debug = _rec
+
+
+@pytest.fixture
+def token_source(monkeypatch):
+    """Point the real lookup at a fake store; reset the value cache."""
+    from common import secret_cache
+
+    auth = sys.modules[hae.get_api_key.__module__]
+    lines = _Lines()
+    monkeypatch.setattr(auth, "logger", lines)
+    secret_cache.invalidate()
+
+    def _arm(store):
+        fake = _FakeSecrets(store)
+        monkeypatch.setattr(auth, "secrets_client", fake)
+        return auth, fake, lines
+
+    yield _arm
+    secret_cache.invalidate()
+
+
+def _both(dedicated_bearer=_VALID_BEARER):
+    return {
+        _DEDICATED: json.dumps({"health_auto_export_api_key": dedicated_bearer}),
+        _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER}),
+    }
+
+
+class TestBearerTokenSource:
+    def test_the_secret_read_is_the_dedicated_one_by_default(self, token_source):
+        auth, _, _ = token_source({})
+        assert auth.SECRET_NAME == _DEDICATED
+
+    def test_the_dedicated_secret_answers_and_the_bundle_is_never_read(self, token_source):
+        auth, fake, lines = token_source(_both())
+        assert auth.get_api_key() == _VALID_BEARER
+        assert fake.reads == [_DEDICATED]
+        assert any("source=dedicated" in line for line in lines.lines)
+
+    @pytest.mark.parametrize("failure", [ResourceNotFoundException(), ClientError("AccessDeniedException")])
+    def test_a_failed_dedicated_read_raises_and_never_reaches_the_bundle(self, token_source, failure):
+        """The fallback is gone: an absent or ungranted secret is an error, not a quiet bundle read."""
+        auth, fake, _ = token_source({_DEDICATED: failure, _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
+        with pytest.raises(Exception):
+            auth.get_api_key()
+        assert _BUNDLE not in fake.reads
+
+    def test_a_dedicated_secret_without_the_field_is_none(self, token_source):
+        auth, fake, _ = token_source(
+            {_DEDICATED: json.dumps({"wrong_field": "x"}), _BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})}
+        )
+        assert auth.get_api_key() is None
+        assert fake.reads == [_DEDICATED]
+
+    def test_no_line_ever_carries_a_token_value_or_a_secret_id(self, token_source):
+        auth, _, lines = token_source(_both())
+        auth.get_api_key()
+        assert lines.lines
+        assert not any(_VALID_BEARER in line or _BUNDLE_BEARER in line for line in lines.lines)
+        assert not any(_DEDICATED in line or _BUNDLE in line for line in lines.lines)
+
+    def test_the_handler_admits_the_dedicated_token(self, wired, token_source):
+        token_source({_DEDICATED: json.dumps({"health_auto_export_api_key": _VALID_BEARER})})
+        resp = hae.lambda_handler(_event({"data": {"metrics": [], "workouts": []}}), _Ctx())
+        assert resp["statusCode"] == 200
+
+    def test_the_handler_refuses_the_bundle_token(self, wired, token_source):
+        """A caller holding only the bundle's token (the pre-cutover value) is refused once they differ."""
+        token_source(_both())
+        resp = hae.lambda_handler(_event({"data": {"metrics": [], "workouts": []}}, bearer=_BUNDLE_BEARER), _Ctx())
+        assert resp["statusCode"] == 403
+
+    def test_an_absent_dedicated_secret_is_the_existing_auth_error_and_never_admits(self, wired, token_source):
+        token_source({_BUNDLE: json.dumps({"health_auto_export_api_key": _BUNDLE_BEARER})})
+        resp = hae.lambda_handler(_event({"data": {"metrics": []}}, bearer=_BUNDLE_BEARER), _Ctx())
+        assert resp["statusCode"] == 500
+
+    def test_a_dedicated_secret_without_the_field_refuses(self, wired, token_source):
+        token_source({_DEDICATED: json.dumps({"wrong_field": _VALID_BEARER})})
+        resp = hae.lambda_handler(_event({"data": {"metrics": []}}), _Ctx())
+        assert resp["statusCode"] == 403
 
 
 class TestHandlerRouting:

@@ -23,17 +23,35 @@ Three rules the 2026-10-01 continuity review earned:
     team that wrote it.
 
 Privacy at the source: habit names from the Vice group never enter the dossier (only held
-counts), journal entries are counted, never read, and nothing here is a cycle count.
+counts), and nothing here is a cycle count. The journal does not enter it at all (owner rulings
+2026-11-03 and 2026-11-05: whether, when and how often he writes is private on every public
+surface, and the chronicle is one) — the dossier never reads the journal partition, carries no
+entry count, no absence caveat, and no habit that ``common.activity_publication`` does not
+classify PUBLIC (the journal habits are ``journal_presence``; an unclassified habit stays out
+until it is classified). ``tests/test_chronicle_journal_invariance.py`` holds the dossier
+byte-identical across journal-only variations.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import re
 import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
+from coach.classification_review import is_under_review  # owner ruling 2026-11-03: a disputed verdict is not a record
+from common import (  # owner ruling 2026-11-06: one publication decision, the API's
+    activity_publication,  # owner ruling 2026-11-05: the public chronicle sees public habits only
+    narrative_provenance,
+    prediction_publication,
+)
 from common.constants import EXPERIMENT_START_DATE as GENESIS  # noqa: E402 — one genesis (ADR-058)
 from common.metric_truth import resolve_steps, steps_sources  # #4630: the ONE steps resolver
+from health import (  # owner rulings 2026-11-05/06: the chronicle reads the public variants
+    character_privacy,
+    day_grade_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 
 USER = "matthew"
@@ -409,9 +427,10 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
     # kcal_t is the live target (load_plan maps it from health.calorie_target, #5095); the genesis figure rides along labelled
     kcal_t, prot_t, fib_t = plan.get("daily_calories_target"), plan.get("daily_protein_min_g"), plan.get("daily_fiber_min_g")
     per: List[Dict[str, Any]] = []
+    judge = nutrition_logging.incomplete_in(days.values())  # #6401: the one window read
     for d in _dates(wk["start"], wk["end"]):
         r = days.get(d)
-        if not r:
+        if not r or judge(r):  # #6401: a partial or summary-only day is not a day's intake
             continue
         per.append(
             {
@@ -436,6 +455,12 @@ def _nutrition(table, wk: Dict[str, Any], plan: Dict[str, Any], wm: Optional[Dic
             "genesis baseline, history only); protein and fiber: config/user_goals.json (the sealed plan)",
         },
         "per_day": per,
+        # #6401: the days below are COMPLETE food-log days; a partly imported day is named here and never counted
+        "days_not_counted_by_log_state": {
+            d: nutrition_logging.uncounted_words(days[d])
+            for d in _dates(wk["start"], wk["end"])
+            if days.get(d) and judge(days[d]) and not nutrition_logging.is_stub(days[d])
+        },
         "days_logged": len(per),
         "days_protein_at_or_over_floor": sum(1 for p in per if prot_t and met_floor(p["protein_g"], prot_t)),
         "days_calories_at_or_under_target": sum(1 for p in per if kcal_t and (p["kcal"] or 1e9) <= kcal_t),
@@ -453,10 +478,20 @@ def _habits(table, wk: Dict[str, Any]) -> Dict[str, Any]:
     raw = _days(table, "habitify", wk["start"], wk["end"])
     # (vice names are collected only to be excluded)
     vice_names = {n for r in raw.values() for n, st in (r.get("habit_statuses") or {}).items() if (st or {}).get("group") == "Vice"}
+    # Owner ruling 2026-11-05: a habit the publication policy does not classify PUBLIC (the journal habits,
+    # an owner-declared private one, an unclassified one) never enters the public chronicle's dossier by name
+    # or in a count. Classified by identity (the Habitify id on the stored status), never by its words.
+    statuses_by_name: Dict[str, Any] = {}
+    for r in raw.values():
+        for n, st in (r.get("habit_statuses") or {}).items():
+            statuses_by_name.setdefault(n, st)
+    non_public = {n for n, st in statuses_by_name.items() if not activity_publication.habit_is_public(n, st)}
     missed: Dict[str, int] = {}
     for r in scores.values():
         for h in r.get("missed_tier0") or []:
             if h in vice_names:  # a vice is reported only as a held count, never by name
+                continue
+            if h in non_public or (h not in statuses_by_name and not activity_publication.habit_is_public(h)):
                 continue
             missed[h] = missed.get(h, 0) + 1
     done: Dict[str, int] = {}
@@ -464,6 +499,8 @@ def _habits(table, wk: Dict[str, Any]) -> Dict[str, Any]:
     for r in raw.values():
         for name, st in (r.get("habit_statuses") or {}).items():
             if (st or {}).get("group") == "Vice":  # vice names never enter the dossier
+                continue
+            if name in non_public:
                 continue
             if (st or {}).get("scheduled_today") is False:
                 continue
@@ -487,17 +524,35 @@ def _habits(table, wk: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _journal(table, wk: Dict[str, Any]) -> Dict[str, Any]:
-    from boto3.dynamodb.conditions import Key
+def _target_day(it: dict) -> str:
+    """The day a graded call was ABOUT — the day its evidence was read from — from the row alone (#5899).
 
-    n = 0
-    for d in _dates(wk["start"], wk["end"]):
-        resp = table.query(
-            KeyConditionExpression=Key("pk").eq(f"USER#{USER}#SOURCE#notion") & Key("sk").begins_with(f"DATE#{d}#journal#"),
-            ProjectionExpression="sk",
-        )
-        n += len(resp.get("Items", []))
-    return {"entries_in_window": n, "privacy": "journal content is off the record; only its presence is a fact here"}
+    Order: the point spec's ``evaluation.target_date``; the day the claim's own sentence names (the full claim,
+    not the 220-char dossier excerpt); the end of ``outcome_notes.window``. Nothing else: ``outcome_date`` is when
+    scoring ran, and a guessed target is the bug this exists to stop — so no day means no key, not a fallback."""
+    import json
+
+    from coach.prediction_windows import sentence_target_day
+
+    spec = it.get("evaluation")
+    day = str((spec.get("target_date") if isinstance(spec, dict) else "") or "")[:10]
+    if day:
+        return day
+    day = (sentence_target_day(it.get("claim_natural"), it.get("created_date")) or (None, None))[0]
+    if day:
+        return str(day)[:10]
+    try:
+        window = (json.loads(it.get("outcome_notes") or "{}") or {}).get("window")
+    except (TypeError, ValueError, AttributeError):
+        return ""
+    if isinstance(window, (list, tuple)) and window:
+        return str(window[-1] or "")[:10]
+    if isinstance(window, dict):
+        return str(window.get("end") or window.get("end_date") or "")[:10]
+    if isinstance(window, str):
+        days = re.findall(r"\d{4}-\d{2}-\d{2}", window)
+        return days[-1] if days else ""
+    return ""
 
 
 def _predictions(table, wk: Dict[str, Any], roster: Dict[str, str]) -> Dict[str, Any]:
@@ -508,6 +563,7 @@ def _predictions(table, wk: Dict[str, Any], roster: Dict[str, str]) -> Dict[str,
     record: Dict[str, Dict[str, int]] = {}
     prereg: List[Dict[str, Any]] = []
     prereg_status: Dict[str, str] = {}
+    prereg_public: set = set()
     for cid in _operational():
         kw: Dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(f"COACH#{cid}") & Key("sk").begins_with("PREDICTION#")}
         items: List[dict] = []
@@ -520,35 +576,47 @@ def _predictions(table, wk: Dict[str, Any], roster: Dict[str, str]) -> Dict[str,
         for it in items:
             if str(it.get("cycle") or "") not in ("17", "") or it.get("tombstone"):
                 continue
+            if not prediction_publication.row_is_public(f"COACH#{cid}", it):
+                continue  # owner rulings 2026-11-05/06: a private call reaches no public writer — claim, record or count
             created = str(it.get("created_date") or "")
+            if created == GENESIS:
+                prereg_public.add(_norm(it.get("claim_natural")))  # #6199 G3: the sealed entries a writer may see
             if not created or created < GENESIS or created > wk["end"]:
                 continue
             claim = str(it.get("claim_natural") or "")[:220]
             status = str(it.get("status") or "")
             od = str(it.get("outcome_date") or "")
             rec = record.setdefault(cid, {"right": 0, "wrong": 0})
+            if status in ("confirmed", "refuted") and is_under_review(it):
+                continue  # disputed pending classification — not part of any right/wrong tally (owner, 2026-11-03)
             if status in ("confirmed", "refuted") and od and od <= wk["end"]:
                 rec["right" if status == "confirmed" else "wrong"] += 1
                 if od >= wk["start"]:
-                    graded.append(
-                        {
-                            "coach": roster.get(cid, cid),
-                            "coach_id": cid,
-                            "made": created,
-                            "graded": od,
-                            "claim": claim,
-                            "result": "right" if status == "confirmed" else "wrong",
-                            "evidence": _outcome_line(it),
-                        }
-                    )
+                    entry = {
+                        "coach": roster.get(cid, cid),
+                        "coach_id": cid,
+                        "made": created,
+                        "graded": od,
+                        "claim": claim,
+                        "result": "right" if status == "confirmed" else "wrong",
+                        "evidence": _outcome_line(it),
+                    }
+                    target = _target_day(it)
+                    if target:
+                        entry["target"] = target  # #5899: the day the call was about; `graded` is only when scoring ran
+                    graded.append(entry)
             if wk["start"] <= created <= wk["end"]:
                 made[cid] = made.get(cid, 0) + 1
             if created == GENESIS:
                 res = status if (status in ("confirmed", "refuted") and od and od <= wk["end"]) else "pending"
                 prereg_status[_norm(it.get("claim_natural"))] = {"confirmed": "right", "refuted": "wrong"}.get(res, "not yet graded")
     sealed = load_prereg()
+    sealed_total = 0
     for cid, block in (sealed.get("coaches") or {}).items():
         for p in block.get("predictions", []):
+            sealed_total += 1
+            if _norm(p.get("claim_natural")) not in prereg_public:
+                continue  # #6199 G3: a sealed entry passes the publication policy through its live call row; unmatched = withheld
             prereg.append(
                 {
                     "filed_by": display_name(block.get("coach_name")),
@@ -558,6 +626,7 @@ def _predictions(table, wk: Dict[str, Any], roster: Dict[str, str]) -> Dict[str,
                     "status_at_week_end": prereg_status.get(_norm(p.get("claim_natural")), "not in the graded ledger"),
                 }
             )
+    withdrawn = _withdrawn_counts(sealed_total, len(prereg))
     return {
         "graded_this_week": graded[:14],
         "graded_this_week_count": len(graded),
@@ -565,16 +634,24 @@ def _predictions(table, wk: Dict[str, Any], roster: Dict[str, str]) -> Dict[str,
         "record_to_date_by_coach": {roster.get(k, k): v for k, v in record.items()},
         "records_through": wk["end"],
         "pre_registered": prereg,
-        # counts are facts, not something a model should count from a list (a fact read miscounted 16 as 15)
-        "pre_registered_count": len(prereg),
+        # counts are facts, not something a model should count from a list (a fact read miscounted 16 as 15). #6199 G3: the
+        # count is the HISTORICAL total of the sealed file; the entries withheld by the publication policy are counted
+        # separately (only when there are any), so no writer recounts the list and states a new total.
+        "pre_registered_count": sealed_total,
+        **withdrawn,
         "pre_registered_filer_names": sorted({p["filed_by"] for p in prereg}),
         "pre_registered_filer_count": len({p["filed_by"] for p in prereg}),
         "pre_registered_status_counts": {
             k: sum(1 for p in prereg if p["status_at_week_end"] == k) for k in sorted({p["status_at_week_end"] for p in prereg})
         },
-        "grading_caveat": "the evaluator grades directional calls by trend slope; a count claim ('5 of 7 nights') graded by slope is not a count (#4541); "
+        "grading_caveat": "the evaluator grades directional calls by trend slope; a count claim (a number of days past a line) graded by slope is not a count (#4541); "
         "steps-based calls are graded on phone-only step counts that undercount, so a steps miss may be the instrument; state a record as 'through <records_through>'",
     }
+
+
+def _withdrawn_counts(total: int, kept: int) -> Dict[str, int]:
+    """``{"pre_registered_withdrawn_count": n}`` when the policy withheld n sealed entries, else {} (#6199 G3)."""
+    return {"pre_registered_withdrawn_count": total - kept} if total > kept else {}
 
 
 PREREG_URL = "https://averagejoematt.com/experiments/prereg/genesis-2026-09-06.json"
@@ -615,28 +692,37 @@ def _outcome_line(it: dict) -> str:
 
 def _coaches(table, wk: Dict[str, Any], roster: Dict[str, str]) -> List[Dict[str, Any]]:
     from boto3.dynamodb.conditions import Key
+    from coach import narrative_stop
     from experiment.phase_filter import with_phase_filter
 
+    repointed = narrative_stop.repointed()  # #6395 stage 1 (built dark): the week's public brief once live
     out = []
     for cid in _operational():
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}")
-                    & Key("sk").between(f"OUTPUT#{wk['start']}", f"OUTPUT#{wk['end']}~"),
-                    "ScanIndexForward": False,
-                }
+        if repointed:  # the coach's weekly public brief written in this week, as a read; never an older one
+            items = [r for r in [narrative_stop.latest_read(table, cid, start=wk["start"], end=wk["end"])] if r]
+        else:
+            resp = table.query(
+                **with_phase_filter(
+                    {
+                        "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}")
+                        & Key("sk").between(f"OUTPUT#{wk['start']}", f"OUTPUT#{wk['end']}~"),
+                        "ScanIndexForward": False,
+                    }
+                )
             )
-        )
-        items = resp.get("Items", [])
+            items = resp.get("Items", [])
         if not items:
             continue
-        latest = items[0]
+        # Owner rulings 2026-11-03/06: the public chronicle reads the same publication decision the public API does. A
+        # coach text whose sources are not all publishable never reaches a public writer, and the entry reads the same
+        # whether the text was withheld or never written (no count, no mark).
+        latest = next((i for i in items if narrative_provenance.is_publishable(i)), None)
+        if latest is None:
+            continue
         out.append(
             {
                 "coach_id": cid,
                 "name": roster.get(cid, cid),
-                "outputs_this_week": len(items),
                 "latest_date": latest["sk"].split("#")[1],
                 "latest_public_summary": str(latest.get("public_summary") or "")[:1400],
                 "summary_caveat": "a coach summary may cite the profile's stale 190 g / 1,800 kcal targets (#4540); the plan's targets are in nutrition.targets_from_plan — never quote a target figure from a summary",
@@ -648,7 +734,9 @@ def _coaches(table, wk: Dict[str, Any], roster: Dict[str, str]) -> List[Dict[str
 
 
 def _character(table, wk: Dict[str, Any]) -> Dict[str, Any]:
-    days = _days(table, "character_sheet", wk["start"], wk["end"])
+    # Owner ruling 2026-11-06: the chronicle's character facts are the public variant's; a recalculated week carries no
+    # level event (character_privacy.public_sheet) and a record without a variant is not read.
+    days = {d: v for d, r in _days(table, "character_sheet", wk["start"], wk["end"]).items() if (v := character_privacy.public_sheet(r))}
     if not days:
         return {}
     last = days[max(days)]
@@ -659,11 +747,14 @@ def _character(table, wk: Dict[str, Any]) -> Dict[str, Any]:
                 events.append(
                     {"pillar": e.get("pillar"), "type": e.get("type"), "from": _f(e.get("old_level")), "to": _f(e.get("new_level"))}
                 )
+    if last.get("scores_pending"):  # #6224 containment: no level to narrate while the scores are recalculated
+        return {"status": "recalculating", "note": "the character scores are being recalculated; do not state a level"}
     return {
         "character_level_end": _f(last.get("character_level")),
         "pillar_levels_end": {
             p: _f((last.get(f"pillar_{p}") or {}).get("level"))
             for p in ("sleep", "movement", "nutrition", "metabolic", "mind", "consistency")
+            if not character_privacy.is_not_scored(last.get(f"pillar_{p}"))  # #6224: Mind is not scored in public
         },
         "level_events": events[:8],
         "note": "texture only — a reader does not know this vocabulary; use sparingly",
@@ -672,7 +763,7 @@ def _character(table, wk: Dict[str, Any]) -> Dict[str, Any]:
 
 def _grades(table, wk: Dict[str, Any]) -> Dict[str, Any]:
     days = _days(table, "day_grade", wk["start"], wk["end"])
-    scores = [_f(r.get("total_score")) for r in days.values()]
+    scores = [day_grade_public.public_score(r) for r in days.values()]  # owner ruling 2026-11-05: the public variant only
     return {
         "day_grade_mean": _mean(scores),
         "explain": "the platform scores each day 0-100 across sleep, training, food, recovery and habits",
@@ -760,23 +851,15 @@ def _body_composition(table, wk: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _goals() -> Dict[str, Any]:
-    """The plan root: the repo file when present (scripts, tests), else S3 config/ (the Lambda runtime — config/ is
-    not bundled), the same order experiment.plan_facts.load_plan_facts uses."""
-    import json
-    import os
+    """The plan root's PUBLIC part (``common.user_goals.load_public``): the repo file when present (scripts, tests),
+    else the S3 twin (the Lambda runtime — config/ is not bundled). The dossier feeds published narrative, so it never
+    reads the private part (owner ruling 2026-11-11)."""
+    from common import user_goals
 
-    try:
-        from common.repo_config import config_path
-
-        with open(config_path("user_goals.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:  # noqa: BLE001 — fall through to S3
-        import boto3
-
-        s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2"))
-        return json.loads(
-            s3.get_object(Bucket=os.environ.get("S3_BUCKET", "matthew-life-platform"), Key="config/user_goals.json")["Body"].read()
-        )
+    goals = user_goals.load_public()
+    if goals is None:
+        raise RuntimeError("plan root unavailable")
+    return goals
 
 
 _PLAN_FACTS_CACHE: Dict[str, Any] = {}
@@ -912,7 +995,6 @@ def week_dossier(table, wk: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
         "recovery_and_sleep": _recovery(table, wk),
         "nutrition": nutrition,
         "habits": _habits(table, wk),
-        "journal": _journal(table, wk),
         "predictions": _predictions(table, wk, names),
         "coaches_this_week": _coaches(table, wk, names),
         "character_sheet": _character(table, wk),
@@ -951,6 +1033,5 @@ def week_dossier(table, wk: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
             if s != "macrofactor" and w.get("not_yet_exported_dates")
         ],
         "steps undercount (phone only)",
-        "journal ingestion has been degraded since mid-September: an absent entry may simply be unlanded. Journal presence is NOT a story this experiment — at most one passing line in a season, never a lead or a coach's theme",
     ]
     return dossier, nye

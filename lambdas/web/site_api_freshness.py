@@ -6,9 +6,18 @@ facade's injectable/monkeypatched state via `_g["<name>"]` — same object the t
 from datetime import datetime, timezone
 
 from boto3.dynamodb.conditions import Key
+from common import activity_publication as _activity_publication  # owner ruling 2026-11-05: private sub-streams off the board
 from common.pacific_time import (  # #1964/#3257: THE one Pacific frame + parser (the day-key anchor now runs inside instrument_presence.source_liveness)
     PACIFIC as PT,
+    pacific_today,
     parse_iso_utc,
+)
+from content.engagement_core import (  # owner ruling 2026-11-03: /api/presence serves the public projection only
+    PRIMARY_CHANNEL,
+    PUBLIC_PROJECTION_KEY,
+    public_counts_as_logged,
+    public_presence_fields,
+    reconcile_presence_with_food_registry,
 )
 from experiment.phase_filter import singleton_visible, with_phase_filter
 from health import instrument_presence  # #4217: the ONE liveness derivation — the coach absence gate reads these same functions
@@ -27,6 +36,35 @@ _DEVICE_AGREEMENT_MIN_NIGHTS = 30
 
 
 _PRESENCE_LOUD = {"light", "quiet", "dark"}
+
+
+def _food_log_dates_since(table, lo_sk, today) -> list[str] | None:
+    """#5955: the food-log days (primary channel, its public presence predicate — a stub row is not
+    a log) the registry holds from sort key ``lo_sk`` up to ``today``, read at request time so a lull the
+    once-a-day presence record states can be checked against rows ingested since it was computed.
+    Every page is read (the 1 MB page limit counts the whole MacroFactor row, before projection).
+    None when the read fails — the caller treats that as "unverified", never as "no logs"."""
+    pk = USER_PREFIX + PRIMARY_CHANNEL
+    attrs = ["sk"] + [a for a in public_presence_fields(PRIMARY_CHANNEL) if a != "sk"]
+    kwargs = {
+        "KeyConditionExpression": Key("pk").eq(pk) & Key("sk").between(lo_sk, f"DATE#{today}~"),
+        "ProjectionExpression": ", ".join(attrs),
+    }
+    out = set()
+    try:
+        while True:
+            resp = table.query(**kwargs)
+            for it in resp.get("Items", []):
+                if public_counts_as_logged(PRIMARY_CHANNEL, it):
+                    out.add(str(it.get("sk", "")).replace("DATE#", "")[:10])
+            lek = resp.get("LastEvaluatedKey")
+            if not lek:
+                break
+            kwargs["ExclusiveStartKey"] = lek
+    except Exception as e:
+        logger.warning("presence food-registry check failed: %s", e)
+        return None
+    return sorted(out)
 
 
 def _latest_date_str(source: str, *, _g) -> str | None:
@@ -261,7 +299,9 @@ def source_freshness(*, _g) -> dict:
         # "fresh" hides a months-dark CGM/BP/SoM/workout stream. Surface the per-datatype
         # liveness the freshness-checker stores so the darkness is visible.
         if sid == "apple_health":
-            dts = _apple_health_datatypes(_g=_g)
+            # Owner ruling 2026-11-05: a PRIVATE sub-stream's liveness (State of Mind: its last check-in
+            # day, its days dark) is its activity — omitted, with its dark row (common.activity_publication).
+            dts = _activity_publication.public_hae_datatypes(_apple_health_datatypes(_g=_g))
             if dts:
                 entry["datatypes"] = dts
                 # #746: dark HAE streams now carry their days-dark + manual flag, so
@@ -310,22 +350,29 @@ def source_freshness(*, _g) -> dict:
                 days_dark = (pt_now.date() - datetime.strptime(paused_last_update[:10], "%Y-%m-%d").date()).days
         except Exception as e:  # never let one paused source break the feed
             logger.warning("source_freshness: paused source %s duration failed: %s", sid, e)
-        sources.append(
-            {
-                "id": sid,
-                "label": meta["label"],
-                "desc": meta["desc"],
-                "category": meta["category"],
-                "last_update": paused_last_update,
-                "days_dark": days_dark,
-                "age_hours": None,
-                "status": "paused",
-                "is_behavioral": False,
-                "absence_status": facet["status"],
-                "absence_cause": facet["reason"],
-                "absence_caveat": facet["caveat"],
-            }
-        )
+        paused_row = {
+            "id": sid,
+            "label": meta["label"],
+            "desc": meta["desc"],
+            "category": meta["category"],
+            "last_update": paused_last_update,
+            "days_dark": days_dark,
+            "age_hours": None,
+            "status": "paused",
+            "is_behavioral": False,
+            "absence_status": facet["status"],
+            "absence_cause": facet["reason"],
+            "absence_caveat": facet["caveat"],
+        }
+        # #6242: a paused row whose newest record predates the current genesis gets the same
+        # cross-cycle provenance every live row gets (#1371). Without it the board printed
+        # "last update 2026-06-15" under a Day-N counter with nothing saying that date is
+        # history from before the experiment, and the reader-truth judge read it as a
+        # temporal contradiction (a different 🔴 on /method/pipeline/ most nights, 2/4 local reruns).
+        if paused_last_update and paused_last_update[:10] < EXPERIMENT_START:
+            paused_row["carried"] = True
+            paused_row["carried_from_cycle"] = _carried_from_cycle(paused_last_update[:10], _g=_g)
+        sources.append(paused_row)
         summary["paused"] += 1
         summary["total"] += 1
 
@@ -623,6 +670,24 @@ def presence(*, _g) -> dict:
         rec = {}
 
     rec = _decimal_to_float(rec)
+    # Owner ruling 2026-11-03: serve ONLY the record's public projection — the presence state computed
+    # over the public channels (content.engagement_core.compute_public_presence). The full record counts
+    # the journal channel (its gap, its quiet mark, its share of the quiet count and of the planned-pause
+    # window), so none of it is read here. A record written before the projection existed serves the
+    # honest "not available" state until the next engagement compute writes one (fail closed).
+    pub = rec.get(PUBLIC_PROJECTION_KEY) if rec else None
+    rec = pub if isinstance(pub, dict) else {}
+    # #5955: the record is a once-a-day snapshot and MacroFactor exports land later, back-filling
+    # days. Re-check the food registry from the record's last food log: a log inside the stated gap
+    # (or a failed read) fails closed to "present" — a lull is never stated over days with food rows.
+    if rec:
+        today = pacific_today()
+        last = rec.get("last_food_log_date")
+        # After the last food log ('~' sorts past every sub-row of that day); a record with no food
+        # log this cycle is contradicted by a log ON the window start too, so that bound is inclusive.
+        lo_sk = f"DATE#{last}~" if last else f"DATE#{rec.get('experiment_window_start') or rec.get('date') or today}"
+        food_dates = _food_log_dates_since(table, lo_sk, today)
+        rec = reconcile_presence_with_food_registry(rec, food_dates, today)
     presence_class = rec.get("presence_class") or "present"
     returned = bool(rec.get("returned"))
     in_lull = presence_class in _PRESENCE_LOUD

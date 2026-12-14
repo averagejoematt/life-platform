@@ -55,8 +55,6 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -74,18 +72,23 @@ from common import (
     stats_core,  # bundled shared module (#529): effect sizes + block-bootstrap CIs for the deterministic verdict
 )
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
+from common.inferred_fields import resolved_value  # #6286: self-report-first mood/energy/stress
 from common.input_manifest import COMPUTE_INPUTS  # #3049: the compute-input census
 from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
 from common.numeric import floats_to_decimal  # bundled shared module: canonical float->Decimal (#1207)
 from common.pacific_time import pacific_now, pacific_today  # #2811: THE Pacific day helper — DATE# keys are Pacific days
 from experiment import experiment_gates, prereg_effect  # #1371: the arming-threshold registry · #3552: the min_effect facet
-from experiment.phase_filter import source_reads_cross_phase, with_phase_filter  # ADR-058: default-deny pilot data
+from experiment.phase_filter import source_reads_cross_phase  # ADR-058 (#5518: the load's filter is sealed_hypotheses's)
 from experiment.phase_taxonomy import forbidden_provenance  # #3915: the calibration ledger carries no provenance
-from health import eating_window  # #5099: THE eating window (charter nutrition.eating_window)
+from health import (  # #5099: THE eating window; 2026-11-06: the public habit_pct
+    eating_window,
+    habit_pct_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.calorie_target import target_phrase  # #5095: the ONE calorie target
 from training import session_count  # #5387: THE session count + THE Zone 2 computation, per day
 
-from compute import watch_hypotheses  # #4979: the watch-enabled metrics + their three pre-registered hypotheses
+from compute import sealed_hypotheses, watch_hypotheses  # #5518: sealed rows seen + graded on their window · #4979: watch metrics
 from compute.compute_json_schemas import hypotheses_schema  # #4276: the generation output schema (module at its size ceiling)
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
@@ -237,11 +240,12 @@ def fetch_profile():
     return _shared_fetch_profile(table, USER_ID)
 
 
-def gather_data(days=LOOKBACK_DAYS):
+def gather_data(days=LOOKBACK_DAYS, start_date=None, end_date=None):
     """Fetch multi-source data. #530: 30 days — deterministic checks evaluate the
-    hypothesis's full monitoring window; generation only sees the last GENERATION_DAYS."""
-    end_date = pacific_today()
-    start_date = (pacific_now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    hypothesis's full monitoring window; generation only sees the last GENERATION_DAYS.
+    #5518: an explicit [start_date, end_date] reads a sealed row's own closed window."""
+    end_date = end_date or pacific_today()
+    start_date = start_date or (pacific_now() - timedelta(days=days - 1)).strftime("%Y-%m-%d")
 
     # #3049: the ingest set is DECLARED ONCE in the compute-input census
     # (common.input_manifest.COMPUTE_INPUTS). This list was a second copy of it,
@@ -265,19 +269,10 @@ def gather_data(days=LOOKBACK_DAYS):
 
 
 def load_existing_hypotheses(status_filter=None):
-    """Load existing hypotheses from DynamoDB."""
-    from boto3.dynamodb.conditions import Key
-
+    """Load existing hypotheses from DynamoDB. #5518: the phase filter OR a sealed genesis row stamped pilot by the
+    wall clock (sealed_hypotheses.grader_visible) — paginated (one unpaginated query before)."""
     try:
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": Key("pk").eq(HYPOTHESES_PK) & Key("sk").begins_with("HYPOTHESIS#"),
-                    "ScanIndexForward": False,
-                }
-            )
-        )
-        items = d2f(resp.get("Items", []))
+        items = sealed_hypotheses.load_visible(table, HYPOTHESES_PK, d2f)
         if status_filter:
             items = [h for h in items if h.get("status") == status_filter]
         return items
@@ -381,7 +376,7 @@ def update_hypothesis_status(sk: str, status: str, evidence_note: str = "", stat
         logger.error(f"Failed to update hypothesis {sk}: {e}")
 
 
-def build_data_narrative(data):
+def build_data_narrative(data, registry=None):
     """Build day-by-day narrative rows for hypothesis evaluation."""
     if not data:
         return []
@@ -423,7 +418,7 @@ def build_data_narrative(data):
             # #4630: no per-source steps column — Garmin's count is the resolver's last fallback below.
 
         # MacroFactor
-        mf = next((i for i in data.get("macrofactor", []) if i.get("date") == date), {})
+        mf = nutrition_logging.intake_day(next((i for i in data.get("macrofactor", []) if i.get("date") == date), {})) or {}  # #6401
         if mf:
             row["calories"] = safe_float(mf, "total_calories_kcal")
             row["protein_g"] = safe_float(mf, "total_protein_g")
@@ -455,12 +450,12 @@ def build_data_narrative(data):
             row["training_load"] = safe_float(st, "total_kilojoules")
             row["zone2_min"] = _by_day.get(date, {}).get("zone2_minutes")
 
-        # Notion journal
+        # Notion journal — #6286: his own 1-5 rating first; the enrichment model's score only when he gave none.
         nj = next((i for i in data.get("notion", []) if i.get("date") == date), {})
         if nj:
-            row["mood"] = safe_float(nj, "enriched_mood")
-            row["energy"] = safe_float(nj, "enriched_energy")
-            row["journal_stress"] = safe_float(nj, "enriched_stress")
+            row["mood"] = resolved_value(nj, "mood")
+            row["energy"] = resolved_value(nj, "energy")
+            row["journal_stress"] = resolved_value(nj, "stress")
             row["social"] = nj.get("enriched_social_quality")
 
         # Eight Sleep — onset only; bed temperature is deliberately NOT read (RETIRED, ADR-118/#489, #2221).
@@ -471,11 +466,11 @@ def build_data_narrative(data):
         # habit_pct calc (0-1 fraction) so the same concept means the same number
         # on both engines.
         hab = next((i for i in data.get("habitify", []) if i.get("date") == date), {})
-        if hab:
-            habits = hab.get("habits", {})
-            total = len(habits)
-            if total > 0:
-                row["habit_pct"] = sum(1 for v in habits.values() if v) / total
+        # Owner rulings 2026-11-06/26: over PUBLIC, non-restraint habits only (health.habit_pct_public v2) — the
+        # Morning/Evening Journal habits and every restraint habit never count; no public habit is no value, never a 0.
+        _hab_pct = habit_pct_public.public_habit_pct(hab, registry, window=data.get("habitify")) if hab else None
+        if _hab_pct is not None:
+            row["habit_pct"] = _hab_pct
 
         # #1843: diary-day flag, from the daily-metrics-compute diary_sessions count.
         # Only set when the field is present (post-#1843 dates) — safe_float returns
@@ -569,7 +564,7 @@ def enforce_hard_expiry(all_hypotheses):
     now = pacific_now().date()
 
     for hyp in all_hypotheses:
-        if hyp.get("status") in ("archived", "confirmed", "refuted"):
+        if hyp.get("status") in ("archived", "confirmed", "refuted") or sealed_hypotheses.is_sealed(hyp):  # #5518: graded on its window
             continue
 
         created_at = hyp.get("created_at", "")
@@ -857,16 +852,10 @@ def narrate_resolution(hyp, det_evidence, new_status):
         )
 
     def _call(prompt_text):
-        payload = json.dumps({"model": AI_MODEL_HAIKU, "max_tokens": 150, "messages": [{"role": "user", "content": prompt_text}]}).encode()
-        req = urllib.request.Request(
-            "https://api.anthropic.com/v1/messages",
-            data=payload,
-            headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-            method="POST",
-        )
+        body = {"model": AI_MODEL_HAIKU, "max_tokens": 150, "messages": [{"role": "user", "content": prompt_text}]}
         from common.retry_utils import call_anthropic_raw
 
-        resp = call_anthropic_raw(req)
+        resp = call_anthropic_raw(body)  # #6351: the Messages dict, no vendor-API Request wrapper
         text = resp["content"][0]["text"].strip()
         if _HAS_AI_VALIDATOR and text:
             val = validate_ai_output(text, AIOutputType.GENERIC)
@@ -1030,7 +1019,7 @@ def generate_hypotheses(daily_rows, existing_hypotheses, profile=None, journal_c
 {json.dumps(watch_hypotheses.generation_rows(daily_rows), indent=2)}
 
 Context:
-- 36-year-old male, {total_loss} lb weight loss transformation (started {start_w} lbs, goal {goal_w} lbs)
+- Adult male, {total_loss} lb weight loss transformation (started {start_w} lbs, goal {goal_w} lbs)
 - Calorie target: {cal_target}/day, protein target: {pro_target}g/day
 - Eating window: {eating_window.describe()} (the charter's nutrition.eating_window, #5099)
 - Primary training: walking + strength training, building Zone 2 base
@@ -1177,6 +1166,11 @@ def check_pending_hypotheses(pending_hypotheses, daily_rows):
         if not sk or not hyp.get("hypothesis"):
             continue
 
+        if sealed_hypotheses.due_for_window_grade(hyp, now.isoformat()):  # #5518: once, on its own sealed window — never today's 30 days
+            updates.append(
+                sealed_hypotheses.grade_closed_window(hyp, gather_data, build_data_narrative, evaluate_test_spec, deterministic_evidence)
+            )
+            continue
         spec = hyp.get("test_spec")
         if not spec:
             logger.info(f"[#530] {sk[:40]} is a v1 hypothesis (no test_spec) — left to hard expiry, never LLM-checked")
@@ -1523,7 +1517,7 @@ def lambda_handler(event, context):
             return {"statusCode": 500, "body": "Failed to gather data"}
         profile = fetch_profile()
 
-        daily_rows = build_data_narrative(data)
+        daily_rows = build_data_narrative(data, (profile or {}).get("habit_registry") or {})
         logger.info(f"Built data narrative: {len(daily_rows)} days")
 
         # AI-4: Check data completeness before any hypothesis work

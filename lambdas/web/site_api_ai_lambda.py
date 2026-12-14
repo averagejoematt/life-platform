@@ -13,7 +13,7 @@ Endpoints:
                         session_token continues a thread with the SAME coach,
                         replaying the server-stored prior turns as context.
 
-IAM: Read DynamoDB + S3 config + Secrets Manager (site-api-ai-key). Writes are
+IAM: Read DynamoDB + S3 config + Bedrock invoke (IAM-authed, ADR-062 — no API key). Writes are
 scoped by LeadingKeys to RATE#* (rate-limit counters), COACH#* (#531: the
 board_ask episodic write-back — a coach's public answers enter its own memory),
 and BOARDSESS#* (#546: opaque-token, TTL≤1h, no-PII board follow-up sessions).
@@ -37,9 +37,10 @@ from ai.ai_context import (
     wrap_untrusted_reader_text,
 )  # R22-SEC-04 (#811): delimit untrusted reader text; #743: reader-facing receipts; #1086: mandatory phase block
 from boto3.dynamodb.conditions import Key
+from coach import audience_guard  # #5611 F1: the one public-audience guard, read side of the board stance
 from common.client_ip import client_ip_is_trusted, extract_client_ip, salted_ip_hash  # #1221 / #3620
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS  # ADR-058
-from common.journal_silence import guard_api_response  # #5131: the one public-surface guard
+from common.journal_silence import guard_api_response  # #5131: defence in depth behind the provenance gate
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946 / #1085 / #2109
 from ingestion.source_registry import public_board_sources, public_paused_sources  # #387: derived source count
 from privacy import privacy_guard  # deterministic real-name + vice scrub (layer module)
@@ -47,6 +48,7 @@ from privacy import privacy_guard  # deterministic real-name + vice scrub (layer
 import web.site_api_ai_request as _req  # #2688: body parsing lives in the extracted sibling
 import web.site_api_ai_session as _sess  # #546/#3118: the follow-up session store lives in the extracted sibling
 import web.site_api_board_panel as _board_panel  # #3419: the parallel persona pass lives in the extracted sibling
+from web import narrative_publication  # owner ruling 2026-11-03: the narrative publication chokepoint
 from web.ask_retrieval import retrieve_block as _ask_retrieve  # #2348: the question selects published-archive passages (fail-soft)
 
 # #2667: the context/facts fetch layer lives in the extracted sibling — the size
@@ -64,6 +66,8 @@ from web.site_api_ai_context import (  # noqa: F401
     watch_ask_block as _watch_ask_block,  # #4979
 )
 from web.site_api_ai_prompt import (  # noqa: F401
+    _ASK_GROUNDING_REFUSAL,
+    _BOARD_GROUNDING_REFUSAL,
     _EXPLAIN_GROUNDING_REFUSAL,
     _EXPLAIN_SYSTEM,
     _EXPLAIN_WEEK_DOMAINS,
@@ -90,21 +94,17 @@ USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
 DDB_REGION = os.environ.get("DYNAMODB_REGION", "us-west-2")
 S3_REGION = os.environ.get("S3_REGION", "us-west-2")
 
-# R17-04: Separate Anthropic key for site-api — injected via CDK env var
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/site-api-ai-key")
 # R17-11: env-overridable model string — avoids silent deprecation failures
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL_HAIKU = model_for("website_ai")
 
-# #387: the prompt's source count derives from the canonical registry — the
-# old hardcoded literal (nineteen) had drifted from the real pipeline board.
-_LIVE_SOURCE_COUNT = len(public_board_sources())
-_PAUSED_SOURCE_COUNT = len(public_paused_sources())
+# #387: the prompt's source count derives from the canonical registry (the old hardcoded nineteen had drifted).
+_LIVE_SOURCE_COUNT, _PAUSED_SOURCE_COUNT = len(public_board_sources()), len(public_paused_sources())
 
 # ── AWS clients (module-level for warm container reuse) ────
 dynamodb = boto3.resource("dynamodb", region_name=DDB_REGION)
-table = dynamodb.Table(TABLE_NAME)
+table = narrative_publication.wrap(dynamodb.Table(TABLE_NAME), strict=True)  # owner ruling 2026-11-03: stored narrative read strict
 _cw = boto3.client("cloudwatch", region_name=DDB_REGION)
 _LAMBDA_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "life-platform-site-api-ai")
 
@@ -195,9 +195,6 @@ try:
 except ImportError:
     _RATE_LIMITER_READY = False
 
-# ── Anthropic API key cache ────────────────────────────────
-_anthropic_key_cache = None
-
 # ── Subscriber token secret cache ──────────────────────────
 _token_secret_cache = None
 
@@ -251,21 +248,6 @@ def _ai_paused_response():
     except Exception:
         pass
     return None
-
-
-def _get_anthropic_key():
-    """Fetch Anthropic API key from Secrets Manager (cached after first call)."""
-    global _anthropic_key_cache
-    if _anthropic_key_cache:
-        return _anthropic_key_cache
-    try:
-        sm = boto3.client("secretsmanager", region_name="us-west-2")
-        resp = sm.get_secret_value(SecretId=AI_SECRET_NAME)
-        _anthropic_key_cache = resp["SecretString"]
-        return _anthropic_key_cache
-    except Exception as e:
-        logger.error(f"[ask] Failed to fetch API key from {AI_SECRET_NAME}: {e}")
-        return None
 
 
 _SUBSCRIBER_TOKEN_SECRET_NAME = os.environ.get("SUBSCRIBER_TOKEN_SECRET_NAME", "life-platform/subscriber-token-secret")
@@ -458,12 +440,21 @@ def _blocked_terms_clause() -> str:
     return ", ".join(content_filter_channel.blocked_keywords(require=True))
 
 
+def _character_head(ctx: dict) -> str:
+    """#6224: the character line of the Ask prompt — the public level when served, else the plain line (never '?')."""
+    note = ctx.get("character_note")
+    if ctx.get("character_level") is None:
+        return note or "not available"
+    head = f"level {ctx['character_level']} (tier: {ctx.get('character_tier', '?')})"
+    return f"{head}; {note}" if note else head
+
+
 def _ask_build_prompt(ctx: dict) -> str:
     pillars_str = ""
     if "pillars" in ctx:
-        pillars_str = "\n".join(
-            f"    {n} pillar: level {p['level']:.0f}, score {p['raw_score']:.1f}, tier {p['tier']}" for n, p in ctx["pillars"].items()
-        )
+        from web.site_api_ai_context import pillar_line  # #6224: the one renderer — no number for an unscored/pending pillar
+
+        pillars_str = "\n".join(f"    {pillar_line(n, p)}" for n, p in ctx["pillars"].items())
     # #387: hand the model what Python already worked out — drivers, trends, significant
     # correlations, presence — so "what drove it?" gets the platform's computed read.
     reads_block = _ask_reads_block(ctx.get("reads") or {})
@@ -485,7 +476,7 @@ CURRENT DATA:
   RHR: {ctx.get('rhr_bpm', '?')} bpm{_v_ann}
   Whoop recovery score: {ctx.get('recovery_pct', '?')}%{_v_ann} (whole-body readiness from HRV/RHR/sleep — NOT a pillar score, and NOT specific to any pillar)
   Sleep: {ctx.get('sleep_hours', '?')} hours{_v_ann}
-  Character level: {ctx.get('character_level', '?')} (tier: {ctx.get('character_tier', '?')})
+  Character: {_character_head(ctx)}
   T0 habit streak: {ctx.get('tier0_streak', '?')} days
   Pillars:
 {pillars_str or '    Not available'}
@@ -611,21 +602,20 @@ def _coach_system(pid: str) -> str:
 
 
 def _coach_stance_bits(pid: str) -> str:
-    """The coach's own current read (STANCE#latest, written weekly by the
-    coach-opinion engine) — one headline + stage label. Empty pre-data.
-
-    Honors the restart tombstone (tombstone=true / phase=pilot, stamped by
-    restart_intelligence_wipe with reason experiment_restart_<genesis>) — get_item
-    bypasses the query-level phase filter, so without this guard the old cycle's
-    stance leaked into board prompts post-reset. Same guard as site_api_coach._stance_latest."""
+    """The coach's own current read (STANCE#latest, written weekly by the coach-opinion engine) — one headline + stage
+    label. Empty pre-data. Honors the restart tombstone (#1085: get_item bypasses the query phase filter; same guard as
+    site_api_coach._stance_latest). #5611 F1 (decision E, stances private by default): the headline passes
+    coach.audience_guard HERE too, not only at write (#4213) — a reject drops the whole stance, never passed raw."""
     try:
         item = table.get_item(Key={"pk": f"COACH#{pid}", "sk": "STANCE#latest"}).get("Item")
         if not singleton_visible(item):  # #1085: normalized onto the shared #946 predicate
             return ""
         item = _decimal_to_float(item)
         bits = []
-        if item.get("headline_read"):
-            bits.append(str(item["headline_read"])[:300])
+        if item.get("headline_read"):  # #5611 F1: the guard reads the FULL headline, before the prompt clip
+            if not (headline := audience_guard.reader_safe(item["headline_read"], pid, logger)):
+                return ""
+            bits.append(headline[:300])
         stage = item.get("stage") or {}
         if isinstance(stage, dict) and stage.get("label"):
             bits.append(f"(stage: {stage['label']})")
@@ -948,10 +938,6 @@ def _handle_ask(event: dict) -> dict:
                 "body": json.dumps({"error": f"Rate limit exceeded. {limit_msg} questions per hour.", "remaining": 0}),
             }
 
-        api_key = _get_anthropic_key()
-        if not api_key:
-            return _error(503, "AI service configuration error")
-
         ctx = _ask_fetch_context()
         ctx["archive_block"], _retrieval = _ask_retrieve(question, table=table)  # #2348: question-selected, fail-soft to ""
         system_prompt = _ask_build_prompt(ctx)
@@ -1033,15 +1019,10 @@ def _handle_ask(event: dict) -> dict:
 
                 answer, _left, _ = _gg.regen_once(answer, _ask_findings, _ask_regen, surface="api_ask")
                 if _left:
-                    answer = (
-                        "I couldn't ground part of that answer in the data I actually have, "
-                        "so I'd rather not guess at numbers. Try asking about something the "
-                        "current record covers — sleep, recovery, weight trend, training, or nutrition."
-                    )
-        except ImportError:
-            pass  # helper not bundled — serve as before
-        except Exception as _gg_e:
-            logger.warning(f"[site_api_ai] grounding gate error (fail-open): {_gg_e}")
+                    answer = _ASK_GROUNDING_REFUSAL
+        except Exception as _gg_e:  # ImportError included (#5929 aiq-2): a gate that cannot run never serves the draft
+            logger.warning(f"[site_api_ai] grounding gate error — refusing (fail-closed): {_gg_e}")
+            answer = _ASK_GROUNDING_REFUSAL
 
         return {
             "statusCode": 200,
@@ -1371,10 +1352,6 @@ def _handle_board_ask(event: dict) -> dict:
                 "body": json.dumps({"error": "Rate limit reached — a panel costs one request per coach. Try again in an hour."}),
             }
 
-    api_key = _get_anthropic_key()
-    if not api_key:
-        return {"statusCode": 503, "headers": CORS_HEADERS, "body": json.dumps({"error": "AI service unavailable"})}
-
     # P5.2 (2026-05-17): cache the per-persona system prompt as ephemeral so
     # repeat questions to the same persona within 5 min hit the prompt cache
     # (90% discount on the system block). Each persona stays a distinct cache
@@ -1501,10 +1478,6 @@ def _handle_board_followup(body: dict, ip_hash: "str | None") -> dict:
             ),
         }
 
-    api_key = _get_anthropic_key()
-    if not api_key:
-        return {"statusCode": 503, "headers": CORS_HEADERS, "body": json.dumps({"error": "AI service unavailable"})}
-
     # Fresh grounding context (the facts may have moved since the thread opened).
     _brief_ctx = _ask_fetch_context()
     facts = _board_facts_block(_brief_ctx)
@@ -1583,10 +1556,6 @@ def _handle_board_followup(body: dict, ip_hash: "str | None") -> dict:
             _draft = _txt  # #812/#744: keep the flagged draft for retention
             logger.warning(f"[board_ask] follow-up {persona} ungrounded: {[f['detail'] for f in _gf][:3]}")
             _grounded = False
-            _refusal = (
-                "I'd want to answer that with numbers I can actually stand behind, and I can't "
-                "ground them in today's record — ask me about something the current data covers."
-            )
             try:
                 _corr_messages = list(messages)
                 _corr_messages[-1] = {"role": "user", "content": messages[-1]["content"] + "\n\n" + _gg.correction_prompt(_gf)}
@@ -1605,17 +1574,16 @@ def _handle_board_followup(body: dict, ip_hash: "str | None") -> dict:
                     _grounded = True
                     logger.info(f"[board_ask] follow-up {persona} corrected once — grounded on retry")
                 else:
-                    _txt = _refusal
+                    _txt = _BOARD_GROUNDING_REFUSAL
             except Exception as _rt_e:
                 logger.warning(f"[board_ask] follow-up {persona} correction retry failed: {_rt_e}")
-                _txt = _refusal
+                _txt = _BOARD_GROUNDING_REFUSAL
             _retain_board_flag(
                 persona, "flagged_corrected" if _grounded else "flagged_refused", _draft, _txt, _gf, extra={"endpoint": "board_followup"}
             )
-    except ImportError:
-        pass  # helper not bundled — serve as before
-    except Exception as _gg_e:
-        logger.warning(f"[board_ask] follow-up {persona} grounding gate error (fail-open): {_gg_e}")
+    except Exception as _gg_e:  # ImportError included (#5929 aiq-2): a gate that cannot run never serves the draft
+        logger.warning(f"[board_ask] follow-up {persona} grounding gate error — refusing (fail-closed): {_gg_e}")
+        _txt, _grounded = _BOARD_GROUNDING_REFUSAL, False
 
     # #3413: the ADR-108 quality gate used to run here per turn, synchronously.
     # Removed with the initial-ask call site — same measurement, same reasoning.

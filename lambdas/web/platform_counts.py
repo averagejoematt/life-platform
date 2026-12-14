@@ -45,9 +45,9 @@ GUARDS (all of which still red on a genuinely wrong count):
 # number does NOT belong in this file, it belongs in PLATFORM_STATS.
 DISCOVERED_COUNTS = {
     "data_sources": 20,
-    "mcp_tools": 89,
-    "lambdas": 107,
-    "alarms": 141,
+    "mcp_tools": 100,
+    "lambdas": 108,
+    "alarms": 154,
     "cdk_stacks": 10,
-    "adrs": 164,
+    "adrs": 173,
 }

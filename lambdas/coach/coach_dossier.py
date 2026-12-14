@@ -59,9 +59,11 @@ v1.0.0 — 2026-07-26 (#1387)
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Callable, Iterable, Optional
 
+from common import journal_silence  # the wire guard's own predicate (#5131)
 from content import journal_quotes  # the house taboo gate (#1568/ADR-142) — reused, not forked
 from privacy import broadcast_sensitivity_gate  # the house PII detector (#1673) — reused, not forked
 
@@ -78,7 +80,7 @@ CORRECTION_ACTIONS = ("retract", "correct")
 # sentence built around "homozygous"/"allele" is a genotype claim even without an
 # rs-id. A false positive only withholds a dossier line, never mutates memory.
 GENOTYPE_PATTERNS = (
-    re.compile(r"\brs\d{3,}\b", re.IGNORECASE),  # dbSNP ids — rs429358 etc.
+    re.compile(r"\brs\d{3,}\b", re.IGNORECASE),  # dbSNP ids — rs<digits>
     re.compile(r"\b(?:APOE|APO-?E4?|MTHFR|COMT|FTO|CYP\d\w*)\b", re.IGNORECASE),
     re.compile(r"\b[eEε]\s?[234]\s?/\s?[eEε]\s?[234]\b"),  # allele pairs — e3/e4
     re.compile(r"ε\s?[234]\b"),  # bare epsilon allele
@@ -257,14 +259,17 @@ def learning_entry(item: dict, reason_translator: Optional[Callable] = None):
 
 
 def relationship_entry(item: dict):
-    """Public projection of RELATIONSHIP#state (#536 deterministic rapport writer)."""
+    """Public projection of RELATIONSHIP#state (#536 deterministic rapport writer).
+
+    Owner ruling 2026-11-15 (#5611 F4): the row's free-text `context_summary` is not part of the
+    public projection — it is never read here, so no stamp or filter verdict can publish it. The
+    structured arc (phase, rapport, counts, tenure, dates) stays public. Owner-side readers
+    (coach_history_summarizer, coach_observatory_renderer) read the row directly, not this.
+    """
     item = item or {}
     date = _date_of(item.get("updated_at"), item.get("last_interaction_date"), item.get("first_interaction_date"))
     if not date:
         return None, SKIP
-    summary = str(item.get("context_summary") or "").strip()
-    if not dossier_safe(summary):
-        return None, WITHHELD
     try:
         rapport = round(float(item.get("rapport_level")), 3) if item.get("rapport_level") is not None else None
     except (TypeError, ValueError):
@@ -282,7 +287,6 @@ def relationship_entry(item: dict):
         "tenure_days": int(item.get("tenure_days") or 0),
         "first_interaction_date": _date_of(item.get("first_interaction_date")),
         "last_interaction_date": _date_of(item.get("last_interaction_date")),
-        "context_summary": summary or None,
     }
     return entry, OK
 
@@ -361,6 +365,14 @@ def dossier_corrections(ledger_rows: Iterable[dict], coach_id: str) -> list:
     return out
 
 
+def wire_servable(entries: list) -> list:
+    """The entries the public wire guard would let through (``common.journal_silence``). Applied before any
+    count, so ``commitment_counts`` and ``retracted`` can only ever count a record a reader could have been
+    served: a line about the journal's silence, retracted or not, moves no public number (owner ruling
+    2026-11-06: the retracted count may not reveal private-source activity)."""
+    return [e for e in entries or [] if not journal_silence.mentions_journal_silence(json.dumps(e, default=str))]
+
+
 def apply_corrections(entries: list, corrections: list):
     """Apply dossier corrections to a list of public entries (pure — inputs unmutated).
 
@@ -387,7 +399,8 @@ def apply_corrections(entries: list, corrections: list):
             if c.get("action") != "correct":
                 continue
             note_ok = dossier_safe(c.get("note"))
-            notes.append({"date": c.get("date"), "note": c.get("note") if note_ok else None, "note_withheld": not note_ok})
+            # A note the filter refuses reads like a correction with no note — never marked (owner ruling 2026-11-06).
+            notes.append({"date": c.get("date"), "note": (c.get("note") or None) if note_ok else None})
         if notes:
             e = {**e, "corrections": notes}
         kept.append(e)

@@ -36,7 +36,7 @@ from typing import Any
 
 import boto3
 from common.journal_silence import public_body  # #5131: the one public-surface guard
-from experiment.phase_filter import EXPERIMENT_PHASE_CURRENT, singleton_visible  # #3485: writers honour the wipe's tombstone too
+from experiment.phase_filter import singleton_visible  # #3485: writers honour the wipe's tombstone too
 
 try:
     from common.platform_logger import get_logger
@@ -62,6 +62,8 @@ CHRONICLE_PK = f"USER#{USER_ID}#SOURCE#chronicle"
 # #4694: the literal the stale-draft sweep logs when it refuses an unaudited draft — equal to
 # content.autopublish_audit.HELD_TOKEN, and the MetricFilter behind the `chronicle-autopublish-held` alarm.
 HELD_TOKEN = "CHRONICLE-AUTOPUBLISH-HELD"  # noqa: S105 — a log token, not a credential
+# #6178: equal to content.autopublish_audit.RETIRED_STATUS (pinned by tests/test_chronicle_week_states_6178.py).
+RETIRED_STATUS = "retired"
 
 dynamodb = boto3.resource("dynamodb", region_name=REGION)
 table = dynamodb.Table(TABLE_NAME)
@@ -146,6 +148,44 @@ def _publishable(item: dict) -> bool:
     return singleton_visible(item)
 
 
+MANIFEST_KEY = "generated/journal/posts.json"
+
+
+def _merge_manifest(staged_json: str, post_key: str, failures: list | None = None) -> str | None:
+    """The reading list to write on publish: the LIVE manifest with this one post's entry added or replaced.
+
+    The staged manifest is a draft-time snapshot of every row. Written whole, it put two held weeks' titles and excerpts
+    on the public list, dropped any week published since the draft, and rewrote an older post's excerpt (Week 10,
+    2026-11-14). The live manifest stays the record for every other post; the snapshot contributes only the entry
+    whose URL is this post's. Returns None (and records why) when that can't be done safely — the list is then left
+    as it was, never rebuilt from the snapshot."""
+
+    def _refuse(why: str) -> str | None:
+        logger.warning("posts.json not written: %s", why)
+        if failures is not None:
+            failures.append(f"posts.json not written: {why}")
+        return None
+
+    parts = (post_key or "").split("/")
+    if len(parts) < 3 or parts[0] != "generated":
+        return _refuse(f"no journal post key to identify this post ({post_key!r})")
+    post_url = "/" + "/".join(parts[1:-1]) + "/"
+    try:
+        staged = json.loads(staged_json) if isinstance(staged_json, str) else staged_json
+        entry = next(p for p in staged.get("posts") or [] if p.get("url") == post_url)
+    except (ValueError, StopIteration, AttributeError):
+        return _refuse(f"the staged manifest has no entry for {post_url}")
+    try:
+        live = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=MANIFEST_KEY)["Body"].read()).get("posts") or []
+    except Exception as exc:
+        if (getattr(exc, "response", None) or {}).get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
+            return _refuse(f"the live manifest could not be read ({exc})")
+        live = []  # the first post ever published
+    posts = [entry] + [p for p in live if p.get("url") != post_url]
+    posts.sort(key=lambda p: (str(p.get("date", "")), int(p.get("sequence") or 0)), reverse=True)
+    return json.dumps({"posts": posts, "updated_at": datetime.now(timezone.utc).isoformat()}, indent=2)
+
+
 def _publish_to_s3(item: dict, failures: list | None = None) -> list[str]:
     """Write pre-built HTML artifacts to S3. Returns list of invalidated CF paths.
 
@@ -177,15 +217,17 @@ def _publish_to_s3(item: dict, failures: list | None = None) -> list[str]:
         invalidation_paths.append(f"/{week_dir}/*")
 
     if journal_posts_json:
-        s3.put_object(
-            Bucket=S3_BUCKET,
-            Key="generated/journal/posts.json",
-            Body=public_body(journal_posts_json.encode("utf-8"), "application/json"),
-            ContentType="application/json",
-            CacheControl="max-age=300",
-        )
-        logger.info("S3: wrote generated/journal/posts.json")
-        invalidation_paths.append("/journal/posts.json")
+        merged = _merge_manifest(journal_posts_json, journal_post_key, failures)
+        if merged is not None:
+            s3.put_object(
+                Bucket=S3_BUCKET,
+                Key=MANIFEST_KEY,
+                Body=public_body(merged.encode("utf-8"), "application/json"),
+                ContentType="application/json",
+                CacheControl="max-age=300",
+            )
+            logger.info("S3: wrote %s", MANIFEST_KEY)
+            invalidation_paths.append("/journal/posts.json")
 
     # #405: the per-chronicle share kit → its stable generated location (served via
     # the already-routed /moments/* behavior). Built at draft time; written on publish
@@ -299,7 +341,15 @@ def _commit_recap(item: dict) -> None:
         # itself instead of relying on `experiment_day > day_n` (which passes the moment
         # Day 1 arrives). Inherited, not re-read from SSM: a recap's cycle IS its
         # installment's cycle, and this role holds no experiment-cycle grant.
-        base["phase"] = item.get("phase") or EXPERIMENT_PHASE_CURRENT
+        # #3599/#6591: the class-gated write-time stamp is the floor (phase + cycle from the write's
+        # date, via the CYCLE_GENESES registry — no SSM grant needed post-genesis); the installment's
+        # own provenance, where it carries one, still wins, so an archived installment's recap stays
+        # hidden exactly as #3485 requires (tests/test_reset_writer_contract_3598.py).
+        from experiment.phase_taxonomy import experiment_stamp_for
+
+        base.update(experiment_stamp_for(CHRONICLE_PK, "RECAP#latest"))
+        if item.get("phase"):
+            base["phase"] = item["phase"]
         if item.get("cycle") is not None:
             base["cycle"] = item["cycle"]
         for sk in (f"RECAP#{date_str}", "RECAP#latest"):
@@ -511,14 +561,12 @@ def publish_side_effects(item: dict, date_str: str, *, decline: dict | None = No
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# AUTO-PUBLISH SWEEP (SS-01) — the self-sustaining fail-safe: a chronicle draft must
-# never stay dark just because the approve link wasn't clicked. A daily schedule
-# sweeps drafts older than the review window and publishes them via the SAME path the
-# approve click uses (privacy/vice guards already ran at draft time). "Editor review
-# window + a fail-safe" — how a real team keeps the weekly running.
-# #4694: the fail-safe publishes only what passes the deterministic audit
-# (content/autopublish_audit.py). A draft nobody approved and the audit did not pass
-# stays a draft, and the sweep says so loudly (HELD_TOKEN → an alarm) every day it waits.
+# STALE-DRAFT SWEEP (SS-01) — a reminder, never a publisher (owner ruling 2026-11-13).
+# Until 2026-11-13 a daily schedule published any draft older than the review window that passed the deterministic
+# audit (#4694), so a week could reach subscribers that nobody approved. The owner ruled that elapsed time is never
+# consent: the sweep now publishes NOTHING. Every draft still unapproved past the window is held; the hold is announced
+# ONCE (HELD_TOKEN → the `chronicle-autopublish-held` alarm, on the first sweep past the window — owner ruling
+# 2026-11-26: no repeating daily reminder), with the audit's verdict, so the page says what an approval would still need. Publication takes the owner's approve click AND a passing audit (`approval_refusal`).
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -533,14 +581,23 @@ def _find_stale_drafts(hours: float, max_days: float) -> list[dict]:
     stale_before = now - hours * 3600.0  # must be older than this
     too_old_before = now - max_days * 86400.0  # but newer than this
     out: list[dict[str, Any]] = []
+    # Every page: chronicle rows carry full text, so one Query page (1 MB) stops weeks short of the newest draft
+    # (2026-11-26: page 1 ended at DATE#2026-11-17 with the week-12 draft on page 2) and the sweep went quiet on it.
+    items: list[dict[str, Any]] = []
+    kw: dict[str, Any] = {"KeyConditionExpression": Key("pk").eq(CHRONICLE_PK) & Key("sk").begins_with("DATE#")}
     try:
-        resp = table.query(KeyConditionExpression=Key("pk").eq(CHRONICLE_PK) & Key("sk").begins_with("DATE#"))
+        while True:
+            resp = table.query(**kw)
+            items += resp.get("Items", [])
+            if not resp.get("LastEvaluatedKey"):
+                break
+            kw["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
     except Exception as exc:
         logger.error("sweep: DDB query failed: %s", exc)
         return out
-    for it in resp.get("Items", []):
+    for it in items:
         if it.get("status") != "draft":
-            continue
+            continue  # a published, changes_requested or RETIRED (#6178) row is never swept
         if not _publishable(it):
             # #3485: an archived draft (reset tombstone / previous-cycle phase) is not a
             # "forgot to click" case — it is history, and the sweep must never promote it.
@@ -556,6 +613,17 @@ def _find_stale_drafts(hours: float, max_days: float) -> list[dict]:
     return out
 
 
+def _private_calls():
+    """#6199 P: the calls the publication policy keeps private, read now; None when unreadable (the audit then refuses)."""
+    from content import private_call_check
+
+    try:
+        return private_call_check.load(table)
+    except Exception as e:  # noqa: BLE001 — fail closed: blocking_items turns None into a refusal
+        logger.error("[#6199] private-call check: the coach calls could not be read (%s: %s) — the audit refuses", type(e).__name__, e)
+        return None
+
+
 def _audit_refusal(item: dict) -> list[str]:
     """#4694: the blocking items that keep an UNAPPROVED draft from publishing itself (empty = the audit passed).
 
@@ -564,27 +632,47 @@ def _audit_refusal(item: dict) -> list[str]:
     try:
         from content import autopublish_audit
 
-        return autopublish_audit.blocking_items(item)
+        return autopublish_audit.blocking_items(item, private_calls=_private_calls(), check_private_calls=True)
     except Exception as exc:  # noqa: BLE001 — a broken audit holds the week; it never waves it through
         return [f"the audit could not run: {exc}"]
 
 
+def approval_refusal(item: dict) -> list[str]:
+    """Owner ruling 2026-11-13: an approval publishes only a draft that ALSO passes the editorial, provenance and privacy
+    audit (content/autopublish_audit) — the desk's open findings, the reader door, the dated weekdays, private activity.
+    The craft hold is the one item an approval answers: it exists to wait for the owner's eye (#4545). Fail-closed like
+    the sweep: an audit that cannot run refuses."""
+    return [b for b in _audit_refusal(item) if not b.startswith("craft hold")]
+
+
+def _first_notice(item: dict, hours: float, now: datetime | None = None) -> bool:
+    """True on the ONE daily sweep that first finds this draft past the review window: its age is in
+    [hours, hours + 24). Owner ruling 2026-11-26: no repeating daily approval reminder — one notification per draft,
+    then silence. The window is read from the draft's own `generated_at`, so the sweep still writes nothing."""
+    try:
+        ts = datetime.fromisoformat(str(item.get("generated_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    age_h = ((now or datetime.now(timezone.utc)) - ts).total_seconds() / 3600.0
+    return hours <= age_h < hours + 24.0
+
+
 def _sweep_stale_drafts(hours: float, max_days: float = 10.0, dry_run: bool = False) -> list[dict]:
-    """Publish every stale draft that passes the deterministic audit (#4694) via the approve path; HOLD the rest
-    loudly. Returns what was (would be) published — a held week is not in it."""
-    drafts = _find_stale_drafts(hours, max_days)
-    published = []
-    for item in drafts:
+    """HOLD every draft unapproved past the review window; publish nothing (owner ruling 2026-11-13). Notify ONCE.
+
+    Returns the held weeks. ``dry_run`` is kept for the scheduled event's shape; the sweep writes nothing either way."""
+    held = []
+    for item in _find_stale_drafts(hours, max_days):
         date_str = item.get("date") or str(item.get("sk", "")).replace("DATE#", "")
         wk = item.get("week_number", "?")
         blocking = _audit_refusal(item)
-        if blocking:
-            # #4694: a draft nobody approved and the audit did not pass stays a draft. Loud: the token below pages
-            # through the `chronicle-autopublish-held` alarm, every day the week sits unapproved inside the window,
-            # and this line names the week. The preview email's approve link still publishes it.
+        if _first_notice(item, hours):
+            # The token raises the `chronicle-autopublish-held` alarm (the daily digest) — on the first sweep past the
+            # window only (owner ruling 2026-11-26: a single non-repeating notification, never a daily reminder). The
+            # line names the week and what the audit still finds (an approval needs those too).
             logger.error(
-                "%s Week %s (%s) held: unapproved for %sh and the audit found %d blocking item(s); approve it from the "
-                "preview email to publish. %s",
+                "%s Week %s (%s) held: unapproved for %sh, and elapsed time never publishes a chronicle (owner ruling "
+                "2026-11-13); approve it from the preview email. The audit found %d blocking item(s). %s",
                 HELD_TOKEN,
                 wk,
                 date_str,
@@ -592,22 +680,12 @@ def _sweep_stale_drafts(hours: float, max_days: float = 10.0, dry_run: bool = Fa
                 len(blocking),
                 blocking,
             )
-            continue
-        if dry_run:
-            published.append({"date": date_str, "week": wk, "dry_run": True})
-            continue
-        try:
-            # #4593: the ONE side-effect owner; delivery + the Panel fire once for the batch below.
-            publish_side_effects(item, date_str, defer=DEFERRABLE)
-            published.append({"date": date_str, "week": wk})
-            logger.info("sweep: auto-published Week %s (%s) — no approval within %sh", wk, date_str, hours)
-        except Exception as exc:
-            logger.warning("sweep: auto-publish failed for %s: %s", date_str, exc)
-    if published and not dry_run:
-        _invoke_email_sender()  # one subscriber-delivery trigger for the batch
-        _invoke_coach_panel_podcast()  # #734: a published week earns a Panel episode
-    logger.info("chronicle auto-publish sweep: %d draft(s) handled (hours=%s, dry_run=%s)", len(published), hours, dry_run)
-    return published
+        else:
+            # Still held, already announced once: recorded without the alarm token, so nothing repeats.
+            logger.info("chronicle draft Week %s (%s) still held, unapproved; the one notice has been given", wk, date_str)
+        held.append({"date": date_str, "week": wk, "blocking": len(blocking)})
+    logger.info("chronicle stale-draft sweep: %d draft(s) held, none published (hours=%s, dry_run=%s)", len(held), hours, dry_run)
+    return held
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -616,14 +694,14 @@ def _sweep_stale_drafts(hours: float, max_days: float = 10.0, dry_run: bool = Fa
 
 
 def lambda_handler(event: dict, context) -> dict:
-    """Approve/request-changes (Function-URL GET) — or a scheduled auto-publish sweep."""
+    """Approve/request-changes (Function-URL GET) — or the scheduled stale-draft sweep (it holds, never publishes)."""
     logger.info("chronicle-approve: invoked")
     # SS-01 — scheduled sweep (EventBridge sends {"sweep": true} or source=aws.events).
     if isinstance(event, dict) and (event.get("sweep") or event.get("source") == "aws.events"):
         hours = float(os.environ.get("CHRONICLE_AUTOPUBLISH_HOURS", "48"))
         max_days = float(os.environ.get("CHRONICLE_AUTOPUBLISH_MAX_DAYS", "10"))
-        published = _sweep_stale_drafts(hours, max_days, dry_run=bool(event.get("dry_run")))
-        return {"statusCode": 200, "swept": published}
+        held = _sweep_stale_drafts(hours, max_days, dry_run=bool(event.get("dry_run")))
+        return {"statusCode": 200, "swept": [], "held": held}
     try:
         return _handle(event)
     except Exception as exc:
@@ -690,6 +768,19 @@ def _handle(event: dict) -> dict:
             f"Re-run the wednesday-chronicle Lambda to generate a new draft.</p>",
         )
 
+    # #6178 (owner ruling 2026-11-22 §4): a week the owner RETIRED never publishes and never changes state from a link —
+    # not by approve (one passing audit away from publishing otherwise), and not by request-changes. A still-live preview
+    # link for it lands here.
+    if str(current_status).strip().lower() == RETIRED_STATUS:
+        logger.warning("chronicle-approve: refused %s for %s — the week is retired", action, date_str)
+        return _html_response(
+            409,
+            "Retired",
+            f'<div class="icon">🔒</div>'
+            f"<h1>Week {week_num} is retired</h1>"
+            "<p>You decided this week will not be published. Nothing was published and the draft is unchanged.</p>",
+        )
+
     # ── Validate token ───────────────────────────────────────────────────────
     import hmac
 
@@ -704,8 +795,43 @@ def _handle(event: dict) -> dict:
             "Use the link from the preview email.</p>",
         )
 
+    # ── The link must be for THIS revision (owner ruling 2026-11-06) ─────────
+    # The token proves the link came from a preview email; the revision id proves the text is the one that email showed.
+    # Recomputed from the row, so an edit since the link was minted — or a link minted before ids existed — is refused.
+    from content import chronicle_revision
+
+    link_rev = qs.get(chronicle_revision.REVISION_PARAM, "").strip()
+    if not hmac.compare_digest(link_rev, chronicle_revision.revision_id(item)):
+        logger.warning("chronicle-approve: revision mismatch for %s — the row changed since this link was minted", date_str)
+        return _html_response(
+            409,
+            "Revision Changed",
+            '<div class="icon">🔒</div>'
+            "<h1>This link is for a different revision</h1>"
+            f"<p>Week {week_num} has changed since this link was sent, or the link predates revision checks. "
+            "Nothing was published. Review the current text and use a fresh preview.</p>",
+        )
+
     # ── Perform action ───────────────────────────────────────────────────────
     if action == "approve":
+        refusal = approval_refusal(item)
+        if refusal:
+            # Owner ruling 2026-11-13: approval AND a passing audit. Nothing is published; the row stays a draft.
+            import html as _html
+
+            logger.warning(
+                "chronicle-approve: approval of Week %s (%s) refused — the audit found %d item(s)", week_num, date_str, len(refusal)
+            )
+            items = "".join(f"<li>{_html.escape(str(r))}</li>" for r in refusal)
+            return _html_response(
+                409,
+                "Not Published",
+                '<div class="icon">🔒</div>'
+                "<h1>Not published: the audit is not clear</h1>"
+                f"<p>Week {week_num} needs your approval <em>and</em> a clean editorial, provenance and privacy audit. "
+                f"The audit still finds {len(refusal)} item(s). Nothing was published; the draft is unchanged.</p>"
+                f"<ul>{items}</ul>",
+            )
         logger.info("chronicle-approve: APPROVING Week %s (%s)", week_num, date_str)
 
         publish_side_effects(item, date_str)  # #4593: every side effect, none declined

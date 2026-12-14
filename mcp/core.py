@@ -3,7 +3,11 @@ Core data access: profile, caching, DynamoDB queries, serialisation.
 """
 
 import concurrent.futures
+import contextvars
+import hashlib
+import hmac
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -218,21 +222,25 @@ SESSION_TOKEN_TTL_SECS = 86400  # 24h — matches the historical expires_in the 
 SESSION_TOKEN_PREFIX = "lps_"  # noqa: S105 — token *prefix* label, not a secret value; distinct from the static "lp_" Desktop bearer
 
 
-def session_token_issue():
+def session_token_issue(family: str | None = None):
     """Mint + persist a random, short-lived session bearer. Returns the token string,
     or None if the store write failed. 256 bits of uuid4 (os.urandom-backed) entropy,
-    mirroring the opaque-code idiom in _handle_authorize."""
+    mirroring the opaque-code idiom in _handle_authorize.
+
+    #6639: a session minted by a refresh-token family carries the family id, so revoking
+    the family (a replayed refresh token) kills its live access sessions too."""
     token = SESSION_TOKEN_PREFIX + uuid.uuid4().hex + uuid.uuid4().hex
     try:
         ttl_epoch = int(time.time()) + SESSION_TOKEN_TTL_SECS
-        table.put_item(
-            Item={
-                "pk": _OAUTH_PK,
-                "sk": f"SESSION#{token}",
-                "ttl": Decimal(str(ttl_epoch)),
-                "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            }
-        )
+        item = {
+            "pk": _OAUTH_PK,
+            "sk": f"SESSION#{token}",
+            "ttl": Decimal(str(ttl_epoch)),
+            "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        if family:
+            item["family"] = family
+        table.put_item(Item=item)
         return token
     except Exception as e:
         logger.warning(f"[oauth] session token store failed: {e}")
@@ -256,6 +264,9 @@ def session_token_valid(token: str) -> bool:
     ttl = item.get("ttl")
     if ttl and float(ttl) < time.time():
         return False
+    family = item.get("family")
+    if family and not _refresh_family_live(str(family)):
+        return False  # #6639: its refresh family was revoked (replay) — the session dies with it
     return True
 
 
@@ -277,6 +288,185 @@ def session_token_revoke(token: str) -> bool:
     except Exception as e:
         logger.warning(f"[oauth] session token revoke rejected: {type(e).__name__}")
         return False
+
+
+# ── Rotating refresh tokens (#6639) ──
+# The 24 h session bearer alone made the client redo /authorize daily, and the mobile sign-in
+# sheet does not keep the 90-day approval cookie, so the owner re-entered the access code almost
+# every day. /token now also returns a refresh token (RFC 6749 §6), rotating per RFC 9700 §4.14:
+#
+# - FAMILY row `RFAMILY#<id>`: the client_id it is bound to, its absolute expiry (the original
+#   authorization + 90 days; rotation never extends it) and a `revoked` flag. Sessions minted
+#   from the family carry its id and are refused once it is revoked (session_token_valid).
+# - TOKEN row `REFRESH#<hmac>`: only HMAC-SHA256(api key, domain ‖ token) is stored — never the
+#   plaintext — so a table dump yields nothing to present, and an API-key rotation (90-day
+#   auto-rotation) makes every outstanding refresh token unmatchable: refresh tokens are no more
+#   permissive than sessions across a rotation (strictly less — sessions survive it).
+# - Each use retires the presented row with a conditional UpdateItem (only one of two concurrent
+#   refreshes can win) and mints the next token in the same family. A retired token presented
+#   again — a replay, or the loser of a race — revokes the whole family.
+#
+# Only GetItem / PutItem / UpdateItem on the OAUTH# partition: the actions the MCP role already
+# holds on the table (cdk/stacks/role_policies_serve.py `mcp_server`, sid "DynamoDB"). Rows are
+# left to expire by their DynamoDB `ttl`; expiry is enforced in-process because TTL deletion lags.
+REFRESH_TOKEN_PREFIX = "lpr_"  # noqa: S105 — token *prefix* label, not a secret value
+REFRESH_FAMILY_MAX_SECS = 90 * 24 * 3600  # absolute: 90 days from the original authorization
+REFRESH_CLIENT_ID_MAX_LEN = 256  # a client_id longer than any registration mints is never bound
+_REFRESH_HASH_DOMAIN = b"life-platform-refresh-v1:"
+
+
+def refresh_token_digest(token: str, api_key: str) -> str:
+    """The stored form of a refresh token: HMAC-SHA256 under the API key, on its own domain."""
+    return hmac.new(api_key.encode(), _REFRESH_HASH_DOMAIN + token.encode(), hashlib.sha256).hexdigest()
+
+
+def _refresh_put(family: str, client_id: str, expires: int, api_key: str) -> str | None:
+    """Mint one refresh token in `family` and store its digest. Returns the plaintext (for the
+    response only) or None if the write failed."""
+    token = REFRESH_TOKEN_PREFIX + os.urandom(32).hex()  # 256 bits from the OS CSPRNG
+    try:
+        table.put_item(
+            Item={
+                "pk": _OAUTH_PK,
+                "sk": f"REFRESH#{refresh_token_digest(token, api_key)}",
+                "family": family,
+                "client_id": client_id,
+                "expires": Decimal(str(expires)),
+                "ttl": Decimal(str(expires)),
+                "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            ConditionExpression="attribute_not_exists(sk)",
+        )
+        return token
+    except Exception as e:
+        logger.warning(f"[oauth] refresh token store failed: {type(e).__name__}")
+        return None
+
+
+def refresh_family_start(client_id: str, api_key: str) -> tuple[str, str] | None:
+    """Open a refresh family at an authorization-code exchange. Returns (family_id, refresh_token)
+    or None (no client_id to bind, no key, or a store failure — the caller then issues no refresh
+    token)."""
+    if not api_key or not client_id or len(client_id) > REFRESH_CLIENT_ID_MAX_LEN:
+        return None
+    family = uuid.uuid4().hex
+    expires = int(time.time()) + REFRESH_FAMILY_MAX_SECS
+    try:
+        table.put_item(
+            Item={
+                "pk": _OAUTH_PK,
+                "sk": f"RFAMILY#{family}",
+                "client_id": client_id,
+                "expires": Decimal(str(expires)),
+                # Kept a session-lifetime past `expires` so a session minted just before the family
+                # ends still finds its (live) family row rather than being cut short.
+                "ttl": Decimal(str(expires + SESSION_TOKEN_TTL_SECS)),
+                "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+            ConditionExpression="attribute_not_exists(sk)",
+        )
+    except Exception as e:
+        logger.warning(f"[oauth] refresh family store failed: {type(e).__name__}")
+        return None
+    token = _refresh_put(family, client_id, expires, api_key)
+    return (family, token) if token else None
+
+
+def refresh_family_revoke(family: str) -> bool:
+    """Revoke a whole refresh family: every refresh token in it and every session minted from it
+    stop working at once (both check the family row)."""
+    if not family:
+        return False
+    try:
+        table.update_item(
+            Key={"pk": _OAUTH_PK, "sk": f"RFAMILY#{family}"},
+            UpdateExpression="SET #revoked = :t",
+            ConditionExpression="attribute_exists(sk)",
+            ExpressionAttributeNames={"#revoked": "revoked"},
+            ExpressionAttributeValues={":t": True},
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"[oauth] refresh family revoke rejected: {type(e).__name__}")
+        return False
+
+
+def _refresh_family_row(family: str):
+    try:
+        return table.get_item(Key={"pk": _OAUTH_PK, "sk": f"RFAMILY#{family}"}, ConsistentRead=True).get("Item")
+    except Exception as e:
+        logger.warning(f"[oauth] refresh family lookup error: {type(e).__name__}")
+        return None
+
+
+def _refresh_family_live(family: str) -> bool:
+    """True iff the family row exists and is not revoked (a session's 24 h may run past the
+    family's own expiry; the refresh path enforces that expiry, not this check)."""
+    row = _refresh_family_row(family)
+    return bool(row) and not row.get("revoked")
+
+
+def _is_conditional_failure(e: Exception) -> bool:
+    """True for DynamoDB's ConditionalCheckFailedException (botocore ClientError shape)."""
+    response = getattr(e, "response", None)
+    code = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+    return code == "ConditionalCheckFailedException"
+
+
+def refresh_token_rotate(token: str, client_id: str, api_key: str) -> dict:
+    """Redeem a refresh token (RFC 6749 §6) with rotation. Returns one of
+    {"status": "ok", "family": id, "refresh_token": new}, {"status": "invalid"} (unknown, expired,
+    client mismatch, revoked family, wrong key), {"status": "replay"} (a retired token: the family
+    is now revoked) or {"status": "error"} (a store failure after the presented token was retired).
+    Never logs the token or its digest."""
+    if not api_key or not token or not token.startswith(REFRESH_TOKEN_PREFIX):
+        return {"status": "invalid"}
+    sk = f"REFRESH#{refresh_token_digest(token, api_key)}"
+    try:
+        row = table.get_item(Key={"pk": _OAUTH_PK, "sk": sk}, ConsistentRead=True).get("Item")
+    except Exception as e:
+        logger.warning(f"[oauth] refresh token lookup error: {type(e).__name__}")
+        return {"status": "invalid"}
+    if not row:
+        return {"status": "invalid"}
+    family = str(row.get("family") or "")
+    if row.get("retired"):
+        refresh_family_revoke(family)
+        logger.warning("[oauth] retired refresh token presented — family revoked")
+        return {"status": "replay"}
+    bound = str(row.get("client_id") or "")
+    if not client_id or not bound or not hmac.compare_digest(client_id.encode(), bound.encode()):
+        return {"status": "invalid"}
+    fam = _refresh_family_row(family)
+    if not fam or fam.get("revoked"):
+        return {"status": "invalid"}
+    if not hmac.compare_digest(str(fam.get("client_id") or "").encode(), bound.encode()):
+        return {"status": "invalid"}
+    now = time.time()
+    expires = int(fam.get("expires") or 0)
+    if expires <= now or float(row.get("expires") or 0) <= now:
+        return {"status": "invalid"}
+    # The single-use gate: only one request can flip `retired` on this row. A loser of a race is a
+    # replay by definition (it presented a token another request already redeemed).
+    try:
+        table.update_item(
+            Key={"pk": _OAUTH_PK, "sk": sk},
+            UpdateExpression="SET #retired = :t, #retired_at = :at",
+            ConditionExpression="attribute_exists(sk) AND attribute_not_exists(#retired)",
+            ExpressionAttributeNames={"#retired": "retired", "#retired_at": "retired_at"},
+            ExpressionAttributeValues={":t": True, ":at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+        )
+    except Exception as e:
+        if not _is_conditional_failure(e):
+            logger.warning(f"[oauth] refresh token retire error: {type(e).__name__}")
+            return {"status": "error"}  # transient: the token is NOT retired, the client may retry
+        refresh_family_revoke(family)
+        logger.warning("[oauth] refresh token retire lost a race — family revoked")
+        return {"status": "replay"}
+    new_token = _refresh_put(family, bound, expires, api_key)  # same family, same absolute expiry
+    if not new_token:
+        return {"status": "error"}
+    return {"status": "ok", "family": family, "refresh_token": new_token}
 
 
 # ── DynamoDB queries ──
@@ -370,7 +560,20 @@ def query_source(source, start_date, end_date, lean=False, include_pilot=None):
         end_date = min(end_date, pacific_today())
         if start_date > end_date:
             return []  # DynamoDB rejects a BETWEEN whose lower bound exceeds the upper
+    # #5813: inside one plan_next_session call the same (source, window) is read once and each caller gets its own copy;
+    # outside a plan call (every other tool, the crons) `memo_get` always misses and `memo_put` stores nothing. The key is
+    # the READ, not the call's spelling: the RESOLVED phase decision (an explicit bool and a derived one that resolve the
+    # same differ only in the tombstone drop, so `derived` is in the key), and never `lean` — a lean read is the same
+    # query with `_LEAN_STRIP` removed afterwards, so the memo holds the full rows and a lean caller strips its own copy.
+    from mcp import plan_call_scope
+
     include_pilot, derived = _resolve_include_pilot(source, include_pilot)
+    memo_key = (source, start_date, end_date, include_pilot, derived)
+    hit = plan_call_scope.memo_get(plan_call_scope.SOURCE_RANGE, memo_key)
+    if hit is plan_call_scope.MISS and source not in _EXACT_WINDOW_ONLY:
+        hit = _covered_read(source, start_date, end_date, include_pilot, derived)
+    if hit is not plan_call_scope.MISS:
+        return _lean(hit) if lean else hit
     pk = f"{USER_PREFIX}{source}"
     kwargs = _apply_phase_filter(
         {"KeyConditionExpression": Key("pk").eq(pk) & Key("sk").between(f"DATE#{start_date}", f"DATE#{end_date}~")},
@@ -388,9 +591,38 @@ def query_source(source, start_date, end_date, lean=False, include_pilot=None):
     if derived:
         items = [i for i in items if not i.get("tombstone")]
     raw = strava_read_seam(source, decimal_to_float(items))  # #4419: every MCP history read of strava is deduped here
-    if lean:
-        return [{k: v for k, v in item.items() if k not in _LEAN_STRIP} for item in raw]
-    return raw
+    plan_call_scope.memo_put(plan_call_scope.SOURCE_RANGE, memo_key, raw)
+    return _lean(raw) if lean else raw
+
+
+# #5813 (2026-12-11): a source whose stored rows are NOT a per-row function of the query — strava's read seam dedupes
+# ACROSS rows (#4419), so a slice of a wider deduped window need not equal the narrower window deduped — is served from the
+# per-call memo only for the exact window it was read over.
+_EXACT_WINDOW_ONLY = frozenset({"strava"})
+
+
+def _covered_read(source, start_date, end_date, include_pilot, derived):
+    """#5813 (2026-12-11): inside a plan call, a window that lies inside a window ALREADY read for the same source and the
+    same phase decision is that read's rows with `DATE#{start_date}` <= sk <= `DATE#{end_date}~` — exactly what the
+    query returns: the key condition is that range on sk, and every other step of the read (the phase filter, the
+    tombstone drop, the float cast) is per row. A copy, like every memo hit; `MISS` when no read covers it. Measured on
+    the live stage-1 read set: 26 of 49 `query_source` reads lay inside an earlier one."""
+    from mcp import plan_call_scope
+
+    lo, hi = f"DATE#{start_date}", f"DATE#{end_date}~"
+
+    def covers(key):
+        # compared as the sk BOUNDS the two queries used, never as the date strings (a short or odd day key sorts differently)
+        return key[0] == source and key[3] == include_pilot and key[4] == derived and f"DATE#{key[1]}" <= lo and hi <= f"DATE#{key[2]}~"
+
+    return plan_call_scope.memo_slice(
+        plan_call_scope.SOURCE_RANGE, covers, lambda rows: [r for r in rows if lo <= str(r.get("sk") or "") <= hi]
+    )
+
+
+def _lean(rows):
+    """`rows` without the `_LEAN_STRIP` fields — what a `lean=True` read returns."""
+    return [{k: v for k, v in item.items() if k not in _LEAN_STRIP} for item in rows]
 
 
 def parallel_query_sources(sources, start_date, end_date, lean=False, include_pilot=None):
@@ -402,7 +634,12 @@ def parallel_query_sources(sources, start_date, end_date, lean=False, include_pi
     """
     results = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(sources), 5)) as pool:
-        future_to_src = {pool.submit(query_source, src, start_date, end_date, lean, include_pilot): src for src in sources}
+        # #5813: each worker runs in a copy of the caller's context, so a plan call's per-call read memo (a ContextVar,
+        # which a bare pool thread does not inherit) covers the fan-out too; outside a plan call the copy holds no memo.
+        future_to_src = {
+            pool.submit(contextvars.copy_context().run, query_source, src, start_date, end_date, lean, include_pilot): src
+            for src in sources
+        }
         for future in concurrent.futures.as_completed(future_to_src):
             src = future_to_src[future]
             try:

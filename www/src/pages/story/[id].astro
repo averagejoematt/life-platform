@@ -1,42 +1,263 @@
 ---
+// A chapter: the published text as published, its episode with the real audio and a
+// read-along transcript, its Connected rail, and the previous/next walk. A week with no
+// chapter (held · skipped · pending) renders its state in the same place.
 import Base from "../../layouts/Base.astro";
 import Connected from "../../components/Connected.astro";
 import Provenance from "../../components/Provenance.astro";
-import { dayInWords, num } from "../../lib/format.js";
-import { loadAll } from "../../lib/snapshot.js";
-import { href } from "../../lib/url.js";
+import StatusTag from "../../components/StatusTag.astro";
+import Quote from "../../components/Quote.astro";
+import { isDisputed } from "../../lib/disputed.js";
+import { CALL_OUTCOME, chapterMeta, chapterPublished, chapterWindow, clip, dayInWords, gapWords, gradeHistory, gradeTimeLine, heldCallWords, num } from "../../lib/format.js";
+import { latestEdition, loadAll, loadOwnWords, loadSeries } from "../../lib/snapshot.js";
+import { bodyCarriesQuote, ownWords, withinDays } from "../../lib/own_words.js";
+import { dailyBars, placeEvidence, windowValues } from "../../lib/evidence.js";
+import { theLine } from "../../lib/theline.js";
+import { hasPage, href, pathOf } from "../../lib/url.js";
+import { placeRecordNote } from "../../lib/record_note.js";
+import { PERSONA_DISCLOSURE, correctionsFor, correctionsHtml, namesLegacyPersona } from "../../lib/chapter_corrections.js"; // #6177
+import { loadChapterCorrections } from "../../lib/snapshot.js";
+import { CHAPTER_TRUTH_LIVE, chapterByline, headerRevisedLine, recordAsOf } from "../../lib/chapter_truth.js"; // #6177: byline, record date, covered days
+import { ARCHIVE_SEGMENT, archivalFor, archivalWhat, editionFor, editionReading } from "../../lib/chapter_editions.js"; // #6193
+import { bodyForPage } from "../../lib/chapter_body.js";
+import { loadChapterEditions } from "../../lib/snapshot.js";
+import FeaturedNext from "../../components/FeaturedNext.astro";
+import TheDays from "../../components/TheDays.astro"; // the chapter's days as the record holds them (2026-11-27, proposal)
+import { PATH, PATH_CHAPTERS } from "../../lib/editorial.js"; // the editorial release: the featured path, in this page's chrome only
+import { FEATURE_LIST } from "../../lib/feature.js";
 
 export async function getStaticPaths() {
   const all = await loadAll();
-  return all.byType.chapter.map((c) => ({ params: { id: c.id }, props: { chapter: c } }));
+  // A held chapter has no page (url.js::hasPage, owner ruling 2026-11-10 item 5): no route, so no sitemap entry.
+  return all.byType.chapter.filter((c) => hasPage("chapter", c)).map((c) => ({ params: { id: c.id }, props: { chapter: c } }));
 }
 const { chapter: c } = Astro.props;
 const all = await loadAll();
 const episode = c.episode_id ? all.get("episode", c.episode_id) : null;
-const ordered = [...all.byType.chapter].sort((a, b) => (a.date < b.date ? -1 : 1));
-const i = ordered.findIndex((x) => x.id === c.id);
-const prev = i > 0 ? ordered[i - 1] : null;
-const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
+const ordered = [...all.byType.chapter].filter((x) => hasPage("chapter", x)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.week ?? 0) - (b.week ?? 0)));
+// The walk goes chapter to chapter (2026-11-14, sprint II): from The Rate Flag, "Previous" led to "Week 7", a skipped
+// week's page that says only "Skipped." A published chapter's neighbours are the nearest published chapters; the weeks
+// between them are named in one neutral line, with no title or state beyond what /story/ already lists. A week with
+// no chapter keeps walking the full list, so its own page still reaches its neighbours.
+const walk = c.status === "published" ? ordered.filter((x) => x.status === "published") : ordered;
+const i = walk.findIndex((x) => x.id === c.id);
+const prev = i > 0 ? walk[i - 1] : null;
+const next = i >= 0 && i < walk.length - 1 ? walk[i + 1] : null;
+const between = (a: any, b: any) => {
+  if (!a || !b || c.status !== "published" || !(a.week >= 0) || !(b.week >= 0) || b.week - a.week < 2) return null;
+  // #6081: the weeks between are named with the statuses /story/ shows for them (skipped, held), one helper for both
+  return gapWords(all.byType.chapter, a.week + 1, b.week - 1);
+};
+const gapBefore = between(prev, c);
+const gapAfter = between(c, next);
+// The days the chapter is about (2026-11-14): its covered days when served ("Day 60 to Day 66" — Week 10 covers 4–10
+// November, not its program week 8–14 November), else the program week; never a span read off its data date.
+const win = chapterWindow(c);
+const covered = c.status === "published" && c.covers_start && c.covers_end;
+const weekDays = all.byType.day
+  .filter((d) => (covered ? d.date >= c.covers_start && d.date <= c.covers_end : d.chapter_id === c.id))
+  .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+const dayRow = (d: any) => {
+  const r = d.readings || {};
+  const bits = [
+    r.weight_lbs != null ? `${num(r.weight_lbs, 1)} lb` : "no weigh-in",
+    r.recovery_pct != null ? `recovery ${num(r.recovery_pct)}%` : null,
+    r.sleep_hours != null ? `sleep ${num(r.sleep_hours, 1)} h` : null,
+  ].filter(Boolean);
+  return { href: href(pathOf("day", d.id)), words: (dayInWords(d.date, { weekday: true }) || "").replace(/ \d{4}$/, ""), text: bits.join(" · ") };
+};
+// The calls graded inside the chapter's week (2026-11-14): the story's link to the accountability record. The rail's
+// only connection was the day's edition. Every row is a ledger object as served; a call whose words are withheld shows
+// its frozen test, as its own page does.
+const weekCalls =
+  c.status === "published" && win
+    ? all.byType.prediction
+        .filter((p) => (p.status === "confirmed" || p.status === "refuted") && p.settled_date && p.settled_date.slice(0, 10) >= win[0] && p.settled_date.slice(0, 10) <= win[1])
+        .sort((a, b) => (a.settled_date < b.settled_date ? -1 : 1))
+    : [];
+const callWords = (p: any) => heldCallWords(p) || p.claim;
+// #6224: the record day the grades below are read on — a chapter describes grades as they stood when it was written, the
+// cards and the rail show them as they stand on this day, and say so wherever a grade has changed since.
+const asOf: string | null = c.as_of ? String(c.as_of).slice(0, 10) : null;
+const regraded = weekCalls.filter((p: any) => gradeHistory(p)).length;
+const stateCopy: Record<string, string> = {
+  held: "Held.",
+  retired: "Retired.",
+  skipped: "Skipped.",
+  pending: "Not yet.",
+};
+// The calendar week and the address can disagree by design: published chapters keep the journal's post ids
+// (week-04 is program Week 1), which are permanent URLs. The page says which week it is, by its interval.
+// A published chapter shows the days it covers and the day Matthew approved it (2026-11-14: Week 10 read "8 November to
+// 14 November 2026 · Published 10 November 2026" — its program week and its DATA date — while it covers 4–10 November and
+// was approved on 13 November). Without the served dates: the program week, and the data date said as one.
+// #6081: the number, the days and the publication come from format.js chapterMeta — the one rule every page that names a
+// chapter reads (the program week, when it is shown, is said as "program week").
+const meta = chapterMeta(c)!;
+const span = meta.window;
+const publishedWords = chapterPublished(c, { lower: true });
+const legacyNo = /^week-(\d+)$/.exec(c.id);
+// #6161: the numbering notes are plain sentences at the foot of the chapter, never before its prose; the prologue has none.
+const idNote = legacyNo && c.week >= 1 && Number(legacyNo[1]) !== c.week ? "This page keeps the address it was first published at." : null;
+// The body as published, with two presentation-only touches (lib/chapter_body.js, shared with the archival page).
+// #6193: an approved later edition is the text at the canonical address (chapter_editions.json exists only while the
+// switch is on); the chronicle row and its first edition are never changed, and the header says which edition this is.
+const editionDoc = await loadChapterEditions();
+const chapterEdition = c.status === "published" ? editionFor(editionDoc, c.id) : null;
+const archival = chapterEdition ? archivalFor(editionDoc, c.id) : null;
+const bodySource = chapterEdition ? chapterEdition.body_html : c.body_html;
+const reading = chapterEdition ? editionReading(chapterEdition) : { word_count: c.word_count, read_minutes: c.read_minutes };
+// #6177: the served summary, even when an approved replacement is shown in the header. #6193 B4: an edition's body never
+// carries its title or summary lines (they are the heading and the header summary), so nothing is matched against it.
+const rawBody = bodyForPage(bodySource, chapterEdition ? null : c.excerpt_first || c.excerpt);
+const revisedLine = headerRevisedLine(c);
+// #6177: approved, platform-signed corrections sit BESIDE the text (above it), never in it; a body that carries a note
+// signed by the legacy editor persona gets the one disclosure line above it. Neither touches the body's bytes.
+const corrections = c.status === "published" ? correctionsFor(await loadChapterCorrections(), c.id) : [];
+const discloseEditor = c.status === "published" && namesLegacyPersona(bodySource);
+// Evidence in the margin (2026-11-14, sprint II): the week's weight, recovery and protein drawn beside the paragraph
+// that first talks about each, and a graded call's card beside the paragraph that names its coach. Every figure reads a
+// public series or ledger object; the chapter's words are untouched (lib/evidence.js places figures between paragraphs).
+const series = await loadSeries();
+const edition = await latestEdition();
+const startDate: string | null = edition?.start_date || edition?.blocks?.today?.data?.start_date || null;
+// the same days the header and the day list read (format.js chapterWindow); a prologue has none. #6177 (on): a published
+// chapter with no covered days (stored or derived, lib/chapter_truth.js) draws no evidence — never the program week's.
+const noDays = CHAPTER_TRUTH_LIVE && c.status === "published" && !covered;
+const ev = win && c.status === "published" && (c.week ?? 0) >= 1 && !noDays ? { from: win[0], to: win[1] } : null;
+const dayById = new Map(all.byType.day.map((d: any) => [d.date, d]));
+const dayLink = (iso: string) => (dayById.get(iso) ? href(pathOf("day", (dayById.get(iso) as any).id)) : null);
+const winWords = ev ? `${(dayInWords(ev.from, { short: true }) || "").replace(/ \d{4}$/, "")} to ${dayInWords(ev.to, { short: true })}` : "";
+function evidenceFigure(key: string, title: string, svg: string | null, note: string, link: string | null) {
+  if (!svg) return null;
+  return `<figure class="evidence" data-evidence="${key}"><figcaption class="label">Evidence · ${title}</figcaption><div class="evidence-chart">${svg}</div><p class="evidence-note">${note}${link ? ` <a href="${link}">The day →</a>` : ""}</p></figure>`;
+}
+const esc = (x: string) => String(x).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch] as string);
+const figures: { key: string; match: RegExp; html: string }[] = [];
+if (ev && c.status === "published" && rawBody) {
+  const w = series["weight_lbs"];
+  if (w) {
+    const before = new Date(Date.parse(`${ev.from}T00:00:00Z`) - 21 * 864e5).toISOString().slice(0, 10);
+    const from = startDate && before < startDate ? startDate : before;
+    const inWin = windowValues(w, ev.from, ev.to).filter((d) => d.value != null);
+    const svg = inWin.length
+      ? theLine({ days: w.days.map((d: any) => ({ date: d.date, value: d.value, gap: d.gap })), from, to: ev.to, focus: ev, shade: false, mobile: true, width: 320, height: 170, aria: `Weigh-ins from ${dayInWords(from)} to ${dayInWords(ev.to)}, the chapter's days shaded.` })
+      : null;
+    const a = inWin[0];
+    const b = inWin[inWin.length - 1];
+    const note = a && b && a !== b ? `The chapter's days are shaded, after the three weeks before them. In its days the scale went from ${num(a.value, 1)} lb (${dayInWords(a.date, { weekday: true, short: true })}) to ${num(b.value, 1)} lb (${dayInWords(b.date, { weekday: true, short: true })}). Withings.` : "The chapter's days are shaded, after the three weeks before them. Withings.";
+    const f = evidenceFigure("weight", `the scale, ${winWords}`, svg, esc(note), null);
+    if (f) figures.push({ key: "weight", match: /\b(pounds?|weigh(?:ed|s|-in|ing)?|scale)\b/i, html: f });
+  }
+  const r = series["recovery_score"];
+  if (r) {
+    const vals = windowValues(r, ev.from, ev.to);
+    const got = vals.filter((d) => d.value != null);
+    const low = got.length ? got.reduce((m, d) => (d.value < m.value ? d : m)) : null;
+    const svg = dailyBars({ values: vals, markLow: true, unit: "out of 100", aria: `Morning recovery, ${winWords}.` });
+    const note = low ? `Whoop's morning recovery score, out of 100; the lowest is in bold: ${num(low.value)} on ${dayInWords(low.date, { weekday: true, short: true })}.` : "";
+    const f = evidenceFigure("recovery", `morning recovery, ${winWords}`, svg, esc(note), low ? dayLink(low.date) : null);
+    if (f) figures.push({ key: "recovery", match: /\brecovery\b/i, html: f });
+  }
+  const pr = series["total_protein_g"];
+  if (pr) {
+    // the floor is the one the chapter's own sentence states ("a floor of 170"); with none stated, none is drawn
+    const stated = /floor of (\d{2,3})\b/i.exec((rawBody || "").replace(/<[^>]+>/g, " "));
+    const floor = stated ? Number(stated[1]) : null;
+    const vals = windowValues(pr, ev.from, ev.to);
+    const n = vals.filter((d) => d.value != null).length;
+    const met = floor != null ? vals.filter((d) => d.value != null && d.value >= floor).length : null;
+    const svg = dailyBars({ values: vals, floor, unit: "g", aria: `Protein logged each day, ${winWords}${floor != null ? `, against the stated floor of ${floor} g` : ""}.` });
+    const note = floor != null ? `Grams of protein logged each day; the dashed line is the ${floor} g floor the chapter names. ${met} of ${n} logged days reached it; hollow bars fell short. A day with no log is an open slot. MacroFactor.` : `Grams of protein logged each day; a day with no log is an open slot. MacroFactor.`;
+    const f = evidenceFigure("protein", `protein, ${winWords}`, svg, esc(note), null);
+    if (f) figures.push({ key: "protein", match: /\bprotein\b/i, html: f });
+  }
+  // a graded call, beside the paragraph that names its coach: the test it was held to, what happened, the grade
+  for (const p of all.byType.prediction.filter((x: any) => (x.status === "confirmed" || x.status === "refuted") && x.settled_date && x.settled_date.slice(0, 10) >= ev.from && x.settled_date.slice(0, 10) <= ev.to)) {
+    const name = String(p.coach_name || "");
+    if (!name || figures.some((f) => f.key === `call:${name}`)) continue;
+    const words = p.claim_withheld ? heldCallWords(p) || "" : `“${clip(p.claim, 140)}”`;
+    const outcome = CALL_OUTCOME[p.status] || p.status;
+    // #6224: the card is one dated call (made · graded), so it never reads as the call the paragraph beside it describes;
+    // a grade that changed after the chapter was first published says both grades with their dates (gradeTimeLine).
+    const dated = [p.logged_date && `made ${dayInWords(p.logged_date, { short: true })}`, p.settled_date && `graded ${dayInWords(p.settled_date.slice(0, 10), { short: true })}`].filter(Boolean).join(", ");
+    const timeLine = gradeTimeLine(p, c.published_at ? String(c.published_at).slice(0, 10) : null, asOf);
+    const html = `<aside class="evidence callcard" data-evidence="call"><p class="label">A graded call · ${esc(name)}${dated ? ` · ${esc(dated)}` : ""}</p><p class="callcard-test">${esc(words)}</p>${p.grading?.outcome_notes ? `<p class="callcard-what">${esc(p.grading.outcome_notes)}.</p>` : ""}${timeLine ? `<p class="callcard-what" data-grade-history>${esc(timeLine)}</p>` : ""}<p class="callcard-foot"><span class="status ${p.status === "confirmed" ? "confirmed" : "refuted"}">${esc(outcome)}</span>${timeLine && asOf ? ` <span class="muted">as graded today</span>` : ""} <a href="${href(pathOf("prediction", p.id))}">The call and its grade →</a></p></aside>`;
+    figures.push({ key: `call:${name}`, match: new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), html });
+  }
+}
+// His own line on the pace (owner ruling 2026-11-15), beside the paragraph that names the rate flag — only on the
+// chapter the flag is the title of, only when the line's day is one of that chapter's days, and only when the platform
+// serves the approved words exactly. The platform's flag and his sentence disagree; the page settles nothing.
+const paceWords = ownWords(await loadOwnWords(), "pace");
+// #6193 (final approval §4): when the body itself carries his approved line word for word (a later edition quotes it), the
+// side copy is suppressed — the line appears once, in the body, wording and date unchanged.
+if (paceWords && ev && rawBody && /rate flag/i.test(c.title || "") && withinDays(paceWords.date, ev.from, ev.to) && !bodyCarriesQuote(rawBody, paceWords.text)) {
+  figures.push({
+    key: "own-words",
+    match: /\bflag\b/i,
+    html: `<figure class="evidence ownwords-ev" data-evidence="own-words" data-own-words="pace"><figcaption class="label">In my words · ${dayInWords(paceWords.date)}</figcaption><blockquote>“${esc(paceWords.text)}”</blockquote><p class="evidence-note">Written in the days this chapter covers, the week the platform's rate flag fired on the pace of loss. The flag and the sentence disagree, and both are left as they are.</p></figure>`,
+  });
+}
+const placedBody = rawBody ? placeEvidence(rawBody, figures).html : rawBody;
+// #6161: a coach record quoted in the chapter is the record as published; the coach's record today can differ. One
+// dated line beside the first paragraph that quotes one (rendering only — the chapter's words are never edited).
+// the served publication day only: a chapter whose publication is not served (the prologue) gets no date guessed for it.
+// #6193: a later edition was written on its revision day, so its quoted records are as of that day, said as such.
+// #6177 (on): otherwise a chapter rewritten after publication dates its records to the rewrite (chapter_truth recordAsOf).
+const truthLine = recordAsOf(c);
+const recordLead = chapterEdition
+  ? `Coach records quoted in this chapter are as of this edition, revised ${esc(dayInWords(chapterEdition.revised_on) || "")}.`
+  : truthLine
+    ? esc(truthLine)
+    : null;
+const recordNote = recordLead
+  ? `<p class="evidence-note" style="font-family:var(--sans);font-size:13px;line-height:1.5;border-left:3px solid var(--ink);padding-left:10px" data-record-as-published>${recordLead} Each coach's current record is on <a href="${href("/system/")}">the system page</a>.</p>`
+  : null;
+const body = placedBody ? placeRecordNote(placedBody, recordNote).html : placedBody;
+// the read-along's text as spoken, without the voice tool's pause marks ("Voss — — an AI" reads "Voss — an AI")
+// The featured path and the features beside a chapter (owner, review 14) live in the page chrome below the walk, never in
+// the chapter's approved text: the next step on the path for the two chapters it frames, and "Revisited" for a chapter an
+// editorial retrospective sits beside.
+const pathNext =
+  c.status === "published" && c.id === PATH_CHAPTERS["rate-flag"]
+    ? { label: "Next on the featured path · 2 of 3", to: PATH[1].to, words: "How it started: the night before day one →" }
+    : c.status === "published" && c.id === PATH_CHAPTERS.prologue
+      ? { label: "Next on the featured path · 3 of 3", to: PATH[2].to, words: "Where the AI got it wrong: Park's Blind Spot, revisited →" }
+      : null;
+const revisits = c.status === "published" ? FEATURE_LIST.filter((f: any) => f.chapter_id === c.id) : [];
+const spoken = (line: string) => String(line || "").replace(/—\s*—/g, "—");
+const mins = (s: number | null) => (s == null ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
 ---
 
-<Base title={c.title} top="story" description={c.excerpt || c.title} status={dayInWords(c.date)}>
-  <section class="section" style="padding-bottom:24px">
+<Base title={c.title} top="story" description={c.excerpt || c.title} status={dayInWords(c.published_at || c.date)} card={c.status === "published" ? c.id : null} ogType={c.status === "published" ? "article" : "website"}>
+  <section class="section" style="padding-bottom:24px" data-chapter={c.id} data-status={c.status}>
     <div class="wrap" style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-end">
       <div style="flex:0 0 150px">
         <p class="label">Chapter</p>
-        <span class={`big ${c.status === "published" ? "cobalt" : "faint"}`} style="font-size:96px;display:block">{c.week_label}</span>
+        <span class={`big ${c.status === "published" ? "cobalt" : "faint"}`} style="font-size:96px;display:block" data-ch-no>{meta.number}</span>
       </div>
       <div style="flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:14px">
         <div class="row mono muted" style="font-size:12px;letter-spacing:.1em;text-transform:uppercase">
-          <span>{dayInWords(c.date)}</span>
+          <span>{c.week_label}</span>
+          <span>·</span>
+          {span ? <span data-ch-window>{span}</span> : !publishedWords && <span>{dayInWords(c.date)}</span>}
+          {publishedWords && (
+            <>
+              {span && <span>·</span>}
+              <span data-published>{publishedWords}</span>
+            </>
+          )}
           <Provenance object={c} />
         </div>
         <h1>{c.title}</h1>
-        {c.excerpt && <p class="dek">{c.excerpt}</p>}
+        {c.excerpt && <p class="dek">{c.excerpt}</p>}{revisedLine && <p class="muted" style="font-size:13px" data-header-revised>{revisedLine}</p>}
         <div class="row muted" style="font-size:14px">
-          {c.read_minutes && <span>Read · {c.read_minutes} min</span>}
-          {c.word_count && <span>{num(c.word_count)} words</span>}
-        </div>
+          {reading.read_minutes && <span>Read · {reading.read_minutes} min</span>}
+          {reading.word_count && <span>{num(reading.word_count)} words</span>}
+          {episode && episode.duration_sec && <span>Listen · {mins(episode.duration_sec)}</span>}
+          {c.status === "published" && <span class="muted" data-byline>{chapterByline(c)}</span>}
+        </div>{/* #6193: nothing (not even whitespace) is emitted here without an edition */ chapterEdition && <p class="muted" style="font-size:14px;line-height:1.5;margin:0;font-family:var(--sans)" data-edition-line><b style="color:var(--ink)">{chapterEdition.edition_line}</b> <span>Signed: {chapterEdition.signature.split(" — ").slice(-1)[0]}.</span>{archival && <> <a href={href(`/story/${c.id}/${ARCHIVE_SEGMENT}/`)} data-first-edition-link>{`The historical edition (${archivalWhat(archival)}), a privacy-safe rendering →`}</a></>}</p>}
       </div>
     </div>
   </section>
@@ -45,16 +266,33 @@ const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
     episode && (
       <section class="wrap" style="padding-bottom:40px" id="listen">
         <div class="player">
-          <span>
+          <span style="flex:1 1 220px">
             <b>{episode.title}</b> <span class="muted">· {episode.byline || "The Panel"}</span>
           </span>
           {episode.audio_url ? <audio controls preload="none" src={episode.audio_url} /> : <span class="chip">No audio file yet</span>}
-          {episode.transcript_url && (
-            <a href={episode.transcript_url} style="font-size:13px">
-              Transcript
-            </a>
-          )}
         </div>
+        {episode.transcript && episode.transcript.length > 0 && (
+          <details style="margin-top:12px">
+            <summary class="label" style="cursor:pointer;min-height:44px;display:flex;align-items:center">
+              Read along · a scripted episode · {episode.transcript.length} turns
+            </summary>
+            <p class="muted" style="font-size:14px;line-height:1.5;margin-top:8px;max-width:62ch" data-scripted>
+              A scripted episode voiced by AI personas: both voices are written by a language model from the week's record and spoken by synthetic voices. A coach's lines here were written for the episode; the coach's graded forecasts are in <a href={href("/system/ledger/")}>the ledger</a>.
+            </p>
+            <div class="rows" style="margin-top:8px">
+              {episode.transcript.map((t) => (
+                <span style="justify-content:flex-start;gap:14px;align-items:flex-start;flex-wrap:nowrap">
+                  <span class="mono" style="font-size:12px;flex:0 0 110px;color:var(--muted)">
+                    {t.speaker}
+                  </span>
+                  <span class="serif" style="font-size:16px;line-height:1.5;flex:1 1 auto;min-width:0">
+                    {spoken(t.line)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </details>
+        )}
       </section>
     )
   }
@@ -65,15 +303,24 @@ const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
         {
           c.status !== "published" ? (
             <div class="empty" style="font-family:var(--sans)">
-              <b style="color:var(--ink)">{c.status === "held" ? "Held." : "Skipped."}</b>
-              <span>{c.absent_text || (c.status === "held" ? "This chapter is drafted and waiting for approval." : "No chapter was published for this week.")}</span>
+              <b style="color:var(--ink)">{stateCopy[c.status] || c.status}</b>
+              <span>{c.absent_text || ""}</span>
             </div>
-          ) : c.body_html ? (
-            <Fragment set:html={c.body_html} />
+          ) : body ? (
+            <>
+              {corrections.length > 0 && <div class="chapter-corrections" data-chapter-corrections set:html={correctionsHtml(corrections, chapterEdition)} />}
+              {discloseEditor && <p class="persona-disclosure" data-persona-disclosure>{PERSONA_DISCLOSURE}</p>}
+              <div data-published-body set:html={body} />
+              {(meta.weekNote || idNote) && (
+                <p class="muted" style="font-size:13px;margin-top:32px;font-family:var(--sans)" data-numbering-note>
+                  {[meta.weekNote, idNote].filter(Boolean).join(" ")}
+                </p>
+              )}
+            </>
           ) : (
             <div class="empty" style="font-family:var(--sans)">
               <b style="color:var(--ink)">The text lives on the current site.</b>
-              <span>This preview holds the chapter's record; its body moves here in Phase 1, as published, not rewritten.</span>
+              <span>The permalink did not serve a readable body at build time; nothing is invented in its place.</span>
               {c.url_legacy && (
                 <a class="btn sm" href={`https://averagejoematt.com${c.url_legacy}`} style="align-self:flex-start">
                   Read it there
@@ -82,20 +329,73 @@ const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
             </div>
           )
         }
+        {
+          weekDays.length > 0 && (
+            <div style="margin-top:48px" id="days">
+              {c.status === "published" && win && <TheDays variant="week" from={win[0]} to={win[1]} id="week-record" />}
+              <p class="label" style="margin-top:28px">The week, day by day</p>
+              <nav class="rows" aria-label="The week, day by day" style="margin-top:8px">
+                {weekDays.map((d) => {
+                  const row = dayRow(d);
+                  return (
+                    <a href={row.href}>
+                      <b>{row.words}</b>
+                      <span class="mono muted" style="font-size:13px">
+                        {row.text}
+                      </span>
+                    </a>
+                  );
+                })}
+              </nav>
+            </div>
+          )
+        }
       </article>
       <aside style="flex:0 1 300px;min-width:260px">
+        {
+          c.status === "published" && win && (
+            <section aria-label="Calls graded this week" style="margin-bottom:28px" data-week-calls>
+              {/* #5950: the snapshot lists only the ledger records served with an id, so this is "listed", never "all" */}
+              <p class="label" style="margin-bottom:8px">Graded calls listed for these days · {weekCalls.length}</p>
+              {weekCalls.length > 0 && asOf && (
+                <p class="muted" style="font-size:13px;line-height:1.45;margin:0 0 8px" data-grades-as-of>
+                  Grades as they stand on {dayInWords(asOf)}{regraded > 0 ? `; ${regraded === 1 ? "one call was" : `${regraded} calls were`} graded again after the first grade, shown with both` : ""}.
+                </p>
+              )}
+              {weekCalls.length ? (
+                <div class="rows">
+                  {weekCalls.map((p) => (
+                    <a href={href(pathOf("prediction", p.id))} style="align-items:flex-start">
+                      <span style="font-size:14px;line-height:1.35;min-width:0">
+                        <b>{p.coach_name}</b> · {p.claim_withheld ? callWords(p) : <Quote text={clip(p.claim, 110)} said={p.logged_date} />}
+                      </span>
+                      <span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
+                        <StatusTag status={p.status} call disputed={isDisputed(p)} />
+                        {gradeHistory(p) && <span class="muted" style="font-size:12px;white-space:nowrap" data-first-grade>first graded {CALL_OUTCOME[gradeHistory(p)!.first] || gradeHistory(p)!.first}</span>}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <p class="muted" style="font-size:14px">The ledger lists no graded call for these days.</p>
+              )}
+            </section>
+          )
+        }
         <Connected type="chapter" id={c.id} heading="Connected to this chapter" />
       </aside>
     </div>
   </section>
 
   <section class="section hair">
-    <div class="wrap grid cols2" style="gap:0;border:1px solid var(--ink)">
+    {/* #6193: the bordered box sits INSIDE the page gutter — on a 390 px phone its right border met the viewport edge */}
+    <div class="wrap"><div class="grid cols2" style="gap:0;border:1px solid var(--ink)">
       {
         prev ? (
           <a href={href(`/story/${prev.id}/`)} style="display:flex;flex-direction:column;gap:6px;padding:22px;border-right:1px solid var(--ink);text-decoration:none">
             <span class="label">← Previous · {prev.week_label}</span>
             <b style="font-size:22px;letter-spacing:-.02em">{prev.title}</b>
+            {gapBefore && <span class="muted" style="font-size:13px">{gapBefore}</span>}
           </a>
         ) : (
           <span style="padding:22px;border-right:1px solid var(--ink)" class="muted">
@@ -108,13 +408,40 @@ const next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
           <a href={href(`/story/${next.id}/`)} style="display:flex;flex-direction:column;gap:6px;padding:22px;text-decoration:none">
             <span class="label">Next · {next.week_label} →</span>
             <b style="font-size:22px;letter-spacing:-.02em">{next.title}</b>
+            {gapAfter && <span class="muted" style="font-size:13px">{gapAfter}</span>}
           </a>
         ) : (
           <span style="padding:22px" class="muted">
-            The latest chapter.
+            The latest week.
           </span>
         )
       }
+    </div></div>
+    {
+      (pathNext || revisits.length > 0) && (
+        <div class="wrap" style="margin-top:18px" data-chapter-chrome-links>
+          <div class="ed-narrow">
+            {revisits.map((f: any) => (
+              <FeaturedNext label="Revisited" to={f.path} words={`An editorial retrospective, ${dayInWords(f.dated)} →`} />
+            ))}
+            {pathNext && <FeaturedNext label={pathNext.label} to={pathNext.to} words={pathNext.words} />}
+          </div>
+        </div>
+      )
+    }
+    {/* coming back (2026-11-15): the end of a chapter is where a reader decides whether to follow */}
+    <div class="wrap" style="margin-top:18px">
+      <p class="muted" style="font-size:14px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline">
+        <span>A new chapter is published only when Matthew has approved one, so there is no fixed weekly schedule.</span>
+        <a href="https://averagejoematt.com/subscribe/" style="font-weight:700;color:var(--ink)">Get the next one by email →</a>
+        <a href={href("/story/")} style="font-weight:700;color:var(--ink)">Every chapter →</a>
+      </p>
     </div>
   </section>
 </Base>
+
+<script>
+  // #6135: the evidence figures in the margin (lib/evidence.js) carry data-points; this mounts the one inspect island on
+  // them, so a chapter's charts answer pointer, touch and keyboard like every other chart (#5578).
+  import "../../islands/inspect.js";
+</script>

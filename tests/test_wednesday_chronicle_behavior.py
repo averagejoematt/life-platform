@@ -1236,13 +1236,14 @@ def test_a_grounding_gate_error_fails_open_rather_than_losing_the_week(env):
 # lambda_handler — the #914 presence-acknowledgment gate
 # ══════════════════════════════════════════════════════════════════════════════
 
+_QUIET = {"presence_class": "quiet", "severity": "alarm", "days_since_last_log": 9, "quiet_days": 9}
+# Owner ruling 2026-11-05: the chronicle reads the record's PUBLIC projection (the journal channel excluded),
+# so the quiet stretch it steers on lives under the projection key.
 QUIET_SIGNAL = {
     "pk": f"USER#{m.USER_ID}#SOURCE#engagement_state",
     "sk": "STATE#current",
-    "presence_class": "quiet",
-    "severity": "alarm",
-    "days_since_last_log": 9,
-    "quiet_days": 9,
+    **_QUIET,
+    "public": dict(_QUIET),
 }
 
 
@@ -1250,6 +1251,14 @@ def test_a_quiet_stretch_is_named_in_the_prompt_before_elena_writes(env):
     env["table"].rows.append(dict(QUIET_SIGNAL))
     m.lambda_handler({}, None)
     assert "=== PRESENCE / QUIET STRETCH ===" in env["calls"]["ai"][0]["user"]
+
+
+def test_a_quiet_stretch_only_in_private_channels_never_reaches_the_prompt(env):
+    """Owner ruling 2026-11-05: a record whose PUBLIC projection is present (only a private channel is
+    quiet) steers nothing — the chronicle cannot say a private channel went quiet."""
+    env["table"].rows.append({**QUIET_SIGNAL, "public": {"presence_class": "present"}})
+    m.lambda_handler({}, None)
+    assert "=== PRESENCE / QUIET STRETCH ===" not in env["calls"]["ai"][0]["user"]
 
 
 def test_an_installment_held_by_the_presence_gate_is_not_published(env):
@@ -1320,8 +1329,39 @@ def test_a_draft_carries_the_prebuilt_artifacts_the_approver_will_publish(env):
 
 
 def test_preview_mode_writes_nothing_to_the_public_journal(env):
+    """No post, no page: the ONLY public write is the non-content pending marker (#5520)."""
     m.lambda_handler({}, None)
-    assert [p["Key"] for p in env["s3"].puts] == []
+    assert [p["Key"] for p in env["s3"].puts] == ["generated/journal/posts.json"]
+    doc = json.loads(env["s3"].puts[0]["Body"])
+    assert doc["posts"] == [] and set(doc) == {"posts", "pending"}
+
+
+def test_a_preview_routed_draft_marks_its_week_awaiting_approval(env):
+    """#5520: Week 8 sat as a draft for 18 days while every door said "the next draft is due" — the preview route
+    wrote no marker, so /api/edition served held=null. The marker names the week and says it waits on approval."""
+    m.lambda_handler({}, None)
+    marker = _pending_marker(env)
+    assert marker is not None, "a preview-routed draft wrote no pending marker"
+    assert marker["week"] == 5 and marker["reason"] == m._store.AWAITING_APPROVAL == "awaiting_approval"
+    assert "drafted" in marker["display"] and "approval" in marker["display"] and TITLE not in marker["display"]
+
+
+def test_a_preview_whose_draft_was_never_stored_marks_nothing(env):
+    """The #2254 refusal path stops before the marker: no draft exists, so none is announced."""
+
+    class _Refusing(Exception):
+        pass
+
+    _Refusing.__name__ = "ConditionalCheckFailedException"
+
+    def _put(Item=None, **kwargs):
+        if Item.get("source") == "chronicle" and "ConditionExpression" in kwargs:
+            raise _Refusing("The conditional request failed")
+        return FakeTable.put_item(env["table"], Item=Item, **kwargs)
+
+    env["table"].put_item = _put
+    m.lambda_handler({}, None)
+    assert _pending_marker(env) is None
 
 
 def test_the_preview_email_carries_approve_and_request_changes_links(env):
@@ -1356,9 +1396,45 @@ def test_a_desk_failure_never_sends_the_legacy_draft_as_an_ordinary_preview(env,
     assert "The Story Desk failed this week" in _preview_email(env)
 
 
-def test_a_desk_week_or_an_ordinary_run_keeps_the_plain_preview_subject(env):
+def _clean_desk_week(*a, **k):
+    """A desk-written week 5 with nothing left to hold — the same text the fake model writes on the legacy path."""
+    return {
+        "week": 5,
+        "title": TITLE,
+        "raw_installment": RAW_INSTALLMENT,
+        "findings": {"post": [], "episode": []},
+        "craft_findings": [],
+        "budget": {},
+        "episode": {},
+        "ledger": {},
+    }
+
+
+def test_a_clean_desk_week_keeps_the_plain_preview_subject(env, monkeypatch):
+    from content import story_pipeline
+
+    monkeypatch.setattr(story_pipeline, "live_week", _clean_desk_week)
+    monkeypatch.setattr(m, "_attach_desk_artifacts", lambda *a, **k: None)
     m.lambda_handler({}, None)
     assert _subject(env).startswith("[PREVIEW] ") and "LEGACY" not in _subject(env)
+
+
+def test_6155_an_ordinary_legacy_run_is_previewed_as_a_named_legacy_hold(env):
+    """#6155: the legacy writer drafted the week (the desk declined: not a season week end), so the desk's quote and
+    ledger checks ran on it and the week is held for the owner with the reasons named in the preview."""
+    m.lambda_handler({}, None)
+    assert _subject(env).startswith("[PREVIEW · LEGACY HOLD]")
+    html = _preview_email(env)
+    assert "LEGACY HOLD (#6155)" in html and "the Story Desk did not write this draft" in html
+    assert "not a season week end" in html
+
+
+def test_6155_a_legacy_draft_is_never_published_immediately(env):
+    """Mutation control: skip the legacy audit in chronicle_store.publish_holds (``craft`` stays []) and this reds."""
+    env["monkeypatch"].setattr(m, "PREVIEW_MODE", False)
+    m.lambda_handler({}, None)
+    assert _stored_installment(env)["status"] == "draft"
+    assert env["lambda_client"].invocations == []  # a draft is not a publication
 
 
 def test_the_preview_email_goes_only_to_the_configured_recipient(env):
@@ -1380,7 +1456,16 @@ def test_the_preview_run_does_not_advance_elenas_persistent_memory(env):
 
 @pytest.fixture
 def publish_env(env):
+    """Immediate publish is reachable only by a desk week with nothing left to hold (#6155: a legacy draft is always
+    held for the owner — test_6155_a_legacy_draft_is_never_published_immediately)."""
+    from content import story_pipeline
+
+    def _desk_writes(*a, **k):
+        env["calls"]["ai"].append({"desk": True})  # one generation, the desk's writer, from the fake model's text
+        return dict(_clean_desk_week(), raw_installment=env["state"]["ai"])
+
     env["monkeypatch"].setattr(m, "PREVIEW_MODE", False)
+    env["monkeypatch"].setattr(story_pipeline, "live_week", _desk_writes)
     return env
 
 
@@ -1603,7 +1688,7 @@ def test_a_refused_conditional_put_suppresses_the_preview_email(env):
 
 def test_the_installment_put_is_conditional_unless_overwrite_is_explicit(env):
     """Mutation proof for the guard itself: the put carries a ConditionExpression that
-    names both protected statuses, and only `force` drops it."""
+    names every protected status, and only `force` narrows it (to the retired guard, #6194)."""
     m.lambda_handler({}, None)
     kwargs = [
         k
@@ -1619,7 +1704,9 @@ def test_the_installment_put_is_conditional_unless_overwrite_is_explicit(env):
         for k in env["table"].put_kwargs
         if (k.get("Item") or {}).get("source") == "chronicle" and str((k.get("Item") or {}).get("sk", "")).startswith("DATE#")
     ][0]
-    assert "ConditionExpression" not in forced
+    # #6194: force drops the draft/published guard, and keeps exactly one: never over a week the owner retired
+    assert forced["ConditionExpression"] == "attribute_not_exists(sk) OR attribute_not_exists(#s) OR #s <> :retired"
+    assert forced["ExpressionAttributeValues"] == {":retired": "retired"}
 
 
 def test_a_dry_run_invocation_builds_the_week_without_mailing_it(env):
@@ -1898,11 +1985,9 @@ def _format_block(src: str) -> str:
 
 
 def _both_prompt_sources():
-    """The two copies of Elena's prompt: the config-driven module's literal and the
-    Lambda's in-code fallback template (the same words must reach the model either way)."""
-    import inspect
-
-    return (inspect.getsource(m._prompt._build_elena_prompt_from_config), m._FALLBACK_ELENA_PROMPT_TEMPLATE)
+    """The two ways Elena's legacy prompt reaches the model: the primary builder and the facade's fallback. Since #6155
+    both render ONE template (chronicle_prompt.LEGACY_PROMPT_TEMPLATE) around content.elena_canon."""
+    return (m._prompt.LEGACY_PROMPT_TEMPLATE, m._FALLBACK_ELENA_PROMPT_TEMPLATE)
 
 
 def test_4191_the_format_block_names_the_third_line_as_a_parsed_header_not_prose():

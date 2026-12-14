@@ -40,7 +40,6 @@ import logging
 import os
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
 from typing import Optional
 
 import boto3
@@ -56,6 +55,7 @@ except ImportError:  # pragma: no cover
 
 from coach import coach_chat, coach_outbound, coach_reactions, coach_voice, telegram_gateway, telegram_group, telegram_reply_gate
 from coach.coach_chat_grounding import build_facts_block, build_grounder, chat_available_logs
+from coach.coach_context_pilot import for_turn as pilot_context, frame_label as pilot_frame, thread_turns as pilot_thread  # dark
 from coach.persona_registry import LEAD_PERSONA_ID, display_name, persona_for_telegram_route
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
@@ -308,28 +308,19 @@ def _chat_rows(coach_id: str, limit: int = 40) -> list:
 
     Whole items rather than {role, text} because the outbound side needs the
     ``provenance`` attribute too: "did my last two check-ins go unanswered" is a
-    question about which rows were unsolicited, and a role/text projection cannot
-    answer it. Role filter, not just a text filter: CHAT#summary# rows live inside
-    the CHAT# prefix by design (one cross-phase family) and must never be read
-    back as turns.
+    question about which rows were unsolicited. The read itself is
+    `coach.personal_context.chat_rows` (#6291: the session packet reads the SAME
+    rows through the one personal-context assembly). Fail-soft [] inside it.
     """
-    try:
-        resp = _table().query(
-            KeyConditionExpression="pk = :pk AND begins_with(sk, :pfx)",
-            ExpressionAttributeValues={":pk": coach_chat.chat_pk(coach_id), ":pfx": coach_chat.CHAT_SK_PREFIX},
-            ScanIndexForward=False,
-            Limit=limit,
-        )
-        items = list(reversed(resp.get("Items") or []))
-        return [i for i in items if i.get("role") in (coach_chat.ROLE_MATTHEW, coach_chat.ROLE_COACH)]
-    except Exception as e:
-        logger.warning("[telegram] thread read failed for %s: %s", coach_id, e)
-        return []
+    from coach.personal_context import chat_rows
+
+    return chat_rows(_table(), coach_id, limit)
 
 
 def _thread_today(coach_id: str, limit: int = 40) -> list:
-    """Today's + yesterday's stored turns, oldest-first — the conversational memory."""
-    return [{"role": i.get("role"), "text": i.get("text")} for i in _chat_rows(coach_id, limit)]
+    """Today's + yesterday's stored turns, oldest-first — the conversational memory. `{role, text}` per turn;
+    under the context pilot each also carries its stored send time (#6149)."""
+    return pilot_thread(_chat_rows(coach_id, limit))
 
 
 def _turns_today(thread: list) -> int:
@@ -402,48 +393,11 @@ def _memory_block(coach_id: str) -> str:
 
     Reads the SAME partition the dossier renders, so the phone conversation and the
     public 'what this coach knows' page cannot diverge. Fail-soft: a coach with an
-    unreadable memory chats from persona + facts alone, honestly."""
-    pk = coach_chat.chat_pk(coach_id)
-    lines = []
-    try:
-        # #946/#1969: a restart tombstones singletons IN PLACE — an unguarded get_item
-        # would feed the wiped cycle's relationship arc into a fresh-cycle chat.
-        from experiment.phase_filter import singleton_visible
+    unreadable memory chats from persona + facts alone, honestly. The reads are
+    `coach.personal_context.memory_core` (#6291), shared with the session packet."""
+    from coach.personal_context import memory_core
 
-        rel = _table().get_item(Key={"pk": pk, "sk": "RELATIONSHIP#state"}).get("Item") or {}
-        if not singleton_visible(rel):
-            rel = {}
-        phase = rel.get("phase")
-        if phase:
-            lines.append(f"Your working relationship with Matthew is in the '{phase}' phase.")
-    except Exception as e:
-        logger.warning("[telegram] relationship read failed: %s", e)
-    for prefix, label, cap in (("COMMITMENT#", "Commitments you hold him to", 3), ("LEARNING#", "Things you have learned about him", 3)):
-        try:
-            resp = _table().query(
-                KeyConditionExpression="pk = :pk AND begins_with(sk, :pfx)",
-                ExpressionAttributeValues={":pk": pk, ":pfx": prefix},
-                ScanIndexForward=False,
-                Limit=cap,
-            )
-            rows = [str(i.get("text") or i.get("commitment") or i.get("learning") or "").strip() for i in resp.get("Items") or []]
-            rows = [r for r in rows if r]
-            if rows:
-                lines.append(f"{label}: " + " · ".join(rows))
-        except Exception as e:
-            logger.warning("[telegram] %s read failed: %s", prefix, e)
-    block = ("WHAT YOU REMEMBER ABOUT MATTHEW:\n" + "\n".join(f"- {ln}" for ln in lines)) if lines else ""
-    # The long memory: yesterday-and-earlier compressed to a paragraph, so what
-    # he told this coach three days ago survives MAX_THREAD_TURNS.
-    try:
-        from coach.coach_chat_summary import read_recent_summaries
-
-        summaries = read_recent_summaries(_table(), pk)
-        if summaries:
-            block = f"{block}\n\n{summaries}" if block else summaries
-    except Exception as e:
-        logger.warning("[telegram] chat summaries unavailable: %s", e)
-    return block
+    return memory_core(_table(), coach_id)
 
 
 def _facts() -> dict:
@@ -586,7 +540,8 @@ def _assemble(persona_id: str, coach_id: str, *, allow_referral: bool = False) -
 
     thread = _thread_today(persona_id)
     facts = _facts()
-    memory = _memory_block(persona_id)
+    # #6158: the pilot re-orders memory (priorities first) and de-duplicates the thread — inputs untouched while dark
+    memory, thread, record_extra = pilot_context(_table, persona_id, _memory_block(persona_id), thread)
 
     try:
         from coach.persona_core import load_voice_spec, persona_block, texting_block
@@ -624,7 +579,7 @@ def _assemble(persona_id: str, coach_id: str, *, allow_referral: bool = False) -
     try:
         from coach.coach_domain_facts import domain_facts_block
 
-        domain = domain_facts_block(persona_id, _table(), today_pt)
+        domain = pilot_frame(domain_facts_block(persona_id, _table(), today_pt))  # #6149: labels the cycle day under the pilot
     except Exception as e:
         logger.warning("[telegram] domain facts unavailable: %s", e)
     # #3759: the owner's coach thread is one of the TWO sanctioned consumers of the weekly
@@ -659,6 +614,7 @@ def _assemble(persona_id: str, coach_id: str, *, allow_referral: bool = False) -
         "domain": domain,
         "today_pt": today_pt,
         "colleagues": _colleagues_block(persona_id, allow_referral=allow_referral),
+        "record_extra": record_extra,  # #6158: a raised follow-up's id, stored on the coach's reply row
     }
 
 
@@ -988,7 +944,7 @@ def _morning_checkin() -> dict:
     sent = _send_bubbles(token, chat_id, result.bubbles or [result.text], max_bubbles=2)
     if not sent:
         return {"ok": True, "reason": "empty"}
-    _store_outbound(persona_id, a["coach_name"], frame, result, coach_outbound.PROVENANCE_CHECKIN)
+    _store_outbound(persona_id, a["coach_name"], frame, result, coach_outbound.PROVENANCE_CHECKIN, extra=a.get("record_extra"))
     logger.info("[telegram] morning check-in sent (%s bubbles)", len(sent))
     return {"ok": True, "status": result.status, "bubbles": len(sent)}
 
@@ -1182,8 +1138,13 @@ def lambda_handler(event: dict, context: object) -> dict:  # noqa: ARG001 — La
     # a coach for a chatty reply instead.
     from privacy import progress_access
 
-    if progress_access.is_view_command(text):
-        return _progress_view(order)
+    from coach import owner_safety
+
+    # #6303: the owner-channel safety gate runs FIRST of these deterministic answers, before every path
+    # that could answer him otherwise (check-in capture, reaction, model turn). It returns None for a
+    # group order (the room gates in group_turn, after choosing its ONE speaker) and fails safe.
+    if answered := owner_safety.gate_direct(order, token) or (_progress_view(order) if progress_access.is_view_command(text) else None):
+        return answered
 
     # #5106: the evening check-in reply ("2 3 1 tired" / "/checkin ...") is captured, never sent to a coach turn.
     from coach.evening_checkin import capture_reply
@@ -1288,7 +1249,7 @@ def lambda_handler(event: dict, context: object) -> dict:  # noqa: ARG001 — La
         table = _table()
         for item in coach_chat.turn_records(persona_id, coach_name, text, result, cycle=cycle):
             if item.get("role") == coach_chat.ROLE_COACH:
-                item["text"] = reply_text
+                item.update(text=reply_text, **(a.get("record_extra") or {}))
             table.put_item(Item=item)
     except Exception as e:
         logger.warning("[telegram] turn storage failed (reply already sent): %s", e)
@@ -1328,10 +1289,6 @@ def lambda_handler(event: dict, context: object) -> dict:  # noqa: ARG001 — La
     if referred:
         out["referred_to"] = referred
     return out
-
-
-def _now_iso() -> str:  # pragma: no cover — debugging aid
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 # Alias kept for callers/tests that used the short name pre-I3 rename.

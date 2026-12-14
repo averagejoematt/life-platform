@@ -117,7 +117,9 @@ SECTION_GUIDE: dict[str, str] = {
         "the gate counts. A movement whose gate is not met must not appear in a plan; propose the "
         "stated substitute instead. A carve-out (an explicit list of permitted exceptions to an "
         "exclusion) is limited to exactly its list: everything not on the list stays excluded. "
-        "An entry marked available now is open and is prescribed by RPE or talk test."
+        "An entry marked available now is open and is prescribed by RPE or talk test. An entry whose "
+        "`status` is `open` was opened by an owner ruling: prescribe it, never substitute for it, and read "
+        "a weight it still carries only where another section references that weight."
     ),
     "governing_goal": (
         "governing_goal — the frame every other section serves: a time-bound, must-hit target "
@@ -162,6 +164,17 @@ SECTION_GUIDE: dict[str, str] = {
         "you grade, give every seat its own score, its named concession, and the single change "
         "that would raise it."
     ),
+    "phases": (
+        "phases — the training phases in `order`, each with a `title` (the name on the Hevy "
+        "routine), an `intent`, its entry gates and what it `unlocks`. A gate's value is a "
+        "reference into this charter (`value_ref` / `gate_ref`), never a number of its own: read "
+        "the value at that path. An `owner_twin:` reference names an owner-only value you are not "
+        "given; treat that gate as unknown and never guess it. `every_transition` holds on every "
+        "change of phase. `advance` is the rule: gates are evaluated weekly, a met set is proposed "
+        "and takes effect at the next block start unless the owner vetoes, and the phase never "
+        "moves backwards. Missing data is unknown, never met. Which phase is current is not in "
+        "this section: quote the phase you are given, and never compute a phase change yourself."
+    ),
     "phase_after_may": (
         "phase_after_may — what happens after the target date: the frame continues toward the "
         "long-term goal and maintenance rather than ending, and the charter is re-versioned on an "
@@ -176,11 +189,14 @@ SECTION_GUIDE: dict[str, str] = {
         "number of consecutive same-type exposures, each logged at or under the movement's effort "
         "ceiling, the load rises by the stated step and the reps return to the bottom of the range; "
         "RPE is a veto only, and an unlogged RPE is not evidence. `refused_when` lists what holds a "
-        "step. `self_raised_load` is binding on every grade: a load the owner raised himself at or "
-        "under the ceiling (within the tolerance in effort_ceilings) is progress — it becomes the "
-        "next floor and is graded `progressed`, never a breach; above the ceiling plus tolerance it "
-        "is a breach. `ceiling_tier` says which end of each effort band is the ceiling. "
-        "Never prescribe a load below one he has already carried within the ceiling."
+        "step. `self_raised_load` is binding on every grade (owner ruling 1, 2026-11-30): going off "
+        "script never becomes the pattern. A CLEAN set above the prescription (rep floor met, RPE "
+        "logged at or under the ceiling) is graded `progressed` and moves the next load at most ONE "
+        "implement step toward it, never to it; a GRIND above it (under the rep floor, over the "
+        "ceiling, or no RPE) never counts and never sets a load or a floor; a session whose sets "
+        "disagree implausibly holds the next load at the prescription. `ceiling_tier` says which end "
+        "of each effort band is the ceiling. Never prescribe a load below one he carried on script "
+        "within the ceiling."
     ),
     "rotation": (
         "rotation — anchor lifts stay fixed for the number of weeks in `anchors_fixed_weeks`, so "

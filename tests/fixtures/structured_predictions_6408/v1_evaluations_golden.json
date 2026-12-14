@@ -1,0 +1,240 @@
+{
+ "evaluations": [
+  {
+   "actual_value": 7.482,
+   "baseline": {
+    "filed_on": "2026-12-09",
+    "filed_value": "6.98",
+    "right": true,
+    "rule": "nothing_changes",
+    "version": 1
+   },
+   "bayesian_update": "success",
+   "beats_null": true,
+   "coach_id": "sleep_coach",
+   "condition": "within",
+   "created_date": "2026-12-10",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "point",
+   "evaluation_window_days": 7,
+   "evaluator_version": "1.1",
+   "grading_open": false,
+   "metric": "sleep_duration_hours",
+   "prediction_id": "pred_v1_point_hit",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "sleep_duration_hours=7.48 on 2026-12-17 vs predicted 7.3 \u00b11 (synthetic); |\u0394|=0.18 \u2192 within tolerance",
+   "status": "confirmed",
+   "subdomain": "sleep",
+   "threshold": 7.3,
+   "window": null
+  },
+  {
+   "actual_value": 7.482,
+   "baseline": {
+    "filed_on": "2026-12-09",
+    "filed_value": "6.98",
+    "right": false,
+    "rule": "nothing_changes",
+    "version": 1
+   },
+   "bayesian_update": "failure",
+   "beats_null": false,
+   "coach_id": "sleep_coach",
+   "condition": "within",
+   "created_date": "2026-12-10",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "point",
+   "evaluation_window_days": 7,
+   "evaluator_version": "1.1",
+   "grading_open": false,
+   "metric": "sleep_duration_hours",
+   "prediction_id": "pred_v1_point_miss",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "sleep_duration_hours=7.48 on 2026-12-17 vs predicted 3 \u00b10.5 (synthetic); |\u0394|=4.48 \u2192 outside tolerance",
+   "status": "refuted",
+   "subdomain": "sleep",
+   "threshold": 3.0,
+   "window": null
+  },
+  {
+   "actual_value": 0.001831,
+   "baseline": {
+    "right": true,
+    "rule": "nothing_changes",
+    "version": 1
+   },
+   "bayesian_update": "failure",
+   "beats_null": false,
+   "coach_id": "sleep_coach",
+   "condition": "up",
+   "created_date": "2026-12-08",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "directional",
+   "evaluation_window_days": 7,
+   "evaluator_version": "1.1",
+   "grading_open": false,
+   "metric": "sleep_duration_hours",
+   "prediction_id": "pred_v1_dir_up",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "[window] predicted up, metric flat \u2014 sleep_duration_hours 7.099 on 2026-12-08 -> 7.112 on 2026-12-15 (change +0.013, band \u00b10.184, window 2026-12-08..2026-12-15)",
+   "status": "refuted",
+   "subdomain": "sleep",
+   "threshold": null,
+   "window": {
+    "averaged_over": 1,
+    "band": 0.184,
+    "band_rule": "the median day-to-day change of the readings inside the window",
+    "change": 0.013,
+    "direction": "flat",
+    "end": "2026-12-15",
+    "first_date": "2026-12-08",
+    "first_value": 7.099,
+    "last_date": "2026-12-15",
+    "last_value": 7.112,
+    "readings": 8,
+    "start": "2026-12-08"
+   }
+  },
+  {
+   "actual_value": null,
+   "baseline": {
+    "rule": "nothing_changes",
+    "unscorable": "the call was not graded right or wrong",
+    "version": 1
+   },
+   "bayesian_update": null,
+   "beats_null": false,
+   "coach_id": "sleep_coach",
+   "condition": "up",
+   "created_date": "2026-12-08",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "directional",
+   "evaluation_window_days": 7,
+   "evaluator_version": "1.1",
+   "grading_open": true,
+   "metric": "sleep_score",
+   "prediction_id": "pred_v1_dir_flat",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "[window] Insufficient data to grade 'sleep_score' across its window: 0 reading(s) inside the window 2026-12-08..2026-12-15, fewer than 4",
+   "status": "inconclusive",
+   "subdomain": "sleep",
+   "threshold": null,
+   "window": null
+  },
+  {
+   "actual_value": -0.042424,
+   "baseline": {
+    "right": false,
+    "rule": "nothing_changes",
+    "version": 1
+   },
+   "bayesian_update": "success",
+   "beats_null": true,
+   "coach_id": "sleep_coach",
+   "condition": "down",
+   "created_date": "2026-11-15",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "directional",
+   "evaluation_window_days": 28,
+   "evaluator_version": "1.1",
+   "grading_open": false,
+   "metric": "weight_lbs",
+   "prediction_id": "pred_v1_weight_down",
+   "quality_flags": [],
+   "reason": "[window] weight_lbs 264 on 2026-11-15 -> 252.8 on 2026-12-13 (change -11.2, band \u00b10.4, window 2026-11-15..2026-12-13): trend=down, predicted=down",
+   "status": "confirmed",
+   "subdomain": "body_composition",
+   "threshold": null,
+   "window": {
+    "averaged_over": 1,
+    "band": 0.4,
+    "band_rule": "the median day-to-day change of the readings inside the window",
+    "change": -11.2,
+    "direction": "down",
+    "end": "2026-12-13",
+    "first_date": "2026-11-15",
+    "first_value": 264.0,
+    "last_date": "2026-12-13",
+    "last_value": 252.8,
+    "readings": 29,
+    "start": "2026-11-15"
+   }
+  },
+  {
+   "actual_value": 252.4,
+   "baseline": {
+    "filed_on": "2026-11-16",
+    "filed_value": "263.6",
+    "right": false,
+    "rule": "nothing_changes",
+    "version": 1
+   },
+   "bayesian_update": "success",
+   "beats_null": true,
+   "coach_id": "sleep_coach",
+   "condition": "within",
+   "created_date": "2026-11-17",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "point",
+   "evaluation_window_days": 28,
+   "evaluator_version": "1.1",
+   "grading_open": false,
+   "metric": "weight_lbs",
+   "prediction_id": "pred_v1_point_gap",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "weight_lbs=252.40 on 2026-12-14 vs predicted 252 \u00b12 (synthetic); |\u0394|=0.40 \u2192 within tolerance",
+   "status": "confirmed",
+   "subdomain": "body_composition",
+   "threshold": 252.0,
+   "window": null
+  },
+  {
+   "actual_value": null,
+   "baseline": {
+    "rule": "nothing_changes",
+    "unscorable": "the call was not graded right or wrong",
+    "version": 1
+   },
+   "bayesian_update": null,
+   "beats_null": false,
+   "coach_id": "sleep_coach",
+   "condition": ">=",
+   "created_date": "2026-12-10",
+   "evaluated_date": "2026-12-20",
+   "evaluation_type": "machine",
+   "evaluation_window_days": 7,
+   "evaluator_version": "1.1",
+   "grading_open": true,
+   "metric": "sleep_score",
+   "prediction_id": "pred_v1_machine",
+   "quality_flags": [
+    "proxy_metric"
+   ],
+   "reason": "No data available for metric 'sleep_score'",
+   "status": "inconclusive",
+   "subdomain": "sleep",
+   "threshold": 75.0,
+   "window": null
+  }
+ ],
+ "stats": {
+  "confirmed": 0,
+  "expired": 0,
+  "held": 0,
+  "inconclusive": 0,
+  "pending": 0,
+  "refuted": 0,
+  "skipped_error": 0,
+  "skipped_window": 1
+ }
+}

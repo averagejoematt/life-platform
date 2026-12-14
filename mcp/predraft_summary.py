@@ -94,6 +94,10 @@ def summarise(result: dict[str, Any], charter_version: Any = None) -> dict[str, 
         "calibration": _pick(r.get("calibration"), ("outcome", "deadman")),
         "titration": _pick(r.get("titration"), ("outcome", "week", "action", "step_kcal", "reason_code")),
         "fitness_battery": _pick(r.get("fitness_battery"), ("outcome", "state")),
+        "fuel_loop": _pick(r.get("fuel_loop"), ("outcome", "iso_week", "fired", "claimed", "error")),  # #5792
+        "weekly_checkin": _pick(r.get("weekly_checkin"), ("outcome", "sunday", "rule", "levers", "error")),  # #6484
+        "claim": _pick(r.get("claim"), ("state", "start", "held_by", "waited_s")),  # #6334: which start ran, or why it did not
+        "commit_check": _pick(r.get("commit_check"), ("committable_unchanged", "codes", "degraded")),  # #6459: commit takes it as is?
         "charter_version": _scalar(charter_version),
     }
     if r.get("error"):
@@ -101,9 +105,11 @@ def summarise(result: dict[str, Any], charter_version: Any = None) -> dict[str, 
     return out
 
 
-def summary_line(result: dict[str, Any], charter_version: Any = None) -> str:
+def summary_line(result: dict[str, Any], charter_version: Any = None, mark: str = SUMMARY_MARK) -> str:
+    """`mark`: the ingest-triggered run (#5795) logs the same summary under its own mark (#6459), so a count of scheduled runs
+    never counts it."""
     try:
         body = json.dumps(summarise(result, charter_version), default=str, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001 — a summary must never break the run
         body = json.dumps({"summary_error": type(e).__name__})
-    return f"{SUMMARY_MARK} {body[:MAX_CHARS]}"
+    return f"{mark} {body[:MAX_CHARS]}"

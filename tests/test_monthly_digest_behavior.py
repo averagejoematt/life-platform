@@ -76,6 +76,8 @@ from experiment.phase_filter import with_phase_filter  # noqa: E402
 from fakes import FakeDdbTable  # noqa: E402
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clocks
 #
@@ -300,7 +302,7 @@ def _strava_day(acts, miles, secs, elev=0, date_str="2026-07-04"):
 def _row_for(source, date_str, **fields):
     rec = {"pk": f"USER#{m.USER_ID}#SOURCE#{source}", "sk": f"DATE#{date_str}", "date": date_str}
     rec.update(fields)
-    return rec
+    return stamped(rec) if source == "macrofactor" else rec  # #6401: stored food rows carry an import stamp
 
 
 PROFILE = {
@@ -404,7 +406,7 @@ def test_an_experiment_scoped_source_defaults_to_the_current_cycle_only(monkeypa
 
     table = _table_with([])
     monkeypatch.setattr(m, "table", table)
-    for source in ("chronicling", "whoop", "macrofactor", "strava"):
+    for source in ("whoop", "macrofactor", "strava"):
         table.query_calls.clear()
         m.fetch_range(source, MON_CUR_START, MON_CUR_END)
         expected = with_phase_filter(
@@ -587,7 +589,7 @@ def test_the_monthly_strength_summary_reports_the_volume_it_computed():
 
 
 def _mf(cal=None, protein=None):
-    rec = {}
+    rec = {"ingested_at": "2026-01-01T12:00:00Z"}  # #6401: a stamped row (an unstamped food row is not counted)
     if cal is not None:
         rec["total_calories_kcal"] = cal
     if protein is not None:
@@ -600,11 +602,20 @@ def test_no_nutrition_records_reports_absence_not_a_zero_month():
 
 
 def test_nutrition_averages_are_the_mean_of_the_logged_days():
-    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)]
+    # #6401: a monthly mean needs a majority of the 30-day window complete (16); six repeats keep the arithmetic
+    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)] * 6
     s = m.ex_macrofactor(recs)
     assert s["calories_avg"] == 1800.0  # (1700 + 1900 + 1800) / 3
     assert s["protein_avg_g"] == 190.0  # (180 + 200 + 190) / 3
-    assert s["days_logged"] == 3
+    assert s["days_logged"] == s["complete_days"] == 18 and s["averages_withheld"] is False
+
+
+def test_a_month_with_too_few_complete_days_states_no_average():
+    """#6401: under a majority of the window, the mean and the hit rates are withheld and the count is carried."""
+    s = m.ex_macrofactor([_mf(1700, 180), _mf(1900, 200), _mf(1800, 190)])
+    assert s["complete_days"] == 3 and s["averages_withheld"] is True and s["min_complete_days"] == 16
+    assert s["calories_avg"] is None and s["protein_avg_g"] is None
+    assert s["calorie_hit_rate"] is None and s["protein_hit_rate"] is None
 
 
 def test_hit_rates_are_the_share_of_days_that_met_the_target(monkeypatch):
@@ -612,7 +623,7 @@ def test_hit_rates_are_the_share_of_days_that_met_the_target(monkeypatch):
     monkeypatch.setattr(m, "target_kcal", lambda *a, **k: 1800)
     monkeypatch.setattr(m, "PROTEIN_TARGET_G", 180)
     # calories <= 1800 on 2 of 3 (1700, 1800); protein >= 180 on 2 of 3 (180, 200).
-    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 170)]
+    recs = [_mf(1700, 180), _mf(1900, 200), _mf(1800, 170)] * 6  # #6401: 18 complete days, the same shares
     s = m.ex_macrofactor(recs)
     assert s["calorie_hit_rate"] == 67  # round(2 / 3 * 100)
     assert s["protein_hit_rate"] == 67  # round(2 / 3 * 100)
@@ -625,7 +636,7 @@ def test_the_targets_are_the_plans_whatever_the_profile_row_says():
 
     kcal = target_kcal()
     assert m.PROTEIN_TARGET_G == constants.PLAN_DAILY_PROTEIN_MIN_G and kcal
-    recs = [_mf(kcal + 100, m.PROTEIN_TARGET_G)]
+    recs = [_mf(kcal + 100, m.PROTEIN_TARGET_G)] * 16  # #6401: the monthly minimum of complete days
     s = m.ex_macrofactor(recs, {"calorie_target": 9999, "protein_target_g": 1})
     assert (s["calorie_target"], s["protein_target"]) == (kcal, m.PROTEIN_TARGET_G)
     assert s["calorie_hit_rate"] == 0  # 100 over the plan's target
@@ -646,7 +657,7 @@ def test_missing_profile_targets_fall_back_to_the_module_defaults():
 # same set.
 def test_a_hit_rate_is_computed_over_the_days_it_actually_measured():
     # 2 records carry protein (both hit), 2 records carry none at all
-    recs = [_mf(1700, 200), _mf(1700, 200), _mf(1700), _mf(1700)]
+    recs = [_mf(1700, 200), _mf(1700, 200), _mf(1700), _mf(1700)] * 4  # #6401: 16 complete days
     s = m.ex_macrofactor(recs)
     assert s["protein_hit_rate"] == 100  # 2/2 measured days hit, not 2/4
 
@@ -775,61 +786,6 @@ def test_the_character_extractor_does_not_reorder_its_callers_list():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# ex_chronicling
-# ══════════════════════════════════════════════════════════════════════════════
-
-
-def test_no_habit_records_reports_absence():
-    assert m.ex_chronicling([]) is None
-
-
-def test_the_habit_average_is_the_mean_of_the_days_that_scored():
-    recs = [{"total_score": 60}, {"total_score": 80}, {"total_score": 70}]
-    assert m.ex_chronicling(recs)["score_avg"] == 70.0  # (60 + 80 + 70) / 3
-
-
-def test_group_averages_are_computed_per_group_across_the_month():
-    recs = [
-        {"total_score": 70, "group_scores": {"sleep": 80, "food": 40}},
-        {"total_score": 70, "group_scores": {"sleep": 60, "food": 60}},
-    ]
-    g = m.ex_chronicling(recs)["group_avgs"]
-    assert g["sleep"] == 70.0  # (80 + 60) / 2
-    assert g["food"] == 50.0  # (40 + 60) / 2
-
-
-def test_the_best_and_weakest_groups_are_the_highest_and_lowest_averages():
-    recs = [{"group_scores": {"sleep": 90, "food": 40, "mind": 65}}]
-    s = m.ex_chronicling(recs)
-    assert s["best_group"] == "sleep"
-    assert s["worst_group"] == "food"
-
-
-def test_a_month_with_scores_but_no_groups_names_no_best_or_worst():
-    s = m.ex_chronicling([{"total_score": 70}])
-    assert s["best_group"] is None and s["worst_group"] is None
-
-
-# FIXED #1658 (found as a tranche-3 xfail, P2 / ADR-105): monthly_digest_lambda.ex_chronicling (lines 292-298) publishes
-# `score_avg` (mean of the records that carry total_score) next to `days` = len(recs) — every record in the window, scored or
-# not. build_html shows the average as the month's headline P40 figure; the n it is presented with is not the n it was computed
-# over. Every statistical claim must carry ITS OWN n.
-def test_the_habit_average_is_reported_with_the_number_of_days_it_averaged():
-    recs = [{"total_score": 60}, {"total_score": 80}, {"note": "no score today"}]
-    s = m.ex_chronicling(recs)
-    assert s["score_avg"] == 70.0  # (60 + 80) / 2
-    assert s["days"] == 2  # not 3
-
-
-# FIXED #1658 (found as a tranche-3 xfail, P2 / ADR-104): ex_chronicling line 291 sorts groups by `x[1] or 0`, so a group whose
-# average is None (present in the schema, never scored this month) sorts as ZERO and is named the month's '⚠️ Weakest Group' in
-# the email. An unmeasured group is being reported to the reader as the worst-performing one.
-def test_a_group_that_was_never_scored_is_not_named_the_weakest():
-    recs = [{"group_scores": {"sleep": 80, "food": 55}}, {"group_scores": {"mind": None}}]
-    assert m.ex_chronicling(recs)["worst_group"] == "food"
-
-
-# ══════════════════════════════════════════════════════════════════════════════
 # compute_annual_goals
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -872,11 +828,6 @@ def test_training_consistency_carries_the_activity_and_zone_two_counts(frozen_mo
     goals = m.compute_annual_goals(cur, WINDOWS, PROFILE)
     assert goals["training_activities_30d"] == 18
     assert goals["zone2_minutes_30d"] == 540
-
-
-def test_habit_adherence_is_carried_from_the_chronicling_average(frozen_monday):
-    goals = m.compute_annual_goals({"chronicling": {"score_avg": 71.5}}, WINDOWS, PROFILE)
-    assert goals["habit_score_avg"] == 71.5
 
 
 def test_a_month_with_no_training_publishes_no_training_goal_numbers(frozen_monday):
@@ -1206,7 +1157,6 @@ def _seeded_table():
         _row_for("whoop", MON_CUR_END, hrv=54, recovery_score=70, resting_heart_rate=56),
         _row_for("withings", MON_CUR_END, weight_lbs=Decimal("305.0"), body_fat_pct=Decimal("36.0")),
         _row_for("macrofactor", "2026-07-10", total_calories_kcal=1700, total_protein_g=200),
-        _row_for("chronicling", "2026-07-10", total_score=72, group_scores={"sleep": 80, "food": 60}),
         _row_for("todoist", "2026-07-10", completed_count=6),
         _row_for("todoist", MON_CUR_END, completed_count=4),
         _hevy_workout("2026-07-10", "w1", 12000),
@@ -1397,13 +1347,6 @@ def _data(**over):
                 "protein_hit_rate": 71,
                 "calorie_hit_rate": 64,
             },
-            "chronicling": {
-                "score_avg": 71.0,
-                "group_avgs": {"sleep": 80.0, "food": 55.0},
-                "days": 30,
-                "best_group": "sleep",
-                "worst_group": "food",
-            },
             "hevy": {"workout_count": 12},
             "character_sheet": {
                 "character_level": 14.0,
@@ -1421,7 +1364,6 @@ def _data(**over):
             "strava": {"total_miles": 50.0, "total_minutes": 800, "activity_count": 14, "total_elevation_feet": 2900},
             "withings": {"weight_latest": 312.0, "weight_avg": 313.5, "body_fat_avg": 37.0},
             "macrofactor": {"calories_avg": 1900.0, "protein_avg_g": 175.0},
-            "chronicling": {"score_avg": 66.0, "group_avgs": {"sleep": 75.0, "food": 50.0}},
             "hevy": {"workout_count": 9},
             "character_sheet": {"character_level": 13.0, "pillars": {"sleep": {"level": 11.0}}},
         },
@@ -1535,14 +1477,7 @@ def test_the_weight_section_reports_the_month_end_weight_and_the_journey_total()
 def test_the_nutrition_section_reports_the_days_logged_behind_the_averages():
     html = _html()
     assert _row(html, "Avg Calories")[1].startswith("1780.0 kcal")
-    assert _row(html, "Days Logged")[1] == "28"
-
-
-def test_the_habits_section_lists_every_group_it_scored():
-    html = _html()
-    labels = [r[0] for r in _rows(html) if r]
-    assert "↳ sleep" in labels and "↳ food" in labels
-    assert _row(html, "🏆 Best Group")[1] == "sleep"
+    assert _row(html, "Complete Days")[1] == "28"  # #6401: the count the averages cover is complete days
 
 
 def test_the_character_section_reports_the_level_and_the_months_xp():
@@ -1567,11 +1502,14 @@ def test_a_month_with_no_nutrition_data_says_so_instead_of_showing_zeroes():
     assert _row(html, "Avg Calories") is None
 
 
-def test_a_month_with_no_habit_data_says_so_instead_of_showing_zeroes():
+def test_the_letter_carries_no_habits_section_fed_by_the_frozen_archive():
+    """#6152: the section read `chronicling` (a frozen, writer-less archive), so a live
+    month always rendered the empty-state line. Removed with its heading and its pill."""
     d = _data()
-    d["cur"]["chronicling"] = None
     html = m.build_html(d, GOALS, COMMENTARY, d["windows"])
-    assert "Chronicling data not available" in _text(html)
+    text = _text(html)
+    assert "Habits & P40" not in text and "Chronicling" not in text
+    assert "chronicling" not in m.SOURCES
 
 
 def test_a_month_with_no_recovery_data_omits_the_recovery_section_entirely():
@@ -1672,9 +1610,10 @@ def test_a_month_with_no_training_does_not_publish_a_fitness_verdict():
 # guard should test for None, not falsiness.
 def test_an_improvement_from_zero_still_shows_its_arrow():
     d = _data()
-    d["prior"]["chronicling"]["group_avgs"]["food"] = 0
+    d["prior"]["character_sheet"]["pillars"]["sleep"]["level"] = 0
     html = m.build_html(d, GOALS, COMMENTARY, d["windows"])
-    assert "↑55" in _row(html, "↳ food")[1]  # 55.0 - 0
+    row = next(r for r in _rows(html) if r and r[0].endswith("Sleep") and "Level" in r[1])
+    assert "↑12" in row[2] if len(row) > 2 else "↑12" in row[1]  # 12.0 - 0
 
 
 # ══════════════════════════════════════════════════════════════════════════════

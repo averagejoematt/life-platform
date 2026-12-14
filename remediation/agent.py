@@ -19,6 +19,8 @@ Flow per run:
        - Operational remediations (clear stale alarm / drain stale DLQ msg / re-run
          gap-fill): done directly via the scoped role.
   4. Claude emits a JSON summary; we render + email it (SES) and write the audit log.
+     The email is SKIPPED when the needs-human hand-off is unchanged since the last send
+     (#5821, remediation/email_change.py); the audit log is always written.
 
 Triggered by: schedule (daily sweep) or repository_dispatch (urgent_alarm).
 Auth: AWS OIDC (Bedrock + read-only diagnosis + scoped ops). Model: Sonnet 4.6.
@@ -29,11 +31,11 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 import boto3
-
 import drift_report
+import email_change
 import signal_identity
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
@@ -95,6 +97,7 @@ _cw = boto3.client("cloudwatch", region_name=REGION)
 _logs = boto3.client("logs", region_name=REGION)
 _sqs = boto3.client("sqs", region_name=REGION)
 _ses = boto3.client("sesv2", region_name=REGION)
+_sns = boto3.client("sns", region_name=REGION)  # #5821: the daily LP digest's topic
 _s3 = boto3.client("s3", region_name=REGION)
 _cfn = boto3.client("cloudformation", region_name=REGION)
 
@@ -509,9 +512,9 @@ def aged_alarm_escalations(signals, now=None, audience=None):
 # structural: every stale secret past the recurrence window keeps recurring here,
 # every curated run, until its LastChangedDate advances (rotated).
 
+# #6351: the two legacy Anthropic key secrets left this list (and the freshness checker's) with
+# their last reader — a key nothing uses is revoked, not rotated.
 MANUAL_ROTATION_SECRETS = [
-    "life-platform/ai-keys",
-    "life-platform/site-api-ai-key",
     "life-platform/eightsleep-client",
     "life-platform/notion",
     "life-platform/todoist",
@@ -561,7 +564,6 @@ def stale_secret_escalations(signals, now=None):
         active_age = age_days - MANUAL_ROTATION_STALE_DAYS
         if active_age <= STALE_SECRET_NO_ISSUE_DAYS:
             continue  # freshly crossed the threshold — let the LLM triage see it first
-        rotate_hint = " — one-command prep: `bash deploy/rotate_ai_keys.sh`" if name == "life-platform/ai-keys" else ""
         out.append(
             (
                 name,
@@ -571,7 +573,7 @@ def stale_secret_escalations(signals, now=None):
                     "with no linked tracking issue, the #1329 defined recurrence condition. Previously this paged "
                     "raw daily SNS (#1329 evidence: 12+ consecutive unactioned days); now routed here as a "
                     "persistent tracked item instead.",
-                    "action": f"Rotate {name} per docs/SECRETS_ROTATION.md{rotate_hint}. Rotation is human-only "
+                    "action": f"Rotate {name} per docs/SECRETS_ROTATION.md. Rotation is human-only "
                     "(gate:owner) — this line is carried on every curated Mon/Wed/Fri run, with its renewal count, "
                     "until the secret's LastChangedDate advances (#4034).",
                     "signal": {"check": f"secret:{name}", "state_ts": s.get("last_changed", ""), "kind": "secret"},
@@ -612,7 +614,6 @@ def _coherence_findings():
 
 def gather_signals(event_payload):
     """Collect the last 24h of technical signals into a structured dict."""
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
     signals = {"alarms": [], "ci_failures": [], "dlq": [], "coherence": None, "drift": None, "urgent": None, "secrets_stale": []}
 
     # CloudWatch alarms currently in ALARM + recent transitions.
@@ -738,7 +739,7 @@ async def run_agent(prompt):
     mutate AWS. `disallowed_tools` is best-effort defense-in-depth. We accumulate
     text across all messages and tolerate the SDK's ResultMessage protocol /
     end-of-stream exceptions so a partial run still produces a report."""
-    from claude_agent_sdk import query, ClaudeAgentOptions  # installed in the workflow
+    from claude_agent_sdk import ClaudeAgentOptions, query  # installed in the workflow
 
     options = ClaudeAgentOptions(
         permission_mode="bypassPermissions",
@@ -908,6 +909,55 @@ def triage_incomplete(report):
 
 # ── Reporting ────────────────────────────────────────────────────────────────
 
+# #5821 (owner ruling 2026-11-15): the remediation summary is ops mail, so a changed hand-off on
+# a scheduled or alarm-dispatched run becomes lines in the daily LP digest, not its own email.
+# Nothing this agent reports is the urgent signal itself — an urgent alarm already mailed on the
+# life-platform-alerts topic before it dispatched this run — so the only run that still emails is
+# a manual workflow_dispatch: the owner asked for the report and is waiting on it. Every line goes
+# through common.ops_digest (the digest topic, the alarm-notification JSON shape). If any publish
+# fails, the email goes out instead (fail towards delivery, as email_change already does).
+DIGEST_NEEDS_YOU_LINES = 5  # one digest line per needs-you item up to this; the summary counts the rest
+
+
+def _ops_digest():
+    """common.ops_digest from the checkout this job runs in (appended, so nothing in lambdas/
+    can shadow an installed package such as the agent SDK's own imports)."""
+    lambdas_dir = os.path.join(ROOT, "lambdas")
+    if lambdas_dir not in sys.path:
+        sys.path.append(lambdas_dir)
+    from common import ops_digest  # noqa: PLC0415
+
+    return ops_digest
+
+
+def digest_report(report, mode) -> bool:
+    """Queue the hand-off as digest lines. True only when EVERY line was queued."""
+    af, prs, nh = report.get("auto_fixed", []), report.get("prs", []), report.get("needs_human", [])
+    unt = report.get("untriaged", [])
+    run_url = ""
+    if os.environ.get("GITHUB_RUN_ID"):
+        run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{REPO}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    summary = f"[{mode}] {len(af)} fixed, {len(prs)} PRs, {len(nh)} need you, {len(report.get('carried', []))} still open"
+    if unt:
+        summary += f", {len(unt)} untriaged"
+    if len(nh) > DIGEST_NEEDS_YOU_LINES:
+        summary += f" ({len(nh) - DIGEST_NEEDS_YOU_LINES} more need-you lines are in the run log)"
+    if prs:
+        summary += ". PRs: " + " ".join(str(i.get("pr", "")) for i in prs if isinstance(i, dict))
+    if run_url:
+        summary += f". Full report: {run_url}"
+    try:
+        od = _ops_digest()
+    except Exception as e:  # noqa: BLE001 — no helper means no digest; the caller emails
+        print(f"[warn] ops digest helper unavailable: {e}")
+        return False
+    lines = [("remediation-agent: hand-off changed", summary)]
+    for item in nh[:DIGEST_NEEDS_YOU_LINES]:
+        sid = item.get("signal_id", "") if isinstance(item, dict) else ""
+        text = f"{item.get('issue', '')} — {item.get('action', '')}" if isinstance(item, dict) else str(item)
+        lines.append((f"remediation-agent: needs you {sid}".rstrip(), text))
+    return all(od.enqueue_digest_line(_sns, name, reason, state="NEEDS YOU" if "needs you" in name else "NOTICE") for name, reason in lines)
+
 
 def email_report(report, mode):
     def block(title, items, fmt):
@@ -920,6 +970,15 @@ def email_report(report, mode):
     nh = report.get("needs_human", [])
     stale = report.get("stale", [])
     unt = report.get("untriaged", [])
+    # #5821: one email per CHANGE in the hand-off, not one per run.
+    send, why = email_change.should_send(report, email_change.load_last_sent(_s3, LOG_BUCKET), os.environ.get("GITHUB_EVENT_NAME", ""))
+    if not send:
+        print(f"report email skipped: {why}")
+        return False
+    if os.environ.get("GITHUB_EVENT_NAME", "") != "workflow_dispatch" and digest_report(report, mode):
+        print(f"report queued as digest lines, no email ({why}; #5821)")
+        email_change.save_last_sent(_s3, LOG_BUCKET, report, f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+        return True
     subj = f"🤖 Remediation [{mode}]: {len(af)} fixed, {len(prs)} PRs, {len(nh)} need you"
     if unt:
         subj += f", {len(unt)} untriaged"
@@ -951,9 +1010,12 @@ def email_report(report, mode):
             Destination={"ToAddresses": [RECIPIENT]},
             Content={"Simple": {"Subject": {"Data": subj[:99]}, "Body": {"Html": {"Data": html}}}},
         )
-        print(f"report emailed: {subj}")
+        print(f"report emailed: {subj} ({why})")
     except Exception as e:
         print(f"[warn] SES send: {e}")
+        return False
+    email_change.save_last_sent(_s3, LOG_BUCKET, report, f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+    return True
 
 
 def _citations_and_predicate():

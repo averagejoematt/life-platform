@@ -37,6 +37,23 @@ def _ols_slope(xs, ys):
     return (n * sxy - sx * sy) / denom
 
 
+def ols_slope_se(xs, ys):
+    """The standard error of `_ols_slope` (per x unit): sqrt(residual variance / Sxx), residual variance on n - 2
+    degrees of freedom. None below three points (no residual degree of freedom) or when degenerate (#6484: the
+    weekly check-in's pace tolerance is the slope's own uncertainty)."""
+    n = len(xs)
+    slope = _ols_slope(xs, ys)
+    if n < 3 or slope is None:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx <= 0:
+        return None
+    intercept = my - slope * mx
+    rss = sum((y - (intercept + slope * x)) ** 2 for x, y in zip(xs, ys))
+    return (rss / (n - 2) / sxx) ** 0.5
+
+
 def _record_date(item):
     """YYYY-MM-DD for a DDB day record (date attr, else the sk)."""
     d = item.get("date") or str(item.get("sk", "")).replace("DATE#", "")[:10]

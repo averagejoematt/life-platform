@@ -36,7 +36,7 @@ Note on identity: the JSON config keeps **legacy keys** (e.g. `peter_attia`, `pa
 | Dr. Nathan Reeves | Psychiatrist — Self-Structure | fictional (replaces Conti) | `paul_conti`, `nathan_reeves` | Defense mechanisms, grief, identity, self-compassion |
 | Dr. Vivek Murthy | Social Connection & Loneliness | real_expert | `vivek_murthy` | Male isolation, community health, belonging |
 | Dr. Henning Brandt | Biostatistician — N=1 Research | fictional | `henning_brandt` | Statistical rigor, confidence intervals, false-positive risk |
-| Elena Voss | Embedded Journalist — "The Measured Life" | narrator | `elena_voss` | Weekly chronicle author |
+| Elena Voss | Narrator — "The Measured Life" (an AI editorial persona) | narrator | `elena_voss` | Weekly chronicle author |
 | Margaret Calloway | Senior Editor — Longform | fictional | `margaret_calloway` | Edits Elena's work, narrative structure, prose craft |
 | Dr. Cora Vance | Reading Coach — The Mind Pillar | fictional (non-operational) | `cora_vance` | Periodized reading curriculum, difficulty calibration, two-clock retention, taste archaeology |
 | The Chair | Board Chair — Verdict & Priority | meta_role | `the_chair` | Cross-domain synthesis, one priority, verdict |

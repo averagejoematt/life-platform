@@ -88,14 +88,14 @@ KNOWN_SECRETS = {
     "life-platform/strava",
     "life-platform/garmin",
     "life-platform/eightsleep",
-    "life-platform/ai-keys",
+    "life-platform/ai-keys",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/habitify",
     "life-platform/ingestion-keys",
     "life-platform/mcp-api-key",
     "life-platform/notion",
     "life-platform/dropbox",
     "life-platform/todoist",  # TD-23 (2026-05-02): added to KNOWN; Phase 2.6 (2026-05-16) added to freshness checker monitoring
-    "life-platform/site-api-ai-key",
+    "life-platform/site-api-ai-key",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/eightsleep-client",
     "life-platform/hevy",  # ADR-060 / SPEC_HEVY (2026-05-25)
     "life-platform/github-dispatch-token",  # ADR-064 (2026-05-29): remediation dispatcher PAT; #4022 also read by qa-smoke's closure_probe_qa leg
@@ -119,6 +119,7 @@ KNOWN_SECRETS = {
     "life-platform/progress-photos-signing",  # #3760: HMAC key for the private progress viewer (mint: telegram-coach-worker, verify: progress-viewer)
     "life-platform/site-api-origin-secret",  # #815 R22-SEC-03 / #1589: the x-amj-origin CloudFront gate value, read at runtime by the AI-quality canary
     "life-platform/ip-hash-salt",  # #3620 (security ROW4): the salt for every reader ip_hash in site_api_social_engage.py. Owner-provisioned random value; the doors fail CLOSED (503) until it exists.
+    "life-platform/hae-webhook",  # #5513 (c): the HAE webhook's own bearer token, split from ingestion-keys. Owner-provisioned (a copy of the bundle value); since the follow-up it is the webhook's only secret.
     # life-platform/google-calendar removed — retired ADR-030 (v3.7.46)
 }
 
@@ -210,17 +211,26 @@ def _extract_secret_literals(filepath):
         return [], f"{os.path.relpath(filepath, ROOT)}: {type(exc).__name__}: {exc}"
 
 
-# ── Pre-compute scan results once at module load ──────────────────────────────
+# ── Compute scan results once, when this file's first test runs ───────────────
+# #6585: not at module load — at import every xdist worker (and the serial pass) paid the whole-tree parse during
+# COLLECTION, whether or not it ran this file. Filled in place, so every reader below keeps its name.
 
-_FILES = _collect_files()
+_FILES = []  # filled by `_scanned_once`
 _ALL_REFS: list = []
 _PARSE_ERRORS: list = []
-for _f in _FILES:
-    _refs, _err = _extract_secret_literals(_f)
-    if _err:
-        _PARSE_ERRORS.append(_err)
-    for _lineno, _name in _refs:
-        _ALL_REFS.append((_f, _lineno, _name))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _scanned_once():
+    if _FILES:
+        return
+    _FILES.extend(_collect_files())
+    for _f in _FILES:
+        _refs, _err = _extract_secret_literals(_f)
+        if _err:
+            _PARSE_ERRORS.append(_err)
+        for _lineno, _name in _refs:
+            _ALL_REFS.append((_f, _lineno, _name))
 
 
 # ══════════════════════════════════════════════════════════════════════════════

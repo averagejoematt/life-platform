@@ -639,7 +639,20 @@ def _what_changed_body(item):
 
 _WC_PILOT = {
     "deltas": [{"label": "sleep", "delta": 0.4, "direction": "up"}],
-    "newly_unlocked": [{"label": "habit_pct_vs_day_grade", "r": 0.8777, "n": 20, "first_seen": "2026-06-30"}],
+    # metric_a / metric_b as the producer writes them (diff_newly_unlocked): a pair is published by its
+    # metrics' classification, and one with no metrics is unclassified (owner rulings 2026-11-03/05). Two public,
+    # non-method-versioned metrics: a habit_pct / day_grade pair also needs public-method weeks to be "new" (2026-11-12,
+    # tests/test_what_changed_public_method_baseline.py), which this get_item-only fake does not carry.
+    "newly_unlocked": [
+        {
+            "label": "steps_vs_hrv",
+            "metric_a": "steps",
+            "metric_b": "hrv",
+            "r": 0.8777,
+            "n": 20,
+            "first_seen": "2026-06-30",
+        }
+    ],
     "honest_null": False,
     "window_start": "2026-06-05",
     "window_end": "2026-07-04",
@@ -655,7 +668,10 @@ def test_what_changed_shaped_empty_when_tombstoned():
     assert body["newly_unlocked"] == [] and body["deltas"] == []
     # the wiped payload must not leak in any field
     assert body["window_start"] is None and body["window_end"] is None and body["week"] is None
-    assert "0.8777" not in json.dumps(body)
+    # the payload minus _meta: _meta.generated_at is the REAL wall clock, and a stamp like
+    # "...:20.877712" contains "0.8777" (the time-bomb class test_site_api_reading and
+    # test_coach_ensemble_digest_behavior each went red on)
+    assert "0.8777" not in json.dumps({k: v for k, v in body.items() if k != "_meta"})
 
 
 def test_what_changed_shaped_empty_on_non_current_phase():
@@ -668,7 +684,7 @@ def test_what_changed_still_serves_the_current_cycle():
     """The guard must not break the feature — a clean record serves normally."""
     body = _what_changed_body({"phase": "experiment", **_WC_PILOT})
     assert body["honest_null"] is False
-    assert body["newly_unlocked"][0]["label"] == "habit_pct_vs_day_grade"
+    assert body["newly_unlocked"][0]["label"] == "steps_vs_hrv"
     assert body["week"] == "2026-W27"
 
 
@@ -932,6 +948,29 @@ def test_habit_scores_serve_current_cycle(monkeypatch):
 _GENERATION_PACKAGES = ("intelligence", "coach")
 
 _GENERATION_GET_ITEM_EXEMPT: dict = {
+    (
+        "coach/structured_resolver.py",
+        "ingest_health_sk(source)",
+    ): "#6408 the ER-01 INGEST_HEALTH sentinel under USER#system (system state: the phase machinery ignores the "
+    "partition and nothing tombstones it) — read to tell a week with no logged lifting session from an import outage; "
+    "it feeds no generation",
+    (
+        "coach/structured_round.py",
+        "POL.round_sk(today)",
+    ): "#6408 the structured round's create-only IDEMPOTENCE check (round row exists -> no second model call, only the "
+    "repair of its own question rows). The partition is CROSS_PHASE (a restart never voids a filed prediction, owner "
+    "decision 2026-11-29), so nothing tombstones it, and a visibility filter here could only let a round be answered twice",
+    (
+        "coach/recommendation_writer_lambda.py",
+        "rr.head_sk(rid)",
+    ): "#6158 recommendation record head — coach_recommendations is CROSS_PHASE (his answers outlive any cycle) and is "
+    "never tombstoned; the read is the writer's create-only IDEMPOTENCE check (head exists -> record an exposure, "
+    "never a second head), so a visibility filter could only make it write a duplicate",
+    (
+        "coach/recommendation_writer_lambda.py",
+        "TOKEN_PREFIX + th",
+    ): "#6158 the brief trial's TOKEN# row (system state: the phase machinery ignores the partition, nothing tombstones "
+    "it) — read to bind an offer to the send that stamped it; it feeds no generation",
     (
         "coach/coach_chat_summary.py",
         "summary_sk(target)",

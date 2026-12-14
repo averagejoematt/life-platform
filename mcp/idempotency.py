@@ -268,7 +268,11 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
     # ── #3114: the timestamp/uuid-keyed writes this change fixed ──────────────
     "log_decision": (CLAIM_LEDGER, "DECISION#{ms-ts} kept for ordering; claim on (date, decision, source, followed, note)"),
     "save_insight": (CLAIM_LEDGER, "INSIGHT#{second-ts} kept for ordering; claim on (date, text, source, tags)"),
-    "log_coach_correction": (CONTENT_KEY, "correction_id defaults to sha256(item_ref, text, error_class)[:8]; conditional put"),
+    "log_coach_correction": (
+        CONTENT_KEY,
+        "correction_id defaults to sha256(item_ref, text, error_class)[:8]; conditional put. #6158 close/reopen are "
+        "conditional updates on the current status (open / closed), so a replayed close or reopen writes nothing",
+    ),
     "audit_coach_dossier": (CONTENT_KEY, "retract/correct route through the same coach_corrections.write_correction"),
     "manage_reading": (
         CLAIM_LEDGER,
@@ -283,6 +287,16 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
     # ── Already replay-safe before this change (census §5) ────────────────────
     "archive_horizon": (DETERMINISTIC_KEY, "writes PICK#{week} and its retrospective in place — one row per ISO week"),
     "create_experiment": (READ_BEFORE_WRITE, "pre-reads and RAISES on a duplicate rather than upserting"),
+    "manage_training_phase": (
+        READ_BEFORE_WRITE,
+        "#5575: veto/override read PHASE#STATE first; a replayed veto finds nothing pending and a replayed override is not forward — both refused",
+    ),
+    "manage_weekly_checkin": (
+        READ_BEFORE_WRITE,
+        "#6484: answer reads WEEK#<sunday>, then a conditional put on DECISION#<sunday> (attribute_not_exists) — a replayed "
+        "answer returns `exists` and writes nothing; its titration yes is a conditional update (reason_code = proposed AND no "
+        "approved_via), so the step is never applied twice. read/preview write nothing",
+    ),
     "delete_platform_memory": (DETERMINISTIC_KEY, "delete of a caller-named (category, key); a second delete removes nothing"),
     "end_experiment": (DETERMINISTIC_KEY, "sets terminal fields on the caller-named experiment row; converging, not appending"),
     "evaluate_prediction": (DETERMINISTIC_KEY, "grades the caller-named prediction row in place; the grade is a function of the row"),
@@ -297,6 +311,31 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
     "manage_diary_claims": (DETERMINISTIC_KEY, "each claim is keyed by its own caller-supplied id, so a replay converges"),
     "manage_sick_days": (DETERMINISTIC_KEY, "one row per DATE# — marking the same day sick twice is one sick day"),
     "mark_journal_quote": (CONTENT_KEY, "QUOTE#{date}#{sha256(norm(quote))[:10]} — the in-repo precedent this change copied"),
+    "log_advice_link": (
+        DETERMINISTIC_KEY,
+        "ADVICELINK#<decision-ts>#<kind>#<coach>#<ref> from the call's own args; an identical replay is read first and writes nothing (#5612). "
+        "A coach ask's answer appends ASKRESPONSE#<coach>#<ask>#<ts> revisions by design, but reads the newest first: a replay of the "
+        "same answer writes nothing",
+    ),
+    "manage_coach_recommendation": (
+        READ_BEFORE_WRITE,
+        "#6158: record writes REC#<rec_id>, rec_id = sha256(coach, day, exact words), under attribute_not_exists; the other "
+        "writes append REC#<rec_id>#EV#<ts>#<kind> but read the newest event of that kind first — an identical replay writes nothing",
+    ),
+    "manage_research_finding": (
+        READ_BEFORE_WRITE,
+        "#6208: record writes FINDING#<finding_id>, finding_id = day + sha256(dedupe_key), under attribute_not_exists, after "
+        "refusing a live finding with the same key; the other writes append FINDING#<id>#EV#<ts>#<kind> — a repeated state, "
+        "source, link or no-op correction is refused by its rule, and a decision or personal result reads the newest event "
+        "of its kind first, so an identical replay writes nothing",
+    ),
+    "manage_personal_hypothesis": (
+        READ_BEFORE_WRITE,
+        "#6292: every write is performed by manage_pending_writes approve (a conditional status move, so an approval runs "
+        "once). propose writes PERSONAL_HYPOTHESIS#<ph_ + sha256(dedupe_key)[:12]> under attribute_not_exists after refusing any "
+        "hypothesis with the key; an event appends PERSONAL_HYPOTHESIS#<id>#EV#<ts>#<kind>#<nnn> after reading the folded view — a "
+        "repeated evidence item, conversation, status or no-op correction is refused by its rule",
+    ),
     "update_decision_outcome": (DETERMINISTIC_KEY, "updates the caller-supplied DECISION# sk in place; no new row is ever created"),
     "update_insight_outcome": (DETERMINISTIC_KEY, "updates the caller-supplied INSIGHT# sk in place; no new row is ever created"),
     "write_platform_memory": (
@@ -314,10 +353,32 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
         CONTENT_KEY,
         "sk is WORDS#<day>#sha256(channel, prompt, text)[:12] under attribute_not_exists(sk); a replay returns the stored entry and writes nothing",
     ),
+    # ── #6087 ──────────────────────────────────────────────────────────────────
+    "log_challenge_checkin": (
+        DETERMINISTIC_KEY,
+        "one daily_checkins entry per (challenge, date): a replay replaces that day with the same value, under a "
+        "checkin_rev-conditioned update so a concurrent write is retried on a fresh read, never lost",
+    ),
+    # ── #6473 ──────────────────────────────────────────────────────────────────
+    "log_tape_measurement": (
+        DETERMINISTIC_KEY,
+        "sk is DATE#<day> in SOURCE#measurements: idempotent per date and site by construction — a replay merges the same "
+        "sites into the same row and rewrites the same values (derived fields recomputed from the merged row), so no second row",
+    ),
+    # ── #6177 ──────────────────────────────────────────────────────────────────
+    "manage_chapter_corrections": (
+        DETERMINISTIC_KEY,
+        "propose puts CHAPTER_CORRECTION#<chapter>#<id> under attribute_not_exists(sk), so a replay is refused and writes nothing; "
+        "approve appends the approval only while size(approvals) = 0, so a replayed approve is refused; #6193 the edition and "
+        "archival actions follow the same two rules on CHAPTER_EDITION#<chapter>#… rows, and a withdrawal is put once under "
+        "attribute_not_exists(sk) on <target>#withdrawn, so a replayed withdraw is refused",
+    ),
     # ── #4401: read-verb tools reclassified as writes (mcp/audit.py WRITE_TOOLS_BEHIND_READ_VERB) ──
     "get_exercise_notes": (
         DETERMINISTIC_KEY,
-        "action=dismiss puts training_constraints sk=dismissal_sk(site, dismissed_on); action=deload puts sk=deload_sk(start_date) — a replay rewrites the same record",
+        "action=dismiss puts training_constraints sk=dismissal_sk(site, dismissed_on); action=deload puts sk=deload_sk(start_date); "
+        "action=set_raise puts sk=set_raise_sk(movement_key, decided_on) — a replay rewrites the same record; "
+        "action=answer_request/decline_request is a put conditional on the REQUEST# row still being open (#5573) — a replay is refused",
     ),
     "get_coach_checkin_queue": (
         READ_BEFORE_WRITE,

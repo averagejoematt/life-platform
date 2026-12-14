@@ -49,11 +49,13 @@ ladder), `test_daily_brief_grounding_and_hold.py` (AI grounding + #966 holds),
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
@@ -110,6 +112,15 @@ D14 = "2026-07-24"  # today - 14
 D30 = "2026-07-08"  # today - 30
 D60 = "2026-06-08"  # today - 60
 D90 = "2026-05-09"  # today - 90
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 class _FrozenDatetime(datetime):
@@ -170,6 +181,8 @@ def _flatten_key_condition(expr):
         yield None, operand, None
     elif name == "sk" and operator == "BETWEEN":
         yield None, None, (operand, values[2])
+    elif name == "sk" and operator == "=":
+        yield None, None, (operand, operand)
 
 
 class FakeTable:
@@ -697,11 +710,32 @@ class TestExtractJournalSignals:
         assert out["themes"] == ["a", "b", "c", "d"]  # dedup, first four
         assert out["emotions"] == ["x", "y"]
 
-    def test_the_primary_defense_leads_the_defense_list(self):
+    def test_model_inferred_psych_labels_are_withheld(self):
+        """#6286: defense / avoidance / cognitive labels never reach journal_signals (the coach prompt's feed)."""
         out = brief.extract_journal_signals(
-            [{"template": "evening", "enriched_defense_patterns": ["intellectualising"], "enriched_primary_defense": "avoidance"}]
+            [
+                {
+                    "template": "evening",
+                    "enriched_defense_patterns": ["intellectualising"],
+                    "enriched_primary_defense": "avoidance",
+                    "enriched_avoidance_flags": ["hard call"],
+                    "enriched_cognitive_patterns": ["catastrophising"],
+                }
+            ]
         )
-        assert out["defense_patterns"][0] == "avoidance"
+        assert not {"defense_patterns", "avoidance_flags", "cognitive_patterns", "primary_defense"} & set(out)
+        assert "intellectualising" not in repr(out) and "hard call" not in repr(out) and "catastrophising" not in repr(out)
+
+    def test_his_own_rating_outranks_the_model_score(self):
+        """#6286: self-report first; the model's score only for an entry he did not rate."""
+        out = brief.extract_journal_signals(
+            [
+                {"template": "morning", "morning_mood": 2, "enriched_mood": 5, "stress_level": 4, "enriched_stress": 1},
+                {"template": "evening", "enriched_mood": 4},
+            ]
+        )
+        assert out["mood_avg"] == 3.0  # (2 self-report + 4 model-only) / 2 — never the model's 5
+        assert out["stress_avg"] == 4.0
 
     def test_social_quality_is_the_most_recent_reading(self):
         out = brief.extract_journal_signals(
@@ -1988,8 +2022,38 @@ class TestCockpitGroupNarratives:
         n = self._narratives(handler_env)
         assert "HRV" in n["recovery"] and "recovery 62%" in n["recovery"]
 
-    def test_the_habits_line_reports_the_tier_zero_streak(self, handler_env):
-        assert "Tier 0 streak: 12 days" in self._narratives(handler_env)["habits"]
+    def _seed_public_tier0(self, handler_env, monkeypatch, restraint_done: bool):
+        """#6224: three days of Habitify statuses — one ordinary tier-0 habit kept every day, one restraint tier-0 habit
+        (synthetic name) kept or missed — with the owner's registry. The public figures count the ordinary habit only."""
+        from common import activity_publication as AP
+
+        monkeypatch.setattr(brief, "EXPERIMENT_START_DATE", "2026-08-01")
+        ids = sorted(AP.PUBLIC_HABIT_IDS)
+        t = handler_env["table"]
+        prof = {"pk": f"USER#{brief.USER_ID}", "sk": "PROFILE#v1"}
+        prof["habit_registry"] = {
+            "ordinary_a": {"status": "active", "tier": 0},
+            "restraint_a": {"status": "active", "tier": 0, "vice": True},
+        }
+        t.store[(prof["pk"], prof["sk"])] = prof
+        for d in ("2026-08-04", "2026-08-05", YESTERDAY):
+            st = {
+                "ordinary_a": {"status": "completed", "habit_id": ids[0], "group": "Core", "scheduled_today": True},
+                "restraint_a": {"status": "completed" if restraint_done else "failed", "habit_id": ids[1], "group": "Core"},
+            }
+            r = day_row("habitify", d, habit_statuses=st)
+            t.store[(r["pk"], r["sk"])] = r
+
+    def test_the_habits_line_reports_the_public_tier_zero_figures(self, handler_env, monkeypatch):
+        """#6224: the line is the PUBLIC run and share. The restraint habit was MISSED every day: counted, it would make
+        the share 50% and the run 0. The stored streak (12 here) and tier0_pct count restraint habits and never reach it.
+        (Invariance across the restraint state is tests/test_restraint_public_figures_6224.py's.)"""
+        self._seed_public_tier0(handler_env, monkeypatch, restraint_done=False)
+        hs = day_row("habit_scores", YESTERDAY, tier0_pct=Decimal("0.5"), tier0_done=1, tier0_total=2)
+        handler_env["table"].store[(hs["pk"], hs["sk"])] = hs
+        n = self._narratives(handler_env)
+        assert n["habits"] == "Tier 0 streak: 3 days — 100% completion today."
+        assert _published(handler_env)["platform"]["tier0_streak"] == 3
 
     def test_a_pillar_with_no_data_gets_no_sentence_rather_than_an_empty_one(self, handler_env):
         """Absence is silence, not "0 min" (ADR-104)."""
@@ -1997,10 +2061,12 @@ class TestCockpitGroupNarratives:
         assert "activity" not in n  # no Strava rows seeded
         assert "nutrition" not in n  # no CGM, no delivery streak
 
-    def test_the_habits_line_carries_todays_completion_percentage(self, handler_env):
+    def test_with_no_public_tier_zero_habit_the_line_carries_no_share(self, handler_env):
+        """#6224: no Habitify statuses (so no public tier-0 habit) — the stored 75% is never published."""
         hs = day_row("habit_scores", YESTERDAY, tier0_pct=Decimal("0.75"), tier0_done=3, tier0_total=4)
         handler_env["table"].store[(hs["pk"], hs["sk"])] = hs
-        assert "completion today" in self._narratives(handler_env)["habits"]
+        line = self._narratives(handler_env).get("habits") or ""
+        assert "completion today" not in line and "12 days" not in line
 
     def test_zone_two_minutes_exclude_work_done_above_zone_two(self, handler_env):
         sprint = day_row(
@@ -2143,11 +2209,41 @@ class TestPreComputedContext:
         assert handler_env["html"].calls[0][1]["brief_mode"] == "standard"
 
     def test_the_character_sheet_reaches_both_the_renderer_and_the_public_character_block(self, handler_env):
+        from health import character_privacy
+
         cs = day_row("character_sheet", YESTERDAY, character_level=Decimal("7"), tier_name="Forged", xp_total=Decimal("4100"))
+        # #6224: public_stats.json's character block is the PUBLIC variant's, never the method-1 record's (that was a leak).
+        # A CURRENT-method block (the global switch off here) publishes its level.
+        cs["public"] = {"public_method_version": character_privacy.PUBLIC_METHOD_VERSION, "origin": "live", "character_level": Decimal("5")}
+        handler_env["table"].store[(cs["pk"], cs["sk"])] = cs
+        brief.lambda_handler({}, None)
+        assert handler_env["html"].calls[0][1]["character_sheet"]["character_level"] == 7.0  # the owner's email: method 1
+        assert _published(handler_env)["character"]["level"] == 5.0
+
+    def test_an_older_method_public_block_publishes_the_recalculating_state_with_the_switch_off(self, handler_env):
+        """#6224 (2026-11-27): an older-method (v2) block is always "being recalculated" — no number — whatever the
+        global switch says; the owner's email still reads method 1."""
+        from health import character_privacy
+
+        assert not character_privacy.scores_pending()
+        cs = day_row("character_sheet", YESTERDAY, character_level=Decimal("7"))
+        cs["public"] = {"public_method_version": character_privacy.PUBLIC_METHOD_V2, "origin": "live", "character_level": Decimal("5")}
         handler_env["table"].store[(cs["pk"], cs["sk"])] = cs
         brief.lambda_handler({}, None)
         assert handler_env["html"].calls[0][1]["character_sheet"]["character_level"] == 7.0
-        assert _published(handler_env)["character"]["level"] == 7.0
+        published = _published(handler_env)["character"]
+        assert published["status"] == "recalculating" and published["level"] is None
+
+    def test_while_pending_the_public_character_block_is_the_recalculating_state(self, handler_env, monkeypatch):
+        from health import character_privacy
+
+        monkeypatch.setattr(character_privacy, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", True)
+        cs = day_row("character_sheet", YESTERDAY, character_level=Decimal("7"))
+        cs["public"] = {"public_method_version": "character-public-v2", "origin": "live", "character_level": Decimal("5")}
+        handler_env["table"].store[(cs["pk"], cs["sk"])] = cs
+        brief.lambda_handler({}, None)
+        published = _published(handler_env)["character"]
+        assert published["status"] == "recalculating" and published["level"] is None
 
     def test_no_character_sheet_publishes_absence_rather_than_a_level_zero(self, handler_env):
         brief.lambda_handler({}, None)
@@ -2285,7 +2381,8 @@ class TestAiOutputOrdering:
         monkeypatch.setattr(brief, "validate_daily_brief_outputs", scrub)
         brief.lambda_handler({}, None)
         hero = handler_env["public_stats"].calls[0][1]["elena_hero_line"]
-        assert "12 hours" not in hero, f"un-validated model text reached the public homepage: {hero!r}"
+        # #6333: stronger than "validated": no TL;DR text reaches the public homepage at all (journal-derived context)
+        assert hero is None, f"model text reached the public homepage: {hero!r}"
 
     def test_a_journal_coach_stub_is_not_filed_into_the_insight_ledger_as_real_coaching(self, handler_env, monkeypatch):
         from ai import ai_calls
@@ -2629,3 +2726,191 @@ def _food_delivery_unpaused_5108(monkeypatch):
     from ingestion.source_registry import SOURCE_REGISTRY
 
     monkeypatch.setitem(SOURCE_REGISTRY, "food_delivery", {**SOURCE_REGISTRY["food_delivery"], "paused": False})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# #5821 — the owner's folded emails: coach note, protein note, steps note, habits to settle
+# ══════════════════════════════════════════════════════════════════════════════
+
+# Owner rulings 2026-11-15: the Morning Brief, the Evening nudge and the weekly Nutrition Review arrive as their own
+# emails; these four are sections of the brief. A SATURDAY at the brief's own minute (10:00 PT) — the one morning all
+# four can render.
+_SAT_PT = datetime(2026, 8, 8, 10, 0, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+
+
+class TestFoldedEmailSections5821:
+    @pytest.fixture(autouse=True)
+    def _bundled_charter(self, monkeypatch):
+        """The bundled public charter only — no owner twin from env, no live S3 probe."""
+        from training import training_charter
+
+        monkeypatch.delenv(training_charter.PRIVATE_ENV_VAR, raising=False)
+        monkeypatch.setattr(training_charter, "_from_s3", lambda key: None)
+        training_charter.reset_cache()
+        yield
+        training_charter.reset_cache()
+
+    @staticmethod
+    def _seed_all_four(table):
+        from training import training_charter
+
+        below = float(training_charter.charter_value("nutrition.protein.feeding_threshold_g")) - 5
+        rows = [
+            # protein: one timed feeding below the threshold before the 10:00 cut-off -> behind
+            day_row("macrofactor", "2026-08-08", total_protein_g=Decimal(str(below)), food_log=[{"time": "08:15", "protein_g": below}]),
+            # coach note: folded Friday 14:10 PT (inside the 24 h before this brief) — plus today's DRY-RUN-shaped row
+            # with no text, which may not render
+            {
+                "pk": "COACH#nudge_ledger",
+                "sk": "DAY#2026-08-07",
+                "status": "folded_into_brief",
+                "sent_at": "2026-08-07T21:10:00Z",
+                "coach_name": "Marcus Webb",
+                "brief_text": "Yesterday's food day isn't in the record yet.",
+            },
+            {"pk": "COACH#nudge_ledger", "sk": "DAY#2026-08-08", "status": "folded_into_brief", "sent_at": "2026-08-08T16:10:00Z"},
+            # steps note: folded Friday evening
+            {"pk": "COACH#steps_nudge", "sk": "STEPS_NUDGE#2026-08-07", "status": "folded_into_brief", "text": "A 50-min walk closes it."},
+            # habits: one skipped daily habit on a closed day of the window
+            day_row("habitify", "2026-08-04", habit_statuses={"Floss": {"status": "skipped", "periodicity": "daily"}}),
+        ]
+        for r in rows:
+            table.store[(r["pk"], r["sk"])] = r
+
+    def test_each_section_renders_from_its_fixture(self, table):
+        self._seed_all_four(table)
+        logs = []
+        secs = {s["key"]: s for s in brief.brief_lines.folded_sections(table, _SAT_PT, _ListLogger(logs), "matthew")}
+        assert set(secs) == {"coach_note", "protein", "steps_note", "habits_to_settle"}, (secs, logs)
+        assert secs["coach_note"]["lines"] == ["Marcus Webb: Yesterday's food day isn't in the record yet."]
+        assert secs["protein"]["title"] == "Protein this morning" and "by 10:00" in secs["protein"]["lines"][0]
+        assert secs["steps_note"]["lines"] == ["A 50-min walk closes it."]
+        assert "Tue 08-04: Floss" in secs["habits_to_settle"]["lines"]
+        # Through the REAL renderer (the handler tests stub it): every section, escaped, inside the S:folded markers.
+        from content import html_builder as real_html_builder
+
+        kw = dict(
+            data={"date": "2026-08-07", "hrv": {"hrv_7d": None, "hrv_30d": None}},
+            profile={"calorie_target": 1500, "journey_start_date": "2024-01-01", "habit_registry": {}},
+            day_grade_score=None,
+            grade="C",
+            component_scores={},
+            component_details={},
+            readiness_score=None,
+            readiness_colour="gray",
+            tldr_guidance=None,
+            bod_insight=None,
+            training_nutrition=None,
+            journal_coach_text=None,
+            mvp_streak=0,
+            full_streak=0,
+        )
+        assert "S:folded" not in real_html_builder.build_html(**kw)
+        secs["habits_to_settle"]["lines"].append("<b>x</b>")
+        html = real_html_builder.build_html(folded_sections=list(secs.values()), **kw)
+        start, end = html.index("<!-- S:folded -->"), html.index("<!-- /S:folded -->")
+        for needle in ("A note from your coach", "Protein this morning", "Steps, last evening", "Habits to settle", "&lt;b&gt;x&lt;/b&gt;"):
+            assert start < html.index(needle) < end, needle
+
+    def test_no_data_means_no_sections_not_a_crash(self, table):
+        assert brief.brief_lines.folded_sections(table, _SAT_PT, _ListLogger([]), "matthew") == []
+        from content import html_builder as real_html_builder
+
+        assert real_html_builder._brief_folded([]) == ""
+
+    def test_each_stored_note_shows_once_and_the_habits_only_on_saturday(self, table):
+        """The next morning, Friday's coach and steps notes are no longer shown (no repeat), nor are the habits."""
+        self._seed_all_four(table)
+        sunday = _SAT_PT + timedelta(days=1)
+        keys = {s["key"] for s in brief.brief_lines.folded_sections(table, sunday, _ListLogger([]), "matthew")}
+        assert keys.isdisjoint({"coach_note", "steps_note", "habits_to_settle"}), keys
+        # A note folded Friday 08:10 PT was Friday's brief's (it ran at 10:00); Saturday's must not repeat it.
+        table.store[("COACH#nudge_ledger", "DAY#2026-08-07")]["sent_at"] = "2026-08-07T15:10:00Z"
+        keys = {s["key"] for s in brief.brief_lines.folded_sections(table, _SAT_PT, _ListLogger([]), "matthew")}
+        assert "coach_note" not in keys
+
+    def test_the_brief_still_sends_when_a_section_is_missing_or_crashes(self, handler_env, monkeypatch):
+        """Must-fail control for fail-soft: one section has data, one has none, one raises. The brief sends exactly
+        once and carries only the section with data; removing the try/except in `folded_sections` fails this test."""
+
+        def _ok(table, now_pt, user):
+            return {"key": "coach_note", "title": "A note from your coach", "lines": ["Coach: x"]}
+
+        def _absent(table, now_pt, user):
+            return None
+
+        def _boom(table, now_pt, user):
+            raise RuntimeError("ddb down")
+
+        monkeypatch.setattr(brief.brief_lines, "FOLDED_SECTIONS", (_absent, _boom, _ok))
+        r = computed_row()
+        handler_env["table"].store[(r["pk"], r["sk"])] = r
+        brief.lambda_handler({}, None)
+        assert len(handler_env["ses"].sent) == 1
+        _, kwargs = handler_env["html"].calls[0]
+        assert [s["key"] for s in kwargs["folded_sections"]] == ["coach_note"]
+
+    def test_a_demo_brief_carries_no_folded_section(self, handler_env, monkeypatch):
+        monkeypatch.setattr(brief.brief_lines, "FOLDED_SECTIONS", (lambda t, n, u: {"key": "k", "title": "T", "lines": ["owner"]},))
+        r = computed_row()
+        handler_env["table"].store[(r["pk"], r["sk"])] = r
+        brief.lambda_handler({"demo_mode": True}, None)
+        _, kwargs = handler_env["html"].calls[0]
+        assert kwargs["folded_sections"] is None
+
+
+class _ListLogger:
+    def __init__(self, sink):
+        self.sink = sink
+
+    def warning(self, msg, *args):
+        self.sink.append(msg)
+
+
+class TestJournalPublicBoundary6333:
+    """#6333 (owner ruling 2026-11-29, strict separation): journal-derived signals still reach the PRIVATE TL;DR, and
+    no public field (public_stats.json, pulse.json) is built from it. Synthetic values only; no real journal text."""
+
+    SENTINEL = "zzsentinel-journal-theme-6333"
+
+    def test_journal_signals_reach_the_private_tldr_and_no_public_field(self, handler_env, monkeypatch):
+        monkeypatch.setattr(handler_env["budget_guard"], "current_tier", lambda: 0)
+        from ai import ai_calls
+
+        S = self.SENTINEL
+        for name in [n for n in dir(ai_calls) if n.startswith("call_") and n.endswith("_v2")]:
+            monkeypatch.setattr(ai_calls, name, lambda *a, **k: "")
+        monkeypatch.setattr(ai_calls, "call_board_of_directors", lambda *a, **k: "")
+        monkeypatch.setattr(ai_calls, "call_training_nutrition_coach", lambda *a, **k: {})
+        monkeypatch.setattr(ai_calls, "call_journal_coach", lambda *a, **k: "")
+        seen = {}
+
+        def tldr(*a, **k):
+            seen["system"] = k.get("shared_system") or ""
+            return {"tldr": f"Steady day; {S} came up again.", "guidance": [f"Sit with {S} tonight."]}
+
+        monkeypatch.setattr(ai_calls, "call_tldr_and_guidance", tldr)
+        entry = row(
+            "notion",
+            f"DATE#{YESTERDAY}#journal#evening",
+            template="evening",
+            text="synthetic entry",
+            mood=Decimal("2"),
+            stress=Decimal("9"),
+            enriched_themes=[S],
+        )
+        r = computed_row()
+        for item in (entry, r):
+            handler_env["table"].store[(item["pk"], item["sk"])] = item
+
+        brief.lambda_handler({}, None)
+
+        assert S in seen.get("system", ""), "the private TL;DR no longer sees the journal signal (private brief degraded)"
+        assert S in json.dumps(handler_env["html"].calls, default=str), "the private email lost its TL;DR"
+        assert handler_env["public_stats"].calls and handler_env["pulse"].calls
+        public = json.dumps([handler_env["public_stats"].calls, handler_env["pulse"].calls], default=str)
+        assert S not in public, "a journal-derived word reached a public writer"
+        kw = handler_env["public_stats"].calls[0][1]
+        assert kw["elena_hero_line"] is None and kw["brief_excerpt"] is None
+        assert "platform" not in (kw.get("group_narratives") or {})
+        assert handler_env["pulse"].calls[0][1].get("brief_excerpt") is None

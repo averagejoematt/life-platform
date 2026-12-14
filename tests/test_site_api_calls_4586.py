@@ -51,6 +51,9 @@ _KIT = os.path.join(_REPO, "tests", "fixtures", "kit_pages_4586", "calls.json") 
 #: #4580 round 1 (lane E): fields this route writes that the deployed route did not on the capture day. Emptied
 #: at the first recapture after the deploy (2026-10-18T07:15:07Z); a new served field goes here until the next one.
 ADDED_SINCE_CAPTURE: set = set()
+#: Top-level fields this route writes that the deployed route did not on the capture day, likewise emptied at the
+#: next recapture: `method` (owner ruling 2026-11-05 — the call publication method the list is under).
+TOP_ADDED_SINCE_CAPTURE: set = {"method"}
 NAMES = {
     "sleep": "Lisa Park",
     "training": "Sarah Chen",
@@ -258,7 +261,9 @@ def test_the_simple_guess_is_read_off_the_rows_frozen_verdict():
     assert calls.simple_guess({**direction, "right": True}, "direction", coach_right=True)["short"] == "also right"
     unscorable = {"rule": "nothing_changes", "version": 1, "unscorable": "no reading before the call was filed"}
     got = calls.simple_guess(unscorable, "number", coach_right=True)
-    assert got["state"] == "unscorable" and got["right"] is None and "no reading before the call was filed" in got["text"]
+    # #6254: fixed words chosen by the reason's code — the stored reason string itself is never served
+    assert got["state"] == "unscorable" and got["right"] is None and "no reading before the call was filed" not in got["text"]
+    assert got["text"] == f"{calls.UNSCORABLE_LEAD}: {calls.UNSCORABLE_WORDS['no_filed_reading']}."
     assert calls.simple_guess({"rule": "some_other_rule", "right": True}, "number", coach_right=True)["state"] == "not_yet_scored"
 
 
@@ -402,7 +407,7 @@ def test_the_kit_page_capture_carries_the_fields_this_route_writes(monkeypatch):
     body = _body(_wire(monkeypatch).handle_calls({"queryStringParameters": None}))
     with open(_KIT, encoding="utf-8") as fh:
         kit = json.load(fh)
-    assert set(kit) == set(body), f"top-level fields differ: {sorted(set(kit) ^ set(body))}"
+    assert set(kit) | TOP_ADDED_SINCE_CAPTURE == set(body), f"top-level fields differ: {sorted(set(kit) ^ set(body))}"
     assert kit["state"] == "ok" and kit["count"] == len(kit["calls"]) > 0
     shape = {}
     for call in body["calls"]:

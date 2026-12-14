@@ -41,6 +41,7 @@ import { momentsIndex, shareMount } from "/assets/js/share.js"; // #404 moment p
 import { wireTabList, markActiveTab } from "/assets/js/tabs.js"; // #579 — real ARIA tabs
 import { BRIEF_LINE_KICKER } from "/assets/js/daily_line.js"; // #1995 — the one honest label for the morning brief's daily line
 import { daysOverdue, lateWords } from "/assets/js/entry_age.js"; // #4219 — an overdue ask says it is late
+import { summaryProvenanceHTML, trailCorrectionsHTML } from "/assets/js/summary_provenance.js"; // owner ruling 2026-11-03 — as-of, provenance, dated corrections
 import { rosterEntries, scorecardSeats, retiredSeatNote, rateText, rateWord } from "/assets/js/coach_roster.js"; // #3517 — the pre-start-gated roster mapping; #4215 retired seats apart
 import { callReasonText } from "/assets/js/scorecard_reason.js"; // #4220 — a graded call's reason in reader words
 import { coachAsOf, datableTensions, regenerationPaused, weeklyAsOf } from "/assets/js/coach_asof.js"; // #802/#1971/#2383 — the honest "as of / refresh paused" disclosure
@@ -203,12 +204,19 @@ function coachStanceHTML(st) {
   let h = `<section class="coach-stance"><p class="dx-kicker label">where I think he is · what I'm focused on</p>`;
   if (stage.label) h += `<h3 class="cs-headline">${esc(stage.label)}</h3>`;
   if (st.headline_read) h += `<p class="dx-prose">${esc(st.headline_read)}</p>`;
+  h += summaryProvenanceHTML(st, { cls: "cs" }); // owner ruling 2026-11-03: as-of, provenance, dated corrections
   if ((st.focused_on_now || []).length) h += `<p class="cs-care"><span class="label">focused on right now</span> ${list(st.focused_on_now)}</p>`;
   if ((st.set_aside_for_now || []).length) h += `<p class="cs-careless"><span class="label">set aside for now</span> ${list(st.set_aside_for_now)}</p>`;
   if (st.how_my_read_changed) h += `<p class="cs-evolve"><span class="label">how my read has changed</span> ${esc(st.how_my_read_changed)}</p>`;
-  if (st.confidence_note) h += `<p class="cs-conf label">${esc(st.confidence_note)}</p>`;
   if (st.graduation_gate) h += `<p class="cs-gate label">graduates when — ${esc(st.graduation_gate)}</p>`;
   return h + `</section>`;
+}
+// #5626: a trail line whose call was re-graded is served at its CURRENT verdict, with the first one beside it.
+function gradeCorrHTML(e) {
+  const g = e && e.grade_correction;
+  if (!g) return "";
+  const at = g.corrected_at ? ` · correction recorded ${esc(String(g.corrected_at).slice(0, 10))}` : "";
+  return ` <span class="cd-corr label">corrected — first graded ${esc(g.original_status)}${at}${g.explanation ? ` — ${esc(g.explanation)}` : ""}</span>`;
 }
 function coachReportHTML(rc) {
   const tr = (rc && rc.track_record) || {};
@@ -218,7 +226,7 @@ function coachReportHTML(rc) {
   if (tr.headline && tr.decided) h += `<p class="cr-rate">${esc(tr.headline)}</p>`;
   else h += `<p class="cr-rate">${tr.hit_rate_pct == null ? `Score unlocks as predictions resolve <span class="label">— first calls land in the coming weeks</span>` : esc(tr.hit_rate_pct) + "% hit-rate" + ` <span class="label">${esc(tr.n_note || "")}</span>`}</p>`;
   if (tr.decided || tr.hit_rate_pct != null) h += coachComparison(tr.comparison, { cls: "cr-cmp label" }); // #4585: never the count alone
-  if ((tr.recent || []).length) h += `<ul class="cr-calls">${tr.recent.map((r) => `<li class="cr-${esc(r.status)}"><span class="label">${esc(r.status)}</span> ${esc(r.metric || "")}${r.reason ? " — " + esc(r.reason) : ""}</li>`).join("")}</ul>`;
+  if ((tr.recent || []).length) h += `<ul class="cr-calls">${tr.recent.map((r) => `<li class="cr-${esc(r.status)}"><span class="label">${esc(r.status)}</span> ${esc(r.metric || "")}${r.reason ? " — " + esc(r.reason) : ""}${gradeCorrHTML(r)}</li>`).join("")}</ul>`;
   else h += `<p class="dx-prose">No decided predictions yet — hits <em>and</em> misses will both show here as they resolve.</p>`;
   if (tr.caveat) h += `<p class="cr-caveat label">${esc(tr.caveat)}</p>`;
   return h + `</section>`;
@@ -253,7 +261,7 @@ function coachDossierHTML(coach) {
   const dateLine = (date, extra) => `<span class="ce-date label">${esc(String(date || "").slice(0, 10))}${extra ? " · " + extra : ""}</span>`;
   const evLink = (e) => (e && e.evidence_link ? ` <a class="label" href="${esc(e.evidence_link)}">evidence ↗</a>` : "");
   const corrNotes = (e) => ((e && e.corrections) || []).map((c) =>
-    `<p class="cd-corr label">corrected by Matthew · ${esc(String(c.date || "").slice(0, 10))}${c.note ? ` — ${esc(c.note)}` : c.note_withheld ? " — note withheld by the privacy filter" : ""}</p>`).join("");
+    `<p class="cd-corr label">corrected by Matthew · ${esc(String(c.date || "").slice(0, 10))}${c.note ? ` — ${esc(c.note)}` : ""}</p>`).join("");
 
   let h = `<section class="bc-dossier"><p class="dx-kicker label">the dossier · what ${esc(first.toLowerCase())} knows — verbatim from memory</p>`;
 
@@ -283,7 +291,7 @@ function coachDossierHTML(coach) {
   } else {
     h += `<ul class="ce-trail">`;
     for (const l of learns.slice(0, 8)) {
-      h += `<li class="ce-item">${dateLine(l.date, l.status ? esc(l.status) : "")}<p class="ce-say">${esc(l.reason || l.metric || "")}</p>${l.evidence_link ? `<p class="label cd-check"><a href="${esc(l.evidence_link)}">the graded call ↗</a></p>` : ""}${corrNotes(l)}</li>`;
+      h += `<li class="ce-item">${dateLine(l.date, l.status ? esc(l.status) : "")}<p class="ce-say">${esc(l.reason || l.metric || "")}</p>${gradeCorrHTML(l)}${l.evidence_link ? `<p class="label cd-check"><a href="${esc(l.evidence_link)}">the graded call ↗</a></p>` : ""}${corrNotes(l)}</li>`;
     }
     h += `</ul>`;
   }
@@ -311,9 +319,9 @@ function coachDossierHTML(coach) {
     h += `</ul>`;
   }
 
-  // The honesty ledger: withheld + retracted are disclosed, never silent.
+  // The honesty ledger: retractions are disclosed, never silent. Lines the privacy filter held are
+  // not counted here (owner ruling 2026-11-06: a count of them moves with private activity).
   const audit = [];
-  if (d.withheld) audit.push(`${d.withheld} line${d.withheld === 1 ? "" : "s"} withheld by the privacy filter`);
   if (d.retracted) audit.push(`${d.retracted} record${d.retracted === 1 ? "" : "s"} retracted by Matthew (each retraction is itself logged)`);
   if (audit.length) h += `<p class="cd-audit label">${esc(audit.join(" · "))}</p>`;
   if (d.disclosure) h += `<p class="dx-disclosure label">${esc(d.disclosure)}</p>`;
@@ -404,11 +412,11 @@ function coachLiveRecordHTML(d) {
   if (trail.length) {
     h += `<p class="cl-trail-k label">how the read has moved</p><ol class="ce-trail">` + trail.slice(0, 6).map((s) =>
       `<li class="ce-item"><span class="ce-date label">${esc(String(s.as_of || "").slice(0, 10))}${s.stage && s.stage.label ? " · " + esc(s.stage.label) : ""}</span>` +
-      `<p class="ce-say">${esc(s.how_my_read_changed || s.headline_read)}</p></li>`).join("") + `</ol>`;
+      `<p class="ce-say">${esc(s.how_my_read_changed || s.headline_read)}</p>${trailCorrectionsHTML(s)}</li>`).join("") + `</ol>`;
   } else if (outs.length) {
     h += `<p class="cl-trail-k label">recent output trail</p><ol class="ce-trail">` + outs.slice(0, 6).map((o) =>
       `<li class="ce-item"><span class="ce-date label">${esc(String(o.date || "").slice(0, 10))}</span>` +
-      (o.summary ? `<p class="ce-say">${esc(o.summary)}</p>` : "") +
+      (o.summary ? `<p class="ce-say">${esc(o.summary)}</p>` : "") + trailCorrectionsHTML(o) +
       ((o.themes || []).length ? `<p class="ce-themes label">${(o.themes || []).slice(0, 4).map(esc).join(" · ")}</p>` : "") + `</li>`).join("") + `</ol>`;
   } else if (isLead) {
     h += `<p class="cl-empty dx-prose">No dated output trail of his own — the head coach's synthesis surfaces through the staff's weekly reads and the board's one call for the phase.</p>`;
@@ -451,11 +459,17 @@ function tensionsHTML(d, opts = {}) {
   // #540 — THE DISPUTE: a real exchange, not a summary. Coach B answered coach A's
   // specific recorded claim (gated turns); shown verbatim from the persisted thread.
   const dp = d.dispute;
-  if (dp && Array.isArray(dp.turns) && dp.turns.length >= 2) {
+  // #6224: a turn whose words the publication gate (or the medical screen) withheld arrives as "". The labels
+  // never print over an empty line: an exchange with fewer than two published turns says so plainly instead.
+  const spoken = dp && Array.isArray(dp.turns) ? dp.turns.filter((t) => String((t && t.line) || "").trim()) : [];
+  if (dp && Array.isArray(dp.turns) && dp.turns.length >= 2 && spoken.length < 2) {
+    h += `<div class="tt-dispute"><p class="dx-kicker label">the dispute · an actual exchange${isoWeekRange(dp.week) ? ` · week of ${esc(isoWeekRange(dp.week))}` : ""}</p>` +
+      `<p class="dx-prose">The words of this week's exchange are not published.</p></div>`;
+  } else if (dp && spoken.length >= 2) {
     const kindLabel = { position: "the claim", reply: "the reply", rejoinder: "the rejoinder" };
     h += `<div class="tt-dispute"><p class="dx-kicker label">the dispute · an actual exchange${isoWeekRange(dp.week) ? ` · week of ${esc(isoWeekRange(dp.week))}` : ""}</p>` +
       `<p class="tt-topic">${esc(dp.topic || "")}</p>` +
-      dp.turns.map((t) =>
+      spoken.map((t) =>
         `<div class="ttd-turn ttd-${esc(t.kind || "turn")}"><span class="ttd-who label">${esc(t.name || t.speaker || "")}` +
         `<span class="ttd-kind"> · ${esc(kindLabel[t.kind] || t.kind || "")}</span></span><p class="ttd-line">${esc(t.line || "")}</p></div>`).join("") +
       `<p class="ttd-note label">Generated in each coach's own voice from their recorded positions — grounded, no invented numbers. AI characters arguing over real data.</p></div>`;
@@ -526,12 +540,14 @@ function glossHTML(text) {
 }
 async function renderToday(mount) {
   if (!mount || preStart()) return; // #949 — the countdown owns the pre-start door
-  const [d, team, preds, docket] = await Promise.all([
-    tryOnce("/api/coaching-dashboard"),
-    tryOnce("/api/coach_team"),
-    tryOnce("/api/predictions"),
-    tryOnce("/api/coach_docket"),
-  ]);
+  // The read paints on the dashboard alone: it is the page's LCP element, and on a CDN miss
+  // /api/coach_team and /api/predictions take ~2 s at origin against the dashboard's ~0.8 s.
+  // All four requests still start together; the record line and the disagreement band
+  // fill their slots below when the slower three land.
+  const teamP = tryOnce("/api/coach_team");
+  const predsP = tryOnce("/api/predictions");
+  const docketP = tryOnce("/api/coach_docket");
+  const d = await tryOnce("/api/coaching-dashboard");
   if (!d) return; // the Read tab below states the failure; the first screen stays quiet
   const now = Date.now();
   const coaches = (d.coaches || []).filter((c) => String(c.position_summary || "").trim());
@@ -578,6 +594,7 @@ async function renderToday(mount) {
       `${paused ? ` <span>· new reads are paused by the budget guard</span>` : ""}</p>` +
       `<p class="provenance ct-why"><span>${esc(pick.reason)}</span></p>` +
       `<div class="prose ct-text" data-verbatim><p>${esc(text)}</p></div>` +
+      (chosen.lead ? "" : summaryProvenanceHTML(chosen, { cls: "ct" })) +
       `<p class="ct-full label"><a href="/coaching/by-coach/#${esc(pid)}">${clipped ? "full read" : "more from this coach"} →</a></p>` +
       glossHTML(text);
     const ask = pickAsk(d.open_actions, chosen.coach_id);
@@ -585,13 +602,13 @@ async function renderToday(mount) {
       h += `<p class="ct-ask"><span class="label">the ask</span> <span data-verbatim>${esc(ask.text)}</span>` +
         `<span class="ct-ask-meta label">${ask.coach_name ? ` · ${esc(ask.coach_name)}` : ""}${ask.due ? ` · due ${esc(calendarDay(ask.due) || ask.due)}` : ""}${lateWords(daysOverdue(ask, now)) ? ` · ${esc(lateWords(daysOverdue(ask, now)))}` : ""}</span></p>`;
     }
-    const rec = recordLine(preds && preds.overall);
-    if (rec) h += `<p class="ct-record label">The board's record since Day 1: ${esc(rec)}. <a href="/coaching/scorecard/">the scorecard →</a></p>` + coachComparison(preds && preds.comparison, { cls: "ct-record label" }); // #4585
+    h += `<div data-ct-record></div>`; // filled from /api/predictions below
     h += `</section>`;
   } else if (chosen) {
     // > 7 days: no read on the first screen. Say why, then the standing stances.
     h += `<section class="ct-read ct-old" aria-labelledby="ct-read-h"><h2 class="ct-kicker label" id="ct-read-h">today's read</h2>` +
       `<p class="ct-banner">${esc(sinceBanner(chosen.analysis_generated_at, now, weights, nutrition))} That is too old to put first, so no coach read leads this page today.</p>`;
+    const team = await teamP;
     const huddle = ((team && team.huddle) || []).filter((x) => x && x.read_of_him);
     if (huddle.length) {
       h += `<p class="ct-kicker label">where each coach has him — their standing stance, not a daily read</p><ul class="ct-stances">` +
@@ -612,8 +629,7 @@ async function renderToday(mount) {
 
   // 3) WHERE THEY DISAGREE — uncollapsed: it is the page's return trigger (the chair's
   // amendment to ruling 2(iv)); the docket carries resolution dates.
-  const dis = (team ? tensionsHTML(team, { titled: true }) : "") + docketHTML(docket);
-  if (dis) h += `<section class="ct-disagree" aria-labelledby="ct-dis-h"><h2 class="ct-h" id="ct-dis-h">Where they disagree</h2>${dis}</section>`;
+  h += `<div data-ct-disagree></div>`; // filled from /api/coach_team + /api/coach_docket below
 
   // 4) THE OTHER COACHES — one line each with its written stamp, collapsed.
   const others = coaches.filter((c) => c !== chosen);
@@ -625,7 +641,18 @@ async function renderToday(mount) {
       `</ul></details>`;
   }
   mount.innerHTML = h;
-  mount.hidden = !h;
+  mount.hidden = !mount.textContent.trim();
+
+  const [team, preds, docket] = await Promise.all([teamP, predsP, docketP]);
+  const recSlot = mount.querySelector("[data-ct-record]");
+  const rec = recordLine(preds && preds.overall);
+  if (recSlot && rec) recSlot.outerHTML = `<p class="ct-record label">The board's record since Day 1: ${esc(rec)}. <a href="/coaching/scorecard/">the scorecard →</a></p>` + coachComparison(preds && preds.comparison, { cls: "ct-record label" }); // #4585
+  else if (recSlot) recSlot.remove();
+  const disSlot = mount.querySelector("[data-ct-disagree]");
+  const dis = (team ? tensionsHTML(team, { titled: true }) : "") + docketHTML(docket);
+  if (disSlot && dis) disSlot.outerHTML = `<section class="ct-disagree" aria-labelledby="ct-dis-h"><h2 class="ct-h" id="ct-dis-h">Where they disagree</h2>${dis}</section>`;
+  else if (disSlot) disSlot.remove();
+  mount.hidden = !mount.textContent.trim();
   enhanceCoachNames(mount);
 }
 
@@ -696,6 +723,7 @@ async function renderReadToday(read) {
         `<span class="rd-top"><span class="rd-dom label">${esc(String(c.title || c.coach_id))}</span><span class="rd-name">${esc(c.name || "")}</span></span>` +
         `<span class="rd-say">${esc(c.position_summary)}</span>` +
         (asOf ? `<span class="rd-asof label${regenPaused ? " rd-paused" : ""}">${esc(asOf)}</span>` : "") +
+        summaryProvenanceHTML(c, { cls: "rd", inline: true }) +
         `</span></button></li>`;
     }
     h += `</ul></section>`;
@@ -1015,7 +1043,7 @@ async function renderByCoach(read, id) {
         const stage = (s.stage && s.stage.label) ? " · " + esc(s.stage.label) : "";
         const say = s.how_my_read_changed || s.headline_read || "";
         return `<li class="ce-item"><span class="ce-date label">${esc(String(s.as_of || "").slice(0, 10))}${stage}</span>` +
-          (say ? `<p class="ce-say">${esc(say)}</p>` : "") + `</li>`;
+          (say ? `<p class="ce-say">${esc(say)}</p>` : "") + trailCorrectionsHTML(s) + `</li>`;
       }).join("")}</ol>`);
   } else {
     const ro = (coach.recent_outputs || []).filter((o) => o && (o.summary || (o.themes || []).length));
@@ -1023,7 +1051,7 @@ async function renderByCoach(read, id) {
       h += disclose(`how this read has evolved · ${ro.length} recent`,
         `<ol class="ce-trail">${ro.slice(0, 8).map((o) =>
           `<li class="ce-item"><span class="ce-date label">${esc(String(o.date || "").slice(0, 10))}</span>` +
-          (o.summary ? `<p class="ce-say">${esc(o.summary)}</p>` : "") +
+          (o.summary ? `<p class="ce-say">${esc(o.summary)}</p>` : "") + trailCorrectionsHTML(o) +
           ((o.themes || []).length ? `<p class="ce-themes label">${(o.themes || []).slice(0, 4).map(esc).join(" · ")}</p>` : "") +
           `</li>`).join("")}</ol>`);
     }
@@ -1486,8 +1514,8 @@ async function renderScorecard(read, id) {
         const cl = c.lifetime || {};
         const rate = c.total ? rateText(c.confirmed, c.decided, c.hit_rate_pct, data.percent_floor) : "fresh slate"; // #4220: counts below the floor
         const mix = c.total
-          ? `${c.confirmed || 0}✓ · ${c.refuted || 0}✗ · ${c.pending || 0} open`
-          : `career: ${cl.confirmed || 0}✓ · ${cl.refuted || 0}✗ · ${cl.total || 0} total`;
+          ? `${c.confirmed || 0} confirmed · ${c.refuted || 0} refuted · ${c.pending || 0} open`
+          : `career: ${cl.confirmed || 0} confirmed · ${cl.refuted || 0} refuted · ${cl.total || 0} total`;
         h += `<li class="sc-row"><button type="button" class="sc-coachbtn" data-coach="${esc(cid)}">` +
           `<span class="sc-coach">${esc(names[cid] || cid)}</span>` +
           `<span class="sc-rate label">${esc(rate)}</span>` +
@@ -1502,7 +1530,7 @@ async function renderScorecard(read, id) {
         h += `<li class="sc-row"><button type="button" class="sc-coachbtn" data-coach="${esc(cid)}">` +
           `<span class="sc-coach">${esc(names[cid] || cid)}</span>` +
           `<span class="sc-rate label">retired seat</span>` +
-          `<span class="sc-mix label">${esc(retiredSeatNote(cid, data).replace(/^retired seat · /, ""))} · ${c.confirmed || 0}✓ · ${c.refuted || 0}✗ · ${c.pending || 0} open</span></button></li>`;
+          `<span class="sc-mix label">${esc(retiredSeatNote(cid, data).replace(/^retired seat · /, ""))} · ${c.confirmed || 0} confirmed · ${c.refuted || 0} refuted · ${c.pending || 0} open</span></button></li>`;
       }
       h += `</ul>`;
     }

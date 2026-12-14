@@ -107,9 +107,18 @@ def facts_from_served(nutrition_overview: dict, journey: dict, today: str | None
     jr = (journey or {}).get("journey") or {}
     if not isinstance(trend, list):
         return None
-    rows = [{"date": r.get("date"), "total_protein_g": r.get("protein_g")} for r in trend if isinstance(r, dict)]
+    # #6401: the route judged each served day from the stored row's own marks and flags the ones that are not a day's
+    # intake (`logging_gap`, `partial_export`). The served row carries none of those marks — no import stamp — so the
+    # rebuilt rows are the route's complete days, handed over as already judged; read again, every one would be a row of
+    # unknown completeness.
+    rows = [
+        {"date": r.get("date"), "total_protein_g": r.get("protein_g")}
+        for r in trend
+        if isinstance(r, dict) and not r.get("logging_gap") and not r.get("partial_export")
+    ]
     data = {
         "macrofactor_window": rows,
+        "macrofactor_window_judged": True,
         "latest_weight": jr.get("current_weight_lbs"),
         "weekly_rate_lbs": jr.get("weekly_rate_lbs"),
         "weekly_rate_ci_low": jr.get("weekly_rate_ci_low"),

@@ -42,6 +42,7 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -49,6 +50,12 @@ from pathlib import Path
 
 import boto3
 from botocore.exceptions import ClientError
+
+# A private person's name never sits in this public repo (owner ruling 2026-11-07); a re-run supplies it.
+_PRIVATE_NAME = os.environ.get("LEADIN_PRIVATE_NAME", "")
+_PRIVATE_AGE = os.environ.get("LEADIN_PRIVATE_AGE", "")
+_PRIVATE_LEADIN_SENTENCE = os.environ.get("LEADIN_PRIVATE_SENTENCE", "")
+_PRIVATE_VICES_SENTENCE = os.environ.get("LEADIN_PRIVATE_VICES_SENTENCE", "")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -107,12 +114,12 @@ REPAIRS = {
             ),
             (
                 "privacy: exact age + named private person",
-                "Matthew is thirty-seven. He lives with his girlfriend, Brittany, in Seattle.",
+                _PRIVATE_LEADIN_SENTENCE,
                 "Matthew is in his late thirties. He lives with his girlfriend in Seattle.",
             ),
             (
                 "privacy: named vices",
-                "It even tracks vices: alcohol, late-night screens, processed food. Each vice held is a streak extended.",
+                _PRIVATE_VICES_SENTENCE,
                 "It even tracks vices — a personal short list he is trying to hold the line on. Each vice held is a streak extended.",
             ),
             (
@@ -156,6 +163,8 @@ def apply_vet_edits(body: str, vet_edits: list[tuple[str, str, str]]) -> tuple[s
     exactly once (a changed source needs human re-review, not a silent partial vet)."""
     applied = []
     for name, old, new in vet_edits:
+        if not old:
+            continue  # private find-text not supplied (LEADIN_PRIVATE_*): nothing to vet against, never a match-everything edit
         n = body.count(old)
         if n != 1:
             raise RuntimeError(f"vet edit {name!r}: expected exactly 1 occurrence, found {n} — archive source changed, re-review needed")
@@ -191,11 +200,11 @@ _FORBIDDEN_AFTER_VET = [
     "Attia",
     "Huberman",
     "Norton",
-    "Brittany",
+    *([_PRIVATE_NAME] if _PRIVATE_NAME else []),
     "alcohol",
     "genome",
     "gene ",
-    "thirty-seven",
+    *([_PRIVATE_AGE] if _PRIVATE_AGE else []),
 ]
 
 
@@ -248,17 +257,20 @@ def html_body_to_markdown(body_html: str) -> str:
 
 
 def render_editors_note(note: str) -> tuple[str, str]:
-    """(html, markdown) for a Margaret-Calloway editor's note, or ('', '') when empty.
+    """(html, markdown) for a platform-signed editor's note (#6177; Margaret-Calloway-signed before), or ('', '') when empty.
 
     Reuses the chronicle's existing device (lambdas/margaret_editor_pass.splice_editors_note):
     a signed blockquote. The HTML form is a <blockquote> so restart_leadin_pages renders it
     with the same ember-rule prose styling every chronicle blockquote gets; the markdown form
-    is the identical '> **Editor's note — Margaret Calloway:** …' the live weekly path emits."""
+    is the identical platform-signed '> **Editor's note — <platform signature>:** …' the live weekly path emits."""
     note = (note or "").strip()
     if not note:
         return "", ""
-    note_html = f'<blockquote class="editors-note"><strong>Editor\'s note — Margaret Calloway:</strong> {note}</blockquote>\n'
-    note_md = f"> **Editor's note — Margaret Calloway:** {note}\n\n"
+    # #6177 (owner ruling 2026-11-22 §7): a new note is signed by the platform, never by the Margaret persona. The notes
+    # already published under her name stay as they are (their audit trail); only what this writes from now changes.
+    sig = "Average Joe Matt editorial record"  # = lambdas/content/chapter_corrections.PLATFORM_SIGNATURE (pinned by its test)
+    note_html = f'<blockquote class="editors-note"><strong>Editor\'s note — {sig}:</strong> {note}</blockquote>\n'
+    note_md = f"> **Editor's note — {sig}:** {note}\n\n"
     return note_html, note_md
 
 
@@ -399,4 +411,7 @@ def main():
 
 
 if __name__ == "__main__":
+    from lib.prod_write_guard import install_prod_write_guard  # #6116: under a test runner, no real AWS write
+
+    install_prod_write_guard()
     main()

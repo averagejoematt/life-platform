@@ -10,7 +10,8 @@ the food_delivery flag and #2211/#2230 used for a single function's screen set) 
 found the true count is 11, not 6 — five more call sites the original sweep never
 named: site_api_habits.py:87 (_absorb_reflection), site_api_social.py:1143 (challenge
 catalog overlay) and :1691 (board_question, already covered — see below),
-site_api_mind.py:182 and :300 (mind_overview's two vice surfaces).
+site_api_mind.py:182 and :300 (mind_overview's two vice surfaces; :300's surface — a per-day map
+keyed by habit name — was removed by #5948, and its screen with it: see the count pin below).
 
 Structure:
   AC1  guard the SET — every derived call site sits inside a real exclusion (an `if`
@@ -219,7 +220,6 @@ def test_blocked_vice_call_sites_derivation_is_non_vacuous():
         "site_api_habits.py",
         "site_api_journey.py",
         "site_api_ledger.py",
-        "site_api_mind.py",
         "site_api_protocols.py",
         "site_api_rollups.py",
         # #2515 split site_api_social.py into a facade + cohesive siblings. The facade
@@ -233,7 +233,8 @@ def test_blocked_vice_call_sites_derivation_is_non_vacuous():
         # #4189: the morning-note door is its own sibling (the engage module sits under the
         # #1665 line ceiling); it carries ONE screen over the owner's four words.
         "site_api_social_note.py",
-    }, f"expected _is_blocked_vice call sites in exactly these 12 modules, got {found_files}"
+        # site_api_mind.py left at #6224: mind_overview reads no restraint row at all now.
+    }, f"expected _is_blocked_vice call sites in exactly these 11 modules, got {found_files}"
     # 26 -> 27 by #4182: `_handle_page_feedback` screens its one free-text field
     # (`looking_for`) at the door with an immediate `return _error(400, ...)`;
     # behaviourally mutation-proved in tests/test_page_feedback_4182.py
@@ -241,9 +242,22 @@ def test_blocked_vice_call_sites_derivation_is_non_vacuous():
     # 27 -> 28 by #4189: `_handle_morning_note` screens the owner's four words (joined) at
     # the door with an immediate `return _error(400, ...)`; behaviourally mutation-proved in
     # tests/test_e2e_write_paths.py (test_morning_note_a_blocked_vice_word_is_refused_with_no_write).
-    assert len(sites) == 28, (
-        f"expected 28 distinct _is_blocked_vice call sites (11 from #2212 + 2 from #2238 + 11 from #2240 + 2 from #2221 "
-        f"+ 1 from #4182 + 1 from #4189), "
+    # 28 -> 27 by #5948 (2026-11-14): mind_overview's `vice_timeline` no longer carries the per-day
+    # `streaks` map at all (it was keyed by habit NAME; restraint labels do not ride a public payload),
+    # so the screen inside that loop went with the surface it screened. The absence is pinned below
+    # (test_mind_overview_vice_timeline_carries_no_name_keyed_map) and, across every public route, by
+    # tests/test_restraint_labels_5948.py.
+    # 27 -> 26 by #6087 (2026-11-16): `_handle_challenge_checkin` no longer accepts or stores a reader note at
+    # all, so the write-door screen went with the field it screened. The read-door screen (`_screened_note`)
+    # stays for rows stored before; the note's absence is pinned by
+    # tests/test_site_api_social_behavior.py::test_a_reader_checkin_note_is_never_stored.
+    # 26 -> 23 by #6224 (owner ruling 2026-11-23): /api/vice_streaks and /api/mind_overview's restraint fields read
+    # no restraint row at all (no restraint figure is published without his explicit approval), so vice_streaks' two
+    # screens and mind_overview's one went with the reads they screened. The absence of any restraint figure is
+    # pinned below and by tests/test_restraint_labels_5948.py + tests/test_restraint_withheld_6224.py.
+    assert len(sites) == 23, (
+        f"expected 23 distinct _is_blocked_vice call sites (11 from #2212 + 2 from #2238 + 11 from #2240 + 2 from #2221 "
+        f"+ 1 from #4182 + 1 from #4189 - 1 from #5948 - 1 from #6087 - 3 from #6224), "
         f"got {len(sites)} — a call site was added or removed; update this pin AND give the changed "
         f"site the same mutation-proof treatment as the rest of this file"
     )
@@ -295,15 +309,19 @@ def test_absorb_reflection_keeps_a_clean_habit_name(monkeypatch):
 #    behavioral test existed at all, per the issue) ──────────────────────────
 
 
+# #5948: /api/vice_streaks names a restraint habit only when the governance doc allows its category
+# to be named (common.restraint_publication) — so the "clean" name in these fixtures is one of those.
+_NAMEABLE = "No alcohol"
+
+
 def _vice_streaks_g(items):
     table = FakeDdbTable(rows=items)
     return {"table": table, "_experiment_date": lambda days_back=30: "2020-01-01"}
 
 
-def test_vice_streaks_excludes_a_blocked_vice_name(monkeypatch):
-    """Kills :227 (the vice_history builder). Removing ONLY :227 makes the
-    blocked name appear in `vices` regardless of :241 (see AC4 above and the
-    PR body's three-way transcript)."""
+def test_vice_streaks_serves_nothing_from_a_blocked_or_a_clean_vice(monkeypatch):
+    """#6224: the route reads no restraint row, so neither a blocked nor a clean vice reaches it — the screen
+    that used to sit in it has nothing left to screen."""
     _pin_content_filter(monkeypatch)
     blocked = _name_with_blocked_keyword("Quit")
     items = [
@@ -311,29 +329,12 @@ def test_vice_streaks_excludes_a_blocked_vice_name(monkeypatch):
             "pk": f"USER#{USER_ID}#SOURCE#habit_scores",
             "sk": "DATE#2026-06-01",
             "date": "2026-06-01",
-            "vice_streaks": {"Alcohol-free": 5, blocked: 3},
+            "vice_streaks": {_NAMEABLE: 5, blocked: 3},
         }
     ]
-    resp = habits_mod.vice_streaks(_g=_vice_streaks_g(items))
-    body = json.loads(resp["body"])
-    names = {v["name"] for v in body["vices"]}
-    assert names == {"Alcohol-free"}, f"blocked vice name leaked into /api/vice_streaks: {names}"
-    assert body["total_tracked"] == 1
-
-
-def test_vice_streaks_keeps_a_clean_vice_name(monkeypatch):
-    _pin_content_filter(monkeypatch)
-    items = [
-        {
-            "pk": f"USER#{USER_ID}#SOURCE#habit_scores",
-            "sk": "DATE#2026-06-01",
-            "date": "2026-06-01",
-            "vice_streaks": {"Alcohol-free": 5},
-        }
-    ]
-    resp = habits_mod.vice_streaks(_g=_vice_streaks_g(items))
-    body = json.loads(resp["body"])
-    assert {v["name"] for v in body["vices"]} == {"Alcohol-free"}
+    body = json.loads(habits_mod.vice_streaks(_g=_vice_streaks_g(items))["body"])
+    assert {k: v for k, v in body.items() if k != "_meta"} == {"published": False}
+    assert blocked not in json.dumps(body) and _NAMEABLE not in json.dumps(body)
 
 
 # ── site_api_habits.py:325 — habits() per-habit aggregation (/api/habits) ────
@@ -369,6 +370,9 @@ def test_habits_endpoint_drops_a_blocked_habit_from_per_habit(monkeypatch):
     with a blocked name present at all."""
     _pin_content_filter(monkeypatch)
     blocked = _name_with_blocked_keyword("Avoid")
+    from common import activity_publication as AP
+
+    _PUB = sorted(AP.PUBLIC_HABIT_IDS)
     table = _pk_dispatch_table(
         {
             "habitify": [
@@ -377,8 +381,10 @@ def test_habits_endpoint_drops_a_blocked_habit_from_per_habit(monkeypatch):
                     "sk": "DATE#2026-06-01",
                     "date": "2026-06-01",
                     "habit_statuses": {
-                        "Read 20 min": {"status": "completed", "group": "Mind", "scheduled_today": True},
-                        blocked: {"status": "completed", "group": "Discipline", "scheduled_today": True},
+                        # Classified-public ids (owner ruling 2026-11-03: unclassified habits are not
+                        # published) — the blocked name carries one too, so the CONTENT filter drops it.
+                        "Read 20 min": {"status": "completed", "group": "Mind", "scheduled_today": True, "habit_id": _PUB[0]},
+                        blocked: {"status": "completed", "group": "Discipline", "scheduled_today": True, "habit_id": _PUB[1]},
                     },
                 }
             ],
@@ -406,8 +412,9 @@ def test_habit_registry_profile_fallback_drops_a_blocked_name(monkeypatch):
                 "pk": f"USER#{USER_ID}",
                 "sk": "PROFILE#v1",
                 "habit_registry": {
-                    "Cold plunge": {"group": "Recovery"},
-                    blocked: {"group": "Discipline"},
+                    # The owner's registry `publication` field classifies them (fail closed otherwise).
+                    "Cold plunge": {"group": "Recovery", "publication": "public"},
+                    blocked: {"group": "Discipline", "publication": "public"},
                 },
             }
         ]
@@ -548,8 +555,9 @@ def _mind_overview_g(hs_item):
     }
 
 
-def test_mind_overview_vice_streaks_excludes_a_blocked_vice(monkeypatch):
-    """Kills :182."""
+def test_mind_overview_serves_no_restraint_figure(monkeypatch):
+    """#6224: mind_overview's restraint fields are always empty — no nameless streak rows (they let a reader count
+    the private categories) and no daily held/total (the stored total counted the never-public categories too)."""
     _pin_content_filter(monkeypatch)
     blocked = _name_with_blocked_keyword("Habit:")
     hs_item = {
@@ -561,26 +569,8 @@ def test_mind_overview_vice_streaks_excludes_a_blocked_vice(monkeypatch):
         "vices_total": 2,
     }
     body = json.loads(mind_mod.mind_overview(_g=_mind_overview_g(hs_item))["body"])
-    names = {v["name"] for v in body["vice_streaks"]}
-    assert names == {"Screen-free evenings"}, f"blocked vice name leaked into /api/mind_overview vice_streaks: {names}"
-
-
-def test_mind_overview_vice_timeline_excludes_a_blocked_vice(monkeypatch):
-    """Kills :300."""
-    _pin_content_filter(monkeypatch)
-    blocked = _name_with_blocked_keyword("Habit:")
-    hs_item = {
-        "pk": f"USER#{USER_ID}#SOURCE#habit_scores",
-        "sk": "DATE#2026-06-01",
-        "date": "2026-06-01",
-        "vice_streaks": {"Screen-free evenings": 4, blocked: 2},
-        "vices_held": 2,
-        "vices_total": 2,
-    }
-    body = json.loads(mind_mod.mind_overview(_g=_mind_overview_g(hs_item))["body"])
-    assert body["vice_timeline"], "fixture produced no vice_timeline day — test is not exercising the code under test"
-    for day in body["vice_timeline"]:
-        assert blocked not in day.get("streaks", {}), f"blocked vice name leaked into /api/mind_overview vice_timeline: {day}"
+    assert body["vice_streaks"] == [] and body["vice_timeline"] == []
+    assert blocked not in json.dumps(body) and "Screen-free evenings" not in json.dumps(body)
 
 
 # premerge-gate: structural gate that sweeps the repo tree (#2372)

@@ -78,6 +78,17 @@ _LAMBDAS = _REPO / "lambdas"
 # files also use the constant for date arithmetic / row-building / assertion
 # text, which is what keeps them in the scan.
 EXEMPT_DATED_FIXTURE_FILES: dict[str, str] = {
+    "test_chronicle_week_states_6178.py": (
+        "TODAY is passed EXPLICITLY to site_api_chapters.compose (the pure function; handle_chapters is never driven), so the "
+        "route's own pacific_today() is never read; the approve-lambda cases use a 2099 row whose outcome does not depend "
+        "on the clock, and the stale-sweep fixture's generated_at is computed FROM datetime.now() (60 h ago), so it moves "
+        "with the clock the sweep reads."
+    ),
+    "test_retire_held_weeks_6194.py": (
+        "TODAY is passed EXPLICITLY to site_api_chapters.compose (the pure function; the route's pacific_today() is never "
+        "read); store_installment's outcome depends only on the fake table's existing status, and qa_archive.archive_text "
+        "is stubbed; the sender case mocks table.query, so its pacific_now() window bounds select nothing."
+    ),
     "test_portrait_bundle_5434.py": (
         "every dated case calls qa_check_coach_cards.assess_coach_cards(..., NOW) with NOW passed EXPLICITLY "
         "(2026-10-27T12:00Z) and every card age derived from NOW; no case reaches a handler clock"

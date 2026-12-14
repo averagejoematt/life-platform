@@ -152,8 +152,18 @@ LEDGER: dict[str, dict] = {
             "bare / (CallerClass,) / (Coach,Surface) / (Endpoint,LambdaFunction)"
         ),
         live_series=89,
-        series_budget=186,
+        series_budget=212,
         note=(
+            "RE-PRICED 186 -> 212 on 2026-11-13 (#5888, measured 200 live): the grown dimension is the CALLER population of "
+            "(LambdaFunction,) — 39 live callers (every one emitted in the last 14d; the weekly/monthly ones included) against "
+            "the 26 the 186 assumed. Every one of those series is read: AnthropicInputTokens/OutputTokens/EstimatedCostUSD "
+            "per caller feed site_api_budget (per-Lambda spend rows) and scripts/ai_spend_attribution.py, and the cache pair "
+            "feeds the attribution too. Re-derived class by class, not by raising to the measured number: (LambdaFunction,) 170 = "
+            "40 callers x 3 universal = 120 + cache pair on up to 8 engaged callers = 16 (7 live) + PromptCacheNoOp on up to "
+            "14 decliners = 14 (14 live) + truncation pair on up to 10 callers = 20 (10 live); (Arm,Surface) 14 (13 live; was 30, "
+            "tightened); (CoachID,) 6 (4 live; was 12); bare 8 (8 live; was 10); (CallerClass,) 4 EXACT; (Coach,Surface) 4 (0 live; was 8); "
+            "(Endpoint,LambdaFunction) 4 (4 live; was 6); BoardQualityGateVerdict (Surface,) + (Outcome,Surface) 2 = alarmed in "
+            "monitoring_stack (new since the 186). Total 170+14+6+8+4+4+4+2 = 212. No series was cut: none is unread. "
             "The ADR-063/133 budget chain's raw input: 6 alarms, a dashboard, and three code "
             "readers (site_api_budget, ai_spend_attribution, batch_feasibility). Densest "
             "unalarmed-fraction namespace in the estate (16 of 102 active series) and entirely "
@@ -274,13 +284,22 @@ LEDGER: dict[str, dict] = {
         note="#1400 permanence sweep; alarmed in operational_stack.",
     ),
     "LifePlatform/Predictions": _row(
-        owner="coach_prediction_evaluator + coach_state_updater",
+        owner="coach_prediction_evaluator + commitment_grading + prereg_overdue",
         verdict=KEEP,
         cardinality=FIXED,
         driver=None,
         live_series=6,
         series_budget=10,
-        note="Alarmed in monitoring_prediction_alarms.py — the forecast-grading dead-man (ADR-105).",
+        note=(
+            "Alarmed in monitoring_prediction_alarms.py — the forecast-grading dead-man (ADR-105). "
+            "#5888 (2026-12-09, 15 live vs 10): the growth was seven unread series, now cut — the four "
+            "CommitmentsGraded{Outcome=kept|broken|unresolved|ungradeable} copies (commitments-ungraded reads "
+            "the BARE series; the split is the `Commitment stats:` log line) and coach_state_updater's "
+            "PredictionsGradable / PredictionsQualitative / PredictionGradableShare (no alarm, dashboard or "
+            "reader; now a log line). Steady state 8: five alarmed (CommitmentsDueCheckable, CommitmentsGraded, "
+            "DaysSinceLastDecided, GradableShare, PreRegisteredOverdue) + DecidedCount, GradableCount, "
+            "UngradeablePendingCount, the evaluator's #727/#3046 liveness companions."
+        ),
     ),
     "LifePlatform/Email": _row(
         owner="the email fleet + common/timeout_watchdog.py",
@@ -290,6 +309,10 @@ LEDGER: dict[str, dict] = {
         live_series=2,
         series_budget=6,
         note=(
+            "#5888 (2026-12-09, 7 live vs 6): habit-skip-review's HabitSkipQueueDays / HabitSkipQueueHabits "
+            "(no alarm, dashboard or reader) are now plain properties on its EMF log line, not declared "
+            "metrics; HabitSkipReviewRun stays as the one series that keeps it a producer-census member. "
+            "Steady state 5 live + ChronicleSent when the chronicle is not paused. "
             "Alarmed in three stacks. Note the #2669 timeout watchdog defaults its namespace here "
             "(`arm(..., namespace=_NAMESPACE)`), so a non-email Lambda arming the watchdog lands "
             "its ChronicleTimeoutImminent-class metric in the EMAIL namespace."
@@ -302,7 +325,13 @@ LEDGER: dict[str, dict] = {
         driver=None,
         live_series=2,
         series_budget=5,
-        note="4 alarms; both series alarmed. Backfill-gap reconciliation.",
+        note=(
+            "MissingActivityCount{Source=strava|whoop|hevy} = 3 series, each behind an alarm + heartbeat (6 alarms). "
+            "EmptiedDayCount{Source=strava} = the audit of the one WRITE the reconciler makes. #5888 (2026-11-13, 8 live vs 5) "
+            "stopped emitting StoreOnlyActivityCount / ChangedActivityCount (strava + whoop, 4 series): report-only, no alarm, "
+            "no dashboard, no reader — the counts stay in the [RECONCILE] warning log and the run report. Expected 4 series once "
+            "the retired four age out of the 14d list window."
+        ),
     ),
     "LifePlatform/Telegram": _row(
         owner="lambdas/coach/telegram_worker_lambda.py",
@@ -474,15 +503,22 @@ LEDGER: dict[str, dict] = {
     "LifePlatform/Compute": _row(
         owner="lambdas/common/compute_metadata.py",
         verdict=RETIRE_CANDIDATE,
-        cardinality=FAN_OUT,
-        driver="compute Lambdas x sources x RecordWritten",
+        cardinality=FIXED,
+        driver=None,
         live_series=9,
         series_budget=15,
         note=(
-            "RecordWritten per (LambdaFunction, Source). Its stated purpose in CHANGELOG is "
-            "'graph it — spikes >1/day signal accidental double-trigger', i.e. a graph nobody "
-            "built: no alarm, no dashboard widget, no reader. Retire, or give it the dashboard "
-            "widget it was filed for — either is an answer; drifting is not."
+            "#5888 (2026-12-09, 21 live vs 15): RecordWritten is now ONE dimensionless series. It was "
+            "per (LambdaFunction, Source) — the grown dimension was the population of compute writers "
+            "(20 Lambda/source pairs across 12 compute Lambdas, plus one `unknown` LambdaFunction). "
+            "Its stated purpose in CHANGELOG was 'graph it — spikes >1/day signal accidental "
+            "double-trigger', i.e. a graph nobody built: no alarm, no dashboard widget, no reader. The "
+            "per-write detail a double-trigger hunt needs is the record's own run_id/computed_at. The emit "
+            "stays because it is what makes every compute Lambda a producer-census member "
+            "(deploy/sentinel_producer_census.py). The namespace also holds CharacterPublicInputsDegraded, "
+            "a log-metric-filter series alarmed by character-public-inputs-degraded "
+            "(cdk/stacks/monitoring_compute_alarms.py) that consumer discovery does not resolve through "
+            "the `_compute_problem_alarm` helper — the retire-candidate verdict is RecordWritten's."
         ),
     ),
     "LifePlatform/GoldenBrief": _row(
@@ -569,8 +605,16 @@ LEDGER: dict[str, dict] = {
         cardinality=FIXED,
         driver=None,
         live_series=2,
-        series_budget=5,
+        series_budget=7,
         note=(
+            "#5888 (2026-11-13, 6 live vs 5): hevy_restamp's eight Restamp* outcome metrics (no alarm, no dashboard, no reader; "
+            "one live, seven reachable) are now log-only. RE-PRICED 5 -> 7 (2026-12-09): the Restamp* series aged out and "
+            "the namespace still held 6, every one an alarm's input — TemplateIndexRebuilt (hevy-template-index-not-rebuilt-48h), "
+            "PredraftOutcome (nightly-predraft-missing), PredraftNotCommittable (predraft-not-committable), PanelGradeOutcome "
+            "(panel-weekly-grade-missing), CalibrationDeadman (calibration-deadman), FitnessBatteryMissed (fitness-battery-missed). "
+            "The grown dimension is the heartbeat population (one series per alarmed MCP-warmer job): the 5 never counted "
+            "FitnessBatteryMissed (#5182, 2026-10-19), and PredraftNotCommittable (#6501, 2026-12-05) arrived after it. "
+            "One slot of headroom; nothing here is cuttable without removing an alarm (ADR-116). "
             "Reclassified retire-candidate -> keep 2026-09-13 (#3764). The old note was accurate when "
             "written — 'no alarm, no dashboard, no reader' — and this namespace was on the kill list for "
             "exactly that reason. It now carries TemplateIndexRebuilt, the heartbeat behind "

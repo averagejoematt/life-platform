@@ -57,7 +57,6 @@ def _stub_side_writers(monkeypatch):
 def wired(monkeypatch):
     t = _Table()
     monkeypatch.setattr(fnl, "table", t)
-    monkeypatch.setattr(fnl, "_get_api_key", lambda: "test-key")
     monkeypatch.setattr(fnl, "gather_week_data", lambda s, e: {})
     monkeypatch.setattr(fnl, "get_prior_notes", lambda w: [])
     monkeypatch.setattr(fnl, "build_prompt", lambda w, d, p: _PROMPT)
@@ -80,7 +79,7 @@ def test_findings_trigger_one_kept_rewrite(wired, monkeypatch):
     contradiction (facts say 64) — one rewrite, and the clean draft publishes."""
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return BAD if len(calls) == 1 else GOOD
 
@@ -97,7 +96,7 @@ def test_unimproved_rewrite_holds_the_note(wired, monkeypatch):
     ships the original — nothing is written, so the reader surface serves nothing."""
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return BAD if len(calls) == 1 else STILL_BAD
 
@@ -111,7 +110,7 @@ def test_unimproved_rewrite_holds_the_note(wired, monkeypatch):
 def test_grounded_note_generates_once(wired, monkeypatch):
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return GOOD
 
@@ -129,7 +128,7 @@ def test_fabricated_number_without_contradiction_is_caught(wired, monkeypatch):
     fabricated = {"ai_present": "You logged 17 workouts this week, a personal record.", "ai_tone": "affirming"}
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return fabricated
 
@@ -146,14 +145,13 @@ def test_no_facts_record_still_gates_on_the_allowlist(monkeypatch):
     regardless of the facts row."""
     t = _Table(facts_record=None)
     monkeypatch.setattr(fnl, "table", t)
-    monkeypatch.setattr(fnl, "_get_api_key", lambda: "test-key")
     monkeypatch.setattr(fnl, "gather_week_data", lambda s, e: {})
     monkeypatch.setattr(fnl, "get_prior_notes", lambda w: [])
     monkeypatch.setattr(fnl, "build_prompt", lambda w, d, p: "BASE PROMPT")  # no numbers at all
     _stub_side_writers(monkeypatch)
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return BAD
 
@@ -174,7 +172,7 @@ def test_broken_gate_holds_never_waves_through(wired, monkeypatch):
     monkeypatch.setattr(fnl, "_note_grounding_findings", boom)
     calls = []
 
-    def model(prompt, key):
+    def model(prompt):
         calls.append(prompt)
         return GOOD
 

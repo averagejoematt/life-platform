@@ -35,6 +35,8 @@ import sys
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 os.environ.setdefault("TABLE_NAME", "life-platform")
 os.environ.setdefault("S3_BUCKET", "matthew-life-platform")
 os.environ.setdefault("USER_ID", "matthew")
@@ -43,9 +45,11 @@ os.environ.setdefault("AWS_REGION", "us-west-2")
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_REPO, "lambdas"))
 
+from common import activity_publication as ap  # noqa: E402
 from emails import chronicle_data as cd  # noqa: E402
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 from privacy import diary_consent  # noqa: E402
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: public readers serve the public variant
 
 # The genesis every packet fixture is anchored to. Explicit — never read off the
 # wall clock, never off constants (a re-anchor must not silently move these
@@ -56,6 +60,15 @@ GENESIS = "2026-08-03"  # a Monday
 # ══════════════════════════════════════════════════════════════════════════════
 # Hand-written stubs (no MagicMock — see module docstring)
 # ══════════════════════════════════════════════════════════════════════════════
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 class _StubLogger:
@@ -509,11 +522,16 @@ def test_packet_training_empty_branch_states_no_activities():
     assert "No activities recorded this week." in text
 
 
+def _pub_grade(fields):
+    """A stored day_grade record whose public variant carries ``fields`` (method 1 deliberately different)."""
+    return {"total_score": 12, "letter_grade": "F", "public": dict(fields, public_method_version="day-grade-public-v1")}
+
+
 def test_packet_day_grades_and_habit_performance():
     data = _empty_data()
-    data["day_grades"] = {
-        "2026-08-05": {"total_score": 87.4, "letter_grade": "B+"},
-        "2026-08-06": {"total_score": 91},  # no letter grade → "?"
+    data["day_grades"] = {  # owner ruling 2026-11-06: the packet reads the day grade's PUBLIC variant
+        "2026-08-05": _pub_grade({"total_score": 87.4, "letter_grade": "B+"}),
+        "2026-08-06": _pub_grade({"total_score": 91}),  # no letter grade → "?"
     }
     data["habit_scores"] = {
         "2026-08-05": {
@@ -526,6 +544,14 @@ def test_packet_day_grades_and_habit_performance():
             "missed_tier0": ["habit-a", "habit-b", "habit-c", "habit-d"],
         },
         "2026-08-06": {"tier0_done": 5, "tier0_total": 5, "tier1_done": 4, "tier1_total": 4},
+    }
+    # a missed habit is named only when the publication policy classifies it PUBLIC (by its Habitify id);
+    # habit-d carries no status, so it is unclassified and never named (owner ruling 2026-11-05)
+    public_ids = sorted(ap.PUBLIC_HABIT_IDS)[:3]
+    data["habitify"] = {
+        "2026-08-05": {
+            "habit_statuses": {n: {"habit_id": i, "status": "missed"} for n, i in zip(("habit-a", "habit-b", "habit-c"), public_ids)}
+        }
     }
     text, _ = cd.build_data_packet(data)
 
@@ -557,8 +583,8 @@ def test_packet_day_grades_missing_total_score_renders_no_grade_instead_of_crash
     and f"{None:.0f}" is a TypeError. The row degrades to an honest line."""
     data = _empty_data()
     data["day_grades"] = {
-        "2026-08-05": {"letter_grade": "B"},  # no total_score — partial record
-        "2026-08-06": {"total_score": 91},  # unaffected sibling day still grades
+        "2026-08-05": _pub_grade({"letter_grade": "B"}),  # no total_score — partial record
+        "2026-08-06": _pub_grade({"total_score": 91}),  # unaffected sibling day still grades
     }
     text, _ = cd.build_data_packet(data)  # must not raise
 
@@ -585,66 +611,26 @@ def test_packet_nutrition_missing_protein_renders_calories_with_a_not_logged_mar
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def test_packet_journal_truncates_text_and_caps_each_signal_list():
+def test_packet_never_renders_the_journal_or_its_absence():
+    """Owner rulings 2026-11-03/05: the chronicle is public — no journal text, no signal, no entry count
+    and no "no entries" line. An older caller that still hands in journal_entries changes nothing."""
     data = _empty_data()
     data["journal_entries"] = [
         {
             "sk": "DATE#2026-08-06#journal#evening#uuid-1",
             "template": "evening",
-            "raw_text": "S" * 1500 + "TAIL-BEYOND-THE-CAP",
+            "raw_text": "SYNTHETIC-JOURNAL-TEXT",
             "enriched_mood": 3,
-            "enriched_energy": 2,
-            "enriched_stress": 4,
-            "enriched_themes": ["theme-1", "theme-2", "theme-3", "theme-4", "theme-5"],
-            "enriched_emotions": ["emo-1", "emo-2", "emo-3", "emo-4", "emo-5", "emo-6"],
-            "enriched_cognitive_patterns": ["pattern-1", "pattern-2", "pattern-3", "pattern-4"],
-            "enriched_avoidance_flags": ["flag-1", "flag-2"],
-            "enriched_social_quality": "synthetic-social-value",
-            "enriched_ownership": "synthetic-ownership-value",
+            "enriched_themes": ["SYNTHETIC-THEME"],
         }
     ]
     text, _ = cd.build_data_packet(data)
+    empty, _ = cd.build_data_packet(_empty_data())
 
-    # date falls back to the SK when no `date` field is present
-    assert "--- 2026-08-06 (evening) ---" in text
-    assert "TAIL-BEYOND-THE-CAP" not in text
-    assert "Text: " + "S" * 1500 in text
-    assert "Mood:3/5 | Energy:2/5 | Stress:4/5" in text
-    assert "Themes: theme-1, theme-2, theme-3, theme-4 |" in text
-    assert "theme-5" not in text
-    assert "Emotions: emo-1, emo-2, emo-3, emo-4, emo-5 |" in text
-    assert "emo-6" not in text
-    assert "Cognitive: pattern-1, pattern-2, pattern-3 |" in text
-    assert "pattern-4" not in text
-    assert "AVOIDANCE FLAGS: flag-1, flag-2" in text
-    assert "Social: synthetic-social-value" in text
-    assert "Ownership: synthetic-ownership-value" in text
-
-
-def test_packet_journal_entry_without_signals_renders_only_its_header():
-    data = _empty_data()
-    data["journal_entries"] = [{"date": "2026-08-07", "sk": "DATE#2026-08-07#journal#morning#uuid-2", "raw_text": ""}]
-    text, _ = cd.build_data_packet(data)
-
-    assert "--- 2026-08-07 (?) ---" in text  # template defaults to "?"
-    assert "Signals:" not in text
-    assert "Text:" not in text
-
-
-def test_packet_journal_entries_are_ordered_by_sort_key():
-    data = _empty_data()
-    data["journal_entries"] = [
-        {"sk": "DATE#2026-08-09#journal#evening#z", "template": "evening"},
-        {"sk": "DATE#2026-08-05#journal#morning#a", "template": "morning"},
-    ]
-    text, _ = cd.build_data_packet(data)
-
-    assert text.index("--- 2026-08-05 (morning) ---") < text.index("--- 2026-08-09 (evening) ---")
-
-
-def test_packet_journal_empty_branch():
-    text, _ = cd.build_data_packet(_empty_data())
-    assert "No journal entries this week." in text
+    for needle in ("SYNTHETIC-JOURNAL-TEXT", "SYNTHETIC-THEME", "Mood:", "JOURNAL", "No journal entries"):
+        assert needle not in text
+    assert "journal" not in empty.lower()
+    assert text == empty
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -708,29 +694,16 @@ def test_packet_no_conversation_block_on_a_quiet_week():
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def test_packet_state_of_mind_renders_valence_with_optional_clauses():
+def test_packet_never_renders_the_mood_check_ins_or_their_absence():
+    """Owner ruling 2026-11-05: State of Mind is a private self-report — no values, no absence line."""
     data = _empty_data()
-    data["state_of_mind"] = {
-        "2026-08-06": {"som_avg_valence": 0.234, "som_top_labels": "calm, content", "som_top_associations": "work"},
-        "2026-08-07": {"som_avg_valence": Decimal("-0.5")},
-        # a SoM day whose valence did not survive normalization: skipped silently
-        # rather than rendered as a labels-only line
-        "2026-08-08": {"som_top_labels": "SYNTHETIC-LABEL"},
-    }
+    data["state_of_mind"] = {"2026-08-06": {"som_avg_valence": 0.234, "som_top_labels": "SYNTHETIC-LABEL"}}
     text, _ = cd.build_data_packet(data)
+    empty, _ = cd.build_data_packet(_empty_data())
 
-    lines = _section(text, "=== STATE OF MIND (How We Feel) ===", "=== WEATHER (Seattle) ===")
-    assert lines == [
-        "2026-08-06: valence 0.23 | emotions: calm, content | areas: work",
-        "2026-08-07: valence -0.50",
-    ]
-    assert "SYNTHETIC-LABEL" not in text
-    assert "No State of Mind check-ins this week." not in text
-
-
-def test_packet_state_of_mind_empty_branch():
-    text, _ = cd.build_data_packet(_empty_data())
-    assert "No State of Mind check-ins this week." in text
+    assert "STATE OF MIND" not in text and "SYNTHETIC-LABEL" not in text and "valence" not in text
+    assert "State of Mind" not in empty
+    assert text == empty
 
 
 def test_packet_active_experiments_section():
@@ -823,6 +796,10 @@ def test_packet_omits_the_supplement_stack_when_nothing_was_logged():
 
 
 def _character_sheet_week():
+    return {d: with_public(r) for d, r in _character_sheet_week_m1().items()}
+
+
+def _character_sheet_week_m1():
     return {
         "2026-08-05": {"character_level": 11, "pillar_sleep": {"level": 3, "tier": "Foundation"}},
         "2026-08-11": {
@@ -867,14 +844,15 @@ def test_packet_character_sheet_level_events_are_typed_by_tier_change():
 
     assert "LEVEL EVENTS THIS WEEK (these are story moments):" in text
     assert "  2026-08-11: sleep TIER CHANGE: Foundation → Momentum (Level 3 → 4)" in text
-    assert "  2026-08-11: mind level_up: Level 2 → 3" in text
+    # #6224 (owner rulings 2026-11-26): Mind is not scored in public — its level events never reach the public chronicle
+    assert "mind level_up" not in text
     assert "ACTIVE EFFECTS (cross-pillar buffs/debuffs):" in text
     assert "  + Synthetic Buff: synthetic effect description" in text
 
 
 def test_packet_character_sheet_single_day_week_is_stable_with_no_events():
     data = _empty_data()
-    data["character_sheet"] = {"2026-08-11": {"character_level": 9, "character_tier": "Foundation", "character_xp": 1200}}
+    data["character_sheet"] = {"2026-08-11": with_public({"character_level": 9, "character_tier": "Foundation", "character_xp": 1200})}
     text, _ = cd.build_data_packet(data)
 
     assert "(stable) | XP: 1200" in text
@@ -938,15 +916,14 @@ def test_packet_empty_week_still_renders_every_mandatory_section():
         "=== DAY GRADES ===",
         "=== HABIT PERFORMANCE ===",
         "=== NUTRITION ===",
-        cd.story_checks.OFF_RECORD_JOURNAL_HEADER,  # #4538: the story door's one label, not a second copy
-        "=== STATE OF MIND (How We Feel) ===",
         "=== WEATHER (Seattle) ===",
     ):
         assert header in text
     assert week_num == 1
     assert "No activities recorded this week." in text
-    assert "No journal entries this week." in text
-    assert "No State of Mind check-ins this week." in text
+    # owner rulings 2026-11-03/05: no journal or mood block, and no line about their absence
+    for gone in ("=== JOURNAL", "=== STATE OF MIND", "No journal entries this week.", "No State of Mind check-ins this week."):
+        assert gone not in text
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -976,44 +953,26 @@ def test_gather_derives_the_window_from_the_clock_and_widens_only_for_weight(mon
     assert calls["strava"] == (win["start"], win["end"])
     # withings alone reaches 30 days back so the journey trend has an anchor
     assert calls["withings"] == (win["weight_start"], win["end"])
-    assert calls["notion"] == (win["start"], win["end"])
+    # owner rulings 2026-11-03/05: the public chronicle never reads the journal partition
+    assert "notion" not in calls
 
 
-def test_gather_keeps_only_journal_records_from_the_notion_partition(monkeypatch):
+def test_gather_never_reads_the_journal_or_the_mood_check_ins(monkeypatch):
+    """Owner ruling 2026-11-05: the gather does not read the journal partition at all, and the State of
+    Mind aggregate is not split out of apple_health for the packet."""
     _freeze(monkeypatch)
+    apple = {"2026-08-06": {"steps": 9000, "som_avg_valence": Decimal("0.25")}}
     g = _make_g(
         profile={"journey_start_date": GENESIS},
-        lists={
-            "notion": [
-                {"sk": "DATE#2026-08-06#journal#evening#a", "raw_text": "SYNTHETIC-JOURNAL"},
-                {"sk": "DATE#2026-08-06#task#b"},
-                {"sk": "DATE#2026-08-07#journal#morning#c"},
-                {"sk": "DATE#2026-08-07"},
-            ]
-        },
+        ranges={"apple_health": apple},
+        lists={"notion": [{"sk": "DATE#2026-08-06#journal#evening#a", "raw_text": "SYNTHETIC-JOURNAL"}]},
     )
 
     out = cd.gather_chronicle_data(_g=g)
 
-    assert [e["sk"] for e in out["journal_entries"]] == [
-        "DATE#2026-08-06#journal#evening#a",
-        "DATE#2026-08-07#journal#morning#c",
-    ]
-
-
-def test_gather_state_of_mind_keeps_only_apple_health_days_with_a_valence(monkeypatch):
-    _freeze(monkeypatch)
-    apple = {
-        "2026-08-05": {"steps": 8000},
-        "2026-08-06": {"steps": 9000, "som_avg_valence": Decimal("0.25")},
-        "2026-08-07": {"som_avg_valence": None},
-    }
-    g = _make_g(profile={"journey_start_date": GENESIS}, ranges={"apple_health": apple})
-
-    out = cd.gather_chronicle_data(_g=g)
-
-    assert set(out["apple_health"]) == {"2026-08-05", "2026-08-06", "2026-08-07"}  # unfiltered
-    assert list(out["state_of_mind"]) == ["2026-08-06"]
+    assert all(src != "notion" for src, _s, _e in g["_range_calls"])
+    assert "journal_entries" not in out and "state_of_mind" not in out
+    assert "SYNTHETIC-JOURNAL" not in repr(out)
 
 
 def test_gather_experiments_and_previous_installments(monkeypatch):
@@ -1240,12 +1199,20 @@ def test_gather_output_feeds_build_data_packet_end_to_end(monkeypatch):
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def test_load_engagement_signal_returns_the_state_record():
-    table = _StubTable(items_by_key={("USER#matthew#SOURCE#engagement_state", "STATE#current"): {"quiet_days": 3, "state": "quiet"}})
+def test_load_engagement_signal_returns_the_public_projection_only():
+    """Owner ruling 2026-11-05: the chronicle steers on the record's PUBLIC projection, never the full
+    record (whose quiet channels can include the journal)."""
+    rec = {"quiet_days": 3, "state": "quiet", "quiet_channels": ["SYNTHETIC-PRIVATE"], "public": {"quiet_days": 1, "state": "light"}}
+    table = _StubTable(items_by_key={("USER#matthew#SOURCE#engagement_state", "STATE#current"): rec})
     g = _make_g(table=table)
 
-    assert cd._load_engagement_signal(_g=g) == {"quiet_days": 3, "state": "quiet"}
+    assert cd._load_engagement_signal(_g=g) == {"quiet_days": 1, "state": "light"}
     assert table.get_keys == [{"pk": "USER#matthew#SOURCE#engagement_state", "sk": "STATE#current"}]
+
+
+def test_load_engagement_signal_is_empty_without_a_public_projection():
+    table = _StubTable(items_by_key={("USER#matthew#SOURCE#engagement_state", "STATE#current"): {"quiet_days": 3}})
+    assert cd._load_engagement_signal(_g=_make_g(table=table)) == {}
 
 
 def test_load_engagement_signal_returns_empty_dict_when_absent():

@@ -20,6 +20,18 @@ from stacks.role_policies_base import (
     DLQ_ARN,
     KMS_KEY_ARN,
     KMS_KEY_ID,
+    NS_AI,
+    NS_AI_CANARY,
+    NS_BUDGET,
+    NS_CANARY,
+    NS_COHERENCE,
+    NS_COMPUTE,
+    NS_EMAIL,
+    NS_FRESHNESS,
+    NS_INGEST_SHARED,
+    NS_QA,
+    NS_READING,
+    NS_TRAFFIC,
     REGION,
     S3_BUCKET,
     SES_CONFIG_SET_ARN,
@@ -28,6 +40,7 @@ from stacks.role_policies_base import (
     _bedrock_statement,
     _charter_twin_list,
     _charter_twin_read,
+    _put_metric_data_statement,
     _s3,
     _secret_arn,
     _ses_reader_resources,
@@ -139,11 +152,7 @@ def operational_freshness_checker() -> list[iam.PolicyStatement]:
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_FRESHNESS),  # #5545; #5905: no AI (reached, never called)
         iam.PolicyStatement(
             sid="SES",
             actions=["ses:SendEmail", "sesv2:SendEmail"],
@@ -202,8 +211,7 @@ def operational_freshness_checker() -> list[iam.PolicyStatement]:
                 _secret_arn("life-platform/whoop"),
                 _secret_arn("life-platform/withings"),
                 _secret_arn("life-platform/strava"),
-                _secret_arn("life-platform/ai-keys"),
-                _secret_arn("life-platform/site-api-ai-key"),
+                # #6351: the two legacy Anthropic key secrets left with the checker's MANUAL_ROTATION_SECRETS entries.
                 _secret_arn("life-platform/eightsleep-client"),
                 _secret_arn("life-platform/notion"),
                 _secret_arn("life-platform/todoist"),
@@ -242,6 +250,27 @@ def operational_alert_digest() -> list[iam.PolicyStatement]:
             sid="SES",
             actions=["ses:SendEmail", "sesv2:SendEmail"],
             resources=[SES_IDENTITY, SES_CONFIG_SET_ARN],
+        ),
+        # #5573 R3 (owner, 2026-11-29: "Email per note, next morning", the ADR-170 amendment): the form follow-up reads the
+        # Hevy-note request rows and stamps each one mailed/answered. ONE partition (LeadingKeys), Query + UpdateItem only —
+        # no PutItem, no other partition.
+        iam.PolicyStatement(
+            sid="FormFollowupRequestRows",
+            actions=["dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["USER#matthew#SOURCE#training_constraints"]}},
+        ),
+        # ...and the channel allowlist its video links come from: that one object, nothing else under config/.
+        iam.PolicyStatement(
+            sid="FormFollowupAllowlistRead",
+            actions=["s3:GetObject"],
+            resources=[f"{BUCKET_ARN}/config/form_video_channel_allowlist.json"],
+        ),
+        # the table and the bucket are CMK-encrypted; an UpdateItem on a CMK table needs GenerateDataKey too
+        iam.PolicyStatement(
+            sid="FormFollowupKMS",
+            actions=["kms:Decrypt", "kms:GenerateDataKey"],
+            resources=[KMS_KEY_ARN],
         ),
     ]
 
@@ -297,9 +326,12 @@ def operational_traffic_digest() -> list[iam.PolicyStatement]:
             actions=["ses:SendEmail", "sesv2:SendEmail"],
             resources=[SES_IDENTITY, SES_CONFIG_SET_ARN],
         ),
+        # #5545: the write is namespace-conditioned; the reads are a SEPARATE statement because
+        # cloudwatch:namespace is absent from a Get* request and would deny it.
+        _put_metric_data_statement("CloudWatchMetrics", NS_TRAFFIC),
         iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData", "cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"],
+            sid="CloudWatchMetricsRead",
+            actions=["cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"],
             resources=["*"],
         ),
         iam.PolicyStatement(
@@ -317,6 +349,9 @@ def operational_dlq_consumer() -> list[iam.PolicyStatement]:
     """DLQ consumer: reads the DLQ, re-drives transient failures to the source
     Lambda, tracks retries in a durable DDB ledger, archives + escalates
     permanent/repeated failures (S3 + SNS page + SES summary). ADR-115 / #402."""
+    # #5980: read at call time — role_policies_base (imported above) is what puts lambdas/ on sys.path.
+    from operational.redrive_targets import REDRIVE_TARGETS
+
     return [
         iam.PolicyStatement(
             sid="SQS",
@@ -366,10 +401,12 @@ def operational_dlq_consumer() -> list[iam.PolicyStatement]:
             actions=["events:ListTargetsByRule"],
             resources=[f"arn:aws:events:{REGION}:{ACCT}:rule/LifePlatform*"],
         ),
+        # #5980: scoped from `function:*` to the functions the consumer is allowed to re-drive —
+        # operational/redrive_targets.py, the same set the Lambda checks before every invoke.
         iam.PolicyStatement(
             sid="RedriveInvoke",
             actions=["lambda:InvokeFunction"],
-            resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:*"],
+            resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:{name}" for name in sorted(REDRIVE_TARGETS)],
         ),
     ]
 
@@ -422,10 +459,13 @@ def operational_cost_governor() -> list[iam.PolicyStatement]:
                 "cloudwatch:GetMetricData",
                 "cloudwatch:GetMetricStatistics",
                 "cloudwatch:ListMetrics",
-                "cloudwatch:PutMetricData",
             ],
             resources=["*"],
         ),
+        # #5545: the governor WRITES LifePlatform/Budget (tier, projections, surge flips) and
+        # LifePlatform/AI (TokenAlarmGenesisWindowActive) — and, after this, it is the only role
+        # that can write Budget. Reads above stay unconditioned (they read AWS/Bedrock too).
+        _put_metric_data_statement("CloudWatchMetrics", NS_AI, NS_BUDGET),
         iam.PolicyStatement(
             sid="BudgetTierParam",
             actions=["ssm:GetParameter", "ssm:PutParameter"],
@@ -444,7 +484,32 @@ def operational_cost_governor() -> list[iam.PolicyStatement]:
             actions=["sns:Publish"],
             resources=[f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts"],
         ),
+        # #5821: a tier change below the tier-3 hard cutoff is one line in the daily LP digest
+        # (common.ops_digest). Fail-soft in the lambda — without this grant the publish fails and
+        # the change is emailed on the alerts topic exactly as before.
+        iam.PolicyStatement(
+            sid="DigestLine",
+            actions=["sns:Publish"],
+            resources=[f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"],
+        ),
     ]
+
+
+# #5513: the canary's DynamoDB partitions, one per job (round trip, subscribe check, gate-recheck state).
+CANARY_ROUND_TRIP_PARTITIONS = ("CANARY#matthew",)
+CANARY_SUBSCRIBER_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
+CANARY_STATE_PARTITIONS = ("USER#system",)
+
+# #5513: delete-user-data writes only USER#* partitions, never a protected one except the two rows it owns there.
+DELETE_USER_DATA_WRITE_ACTIONS = ["dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:PutItem"]
+DELETE_USER_DATA_WRITE_PARTITIONS = ("USER#*",)
+DELETE_USER_DATA_PROTECTED_PARTITIONS = ("USER#matthew#*", "USER#admin#*", "USER#system", "USER#system#*")
+DELETE_USER_DATA_OWNED_PROTECTED_PARTITIONS = ("USER#matthew#SOURCE#subscribers", "USER#admin#SOURCE#deletion_log")
+
+
+def _leading_keys(partitions: tuple) -> dict:
+    """Every key in the request must match one of `partitions` (the condition shape role_policies_serve uses)."""
+    return {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": list(partitions)}}
 
 
 def operational_canary() -> list[iam.PolicyStatement]:
@@ -457,7 +522,30 @@ def operational_canary() -> list[iam.PolicyStatement]:
             # assert ZERO synthetic source='canary' rows survive in the subscriber
             # partition after cleanup — a silent cleanup failure left a stray row
             # sitting 12 days (2026-07-21).
-            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:Query"],
+            # #5513: each verb reaches only the partition that uses it — before this, DeleteItem reached every
+            # partition in the table. The round trip lives in CANARY#matthew.
+            actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_ROUND_TRIP_PARTITIONS),
+        ),
+        iam.PolicyStatement(
+            # #1954 subscribe check: COUNT the synthetic source='canary' rows, read one back, delete it (#5513 scope).
+            sid="DynamoDBSubscriberCheck",
+            actions=["dynamodb:Query", "dynamodb:GetItem", "dynamodb:DeleteItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_SUBSCRIBER_PARTITIONS),
+        ),
+        iam.PolicyStatement(
+            # Gate-recheck state USER#system / CANARY#last_state: read the previous failures, write this run's.
+            sid="DynamoDBCanaryState",
+            actions=["dynamodb:GetItem", "dynamodb:PutItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(CANARY_STATE_PARTITIONS),
+        ),
+        iam.PolicyStatement(
+            # #6352: read whether point-in-time recovery is still on (operational/recovery_posture.py). Read-only.
+            sid="ReadPitrStatus",
+            actions=["dynamodb:DescribeContinuousBackups"],
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
@@ -472,25 +560,18 @@ def operational_canary() -> list[iam.PolicyStatement]:
             actions=["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
             resources=_s3("canary/*"),
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_AI, NS_CANARY),  # #5545
         iam.PolicyStatement(
             sid="Secrets",
             # MCP check needs the Bearer token from life-platform/mcp-api-key.
-            # Anthropic check (post-reentry, 2026-05-03) needs the Anthropic API key
-            # from life-platform/ai-keys. Catches the "API access turned off" failure
-            # mode that hit on the morning of 2026-05-03 — Anthropic disabled the
-            # platform's key for billing reasons; daily-brief failed silently for
-            # ~2 hours before Matthew noticed via the Grade-F email. The canary now
-            # makes a tiny ($0.0001) call every 4h and emits CanaryAnthropicFail on
-            # any 4xx/5xx, with a CloudWatch alarm wired to SNS.
+            # The inference check (post-reentry, 2026-05-03 — the morning the vendor disabled
+            # the platform's API key and daily-brief failed silently for ~2 hours) has probed
+            # Bedrock with this role's own IAM auth since ADR-062: a tiny ($0.0001) call every
+            # 4h, CanaryAnthropicFail on any failure, alarm wired to SNS. It reads no API key,
+            # so #6351 removed the legacy Anthropic key secret from this grant.
             actions=["secretsmanager:GetSecretValue"],
             resources=[
                 _secret_arn("life-platform/mcp-api-key"),
-                _secret_arn("life-platform/ai-keys"),
             ],
         ),
         iam.PolicyStatement(
@@ -535,11 +616,9 @@ def operational_qa_smoke() -> list[iam.PolicyStatement]:
     """
     return [
         _bedrock_statement(),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],  # PutMetricData only accepts "*"
-        ),
+        # #5545: QA (reader_truth_qa budget-pause), Freshness, AI/Compute and the ingestion framework's
+        # DynamoDB/OAuth — every namespace qa_smoke's import closure can write.
+        _put_metric_data_statement("CloudWatchMetrics", NS_AI, NS_COMPUTE, NS_FRESHNESS, NS_QA, *NS_INGEST_SHARED),
         iam.PolicyStatement(
             sid="SSMBudgetTier",
             actions=["ssm:GetParameter"],
@@ -570,7 +649,13 @@ def operational_qa_smoke() -> list[iam.PolicyStatement]:
             # AccessDenied's into the check's errored branch and the nightly reports
             # "census errored" forever — a check that cannot pass, which is the #3563
             # swallowed-denial class this platform has already paid for once.
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:Scan"],
+            actions=[
+                "dynamodb:GetItem",
+                "dynamodb:Query",
+                "dynamodb:PutItem",
+                "dynamodb:Scan",
+                "dynamodb:BatchGetItem",
+            ],  # #6603: routine pointers (routine_repo.current_items)
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
@@ -679,6 +764,14 @@ def operational_qa_smoke() -> list[iam.PolicyStatement]:
             actions=["s3:PutObject"],
             resources=_s3("remediation-log/closure-probe/*"),
         ),
+        # #5821: a run whose failures are all content_truth is one line in the daily LP digest
+        # (common.ops_digest), not an email. Fail-soft in the lambda — without this grant the
+        # publish fails and the failure email goes out exactly as before.
+        iam.PolicyStatement(
+            sid="DigestLine",
+            actions=["sns:Publish"],
+            resources=[f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"],
+        ),
     ]
 
 
@@ -721,11 +814,7 @@ def operational_reading_recall_sweep() -> list[iam.PolicyStatement]:
             actions=["kms:Decrypt", "kms:GenerateDataKey"],
             resources=[KMS_KEY_ARN],
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_READING),  # #5545; #5905: no AI (reached, never called)
     ]
 
 
@@ -754,11 +843,48 @@ def operational_key_rotator() -> list[iam.PolicyStatement]:
 
 
 def operational_data_export() -> list[iam.PolicyStatement]:
-    """Data export: reads all DDB items, writes JSON/CSV to S3 exports/."""
-    return _operational_base(
-        ddb_actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
-        needs_s3_write=["exports/*"],
-    )
+    """Data export: starts the monthly whole-table DynamoDB export and nothing else (#6352).
+
+    Narrowed on the owner's ruling of 2026-12-10 (condition 3, "least-privilege export role"). The role used to also
+    hold table-wide GetItem/Query/Scan, PutObject on exports/* and GenerateDataKey on the table key. They served the
+    partitioned JSON dump, dormant since 2026-03-05, and together they allowed a plain table dump outside the
+    protected backups/ddb-export/ prefix. That dump is retired (the handler refuses it): the role no longer holds the
+    reads or the exports/* write.
+
+    What the export needs, and nothing more:
+      - ExportTableToPointInTime on the table (DynamoDB writes the export with the CALLER's permissions, on the export
+        prefix only; s3:PutObjectAcl is deliberately NOT granted: the bucket is BucketOwnerEnforced).
+      - kms:Decrypt on the TABLE's key: DynamoDB reads a customer-key table through the caller's permission on that
+        key ("given through the IAM User/Role that triggers the export job"). Decrypt only; GenerateDataKey on the
+        table key was never used by an export.
+      - s3:ListBucket (this prefix only) so the next run can find the previous export's manifest, and s3:PutObject +
+        s3:AbortMultipartUpload on backups/ddb-export/* only.
+      - the recovery key's GenerateDataKey + Decrypt, granted in cdk/stacks/recovery_export_key.py.
+    """
+    return [
+        iam.PolicyStatement(
+            sid="StartTableSnapshot",
+            actions=["dynamodb:ExportTableToPointInTime"],
+            resources=[TABLE_ARN],
+        ),
+        iam.PolicyStatement(
+            sid="KMS",
+            actions=["kms:Decrypt"],
+            resources=[KMS_KEY_ARN],
+        ),
+        iam.PolicyStatement(
+            # The next month's run looks for the previous export's completion manifest. Listing only, this prefix only.
+            sid="ListTableSnapshots",
+            actions=["s3:ListBucket"],
+            resources=[BUCKET_ARN],
+            conditions={"StringLike": {"s3:prefix": ["backups/ddb-export/*"]}},
+        ),
+        iam.PolicyStatement(
+            sid="WriteTableSnapshot",
+            actions=["s3:PutObject", "s3:AbortMultipartUpload"],
+            resources=_s3("backups/ddb-export/*"),
+        ),
+    ]
 
 
 def operational_delete_user_data() -> list[iam.PolicyStatement]:
@@ -770,9 +896,20 @@ def operational_delete_user_data() -> list[iam.PolicyStatement]:
     """
     return [
         iam.PolicyStatement(
+            # Reads stay table-wide: finding a user's rows is a filtered Scan, which no key condition can scope.
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Scan", "dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:PutItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Scan"],
             resources=[TABLE_ARN],
+        ),
+        iam.PolicyStatement(
+            # #5513: writes and deletes reach USER#* partitions only. The protected owner, admin and system
+            # partitions are refused by an explicit Deny in operational_stack.py (DenyProtectedPartitionWrites;
+            # the policy-enumeration test stubs do not model iam.Effect), except the two rows this role owns
+            # there: the subscriber list and the deletion log.
+            sid="DynamoDBWriteUserPartitions",
+            actions=DELETE_USER_DATA_WRITE_ACTIONS,
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(DELETE_USER_DATA_WRITE_PARTITIONS),
         ),
         iam.PolicyStatement(
             sid="KMS",
@@ -799,8 +936,8 @@ def operational_delete_user_data() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="SecretsDelete",
             actions=["secretsmanager:DeleteSecret"],
-            # Scoped to life-platform/<user_id>/* — owner secrets like
-            # life-platform/ai-keys are NOT included.
+            # Scoped to life-platform/<user_id>/* — owner secrets (life-platform/<name>,
+            # one path segment) are NOT included.
             resources=[f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/*/*"],
         ),
     ]
@@ -824,11 +961,7 @@ def operational_coherence_sentinel() -> list[iam.PolicyStatement]:
     return _operational_base(
         ddb_actions=["dynamodb:GetItem", "dynamodb:Query"],
         extra_statements=[
-            iam.PolicyStatement(
-                sid="CoherenceMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],  # PutMetricData only accepts "*"
-            ),
+            _put_metric_data_statement("CoherenceMetrics", NS_AI, NS_COHERENCE, NS_COMPUTE),  # #5545
             iam.PolicyStatement(
                 sid="CoherenceAuditLog",
                 # Durable findings record so the remediation agent (and a human) can
@@ -868,11 +1001,7 @@ def operational_ai_quality_canary() -> list[iam.PolicyStatement]:
                 actions=["lambda:InvokeFunction"],
                 resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:life-platform-site-api-ai"],
             ),
-            iam.PolicyStatement(
-                sid="CanaryMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],  # PutMetricData only accepts "*"
-            ),
+            _put_metric_data_statement("CanaryMetrics", NS_AI, NS_AI_CANARY, NS_COMPUTE),  # #5545
             iam.PolicyStatement(
                 # #1589: the probes must present x-amj-origin or site-api-ai's
                 # R22-SEC-03 gate 403s every synthetic event (canary blind).
@@ -970,6 +1099,11 @@ def operational_recap_card_generator() -> list[iam.PolicyStatement]:
                 actions=["s3:GetObject"],
                 resources=_s3("config/content_filter.json"),
             ),
+            # #6519 (the #5220 class): the recap card's cold start reaches training_charter.load_charter, and this
+            # role holds no `config/*` read, so S3 answered the absent private twin with 403 and
+            # swallowed-permission-denial flapped daily (20:30Z). Same pair the other charter readers carry.
+            _charter_twin_read(),
+            _charter_twin_list(),
         ],
     )
 
@@ -1098,11 +1232,7 @@ def operational_insight_email_parser() -> list[iam.PolicyStatement]:
                 resources=[BUCKET_ARN],
                 conditions={"StringLike": {"s3:prefix": ["generated/qa_archive/text/*"]}},
             ),
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],  # PutMetricData only accepts "*"
-            ),
+            _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_EMAIL),  # #5545; #5905: no AI (reached, never called)
             _experiment_cycle_read(),  # #3599/#3513: save_insight stamps through experiment_stamp_for
         ],
     )
@@ -1125,9 +1255,9 @@ def operational_email_subscriber() -> list[iam.PolicyStatement]:
             sid="IpHashSalt",  # #3620 (security ROW4): the confirmed-subscriber record's ip_hash and the
             # subscribe rate limiter's dedup key both routed through unsalted sha256(ip). The
             # subscriber-record field is optional (common.client_ip.salted_ip_hash fail-closed
-            # omits it, never writes an unsalted digest); the rate limiter fails OPEN on a
-            # missing salt, matching its own pre-existing "accept over lock out" posture.
-            # Without this grant both paths take their documented degraded branch, never an
+            # omits it, never writes an unsalted digest); the rate limiter fails CLOSED on a
+            # missing salt since #6353 (no bucket key means no limit, so the signup is
+            # refused with a 503). Without this grant every signup is refused, never an
             # unsalted write.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/ip-hash-salt")],

@@ -263,6 +263,7 @@ def test_pair2_adherence_matches_a_pt_evening_workout_to_the_routine_day(pt_even
         created_by="test",
         source_action="test",
         status="pushed",
+        hevy_routine_id="h1",  # #6382: the date step matches only a routine that reached Hevy
         exercises=[ExerciseBlock(movement_key="tmpl:1", sets=[Set(weight_kg=20.0, reps=5)])],
     )
     # No exercises: this test is about the DAY MATCH, and Hevy wire-schema knowledge is
@@ -277,7 +278,7 @@ def test_pair2_adherence_matches_a_pt_evening_workout_to_the_routine_day(pt_even
     monkeypatch.setattr("training.routine_repo.lookup_routine_id", lambda hevy_id: None)
     monkeypatch.setattr(
         "training.routine_repo.list_by_date_range",
-        lambda start, end: [ir] if start == end == ir.target_date else [],
+        lambda start, end, **kw: [ir] if start == end == ir.target_date else [],
     )
     monkeypatch.setattr(wc, "get_workouts", lambda **kw: {"workouts": [workout]})
 

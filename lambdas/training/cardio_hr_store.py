@@ -11,9 +11,13 @@ the hourly `hevy-backfill` poller (the Hevy ingest path):
     `rejoin_recent(table, today)` re-derives the last `REJOIN_DAYS` days' workouts every run and
     UpdateItems `cardio_hr` ONLY when the derivation changed (no churn on an unchanged record).
 
+  * #6477 — a rejoin that changes `cardio_hr` re-grades the row's `adherence` in the same write (`regrade_adherence`):
+    the block's ride-scoped heart rate is effort evidence (owner ruling 5) and it lands after the ingest grade.
+
   * ONE WORKOUT — `rejoin_one(table, user, day, workout_id)` re-derives a single named workout
     outside the two-day window (the hevy-backfill `{"rejoin_workout": id, "date": day}` event),
-    with the same write-only-on-change rule. It writes nothing but the `cardio_hr` attribute.
+    with the same write-only-on-change rule. It writes nothing but the `cardio_hr` attribute (and, #6477, the
+    re-graded `adherence` beside it).
 
 The join reads BOTH the Strava day items and the WHOOP workout rows (#4412: WHOOP pushes only
 some workouts to Strava). A read failure on one degrades to the other; on both, `unknown` —
@@ -148,14 +152,54 @@ def _rejoin_item(table: Any, user: str, item: dict[str, Any], out: dict[str, int
     out["joined"] += sum(1 for b in joined["blocks"] if b.get("state") == "joined")
     if _same(joined, item.get("cardio_hr")):
         return joined
+    sets, values = ["cardio_hr = :c"], {":c": floats_to_decimal(joined)}
+    regraded = regrade_adherence(item, joined)
+    if regraded is not None:
+        # #6477: the wearable lands after the Hevy session, so the grade written at ingest never saw the block's heart
+        # rate (effort evidence, owner ruling 5). The same write carries the re-grade; only `adherence` and `cardio_hr`.
+        sets.append("adherence = :a")
+        values[":a"] = floats_to_decimal(regraded)
+        out["adherence_regraded"] = out.get("adherence_regraded", 0) + 1
     table.update_item(
         Key={"pk": item["pk"], "sk": item["sk"]},
-        UpdateExpression="SET cardio_hr = :c",
+        UpdateExpression="SET " + ", ".join(sets),
         ConditionExpression="attribute_exists(sk)",  # never resurrect a workout deleted mid-run
-        ExpressionAttributeValues={":c": floats_to_decimal(joined)},
+        ExpressionAttributeValues=values,
     )
     out["updated"] += 1
     return joined
+
+
+_ADHERENCE_VOLATILE = ("computed_at",)
+
+
+def regrade_adherence(item: dict[str, Any], joined: dict[str, Any], s3: Any = None) -> Optional[dict[str, Any]]:
+    """#6477: the row's adherence re-derived from its raw Hevy payload (`raw_ref`, the input ingestion graded) with the
+    fresh cardio-HR join — or None when the row was never graded as `matched`, the raw payload cannot be read, or the
+    grade did not change. Fail-soft: any error is None (the `cardio_hr` write still lands)."""
+    stored = item.get("adherence")
+    if not isinstance(stored, dict) or stored.get("status") != "matched":
+        return None
+    try:
+        import boto3
+        from health import adherence_calc
+
+        bucket, _, key = str(item.get("raw_ref") or "").removeprefix("s3://").partition("/")
+        if not key:
+            return None
+        payload = json.loads((s3 or boto3.client("s3")).get_object(Bucket=bucket, Key=key)["Body"].read())
+        raw = payload.get("workout", payload) if isinstance(payload, dict) else payload
+        fresh = adherence_calc.derive_adherence(raw, joined)
+    except Exception as e:  # noqa: BLE001 — a projection; never fail the rejoin
+        logger.warning("cardio-hr adherence regrade failed for %s: %s", item.get("sk"), type(e).__name__)
+        return None
+    if not fresh:
+        return None
+    return None if _same(_stable(fresh), _stable(stored)) else fresh
+
+
+def _stable(adherence: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in (adherence or {}).items() if k not in _ADHERENCE_VOLATILE}
 
 
 def rejoin_one(table: Any, user: str, day: str, workout_id: str) -> dict[str, Any]:

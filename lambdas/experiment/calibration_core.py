@@ -73,6 +73,11 @@ def normalize_confidence(value, default=0.5):
         return default
 
 
+#: ``coach.classification_review.ATTR`` (pinned equal by tests/test_classification_review.py) — named here, not
+#: imported, so this pure module keeps no dependency on the coach package.
+CLASSIFICATION_REVIEW_ATTR = "classification_review"
+
+
 def outcome_to_binary(status):
     """confirmed → 1, refuted → 0, anything else → None (not scorable)."""
     s = str(status or "").strip().lower()
@@ -89,9 +94,16 @@ def pairs_from_prediction_records(records):
     Uses the record's numeric `confidence` (coach_state_updater writes a float) and its
     resolved `status`/`outcome`. Records that never resolved to confirmed/refuted are
     skipped — you can't score a forecast whose truth is still unknown.
+
+    A record under classification review (``classification_review`` present — the attribute
+    ``coach.classification_review.ATTR`` names; owner ruling 2026-11-03) is skipped too: its verdict is
+    disputed, "excluded from any claim that its outcome has been reliably verified". The JS port
+    (``site/assets/js/calibration-core.js``) reads API rows that never carry the attribute.
     """
     pairs = []
     for r in records or []:
+        if r.get(CLASSIFICATION_REVIEW_ATTR):
+            continue
         y = outcome_to_binary(r.get("status") or r.get("outcome"))
         if y is None:
             continue
@@ -201,6 +213,11 @@ def pairs_from_forecast_resolution_rows(rows):
     return pairs
 
 
+#: #5615: when this share of a forecaster's resolved calls sits in ONE stated-confidence band, calibration
+#: across confidences cannot be read, so the positive verdict "well-calibrated" is withheld ("not_measurable").
+CONCENTRATED_SHARE = 0.9
+
+
 def score_pairs(pairs, n_bins=10):
     """Score a set of (confidence, outcome) pairs into a calibration summary.
 
@@ -263,6 +280,12 @@ def score_pairs(pairs, n_bins=10):
             calibration = "under-confident"
         elif skilled is False:
             calibration = "not_yet_skillful"
+        elif max(b["n"] for b in bins) >= CONCENTRATED_SHARE * total:
+            # #5615 (owner integrity item 5, 2026-11-02): every resolved call sits in ONE stated-confidence band (on
+            # 2026-11-03, 203 of the coaches' 211 were stated at exactly 0.5) — or nearly all of them (CONCENTRATED_SHARE). A gap in one band still shows over- or
+            # under-confidence, but "well-calibrated" claims confidence tracks outcomes ACROSS confidences, which one
+            # band cannot show — that verdict is withheld. A label rule only: no grade changes.
+            calibration = "not_measurable"
         else:
             calibration = "well-calibrated"
 
@@ -280,6 +303,12 @@ def score_pairs(pairs, n_bins=10):
         label, score = "reliable", 70
     else:
         label, score = "developing", 50
+    # #5615 (owner ruling 2026-11-03): a positive label on nearly-one-band confidence is fragile — its skill comes
+    # from a handful of calls off the band — so it is withheld as under_review; score, n and skill stay served.
+    # "developing" (skill > 0 with a weak Brier) is held for review outright (owner, 2026-11-03); the stronger rungs are
+    # held only when their skill rests on one-band confidence.
+    if label == "developing" or (label in ("reliable", "authoritative") and calibration == "not_measurable" and skilled is True):
+        label = "under_review"
 
     return {
         "n": n,

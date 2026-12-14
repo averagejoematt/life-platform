@@ -44,6 +44,8 @@ from decimal import Decimal
 import pytest
 from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted module actually reads
 
+from tests.food_fixture_stamps import stamped  # #6401
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 if LAMBDAS not in sys.path:
@@ -304,8 +306,10 @@ def rec(source, date_str, **fields):
 
 
 def as_range(source, by_date):
-    """{date: record} exactly as `query_range` hands it back (already d2f'd)."""
-    return {d: rec(source, d, **f) for d, f in by_date.items()}
+    """{date: record} exactly as `query_range` hands it back (already d2f'd). A food row carries its import stamp
+    after its day, as stored rows do (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    out = {d: rec(source, d, **f) for d, f in by_date.items()}
+    return {d: stamped(r, d) for d, r in out.items()} if source == "macrofactor" else out
 
 
 def hevy_adherence_row(day, movements, extra=None, status="matched"):
@@ -820,36 +824,36 @@ class TestExMacrofactor:
         assert wd.ex_macrofactor({}, profile_row()) is None
 
     def test_averages_and_hit_rates_come_from_the_profile_targets(self):
-        m = as_range(
-            "macrofactor",
-            {
-                "2026-08-02": {
-                    "total_calories_kcal": Decimal("1500"),
-                    "total_protein_g": Decimal("200"),
-                    "total_fat_g": Decimal("50"),
-                    "total_carbs_g": Decimal("120"),
-                    "total_fiber_g": Decimal("30"),
-                },
-                "2026-08-03": {
-                    "total_calories_kcal": Decimal("2200"),
-                    "total_protein_g": Decimal("100"),
-                    "total_fat_g": Decimal("70"),
-                    "total_carbs_g": Decimal("180"),
-                    "total_fiber_g": Decimal("20"),
-                },
+        # #6401: a weekly mean needs 4 complete days, so each of the two synthetic days appears twice (same shares).
+        low, high = "2026-08-02", "2026-08-03"
+        pair = {
+            low: {
+                "total_calories_kcal": Decimal("1500"),
+                "total_protein_g": Decimal("200"),
+                "total_fat_g": Decimal("50"),
+                "total_carbs_g": Decimal("120"),
+                "total_fiber_g": Decimal("30"),
             },
-        )
+            high: {
+                "total_calories_kcal": Decimal("2200"),
+                "total_protein_g": Decimal("100"),
+                "total_fat_g": Decimal("70"),
+                "total_carbs_g": Decimal("180"),
+                "total_fiber_g": Decimal("20"),
+            },
+        }
+        m = as_range("macrofactor", {**pair, "2026-08-04": dict(pair[low]), "2026-08-05": dict(pair[high])})
         out = wd.ex_macrofactor(m, profile_row())
         # calories (1500 + 2200)/2 = 1850.0 ; protein (200 + 100)/2 = 150.0
         assert out["calories_avg"] == 1850.0
         assert out["protein_avg_g"] == 150.0
-        # calorie hit = c <= the ONE target (#5095; ~1,500 since charter 1.21.0, owner ruling 2026-10-23 R1) × 1.10 = 1650
-        # → 1500 yes, 2200 no → 1/2 = 50%
-        assert out["calorie_target"] == 1500
+        # calorie hit = c <= the ONE target (#5095; the ~1,500 base served at the 1,600 any-day floor, owner ruling
+        # 2026-11-11 #5794) × 1.10 = 1760 → 1500 yes, 2200 no → 1/2 = 50%
+        assert out["calorie_target"] == 1600
         assert out["calorie_hit_rate"] == 50
         # protein hit = p >= 190 → 200 yes, 100 no → 1/2 = 50%
         assert out["protein_hit_rate"] == 50
-        assert out["days_logged"] == 2
+        assert out["days_logged"] == out["complete_days"] == 4
 
     def test_a_day_with_no_totals_leaves_the_hit_rates_absent_not_zero(self):
         m = as_range("macrofactor", {"2026-08-02": {"food_log": []}})
@@ -866,15 +870,21 @@ class TestExMacrofactor:
         MISSES, which is inventing data, not withholding it. The defect (a bare "100%"
         with a full green bar off one logged day) is real; the honest repair is to state
         the n, which is what the renderer now prints beside the bar."""
-        m = as_range("macrofactor", {"2026-08-02": {"total_calories_kcal": Decimal("1500"), "total_protein_g": Decimal("200")}})
+        day = {"total_calories_kcal": Decimal("1500"), "total_protein_g": Decimal("200")}
+        # #6401: one complete day is under the weekly minimum — no rate and no mean is stated from it at all
+        lone = wd.ex_macrofactor(as_range("macrofactor", {"2026-08-02": dict(day)}), profile_row())
+        assert lone["averages_withheld"] is True and lone["complete_days"] == 1
+        assert lone["protein_hit_rate"] is None and lone["calories_avg"] is None
+        # at the minimum (4 complete days) the rate is stated, with the sample it was computed over
+        m = as_range("macrofactor", {f"2026-08-0{d}": dict(day) for d in range(2, 6)})
         out = wd.ex_macrofactor(m, profile_row())
         assert out["protein_hit_rate"] == 100
-        assert out["protein_hit_n"] == 1
-        assert out["calorie_hit_n"] == 1
+        assert out["protein_hit_n"] == 4
+        assert out["calorie_hit_n"] == 4
         html = wd.build_html(digest_data(this={"macrofactor": out}), BOARD_TEXT, profile_row())
         # The reader never sees a bare 100% — the sample size is on the row.
         assert "Protein Hit Rate" in html
-        assert "n=1 of 1 logged" in html
+        assert "n=4 of 4 complete days" in html
 
 
 class TestNutritionAbsenceLine:
@@ -1225,9 +1235,8 @@ class TestExTodoist:
 
         this = wd.ex_todoist(as_range("todoist", {"2026-08-02": {"completed_count": 5}, "2026-08-03": {"completed_count": 7}}))
         wd.call_haiku(digest_data(this={"todoist": this}), profile_row())
-        import json as _json
 
-        prompt = _json.loads(captured["req"].data.decode())["messages"][0]["content"]
+        prompt = captured["req"]["messages"][0]["content"]
         assert '"tasks_completed": 12' in prompt
 
 
@@ -1258,13 +1267,15 @@ class TestExJournal:
         assert out["entries"] == 2
         assert out["days_journaled"] == 2
 
-    def test_the_raw_notion_field_is_used_only_when_the_enrichment_is_missing(self):
+    def test_his_own_rating_outranks_the_model_score(self):
+        """#6286: self-report first; the model's score only when he gave no rating."""
         entries = {
             "2026-08-02": [jentry(enriched_mood=5, morning_mood=1)],
             "2026-08-03": [jentry(morning_mood=3)],
+            "2026-08-04": [jentry(enriched_mood=2)],
         }
-        # enriched wins on day 1 → (5 + 3)/2 = 4.0
-        assert wd.ex_journal(entries)["mood_avg"] == 4.0
+        # his 1 wins on day 1 → (1 + 3 + 2)/3 = 2.0
+        assert wd.ex_journal(entries)["mood_avg"] == 2.0
 
     def test_best_and_worst_mood_days_come_from_the_per_day_means(self):
         entries = {
@@ -1285,11 +1296,14 @@ class TestExJournal:
         assert out["top_themes"][1] == ("sleep", 2)
         assert len(out["top_themes"]) == 6
 
-    def test_avoidance_flags_are_deduplicated_and_capped(self):
+    def test_model_inferred_psych_labels_are_withheld(self):
+        """#6286: avoidance / cognitive labels are neither rendered nor handed to the digest's AI."""
         entries = {
-            "2026-08-02": [jentry(enriched_avoidance_flags=["scrolling", "scrolling", "snacking"])],
+            "2026-08-02": [jentry(enriched_avoidance_flags=["scrolling"], enriched_cognitive_patterns=["catastrophising"])],
         }
-        assert wd.ex_journal(entries)["avoidance_flags"] == ["scrolling", "snacking"]
+        out = wd.ex_journal(entries)
+        assert "avoidance_flags" not in out and "cognitive_patterns" not in out
+        assert "scrolling" not in repr(out) and "catastrophising" not in repr(out)
 
     def test_notable_quotes_carry_their_date_and_are_capped_at_three(self):
         entries = {f"2026-08-0{2 + i}": [jentry(enriched_notable_quote=f"q{i}")] for i in range(4)}
@@ -1301,11 +1315,10 @@ class TestExJournal:
         assert wd.ex_journal({"2026-08-02": [jentry(raw_text="just words")]})["mood_avg"] is None
 
     def test_raw_energy_and_stress_fields_back_fill_a_missing_enrichment(self):
-        entries = {"2026-08-02": [jentry(morning_energy=4, stress_level=2, enriched_cognitive_patterns=["catastrophising"])]}
+        entries = {"2026-08-02": [jentry(morning_energy=4, stress_level=2)]}
         out = wd.ex_journal(entries)
         assert out["energy_avg"] == 4.0
         assert out["stress_avg"] == 2.0
-        assert out["cognitive_patterns"] == ["catastrophising"]
 
     def test_the_end_of_day_energy_field_is_the_second_raw_fallback(self):
         assert wd.ex_journal({"2026-08-02": [jentry(energy_eod=5)]})["energy_avg"] == 5.0
@@ -1800,9 +1813,8 @@ class TestCallHaiku:
         monkeypatch.setattr(wd, "_HAS_INSIGHT_WRITER", False)
 
     def _prompt(self):
-        import json as _json
 
-        return _json.loads(self.captured["req"].data.decode())["messages"][0]["content"]
+        return self.captured["req"]["messages"][0]["content"]
 
     def test_the_board_is_given_every_day_grade_with_its_letter(self):
         data = digest_data(
@@ -2079,14 +2091,15 @@ class TestBuildHtmlSections:
             "entries": 5,
             "days_journaled": 4,
             "top_themes": [("work", 3), ("sleep", 2)],
-            "avoidance_flags": ["scrolling"],
+            "avoidance_flags": ["scrolling"],  # a stale key from a pre-#6286 extractor
             "notable_quotes": [{"date": "2026-08-04", "quote": "I chose the walk."}],
         }
         html = wd.build_html(digest_data(this={"journal": journal}, prior={"journal": {"mood_avg": 3.0}}), BOARD_TEXT, profile_row())
         assert "3.5/5" in html
         assert "5 across 4 days" in html
         assert "work (3)" in html
-        assert "scrolling" in html
+        # #6286: no "Avoidance" row — a model-inferred label is never printed as a finding.
+        assert "scrolling" not in html and "Avoidance" not in html
         assert "I chose the walk." in html
 
     def test_the_productivity_section_renders_the_task_counts(self):

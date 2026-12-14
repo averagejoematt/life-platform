@@ -76,6 +76,20 @@ CHAT_MODES.md's verbatim/skip rules for the distinction). Do not invent detail h
 give you — a composed journal entry is still a narrative surface (ADR-104's
 grounded-generation posture applies).
 
+### 3b. Show him the entry before it is written
+
+Paste the composed entry in the chat, with the date and template it will carry. He corrects
+it in plain words; revise and show the whole entry again until he says it is right. Only on
+his explicit yes do you go to step 4. No yes → nothing is written, and that is a normal
+ending.
+
+- The entry contains only what he said. Add no feeling, reason or detail he did not give;
+  keep his exact phrases where they carry the meaning.
+- Say once, the first time in a session: a page in the journal database is read by the
+  platform's enrichment and can reach the journal coach. If he wants something kept out of
+  that, leave it out of the entry. Nothing in the journal is published without his
+  separate, per-line approval.
+
 ### 4. Write the page — the date-key gotcha is load-bearing, don't skip it
 
 Call `notion-create-pages` with:
@@ -179,7 +193,8 @@ approving (title, excerpt, date, slug/url). He reviews line by line. Any change 
 asks for produces a fresh *full* paste for re-approval — the text that lands in the PR
 must be byte-for-byte the text he approved. No post-approval tightening, no silent
 typo fixes; a typo fix is a new approval round. **If he does not approve (or goes
-quiet, or says "not this one"): save the draft privately to Notion instead (step 4's
+quiet, or says "not this one"): save the draft to his Notion journal instead — never public,
+though his coaches can read it like any journal page (his standing choice; #6333) (step 4's
 write path — pick a fitting template per step 1, note in the body that it's an
 unpublished essay draft) and STOP. No approval → no PR, nothing public, ever.**
 

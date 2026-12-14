@@ -1,0 +1,107 @@
+# The infra drift sentinel in its own workflow (#6349).
+#
+# deploy/drift_sentinel.py is the only scheduled check of the backup configuration:
+# raw/ cross-region replication, the bucket-policy delete-protection Deny, the S3
+# lifecycle rules — plus CloudFormation drift, OIDC/IAM parity and the GitHub posture.
+# Until this file it ran only as a step inside remediation-agent.yml. That workflow is
+# OFF by owner ruling and due to be retired, and retiring it as written would have ended
+# these checks without anything saying so.
+#
+# It is now the sentinel's ONLY home. Both ran on the same days for a parallel week
+# (2026-11-30, 12-02, 12-04: the same 21 checks, matching verdicts, recorded on #6349),
+# and the remediation step was then removed. This run writes the canonical
+# drift-log/{date}.json and drift-log/latest.json that remediation/drift_report.py and
+# the cadence dead-man (deploy/sentinel_cadence.py) read. The day set has one source:
+# the schedule cron below, parsed by deploy/sentinel_cadence.py (#3508).
+#
+# The reports are NOT uploaded as artifacts (the repo is public; a workflow artifact is
+# downloadable by anyone signed in). The log carries check names and verdict words only,
+# which the sentinel step already prints.
+#
+# Read-only against AWS apart from that report write, which the role could always
+# make. Role: github-actions-remediation-role — the identity the step has always run
+# under. No new role, no IAM change.
+
+name: Infra drift sentinel
+
+on:
+  schedule:
+    # Mon/Wed/Fri. THIS cron is the sentinel's one cadence source: deploy/sentinel_cadence.py
+    # parses it for both the run guard below (--should-run-today) and the dead-man that
+    # grades the drift-log/ record set (#3508). Change the cadence here and nowhere else.
+    #
+    # 19:50 UTC was chosen to sit 2h15m after remediation-agent.yml (17:35 UTC) while both
+    # ran a drift sweep (CloudFormation refuses a second drift detection on a stack while
+    # one is in progress). That workflow no longer runs one; the time is kept so the
+    # record the agent reads stays on the same footing as during the parallel week.
+    - cron: "50 19 * * 1,3,5"
+  workflow_dispatch: {}
+#
+# No `pull_request` or `push` trigger on purpose: this reads LIVE infrastructure, which a
+# PR's repo bytes cannot speak to (same reasoning as config-drift.yml).
+
+permissions:
+  id-token: write        # AWS OIDC
+  contents: read         # checkout; GET /commits for the main-push liveness check
+  actions: read          # GET /actions/runs, the production environment, `gh run list`
+  security-events: read  # GET /code-scanning/alerts is 403 without it (#2578)
+
+concurrency:
+  group: drift-sentinel
+  cancel-in-progress: false
+
+jobs:
+  sentinel:
+    name: Live infrastructure vs. code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the site-SHA check runs `git merge-base --is-ancestor`.
+          fetch-depth: 0
+
+      # setup-python + configure-aws-credentials via the shared composite (#1655).
+      - uses: ./.github/actions/setup-ci
+        with:
+          aws-role: arn:aws:iam::205930651321:role/github-actions-remediation-role
+          aws-region: us-west-2
+
+      - name: Install sentinel dependencies
+        run: |
+          # Versions from requirements-dev.txt via ci_pins.py (#2760). pytest is a real
+          # import, not a test run: the producer census reads its cadences from
+          # tests/test_heartbeat_completeness.py, which imports pytest at module level.
+          PINS=$(python3 scripts/ci_pins.py boto3 botocore pytest)
+          pip install --quiet $PINS
+
+      # Not `continue-on-error`: a crash reds the run. `--fail-on raw_replication` (#6352) reds it
+      # when that one check is not clean, so the failed-run notice is the replication alert.
+      # `codeql_alerts` (#6238, owner ruling 2026-12-10) reds it on ANY open code-scanning alert
+      # on main (budget 0, an unreadable list included): triage each to fixed or
+      # dismissed-with-reason, and the next run is green.
+      # F2 (#6238, owner ruling 2026-12-10): every leg that is clean today is in --fail-on, so a
+      # red is a red. NOT in it (red on the 2026-12-09 record, each owned): cfn_drift, oidc_iam
+      # (the F4 IAM residue cleanup), s3_lifecycle, doc_literals, github_config (needs the
+      # optional posture PAT), producer_census (flaps on quiet producers). Add each once clean.
+      - name: Infra drift sentinel
+        env:
+          AWS_REGION: us-west-2
+          S3_BUCKET: matthew-life-platform
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          # Optional owner-supplied PATs; each leg fails soft to a labeled line without
+          # its token. GH_POSTURE_TOKEN (fine-grained, Administration/Actions/Contents:
+          # read) unlocks the rulesets + vulnerability-alerts surfaces (#1320/#1544);
+          # GH_BILLING_TOKEN (user-scoped) the billing-usage endpoint (#1613).
+          GH_POSTURE_TOKEN: ${{ secrets.GH_POSTURE_TOKEN }}
+          GH_BILLING_TOKEN: ${{ secrets.GH_BILLING_TOKEN }}
+        run: |
+          # The run-day set has ONE source: deploy/sentinel_cadence.py (#3508). A manual
+          # dispatch always runs.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || python3 deploy/sentinel_cadence.py --should-run-today; then
+            python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts,layer_uniformity,config_drift,asset_completeness,orphan_functions,bucket_policy,dynamodb_ttl,site_sha_ancestry,github_push_runs,github_quota,hae_webhook_ingress,eventbridge_rules,sentinel_cadence,log_retention
+          else
+            echo "drift sentinel skipped: today is not in the schedule cron's day set"
+          fi
+

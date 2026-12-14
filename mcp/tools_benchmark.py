@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 
 from boto3.dynamodb.conditions import Key
 from common.pacific_time import pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from health import weight_episode_fields  # #6407: how a stored episode may be shown
 
 from mcp.core import decimal_to_float, get_profile, query_source
 
@@ -271,7 +272,10 @@ def _benchmark_episodes(args: dict) -> dict:
 
     return {
         "view": "episodes",
-        "episodes": episodes,
+        # #6407: rows go out through the one display rule — no `outcome`, no per-episode `confidence`, and the rise
+        # under its real 200-day window, marked as part of the episode definition.
+        "episodes": [weight_episode_fields.for_display(e) for e in episodes],
+        "regain_note": weight_episode_fields.OUTCOME_QUALIFIER,
         "summary": {
             "n_loss": len(losses),
             "n_regain": len(regains),
@@ -281,6 +285,7 @@ def _benchmark_episodes(args: dict) -> dict:
             # drift never happens. Surfaced as a number, not a render string.
             "regain_to_loss_ratio": ratio,
             "confidence": "low",
+            "confidence_note": "a fixed label for a small descriptive set; " + weight_episode_fields.CONFIDENCE_QUALIFIER,
             "n": len(episodes),
         },
         "_disclaimer": _BENCHMARK_DISCLAIMER,

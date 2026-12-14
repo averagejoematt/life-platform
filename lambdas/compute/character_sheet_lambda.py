@@ -28,19 +28,26 @@ v1.2.0 — 2026-03-26: Phase D — Challenge bonus XP wired into pillar xp_total
 
 import json
 import logging
+import math
 import os
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import boto3
+from common import activity_publication  # owner ruling 2026-11-06: per-challenge public eligibility
 from common.constants import EXPERIMENT_PHASE_CURRENT, EXPERIMENT_START_DATE  # ADR-058
 from common.pacific_time import pacific_now  # #2811: THE Pacific day helper — DATE# keys are Pacific days
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058: default-deny pilot data / #946
 from health import (
     character_engine,
+    character_privacy,  # owner ruling 2026-11-05: character_stats.json is read through the public variant
+    character_public,  # owner ruling 2026-11-05: the public variant computed beside method 1
+    character_public_rows,  # #6224: the rows of a pillar/headline with no public number
+    character_rest,  # noqa: E402 — #6293: planned rest + rest-day activity (the two final inputs)
     personal_baselines,  # #1412: personal-variance targets overlay (ADR-105 rule 4)
 )
+from health.character_rest import activity_elsewhere  # noqa: E402 — module-level name: tests patch csl.activity_elsewhere
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
 try:
@@ -133,34 +140,6 @@ def fetch_range(source, start_date, end_date):
         return []
 
 
-def fetch_journal_entries(date_str):
-    """Fetch journal entries for a specific date."""
-    try:
-        pk = f"USER#{USER_ID}#SOURCE#notion"
-        entries = []
-        kwargs = with_phase_filter(
-            {
-                "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
-                "ExpressionAttributeValues": {
-                    ":pk": pk,
-                    ":s": f"DATE#{date_str}#journal#",
-                    ":e": f"DATE#{date_str}#journal#zzz",
-                },
-            }
-        )
-        while True:
-            resp = table.query(**kwargs)
-            for item in resp.get("Items", []):
-                entries.append(d2f(item))
-            if "LastEvaluatedKey" not in resp:
-                break
-            kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
-        return entries
-    except Exception as e:
-        logger.warning(f"[character] fetch_journal_entries({date_str}) failed: {e}")
-        return []
-
-
 def fetch_hevy_workout_days(start_date, end_date):
     """#965: distinct local dates with at least one hevy workout in [start, end].
 
@@ -249,69 +228,46 @@ def fetch_reading_session_days(start_date, end_date):
     return sorted(days)
 
 
-def _enriched_mood_to_10(raw_1to5):
-    """Map an enriched_mood value from its native 1–5 domain onto the 0–10
-    scale that `character_engine` consumes for `mood_avg`.
-
-    #902: `journal_enrichment_lambda` synthesizes `enriched_mood` as a 1–5 score
-    (1 = worst, 5 = best; see its prompt schema `mood_score: <1-5 ...>`), but the
-    `social_mood_correlation` consumer in `character_engine.compute_relationships_raw`
-    reads `journal.get("mood_avg")` and computes `(mood / 10) * 100`, i.e. it
-    treats 10 as the maximal mood (100%). Handing it a raw 1–5 value would
-    silently under-score every day (a perfect 5 would read as 50%).
-
-    We use a linear min–max map, `(m - 1) / 4 * 10`, so the full 1–5 domain
-    covers the full 0–10 range: 1→0, 3→5, 5→10. This puts a *neutral* mood (3) at
-    the midpoint the consumer turns into 50%, consistent with the platform's
-    established "3 = neutral" convention on the 1–5 scale (e.g. the partner-email
-    mood thresholds `>= 3.5` good / `>= 2.5` neutral). Returns None on bad input.
-    """
-    try:
-        m = float(raw_1to5)
-    except (ValueError, TypeError):
-        return None
-    return (m - 1) / 4 * 10
+# Owner rulings 2026-11-06 — the computation-order defect. Until then this compute ran at 09:30 PT and
+# daily-metrics-compute (the ONLY writer of the day's habit_scores) at 09:40 PT, so on every stored date of
+# the cycle Mind's habit components read a habit_scores record that did not exist yet and scored as
+# behavioral absence. The schedule now runs this compute at 09:50 PT (config/schedules.json, an owner CDK
+# deploy): the writer's measured worst case is 3 m 26 s (a failing run and its two Lambda retries), and its
+# theoretical worst (a 120 s timeout and two retries) ends at 09:49. The schedule is WHEN the check runs;
+# the check is character_public.habit_scores_readiness: for this day, written after the day closed, Habitify
+# reached this day. A record that is not ready is re-read for up to HABIT_SCORES_WAIT_S; after that the
+# compute proceeds fail-closed: public Mind treats the habit inputs as missing (unavailable, never a zero,
+# nothing carried from an earlier day), the sheet records the status, and the error log names it.
+HABIT_SCORES_WAIT_S = 30
+# The one token every degraded public compute logs: habit inputs not ready, or no/failed public variant. A CloudWatch
+# metric filter on it pages the digest (cdk/stacks/monitoring_compute_alarms.py, owner 2026-11-07); the twin test pins
+# both literals (tests/test_character_public_degraded_alarm.py).
+PUBLIC_DEGRADED_MARKER = "CHARACTER-PUBLIC-INPUTS-DEGRADED"
+HABIT_SCORES_POLL_S = 5
 
 
-def merge_journal_view(entries):
-    """Collapse a day's templated journal entries into the single dict shape
-    character_engine expects (`journal.get("themes")` in interaction_quality,
-    `journal.get("mood_avg")` in social_mood_correlation).
-
-    #890: notion journal rows are stored per-template under
-    `DATE#{date}#journal#{template}` sort keys — the flat `DATE#{date}` record
-    that `fetch_date("notion", ...)` used to look up never exists, so the
-    engine's themes path was permanently dead. Themes come from the enrichment
-    pipeline (`enriched_themes`; a plain `themes` field is accepted as a
-    fallback), deduped across the day's entries with first-seen order kept.
-
-    #902: the same key mismatch also meant `mood_avg` was never populated on this
-    view, so `social_mood_correlation` stayed dead. We now average the day's
-    `enriched_mood` values (native 1–5) and map them onto the engine's 0–10 scale
-    via `_enriched_mood_to_10` (see its docstring for the scale decision).
-
-    Returns None when the day has no themed *and* no mood signal, matching the
-    old "no journal record" falsy contract (the engine does
-    `data.get("journal") or {}`).
-    """
-    themes = []
-    seen = set()
-    moods = []
-    for entry in entries or []:
-        for theme in entry.get("enriched_themes") or entry.get("themes") or []:
-            if isinstance(theme, str) and theme not in seen:
-                seen.add(theme)
-                themes.append(theme)
-        mapped = _enriched_mood_to_10(entry.get("enriched_mood"))
-        if mapped is not None:
-            moods.append(mapped)
-
-    view = {}
-    if themes:
-        view["themes"] = themes
-    if moods:
-        view["mood_avg"] = round(sum(moods) / len(moods), 1)
-    return view or None
+def await_habit_scores(date_str, *, wait_s=None, poll_s=None, sleep=time.sleep):
+    """(record, readiness) for the day's habit_scores, waiting briefly for daily-metrics to finish it. A record that
+    is still not ready after the wait is logged as an error, never silently."""
+    if wait_s is None:  # only the scheduled run (yesterday's Pacific day, in the Lambda runtime) can be ahead of its writer
+        is_scheduled_day = date_str == (pacific_now().date() - timedelta(days=1)).isoformat()
+        wait_s = HABIT_SCORES_WAIT_S if is_scheduled_day and os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else 0
+    poll_s = HABIT_SCORES_POLL_S if poll_s is None else poll_s
+    waited = 0
+    while True:
+        rec = fetch_date("habit_scores", date_str)
+        status = character_public.habit_scores_readiness(rec, date_str)
+        if status == character_public.READY or waited >= wait_s:
+            break
+        sleep(poll_s)
+        waited += poll_s
+    if status != character_public.READY:
+        logger.error(
+            f"[character] {PUBLIC_DEGRADED_MARKER} habit_scores for {date_str} not ready ({status}) after {waited}s — public Mind reads them as missing"
+        )
+    elif waited:
+        logger.info(f"[character] habit_scores for {date_str} ready after {waited}s")
+    return rec, status
 
 
 def _safe_float(rec, field):
@@ -344,13 +300,11 @@ def assemble_data(yesterday_str):
     data["whoop"] = whoop
     data["macrofactor"] = fetch_date("macrofactor", yesterday_str)
     data["apple"] = fetch_date("apple_health", yesterday_str)
-    # #890: notion journal rows live only under templated sort keys
-    # (DATE#{date}#journal#{template}) — the flat DATE#{date} lookup that
-    # fetch_date("notion", ...) performs can never match one, so derive the
-    # dict-shaped journal view from the day's entries instead.
-    data["journal_entries"] = fetch_journal_entries(yesterday_str)
-    data["journal"] = merge_journal_view(data["journal_entries"])
-    data["habit_scores"] = fetch_date("habit_scores", yesterday_str)
+    # #6293 (owner decision 3, 2026-12-12): no journal partition is read here. Since engine v1.10.0 no score reads the
+    # day's journal entries, the 14-day journal count or the flourishing row, so the compute fetches none of them and the
+    # private receipt names none as an input row. The private mood's presence (journal included) is the
+    # engagement_state record below, written by adaptive-mode — untouched (owner decision 4).
+    data["habit_scores"], data["habit_scores_status"] = await_habit_scores(yesterday_str)  # 2026-11-06: see await_habit_scores
     # #962: daily_metrics_compute writes vice_streaks INSIDE the habit_scores
     # record; the engine's vice_control component and the Vice Shield effect
     # read a top-level key — lift it (it was never wired, permanently dead).
@@ -358,10 +312,6 @@ def assemble_data(yesterday_str):
     # SoM daily aggregates (som_avg_valence) live on the apple_health record, not a
     # separate state_of_mind partition — reuse the already-fetched apple record.
     data["state_of_mind"] = data.get("apple") or {}
-    # #1403: the day's SOURCE#flourishing row (the PERMA fact layer projected by
-    # journal_enrichment) — primary input for Relationships' social component and
-    # the Mind values_alignment component. Absent row = uninstrumented day.
-    data["flourishing"] = fetch_date("flourishing", yesterday_str)
     # #5129: the evening check-in (#5106) for this Pacific evening — Mind's stress_management reads
     # its owner-only `stress` rating (0-4). The partition stays out of collect_input_rows: the
     # progression receipt is served publicly, and even the row key says whether he checked in.
@@ -413,6 +363,9 @@ def assemble_data(yesterday_str):
     # #965: hevy strength days (trailing 7) — movement's strength_sessions
     data["hevy_workout_days_7d"] = fetch_hevy_workout_days(strava_7d_start, yesterday_str)
 
+    # #6293 planned_rest: the window's recorded planned-pause days (sick / travel) — Movement's window targets prorate
+    data["planned_rest_days_7d"] = character_rest.planned_rest_days(table, USER_ID, strava_7d_start, yesterday_str)
+
     # #965: reading-session days (trailing 7, ADR-097 GSI2) — mind's reading_practice
     data["reading_session_days_7d"] = fetch_reading_session_days(strava_7d_start, yesterday_str)
 
@@ -453,52 +406,23 @@ def assemble_data(yesterday_str):
     bp_dia = _safe_float(apple, "blood_pressure_diastolic")
     data["bp_data"] = {"systolic": bp_sys, "diastolic": bp_dia} if bp_sys and bp_dia else None
 
-    # Journal 14d count — lightweight existence checks
-    j14d_count = 0
-    for i in range(14):
-        d = (dt - timedelta(days=i)).strftime("%Y-%m-%d")
-        try:
-            pk = f"USER#{USER_ID}#SOURCE#notion"
-            _j14_kwargs = with_phase_filter(
-                {
-                    "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
-                    "ExpressionAttributeValues": {
-                        ":pk": pk,
-                        ":s": f"DATE#{d}#journal#",
-                        ":e": f"DATE#{d}#journal#zzz",
-                    },
-                    "Select": "COUNT",
-                }
-            )
-            resp = table.query(**_j14_kwargs)
-            if resp.get("Count", 0) > 0:
-                j14d_count += 1
-        except Exception:
-            pass
-    data["journal_14d_count"] = j14d_count
-
-    # Data completeness — use already-fetched data where possible
-    expected_count = 5  # whoop, macrofactor, apple_health, strava, habitify
-    present = 0
-    if data["whoop"]:
-        present += 1
-    if data["macrofactor"]:
-        present += 1
-    if data["apple"]:
-        present += 1
-    # Strava: check if yesterday is in our 7d window (avoids re-fetch)
+    # Data completeness — use already-fetched data where possible.
+    # Strava: check if yesterday is in our 7d window (avoids re-fetch); Habitify: a separate fetch (not queried elsewhere).
     strava_dates = {r.get("date") or r.get("sk", "").replace("DATE#", "") for r in data["strava_7d"]}
-    if yesterday_str in strava_dates:
-        present += 1
-    # Habitify: need a separate fetch (not queried elsewhere)
-    if fetch_date("habitify", yesterday_str):
-        present += 1
-    data["data_completeness_pct"] = round((present / expected_count) * 100, 1)
+    present = {
+        "whoop": bool(data["whoop"]),
+        "macrofactor": bool(data["macrofactor"]),
+        "apple": bool(data["apple"]),
+        "strava": yesterday_str in strava_dates,
+        "habitify": bool(fetch_date("habitify", yesterday_str)),
+    }
+    # #6293 rest_day_completeness: the Strava row is expected only when another source shows a session that day.
+    data["data_completeness_pct"] = character_engine.data_completeness_pct(present, activity_elsewhere(data, yesterday_str))
 
     elapsed = time.time() - t0
     logger.info(
         f"[character] Data assembled for {yesterday_str} in {elapsed:.1f}s — sources: "
-        + ", ".join(k for k in ["whoop", "macrofactor", "apple", "habit_scores", "state_of_mind", "journal_entries"] if data.get(k))
+        + ", ".join(k for k in ["whoop", "macrofactor", "apple", "habit_scores", "state_of_mind"] if data.get(k))
     )
     return data
 
@@ -540,12 +464,17 @@ def load_raw_score_histories(yesterday_str, window=21):
     records = fetch_range("character_sheet", start, end)
 
     histories = {p: [] for p in PILLAR_ORDER}
-    # Records come back sorted by sk (DATE#...) which is chronological
+    # Records come back sorted by sk (DATE#...) which is chronological.
+    # #6293 amendment (owner ruling 2026-11-26: no neutral value stands in for missing evidence): a held pillar-day — not
+    # instrumented, below the coverage floor, or absent — is left out of the history, never filled (it used to be 40.0
+    # when absent, and the stored 50 placeholder when not instrumented). Silence never moves the EMA.
     for rec in records:
         for p in PILLAR_ORDER:
             pdata = rec.get(f"pillar_{p}") or {}
             raw = pdata.get("raw_score")
-            histories[p].append(float(raw) if raw is not None else 40.0)
+            if raw is None or character_engine.day_is_held(pdata):
+                continue
+            histories[p].append(float(raw))
 
     return histories, records
 
@@ -607,6 +536,10 @@ CHALLENGE_DOMAIN_TO_PILLAR = {
 }
 
 
+# date -> {pillar: xp} of the public-eligible challenges credited that date (read by store_sheet, same invocation)
+PUBLIC_CHALLENGE_BONUS: dict = {}
+
+
 def collect_challenge_bonus(yesterday_str):
     """Challenges completed on the target date, not yet XP-consumed.
 
@@ -617,6 +550,7 @@ def collect_challenge_bonus(yesterday_str):
     to AFTER the record store succeeds (a failed store no longer eats the XP).
     """
     bonus = {}
+    public_bonus = {}  # owner ruling 2026-11-06: only public-eligible challenges' XP enters the public variant
     items = []
     try:
         from boto3.dynamodb.conditions import Key as _Key
@@ -638,11 +572,14 @@ def collect_challenge_bonus(yesterday_str):
                 xp = int(d2f(ch.get("character_xp_awarded", 0)))
                 pillar = CHALLENGE_DOMAIN_TO_PILLAR.get(ch.get("domain", "general"), "consistency")
                 bonus[pillar] = bonus.get(pillar, 0) + xp
+                if activity_publication.challenge_is_public(ch):
+                    public_bonus[pillar] = public_bonus.get(pillar, 0) + xp
                 items.append(ch)
                 logger.info(f"[character]   CHALLENGE XP: +{xp} to {pillar} from '{ch.get('name', '?')}' ({ch.get('domain', '?')})")
     except Exception as _ch_err:
         logger.warning(f"[character] Challenge XP collection failed (non-fatal): {_ch_err}")
         return {}, []
+    PUBLIC_CHALLENGE_BONUS[yesterday_str] = public_bonus
     return bonus, items
 
 
@@ -680,10 +617,9 @@ def collect_input_rows(data, history_records, challenge_items=None):
         if isinstance(rec, dict) and rec.get("pk") and rec.get("sk"):
             groups.setdefault(str(rec["pk"]), set()).add(str(rec["sk"]))
 
-    for key in ("whoop", "macrofactor", "apple", "habit_scores", "flourishing", "engagement_state", "todoist", "labs_latest"):
+    for key in ("whoop", "macrofactor", "apple", "habit_scores", "engagement_state", "todoist", "labs_latest"):
         _add(data.get(key))
     for key in (
-        "journal_entries",
         "sleep_14d",
         "strava_7d",
         "strava_42d",
@@ -710,14 +646,45 @@ def collect_input_rows(data, history_records, challenge_items=None):
     return rows
 
 
+def store_sheet(record, data, previous_state, history_records, config):
+    """Store the day's sheet: the method-1 record with its PUBLIC variant beside it (owner ruling 2026-11-05).
+
+    The public variant runs the same engine over public inputs only, chained from the previous record's public
+    variant (``health.character_public``). It is attached only when every record its chain reads has one — otherwise
+    the sheet stores without it and every public surface fails closed for the date until
+    ``scripts/backfill_public_variant.py`` fills the chain. A failure computing it never costs the method-1 store."""
+    try:
+        data = dict(data, public_challenge_bonus_xp=PUBLIC_CHALLENGE_BONUS.get(record.get("date"), {}))
+        reason = character_public.attach_public_variant(record, data, previous_state, history_records, config)
+        if reason:
+            logger.error(
+                "[character][public] %s no public variant for %s — %s (public surfaces fail closed)",
+                PUBLIC_DEGRADED_MARKER,
+                record.get("date"),
+                reason,
+            )
+    except Exception as e:
+        record.pop(character_public.PUBLIC_KEY, None)
+        record.pop("public_progression_transitions", None)
+        logger.error(
+            "[character][public] %s public variant failed for %s (method 1 stored without it): %s",
+            PUBLIC_DEGRADED_MARKER,
+            record.get("date"),
+            e,
+        )
+    record["habit_scores_status"] = data.get("habit_scores_status")  # 2026-11-06: ready, or why not
+    return character_engine.store_character_sheet(table, USER_PREFIX, record)
+
+
 def write_progression_receipt(record, config, data, history_records, challenge_items, yesterday_str):
     """Build + self-verify + store the day's progression receipt (#1373).
 
     Non-fatal by design — the sheet is primary and already stored; a receipt
     failure logs ERROR and the nightly qa_smoke receipt check surfaces the gap.
-    The self-verify replays the freshly built receipt against the SAME config:
-    a mismatch there is nondeterminism, logged + emitted as the
-    ReceiptReplayMismatch EMF metric (the #1373 drift alarm's write-time leg).
+    The self-verify replays the freshly built receipt AS STORED (#6066: DynamoDB's
+    types and map-key order, ``pr.as_stored``) against the SAME config: a mismatch
+    there is nondeterminism, logged + emitted as the ReceiptReplayMismatch EMF
+    metric (the #1373 drift alarm's write-time leg).
     """
     try:
         from health import progression_receipts as pr
@@ -729,8 +696,11 @@ def write_progression_receipt(record, config, data, history_records, challenge_i
                 "[character][receipt] record carries no progression transitions — no receipt written (never fabricated, ADR-104)"
             )
             return None
-        verdict = pr.replay(receipt, config)
+        verdict = pr.replay(pr.as_stored(receipt), config)  # #6066: the receipt as a read hands it back, not memory
         receipt["replay_verified"] = bool(verdict.get("verified"))
+        # Owner ruling 2026-11-05: the public variant's own receipt rides in the same item (/api/character_receipt
+        # serves only it); None when the sheet carries no public variant.
+        receipt[character_public.PUBLIC_KEY] = character_public.public_receipt(record, config, input_rows)
         print(
             pr.emf_replay_metric_line(
                 date=yesterday_str,
@@ -769,7 +739,15 @@ def publish_site_stats(record, yesterday_str, history_depth):
     stale by days. Now every path that returns a 200 for a given date also
     republishes the served JSON from whatever record is authoritative at that
     moment. Non-fatal — a failure here never breaks the caller.
+
+    Owner ruling 2026-11-05: the file is public, so it is written from the record's PUBLIC variant
+    (``character_privacy.public_sheet``) and not at all when the record has none — the last good file stays,
+    never a method-1 one.
     """
+    record = character_privacy.public_sheet(record)
+    if not record:
+        logger.error("[character] site_writer: %s has no public variant — character_stats.json not written", yesterday_str)
+        return
     char_level = record.get("character_level", 1)
     char_tier = record.get("character_tier", "Foundation")
     char_emoji = record.get("character_tier_emoji", "🔨")
@@ -787,13 +765,16 @@ def publish_site_stats(record, yesterday_str, history_depth):
             "relationships": "💬",
             "consistency": "🎯",
         }
+
         pillars_for_site = [
-            {
+            character_public_rows.site_pillar(p, record.get(f"pillar_{p}"), PILLAR_EMOJI_MAP.get(p, ""))  # #6224
+            or {
                 "name": p,
                 "emoji": PILLAR_EMOJI_MAP.get(p, ""),
                 "level": float(record.get(f"pillar_{p}", {}).get("level", 1)),
                 "raw_score": float(record.get(f"pillar_{p}", {}).get("raw_score", 0)),
                 "tier": record.get(f"pillar_{p}", {}).get("tier", "Foundation"),
+                "not_instrumented": bool(record.get(f"pillar_{p}", {}).get("not_instrumented", False)),  # 2026-11-06
                 "xp_delta": float(record.get(f"pillar_{p}", {}).get("xp_delta", 0)),
                 "challenge_bonus_xp": float(record.get(f"pillar_{p}", {}).get("challenge_bonus_xp", 0)),
                 "trend": "up" if float(record.get(f"pillar_{p}", {}).get("xp_delta", 0)) > 0 else "neutral",
@@ -841,7 +822,7 @@ def publish_site_stats(record, yesterday_str, history_depth):
             from collections import defaultdict as _dd
 
             _hist_start = (datetime.strptime(yesterday_str, "%Y-%m-%d") - timedelta(days=49)).strftime("%Y-%m-%d")
-            _hist_recs = fetch_range("character_sheet", _hist_start, yesterday_str)
+            _hist_recs = character_privacy.public_sheets(fetch_range("character_sheet", _hist_start, yesterday_str))  # public variants only
             _weeks = _dd(list)
             for _rec in _hist_recs:
                 _d = _rec.get("date") or _rec.get("sk", "").replace("DATE#", "")
@@ -855,6 +836,8 @@ def publish_site_stats(record, yesterday_str, history_depth):
                 _scores = {}
                 for _p in PILLAR_ORDER:
                     _pdata = _last_rec.get(f"pillar_{_p}") or {}
+                    if character_privacy.is_not_scored(_pdata) or _pdata.get("scores_pending"):
+                        continue  # #6224: not scored / being recalculated — no weekly value (omitted, never 0)
                     _scores[_p] = round(float(_pdata.get("level_score") or _pdata.get("raw_score") or 0), 1)
                 _wk_dt = datetime.strptime(_last_date, "%Y-%m-%d")
                 _mon_dt = _wk_dt - timedelta(days=_wk_dt.weekday())
@@ -871,7 +854,12 @@ def publish_site_stats(record, yesterday_str, history_depth):
 
         write_character_stats(
             s3_client=boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2")),
-            character={
+            character=(
+                character_public_rows.pending_headline(days_active=int(history_depth), started_date=EXPERIMENT_START_DATE)
+                if record.get("scores_pending")  # #6224 containment: being recalculated — the state, never a number
+                else None
+            )
+            or {
                 "level": float(char_level),
                 "tier": char_tier,
                 "tier_emoji": char_emoji,
@@ -990,7 +978,7 @@ def lambda_handler(event, context):
                 if isinstance(obj, bool):
                     return obj
                 if isinstance(obj, float):
-                    return Decimal(str(obj))
+                    return Decimal(str(obj)) if math.isfinite(obj) else None  # #5524: NaN/Inf never reach the write
                 if isinstance(obj, int):
                     return Decimal(str(obj))
                 return obj
@@ -1131,7 +1119,7 @@ def lambda_handler(event, context):
         logger.warning("[character][DATA-2] validate_item failed (proceeding): %s", ve)
 
     try:
-        character_engine.store_character_sheet(table, USER_PREFIX, record)
+        store_sheet(record, data, previous_state, history_records, config)
         logger.info(f"[character] Stored: {yesterday_str} — Level {char_level} ({char_emoji} {char_tier}) — {len(events)} events")
     except Exception as e:
         logger.error(f"[character] store_character_sheet failed: {e}")

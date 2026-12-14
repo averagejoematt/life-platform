@@ -40,9 +40,10 @@ The table is named ``*_COUNTS`` on purpose: ``scripts/gate_census.py`` reads any
 binding named ``BASELINE`` / ``*_BASELINE`` as a gate registry and would mint one census
 gate per entry.
 
-Owner direction pending (#4880 box 4): whether function length becomes a written D2/D3 rule
-in ``docs/ENGINEERING_STANDARDS.md``. Until then this is a ratchet on the existing debt only;
-the standards doc is deliberately not edited here.
+Owner ruling 2026-10-17 (#4880 box 4): function length IS a written rule —
+``docs/ENGINEERING_STANDARDS.md`` §2 carries the 150-logical-line function ceiling, shrink-only,
+and names this guard. This is a ratchet on the existing debt; widening scope is a one-line change
+plus the new entries.
 """
 
 # premerge-gate: #4880: git ls-files + AST sweep — the 150-logical-line function ceiling + its down-only counts
@@ -67,7 +68,7 @@ HARD_CEILING = 150
 # The scope #4880 names. tests/ is out (test bodies legitimately run long); cdk/ is out of
 # this first cut (11 logical offenders on 2026-10-12, CDK stack constructors) — widening the
 # scope is a one-line change plus their entries.
-SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy")
+SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "qa")
 _EXCLUDE_SUBSTR = ("node_modules/", "cdk.out/")
 
 _EXCEPTION_RE = re.compile(r"#\s*function-length-exception:\s*(\S.+)")
@@ -95,7 +96,7 @@ FUNCTION_LENGTH_COUNTS = {
     "deploy/restart_pipeline.py::main": 376,
     "deploy/restart_verify.py::main": 400,
     "deploy/sentinel_github.py::check_github_config": 183,
-    "lambdas/ai/ai_calls.py::_run_coach_v2_pipeline": 384,
+    "lambdas/ai/ai_calls.py::_run_coach_v2_pipeline": 381,
     "lambdas/ai/ai_calls.py::call_board_of_directors": 179,
     "lambdas/ai/ai_calls.py::call_tldr_and_guidance": 190,
     "lambdas/coach/coach_calibration.py::apply_conversation_calibration": 162,
@@ -117,10 +118,8 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/content/output_writers.py::write_buddy_json": 247,
     "lambdas/content/output_writers.py::write_clinical_json": 167,
     "lambdas/content/output_writers.py::write_dashboard_json": 175,
-    "lambdas/content/site_writer.py::_compute_pulse": 161,
     "lambdas/emails/chronicle_data.py::build_data_packet": 372,
     "lambdas/emails/chronicle_data.py::gather_chronicle_data": 167,
-    "lambdas/emails/chronicle_email_sender_lambda.py::_build_subscriber_email": 157,
     "lambdas/emails/chronicle_render.py::publish_to_journal": 332,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_intro": 155,
     "lambdas/emails/coach_panel_podcast_lambda.py::_run_weekly": 212,
@@ -128,7 +127,7 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/emails/daily_brief_lambda.py::lambda_handler": 893,
     "lambdas/emails/freshness_checker_lambda.py::lambda_handler": 459,
     "lambdas/emails/monthly_digest_render.py::build_html": 323,
-    "lambdas/emails/wednesday_chronicle_lambda.py::_handler_core": 576,
+    "lambdas/emails/wednesday_chronicle_lambda.py::_handler_core": 575,  # #6155: lowered to the measure after the legacy door
     "lambdas/emails/weekly_digest_lambda.py::build_html": 679,
     "lambdas/health/character_engine.py::compute_character_sheet": 267,
     "lambdas/health/character_engine.py::evaluate_level_changes": 189,
@@ -136,36 +135,32 @@ FUNCTION_LENGTH_COUNTS = {
     "lambdas/ingestion/food_delivery_lambda.py::ingest_food_delivery_rows": 177,
     "lambdas/ingestion/health_auto_export_lambda.py::lambda_handler": 207,  # #4973: workouts block -> health_auto_export_workouts.ingest
     "lambdas/ingestion/health_auto_export_lambda.py::process_state_of_mind": 152,
-    "lambdas/ingestion/hevy_backfill_lambda.py::lambda_handler": 163,
+    "lambdas/ingestion/hevy_backfill_lambda.py::lambda_handler": 161,
     "lambdas/ingestion/ingestion_framework.py::run_ingestion": 202,
     "lambdas/intelligence/ai_expert_analyzer_lambda.py::build_prompt": 189,
     "lambdas/intelligence/ai_expert_analyzer_lambda.py::gather_data_for_expert": 224,
     "lambdas/intelligence/ai_expert_analyzer_lambda.py::generate_and_cache": 210,
     "lambdas/intelligence/intelligence_common.py::build_coach_preamble": 182,
-    "lambdas/operational/pipeline_health_check_lambda.py::lambda_handler": 154,
     "lambdas/training/plan_engine.py::_tripwire_states": 250,  # 253 -> 250 (#5074: the rate_ceiling row folded)
     "lambdas/training/plan_engine.py::constraint_block": 213,  # 283 -> 276 (#5068) -> 242 (#5070: the reference block extracted, the deload recommendation added) -> 239 (#5088: the rate target extracted, the disruption block added; 241 once #5052/#5077/#5082 stacked) -> 228 (#5069 merge: the program-conflict honesty lines extracted) -> 217 (#5074 merge: the program-active + accessory-layer honesty lines extracted) -> 213 (#5146: the accessory-rotation call extracted, the event-signal input added)
     "lambdas/web/recap_card_lambda.py::render_for_date": 190,
     "lambdas/web/site_api_ai_lambda.py::_handle_board_followup": 181,
     "lambdas/web/site_api_body.py::vitals": 174,
-    "lambdas/web/site_api_budget.py::inference_receipt": 229,
-    "lambdas/web/site_api_character.py::character": 186,
-    "lambdas/web/site_api_coach_ledger.py::handle_predictions": 193,
-    "lambdas/web/site_api_coach_narrative.py::handle_coach_analysis": 190,
+    "lambdas/web/site_api_budget.py::inference_receipt": 221,  # #6409: 229 -> 221, the method note extracted to _receipt_note
+    "lambdas/web/site_api_coach_ledger.py::handle_predictions": 156,  # owner 2026-11-09: the overall block moved to _overall_block
+    "lambdas/web/site_api_coach_narrative.py::handle_coach_analysis": 162,  # #6395: 190 -> 162, the integrator lines lifted out
     "lambdas/web/site_api_coach_narrative.py::handle_coach_timeline": 163,
-    "lambdas/web/site_api_habits.py::habits": 286,
+    "lambdas/web/site_api_habits.py::habits": 260,  # #5948: _pearson and _count_unnamed lifted out
     "lambdas/web/site_api_journey.py::journey_timeline": 237,
-    "lambdas/web/site_api_lambda.py::_dispatch_route": 296,
-    "lambdas/web/site_api_ledger.py::discoveries": 190,
-    "lambdas/web/site_api_mind.py::mind_overview": 222,
-    "lambdas/web/site_api_nutrition.py::deficit_sustainability": 158,
-    "lambdas/web/site_api_nutrition.py::nutrition_overview": 532,
+    "lambdas/web/site_api_lambda.py::_dispatch_route": 287,  # #6395: 296 -> 287, the dashboard card read lifted out
+    "lambdas/web/site_api_ledger.py::discoveries": 188,
+    "lambdas/web/site_api_nutrition.py::deficit_sustainability": 151,
+    "lambdas/web/site_api_nutrition.py::nutrition_overview": 476,
     "lambdas/web/site_api_physical.py::physical_overview": 231,
-    "lambdas/web/site_api_pulse.py::pulse": 450,
-    "lambdas/web/site_api_rollups.py::observatory_week": 265,
-    "lambdas/web/site_api_sleep.py::sleep_correlations": 169,
+    "lambdas/web/site_api_pulse.py::pulse": 432,
+    "lambdas/web/site_api_rollups.py::observatory_week": 249,
     "lambdas/web/site_api_sleep.py::sleep_detail": 225,
-    "lambdas/web/site_api_status.py::status": 737,
+    "lambdas/web/site_api_status.py::status": 454,  # #5930: the board table + readers moved to module level
     "lambdas/web/site_api_training.py::training_overview": 389,
     "mcp/tools_cgm.py::_get_fasting_glucose_validation": 327,
     "mcp/tools_health.py::_get_hydration_score": 176,
@@ -177,16 +172,19 @@ FUNCTION_LENGTH_COUNTS = {
     "mcp/tools_lifestyle.py::_get_state_of_mind_trend": 176,
     "mcp/tools_lifestyle.py::tool_create_experiment": 207,
     "mcp/tools_lifestyle.py::tool_get_experiment_results": 166,
-    "mcp/tools_nutrition.py::tool_get_deficit_sustainability": 211,
+    "mcp/tools_nutrition.py::tool_get_deficit_sustainability": 204,
     "mcp/tools_plan.py::tool_plan_next_session": 227,  # 236 -> 229 (#5070: the pain-scope status extracted, the deload-word read added) -> 228 (#5088: both owner-word reads extracted) -> 227 (#5313: mcp_error imported once at module level; the plan_call decorator added)
     "mcp/tools_training.py::_get_training_periodization": 258,
     "mcp/tools_training.py::_get_training_recommendation": 361,
     "scripts/apply_branch_protection.py::main": 165,
     "scripts/check_alarm_citations.py::render": 169,
     "scripts/coach_sim_analyze.py::write_report": 195,
-    "scripts/generate_platform_model.py::render_doc": 208,
+    "scripts/generate_platform_model.py::render_doc": 197,
     "scripts/monthly_close.py::main": 159,
-    "scripts/platform_model_alarms.py::extract_alarms": 151,
+    # qa/ joined the scope 2026-12-10 (craft review staff-1, #6238): recorded at today's size, down-only.
+    "qa/visual_qa.py::capture_page": 297,
+    "qa/visual_qa.py::run_sweep": 323,
+    "qa/visual_qa_cli.py::main": 153,
 }
 
 
@@ -418,3 +416,17 @@ def _report():
 
 if __name__ == "__main__":
     _report()
+
+
+def test_qa_is_scanned_and_its_overlong_functions_are_recorded():
+    """qa/ joined the scope (craft review 2026-12-10 staff-1, #6238): its over-ceiling functions are
+    recorded at today's size, and a new 151-line one in qa/ reds against the real table."""
+    assert "qa" in SCOPE_DIRS
+    assert any(f.startswith("qa/") for f in _tracked_scope_py_files())
+    assert "qa/visual_qa.py::run_sweep" in FUNCTION_LENGTH_COUNTS
+    rel = "qa/visual_qa.py"
+    with open(os.path.join(_REPO, rel), "rb") as fh:
+        real = fh.read()
+    planted = real + b"\n\n" + _synthetic_function("_planted_6238", HARD_CEILING + 1).encode()
+    new = verdicts(measure_files([(rel, planted)]), FUNCTION_LENGTH_COUNTS)["new"]
+    assert (f"{rel}::_planted_6238", HARD_CEILING + 1) in new

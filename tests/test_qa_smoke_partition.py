@@ -267,3 +267,102 @@ def test_paused_checks_are_reported_by_name():
             body = json.loads(json.load(f)["body"])
         assert body["paused"] == ["reader_truth:verdict"]
         assert sod.decide(path)[0] == "PASS"  # a pause is still not a failure
+
+
+# ---------------------------------------------------------------------------
+# 6. #5821 (owner ruling 2026-11-15): a content-truth-only failure is a digest line
+# ---------------------------------------------------------------------------
+# #6243 (owner ruling 2026-11-23): routine QA AND deploy-health information goes to the same
+# daily digest — every failing run is one digest line and no email of its own. The rollback is
+# NOT the email: ci-cd's smoke oracle reads `failed_deploy_health` from the response body, and
+# the qa-smoke-failures alarm (the session pre-flight's view) reads FailCount from the EMF line.
+# Both are pinned below on the REAL handler, so routing the mail cannot hide the failure.
+
+
+class _FakeSES:
+    def __init__(self):
+        self.sent = []
+
+    def send_email(self, **kw):
+        self.sent.append(kw["Content"]["Simple"]["Subject"]["Data"])
+        return {"MessageId": "fake"}
+
+
+class _FakeSNS:
+    def __init__(self, fail=False):
+        self.lines, self.fail = [], fail
+
+    def publish(self, TopicArn, Message, **_kw):  # noqa: N803 — boto3 kwarg names
+        if self.fail:
+            raise RuntimeError("AuthorizationError: not authorized to perform sns:Publish")
+        assert TopicArn.endswith(":life-platform-alerts-digest"), TopicArn
+        self.lines.append(json.loads(Message))
+
+
+def _run_handler(monkeypatch, partitions, sns=None):
+    """Drive the REAL lambda_handler with one failing check per partition named."""
+
+    def fake_steps():
+        return [
+            (f"stub{i}", (lambda _p=p, _i=i: [qa.Check(f"stub:{_i}", "Stub", _p).fail(f"synthetic {_p} failure")]))
+            for i, p in enumerate(partitions)
+        ]
+
+    ses, sns = _FakeSES(), sns if sns is not None else _FakeSNS()
+    monkeypatch.setattr(qa, "check_steps", fake_steps)
+    monkeypatch.setattr(qa.closure_probe_qa, "check_closure_proof_probes", lambda *_a, **_k: [])
+    monkeypatch.setattr(qa, "ses", ses)
+    monkeypatch.setattr(qa, "sns", sns)
+    result = qa.lambda_handler({}, None)
+    return json.loads(result["body"]), ses, sns
+
+
+def test_content_truth_only_failures_are_a_digest_line_not_an_email(monkeypatch):
+    """THE control: no email, one digest line naming every failing check."""
+    body, ses, sns = _run_handler(monkeypatch, [qa.CONTENT_TRUTH, qa.CONTENT_TRUTH])
+    assert ses.sent == [], f"a content-truth-only run emailed on its own: {ses.sent}"
+    assert len(sns.lines) == 1 and sns.lines[0]["AlarmName"] == "qa-smoke: content-truth failures"
+    assert "Stub/stub:0" in sns.lines[0]["NewStateReason"] and "Stub/stub:1" in sns.lines[0]["NewStateReason"]
+    assert body["failed"] == 2 and body["failed_content_truth"] == 2
+    assert body["emailed"] is False and body["digested"] is True
+
+
+def test_a_deploy_health_failure_is_a_digest_line_and_still_gates_the_deploy(monkeypatch, capsys):
+    """#6243: deploy-health (alone or mixed) is one digest line, no email — and the failure stays fully visible.
+
+    Visible where it matters: the response body still carries failed_deploy_health (and the real smoke oracle still
+    reads it as FAIL — the rollback), the EMF line still carries FailCount/DeployHealthFailCount (qa-smoke-failures, the
+    session pre-flight), the [QA] FAIL line names the check, and the digest line names it with its partition.
+    """
+    for partitions in ([qa.DEPLOY_HEALTH], [qa.DEPLOY_HEALTH, qa.CONTENT_TRUTH]):
+        capsys.readouterr()
+        body, ses, sns = _run_handler(monkeypatch, partitions)
+        out = capsys.readouterr().out
+        assert ses.sent == [], f"{partitions}: a deploy-health run emailed on its own: {ses.sent}"
+        assert len(sns.lines) == 1, sns.lines
+        line = sns.lines[0]
+        assert line["AlarmName"] == "qa-smoke: deploy-health failures" and line["NewStateValue"] == "FAIL"
+        assert "Stub/stub:0" in line["NewStateReason"] and line["NewStateReason"].startswith("1 deploy-health")
+        assert body["emailed"] is False and body["digested"] is True and body["failed_deploy_health"] == 1
+        # the rollback input, through the REAL oracle
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "smoke.json"
+            path.write_text(json.dumps({"statusCode": 200, "body": json.dumps(body)}))
+            assert sod.decide(str(path))[0] == "FAIL"
+        # the alarm / pre-flight input, and the log line
+        emf = [json.loads(ln) for ln in out.splitlines() if ln.startswith("{") and '"_aws"' in ln]
+        assert emf and emf[-1]["FailCount"] == len(partitions) and emf[-1]["DeployHealthFailCount"] == 1, emf
+        assert "[QA] FAIL [deploy_health] Stub / stub:0" in out
+
+
+def test_a_failed_digest_publish_falls_back_to_the_email_for_deploy_health_too(monkeypatch):
+    """Fail towards delivery (#6243): a deploy-health failure whose digest publish fails is the red email, as before."""
+    body, ses, sns = _run_handler(monkeypatch, [qa.DEPLOY_HEALTH], sns=_FakeSNS(fail=True))
+    assert len(ses.sent) == 1 and ses.sent[0].startswith("🔴 QA:") and "1 deploy-health" in ses.sent[0]
+    assert body["emailed"] is True and body["digested"] is False
+
+
+def test_a_failed_digest_publish_falls_back_to_the_email(monkeypatch):
+    """Fail towards delivery: qa-smoke's role without its DigestLine grant still mails the failure."""
+    body, ses, sns = _run_handler(monkeypatch, [qa.CONTENT_TRUTH], sns=_FakeSNS(fail=True))
+    assert len(ses.sent) == 1 and body["emailed"] is True and body["digested"] is False

@@ -88,12 +88,15 @@ Output: a findings record written to s3://<bucket>/drift-log/{latest,<date>}.jso
 ingest it into its curated report — and a loud human summary to stdout. A clean week
 reports explicitly clean; it is never silent.
 
-This runs as a STEP in an existing scheduled workflow (the remediation agent, weekly on
-Mondays) with the remediation role's read-only access — NO new always-on infrastructure.
+This runs from its own scheduled workflow, `.github/workflows/drift-sentinel.yml`, on that
+workflow's schedule cron's day set, with the remediation role's read-only access — NO
+always-on infrastructure. Until #6349 it was a step inside the remediation agent's
+workflow; after a parallel week of matching reports that step was removed.
 
 Run locally (needs read-only AWS creds):
     python3 deploy/drift_sentinel.py            # write the record, exit 0
     python3 deploy/drift_sentinel.py --strict   # exit non-zero if drift/degraded (CI gate)
+    python3 deploy/drift_sentinel.py --fail-on raw_replication,codeql_alerts,layer_uniformity,config_drift,asset_completeness,orphan_functions,bucket_policy,dynamodb_ttl,site_sha_ancestry,github_push_runs,github_quota,hae_webhook_ingress,eventbridge_rules,sentinel_cadence,log_retention   # exit non-zero only if a NAMED check is not clean (#6352, #6238)
     python3 deploy/drift_sentinel.py --no-write  # print only, don't touch S3
 """
 
@@ -440,24 +443,48 @@ def check_oidc_iam():
 
     try:
         proc = subprocess.run(
-            [sys.executable, os.path.join(_ROOT, "deploy", "verify_oidc_iam.py")],
+            [sys.executable, os.path.join(_ROOT, "deploy", "verify_oidc_iam.py"), "--json"],
             capture_output=True,
             text=True,
             timeout=120,
         )
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "detail": f"verify_oidc_iam: {e}"}
-    if proc.returncode == 0:
-        return {"status": "clean"}
-    drift_lines = [ln.strip() for ln in proc.stdout.splitlines() if "[DRIFT]" in ln]
-    return {"status": "drift", "detail": "OIDC/IAM identities differ from infra/iam/", "mismatches": drift_lines[:10]}
+    # #6238 F3: read the comparator's JSON verdict, never its exit code. Without --strict it
+    # exits 0 even on drift (so a real drift used to read `clean`), and a crash exited 1 (so
+    # an AccessDenied traceback read `drift` with an empty mismatch list, weekly).
+    try:
+        verdict = json.loads(proc.stdout) if proc.returncode == 0 else None
+    except ValueError:
+        verdict = None
+    if not isinstance(verdict, dict):
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["no output"]
+        return {"status": "error", "detail": f"verify_oidc_iam exited {proc.returncode} without a verdict: {tail[0][:200]}"}
+    drift = verdict.get("drift") or []
+    unavailable = (verdict.get("checks") if isinstance(verdict.get("checks"), dict) else {}).get("unavailable") or []
+    if drift:
+        mismatches = [f"[{f.get('status')}] {f.get('target')}" for f in drift]
+        return {"status": "drift", "detail": "OIDC/IAM identities differ from infra/iam/", "mismatches": mismatches[:10]}
+    if unavailable:
+        # Could not look: never drift, never clean. `degraded` is the sentinel's could-not-observe
+        # verdict (DIL-027): it holds the sweep at degraded and fails `--fail-on oidc_iam`.
+        targets = [f"[{f.get('status')}] {f.get('target')}" for f in unavailable]
+        return {
+            "status": "degraded",
+            "reason": "unavailable",
+            "detail": f"UNAVAILABLE — {len(unavailable)} OIDC/IAM target(s) unreadable by the sentinel identity (AccessDenied), not compared: "
+            + ", ".join(targets[:10]),
+            "unavailable": targets[:10],
+        }
+    return {"status": "clean", "compared": (verdict.get("checks") or {}).get("compared")}
 
 
 def check_bucket_policy():
-    """The live bucket policy must still Deny s3:DeleteObject on every protected prefix.
+    """The live bucket policy must still Deny every declared delete action on every protected prefix.
 
     Source of truth: deploy/bucket_policy.json's `ProtectDataFromDeployScripts` statement.
-    A dropped statement or a missing prefix (data no longer delete-protected) is loud."""
+    A dropped statement, a missing prefix or a missing action (#6352: `s3:DeleteObjectVersion`,
+    without which a version can still be destroyed permanently) is loud."""
     try:
         with open(os.path.join(_ROOT, "deploy", "bucket_policy.json")) as f:
             expected_pol = json.load(f)
@@ -475,9 +502,11 @@ def check_bucket_policy():
     if not live:
         return {"status": "drift", "detail": "no ProtectDataFromDeployScripts Deny found live", "missing_prefixes": sorted(expected)}
     missing = sorted(expected - live)
+    missing_actions = sorted(_protect_actions(expected_pol) - _protect_actions(live_pol))
     return {
-        "status": "drift" if missing else "clean",
+        "status": "drift" if (missing or missing_actions) else "clean",
         "missing_prefixes": missing,
+        "missing_actions": missing_actions,
         "expected_count": len(expected),
         "live_count": len(live),
     }
@@ -498,6 +527,16 @@ def _protect_prefixes(policy):
         res = st.get("Resource")
         res = [res] if isinstance(res, str) else (res or [])
         out.update(res)
+    return out
+
+
+def _protect_actions(policy):
+    """The actions the delete-protection Deny statement names (#6352)."""
+    out: set[str] = set()
+    for st in policy.get("Statement", []):
+        if st.get("Sid") == "ProtectDataFromDeployScripts" and st.get("Effect") == "Deny":
+            actions = st.get("Action")
+            out.update([actions] if isinstance(actions, str) else (actions or []))
     return out
 
 
@@ -799,10 +838,11 @@ from sentinel_quota import (  # noqa: E402,F401
 #       so every code-scanning GET went out on a billing-scoped user PAT. Now uses
 #       `_gh_api_result` (the #1320 classified GET) via `_codeql_api`, which also
 #       retries on the ambient token when the posture PAT is scope-gapped.
-#   (b) PERMISSION — .github/workflows/remediation-agent.yml declares an explicit
-#       `permissions:` block, which zeroes every unlisted scope. It never granted
-#       `security-events: read`, which GET /code-scanning/alerts requires, so even
-#       the built-in GITHUB_TOKEN 403'd. Granted in that workflow by this change.
+#   (b) PERMISSION — the sentinel's workflow (remediation-agent.yml then;
+#       drift-sentinel.yml since #6349) declares an explicit `permissions:` block,
+#       which zeroes every unlisted scope. It never granted `security-events: read`,
+#       which GET /code-scanning/alerts requires, so even the built-in GITHUB_TOKEN
+#       403'd. Granted in that workflow by this change.
 #   (c) FAIL-SOFT — an unreadable list returned `status: "error"`, and `error` is
 #       NOT `drift`: `remediation/drift_report.as_signal` only emits a needs-human
 #       triage signal for `drift`, and only checks whose own status is `drift` land
@@ -847,6 +887,9 @@ from sentinel_log_retention import check_log_retention  # noqa: E402,F401
 # schedule list, is the population. Read that module's docstring for the windows.
 from sentinel_producer_census import check_producer_census  # noqa: E402,F401
 
+# Hard 0, and since #6238 (owner ruling 2026-12-10) the scheduled workflow runs with
+# `--fail-on ...,codeql_alerts`, so any open alert on main fails the run instead of only
+# reaching the report. Raising this number is an owner decision, never a lane's.
 CODEQL_ALERT_BUDGET = 0
 
 # The one-time fix for a scope-gapped code-scanning read (#2578), carried in the
@@ -1087,6 +1130,7 @@ def _summary(status, checks):
         ("sentinel_cadence", "sentinel cadence gap — a missed/stale weekly drift-log record"),
         ("log_retention", "security-tier log retention diverges from docs/DATA_GOVERNANCE.md"),
         ("producer_census", "producer(s) silent past their stale window (#4034 census)"),
+        ("oidc_iam", "OIDC/IAM identity drift"),
     ):
         c = checks.get(key, {})
         if c.get("status") == "drift":
@@ -1103,6 +1147,8 @@ def _summary(status, checks):
     gq = checks.get("github_quota", {})
     if gq.get("status") == "drift" and gq.get("warn"):
         parts.append(gq["warn"])
+    if checks.get("oidc_iam", {}).get("reason") == "unavailable":
+        parts.append("OIDC/IAM target(s) unreadable by the sentinel identity (AccessDenied) — not compared, not drift")
     errored = [k for k, v in checks.items() if v.get("status") == "error"]
     if errored:
         parts.append(f"{len(errored)} check(s) could not run: {', '.join(errored)}")
@@ -1156,6 +1202,8 @@ def print_summary(record):
                 detail = f" — {c.get('detail', '')}"
             elif name == "raw_replication":
                 detail = f" — {c.get('detail', '')}"
+            elif name == "oidc_iam":
+                detail = f" — {c.get('mismatches', [])}"
             elif name in ("sentinel_cadence", "log_retention", "producer_census"):
                 detail = f" — {c.get('detail', '')}"
         elif st == "pending":
@@ -1182,11 +1230,32 @@ def print_summary(record):
                 print(line)
 
 
-def main() -> int:
+def fail_on_findings(record, names):
+    """#6352: the named checks whose verdict is not `clean` — drift, degraded, error, or
+    any other word. Fail-closed: a name the sweep did not produce is a finding too, so a
+    typo or a renamed check cannot make the gate vacuous. Every other check stays
+    report-only; this never changes the record that is printed and persisted."""
+    findings = []
+    for name in names:
+        check = record["checks"].get(name)
+        if check is None:
+            findings.append(f"{name}: no such check in this sweep (have: {', '.join(sorted(record['checks']))})")
+        elif check.get("status") != "clean":
+            findings.append(f"{name}: {check.get('status')} — {check.get('detail', '')}")
+    return findings
+
+
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="exit non-zero if drift/degraded")
     ap.add_argument("--no-write", action="store_true", help="print only, don't write S3")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--fail-on",
+        default="",
+        metavar="CHECK[,CHECK]",
+        help="exit non-zero if any named check is not clean; every other check stays report-only (#6352)",
+    )
+    args = ap.parse_args(argv)
 
     record = run_sweep()
     print_summary(record)
@@ -1197,8 +1266,14 @@ def main() -> int:
             print(f"[warn] persist failed: {e}")
     if args.strict and record["status"] != "clean":
         return 1
-    return 0
+    findings = fail_on_findings(record, [n.strip() for n in args.fail_on.split(",") if n.strip()])
+    for line in findings:
+        print(f"FAIL-ON: {line}")
+    return 1 if findings else 0
 
 
 if __name__ == "__main__":
+    from lib.prod_write_guard import install_prod_write_guard  # #6116: under a test runner, no real AWS write
+
+    install_prod_write_guard()
     sys.exit(main())

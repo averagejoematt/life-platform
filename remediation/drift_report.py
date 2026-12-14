@@ -2,8 +2,9 @@
 remediation/drift_report.py — surface the weekly drift sentinel (#394) in the agent's
 curated report.
 
-The drift sentinel (deploy/drift_sentinel.py) runs as a weekly step in the remediation
-workflow and persists its findings to s3://<bucket>/drift-log/latest.json. This module
+The drift sentinel (deploy/drift_sentinel.py) runs Mon/Wed/Fri from its own workflow,
+.github/workflows/drift-sentinel.yml (a step in the remediation workflow until #6349),
+and persists its findings to s3://<bucket>/drift-log/latest.json. This module
 is the read side for agent.py's one curated report (the auto-mode email path in the
 retired automerge.py went with the mode, #2833), so the drift status lands there:
 

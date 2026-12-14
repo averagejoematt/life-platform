@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 import boto3
@@ -121,12 +120,24 @@ def _read_partition(source: str, start: str, end: str) -> list[dict[str, Any]]:
         kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
 
 
+def _read_corrections(start: str, end: str) -> list[dict[str, Any]] | None:
+    """The owner's WALK_CORRECTION# rows in [start, end] (#5669), the bundled twin of
+    `mcp.shared_quantities._read_corrections`; a raise is None (unreadable — the corrected day keeps its gap)."""
+    from training import exercise_history, walking_volume
+
+    try:
+        return walking_volume.query_corrections(exercise_history._table(), start, end)
+    except Exception as e:  # noqa: BLE001 — unreadable is reported by the block, never raised past it
+        logger.warning(f"recent-aerobic correction read failed: {e}")
+        return None
+
+
 def _z2_minutes_7d(target_date: str, read=None) -> float | None:
     """#4410: the generator's aerobic minutes from the ONE recent-aerobic quantity
     (`training.recent_aerobic`, the block `mcp.shared_quantities.recent_aerobic_layer` builds) —
     never a hard-coded 0. A source that cannot be read reaches the block as None, and the
     minutes come back None (UNKNOWN, ADR-104): no "walk more" note on an unread week."""
-    from training import recent_aerobic
+    from training import recent_aerobic, walking_volume
 
     w = recent_aerobic.window(target_date)
 
@@ -145,35 +156,48 @@ def _z2_minutes_7d(target_date: str, read=None) -> float | None:
             logger.warning(f"recent-aerobic read failed for apple_health: {e}")
             return None
 
+    def _signals() -> dict[str, list[dict[str, Any]] | None]:
+        # #5669: WHOOP one UTC day past the window (its rows are keyed by the UTC day of the start)
+        out: dict[str, list[dict[str, Any]] | None] = {}
+        for source, past in walking_volume.COMPLETENESS_READ_PAST_END_DAYS.items():
+            try:
+                out[source] = (read or _read_partition)(source, w["start"], shift_day_key(w["end"], past))
+            except Exception as e:  # noqa: BLE001 — the check says it could not read the source
+                logger.warning(f"recent-aerobic signal read failed for {source}: {e}")
+                out[source] = None
+        out[walking_volume.CORRECTION_INPUT] = _read_corrections(w["start"], w["end"])  # #5669: the owner's corrections
+        return out
+
     block = recent_aerobic.build(
         target_date=target_date,
         today=pacific_today(),
         strava_items=_safe("strava"),
         hevy_workouts=_safe("hevy"),
         apple_items=_safe_apple(),
+        completeness_inputs=_signals(),  # #5669: the walk-signal check
     )
     return recent_aerobic.aerobic_minutes_7d(block)
 
 
 def _gather_inputs(target_date: str, add_load_enabled: bool) -> "GeneratorInputs":
-    """Pull recovery / acwr / volume / z2 / last-workout state for the generator.
+    """The generator's inputs through THE shared reader (`training.generator_inputs`, #6461) — the same construction every
+    MCP writer uses. The aerobic minutes are READ (#4410) — a placeholder 0 there wrote "walk more" into the note after 9 h of
+    walking + cycling."""
+    from training import generator_inputs
 
-    Day one: returns conservative defaults for recovery / acwr / volume so the
-    deterministic engine ships safely without a live tools_strength/get_muscle_volume
-    integration. The aerobic minutes are READ (#4410) — a placeholder 0 there wrote
-    "walk more" into the note after 9 h of walking + cycling.
-    """
-    from training.routine_generator import GeneratorInputs
-
-    return GeneratorInputs(
-        target_date=target_date,
-        recovery_tier="yellow",
-        acwr_flag="safe",
-        volume_7d={},
-        z2_minutes_7d=_z2_minutes_7d(target_date),
-        days_since_last_workout=2,
-        add_load_enabled=add_load_enabled,
+    return generator_inputs.build(
+        target_date, _live_inputs(target_date), z2_minutes_7d=_z2_minutes_7d(target_date), add_load_enabled=add_load_enabled
     )
+
+
+def _live_inputs(target_date: str, read=None) -> dict[str, Any]:
+    """The real recovery tier, sleep, ACWR flag, 7-day hard sets per muscle, days since the last workout, red-band mornings,
+    medical stop line, steps, recorded aerobic and weigh-ins — ONLY when the exercise library is approved (`selection_engine.mode`),
+    through the ONE reader (`training.generator_inputs.gather`, #6461: moved from here so the chat and the nightly pre-draft
+    read the same). Each read is fail-soft and labelled on the reading's `.record`; an unread value keeps the default."""
+    from training import generator_inputs
+
+    return generator_inputs.gather(target_date, read or _read_partition)
 
 
 def lambda_handler(event, context):
@@ -194,7 +218,7 @@ def lambda_handler(event, context):
         target_date = _target_date_for_event(event or {})
         inputs = _gather_inputs(target_date, gates["add_load_enabled"])
 
-        from training import hevy_write_client as wc, routine_repo as repo, session_block
+        from training import hevy_write_client as wc, routine_identity as ident, routine_repo as repo, session_block
         from training.hevy_compiler import to_create_body
         from training.hevy_template_cache import resolve_movement
         from training.routine_generator import emit_branch_model, generate_routines
@@ -229,28 +253,19 @@ def lambda_handler(event, context):
             try:
                 title_ctx = build_title_context(ir)
                 why = session_block.why_note_for(ir, format_why_note(ir))  # #5428: no second session line over the block
-                body = to_create_body(ir, resolve_movement, title_context=title_ctx, why_note=why)
-                resp = wc.create_routine(body)
+                from training.live_balance import template_resolver  # #5861 FIX3: the KB template setting (approved only)
+
+                body = to_create_body(ir, template_resolver(resolve_movement), title_context=title_ctx, why_note=why)
+                resp = ident.create_once(ir.routine_id, body)  # #6465 pending-push row; #6371 never adopt ANOTHER routine's
                 from training.hevy_compiler import from_hevy_response
 
                 parsed = from_hevy_response(resp)
                 ir.hevy_routine_id = parsed["hevy_routine_id"]
                 ir.hevy_updated_at = parsed["updated_at"]
-                ir.hevy_pushed_at = datetime.now(timezone.utc).isoformat()
-                ir.status = "active"
-                ir.version += 1
-                ir.parent_version = ir.version - 1
-                repo.put_versioned(ir)
-                if ir.hevy_routine_id:
-                    # #3115: routine_id is deterministic now, so a cron re-run for the
-                    # same day reaches this with the mapping ALREADY present. The
-                    # conditional id-map put then raises — which the MCP commit path has
-                    # always swallowed here and this one did not, so an idempotent re-run
-                    # would have gone to the DLQ for having nothing to do.
-                    try:
-                        repo.upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-                    except repo.RoutineConflict:
-                        logger.info(f"id-map already present for routine {ir.routine_id}")
+                # #3115: routine_id is deterministic, so a cron re-run for the same day reaches this with the mapping
+                # ALREADY present — the id map now says "unchanged" for that (#6381) instead of raising, and a real
+                # failure rides in the summary row instead of a swallowed exception.
+                map_lines = ident.record_commit(ir, "active")
                 pushed_one = True
                 _emit_metric("RoutinePushed")
                 summary.append(
@@ -260,6 +275,7 @@ def lambda_handler(event, context):
                         "pushed": True,
                         "hevy_routine_id": ir.hevy_routine_id,
                         "branches": [b.label for b in (ir.branches or [])],
+                        **({"id_map": map_lines} if map_lines else {}),
                     }
                 )
             except wc.HevyOrphanCreated as e:
@@ -268,16 +284,7 @@ def lambda_handler(event, context):
                 )
                 ir.hevy_routine_id = e.hevy_routine_id
                 ir.hevy_updated_at = e.hevy_updated_at
-                ir.hevy_pushed_at = datetime.now(timezone.utc).isoformat()
-                ir.status = "active"
-                ir.version += 1
-                ir.parent_version = ir.version - 1
-                repo.put_versioned(ir)
-                if ir.hevy_routine_id:
-                    try:
-                        repo.upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-                    except Exception:
-                        pass
+                map_lines = ident.record_commit(ir, "active")
                 _emit_metric("RoutineOrphanRecovered")
                 summary.append(
                     {
@@ -286,9 +293,14 @@ def lambda_handler(event, context):
                         "pushed": True,
                         "hevy_routine_id": ir.hevy_routine_id,
                         "warning": f"orphan-recovered (status={e.status})",
+                        **({"id_map": map_lines} if map_lines else {}),
                     }
                 )
                 pushed_one = True
+            except ident.HevyRoutineTaken as e:
+                logger.warning(f"HevyRoutineTaken on push for {ir.routine_id}: {e}")
+                _emit_metric("RoutineTitleTaken")
+                summary.append({"routine_id": ir.routine_id, "variant": ir.variant, "pushed": False, "error": "hevy_routine_taken"})
             except wc.HevyConflict as e:
                 logger.warning(f"HevyConflict on push for {ir.routine_id}: {e}")
                 _emit_metric("RoutineConflict")

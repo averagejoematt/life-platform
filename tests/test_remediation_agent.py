@@ -642,8 +642,10 @@ def test_main_green_on_completed_transcript(monkeypatch, tmp_path):
 
 # ── #1329: manual-rotation secret staleness → curated needs-human ──────────────
 # Replaces freshness-checker's raw daily SNS (which re-fired unactioned for 12+
-# days on life-platform/ai-keys, #1329 evidence) with a deterministic backstop —
-# same shape as the #1204 alarm-aging escalation above.
+# days on the legacy Anthropic key secret, #1329 evidence) with a deterministic backstop —
+# same shape as the #1204 alarm-aging escalation above. #6351 retired that secret from
+# MANUAL_ROTATION_SECRETS (nothing reads it; it is revoked, not rotated), so these tests
+# drive the same 132-day shape through a secret that is still on the list.
 
 
 class _FakeSecretsManager:
@@ -665,13 +667,13 @@ def test_stale_secret_signals_flags_only_past_threshold():
     now = datetime(2026, 7, 19, tzinfo=timezone.utc)
     sm = _FakeSecretsManager(
         {
-            "life-platform/ai-keys": now - timedelta(days=132),  # #1329's real evidence: 132d
+            "life-platform/ingestion-keys": now - timedelta(days=132),  # #1329's real evidence: 132d
             "life-platform/todoist": now - timedelta(days=30),  # comfortably fresh
         }
     )
     out = agent.stale_secret_signals(now=now, sm_client=sm)
     ages = {s["name"]: s["age_days"] for s in out}
-    assert ages == {"life-platform/ai-keys": 132}
+    assert ages == {"life-platform/ingestion-keys": 132}
 
 
 def test_stale_secret_signals_describe_error_is_fail_soft():
@@ -685,18 +687,19 @@ def test_stale_secret_signals_describe_error_is_fail_soft():
     assert out == []  # a describe hiccup / missing IAM grant must not raise or false-fire
 
 
-def test_stale_secret_escalation_carries_the_current_ai_keys_item():
+def test_stale_secret_escalation_carries_the_current_stale_item():
     # Non-vacuous proof this PR's acceptance criteria demands: the curated-email path
-    # demonstrably carries the CURRENT ai-keys item (132d, #1329's live evidence) —
+    # demonstrably carries the CURRENT stale item (132d, #1329's live evidence) —
     # driven through the real stale_secret_escalations(), not a mock of it.
-    signals = {"secrets_stale": [{"name": "life-platform/ai-keys", "age_days": 132}]}
+    signals = {"secrets_stale": [{"name": "life-platform/ingestion-keys", "age_days": 132}]}
     esc = dict(agent.stale_secret_escalations(signals))
-    assert "life-platform/ai-keys" in esc
-    issue = esc["life-platform/ai-keys"]["issue"]
+    assert "life-platform/ingestion-keys" in esc
+    issue = esc["life-platform/ingestion-keys"]["issue"]
     assert "132d" in issue
     assert "12d past" in issue  # active age = 132 - MANUAL_ROTATION_STALE_DAYS(120)
     assert "#1329" in issue
-    assert "rotate_ai_keys.sh" in esc["life-platform/ai-keys"]["action"]
+    assert "docs/SECRETS_ROTATION.md" in esc["life-platform/ingestion-keys"]["action"]
+    assert "rotate_ai_keys" not in esc["life-platform/ingestion-keys"]["action"]  # #6351: the script is retired
 
 
 def test_stale_secret_escalation_recurrence_boundary_is_seven_days():
@@ -713,7 +716,7 @@ def test_stale_secret_escalation_recurrence_boundary_is_seven_days():
 def test_stale_secret_escalation_freshly_crossed_threshold_lets_llm_triage_first():
     # Just crossed 120d (121d → active age 1d) — under the recurrence window, so the
     # deterministic backstop stays quiet and the LLM triage sees it fresh, unescalated.
-    signals = {"secrets_stale": [{"name": "life-platform/ai-keys", "age_days": 121}]}
+    signals = {"secrets_stale": [{"name": "life-platform/ingestion-keys", "age_days": 121}]}
     assert agent.stale_secret_escalations(signals) == []
 
 
@@ -740,7 +743,7 @@ def test_main_surfaces_stale_secret_into_needs_human(monkeypatch, tmp_path):
             "coherence": None,
             "drift": None,
             "urgent": None,
-            "secrets_stale": [{"name": "life-platform/ai-keys", "age_days": 132}],
+            "secrets_stale": [{"name": "life-platform/ingestion-keys", "age_days": 132}],
         },
     )
     monkeypatch.setattr(agent, "load_ack_ledger", lambda: {})
@@ -760,7 +763,7 @@ def test_main_surfaces_stale_secret_into_needs_human(monkeypatch, tmp_path):
     code = agent.main()
     report = _json.load(open(tmp_path / "r.json"))
     nh_text = _json.dumps(report["needs_human"])
-    assert "life-platform/ai-keys" in nh_text
+    assert "life-platform/ingestion-keys" in nh_text
     assert "132d" in nh_text
     assert code == 0
 
@@ -783,7 +786,7 @@ def test_secrets_stale_signal_does_not_short_circuit_clean_run(monkeypatch, tmp_
             "coherence": None,
             "drift": None,
             "urgent": None,
-            "secrets_stale": [{"name": "life-platform/ai-keys", "age_days": 132}],
+            "secrets_stale": [{"name": "life-platform/ingestion-keys", "age_days": 132}],
         },
     )
     monkeypatch.setattr(agent, "load_ack_ledger", lambda: {})
@@ -800,7 +803,7 @@ def test_secrets_stale_signal_does_not_short_circuit_clean_run(monkeypatch, tmp_
 
     code = agent.main()
     assert emailed.get("report") != {}  # NOT the clean-run bare-{} email
-    assert "life-platform/ai-keys" in _json.dumps(emailed.get("report", {}).get("needs_human", []))
+    assert "life-platform/ingestion-keys" in _json.dumps(emailed.get("report", {}).get("needs_human", []))
     assert code == 0
 
 

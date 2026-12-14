@@ -65,8 +65,8 @@ file at /var/task, which shadows the layer copy harmlessly.
 """
 
 import re
-from datetime import date
-from typing import Any, cast
+from datetime import date, timedelta
+from typing import Any, Optional, cast
 
 # #1677: the CLOSED platforms' entries + their `inbound_mode` value, kept in a sibling
 # (one registry, spliced in below) — see source_registry_closed_social.py.
@@ -131,6 +131,8 @@ DEFAULT_STALE_HOURS = 48
 #                  but excluded from UnhealthySourceCount (pipeline_health_check).
 #   expected_days  expected record days per week for gap reconciliation
 #                  (data_reconciliation); None = event-driven, gaps are behavior.
+#                  #5527: 7 on a monitored, non-behavioral source ALSO enrolls it in
+#                  the freshness checker's interior-gap scan (interior_gap_source_keys()).
 #   qa_tier        'required' (missing yesterday = FAIL) | 'optional' (warn) |
 #                  None (not checked). Paused sources render ⏸ regardless (qa_smoke).
 #   method         how the data arrives — public catalogue text (data_sources.json).
@@ -515,8 +517,8 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
                 "An edit (re-typed workout, revised score) inside the 2-day trailing re-fetch overwrites the "
                 "stored record by id; older edits are never re-fetched. The daily _reconcile compares the vendor's "
                 "trailing workout list with the store inside its 14-day window and REPORTS stored workout ids the "
-                "vendor no longer lists, and changed sport or start/end, as StoreOnlyActivityCount / "
-                'ChangedActivityCount with Source=whoop. Since the owner\'s 2026-10-17 ruling on #4638 ("write it") a '
+                "vendor no longer lists, and changed sport or start/end, in the [RECONCILE] log and the run "
+                'report (no metric since #5888). Since the owner\'s 2026-10-17 ruling on #4638 ("write it") a '
                 "delete propagates as an empty day: when every stored workout of a day strictly inside the window is "
                 "gone from a non-empty vendor list, each row is replaced by a tombstone (the day's recovery/sleep row "
                 "is untouched); changed rows are reported only."
@@ -642,8 +644,10 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
                 "deleted is rewritten as an explicit empty, tombstoned day by the daily _reconcile (store → vendor, "
                 "#4638) anywhere inside its 14-day window except the first and last day, at most 3 days per run, and "
                 "never when the vendor list comes back wholly empty. An edit, or a partial delete, older than 3 days "
-                "is not written: _reconcile REPORTS it (StoreOnlyActivityCount / ChangedActivityCount, Source=strava) "
-                "and the store keeps what it first saw."
+                "is not written: _reconcile REPORTS it (log + run report; no metric since #5888) "
+                "and the store keeps what it first saw — unless that day also gains an activity the store lacks: "
+                "every ingest run re-fetches the start day of a vendor id missing from the store within the last "
+                "30 days (#5753, late manual entries), and that full replace carries the day's edits too."
             ),
         },
     },
@@ -736,7 +740,9 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
             "(vitals_resolver #3287 takes the newest day PT has actually reached; site_api_freshness and "
             "freshness_checker anchor the age at UTC midnight through day_key_frame_for), the rest inherit it."
         ),
-        "metrics": "Steps, active energy, CGM, blood pressure, state of mind",
+        # Owner ruling 2026-11-05: State of Mind is private activity — not named in the public catalogue
+        # (/data/data_sources.json, /data/stack.json, /gear/); it still lands here (hae_datatypes below).
+        "metrics": "Steps, active energy, CGM, blood pressure",
         # #3252: HAE pushes steps AND the `workouts` sub-datatype below — both are
         # passive captures, and both are evidence under the auto-sync ruling.
         "evidence_for": ("steps", "workout"),
@@ -1200,7 +1206,11 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
         },
         # #914: the PRIMARY presence anchor — the daily-expected manual channel and
         # the first, most reliable thing to stop when routine breaks.
-        "engagement_channel": {"label": "food", "stale_days": 2, "primary": True},
+        # #5519: a row counts as LOGGING only when it holds diary entries — a summary-only stub
+        # (`entries_count` 0, empty `food_log`: the app's pre-filled scheduled item, or an
+        # emptied #4638 record) is the not-logged day, the same rule as every intake reader
+        # (`health.nutrition_logging.is_stub`).
+        "engagement_channel": {"label": "food", "stale_days": 2, "primary": True, "presence_predicate": "macrofactor_logged"},
         # #3252: the only source that records what he ate.
         "evidence_for": ("nutrition",),
         # #5097: the adaptive expenditure is a field feed — only the daily-summary export
@@ -1421,6 +1431,10 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
     "notion": {
         "label": "Notion",
         "checker_label": "Notion journal",
+        # Owner ruling 2026-11-06: "Remove the Notion Journal source from public data_sources.json." The journal
+        # is private activity; the public catalogue (data_sources.json, stack.json, /gear/, the method page)
+        # does not name it. It is still ingested, frozen-checked and read by the owner's tools.
+        "catalog": False,
         "oauth": True,  # #1960: credentialed pull — auth can die, routes through auth_breaker
         "desc": "Journal entries",
         "category": "Inputs",
@@ -2023,6 +2037,120 @@ UNREGISTERED_PARTITIONS: dict[str, dict[str, str]] = {
             "the registered `withings` source. Derived, cross_phase."
         ),
     },
+    # ── #5524: the seven SOURCE# partitions the first census refresh since 2026-09-22 found with no
+    # disposition. Row counts are deliberately NOT stated for the owner-only ones: a count of a private
+    # partition is activity metadata, and this file is public.
+    "checkin_intake_pairs": {
+        "dated": "2026-11-10",
+        "reason": (
+            "Written by health/checkin_intake_pairs.write_day from compute/scenario_explorer_lambda.py — the weekly "
+            "pairing of the owner's evening check-in with the same days' intake (#5106). DERIVED from registered "
+            "inputs on a compute cron; no vendor feed, so no cadence of its own. TIER_OWNER_ONLY."
+        ),
+    },
+    "clinical": {
+        "dated": "2026-11-10",
+        "reason": (
+            "The owner clinical record: owner-written via scripts/load_clinical_record.py --apply; no lambda writes "
+            "it (ADR-155 amendment, 2026-10-12). Documents arrive when a clinician produces one — there is no "
+            "cadence a staleness check could hold. TIER_INTERNAL; raw documents are NON_INGESTION_RAW_PREFIXES."
+        ),
+    },
+    "journal_quotes": {
+        "dated": "2026-11-10",
+        "reason": (
+            "Consent records for journal lines the owner marks for publication, written by the MCP journal tool "
+            "(mcp/tools_journal.py through content/journal_quotes.py's mark-time gate). An owner ACT, not a feed: "
+            "nothing arrives on a schedule, so a staleness threshold would only measure how often he chooses to "
+            "publish a line."
+        ),
+    },
+    "may_tracker": {
+        "dated": "2026-11-10",
+        "reason": (
+            "The weekly May tracker row, written by training/may_tracker.write_week via the MCP tool "
+            "mcp/tools_may_tracker.py (#5073). DERIVED from registered sources (withings weight, apple_health steps, hevy strength). "
+            "TIER_OWNER_ONLY; its liveness is its producer's, not a vendor's."
+        ),
+    },
+    "nutrition_titration": {
+        "dated": "2026-11-10",
+        "reason": (
+            "The weekly calorie titration decision, written by health/titration.write_decision from the nightly "
+            "predraft's titration leg (mcp/titration_leg.py, #5096). DERIVED from registered sources; the leg "
+            "carries its own dead-man (titration.deadman_row). TIER_OWNER_ONLY."
+        ),
+    },
+    "public_corrections": {
+        "dated": "2026-11-10",
+        "reason": (
+            "The public correction ledger of the scoring methods (owner rulings 2026-11-05/06): one item per "
+            "method version, written by scripts/backfill_public_variant.py --apply and served by "
+            "/api/character_config. Written once per methodology change, never on a cadence."
+        ),
+    },
+    "training_constraints": {
+        "dated": "2026-11-10",
+        "reason": (
+            "Owner-only training records keyed by sk family: pain-flag dismissals (DISMISSAL#, the MCP "
+            "get_exercise_notes action, #4036), the weekly panel-rubric grade (PANEL#, mcp/panel_weekly_grade.py, "
+            "#5072) and walking corrections (WALK_CORRECTION#). Owner acts and derived grades, not a vendor feed. "
+            "TIER_OWNER_ONLY."
+        ),
+    },
+    # ── #6591: the five SOURCE# partitions the 2026-12-11 (UTC) census refresh found with no disposition —
+    # 106 live SOURCE# families, 88 with no registry entry. All five are in the CAPTURED classes
+    # (raw_timeseries / cross_phase), so the taxonomy class alone does not disposition them; none is a vendor
+    # feed. Row counts are again NOT stated: all five are TIER_OWNER_ONLY, and this file is public.
+    "coach_recommendations": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The recommendation record (#6158): REC#<id> heads plus append-only REC#<id>#EV# events, written by the "
+            "owner's MCP tool mcp/tools_coach_recommendations.py and, for the brief pilot's offers and his button "
+            "answers only, by coach/recommendation_writer_lambda.py. Coaching advice and his responses to it, not a "
+            "feed: an unanswered recommendation stays unanswered, so no staleness threshold could be honest. "
+            "TIER_OWNER_ONLY; cross_phase like coach_corrections."
+        ),
+    },
+    "evening_checkin": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The evening check-in (#5106): one DATE#<day> self-report row, written by coach/evening_checkin.py from "
+            "his Telegram reply (coach/telegram_worker_lambda.py) or the MCP log_evening_intake tool. A row exists "
+            "only on an evening he answers, so a staleness check would measure his replies, not a pipe. The prompt "
+            "side already has its dead-man: COACH#evening_checkin EVAL#<day>, read nightly by "
+            "operational/nudge_ledger_qa.py. TIER_OWNER_ONLY."
+        ),
+    },
+    "research_findings": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The research findings store (#6208): FINDING#<id> and PERSONAL_HYPOTHESIS#<id> heads plus append-only "
+            "#EV# events, written only through the owner's MCP tools mcp/tools_research_findings.py and "
+            "mcp/tools_personal_hypotheses.py, the latter queue-only on his manage_pending_writes approval (row "
+            "constructors in research/findings.py, research/hypotheses.py). "
+            "Owner acts on evidence he chose to record, never on a schedule. TIER_OWNER_ONLY; cross_phase."
+        ),
+    },
+    "structured_predictions": {
+        "dated": "2026-12-10",
+        "reason": (
+            "Method 2 predictions (#6408): ROUND#<day> rows and their answers, CLAIM# and RUN#<day> stamps, written "
+            "by coach/structured_round.py through the coach/structured_round_door.py Lambda door and resolved by "
+            "coach/structured_resolver.py. Platform-generated forecasts, not captured data; the scheduled run has its "
+            "own dead-man (the RUN# stamp read by operational/public_brief_qa.py). cross_phase: a filed prediction "
+            "is a pre-registration."
+        ),
+    },
+    "weekly_checkin": {
+        "dated": "2026-12-10",
+        "reason": (
+            "The Sunday check-in (#6484): WEEK#<sunday> written once by training/weekly_checkin_store.py from the "
+            "nightly predraft's leg (mcp/weekly_checkin_leg.py), and DECISION#<sunday> his answer through "
+            "mcp/tools_weekly_checkin.py. DERIVED from registered sources plus an owner act; the store carries its "
+            "own dead-man (weekly_checkin_store.deadman_row in the calibration_cadence block). TIER_OWNER_ONLY."
+        ),
+    },
 }
 
 # ── Non-ingestion / accidental raw/ prefixes (#3570) ──────────────────────────────
@@ -2123,6 +2251,29 @@ def stale_hours_overrides(keys=None) -> dict:
 def behavioral_source_keys() -> set:
     """Monitored sources whose staleness is a logging lapse — never pages."""
     return {k for k, v in _active_monitored().items() if v["behavioral"]}
+
+
+#: A source that should land a record on all seven days of the week (`expected_days`).
+EVERY_DAY = 7
+
+
+def interior_gap_source_keys(registry=None) -> set:
+    """The sources the interior-gap scan holds to a record-EVERY-day bar (#5527, DI-2b).
+
+    Derived, never typed: a monitored, unpaused source whose `expected_days` is 7 and which is
+    NOT behavioral. A missing day inside its present span can only be a pipeline miss or a
+    measured vendor absence (the #2643 marker closes the latter honestly). A behavioral source
+    — even one expected daily, like supplements via the Habitify bridge — has legitimate empty
+    days, so it is excluded, exactly as the hand list's own comment said. The hand-typed
+    `{"whoop", "apple_health", "eightsleep", "habitify"}` this replaces had already drifted:
+    todoist and weather met the rule and were silently unscanned.
+
+    `registry` is injectable so the must-fail control runs THIS rule over a planted row.
+    """
+    rows = SOURCE_REGISTRY if registry is None else registry
+    # The same pool `_active_monitored()` draws (freshness-resident, monitored, unpaused), over `rows`.
+    pool = {k: v for k, v in rows.items() if v.get("freshness", True) and v.get("monitored", True) and not v.get("paused")}
+    return {k for k, v in pool.items() if v.get("expected_days") == EVERY_DAY and not v["behavioral"]}
 
 
 # ── #2326: the quiet notice for load-bearing behavioral sources ────────────────
@@ -2931,6 +3082,12 @@ def catalog_entries() -> list:
 #                      Which mode a metric uses is the OWNER's ruling (#4975 gate:owner, after
 #                      the #4974 dual-wear agreement study) — never set one without his words.
 #   backup           — primary_backup only: the fallback source (must be in fallback_order)
+#   effective_from   — OPTIONAL (#6432), an ISO day: the facet's truth_source / fallback_order /
+#                      ruling apply from this DATE# day on; a day before it resolves through
+#   before           — {truth_source, fallback_order, ruling[, field_by_source]}: the earlier period's precedence
+#                      (and, optionally, the stored field each source carried the metric in then).
+#                      Same set of sources as fallback_order (so the fetch set never depends on
+#                      the date); every other facet key is shared by both periods
 #
 # steps: HELD on #4644 Q4. Built on the recommended answer "4: yes — Whoop when both devices
 # have a count": the phone delivers roughly 0.27-0.62 of the wrist's count on days it is not
@@ -2954,15 +3111,49 @@ WATCH_BLEND_RULING = (
 )
 METRIC_TRUTH_BLEND_STATES = ("never", "pending", "active")
 
+# #6432: the apple_health field holding the PACIFIC calendar day's step total (written by
+# ingestion.health_auto_export_additive; every other apple_health day field keeps the UTC frame, #3677).
+APPLE_PACIFIC_STEPS_FIELD = "steps_pacific_day"
+
+#: #6432: the first full day the Apple Watch was worn — the day after `watch_first_day` (owner ruling 2026-11-29).
+STEPS_APPLE_FIRST_FULL_DAY = (
+    date.fromisoformat(SOURCE_REGISTRY["apple_health"]["watch_first_day"]["date"]) + timedelta(days=1)
+).isoformat()
+
 METRIC_TRUTH: dict[str, dict[str, Any]] = {
+    # #6432 — owner ruling 2026-11-29: "Apple step counts should be source of truth now I have an
+    # Apple Watch." From `effective_from` Apple Health (HealthKit's merged phone + watch count)
+    # answers and Whoop is the fallback; a day BEFORE it resolves through `before` — the #4644 Q4
+    # order — so pre-watch history is never rewritten with phone-only counts.
+    # The Apple field from the switch is `steps_pacific_day`, the PACIFIC-day total
+    # (health_auto_export_additive.PACIFIC_STEPS_FIELD): `steps` is the UTC-day sum (#3677 keeps the
+    # apple_health frame UTC), which runs 16:00/17:00 Pacific to 16:00/17:00 Pacific and puts every
+    # evening walk on the next day's row. A post-switch row without the Pacific field (not yet
+    # recomputed) has no Apple candidate, so Whoop answers it — never a UTC-day count. Before the
+    # switch the Apple fallback keeps reading `steps`, unchanged.
+    # `effective_from` is the watch's first FULL day worn: the day after the registry's
+    # `watch_first_day`. The first watch reading is 18:54 Pacific on watch_first_day, so that day's
+    # Apple count is mostly the phone's (owner ruling 2026-11-29: switch on the first full day).
     "steps": {
-        "truth_source": "whoop",
+        "truth_source": "apple_health",
         "unit": "count/day",
-        "fallback_order": ("whoop", "apple_health", "garmin"),
-        "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
+        "fallback_order": ("apple_health", "whoop", "garmin"),
+        "field_by_source": {"whoop": "step_count", "apple_health": APPLE_PACIFIC_STEPS_FIELD, "garmin": "steps"},
         "min_by_source": {"whoop": 1, "apple_health": 1, "garmin": 1000},
         "overlap_rule": "first_positive_else_first_zero",
-        "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        "ruling": (
+            "owner ruling 2026-11-29 (#6432): 'Apple step counts should be source of truth now I have an Apple Watch' — "
+            "measured over 43 days with both devices on UTC-day Apple rows: Apple Health a median 212 steps/day below Whoop, "
+            "median ratio 0.95, higher on 20 of 43 days; on PACIFIC-day Apple totals from the first full day worn "
+            "(2026-10-18..2026-11-28, 42 days): a median 344 below, median ratio 0.96, higher on 17 of 42"
+        ),
+        "effective_from": STEPS_APPLE_FIRST_FULL_DAY,
+        "before": {
+            "truth_source": "whoop",
+            "fallback_order": ("whoop", "apple_health", "garmin"),
+            "field_by_source": {"whoop": "step_count", "apple_health": "steps", "garmin": "steps"},
+            "ruling": "#4644 Q4 'yes — Whoop when both devices have a count' (owner 'all recommended', recorded 2026-10-17)",
+        },
     },
     # vo2_max (#4976): the Apple Watch's estimate from now on, Garmin's stored estimates for the
     # history before it (the direct Garmin feed is retired, #4640 — its rows stay and stay
@@ -3064,6 +3255,29 @@ def _validate_metric_truth() -> None:
         elif "backup" in facet:
             raise ValueError(f"METRIC_TRUTH[{metric!r}]: `backup` is only meaningful in mode primary_backup")
         _validate_dual_wear(metric, facet, order, mode)
+        _validate_period(metric, facet, order)
+
+
+def _validate_period(metric: str, facet: dict, order: tuple) -> None:
+    """#6432: a dated precedence switch — `effective_from` and `before` go together, and the
+    earlier order covers exactly the same sources (the fetch set is date-free)."""
+    if ("effective_from" in facet) != ("before" in facet):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `effective_from` and `before` go together")
+    if "before" not in facet:
+        return
+    eff = facet["effective_from"]
+    if not (isinstance(eff, str) and len(eff) == 10 and eff[4] == "-" and eff[7] == "-"):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: effective_from must be an ISO day, got {eff!r}")
+    before = facet["before"]
+    if not {"truth_source", "fallback_order", "ruling"} <= set(before) <= {"truth_source", "fallback_order", "ruling", "field_by_source"}:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: `before` carries truth_source, fallback_order, ruling (+ optional field_by_source)")
+    if "field_by_source" in before and set(before["field_by_source"]) != set(facet["field_by_source"]):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.field_by_source must name the same sources as field_by_source")
+    b_order = tuple(before["fallback_order"])
+    if not b_order or b_order[0] != before["truth_source"]:
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must start with before.truth_source")
+    if len(set(b_order)) != len(b_order) or set(b_order) != set(order):
+        raise ValueError(f"METRIC_TRUTH[{metric!r}]: before.fallback_order must be the same sources as fallback_order")
 
 
 def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> None:
@@ -3085,12 +3299,18 @@ def _validate_dual_wear(metric: str, facet: dict, order: tuple, mode: str) -> No
 _validate_metric_truth()
 
 
-def metric_truth(metric: str) -> dict:
+def metric_truth(metric: str, day: Optional[str] = None) -> dict:
     """The truth facet for `metric` (a copy — callers cannot mutate the registry).
+
+    `day` (ISO, optional, #6432): for a facet with a dated precedence switch, a day before its
+    `effective_from` gets the `before` period's truth_source / fallback_order / ruling. No day
+    means the current precedence (the facet as written).
 
     Raises KeyError for a metric with no facet: a resolver asked about an unresolved
     metric must fail loudly rather than guess a source."""
     facet = METRIC_TRUTH[metric]
+    if day and "before" in facet and str(day)[:10] < facet["effective_from"]:
+        facet = {**facet, **facet["before"]}
     return {
         **facet,
         "fallback_order": tuple(facet["fallback_order"]),

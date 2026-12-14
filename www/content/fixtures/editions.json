@@ -79,6 +79,41 @@
     },
     "source": "/api/journey",
     "state": "ok"
+   },
+   "portrait": {
+    "state": "ok",
+    "as_of": "2026-10-31",
+    "source": [
+     "/api/mind_overview"
+    ],
+    "absent_text": null,
+    "data": {
+     "mind": {
+      "state": "private",
+      "text": "The journal is private: what is written, and whether or when, is not published."
+     },
+     "connection": {
+      "state": "ok",
+      "interactions_30d": 0,
+      "meaningful_pct": 0
+     },
+     "purpose": {
+      "state": "absent",
+      "text": "No instrument for this yet. Deliberately an empty frame."
+     }
+    }
+   },
+   "ledger": {
+    "state": "ok",
+    "as_of": "2026-10-31",
+    "source": [
+     "/api/ledger_export"
+    ],
+    "absent_text": null,
+    "data": {
+     "served": 7,
+     "as_of": "2026-10-31"
+    }
    }
   },
   "data_through": "2026-10-31",

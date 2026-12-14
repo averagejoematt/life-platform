@@ -52,7 +52,8 @@ from operational.census_probe import ProbeBudget
 # ── small helpers ────────────────────────────────────────────────────────────
 _REL_DAYS = re.compile(r"(\d+(?:\.\d+)?)\s*(d|day|days|h|hour|hours|w|week|weeks|mo|month|months|y|year|years)\b", re.I)
 _UNIT_DAYS = {"d": 1.0, "day": 1.0, "days": 1.0, "h": 1 / 24.0, "hour": 1 / 24.0, "hours": 1 / 24.0, "w": 7.0, "week": 7.0, "weeks": 7.0}
-_UNIT_DAYS.update({"mo": 30.0, "month": 30.0, "months": 30.0, "y": 365.0, "year": 365.0, "years": 365.0})
+_MONTH_DAYS = 30.0  # the width of one rendered month (the "mo" unit below) — the coarsest granularity a surface floors to
+_UNIT_DAYS.update({"mo": _MONTH_DAYS, "month": 30.0, "months": 30.0, "y": 365.0, "year": 365.0, "years": 365.0})
 
 
 def _pt_date_of(iso_ts: str) -> Optional[str]:
@@ -95,6 +96,27 @@ def _relative_to_days(text: str) -> Optional[float]:
     if not m:
         return None
     return float(m.group(1)) * _UNIT_DAYS.get(m.group(2).lower(), 1.0)
+
+
+def _month_floored(text: str) -> bool:
+    """True when the duration was RENDERED in whole months ('2mo ago'): the surface floored the silence to a month
+    boundary, so it may lag the exact figure (#6268). Days, hours, weeks and years are not month-floored here."""
+    m = _REL_DAYS.search(str(text or "").lower())
+    return m is not None and m.group(2).lower() in ("mo", "month", "months")
+
+
+def _durations_disagree(a: tuple, b: tuple) -> bool:
+    """Do two (days, month_floored) renderings of ONE source's silence name different last-record dates?
+
+    Same granularity (both exact, or both month-floored): the 20%-of-the-larger rule, as before. One month-floored
+    N mo (30N days) against an exact figure e: the floor may only LAG, so e must lie in [30N, 30N + 30) — never
+    below the floor (beyond the 1.5d slack the 20% rule always carried) and never a month or more past it. The
+    month allowance applies ONLY to a surface that actually rendered months: a day-rendered 60 is exact."""
+    (da, fa), (db, fb) = a, b
+    if fa == fb:
+        return abs(da - db) > max(1.5, 0.2 * max(da, db))
+    floor, exact = (da, db) if fa else (db, da)
+    return not (floor - 1.5 <= exact < floor + _MONTH_DAYS)
 
 
 # ── selectors + transforms (registry-named, dispatched here) ─────────────────
@@ -304,8 +326,16 @@ def check_week_agreement(Check, tier, *, site_base_url: str, budget: Optional[Pr
 
 
 # ── box 3: the absence half ──────────────────────────────────────────────────
+#
+# #5527: both extractors return `{source id: [row, ...]}` — a LIST per id. `/api/status`
+# renders one component PER apple_health sub-feed (CGM, Water, BP, Breathwork, …), all
+# carrying the partition id `apple_health`, and the dict-per-id shape kept only the last
+# one: seven of eight components were never judged. Every row is now judged.
+# #5930: the components now carry UNIQUE ids (`apple_health:blood_glucose_avg`) and the
+# partition as `source`; the status extractor groups by `source` (falling back to `id` for
+# a payload from before that change), so every sub-feed still lands under its registry id.
 def _extract_freshness_rows(payload: dict) -> dict:
-    out = {}
+    out: dict = {}
     for row in (payload or {}).get("sources") or []:
         if not isinstance(row, dict) or not row.get("id"):
             continue
@@ -315,17 +345,21 @@ def _extract_freshness_rows(payload: dict) -> dict:
         if duration is None and row.get("age_hours") is not None:
             duration = (_as_float(row.get("age_hours")) or 0.0) / 24.0
         cause = " ".join(str(row.get(k) or "") for k in ("desc", "status", "paused_reason", "absence_caveat"))
-        out[str(row["id"])] = {
-            "narrating_absence": status in ("paused", "stale", "behavioral-stale", "unknown"),
-            "duration_days": duration,
-            "duration_rendered": any(row.get(k) is not None for k in reg.DURATION_FIELDS),
-            "cause_text": cause,
-        }
+        out.setdefault(str(row["id"]), []).append(
+            {
+                "label": str(row.get("name") or row["id"]),
+                "narrating_absence": status in ("paused", "stale", "behavioral-stale", "unknown"),
+                "duration_days": duration,
+                "month_floored": False,
+                "duration_rendered": any(row.get(k) is not None for k in reg.DURATION_FIELDS),
+                "cause_text": cause,
+            }
+        )
     return out
 
 
 def _extract_status_components(payload: dict) -> dict:
-    out = {}
+    out: dict = {}
     for group in (payload or {}).get("groups") or []:
         for comp in (group or {}).get("components") or []:
             if not isinstance(comp, dict) or not comp.get("id"):
@@ -336,12 +370,19 @@ def _extract_status_components(payload: dict) -> dict:
             # "never" / "not imported" is an HONEST terminal rendering, not a missing
             # duration: nothing has ever arrived, so there is no elapsed time to state.
             explicit_never = rel.strip().lower() in ("never", "not imported", "no data")
-            out[str(comp["id"])] = {
-                "narrating_absence": str(comp.get("status") or "") in ("yellow", "red", "blue"),
-                "duration_days": rel_days,
-                "duration_rendered": bool(rel) and (rel_days is not None or explicit_never),
-                "cause_text": f"{comment} {comp.get('description') or ''}",
-            }
+            # #5930: "unreadable" is the panel saying its OWN read failed — it narrates no absence
+            # (no duration, no cause), so there is nothing here for the absence story to judge.
+            unreadable = rel.strip().lower() == "unreadable"
+            out.setdefault(str(comp.get("source") or comp["id"]), []).append(
+                {
+                    "label": str(comp.get("name") or comp["id"]),
+                    "narrating_absence": str(comp.get("status") or "") in ("yellow", "red", "blue") and not unreadable,
+                    "duration_days": rel_days,
+                    "month_floored": _month_floored(rel),
+                    "duration_rendered": bool(rel) and (rel_days is not None or explicit_never),
+                    "cause_text": f"{comment} {comp.get('description') or ''}",
+                }
+            )
     return out
 
 
@@ -413,6 +454,34 @@ def _cause_verdict(facet: dict, cause_text: str, duration_days: Optional[float])
     return None
 
 
+def _judge_surface_rows(sid, facet, surface_id, rows, violations, advisories, details) -> Optional[tuple]:
+    """Judge EVERY row one surface renders for `sid` (#5527); return the surface's duration, or None.
+
+    A partition with several sub-feeds (apple_health) renders several rows on one surface. Each
+    narration is judged on its own. For the cross-surface duration comparison the surface's
+    figure is its FRESHEST row — the partition's last record is its newest sub-feed's, which is
+    what a one-row surface (the freshness board) renders for the same id.
+    """
+    freshest = None  # (days, month_floored) of the freshest row
+    for row in rows:
+        if not row["narrating_absence"]:
+            continue
+        who = f"{sid}[{row['label']}]" if len(rows) > 1 else sid
+        details.append(f"{surface_id}/{who}: {facet['status']} duration={row['duration_days']} cause={row['cause_text'][:90]!r}")
+        problem = _cause_verdict(facet, row["cause_text"], row["duration_days"])
+        if problem:
+            severity, message = problem
+            (violations if severity == "fail" else advisories).append(f"{surface_id} narrating {who}: {message}")
+        if not row["duration_rendered"]:
+            line = f"{surface_id} narrating {who}: renders NO duration for a {facet['status']} source"
+            (violations if facet["status"] == "paused" else advisories).append(line)
+        elif row["duration_days"] is not None:
+            d = float(row["duration_days"])
+            if freshest is None or d < freshest[0]:
+                freshest = (d, bool(row.get("month_floored")))
+    return freshest
+
+
 def check_absence_agreement(Check, tier, pt_now, *, site_base_url: str, budget: Optional[ProbeBudget] = None) -> list:
     """Every narrating surface tells ONE absence story: duration + the registry's cause."""
     check = Check("weeks:absence_agreement", "Cross-surface Absence Truth", tier)
@@ -439,33 +508,20 @@ def check_absence_agreement(Check, tier, pt_now, *, site_base_url: str, budget: 
     details: list = []
     for sid, facet in facets.items():
         for surface_id, rows in rendered.items():
-            row = rows.get(sid)
-            if not row or not row["narrating_absence"]:
-                continue
-            details.append(f"{surface_id}/{sid}: {facet['status']} duration={row['duration_days']} cause={row['cause_text'][:90]!r}")
-            problem = _cause_verdict(facet, row["cause_text"], row["duration_days"])
-            if problem:
-                severity, message = problem
-                (violations if severity == "fail" else advisories).append(f"{surface_id} narrating {sid}: {message}")
-            if not row["duration_rendered"]:
-                line = f"{surface_id} narrating {sid}: renders NO duration for a {facet['status']} source"
-                (violations if facet["status"] == "paused" else advisories).append(line)
-            elif row["duration_days"] is not None:
-                durations.setdefault(sid, []).append((surface_id, float(row["duration_days"])))
+            judged = _judge_surface_rows(sid, facet, surface_id, rows.get(sid) or [], violations, advisories, details)
+            if judged is not None:
+                durations.setdefault(sid, []).append((surface_id, judged))
 
     for sid, pairs in durations.items():
         if len(pairs) < 2:
             continue
-        lo = min(p[1] for p in pairs)
-        hi = max(p[1] for p in pairs)
-        # 20% of the larger figure: surfaces legitimately render the SAME silence at
-        # different granularity — the freshness board says `days_dark: 176` where the
-        # health panel says "5mo ago" — and a month-rounded value is up to a month adrift
-        # by construction. Anything past a fifth is two different last-record dates.
-        tol = max(1.5, 0.2 * hi)
-        if hi - lo > tol:
-            shown = ", ".join(f"{s}={d:.0f}d" for s, d in pairs)
-            violations.append(f"{sid}: surfaces disagree on how long it has been silent ({shown}; tolerance {tol:.0f}d)")
+        # Surfaces legitimately render the SAME silence at different granularity — the freshness board says
+        # `days_dark: 176` where the health panel says "5mo ago". `_durations_disagree` holds same-granularity
+        # surfaces to a fifth of the larger figure and lets a month-floored surface lag an exact one by less
+        # than a month, one-directionally (#6268). Anything else is two different last-record dates.
+        if any(_durations_disagree(x[1], y[1]) for i, x in enumerate(pairs) for y in pairs[i + 1 :]):
+            shown = ", ".join(f"{s}={d:.0f}d{'(month-floored)' if f else ''}" for s, (d, f) in pairs)
+            violations.append(f"{sid}: surfaces disagree on how long it has been silent ({shown})")
 
     if violations:
         head = "; ".join(violations[:4])

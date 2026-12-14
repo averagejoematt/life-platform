@@ -2,12 +2,21 @@
 (#1654): habits / habit_streaks / habit_registry / vice_streaks + the #422 causality
 capture helpers and the P1.1 taxonomy. Handlers read facade state via `_g` (see freshness)."""
 
+import math
+from collections.abc import Mapping
 from datetime import datetime, timedelta
-from decimal import Decimal
 
 from boto3.dynamodb.conditions import Key
+from common import (
+    activity_publication as AP,  # owner ruling 2026-11-03: private habits (the journal) never published
+    restraint_publication as RP,  # #5948: which restraint habits may be NAMED; the rest are unlabelled aggregates
+)
+from common.habit_registry import habit_tier
+from common.query_pages import query_pages  # #5656: whole-history reads follow every page
+from common.stats_core import correlation_tier  # #5523: the ONE correlation-tier rule
 from experiment import habit_causality
 from experiment.phase_filter import with_phase_filter
+from health import character_privacy  # owner rulings 2026-11-03/04: private-source pillars are served held
 
 from web.site_api_common import (
     PT,
@@ -135,7 +144,10 @@ def _causality_public(entry: dict) -> dict:
 def habit_streaks(*, _g) -> dict:
     """
     GET /api/habit_streaks
-    Returns: Tier 0 habit streaks for public display (aggregate streak only, no habit names).
+    Returns: the public Tier 0 figures (aggregate only, no habit names) — the day's done/total/pct and the run of
+    perfect days, counted over PUBLIC tier-0 habits only (#6224, ``AP.public_tier0_counts``: restraint habits and
+    private habits are neither in the numerator nor the denominator). The stored ``habit_scores.tier0_done/total``
+    and ``t0_perfect_streak`` counted every tier-0 habit, restraint habits among them, and are not read.
     Cache: 3600s (1 hr).
     """
     # Facade state injected via `_g` (the delegator's globals()) — same module the test patched.
@@ -143,7 +155,7 @@ def habit_streaks(*, _g) -> dict:
     # #2414: "yesterday" is the reader's yesterday — the Pacific calendar day.
     yesterday = (datetime.now(PT) - timedelta(days=1)).strftime("%Y-%m-%d")
 
-    # Read latest habit_scores record
+    # The latest scored day (the habit_scores row) is the day the figures describe.
     pk = f"{USER_PREFIX}habit_scores"
     resp = table.query(
         **with_phase_filter(
@@ -165,115 +177,146 @@ def habit_streaks(*, _g) -> dict:
             cache_seconds=300,
         )
 
-    t0_done = int(record.get("tier0_done", 0))
-    t0_total = int(record.get("tier0_total", 1))
-    t0_pct = round(t0_done / t0_total * 100) if t0_total else 0
-
-    # Compute aggregate T0 streak from habit_scores (t0_streak field if present)
-    t0_streak = int(record.get("t0_perfect_streak") or 0)
-
+    as_of = str(record.get("date") or str(record.get("sk", "")).replace("DATE#", "") or yesterday)[:10]
+    # A failed read raises (fail closed): no figure that might count a restraint habit is served.
+    summary = public_tier0_summary(table, as_of, _g["_experiment_date"](366), streak_names=_streak_names(items))
     return _ok(
         {
             "habit_streaks": {
-                "as_of_date": record.get("date", yesterday),
-                "tier0_pct": t0_pct,
-                "tier0_done": t0_done,
-                "tier0_total": t0_total,
-                "aggregate_streak": t0_streak,
+                "as_of_date": as_of,
+                "tier0_pct": summary["pct"],
+                "tier0_done": summary["done"],
+                "tier0_total": summary["total"],
+                "aggregate_streak": summary["streak"],
             }
         },
         cache_seconds=3600,
     )
+
+
+def public_tier0_summary(table, as_of: str, start: str, *, streak_names=None):
+    """#6224: the public Tier 0 figures for ``as_of`` — ``{as_of_date, done, total, pct, streak}`` — counted through
+    THE one predicate (``AP.public_tier0_counts``) over each day's stored Habitify statuses from ``start`` to ``as_of``.
+    Every public tier-0 figure reads this: ``/api/habit_streaks``, and ``public_stats.json`` (the daily brief and the
+    stats refresh), whose ``platform.tier0_streak`` the og cards draw.
+
+    The restraint set is the union ``RP.restraint_names`` takes — every window row's tracker groups, the owner's
+    registry flags, the latest stored streak map's keys — plus ``streak_names``. Reads are Query-only (the stats
+    refresh's role grants nothing else). Any failed read raises: without the registry a tier-0 habit cannot be found
+    and a restraint habit cannot be told from an ordinary one, so the caller publishes no tier-0 figure."""
+    prof = table.query(KeyConditionExpression=Key("pk").eq(f"USER#{USER_ID}") & Key("sk").eq("PROFILE#v1"), Limit=1)
+    registry = ((prof.get("Items") or [{}])[0] or {}).get("habit_registry") or {}
+    latest_scores = table.query(KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}habit_scores"), ScanIndexForward=False, Limit=1)
+    streak_map = ((latest_scores.get("Items") or [{}])[0] or {}).get("vice_streaks") or {}
+    rows = _decimal_to_float(
+        query_pages(
+            table,
+            **with_phase_filter(
+                {  # ADR-058: hide pilot habitify records
+                    "KeyConditionExpression": Key("pk").eq(f"{USER_PREFIX}habitify") & Key("sk").between(f"DATE#{start}", f"DATE#{as_of}"),
+                    "ScanIndexForward": False,
+                    **_tier0_projection(registry),
+                }
+            ),
+        ).get("Items", [])
+    )
+    restraints = {str(n) for n in (streak_names or ())} | {str(k) for k in streak_map}
+    return AP.public_tier0_figures(rows, registry, restraints, as_of, start)
+
+
+#: Past this the projection falls back to whole ``habit_statuses`` maps (DynamoDB caps an expression at 4 KB).
+_MAX_PROJECTION_CHARS = 3500
+
+
+def _tier0_projection(registry) -> dict:
+    """#6271: the ``ProjectionExpression`` for the window read in ``public_tier0_summary`` — each row's key and date,
+    and the whole stored status of each habit the owner's registry puts in tier 0, nothing else.
+
+    Only those habits can count: ``AP.public_tier0_counts`` skips every status whose registry entry is not a tier-0
+    mapping, and the restraint union is only ever asked about the habits it counts. Each kept status is the stored
+    value unchanged, so the predicate sees exactly what it saw in the whole row and the figures are the same
+    (``tests/test_public_tier0_read_6271.py`` replays both). A projection is applied AFTER the read: it cuts the bytes
+    sent and parsed, not the read capacity consumed or the 1 MB page boundary."""
+    reg = registry if isinstance(registry, Mapping) else {}
+    tier0 = sorted(str(n) for n, meta in reg.items() if isinstance(meta, Mapping) and habit_tier(dict(meta)) == 0)
+    names = {"#t0sk": "sk", "#t0date": "date"}
+    paths = ["#t0sk", "#t0date"]
+    if tier0:
+        names["#t0hs"] = "habit_statuses"
+        for i, name in enumerate(tier0):
+            names[f"#t0h{i}"] = name
+            paths.append(f"#t0hs.#t0h{i}")
+    expr = ", ".join(paths)
+    if len(expr) > _MAX_PROJECTION_CHARS:  # whole status maps: the same figures, more bytes
+        return {
+            "ProjectionExpression": "#t0sk, #t0date, #t0hs",
+            "ExpressionAttributeNames": {"#t0sk": "sk", "#t0date": "date", "#t0hs": "habit_statuses"},
+        }
+    return {"ProjectionExpression": expr, "ExpressionAttributeNames": names}
+
+
+def public_tier0_or_none(table, as_of: str, start: str):
+    """``public_tier0_summary`` for a writer that must not fail on it (the daily brief): None — no tier-0 figure is
+    published — when any read fails."""
+    try:
+        return public_tier0_summary(table, as_of, start)
+    except Exception as e:  # noqa: BLE001 — a figure that cannot be counted publicly is not published
+        logger.warning("[public_tier0] figures unavailable, none published: %s", e)
+        return None
+
+
+def public_tier0_narrative(summary) -> str | None:
+    """The public_stats.json habits line from the PUBLIC tier-0 figures (#6224), or None with no figures."""
+    if not summary:
+        return None
+    msg = f"Tier 0 streak: {summary['streak']} days"
+    if summary.get("total"):
+        msg += f" — {summary['pct']}% completion today"
+    return msg + "."
 
 
 def vice_streaks(*, _g) -> dict:
     """
-    GET /api/vice_streaks
-    Returns content-filtered vice streak portfolio from habit_scores.vice_streaks.
-    Computes current streak, 90-day best, and relapse count per vice.
-    Blocked vices (per content_filter.json) are excluded from the response.
+    GET /api/vice_streaks — NOT PUBLISHED (#6224, owner ruling 2026-11-23).
+
+    The owner: "Check those disclosures against my explicit public-content approvals ... Where authorization is
+    absent, withhold the data rather than silently grandfathering it into the public site." No explicit owner
+    approval was found for naming any restraint category, for any restraint streak or relapse count, or for the
+    count of the private categories (``common.restraint_publication``, RESTRAINT_DATA_PUBLISHED). So the route
+    reads nothing and serves one fact: the section is not published. No name, streak, count or total — nothing
+    from which the number of private categories or their behaviour can be derived.
     Cache: 3600s (1 hr).
     """
-    # Facade state injected via `_g` (the delegator's globals()) — same module the test patched.
-    _experiment_date = _g["_experiment_date"]
-    table = _g["table"]
-    today = datetime.now(PT).strftime("%Y-%m-%d")  # #2414: the reader's "today" is the Pacific day
-    ninety_days_ago = _experiment_date(90)
+    return _ok(RP.unpublished_vice_portfolio(), cache_seconds=3600)
 
-    # Stage0 Fix 1 (2026-05-30): _is_blocked_vice catches both blocked_vices
-    # (exact full names) AND blocked_vice_keywords (substring match). Previously
-    # only the former was filtered here, while the client shipped the keyword
-    # list to do the substring check itself — leaking the keywords in JS.
-    pk = f"{USER_PREFIX}habit_scores"
-    resp = table.query(
-        **with_phase_filter(
-            {  # ADR-058: hide pilot habit scores
-                "KeyConditionExpression": Key("pk").eq(pk) & Key("sk").between(f"DATE#{ninety_days_ago}", f"DATE#{today}"),
-                "ScanIndexForward": True,
-            }
-        )
-    )
-    items = _decimal_to_float(resp.get("Items", []))
 
-    if not items:
-        return _ok({"vices": [], "total_held": 0, "total_tracked": 0, "as_of_date": today}, cache_seconds=3600)
+def _history_day(item: dict, habitify_by_date: dict, public_by_date: dict, registry: dict, tier0_private: bool, restraints=None) -> dict:
+    """One /api/habits history day from its habit_scores row, over PUBLIC habits only.
 
-    # Gather per-vice streak history (chronological)
-    vice_history: dict = {}
-    for item in items:
-        vs = item.get("vice_streaks") or {}
-        if not isinstance(vs, dict):
-            continue
-        for vice_name, streak_val in vs.items():
-            if _is_blocked_vice(vice_name):
-                continue
-            if vice_name not in vice_history:
-                vice_history[vice_name] = []
-            vice_history[vice_name].append(int(streak_val or 0))
-
-    if not vice_history:
-        return _ok({"vices": [], "total_held": 0, "total_tracked": 0, "as_of_date": today}, cache_seconds=3600)
-
-    # Current state from latest record
-    latest = items[-1]
-    latest_vs = {}
-    raw_vs = latest.get("vice_streaks") or {}
-    if isinstance(raw_vs, dict):
-        latest_vs = {k: int(v or 0) for k, v in raw_vs.items() if not _is_blocked_vice(k)}
-
-    vices = []
-    for vice_name, history in vice_history.items():
-        current_streak = latest_vs.get(vice_name, history[-1] if history else 0)
-        best_streak = max(history) if history else 0
-        # Relapse = streak dropped from >0 to 0
-        relapses = sum(1 for i in range(1, len(history)) if history[i - 1] > 0 and history[i] == 0)
-        vices.append(
-            {
-                "name": vice_name,
-                "current_streak": current_streak,
-                "best_streak": best_streak,
-                "relapses_90d": relapses,
-                "holding": current_streak > 0,
-            }
-        )
-
-    # Sort: holding first, then by streak descending
-    vices.sort(key=lambda v: (-int(v["holding"]), -v["current_streak"]))
-
-    # Count actual holding vices, not the stored `vices_held` aggregate — that field read 7
-    # against 6 tracked (more held than exist), a visible lie on the marquee stat. Derive it.
-    total_held = sum(1 for v in vices if v["holding"])
-    total_tracked = len(vices)
-
-    return _ok(
-        {
-            "as_of_date": latest.get("date", today),
-            "vices": vices,
-            "total_held": total_held,
-            "total_tracked": total_tracked,
-        },
-        cache_seconds=3600,
-    )
+    Owner ruling 2026-11-03: when a private habit sits in tier 0 the stored tier-0 counts include it, so
+    the day is recounted over the public tier-0 habits (the owner's registry tiers). Each group's share
+    is the day's PUBLIC habits (the Habitify statuses); the habit_scores row's legacy flat group_* fields
+    counted every habit and cannot be filtered, so they are no longer read."""
+    date_str = item.get("date") or item.get("sk", "").replace("DATE#", "")
+    t0_done = int(item.get("tier0_done", 0) or 0)
+    t0_total = int(item.get("tier0_total", 1) or 1)
+    t01_done = int(item.get("tier01_done", t0_done) or t0_done)
+    t01_total = int(item.get("tier01_total", t0_total) or t0_total)
+    if tier0_private:
+        t0_done, t0_total = t01_done, t01_total = AP.public_tier0_counts(public_by_date.get(date_str), registry, restraints)
+    t0_pct = round(t0_done / t0_total * 100) if t0_total else 0
+    day = {
+        "date": date_str,
+        "tier0_pct": t0_pct,
+        "tier01_pct": round(t01_done / t01_total * 100) if t01_total else 0,
+        "t0_done": t0_done,
+        "t0_total": t0_total,
+        "perfect": t0_pct == 100,
+    }
+    group_data = habitify_by_date.get(date_str) or {}
+    if group_data:
+        day["groups"] = group_data
+    return day
 
 
 def habits(*, _g) -> dict:
@@ -302,30 +345,61 @@ def habits(*, _g) -> dict:
 
     # ── Also pull by_group from habitify partition (group data lives there, not in habit_scores)
     hab_pk = f"{USER_PREFIX}habitify"
-    hab_resp = table.query(
+    # #6271: every page. A Habitify row is ~14 KB, so the window passes DynamoDB's 1 MB page and a single query dropped
+    # its NEWEST days (the read is oldest-first). A failed page raises: the route errors, never serves a partial window.
+    hab_resp = query_pages(
+        table,
         **with_phase_filter(
             {  # ADR-058: hide pilot habitify records
                 "KeyConditionExpression": Key("pk").eq(hab_pk) & Key("sk").between(f"DATE#{ninety_days_ago}", f"DATE#{today}"),
                 "ScanIndexForward": True,
             }
-        )
+        ),
     )
     habitify_by_date = {}
     _habit_agg: dict = {}  # P0.5: per-habit window adherence for the state taxonomy
     _causality: dict = {}  # #422: per-habit captured drivers + why-missed (both channels)
     _habit_days: dict = {}  # #1107: per-habit per-date status for the 30-day dot strip
+    # Owner ruling 2026-11-03: a PRIVATE habit (Morning/Evening Journal — common.activity_publication,
+    # by Habitify id) is omitted from every per-habit row AND from every aggregate below, so no
+    # public number — a group share, a keystone, a correlation, a count — moves with it.
+    registry = _habit_registry(_g)
+    public_by_date: dict = {}  # date -> that day's PUBLIC habit_statuses (the tier-0 recompute reads it)
+    # #5948/#6224: a restraint habit that may not be named (since #6224: every one) is neither listed nor
+    # counted — no per-habit row, dot strip, causality entry, group share or aggregate.
+    streak_names = _streak_names(items)
     for hi in _decimal_to_float(hab_resp.get("Items", [])):
         date_key = hi.get("date") or hi.get("sk", "").replace("DATE#", "")
         by_group = hi.get("by_group", {})
-        if by_group and isinstance(by_group, dict):
-            # by_group[Group] = {completed, possible, pct, habits_done}
-            # pct is 0.0–1.0, convert to 0–100
-            habitify_by_date[date_key] = {g: round(float(v.get("pct", 0) or 0) * 100) for g, v in by_group.items() if isinstance(v, dict)}
+        statuses = hi.get("habit_statuses") or {}
+        public_statuses = AP.public_habit_statuses(statuses, registry)
+        public_by_date[date_key] = public_statuses
+        if statuses:
+            # The ingest's by_group counts every habit in a group; recompute each group's share
+            # (0-100) over the public habits only (the ingest's own group set when it wrote one).
+            # A row with no per-habit statuses cannot be filtered and contributes no group share.
+            groups = (
+                by_group.keys()
+                if isinstance(by_group, dict) and by_group
+                else {(st or {}).get("group") or "Other" for st in statuses.values()}
+            )
+            # #6224: no restraint habit counts toward a group share (no restraint figure is published).
+            habitify_by_date[date_key] = AP.public_group_pcts(
+                {
+                    n: st
+                    for n, st in statuses.items()
+                    if not _is_unnamed_restraint(n, st if isinstance(st, dict) else {}, registry, streak_names)
+                },
+                groups,
+                registry,
+            )
         # Aggregate per-habit completed/scheduled across the window (state taxonomy).
-        for hname, st in (hi.get("habit_statuses") or {}).items():
+        for hname, st in public_statuses.items():
             if _is_blocked_vice(hname):
                 continue
             st = st if isinstance(st, dict) else {}
+            if _is_unnamed_restraint(hname, st, registry, streak_names):
+                continue  # #6224: a restraint habit is neither listed nor counted
             a = _habit_agg.setdefault(hname, {"scheduled": 0, "completed": 0, "group": st.get("group") or "Other", "last_completed": None})
             # #1107: per-date status for the dot strip — done / missed / off (not scheduled).
             # A date with no habitify entry at all stays "absent" (honest absence, ADR-104).
@@ -349,38 +423,19 @@ def habits(*, _g) -> dict:
 
     # #422: fold in the Claude-sourced reflection layer (secondary channel). Never
     # overwrites Habitify-sourced triggers/rewards — both channels coexist per habit.
-    for _rec in _query_reflection_records(ninety_days_ago, today, _g=_g):
-        _absorb_reflection(_causality, _rec)
+    #
+    # Owner confirmation 2026-11-03: free text is private by default even on a public habit ("public
+    # classification ... doesn't automatically authorize publishing associated free-text responses or
+    # private notes"). The in-app notes are a private FIELD (common.activity_publication
+    # .HABIT_STATUS_FIELDS — the statuses above carry public fields only, so no note reaches
+    # `_absorb_habitify_notes`), and the reflection layer is the owner's own words through MCP, so it
+    # is not read here at all. `causality` therefore stays absent until a free-text field is approved
+    # for publication; the reflections stay stored for the coaches.
+    # #6224: the stored tier-0 counts also count every restraint habit in tier 0, so while no restraint figure is
+    # published every day is recounted over the public tier-0 habits (the one predicate, AP.public_tier0_counts).
+    tier0_private = (not RP.RESTRAINT_DATA_PUBLISHED) or _private_tier0_habits(registry)
 
-    history = []
-    for item in items:
-        date_str = item.get("date") or item.get("sk", "").replace("DATE#", "")
-        t0_done = int(item.get("tier0_done", 0) or 0)
-        t0_total = int(item.get("tier0_total", 1) or 1)
-        t01_done = int(item.get("tier01_done", t0_done) or t0_done)
-        t01_total = int(item.get("tier01_total", t0_total) or t0_total)
-        t0_pct = round(t0_done / t0_total * 100) if t0_total else 0
-        t01_pct = round(t01_done / t01_total * 100) if t01_total else 0
-        # Per-group breakdown: prefer flat group_* fields on habit_scores;
-        # fall back to habitify by_group data if present
-        group_data = {}
-        for key, val in item.items():
-            if key.startswith("group_") and isinstance(val, (int, float)):
-                group_data[key.replace("group_", "")] = val
-        if not group_data and date_str in habitify_by_date:
-            group_data = habitify_by_date[date_str]
-
-        day = {
-            "date": date_str,
-            "tier0_pct": t0_pct,
-            "tier01_pct": t01_pct,
-            "t0_done": t0_done,
-            "t0_total": t0_total,
-            "perfect": t0_pct == 100,
-        }
-        if group_data:
-            day["groups"] = group_data
-        history.append(day)
+    history = [_history_day(item, habitify_by_date, public_by_date, registry, tier0_private, streak_names) for item in items]
 
     # ── #422 EVR-03: cross-page daily-completion signals feed habit GROUP scores ──────
     # ONE signal per evidence page (habit_causality.CROSS_PAGE_SIGNALS), sourced from the
@@ -402,7 +457,7 @@ def habits(*, _g) -> dict:
         cross_signals_by_date = {}
         for cm in _decimal_to_float(cp_resp.get("Items", [])):
             cm_date = cm.get("date") or cm.get("sk", "").replace("DATE#", "")
-            sig = habit_causality.derive_cross_page_signals(cm.get("component_scores") or {})
+            sig = habit_causality.derive_cross_page_signals(cm.get("component_scores") or {}, public_only=True)
             if sig:
                 cross_signals_by_date[cm_date] = sig
         if cross_signals_by_date:
@@ -423,9 +478,12 @@ def habits(*, _g) -> dict:
     # Latest record for current streak
     history[-1] if history else {}
     latest_streak = 0
-    if items:
+    if items and not tier0_private:
         last_item = _decimal_to_float(items[-1])
         latest_streak = int(last_item.get("t0_perfect_streak") or 0)
+    elif history:
+        # The stored streak counted the private (and restraint, #6224) tier-0 habits too: the public run of perfect days.
+        latest_streak = AP.public_tier0_streak((_d.get("t0_done", 0), _d.get("t0_total", 0)) for _d in reversed(history))
 
     # ── Day-of-week analysis (0=Mon ... 6=Sun)
     dow_sums = [0.0] * 7
@@ -470,19 +528,11 @@ def habits(*, _g) -> dict:
     # ── HAB-3: Pearson correlation per habit group vs character score ──────────
     keystone_correlations = []
     try:
-        import math as _math
-
         # Fetch character_sheet records for same window
         cs_pk = f"{USER_PREFIX}character_sheet"
-        cs_resp = table.query(
-            **with_phase_filter(
-                {  # ADR-058: hide pilot character sheets
-                    "KeyConditionExpression": Key("pk").eq(cs_pk) & Key("sk").between(f"DATE#{ninety_days_ago}", f"DATE#{today}"),
-                    "ScanIndexForward": True,
-                }
-            )
-        )
-        cs_items = _decimal_to_float(cs_resp.get("Items", []))
+        _cs_key = Key("pk").eq(cs_pk) & Key("sk").between(f"DATE#{ninety_days_ago}", f"DATE#{today}")
+        cs_resp = query_pages(table, **with_phase_filter({"KeyConditionExpression": _cs_key, "ScanIndexForward": True}))  # ADR-058
+        cs_items = character_privacy.public_sheets(_decimal_to_float(cs_resp.get("Items", [])))
 
         # Build date → pillar sum (character health proxy)
         PILLARS_CS = [
@@ -528,34 +578,13 @@ def habits(*, _g) -> dict:
                         group_series[gname] = []
                     group_series[gname].append((float(gpct), cs_score))
 
-        # Pearson r helper
-        def _pearson(pairs):
-            n = len(pairs)
-            if n < 5:
-                return None
-            xs = [p[0] for p in pairs]
-            ys = [p[1] for p in pairs]
-            mx = sum(xs) / n
-            my = sum(ys) / n
-            num = sum((xs[i] - mx) * (ys[i] - my) for i in range(n))
-            dx = _math.sqrt(sum((x - mx) ** 2 for x in xs))
-            dy = _math.sqrt(sum((y - my) ** 2 for y in ys))
-            if dx == 0 or dy == 0:
-                return None
-            return round(num / (dx * dy), 3)
-
         corr_list = []
         for gname, pairs in group_series.items():
             r = _pearson(pairs)
             if r is not None:
-                corr_list.append(
-                    {
-                        "group": gname,
-                        "correlation_r": r,
-                        "avg_pct": group_90d_avgs.get(gname),
-                        "n_days": len(pairs),
-                    }
-                )
+                corr_list.append({"group": gname, "correlation_r": r, "avg_pct": group_90d_avgs.get(gname), "n_days": len(pairs)})
+                # #5523: the shared tier (stats_core.correlation_tier) and its 95% interval, served — the page grades nothing
+                corr_list[-1].update({k: v for k, v in correlation_tier(r, len(pairs)).items() if k in ("tier", "ci95")})
         corr_list.sort(key=lambda x: abs(x["correlation_r"]), reverse=True)
         keystone_correlations = corr_list[:5]
     except Exception as _hc_e:
@@ -637,10 +666,67 @@ def habits(*, _g) -> dict:
             # #422 EVR-01/02/03: causality capture surface + cross-page provenance.
             "causality_captured": causality_captured,
             "cross_page_days": cross_page_days,
-            "cross_page_signals": {p: s["group"] for p, s in habit_causality.CROSS_PAGE_SIGNALS.items()},
+            "cross_page_signals": {p: s["group"] for p, s in habit_causality.public_cross_page_signals().items()},
         },
         cache_seconds=3600,
     )
+
+
+def _streak_names(habit_score_rows) -> set:
+    """Every habit name that keys a stored ``habit_scores.vice_streaks`` map — a restraint by construction."""
+    out: set = set()
+    for row in habit_score_rows or []:
+        vs = row.get("vice_streaks") if isinstance(row, dict) else None
+        if isinstance(vs, dict):
+            out.update(str(k) for k in vs)
+    return out
+
+
+def _pearson(pairs):
+    """Pearson r over ``[(x, y), ...]``, 3 dp; None below five pairs or with no variance on either side.
+    (Lifted out of ``habits()`` unchanged by #5948 to pay for the lines that function gained.)"""
+    n = len(pairs)
+    if n < 5:
+        return None
+    xs = [p[0] for p in pairs]
+    ys = [p[1] for p in pairs]
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    num = sum((xs[i] - mx) * (ys[i] - my) for i in range(n))
+    dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
+    dy = math.sqrt(sum((y - my) ** 2 for y in ys))
+    if dx == 0 or dy == 0:
+        return None
+    return round(num / (dx * dy), 3)
+
+
+def _is_unnamed_restraint(name, status, registry, streak_names) -> bool:
+    """#5948: a restraint habit (by its tracker group, the owner's registry flag or a stored streak key)
+    that ``common.restraint_publication`` does not allow to be named."""
+    restraint = RP.is_restraint(status, (registry or {}).get(name)) or str(name) in (streak_names or ())
+    return restraint and not RP.may_name(name)
+
+
+def _habit_registry(_g) -> dict:
+    """The owner's habit registry (PROFILE#v1) — read for each habit's ``publication`` field and tier.
+    Fail-soft to {}: identity classification (Habitify ids) does not need it."""
+    try:
+        resp = _g["table"].get_item(Key={"pk": f"USER#{USER_ID}", "sk": "PROFILE#v1"})
+        reg = ((resp or {}).get("Item") or {}).get("habit_registry") or {}
+        return reg if isinstance(reg, dict) else {}
+    except Exception as e:  # pragma: no cover — live DDB only
+        logger.warning("[handle_habits] registry read failed (non-fatal): %s", e)
+        return {}
+
+
+def _private_tier0_habits(registry: dict) -> bool:
+    """True when an active PRIVATE habit is in tier 0 (then the stored tier-0 counts include it)."""
+    for name, meta in (registry or {}).items():
+        if not isinstance(meta, dict) or meta.get("status", "active") != "active":
+            continue
+        if habit_tier(meta) == 0 and not AP.habit_is_public(name, None, meta):
+            return True
+    return False
 
 
 def habit_registry(*, _g) -> dict:
@@ -667,14 +753,24 @@ def habit_registry(*, _g) -> dict:
             resp = table.get_item(Key={"pk": f"USER#{USER_ID}", "sk": "PROFILE#v1"})
             registry = resp.get("Item", {}).get("habit_registry", {})
             for name, meta in registry.items():
-                if _is_blocked_vice(name):
+                if _is_blocked_vice(name) or not AP.habit_is_public(name, None, meta):
                     continue
-                h = {"name": name, "group": meta.get("group") if isinstance(meta, dict) else None}
-                if isinstance(meta, dict):
-                    for k, v in meta.items():
-                        h[k] = float(v) if isinstance(v, Decimal) else v
-                habits.append(h)
+                # Owner confirmation 2026-11-03: fields are published only when classified — the
+                # registry entry is owner data (science notes, "why", board member, ...), so the
+                # fallback serves the name and group and never spreads the entry.
+                habits.append({"name": name, "group": meta.get("group") if isinstance(meta, dict) else None})
             source = "profile"
+
+        # #5948: a restraint habit outside the nameable categories is counted per group and not listed.
+        # The set is the union of the tracker group (in hand), the owner's registry flag and the stored
+        # streak keys. When the last two cannot be read the list cannot be classified, and an
+        # unclassified list is not served (the except below answers 500): over-hide, never leak.
+        known = RP.load_restraint_names(table, USER_PREFIX, USER_ID)
+        if known is None:
+            raise RuntimeError("restraint set unavailable")
+        known |= {str(h.get("name")) for h in habits if RP.is_restraint({"group": h.get("group")})}
+        # #6224: a restraint habit that may not be named is not listed and not counted (no count, no group).
+        habits = [h for h in habits if not RP.is_unnamed(h.get("name"), known)]
 
         # Stable group ordering: known P40-ish groups first, then alpha, "Other" last.
         seen, groups = set(), []
@@ -689,7 +785,13 @@ def habit_registry(*, _g) -> dict:
         for h in habits:
             h["taxonomy"] = _derive_habit_taxonomy(h.get("name", ""))
         return _ok(
-            {"habits": habits, "groups": groups, "count": len(habits), "source": source, "taxonomy_derived": True},
+            {
+                "habits": habits,
+                "groups": groups,
+                "count": len(habits),
+                "source": source,
+                "taxonomy_derived": True,
+            },
             cache_seconds=3600,
         )
     except Exception as e:

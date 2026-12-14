@@ -26,6 +26,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from bundle_stubs import stub_bundled_module  # noqa: E402
 from fakes import FakeDdbTable, json_safe_put_hook, make_session_update_hook  # noqa: E402
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: public readers serve the public variant
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 def _ai():
@@ -225,18 +235,13 @@ def test_the_signing_secret_is_cached_so_every_question_is_not_a_secrets_call(mo
         ai._token_secret_cache = None
 
 
-def test_an_unreachable_anthropic_key_returns_none_rather_than_crashing(monkeypatch):
-    """A Secrets Manager blip must surface as a clean 'AI service error', not
-    a 502 from an unhandled exception."""
+def test_the_ai_lambda_carries_no_api_key_helper():
+    """#6351: /api/ask and /api/board_ask used to fetch the dedicated Anthropic key secret before every
+    model call and answer 503 when the fetch failed — for a value nothing used (inference is Bedrock/IAM,
+    ADR-062). The helper, its cache and the secret-name constant are gone."""
     ai = _ai()
-    monkeypatch.setattr(ai, "_anthropic_key_cache", None)
-
-    class _Boom:
-        def get_secret_value(self, **_k):
-            raise RuntimeError("no secret")
-
-    monkeypatch.setattr(ai.boto3, "client", lambda *a, **k: _Boom())
-    assert ai._get_anthropic_key() is None
+    for gone in ("_get_anthropic_key", "_anthropic_key_cache", "AI_SECRET_NAME"):
+        assert not hasattr(ai, gone), f"{gone} is back — a key fetch in front of an IAM-authed call"
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -656,7 +661,7 @@ def test_a_cached_old_coach_id_still_reaches_the_nearest_real_coach(monkeypatch)
     tbl = _table()
     monkeypatch.setattr(ai, "table", tbl)
     _seed_session(tbl, "t" * 24, persona="mind_coach")
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)  # stop right after the mapping
+    _wire_bedrock(monkeypatch)
     resp = ai._handle_board_followup({"session_token": "t" * 24, "persona": "clear", "question": "and habits?"}, "iphash-a")
     assert resp["statusCode"] != 400, "a legacy persona id must not 400"
 
@@ -674,7 +679,7 @@ def test_html_in_a_followup_question_is_stripped_before_it_reaches_a_coach(monke
     ai = _ai()
     tbl = _table()
     monkeypatch.setattr(ai, "table", tbl)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)
+    _wire_bedrock(monkeypatch)
     # <script> tags strip to "alert(1)" which is under 5 chars -> too short
     resp = ai._handle_board_followup(
         {"session_token": "t" * 24, "persona": "sleep_coach", "question": "<b>x</b>"},
@@ -1012,14 +1017,17 @@ def test_explain_refuses_a_corrupted_figure_even_when_the_prompt_string_contains
     assert "98765" not in explanation
 
 
-def test_the_tier_zero_streak_reaches_the_prompt_when_habit_scores_exist(monkeypatch):
+def test_the_prompt_carries_the_public_tier_zero_run_never_the_stored_streak(monkeypatch):
+    """#6224: the stored `t0_perfect_streak` counts restraint habits, and this context reaches a public answer, so the
+    prompt carries the PUBLIC run (site_api_habits.public_tier0_summary). This table holds no Habitify statuses — no
+    public tier-0 habit — so the run is 0, whatever the stored 12 says."""
     ai = _ai()
     monkeypatch.setattr(ai, "_latest_item", lambda s: None)
     monkeypatch.setattr(ai, "_ask_fetch_computed_reads", lambda: {})
-    tbl = FakeDdbTable(rows=[{"t0_perfect_streak": 12}])
+    tbl = FakeDdbTable(rows=[{"date": "2026-11-20", "t0_perfect_streak": 12}])
     monkeypatch.setattr(ai, "table", tbl)
     ctx = ai._ask_fetch_context()
-    assert ctx["tier0_streak"] == 12
+    assert ctx["tier0_streak"] == 0
 
 
 def test_the_character_sheet_falls_back_to_yesterday_when_today_has_not_computed(monkeypatch):
@@ -1043,7 +1051,11 @@ def test_the_character_sheet_falls_back_to_yesterday_when_today_has_not_computed
     class _Sheet(FakeDdbTable):
         def get_item(self, Key=None, **_k):
             if Key and Key.get("sk") == f"DATE#{yday}":
-                return {"Item": {"character_level": 6, "character_tier": "Discipline", "pillar_sleep": {"level": 5, "raw_score": 80}}}
+                return {
+                    "Item": with_public(
+                        {"character_level": 6, "character_tier": "Discipline", "pillar_sleep": {"level": 5, "raw_score": 80}}
+                    )
+                }
             return {}
 
     monkeypatch.setattr(ai, "table", _Sheet(rows=[]))
@@ -1051,7 +1063,7 @@ def test_the_character_sheet_falls_back_to_yesterday_when_today_has_not_computed
     assert ctx["character_level"] == 6.0
     assert ctx["character_tier"] == "Discipline"
     assert ctx["pillars"]["sleep"]["level"] == 5.0
-    assert ctx["pillars"]["relationships"]["tier"] == "Foundation"  # absent pillar defaults honestly
+    assert ctx["pillars"]["relationships"] == {"not_scored": True}  # #6293: not instrumented — no number, not a default
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -1077,7 +1089,6 @@ def _wire_ask(ai, monkeypatch, ctx=None, table=None):
     monkeypatch.setattr(ai, "SITE_API_ORIGIN_SECRET", "")
     monkeypatch.setattr(ai, "table", table or _table())
     monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
     monkeypatch.setattr(ai, "_ask_rate_check", lambda *a, **k: (True, 4))
     monkeypatch.setattr(ai, "_ask_fetch_context", lambda: ctx if ctx is not None else {"recovery_pct": 64.0})
     monkeypatch.setattr(ai, "_emit_token_metrics", lambda *a, **k: None)
@@ -1093,6 +1104,37 @@ def test_a_reader_asking_about_sleep_gets_an_answer_and_their_remaining_quota(mo
     assert "sixty-four" in body["answer"]
     assert body["remaining"] == 4
     assert resp["headers"]["Cache-Control"] == "no-store"
+
+
+def test_ask_serves_the_refusal_when_the_grounding_gate_itself_fails(monkeypatch):
+    """#5929 (aiq-2): /api/ask's ADR-104 gate is reader-facing, so it fails CLOSED.
+    It used to swallow a gate exception (and an ImportError) and serve the model's
+    unchecked draft. Both failure modes must now serve the honest refusal copy, and
+    the draft's figures must not reach the reader."""
+    import importlib
+
+    from ai import grounded_generation
+
+    draft = "Recovery climbed from 31% to 97% in a week."  # figures that appear in no source
+
+    def _boom(*a, **k):
+        raise RuntimeError("gate blew up")
+
+    ai = _ai()
+    for mode in ("raises", "not_bundled"):
+        with monkeypatch.context() as m:
+            _wire_ask(ai, m)
+            _wire_bedrock(m, text=draft)
+            if mode == "raises":
+                m.setattr(grounded_generation, "grounding_findings", _boom)
+            else:  # a partial bundle: the module is absent (see test_explain_endpoint's #2393 helper)
+                m.delattr(importlib.import_module("ai"), "grounded_generation", raising=False)
+                m.setitem(sys.modules, "ai.grounded_generation", None)
+            resp = ai._handle_ask(_event("/api/ask", body={"question": "How has recovery been?"}))
+            assert resp["statusCode"] == 200, mode
+            answer = json.loads(resp["body"])["answer"]
+            assert answer == ai._ASK_GROUNDING_REFUSAL, f"{mode}: served {answer!r}"
+            assert "97" not in answer and "31" not in answer, mode
 
 
 def test_a_one_word_question_is_refused_before_any_model_spend(monkeypatch):
@@ -1178,15 +1220,6 @@ def test_an_anonymous_reader_keeps_the_five_an_hour_ceiling(monkeypatch):
     monkeypatch.setattr(ai, "_ask_rate_check", lambda ip, limit=5: seen.update(limit=limit) or (True, 4))
     ai._handle_ask(_event("/api/ask", body={"question": "How has recovery been?"}))
     assert seen["limit"] == 5
-
-
-def test_a_missing_api_key_is_a_clean_503_not_a_crash(monkeypatch):
-    ai = _ai()
-    _wire_ask(ai, monkeypatch)
-    monkeypatch.setattr(ai, "_get_anthropic_key", lambda: None)
-    resp = ai._handle_ask(_event("/api/ask", body={"question": "How has recovery been?"}))
-    assert resp["statusCode"] == 503
-    assert "configuration error" in json.loads(resp["body"])["error"]
 
 
 def test_a_model_outage_on_ask_is_a_clean_500(monkeypatch):
@@ -1329,6 +1362,46 @@ def test_a_pilot_phase_stance_never_reaches_a_board_answer(monkeypatch):
     tbl = FakeDdbTable(store_items=[{"pk": "COACH#sleep_coach", "sk": "STANCE#latest", "headline_read": "Pilot read.", "phase": "pilot"}])
     monkeypatch.setattr(ai, "table", tbl)
     assert ai._coach_stance_bits("sleep_coach") == ""
+
+
+def _board_user_turn_with_stance(ai, monkeypatch, headline):
+    """#5611 F1: the PUBLIC board prompt as the panel builds it, with only the stance read real."""
+    from web import site_api_board_panel as panel
+
+    tbl = FakeDdbTable(
+        store_items=[{"pk": "COACH#sleep_coach", "sk": "STANCE#latest", "headline_read": headline, "stage": {"label": "noticing"}}]
+    )
+    monkeypatch.setattr(ai, "table", tbl)
+    monkeypatch.setattr(ai, "_coach_memory_bits", lambda pid: "")
+    monkeypatch.setattr(ai, "_coach_recent_interactions", lambda pid: "")
+    monkeypatch.setattr(ai, "_phase_context_block", lambda: "PHASE: synthetic")
+    monkeypatch.setattr(ai, "_coach_system", lambda pid: "SYSTEM")
+    prepared, failed = panel._prepare(ai, ["sleep_coach"], "How is the plan going?", "FACTS")
+    assert not failed and len(prepared) == 1
+    return prepared[0][1]
+
+
+def test_a_stance_the_audience_guard_rejects_never_reaches_the_public_board_prompt(monkeypatch):
+    """#5611 F1 (owner ruling 2026-11-15, decision E): a coach's stance is private by default, so the
+    board reads it through `coach.audience_guard.reader_safe` and drops the WHOLE stance on a reject —
+    fail closed, never passed raw. Synthetic text only. The guard sees the full stored headline, not the
+    300-char prompt clip: an owner-directed clause past the clip is still caught."""
+    ai = _ai()
+    owner_directed = "Your evenings are the lever this week, and the plan bends around them."
+    late_address = ("The weekly pattern is steady and the plan is holding. " * 6) + "Keep going, you have it."
+    cycle_reference = "This attempt is going better than the last reset did."
+    for headline in (owner_directed, late_address, cycle_reference):
+        turn = _board_user_turn_with_stance(ai, monkeypatch, headline)
+        assert headline[:60] not in turn, f"a guard-rejected stance reached the public board prompt: {headline[:60]!r}"
+        assert "YOUR CURRENT READ" not in turn, "a rejected headline must drop the whole stance, stage label included"
+
+
+def test_a_reader_safe_stance_still_reaches_the_public_board_prompt(monkeypatch):
+    """#5611 F1 positive control: the read-side guard passes third-person prose through unchanged."""
+    ai = _ai()
+    turn = _board_user_turn_with_stance(ai, monkeypatch, "Evenings are the lever this week; the plan bends around them.")
+    assert "YOUR CURRENT READ (your own published stance): Evenings are the lever this week; the plan bends around them." in turn
+    assert "(stage: noticing)" in turn
 
 
 def test_a_coachs_compressed_memory_and_concerns_reach_the_board_prompt(monkeypatch):

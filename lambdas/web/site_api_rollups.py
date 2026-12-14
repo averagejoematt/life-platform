@@ -4,8 +4,12 @@ observatory_week / cycle_compare / survival. Reads facade state via `_g`."""
 
 from datetime import datetime, timedelta, timezone
 
-from common import stats_core  # #3549: the ONE sanctioned interval for a served proportion (ADR-105)
+from common import (
+    activity_publication as _activity_publication,  # owner ruling 2026-11-03
+    stats_core,  # #3549: the ONE sanctioned interval for a served proportion (ADR-105)
+)
 from common.digest_utils import filter_day_rows
+from health.nutrition_logging import MIN_COMPLETE_DAYS_OF_7 as _MIN_FOOD_DAYS, complete_logs  # #6401: THE food-day definition
 
 from web.site_api_common import (
     EXPERIMENT_BASELINE_WEIGHT_LBS,
@@ -19,7 +23,9 @@ from web.site_api_common import (
     logger,
 )
 
-_ENGAGEMENT_SOURCES = ("withings", "macrofactor", "notion")
+# Owner ruling 2026-11-03: engagement runs, survival odds and the cycle tables are computed over
+# PUBLIC sources only (common.activity_publication) — a journal entry must not end or extend a run.
+_ENGAGEMENT_SOURCES = tuple(_activity_publication.public_sources(("withings", "macrofactor", "notion")))
 
 
 _COLLAPSE_GAP = 4
@@ -176,9 +182,131 @@ def tools_baseline(*, _g) -> dict:
     )
 
 
+# ── #5952: the public running cost = the last CLOSED month, read, never typed ──────────────
+# `/api/platform_stats` served `monthly_cost: "~$100"` — a literal pinned to July 2026 under a
+# comment that stated the rule ("the LAST CLOSED MONTH is the honest trailing run-rate") which
+# the literal then broke for three months running: Cost Explorer billed 2026-08 $180.58,
+# 2026-09 $137.15 and 2026-10 $218.99 while the cost page said ~$100. The rule was right; a
+# hand-typed number cannot follow it. So the figure is now READ, at request time, from the
+# governor's own running month-to-date total (LifePlatform/Budget::EstimatedMonthToDateSpend —
+# the series /api/receipts already draws, under the read this role already holds): a closed
+# month's total is that counter's highest reading inside the month.
+#
+# What the number is: the governor's buffered whole-bill estimate, not the invoice. Measured
+# 2026-11-14 against Cost Explorer UnblendedCost it reads within ~2% (Aug 181.11 v 180.58,
+# Sep 136.36 v 137.15, Oct 222.49 v 218.99), and the display rounds to $10, so the two agree
+# on every closed month to date. A month whose last reading is not inside its final
+# `_CLOSED_MONTH_TAIL_DAYS` is not a closed total (the governor stopped writing early) and is
+# withheld rather than published short.
+_CLOSED_MONTH_TAIL_DAYS = 2
+_CLOSED_MONTH_ROUND_USD = 10
+
+
+def _previous_month_bounds(now) -> tuple:
+    """(start, end_exclusive) of the calendar month before `now`'s, as UTC midnights."""
+    # utc-exempt(#2414): the AWS billing month is a UTC calendar month.
+    this_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    prev_last_day = this_start - timedelta(days=1)
+    return datetime(prev_last_day.year, prev_last_day.month, 1, tzinfo=timezone.utc), this_start
+
+
+def last_closed_month_cost(cw, now):
+    """The last closed calendar month's whole-platform bill, or None when there is no honest answer.
+
+    Returns {"usd", "month", "display", "basis"} — `display` is the reader string ("~$220",
+    rounded to the nearest $`_CLOSED_MONTH_ROUND_USD`), `usd` the unrounded reading it came
+    from, `month` the YYYY-MM it describes. Never raises: any read failure is None, and None
+    is published as a gap, never as a remembered figure.
+    """
+    start, end = _previous_month_bounds(now)
+    try:
+        r = cw.get_metric_statistics(
+            Namespace="LifePlatform/Budget",
+            MetricName="EstimatedMonthToDateSpend",
+            StartTime=start,
+            EndTime=end,
+            Period=86400,
+            Statistics=["Maximum"],
+        )
+    except Exception as e:  # noqa: BLE001 — a display figure, never a dependency of the page
+        logger.warning(f"[platform_stats] last closed month cost unavailable: {e}")
+        return None
+    points = [
+        (p["Timestamp"].astimezone(timezone.utc), float(p["Maximum"]))
+        for p in (r or {}).get("Datapoints", [])
+        if p.get("Maximum") is not None and p.get("Timestamp") is not None
+    ]
+    points = [(t, v) for t, v in points if start <= t < end]
+    if not points:
+        return None
+    last_seen = max(t for t, _ in points)
+    if last_seen < end - timedelta(days=_CLOSED_MONTH_TAIL_DAYS):
+        return None
+    usd = max(v for _, v in points)
+    if usd <= 0:
+        return None
+    rounded = int(usd / _CLOSED_MONTH_ROUND_USD + 0.5) * _CLOSED_MONTH_ROUND_USD
+    month = start.strftime("%Y-%m")
+    return {
+        "usd": round(usd, 2),
+        "month": month,
+        "display": f"~${rounded}",
+        "basis": (
+            f"The whole platform's bill for {start.strftime('%B %Y')}, the last closed month, read from "
+            "the cost governor's running month-to-date total (AI and everything else), rounded to the "
+            f"nearest ${_CLOSED_MONTH_ROUND_USD}. The governor's figure is a buffered estimate; the "
+            "invoice can differ by a few dollars."
+        ),
+    }
+
+
+# #5952: a closed month's bill never changes, so one read per month per warm container is
+# enough. Keyed by the month it describes; a failed read is never memoised.
+_CLOSED_MONTH_MEMO: dict = {}
+
+
+def _monthly_cost_fields(at=None) -> dict:
+    """The served running-cost fields, derived from the last closed month (#5952).
+
+    `monthly_cost` is the reader string the cost page prints. When the governor's series
+    cannot answer it is "" — the page's own ADR-104 path omits the figure and says the feed
+    is not reporting — and NEVER the pinned PLATFORM_STATS literal: that literal is the stack
+    manifest's copy, and a remembered number served as a live one is the defect this replaced.
+    """
+    import boto3
+
+    # utc-exempt(#2414): the AWS billing month is a UTC calendar month, not the reader's Pacific day.
+    at = at or datetime.now(timezone.utc)
+    month = _previous_month_bounds(at)[0].strftime("%Y-%m")
+    got = _CLOSED_MONTH_MEMO.get(month)
+    if got is None:
+        try:
+            cw = boto3.client("cloudwatch", region_name="us-west-2")
+        except Exception as e:  # noqa: BLE001 — display-only
+            logger.warning(f"[platform_stats] cloudwatch client unavailable: {e}")
+            cw = None
+        got = last_closed_month_cost(cw, at) if cw is not None else None
+        if got is not None:
+            _CLOSED_MONTH_MEMO.clear()
+            _CLOSED_MONTH_MEMO[month] = got
+    if got is None:
+        return {
+            "monthly_cost": "",
+            "monthly_cost_usd": None,
+            "monthly_cost_month": None,
+            "monthly_cost_basis": "The last closed month's bill could not be read from the cost governor just now.",
+        }
+    return {
+        "monthly_cost": got["display"],
+        "monthly_cost_usd": got["usd"],
+        "monthly_cost_month": got["month"],
+        "monthly_cost_basis": got["basis"],
+    }
+
+
 def platform_stats() -> dict:
     """GET /api/platform_stats — authoritative platform counts for all site pages."""
-    return _ok(PLATFORM_STATS, cache_seconds=3600)
+    return _ok({**PLATFORM_STATS, **_monthly_cost_fields()}, cache_seconds=3600)
 
 
 def changes_since(qs: dict = None, *, _g) -> dict:
@@ -318,6 +446,51 @@ def changes_since(qs: dict = None, *, _g) -> dict:
         },
         cache_seconds=300,
     )
+
+
+def _mind_week(_query_source, start_date: str, end_date: str, ip: bool) -> tuple:
+    """(summary, notable) for the mind domain's week.
+
+    Owner ruling 2026-11-03: the week's journal entries and the journal's mood read are private
+    activity, so while the journal source is not classified public this is the same empty shape every
+    week and nothing is read."""
+    if not _activity_publication.source_is_public("journal"):
+        summary = {
+            "primary": {"label": "Avg Mood", "value": None, "unit": "", "delta": 0, "delta_label": "", "trend": "flat", "sparkline": []},
+            "highlight": {"label": "Journal", "value": "private", "detail": "not published"},
+            "lowlight": {"label": "Energy", "value": "—", "detail": ""},
+        }
+        return summary, "The journal is private and is not summarised here."
+    items = _query_source("journal", start_date, end_date, include_pilot=ip)
+    moods = [float(i.get("mood_valence", 0)) for i in items if i.get("mood_valence") is not None]
+    avg_mood = sum(moods) / len(moods) if moods else 0
+    summary = {
+        "primary": {
+            "label": "Avg Mood",
+            "value": round(avg_mood, 2),
+            "unit": "",
+            "delta": 0,
+            "delta_label": "",
+            "trend": "flat",
+            "sparkline": [round(m, 2) for m in moods],
+        },
+        "highlight": {"label": "Journal Entries", "value": str(len(items)), "detail": "this week"},
+        "lowlight": {"label": "Energy", "value": "—", "detail": ""},
+    }
+    return summary, f"{len(items)} journal entries this week"
+
+
+def _food_highlight(avg_protein: float, n: int, enough: bool) -> dict:
+    """The rollup's protein tile (#6401): a weekly mean is stated only "over N complete days", and only from the minimum."""
+    if not enough:
+        return {"label": "Avg Protein", "value": "not stated", "detail": f"a weekly average needs {_MIN_FOOD_DAYS} complete days"}
+    return {"label": "Avg Protein", "value": f"{round(avg_protein)}g/day", "detail": f"over {n} complete days"}
+
+
+def _food_notable(avg_protein: float, n: int, enough: bool) -> str:
+    if not enough:
+        return f"{n} complete day{'s' if n != 1 else ''} of food data this week; a weekly average needs {_MIN_FOOD_DAYS}"
+    return f"Protein averaged {round(avg_protein)}g/day over {n} complete days this week"
 
 
 def observatory_week(qs: dict = None, *, _g) -> dict:
@@ -464,8 +637,8 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 notable = "No sleep data in the window yet"
 
         elif domain == "nutrition":
-            items = _query_source("macrofactor", start_date, end_date, include_pilot=ip)
-            prev_items = _query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else []
+            items = complete_logs(_query_source("macrofactor", start_date, end_date, include_pilot=ip))  # #6401: complete days only
+            prev_items = complete_logs(_query_source("macrofactor", prev_start, prev_end, include_pilot=ip) if prev_end else [])
 
             cals = [
                 float(i.get("total_calories_kcal") or i.get("calories") or 0)
@@ -494,19 +667,19 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 _complete_days = 6
             # ADR-104 (#948/#1977): same week-over-week rule as sleep — no prior week in
             # the cycle, no comparison claim; a tied (rounded) delta is 'flat', not 'down'.
-            _has_wow = bool(cals and prev_cals)
+            _enough, _has_wow = len(cals) >= _MIN_FOOD_DAYS, min(len(cals), len(prev_cals)) >= _MIN_FOOD_DAYS  # #6401
             _delta = round(avg_cal - prev_avg_cal) if _has_wow else None
             summary = {
                 "primary": {
-                    "label": "Avg Calories",
-                    "value": round(avg_cal) if cals else None,
+                    "label": f"Avg calories over {len(cals)} complete days" if _enough else "Avg calories",
+                    "value": round(avg_cal) if _enough else None,
                     "unit": "kcal",
                     "delta": _delta,
-                    "delta_label": f"vs {round(prev_avg_cal)} last week" if _has_wow else "",
+                    "delta_label": f"vs {round(prev_avg_cal)} over {len(prev_cals)} complete days last week" if _has_wow else "",
                     "trend": ("up" if _delta > 0 else "down" if _delta < 0 else "flat") if _has_wow else "flat",
                     "sparkline": [round(c) for c in cals],
                 },
-                "highlight": {"label": "Avg Protein", "value": f"{round(avg_protein)}g/day", "detail": ""},
+                "highlight": _food_highlight(avg_protein, len(proteins), _enough),
                 "lowlight": {
                     "label": "Days logged",
                     "value": f"{len(cals)}/{_complete_days}",
@@ -514,7 +687,7 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
                 },
                 "current_day_pending": True,
             }
-            notable = f"Protein averaged {round(avg_protein)}g/day this week"
+            notable = _food_notable(avg_protein, len(cals), _enough)
 
         elif domain == "training":
             items = filter_day_rows(_query_source("whoop", start_date, end_date, include_pilot=ip))  # #3442: day strain only
@@ -565,24 +738,7 @@ def observatory_week(qs: dict = None, *, _g) -> dict:
             notable = f"Average time-in-range {round(avg_tir)}% this week"
 
         elif domain == "mind":
-            items = _query_source("journal", start_date, end_date, include_pilot=ip)
-            moods = [float(i.get("mood_valence", 0)) for i in items if i.get("mood_valence") is not None]
-            avg_mood = sum(moods) / len(moods) if moods else 0
-
-            summary = {
-                "primary": {
-                    "label": "Avg Mood",
-                    "value": round(avg_mood, 2),
-                    "unit": "",
-                    "delta": 0,
-                    "delta_label": "",
-                    "trend": "flat",
-                    "sparkline": [round(m, 2) for m in moods],
-                },
-                "highlight": {"label": "Journal Entries", "value": str(len(items)), "detail": "this week"},
-                "lowlight": {"label": "Energy", "value": "—", "detail": ""},
-            }
-            notable = f"{len(items)} journal entries this week"
+            summary, notable = _mind_week(_query_source, start_date, end_date, ip)
 
         elif domain == "physical":
             items = _query_source("withings", start_date, end_date, include_pilot=ip)
@@ -765,7 +921,9 @@ def survival(*, _g) -> dict:
         for idx, (n, genesis) in enumerate(geneses):
             g = datetime.strptime(genesis, "%Y-%m-%d").date()
             next_g = datetime.strptime(geneses[idx + 1][1], "%Y-%m-%d").date() if idx + 1 < len(geneses) else None
-            last = min((next_g - timedelta(days=1)) if next_g else today, g + timedelta(days=69))
+            # #6224: no 70-day cap. Every closed cycle ended well short of it, so it only ever clipped the LIVE cycle —
+            # /story/attempts/ read "live — day 70" and "still running (day 70)" from day 70 on (day 79 on 23 November).
+            last = (next_g - timedelta(days=1)) if next_g else today
             window = (last - g).days + 1
             if window < 1:
                 continue
@@ -830,7 +988,7 @@ def survival(*, _g) -> dict:
                 "longest_run_days": odds["longest_run_days"],
                 "method": odds["method"],
                 "current_silent_days": silent_now,
-                "collapse_definition": f"{_COLLAPSE_GAP}+ consecutive days with no weigh-in, food log, or journal entry",
+                "collapse_definition": f"{_COLLAPSE_GAP}+ consecutive days with no weigh-in or food log",
                 "cycles": cycles,
                 "in_progress_note": in_progress_note,
                 # #3549: derived from the same counts served above — a literal
@@ -838,7 +996,7 @@ def survival(*, _g) -> dict:
                 "confidence": odds["confidence"],
                 "note": (
                     "The model handicapping its own human. Engagement counts only deliberate "
-                    "acts — weigh-ins, food logs, journal entries — never passive wearable data. "
+                    "acts — weigh-ins and food logs (the journal is private and is not counted) — never passive wearable data. "
                     "Treat the probability as a mirror, not a forecast."
                 ),
             },

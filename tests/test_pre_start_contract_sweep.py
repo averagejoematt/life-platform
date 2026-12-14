@@ -33,10 +33,13 @@ import os
 import sys
 from datetime import datetime, timedelta
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
 
 from coach import persona_registry  # noqa: E402  (#1986 — the byline's single source)
 from fakes import FakeDdbTable  # noqa: E402
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: public readers serve the public variant
 from web import (  # noqa: E402
     site_api_coach as coach,
     site_api_common as common,
@@ -46,7 +49,18 @@ from web import (  # noqa: E402
     site_api_vitals as vitals,
 )
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 FUTURE_GENESIS_DAYS = 2  # the real reset window: constants regenerate ~2 days ahead
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 def _today_pt():
@@ -181,7 +195,8 @@ def _stub_table(monkeypatch, records):
 
 
 def _mf(date, kcal=2000, protein=150):
-    return {"sk": f"DATE#{date}", "total_calories_kcal": kcal, "total_protein_g": protein}
+    # #6401: stamped after its day, as stored rows are (an unstamped food row is of unknown completeness)
+    return {"sk": f"DATE#{date}", "total_calories_kcal": kcal, "total_protein_g": protein, "ingested_at": after_day(date)}
 
 
 def test_observatory_week_genesis_day_prev_window_never_manufactured(monkeypatch):
@@ -264,11 +279,19 @@ def test_observatory_week_nutrition_week1_absence_and_tie(monkeypatch):
 
     _past(monkeypatch, days=30)
     anchor = _today_pt()  # same frame as the handler's window math
-    _stub_table(monkeypatch, [_mf(_iso(anchor - timedelta(days=1))), _mf(_iso(anchor - timedelta(days=9)))])
+    # #6401: a weekly mean, and so a week-over-week tie, needs four complete days in EACH week (was one row per week)
+    _stub_table(monkeypatch, [_mf(_iso(anchor - timedelta(days=d))) for d in (1, 2, 3, 4, 9, 10, 11, 12)])
     b2 = _body(data.handle_observatory_week({"domain": "nutrition"}))
     p2 = b2["summary"]["primary"]
     assert p2["delta"] == 0
     assert p2["trend"] == "flat"
+    # #6401: the public mean is described as what it is, and the comparison names BOTH weeks' complete-day counts
+    assert p2["label"] == "Avg calories over 4 complete days"
+    assert p2["delta_label"].endswith("over 4 complete days last week")
+    assert b2["summary"]["highlight"]["detail"] == "over 4 complete days"
+    # ... and one complete day (the first response above) states no weekly mean at all
+    assert (p["label"], p["value"]) == ("Avg calories", None)
+    assert b["summary"]["highlight"]["value"] == "not stated"
 
 
 def test_observatory_week_physical_tie_is_flat(monkeypatch):
@@ -456,7 +479,7 @@ def test_character_stats_pre_start_agrees_with_character(monkeypatch):
     # in PT, matching handle_character's PT-based as_of), not UTC — keying the fixture
     # off UTC drifts a day out of reach whenever PT and UTC straddle midnight.
     today_pt = _iso(_today_pt())
-    stale = {"pk": f"{vitals.USER_PREFIX}character_sheet", "sk": f"DATE#{today_pt}", "character_level": 13}
+    stale = with_public({"pk": f"{vitals.USER_PREFIX}character_sheet", "sk": f"DATE#{today_pt}", "character_level": 13})
     monkeypatch.setattr(vitals, "table", FakeDdbTable(rows=[stale]))
     b = _body(vitals.handle_character_stats())
     cs = b["character_stats"]
@@ -494,6 +517,7 @@ def test_character_stats_normal_when_genesis_past(monkeypatch):
         "character_tier": "Momentum",
         "character_xp": 120,
     }
+    with_public(row)
     monkeypatch.setattr(vitals, "table", FakeDdbTable(rows=[row]))
     b = _body(vitals.handle_character_stats())
     cs = b["character_stats"]

@@ -77,7 +77,7 @@ def _registry():
 # exactly the lying-gauge shape this calendar exists to kill. craft-review and
 # proportionality-reread are deliberately absent (no history yet); their first real
 # run makes them eligible, never required.
-HISTORY = ("fullreview-delta", "fullreview-full", "accuracy-full", "sdlc-review", "frontier-plan")
+HISTORY = ("fullreview-full", "accuracy-full", "sdlc-review", "frontier-plan")
 
 
 # ── Registry well-formedness ──────────────────────────────────────────────────
@@ -131,12 +131,18 @@ def test_history_probe_resolves(name):
 def test_full_probe_rejects_delta_and_partial():
     """The monthly-full claim is load-bearing: a delta must NOT reset the full clock."""
     full_rx = re.compile(oc.CALENDAR["fullreview-full"]["probe"][2])
-    delta_rx = re.compile(oc.CALENDAR["fullreview-delta"]["probe"][2])
     assert full_rx.match("fullreview_grades_2026-08-16.json")
     assert not full_rx.match("fullreview_grades_2026-08-16_delta.json")
     assert not full_rx.match("fullreview_grades_2026-07-28_partial.json")
-    assert delta_rx.match("fullreview_grades_2026-08-16_delta.json")
-    assert delta_rx.match("fullreview_grades_2026-08-16.json"), "a full run also satisfies the weekly claim"
+
+
+def test_the_weekly_review_clock_is_retired_and_its_obligation_moved():
+    """Owner ruling 2026-11-13: one clocked full review (monthly). The weekly delta clock is gone, and the
+    publication-registry review it carried rides the monthly clock — the protection moved, it did not vanish."""
+    assert "fullreview-delta" not in oc.CALENDAR
+    obligations = oc.CALENDAR["fullreview-full"]["obligations"]
+    assert any("prediction_publication_registry.py review" in o and "Approve nothing" in o for o in obligations)
+    assert "material architectural or publication-policy change" in oc.CALENDAR["fullreview-full"]["reason"]
 
 
 # ── The SET guard (both directions) ───────────────────────────────────────────
@@ -381,16 +387,20 @@ def test_starts_never_prints_ok_and_never_hides_a_run_that_is_missing(tmp_path):
     assert oc.status(_synthetic(tmp_path, None), today=oc.ADOPTED + timedelta(days=1), repo=str(tmp_path))["state"] == oc.NEVER
 
 
-def test_a_scheduled_row_does_not_red_the_daily_sweep_but_an_overdue_one_does(tmp_path):
+def test_a_scheduled_row_does_not_red_the_daily_sweep_but_an_overdue_one_does(tmp_path, monkeypatch):
     """The dead-man's verdict, not just the state: SCHEDULED rows are excluded from the
     never-run exit (3) — otherwise adding the launch checkpoints would have redded the daily
     workflow every day for a month, and a gate that reds while nothing is wrong gets muted."""
-    report, overdue, never = oc.due_report(date.today())
-    scheduled = [n for n in oc.CALENDAR if oc.status(oc.CALENDAR[n], date.today())["state"] == oc.SCHEDULED]
-    assert scheduled, "the launch checkpoints are the live instance of this state"
-    for name in scheduled:
-        assert name not in never and name not in overdue
-        assert name in report, "a scheduled row must still be VISIBLE in the sweep, just not red"
+    # The launch checkpoints that were the live SCHEDULED instance were served and deleted (2026-12-10), so the
+    # registry is injected with a synthetic scheduled row — the property is the sweep's, not those rows'.
+    day = oc.ADOPTED
+    synthetic = dict(_synthetic(tmp_path, None), starts="2026-09-01")
+    monkeypatch.setitem(oc.CALENDAR, "synthetic-scheduled", synthetic)
+    monkeypatch.setattr(oc, "REPO", str(tmp_path))
+    report, overdue, never = oc.due_report(day, repo=str(tmp_path))
+    assert oc.status(synthetic, day, str(tmp_path))["state"] == oc.SCHEDULED
+    assert "synthetic-scheduled" not in never and "synthetic-scheduled" not in overdue
+    assert "synthetic-scheduled" in report, "a scheduled row must still be VISIBLE in the sweep, just not red"
     # Far enough past every first occurrence, the same rows are overdue and DO red it.
     assert oc.main(["--due", "--today", "2099-01-01"]) == oc.EXIT_OVERDUE
 
@@ -412,23 +422,34 @@ def test_starts_is_dated_bounded_and_stated_in_the_reason(name):
     assert first.isoformat() in oc.CALENDAR[name]["reason"], f"{name}: the reason must state the first-occurrence date {first}"
 
 
-def test_the_launch_checkpoints_are_pinned():
-    """Same shape as test_anchor_is_not_refloated: the 30/60/90-day checkpoints of the
-    2026-09-01 launch are one-time dated commitments (docs/OPERATING_RHYTHM.md). Sliding one
-    must be a deliberate, reviewed edit rather than a quiet cadence bump — that is the only
-    thing standing between 'the checkpoint moved' and 'the checkpoint never happened'."""
-    expected = {
-        "rhythm-checkpoint-30d": date(2026, 10, 1),
-        "rhythm-checkpoint-60d": date(2026, 10, 31),
-        "rhythm-checkpoint-90d": date(2026, 11, 30),
-    }
-    for name, first in expected.items():
-        e = oc.CALENDAR[name]
-        assert e["starts"] == "2026-09-01", f"{name}: the launch is the clock's start"
-        assert oc._parse_date(e["starts"]) + timedelta(days=e["cadence_days"]) == first
-        assert e["attendance"] == oc.OWNER, f"{name}: every question in a checkpoint is the owner's judgment"
-        kind, target, _pattern = e["probe"]
-        assert (kind, target) == (oc.REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md"), f"{name}: the checkpoint log is the artifact"
+def test_the_launch_checkpoints_are_served_and_deleted():
+    """Owner ruling 2026-12-10 (#6332): the 30/60/90-day rows were served and DELETED from the registry (the 90-day
+    row's own obligation) — not EXEMPT, not parked. Their record is the dated log line in OPERATING_RHYTHM.md; this
+    pins both so a revert is a reviewed act, and that the one replacement ritual stands."""
+    assert not [n for n in oc.CALENDAR if n.startswith("rhythm-checkpoint")]
+    assert not [n for n in oc.EXEMPT if n.startswith("rhythm-checkpoint")]
+    doc = open(os.path.join(REPO, "docs", "OPERATING_RHYTHM.md"), encoding="utf-8").read()
+    assert re.search(r"^- 90-day checkpoint: 2026-12-10", doc, re.MULTILINE), "the log line is the record of the served checkpoint"
+
+
+def test_usage_read_is_one_quarterly_dated_artifact_ritual():
+    e = oc.CALENDAR["usage-read"]
+    assert 90 <= e["cadence_days"] <= 93 and e["grace_days"] == 7 and e["attendance"] == oc.SESSION
+    kind, target, pattern = e["probe"]
+    assert (kind, target) == (oc.NEWEST_DATED_FILE, "docs/reviews")
+    assert re.match(pattern, "USAGE_READ_2026-12-10.md") and not re.match(pattern, "USAGE_READ_draft.md")
+    assert "6332" in e["reason"] and "2026-12-10" in e["reason"]
+    assert oc.newest_run(e) == date(2026, 12, 10), "the 2026-12-10 note is the first run"
+    assert oc.status(e, date(2026, 12, 11))["state"] == oc.OK
+    assert oc.status(e, date(2027, 3, 13))["state"] == oc.DUE
+    assert oc.status(e, date(2027, 3, 20))["state"] == oc.OVERDUE, "the dead-man reds when nobody runs it"
+
+
+def test_the_usage_read_artifact_carries_no_counts():
+    """Public repo: the dated note records the decision, never a number from the evidence."""
+    body = open(os.path.join(REPO, "docs", "reviews", "USAGE_READ_2026-12-10.md"), encoding="utf-8").read()
+    prose = re.sub(r"\d{4}-\d{2}-\d{2}|#\d+|\d+/\d+/\d+-day|\b\d+-day\b|\b90 days\b", "", body)
+    assert not re.search(r"\d", prose), "a digit survives outside dates/issue refs — counts belong in the private note"
 
 
 @pytest.mark.parametrize("name", sorted(n for n in oc.CALENDAR if oc.CALENDAR[n]["starts"]))
@@ -462,31 +483,17 @@ def test_hold_is_dated_bounded_and_reasoned(name):
     assert re.search(r"#\d+", reason), f"{name}: a hold reason must name the issue that caused it"
 
 
-def test_the_fullreview_delta_hold_is_pinned():
-    """Same shape as test_anchor_is_not_refloated: the ONE hold in force is pinned here,
-    so renewing it is a deliberate, reviewed edit rather than a quiet date bump. The first
-    hold (2026-08-27 → 2026-09-06) was #3245's corpus rewrite (#3250). The hold now in force
-    is the second instance of the same rule: #3603 (PR #3904, 2026-09-19) rewrote the
-    instrument again — frozen anchors, the carry-forward cap, calibration controls — and
-    the change surface was the whole tree, so the next fullreview run is a NEW BASELINE,
-    not a delta. Renewing this pin is the reviewed edit; a third hold must replace it here."""
-    hold = oc.CALENDAR["fullreview-delta"]["hold"]
-    assert hold is not None, "the #3603 decision is recorded as a hold — deleting it silently re-opens the lapse"
-    assert hold[0] == "2026-09-19" and hold[1] == "2026-09-26"
-    assert "#3603" in hold[2] and "#3904" in hold[2] and "BASELINE" in hold[2]
-
-
 def test_delta_mode_is_a_defined_procedure():
     """#3250: the calendar entry named a procedure the rubric did not implement. The clock
     and the procedure must not drift apart, so the rubric has to define delta mode AND name
     the exact artifact filename this entry's probe reads. Resolved through the registry's
     lens discovery, so the assertion follows the rubric wherever it lives."""
-    rel_path = oc.review_lenses()[oc.CALENDAR["fullreview-delta"]["lens"]]
+    rel_path = oc.review_lenses()["full"]
     text = open(os.path.join(REPO, rel_path), encoding="utf-8").read()
     assert re.search(r"^##\s+Delta mode", text, re.M), f"{rel_path} must define delta mode as its own section"
-    assert "fullreview_grades_<date>_delta.json" in text, "delta mode must name the artifact the calendar probes"
-    probe_rx = re.compile(oc.CALENDAR["fullreview-delta"]["probe"][2])
-    assert probe_rx.match("fullreview_grades_2026-09-30_delta.json"), "the documented filename must satisfy the probe"
+    assert "fullreview_grades_<date>_delta.json" in text, "delta mode must name the artifact it writes"
+    full_rx = re.compile(oc.CALENDAR["fullreview-full"]["probe"][2])
+    assert not full_rx.match("fullreview_grades_2026-09-30_delta.json"), "an on-demand delta never resets the monthly clock"
 
 
 def test_every_calendared_rubric_names_the_artifact_its_probe_reads():
@@ -766,3 +773,58 @@ def test_anchor_is_not_refloated():
 
 
 # premerge-gate: #2832: calendar registry + set guard sweeps the skill registry + docs/reviews — repo-shape, pre-merge
+
+
+# ── #6026: dated, occurrence-scoped skips ─────────────────────────────────────
+_SKIP_REASON = "missed; superseded by the 90-day checkpoint (owner ruling 2026-11-16, #6026)"
+
+
+def _skip_entry(tmp_path, *skips):
+    return dict(_synthetic(tmp_path, "grades_2026-09-01.json"), skipped=tuple(skips))  # due 2026-09-08, hard 09-11
+
+
+def test_a_skip_clears_exactly_the_named_occurrence(tmp_path):
+    e = _skip_entry(tmp_path, ("2026-09-08", "2026-11-16", _SKIP_REASON))
+    st = oc.status(e, date(2026, 11, 16), str(tmp_path))
+    assert st["state"] == oc.SKIPPED, "the named missed occurrence must not red the sweep"
+
+
+def test_a_skip_does_not_cover_a_different_occurrence(tmp_path):
+    """Control: the same ritual, its due date moved (a later run), the old skip no longer matches."""
+    e = _skip_entry(tmp_path, ("2026-09-08", "2026-11-16", _SKIP_REASON))
+    (tmp_path / "reviews" / "grades_2026-10-01.json").write_text("{}")  # next occurrence due 10-08
+    assert oc.status(e, date(2026, 11, 16), str(tmp_path))["state"] == oc.OVERDUE
+
+
+def test_a_skip_for_another_date_does_not_clear_an_overdue_ritual(tmp_path):
+    e = _skip_entry(tmp_path, ("2026-08-01", "2026-11-16", _SKIP_REASON))
+    assert oc.status(e, date(2026, 11, 16), str(tmp_path))["state"] == oc.OVERDUE
+
+
+def test_no_live_row_carries_a_skip():
+    """The only skips were the 30d/60d rows' (served and deleted 2026-12-10); a new skip needs its own test."""
+    assert not {n for n, e in oc.CALENDAR.items() if e["skipped"]}
+
+
+def _skip_defects(skip):
+    occurrence, ruled, reason = skip
+    bad = []
+    if not (oc._parse_date(occurrence) and oc._parse_date(ruled)):
+        bad.append("undated")
+    if len(reason) < 40 or not re.search(r"#\d+", reason):
+        bad.append("reasonless")
+    return bad
+
+
+@pytest.mark.parametrize("name", sorted(oc.CALENDAR))
+def test_every_skip_is_dated_and_reasoned(name):
+    for skip in oc.CALENDAR[name]["skipped"]:
+        assert not _skip_defects(skip), f"{name}: {skip} is {_skip_defects(skip)}"
+        assert oc._parse_date(skip[1]) <= date.today(), f"{name}: a skip ruled in the future"
+
+
+def test_the_skip_well_formedness_check_rejects_undated_and_reasonless_skips():
+    """Control: the check above can fail."""
+    assert _skip_defects(("2026-10-01", "", _SKIP_REASON)) == ["undated"]
+    assert _skip_defects(("2026-10-01", "2026-11-16", "x")) == ["reasonless"]
+    assert _skip_defects(("2026-10-01", "2026-11-16", _SKIP_REASON)) == []

@@ -18,6 +18,9 @@ def _ir(routine_id="r-1", date="2026-06-01", movements=("db_bench_press_flat", "
         routine_id=routine_id,
         target_date=date,
         archetype="upper",
+        # #6382: the date fallback only matches a routine he was shown — pushed to Hevy and not archived
+        status="active",
+        hevy_routine_id=f"hevy-{routine_id}",
         exercises=[ExerciseBlock(movement_key=m, sets=[Set(), Set(), Set()]) for m in movements],
     )
 
@@ -49,7 +52,7 @@ def test_exact_hevy_routine_id_match(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: "r-1" if h == "hevy-123" else None)
     monkeypatch.setattr(routine_repo, "get_current", lambda rid: _ir() if rid == "r-1" else None)
     # date fallback must NOT be consulted on the exact path
-    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b: (_ for _ in ()).throw(AssertionError("date path used")))
+    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b, **kw: (_ for _ in ()).throw(AssertionError("date path used")))
     adh = adherence_calc.derive_adherence(_performed())
     assert adh["status"] == "matched"
     assert adh["match_method"] == "hevy_routine_id"
@@ -61,7 +64,7 @@ def test_exact_hevy_routine_id_match(monkeypatch):
 # ── ad-hoc: no plan pushed → no fabricated number ───────────────────────────
 def test_ad_hoc_when_no_routine(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
-    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b: [])
+    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b, **kw: [])
     adh = adherence_calc.derive_adherence(_performed(routine_id=""))
     assert adh["status"] == "ad_hoc"
     assert adh["matched_routine_id"] is None
@@ -74,8 +77,8 @@ def test_date_single_fallback(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
     seen = {}
 
-    def _range(a, b):
-        seen["args"] = (a, b)
+    def _range(a, b, **kw):
+        seen["args"], seen["kw"] = (a, b), kw
         return [_ir()]
 
     monkeypatch.setattr(routine_repo, "list_by_date_range", _range)
@@ -84,6 +87,7 @@ def test_date_single_fallback(monkeypatch):
     assert adh["match_method"] == "date_single"
     # looked up by the PACIFIC day (18:00Z Jun 1 = 11:00 PDT Jun 1)
     assert seen["args"] == ("2026-06-01", "2026-06-01")
+    assert seen["kw"] == {"pushed_only": True}, "#6382: the date fallback asks the repo for routines he was shown"
 
 
 def test_date_fallback_uses_pacific_day_not_utc(monkeypatch):
@@ -91,7 +95,7 @@ def test_date_fallback_uses_pacific_day_not_utc(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
     seen = {}
     monkeypatch.setattr(
-        routine_repo, "list_by_date_range", lambda a, b: seen.setdefault("args", (a, b)) and None or [_ir(date="2026-06-01")]
+        routine_repo, "list_by_date_range", lambda a, b, **kw: seen.setdefault("args", (a, b)) and None or [_ir(date="2026-06-01")]
     )
     adh = adherence_calc.derive_adherence(_performed(routine_id="", start="2026-06-02T03:00:00Z"))
     assert seen["args"] == ("2026-06-01", "2026-06-01")
@@ -103,7 +107,7 @@ def test_ambiguous_when_no_overlap(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
     # two candidates whose movements don't overlap the performed template ids at all
     cands = [_ir(routine_id="r-a", movements=("leg_press",)), _ir(routine_id="r-b", movements=("machine_row",))]
-    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b: cands)
+    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b, **kw: cands)
     adh = adherence_calc.derive_adherence(_performed(routine_id=""))
     assert adh["status"] == "ambiguous"
     assert adh["matched_routine_id"] is None
@@ -115,7 +119,7 @@ def test_overlap_picks_best_candidate(monkeypatch):
     monkeypatch.setattr(routine_repo, "lookup_routine_id", lambda h: None)
     # r-a matches both performed ids; r-b matches none
     cands = [_ir(routine_id="r-a", movements=("db_bench_press_flat", "lat_pulldown")), _ir(routine_id="r-b", movements=("leg_press",))]
-    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b: cands)
+    monkeypatch.setattr(routine_repo, "list_by_date_range", lambda a, b, **kw: cands)
     adh = adherence_calc.derive_adherence(_performed(routine_id=""))
     assert adh["status"] == "matched"
     assert adh["match_method"] == "date_overlap"
@@ -261,7 +265,7 @@ def _wire_repo(monkeypatch, *, id_map=True):
     monkeypatch.setattr(
         routine_repo,
         "list_by_date_range",
-        lambda a, b: [irs[_LOWER_RID], irs[_UPPER_RID]] if a == b == "2026-09-25" else [],
+        lambda a, b, **kw: [irs[_LOWER_RID], irs[_UPPER_RID]] if a == b == "2026-09-25" else [],
     )
     return irs
 

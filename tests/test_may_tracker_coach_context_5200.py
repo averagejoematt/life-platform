@@ -161,7 +161,7 @@ def test_the_nightly_tracker_leg_runs_before_the_draft_reads_its_context(monkeyp
     order = []
     monkeypatch.setattr(npd, "_may_tracker_leg", lambda: order.append("tracker") or {"outcome": "written"})
     monkeypatch.setattr(npd, "run", lambda t: order.append("run") or {"outcome": npd.FAILED})
-    for leg in ("_fitness_battery_leg", "_calibration_leg", "_titration_leg"):
+    for leg in ("_fitness_battery_leg", "_calibration_leg", "_titration_leg", "_weekly_checkin_leg"):
         monkeypatch.setattr(npd, leg, lambda: {})
     npd.lambda_entry({})
     assert order == ["tracker", "run"]

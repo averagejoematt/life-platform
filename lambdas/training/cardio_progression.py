@@ -153,7 +153,11 @@ def structured_level(notes: str | None) -> dict[str, Any]:
       ``ok``                  exactly one level reference, a single value -> `level` set
       ``level_range``         one reference but a span ("L9-10") — not a session level
       ``multi_level_session`` two or more distinct references ("level 9 for 20 and then
-                              level 6 for 10"): a single number would misreport the ride
+                              level 6 for 10"): a single number would misreport the ride, so
+                              `level` stays None and (#6391) the ride's STRUCTURE comes back as
+                              `shape` (`level_shape`: ramp / intervals / steady_with_surges /
+                              blocks, min, max, dominant level, peaks, step) plus `min_level`,
+                              `max_level`, `dominant_level` at the top level
       ``shaped_session``      #5374 — a ride stated on the watch clock ("8/12 for 2 mins for
                               20 mins / … / 8 level up every 2 mins from 40 to 60 to level 18",
                               `training.wrist_clock.parse_note`): `level` stays None and the
@@ -168,6 +172,9 @@ def structured_level(notes: str | None) -> dict[str, Any]:
     Neither is `shaped_session`: his 10-25 ride (the note above) carries ONE "level N" reference —
     "to level 18", the END of a ramp — so the single-level reader returned `ok`, level 18, for a
     ride that spent 20 of its 60 minutes at level 8 (#5374). The clock grammar is read first.
+
+    Nor is a ramp in prose (#6391): "Up every minute to level 20 from 10 and then down" (11-20) carries one "level N"
+    token — the PEAK — and read as `ok`, level 20, until a bare level bound to a level word ("from 10") counted too.
     """
     text = (notes or "").strip()
     if not text:
@@ -203,9 +210,17 @@ def structured_level(notes: str | None) -> dict[str, Any]:
     if not spans:
         out["status"] = "no_level_in_note"
         return out
+    # #6391: a bare level bound to a level word ("from 10", "some 15") is a level too — without it the 11-20 ramp
+    # "Up every minute to level 20 from 10 and then down" carried ONE reference, its peak, and read as level 20
+    spans = spans + [(n, n) for n in _bare_levels(text)]
     distinct = {s for s in spans}
     if len(distinct) > 1:
         out["status"] = "multi_level_session"
+        out["references"] = spans
+        shape = level_shape(text)
+        if shape is not None:
+            out["shape"] = shape
+            out["min_level"], out["max_level"], out["dominant_level"] = shape["min_level"], shape["max_level"], shape["dominant_level"]
         return out
     low, high = spans[0]
     if low != high:
@@ -227,6 +242,135 @@ def _clock_shape(text: str) -> dict[str, Any] | None:
     if shape["status"] != "shaped" or not shape.get("levels"):
         return None
     return shape
+
+
+# ── #6391: the multi-level shape (ramp, intervals, steady with surges, timed blocks) ──────────
+# His multi-level notes are prose, not the wrist-clock grammar, and before #6391 they all came back as level None with no
+# structure. `level_shape` reads them deterministically into {form, min, max, dominant level, peaks, step, pattern}.
+LEVEL_SHAPE_GRAMMAR = "cardio-level-shape@1.0.0"
+_LEVEL_CEILING = 30  # no bike/elliptical dial he rides goes past this; a larger bare number is a minute or a distance
+# A bare number is a level only when a level word binds it ("some 15", "from 10") AND a terminator follows it — so
+# "with 3 sprints" and "and 5 mins cooldown" stay counts, and "5.6" (a decimal) never reads as 5.
+_BARE_LEVEL_RE = re.compile(
+    r"\b(some|and|with|from|to)\s+(\d{1,2})\b(?!\.\d)(?=\s*(?:$|[,;:/)]|\.(?!\d)|(?:and|then|with|for|to|from)\b))", re.IGNORECASE
+)
+# "from N"/"to N" is a level only when the OTHER end of the span is a level ("to level 20 from 10")
+_ENDPOINT_LEVEL_RE = re.compile(r"\b(?:from|to)\s+(?:level|lvl|l)\s*\d", re.IGNORECASE)
+_RAMP_RE = re.compile(r"\b(?:up|down|climb(?:ed|ing)?)\b[^.;]*?\bevery\b|\bramp(?:ed|ing|s)?\b", re.IGNORECASE)
+_EVERY_MIN_RE = re.compile(r"\bevery\s+(?:(\d{1,2})\s*)?(?:min|mins|minute|minutes)\b", re.IGNORECASE)
+_STEP_LEVELS_RE = re.compile(r"\b(?:up|down)\s+(\d)\s+levels?\b|\+\s*(\d)\s*levels?\b", re.IGNORECASE)
+_REPEAT_RE = re.compile(r"\brepeat(?:ed|s)?\b|\b\d{1,2}\s*(?:x|times|rounds)\b|\bx\s*\d{1,2}\b|\balternat", re.IGNORECASE)
+_REPEAT_N_RE = re.compile(r"\brepeat(?:ed)?\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:x|times|rounds)\b|\bx\s*(\d{1,2})\b", re.IGNORECASE)
+_MOSTLY_RE = re.compile(r"\b(?:mostly|mainly|majority)\b[^,;]*?\b(?:level|lvl|l)\s*(\d{1,3})\b", re.IGNORECASE)
+_LEVEL_FOR_RE = re.compile(
+    r"\b(?:level|lvl|l)\s*(\d{1,3})\s+for\s+(\d{1,3})\b(?:\s*(?:min|mins|minute|minutes)\b|(?!\s*(?:sec|secs|seconds|reps?|mi\b|miles?)))",
+    re.IGNORECASE,
+)
+_MIN_OF_LEVEL_RE = re.compile(r"\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s+(?:of|at)\s+(?:level|lvl|l)\s*(\d{1,3})\b", re.IGNORECASE)
+
+
+def _bare_level_refs(text: str) -> list[tuple[int, int]]:
+    """(position, level) for each bare level number a level word binds. [] when the note names no level at all."""
+    if not LEVEL_RE.search(text):
+        return []
+    spans_endpoint = bool(_ENDPOINT_LEVEL_RE.search(text))
+    out = []
+    for m in _BARE_LEVEL_RE.finditer(text):
+        n = int(m.group(2))
+        if m.group(1).lower() in ("from", "to") and not spans_endpoint:
+            continue
+        if 1 <= n <= _LEVEL_CEILING:
+            out.append((m.start(2), n))
+    return out
+
+
+def _bare_levels(text: str) -> list[int]:
+    return [n for _, n in _bare_level_refs(text)]
+
+
+def _level_refs(text: str) -> list[int]:
+    """Every level the note names, in note order (a "level N" token or a bound bare number)."""
+    refs = [(m.start(1), int(m.group(1))) for m in LEVEL_RE.finditer(text)]
+    refs += [(m.start(2), int(m.group(2))) for m in LEVEL_RE.finditer(text) if m.group(2) and not _is_decimal_head(text, m.end(2))]
+    refs += _bare_level_refs(text)
+    return [n for _, n in sorted(refs)]
+
+
+def _level_minutes(text: str) -> dict[str, int]:
+    """Minutes he stated at a level ("level 10 for 5 mins", "5 mins of level 20"); only what he timed."""
+    out: dict[str, int] = {}
+    for m in _LEVEL_FOR_RE.finditer(text):
+        out[str(int(m.group(1)))] = out.get(str(int(m.group(1))), 0) + int(m.group(2))
+    for m in _MIN_OF_LEVEL_RE.finditer(text):
+        out[str(int(m.group(2)))] = out.get(str(int(m.group(2))), 0) + int(m.group(1))
+    return out
+
+
+def _ramp_fields(text: str) -> dict[str, Any]:
+    low = text.lower()
+    up, down = re.search(r"\bup\b", low), re.search(r"\bdown\b", low)
+    if up and down:
+        pattern = "up_then_down" if up.start() < down.start() else "down_then_up"
+    else:
+        pattern = "down" if down else "up"
+    every = _EVERY_MIN_RE.search(text)
+    step_n = _STEP_LEVELS_RE.search(text)
+    step = None
+    if every:
+        step = {"levels": int(next(g for g in step_n.groups() if g)) if step_n else 1, "every_min": int(every.group(1) or 1)}
+    return {"pattern": pattern, "step": step}
+
+
+def level_shape(notes: str | None) -> dict[str, Any] | None:
+    """The structured shape of a multi-level ride note, or None when it names fewer than two distinct levels.
+
+    `form` — ``ramp`` ("up every minute to level 20 from 10 and then down"), ``intervals`` (a level sequence he repeats),
+    ``steady_with_surges`` ("mostly level 12 with some 15"), ``blocks`` (timed levels, one after another) or ``mixed``
+    (levels named, no shape stated). `dominant_level` is the level that carried the ride — the "mostly" level, or the
+    one with strictly the most stated minutes — and is None for a ramp or an interval ride, where no level dominates:
+    a ramp's peak or an interval's work level is never "the" level (#6391). `level_minutes` holds only minutes he stated.
+    """
+    text = (notes or "").strip()
+    levels: list[int] = []
+    for n in _level_refs(text):
+        if n not in levels:
+            levels.append(n)
+    if len(levels) < 2:
+        return None
+    minutes = _level_minutes(text)
+    out: dict[str, Any] = {
+        "grammar": LEVEL_SHAPE_GRAMMAR,
+        "form": "mixed",
+        "levels": levels,
+        "min_level": min(levels),
+        "max_level": max(levels),
+        "dominant_level": None,
+        "dominant_basis": "no level dominates",
+        "peaks": [],
+        "step": None,
+        "pattern": None,
+        "repeats": None,
+        "level_minutes": minutes,
+    }
+    mostly = _MOSTLY_RE.search(text)
+    if _RAMP_RE.search(text):
+        out.update(form="ramp", levels=sorted(levels), **_ramp_fields(text))
+    elif _REPEAT_RE.search(text):
+        rep = _REPEAT_N_RE.search(text)
+        repeats = int(next(g for g in rep.groups() if g)) if rep else None
+        out.update(form="intervals", repeats=repeats, pattern="/".join(str(n) for n in levels))
+        out["level_minutes"] = {k: v * (repeats or 1) for k, v in minutes.items()}
+    elif mostly:
+        out.update(form="steady_with_surges", dominant_level=int(mostly.group(1)), dominant_basis="his 'mostly' level")
+    elif len(minutes) >= 2:
+        top = max(minutes.values())
+        leaders = [k for k, v in minutes.items() if v == top]
+        out["form"] = "blocks"
+        if len(leaders) == 1:
+            out.update(dominant_level=int(leaders[0]), dominant_basis="the level with the most stated minutes")
+    floor = out["dominant_level"] if out["dominant_level"] is not None else out["min_level"]
+    out["peaks"] = sorted(n for n in levels if n > floor)
+    return out
 
 
 def speed_mph(distance_m: Any, duration_sec: Any) -> float | None:
@@ -253,6 +397,52 @@ def _fmt_duration(duration_sec: Any) -> str:
 
 
 # ── the Whoop join ────────────────────────────────────────────────────────────────────
+# #6477: a WHOOP sport name -> the block modality it measured (`training.cardio_hr.cardio_modality`'s words). A sport
+# not listed (weightlifting, stretching, a whole gym session) names no machine and decides nothing.
+SPORT_MODALITY = {"cycling": "cycling", "spin": "cycling", "spinning": "cycling", "walking": "walking", "hiking": "walking"}
+DEDICATED_SPAN_MAX = 1.25  # a workout this much longer than the block is a whole-session record, never ride-scoped
+WINDOW_COVERAGE_MIN = 0.5  # #4068's same-minutes convention (`training.cardio_hr.HR_COVERAGE_MIN`)
+
+
+def sport_modality(sport_name: Any) -> str | None:
+    return SPORT_MODALITY.get(str(sport_name or "").strip().lower())
+
+
+def _dedup(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each WHOOP workout once: one that crosses midnight sits in two date partitions (`workout_id`)."""
+    seen: set[str] = set()
+    out = []
+    for w in rows or []:
+        wid = str(w.get("workout_id") or "") or f"{w.get('start_time')}|{w.get('end_time')}"
+        if wid not in seen:
+            seen.add(wid)
+            out.append(w)
+    return out
+
+
+def _window(block_window: tuple[Any, Any] | None) -> tuple[float, float] | None:
+    if not block_window:
+        return None
+    b0, b1 = parse_iso_utc(block_window[0]), parse_iso_utc(block_window[1])
+    return (b0.timestamp(), b1.timestamp()) if b0 and b1 and b1 > b0 else None
+
+
+def _covers(win: tuple[float, float] | None, ws: float, we: float, block: float) -> bool:
+    """True when a ride-scoped workout covers at least `WINDOW_COVERAGE_MIN` of the block's placed minutes."""
+    if win is None or (we - ws) > DEDICATED_SPAN_MAX * block:
+        return False
+    return max(0.0, min(we, win[1]) - max(ws, win[0])) >= WINDOW_COVERAGE_MIN * block
+
+
+def whoop_candidates(whoop_index: dict[str, list[dict[str, Any]]] | None, day: Any) -> list[dict[str, Any]]:
+    """#6477: the WHOOP workouts that can overlap a Hevy session on Pacific `day` — that date's partition AND the next
+    (a WHOOP workout is filed under its UTC date; an evening session is the next UTC day), each workout once."""
+    from common.pacific_time import shift_day_key
+
+    d = str(day or "")[:10]
+    if not parse_day_key(d):
+        return []
+    return _dedup(list((whoop_index or {}).get(d) or []) + list((whoop_index or {}).get(shift_day_key(d, 1)) or []))
 
 
 def join_whoop_hr(
@@ -262,6 +452,8 @@ def join_whoop_hr(
     whoop_workouts: list[dict[str, Any]] | None,
     tolerance: float = HR_DURATION_TOLERANCE,
     sibling_block_seconds: list[Any] | None = None,
+    block_window: tuple[Any, Any] | None = None,
+    modality: str | None = None,
 ) -> dict[str, Any]:
     """Average HR for THIS cardio block, or a named refusal. Never a substitute number.
 
@@ -288,6 +480,18 @@ def join_whoop_hr(
     deliberately NOT used as a fallback: over a two-hour session that is a number about
     barbells, and calling it HR-at-level would be the exact ADR-104 violation this issue
     was filed against.
+
+    #6477 — WHY IT MATCHED 1 RIDE IN 11, and the three fixes (the join, not its refusal rule):
+      * the candidates were the WHOOP rows of the Hevy row's PACIFIC date, but a WHOOP workout sits under its UTC
+        date, so every evening session (after 16:00 PT) looked in the wrong partition. `whoop_candidates` reads the
+        Hevy date AND the next one, each workout once (`workout_id`);
+      * a watch started late or stopped early missed the 10% duration rule though it measured the ride.
+        `block_window` (the block's minutes placed by block order, `training.cardio_hr.block_windows`) admits a
+        workout that covers at least `HR_COVERAGE_MIN` of the block and is ride-scoped (no longer than
+        `DEDICATED_SPAN_MAX` x the block — a whole-session record never qualifies);
+      * two equal-length blocks (a 30-min ride and a 30-min walk) refused both. `modality` (`cycling` / `walking`)
+        drops a workout whose own sport names the OTHER machine, and a workout whose sport names this block's is never
+        a sibling collision.
     """
     block = _num(block_seconds)
     out: dict[str, Any] = {
@@ -313,9 +517,10 @@ def join_whoop_hr(
     siblings = [s for s in (_num(x) or 0.0 for x in (sibling_block_seconds or [])) if s > 0]
     lo = start.timestamp() - HR_WINDOW_SLACK_SEC
     hi = end.timestamp() + HR_WINDOW_SLACK_SEC
+    win = _window(block_window)
     matches: list[dict[str, Any]] = []
     sibling_collisions = 0
-    for w in whoop_workouts:
+    for w in _dedup(whoop_workouts):
         hr = _num(w.get("average_heart_rate"))
         ws, we = parse_iso_utc(w.get("start_time")), parse_iso_utc(w.get("end_time"))
         if not ws or not we:
@@ -326,9 +531,12 @@ def join_whoop_hr(
         if ws.timestamp() < lo or we.timestamp() > hi:
             continue
         dur = we.timestamp() - ws.timestamp()
-        if dur <= 0 or abs(dur - block) > tolerance * block:
+        sport = sport_modality(w.get("sport_name"))
+        if dur <= 0 or (modality and sport and sport != modality):
             continue
-        if any(abs(dur - s) <= tolerance * s for s in siblings):
+        if abs(dur - block) > tolerance * block and not _covers(win, ws.timestamp(), we.timestamp(), block):
+            continue
+        if not (modality and sport == modality) and any(abs(dur - s) <= tolerance * s for s in siblings):
             sibling_collisions += 1
             continue
         matches.append(
@@ -365,6 +573,21 @@ def join_whoop_hr(
     return out
 
 
+def session_hr(s: dict[str, Any], whoop_index: dict[str, list[dict[str, Any]]] | None) -> dict[str, Any]:
+    """`join_whoop_hr` for one cardio-index session (`exercise_history.load_history_indexes`): its session window, its
+    block window and modality (#6477) and the WHOOP workouts of its date and the next (`whoop_candidates`)."""
+    win = (s.get("block_start"), s.get("block_end")) if s.get("block_start") and s.get("block_end") else None
+    return join_whoop_hr(
+        s.get("session_start"),
+        s.get("session_end"),
+        s.get("duration_sec"),
+        whoop_candidates(whoop_index, s.get("date")),
+        sibling_block_seconds=s.get("sibling_block_seconds"),
+        block_window=win,
+        modality=s.get("modality"),
+    )
+
+
 # ── facts ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -385,11 +608,12 @@ def cardio_facts(
     """
     sessions = list((cardio_index or {}).get(template_id or "") or [])
     if not template_id or not sessions:
-        return {"sessions_count": 0, "modality": "cardio", "series": [], "excluded": {}, "calibration": []}
+        return {"sessions_count": 0, "modality": "cardio", "series": [], "excluded": {}, "calibration": [], "multi_level": []}
 
     excluded: dict[str, int] = {}
     series: list[dict[str, Any]] = []
     shaped: list[dict[str, Any]] = []
+    multi: list[dict[str, Any]] = []
     calibration: list[dict[str, Any]] = []
     for s in sessions:
         note = s.get("note") or ""
@@ -414,6 +638,10 @@ def cardio_facts(
                     "speed_mph": spd,
                 }
             )
+        if lvl.get("shape"):
+            # #6391: a multi-level ride's structure is READ (its dominant level can inform his steady level), and like a
+            # clock-shaped ride it stays out of the speed series
+            multi.append({"date": s.get("date"), **lvl["shape"], "speed_mph": spd})
         if rx is not None and rx["kind"] != "easy":
             # #5076: a prescribed tempo/intervals/hills ride is not speed at one easy-effort level (tempo rides a level up
             # at a harder RPE; intervals and hills mix levels), so it never moves the hold/raise comparison
@@ -425,13 +653,7 @@ def cardio_facts(
         if spd is None:
             excluded["no_distance"] = excluded.get("no_distance", 0) + 1
             continue
-        hr = join_whoop_hr(
-            s.get("session_start"),
-            s.get("session_end"),
-            s.get("duration_sec"),
-            (whoop_index or {}).get(str(s.get("date") or "")) or [],
-            sibling_block_seconds=s.get("sibling_block_seconds"),
-        )
+        hr = session_hr(s, whoop_index)
         series.append(
             {
                 "date": s.get("date"),
@@ -447,6 +669,7 @@ def cardio_facts(
         )
     series.sort(key=lambda r: str(r["date"]))
     shaped.sort(key=lambda r: str(r["date"]))
+    multi.sort(key=lambda r: str(r["date"]))
 
     last = sessions[0]
     last_level = structured_level(last.get("note") or "")
@@ -455,13 +678,7 @@ def cardio_facts(
     last_rx = prescribed_level_of(last, last_level)
     if last_rx is not None:
         last_level = {**last_level, "level": last_rx["base_level"], "status": PRESCRIBED_STATUS}
-    last_hr = join_whoop_hr(
-        last.get("session_start"),
-        last.get("session_end"),
-        last.get("duration_sec"),
-        (whoop_index or {}).get(str(last.get("date") or "")) or [],
-        sibling_block_seconds=last.get("sibling_block_seconds"),
-    )
+    last_hr = session_hr(last, whoop_index)
     return {
         "sessions_count": len(sessions),
         "modality": "cardio",
@@ -477,18 +694,35 @@ def cardio_facts(
         # when his note gave the level (or no routine was matched)
         "last_prescription": last_rx,
         # #5374: the last ride's clock shape when it was one (its levels, never one of them as "the" level)
-        "last_shape": (
-            {k: last_level.get(k) for k in ("levels", "base_level", "top_level", "mean_level", "level_minutes", "shape")}
-            if last_level["status"] == "shaped_session"
-            else None
-        ),
+        "last_shape": _last_shape(last_level),
         "last_note": (last.get("note") or "").strip(),
         "last_hr": last_hr,
         "series": series,
         "shaped": shaped,
+        # #6391: his multi-level rides, chronological, each the `level_shape` of its note + date + speed
+        "multi_level": multi,
         "excluded": excluded,
         "calibration": calibration,
         "version": CARDIO_PROGRESSION_VERSION,
+    }
+
+
+def _last_shape(last_level: dict[str, Any]) -> dict[str, Any] | None:
+    """The last ride's shape when it had one: a clock shape (#5374), or (#6391) a multi-level prose shape stated in the
+    same keys — `base_level` its floor, `top_level` its peak, plus its `dominant_level` and `form`. Never one level."""
+    if last_level["status"] == "shaped_session":
+        return {k: last_level.get(k) for k in ("levels", "base_level", "top_level", "mean_level", "level_minutes", "shape")}
+    shape = last_level.get("shape")
+    if last_level["status"] != "multi_level_session" or not shape:
+        return None
+    return {
+        "levels": shape["levels"],
+        "base_level": shape["min_level"],
+        "top_level": shape["max_level"],
+        "dominant_level": shape["dominant_level"],
+        "form": shape["form"],
+        "level_minutes": shape["level_minutes"],
+        "shape": shape,
     }
 
 

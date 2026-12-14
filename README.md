@@ -16,13 +16,13 @@ A personal **health-intelligence platform** — it ingests data from ~20 wearabl
 
 | | |
 |---|---|
-| **~107 Lambdas** | Ingest → Store → Serve, all serverless (us-west-2 + us-east-1 edge) |
-| **89 MCP tools** | Claude reads the data back via a Model Context Protocol server |
+| **~108 Lambdas** | Ingest → Store → Serve, all serverless (us-west-2 + us-east-1 edge) |
+| **100 MCP tools** | Claude reads the data back via a Model Context Protocol server |
 | **Single-table DynamoDB** | `USER#…#SOURCE#…` / `DATE#…`, on-demand, 2 sanctioned GSIs (ADR-097; PITR + KMS) |
 | **AWS Bedrock** | Claude Sonnet 4.6 (narrative) + Haiku 4.5 (structured), prompt-cached |
 | **10 CDK stacks** | CDK-managed application infra with a declared out-of-IaC ring ([`docs/MANAGED_WHERE_LEDGER.md`](docs/MANAGED_WHERE_LEDGER.md)); OIDC CI/CD with a production-approval gate + auto-rollback |
 | **Enforced budget ceiling** | $215/mo base, $252 in reader-traffic surge (ADR-133 owns the number) — a cost-governor degrades AI by budget tier; an independent AWS Budget backstops it |
-| **v4 site** | Three doors — Cockpit (`/cockpit/`), Story (`/story/`), Evidence (`/evidence/`) |
+| **v9 site** | Static Astro build live at the root since 2026-11-01 — four destinations (Start · Story · Data · System) plus an appendix ([`www/README.md`](www/README.md), [`docs/SITE_MAP_AND_INTENT.md`](docs/SITE_MAP_AND_INTENT.md)) |
 
 ## Architecture (one line)
 

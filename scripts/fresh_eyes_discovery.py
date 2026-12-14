@@ -28,8 +28,8 @@ Pipeline:
   5. One Sonnet synthesis pass over the ranked, deduped survivors writes the final
      <=5-item board (title/why/audience/first step). Falls back to an unpolished
      board built straight from the ranked list if Sonnet is unavailable/unparsable.
-  6. Emails the board the same way the remediation agent reports (SES, same
-     sender/recipient) and writes an audit record under the S3 prefix the role's
+  6. Writes the board to an audit record (NO email since 2026-12-10, owner ruling on
+     #6238 F26 / ADR-170: the inbox carries owner actions only) under the S3 prefix the role's
      policy already allows (remediation-log/*).
 
 Cost: ~8 Haiku vision calls (4 doors x desktop+mobile) + 1 Sonnet synthesis call
@@ -49,7 +49,6 @@ import boto3
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
 BUDGET_PARAM = "/life-platform/budget-tier"
-SENDER = RECIPIENT = "awsdev@mattsusername.com"
 LOG_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.environ.get("GITHUB_REPOSITORY", "averagejoematt/life-platform")
@@ -473,33 +472,6 @@ def synthesize_board(bedrock, ranked, open_titles, model_name="claude-sonnet-4-6
 # ── reporting ────────────────────────────────────────────────────────────────
 
 
-def email_board(board):
-    ses = boto3.client("sesv2", region_name=REGION)
-    if not board:
-        subj = "Fresh-eyes discovery: clean run, nothing new"
-        html = "<p>Weekly fresh-eyes sweep found nothing that survived dedup against the open backlog this week.</p>"
-    else:
-        subj = f"Fresh-eyes discovery: {len(board)}-item board pre-computed for /uplevel"
-        items = "".join(
-            f"<li><b>{b.get('title', '')}</b> — {b.get('why', '')} <br><i>Audience: {b.get('audience', '')}</i>"
-            f"<br>Next: {b.get('suggested_first_step', '')}</li>"
-            for b in board
-        )
-        html = (
-            f"<p>Pre-computed /uplevel Phase-1 board — {datetime.now(timezone.utc):%Y-%m-%d} UTC. "
-            f"Fresh-eyes lens over the 4 north-star audiences, deduped against the open backlog.</p><ol>{items}</ol>"
-        )
-    try:
-        ses.send_email(
-            FromEmailAddress=SENDER,
-            Destination={"ToAddresses": [RECIPIENT]},
-            Content={"Simple": {"Subject": {"Data": subj[:99]}, "Body": {"Html": {"Data": html}}}},
-        )
-        print(f"fresh-eyes board emailed: {subj}")
-    except Exception as e:
-        print(f"[warn] SES send failed: {e}")
-
-
 def audit_log(ranked, board):
     """Fail-soft audit record under remediation-log/ — the role's S3Log policy
     (deploy/setup_remediation_role.sh) already allows remediation-log/*, so this
@@ -530,7 +502,7 @@ def main():
 
     bedrock = _import_bedrock()
     if not bedrock:
-        print("bedrock_client unavailable — aborting fresh-eyes run (no AI, nothing useful to email)")
+        print("bedrock_client unavailable — aborting fresh-eyes run (no AI, nothing useful to write)")
         write_run_artifact(args.screenshot_dir, status="skipped_no_bedrock", budget_tier=tier, findings_count=0, ok=True)
         return 0
 
@@ -553,7 +525,6 @@ def main():
     board = synthesize_board(bedrock, ranked, open_titles)
 
     audit_log(ranked, board)
-    email_board(board)
 
     # #4035 box 4: EVERY attempted vision call failing is a systemic outage wearing a
     # "clean run, nothing new" board — the same silent-degrade shape UNREAD_PAGES

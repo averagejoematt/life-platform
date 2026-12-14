@@ -110,7 +110,10 @@ def test_dlq_derivation_resolves_every_construct_and_every_spread():
     assert len(records) > 100, "the create_platform_lambda walk went blind"
     # Verified against live AWS on 2026-09-04 (`aws lambda list-functions` -> 11 functions with a
     # null DeadLetterConfig, of which these five are async-invoked).
+    # + life-platform-data-export (2026-11-29, #6352): scheduled monthly from this PR, deliberately with no DLQ — a
+    # re-drive outside DynamoDB's idempotency window would start a second export; its error alarm is the signal.
     assert derived == {
+        "life-platform-data-export",
         "life-platform-delete-user-data",
         "life-platform-dlq-consumer",
         "life-platform-mcp-warmer",

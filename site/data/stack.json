@@ -3,7 +3,7 @@
   "_meta": {
     "generated_by": "scripts/v4_build_stack_manifest.py — derived from source_registry.py + the public protocol/supplement catalogues (#1401); never hand-edit",
     "schema_version": "1.0.0",
-    "updated": "2026-10-25",
+    "updated": "2026-11-14",
     "framing": "Fork the architecture, not the data. This describes the instrument — what measures and how — and contains no health metrics, no personal records, and no account-specific identifiers.",
     "license": "The manifest is published for reuse. It is a description, not a guarantee."
   },
@@ -62,7 +62,7 @@
       "id": "apple_health",
       "name": "Apple Health",
       "category": "Wearables",
-      "measures": "Steps, active energy, CGM, blood pressure, state of mind",
+      "measures": "Steps, active energy, CGM, blood pressure",
       "method": "Health Auto Export webhook, near-real-time",
       "posture": "load-bearing",
       "ingest_pattern": "webhook_push",
@@ -245,23 +245,6 @@
       }
     },
     {
-      "id": "notion",
-      "name": "Notion",
-      "category": "Inputs",
-      "measures": "Journal entries — the subjective layer",
-      "method": "API pull (journal database), 3x daily",
-      "posture": "portfolio",
-      "ingest_pattern": "scheduled_credentialed_pull",
-      "behavioral": true,
-      "paused": false,
-      "raw_scheme": "date-tree",
-      "device": {
-        "product": "Notion (journal)",
-        "vendor": "Notion",
-        "purchasable": true
-      }
-    },
-    {
       "id": "measurements",
       "name": "Tape measure",
       "category": "Manual logs",
@@ -352,17 +335,6 @@
       "method": "One-time import",
       "posture": "load-bearing",
       "ingest_pattern": "manual_entry",
-      "behavioral": false,
-      "paused": false
-    },
-    {
-      "id": "state_of_mind",
-      "name": "State of Mind",
-      "category": "Inputs",
-      "measures": "Affect self-reports (Apple State of Mind)",
-      "method": "Health Auto Export webhook",
-      "posture": "portfolio",
-      "ingest_pattern": "webhook_push",
       "behavioral": false,
       "paused": false
     },
@@ -860,8 +832,8 @@
       ],
       "scope_note": "One budget covers the WHOLE platform, not just the AI. CI minutes are billed by the code host on a separate plan and are not inside this figure.",
       "verifiability": "These are not the platform's own claims about itself: the live endpoints above serve the governor's own numbers, refreshed every 8 hours, and omit dollars rather than freeze them when the upstream reading goes stale.",
-      "monthly_usd_typical": "~$100",
-      "monthly_usd_typical_basis": "the run-rate published on /method/cost/, read from the same constant the /api/platform_stats endpoint serves — not a second opinion about it.",
+      "monthly_usd_typical": "~$220",
+      "monthly_usd_typical_basis": "the last closed month when this manifest was generated (see _meta.updated); the live figure is /api/platform_stats monthly_cost, read from the cost governor's own series.",
       "ceiling_usd": 215.0,
       "surge_ceiling_usd": 252.0,
       "surge_trigger_trailing_7d_uniques": 900,
@@ -881,7 +853,7 @@
       "confidence": "no figure asserted",
       "structural_note": "Ingestion, computation, email and QA all run unattended on fixed schedules; there is no daily human step in the data path. Recurring human time concentrates in two places, both counted in recurring_manual_touchpoints: re-authorising credentialed sources when a provider token dies, and the sources whose records only exist because someone typed them.",
       "recurring_manual_touchpoints": {
-        "credentialed_sources_that_can_need_reauth": 8,
+        "credentialed_sources_that_can_need_reauth": 7,
         "sources_whose_records_require_typing": 5,
         "basis": "counted from this manifest's own sources[]. These are the only two places a human recurrently has to act; everything else runs on a scheduler."
       }

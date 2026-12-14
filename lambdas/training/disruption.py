@@ -293,12 +293,25 @@ def state(records: list[dict[str, Any]] | None, day: str) -> dict[str, Any]:
 
 
 # ── the offer (never applied) ───────────────────────────────────────────────────────────────
+def _is_strength_session(w: dict[str, Any]) -> bool:
+    """#6377: a LOADED session by the one rule (`training_streaks.is_loaded_session`, #4105 — a non-warm-up set with load on a
+    non-cardio exercise), or a bodyweight rep set on a non-cardio exercise (the travel bodyweight pool has reps, not load). A
+    cardio-only workout (timed / distance rows, the 2026-11-19 one) is neither, so a walk day never meets the weekly band."""
+    from training import training_streaks, walking_volume
+
+    if training_streaks.is_loaded_session(w):
+        return True
+    return any(
+        (s.get("set_type") or s.get("type") or "normal") != "warmup" and int(s.get("reps") or 0) > 0
+        for ex in w.get("exercises") or []
+        if walking_volume._modality_for_hevy(str(ex.get("name") or ex.get("exercise_name") or ex.get("title") or "")) is None
+        for s in ex.get("sets") or []
+    )
+
+
 def _session_days(block_workouts: list[dict[str, Any]] | None) -> list[str]:
-    """The Pacific days carrying any logged set — a bodyweight session counts (it has reps, not load)."""
-    out = set()
-    for w in block_workouts or []:
-        if any((ex or {}).get("sets") for ex in (w.get("exercises") or [])):
-            out.add(str(w.get("date") or str(w.get("sk") or "").replace("DATE#", ""))[:10])
+    """The Pacific days carrying a strength session (`_is_strength_session`): loaded, or bodyweight reps — never cardio alone."""
+    out = {str(w.get("date") or str(w.get("sk") or "").replace("DATE#", ""))[:10] for w in block_workouts or [] if _is_strength_session(w)}
     return sorted(d for d in out if parse_day_key(d) is not None)
 
 
@@ -403,15 +416,17 @@ def role_archetype(role: str) -> str:
     return str(tmpl["archetype"]) if tmpl else FALLBACK_ROLE_ARCHETYPE.get(role, "upper")
 
 
-def _pool_keys(pattern: str, intensity: str, pool: str) -> tuple[list[str], int | None]:
-    """(catalog keys in order, the skill ceiling override) for one slot."""
+def _pool_keys(pattern: str, intensity: str, pool: str, role: str | None = None) -> tuple[list[str], int | None]:
+    """(catalog keys in order, the skill ceiling override) for one slot. At the club a role's own pin wins (`anchor_keys`:
+    #5318's incline press, #5694's two hinges), so the short session pulls the same bar the full one does."""
     from training import program_conflicts, program_structure
 
     if pool == "gym_minimum":
         anchor = program_structure.ANCHORS.get(pattern)
         if anchor:
-            keys = list(anchor["catalog_keys"])
-            if intensity == "moderate":
+            pin = ((program_structure.SESSION_TEMPLATES.get(role or "") or {}).get("anchor_keys") or {}).get(pattern)
+            keys = list(pin or anchor["catalog_keys"])
+            if intensity == "moderate" and not pin:
                 keys = list(anchor.get("moderate_catalog_keys") or []) + keys
             ruling = program_conflicts.ANCHOR_SKILL_CEILING_RULING
             return keys, (int(ruling["effective_ceiling"]) if pattern in ruling["exempt_families"] else None)
@@ -419,19 +434,25 @@ def _pool_keys(pattern: str, intensity: str, pool: str) -> tuple[list[str], int 
     return list((POOLS.get(pattern) or {}).get(pool) or []), None
 
 
-def resolve(keys: list[str], movements: dict[str, Any], skill_ceiling: int, taken: set[str]) -> tuple[str | None, str | None]:
-    """The first key the catalog carries AND `generator_eligible` allows, not already in the session."""
+def resolve(
+    keys: list[str], movements: dict[str, Any], skill_ceiling: int, taken: set[str], blocked: Any = None
+) -> tuple[str | None, str | None]:
+    """The first key the catalog carries AND `generator_eligible` allows, not already in the session, and — at the club
+    (`blocked`, `equipment_access.judge`, #6379) — that the gym can serve."""
     from training.movement_catalog import generator_eligible
 
     skipped = []
     for k in keys:
         m = movements.get(k)
+        why = blocked(k) if blocked is not None and m is not None else None
         if m is None:
             skipped.append(f"{k} (not in catalog)")
         elif not generator_eligible(m, skill_ceiling, key=k):
             skipped.append(f"{k} (not generator_eligible at ceiling {skill_ceiling})")
         elif k in taken:
             skipped.append(f"{k} (already in this session)")
+        elif why:
+            skipped.append(f"{k} ({why})")
         else:
             return k, ("skipped: " + ", ".join(skipped)) if skipped else None
     return None, "no eligible member: " + (", ".join(skipped) or "the pool is empty")
@@ -457,6 +478,8 @@ def _slot_sets(intensity: str, movement: dict[str, Any], pool: str) -> list[dict
 
 def session(role: str, pool: str, movements: dict[str, Any], skill_ceiling: int = 2) -> dict[str, Any]:
     """The minimum session (`gym_minimum`) or a variant (`hotel` / `bodyweight`) for one role, as data."""
+    from training import equipment_access
+
     if pool not in POOL_NAMES:
         raise ValueError(f"pool must be one of {POOL_NAMES}")
     shape = minimum_shape()
@@ -467,11 +490,12 @@ def session(role: str, pool: str, movements: dict[str, Any], skill_ceiling: int 
     taken: set[str] = set()
     exposures: list[dict[str, Any]] = []
     unresolved: list[str] = []
+    blocked = equipment_access.judge(movements) if pool == "gym_minimum" else None  # #6379: only the club's kit is judged
     for pattern, intensity, kind in slots:
         if len(exposures) >= cap:
             break
-        keys, ceiling = _pool_keys(pattern, intensity, pool)
-        key, why = resolve(keys, movements, max(skill_ceiling, ceiling or 0), taken)
+        keys, ceiling = _pool_keys(pattern, intensity, pool, role)
+        key, why = resolve(keys, movements, max(skill_ceiling, ceiling or 0), taken, blocked)
         if key is None:
             if kind == "anchor":
                 unresolved.append(f"{pattern}: {why}")

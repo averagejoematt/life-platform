@@ -20,6 +20,7 @@ import ast
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -200,7 +201,11 @@ def test_the_handler_routes_the_rules_input_to_the_predraft_and_not_the_warmer()
         patch("mcp.nightly_predraft.lambda_entry", return_value={"statusCode": 200, "body": "{}"}) as entry,
         patch.object(handler, "nightly_cache_warmer", side_effect=AssertionError("warmer must not run")),
     ):
-        handler.lambda_handler(dict(npd.JOB["event"]), None)
+        # #5540: privileged jobs run only on the warmer — the function the rule targets
+        ctx = SimpleNamespace(
+            function_name=npd.JOB["function"], invoked_function_arn=f"arn:aws:lambda:us-west-2:1:function:{npd.JOB['function']}"
+        )
+        handler.lambda_handler(dict(npd.JOB["event"]), ctx)
     entry.assert_called_once()
 
 
@@ -208,6 +213,7 @@ def test_the_handler_routes_the_rules_input_to_the_predraft_and_not_the_warmer()
 _FORBIDDEN = {
     "_action_commit",
     "create_routine",
+    "create_once",  # #6465: the create's pending-push wrapper
     "update_routine_with_guard",
     "create_template",
     "create_folder",
@@ -341,7 +347,10 @@ def test_a_failed_run_emits_the_deadman_series_at_zero_never_nothing_and_never_o
         with patch.object(npd, "run", **behaviour):
             resp = npd.lambda_entry(dict(npd.JOB["event"]))
         body = json.loads(resp["body"])
-        lines = [json.loads(ln) for ln in capsys.readouterr().out.splitlines() if ln.startswith("{") and '"_aws"' in ln]
+        # Only the pre-draft's own series: the run's other legs print their own EMF lines (the titration dead-man,
+        # armed from 2026-11-03, emits one wherever no titration record exists — CI has none).
+        emf = [json.loads(ln) for ln in capsys.readouterr().out.splitlines() if ln.startswith("{") and '"_aws"' in ln]
+        lines = [ln for ln in emf if npd.JOB["metric_name"] in ln]
         if body["outcome"] != npd.FAILED or len(lines) != 1 or lines[0][npd.JOB["metric_name"]] != 0 or lines[0]["Outcome"] != npd.FAILED:
             offenders.append((name, body, lines))
         if name == "raised" and "RuntimeError" not in body.get("error", ""):
@@ -386,7 +395,7 @@ def test_stage_1_attaches_the_predraft_first():
         patch("mcp.nightly_predraft.predraft_for", return_value=ready) as pf,
     ):
         out = tools_plan.tool_plan_next_session({"target_date": TARGET})
-    pf.assert_called_once_with(TARGET)
+    pf.assert_called_once_with(TARGET, {"deload": False, "disruption": "off"})  # #6376: the served state rides along
     assert out["predraft"] == ready
     assert out["how_to_use"].startswith("REVIEW the overnight draft.")
 
@@ -598,8 +607,9 @@ def test_a_draft_onto_an_archived_partition_is_marked_and_red_teamed_4568():
     ideal, floor = r.get_current(LIVE_IDEAL_4568), r.get_current(LIVE_FLOOR_4568)
     assert ideal.inputs_snapshot[npd.MARKER]["role"] == npd.PRIMARY and floor.inputs_snapshot[npd.MARKER]["role"] == npd.SIBLING
     assert (ideal.status, floor.status) == ("draft", "draft")
-    # v2 archived → v3 the draft → v4 the marker (→ v5 the critics, primary only)
-    assert (int(ideal.version), int(floor.version)) == (5, 4)
+    # v2 archived → v3 the draft → v4 the marker (→ v5 the critics, → v6 the #6459 commit-check stamp, primary only)
+    assert (int(ideal.version), int(floor.version)) == (6, 4)
+    assert "commit_check" in ideal.inputs_snapshot[npd.MARKER], "#6459: the dry-run verdict is on the audit row"
     assert out["_reader"] == "ready", "the evening chat's stage 1 must find the draft waiting"
 
 

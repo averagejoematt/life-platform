@@ -42,6 +42,7 @@ import hmac
 import json
 import logging
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -210,6 +211,32 @@ def fetch_workout_count() -> int:
     return count
 
 
+#: Seconds between successive catalogue pages. Hevy publishes no rate limit; this is the same
+#: defensive 1 req/s the write client keeps (`hevy_write_client.MIN_INTERVAL_SECONDS`).
+TEMPLATE_PAGE_INTERVAL_SECONDS = float(os.environ.get("HEVY_MIN_INTERVAL_SECONDS", "1.0"))
+
+
+def fetch_exercise_templates_page(page: int = 1, page_size: int = 100) -> dict:
+    """One page of the account's exercise-template catalogue, on the READ key (#6350).
+
+        GET /v1/exercise_templates?page=<n>&pageSize=<m>  →  {page, page_count, exercise_templates: [...]}
+
+    Same signature as `hevy_write_client.list_templates`, so `hevy_template_index.rebuild`
+    takes either as its lister. It exists so `hevy-backfill`'s daily index rebuild — a
+    read-only walk — authenticates with `life-platform/hevy`, the one secret an ingestion
+    role should hold, instead of importing the write client and with it
+    `life-platform/hevy-write`. Do not point this module at the write client:
+    tests/test_hevy_index_walk_read_key_6350.py reds when anything the backfill handler
+    reaches reads a second secret.
+
+    Pages after the first wait `TEMPLATE_PAGE_INTERVAL_SECONDS`, so the ~9-page walk keeps
+    the write client's pace; a 429/5xx is retried by `hevy_get` (http_retry).
+    """
+    if page > 1 and TEMPLATE_PAGE_INTERVAL_SECONDS > 0:
+        time.sleep(TEMPLATE_PAGE_INTERVAL_SECONDS)
+    return hevy_get(f"/v1/exercise_templates?page={int(page)}&pageSize={int(page_size)}")
+
+
 def fetch_events_page(since_iso: str, page: int = 1, page_size: int = 10) -> dict:
     """Fetch one page of the workouts events feed.
 
@@ -330,15 +357,7 @@ def normalize_workout(raw: dict) -> dict:
 
     exercises = [_normalize_exercise(ex, unit_hint) for ex in (workout.get("exercises") or [])]
 
-    # Total volume = sum of (weight_kg * reps) across all working sets
-    total_volume_kg = 0.0
-    for ex in exercises:
-        for s in ex["sets"]:
-            w = s.get("weight_kg")
-            r = s.get("reps")
-            if w is not None and r is not None:
-                total_volume_kg += float(w) * float(r)
-    total_volume_kg = round(total_volume_kg, 2)
+    total_volume_kg = stored_total_volume_kg(exercises, date_str)
 
     # workout_uid: stable, source-agnostic dedupe key.
     # Form: hevy:<workout_id> — used for cross-source dedupe by future schema
@@ -373,6 +392,25 @@ def normalize_workout(raw: dict) -> dict:
         "schema_version": SCHEMA_VERSION,
         "ingested_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def stored_total_volume_kg(exercises: list[dict], day: str) -> float:
+    """The stored `total_volume_kg`: every logged set's load x reps, warm-ups included (the same set scope as
+    `muscle_volume.session_tonnage_lbs`), as the TOTAL moved (#6383, the owner's rule in `logging_conventions`): a per-hand
+    dumbbell load counts both hands, a two-dumbbell carry logged before 2026-10-27 is already a total, and a barbell or
+    machine load is as logged. `exercises` is the normalized shape (`name`, `template_id`, `sets[].weight_kg/reps`); `day`
+    is the session's Pacific date, because the convention is dated. A set with no reps (a carry, a timed block) adds 0."""
+    from training.logging_conventions import load_convention_for, total_load
+
+    total = 0.0
+    for ex in exercises or []:
+        sets = ex.get("sets") or []
+        convention = load_convention_for(ex.get("name"), ex.get("template_id"), sets, day=day)
+        for s in sets:
+            w, r = s.get("weight_kg"), s.get("reps")
+            if w is not None and r is not None:
+                total += total_load(w, convention) * float(r)
+    return round(total, 2)
 
 
 # ── Persistence ──────────────────────────────────────────────────────────────
@@ -561,20 +599,28 @@ _STATE_SK = "INGESTION_STATE#hevy"
 INITIAL_SINCE = "2023-01-01T00:00:00Z"
 
 
+class HevyStateUnread(RuntimeError):
+    """The `since` state record could not be READ (#6474 eng-11) — distinct from "there is no record yet"."""
+
+
 def load_since() -> str:
     """Return the `since` ISO timestamp to use for the next events poll.
 
     On first run (no state record) returns INITIAL_SINCE so the backfill pulls
     all available history.
+
+    A FAILED read raises `HevyStateUnread` (#6474 eng-11). It used to return INITIAL_SINCE too, so one throttled or
+    denied GetItem restarted the hourly poll from 2023: a full-history re-walk that re-ran adherence and the
+    training-notes model tail on every old workout, and then saved a fresh cursor as if nothing had happened. A missing
+    record and an unreadable one are different facts; the unreadable one fails the run, and the next run retries it.
     """
     try:
         resp = _table.get_item(Key={"pk": _STATE_PK, "sk": _STATE_SK})
-        item = resp.get("Item") or {}
-        since = item.get("since_iso")
-        return str(since) if since else INITIAL_SINCE
     except Exception as e:
-        logger.warning("hevy state load failed (defaulting to INITIAL_SINCE): %s", e)
-        return INITIAL_SINCE
+        raise HevyStateUnread(f"hevy since state not read ({type(e).__name__}: {e}); refusing to restart from INITIAL_SINCE") from e
+    item = resp.get("Item") or {}
+    since = item.get("since_iso")
+    return str(since) if since else INITIAL_SINCE
 
 
 def save_since(since_iso: str) -> None:

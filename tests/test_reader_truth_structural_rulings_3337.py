@@ -99,6 +99,11 @@ RULE_CLASSIFICATION = {
         "category + every cited ISO instant's Pacific date (common.pacific_time) <= today, one's UTC date > today, "
         "no other cited date outside {today, yesterday, those UTC dates}",
     ),
+    "is_utc_date_read_as_future": (
+        "structural",
+        "category + the run's UTC date (phase `utc_today`) + every cited UTC-labeled day <= it and one > today, "
+        "no full instant, no other cited date outside {today, yesterday, those UTC days}",
+    ),
     "is_durable_design_copy": ("structural", "category + every quoted span is registered DURABLE_DESIGN_COPY"),
     "is_vagueness_objection": (
         "tiebreak",
@@ -139,6 +144,11 @@ RULE_CLASSIFICATION = {
         "category + a window / since-date the QUOTED page copy states + a cited Day N + no cited date after today (+1 day PT/UTC), "
         "no future ISO week, no payload date field, quoted weekdays match the calendar",
     ),
+    "is_portrait_distinct_signals": (
+        "structural",
+        "category + page / + every quoted span attributed to the Mind or Connection tile template, both tiles quoted, "
+        "one parsed value per tile, and the Mind tile's last entry (or zero count) at or before today minus the window",
+    ),
     "is_advisory": ("structural", "reads the `rulings` FIELD the assessment loop wrote — never the note"),
 }
 
@@ -173,8 +183,8 @@ def test_every_is_rule_is_classified():
         "Classify the new rule structural-vs-tiebreak (see the module header's bar) before merging."
     )
     assert (
-        len(found) == 18
-    ), f"the ledger holds {len(found)} rules; the sweep counts 18 (#3337 + #3379 + #4845 + #4834 x2 + #5402) — update the sweep with the count"
+        len(found) == 20
+    ), f"the ledger holds {len(found)} rules; the sweep counts 20 (#3337 + #3379 + #4845 + #4834 x2 + #5402 + #5596 + #6242) — update the sweep with the count"
 
 
 def test_no_rule_is_classified_purely_lexical():
@@ -377,7 +387,7 @@ def test_active_vs_passive_objection_spares_an_objection_carrying_real_evidence(
     since-date is evidence, and the finding survives — trigger words and all."""
     note = (
         "'active logging went silent across food, training, habits, and journal since August 17th' — but a "
-        "training session was logged on 2026-08-20 and two journal entries exist. Today is Day 9."
+        "training session was logged on 2026-08-20 and journal entries exist. Today is Day 9."
     )
     assert R.is_active_vs_passive_objection(_f(note, page="/method/board/"), _START, _day(9)) is False
 

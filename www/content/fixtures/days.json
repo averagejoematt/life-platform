@@ -1,0 +1,3618 @@
+[
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Glucose Coach",
+    "due_date": "2026-10-04",
+    "prediction_id": "glucose-20260920-cgm01",
+    "text": "CGM data will reveal high-amplitude post-prandial glucose excursions masked by an unremarkable mean."
+   },
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-04",
+    "prediction_id": "sealed-20260906-genesis01",
+    "text": "Weekly loss over the first four weeks will exceed 2 lb per week."
+   }
+  ],
+  "calls_open_count": 2,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [],
+  "data_through": "2026-10-03",
+  "date": "2026-10-03",
+  "day_number": 28,
+  "edges": [
+   {
+    "id": "glucose-20260920-cgm01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "sealed-20260906-genesis01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": null,
+  "food": null,
+  "food_state": "older than the served window",
+  "has_weighin": false,
+  "id": "2026-10-03",
+  "in_window": {
+   "nutrition": false,
+   "sleep": false,
+   "workouts": false
+  },
+  "method_ids": [],
+  "next_id": "2026-10-04",
+  "night": null,
+  "night_state": "older than the served window",
+  "normals": {
+   "active_kcal": {
+    "mean30": null,
+    "mean7": null,
+    "n30": 0,
+    "n7": 0
+   },
+   "hrv_ms": {
+    "mean30": 50.0,
+    "mean7": 50.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "recovery_pct": {
+    "mean30": 43.0,
+    "mean7": 43.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "rhr_bpm": {
+    "mean30": 58.0,
+    "mean7": 58.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "sleep_hours": {
+    "mean30": 6.5,
+    "mean7": 6.5,
+    "n30": 1,
+    "n7": 1
+   },
+   "steps": {
+    "mean30": 13064.0,
+    "mean7": 13064.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "strain": {
+    "mean30": 11.1,
+    "mean7": 11.1,
+    "n30": 1,
+    "n7": 1
+   },
+   "weight_lbs": {
+    "mean30": null,
+    "mean7": null,
+    "n30": 0,
+    "n7": 0
+   }
+  },
+  "prev_id": null,
+  "readings": {
+   "active_kcal": null,
+   "hrv_ms": 50.0,
+   "recovery_pct": 43,
+   "rhr_bpm": 58,
+   "sleep_hours": 6.5,
+   "steps": 13064,
+   "strain": 11.1,
+   "weight_lbs": null
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "no weigh-in \u00b7 slept 6.5 hours \u00b7 recovery 43",
+  "title": "Saturday 3 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Saturday",
+  "workout": null,
+  "workout_state": "older than the served window"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [],
+  "calls_open_count": 0,
+  "calls_settled": [
+   {
+    "claim_short": "Weekly loss over the first four weeks will exceed 2 lb per week.",
+    "coach_name": "Lisa Park",
+    "prediction_id": "sealed-20260906-genesis01",
+    "verdict": "confirmed"
+   }
+  ],
+  "chapter_id": null,
+  "coach_lines": [],
+  "data_through": "2026-10-04",
+  "date": "2026-10-04",
+  "day_number": 29,
+  "edges": [
+   {
+    "id": "sealed-20260906-genesis01",
+    "rel": "graded_that_day",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 38.4,
+   "delta": 0.4,
+   "level": 9.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 71.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2105,
+   "carbs_g": 160,
+   "fat_g": 77,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 181,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-04",
+  "in_window": {
+   "nutrition": true,
+   "sleep": false,
+   "workouts": false
+  },
+  "method_ids": [],
+  "next_id": "2026-10-05",
+  "night": null,
+  "night_state": "older than the served window",
+  "normals": {
+   "active_kcal": {
+    "mean30": null,
+    "mean7": null,
+    "n30": 0,
+    "n7": 0
+   },
+   "hrv_ms": {
+    "mean30": 48.95,
+    "mean7": 48.95,
+    "n30": 2,
+    "n7": 2
+   },
+   "recovery_pct": {
+    "mean30": 59.5,
+    "mean7": 59.5,
+    "n30": 2,
+    "n7": 2
+   },
+   "rhr_bpm": {
+    "mean30": 57.5,
+    "mean7": 57.5,
+    "n30": 2,
+    "n7": 2
+   },
+   "sleep_hours": {
+    "mean30": 7.4,
+    "mean7": 7.4,
+    "n30": 2,
+    "n7": 2
+   },
+   "steps": {
+    "mean30": 8888.5,
+    "mean7": 8888.5,
+    "n30": 2,
+    "n7": 2
+   },
+   "strain": {
+    "mean30": 10.55,
+    "mean7": 10.55,
+    "n30": 2,
+    "n7": 2
+   },
+   "weight_lbs": {
+    "mean30": 236.9,
+    "mean7": 236.9,
+    "n30": 1,
+    "n7": 1
+   }
+  },
+  "prev_id": "2026-10-03",
+  "readings": {
+   "active_kcal": null,
+   "hrv_ms": 47.9,
+   "recovery_pct": 76,
+   "rhr_bpm": 57,
+   "sleep_hours": 8.3,
+   "steps": 4713,
+   "strain": 10.0,
+   "weight_lbs": 236.9
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "236.9 lb \u00b7 slept 8.3 hours \u00b7 recovery 76",
+  "title": "Sunday 4 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Sunday",
+  "workout": null,
+  "workout_state": "older than the served window"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [
+   {
+    "coach": "Lisa Park",
+    "coach_id": "sleep_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "observation",
+    "move_label": "What I noticed",
+    "text": "Sample line: a short night after a long session; the recovery number this morning is the cost, not a verdict."
+   }
+  ],
+  "data_through": "2026-10-05",
+  "date": "2026-10-05",
+  "day_number": 30,
+  "edges": [
+   {
+    "id": "sleep_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 38.8,
+   "delta": 0.4,
+   "level": 9.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 72.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2450,
+   "carbs_g": 230,
+   "fat_g": 82,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 190,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-05",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-06",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.09,
+     "hours": 7.0,
+     "light_hours": 4.07,
+     "night_of": "2026-10-04",
+     "provisional": false,
+     "rem_hours": 1.84,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.36,
+     "hours": 6.8,
+     "light_hours": 3.74,
+     "night_of": "2026-10-04",
+     "provisional": false,
+     "rem_hours": 1.7,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 6.8,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-05T06:32:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": null,
+    "mean7": null,
+    "n30": 0,
+    "n7": 0
+   },
+   "hrv_ms": {
+    "mean30": 51.2,
+    "mean7": 51.2,
+    "n30": 3,
+    "n7": 3
+   },
+   "recovery_pct": {
+    "mean30": 57.33,
+    "mean7": 57.33,
+    "n30": 3,
+    "n7": 3
+   },
+   "rhr_bpm": {
+    "mean30": 57.33,
+    "mean7": 57.33,
+    "n30": 3,
+    "n7": 3
+   },
+   "sleep_hours": {
+    "mean30": 7.2,
+    "mean7": 7.2,
+    "n30": 3,
+    "n7": 3
+   },
+   "steps": {
+    "mean30": 11170.33,
+    "mean7": 11170.33,
+    "n30": 3,
+    "n7": 3
+   },
+   "strain": {
+    "mean30": 11.93,
+    "mean7": 11.93,
+    "n30": 3,
+    "n7": 3
+   },
+   "weight_lbs": {
+    "mean30": 236.35,
+    "mean7": 236.35,
+    "n30": 2,
+    "n7": 2
+   }
+  },
+  "prev_id": "2026-10-04",
+  "readings": {
+   "active_kcal": null,
+   "hrv_ms": 55.7,
+   "recovery_pct": 53,
+   "rhr_bpm": 57,
+   "sleep_hours": 6.8,
+   "steps": 15734,
+   "strain": 14.7,
+   "weight_lbs": 235.8
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.8 lb \u00b7 slept 6.8 hours \u00b7 recovery 53",
+  "title": "Monday 5 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Monday",
+  "workout": {
+   "duration_min": 96,
+   "exercises": [
+    {
+     "name": "Bench Press (Barbell)",
+     "sets": [
+      {
+       "reps": 8,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 52.2
+      },
+      {
+       "reps": 3,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 84.0
+      },
+      {
+       "reps": 4,
+       "rpe": 9,
+       "type": "normal",
+       "weight_kg": 100.2
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 93.0
+      },
+      {
+       "reps": 12,
+       "rpe": 7,
+       "type": "normal",
+       "weight_kg": 61.2
+      }
+     ]
+    },
+    {
+     "name": "Dumbbell Row",
+     "sets": [
+      {
+       "reps": 6,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 45.4
+      },
+      {
+       "reps": 6,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 47.6
+      }
+     ]
+    },
+    {
+     "name": "Face Pull",
+     "sets": [
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      },
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      }
+     ]
+    },
+    {
+     "name": "Treadmill",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Upper - 6 - 22",
+   "volume_kg": 6120.4
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [],
+  "data_through": "2026-10-06",
+  "date": "2026-10-06",
+  "day_number": 31,
+  "edges": [
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 39.2,
+   "delta": -0.3,
+   "level": 9.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 73.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 1980,
+   "carbs_g": 170,
+   "fat_g": 70,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 158,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-06",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-07",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.36,
+     "hours": 8.7,
+     "light_hours": 5.05,
+     "night_of": "2026-10-05",
+     "provisional": false,
+     "rem_hours": 2.29,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.7,
+     "hours": 8.5,
+     "light_hours": 4.68,
+     "night_of": "2026-10-05",
+     "provisional": false,
+     "rem_hours": 2.12,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.5,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-06T06:37:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1003.0,
+    "mean7": 1003.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "hrv_ms": {
+    "mean30": 50.23,
+    "mean7": 50.23,
+    "n30": 4,
+    "n7": 4
+   },
+   "recovery_pct": {
+    "mean30": 55.0,
+    "mean7": 55.0,
+    "n30": 4,
+    "n7": 4
+   },
+   "rhr_bpm": {
+    "mean30": 56.25,
+    "mean7": 56.25,
+    "n30": 4,
+    "n7": 4
+   },
+   "sleep_hours": {
+    "mean30": 7.53,
+    "mean7": 7.53,
+    "n30": 4,
+    "n7": 4
+   },
+   "steps": {
+    "mean30": 10046.25,
+    "mean7": 10046.25,
+    "n30": 4,
+    "n7": 4
+   },
+   "strain": {
+    "mean30": 11.07,
+    "mean7": 11.07,
+    "n30": 4,
+    "n7": 4
+   },
+   "weight_lbs": {
+    "mean30": 236.67,
+    "mean7": 236.67,
+    "n30": 3,
+    "n7": 3
+   }
+  },
+  "prev_id": "2026-10-05",
+  "readings": {
+   "active_kcal": 1003,
+   "hrv_ms": 47.3,
+   "recovery_pct": 48,
+   "rhr_bpm": 53,
+   "sleep_hours": 8.5,
+   "steps": 6674,
+   "strain": 8.5,
+   "weight_lbs": 237.3
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "237.3 lb \u00b7 slept 8.5 hours \u00b7 recovery 48",
+  "title": "Tuesday 6 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Tuesday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [
+   {
+    "coach": "Marcus Webb",
+    "coach_id": "nutrition_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "bet",
+    "move_label": "A call",
+    "text": "Sample line: protein at the floor three days running; I expect recovery to hold through the week."
+   }
+  ],
+  "data_through": "2026-10-07",
+  "date": "2026-10-07",
+  "day_number": 32,
+  "edges": [
+   {
+    "id": "nutrition_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 39.6,
+   "delta": 0.4,
+   "level": 10.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 74.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2200,
+   "carbs_g": 188,
+   "fat_g": 74,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 176,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-07",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-08",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.3,
+     "hours": 8.3,
+     "light_hours": 4.81,
+     "night_of": "2026-10-06",
+     "provisional": false,
+     "rem_hours": 2.19,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.62,
+     "hours": 8.1,
+     "light_hours": 4.46,
+     "night_of": "2026-10-06",
+     "provisional": false,
+     "rem_hours": 2.02,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.1,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-07T06:36:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1277.5,
+    "mean7": 1277.5,
+    "n30": 2,
+    "n7": 2
+   },
+   "hrv_ms": {
+    "mean30": 50.56,
+    "mean7": 50.56,
+    "n30": 5,
+    "n7": 5
+   },
+   "recovery_pct": {
+    "mean30": 53.6,
+    "mean7": 53.6,
+    "n30": 5,
+    "n7": 5
+   },
+   "rhr_bpm": {
+    "mean30": 56.2,
+    "mean7": 56.2,
+    "n30": 5,
+    "n7": 5
+   },
+   "sleep_hours": {
+    "mean30": 7.64,
+    "mean7": 7.64,
+    "n30": 5,
+    "n7": 5
+   },
+   "steps": {
+    "mean30": 9841.4,
+    "mean7": 9841.4,
+    "n30": 5,
+    "n7": 5
+   },
+   "strain": {
+    "mean30": 11.46,
+    "mean7": 11.46,
+    "n30": 5,
+    "n7": 5
+   },
+   "weight_lbs": {
+    "mean30": 236.4,
+    "mean7": 236.4,
+    "n30": 4,
+    "n7": 4
+   }
+  },
+  "prev_id": "2026-10-06",
+  "readings": {
+   "active_kcal": 1552,
+   "hrv_ms": 51.9,
+   "recovery_pct": 48,
+   "rhr_bpm": 56,
+   "sleep_hours": 8.1,
+   "steps": 9022,
+   "strain": 13.0,
+   "weight_lbs": 235.6
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.6 lb \u00b7 slept 8.1 hours \u00b7 recovery 48",
+  "title": "Wednesday 7 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Wednesday",
+  "workout": {
+   "duration_min": 81,
+   "exercises": [
+    {
+     "name": "Deadlift (Barbell)",
+     "sets": [
+      {
+       "reps": 5,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 60.0
+      },
+      {
+       "reps": 5,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 92.5
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 97.5
+      }
+     ]
+    },
+    {
+     "name": "Goblet Squat",
+     "sets": [
+      {
+       "reps": 10,
+       "rpe": 7.5,
+       "type": "normal",
+       "weight_kg": 24.0
+      },
+      {
+       "reps": 10,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 24.0
+      }
+     ]
+    },
+    {
+     "name": "Suitcase Carry",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": 20.0
+      }
+     ]
+    },
+    {
+     "name": "Stretching",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Lower - 6 - 23",
+   "volume_kg": 5410.0
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [],
+  "data_through": "2026-10-08",
+  "date": "2026-10-08",
+  "day_number": 33,
+  "edges": [
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 40.0,
+   "delta": 0.4,
+   "level": 10.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 75.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 12.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 80,
+   "carbs_g": 4,
+   "fat_g": 0,
+   "floor_g": 170.0,
+   "logging_gap": true,
+   "protein_g": 15,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-08",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-09",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.34,
+     "hours": 8.6,
+     "light_hours": 4.99,
+     "night_of": "2026-10-07",
+     "provisional": false,
+     "rem_hours": 2.27,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.68,
+     "hours": 8.4,
+     "light_hours": 4.62,
+     "night_of": "2026-10-07",
+     "provisional": false,
+     "rem_hours": 2.1,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.4,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-08T06:37:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1170.0,
+    "mean7": 1170.0,
+    "n30": 3,
+    "n7": 3
+   },
+   "hrv_ms": {
+    "mean30": 49.87,
+    "mean7": 49.87,
+    "n30": 6,
+    "n7": 6
+   },
+   "recovery_pct": {
+    "mean30": 55.17,
+    "mean7": 55.17,
+    "n30": 6,
+    "n7": 6
+   },
+   "rhr_bpm": {
+    "mean30": 56.0,
+    "mean7": 56.0,
+    "n30": 6,
+    "n7": 6
+   },
+   "sleep_hours": {
+    "mean30": 7.77,
+    "mean7": 7.77,
+    "n30": 6,
+    "n7": 6
+   },
+   "steps": {
+    "mean30": 9811.33,
+    "mean7": 9811.33,
+    "n30": 6,
+    "n7": 6
+   },
+   "strain": {
+    "mean30": 11.22,
+    "mean7": 11.22,
+    "n30": 6,
+    "n7": 6
+   },
+   "weight_lbs": {
+    "mean30": 235.98,
+    "mean7": 235.98,
+    "n30": 5,
+    "n7": 5
+   }
+  },
+  "prev_id": "2026-10-07",
+  "readings": {
+   "active_kcal": 955,
+   "hrv_ms": 46.4,
+   "recovery_pct": 63,
+   "rhr_bpm": 55,
+   "sleep_hours": 8.4,
+   "steps": 9661,
+   "strain": 10.0,
+   "weight_lbs": 234.3
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "234.3 lb \u00b7 slept 8.4 hours \u00b7 recovery 63",
+  "title": "Thursday 8 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Thursday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [
+   {
+    "coach": "Lisa Park",
+    "coach_id": "sleep_coach",
+    "corrections": [
+     "Correction: 15 g of protein is not what he ate. It is what an incomplete food record held \u2014 no diary entries, 80 kcal and 15 g of protein recorded in all \u2014 on Thursday 8 October. Intake that day is unknown."
+    ],
+    "grade_corrections": [],
+    "move": "reaction",
+    "move_label": "On a result",
+    "text": "Sample line: protein sat at 15 grams yesterday, and recovery climbing to its best still came."
+   }
+  ],
+  "data_through": "2026-10-09",
+  "date": "2026-10-09",
+  "day_number": 34,
+  "edges": [
+   {
+    "id": "sleep_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 40.4,
+   "delta": -0.3,
+   "level": 10.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 76.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2380,
+   "carbs_g": 214,
+   "fat_g": 80,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 185,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-09",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-10",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.28,
+     "hours": 8.2,
+     "light_hours": 4.76,
+     "night_of": "2026-10-08",
+     "provisional": false,
+     "rem_hours": 2.16,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.6,
+     "hours": 8.0,
+     "light_hours": 4.4,
+     "night_of": "2026-10-08",
+     "provisional": false,
+     "rem_hours": 2.0,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.0,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-09T06:36:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1212.75,
+    "mean7": 1212.75,
+    "n30": 4,
+    "n7": 4
+   },
+   "hrv_ms": {
+    "mean30": 51.0,
+    "mean7": 51.0,
+    "n30": 7,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 53.86,
+    "mean7": 53.86,
+    "n30": 7,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 55.57,
+    "mean7": 55.57,
+    "n30": 7,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.8,
+    "mean7": 7.8,
+    "n30": 7,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 9280.29,
+    "mean7": 9280.29,
+    "n30": 7,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.54,
+    "mean7": 11.54,
+    "n30": 7,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.83,
+    "mean7": 235.83,
+    "n30": 6,
+    "n7": 6
+   }
+  },
+  "prev_id": "2026-10-08",
+  "readings": {
+   "active_kcal": 1341,
+   "hrv_ms": 57.8,
+   "recovery_pct": 46,
+   "rhr_bpm": 53,
+   "sleep_hours": 8.0,
+   "steps": 6094,
+   "strain": 13.5,
+   "weight_lbs": 235.1
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.1 lb \u00b7 slept 8 hours \u00b7 recovery 46",
+  "title": "Friday 9 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Friday",
+  "workout": {
+   "duration_min": 96,
+   "exercises": [
+    {
+     "name": "Bench Press (Barbell)",
+     "sets": [
+      {
+       "reps": 8,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 52.2
+      },
+      {
+       "reps": 3,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 84.0
+      },
+      {
+       "reps": 4,
+       "rpe": 9,
+       "type": "normal",
+       "weight_kg": 100.2
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 93.0
+      },
+      {
+       "reps": 12,
+       "rpe": 7,
+       "type": "normal",
+       "weight_kg": 61.2
+      }
+     ]
+    },
+    {
+     "name": "Dumbbell Row",
+     "sets": [
+      {
+       "reps": 6,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 45.4
+      },
+      {
+       "reps": 6,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 47.6
+      }
+     ]
+    },
+    {
+     "name": "Face Pull",
+     "sets": [
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      },
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      }
+     ]
+    },
+    {
+     "name": "Treadmill",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Upper - 6 - 22",
+   "volume_kg": 6120.4
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": null,
+  "coach_lines": [],
+  "data_through": "2026-10-10",
+  "date": "2026-10-10",
+  "day_number": 35,
+  "edges": [
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 40.8,
+   "delta": 0.4,
+   "level": 10.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 77.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2040,
+   "carbs_g": 175,
+   "fat_g": 72,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 166,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-10",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-11",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.26,
+     "hours": 8.1,
+     "light_hours": 4.71,
+     "night_of": "2026-10-09",
+     "provisional": false,
+     "rem_hours": 2.13,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.58,
+     "hours": 7.9,
+     "light_hours": 4.35,
+     "night_of": "2026-10-09",
+     "provisional": false,
+     "rem_hours": 1.98,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 7.9,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-10T06:35:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1254.4,
+    "mean7": 1254.4,
+    "n30": 5,
+    "n7": 5
+   },
+   "hrv_ms": {
+    "mean30": 51.1,
+    "mean7": 51.26,
+    "n30": 8,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 55.12,
+    "mean7": 56.86,
+    "n30": 8,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.0,
+    "mean7": 55.71,
+    "n30": 8,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.81,
+    "mean7": 8.0,
+    "n30": 8,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 9626.62,
+    "mean7": 9135.57,
+    "n30": 8,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.12,
+    "mean7": 11.13,
+    "n30": 8,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.7,
+    "mean7": 235.7,
+    "n30": 7,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-09",
+  "readings": {
+   "active_kcal": 1421,
+   "hrv_ms": 51.8,
+   "recovery_pct": 64,
+   "rhr_bpm": 59,
+   "sleep_hours": 7.9,
+   "steps": 12051,
+   "strain": 8.2,
+   "weight_lbs": 234.9
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "234.9 lb \u00b7 slept 7.9 hours \u00b7 recovery 64",
+  "title": "Saturday 10 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Saturday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [
+   {
+    "coach": "Sarah Chen",
+    "coach_id": "training_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "reaction",
+    "move_label": "On a result",
+    "text": "Sample line: I was wrong about the deadlift; the bar moved faster than the week before."
+   },
+   {
+    "coach": "Eli Marsh",
+    "coach_id": "eli_marsh",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "reply",
+    "move_label": "A reply",
+    "text": "Sample line: two coaches read the same night two ways; both readings stand until the data settles it."
+   }
+  ],
+  "data_through": "2026-10-11",
+  "date": "2026-10-11",
+  "day_number": 36,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "training_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "eli_marsh",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 41.2,
+   "delta": 0.4,
+   "level": 11.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 78.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2290,
+   "carbs_g": 199,
+   "fat_g": 79,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 171,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-11",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-12",
+  "night": null,
+  "night_state": "none recorded",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1200.17,
+    "mean7": 1200.17,
+    "n30": 6,
+    "n7": 6
+   },
+   "hrv_ms": {
+    "mean30": 51.01,
+    "mean7": 51.6,
+    "n30": 9,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 57.0,
+    "mean7": 56.29,
+    "n30": 9,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.44,
+    "mean7": 56.14,
+    "n30": 9,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.7,
+    "mean7": 7.79,
+    "n30": 9,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 9086.44,
+    "mean7": 9143.0,
+    "n30": 9,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.06,
+    "mean7": 11.2,
+    "n30": 9,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.5,
+    "mean7": 235.3,
+    "n30": 8,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-10",
+  "readings": {
+   "active_kcal": 929,
+   "hrv_ms": 50.3,
+   "recovery_pct": 72,
+   "rhr_bpm": 60,
+   "sleep_hours": 6.8,
+   "steps": 4765,
+   "strain": 10.5,
+   "weight_lbs": 234.1
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "234.1 lb \u00b7 slept 6.8 hours \u00b7 recovery 72",
+  "title": "Sunday 11 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Sunday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [],
+  "data_through": "2026-10-12",
+  "date": "2026-10-12",
+  "day_number": 37,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 41.6,
+   "delta": -0.3,
+   "level": 11.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 79.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2160,
+   "carbs_g": 182,
+   "fat_g": 75,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 177,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-12",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-13",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.15,
+     "hours": 7.4,
+     "light_hours": 4.31,
+     "night_of": "2026-10-11",
+     "provisional": false,
+     "rem_hours": 1.94,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.44,
+     "hours": 7.2,
+     "light_hours": 3.96,
+     "night_of": "2026-10-11",
+     "provisional": false,
+     "rem_hours": 1.8,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 7.2,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-12T06:33:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1234.0,
+    "mean7": 1234.0,
+    "n30": 7,
+    "n7": 7
+   },
+   "hrv_ms": {
+    "mean30": 50.21,
+    "mean7": 49.79,
+    "n30": 10,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 57.9,
+    "mean7": 58.14,
+    "n30": 10,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.5,
+    "mean7": 56.14,
+    "n30": 10,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.65,
+    "mean7": 7.84,
+    "n30": 10,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 8642.4,
+    "mean7": 7559.0,
+    "n30": 10,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.23,
+    "mean7": 10.93,
+    "n30": 10,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.51,
+    "mean7": 235.27,
+    "n30": 9,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-11",
+  "readings": {
+   "active_kcal": 1437,
+   "hrv_ms": 43.0,
+   "recovery_pct": 66,
+   "rhr_bpm": 57,
+   "sleep_hours": 7.2,
+   "steps": 4646,
+   "strain": 12.8,
+   "weight_lbs": 235.6
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.6 lb \u00b7 slept 7.2 hours \u00b7 recovery 66",
+  "title": "Monday 12 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Monday",
+  "workout": {
+   "duration_min": 81,
+   "exercises": [
+    {
+     "name": "Deadlift (Barbell)",
+     "sets": [
+      {
+       "reps": 5,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 60.0
+      },
+      {
+       "reps": 5,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 92.5
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 97.5
+      }
+     ]
+    },
+    {
+     "name": "Goblet Squat",
+     "sets": [
+      {
+       "reps": 10,
+       "rpe": 7.5,
+       "type": "normal",
+       "weight_kg": 24.0
+      },
+      {
+       "reps": 10,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 24.0
+      }
+     ]
+    },
+    {
+     "name": "Suitcase Carry",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": 20.0
+      }
+     ]
+    },
+    {
+     "name": "Stretching",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Lower - 6 - 23",
+   "volume_kg": 5410.0
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [],
+  "data_through": "2026-10-13",
+  "date": "2026-10-13",
+  "day_number": 38,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 42.0,
+   "delta": 0.4,
+   "level": 11.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 80.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": null,
+  "food_state": "not logged",
+  "has_weighin": true,
+  "id": "2026-10-13",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-14",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.09,
+     "hours": 7.0,
+     "light_hours": 4.07,
+     "night_of": "2026-10-12",
+     "provisional": false,
+     "rem_hours": 1.84,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.36,
+     "hours": 6.8,
+     "light_hours": 3.74,
+     "night_of": "2026-10-12",
+     "provisional": false,
+     "rem_hours": 1.7,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 6.8,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-13T06:32:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1198.88,
+    "mean7": 1226.86,
+    "n30": 8,
+    "n7": 7
+   },
+   "hrv_ms": {
+    "mean30": 50.1,
+    "mean7": 50.03,
+    "n30": 11,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 57.45,
+    "mean7": 58.86,
+    "n30": 11,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.27,
+    "mean7": 56.29,
+    "n30": 11,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.57,
+    "mean7": 7.6,
+    "n30": 11,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 8580.82,
+    "mean7": 7743.43,
+    "n30": 11,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 10.95,
+    "mean7": 10.87,
+    "n30": 11,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.49,
+    "mean7": 234.99,
+    "n30": 10,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-12",
+  "readings": {
+   "active_kcal": 953,
+   "hrv_ms": 49.0,
+   "recovery_pct": 53,
+   "rhr_bpm": 54,
+   "sleep_hours": 6.8,
+   "steps": 7965,
+   "strain": 8.1,
+   "weight_lbs": 235.3
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.3 lb \u00b7 slept 6.8 hours \u00b7 recovery 53",
+  "title": "Tuesday 13 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Tuesday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   }
+  ],
+  "calls_open_count": 1,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [],
+  "data_through": "2026-10-14",
+  "date": "2026-10-14",
+  "day_number": 39,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 42.4,
+   "delta": 0.4,
+   "level": 11.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 81.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2330,
+   "carbs_g": 207,
+   "fat_g": 78,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 183,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-14",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-15",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.3,
+     "hours": 8.3,
+     "light_hours": 4.81,
+     "night_of": "2026-10-13",
+     "provisional": false,
+     "rem_hours": 2.19,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.62,
+     "hours": 8.1,
+     "light_hours": 4.46,
+     "night_of": "2026-10-13",
+     "provisional": false,
+     "rem_hours": 2.02,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.1,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-14T06:36:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1209.56,
+    "mean7": 1190.14,
+    "n30": 9,
+    "n7": 7
+   },
+   "hrv_ms": {
+    "mean30": 50.47,
+    "mean7": 50.4,
+    "n30": 12,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 58.08,
+    "mean7": 61.29,
+    "n30": 12,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.08,
+    "mean7": 56.0,
+    "n30": 12,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.62,
+    "mean7": 7.6,
+    "n30": 12,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 8362.08,
+    "mean7": 7305.43,
+    "n30": 12,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.18,
+    "mean7": 10.99,
+    "n30": 12,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.24,
+    "mean7": 234.57,
+    "n30": 11,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-13",
+  "readings": {
+   "active_kcal": 1295,
+   "hrv_ms": 54.5,
+   "recovery_pct": 65,
+   "rhr_bpm": 54,
+   "sleep_hours": 8.1,
+   "steps": 5956,
+   "strain": 13.8,
+   "weight_lbs": 232.7
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "232.7 lb \u00b7 slept 8.1 hours \u00b7 recovery 65",
+  "title": "Wednesday 14 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Wednesday",
+  "workout": {
+   "duration_min": 96,
+   "exercises": [
+    {
+     "name": "Bench Press (Barbell)",
+     "sets": [
+      {
+       "reps": 8,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 52.2
+      },
+      {
+       "reps": 3,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 84.0
+      },
+      {
+       "reps": 4,
+       "rpe": 9,
+       "type": "normal",
+       "weight_kg": 100.2
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 93.0
+      },
+      {
+       "reps": 12,
+       "rpe": 7,
+       "type": "normal",
+       "weight_kg": 61.2
+      }
+     ]
+    },
+    {
+     "name": "Dumbbell Row",
+     "sets": [
+      {
+       "reps": 6,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 45.4
+      },
+      {
+       "reps": 6,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 47.6
+      }
+     ]
+    },
+    {
+     "name": "Face Pull",
+     "sets": [
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      },
+      {
+       "reps": 12,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 29.5
+      }
+     ]
+    },
+    {
+     "name": "Treadmill",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Upper - 6 - 22",
+   "volume_kg": 6120.4
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-16",
+    "prediction_id": "physical-20261015-weight01",
+    "text": "Weight will be around 304.5 pounds tomorrow morning."
+   },
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   },
+   {
+    "coach_name": "Marcus Webb",
+    "due_date": "2026-10-29",
+    "prediction_id": "nutrition-20261015-protein01",
+    "text": "Protein intake would climb back above 150 g within two weeks."
+   }
+  ],
+  "calls_open_count": 3,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [],
+  "data_through": "2026-10-15",
+  "date": "2026-10-15",
+  "day_number": 40,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "physical-20261015-weight01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "nutrition-20261015-protein01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 42.8,
+   "delta": -0.3,
+   "level": 12.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 82.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2250,
+   "carbs_g": 196,
+   "fat_g": 76,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 174,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-15",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": "2026-10-16",
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.33,
+     "hours": 8.5,
+     "light_hours": 4.93,
+     "night_of": "2026-10-14",
+     "provisional": false,
+     "rem_hours": 2.24,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.66,
+     "hours": 8.3,
+     "light_hours": 4.57,
+     "night_of": "2026-10-14",
+     "provisional": false,
+     "rem_hours": 2.08,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 8.3,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-15T06:36:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1166.6,
+    "mean7": 1165.14,
+    "n30": 10,
+    "n7": 7
+   },
+   "hrv_ms": {
+    "mean30": 50.26,
+    "mean7": 50.6,
+    "n30": 13,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 58.38,
+    "mean7": 61.14,
+    "n30": 13,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.31,
+    "mean7": 56.57,
+    "n30": 13,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.67,
+    "mean7": 7.59,
+    "n30": 13,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 8140.46,
+    "mean7": 6708.29,
+    "n30": 13,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.32,
+    "mean7": 11.4,
+    "n30": 13,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.12,
+    "mean7": 234.5,
+    "n30": 12,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-14",
+  "readings": {
+   "active_kcal": 780,
+   "hrv_ms": 47.8,
+   "recovery_pct": 62,
+   "rhr_bpm": 59,
+   "sleep_hours": 8.3,
+   "steps": 5481,
+   "strain": 12.9,
+   "weight_lbs": 233.8
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "233.8 lb \u00b7 slept 8.3 hours \u00b7 recovery 62",
+  "title": "Thursday 15 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Thursday",
+  "workout": null,
+  "workout_state": "none logged"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-17",
+    "prediction_id": "physical-20261016-weight02",
+    "text": "Weight will hold within a pound of 304 through 2026-10-17, the morning after the long walk."
+   },
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   },
+   {
+    "coach_name": "Marcus Webb",
+    "due_date": "2026-10-29",
+    "prediction_id": "nutrition-20261015-protein01",
+    "text": "Protein intake would climb back above 150 g within two weeks."
+   }
+  ],
+  "calls_open_count": 3,
+  "calls_settled": [],
+  "chapter_id": "week-06",
+  "coach_lines": [
+   {
+    "coach": "Amara Patel",
+    "coach_id": "glucose_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "observation",
+    "move_label": "What I noticed",
+    "text": "Sample line: no new sensor readings, so nothing new to read on glucose."
+   },
+   {
+    "coach": "Lisa Park",
+    "coach_id": "sleep_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "observation",
+    "move_label": "What I noticed",
+    "text": "Sample line: the 2026-10-15 walk was the longest of the block, so read 2026-10-17's weigh-in against it."
+   }
+  ],
+  "data_through": "2026-10-16",
+  "date": "2026-10-16",
+  "day_number": 41,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "glucose_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "sleep_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "physical-20261016-weight02",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "nutrition-20261015-protein01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   },
+   {
+    "id": "recovery_score",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 43.2,
+   "delta": 0.4,
+   "level": 12.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 83.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2120,
+   "carbs_g": 180,
+   "fat_g": 74,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 169,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-16",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": null,
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.12,
+     "hours": 7.2,
+     "light_hours": 4.19,
+     "night_of": "2026-10-15",
+     "provisional": true,
+     "rem_hours": 1.89,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.4,
+     "hours": 7.0,
+     "light_hours": 3.85,
+     "night_of": "2026-10-15",
+     "provisional": false,
+     "rem_hours": 1.75,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 7.0,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-16T06:33:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1199.82,
+    "mean7": 1192.43,
+    "n30": 11,
+    "n7": 7
+   },
+   "hrv_ms": {
+    "mean30": 50.52,
+    "mean7": 50.04,
+    "n30": 14,
+    "n7": 7
+   },
+   "recovery_pct": {
+    "mean30": 59.14,
+    "mean7": 64.43,
+    "n30": 14,
+    "n7": 7
+   },
+   "rhr_bpm": {
+    "mean30": 56.57,
+    "mean7": 57.57,
+    "n30": 14,
+    "n7": 7
+   },
+   "sleep_hours": {
+    "mean30": 7.62,
+    "mean7": 7.44,
+    "n30": 14,
+    "n7": 7
+   },
+   "steps": {
+    "mean30": 8297.79,
+    "mean7": 7315.29,
+    "n30": 14,
+    "n7": 7
+   },
+   "strain": {
+    "mean30": 11.33,
+    "mean7": 11.11,
+    "n30": 14,
+    "n7": 7
+   },
+   "weight_lbs": {
+    "mean30": 235.15,
+    "mean7": 234.56,
+    "n30": 13,
+    "n7": 7
+   }
+  },
+  "prev_id": "2026-10-15",
+  "readings": {
+   "active_kcal": 1532,
+   "hrv_ms": 53.9,
+   "recovery_pct": 69,
+   "rhr_bpm": 60,
+   "sleep_hours": 7.0,
+   "steps": 10343,
+   "strain": 11.5,
+   "weight_lbs": 235.5
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history",
+   "/api/chapters"
+  ],
+  "state": "ok",
+  "summary": "235.5 lb \u00b7 slept 7 hours \u00b7 recovery 69",
+  "title": "Friday 16 October 2026",
+  "type": "day",
+  "visibility": "public",
+  "weekday": "Friday",
+  "workout": {
+   "duration_min": 81,
+   "exercises": [
+    {
+     "name": "Deadlift (Barbell)",
+     "sets": [
+      {
+       "reps": 5,
+       "rpe": null,
+       "type": "warmup",
+       "weight_kg": 60.0
+      },
+      {
+       "reps": 5,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 92.5
+      },
+      {
+       "reps": 5,
+       "rpe": 8.5,
+       "type": "normal",
+       "weight_kg": 97.5
+      }
+     ]
+    },
+    {
+     "name": "Goblet Squat",
+     "sets": [
+      {
+       "reps": 10,
+       "rpe": 7.5,
+       "type": "normal",
+       "weight_kg": 24.0
+      },
+      {
+       "reps": 10,
+       "rpe": 8,
+       "type": "normal",
+       "weight_kg": 24.0
+      }
+     ]
+    },
+    {
+     "name": "Suitcase Carry",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": 20.0
+      }
+     ]
+    },
+    {
+     "name": "Stretching",
+     "sets": [
+      {
+       "reps": null,
+       "rpe": null,
+       "type": "normal",
+       "weight_kg": null
+      }
+     ]
+    }
+   ],
+   "title": "Foundation - Lower - 6 - 23",
+   "volume_kg": 5410.0
+  },
+  "workout_state": "served"
+ },
+ {
+  "absent_text": null,
+  "approved": null,
+  "as_of": "2026-10-31",
+  "calls_open": [
+   {
+    "coach_name": "Lisa Park",
+    "due_date": "2026-10-19",
+    "prediction_id": "sleep-20261005-deepsleep01",
+    "text": "Deep sleep percentage will rise as zone-2 training volume builds."
+   },
+   {
+    "coach_name": "Marcus Webb",
+    "due_date": "2026-10-29",
+    "prediction_id": "nutrition-20261015-protein01",
+    "text": "Protein intake would climb back above 150 g within two weeks."
+   }
+  ],
+  "calls_open_count": 2,
+  "calls_settled": [
+   {
+    "claim_short": "Weight will be around 304.5 pounds tomorrow morning.",
+    "coach_name": "Lisa Park",
+    "prediction_id": "physical-20261015-weight01",
+    "verdict": "confirmed"
+   }
+  ],
+  "chapter_id": "week-06",
+  "coach_lines": [
+   {
+    "coach": "Lisa Park",
+    "coach_id": "sleep_coach",
+    "corrections": [],
+    "grade_corrections": [],
+    "move": "observation",
+    "move_label": "What I noticed",
+    "text": "Sample line: the held day."
+   }
+  ],
+  "data_through": "2026-10-17",
+  "date": "2026-10-17",
+  "day_number": 42,
+  "edges": [
+   {
+    "id": "week-06",
+    "rel": "this_week",
+    "type": "chapter"
+   },
+   {
+    "id": "sleep_coach",
+    "rel": "spoke",
+    "type": "coach"
+   },
+   {
+    "id": "physical-20261015-weight01",
+    "rel": "graded_that_day",
+    "type": "prediction"
+   },
+   {
+    "id": "sleep-20261005-deepsleep01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "nutrition-20261015-protein01",
+    "rel": "open",
+    "type": "prediction"
+   },
+   {
+    "id": "weight_lbs",
+    "rel": "reading",
+    "type": "metric"
+   }
+  ],
+  "engine": {
+   "composite": 43.6,
+   "delta": 0.4,
+   "level": 12.0,
+   "method": "Recomputed under the public method (v1), which leaves private inputs out. The value shown on this date at the time was computed under an earlier method and is not republished.",
+   "pillars": [
+    {
+     "name": "sleep",
+     "not_instrumented": false,
+     "score": 84.0
+    },
+    {
+     "name": "movement",
+     "not_instrumented": false,
+     "score": 60.5
+    },
+    {
+     "name": "nutrition",
+     "not_instrumented": false,
+     "score": 54.0
+    },
+    {
+     "name": "metabolic",
+     "not_instrumented": false,
+     "score": 58.0
+    },
+    {
+     "name": "mind",
+     "not_instrumented": true,
+     "not_scored": true,
+     "score": null
+    },
+    {
+     "name": "relationships",
+     "not_instrumented": true,
+     "score": null
+    },
+    {
+     "name": "consistency",
+     "not_instrumented": false,
+     "score": 31.0
+    }
+   ]
+  },
+  "food": {
+   "calories": 2120,
+   "carbs_g": 180,
+   "fat_g": 74,
+   "floor_g": 170.0,
+   "logging_gap": false,
+   "protein_g": 169,
+   "tdee": 2619
+  },
+  "food_state": "served",
+  "has_weighin": true,
+  "id": "2026-10-17",
+  "in_window": {
+   "nutrition": true,
+   "sleep": true,
+   "workouts": true
+  },
+  "method_ids": [],
+  "next_id": null,
+  "night": {
+   "by_device": {
+    "eightsleep": {
+     "deep_hours": 1.12,
+     "hours": 7.2,
+     "light_hours": 4.19,
+     "night_of": "2026-10-16",
+     "provisional": false,
+     "rem_hours": 1.89,
+     "score": 84.0
+    },
+    "whoop": {
+     "deep_hours": 1.4,
+     "hours": 7.0,
+     "light_hours": 3.85,
+     "night_of": "2026-10-16",
+     "provisional": false,
+     "rem_hours": 1.75,
+     "score": 88.0
+    }
+   },
+   "deep_pct": 16.0,
+   "efficiency": 86.5,
+   "hours": 7.0,
+   "light_pct": 57.0,
+   "rem_pct": 27.0,
+   "score": 84.0,
+   "sleep_start": "2026-10-17T06:33:00.000Z"
+  },
+  "night_state": "served",
+  "normals": {
+   "active_kcal": {
+    "mean30": 1532.0,
+    "mean7": 1532.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "hrv_ms": {
+    "mean30": 53.9,
+    "mean7": 53.9,
+    "n30": 1,
+    "n7": 1
+   },
+   "recovery_pct": {
+    "mean30": 69.0,
+    "mean7": 69.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "rhr_bpm": {
+    "mean30": 60.0,
+    "mean7": 60.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "sleep_hours": {
+    "mean30": 7.0,
+    "mean7": 7.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "steps": {
+    "mean30": 10343.0,
+    "mean7": 10343.0,
+    "n30": 1,
+    "n7": 1
+   },
+   "strain": {
+    "mean30": 11.5,
+    "mean7": 11.5,
+    "n30": 1,
+    "n7": 1
+   },
+   "weight_lbs": {
+    "mean30": 235.5,
+    "mean7": 235.5,
+    "n30": 1,
+    "n7": 1
+   }
+  },
+  "prev_id": null,
+  "readings": {
+   "active_kcal": 1532,
+   "hrv_ms": 53.9,
+   "recovery_pct": 69,
+   "rhr_bpm": 60,
+   "sleep_hours": 7.0,
+   "steps": 10343,
+   "strain": 11.5,
+   "weight_lbs": 235.5
+  },
+  "sample": true,
+  "sleep_target_h": 7.5,
+  "source": [
+   "/api/pulse_history"
+  ],
+  "state": "ok",
+  "summary": "POISON-HELD",
+  "title": "HELD-SENTINEL-DO-NOT-PUBLISH day",
+  "type": "day",
+  "visibility": "held",
+  "weekday": "Saturday",
+  "workout": null,
+  "workout_state": "none logged"
+ }
+]

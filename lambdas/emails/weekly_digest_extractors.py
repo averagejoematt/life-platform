@@ -25,7 +25,9 @@ from common.digest_utils import (
     fmt,
     safe_float,
 )
+from common.inferred_fields import resolved_value  # #6286: self-report-first mood/energy/stress
 from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 from training import session_count  # #5387: THE session count; its zone2_total reads THE Zone 2 computation
@@ -258,10 +260,20 @@ def ex_strava(recs_dict, profile, hevy=None):
     }
 
 
-def ex_macrofactor(recs_dict, profile):
-    recs = list(recs_dict.values()) if recs_dict else []
-    if not recs:
+def ex_macrofactor(recs_dict, profile, window_days=7):
+    """One week's food block. #6401: every average and hit rate is over COMPLETE days only
+    (`nutrition_logging.day_state`) — a partly imported or summary-only row is not a day's intake — and is withheld
+    (None, `averages_withheld`) under `nutrition_logging.MIN_COMPLETE_DAYS_OF_7` complete days. `days_logged` stays
+    the stored-row count; `complete_days` is what the figures cover.
+
+    `window_days` (#6395): the first-Sunday month block reads 30 days through this same extractor; its minimum is then
+    `nutrition_logging.min_complete_days(30)`, a majority of the window. 7 (the default) is the weekly block, unchanged."""
+    all_recs = list(recs_dict.values()) if recs_dict else []
+    if not all_recs:
         return None
+    window = nutrition_logging.window_record(all_recs, window_days=window_days)
+    withheld = not window["enough"]
+    recs = [] if withheld else nutrition_logging.complete_logs(all_recs)
     cal_target = target_kcal()
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
     cals = [float(r["total_calories_kcal"]) for r in recs if "total_calories_kcal" in r]
@@ -275,7 +287,15 @@ def ex_macrofactor(recs_dict, profile):
         "fat_avg_g": avg(fats),
         "carbs_avg_g": avg(carbs),
         "fiber_avg_g": avg(fibers),
-        "days_logged": len(recs),
+        "days_logged": len(all_recs),
+        "complete_days": window["complete_days"],
+        "partial_days": window["partial_days"],
+        "partial_inferred_days": window["partial_inferred_days"],  # inferred from export timing, not flagged by the writer
+        "unknown_days": window["unknown_days"],  # #6401: no import stamp — completeness unknown, not counted
+        "averages_withheld": withheld,
+        "min_complete_days": (
+            nutrition_logging.MIN_COMPLETE_DAYS_OF_7 if window_days == 7 else nutrition_logging.min_complete_days(window_days)
+        ),
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
         "calorie_hit_rate": round(sum(1 for c in cals if c <= cal_target * 1.10) / len(cals) * 100) if (cals and cal_target) else None,
         # ADR-105 (#2221): each hit rate's own denominator, so the renderer can state it.
@@ -287,6 +307,33 @@ def ex_macrofactor(recs_dict, profile):
         "protein_target": prot_target,
         "calorie_target": cal_target,
     }
+
+
+def over_complete_days(m) -> str:
+    """ " over N complete days" for a stated food mean (#6401: a mean of four or five days is described as such)."""
+    n = (m or {}).get("complete_days")
+    if n is None or (m or {}).get("averages_withheld") or (m or {}).get("calories_avg") is None:
+        return ""  # no mean is stated, so there is nothing to qualify
+    return f" over {n} complete day{'s' if n != 1 else ''}"
+
+
+def complete_days_rows(m, row, prior=None) -> str:
+    """The digest's count rows under the food figures (#6401): how many COMPLETE days they cover in this week AND in
+    the week they are compared with, any uncounted day named by the state of the log, and — under the minimum — that
+    the averages are withheld."""
+    complete, partial = m.get("complete_days", m.get("days_logged", 0)), m.get("partial_days") or 0
+    inferred = min(partial, m.get("partial_inferred_days") or 0)
+    named = [f"{partial - inferred} partly imported"] if partial - inferred else []
+    named += [f"{inferred} not yet confirmed complete"] if inferred else []
+    unknown = m.get("unknown_days") or 0
+    named += [f"{unknown} completeness unknown"] if unknown else []
+    text = f"{complete} of 7" + (f" ({', '.join(named)}; not counted)" if named else "")
+    if (prior or {}).get("complete_days") is not None:
+        text += f"; last week {prior['complete_days']} of 7"
+    out = row("Complete Days", text)
+    if m.get("averages_withheld"):
+        out += row("Averages", f"withheld: fewer than {m.get('min_complete_days')} complete days")
+    return out
 
 
 def ex_hevy_workouts(recs):
@@ -443,7 +490,9 @@ def ex_journal(entries_by_date):
     if not entries_by_date:
         return None
     mood_scores, energy_scores, stress_scores = [], [], []
-    all_themes, all_emotions, all_avoidance, all_cognitive = [], [], [], []
+    # #6286: the model-inferred avoidance / cognitive-distortion labels are not extracted —
+    # they were printed as a red "Avoidance" row and fed the AI section as established fact.
+    all_themes, all_emotions = [], []
     notable_quotes = []
     templates_count = {}
     daily_mood = {}
@@ -453,41 +502,21 @@ def ex_journal(entries_by_date):
             total_entries += 1
             template = str(entry.get("template", ""))
             templates_count[template] = templates_count.get(template, 0) + 1
-            m = entry.get("enriched_mood")
-            e = entry.get("enriched_energy")
-            s = entry.get("enriched_stress")
+            # #6286: his own rating first; the enrichment model's score only when he gave none.
+            m = resolved_value(entry, "mood")
+            e = resolved_value(entry, "energy")
+            s = resolved_value(entry, "stress")
             if m is not None:
-                mood_scores.append(float(m))
-                daily_mood.setdefault(date_str, []).append(float(m))
+                mood_scores.append(m)
+                daily_mood.setdefault(date_str, []).append(m)
             if e is not None:
-                energy_scores.append(float(e))
+                energy_scores.append(e)
             if s is not None:
-                stress_scores.append(float(s))
-            if m is None:
-                for field in ("morning_mood", "day_rating"):
-                    val = entry.get(field)
-                    if val is not None:
-                        mood_scores.append(float(val))
-                        daily_mood.setdefault(date_str, []).append(float(val))
-                        break
-            if e is None:
-                for field in ("morning_energy", "energy_eod"):
-                    val = entry.get(field)
-                    if val is not None:
-                        energy_scores.append(float(val))
-                        break
-            if s is None:
-                val = entry.get("stress_level")
-                if val is not None:
-                    stress_scores.append(float(val))
+                stress_scores.append(s)
             for t in entry.get("enriched_themes") or []:
                 all_themes.append(str(t))
             for em in entry.get("enriched_emotions") or []:
                 all_emotions.append(str(em))
-            for av in entry.get("enriched_avoidance_flags") or []:
-                all_avoidance.append(str(av))
-            for cp in entry.get("enriched_cognitive_patterns") or []:
-                all_cognitive.append(str(cp))
             q = entry.get("enriched_notable_quote")
             if q:
                 notable_quotes.append({"date": date_str, "quote": str(q)})
@@ -510,8 +539,6 @@ def ex_journal(entries_by_date):
         "days_journaled": len(entries_by_date),
         "top_themes": sorted(theme_freq.items(), key=lambda x: -x[1])[:6],
         "top_emotions": sorted(emotion_freq.items(), key=lambda x: -x[1])[:6],
-        "avoidance_flags": list(dict.fromkeys(all_avoidance))[:5],
-        "cognitive_patterns": list(dict.fromkeys(all_cognitive))[:5],
         "notable_quotes": notable_quotes[:3],
         "best_mood_day": {"date": best_day[0], "score": best_day[1]} if best_day[0] else None,
         "worst_mood_day": {"date": worst_day[0], "score": worst_day[1]} if worst_day[0] else None,

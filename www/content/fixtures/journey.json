@@ -1,0 +1,445 @@
+{
+ "absent_text": null,
+ "as_of": "2026-10-31",
+ "bp": {
+  "date": "2026-10-13",
+  "diastolic": 78,
+  "readings_count": 3,
+  "status": "normal",
+  "systolic": 124
+ },
+ "composition": {
+  "ag_ratio": 1.12,
+  "almi_kg_m2": 11.2,
+  "almi_percentile": 88.0,
+  "android_fat_pct": 46.0,
+  "body_fat_pct": 38.2,
+  "days_before_start": 160,
+  "days_since": 215,
+  "fat_mass_lb": 95.6,
+  "gynoid_fat_pct": 41.0,
+  "lean_mass_lb": 146.1,
+  "next_recommended": "2026-06-28",
+  "scan_date": "2026-03-30",
+  "total_mass_lb": 250.4,
+  "visceral_fat_g": 1089.0,
+  "visceral_fat_lb": 2.4,
+  "visceral_target_lb": 1.0
+ },
+ "coverage": {
+  "coverage_pct": 80.0,
+  "n_covered": 120,
+  "n_resolved": 150
+ },
+ "current_weight_lbs": 233.7,
+ "data_through": "2026-10-17",
+ "day_n": 56,
+ "days_to_goal": 215,
+ "forecast_model": "ewma-v1",
+ "forecasts": [
+  {
+   "frame": "tomorrow",
+   "hi": 234.5,
+   "horizon_days": 1,
+   "lo": 232.5,
+   "point": 233.5,
+   "target_date": "2026-10-18"
+  },
+  {
+   "frame": "in 7 days",
+   "hi": 234.0,
+   "horizon_days": 7,
+   "lo": 230.0,
+   "point": 232.0,
+   "target_date": "2026-10-24"
+  }
+ ],
+ "goal_weight_lbs": 185.0,
+ "heart_series": {
+  "hrv": {
+   "days": [
+    {
+     "date": "2026-09-06",
+     "gap": false,
+     "present": true,
+     "value": 54
+    },
+    {
+     "date": "2026-09-07",
+     "gap": false,
+     "present": true,
+     "value": 61
+    },
+    {
+     "date": "2026-09-08",
+     "gap": false,
+     "present": true,
+     "value": 59
+    },
+    {
+     "date": "2026-09-09",
+     "gap": false,
+     "present": true,
+     "value": 57
+    },
+    {
+     "date": "2026-09-10",
+     "gap": false,
+     "present": true,
+     "value": 55
+    },
+    {
+     "date": "2026-09-11",
+     "gap": false,
+     "present": true,
+     "value": 62
+    },
+    {
+     "date": "2026-09-12",
+     "gap": false,
+     "present": true,
+     "value": 60
+    },
+    {
+     "date": "2026-09-13",
+     "gap": false,
+     "present": true,
+     "value": 58
+    },
+    {
+     "date": "2026-09-14",
+     "gap": false,
+     "present": true,
+     "value": 56
+    },
+    {
+     "date": "2026-09-15",
+     "gap": false,
+     "present": true,
+     "value": 54
+    },
+    {
+     "date": "2026-09-16",
+     "gap": false,
+     "present": true,
+     "value": 61
+    },
+    {
+     "date": "2026-09-17",
+     "gap": false,
+     "present": true,
+     "value": 59
+    },
+    {
+     "date": "2026-09-18",
+     "gap": false,
+     "present": true,
+     "value": 57
+    },
+    {
+     "date": "2026-09-19",
+     "gap": false,
+     "present": true,
+     "value": 55
+    },
+    {
+     "date": "2026-09-20",
+     "gap": false,
+     "present": false,
+     "value": null
+    },
+    {
+     "date": "2026-09-21",
+     "gap": false,
+     "present": false,
+     "value": null
+    },
+    {
+     "date": "2026-09-22",
+     "gap": false,
+     "present": true,
+     "value": 58
+    },
+    {
+     "date": "2026-09-23",
+     "gap": false,
+     "present": true,
+     "value": 56
+    },
+    {
+     "date": "2026-09-24",
+     "gap": false,
+     "present": true,
+     "value": 54
+    },
+    {
+     "date": "2026-09-25",
+     "gap": false,
+     "present": true,
+     "value": 61
+    },
+    {
+     "date": "2026-09-26",
+     "gap": false,
+     "present": true,
+     "value": 59
+    },
+    {
+     "date": "2026-09-27",
+     "gap": false,
+     "present": true,
+     "value": 57
+    },
+    {
+     "date": "2026-09-28",
+     "gap": false,
+     "present": true,
+     "value": 55
+    },
+    {
+     "date": "2026-09-29",
+     "gap": false,
+     "present": true,
+     "value": 62
+    },
+    {
+     "date": "2026-09-30",
+     "gap": false,
+     "present": true,
+     "value": 60
+    },
+    {
+     "date": "2026-10-01",
+     "gap": false,
+     "present": true,
+     "value": 58
+    },
+    {
+     "date": "2026-10-02",
+     "gap": false,
+     "present": false,
+     "value": null
+    },
+    {
+     "date": "2026-10-03",
+     "gap": false,
+     "present": true,
+     "value": 54
+    },
+    {
+     "date": "2026-10-04",
+     "gap": false,
+     "present": true,
+     "value": 61
+    },
+    {
+     "date": "2026-10-05",
+     "gap": false,
+     "present": true,
+     "value": 59
+    },
+    {
+     "date": "2026-10-06",
+     "gap": false,
+     "present": true,
+     "value": 57
+    },
+    {
+     "date": "2026-10-07",
+     "gap": false,
+     "present": true,
+     "value": 55
+    },
+    {
+     "date": "2026-10-08",
+     "gap": false,
+     "present": true,
+     "value": 62
+    },
+    {
+     "date": "2026-10-09",
+     "gap": false,
+     "present": true,
+     "value": 60
+    },
+    {
+     "date": "2026-10-10",
+     "gap": false,
+     "present": true,
+     "value": 52
+    },
+    {
+     "date": "2026-10-11",
+     "gap": false,
+     "present": true,
+     "value": 50
+    },
+    {
+     "date": "2026-10-12",
+     "gap": false,
+     "present": true,
+     "value": 48
+    },
+    {
+     "date": "2026-10-13",
+     "gap": false,
+     "present": true,
+     "value": 55
+    },
+    {
+     "date": "2026-10-14",
+     "gap": false,
+     "present": true,
+     "value": 53
+    },
+    {
+     "date": "2026-10-15",
+     "gap": false,
+     "present": true,
+     "value": 51
+    },
+    {
+     "date": "2026-10-16",
+     "gap": false,
+     "present": true,
+     "value": 49
+    },
+    {
+     "date": "2026-10-17",
+     "gap": false,
+     "present": true,
+     "value": 56
+    }
+   ],
+   "markers": [
+    {
+     "date": "2026-10-10",
+     "label": "baseline change"
+    }
+   ],
+   "unit": "ms"
+  }
+ },
+ "last_weighin_date": "2026-10-17",
+ "lost_lbs": 9.5,
+ "markers": [],
+ "method_ids": [
+  "moving_block_bootstrap_ci",
+  "ewma_forecast"
+ ],
+ "metric_id": "weight_lbs",
+ "phenoage": {
+  "as_of": "2026-04-03",
+  "drivers": [
+   {
+    "derived": false,
+    "direction": "younger",
+    "name": "Albumin",
+    "unit": "g/dL",
+    "value": 4.6
+   },
+   {
+    "derived": false,
+    "direction": "older",
+    "name": "Creatinine",
+    "unit": "mg/dL",
+    "value": 1.1
+   },
+   {
+    "derived": false,
+    "direction": "neutral",
+    "name": "Glucose",
+    "unit": "mg/dL",
+    "value": 94.0
+   },
+   {
+    "derived": true,
+    "direction": "neutral",
+    "name": "Lymphocyte %",
+    "unit": "%",
+    "value": 30.0
+   }
+  ],
+  "reference": {
+   "offset_high": -2.1,
+   "offset_low": -5.4,
+   "points": [
+    {
+     "at_years": 30,
+     "offset_years": -2.1,
+     "reads_years": 27.9
+    },
+    {
+     "at_years": 40,
+     "offset_years": -3.2,
+     "reads_years": 36.8
+    },
+    {
+     "at_years": 50,
+     "offset_years": -4.3,
+     "reads_years": 45.7
+    },
+    {
+     "at_years": 60,
+     "offset_years": -5.4,
+     "reads_years": 54.6
+    }
+   ],
+   "slope": 0.892
+  }
+ },
+ "progress_pct": 16.3,
+ "projected_goal_date": "2027-05-20",
+ "projected_goal_date_earliest": "2027-05-01",
+ "projected_goal_date_latest": "2027-06-12",
+ "projection_confidence": 0.8,
+ "rate_provisional": false,
+ "remaining_lbs": 48.7,
+ "rungs": [
+  {
+   "date": "2026-09-12",
+   "days": 6,
+   "lb": 240
+  },
+  {
+   "date": null,
+   "days": null,
+   "lb": 230
+  },
+  {
+   "date": null,
+   "days": null,
+   "lb": 220
+  },
+  {
+   "date": null,
+   "days": null,
+   "lb": 210
+  },
+  {
+   "date": null,
+   "days": null,
+   "lb": 200
+  },
+  {
+   "date": null,
+   "days": null,
+   "lb": 190
+  }
+ ],
+ "sample": true,
+ "silent_days": 0,
+ "source": [
+  "fixture"
+ ],
+ "start_date": "2026-09-06",
+ "start_weight_lbs": 243.2,
+ "state": "ok",
+ "tape_date": "2026-09-06",
+ "unit": "lb",
+ "weekly_rate_ci_high": -1.14,
+ "weekly_rate_ci_low": -2.1,
+ "weekly_rate_lbs": -1.62,
+ "weighin_count": 39,
+ "weighin_span_days": 28
+}

@@ -16,6 +16,8 @@
 #                                + index/* CRUD; no layer version change)
 #   cdk deploy LifePlatformMcp — ships tools_reading + the staged reading/ package
 set -euo pipefail
+# #6116: under a test runner, real AWS is unreachable from this script (deploy/lib/prod_write_guard.sh)
+source "$(dirname "${BASH_SOURCE[0]}")/lib/prod_write_guard.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REGION="${AWS_REGION:-us-west-2}"
@@ -36,7 +38,7 @@ if [ "${ans:-N}" != "y" ] && [ "${ans:-N}" != "Y" ]; then
 fi
 
 echo "▶ cdk deploy LifePlatformMcp"
-( cd "$ROOT/cdk" && npx cdk deploy LifePlatformMcp --require-approval never )
+bash "$ROOT/deploy/cdk_deploy.sh" LifePlatformMcp -- --require-approval never
 
 echo "▶ verify the MCP function is live"
 aws lambda get-function --function-name life-platform-mcp --region "$REGION" \

@@ -17,6 +17,13 @@ from stacks.role_policies_base import (
     CF_DIST_ARN,
     DLQ_ARN,
     KMS_KEY_ARN,
+    NS_AI,
+    NS_COMPUTE,
+    NS_EMAIL,
+    NS_INGEST_SHARED,
+    NS_PODCAST,
+    NS_PREDICTIONS,
+    NS_ROOT,
     REGION,
     SES_CONFIG_SET_ARN,
     SES_IDENTITY,
@@ -24,6 +31,7 @@ from stacks.role_policies_base import (
     _bedrock_statement,
     _bedrock_telemetry_statement,
     _charter_twin_list,
+    _put_metric_data_statement,
     _s3,
     _secret_arn,
     _ses_reader_resources,
@@ -31,7 +39,7 @@ from stacks.role_policies_base import (
 
 # ═════════════════════════════════════════════════════════════════════════
 # EMAIL STACK — 8 Lambdas
-# Pattern: DDB read, S3 config (board_of_directors.json), ai-keys, SES send, DLQ
+# Pattern: DDB read, S3 config (board_of_directors.json), Bedrock, SES send, DLQ
 # ═════════════════════════════════════════════════════════════════════════
 
 
@@ -39,8 +47,17 @@ def _email_base(
     needs_s3_write: list[str] = None,
     extra_secrets: list[str] = None,
     extra_statements: list[iam.PolicyStatement] = None,
+    metric_namespaces: tuple = (NS_COMPUTE,),
 ) -> list[iam.PolicyStatement]:
-    """Build standard email Lambda policies: DDB read, S3 config, ai-keys, SES, DLQ."""
+    """Build standard email Lambda policies: DDB read, S3 config, Bedrock, SES, DLQ.
+
+    #6351: the base grants NO secret. It used to carry the legacy Anthropic key secret for every
+    email role; a Secrets statement now exists only for a role that names `extra_secrets`.
+
+    #5545: `metric_namespaces` are the namespaces OTHER than LifePlatform/AI (which the
+    telemetry statement carries) that the handler's import closure writes — by default
+    `common.compute_metadata`'s LifePlatform/Compute. Pass `()` for a role that reaches none.
+    """
     stmts = [
         iam.PolicyStatement(
             sid="DynamoDB",
@@ -60,10 +77,16 @@ def _email_base(
             resources=_s3("config/*"),
         ),
         _charter_twin_list(),
-        iam.PolicyStatement(
-            sid="Secrets",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn(s) for s in ["life-platform/ai-keys"] + (extra_secrets or [])],
+        *(
+            [
+                iam.PolicyStatement(
+                    sid="Secrets",
+                    actions=["secretsmanager:GetSecretValue"],
+                    resources=[_secret_arn(s) for s in extra_secrets],
+                )
+            ]
+            if extra_secrets
+            else []
         ),
         # ADR-062: all email Lambdas call AI → grant Bedrock invoke.
         _bedrock_statement(),
@@ -90,6 +113,8 @@ def _email_base(
                 resources=_s3(*needs_s3_write),
             )
         )
+    if metric_namespaces:
+        stmts.append(_put_metric_data_statement("SharedModuleMetrics", *metric_namespaces))
     if extra_statements:
         stmts.extend(extra_statements)
     return stmts
@@ -112,7 +137,7 @@ def _experiment_cycle_read() -> iam.PolicyStatement:
 
 
 def email_daily_brief() -> list[iam.PolicyStatement]:
-    """Daily brief: DDB read, S3 config, ai-keys, SES, writes dashboard/ + buddy/ + site/ to S3.
+    """Daily brief: DDB read, S3 config, Bedrock, SES, writes dashboard/ + buddy/ + site/ to S3.
     Risk-7: also emits ComputePipelineStaleness metric to CloudWatch.
     site/public_stats.json written via site_writer.py for averagejoematt.com.
     Coach Intelligence: invokes coach-computation-engine, coach-narrative-orchestrator, coach-state-updater.
@@ -128,11 +153,10 @@ def email_daily_brief() -> list[iam.PolicyStatement]:
     return _email_base(
         needs_s3_write=["dashboard/*", "buddy/*", "site/*", "generated/*"],
         extra_statements=[
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            ),
+            # Risk-7 ComputePipelineStaleness — the BARE `LifePlatform` root namespace (#5545: exact match).
+            _put_metric_data_statement(
+                "CloudWatchMetrics", NS_ROOT, *NS_INGEST_SHARED
+            ),  # #5545: + item_size_guard / auth_breaker, reached via its import closure
             iam.PolicyStatement(
                 sid="ExperimentCycleRead",
                 actions=["ssm:GetParameter"],
@@ -151,6 +175,9 @@ def email_daily_brief() -> list[iam.PolicyStatement]:
                     # coach call logs an AccessDeniedException (non-blocking,
                     # but flooding CloudWatch with errors).
                     f"arn:aws:lambda:{REGION}:{ACCT}:function:coach-quality-gate",
+                    # #6158 Morning Brief pilot (OWNER-REQUIRED, dark): the brief may not write the recommendation
+                    # record (email_stack.py's Deny); it asks the dedicated writer to, synchronously.
+                    f"arn:aws:lambda:{REGION}:{ACCT}:function:coach-recommendation-writer",
                 ],
             ),
         ],
@@ -158,7 +185,7 @@ def email_daily_brief() -> list[iam.PolicyStatement]:
 
 
 def email_weekly_digest() -> list[iam.PolicyStatement]:
-    """Weekly digest: DDB read, S3 config, ai-keys, SES, writes clinical.json to S3.
+    """Weekly digest: DDB read, S3 config, Bedrock, SES, writes clinical.json to S3.
 
     #753: scoped ListBucket on mcp-audit/* — the "N MCP mutations this week" line
     aggregates the write-audit trail from object KEYS alone (tool name is embedded
@@ -179,12 +206,12 @@ def email_weekly_digest() -> list[iam.PolicyStatement]:
 
 
 def email_monthly_digest() -> list[iam.PolicyStatement]:
-    """Monthly digest: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Monthly digest: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
 def email_nutrition_review() -> list[iam.PolicyStatement]:
-    """Nutrition review: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Nutrition review: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
@@ -222,6 +249,7 @@ def email_chronicle_podcast() -> list[iam.PolicyStatement]:
     return _email_base(
         needs_s3_write=["generated/podcast/*"],
         extra_secrets=["life-platform/google-tts"],
+        metric_namespaces=(),  # #5545: its closure (google_tts, persona_registry, ...) emits no PutMetricData
         extra_statements=[
             iam.PolicyStatement(
                 sid="ChroniclePostsRead",
@@ -242,7 +270,7 @@ def email_daily_debrief() -> list[iam.PolicyStatement]:
         needs_s3_write=["generated/podcast/debrief/*"],
         extra_secrets=["life-platform/google-tts"],
         extra_statements=[
-            iam.PolicyStatement(sid="PublishedMetric", actions=["cloudwatch:PutMetricData"], resources=["*"]),
+            _put_metric_data_statement("PublishedMetric", NS_PODCAST),
         ],
     )
 
@@ -260,7 +288,9 @@ def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
         # #3044: subscriber-token-secret = HMAC key minting the signed unsubscribe link.
         extra_secrets=["life-platform/google-tts", "life-platform/pexels", "life-platform/subscriber-token-secret"],
         extra_statements=[
-            iam.PolicyStatement(sid="ChroniclePostsRead", actions=["s3:GetObject"], resources=[f"{BUCKET_ARN}/site/chronicle/posts.json"]),
+            iam.PolicyStatement(
+                sid="ChroniclePostsRead", actions=["s3:GetObject"], resources=[f"{BUCKET_ARN}/generated/journal/posts.json"]
+            ),
             # #4449: the SS-02 hold sweep READS a week's hold and deletes it once the week publishes.
             # S3Write grants PutObject only, so every hold read AccessDenied and read as "no hold" —
             # a quality hold was never auto-retried. Not under generated/, so no bucket-policy read.
@@ -286,17 +316,18 @@ def email_coach_panel_podcast() -> list[iam.PolicyStatement]:
                 sid="HoldAlertSNS", actions=["sns:Publish"], resources=[f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts"]
             ),
             # Publish heartbeat metric — the "show went silent" alarm watches for its absence.
-            iam.PolicyStatement(sid="PublishedMetric", actions=["cloudwatch:PutMetricData"], resources=["*"]),
+            _put_metric_data_statement("PublishedMetric", NS_PODCAST),
             # Auto-invalidate /panelcast/* after publishing so a new episode is live
             # immediately — wk*.wav carries a 24h cache header, so without this the CDN
             # serves the prior cut for up to a day (observed 2026-06-17: a stale Ep0).
             iam.PolicyStatement(sid="PanelcastCdnInvalidate", actions=["cloudfront:CreateInvalidation"], resources=[CF_DIST_ARN]),
+            _experiment_cycle_read(),  # #6591: _state_write + write_show_memory stamp via experiment_stamp_for
         ],
     )
 
 
 def email_wednesday_chronicle() -> list[iam.PolicyStatement]:
-    """Wednesday chronicle: DDB read, S3 config, ai-keys, SES, writes blog/* + site/journal/* to S3.
+    """Wednesday chronicle: DDB read, S3 config, Bedrock, SES, writes blog/* + site/journal/* to S3.
     site/journal/posts/week-{nn}/index.html + site/journal/posts.json written via publish_to_journal.
     """
     # editorial/* = atmospheric cover art (Part II, fail-soft, kill-switch off); pexels = image API key.
@@ -317,19 +348,19 @@ def email_wednesday_chronicle() -> list[iam.PolicyStatement]:
                 resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:elena-state-updater"],
             ),
             # #2669: the timeout watchdog emits ChronicleTimeoutImminent.
-            iam.PolicyStatement(sid="TimeoutWatchdogMetric", actions=["cloudwatch:PutMetricData"], resources=["*"]),
+            _put_metric_data_statement("TimeoutWatchdogMetric", NS_EMAIL),  # common.timeout_watchdog default namespace
             _experiment_cycle_read(),  # #3599: bundles content.insight_writer
         ],
     )
 
 
 def email_weekly_plate() -> list[iam.PolicyStatement]:
-    """Weekly Plate: DDB read, S3 config, ai-keys, SES, + experiment-cycle (#3599, insight_writer stamp)."""
+    """Weekly Plate: DDB read, S3 config, Bedrock, SES, + experiment-cycle (#3599, insight_writer stamp)."""
     return _email_base(extra_statements=[_experiment_cycle_read()])
 
 
 def email_monday_compass() -> list[iam.PolicyStatement]:
-    """Monday Compass: DDB read, S3 config, ai-keys, todoist, SES.
+    """Monday Compass: DDB read, S3 config, Bedrock, todoist, SES.
 
     #2178: the lambda now fetches the real Todoist token (life-platform/todoist)
     instead of a hardcoded None — grant GetSecretValue on it or the fetch is a
@@ -394,6 +425,7 @@ def email_ai_review_pack() -> list[iam.PolicyStatement]:
         # #3563: 3 datapoint families per critic call were DROPPED here — this role
         # emitted the last live denial of the measured set, 2026-09-13 18:00:28Z.
         _bedrock_telemetry_statement(),
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),  # #5545: common.compute_metadata
         iam.PolicyStatement(
             sid="BudgetTier",
             actions=["ssm:GetParameter"],
@@ -403,7 +435,7 @@ def email_ai_review_pack() -> list[iam.PolicyStatement]:
 
 
 def email_partner() -> list[iam.PolicyStatement]:
-    """Partner weekly email: DDB read, S3 config, ai-keys, SES + the recipient
+    """Partner weekly email: DDB read, S3 config, Bedrock, SES + the recipient
     SSM parameter (the address is PII, kept out of the repo)."""
     return _email_base() + [
         iam.PolicyStatement(
@@ -425,6 +457,9 @@ def email_coach_nudge() -> list[iam.PolicyStatement]:
         silently, never regenerated — AC4).
     """
     return _email_base(
+        # #5545: the nudge bundle reaches the ingestion framework (item_size_guard/auth_breaker) and the
+        # prediction evaluator (dispute_docket) besides compute_metadata.
+        metric_namespaces=(NS_COMPUTE, *NS_INGEST_SHARED, NS_PREDICTIONS),
         extra_statements=[
             iam.PolicyStatement(
                 sid="SSMRead",
@@ -439,7 +474,7 @@ def email_coach_nudge() -> list[iam.PolicyStatement]:
                 actions=["lambda:InvokeFunction"],
                 resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:coach-quality-gate"],
             ),
-        ]
+        ],
     )
 
 
@@ -538,11 +573,9 @@ def email_chronicle_sender() -> list[iam.PolicyStatement]:
             resources=[TABLE_ARN],
             conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["USER#matthew#SOURCE#email_log#wednesday_chronicle"]}},
         ),
-        iam.PolicyStatement(
-            sid="DeliveryHeartbeatMetric",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        # #5545: the heartbeat is LifePlatform/Email; Compute is reached through the bundle's imports.
+        # #5905: not LifePlatform/AI — reached by import only, never called (no Bedrock grant on this role).
+        _put_metric_data_statement("DeliveryHeartbeatMetric", NS_COMPUTE, NS_EMAIL),
         iam.PolicyStatement(
             sid="BudgetTierRead",
             actions=["ssm:GetParameter"],
@@ -644,11 +677,9 @@ def email_weekly_signal() -> list[iam.PolicyStatement]:
             actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem"],
             resources=[TABLE_ARN],
         ),
-        iam.PolicyStatement(
-            sid="DeliveryHeartbeatMetric",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        # #5545: the heartbeat is LifePlatform/Email; Compute is reached through the bundle's imports.
+        # #5905: not LifePlatform/AI — reached by import only, never called (no Bedrock grant on this role).
+        _put_metric_data_statement("DeliveryHeartbeatMetric", NS_COMPUTE, NS_EMAIL),
         iam.PolicyStatement(
             sid="S3Read",
             actions=["s3:GetObject"],
@@ -721,11 +752,7 @@ def email_elena_state_updater() -> list[iam.PolicyStatement]:
             actions=["ssm:GetParameter"],
             resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",  # retry_utils token telemetry
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_AI, NS_COMPUTE),  # retry_utils token telemetry + compute_metadata
         _bedrock_statement(),
         iam.PolicyStatement(
             sid="DLQ",
@@ -778,6 +805,7 @@ def email_chronicle_approve() -> list[iam.PolicyStatement]:
         _bedrock_statement(),
         # #3563: and its companion — the embed's cost datapoints were dropped too.
         _bedrock_telemetry_statement(),
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),  # #5545: common.compute_metadata
         iam.PolicyStatement(
             sid="SSMBudgetTier",
             # budget_guard.allow("semantic_recall") gates the embed (band 2, ADR-125);

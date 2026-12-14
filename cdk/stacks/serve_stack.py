@@ -59,6 +59,12 @@ LIFE_PLATFORM_TABLE = TABLE_NAME
 LIFE_PLATFORM_BUCKET = "matthew-life-platform"
 DIGEST_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"
 ALERTS_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:{URGENT_TOPIC_NAME}"  # #3499: ADR-052 tier 1, real-time
+# A 5-minute period counts toward `site-api-p95-latency-sustained` only when at least this many
+# requests arrived in it. Below it "p95" is one or two cold loads, not readers waiting: on
+# 2026-11-21 02:00-03:45 PT one /api/predictions request every ~10 min (5-7 s cold each)
+# sent 8 urgent emails, because CloudWatch looks back past empty periods and read three lone
+# requests 30 minutes apart as "15 minutes sustained". Median traffic is 2 requests / 5 min.
+LATENCY_TRAFFIC_FLOOR = 10
 
 
 class ServeStack(Stack):
@@ -106,15 +112,19 @@ class ServeStack(Stack):
             # origin even after the fetches went concurrent+projected) vs the
             # /method/board/ 2500ms LCP budget. ~4× CPU ≈ same per-request cost
             # (4× the GB-s rate for ~1/4 the ms) at this traffic.
-            memory_mb=1024,
+            # #6271 (owner, 2026-12-08): 1024→1769, one full vCPU. A bounded trace showed /api/edition
+            # CPU-bound (~66% botocore/boto3 response parsing on ~0.58 vCPU), est. ~5.0s → ~2.9-3.2s;
+            # +$0-1.15/mo at this traffic. No caching or redesign.
+            memory_mb=1769,
             environment={
                 "USER_ID": "matthew",
                 "TABLE_NAME": TABLE_NAME,
-                "AI_SECRET_NAME": "life-platform/site-api-ai-key",
                 "S3_BUCKET": "matthew-life-platform",
                 "S3_REGION": "us-west-2",
                 "CORS_ORIGIN": "https://averagejoematt.com",
                 "SITE_API_ORIGIN_SECRET": site_api_origin_secret,  # #815 R22-SEC-03
+                # #6194 (owner ruling 2026-11-22): weeks 8, 9 and 11 are retired; serve the retired state (#6178).
+                "CHAPTERS_RETIRED_STATE": "on",
             },
             # #794: CDK owns this function's definition (role, env, alarms); the
             # code asset is the shared staged full-tree bundle (build_bundle.py
@@ -163,7 +173,6 @@ class ServeStack(Stack):
             environment={
                 "USER_ID": "matthew",
                 "TABLE_NAME": TABLE_NAME,
-                "AI_SECRET_NAME": "life-platform/site-api-ai-key",
                 "S3_BUCKET": "matthew-life-platform",
                 "S3_REGION": "us-west-2",
                 "CORS_ORIGIN": "https://averagejoematt.com",
@@ -333,10 +342,22 @@ class ServeStack(Stack):
         )
         _site_api_content_filter_fallback.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # ── #5821: latency is two tiers — a digest blip and an urgent sustained hold ──
+        # `site-api-p95-latency-high` (one 5-minute period) is the digest-only early signal:
+        # ADR-052 puts latency on the digest, and on a low-traffic Lambda one period's p95 is
+        # mostly a few cold loads (16 of 16 episodes in the week to 2026-11-11 cleared within
+        # one period, each one an urgent email via #3499). Owner ruling 2026-11-11: email only
+        # when the slowness is SUSTAINED for 15 minutes — `site-api-p95-latency-sustained`,
+        # the same metric and threshold held for 3 of 3 periods, carries the reader-audience
+        # tag (scripts/platform_model_alarms.py) and so the urgent route.
         _site_api_latency_alarm = cloudwatch.Alarm(
             self,
             "SiteApiLatencyHigh",
             alarm_name="site-api-p95-latency-high",
+            alarm_description=(
+                "Digest-only early signal (#5821): site-api p95 Duration >= 5 s in one 5-minute period. "
+                "Usually a few cold loads; the urgent tier is site-api-p95-latency-sustained (15 min)."
+            ),
             metric=site_api_duration_p95,
             threshold=5000,
             evaluation_periods=1,
@@ -345,17 +366,92 @@ class ServeStack(Stack):
         )
         _site_api_latency_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # p95 where the period had real traffic, else 0 — so a quiet-night trickle of cold
+        # loads can never assemble "3 of 3" (LATENCY_TRAFFIC_FLOOR above).
+        site_api_latency_with_traffic = cloudwatch.MathExpression(
+            expression=f"IF(inv >= {LATENCY_TRAFFIC_FLOOR}, p95, 0)",
+            using_metrics={"inv": site_api_invocations, "p95": site_api_duration_p95},
+            label="site-api p95 Duration (periods with traffic)",
+            period=Duration.minutes(5),
+        )
+        _site_api_latency_sustained_alarm = cloudwatch.Alarm(
+            self,
+            "SiteApiLatencySustained",
+            alarm_name="site-api-p95-latency-sustained",
+            alarm_description=(
+                "Readers are waiting (#5821): site-api p95 Duration >= 5 s in 3 of 3 consecutive 5-minute "
+                "periods (15 minutes sustained). Digest + urgent email (reader-audience facet). "
+                "Check recent site-api deploys and /api/edition upstream latency first. A period counts only "
+                f"with >= {LATENCY_TRAFFIC_FLOOR} requests in it (a lone cold load is not readers waiting)."
+            ),
+            metric=site_api_latency_with_traffic,
+            threshold=5000,
+            evaluation_periods=3,
+            datapoints_to_alarm=3,
+            comparison_operator=GTE,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        _site_api_latency_sustained_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #5821: digest-only by owner ruling 2026-11-11 (READER_AUDIENCE_DIGEST_ONLY) — the
+        # reader-audience escalation tag stays, the urgent email does not.
+        # #5821 fix 4 (2026-12-11): retuned from ">= 200 in 1 of 1" (busy traffic) to ">= 400 in
+        # 3 of 3" (sustained abuse). Measured, Sum(Invocations) per 5 min over the 62 days to
+        # 2026-12-11 (17,856 periods): mean 17.8, p99 290, max 833. The old rule fired 57 times in
+        # the 15 days to 2026-12-11 (describe-alarm-history), about 4 a day. One fire most days is the
+        # 15:35Z period, which lines up with the 15:30Z web-preview-deploy cron. Every fire was a short
+        # burst: no 5-minute period at >= 400 was ever followed by another one, and runs at >= 200
+        # never lasted more than 3 periods. The new rule, ">= 400 for 15 minutes" (>= 1,200 requests,
+        # >= 1.3 req/s held), fired 0 times in the 62 days, even with the empty periods between
+        # bursts skipped (CloudWatch looks back past them).
+        # A short burst that actually hurts readers saturates the reserved concurrency of 20, and
+        # site-api-throttles (urgent) catches that first.
         _site_api_spike_alarm = cloudwatch.Alarm(
             self,
             "SiteApiInvocationSpike",
             alarm_name="site-api-invocation-spike",
+            alarm_description=(
+                "Sustained traffic (#5821): site-api Invocations >= 400 in each of 3 consecutive 5-minute "
+                "periods (15 minutes held). Busy traffic, including the platform's own CI/QA sweeps, comes in single "
+                "5-minute bursts and does not reach this. Digest only; escalates on first red via the reader-audience tag. A fire is the "
+                "no-WAF revisit trigger in docs/PROPORTIONALITY.md."
+            ),
             metric=site_api_invocations,
-            threshold=200,
-            evaluation_periods=1,
+            threshold=400,
+            evaluation_periods=3,
+            datapoints_to_alarm=3,
             comparison_operator=GTE,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         _site_api_spike_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #6114: the reader-call door (web/site_api_reader_call.py) emits ReaderCallAccepted (dimensionless EMF) per
+        # accepted reader call. Threshold from measured traffic (Logs Insights over the site-api log group,
+        # 2026-10-17 -> 2026-11-16): 6 POSTs to ALL existing reader write doors in 30 days. One network may make one
+        # call per open call (3 open at most so far) and 30 taps an hour, so 60 accepted calls in one hour needs at
+        # least 20 distinct networks inside an hour — an unusual spike for this site, never a quiet day. Digest only;
+        # the runtime kill switch (SSM /life-platform/reader-call = off) is the response. docs/RUNBOOK.md.
+        _reader_call_spike = cloudwatch.Alarm(
+            self,
+            "ReaderCallAcceptedSpike",
+            alarm_name="reader-call-accepted-spike",
+            alarm_description=(
+                "Reader calls (#6114): >= 60 accepted reader calls in one hour. Digest only. If unwelcome, shut the "
+                "door without a deploy: aws ssm put-parameter --name /life-platform/reader-call --value off "
+                "--type String --overwrite (docs/RUNBOOK.md)."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/SiteAPI",
+                metric_name="ReaderCallAccepted",
+                period=Duration.hours(1),
+                statistic="Sum",
+            ),
+            threshold=60,
+            evaluation_periods=1,
+            comparison_operator=GTE,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        _reader_call_spike.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── #1328: Throttles alarms — one per serve-stack Lambda ──
         # A throttle on a Function-URL origin is a synchronous 429 to a real reader.
@@ -425,8 +521,8 @@ class ServeStack(Stack):
             ("site-api-ai-errors", site_api_ai_errors),
             ("site-api-ai-throttles", _site_api_ai_throttles),
             ("site-api-content-filter-fallback", _site_api_content_filter_fallback),
-            ("site-api-invocation-spike", _site_api_spike_alarm),
-            ("site-api-p95-latency-high", _site_api_latency_alarm),
+            ("site-api-invocation-spike", _site_api_spike_alarm),  # #5821: digest-only member — the seam declines it
+            ("site-api-p95-latency-sustained", _site_api_latency_sustained_alarm),
             ("site-api-throttles", _site_api_throttles),
         ):
             route_reader_audience(_ra_alarm, _ra_name, local_alerts_topic)

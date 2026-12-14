@@ -1,8 +1,38 @@
 {
   "permissions": {
-    "ask": [
+    "deny": [
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git push --force-if-includes:*)",
+      "Bash(git push --mirror:*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * --mirror*)",
+      "Bash(git push * +*)",
+      "Bash(git -C * push --force*)",
+      "Bash(git -C * push -f*)",
+      "Bash(git -C * push --mirror*)",
+      "Bash(git -C * push * --force*)",
+      "Bash(git -C * push * -f*)",
+      "Bash(git -C * push * --mirror*)",
+      "Bash(git -C * push * +*)",
+      "Bash(git --git-dir=* push * --force*)",
+      "Bash(git --git-dir=* push * -f*)",
+      "Bash(git --git-dir=* push * +*)"
+    ],
+    "ask": [
+      "Bash(git commit * --no-verify*)",
+      "Bash(aws lambda update-function-configuration:*)",
+      "Bash(aws lambda delete-function:*)",
+      "Bash(aws lambda add-permission:*)",
+      "Bash(aws dynamodb batch-write-item:*)",
+      "Bash(aws dynamodb delete-table:*)",
+      "Bash(aws secretsmanager delete-secret:*)",
+      "Bash(aws ssm delete-parameter:*)",
+      "Bash(aws s3 mv:*)",
+      "Bash(aws s3 sync:*)",
+      "Bash(aws s3 rb:*)",
       "Bash(cdk deploy:*)",
       "Bash(npx cdk deploy:*)",
       "Bash(aws lambda update-function-code:*)",
@@ -89,6 +119,7 @@
       "Bash(bash deploy/deploy_site_api.sh:*)",
       "Bash(bash deploy/sync_site_to_s3.sh:*)",
       "Bash(bash deploy/deploy_mcp_split.sh:*)",
+      "Bash(bash deploy/deploy_fleet.sh:*)",
       "Bash(git commit --no-verify:*)",
       "Bash(git commit -n:*)",
       "Bash(mv .git/hooks/pre-commit:*)",
@@ -184,7 +215,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/hooks/session_preflight.py\"",
+            "command": "sh -c 'P=/opt/homebrew/bin/python3; [ -x \"$P\" ] || P=python3; exec \"$P\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/session_preflight.py\"'",
             "timeout": 45
           }
         ]
@@ -196,7 +227,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard_bash.py\"",
+            "command": "sh -c 'P=/opt/homebrew/bin/python3; [ -x \"$P\" ] || P=python3; exec \"$P\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard_bash.py\"'",
             "timeout": 30
           }
         ]
@@ -209,13 +240,13 @@
           {
             "type": "command",
             "if": "Bash(git push *)",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/hooks/post_push_swallow.py\"",
+            "command": "sh -c 'P=/opt/homebrew/bin/python3; [ -x \"$P\" ] || P=python3; exec \"$P\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/post_push_swallow.py\"'",
             "timeout": 40
           },
           {
             "type": "command",
             "if": "Bash(git -C *)",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/hooks/post_push_swallow.py\"",
+            "command": "sh -c 'P=/opt/homebrew/bin/python3; [ -x \"$P\" ] || P=python3; exec \"$P\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/post_push_swallow.py\"'",
             "timeout": 40
           }
         ]

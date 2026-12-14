@@ -107,7 +107,6 @@ SITE_RULINGS = {
     ("meal_glucose", "_query_source", "'macrofactor'", "site_api_meals.py"): CLAMPED,
     ("meal_glucose", "_query_source", "'apple_health'", "site_api_meals.py"): CLAMPED,
     ("food_delivery_overview", "_query_source", "'food_delivery'", "site_api_meals.py"): CLAMPED,
-    ("mind_overview", "_query_source", "'state_of_mind'", "site_api_mind.py"): CLAMPED,
     ("mind_overview", "_query_source", "'apple_health'", "site_api_mind.py"): CLAMPED,
     ("_latest_weight_lbs", "_query_source", "'withings'", "site_api_nutrition.py"): CLAMPED,  # callers pass _experiment_date
     ("nutrition_overview", "_query_source", "'macrofactor'", "site_api_nutrition.py"): CLAMPED,
@@ -154,7 +153,7 @@ SITE_RULINGS = {
     ("observatory_week", "_query_source", "'whoop'", "site_api_rollups.py"): EXPLICIT,
     ("observatory_week", "_query_source", "'macrofactor'", "site_api_rollups.py"): EXPLICIT,
     ("observatory_week", "_query_source", "'apple_health'", "site_api_rollups.py"): EXPLICIT,
-    ("observatory_week", "_query_source", "'journal'", "site_api_rollups.py"): EXPLICIT,
+    ("_mind_week", "_query_source", "'journal'", "site_api_rollups.py"): EXPLICIT,
     ("observatory_week", "_query_source", "'withings'", "site_api_rollups.py"): EXPLICIT,
     ("cycle_compare", "_query_source", "'withings'", "site_api_rollups.py"): EXPLICIT,
     ("cycle_compare", "_query_source", "'whoop'", "site_api_rollups.py"): EXPLICIT,
@@ -162,7 +161,6 @@ SITE_RULINGS = {
     ("sleep_correlations", "_query_source", "'eightsleep'", "site_api_sleep.py"): CLAMPED,
     ("sleep_correlations", "_query_source", "'macrofactor'", "site_api_sleep.py"): CLAMPED,
     ("sleep_correlations", "_query_source", "'todoist'", "site_api_sleep.py"): CLAMPED,
-    ("sleep_correlations", "_query_source", "'apple_health'", "site_api_sleep.py"): CLAMPED,
     ("sleep_correlations", "_query_source", "'withings'", "site_api_sleep.py"): CLAMPED,
     ("sleep_detail", "_query_source", "'eightsleep'", "site_api_sleep.py"): CLAMPED,
     ("sleep_detail", "_query_source", "'whoop'", "site_api_sleep.py"): CLAMPED,
@@ -236,7 +234,7 @@ def _site_calls():
     return calls
 
 
-SITE_CALLS = _site_calls()
+SITE_CALLS = None  # built by `_derived_once` below (#6585)
 
 
 def test_the_site_set_is_not_vacuous():
@@ -342,6 +340,9 @@ MCP_RULINGS = {
     ("tools_coach_intelligence.py", "tool_get_predictions"): (MCP_SCOPED, 2, ("COACH#sleep_coach", "PREDICTION#")),
     ("tools_coach_intelligence.py", "tool_evaluate_prediction"): (MCP_SCOPED, 1, ("USER#matthew", "SOURCE#coach_thread#sleep#")),
     ("tools_decisions.py", "tool_get_decisions"): (MCP_SCOPED, 1, ("USER#matthew#SOURCE#decisions", "DECISION#")),
+    # get_advice_link_queue (2026-11-11): the current cycle's asks and decisions only — a wiped cycle's ask is not one to answer.
+    ("tools_advice_queue.py", "_asks"): (MCP_SCOPED, 1, ("COACH#sleep_coach", "COMMITMENT#")),
+    ("tools_advice_queue.py", "_decisions"): (MCP_SCOPED, 1, ("USER#matthew#SOURCE#decisions", "DECISION#")),
     ("tools_lifestyle.py", "tool_get_insights"): (MCP_SCOPED, 1, ("USER#matthew#SOURCE#insights", "INSIGHT#")),
     ("tools_lifestyle.py", "tool_list_experiments"): (MCP_SCOPED, 1, ("USER#matthew#SOURCE#experiments", "EXP#")),
     # platform_memory is split BY CATEGORY: durable categories are CROSS_PHASE and never
@@ -371,7 +372,17 @@ def _mcp_calls():
     return out
 
 
-MCP_CALLS = _mcp_calls()
+MCP_CALLS = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global SITE_CALLS, MCP_CALLS
+    if SITE_CALLS is None:
+        SITE_CALLS = _site_calls()
+        MCP_CALLS = _mcp_calls()
 
 
 def test_every_direct_mcp_phase_filter_caller_is_ruled():

@@ -38,6 +38,7 @@ os.environ.setdefault("USER_ID", "matthew")
 
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS  # noqa: E402
 from compute import dashboard_refresh_lambda as drl  # noqa: E402
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: public readers serve the public variant
 
 TODAY = date(2026, 6, 17)  # a Wednesday: weekday()==2, so the ISO week starts 2026-06-15
 YESTERDAY = "2026-06-16"
@@ -46,6 +47,15 @@ YESTERDAY = "2026-06-16"
 # ══════════════════════════════════════════════════════════════════════════════
 # FAKES  (hand-written — never MagicMock; these are iterated in loops)
 # ══════════════════════════════════════════════════════════════════════════════
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 class _Body:
@@ -773,6 +783,7 @@ BUDDY_SHEET = {
     "pillar_relationships": {"level": 42},
     "pillar_consistency": {"level": 70},
 }
+with_public(BUDDY_SHEET)  # owner ruling 2026-11-05: the buddy page reads the public variant
 
 
 def _green_buddy_rows():
@@ -869,14 +880,26 @@ def test_refresh_buddy_green_status_lines_and_beacon(monkeypatch, s3, capsys, fr
 def test_refresh_buddy_food_snapshot_averages_only_the_real_logs(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
     doc = _run_buddy(monkeypatch, s3, capsys, _green_buddy_rows())
     # (2000+2100+2200+2000+2100+2200)/6 — the 150 kcal day is excluded
-    assert doc["food_snapshot"] == "Averaging about 2,100 calories per day this week with 180g protein."
+    assert doc["food_snapshot"] == "Averaging about 2,100 calories per day over 6 complete days this week with 180g protein."
 
 
 def test_refresh_buddy_food_snapshot_omits_protein_when_none_was_logged(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
     rows = _green_buddy_rows()
-    rows["macrofactor"] = [{"sk": "DATE#2026-06-17", "total_calories_kcal": 1900}]
+    # #6401: the sentence needs 4 complete days of the 7 (health.nutrition_logging.MIN_COMPLETE_DAYS_OF_7)
+    rows["macrofactor"] = [{"sk": f"DATE#2026-06-{d}", "total_calories_kcal": 1900} for d in range(14, 18)]
     doc = _run_buddy(monkeypatch, s3, capsys, rows)
-    assert doc["food_snapshot"] == "Averaging about 1,900 calories per day this week."
+    assert doc["food_snapshot"] == "Averaging about 1,900 calories per day over 4 complete days this week."
+
+
+def test_refresh_buddy_food_snapshot_states_no_average_under_four_complete_days(monkeypatch, s3, capsys, frozen_now, frozen_pacific):
+    """#6401: one day (or a partly imported one) is not the week — no average is stated from it."""
+    rows = _green_buddy_rows()
+    rows["macrofactor"] = [{"sk": "DATE#2026-06-17", "total_calories_kcal": 1900}]
+    assert _run_buddy(monkeypatch, s3, capsys, rows)["food_snapshot"] == ""
+    rows["macrofactor"] = [{"sk": f"DATE#2026-06-{d}", "total_calories_kcal": 1900} for d in range(14, 17)] + [
+        {"sk": "DATE#2026-06-17", "total_calories_kcal": 900, "entries_count": 2, "food_log": [{}, {}], "partial_at_export": True}
+    ]
+    assert _run_buddy(monkeypatch, s3, capsys, rows)["food_snapshot"] == ""
 
 
 def test_refresh_buddy_activity_highlights_are_deduped_named_and_newest_first(monkeypatch, s3, capsys, frozen_now, frozen_pacific):

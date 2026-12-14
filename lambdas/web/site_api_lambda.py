@@ -50,17 +50,27 @@ from decimal import Decimal  # noqa: F401 — kept for backward-compat with hand
 # third-party
 import boto3  # noqa: F401 — kept for handlers that create clients
 from boto3.dynamodb.conditions import Key
-from common.journal_silence import guard_api_response  # #5131: the one public-surface guard
+from common.journal_silence import guard_api_response  # #5131: defence in depth behind the provenance gate
 from common.metric_namespaces import SITE_API_METRIC_NAMESPACE  # #3002 — ONE spelling, imported, never retyped
 
 # bundled shared module
 from experiment.phase_filter import with_phase_filter  # noqa: F401 — used by handlers below
 
+from web import (
+    coach_read_screen,  # #6224: the brief's medical screen on the coaching routes' coach reads
+    day_window,  # #5584 — the optional ?date= / ?from=&to= window on three read routes
+    derived_summary_freshness as _cd_fresh,  # owner ruling 2026-11-03: a read a correction overtook is not current
+    narrative_publication,  # owner ruling 2026-11-03: the narrative publication chokepoint
+    public_call_id,  # owner ruling 2026-11-14: opaque public call identity at the wire
+    publication_snapshot,  # #6111: the complete withheld graded record (complete taint + call-id map)
+)
+from web.narrative_publication import servable as _np_servable, withheld_slot as _np_slot  # the dashboard's withheld slots
 from web.site_api_agents import handle_agent_activity
 from web.site_api_autonomic import (
     handle_autonomic_balance,
     handle_zone2_breakdown,
 )
+from web.site_api_brief_response import handle_brief_response  # #6175 — the Morning Brief trial's answer door (owner-only)
 from web.site_api_cadence import handle_content_cadence  # #1972 — cron-derived next-installment line
 from web.site_api_chapters import handle_chapters  # #5532 — every program week's chapter state (v9 Story)
 
@@ -92,6 +102,11 @@ from web.site_api_coach import (
     handle_recap,
     handle_voice_fidelity,
     handle_weekly_priority,
+)
+from web.site_api_coach_brief import handle_coach_brief  # owner ruling 2026-11-09 (third, E), dark
+from web.site_api_coach_room import (  # owner ruling 2026-11-09 (third, D): the approved historical words, CR2, dark
+    handle_coach_room_words,
+    in_scope as _in_cr2_scope,
 )
 
 # P1.1 Phase B (2026-05-26): shared helpers extracted to sibling module.
@@ -189,6 +204,8 @@ from web.site_api_observatory import (
     handle_workouts,
 )
 from web.site_api_pairs import handle_pairs  # #5532 — precomputed pair statistics for the v9 data room (ADR-105)
+from web.site_api_platform_forecasts import handle_platform_forecasts  # #6170 — rules-based platform forecasts (empty while dark)
+from web.site_api_reader_call import handle_reader_call  # #6088 — a reader's call beside a coach's open call (DARK)
 
 # P1.1 Phase B step 5 (2026-05-26): vitals cluster extracted.
 from web.site_api_reading import (
@@ -277,10 +294,6 @@ from web.site_api_vitals_depth import handle_vitals_depth  # #421 — VO2max arc
 
 BOARD_RATE_LIMIT = 5  # per IP per hour
 # ── Ask the Platform (AI Q&A) ─────────────────────────────────────
-
-
-# R17-04: Separate Anthropic key for site-api — injected via CDK env var
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/site-api-ai-key")
 
 
 # ── ARCH-03: Achievements endpoint ──────────────────────────
@@ -455,10 +468,15 @@ ROUTES = {
     "/api/submit_finding": None,  # NEW-1: POST handler in lambda_handler
     "/api/page_feedback": None,  # #4182: POST handler in _SIMPLE_ROUTES
     "/api/morning_note": None,  # #4189: GET read + POST owner write in _SIMPLE_ROUTES
+    "/api/brief_response": None,  # #6175: GET confirmation page (no write) + POST the owner's answer, in _SIMPLE_ROUTES
     # #5532 (epic #5529): the four v9 reads — query-string routes, so each is a GET entry in _SIMPLE_ROUTES below.
     "/api/series": None,  # one metric's daily series with presence/gap flags
     "/api/ledger_export": None,  # the whole prediction ledger, paged, with the grader's flags and corrections
+    "/api/reader_call": None,  # #6088: GET tally + token / POST a reader's tap — 404 while the switch is off (DARK)
+    "/api/platform_forecasts": None,  # #6170: the rules-based platform forecasts — an empty list while the stream is dark
     "/api/chapters": None,  # every program week since genesis: published | held | skipped | pending
+    "/api/coach_brief": None,  # owner ruling 2026-11-09 (third, E): the public-safe coaching brief — 404 while dark
+    "/api/coach_room_words": None,  # owner ruling 2026-11-09 (third, D): approved historical coach words (CR2) — 404 while dark
     "/api/pairs": None,  # precomputed pair statistics (Pearson, Spearman, n_eff, Fisher CI, BH-FDR) for the data room
     # EL-2: Experiment library (GET) + EL-3: Experiment vote (POST)
     "/api/experiment_library": handle_experiment_library,
@@ -502,7 +520,7 @@ ROUTES = {
     "/api/field_notes": None,  # GET with optional ?week= query param, handled in lambda_handler
     # BL-02: Bloodwork/Labs
     "/api/labs": handle_labs,
-    "/api/phenoage": handle_phenoage,  # P1.5 — transparent Levine PhenoAge (Option A privacy)
+    "/api/phenoage": handle_phenoage,  # Levine PhenoAge, markers only — no figure of his own (owner ruling 2026-11-14)
     "/api/frequent_meals": handle_frequent_meals,
     "/api/protein_sources": handle_protein_sources,
     "/api/weekly_physical_summary": handle_weekly_physical_summary,
@@ -571,6 +589,14 @@ def _route_morning_note(event):
     return _handle_morning_note(event) if method == "POST" else handle_morning_note_read(event)
 
 
+# #5584: the ROUTES entries that also take an optional day window (web/day_window.py). The
+# paths are already registered in ROUTES above — this table adds no route, only the qs hand-off.
+_DAY_WINDOW_ROUTES = {
+    "/api/workouts": handle_workouts,
+    "/api/sleep_detail": handle_sleep_detail,
+    "/api/nutrition_overview": handle_nutrition_overview,
+}
+
 _SIMPLE_ROUTES = {
     "/api/verify_subscriber": ({"GET", "OPTIONS"}, _handle_verify_subscriber),
     "/api/nudge": ({"POST"}, _handle_nudge),
@@ -591,12 +617,17 @@ _SIMPLE_ROUTES = {
     "/api/board_question": ({"POST"}, _handle_board_question),
     "/api/replicate_certify": ({"POST"}, _handle_replicate_certify),  # #1393 — Replicator self-cert
     "/api/page_feedback": ({"POST"}, _handle_page_feedback),  # #4182 — the two-question reader door
+    "/api/brief_response": ({"GET", "POST"}, handle_brief_response),  # #6175 — GET confirmation page (no write) / POST the answer
     "/api/morning_note": ({"GET", "POST"}, _route_morning_note),  # #4189 — the morning note: GET served / POST owner write
     # #5532: the v9 reads (read-only, query-string GETs; privacy through field_tiers + the dossier filter)
     "/api/series": ({"GET"}, handle_series),
     "/api/ledger_export": ({"GET"}, handle_ledger_export),
+    "/api/reader_call": ({"GET", "POST"}, handle_reader_call),  # #6088: reader_call_rules.READER_CALL_LIVE, committed off
+    "/api/platform_forecasts": ({"GET"}, handle_platform_forecasts),  # #6170: read-only; empty while STREAM_LIVE is off
     "/api/chapters": ({"GET"}, handle_chapters),
     "/api/pairs": ({"GET"}, handle_pairs),
+    "/api/coach_brief": ({"GET"}, handle_coach_brief),  # 2026-11-09 E: query-string GET (?coach=<id>); 404 while dark
+    "/api/coach_room_words": ({"GET"}, handle_coach_room_words),  # 2026-11-09 D: ?coach=<id>; 404 while CR2 is dark
 }
 
 
@@ -621,6 +652,40 @@ _SIMPLE_ROUTES = {
 # `tests/test_route_metric_coverage_2876.py` is the derivation guard: it parses
 # every route literal this function dispatches on and asserts none of them can
 # answer without returning through here.
+def _serve_position_summary(entry: dict, table, item: dict, blurb: str) -> None:
+    """The dashboard's ``position_summary`` (owner rulings 2026-11-03): the publication gate decides FIRST — a withheld
+    read serves "" + the neutral reason and is never re-published by a correction-freshness summary; only a
+    publishable read is then judged against later grade corrections (as-of + derived_from served)."""
+    if narrative_publication.is_withheld(item):
+        _np_slot(entry, item, "position_summary", blurb)
+    else:
+        _cd_fresh.judge_into(entry, table, item, blurb)
+
+
+def _cd_latest_reads(table, coach_pk: str) -> list:
+    """The dashboard card's coach read: the coach's newest ``OUTPUT#`` row (ADR-058: pilot rows hidden).
+
+    #6395 stage 1 (built dark, owner ruling 2026-12-12): once ``coach.narrative_stop.repointed()`` is live — set with the
+    narrative stop — it is the coach's newest WEEKLY PUBLIC BRIEF instead, laid onto the same fields
+    (``narrative_stop.as_read``: its reading, dates, no calls), read through this table's publication chokepoint. The
+    card's own guards (the public blurb, the publication slot, correction freshness) then run on it unchanged."""
+    from coach import narrative_stop
+
+    if narrative_stop.repointed():
+        read = narrative_stop.latest_read(table, coach_pk.removeprefix("COACH#"), gated=True)
+        return [read] if read else []
+    resp = table.query(
+        **with_phase_filter(
+            {  # ADR-058: hide pilot coach outputs
+                "KeyConditionExpression": Key("pk").eq(coach_pk) & Key("sk").begins_with("OUTPUT#"),
+                "ScanIndexForward": False,
+                "Limit": 1,
+            }
+        )
+    )
+    return resp.get("Items", [])
+
+
 def _dispatch_route(event, path, method):
     """Resolve `path`/`method` to a response dict, or `None` if unmatched.
 
@@ -651,8 +716,7 @@ def _dispatch_route(event, path, method):
 
     # Phase 1: Changes-since (GET with query params)
     if path == "/api/changes-since":
-        qs = event.get("queryStringParameters") or {}
-        return handle_changes_since(qs)
+        return handle_changes_since(event.get("queryStringParameters") or {})
 
     # Time scrubber (2026-06-13): /api/character?date=YYYY-MM-DD — any past
     # morning's sheet. Dateless requests fall through to the ROUTES default.
@@ -680,10 +744,15 @@ def _dispatch_route(event, path, method):
     if path == "/api/fingerprint" and (event.get("queryStringParameters") or {}).get("date"):
         return handle_fingerprint(date=event["queryStringParameters"]["date"].strip())
 
+    # #5584: the Day pages' window — ?date=YYYY-MM-DD or ?from=&to= on three read routes
+    # (contract: web/day_window.py). A request with none of the three keys falls through to
+    # the ROUTES default, which serves the trailing window exactly as before.
+    if path in _DAY_WINDOW_ROUTES and method == "GET" and day_window.requested(event.get("queryStringParameters")):
+        return _DAY_WINDOW_ROUTES[path](event.get("queryStringParameters"))
+
     # Phase 1: Observatory week (GET with query params)
     if path == "/api/observatory_week":
-        qs = event.get("queryStringParameters") or {}
-        return handle_observatory_week(qs)
+        return handle_observatory_week(event.get("queryStringParameters") or {})
 
     # #399: Agents Showcase — roster + dated weekly Agent Activity feed, sourced
     # purely from existing watchdog artifacts (coherence-log/, ai-canary-log/,
@@ -830,7 +899,7 @@ def _dispatch_route(event, path, method):
             try:
                 _cd_int = None if _cd_for_edition else _integrator_digest()  # #946: tombstone/phase-guarded
                 if _cd_int:
-                    _cd_priority["text"] = _cd_int.get("analysis", "")
+                    _np_slot(_cd_priority, _cd_int, "text", _cd_int.get("analysis", ""))  # owner ruling 2026-11-03
                     _cd_priority["generated_at"] = _cd_int.get("generated_at", "")
                     _cd_priority["as_of_day_n"] = _as_of_day_n(_cd_priority["generated_at"], EXPERIMENT_START)
                     _cd_priority["data_through"] = _cd_int.get("data_through")
@@ -860,13 +929,13 @@ def _dispatch_route(event, path, method):
                     if _cd_full_id in _cd_absent:
                         continue  # #4217: an absent coach has no standing ask on the door
                     try:
-                        _cd_dossier = _dossier_block(_cd_full_id)
+                        _cd_dossier = _dossier_block(_cd_full_id, commitments_only=True)  # only commitments are read here
                     except Exception:
                         continue  # one coach's dossier failing must not blank the board
                     for _cd_commit in _cd_dossier.get("commitments", []) or []:
                         # #4213: `text` is the commitment's PUBLIC twin (coach_dossier) — a
                         # commitment with none is not an ask a visitor can be shown.
-                        if _cd_commit.get("status") != "pending" or not _cd_commit.get("text"):
+                        if _cd_commit.get("status") != "pending" or not _np_servable(_cd_commit.get("text")):
                             continue
                         _cd_actions.append(
                             {
@@ -955,16 +1024,7 @@ def _dispatch_route(event, path, method):
 
                 # Latest output for position_summary
                 try:
-                    _cd_out = table.query(
-                        **with_phase_filter(
-                            {  # ADR-058: hide pilot coach outputs
-                                "KeyConditionExpression": Key("pk").eq(_cd_coach_pk) & Key("sk").begins_with("OUTPUT#"),
-                                "ScanIndexForward": False,
-                                "Limit": 1,
-                            }
-                        )
-                    )
-                    _cd_out_items = _cd_out.get("Items", [])
+                    _cd_out_items = _cd_latest_reads(table, _cd_coach_pk)  # #6395 stage 1 (dark): the weekly public brief once live
                     if _cd_out_items:
                         _cd_out_item = _decimal_to_float(_cd_out_items[0])
                         # #2972: this slot is served to site VISITORS, so it carries ONLY the
@@ -976,7 +1036,7 @@ def _dispatch_route(event, path, method):
                         # `observatory_summary`/`content`, both written TO Matthew — the exact
                         # audience_violation the reader-truth oracle flagged. The response key
                         # keeps its historical name; the front-ends drop empty entries honestly.
-                        coach_entry["position_summary"] = audience_guard.public_blurb(_cd_out_item)
+                        _serve_position_summary(coach_entry, table, _cd_out_item, audience_guard.public_blurb(_cd_out_item))
                         coach_entry["emotional_investment"] = _cd_out_item.get("emotional_investment", "neutral")
                         # #1226: as-of date for the digest card kicker. Prefer the
                         # OUTPUT# record's ISO timestamp (matches the observatory
@@ -998,11 +1058,13 @@ def _dispatch_route(event, path, method):
                         if isinstance(_cd_pub_vitals, dict) and _cd_pub_vitals:
                             coach_entry["published_vitals"] = _cd_pub_vitals
                         # Count predictions
-                        preds = _cd_out_item.get("predictions", [])
+                        # Owner ruling 2026-11-05: a withheld read's calls are not counted either — the number
+                        # of calls in a read made from private sources is metadata about them.
+                        preds = [] if narrative_publication.is_withheld(_cd_out_item) else _cd_out_item.get("predictions", [])
                         if isinstance(preds, list):
                             coach_entry["prediction_count"] = len(preds)
                             for _p in preds[-3:]:
-                                if isinstance(_p, dict):
+                                if isinstance(_p, dict) and str(_p.get("text", _p.get("prediction", "")) or "").strip():
                                     _cd_predictions.append(
                                         {
                                             "coach_id": _cd_domain,
@@ -1278,9 +1340,16 @@ def lambda_handler(event, context):
         _emit_route_log(200)
         return {"statusCode": 200, "headers": CORS_HEADERS, "body": json.dumps(health)}
 
+    publication_begin()
+    # Owner ruling 2026-11-09 (D): the CR2 scope is opened for /api/coach_room_words ONLY (web.site_api_coach_room), for
+    # the dispatch AND the wire half, so the approved rows that route reads are served. Every other path: no scope.
     try:
-        result = _dispatch_route(event, path, method)
+        result = _in_cr2_scope(path, lambda: _dispatch_route(event, path, method))
     except Exception as e:
+        if isinstance(e, publication_snapshot.SnapshotUnavailable):  # #6111 fail closed: no complete record, no response
+            logger.error(f"[site_api] {path} refused: {e}")
+            _emit_route_log(503)
+            return _error(503, "Temporarily unavailable")
         logger.error(f"[site_api] {path} failed: {e}")
         _emit_route_log(500)
         return _error(500, "Internal error — check CloudWatch logs")
@@ -1290,4 +1359,26 @@ def lambda_handler(event, context):
         return _error(404, "Not found")
 
     _emit_route_log(result.get("statusCode", 200))
-    return guard_api_response(result, logger)
+    return publication_wire(path, result)
+
+
+def publication_begin() -> None:
+    """Open one request's publication state. #6111: nothing carries over from an earlier request — the narrative gate's
+    taint is this request's reads, and the public call ids are read from the table's complete partitions."""
+    narrative_publication.begin_request()  # owner ruling 2026-11-03: count this request's withheld narrative rows
+    publication_snapshot.begin_request(table)  # the complete record: the gate's complete taint and the call-id map
+
+
+def publication_wire(path, result):
+    """The response's last steps, in order (the handler's tail; the determinism tests call it the same way)."""
+    # The provenance gate (web.narrative_publication) is the policy; the #5131 scrub stays as defence in depth.
+    # owner ruling 2026-11-14: every call identity on the wire is its opaque public id, never its stored word-slug
+    # (web.public_call_id) — before the taint guard, so an id is never mistaken for withheld words again.
+    try:
+        result = public_call_id.publicize_response(result)
+        # #6224 (owner ruling 2026-11-23): a coach read with an unsupported medical claim is withheld on the coaching routes
+        result = coach_read_screen.screen_response(path, result)
+        return guard_api_response(_in_cr2_scope(path, lambda: narrative_publication.annotate(result)), logger)
+    except publication_snapshot.SnapshotUnavailable as e:  # fail closed: no complete record, no response
+        logger.error(f"[site_api] {path} refused at the wire: {e}")
+        return _error(503, "Temporarily unavailable")

@@ -27,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "lambdas"))
 sys.path.insert(0, str(ROOT / "lambdas" / "emails"))
@@ -187,12 +189,10 @@ def _render_monthly_digest():
                 "total_protein_g": 188 + (i % 3) * 6,
                 "calorie_target": 1900,
                 "protein_target_g": 185,
+                "ingested_at": after_day(d),  # #6401: stored food rows carry an import stamp
             }
             for i, d in enumerate(days)
         ]
-
-    def chronicling_list(days):
-        return [{"total_score": 74 + (i % 6) * 3, "group_scores": {"body": 78, "mind": 71, "craft": 69}} for i, d in enumerate(days)]
 
     def hevy_list(days):
         # #4636: one stored Hevy row IS one workout (sk DATE#<d>#WORKOUT#<id>, set weights in kg) —
@@ -237,7 +237,6 @@ def _render_monthly_digest():
             "strava": m.ex_strava(strava_list(_MONTH_DAYS), _DIGEST_PROFILE),
             "hevy": m.ex_hevy(hevy_list(_MONTH_DAYS)),
             "macrofactor": m.ex_macrofactor(macro_list(_MONTH_DAYS), _DIGEST_PROFILE),
-            "chronicling": m.ex_chronicling(chronicling_list(_MONTH_DAYS)),
         }
 
     data = {

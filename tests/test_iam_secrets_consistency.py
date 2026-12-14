@@ -73,11 +73,11 @@ KNOWN_SECRETS = [
     "life-platform/garmin",
     "life-platform/eightsleep",
     "life-platform/eightsleep-client",  # PR 3 (2026-05-03): client credential alongside user creds
-    "life-platform/ai-keys",
+    "life-platform/ai-keys",  # #6351: RETIRED — no reader, no grant (tests/test_no_legacy_anthropic_key_path_6351.py). Still exists in AWS; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/habitify",
     "life-platform/ingestion-keys",  # COST-B bundle: Notion + Habitify + Todoist + Dropbox + HAE webhook keys
     "life-platform/mcp-api-key",  # MCP server auth (90-day auto-rotation via key-rotator Lambda)
-    "life-platform/site-api-ai-key",  # R17-04: isolated Anthropic key for site-api (separate from main ai-keys)
+    "life-platform/site-api-ai-key",  # R17-04: isolated Anthropic key for site-api. #6351: RETIRED — no reader, no grant; moves to DELETED_SECRETS when the owner deletes it.
     "life-platform/notion",  # Notion API key (also in ingestion-keys bundle)
     "life-platform/dropbox",  # Dropbox API key (also in ingestion-keys bundle)
     "life-platform/todoist",  # Todoist API token — read by MCP write tools (mcp/tools_todoist.py:22). Created 2026-02-21. TD-23 added to mcp_server() IAM.
@@ -108,6 +108,10 @@ KNOWN_SECRETS = [
     "life-platform/continuity-contacts",  # #1400 (2026-08-10): continuity contacts for the Permanence Contract's dead-man's switch — real people's contact details, owner-provisioned, NEVER in git (DATA_GOVERNANCE). The switch runs disarmed (falls back to the operator address and reports contacts_configured=false) until it exists.
     "life-platform",  # Wildcard prefix — pipeline_health_check reads all secrets to verify they exist
     "life-platform/telegram",  # #2364: Telegram coach chat (tokens + allow-list + webhook_secret)
+    # #5513 (c): the HAE webhook's own bearer token, split out of the ingestion-keys bundle (key
+    # `health_auto_export_api_key`). Owner-provisioned 2026-11-16 by copying the bundle value; since the
+    # follow-up it is the webhook's ONLY secret (no bundle fallback, no bundle grant).
+    "life-platform/hae-webhook",
 ]
 
 # Secrets that have been permanently deleted — must not appear in IAM policies.
@@ -156,13 +160,23 @@ def _all_policy_functions():
     return found
 
 
+def _policy_variants(fn):
+    """Every statement set a policy function can return: the defaults, plus each keyword-only
+    boolean flipped. #5513 (g): `mcp_server(serves_requests=False)` is the warmer's role and the
+    ONLY one holding life-platform/habitify — calling with defaults alone would drop it from S1/S2."""
+    yield fn()
+    for name, param in inspect.signature(fn).parameters.items():
+        if param.kind is inspect.Parameter.KEYWORD_ONLY and isinstance(param.default, bool):
+            yield fn(**{name: not param.default})
+
+
 def _extract_secret_names_from_policies():
     """Extract all secret names referenced in IAM policy ARN patterns."""
     secret_refs = {}  # secret_name → [function_names]
     pattern = re.compile(r"arn:aws:secretsmanager:[^:]+:[^:]+:secret:([^\*\"]+)")
 
     for fn_name, fn in _all_policy_functions().items():
-        stmts = fn()
+        stmts = [s for variant in _policy_variants(fn) for s in variant]
         for stmt in stmts:
             secrets_actions = {
                 "secretsmanager:getsecretvalue",
@@ -176,9 +190,14 @@ def _extract_secret_names_from_policies():
                 match = pattern.search(resource)
                 if match:
                     secret_name = match.group(1).rstrip("*").rstrip("/")
+                    # #6350: `name-??????` is the exact-secret form (`_secret_arn(name, exact=True)`) —
+                    # six `?` for the random ARN suffix. The name is what precedes it.
+                    if secret_name.endswith("-??????"):
+                        secret_name = secret_name[: -len("-??????")]
                     if secret_name not in secret_refs:
                         secret_refs[secret_name] = []
-                    secret_refs[secret_name].append(fn_name)
+                    if fn_name not in secret_refs[secret_name]:
+                        secret_refs[secret_name].append(fn_name)
 
     return secret_refs
 
@@ -242,7 +261,7 @@ def test_s3_all_known_secrets_referenced():
         warnings.warn(
             f"S3 INFO: {len(unreferenced)} known secret(s) not directly referenced "
             f"in any role_policies.py function: {unreferenced}. "
-            f"This may be normal (MCP server reads ai-keys via env var)."
+            f"This may be normal (a retired secret awaiting deletion, e.g. the two legacy Anthropic keys, #6351)."
         )
 
 
@@ -270,7 +289,7 @@ def test_s4_known_secrets_count_matches_architecture():
     #   (CDK deploy-time env resolution since #815); first RUNTIME reader is the AI-quality
     #   canary, so it now needs registry membership.
     # Total = 22 actual secrets + 1 wildcard = 23.
-    EXPECTED_COUNT = 31  # +1 2026-09-21: life-platform/progress-photos-signing (#3760)  # +1 2026-09-19: life-platform/ip-hash-salt (#3620)  # +1 2026-08-10: life-platform/continuity-contacts (#1400)  # +1 2026-08-09: life-platform/telegram (#2364)  # #1676: +life-platform/bluesky +life-platform/mastodon (inbound social, epic #1668)
+    EXPECTED_COUNT = 32  # +1 2026-11-15: life-platform/hae-webhook (#5513 c)  # +1 2026-09-21: life-platform/progress-photos-signing (#3760)  # +1 2026-09-19: life-platform/ip-hash-salt (#3620)  # +1 2026-08-10: life-platform/continuity-contacts (#1400)  # +1 2026-08-09: life-platform/telegram (#2364)  # #1676: +life-platform/bluesky +life-platform/mastodon (inbound social, epic #1668)
     actual = len(KNOWN_SECRETS)
     assert actual == EXPECTED_COUNT, (
         f"S4 FAIL: KNOWN_SECRETS has {actual} entries, expected {EXPECTED_COUNT}. "

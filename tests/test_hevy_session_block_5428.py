@@ -25,6 +25,7 @@ sys.path.insert(0, str(REPO))
 
 from coach import critics  # noqa: E402
 from training import cardio_note, session_block, standing_constraints as sc  # noqa: E402
+from training.cardio_note import without_capture as _wc  # noqa: E402  #5796: line 1 follows the RPE prompt
 from training.hevy_compiler import to_create_body  # noqa: E402
 from training.routine_ir import ExerciseBlock, RoutineSpec, Set  # noqa: E402
 from training.routine_title import format_why_note  # noqa: E402
@@ -38,11 +39,10 @@ from mcp.recovery_authoring import derive_training_context  # noqa: E402
 
 LB = 0.45359237
 MEMORY_TEXT = "STANDING: (1) one. (2) two. (3) three. (4) PLACEHOLDER-STOP-LIST. (5) five."
-# #5428 re-grade #2 (2026-10-31): RPE 7.5–8.5 is the one-step branch; no pins; per hand; "sets left", never "later sets"
-# re-grade #3: two if/then lines, a unit on every step, a stack's step its next plate, no "per hand"
-LOAD_RULE = "Top reps at RPE 7 or less → +10 lb on later sets; 7.5–8.5 → +5 lb.\nUnder 40 lb: one step. Stack: next plate at any load. Once per lift."
-UPPER_BLOCK = "Upper volume · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio.\n" + LOAD_RULE
-LOWER_BLOCK = "Lower volume · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio.\n" + LOAD_RULE
+# #5428 re-grades #2-#6 shaped the in-session load rule as the block's lines 3-4; #6460 (owner ruling 2026-11-30, decision 9)
+# retired it everywhere: the block is the session line and the low-energy line (R7), on every path
+UPPER_BLOCK = "Upper volume · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio."
+LOWER_BLOCK = "Lower volume · RPE 8–9 on big lifts\nLow energy → first 2 lifts + easy cardio."
 
 # What Lane A must keep off every Hevy note (HEVY_NOTE_STANDARD §5 L1, owner rulings 2026-10-27).
 BANNED = (
@@ -159,7 +159,7 @@ def _wire(ir: RoutineSpec) -> list[dict]:
 
 
 # ── the block itself ─────────────────────────────────────────────────────────────
-def test_the_block_is_exactly_three_lines_from_the_charter():
+def test_the_block_is_exactly_two_lines_from_the_charter():
     assert session_block.render("Upper volume", [8, 9], 5) == UPPER_BLOCK
     ir = _upper_volume("2026-10-28")
     assert session_block.render_for(ir) == UPPER_BLOCK, "the charter's compounds band and plate step give the ruled text"
@@ -275,7 +275,7 @@ def test_the_cardio_swap_is_the_composers_note_with_no_hr_target():
         constraint=sc.active_constraint("2026-10-28"),
     )
     assert swapped.movement_key == "cycling" and swapped.notes == want
-    assert cardio_note.LINE1_RE.match(swapped.notes.split("\n")[0])
+    assert cardio_note.LINE1_RE.match(_wc(swapped.notes).split("\n")[0])
     assert not [t for t in ("bpm", "#", "joints", "swapped", "critic") if t in swapped.notes]
     # mutation control: the pre-#5428 literal carried exactly what this scan refuses
     old = "Cycling (recumbent), same duration, HR avg ≤ 120 bpm (target 105) — swapped from treadmill by joints_tendons (#4387)"

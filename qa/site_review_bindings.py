@@ -236,18 +236,6 @@ PAGE_BINDINGS = [
         "endpoints": [{"url": "/api/agent_activity", "role": "primary", "metrics": []}],
     },
     {
-        # #1381 (epic #1364): the Theme River — enriched journal themes across the attempt.
-        # Static-artifact page (/data/theme_river.json baked by scripts/v4_build_theme_river.py),
-        # like /story/build/agent-review/'s sidecar — no live /api dep. narrative_order 6.7 keeps
-        # it in the core story walk, just after the agents page (6.5), ahead of the 88+ build cluster.
-        "path": "/story/theme-river/",
-        "name": "Story · the theme river",
-        "door": "story",
-        "narrative_order": 6.7,
-        "story_intent": "what the journal has been ABOUT, over time — the enriched themes of the writing as a monochrome river; honest-empty until the attempt accrues entries (#1381)",
-        "endpoints": [{"url": "/data/theme_river.json", "role": "primary", "metrics": []}],  # build-time baked static artifact
-    },
-    {
         # #1846: the consent-gated diary shelf — the spoken counterpart of "in my own
         # words" (5), so narrative_order 5.2 seats it right beside the written channel
         # and ahead of the attempts ledger (5.5). Live endpoint, unlike theme-river.
@@ -609,6 +597,142 @@ PAGE_BINDINGS.append(
     }
 )
 # #1427: the standalone utility pages (no live-data door of their own) joined visual_qa.PAGES.
+# #5534 (2026-11-01, the v9 cut-over): the System door — how the platform works — four pages the build writes.
+PAGE_BINDINGS.extend(
+    [
+        {
+            "path": "/system/",
+            "name": "System (v9)",
+            "door": "method",
+            "narrative_order": 103,
+            "story_intent": "how the platform works: the coaches' graded record beside a simple guess, then the ledger, sources and methods",
+            "endpoints": [
+                {"url": "/api/coaches", "role": "primary", "metrics": []},
+                {"url": "/api/predictions", "role": "secondary", "metrics": []},
+            ],
+        },
+        {
+            "path": "/system/ledger/",
+            "name": "System · the ledger (v9)",
+            "door": "method",
+            "narrative_order": 104,
+            "story_intent": "every prediction the coaches made, graded, with every correction and its original grade kept",
+            "endpoints": [{"url": "/api/ledger_export", "role": "primary", "metrics": []}],
+        },
+        {
+            "path": "/system/sources/",
+            "name": "System · sources (v9)",
+            "door": "method",
+            "narrative_order": 105,
+            "story_intent": "where each number comes from and how fresh it is",
+            "endpoints": [{"url": "/api/source_freshness", "role": "primary", "metrics": []}],
+        },
+        {
+            "path": "/system/everything-else/",
+            "name": "Everything else on the site (v9 appendix)",
+            "door": "method",
+            "narrative_order": 106,
+            "story_intent": "the footnote appendix: every kept page the four doors do not link, including the earlier front pages",
+            "endpoints": [],  # editorial
+        },
+    ]
+)
+# #5585: the day pages are a route pattern, sampled at one fixed exemplar (qa/qa_manifest.py::_V9_SAMPLED names the
+# same path) — every reading on it is /api/pulse_history's row for that date, against the exporter's own normals.
+PAGE_BINDINGS.append(
+    {
+        "path": "/data/day/2026-10-16/",
+        "name": "Data · one day, sampled (v9)",
+        "door": "data",
+        "narrative_order": 107,
+        "story_intent": "one day since the start: what was recorded, each reading against its own recent normal, and the week it belongs to",
+        "endpoints": [{"url": "/api/pulse_history", "role": "primary", "metrics": []}],
+    }
+)
+# #5525: the chapter permalinks are a route pattern too, sampled at the same fixed exemplar _V9_SAMPLED names. The
+# body is the published chapter as the exporter read it from the posts index (scripts/publish_snapshot.py).
+PAGE_BINDINGS.append(
+    {
+        "path": "/story/week-06/",
+        "name": "Story · one chapter permalink, sampled (v9)",
+        "door": "story",
+        "narrative_order": 107.5,
+        "story_intent": "one published chapter as it was written, with the days it covers and where it sits in the story",
+        "endpoints": [{"url": "/journal/posts.json", "role": "primary", "metrics": []}],
+    }
+)
+# The Laboratory (L1, LAB_LIVE — owner GO 2026-11-09): /data/lab/ binds through the evidence-topic derivation above;
+# its protocols page sits one level deeper, so it binds here. A static build from the publication snapshot.
+PAGE_BINDINGS.append(
+    {
+        "path": "/data/lab/protocols/",
+        "name": "Data · the Laboratory's protocols (v9)",
+        "door": "data",
+        "narrative_order": 108,
+        "story_intent": "the supplement protocols: dose, timing, why, paused, and the evidence for and against each",
+        "endpoints": [{"url": "/api/supplements", "role": "primary", "metrics": []}],
+    }
+)
+# Findings over time (2026-11-11): each correlation pair the weekly run listed more than once, week by week.
+PAGE_BINDINGS.append(
+    {
+        "path": "/data/lab/findings/",
+        "name": "Data · the Laboratory's findings over time (v9)",
+        "door": "data",
+        "narrative_order": 112,
+        "story_intent": "each correlation the weekly run listed in more than one week: how it held, with r and its interval each week",
+        "endpoints": [{"url": "/api/discoveries", "role": "primary", "metrics": []}],
+    }
+)
+# The Human Story (HS1, STORY_LIVE — owner GO 2026-11-09): the week-by-week timeline, a static build from the
+# publication snapshot's approved, published installments. Never /story/timeline/ (the kept v8 page, bound above).
+PAGE_BINDINGS.append(
+    {
+        "path": "/story/so-far/",
+        "name": "Story · the story so far, week by week (v9)",
+        "door": "story",
+        "narrative_order": 109,
+        "story_intent": "every program week with its days, and its installment where one was approved and published",
+        "endpoints": [{"url": "/api/chapters", "role": "primary", "metrics": []}],
+    }
+)
+# The Coaching Room's CR1 (room_public "cr1" — owner GO 2026-11-10): the coaches' verified record against a simple
+# prediction that nothing changes, and "wrong this month". Static builds from the publication snapshot's calibration.json.
+PAGE_BINDINGS.extend(
+    [
+        {
+            "path": "/system/calibration/",
+            "name": "System · the coaches, graded (CR1)",
+            "door": "method",
+            "narrative_order": 110,
+            "story_intent": "the coaches' verified record on the forecasts that could be checked, against a simple prediction that nothing changes, with every excluded call and the uncertainty",
+            "endpoints": [
+                {"url": "/api/calibration", "role": "primary", "metrics": []},
+                {"url": "/api/predictions", "role": "secondary", "metrics": []},
+            ],
+        },
+        {
+            "path": "/system/ledger/refuted/",
+            "name": "System · wrong this month (CR1)",
+            "door": "method",
+            "narrative_order": 111,
+            "story_intent": "the calls the coaches got wrong this month, as graded, with disputed and corrected grades set apart",
+            "endpoints": [{"url": "/api/ledger_export", "role": "primary", "metrics": []}],
+        },
+    ]
+)
+# #6156: the rules-based platform forecast index — a fixed rule's weekly number against a guess that nothing changes;
+# never a coach's call. Static build from the publication snapshot (forecasts.json, absent while the stream is dark).
+PAGE_BINDINGS.append(
+    {
+        "path": "/system/forecasts/",
+        "name": "System · the rules-based platform forecast",
+        "door": "method",
+        "narrative_order": 113,
+        "story_intent": "the rules-based platform forecast, one a week from a fixed rule, each checked against a guess that nothing changes, and never a coach's call",
+        "endpoints": [{"url": "/api/platform_forecasts", "role": "primary", "metrics": []}],
+    }
+)
 PAGE_BINDINGS.append(
     {
         "path": "/privacy/",
@@ -617,6 +741,75 @@ PAGE_BINDINGS.append(
         "narrative_order": 97,
         "story_intent": "the data-governance policy — what's collected, retained, and never made public",
         "endpoints": [],  # editorial
+    }
+)
+# Sprint III (2026-11-14): the moments that explain it — a stranger's way in, built from the publication snapshot
+# (journey, chapters, coaches, calibration, lab); each moment links its evidence.
+PAGE_BINDINGS.append(
+    {
+        "path": "/story/moments/",
+        "name": "Story · the moments that explain it (v9)",
+        "door": "story",
+        "narrative_order": 109.5,
+        "story_intent": "the few documented moments that best explain the experiment so far, numbered on The Line, each tied to its evidence",
+        "endpoints": [
+            {"url": "/api/journey", "role": "primary", "metrics": []},
+            {"url": "/api/chapters", "role": "primary", "metrics": []},
+        ],
+    }
+)
+# #6258 — the editorial release (owner authorisation, review 14, 2026-11-24): the featured path's two framing cards and its
+# "What happens next" step, and the coaches introduced. Static builds from the publication snapshot.
+PAGE_BINDINGS.extend(
+    [
+        {
+            "path": "/story/start/rate-flag/",
+            "name": "Story · start here, 1 of 3: The Rate Flag (v9)",
+            "door": "story",
+            "narrative_order": 108.1,
+            "story_intent": "the featured path's first step: one ordinary week in November, framed, with a link into the chapter",
+            "endpoints": [{"url": "/api/chapters", "role": "primary", "metrics": []}],
+        },
+        {
+            "path": "/story/start/prologue/",
+            "name": "Story · start here, 2 of 3: how it started (v9)",
+            "door": "story",
+            "narrative_order": 108.2,
+            "story_intent": "the featured path's second step: the night before day one, framed, with a link into the prologue",
+            "endpoints": [{"url": "/api/chapters", "role": "primary", "metrics": []}],
+        },
+        {
+            "path": "/story/start/what-happens-next/",
+            "name": "Story · what happens next (v9)",
+            "door": "story",
+            "narrative_order": 108.4,
+            "story_intent": "three questions nobody can answer yet, each with the same current figures as the homepage, then the invitation to follow",
+            "endpoints": [
+                {"url": "/api/journey", "role": "primary", "metrics": []},
+                {"url": "/api/calibration", "role": "secondary", "metrics": []},
+            ],
+        },
+        {
+            "path": "/system/coaches/",
+            "name": "System · the coaches, introduced (v9)",
+            "door": "method",
+            "narrative_order": 110.5,
+            "story_intent": "Park, Reyes and Webb in plain words, each with the record one level down, read live with its date",
+            "endpoints": [{"url": "/api/calibration", "role": "primary", "metrics": []}],
+        },
+    ]
+)
+# #5920: the maintained policy at its own address — the owner's text from the generated twin (www/src/privacy/policy.json).
+PAGE_BINDINGS.append(
+    {
+        "path": "/privacy/policy/",
+        "name": "Privacy · the full policy (v9)",
+        "door": "utility",
+        "narrative_order": 97.5,
+        "story_intent": "the full, current privacy policy: subscriber data, cookies and tracking, rights, the AI disclaimer, the permanence contract",
+        # editorial; the live archive panel reads /archive/manifest.json + /archive/continuity.json (published documents,
+        # not /api/* routes — qa/qa_manifest.py carries them as this row's api_deps, so the smoke's JSON-health sweep covers them)
+        "endpoints": [],
     }
 )
 PAGE_BINDINGS.append(

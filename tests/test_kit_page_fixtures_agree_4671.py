@@ -79,9 +79,11 @@ def test_no_days_coach_lines_name_a_bet_the_docket_does_not_carry():
 
 
 def test_every_call_and_day_the_gate_opens_is_in_the_capture():
+    """#6223: the gate opened call and day pages only under /next/v8/, and those pages are retired — so today it names
+    no call and no day, and both checks below pass on empty sets. They stand for any gate page that names one again."""
     ids = {c["id"] for c in FX["calls.json"]["calls"]}
     named = {m.group(1) for path in gate.KIT_PAGES for m in [re.search(r"[?&]id=([^&]+)", path)] if m}
-    assert UNKNOWN_CALL in named and UNKNOWN_CALL not in ids
+    assert UNKNOWN_CALL not in ids
     assert named - {UNKNOWN_CALL} <= ids, f"the gate opens calls the capture does not carry: {sorted(named - {UNKNOWN_CALL} - ids)}"
     for day in cap.gate_days():
         assert cap.moves_file(day) in FX, f"the gate opens {day} but no {cap.moves_file(day)} was captured"
@@ -113,6 +115,22 @@ def test_a_coaches_list_from_another_day_is_reported_against_the_sum_and_the_coa
     got = cap.record_disagreements(fx)
     assert any(s.startswith("the coaches' checked calls sum to") for s in got), got
     assert any(s.startswith("coach_sleep_coach.json: the Coaches list says") for s in got), got
+
+
+def test_a_retired_coachs_graded_call_counts_by_its_bucket_and_only_when_flagged_retired():
+    # A retired coach has no card, so its graded call is summed from its own `retired` predictions bucket.
+    fx = copy.deepcopy(FX)
+    overall = fx["predictions.json"]["overall"]
+    overall["refuted"] = (overall.get("refuted") or 0) + 1
+    overall["decided"] = (overall.get("confirmed") or 0) + overall["refuted"]
+    ed = fx["edition.json"]["blocks"]["record"]["data"]
+    ed["decided"] += 1
+    fx["predictions.json"]["by_coach"]["retired_x"] = {"retired": True, "confirmed": 0, "refuted": 1, "decided": 1}
+    assert cap.record_disagreements(fx) == []
+    # The same bucket WITHOUT the retired flag is not a card's stand-in: the sum is short again, and says so.
+    fx["predictions.json"]["by_coach"]["retired_x"]["retired"] = False
+    got = cap.record_disagreements(fx)
+    assert any(s.startswith("the coaches' checked calls sum to") for s in got), got
 
 
 def test_a_coach_page_from_another_day_is_reported():

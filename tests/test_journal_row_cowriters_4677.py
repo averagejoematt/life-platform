@@ -52,7 +52,6 @@ NOT_A_JOURNAL_ROW_WRITER = {
     "lambdas/ai/conversation_enrichment.py": "reads journal text as a dedup corpus; its update_item targets check-in, habit-reflection and field-note rows",
     "lambdas/coach/coach_narrative_orchestrator.py": "reads journal signal; puts COACH#<id> brief rows",
     "lambdas/compute/adaptive_mode_lambda.py": "reads journal rows; puts adaptive_mode and engagement_state rows",
-    "lambdas/compute/character_sheet_lambda.py": "reads journal rows; puts character_sheet rows and stamps challenges rows",
     "lambdas/compute/circadian_compliance_lambda.py": "reads journal rows; puts circadian rows",
     "lambdas/compute/daily_insight_compute_lambda.py": "reads journal rows; puts computed_insights and platform_memory rows",
     "lambdas/compute/daily_metrics_compute_lambda.py": "reads journal rows; puts computed_metrics, day_grade, habit_scores and ledger rows",

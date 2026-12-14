@@ -115,14 +115,21 @@ CUTOVER_PATHS = ("/", "/start/", "/story/", "/coaches/")
 
 #: Paths that resolve somewhere other than site/, or were already unresolved before #4588.
 #: Exact-match: an entry that starts resolving must be removed (the set only shrinks).
-KNOWN_UNRESOLVED_4588 = {
-    "/stack/": "pre-existing before #4588: its 301 target /data/stack/ has no page under site/",
+KNOWN_UNRESOLVED_4588: dict = {
+    # "/stack/" left this set in #6224: it now 301s to /protocols/supplements/, a page under site/.
 }
 
 #: URL prefixes another origin serves (never site/): the weekly chapters under /journal/posts/week-NN/
 #: come from the generated-content origin (web_stack.py `/journal/posts/week-*`); the set grows weekly,
 #: so it is a prefix here, not a list that drifts.
 KNOWN_UNRESOLVED_PREFIXES_4588 = ("/journal/posts/week-",)
+
+#: Redirect destinations the v9 build writes from data (a `/story/*/` route the committed www/owned_paths.json fixture
+#: does not list), each with its live evidence. Exact-match, not the route pattern: `/data/*/` would also "match" the
+#: unserved /data/stack/. #6115: the pilot Prologue's old permalink 301s to the series' prologue on the v9 site.
+KNOWN_V9_DESTINATIONS_6115 = {
+    "/story/week-01/": "v9 'Before the Numbers', Prologue Part I — 200, canonical to itself, in sitemap-0.xml (2026-11-16)",
+}
 
 #: Pages under site/ that a 301 already shadowed before #4588 (the 301 is the intended URL).
 KNOWN_SHADOWED_4588 = {
@@ -147,7 +154,15 @@ def _resolves(path: str, table: dict, pages: set) -> bool:
         if not dst:
             break
         path = dst
-    return path in pages or (SITE / path.lstrip("/")).is_file()
+    return path in pages or (SITE / path.lstrip("/")).is_file() or path in KNOWN_V9_DESTINATIONS_6115 or path in _v9_static_routes()
+
+
+def _v9_static_routes() -> set:
+    """The v9 build's fixed pages (www/owned_paths.json `static_routes`) once the build owns the root. #6223: a retired
+    /next/v8/ deep page 301s to the v9 page that took its job (/system/, /system/forecasts/, …), and those pages are
+    written by the build, never under site/. Exact paths only — the data-built routes stay in KNOWN_V9_DESTINATIONS_6115."""
+    owned = json.loads((ROOT / "www" / "owned_paths.json").read_text(encoding="utf-8"))
+    return set(owned["static_routes"]) if owned.get("live_at_root") else set()
 
 
 def _existing_urls(table: dict, pages: set) -> set:

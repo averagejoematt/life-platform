@@ -239,7 +239,7 @@ class TestEngineConsumesDerivedTargets:
         cfg = _authored_config()
         baselines = {"daily_steps": _band(7000.0, 9000.0, 10000.0, 60)}
         out = pb.apply_character_targets(cfg, baselines)
-        data = {"apple": {"steps": 10000}, "strava_7d": [], "strava_42d": []}
+        data = {"apple": {"steps": 10000, "steps_pacific_day": 10000}, "strava_7d": [], "strava_42d": []}  # #6432: both fields
         _, details = ce.compute_movement_raw(data, out)
         # steps 10000 vs personal target 10000 → ratio 1.0 → round((1/1.5)*100,1) = 66.7
         assert details["daily_steps"]["score"] == 66.7

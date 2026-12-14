@@ -1009,9 +1009,9 @@ def _clinical_table():
                 }
             ],
             "USER#matthew#SOURCE#genome": [
-                {"gene": "MTHFR", "genotype": "C677T", "risk_level": "unfavorable", "summary": "reduced activity"},
-                {"gene": "APOE", "genotype": "e3/e3", "risk_level": "neutral", "summary": "typical"},
-                {"gene": "ACTN3", "genotype": "RX", "risk_level": "mixed", "summary": "mixed fibre"},
+                {"gene": "GENEA", "genotype": "X;Y", "risk_level": "unfavorable", "summary": "synthetic reduced"},
+                {"gene": "GENEB", "genotype": "X;X", "risk_level": "neutral", "summary": "synthetic typical"},
+                {"gene": "GENEC", "genotype": "Y;Y", "risk_level": "mixed", "summary": "synthetic mixed"},
             ],
         }
     )
@@ -1225,8 +1225,8 @@ def test_write_clinical_json_glucose_summary_averages_each_metric_independently(
 def test_write_clinical_json_genome_flags_keep_only_risky_variants_unfavorable_first():
     s3 = _write_clinical()
     flags = s3.written(_CLINICAL_KEY)["genome_flags"]
-    assert [f["gene"] for f in flags] == ["MTHFR", "ACTN3"]
-    assert flags[0] == {"gene": "MTHFR", "variant": "C677T", "risk": "unfavorable", "note": "reduced activity"}
+    assert [f["gene"] for f in flags] == ["GENEA", "GENEC"]
+    assert flags[0] == {"gene": "GENEA", "variant": "X;Y", "risk": "unfavorable", "note": "synthetic reduced"}
     assert all(f["risk"] in ("unfavorable", "mixed") for f in flags)
 
 
@@ -1442,7 +1442,7 @@ def test_write_buddy_json_all_green_week(_frozen_pacific):
     assert by_area["Food Logging"] == "Consistent — logged meals 7 of last 7 days"
     assert by_area["Exercise"] == "Active — 4 sessions this week"  # Mon-Wed of the frozen week
     assert by_area["Weight"] == "Heading in the right direction"
-    assert buddy["food_snapshot"] == "Averaging about 2,085 calories per day this week with 184g protein."
+    assert buddy["food_snapshot"] == "Averaging about 2,085 calories per day over 7 complete days this week with 184g protein."
     assert buddy["date"] == YESTERDAY
     assert buddy["last_updated_friendly"] == "Wednesday morning, March 4 at 9:05am PT"
     assert s3.puts[_BUDDY_KEY]["ContentType"] == "application/json"
@@ -1522,7 +1522,7 @@ def test_write_buddy_json_single_amber_signal_yields_a_yellow_beacon(_frozen_pac
     assert buddy["beacon"] == "yellow"
     assert buddy["beacon_label"] == "Might be a quiet stretch"
     # Protein absent from every entry -> the snapshot drops the protein clause.
-    assert buddy["food_snapshot"] == "Averaging about 2,000 calories per day this week."
+    assert buddy["food_snapshot"] == ""  # #6401: three complete days are under the four a weekly mean needs
 
 
 def test_write_buddy_json_ignores_sub_threshold_food_and_weight_rows(_frozen_pacific):

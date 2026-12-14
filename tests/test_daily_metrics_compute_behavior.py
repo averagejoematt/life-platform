@@ -28,6 +28,8 @@ from decimal import Decimal
 import pytest
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the module actually calls
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LAMBDAS = os.path.join(ROOT, "lambdas")
 if LAMBDAS not in sys.path:
@@ -532,13 +534,13 @@ class TestHabitStreaks:
         assert dmc.compute_habit_streaks(_profile(registry), YESTERDAY)["tier01_streak"] == 3
 
     def test_vice_streaks_are_tracked_per_habit_and_break_independently(self, table, frozen_clock):
-        _habit_days(table, 4, lambda i: {"no_weed": 1, "no_porn": 0 if i == 1 else 1})
+        _habit_days(table, 4, lambda i: {"no_weed": 1, "restraint_habit_b": 0 if i == 1 else 1})
         registry = {
             "no_weed": {"status": "active", "tier": 2, "vice": True},
-            "no_porn": {"status": "active", "tier": 2, "vice": True},
+            "restraint_habit_b": {"status": "active", "tier": 2, "vice": True},
         }
         out = dmc.compute_habit_streaks(_profile(registry), YESTERDAY)
-        assert out["vice_streaks"] == {"no_weed": 4, "no_porn": 1}
+        assert out["vice_streaks"] == {"no_weed": 4, "restraint_habit_b": 1}
 
     def test_an_empty_registry_falls_back_to_the_mvp_habit_list(self, table, frozen_clock):
         _habit_days(table, 3, lambda i: {"sleep": 1})
@@ -989,8 +991,8 @@ class TestAssembleData:
         monkeypatch.setattr(dmc, "EXPERIMENT_START_DATE", "2026-05-01")
         seed(
             table,
-            _date_row("macrofactor", "2026-05-08", total_protein_g=Decimal("140")),
-            _date_row("macrofactor", "2026-05-09", total_protein_g=Decimal("160")),
+            stamped(_date_row("macrofactor", "2026-05-08", total_protein_g=Decimal("140"))),  # #6401: stamped
+            stamped(_date_row("macrofactor", "2026-05-09", total_protein_g=Decimal("160"))),
         )
         data, _, _ = dmc.assemble_data(YESTERDAY, _profile(protein_target_g=190, protein_floor_g=170))
         assert data["protein_g_avg"] == 150.0
@@ -1264,7 +1266,8 @@ class TestProteinFactIsTheServedFigure4343:
     def _seeded(self, table, monkeypatch):
         monkeypatch.setattr(dmc, "EXPERIMENT_START_DATE", "2026-09-06")
         freeze_pacific(monkeypatch, dmc, self.NOW)
-        rows = [_date_row("macrofactor", d, total_protein_g=Decimal(str(g))) for d, g in PRIOR_CYCLE_SYNTHETIC + LIVE_0927_PROTEIN]
+        # #6401: stored rows carry an import stamp; an unstamped food row is not counted
+        rows = [stamped(_date_row("macrofactor", d, total_protein_g=Decimal(str(g)))) for d, g in PRIOR_CYCLE_SYNTHETIC + LIVE_0927_PROTEIN]
         seed(table, *rows)
         data, _, _ = dmc.assemble_data("2026-09-26", _profile(protein_target_g=190, protein_floor_g=170))
         return data, rows

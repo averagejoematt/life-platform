@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-08-31T06:47:34.497546+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/source_freshness",
   "is_prefix_sample": false,
   "path": "/api/source_freshness",
@@ -39,17 +39,20 @@
       "sources": {
         "items": {
           "keys": {
+            "absence_cause": {
+              "type": "string"
+            },
+            "absence_caveat": {
+              "type": "string"
+            },
+            "absence_status": {
+              "type": "string"
+            },
             "age_hours": {
               "type": "number"
             },
             "capture_channel": {
               "type": "string"
-            },
-            "carried": {
-              "type": "boolean"
-            },
-            "carried_from_cycle": {
-              "type": "integer"
             },
             "category": {
               "type": "string"
@@ -69,7 +72,7 @@
                 },
                 "type": "object"
               },
-              "length_sample": 4,
+              "length_sample": 1,
               "type": "array"
             },
             "datatypes": {
@@ -99,7 +102,7 @@
                 },
                 "type": "object"
               },
-              "length_sample": 6,
+              "length_sample": 10,
               "type": "array"
             },
             "days_dark": {
@@ -140,9 +143,10 @@
             }
           },
           "optional": [
+            "absence_cause",
+            "absence_caveat",
+            "absence_status",
             "capture_channel",
-            "carried",
-            "carried_from_cycle",
             "dark_datatypes",
             "datatypes",
             "days_dark",
@@ -154,7 +158,7 @@
           ],
           "type": "object"
         },
-        "length_sample": 13,
+        "length_sample": 12,
         "type": "array"
       },
       "summary": {

@@ -44,10 +44,11 @@ that's a design conversation, not a new top-level directory.
 
 Routing is directory-style: a page is `site/<path>/index.html`, served at `/<path>/`.
 
-`site/next/**` is the preview path for the page rebuilds (`/next/`, `/next/v8/…`; see
+`site/next/**` was the preview path for the v7 and v8 page rebuilds (`/next/`, `/next/v8/…`; see
 [SITE_TRANSFORMATION_V7.md](SITE_TRANSFORMATION_V7.md) and [design/v8/README.md](design/v8/README.md)).
-Those pages carry no doors nav or footer (`v4_apply_chrome.py` leaves them chrome-free) and are not part
-of the reachable set. A page built from the kit loads `clean.css` instead of the stylesheet pair below.
+It was retired on 2026-11-23 (#6223): nothing is committed there, each address 301s to its successor
+(`redirects.map`), and `tests/test_next_previews_retired_6223.py` fails a page that comes back. The v9
+build rehearses at `/next/v9/`, which is S3 only and never under `site/`. A page built from the kit loads `clean.css` instead of the stylesheet pair below.
 
 ## 2. Anatomy of a page
 
@@ -151,7 +152,7 @@ after editing, commit the regenerated output in the same PR.)
 **Hand-authored pages** (edit the HTML directly): `/` (`site/index.html`, except its sentinel-marked
 proof block), `/cockpit/` (same), `/privacy/` (except the generated Permanence clause list),
 `/subscribe/` (+ `subscribe.html`, `/subscribe/confirm/`), `404.html`, the redirect stub `/mind/`,
-`site/kit/`, `site/next/**` (the preview path), and all of `assets/css/` + `assets/js/` **except** the
+`site/kit/`, and all of `assets/css/` + `assets/js/` **except** the
 generated `assets/js/portrait_data.js`. The `/journal/essays/*` pages are generator output
 (`v4_build_journal.py`); an essay's body fragment and `site/journal/blog.json` are what you edit.
 `/legacy/` is frozen verbatim — served with unhashed assets, never touched.
@@ -288,13 +289,19 @@ The chain, when you move/rename a page:
    stamp, per-type cache headers, CloudFront invalidation.
 3. **Fonts** — explicit `aws s3 sync site/assets/fonts/` (the main sync deliberately
    excludes non-CSS/JS under `assets/`; the workflow automates the once-manual step).
-4. **Gates** — `deploy/smoke_test_site.sh` (HTTP/content) ∥ visual + AI-vision QA
-   (`qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1`) + the accuracy gate
+4. **Gates** — `deploy/smoke_test_site.sh` (HTTP/content) ∥ the visual sweep
+   (`qa/visual_qa.py --screenshot`; AI-vision only on an `ai_qa=true` dispatch, #6340) + the accuracy gate
    (`qa/accuracy_audit.py --live`).
 5. **Auto-rollback** — a red gate after a successful deploy runs
    `deploy/rollback_site.sh HEAD~1` (re-hash, re-stamp `version.json` to the prior
    build, re-invalidate) + SNS alert — but only when the failed check's surface is
    `site/**`-reachable (#3352 / #3395); a data-plane or edge-config red files an issue instead.
+
+**One owner per path (#5534).** The v9 build (`www/`) and the `site/` tree share the `site/` S3
+prefix; every path the build writes is listed in `www/owned_paths.json` and `sync_site_to_s3.sh` +
+`rollback_site.sh` exclude exactly those (`deploy/www_owned_paths.py`), so a `site/**` deploy or
+rollback never touches `/`, `/story/`, `/data/`, `/privacy/`, `404.html` or the build's assets once
+the cut-over switch is on — the v9 paths roll back through their own workflow (`www/README.md` § Deploy).
 
 **A red site-deploy is silent (#3878, #4703).** Nothing pages on the workflow's failure, so a
 merge can publish-and-revert, or never publish. Read the newest `site-deploy.yml` conclusion

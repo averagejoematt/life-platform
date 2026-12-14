@@ -98,7 +98,24 @@ def _clip(text: str, limit: int = 0) -> str:
 
 
 def fetch_clinical_rows(table, user_id: str = "matthew") -> Optional[list]:
-    """Every row in the clinical partition (paginated), or None when the read failed."""
+    """Every row in the clinical partition (paginated), or None when the read failed.
+
+    #5813: a plan call read this partition four times (the guidance cap twice, guidance freshness, the coach context);
+    inside one (`common.call_memo.CLINICAL_ROWS` open) it is read once and every caller gets its own copy. A failed
+    read (None) is never stored."""
+    from common import call_memo
+
+    key = (getattr(table, "name", None) or id(table), user_id)
+    hit = call_memo.get(call_memo.CLINICAL_ROWS, key)
+    if hit is not call_memo.MISS:
+        return call_memo.copy_rows(hit)
+    rows = _fetch_clinical_rows(table, user_id)
+    if rows is not None:
+        call_memo.put(call_memo.CLINICAL_ROWS, key, call_memo.copy_rows(rows))
+    return rows
+
+
+def _fetch_clinical_rows(table, user_id: str) -> Optional[list]:
     pk = f"USER#{user_id}#SOURCE#{CLINICAL_SOURCE}"
     # The string form (not boto3's Key()): no boto3 import at render time, and the same
     # shape every other read in the coach fact packs uses.

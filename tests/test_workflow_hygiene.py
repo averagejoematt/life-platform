@@ -126,10 +126,15 @@ def _steps_in(body):
     return chunks
 
 
+# The diagnostics side-channels a rollback-feeding job may carry: a run-artifact upload, and (#6223) the private
+# archive copy that replaced the screenshot uploads on this public repo. Either must carry continue-on-error.
+_DIAGNOSTIC_STEP_MARKERS = ("actions/upload-artifact@", "./.github/actions/archive-qa-sweep")
+
+
 def _upload_artifact_steps_missing_continue_on_error(body):
     offenders = []
     for step in _steps_in(body):
-        if "actions/upload-artifact@" not in step:
+        if not any(m in step for m in _DIAGNOSTIC_STEP_MARKERS):
             continue
         if "continue-on-error: true" not in step:
             name_m = re.search(r"- name:\s*(.+)", step)
@@ -149,7 +154,7 @@ def test_upload_artifact_steps_feeding_a_rollback_neednt_be_missed_by_this_test(
     text = _read(_SITE_DEPLOY)
     bodies = _job_bodies(text)
     assert "visual-qa" in bodies
-    assert "actions/upload-artifact@" in bodies["visual-qa"]
+    assert "./.github/actions/archive-qa-sweep" in bodies["visual-qa"]  # #6223: was an upload-artifact step
     assert "rollback-site-on-failure" in bodies
     assert _is_rollback_job("rollback-site-on-failure", bodies["rollback-site-on-failure"])
     assert "visual-qa" in _job_needs(bodies["rollback-site-on-failure"])

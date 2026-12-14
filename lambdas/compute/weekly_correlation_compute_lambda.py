@@ -44,6 +44,7 @@ v1.2.0 — 2026-07-27 (#1843) diary_sessions (video-diary/solo-recording count, 
 """
 
 import logging
+import math
 import os
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -51,6 +52,7 @@ from decimal import Decimal
 
 import boto3
 from common import (
+    activity_publication,  # #6224: the public tier-0 predicate + the tier0_streak method stamp
     digest_utils,  # shared query_range implementations (#970)
     stats_core,  # bundled shared module (#529): the one sanctioned stats implementation
 )
@@ -58,7 +60,12 @@ from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
 from common.pacific_time import pacific_now  # #2811: THE Pacific day helper — DATE# keys are Pacific days
 from experiment import experiment_gates  # #1371: the ONE registry of arming thresholds
 from experiment.phase_filter import source_reads_cross_phase  # #3444/#2109: per-source cross-phase decision
-from health import glycemic  # #1406: deterministic glycemic-variability features (CV, no LLM)
+from health import (  # #1406; 2026-11-05/06: the public day grade + habit_pct
+    day_grade_public,
+    glycemic,
+    habit_pct_public,
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 
 from compute import training_mins_series  # #5398: training_mins over THE session count, with its dated cut-over
 from compute.correlation_gloss import n_gate_gloss  # split out at the #1665 size ceiling (#1996)
@@ -225,10 +232,45 @@ def interpret_r(r, n=None):
 # ==============================================================================
 
 
-def assemble_daily_series(start_date, end_date):
+# #6224: the public tier-0 run looks this far back before the window, so a run alive on the window's first day is not
+# truncated to the window (a run longer than this is reported at this length — a lower bound, the same cap the public
+# /api/habit_streaks walk uses).
+TIER0_RUN_LOOKBACK_DAYS = 366
+
+
+def fetch_habit_registry():
+    """The owner's habit registry (``PROFILE#v1.habit_registry``) by Query, or None when it cannot be read (#6224: the
+    public tier-0 run needs tier membership and the restraint flags; without them no public run is computed)."""
+    try:
+        resp = table.query(
+            KeyConditionExpression="pk = :pk AND sk = :sk",
+            ExpressionAttributeValues={":pk": f"USER#{USER_ID}", ":sk": "PROFILE#v1"},
+            Limit=1,
+        )
+        items = resp.get("Items") or []
+        return (items[0] or {}).get("habit_registry") or {} if items else {}
+    except Exception as e:
+        logger.warning("habit registry read failed (no public tier-0 run this week): %s", e)
+        return None
+
+
+def public_tier0_streaks(habitify_rows, registry, restraints, days, floor):
+    """``{day: public run}`` for each day in ``days`` (#6224): the run of perfect PUBLIC tier-0 days ending that day,
+    through THE shared predicate (``activity_publication.public_tier0_by_date`` / ``public_tier0_run``) — restraint
+    habits are in neither the numerator nor the denominator. The stored ``computed_metrics.tier0_streak`` counts them,
+    so it is not read."""
+    by_date = activity_publication.public_tier0_by_date(habitify_rows, registry, restraints)
+    return {d: float(activity_publication.public_tier0_run(by_date, d, floor)) for d in days}
+
+
+def assemble_daily_series(start_date, end_date, registry=None):
     """
     Fetch all source records for the lookback window and build a
     date-keyed dict of extracted metric values.
+
+    ``registry`` (#6224): the owner's habit registry. With it, ``tier0_streak`` is the PUBLIC run and ``habit_pct`` leaves
+    out every restraint habit the registry flags; without it (None) no ``tier0_streak`` is computed (fail closed) and
+    habit_pct leaves out the restraint habits the tracker group and the stored streak keys mark.
 
     Returns: dict[date_str → dict[metric_name → float]]
     """
@@ -240,6 +282,7 @@ def assemble_daily_series(start_date, end_date):
         "apple": fetch_range("apple_health", start_date, end_date),
         "habitify": fetch_range("habitify", start_date, end_date),
         "computed": fetch_range("computed_metrics", start_date, end_date),
+        "day_grade": fetch_range("day_grade", start_date, end_date),  # owner ruling 2026-11-05: the public day grade lives here
         # R17-14 / ADR-025: composite_scores partition removed — all fields consolidated
         # into computed_metrics since v3.7.28. No new data written to composite_scores.
         "cgm": fetch_range("apple_health", start_date, end_date),  # CGM is in apple_health
@@ -248,6 +291,16 @@ def assemble_daily_series(start_date, end_date):
     }
     # #5398: the Hevy rows (the routine source, #5369) anchor a gym visit for THE session count behind training_mins
     visit_mins = training_mins_series.visit_minutes_by_date(sources["strava"], fetch_range("hevy", start_date, end_date))
+    # #6224: one restraint set for the window — the tracker groups, the registry flags, every stored streak key.
+    streak_keys = {str(k) for r in fetch_range("habit_scores", start_date, end_date) for k in ((r or {}).get("vice_streaks") or {})}
+    restraints = habit_pct_public.window_restraints(sources["habitify"], registry or {}, streak_keys)
+    tier0_runs = {}
+    if registry is not None:
+        run_floor = (datetime.strptime(start_date, "%Y-%m-%d") - timedelta(days=TIER0_RUN_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+        run_rows = fetch_range("habitify", run_floor, end_date)
+        restraints = habit_pct_public.window_restraints(run_rows, registry, restraints)
+        run_days = [r.get("date") or str(r.get("sk", "")).replace("DATE#", "")[:10] for r in sources["habitify"]]
+        tier0_runs = public_tier0_streaks(run_rows, registry, restraints, [d for d in run_days if d], run_floor)
 
     # Build date-indexed lookup per source
     by_date = {}
@@ -270,7 +323,7 @@ def assemble_daily_series(start_date, end_date):
     for d, src_map in sorted(by_date.items()):
         w = src_map.get("whoop")
         st = src_map.get("strava")
-        mf = src_map.get("macrofactor")
+        mf = nutrition_logging.intake_day(src_map.get("macrofactor"))  # #6401: a partial or stub day is no data point
         ap = src_map.get("apple")
         hab = src_map.get("habitify")
         cm = src_map.get("computed")
@@ -306,22 +359,19 @@ def assemble_daily_series(start_date, end_date):
         metrics["steps"] = resolve_steps({"whoop": w, "apple_health": ap}).value
 
         # ── Composite / Computed ──────────────────────────────────────────
-        metrics["day_grade"] = safe_float(cm, "day_grade_score")
+        metrics["day_grade"] = day_grade_public.public_score(src_map.get("day_grade"))  # owner ruling 2026-11-05: public variant only
         metrics["readiness"] = safe_float(cm, "readiness_score")
-        metrics["tier0_streak"] = safe_float(cm, "tier0_streak")
+        # #6224: the PUBLIC run (restraint habits out, ``public_tier0_streaks``) — never the stored computed_metrics one.
+        metrics["tier0_streak"] = tier0_runs.get(d)
         # #1843: video-diary/solo-recording session count — the diary-as-intervention
         # candidate variable. safe_float only returns None when the key is absent
         # (pre-#1843 days), so 0 (an honest no-session day) survives as 0.0.
         metrics["diary_sessions"] = safe_float(cm, "diary_sessions")
 
         # ── Habits ────────────────────────────────────────────────────────
-        if hab:
-            habits = hab.get("habits", {})
-            done = sum(1 for v in habits.values() if v)
-            total = len(habits)
-            metrics["habit_pct"] = (done / total) if total > 0 else None
-        else:
-            metrics["habit_pct"] = None
+        # Owner rulings 2026-11-06/26: over PUBLIC, non-restraint habits only (health.habit_pct_public v2) — the
+        # Morning/Evening Journal habits and every restraint habit never count; no public habit is no value, never a 0.
+        metrics["habit_pct"] = habit_pct_public.public_habit_pct(hab, registry or {}, restraints) if hab else None
 
         # ── Cross-domain (#1406) ──────────────────────────────────────────
         # Glucose variability = %CV. Prefer the ingestion-persisted CV (computed
@@ -552,7 +602,18 @@ def compute_correlations(series, pairs=None):
     # alpha=0.05, naive thresholding yields ~1+ expected false positives; BH
     # controls the false discovery rate instead.
     # Adds p_value, p_value_fdr, and fdr_significant fields to each result.
-    results = apply_benjamini_hochberg(results, alpha=0.05)
+    #
+    # Owner rulings 2026-11-03/05: the PUBLIC pairs (both metrics public, common.activity_publication)
+    # and the pairs naming a private metric (State-of-Mind valence, the diary session count, the
+    # journal-coded values count) are corrected as TWO families. BH ranks every p in its family, so a
+    # single family would let a private pair's p-value move a public pair's published significance
+    # (and the "newly unlocked" ledger built from it). Each family is still BH-controlled at alpha.
+    from common import activity_publication
+
+    public_family = {k: v for k, v in results.items() if activity_publication.correlation_pair_is_public(v)}
+    private_family = {k: v for k, v in results.items() if k not in public_family}
+    apply_benjamini_hochberg(public_family, alpha=0.05)
+    apply_benjamini_hochberg(private_family, alpha=0.05)
     fdr_sig = sum(1 for v in results.values() if v.get("fdr_significant"))
     logger.info("[R13-F15] BH FDR correction applied: %d/%d pairs FDR-significant (alpha=0.05)", fdr_sig, len(results))
 
@@ -590,6 +651,12 @@ def store_correlations(week_key, correlations, start_date, end_date, computed_at
         "start_date": start_date,
         "end_date": end_date,
         "lookback_days": Decimal(str(LOOKBACK_DAYS)),
+        # Owner rulings 2026-11-05/06: the versioned methods behind the two derived metrics (the correction record)
+        "metric_methods": {
+            "day_grade": day_grade_public.METHOD_VERSION,
+            "habit_pct": habit_pct_public.METHOD_VERSION,
+            "tier0_streak": activity_publication.TIER0_STREAK_PUBLIC_METHOD,  # #6224: the public run, restraint habits out
+        },
         "n_pairs": Decimal(str(len(correlations))),
         "correlations": _dec_correlations(correlations),
         "computed_at": computed_at,
@@ -950,6 +1017,8 @@ def _deep_dec(obj):
     if isinstance(obj, bool):
         return obj
     if isinstance(obj, float):
+        if not math.isfinite(obj):
+            return None  # #5524: a NaN/Inf is unknown, never a fabricated 0 and never a write-time TypeError
         return _to_dec(obj) or Decimal("0")
     if isinstance(obj, int):
         return Decimal(str(obj))
@@ -1144,7 +1213,7 @@ def lambda_handler(event, context):
 
     # Assemble daily metric series
     logger.info("Fetching source data...")
-    series = assemble_daily_series(start_date, end_date)
+    series = assemble_daily_series(start_date, end_date, registry=fetch_habit_registry())
     logger.info("Assembled %d days of data", len(series))
 
     if len(series) < experiment_gates.CORRELATION_MIN_N:

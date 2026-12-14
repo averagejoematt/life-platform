@@ -40,7 +40,11 @@ when ALL of these hold, and every refusal is reported with its reason (`seed_poo
     count (75) AND every charter floor and band unchanged under every rotation — a swap that moved a set from one
     count to another is refused, never silently taken (the charter's Pallof press is the specimen: the catalog files
     `cable_pallof_press` under shoulders, so trading it for the crunch would move four sets off the core count);
-  * nothing on the charter's owner-editable `equipment.not_available` list names it (key, equipment or title).
+  * nothing on the charter's owner-editable `equipment.not_available` list names it (key, equipment or title);
+  * the exercise library does not hold it NOT available at home_gym (#6379, `library_unavailable`: its gym inventory, the
+    one the live selection reads through `selection_engine.availability`). The pools serve whenever the selection does
+    not, so a pool that read only the charter list served the pec deck for a whole phase while the inventory held it
+    unconfirmed. The library is read fail-soft: none read, no refusal from it.
 
 THE LEDGER (`USER#matthew#SOURCE#training_constraints` / `ROTATION#B<nnn>#<role>.<accessory>`, docs/SCHEMA.md). One
 row per block and slot; each phase is one top-level attribute (`phase_1`, `phase_2`) holding the variant, the weeks it
@@ -60,6 +64,9 @@ import logging
 from decimal import Decimal
 from typing import Any
 
+from training import kb_entry, movement_catalog
+from training.week_floors import WEEKLY_FAMILY_FLOORS, family_members
+
 logger = logging.getLogger(__name__)
 
 ISSUE = "#5075"
@@ -72,6 +79,7 @@ LOADED_HEVY_TYPES = (None, "weight_reps")
 
 PINNED_SLOTS: dict[str, str] = {
     "shoulders_arms.farmers_walk": "owner ruling B3, 2026-10-24 (#5318): the farmer's carry replaced the shrug — never rotated",
+    "lower_volume.kettlebell_swing": "owner ruling 2026-11-11 (#5774): the KB swing, entered via 2 KB-deadlift exposures (`kb_entry`)",
 }
 """Accessory slots the owner pinned: they serve their template movement in every phase and are never written to the ledger."""
 
@@ -137,8 +145,10 @@ CHARTER_FAMILY_DISPOSITION: dict[str, str] = {
     "rows": "anchor — the row pattern, fixed per block (in-block variant rule, #4409)",
     "vertical_pull": "anchor — the vertical-pull pattern, fixed per block",
     "hinge": "anchor — the hinge pattern, fixed per block (the RDL as the moderate hinge; the conventional pull stays gated)",
-    "single_leg_progression": "slot — lower_heavy.leg_press rotates through the Bulgarian split squat (the logged step of the progression)",
-    "carries": "pinned — the farmer's carry (ruling B3); the suitcase carry is not in his logged history",
+    "single_leg_progression": (
+        "slot — lower_heavy.leg_press; under the weekly floor (#5759, `week_floors`) it serves its pool's single-leg member every phase"
+    ),
+    "carries": "pinned — the farmer's carry (ruling B3), the week's carry under the weekly floor (#5759, `week_floors`)",
     "delts": "slot — every lateral-raise, face-pull and reverse-pec-deck slot",
     "core": "slot — lower_volume.machine_crunch; the Pallof press is refused by the volume rule (the catalog files it under shoulders)",
 }
@@ -225,6 +235,31 @@ def not_available() -> list[str]:
     return [str(x) for x in (charter_value("equipment.not_available") or []) if str(x).strip()]
 
 
+def library_unavailable(catalog_movements: dict[str, Any], lib: Any = ..., overlay: Any = ...) -> dict[str, str]:
+    """#6379: {catalog key: why} for every catalog movement the exercise library holds NOT available at home_gym — its gym
+    inventory AND the private overlay's learned "gym doesn't have X" notes (`equipment_access.why`, the one answer every
+    prescriber reads; the charter's list is `_refusal`'s own first check). A catalog key the library does not join is not
+    judged here. No library read (fail-soft) = {}: the pools then serve on the charter's list alone."""
+    from training import equipment_access as ea, selection_engine as se  # se: the ONE drafting-path library reader (#5769)
+
+    lib = se.load_library_failsoft() if lib is ... else lib
+    if not isinstance(lib, dict):
+        return {}
+    overlay = se.load_overlay_failsoft() if overlay is ... else overlay
+    idx = se.key_index(lib, catalog_movements)
+    out: dict[str, str] = {}
+    for ck in idx["to_lib"]:
+        got = ea.why(ck, catalog_movements, lib, overlay, not_available=[], idx=idx)
+        if got:
+            out[ck] = got[1]
+    return out
+
+
+def _library_refusal(key: str, unavailable: dict[str, str]) -> str | None:
+    why = unavailable.get(key)
+    return f"not available at home_gym (exercise library, #6379): {why}" if why else None
+
+
 def _unavailable(key: str, entry: dict[str, Any], missing: list[str]) -> str | None:
     hay = {key.lower(), str(entry.get("equipment") or "").lower()}
     title = str(entry.get("title") or "").lower()
@@ -236,10 +271,14 @@ def _unavailable(key: str, entry: dict[str, Any], missing: list[str]) -> str | N
 
 
 def _refusal(
-    key: str, entry: dict[str, Any] | None, sig: tuple[Any, ...], catalog: dict[str, Any], ceiling: int, missing: list[str]
+    key: str,
+    entry: dict[str, Any] | None,
+    sig: tuple[Any, ...],
+    catalog: dict[str, Any],
+    ceiling: int,
+    missing: list[str],
+    unavailable: dict[str, str] | None = None,
 ) -> str | None:
-    from training import movement_catalog
-
     if entry is None:
         return "not in the movement catalog"
     if not int(entry.get("sessions") or 0):
@@ -251,26 +290,34 @@ def _refusal(
     if volume_signature(key, catalog) != sig:
         return f"volume signature {volume_signature(key, catalog)} != the slot's {sig} — the weekly counts would move"
     hit = _unavailable(key, entry, missing)
-    return f"on the charter's equipment.not_available list ({hit!r})" if hit else None
+    return f"on the charter's equipment.not_available list ({hit!r})" if hit else _library_refusal(key, unavailable or {})
 
 
 def seed_pool(
-    incumbent: str, catalog_movements: dict[str, Any], *, skill_ceiling: int = 2, missing: list[str] | None = None
+    incumbent: str,
+    catalog_movements: dict[str, Any],
+    *,
+    skill_ceiling: int = 2,
+    missing: list[str] | None = None,
+    unavailable: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """One slot's pool: the template accessory first, then every vetted candidate that passes the rules (module doc)."""
+    """One slot's pool: the template accessory first, then every vetted candidate that passes the rules (module doc).
+    `unavailable` is `library_unavailable(catalog_movements)` (read here when not passed)."""
     spec = VETTED_POOLS.get(incumbent) or {"family": None, "charter_family": None, "candidates": []}
     missing = not_available() if missing is None else missing
+    unavailable = library_unavailable(catalog_movements) if unavailable is None else unavailable
     sig = volume_signature(incumbent, catalog_movements)
     pool: list[str] = []
     excluded: list[dict[str, str]] = []
     inc_entry = catalog_movements.get(incumbent) or {}
     inc_hit = _unavailable(incumbent, inc_entry, missing)
-    if inc_hit:
-        excluded.append({"key": incumbent, "reason": f"on the charter's equipment.not_available list ({inc_hit!r})"})
+    inc_why = f"on the charter's equipment.not_available list ({inc_hit!r})" if inc_hit else _library_refusal(incumbent, unavailable)
+    if inc_why:
+        excluded.append({"key": incumbent, "reason": inc_why})
     else:
         pool.append(incumbent)
     for key in spec["candidates"]:
-        why = _refusal(key, catalog_movements.get(key), sig, catalog_movements, skill_ceiling, missing)
+        why = _refusal(key, catalog_movements.get(key), sig, catalog_movements, skill_ceiling, missing, unavailable)
         if why:
             excluded.append({"key": key, "reason": why})
         elif key not in pool:
@@ -292,6 +339,16 @@ def pick(pool: list[str], step: int, offset: int) -> str:
     return pool[(step + offset % (n - 1)) % n]
 
 
+def floor_pick(members: list[str], step: int, previous: str | None) -> str:
+    """#5759: a floored slot's member at rotation step `step` — `members[step % n]`, moved on by one when that is the member
+    it served the phase before (`previous`, the ledger's when it holds one), so a family with two or more members changes
+    at every phase boundary even when the ledger's history started on the other member."""
+    v = members[max(step, 0) % len(members)]
+    if len(members) > 1 and v == previous:
+        v = members[(members.index(v) + 1) % len(members)]
+    return v
+
+
 def resolve_slot(
     slot: str, variants: dict[str, str] | None, catalog_movements: dict[str, Any] | None, skill_ceiling: int, taken: set[str]
 ) -> tuple[str | None, str | None]:
@@ -311,6 +368,27 @@ def _title(key: str | None, catalog: dict[str, Any]) -> str:
 
 
 # ── the ledger ───────────────────────────────────────────────────────────────
+LIVE_PHASE_PREFIX = "live_"
+"""A live draft's ledger attribute is `live_phase_N` (`record`); `ledger_view` lays it over `phase_N` for the
+live reader only. Every proposed-path reader matches `phase_` at the start of the key and never sees it."""
+
+
+def ledger_view(rows: list[dict[str, Any]], lib: Any = ...) -> list[dict[str, Any]]:
+    """The rotation ledger as THIS mode reads it (#5861 fix round 12, rollback safety). Shadow: `rows` itself — a live draft's
+    picks sit in `live_phase_N` attributes no proposed reader matches, so reverting the status serves what it would have served
+    had the library never been approved. Live: a copy with each `live_phase_N` laid over `phase_N` (the shadow history before
+    approval is kept for every phase the live engine has not decided)."""
+    from training import selection_engine as se
+
+    if se.mode(se.load_library_failsoft() if lib is ... else lib) != se.MODE_LIVE:
+        return rows
+    out = []
+    for r in rows:
+        over = {k[len(LIVE_PHASE_PREFIX) :]: v for k, v in r.items() if k.startswith(LIVE_PHASE_PREFIX + "phase_")}
+        out.append({k: v for k, v in r.items() if not k.startswith(LIVE_PHASE_PREFIX)} | over)
+    return out
+
+
 def ledger_sk(block: int, slot_id: str) -> str:
     return f"{LEDGER_SK_PREFIX}B{int(block):03d}#{slot_id}"
 
@@ -369,8 +447,12 @@ def record(rotation: dict[str, Any] | None, table: Any, recorded_at: str) -> int
     """Write every pending phase of a drafted session's rotation (`plan(...)["ledger_writes"]`), each `if_not_exists`
     so the first draft of a phase wins. Numbers go in as Decimal. Returns the number of rows written. Raises."""
     n = 0
-    for w in (rotation or {}).get("ledger_writes") or []:
-        phase_attr = f"phase_{int(w['phase'])}"
+    # #5861 fix round 12 (rollback safety): a LIVE draft's picks (`live_ledger_writes`) are kept apart — the proposed path reads
+    # `phase_N` only, so going back to `proposed` serves exactly what it would have served had the library never been approved
+    writes = [(w, "") for w in (rotation or {}).get("ledger_writes") or []]
+    writes += [(w, LIVE_PHASE_PREFIX) for w in (rotation or {}).get("live_ledger_writes") or []]
+    for w, prefix in writes:
+        phase_attr = f"{prefix}phase_{int(w['phase'])}"
         table.update_item(
             Key={"pk": LEDGER_PK, "sk": ledger_sk(int(w["block"]), w["slot_id"])},
             UpdateExpression="SET #p = if_not_exists(#p, :p), #b = :b, #s = :s, #r = :r, #i = :i, #iss = :iss",
@@ -399,7 +481,7 @@ def record(rotation: dict[str, Any] | None, table: Any, recorded_at: str) -> int
 
 def record_failsoft(rotation: dict[str, Any] | None, table: Any, recorded_at: str) -> int | None:
     """`record`, or None when the write failed — logged; the draft already landed and the next draft re-offers the write."""
-    if not (rotation or {}).get("ledger_writes"):
+    if not ((rotation or {}).get("ledger_writes") or (rotation or {}).get("live_ledger_writes")):
         return 0
     try:
         return record(rotation, table, recorded_at)
@@ -410,22 +492,53 @@ def record_failsoft(rotation: dict[str, Any] | None, table: Any, recorded_at: st
 
 # ── the plan: which variant each slot serves ─────────────────────────────────
 def _slot_plan(
-    slot: dict[str, Any], pos: dict[str, Any], catalog: dict[str, Any], rows: list[dict[str, Any]] | None, ceiling: int, missing: list[str]
+    slot: dict[str, Any],
+    pos: dict[str, Any],
+    catalog: dict[str, Any],
+    rows: list[dict[str, Any]] | None,
+    ceiling: int,
+    missing: list[str],
+    kb_exposures: int | None = None,
+    unavailable: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    seeded = seed_pool(slot["incumbent"], catalog, skill_ceiling=ceiling, missing=missing)
+    seeded = seed_pool(slot["incumbent"], catalog, skill_ceiling=ceiling, missing=missing, unavailable=unavailable)
     pool, step, block, phase = seeded["pool"], pos["step"], pos["block"], pos["phase"]
     base = {**slot, **seeded, "phase": phase, "weeks": pos["phase_weeks"], "block": block}
     if slot["pinned"]:
-        return {**base, "variant": slot["incumbent"], "previous": slot["incumbent"], "source": "pinned", "note": None}
-    computed = pick(pool, step, slot["offset"])
+        served = kb_entry.served(kb_exposures) if slot["slot_id"] == kb_entry.SLOT_ID else slot["incumbent"]  # #5774
+        note = kb_entry.note(kb_exposures) if slot["slot_id"] == kb_entry.SLOT_ID else None
+        return {**base, "variant": served, "previous": served, "source": "pinned", "note": note}
+    floor = seeded["charter_family"] if seeded["charter_family"] in WEEKLY_FAMILY_FLOORS else None
+    # #5759: a floored slot serves only its family's members, every phase after block 1's first (which serves the template
+    # as written — the committed session, the s == 0 rule)
+    members = [k for k in pool if k in family_members(floor)] if floor and step > 0 else []
+    if members:
+        pool = members
+        base.update(pool=members, floor=floor)
     prev_block, prev_phase = (block, phase - 1) if phase > 1 else (block - 1, pos["phases_per_block"])
-    previous = (_ledger_variant(rows, prev_block, slot["slot_id"], prev_phase) if prev_block >= 1 else None) or (
-        pick(pool, step - 1, slot["offset"]) if step > 0 else slot["incumbent"]
+    recorded = _ledger_variant(rows, prev_block, slot["slot_id"], prev_phase) if prev_block >= 1 else None
+    # a recorded previous variant that has since LEFT the pool (the charter's equipment.not_available or, #6379, the library's
+    # inventory excluded it) was never what the phase served once excluded — it is recomputed over today's pool, as the plan
+    # view (ledger not read) does, so the draft and stage 1 name the same previous variant (the ledger kept 'Preacher Curl
+    # (Machine)' while Spider Curl was trained)
+    if recorded and recorded not in seeded["pool"] and recorded in {x.get("key") for x in seeded.get("excluded") or []}:
+        recorded = None
+    previous = recorded or (
+        (floor_pick(members, step - 1, None) if members and step > 1 else pick(seeded["pool"], step - 1, slot["offset"]))
+        if step > 0
+        else slot["incumbent"]
     )
+    computed = floor_pick(members, step, previous) if members else pick(pool, step, slot["offset"])
+    if step > 0 and len(pool) > 1 and computed == previous:  # #6459: floor_pick's rule for every pool — a boundary never cycles back
+        computed = pool[(pool.index(computed) + 1) % len(pool)]
     held = _ledger_variant(rows, block, slot["slot_id"], phase)
-    if held and held in pool:
+    # #6459: a recorded phase pick that repeats the phase before (the pool cycled back onto a pick the live selection served
+    # last phase — 2026-12-01, lower_volume.machine_crunch) is the boundary the commit gate refuses (#5759): recomputed, said
+    cycled = bool(held) and step > 0 and len(pool) > 1 and held == previous
+    if held and held in pool and not cycled:
         return {**base, "variant": held, "previous": previous, "source": "ledger", "note": None}
     note = f"the ledger's {held} has left the pool — recomputed for this draft; the row keeps what was served" if held else None
+    note = f"the ledger's {held} repeats the phase before (the pool cycled back) — rotated for this draft (#5759)" if cycled else note
     return {**base, "variant": computed, "previous": previous, "source": "computed", "note": note, "write": held is None}
 
 
@@ -434,13 +547,53 @@ def _line(s: dict[str, Any], pos: dict[str, Any], catalog: dict[str, Any]) -> st
         f"week {s['weeks'][0]} of block {s['block']} (serves weeks {s['weeks'][0]}–{s['weeks'][1]}; this is week {pos['week_in_block']})"
     )
     if s["source"] == "pinned":
-        return f"pinned: {_title(s['variant'], catalog)} — {s['pinned']}"
+        return f"pinned: {_title(s['variant'], catalog)} — {s.get('note') or s['pinned']}"
     if pos["step"] == 0:
         return f"template: {_title(s['variant'], catalog)}, {where} — the first phase serves the template as written [{s['slot_id']}]"
     if s["variant"] == s["previous"]:
         why = "no other member of the vetted pool" if len(s["pool"]) < 2 else "the pool cycled back"
+        why = (
+            f"the pool's only {s['floor']} member, served every week by the weekly floor" if s.get("floor") and len(s["pool"]) < 2 else why
+        )
         return f"held: {_title(s['variant'], catalog)}, {where} — {why} [{s['slot_id']}, {s['source']}]"
     return f"rotated: {_title(s['previous'], catalog)} → {_title(s['variant'], catalog)}, {where} [{s['slot_id']}, {s['source']}]"
+
+
+def week_check(
+    every: list[dict[str, Any]],
+    catalog: dict[str, Any],
+    missing: list[str],
+    variants_by_role: dict[str, dict[str, str]] | None = None,
+    on: str | None = None,
+    template_phase: bool = False,
+) -> dict[str, Any]:
+    """#5759: the week-level selection check (`week_floors.check_week`) over what this rotation serves — every slot's
+    planned variant, or `variants_by_role` (a REFUSED rotation passes `{}`, so the template is checked). A pinned movement
+    on the charter's not_available list is not served; its reason joins the seeded pools' refusals."""
+    from training import week_floors
+
+    served, refusals = [], [dict(e) for p in every for e in p.get("excluded") or []]
+    for p in every:
+        v = p["variant"] if variants_by_role is None else (variants_by_role.get(p["role"]) or {}).get(p["incumbent"], p["incumbent"])
+        hit = _unavailable(v, catalog.get(v) or {}, missing) if p["source"] == "pinned" else None
+        if hit:
+            refusals.append({"key": v, "reason": f"on the charter's equipment.not_available list ({hit!r})"})
+        else:
+            served.append({"key": v, "slot_id": p["slot_id"], "role": p["role"]})
+    if template_phase:  # block 1's first phase: the floor does not move the committed session
+        why = "block 1's first phase serves the template as written (#5075 step 0: the committed session)"
+        refusals += [{"key": k, "reason": why} for fam in week_floors.WEEKLY_FAMILY_FLOORS for k in week_floors.family_members(fam)]
+    return week_floors.check_week(served, refusals, catalog, on=on)
+
+
+def _draft_day(day_entry: dict[str, Any] | None) -> str | None:
+    return (day_entry or {}).get("date") or (day_entry or {}).get("target_date")
+
+
+def _week_lines(week: dict[str, Any]) -> list[str]:
+    from training import week_floors
+
+    return week_floors.lines(week)
 
 
 def plan(
@@ -452,6 +605,7 @@ def plan(
     ledger_state: str = "not_read",
     skill_ceiling: int = 2,
     missing: list[str] | None = None,
+    kb_exposures: int | None = None,
 ) -> dict[str, Any]:
     """The rotation for one served session (`role`, default the entry's) or, with `role="*"`, every slot of the week.
 
@@ -481,20 +635,25 @@ def plan(
         return {**base, "position": None, "rationale": ["rotation: the program week is unknown — the template's accessories serve"]}
     base.update(position=pos, cadence={"anchors_fixed_weeks": block_weeks(), "accessory_slots_rotate_every_weeks": rotate_every_weeks()})
     missing = not_available() if missing is None else missing
-    every = [_slot_plan(s, pos, catalog_movements, rows, skill_ceiling, missing) for s in slots()]
+    unavailable = library_unavailable(catalog_movements)  # #6379: read once per plan (the loader is cached), fail-soft
+    every = [_slot_plan(s, pos, catalog_movements, rows, skill_ceiling, missing, kb_exposures, unavailable) for s in slots()]
     by_role: dict[str, dict[str, str]] = {}
     for p in every:
         by_role.setdefault(p["role"], {})[p["incumbent"]] = p["variant"]
     check = volume_check(catalog_movements, by_role, skill_ceiling)
     planned = [p for p in every if role == "*" or p["role"] == role]
     if not check["unchanged"]:
+        week = week_check(every, catalog_movements, missing, variants_by_role={}, on=_draft_day(day_entry), template_phase=pos["step"] == 0)
         return {
             **base,
             "volume_check": check,
             "slots": planned,
+            "family_floors": week["family_floors"],
+            "kettlebell_weekly": week["kettlebell"],
             "rationale": [
                 f"rotation REFUSED — it would move the week's counts ({', '.join(check['moved'])}); the template's accessories serve"
-            ],
+            ]
+            + _week_lines(week),
         }
     target = (day_entry or {}).get("date") or (day_entry or {}).get("target_date")
     writes = [
@@ -509,7 +668,11 @@ def plan(
         volume_check=check,
         slots=[{k: v for k, v in p.items() if k != "write"} for p in planned],
         ledger_writes=writes,
-        rationale=[_line(p, pos, catalog_movements) for p in planned],
+        family_floors=(week := week_check(every, catalog_movements, missing, on=_draft_day(day_entry), template_phase=pos["step"] == 0))[
+            "family_floors"
+        ],
+        kettlebell_weekly=week["kettlebell"],
+        rationale=[_line(p, pos, catalog_movements) for p in planned] + _week_lines(week),
     )
     return base
 
@@ -536,10 +699,23 @@ def swaps(rotation: dict[str, Any] | None, catalog_movements: dict[str, Any] | N
     return out
 
 
+def pinned_variants(variants_by_role: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """The PINNED slots' served movements out of a week's variants — the template week's own (#6384): a pinned slot's
+    progression (the kettlebell slot's entry, `kb_entry`) is not a rotation."""
+    out: dict[str, dict[str, str]] = {}
+    for s in slots():
+        served = (variants_by_role.get(s["role"]) or {}).get(s["incumbent"]) if s["pinned"] else None
+        if served:
+            out.setdefault(s["role"], {})[s["incumbent"]] = served
+    return out
+
+
 def volume_check(catalog_movements: dict[str, Any], variants_by_role: dict[str, dict[str, str]], skill_ceiling: int = 2) -> dict[str, Any]:
-    """The rotated week (`week_volume` with every role's variants) against the template week: `unchanged`, and what `moved`."""
+    """The rotated week (`week_volume` with every role's variants) against the template week: `unchanged`, and what `moved`.
+    A PINNED slot's served movement is the template's own (#6384): the kettlebell slot's entry progression is not a rotation,
+    so the kettlebell deadlift's owner-ruled glutes credit (volume only) never reads as a rotation moving the week's counts."""
     rotated = week_volume(catalog_movements, variants_by_role, skill_ceiling)
-    template = week_volume(catalog_movements, {}, skill_ceiling)
+    template = week_volume(catalog_movements, pinned_variants(variants_by_role), skill_ceiling)
     moved = [k for k in ("total_sets", "sets_by_muscle", "floors", "bands") if rotated[k] != template[k]]
     return {"unchanged": not moved, "moved": moved, "total_sets": rotated["total_sets"], "template_total_sets": template["total_sets"]}
 
@@ -551,14 +727,45 @@ def for_session(
     rows: list[dict[str, Any]] | None = None,
     read: bool = True,
     skill_ceiling: int = 2,
+    block_workouts: list[dict[str, Any]] | None = None,
+    select: bool = False,
 ) -> dict[str, Any]:
     """`plan` for the served session, with the ledger read here (fail-soft) unless `rows` is injected or `read` is False
-    (the plan view: no hidden DDB read — `ledger: not_read`, the rotation computed)."""
+    (the plan view: no hidden DDB read — `ledger: not_read`, the rotation computed). `block_workouts`: the Hevy record the
+    kettlebell slot's entry exposures are counted from (#5774, `kb_entry`), else the entry's own `kb_entry_exposures`;
+    neither = not read, and the entry (the KB deadlift) serves. `select` (a draft) runs the #5773 selection engine over
+    it: SHADOW beside these pools while the exercise library is proposed, LIVE once approved — and, with the ledger read
+    here, the block design review's approval record too (#5776): live drafting then serves only owner-approved picks."""
     pos = position(day_entry)
     state = "injected" if rows is not None else "not_read"
+    approvals = None  # #5776: read beside the ledger, so an injected ledger (a test, a generator input) reads neither
     if rows is None and read and pos is not None:
         rows, state = load_rows_failsoft(pos["block"])
-    return plan(day_entry, catalog_movements, rows=rows, ledger_state=state, skill_ceiling=skill_ceiling)
+        if select:
+            from training import block_design_review
+
+            approvals = block_design_review.load_failsoft(pos["block"])
+    if select and rows:  # #5861 fix round 12: live reads its own phase rows over the shadow ones; in shadow `rows` itself
+        rows = ledger_view(rows)
+    day = (day_entry or {}).get("date") or (day_entry or {}).get("target_date")
+    # the planned session carries its own measured count (`program_structure.planned_session`); a generator passes the record
+    n = kb_entry.exposures(block_workouts, day) if block_workouts is not None else (day_entry or {}).get("kb_entry_exposures")
+    out = plan(day_entry, catalog_movements, rows=rows, ledger_state=state, skill_ceiling=skill_ceiling, kb_exposures=n)
+    if not select:
+        return out
+    from training import selection_engine
+
+    # #5861 L3: the Hevy record rides to the engine, which reads it ONLY when the library is approved (live policy: each
+    # movement's trend and discomfort, the fatigue model's swaps); in shadow it is ignored and the output is unchanged
+    return selection_engine.apply(
+        out,
+        catalog_movements,
+        rows=rows,
+        skill_ceiling=skill_ceiling,
+        target_date=_draft_day(day_entry),
+        approvals=approvals,
+        block_workouts=block_workouts,
+    )
 
 
 def week_volume(catalog_movements: dict[str, Any], variants_by_role: dict[str, dict[str, str]], skill_ceiling: int = 2) -> dict[str, Any]:
@@ -576,7 +783,7 @@ def week_volume(catalog_movements: dict[str, Any], variants_by_role: dict[str, d
         total += int(rx["total_sets"])
         for e in rx["exposures"]:
             k = e.get("movement_key") or ""
-            muscle = (catalog_movements.get(k) or {}).get("primary_muscle") or "unresolved"
+            muscle = movement_catalog.credited_muscle(catalog_movements.get(k)) or "unresolved"  # #6384: a volume credit counts
             by_muscle[muscle] = by_muscle.get(muscle, 0) + len(e["sets"])
             by_movement[k] = by_movement.get(k, 0) + len(e["sets"])
     counts = volume_floors.movement_counts(by_muscle, by_movement)

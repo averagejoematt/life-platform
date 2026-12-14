@@ -155,6 +155,13 @@ was the drift class itself). Manual `sync_site_to_s3.sh` remains sanctioned for
 attended work (its clobber guard still protects a stale checkout), but merge-to-main
 is the default ship path for the site.
 
+**One owner per S3 path (#5534).** Two workflows write `s3://matthew-life-platform/site/` —
+`site-deploy.yml` (the `site/` tree) and `web-preview-deploy.yml` (the v9 build, `www/dist`) — and
+neither may write the other's keys: the build's paths are the committed `www/owned_paths.json`,
+`sync_site_to_s3.sh`/`rollback_site.sh` exclude exactly them (`deploy/www_owned_paths.py`,
+fail-closed), and the v9 workflow rolls its paths back from its own previous build, never from
+`site/`. A new path gets one owner before it gets a second writer.
+
 **A red site-deploy is silent (#3878, #4703).** The workflow has no production gate and
 nothing pages on its failure, so merged `site/**` work can publish-and-revert, or never
 publish, for days — 3 d in 2026-09 (two sub-floor labels), 23 h in 2026-10 (a stale
@@ -316,7 +323,14 @@ ecosystem bumps it — one copy, no hand-bump (the old "bump the `ci-cd.yml` lit
 hand" step let the pin sit months stale, the #2468 incident). Discover them all —
 `grep -E 'aws-cdk|constructs==' cdk/package.json cdk/requirements.txt
 requirements-dev.txt .github/workflows/ci-cd.yml`. Dependabot proposes both halves
-(`chore(deps-cdk)`); land lib and CLI bumps as deliberate PRs.
+(`chore(deps-cdk)`); land lib and CLI bumps as deliberate PRs. **No
+`cdk/package-lock.json`, on purpose (#5514):** `cdk/package.json` is a
+version-of-record only — no workflow runs `npm install`/`npm ci` in `cdk/`, they run
+`npm install -g "aws-cdk@${CDK_CLI_VERSION}"`, and the CLI ships with no
+dependencies (`npm view aws-cdk@<v> dependencies optionalDependencies
+bundleDependencies` → `{}`, checked 2026-11-10 on 2.1146.1). A lockfile would be read by
+no install path and pin nothing. Revisit if a workflow ever installs FROM `cdk/` or the
+CLI grows a dependency.
 
 **CI-parity test runs need FAKE creds, not absent ones.** CI's runner has no valid AWS
 credentials, but `env -u` alone lets boto3 fall back to the `[default]` profile and
@@ -339,15 +353,19 @@ holds this paragraph and the workflow to the same literal, so editing one alone 
 
 ### 4a0. What gates the MERGE (#1662, ADR-148)
 
-Distinct from §4a (which gates the *deploy*, on push to `main`). Three check-runs are
+Distinct from §4a (which gates the *deploy*, on push to `main`). Four check-runs are
 **required** on every PR to `main` by the `main-required-fast-lane` ruleset:
 `Collect + deploy-critical + format` and `Full unit suite (pre-merge, issue 3025)`
-(both `pr-checks.yml`), and `gitleaks (PR commit range only, not full history)`
-(`secret-scan.yml`). These are PR gates with no `paths:` filter and no job-level `if:`,
-so they report on every PR class including docs-only. Everything else (post-merge
+(both `pr-checks.yml`), `gitleaks (PR commit range only, not full history)`
+(`secret-scan.yml`), and `v9 web gate verdict (www build, required)` (`web-gate.yml`).
+These are PR gates with no `paths:` filter and no job-level `if:` other than the web
+gate verdict's `always()`, so they report on every PR class including docs-only. The web
+gate decides IN-RUN whether the PR touches the www build inputs: out of scope, its build
+job is skipped by design and the verdict passes in seconds; in scope, the verdict is the
+build's result (failed, cancelled or timed-out = red). Everything else (post-merge
 `Unit Tests`, `Lint + Syntax Check`, CodeQL, visual QA, the API-before-frontend check
 and the path-filtered gates) stays **advisory / post-merge**. Auto-merge is on: arm the
-PR once, GitHub lands it when those three go green.
+PR once, GitHub lands it when those four go green.
 
 **What the required fast lane runs (#4251):** collection + `deploy_critical` under xdist
 + mypy/black/ruff + bundle-boot. The wider `premerge` selection (behaviour suite +
@@ -632,7 +650,7 @@ A close is valid when ALL of these hold (registry: `scripts/closure_contract.py`
 3. **`no-post-close-assertion`** — Nothing substantive is said on an issue after it closes. A non-bot comment later than `closedAt` + the grace window that is not the closing verdict is a structural event — the issue was still being worked, or the close was wrong (#2848, #2670). A post-close comment saying the issue stays open / must reopen / is not met is a contradiction on record. *Detector:* `scripts/closure_sweep.py` → `post-close-comment`, `post-close-assertion`.
 4. **`epic-after-children`** — An epic closes only after its child set is reconciled — no open issue still declares `**Epic:** #N` — and is judged by its Outcome sentence, never by child count (`docs/OPERATING_DISCIPLINE.md` §2.2). *Detector:* `scripts/closure_sweep.py` → `epic-children-open`.
 5. **`closing-set-declared`** — A PR's closing set — every `Fixes/Closes/Resolves #N` in the body AND in every commit message — equals the lane's declared target (the `issue-N-*` branch, or `--target`), the body and the commits agree, GitHub's own linked set agrees with the parse, and no member is a `type:epic`. The stray-`Fixes` class: #3222 (PR #3226), #2848 (PR #3253). *Detector:* `scripts/check_pr_closing_set.py` → `declared-target-mismatch`, `body-commits-disagree`, `github-parse-disagree`, `epic-in-closing-set`.
-6. **`live-proof-before-close`** — An INSTRUMENT — an alarm, gate, sweep, judge, ledger, scheduled job or fail-soft write — closes on its first non-degraded LIVE output, never on the merge. Its PR carries `Refs #N`, not `Fixes #N`, and names the output it will be closed on; the closing comment carries `**Live proof:** <UTC instant> — <where>`. `Fixes #N` is for product/config/doc fixes a live curl can prove after deploy. Class 3 of the 2026-09-05 forensic RCA: INT-1 (49 days), G-3 (28), OBS-1 (30+), CPO-2 (21 runs) all read CLOSED while non-functional. *Detector:* `scripts/closure_sweep.py` + `scripts/check_pr_closing_set.py` → `no-live-proof`.
+6. **`live-proof-before-close`** — An INSTRUMENT — an alarm, gate, sweep, judge, ledger, scheduled job or fail-soft write — closes on its first non-degraded LIVE output, never on the merge. Its PR carries `Refs #N`, not `Fixes #N`, and names the output it will be closed on; the closing comment carries `**Live proof:** <UTC instant> — <where>` (or the same proof in specific prose: a dated instant and where it was seen, owner ruling 2026-12-10). `Fixes #N` is for product/config/doc fixes a live curl can prove after deploy. Class 3 of the 2026-09-05 forensic RCA: INT-1 (49 days), G-3 (28), OBS-1 (30+), CPO-2 (21 runs) all read CLOSED while non-functional. *Detector:* `scripts/closure_sweep.py` + `scripts/check_pr_closing_set.py` → `no-live-proof`.
 7. **`close-the-shipped`** — A merged commit that names an open issue in its SUBJECT has either closed it or said why not. Detector B catches a PR closing too MUCH; this is the other direction — the fix ships, the keyword is forgotten, and the issue sits open until a human re-reads it. Session AF swept 40 open issues by hand and found 11 already fixed by a merged PR (open 7-17 days); TEN named the issue in the merge subject with no closing keyword (#3812). An instrument held for its live proof (`closure:live-proof`, or `**Closure class:** instrument`) and a `type:epic` are correctly unlinked and are NOT findings. A finding is a question for a human, never a closure. *Detector:* `scripts/check_unlinked_closures.py` → `shipped-unlinked`.
 8. **`partial-is-not-a-close`** — A PR body that still carries an unchecked acceptance box (`- [ ]`) does not carry a closing keyword; and a closing keyword closes regardless of negation or tense (`docs/OPERATING_DISCIPLINE.md` §2.1, §2.5 — #2921 closed itself twice by writing "does NOT close #2921"). *Detector:* `scripts/check_pr_closing_set.py` → `partial-acceptance-close`, `negated-closing-keyword`.
 9. **`validated-merge-text`** — The closing set of the text that is ACTUALLY COMMITTED is validated, not only the PR body and branch commits. Detector B's three texts are all pre-merge; `gh pr merge --squash --body-file` (or `--subject`, or the web UI's editable squash box) supplies a fourth that no pre-merge guard has seen. On 2026-09-17 that path retired an owner-gated issue because the custom body's note explaining a removed closing phrase QUOTED the phrase. Two legs: guard_bash.py refuses a supplied message on the sanctioned path, and detector D compares the merge commit's closing set against the PR BODY plus GitHub's computed set — deliberately NOT the branch commits, since a commit-only ref disagreeing with the body is the exact warn that was reasoned past. Each finding carries its MEASURED effect (did this commit actually retire that issue), so a keyword written at an already-closed issue is visibly not the same event as a live retirement. *Detector:* `scripts/check_merge_commit_closures.py` + `scripts/hooks/guard_bash.py` → `unvalidated-merge-closure`.
@@ -662,8 +680,10 @@ page set in all three — only the AI-vision layer is tiered (#1428, see below):
 **Tiered AI-vision cadence (#1428, cost control):** the Claude/Bedrock vision pass is
 the expensive part (Haiku, ~$0.001/image); the deterministic Playwright checks are free
 (CI minutes only) and are NEVER restricted by this.
-- Both gating copies pass `--ai-qa-max-tier 1` — AI-vision covers exactly the 6 tier-1
-  flagship doors (`qa/qa_manifest.py`) on every deploy.
+- The gating copies (and `web-preview-deploy.yml`'s root sweep) run AI-vision **only on an
+  `ai_qa=true` dispatch** since #6340 (owner ruling 2026-11-29) — tier-1 flagship doors
+  (`--ai-qa-max-tier 1`, `qa/qa_manifest.py`). Every push and scheduled run passes
+  `--ai-qa-skipped "<reason>"`, so the non-run is reported (#4652), never a silent pass.
 - The standalone copy's full, untiered AI-vision pass (`--ai-qa`, no tier filter) fires
   only on the Sunday occurrence of its existing daily cron, or on any manual
   `workflow_dispatch` — no second cron was added; the flag is computed at runtime from
@@ -685,7 +705,7 @@ Full semantics: `docs/RUNBOOK.md` § QA Depth Dial.
 
 All three step lists must stay in sync — change one, change all three. Run it on demand:
 `gh workflow run visual-qa.yml` (or locally `python3 qa/visual_qa.py --screenshot --ai-qa`,
-add `--ai-qa-max-tier 1` to reproduce exactly what the deploy-time gates run).
+add `--ai-qa-max-tier 1` to reproduce what an `ai_qa=true` deploy dispatch runs).
 
 **What the site auto-rollback can and cannot reach (2026-08-27).** `deploy/rollback_site.sh`
 restores `site/` plus bucket-root `config/` (#3654 — see below); it still touches no
@@ -723,6 +743,42 @@ the restored ref to push back) can be re-uploaded once new bytes exist but never
 ("LEFT LIVE") rather than silently leaving it live. This used to point at #2799, which
 CLOSED 2026-08-31 as the completed silent-failure-floor epic; a live rule pointing at a
 closed issue is a rule with no owner, and #3652 found it that way.
+
+**The v9 deploy waits for the Site API it reads (2026-11-12, run 43124939822).** The v9
+build exports its snapshot from, and its smoke judges, the LIVE Site API — whose code ships
+only through CI's fleet deploy or `deploy/deploy_site_api.sh`. A merge that changed both
+(#5827: a flag flip on an already-registered route) smoke-failed against the old API while
+CI sat behind an owner-required IAM diff; the rollback was correctly declined (`api:1`), the
+run stayed red. `web-preview-deploy.yml`'s `api-readiness` job now compares the live
+bundle's `build_info.json` commit with the commit the Site API owes (the stale-Lambda
+dead-man's own derivation) and, when behind, **defers** — nothing synced, nothing rolled
+back — instead of waiting. `web-deploy-resume.yml` (every CI/CD completion + hourly) and the
+laptop deploy scripts re-dispatch the deferred deploy once the API lands; a deferral older
+than 8 h reds the resume run. Break-glass: dispatch with `api_readiness=skip`. Logic and
+tests: `deploy/www_api_readiness.py`, `tests/test_www_api_readiness.py`.
+
+**A failed deploy is terminal for the resume loop (#6348).** The resume dispatches a deferred
+deploy **once**. If that run fails, nothing re-dispatches it: the resume run names the failed
+run, its failed job, its URL and the retry command (a warning and its step summary) and stays
+green, because the failed deploy run is the red. The loop moves again on a new deferral, a push
+that deploys, or the one deliberate retry — `gh workflow run web-deploy-resume.yml --ref main
+-f retry_failed=true` (laptop: `python3 deploy/www_api_readiness.py resume --retry-failed`).
+Before this, a failed dispatch was not decisive and the same failure was re-dispatched 22 times
+in 15 hours (2026-11-26).
+
+**The legacy `site/**` deploy carries the same gate (2026-11-12 follow-up).** `site-deploy.yml`
+(`/coaching/` and every kept shell) reads the same live Site API, so it runs the same
+`www_api_readiness.py check` in an `api-readiness` job; not ready → its own `deferred` job
+(nothing synced, so `rollback-site-on-failure` cannot fire — rollback still keys on a real
+smoke/visual red after a real deploy). `web-deploy-resume.yml` resumes **both** workflows
+(`TARGETS` in the module; one API read, one dispatch per deferred target) and the stale alarm
+times from the **first** deferral of a streak, so frequent `site/**` merges cannot keep
+resetting it. Break-glass: `gh workflow run site-deploy.yml --ref main -f api_readiness=skip`.
+`deploy/api_deploy_sequencing.json` is **kept as the secondary line**, not retired: it is
+still the PR-time advisory (`scripts/check_api_before_frontend.py`) and the smoke/visual 404
+downgrade for what the commit gate cannot see — an UNVERIFIED or break-glass run, and a cached
+edge 404 outliving the Lambda deploy. Entries should be rare and short-lived; the stale
+`/api/pairs` entry was re-armed with this change.
 
 ### 4c. Merge-day derived-artifact drift auto-reconciles on main (#1173)
 
@@ -1366,7 +1422,7 @@ a grant that moved.
   `deploy/build_bundle.py` stages a short, explicit list into `config/` at the bundle root —
   `food_vocabulary.json`, `personas.json`, `config/coaches/*` (see `bundled_extra_paths()`).
   Anything else that a Lambda loads "from `config/`" resolves the S3 fallback instead. Measured:
-  a PR hand re-anchored `config/training_phases.json`'s `reset_epoch_date` and merged; the S3
+  a PR hand re-anchored `config/training_phases.json`'s `reset_epoch_date` (the file was later retired, #5576) and merged; the S3
   object still held the old value and the live counter never moved. **Before believing a config
   change landed, read the live object** (`aws s3 cp s3://matthew-life-platform/config/<file> -`).
   And prefer **deleting the second copy to synchronising it**: `reset_epoch_date` had drifted
@@ -1611,6 +1667,7 @@ commit — the step letters below stay the per-gate contract anchors):
 | A session ships standing machinery (gate/writer/watcher) and `docs/PROPORTIONALITY.md` never hears about it | Proportionality-ledger gate (#2380/#2761), step (e12) | `scripts/check_proportionality_ledger.py`; `docs/PROPORTIONALITY.md` |
 | A truncated wrap drops gate marker lines while the handover reads complete (measured: 20 missing lines in a 25-handover window, ALL in 4 wraps — whole-wrap collapse) | Handover line assertion (#3006), wrap Phase 3 (before the (f) commit) | `scripts/check_handover_lines.py` — markers derived from `wrap.md`'s own step contracts, never hand-listed |
 | A wrap gate is skipped because running 12 sequential checks and re-editing the handover per gate invites truncation | Batched gate runner (#3007) — Phase 1 gather (parallel, all failures reported together, draft marker block pre-filled) + Phase 3 verify | `scripts/wrap_gates.py` |
+| The table has no copy older than PITR's 35 days; an admin credential can still destroy a version under a protected prefix; recovery switched off or an unsent daily brief raises nothing | Backup recoverability (#6352): the monthly `ExportTableToPointInTime` to `backups/ddb-export/` (one prefix shared by code, role grant, lifecycle rule and the delete Deny; never public, never replicated; encrypted under its own retained key), `s3:DeleteObjectVersion` in the `ProtectDataFromDeployScripts` Deny for the same two principals, and the alarms `life-platform-canary-pitr-disabled` and `daily-brief-not-sent-24h`, each carrying its response action | `tests/test_backup_recoverability_6352.py`, `deploy/drift_sentinel.py` |
 | The account's CloudTrail trail stops delivering — a `put-bucket-policy` from one of two twin documents drops the `cloudtrail.amazonaws.com` statements; the trail lives outside CDK, so no drift check sees it (115 silent days, 2026-07-08 → 10-31) | CloudTrail delivery dead-man (#5512): `deploy/bucket_policy.json` is the ONE bucket-policy document (both halves pinned exactly, no inline twin in the setup script), and the daily `{check_ingest_liveness}` run emits `CloudTrailDeliveryStale` for the `cloudtrail-delivery-stale` alarm — stale on an old delivery, a delivery error, logging off, OR an unreadable status | `tests/test_cloudtrail_delivery_deadman_5512.py` (probe: `pipeline_health_check_lambda._check_cloudtrail_delivery`) |
 
 **CI gates** (`.github/workflows/ci-cd.yml` unless noted — every push to `main` or a PR):
@@ -1631,7 +1688,7 @@ commit — the step letters below stay the per-gate contract anchors):
 | A dependency/CDK toolchain version silently floats | Pinned-both-directions check | §4 above ("CDK toolchain is pinned both directions") |
 | A deprecated secret name still referenced | "Deprecated secrets scan" step | `.github/workflows/ci-cd.yml`, job `test` |
 | An upstream vendor API payload shape drifted | `test_upstream_contracts.py` (ER-02) | `.github/workflows/ci-cd.yml`, job `test` |
-| Line coverage regresses below the enforced floor | Coverage gate (`--cov-fail-under=53`, ADR-080) | `.github/workflows/ci-test.yml`, job `test` |
+| Line coverage regresses below the enforced floor | Coverage gate (`fail_under` in `pyproject.toml` `[tool.coverage.report]` — the canonical floor, an up-only ratchet; read it there, ADR-080) | `.github/workflows/ci-test.yml`, job `test` |
 | The coverage floor silently lags measured coverage | Coverage-gap drift warning (#1206) | `scripts/coverage_gap_warn.py` |
 | Real coverage is deleted down into the floor's anti-flap headroom — every gate still green | Measured-coverage high-water ratchet, ENFORCING (#1658) | `scripts/coverage_gap_warn.py --high-water`; `RATCHET_HIGH_WATER` in `tests/test_coverage_floor_ratchet.py` |
 | The Unit Tests job's own wall-clock silently climbs (157s→294s→688s→830s→1507s→1994s; budget raised 480→900→1200→1500→1950s by #1966/#2152/#3025/#3106) | Suite-duration budget warning (#1349/#1966/#2152/#3025/#3106) | `scripts/coverage_gap_warn.py --duration-seconds`; ratchet in `tests/test_duration_budget_ratchet.py` |
@@ -1660,7 +1717,7 @@ commit — the step letters below stay the per-gate contract anchors):
 | `health-auto-export-webhook` gains a second ingress (an out-of-IaC API Gateway) or a wider-than-declared invoke grant | HAE webhook single-ingress parity (#1946) | `deploy/check_hae_webhook_ingress_drift.py --strict` + its daily blocking workflow |
 | A security-tier Lambda log group (canary, key-rotator, dlq-consumer, cf-auth, buddy-auth) retains for other than the `docs/DATA_GOVERNANCE.md` 90 days in ANY region — including a Lambda@Edge replica group a newly-served region just created at NEVER_EXPIRE (#3278: five regions sat that way, unpoliced) | Security log-retention declared-vs-live sweep (#3278): declared once in `cdk/stacks/constants.py`, derived by CDK for the regional functions, asserted weekly across every enabled region; the doc row is asserted against the same constant offline | `deploy/sentinel_log_retention.py`; `deploy/apply_log_retention.py --apply`; `tests/test_security_log_retention_3278.py` |
 | A producer Lambda silently stops running while its exemption (or the absence of any schedule) means nothing measures it — the heartbeat ledger accepted 51 such deaths | Producer census (#4034), drift-sentinel leg: every Lambda that can write a `deploy/emf_namespace_ledger.py` namespace graded on AWS/Lambda Invocations against its cadence | `deploy/sentinel_producer_census.py`; `tests/test_producer_census_4034.py` |
-| A deploy renames a metric, disables an alarm's actions or deletes a heartbeat alarm, and the ledger (which checks NAMES in source) stays green over a blind sensor | Post-deploy sensor self-tests (#4034): the set derived from the heartbeat COVERAGE registry, each doing its real read + a scratch write; a degraded verdict FAILS `deploy/post_cdk_smoke.sh` | `deploy/sensor_self_test.py`; `tests/test_sensor_self_test_4034.py` |
+| A deploy renames a metric, disables an alarm's actions or deletes a heartbeat alarm, and the ledger (which checks NAMES in source) stays green over a blind sensor | Post-deploy sensor self-tests (#4034): the set derived from the heartbeat COVERAGE registry, each doing its real read + a scratch write. It runs as the LAST step of every `deploy/cdk_deploy.sh` (#5522; also `deploy/post_cdk_smoke.sh`) and a degraded verdict exits 1 there; its own silence is the `sensor-self-test-stale` alarm (no `SelfTestWrite` in 35 days, via pipeline-health-check's `SensorSelfTestStale` gauge). CI's own `cdk deploy` path does not run it | `deploy/sensor_self_test.py`; `tests/test_sensor_self_test_4034.py`; `tests/test_sensor_self_test_caller_5522.py` |
 | A deploy gate carves out a legitimately-absent value with a **day-number proxy** instead of the real predicate — the proxy expires while the condition still holds, so every subsequent `site/**` merge deploys, fails smoke, and auto-rolls-back (the 2026-08-18 `/api/vitals` class: `day_n <= 1` vs. "has a weigh-in happened") | Weigh-in-keyed vitals carve-out (#2878): the predicate is read from `/api/source_freshness` — a different lambda module and an un-genesis-clamped query — so the two sources must agree, and a dropped in-cycle weigh-in still FAILs. Unreadable freshness fails closed | `deploy/smoke_test_site.sh` § "API data quality" |
 | A public route serves **handled** 5xx indefinitely at AWS/Lambda `Errors` = 0 — the top-level `except` returns `_error(500, …)` instead of re-raising, so every existing alarm stays OK (the 2026-07-19 `/api/fulfillment_ritual` ~4h class) | Handled-5xx EMF metric + `site-api-handled-5xx` alarm (#2819), emitted from the error **envelope** — not the route log, which the early-returning routes never reach | `tests/test_handled_5xx_metric_2819.py`; `site_api_common::emit_handled_5xx`; `serve_stack.py` |
 | A tracked file instructs — or a commit on `main` carries — a Claude tool-attribution trailer, against the owner's 2026-08-12 authorship decision (CLAUDE.md "Authorship"); four instruction files drifted, one driving the unattended remediation agent (#3005) | No-tool-attribution guard (#3005): tracked-file instruction scan (allowlist = only the files that state the ban) + reachable-history trailer scan since the ban date; predicates mutation-proved both directions | `tests/test_no_tool_attribution_3005.py` |
@@ -1673,6 +1730,8 @@ commit — the step letters below stay the per-gate contract anchors):
 | A story figure is not in the week's window-bounded dossier — a computed difference, an estimate, or a wrong target (the profile's 1,800/190 against the plan's 1,500/170) | Story dossier grounding (#4532, ADR-104) | `lambdas/content/story_checks.py::ungrounded_numbers` over `content/story_dossier.py`; `tests/test_story_desk.py` |
 | The season loses its memory — a thread leads a third week running, a promised payoff never returns, a tombstoned prior-cycle row becomes last week's bet | Season-ledger continuity (#4533) | `lambdas/content/story_ledger.py::continuity_findings` + `latest_visible`; `tests/test_story_desk.py` |
 | A change to the training charter, the engine templates, the planning skills or the coach prompts quietly makes the plan worse — or the rubric that grades it stops telling a good plan from a bad one (the 2026-10-18 panel review had no baseline) | Panel rubric regression gate (#5072): the golden plan cases graded by `config/panel_rubric.json` — the code pre-score (ADR-105) plus the blinded judge — fail when the good charter plan drops below the charter's `panel_target` (overall letter, every seat's floor) or a negative control (frozen accessories + no progression, a scheduled deload, a 2.5 h session, cardio with no dose) passes a criterion it exists to fail. `--recorded` (replayed judge, offline) runs in the unit suite on every PR; `--live` (route `charter.judge_gate`, a band-3 CI feature in `budget_guard.CI_GATE_FEATURES`) is the path-filtered `panel-rubric-gate.yml` job (owner-approved workflow). Mutation evidence 2026-10-19 (each restored, md5 checked): the dose check made to pass everything (exit 1, the no-dose control named), the gate's exit forced to 0 (the mutation test red), the session-band floor raised 10 min (exit 1, the good plan named) | `scripts/panel_rubric_gate.py`; `tests/test_panel_rubric_5072.py`; fixtures `tests/fixtures/panel_golden_5072/` |
+| A grading code path rewrites a settled `PREDICTION#` grade (`status`/`outcome`/`outcome_notes`) without the correction ledger, stamps an `evaluator_version` beside grade text another version wrote, or a rule bump re-selects an already-corrected (owner-ruled) row | Settled-grade invariants (#5613, owner integrity item 7): a settled grade changes only through `grade_corrections.apply_correction` (original kept; `corrected_at`, `reason`, `evaluator_version`, `basis` recorded); the scheduled grader's write refuses a settled row; a verdict that stands is a `restate` correction, never a bare stamp; re-grade selection keys on `has_correction_history`, never on a reason prefix. An AST sweep of `lambdas/`, `deploy/`, `scripts/`, `mcp/` fails on any other writer | `lambdas/coach/grade_corrections.py`; `tests/test_settled_grade_writers_5613.py` |
+| A public payload names a restraint habit outside the two categories `docs/DATA_GOVERNANCE.md` allows to be named (alcohol, food delivery) — by label, slug or tracker id — because a new route, a new field or a renamed habit reached the wire without asking the policy; or the rule is "fixed" in a renderer while the payload still carries the label (#5948: one renderer on one page was fixed on 2026-06-23 and five payloads served the labels for 144 more days) | Restraint-label wire gate: both issue endpoints at handler level on fixture rows holding nameable and non-nameable habits, and a fresh-interpreter walk of EVERY public GET route (the set is read from the router) against a table planted with synthetic restraint names, each marked a restraint by a different signal (tracker group, stored streak key, registry flag). Must-fail controls: a label let back through the policy reds the handler assertions, and the `--ungated` walk must find the canaries on exactly the routes the policy governs. The governance sentence and the module's two categories are held equal | `tests/test_restraint_labels_5948.py`; `tests/restraint_route_walk.py`; `lambdas/common/restraint_publication.py` |
 
 **Pre-commit hook** (`scripts/install_hooks.sh`, installed once per clone — runs on every local commit):
 
@@ -1747,6 +1806,17 @@ unit test is entitled to make. The `sourceIp` half of the same lesson is guarded
 set-wise by an AST walk, so the next handler that derives its own identity fails on
 the day it lands instead of a month later.
 
+**Two recurrences on one day (2026-11-23), both on our OWN wire.** (1) A route reading
+DynamoDB was tested with plain numbers; the table returns `Decimal`, and `json.dumps` of
+the first live row made `/api/platform_forecasts` answer 500 for ~2.5 h (#6239; the
+class's open tracker is #5524, no Decimal-coercion gate). (2) The edition verifier's
+rehearsal ran on the exporter's null-tolerant snapshot, not the live response; the first
+live run crashed on a week whose served `url` is null (#6236 now runs the rehearsal on
+the live response and pins the live shape). So: **a handler that serialises DynamoDB
+items is tested with `Decimal` values, and a rehearsal runs the instrument on the same
+response the real run will read** — a fixture shaped by the producer's own exporter is
+the author's assumption, not the wire.
+
 ---
 
 ## 10. Filing discipline — file into the class, not the symptom (2026-08-23)
@@ -1796,8 +1866,14 @@ touches (`docs/`, `CLAUDE.md`, `.claude/README.md`, and — **on `main` only, #3
 `lambdas/web/platform_counts.py`; off main the hook restores the counter to HEAD and stages
 only the docs). If you run the script by hand outside a commit
 (or add a new doc to its `RULES` table that falls outside that stage glob), fold
-the changes into the commit yourself (`git add … && git commit --amend --no-edit
---no-verify`) or `test_platform_stats_truth.py` reds CI.
+the changes into the commit yourself (`git add … && LP_AGENT_COMMIT=1 git commit --amend --no-edit` —
+hooks intact, the sweep left out so it does not run a second time) or `test_platform_stats_truth.py` reds CI.
+
+**No routine hook bypass (owner ruling 2026-11-14).** Nothing in this repository commits with a hook-skipping flag:
+`deploy/agent_commit.sh` commits through the hooks and asks the pre-commit hook, by name (`LP_AGENT_COMMIT=1`), to
+leave out only its doc-sync sweep. `scripts/check_no_verify_sites.py` holds the set of execution sites at zero. A
+genuine emergency bypass is the owner's call each time: the four hook-bypass affordances stay in the `ask` list, and
+the commit message must say why.
 
 **On a branch, none of that applies — the counters are not yours to carry (#3101).**
 `deploy/agent_commit.sh` refuses `lambdas/web/platform_counts.py` outright (no

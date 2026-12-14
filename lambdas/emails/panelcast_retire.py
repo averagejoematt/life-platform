@@ -26,6 +26,13 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+try:  # #6112: the owner hold — the Panel reaches it through this module (coach_panel_podcast_lambda._panel_hold)
+    from emails import panelcast_hold
+except ImportError:  # the flat layout; one canonical module name for mypy (#1656)
+    if not TYPE_CHECKING:
+        import panelcast_hold
 
 RETIRED_BY = "owner ruling 2026-10-18"
 _RETIRED_KEY_RE = re.compile(r"/wk(\d+)\.retired\.json$")
@@ -108,18 +115,37 @@ def sweep_skip(post: dict, _g: dict):
 
 
 def episodes_doc(_g: dict) -> dict:
+    """episodes.json as stored; an empty index ONLY when the object does not exist (a first write). #6136: every caller
+    rewrites this file, so any OTHER read failure (AccessDenied, throttling, a body that is not an index) raises —
+    an empty index written over an unreadable one would drop every published episode from the feed."""
     try:
         doc = json.loads(_g["s3"].get_object(Bucket=_g["S3_BUCKET"], Key=f"{_g['PREFIX']}/episodes.json")["Body"].read())
-        return doc if isinstance(doc, dict) else {"episodes": []}
-    except Exception:  # noqa: BLE001
-        return {"episodes": []}
+    except Exception as e:  # noqa: BLE001
+        if (getattr(e, "response", None) or {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return {"episodes": []}
+        _g["logger"].error("[panel] PANELCAST-EPISODES-UNREADABLE — %s; episodes.json is not rewritten", e)
+        raise
+    if not isinstance(doc, dict) or not isinstance(doc.get("episodes", []), list):
+        _g["logger"].error("[panel] PANELCAST-EPISODES-UNREADABLE — not an episodes index; episodes.json is not rewritten")
+        raise ValueError("episodes.json is not an episodes index")
+    return doc
 
 
 def index_doc(episodes: list, _g: dict) -> dict:
-    """episodes.json as a publish writes it: the episodes, plus the weeks retired by name that never aired."""
+    """episodes.json as a publish writes it: the episodes, plus the weeks retired by name that never aired, plus the
+    weeks the owner holds (#6112) — re-derived on every write from panelcast-holds/ (the authority), so a later
+    week's publish can neither drop nor invent a held line. An unreadable hold store raises (fail closed)."""
     aired = {str(e.get("week")) for e in episodes}
-    kept = [r for r in episodes_doc(_g).get("retired") or [] if isinstance(r, dict) and str(r.get("week")) not in aired]
-    return {"episodes": episodes, "retired": kept} if kept else {"episodes": episodes}
+    current = episodes_doc(_g)
+    kept = [r for r in current.get("retired") or [] if isinstance(r, dict) and str(r.get("week")) not in aired]
+    owner = panelcast_hold.owner_held_weeks(_g["s3"], _g["S3_BUCKET"], _g["HOLD_PREFIX"])
+    held = [panelcast_hold.public_entry(owner[w]) for w in sorted(owner) if str(w) not in aired]
+    doc: dict = {"episodes": episodes}
+    if kept:
+        doc["retired"] = kept
+    if held:
+        doc[panelcast_hold.PUBLIC_KEY] = held
+    return doc
 
 
 def _write_doc(doc: dict, _g: dict) -> None:
@@ -176,8 +202,8 @@ def unretire(week: int, dry_run: bool, _g: dict) -> dict:
     if dry_run:
         return {"dry_run": True, "week": week, "would": "UNRETIRE", "marker_key": key, "was_retired": is_retired(_g, week)}
     hold = _g["_read_hold"](week)
+    doc = episodes_doc(_g)  # #6136: read (or refuse) BEFORE the marker goes, so a refusal leaves the week as it was
     _g["s3"].delete_object(Bucket=_g["S3_BUCKET"], Key=key)
-    doc = episodes_doc(_g)
     doc["retired"] = [r for r in doc.get("retired") or [] if isinstance(r, dict) and str(r.get("week")) != str(week)]
     if not doc["retired"]:
         doc.pop("retired")

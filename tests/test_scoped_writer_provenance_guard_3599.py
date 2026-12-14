@@ -27,8 +27,13 @@ THE THREE PROVENANCE CLASSES (the distinction is the point, #3598)
                      genesis is exactly the row #3598 retired the constant default for.
   * `none`         — no provenance. The row relies entirely on the reset-time tagger.
 
-  `none` and `hand-stamped` both require a dated ledger line. Green means "stamped", or
-  "waived, with a reason, a condition and an expiry".
+  Green means "stamped". There is no waiver: the dated residue ledger this guard was sealed
+  with (`ledgers/scoped_writer_residue_3599.py`, ten lines on 2026-09-20) drained to zero —
+  nine writers stamped on 2026-12-10 (#6591), the last, `deploy/restart_ledger_reset.py::main`,
+  on 2026-12-12 (#6594) — and was retired with its residue clauses (expiry, shrink, class
+  change). A new `none` or `hand-stamped` writer reds until it routes its put through the
+  stamp; reopening a waiver is a new ledger, registered in
+  `scripts/obligation_carriers.py::RESIDUE_LEDGERS` with a carrier and an expiry.
 
 WHAT THE GUARD CAN AND CANNOT SEE — measured, not asserted
   `reach_census()` is the honest version of the #3877 measurement comment, re-run with THIS
@@ -51,7 +56,6 @@ import ast
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -61,20 +65,12 @@ PRODUCER_DIRS = [ROOT / "lambdas", ROOT / "mcp", ROOT / "deploy", ROOT / "script
 EXCLUDED_DIRS = [ROOT / "deploy" / "archive"]  # retired one-shots, same exclusion as #2119
 CENSUS_ARTIFACT = ROOT / "deploy" / "generated" / "pk_family_census.json"
 
-import sys  # noqa: E402
-
-sys.path.insert(0, str(ROOT / "ledgers"))  # the residue ledger lives in ledgers/ since #4270 slice 2
-from scoped_writer_residue_3599 import SCOPED_WRITER_RESIDUE, SEED_DATE  # noqa: E402
-
 # The stamping calls that satisfy the contract. Same vocabulary as the #2119 guard plus
 # `tag_record` — the compute tier's equivalent chokepoint (it resolves `phase` from the
 # write's own date and is what #3513 named as the thing insight_writer never adopted).
 STAMP_CALLS = ("experiment_stamp", "experiment_stamp_for", "tag_record")
 
-# Derived, not typed: the marker a `USER#…#SOURCE#<name>` pk is built from. Re-derived from
-# `pk_census.TAGGER_REACHABLE_PREFIX` in test_the_waiver_condition_is_re_derived below, so
-# the ledger's waiver condition ("these partitions are reachable by the reset-time tagger")
-# cannot rot into prose while the constant it depends on moves.
+# The marker a `USER#…#SOURCE#<name>` pk is built from.
 SOURCE_MARKER = "#SOURCE#"
 _SOURCE_RE = re.compile(re.escape(SOURCE_MARKER) + r"([A-Za-z0-9_]+)")
 
@@ -286,63 +282,27 @@ def reach_census() -> dict:
 # ── the verdict ──────────────────────────────────────────────────────────────
 
 
-def findings(writers: list, residue: dict, today: str) -> list:
-    """Every reason this guard would red, as readable strings. Four clauses:
-
-    1. an unstamped/hand-stamped scoped writer with NO ledger line (the entrant rule);
-    2. a ledger line past its `expires` date (a waiver is a claim with an expiry);
-    3. a ledger line whose writer now stamps, or no longer exists (the SHRINK consumer —
-       without it the ledger goes stale in the good direction and disarms the gate, which
-       is precisely how the a11y baseline rotted);
-    4. a ledger line whose recorded provenance class no longer matches what the writer
-       does (an `none` waiver silently becoming a hand-stamp is a different decision).
-    """
-    out: list = []
-    by_key = {w.key: w for w in writers}
-    for w in writers:
-        if w.provenance == "stamped":
-            continue
-        entry = residue.get(w.key)
-        if entry is None:
-            out.append(
-                f"UNRESIDUED {w.key} writes EXPERIMENT_SCOPED {list(w.sources)} with provenance={w.provenance!r} — "
-                "stamp it via experiment_stamp_for/tag_record, or add a dated line to ledgers/scoped_writer_residue_3599.py"
-            )
-            continue
-        if entry["expires"] < today:
-            out.append(
-                f"EXPIRED residue line {w.key} expired {entry['expires']} (today {today}) — stamp the writer or re-decide the waiver"
-            )
-        if entry["provenance"] != w.provenance:
-            out.append(f"CHANGED {w.key} was waived as provenance={entry['provenance']!r} and is now {w.provenance!r} — re-read the waiver")
-    for key, entry in residue.items():
-        w = by_key.get(key)
-        if w is None:
-            out.append(f"STALE residue line {key} — that writer no longer writes a scoped SOURCE partition; delete the line")
-        elif w.provenance == "stamped":
-            out.append(f"STALE residue line {key} — that writer stamps now; delete the line (this is the ledger shrinking)")
-    return sorted(out)
-
-
-def _today() -> str:
-    """The platform's day, not the runner's. Every date in this gate — `seeded`, `expires`
-    — is a calendar day in Matthew's frame, so the clock that grades them is the same one
-    the rest of the platform reads (#3222: a UTC 'today' is a different day for seven
-    hours every evening, which would expire a waiver early in CI and not locally)."""
-    from common.pacific_time import pacific_today
-
-    return pacific_today()
+def findings(writers: list) -> list:
+    """Every reason this guard would red, as readable strings: a scoped writer whose
+    provenance is `none` or `hand-stamped`. The residue clauses (a dated waiver, its
+    expiry, the shrink consumer, a class change) left with the drained ledger (#6594)."""
+    return sorted(
+        f"UNSTAMPED {w.key} writes EXPERIMENT_SCOPED {list(w.sources)} with provenance={w.provenance!r} — "
+        "route its put through experiment_stamp_for (or experiment_stamp/tag_record)"
+        for w in writers
+        if w.provenance != "stamped"
+    )
 
 
 # ── the real tree ────────────────────────────────────────────────────────────
 
 
-def test_every_scoped_source_writer_stamps_or_carries_a_dated_waiver():
+def test_every_scoped_source_writer_stamps():
     """The Set guard. A new writer landing an unstamped row on an EXPERIMENT_SCOPED
     SOURCE partition reds on the PR that adds it."""
     writers = scan_repo()
     assert len(writers) >= 15, f"only {len(writers)} scoped source writers found — the sweep has gone blind, not the repo clean"
-    problems = findings(writers, SCOPED_WRITER_RESIDUE, _today())
+    problems = findings(writers)
     assert not problems, "scoped-writer provenance (#3599 box 2):\n  " + "\n  ".join(problems)
 
 
@@ -369,50 +329,16 @@ def test_insight_writer_the_3513_fix_is_visible_through_the_one_hop_constant():
     assert w.provenance == "stamped"
 
 
-def test_the_waiver_condition_is_re_derived_from_the_tagger_constant():
-    """Every ledger line's condition is "this partition is reachable by the reset-time
-    tagger, so an in-cycle unstamped row is corrected at the next reset". That condition
-    is re-derived from `pk_census.TAGGER_REACHABLE_PREFIX` rather than restated: if the
-    tagger's reach is ever narrowed, these waivers stop being true and this reds."""
-    import sys
-
-    sys.path.insert(0, str(ROOT / "lambdas"))
-    from experiment.pk_census import TAGGER_REACHABLE_PREFIX
-
-    assert TAGGER_REACHABLE_PREFIX.endswith(SOURCE_MARKER), (
-        f"the reset-time tagger no longer reaches {SOURCE_MARKER} partitions "
-        f"({TAGGER_REACHABLE_PREFIX!r}) — every line in ledgers/scoped_writer_residue_3599.py rests on that and must be re-decided"
-    )
-
-
-# ── the ledger's own shape ───────────────────────────────────────────────────
-
-
-def test_every_residue_line_is_dated_reasoned_and_expiring():
-    defects = []
-    for key, entry in SCOPED_WRITER_RESIDUE.items():
-        for field_name in ("seeded", "expires", "reason", "provenance", "sources"):
-            if not entry.get(field_name):
-                defects.append(f"{key}: missing {field_name}")
-        try:
-            date.fromisoformat(entry["expires"])
-            date.fromisoformat(entry["seeded"])
-        except (KeyError, ValueError):
-            defects.append(f"{key}: unparseable seeded/expires")
-        if len(entry.get("reason", "")) < 40:
-            defects.append(f"{key}: reason too short to be a decision")
-        if entry.get("provenance") not in ("none", "hand-stamped"):
-            defects.append(f"{key}: provenance {entry.get('provenance')!r} is not a waivable class")
-    assert not defects, "ledgers/scoped_writer_residue_3599.py is malformed:\n  " + "\n  ".join(defects)
-    assert SCOPED_WRITER_RESIDUE, "the ledger is empty — delete it and this gate's residue clauses rather than keeping a dead ledger"
-
-
-def test_the_ledger_only_waives_writers_that_are_really_there():
-    """Same honesty check the #2119 allowlist has: a line naming a writer the sweep does
-    not find is stale, and stale lines are how a waiver ledger goes quiet."""
-    keys = {w.key for w in scan_repo()}
-    missing = sorted(k for k in SCOPED_WRITER_RESIDUE if k not in keys)
-    assert not missing, f"residue lines with no live writer: {missing}"
+def test_the_reset_ledger_writer_is_stamped():
+    """#6594: the last writer the retired ledger waived. It reads `stamped` because `main`
+    reaches `experiment_stamp_for` through its private `_row_stamps` delegate — the one hop
+    this guard resolves. Named so a refactor that moves the stamp out of reach reds here
+    with the writer's name rather than as an anonymous UNSTAMPED line."""
+    writers = {w.key: w for w in scan_repo()}
+    w = writers.get("deploy/restart_ledger_reset.py::main")
+    assert w is not None, "restart_ledger_reset.main is no longer visible to the guard (its LEDGER_PK binding moved?)"
+    assert w.sources == ("ledger",)
+    assert w.provenance == "stamped"
 
 
 # ── non-vacuity: the three legs box 2 names, on the wire shape ───────────────
@@ -462,45 +388,24 @@ def test_a_scratch_writer_to_source_insights_with_no_stamp_is_flagged():
     """Box 2 leg 1 — red."""
     writers = scan_module("scratch/insights_writer.py", _SCRATCH_UNSTAMPED, scoped_source_classes())
     assert [w.provenance for w in writers] == ["none"], writers
-    problems = findings(writers, {}, _today())
-    assert any("UNRESIDUED scratch/insights_writer.py::_write_scratch_insight" in p for p in problems), problems
+    problems = findings(writers)
+    assert any("UNSTAMPED scratch/insights_writer.py::_write_scratch_insight" in p for p in problems), problems
 
 
 def test_the_same_scratch_writer_wrapped_in_tag_record_is_green():
     """Box 2 leg 2 — green. Same module, same partition, one call different."""
     writers = scan_module("scratch/insights_writer.py", _SCRATCH_TAGGED, scoped_source_classes())
     assert [w.provenance for w in writers] == ["stamped"], writers
-    assert findings(writers, {}, _today()) == []
-
-
-def test_an_expired_residue_seam_reds():
-    """Box 2 leg 3 — a waiver that has run out is a finding, not a permanent pass. Graded
-    on the same day-string comparison the live clause uses, so this control and the real
-    check cannot drift apart."""
-    writers = scan_module("scratch/insights_writer.py", _SCRATCH_UNSTAMPED, scoped_source_classes())
-    key = "scratch/insights_writer.py::_write_scratch_insight"
-    expired = {key: {"seeded": "2026-01-01", "expires": "2026-06-30", "provenance": "none", "sources": ("insights",), "reason": "x" * 41}}
-    live = {key: {"seeded": "2026-01-01", "expires": "2099-01-01", "provenance": "none", "sources": ("insights",), "reason": "x" * 41}}
-    assert any(p.startswith("EXPIRED") for p in findings(writers, expired, "2026-09-21")), findings(writers, expired, "2026-09-21")
-    assert findings(writers, live, "2026-09-21") == []
-
-
-def test_a_waived_writer_that_starts_stamping_is_named_for_pruning():
-    """The consumer of the shrink list: the ledger cannot go quiet in the good direction.
-    (The RCA's a11y-3 mechanism — a baseline whose cured entries nobody deletes.)"""
-    writers = scan_module("scratch/insights_writer.py", _SCRATCH_TAGGED, scoped_source_classes())
-    key = "scratch/insights_writer.py::_write_scratch_insight"
-    ledger = {key: {"seeded": "2026-09-21", "expires": "2099-01-01", "provenance": "none", "sources": ("insights",), "reason": "x" * 41}}
-    assert any(p.startswith("STALE") for p in findings(writers, ledger, "2026-09-21"))
+    assert findings(writers) == []
 
 
 def test_a_hand_written_phase_key_is_not_counted_as_a_stamp():
     """#3598's class kept separate from `none`: a literal phase the writer types itself
-    can claim the experiment for a pre-genesis write, so it is waivable, never green."""
+    can claim the experiment for a pre-genesis write, so it is never green."""
     src = _SCRATCH_UNSTAMPED.replace('"status": "open",', '"status": "open",\n        "phase": "experiment",')
     writers = scan_module("scratch/insights_writer.py", src, scoped_source_classes())
     assert [w.provenance for w in writers] == ["hand-stamped"], writers
-    assert any(p.startswith("UNRESIDUED") for p in findings(writers, {}, _today()))
+    assert any(p.startswith("UNSTAMPED") for p in findings(writers))
 
 
 @pytest.mark.xfail(
@@ -524,13 +429,79 @@ def test_the_guards_reach_is_measured_and_still_partial():
     assert census["blind_unstamped"] > 0, "the blind set is empty — either the repo changed profoundly or this measurement broke"
 
 
-def test_the_seed_date_is_not_in_the_future():
-    """A ledger sealed in the future would waive writers nobody has looked at, and would
-    make every `seeded` date meaningless as provenance."""
-    assert date.fromisoformat(SEED_DATE) <= date.fromisoformat(_today())
-    assert all(
-        entry["seeded"] == SEED_DATE for entry in SCOPED_WRITER_RESIDUE.values()
-    ), "a line dated off the seal must carry its own reason"
+# ── #5931: a tag_record caller never puts a non-string under the provenance `phase` key ──
+# The `stamped` class above trusts `tag_record` to own `phase`. It did not, when a writer
+# had already put a DOMAIN value there: state_of_matthew stored its #1086 day/week/stage map
+# under `phase`, the old tagger preserved any pre-set key, and `singleton_visible` rejected
+# every cycle row, so /api/state_of_matthew served unavailable all cycle. tag_record now
+# overwrites a non-string pre-set (tests/test_tag_record_phase_shape_5931.py holds the runtime
+# and live-shape half); this sweep keeps the domain value from being written there at all.
+
+
+def _is_phase_key(node) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "phase"
+
+
+def _is_str_literal(node) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def non_string_phase_lines(src: str) -> list:
+    """Lines where a `"phase"` dict key or `x["phase"] =` target gets a non-string-literal value."""
+    hits = []
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Dict):
+            hits += [v.lineno for k, v in zip(node.keys, node.values) if k is not None and _is_phase_key(k) and not _is_str_literal(v)]
+        elif isinstance(node, ast.Assign) and not _is_str_literal(node.value):
+            hits += [node.lineno for t in node.targets if isinstance(t, ast.Subscript) and _is_phase_key(t.slice)]
+    return hits
+
+
+def calls_tag_record(src: str) -> bool:
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if (fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", None)) == "tag_record":
+                return True
+    return False
+
+
+def tag_record_callers() -> list:
+    out = []
+    for path in _producer_files():
+        if path.name == "compute_metadata.py":
+            continue  # the tagger itself writes `record["phase"] = phase` by design
+        try:
+            src = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if "tag_record" in src and calls_tag_record(src):
+            out.append(path)
+    return out
+
+
+def test_no_tag_record_caller_puts_a_non_string_under_phase():
+    callers = tag_record_callers()
+    names = {p.name for p in callers}
+    # Bound the population so an empty sweep cannot pass vacuously (16 modules when written).
+    assert "state_of_matthew_lambda.py" in names and len(callers) >= 10, sorted(names)
+    offenders = [f"{p.relative_to(ROOT).as_posix()}:{ln}" for p in callers for ln in non_string_phase_lines(p.read_text(encoding="utf-8"))]
+    assert not offenders, (
+        "#5931: a tag_record caller sets `phase` to a non-string value. `phase` is the provenance attribute "
+        "singleton_visible / with_phase_filter compare against; rename the domain field (e.g. `phase_context`): "
+        f"{offenders}"
+    )
+
+
+def test_the_5931_sweep_flags_the_pre_fix_state_of_matthew_source():
+    """Must-fail control: put the #1086 map back under `phase` and the sweep sees both writes."""
+    src = (ROOT / "lambdas" / "compute" / "state_of_matthew_lambda.py").read_text(encoding="utf-8")
+    assert '"phase_context":' in src
+    reverted = src.replace('"phase_context":', '"phase":')
+    assert calls_tag_record(reverted)
+    assert len(non_string_phase_lines(reverted)) >= 2  # assemble_state + build_summary_item
+    # a string literal is NOT flagged — the rule is "non-string", not "any phase key"
+    assert non_string_phase_lines('x = {"phase": "experiment"}\ny = {}\ny["phase"] = "pilot"\n') == []
 
 
 # premerge-gate: 3599 box 2: the SOURCE-tier sibling of the guard above — an AST sweep of lambdas/ mcp/ deploy/ scripts/ for every put_item writer landing a row on an EXPERIMENT_SCOPED `USER#matthew#SOURCE#*` partition with no write-time stamp. Pre-merge for the same reason as its #2119 sibling: the defect arrives in the diff of the PR that adds the writer, and post-merge is after the unstamped rows exist (#3513 m

@@ -47,6 +47,8 @@ WHAT STAYED INLINE, AND WHY
   All three exceptions are visible at their call site in the table.
 """
 
+from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
+
 GET_EXERCISE_NOTES_DESCRIPTION = (
     "The per-exercise TRAINING-NOTE timeline (the arc Matthew wrote on a lift across sessions), "
     "derived from his freeform Hevy notes — progression/form/equipment/limiter/sentiment signals + "
@@ -65,6 +67,8 @@ GET_EXERCISE_NOTES_DESCRIPTION = (
     "action='dismissals' lists them. "
     "action='deload' (#5070, OWNER-ONLY): record his word that a deload starts (words VERBATIM, optional "
     "start_date/days/sets_pct) — the ONLY way a deload ever applies; action='deloads' lists them. "
+    "action='set_raise' (#5796, OWNER-ONLY): his word on a set_raise_proposal (movement_key, decision approve|decline, words VERBATIM, "
+    "optional sets) — the ONLY way a prescription gains sets; a decline holds it out for one block; action='set_raises' lists them. "
     "action='disruption' (#5088, OWNER-ONLY): record his word that disruption mode is ON (words VERBATIM, "
     "template travel|busy|life|lapse, until, optional start_date) — habits held instead of targets, the short session "
     "served; life and lapse (#5122) hold the WHOLE day (targets and grading paused, no streak language; lapse is the "
@@ -76,8 +80,11 @@ GET_EXERCISE_NOTES_DESCRIPTION = (
     "fitted to its resolved calorie target and day type, four feedings at the protein threshold, the macro floors — with "
     "each day's fit verdict and the cook days' grocery list (optional week_start, a Monday; default the coming week). "
     "action='fitness_test' (#5078, OWNER-ONLY): record fitness-battery results — results {test: value} "
-    "(six_minute_walk m, bike_20min_rpe6 m, dead_hang s, assisted_pull_up lb of assistance), optional notes and "
-    "date; action='fitness_tests' lists the batteries, each test's trend and whether the battery is due."
+    "(six_minute_walk m, treadmill_20min_fixed bpm over minutes 10-20 with the RPE in the note, bike_20min_rpe6 m, dead_hang s, assisted_pull_up lb of assistance), optional notes and "
+    "date; action='fitness_tests' lists the batteries, each test's trend and whether the battery is due. "
+    "action='note_requests' (#5573, OWNER-ONLY READ): what he ASKED for in a Hevy note (form guidance, a question, a "
+    "rule) — open requests, the overdue count, recent replies; action='answer_request' / 'decline_request' (request_id, "
+    "reply / reason) records the ONE reply given in chat."
 )
 
 # ── the inputSchema that lives beside its description (the #3692 ceiling) ────────────
@@ -99,6 +106,8 @@ GET_EXERCISE_NOTES_INPUT = {
                 "dismissals",
                 "deload",
                 "deloads",
+                "set_raise",
+                "set_raises",
                 "disruption",
                 "disruption_end",
                 "disruptions",
@@ -106,17 +115,23 @@ GET_EXERCISE_NOTES_INPUT = {
                 "weekly_menu",
                 "fitness_test",
                 "fitness_tests",
+                "note_requests",
+                "answer_request",
+                "decline_request",
             ],
             "description": (
                 "read (default) = the note timeline. dismiss = record HIS dismissal of a pain flag on this "
                 "movement (#4036, OWNER-ONLY WRITE). dismissals = list every dismissal on the record. "
                 "deload = record HIS word that a deload starts (#5070, OWNER-ONLY WRITE; `words` verbatim, optional "
-                "`start_date`, `days`, `sets_pct`). deloads = list them. disruption / disruption_end = HIS switch for "
-                "disruption mode (#5088, OWNER-ONLY WRITE; `words` verbatim, `template`, `until` / `ended_on`). disruptions = list. "
+                "`start_date`, `days`, `sets_pct`). deloads = list them. set_raise = record HIS approve/decline of a set-raise "
+                "proposal (#5796, OWNER-ONLY WRITE; `movement_key`, `decision`, `words` verbatim, optional `sets`). set_raises = list. "
+                "disruption / disruption_end = HIS switch for disruption mode (#5088, OWNER-ONLY WRITE; `words` verbatim, `template`, `until` / `ended_on`). disruptions = list. "
                 "travel_kit = the travel food kit (#5104, read): day plan, grocery list, packing list, hotel/restaurant playbook. "
                 "weekly_menu = the week's menu built by code from his anchor foods (#5103, read): per-day fit, feedings, grocery list. "
                 "fitness_test = record fitness-battery results (#5078, OWNER-ONLY WRITE; `results`, optional `notes`, `date`). "
-                "fitness_tests = the batteries, trend and due state."
+                "fitness_tests = the batteries, trend and due state. "
+                "note_requests = his Hevy-note requests (#5573, read); answer_request / decline_request = record the one "
+                "reply or the reason (OWNER-ONLY WRITE; `request_id`, `reply` / `reason`)."
             ),
         },
         "exercise": {
@@ -148,6 +163,10 @@ GET_EXERCISE_NOTES_INPUT = {
         "start_date": {"type": "string", "description": "action='deload': YYYY-MM-DD the deload starts. Defaults to today (Pacific)."},
         "days": {"type": "integer", "description": "action='deload': days the deload covers (default 7)."},
         "sets_pct": {"type": "integer", "description": "action='deload': the set cut, negative (default -40)."},
+        "movement_key": {"type": "string", "description": "action='set_raise': the set_raise_proposal's movement_key."},
+        "decision": {"type": "string", "enum": ["approve", "decline"], "description": "action='set_raise': his decision."},
+        "sets": {"type": "integer", "description": "action='set_raise' approve: a smaller raise (default the proposed count)."},
+        "decided_on": {"type": "string", "description": "action='set_raise': YYYY-MM-DD he said it. Defaults to today (Pacific)."},
         "template": {
             "type": "string",
             "enum": ["travel", "busy", "life", "lapse"],
@@ -173,12 +192,15 @@ GET_EXERCISE_NOTES_INPUT = {
         "results": {
             "type": "object",
             "description": (
-                "action='fitness_test': {test: value} — six_minute_walk (m), bike_20min_rpe6 (m), dead_hang (s), "
+                "action='fitness_test': {test: value} — six_minute_walk (m), treadmill_20min_fixed (bpm, minutes 10-20; RPE in the note), bike_20min_rpe6 (m), dead_hang (s), "
                 "assisted_pull_up (lb of assistance; lower is better). Any subset; a second call on the same date merges."
             ),
         },
         "notes": {"type": "object", "description": "action='fitness_test': {test: note} — e.g. which bike, the grip."},
         "date": {"type": "string", "description": "action='fitness_test': YYYY-MM-DD of the battery. Defaults to today (Pacific)."},
+        "request_id": {"type": "string", "description": "action='answer_request'/'decline_request': the id note_requests lists."},
+        "reply": {"type": "string", "description": "action='answer_request': the reply given in this conversation, as told to him."},
+        "reason": {"type": "string", "description": "action='decline_request': why the request is not being answered."},
     },
     "required": [],
 }
@@ -239,6 +261,23 @@ GET_TRAINING_DESCRIPTION = (
     "'am I in a deload?', 'periodization', 'what should I do today?', 'training recommendation', 'ready to train?', 'VO2 max trend', 'cardio recovery'."
 )
 
+# #5575: get_training's input table, moved out of mcp/registry.py (the #1665 ceiling) beside its description.
+GET_TRAINING_INPUT = {
+    "type": "object",
+    "properties": {
+        "view": {
+            "type": "string",
+            "description": "load (default), periodization, recommendation, or cardio_fitness (the Apple Watch's VO2 max arc + cardio signals).",
+            "enum": ["load", "periodization", "recommendation", "cardio_fitness"],
+        },
+        "start_date": {"type": "string", "description": "[load/periodization] Start date YYYY-MM-DD."},
+        "end_date": {"type": "string", "description": "[load/periodization] End date YYYY-MM-DD (default: today)."},
+        "date": {"type": "string", "description": "[recommendation] Target date YYYY-MM-DD (default: today)."},
+        "weeks": {"type": "number", "description": "[periodization] Number of weeks to analyse (default: 12)."},
+    },
+    "required": [],
+}
+
 GET_DAILY_METRICS_DESCRIPTION = (
     "Unified daily activity metrics. "
     "'movement' (default) = NEAT analysis, movement score 0-100, step target tracking, sedentary day flags. "
@@ -269,8 +308,58 @@ PLAN_NEXT_SESSION_DESCRIPTION = (
     "OWNER OVERRIDE (#4076): if Matthew overrules one critic's veto, re-run stage 2 with "
     "veto_override={critic, owner_words} — his words verbatim; only that veto is lifted, every other "
     "critic's changes still apply, and the override is recorded on the routine and in the corrections ledger. "
-    "Never skip stage 2 to get past a veto."
+    "Never skip stage 2 to get past a veto. "
+    "DETAIL (#5803): detail='summary' returns a compact view (~15 KB against ~250-335 KB) — the session, every verdict, "
+    "the commit-binding status, tripwires and the lines to say — with `omitted` naming each key left out and how to "
+    "fetch it; detail='full' (the default) is the whole record."
 )
+
+# #5803: plan_next_session's input table, moved out of mcp/registry.py (the #1665 ceiling) beside its description.
+PLAN_NEXT_SESSION_INPUT = {
+    "type": "object",
+    "properties": {
+        "target_date": {"type": "string", "description": "Session date YYYY-MM-DD. Defaults to today (Pacific)."},
+        "routine_id": {
+            "type": "string",
+            "description": "Stage 2 (#3752): a drafted routine_id to red-team. Runs the four critics over disjoint evidence, applies their changes to the draft, stores the verdicts on it; a veto then blocks commit.",
+        },
+        "veto_override": {
+            "type": "object",
+            "description": (
+                "#4076, stage 2 only: Matthew overrules ONE vetoing critic. {critic: muscle_defense|joints_tendons|"
+                "rate_advocate|blueprint_historian, owner_words: his words VERBATIM, error_class?: corrections-ledger class}. "
+                "Only that critic's veto is marked overridden (recorded on the routine, in the Hevy notes and in the "
+                "corrections ledger); every other critic's changes still apply and any other veto still blocks."
+            ),
+            "properties": {
+                "critic": {"type": "string"},
+                "owner_words": {"type": "string"},
+                "error_class": {"type": "string"},
+            },
+        },
+        "dry_run": {
+            "type": "boolean",
+            "description": (
+                "#4076, stage 2 only: run the critics, the override and the changes exactly as a real run, but WRITE "
+                "NOTHING (no routine version or routine_index row, no coach thread row, no corrections-ledger row). "
+                "Every put it would make is returned under critics.would_write. Default false."
+            ),
+        },
+        "detail": {
+            "type": "string",
+            "enum": ["full", "summary"],
+            "description": (
+                "#5803: 'full' (default) is the whole result. 'summary' is the compact view a chat reads: the session, the "
+                "critics' verdicts (pass/veto + reasons), commit-binding status, tripwire states, the honesty and must_say "
+                "lines, week_commitments, calibration_due, training_phase, the steps walk, exercise_unlocks, the pre-draft "
+                "status, `deload` (his recorded deload word only — never a proposal, #6503) and `cardio_reason` (the draft's own cardio decision, "
+                "said verbatim), plus `omitted` naming every key left out and how to fetch it. Both "
+                "run the same tool: stage 2 still stores its FULL record, and commit binds to that, never to this view."
+            ),
+        },
+    },
+    "required": [],
+}
 
 GET_EXERCISE_HISTORY_DESCRIPTION = (
     "Every logged SET for one movement, across all time — the MEASURED record: date, load, reps, RPE, "
@@ -326,16 +415,19 @@ GET_NUTRITION_DESCRIPTION = (
 )
 
 GET_ZONE2_BREAKDOWN_DESCRIPTION = (
-    "Zone 2 training tracker and weekly breakdown. Classifies Strava activities into 5 HR zones "
-    "based on average heartrate as a percentage of max HR (from profile). Aggregates weekly Zone 2 "
+    "Zone 2 training tracker and weekly breakdown. Counts the minutes actually spent in each recording "
+    "device's OWN Zone 2 band (Whoop workout zones, Strava activity zones; each session counted once across "
+    "sources). Basis: the vendors' own zone formulas as stored — not a percent of the profile max HR, and not "
+    "thresholds measured or re-derived for him; a measurement of past sessions, never a heart-rate target. "
+    "Hevy bike/elliptical/treadmill blocks are reported as cardio minutes, never Zone 2. Aggregates weekly Zone 2 "
     "minutes and compares to the 150 min/week target (Attia, Huberman, WHO moderate-intensity guidelines). "
     "Shows full 5-zone training distribution, sport type breakdown for Zone 2, weekly trend analysis, "
     "and training polarization alerts (Zone 3 'no man's land' warning per Seiler). "
-    "Zone 2 (60-70% max HR) is the highest-evidence longevity training modality — builds mitochondrial "
+    "Zone 2 is the highest-evidence longevity training modality — builds mitochondrial "
     "density, fat oxidation capacity, and cardiovascular base. "
     "Use for: 'how much Zone 2 am I doing?', 'am I hitting my Zone 2 target?', "
     "'show my training zone distribution', 'weekly Zone 2 minutes', 'zone 2 trend', "
-    "'am I doing enough easy cardio?', 'training polarization check'. Requires Strava data with HR."
+    "'am I doing enough easy cardio?', 'training polarization check'. Requires Whoop or Strava sessions with HR zones."
 )
 
 SAVE_INSIGHT_DESCRIPTION = (
@@ -453,11 +545,38 @@ CREATE_EXPERIMENT_DESCRIPTION = (
     "Start tracking a new N=1 experiment. An experiment is a specific protocol change "
     "(supplement, diet shift, sleep hygiene tweak, training adjustment) with a hypothesis "
     "and start date. The system will automatically compare before/after metrics when you "
-    "call get_experiment_results. Board rules: one variable at a time, minimum 14 days, "
-    "define success criteria upfront. "
+    "call get_experiment_results. Board rules: minimum 14 days, define success criteria upfront; "
+    "one variable at a time is enforced proportionally (#6210): a behavioural experiment on the same criterion "
+    "metric as an active behavioural one (or inside its washout) is refused unless acknowledge_overlap carries a "
+    "20-300 char reason; observational or same-outcome-family overlap is only a note. "
     "Use for: 'I'm starting creatine today', 'track my no-caffeine-after-10am experiment', "
     "'create experiment for cold plunge protocol', 'I want to test if X improves Y'."
 )
+
+CREATE_EXPERIMENT_TYPE_PROPS = {
+    "experiment_type": {
+        "type": "string",
+        "description": "'measurable' (has biomarker endpoint) or 'behavioral' (compliance tracking).",
+    },
+    "planned_duration_days": {"type": "integer", "description": "Target duration in days."},
+    "intervention_kind": {
+        "type": "string",
+        "enum": ["observational", "behavioral"],
+        "description": (
+            "#6210: 'behavioral' (default) changes what Matthew does; 'observational' only measures. "
+            "An observational experiment is never refused for overlap."
+        ),
+    },
+    "acknowledge_overlap": {
+        "type": "string",
+        "description": (
+            "#6210: required (20-300 chars, the owner's reason in his words) only when a behavioural "
+            "experiment shares its criterion metric with an active behavioural one, or starts inside "
+            "its washout. Stored on the row as overlap_acknowledged and echoed as a caveat when "
+            "either experiment closes."
+        ),
+    },
+}
 
 LIST_EXPERIMENTS_DESCRIPTION = (
     "List all N=1 experiments with their status, duration, and whether minimum "
@@ -547,14 +666,25 @@ WRITE_PLATFORM_MEMORY_DESCRIPTION = (
     "ADDITIVE (#4171): every write is a new row keyed by content — a second note on the same day never "
     "erases the first, and an identical replay converges (status 'unchanged'). The ONLY way to overwrite is "
     "replace_key=<the exact sk read_platform_memory returned>, which rewrites that one row and refuses an "
-    "absent key. There is no overwrite flag."
+    "absent key. There is no overwrite flag. "
+    "#6287 personal_record (reviewed personal records — recollections, confirmed events, his statements, "
+    "interpretations) is QUEUE-ONLY: a direct call is refused and writes nothing. Show Matthew the draft, let him "
+    "correct it, then manage_pending_writes(action='enqueue', target_tool='write_platform_memory', target_args=...); "
+    "the approve call performs the write and stamps owner_reviewed_at. It requires evidence_kind, takes "
+    "event_date/event_date_precision/source_ref, is PRIVATE unless privacy_tier='coach_context' is set for that item, "
+    "and can never be public_ok. Interpretations, competing hypotheses and rejected interpretations are kept but "
+    "never reach a coach prompt. #6294: a personal_record in his own words or one he confirmed may carry "
+    "life_domains (the development-profile domains) and life_direction (better|same|harder|unclear — HIS reading); "
+    "only get_development_profile reads them."
 )
 
 READ_PLATFORM_MEMORY_DESCRIPTION = (
     "Retrieve recent memory records for a given category from the platform_memory partition. "
     "Use to pull coaching calibration, failure patterns, or episodic wins into context. "
     "Every same-day record is returned (newest stored first) and each carries its `sk` — the handle "
-    "write_platform_memory's replace_key and delete_platform_memory's key take (#4171)."
+    "write_platform_memory's replace_key and delete_platform_memory's key take (#4171). "
+    "personal_record rows also carry their provenance: evidence_kind, event_date, event_date_precision, "
+    "source_ref, owner_reviewed_at and privacy_tier (#6287)."
 )
 
 LIST_MEMORY_CATEGORIES_DESCRIPTION = (
@@ -641,6 +771,11 @@ GET_DEFICIT_SUSTAINABILITY_DESCRIPTION = (
     "Use for: 'is my deficit sustainable?', 'am I cutting too hard?', "
     "'deficit health check', 'should I eat more?', 'deficit sustainability', 'refeed or diet break?'."
 )
+# #6195 F16 (MCP_SUSTAINABILITY_WORDING, default OFF): the tool's own honesty line says it is not a clearance, so the
+# switched description stops routing "is my deficit sustainable?" to it. Kept out of the literal above so the catalog
+# generator (scripts/generate_mcp_tool_catalog.py, top-level literals only) still reads the default text.
+if _nc.on(_nc.MCP_SUSTAINABILITY_WORDING):
+    GET_DEFICIT_SUSTAINABILITY_DESCRIPTION = GET_DEFICIT_SUSTAINABILITY_DESCRIPTION.replace(_nc.MCP_USE_FOR_OFF, _nc.MCP_USE_FOR_ON)
 
 GET_WORKOUTS_DESCRIPTION = (
     "List normalized workouts across all logging sources (Hevy + MacroFactor) "
@@ -661,7 +796,8 @@ MANAGE_HEVY_ROUTINE_DESCRIPTION = (
     "Author, preview, push, list, fetch, archive, or score adherence on Hevy training routines. One tool, "
     "action-dispatched. Actions: 'draft' (the deterministic programmer builds its OWN routine from your state "
     "— does NOT take an exercise list), 'draft_custom' (a deliberate DEPARTURE from the engine's draft: an explicit exercise/set/weight "
-    "list you supply; REQUIRES departure_reason, refused without it — 'draft' is the default), 'dry_run' (compile a draft into the Hevy "
+    "list you supply; REQUIRES departure_reason, refused without it — 'draft' is the default; with no cardio block in your list the "
+    "engine's cardio block is placed, unless no_cardio='<why>' is passed), 'dry_run' (compile a draft into the Hevy "
     "POST body for preview), 'commit' (push to Hevy — requires explicit routine_id), 'list' (date range), "
     "'get' (one IR by routine_id), 'archive' (RENAME only — Hevy has no DELETE, and folder_id is create-only "
     "so the routine is NOT moved out of its folder), 'floor' (≈20-min variant), 're_entry' (deliberately "
@@ -851,7 +987,12 @@ LOG_COACH_CORRECTION_DESCRIPTION = (
     "cross-coach-inconsistency, framing, checkable-metric, hedged-safe, defense-held, other; an "
     "unrecognized value is stored as 'other', never rejected). Every logged correction, from either "
     "path, feeds `get_intelligence_quality`'s signal false-positive ranking — always name the signal "
-    "so that ranking can attribute it."
+    "so that ranking can attribute it. "
+    "OWNER-ONLY LIFECYCLE (owner ruling 2026-11-22 §11, #6158) — action='close' with sk (CORRECTION#...), disposition "
+    "(fixed | superseded | no_longer_applicable), evidence (public-safe: issue/PR numbers, a commit, a dated ruling) closes "
+    "an OPEN row only on his say-so — never because a row is old; the original text is never edited. action='reopen' with "
+    "sk + reason. action='list' with optional status (open | applied-to-prompt | applied-to-gate | closed). A closed row "
+    "leaves every coach prompt and every open count and stays readable as history."
 )
 
 # #4078: moved out of `mcp/registry.py` to pay for `manage_pending_writes` under the #1665
@@ -864,7 +1005,21 @@ LOG_COACH_CORRECTION_INPUT = {
         "signal": {"type": "string", "description": "Path 2 (#4083): live-session override — the metric/flag id."},
         "coach": {"type": "string", "description": "Path 2 only. Optional bare coach id; omitted = surface-wide."},
         "surface": {"type": "string", "description": "Path 2 only. Optional; defaults to 'chat_coaching'."},
-        "correction": {"type": "string", "description": "What was wrong and what it should say, verbatim."},
+        "action": {
+            "type": "string",
+            "enum": ["log", "close", "reopen", "list"],
+            "description": "log (default) | close | reopen | list (#6158).",
+        },
+        "sk": {"type": "string", "description": "close/reopen: the correction's sort key (CORRECTION#...)."},
+        "disposition": {
+            "type": "string",
+            "enum": ["fixed", "superseded", "no_longer_applicable"],
+            "description": "close: why it is closed.",
+        },
+        "evidence": {"type": "string", "description": "close: public-safe evidence (issue/PR numbers, a commit, a dated ruling)."},
+        "reason": {"type": "string", "description": "reopen: why it is open again."},
+        "status": {"type": "string", "enum": ["open", "applied-to-prompt", "applied-to-gate", "closed"], "description": "list: filter."},
+        "correction": {"type": "string", "description": "log: what was wrong and what it should say, verbatim."},
         "error_class": {
             "type": "string",
             "description": (
@@ -873,7 +1028,7 @@ LOG_COACH_CORRECTION_INPUT = {
             ),
         },
     },
-    "required": ["correction"],
+    "required": [],
 }
 
 DESCRIBE_PLATFORM_SURFACES_DESCRIPTION = (
@@ -905,6 +1060,13 @@ GET_EXPERIMENT_CYCLE_DESCRIPTION = (
     "document — cycle numbers move weekly and a correct-when-written number goes stale silently."
 )
 
+# #6177: get_experiment_cycle's input table, moved out of mcp/registry.py beside its description.
+GET_EXPERIMENT_CYCLE_INPUT = {
+    "type": "object",
+    "properties": {"date": {"type": "string", "description": "YYYY-MM-DD — which cycle a past date belonged to. Default: today (PT)."}},
+    "required": [],
+}
+
 GET_HABIT_COMPLETION_DESCRIPTION = (
     "How the habits are going: today's completion, per-habit streaks, and the DATE RULE behind both. Use for 'how are "
     "my habits going?', 'what streaks am I on?', 'did I hit my habits today?'. A zero here is annotated with the date "
@@ -931,4 +1093,19 @@ GET_PLATFORM_STATE_DESCRIPTION = (
     "the domain tools. Every section carries its own as_of and source, and a section the "
     "generator could not compute this run arrives as an error with null data rather than "
     "a stale value, so a gap is reported as a gap."
+)
+
+
+# #6209: create_experiment's criterion.metric — the slug list a design may name. A LITERAL (the catalog generator resolves
+# constants with ast.literal_eval), pinned to experiment_design.DESIGN_METRICS in order and to lift_outcomes.LIFT_METRICS'
+# caveats by tests/test_lift_outcomes_6209.py, so the tool cannot offer a slug validate_design refuses or hide one it accepts.
+DESIGN_METRIC_DESCRIPTION = (
+    "One of: sleep_score, sleep_efficiency_pct, deep_pct, rem_pct, sleep_duration_hours, sleep_onset_latency_min, "
+    "recovery_score, hrv_rmssd, resting_heart_rate, garmin_stress, body_battery_high, weight_lbs, calories, protein_g, "
+    "steps, cgm_mean_glucose, cgm_time_in_range_pct, lift_session_rpe, lift_e1rm_index, lift_effort_adjusted_e1rm_index. "
+    "The lift_* outcomes are per-session series derived from logged Hevy sets; a day with no session is absent. "
+    "lift_session_rpe: mean RPE of rated working sets (raw self-report; 3+ rated sets). "
+    "lift_e1rm_index: mean over exercises of the session-best Epley e1RM as % of the frozen baseline window's mean; it "
+    "confounds programmed load with performance. lift_effort_adjusted_e1rm_index: the same with reps in reserve "
+    "(10 - RPE) added, rated sets only; it depends on self-reported effort."
 )

@@ -611,7 +611,7 @@ def check_line(
 
 def journal_silence_findings(text: str) -> list:
     """Journal silence is not reader copy (#4583): the Story Desk's rule, from the one shared pattern
-    (``common.journal_silence``). Live 2026-10-18: "... yet 39 days of journal silence. My read is ..."""
+    (``common.journal_silence``). Live 2026-10-18 a coach line naming a count of journal-silence days reached the front page."""
     from common import journal_silence
 
     return ["journal_silence"] if journal_silence.mentions_journal_silence(text) else []
@@ -763,25 +763,33 @@ def _positions(table: Any, coach_ids: list) -> dict:
     from boto3.dynamodb.conditions import Key
     from experiment.phase_filter import with_phase_filter
 
-    from coach import audience_guard
+    from coach import audience_guard, narrative_stop
 
+    repointed = narrative_stop.repointed()  # #6395 stage 1 (built dark): the coach's newest weekly public brief once live
     out = {}
     for cid in coach_ids:
         try:
-            resp = table.query(
-                **with_phase_filter(
-                    {
-                        "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}") & Key("sk").begins_with("OUTPUT#"),
-                        "ScanIndexForward": False,
-                        "Limit": 1,
-                    }
+            if repointed:
+                items = [r for r in [narrative_stop.latest_read(table, cid)] if r]
+            else:
+                resp = table.query(
+                    **with_phase_filter(
+                        {
+                            "KeyConditionExpression": Key("pk").eq(f"COACH#{cid}") & Key("sk").begins_with("OUTPUT#"),
+                            "ScanIndexForward": False,
+                            "Limit": 1,
+                        }
+                    )
                 )
-            )
-            items = resp.get("Items") or []
+                items = resp.get("Items") or []
             if items:
                 text = audience_guard.public_blurb(items[0])  # the SAME blurb /api/coaching-dashboard serves
                 if text:
-                    out[cid] = {"text": text, "as_of": str(items[0].get("created_at") or items[0].get("sk", "")[7:17])[:10]}
+                    out[cid] = {
+                        "text": text,
+                        "as_of": str(items[0].get("created_at") or items[0].get("sk", "")[7:17])[:10],
+                        "provenance": items[0].get("provenance"),  # owner ruling 2026-11-03: a line inherits its context's sources
+                    }
         except Exception as e:  # noqa: BLE001
             logger.warning("[coach_moves] position read %s failed (omitted): %s", cid, e)
     return out
@@ -810,14 +818,12 @@ def read_inputs(table: Any, today: str, coach_ids: list, names: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         logger.warning("[coach_moves] pillar absence unavailable: %s", e)
     try:
-        from health import nutrition_logging
-
         from coach import coach_input_facts
 
         rows = coach_input_facts.fetch_macrofactor_window(table, today)
         if rows is not None:
             inputs["nutrition"] = coach_input_facts.nutrition_record(rows, today)
-            inputs["protein_series"] = nutrition_logging.protein_series(rows)
+            inputs["protein_series"] = coach_input_facts.logged_protein_series(rows)  # #5613: a stub day is missing
     except Exception as e:  # noqa: BLE001
         logger.warning("[coach_moves] nutrition record unavailable: %s", e)
     try:

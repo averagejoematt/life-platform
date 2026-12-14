@@ -108,6 +108,7 @@ except ImportError:
     logger = logging.getLogger("cost-governor")
     logger.setLevel(logging.INFO)
 
+from common.ops_digest import enqueue_digest_line  # #5821: a non-cutoff tier change is a digest line
 from common.token_alarm_window import is_within_token_alarm_window
 
 # #3554: the premise guard on the word "episodic" — rule, bar and measurement.
@@ -126,24 +127,25 @@ from operational.cost_governor_surge import (  # noqa: F401 — the historic add
 )
 
 try:
-    from ai.bedrock_client import CALLER_CLASS_DIMENSION, CALLER_CLASSES, PRICES as _BEDROCK_PRICES
+    from ai.bedrock_client import CALLER_CLASS_DIMENSION, CALLER_CLASSES, PRICES as _BEDROCK_PRICES, PROFILE_PREMIUM
 except ImportError:  # pragma: no cover - packaging drift; the class split degrades to "no signal"
     CALLER_CLASS_DIMENSION = "CallerClass"
     CALLER_CLASSES = ("prod-cron", "ci", "dev-session", "remediation")
     # #2883: the degraded-packaging copy. tests/test_price_registry_lockstep_2883.py
     # AST-parses this literal and asserts it equals ai.bedrock_client.PRICES, so the
     # fallback cannot become the second hand-maintained table this issue was caused by.
+    PROFILE_PREMIUM = 1.10  # #6409: lockstep-tested against ai.bedrock_client.PROFILE_PREMIUM
     _BEDROCK_PRICES = {
-        "fable-5-1": {"in": 10.00, "out": 50.00, "cache_read": 0.25, "cache_write": 12.50, "cache_write_1h": 20.00},
-        "opus-5-5": {"in": 4.00, "out": 20.00, "cache_read": 0.20, "cache_write": 5.00, "cache_write_1h": 8.00},
-        "opus-5": {"in": 5.00, "out": 25.00, "cache_read": 0.50, "cache_write": 6.25, "cache_write_1h": 10.00},
-        "haiku-5-5": {"in": 0.10, "out": 0.50, "cache_read": 0.01, "cache_write": 0.125, "cache_write_1h": 0.20},
-        "sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "cache_write": 2.50, "cache_write_1h": 4.00},
-        "sonnet-5": {"in": 2.00, "out": 10.00, "cache_read": 0.20, "cache_write": 2.50, "cache_write_1h": 4.00},
-        "fable": {"in": 10.00, "out": 50.00, "cache_read": 1.00, "cache_write": 12.50, "cache_write_1h": 20.00},
-        "opus": {"in": 5.00, "out": 25.00, "cache_read": 0.50, "cache_write": 6.25, "cache_write_1h": 10.00},
-        "sonnet": {"in": 3.00, "out": 15.00, "cache_read": 0.30, "cache_write": 3.75, "cache_write_1h": 6.00},
-        "haiku": {"in": 1.00, "out": 5.00, "cache_read": 0.10, "cache_write": 1.25, "cache_write_1h": 2.00},
+        "fable-5-1": {"in": 11.00, "out": 55.00, "cache_read": 0.275, "cache_write": 13.75, "cache_write_1h": 22.00},
+        "opus-5-5": {"in": 4.40, "out": 22.00, "cache_read": 0.22, "cache_write": 5.50, "cache_write_1h": 8.80},
+        "opus-5": {"in": 5.50, "out": 27.50, "cache_read": 0.55, "cache_write": 6.875, "cache_write_1h": 11.00},
+        "haiku-5-5": {"in": 0.11, "out": 0.55, "cache_read": 0.011, "cache_write": 0.1375, "cache_write_1h": 0.22},
+        "sonnet-5-5": {"in": 2.20, "out": 11.00, "cache_read": 0.11, "cache_write": 2.75, "cache_write_1h": 4.40},
+        "sonnet-5": {"in": 2.20, "out": 11.00, "cache_read": 0.22, "cache_write": 2.75, "cache_write_1h": 4.40},
+        "fable": {"in": 11.00, "out": 55.00, "cache_read": 1.10, "cache_write": 13.75, "cache_write_1h": 22.00},
+        "opus": {"in": 5.50, "out": 27.50, "cache_read": 0.55, "cache_write": 6.875, "cache_write_1h": 11.00},
+        "sonnet": {"in": 3.30, "out": 16.50, "cache_read": 0.33, "cache_write": 4.125, "cache_write_1h": 6.60},
+        "haiku": {"in": 1.10, "out": 5.50, "cache_read": 0.11, "cache_write": 1.375, "cache_write_1h": 2.20},
         "titan": {"in": 0.02, "out": 0.00, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
         "gpt-oss-120b": {"in": 0.15, "out": 0.60, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
         "gpt-oss-20b": {"in": 0.07, "out": 0.30, "cache_read": 0.00, "cache_write": 0.00, "cache_write_1h": 0.00},
@@ -279,9 +281,11 @@ _CEILING_ENV_OVERRIDE = "MONTHLY_CEILING_USD" in os.environ
 # this to "false" via env to enable enforcement once the estimate is validated.
 OBSERVE_MODE = os.environ.get("OBSERVE_MODE", "true").lower() in ("1", "true", "yes")
 
-# Bedrock on-demand prices, USD per 1M tokens (us cross-region inference profiles).
-# VERIFY against the Bedrock pricing page on model changes. We bias conservative
-# (a buffer below) so the estimate never under-counts the real bill.
+# Bedrock on-demand prices, USD per 1M tokens, AS THIS ACCOUNT IS CHARGED BEFORE TAX: the
+# model's list price times the 10% premium of the us. inference profiles the platform invokes
+# (#6409 — `ai.bedrock_client.LIST_PRICES`, `PROFILE_PREMIUM`, `PRICES`). Re-read against the
+# AWS Price List API on model changes; tests/test_inference_profile_prices_6409.py pins the read.
+# We bias conservative (a buffer below) so the estimate never under-counts the real bill.
 #
 # #2883: IMPORTED, never hand-copied — `ai.bedrock_client.PRICES` is the registry, and
 # `site_api_budget` in turn imports this name, so the whole platform prices a model in
@@ -299,7 +303,18 @@ OBSERVE_MODE = os.environ.get("OBSERVE_MODE", "true").lower() in ("1", "true", "
 # it is a wrong number in the input to a ceiling decision (epic #2801).
 _PRICES = _BEDROCK_PRICES
 _DEFAULT_PRICE = _PRICES["fable"]  # unknown model → price as the most expensive tier
-_AI_SAFETY_BUFFER = 1.15  # bias the AI estimate high so we degrade early, never overshoot
+# The AI estimate is biased high so we degrade early, never overshoot. Until #6409 the table held
+# LIST prices and this buffer was 1.15, which had to cover two things at once: the 10% inference-
+# profile premium the table left out, and a margin on top. The premium is now inside the table, so
+# the buffer is restated as the MARGIN ALONE: 1.15 / 1.10 = 1.0455. The product is unchanged —
+# native tokens x list x 1.15 before, native tokens x (list x 1.10) x 1.0455 now — so the tier
+# arithmetic, the month-end projection and every dollar on the public receipt read exactly as
+# they did. Leaving 1.15 on top of the corrected table would have counted the premium twice and
+# moved every tier ~10% of AI spend earlier, which is a ceiling decision (ADR-133), not a price fix.
+# Measured (October 2026 usage, Cost Explorer booked one day later): native tokens x list $120.11;
+# x premium $132.12; Bedrock billed before tax $132.48; this estimate $138.12, 4.3% above the bill.
+_AI_BUFFER_OVER_LIST_PRICE = 1.15  # the pre-#6409 buffer, kept as the named origin of the number below
+_AI_SAFETY_BUFFER = _AI_BUFFER_OVER_LIST_PRICE / PROFILE_PREMIUM
 
 # #2883 box 3: the acceptance bar for CostMetricDriftRatio (AI-only, unbuffered
 # native estimate ÷ self-reported LifePlatform/AI::EstimatedCostUSD, see
@@ -312,6 +327,31 @@ _AI_SAFETY_BUFFER = 1.15  # bias the AI estimate high so we degrade early, never
 # so neither can drift alone. (Numerically equal to _AI_SAFETY_BUFFER by
 # coincidence, not by construction — they mean different things; do not merge.)
 DRIFT_RATIO_BAR = 1.15
+
+# ── WHAT THE CEILING AND ITS BANDS ARE MEASURED IN (#6409) ───────────────────
+# The ceiling is ALL-AWS BILLED SPEND FOR THE MONTH, TAX INCLUDED — not AI alone, not pre-tax.
+# "All-AWS" means everything Cost Explorer returns to this account's query: `_non_ai_daily_series`
+# filters by service name only, never by linked account or record type.
+#   • It was set from Cost Explorer UnblendedCost for the whole account (the derivation at
+#     MONTHLY_CEILING above), and that total carries the "Tax" service line.
+#   • The month-to-date figure the bands are compared with is built on the same basis:
+#       non-AI = Cost Explorer UnblendedCost for every service line except the Bedrock ones.
+#                "Tax" is one of those lines and it is the tax on the WHOLE bill, inference
+#                included (Cost Explorer books the month's running tax on day 1 of the month).
+#       AI     = AWS/Bedrock token counts x `_PRICES` (list x inference-profile premium, BEFORE
+#                tax) x `_AI_SAFETY_BUFFER`. No tax here: it is already in the non-AI side.
+#     So the premium is counted once (in the price), the tax once (in the Tax line), and the
+#     only deliberate over-read is the buffer.
+#   • The AWS Budgets backstop (core_stack.py) is on the same basis: a COST budget with no
+#     CostTypes override tracks unblended cost with tax included, with no account or service
+#     filter, and its amount is MONTHLY_CEILING itself (read live 2026-11-29: limit 215.0,
+#     IncludeTax true, UseBlended false).
+# Two known gaps against that basis, both in the lenient direction and both left as they are:
+# the tax on spend not yet billed is not projected (the Tax line sits on day 1, so the trailing
+# 7-day rate excludes it — about 10% of the remaining days' spend), and Cost Explorer's own
+# 24-48h lag applies to the Tax line as it does to everything else it reports.
+CEILING_BASIS = "all-AWS billed spend for the calendar month (Cost Explorer UnblendedCost), tax included"
+AI_ESTIMATE_BASIS = "AWS/Bedrock token counts x inference-profile price (list x premium), before tax, x safety buffer"
 
 # Tier thresholds on PROJECTED month-end total (USD), calibrated against the
 # ORIGINAL $75 ceiling (ADR-063). _tier_for scales them by
@@ -581,25 +621,32 @@ def _active_ceiling_window():
     }
 
 
-def _weekly_uniques_baseline(now: datetime) -> list:
-    """The trailing `SURGE_BASELINE_WEEKS` weekly UniqueVisitors7d readings, oldest
-    first. traffic_digest_lambda emits ONE datapoint per week, so a daily-period
-    Maximum query returns one point per emitting day — the weekly series itself.
-    Empty on any read error (the caller falls back to the floor and says so)."""
+def _surge_reading_and_baseline(now: datetime) -> tuple:
+    """(recent_uniques, baseline) from ONE UniqueVisitors7d read (#5936).
+
+    traffic_digest_lambda emits ONE datapoint per week, so a daily-period Maximum query
+    returns the weekly series itself. The window spans the baseline weeks PLUS the
+    reading-under-test lookback, and `split_reading_and_baseline` (pure) takes the
+    baseline strictly before that reading — the two used to be separate windows that
+    both ended at `now`, so a traffic jump sat inside its own bar. (None, []) on any
+    read error: no signal fails closed to non-surge, the bar falls back to the floor.
+    """
     try:
         resp = _cw.get_metric_statistics(
             Namespace="LifePlatform/Traffic",
             MetricName="UniqueVisitors7d",
-            StartTime=now - timedelta(days=7 * SURGE_BASELINE_WEEKS),
+            StartTime=now - timedelta(days=7 * SURGE_BASELINE_WEEKS + cost_governor_surge.SURGE_RECENT_LOOKBACK_DAYS),
             EndTime=now,
             Period=86400,
             Statistics=["Maximum"],
         )
-        points = sorted(resp.get("Datapoints", []), key=lambda d: d["Timestamp"])
-        return [int(p["Maximum"]) for p in points]
+        points = [(p["Timestamp"], p["Maximum"]) for p in resp.get("Datapoints", [])]
+        return cost_governor_surge.split_reading_and_baseline(points, now)
     except Exception as e:
-        logger.warning(f"surge baseline read failed (falls back to the {SURGE_UNIQUES_THRESHOLD} floor): {e}")
-        return []
+        logger.warning(
+            f"traffic metric read failed (fails closed to non-surge, bar falls back to the {SURGE_UNIQUES_THRESHOLD} floor): {e}"
+        )
+        return None, []
 
 
 def _effective_ceiling(recent_uniques, threshold: int | None = None, prev_surge_active: bool = False) -> tuple[float, bool]:
@@ -933,8 +980,18 @@ def _alert(prev: int, new: int, mtd: float, projected: float, ceiling: float = N
         f"Projected month-end:           ${projected:.2f}\n"
         f"Ceiling:                       ${ceiling:.0f}\n\n"
         f"Auto-resumes at month rollover. AI = Bedrock (per-model token metrics "
-        f"× price, +{int((_AI_SAFETY_BUFFER - 1) * 100)}% buffer); non-AI = Cost Explorer."
+        f"× the account's inference-profile price, +{(_AI_SAFETY_BUFFER - 1) * 100:.1f}% buffer); non-AI = Cost Explorer, tax included."
     )
+    # #5821 (owner ruling 2026-11-15): only the ADR-125 tier-3 hard cutoff still mails at once
+    # (the brief goes data-only, the ask endpoints and both AI CI gates stop). Tiers 1-2 pause
+    # internal and reader AI that resumes by itself, and stepping DOWN to a tier below 3 restores
+    # features; both become one line in the daily LP digest. A failed digest publish falls back
+    # to the alerts-topic email below (fail towards delivery).
+    if not urgent:
+        reason = f"{_TIER_LABELS[new]}. MTD ${mtd:.2f}, projected ${projected:.2f}, ceiling ${ceiling:.0f}."
+        if enqueue_digest_line(_sns, f"budget-tier: {direction} {prev}→{new}", reason, state=f"TIER {new}"):
+            logger.info(f"Tier-change digest line queued: {prev}→{new}")
+            return
     try:
         _sns.publish(TopicArn=ALERTS_TOPIC, Subject=subj[:99], Message=body)
         logger.info(f"Tier-change alert sent: {prev}→{new}")
@@ -985,33 +1042,6 @@ def _alert_surge(active: bool, recent_uniques, mtd: float, projected: float, thr
         logger.info(f"Surge-mode alert sent: active={active}")
     except Exception as e:
         logger.warning(f"Surge alert SNS publish failed: {e}")
-
-
-def _recent_unique_visitors(now: datetime, lookback_days: int = 14):
-    """Latest LifePlatform/Traffic::UniqueVisitors7d datapoint, or None.
-
-    traffic_digest_lambda emits this weekly (Mondays), so the lookback window
-    is wider than the metric's cadence to tolerate a missed run. Returns None
-    (not 0) when nothing has been emitted yet — _effective_ceiling treats
-    None as "no signal, stay at the normal ceiling", never as "0 traffic."
-    """
-    try:
-        resp = _cw.get_metric_statistics(
-            Namespace="LifePlatform/Traffic",
-            MetricName="UniqueVisitors7d",
-            StartTime=now - timedelta(days=lookback_days),
-            EndTime=now,
-            Period=86400,
-            Statistics=["Maximum"],
-        )
-        points = resp.get("Datapoints", [])
-        if not points:
-            return None
-        latest = max(points, key=lambda d: d["Timestamp"])
-        return int(latest["Maximum"])
-    except Exception as e:
-        logger.warning(f"traffic metric read failed (non-critical, fails closed to non-surge): {e}")
-        return None
 
 
 def _self_reported_cost_mtd(start: datetime, now: datetime) -> float:
@@ -1219,12 +1249,13 @@ def lambda_handler(event, context):
         # for readers arriving but can't be triggered by a dev/internal spend
         # spike. Computed BEFORE _decide_tier so the effective ceiling — not
         # always MONTHLY_CEILING — is what tiers are measured against.
-        recent_uniques = _recent_unique_visitors(now)
+        # #5936: one read, split so the baseline ends BEFORE the reading under test.
+        recent_uniques, uniques_baseline = _surge_reading_and_baseline(now)
         # #3510: the bar is DERIVED from the trailing weekly baseline on every run
         # (ADR-133's revisit clause, carried), and engagement is hysteretic against the
         # PREVIOUSLY persisted state — read here rather than at the alert site below so
         # both the decision and the edge detection see the same prior.
-        surge_threshold, surge_threshold_rule = surge_threshold_from_baseline(_weekly_uniques_baseline(now))
+        surge_threshold, surge_threshold_rule = surge_threshold_from_baseline(uniques_baseline)
         # #3661: the persisted state carries the bar that MINTED it, and `decide` re-decides
         # from OFF when that bar is not the bar in force — hysteresis may hold a state
         # across noise, never across a threshold the reading would not have crossed.

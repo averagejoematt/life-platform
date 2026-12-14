@@ -26,10 +26,12 @@ from typing import Any
 from boto3.dynamodb.conditions import Key
 from coach import (
     audience_guard,  # #2972 — no owner-directed text on the public seams
+    coach_record,  # the season decided rows calibration-v2 assesses (owner 2026-11-09)
     plain_words,  # #4649 — a watch item a general reader cannot read is withheld
 )
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946
 
+from web import site_api_calibration_v2  # owner ruling 2026-11-09: calibration-v2 is the verdict
 from web.site_api_coach_ledger import _CALIB_COACH_NAMES  # the huddle shows the same calibration the scoreboard does (#538)
 from web.site_api_coach_profile import _DISCLOSURE
 from web.site_api_common import (
@@ -240,7 +242,10 @@ def _stance_from_latest(latest):
         "set_aside_for_now": plain_words.plain_items(audience_guard.public_items(latest.get("set_aside_for_now", []))),  # #4714
         "stage": _public_stage(latest.get("stage")),
         "how_my_read_changed": audience_guard.public_or_empty(latest.get("how_my_read_changed")),
-        "confidence_note": audience_guard.public_or_empty(latest.get("confidence_note")),
+        # #5607: `confidence_note` is not served. The summarizer writes it from the coach's
+        # CONFIDENCE# Beta posteriors ("low (0.429)… moderate (0.484)"), and
+        # docs/DATA_GOVERNANCE.md Tier 3 says prediction confidence scores are never
+        # exposed. The stored stance keeps it; the owner's tools still read it.
         "as_of": latest.get("as_of"),
         "grounding_flag": bool(latest.get("grounding_flag")),
     }
@@ -275,7 +280,6 @@ def _stance_block(coach_id, weight_lbs, *, _g):
             "rationale": rung.get("read_of_him") or "",
         },
         "how_my_read_changed": "",
-        "confidence_note": "",
         "as_of": None,
         "grounding_flag": False,
         # the ladder block (the scaffold's graduation framing) — since #4649 /api/coach/<id>
@@ -516,12 +520,18 @@ def handle_coach_team(event, *, _g):
                 _summ, _, _lifetime_summ, _ = _score_coach_calibration(_bare, records=_cal_records.get(_bare, []))
                 _cal = {
                     "brier": _summ["brier"],
-                    "calibration": _summ["calibration"],
+                    "calibration": _summ["calibration"],  # calibration-v1 label: DEPRECATED, kept for API compatibility
                     "scored_n": _summ["n"],
                     # #1376: the huddle's confidence read shouldn't go dark on cycle
                     # 1 of a fresh season — carry the career figure alongside.
                     "lifetime_scored_n": _lifetime_summ["n"],
                     "lifetime_brier": _lifetime_summ["brier"],
+                    # Owner ruling 2026-11-09: the verdict is calibration-v2's three answers, over the same season
+                    # decided rows /api/calibration's assessment_v2.coaches serves for this coach.
+                    "assessment_v2": site_api_calibration_v2.coach_answers(
+                        coach_record.decided_rows(_cal_records.get(_bare, []), genesis=_g["EXPERIMENT_START"])
+                    ),
+                    "deprecated_fields": ["calibration"],
                 }
             huddle.append(
                 {

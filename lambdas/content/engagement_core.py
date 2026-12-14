@@ -32,6 +32,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from common import activity_publication as _activity_publication  # noqa: E402 — pure registry, no I/O
+
 # ── Channels — DERIVED from source_registry (#914, the #498 drift cure) ─────
 # Manual channels that STOP when Matthew disengages. The channel set, labels,
 # staleness tolerances, and per-source presence predicates are the
@@ -55,6 +57,12 @@ _CHANNELS = engagement_channels()
 PRIMARY_CHANNEL = engagement_primary_channel()
 MANUAL_CHANNELS = {k: v["label"] for k, v in _CHANNELS.items()}
 CHANNEL_STALE_DAYS = {k: v["stale_days"] for k, v in _CHANNELS.items()}
+# Owner ruling 2026-11-03: the PUBLIC presence projection is computed over the public channels only
+# (common.activity_publication — the journal channel is private activity), so no public presence
+# field (class, quiet count, planned pause, the channel rows) moves with private activity.
+PUBLIC_CHANNELS = _activity_publication.public_mapping(MANUAL_CHANNELS)
+PUBLIC_PROJECTION_KEY = "public"
+
 
 # ── Presence predicates (#914) ──────────────────────────────────────────────
 # Does a DDB record for this source count as Matthew actually LOGGING that day?
@@ -62,14 +70,28 @@ CHANNEL_STALE_DAYS = {k: v["stale_days"] for k, v in _CHANNELS.items()}
 # total_completed=0, so a 14-day zero-completion stall read as gap_days=0 — its
 # predicate counts a day only when at least one habit was completed. Predicates
 # are pure item→bool; the registry facet names them, this dict resolves them.
+def _macrofactor_logged(item):
+    """#5519: a MacroFactor row is a food-log day only when it holds diary entries. A summary-only
+    stub (`entries_count` 0, no `food_log`) — the app's pre-filled scheduled item written from an
+    export, or an emptied #4638 record — reached every presence surface as a logged day. The ONE
+    stub predicate is `health.nutrition_logging.is_stub`; the projection below carries
+    `entries_count` only, so an unprojected `food_log` reads as empty, which is the stub rule.
+    A row without the field (legacy, pre-entries_count) is not judged and still counts."""
+    from health.nutrition_logging import is_stub  # noqa: PLC0415 — keeps this module's import graph lean
+
+    return not is_stub(item or {})
+
+
 PRESENCE_PREDICATES = {
     "habitify_completed": lambda item: _as_float((item or {}).get("total_completed")) > 0,
+    "macrofactor_logged": _macrofactor_logged,
 }
 
 # Extra DDB attributes a predicate needs (the caller's query projects sk only by
 # default — it must widen the projection for these sources).
 PRESENCE_PREDICATE_FIELDS = {
     "habitify_completed": ("total_completed",),
+    "macrofactor_logged": ("entries_count",),
 }
 
 
@@ -91,6 +113,35 @@ def channel_counts_as_logged(source, item):
     source's registry-named predicate; sources without one count any record)."""
     name = (_CHANNELS.get(source) or {}).get("presence_predicate")
     pred = PRESENCE_PREDICATES.get(name)
+    return True if pred is None else bool(pred(item))
+
+
+# The public projection's predicates: a record counts as logged on a PUBLIC channel only through
+# public activity. Habitify's day counts only when a PUBLIC habit was completed (a day whose only
+# completion was a private habit is not a public "habits logged" day). A row with no per-habit
+# statuses cannot be filtered and does not count (fail closed).
+def _public_habitify_completed(item):
+    statuses = (item or {}).get("habit_statuses")
+    if not isinstance(statuses, dict):
+        return False
+    pub = _activity_publication.public_habit_statuses(statuses)
+    return any(isinstance(st, dict) and st.get("status") == "completed" for st in pub.values())
+
+
+PUBLIC_PRESENCE_PREDICATES = {"habitify_completed": _public_habitify_completed}
+PUBLIC_PRESENCE_PREDICATE_FIELDS = {"habitify_completed": ("habit_statuses",)}
+
+
+def public_presence_fields(source):
+    """Extra DDB attributes the source's PUBLIC presence predicate reads."""
+    name = (_CHANNELS.get(source) or {}).get("presence_predicate")
+    return PUBLIC_PRESENCE_PREDICATE_FIELDS.get(name, PRESENCE_PREDICATE_FIELDS.get(name, ()))
+
+
+def public_counts_as_logged(source, item):
+    """``channel_counts_as_logged`` for the public projection (private activity never counts)."""
+    name = (_CHANNELS.get(source) or {}).get("presence_predicate")
+    pred = PUBLIC_PRESENCE_PREDICATES.get(name) or PRESENCE_PREDICATES.get(name)
     return True if pred is None else bool(pred(item))
 
 
@@ -163,6 +214,7 @@ def compute_presence(
     sick_days=None,
     travel_days=None,
     experiment_start=None,
+    channels=None,
 ):
     """Compute the presence / quiet-stretch state.
 
@@ -191,6 +243,8 @@ def compute_presence(
             semantics self-maintain across every future reset. A first log
             after genesis is a fresh start, never a cross-cycle "return".
             None ⇒ unclamped (legacy behaviour).
+        channels: optional {source: label} subset of MANUAL_CHANNELS to compute
+            over (default: all). The public projection passes PUBLIC_CHANNELS.
 
     Returns a plain dict (the engagement_signal / presence record body). Always
     returns a well-formed record; honest defaults, never raises.
@@ -207,8 +261,9 @@ def compute_presence(
     genesis_gap_cap = _effective_gap(genesis, today) if genesis else None
 
     # Per-channel gap picture.
+    channel_set = MANUAL_CHANNELS if channels is None else channels
     channels = {}
-    for src, label in MANUAL_CHANNELS.items():
+    for src, label in channel_set.items():
         dates = sorted(
             {d for d in (channel_dates.get(src) or []) if _to_date(d) and (genesis is None or _to_date(d) >= genesis)},
             reverse=True,
@@ -287,6 +342,102 @@ def compute_presence(
         signal["passive_read"] = passive_metrics
 
     return signal
+
+
+def compute_public_presence(today, public_channel_dates, **kwargs):
+    """The PUBLIC projection of the presence state (owner ruling 2026-11-03): ``compute_presence``
+    over the public channels only, from dates the public predicates produced
+    (``public_counts_as_logged``). Private channels are absent from every field — the class, the
+    quiet list and count, the planned-pause window, the channel detail. ``passive_read`` (verbatim
+    coach grounding) is never part of it. Stored on the presence record under
+    ``PUBLIC_PROJECTION_KEY``; /api/presence serves nothing else."""
+    kwargs.pop("passive_metrics", None)
+    dates = {k: v for k, v in (public_channel_dates or {}).items() if k in PUBLIC_CHANNELS}
+    return compute_presence(today, dates, channels=PUBLIC_CHANNELS, **kwargs)
+
+
+# ── read-time reconciliation with the food registry (#5955) ──────────────────
+# The presence record is a once-a-day snapshot (adaptive-mode, 17:35 UTC). MacroFactor arrives in
+# batched exports that can land hours later and back-fill several days at once (the 11-13 export
+# was ingested at 22:54 UTC and carried 11-07 → 11-13), so for up to a day the stored record named
+# a lull over days that already had food rows. A reader of the record therefore re-checks the
+# primary (food) channel and never states a lull the registry contradicts.
+
+LOUD_CLASSES = (LIGHT, QUIET, DARK)
+
+
+def food_logs_inside_stated_gap(record, food_dates):
+    """The food-log days the registry holds AFTER the record's last food log — the days the
+    record's stated gap claims were empty. ``food_dates`` must already be filtered by the
+    channel's presence predicate (a stub row is not a log). A record with no food log this cycle
+    measures its gap from ``experiment_window_start``, so any log on or after it contradicts it.
+    Sorted ascending; [] when the record agrees with the registry."""
+    rec = record or {}
+    last = _to_date(rec.get("last_food_log_date"))
+    window_start = _to_date(rec.get("experiment_window_start"))
+    out = set()
+    for d in food_dates or ():
+        dd = _to_date(d)
+        if dd is None:
+            continue
+        if last is not None and dd <= last:
+            continue
+        if last is None and window_start is not None and dd < window_start:
+            continue
+        out.add(dd.isoformat())
+    return sorted(out)
+
+
+def reconcile_presence_with_food_registry(record, food_dates, today):
+    """The record as served, given the registry's food-log days (#5955).
+
+    ``food_dates`` None means the registry could not be read: the record's lull is unverified, so
+    a loud class fails closed to ``present`` (a lull is a claim that needs the registry behind it;
+    "present" makes no claim and the front end shows nothing). When the registry holds a food log
+    inside the stated gap the record is stale: it fails closed to ``present`` with the food marks
+    re-derived from the newest log (``last_food_log_date``, the lag-adjusted ``gap_days`` against
+    ``today``, the primary channel's detail). A record the registry agrees with is returned as-is.
+    Never mutates the input."""
+    rec = dict(record or {})
+    if not rec:
+        return rec
+    if food_dates is None:
+        if rec.get("presence_class") in LOUD_CLASSES:
+            rec.update(presence_class=PRESENT, severity=SEVERITY_NONE, registry_unverified=True)
+        return rec
+    inside = food_logs_inside_stated_gap(rec, food_dates)
+    if not inside:
+        return rec
+    newest = inside[-1]
+    gap = _effective_gap(newest, today)
+    food_label = MANUAL_CHANNELS.get(PRIMARY_CHANNEL)
+    quiet = [c for c in (rec.get("channels_quiet") or []) if c != food_label]
+    last_manual = rec.get("last_manual_log_date")
+    if not last_manual or (_to_date(last_manual) or date.min) < _to_date(newest):
+        last_manual = newest
+    detail = dict(rec.get("channel_detail") or {})
+    detail[PRIMARY_CHANNEL] = dict(
+        detail.get(PRIMARY_CHANNEL) or {"label": food_label},
+        last_log_date=newest,
+        gap_days=gap,
+        dropout_streak_days=gap,
+    )
+    rec.update(
+        presence_class=PRESENT,
+        severity=SEVERITY_NONE,
+        gap_days=gap,
+        last_food_log_date=newest,
+        last_manual_log_date=last_manual,
+        channels_quiet=quiet,
+        channels_quiet_count=len(quiet),
+        planned_pause=False,
+        planned_pause_reason="",
+        returned=False,
+        resumed_after_days=None,
+        channel_detail=detail,
+        registry_reconciled=True,
+    )
+    return rec
 
 
 # ── sub-computations ─────────────────────────────────────────────────────────

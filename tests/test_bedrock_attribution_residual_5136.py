@@ -184,10 +184,18 @@ def test_the_residual_is_dated_and_split_at_the_label_date():
     days = split["unattributed_by_day"]
     assert [d["date"] for d in days] == ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-11", "2026-10-18"]
     assert split["residual_labels_since"] == "2026-10-04"
-    assert split["unattributed_before_labels_usd"] == round((1.08 + 12.42 + 2.08 + 13.57 + 1.50) * 1.15, 4)
-    assert split["unattributed_since_labels_usd"] == round((0.0757 + 0.0835 + 0.0752) * 1.15, 4)
-    total = split["unattributed_before_labels_usd"] + split["unattributed_since_labels_usd"]
-    assert round(total, 2) == 35.52, "the split must sum to the figure #5136 quotes"
+    # The receipt applies the governor's buffer in force. #6409 restated it as the margin over
+    # the inference-profile price (1.15 / 1.10); in October it was 1.15 over list price.
+    buffer = budget._AI_SAFETY_BUFFER
+    # Each half is the sum of its published per-day figures (each day rounded to 4 places).
+    before_days = [1.08 + 12.42, 2.08 + 13.57, 1.50]  # 10-01, 10-02, 10-03
+    since_days = [0.0757, 0.0835, 0.0752]  # 10-04, 10-11, 10-18
+    assert split["unattributed_before_labels_usd"] == round(sum(round(v * buffer, 4) for v in before_days), 4)
+    assert split["unattributed_since_labels_usd"] == round(sum(round(v * buffer, 4) for v in since_days), 4)
+    assert split["unattributed_before_labels_usd"] + split["unattributed_since_labels_usd"] == pytest.approx(sum(d["usd"] for d in days))
+    assert (
+        round((sum(before_days) + sum(since_days)) * 1.15, 2) == 35.52
+    ), "the figure #5136 quotes: these list-priced dollars at October's buffer"
 
 
 def test_an_empty_or_naive_series_is_handled():
@@ -195,7 +203,7 @@ def test_an_empty_or_naive_series_is_handled():
 
     assert budget._residual_split([])["unattributed_by_day"] == []
     naive = budget._residual_split([(datetime(2026, 11, 2, 5), 0.5), (None, 9.0)])
-    assert naive["unattributed_by_day"] == [{"date": "2026-11-02", "usd": 0.575}]
+    assert naive["unattributed_by_day"] == [{"date": "2026-11-02", "usd": round(0.5 * budget._AI_SAFETY_BUFFER, 4)}]
     assert naive["unattributed_before_labels_usd"] == 0.0
 
 
@@ -240,8 +248,9 @@ def test_the_served_receipt_and_the_mcp_tool_carry_the_dated_residual(monkeypatc
     resp = sai.handle_inference_receipt()
     assert resp["statusCode"] == 200, resp
     attribution = json.loads(resp["body"])["attribution"]
-    assert attribution["unattributed_usd"] == round(sum(v for _, v in _OCTOBER_UNKNOWN) * 1.15, 4)
-    assert attribution["unattributed_since_labels_usd"] == round((0.0757 + 0.0835 + 0.0752) * 1.15, 4)
+    buffer = sai._budget._AI_SAFETY_BUFFER  # #6409: the margin over the profile price, not 1.15 over list
+    assert attribution["unattributed_usd"] == round(sum(v for _, v in _OCTOBER_UNKNOWN) * buffer, 4)
+    assert attribution["unattributed_since_labels_usd"] == round(sum(round(v * buffer, 4) for v in (0.0757, 0.0835, 0.0752)), 4)
     assert len(attribution["unattributed_by_day"]) == 6
 
     snapshot = json.loads((_REPO / "tests" / "api_schemas" / "api_inference_receipt.json").read_text())

@@ -9,14 +9,16 @@ import the facade — no import cycle. All other shared helpers come straight fr
 site_api_common (identical binding semantics to the pre-split facade).
 """
 
+import json
 import os
 from datetime import datetime, timedelta
 
 from common import (
-    digest_utils,  # bundled shared module — compute_confidence tiering (ADR-105)
-    stats_core,  # bundled shared module (#529): the one sanctioned stats implementation
+    food_log_state,  # #6240: pending vs not logged — the ONE determination the Morning Brief reads too
+    nutrition_consistency as nc,  # #6195: the target-neutral consistency switchboard (all OFF = today)
 )
 from common.constants import PLAN_DAILY_PROTEIN_MIN_G  # #4540: the plan's targets, never the profile row
+from common.pacific_time import shift_day_key  # #5584: the window's sub-bounds
 from health import (
     eating_window as eating_window_rule,  # #5099: THE eating window (charter nutrition.eating_window, via public_view)
     nutrient_intake,  # #4244: THE food + supplements micronutrient join (shared with the weekly review)
@@ -26,8 +28,14 @@ from health import (
 )
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 
+from web.nutrition_recovery_overlay import (  # noqa: F401 — moved out for the #1665 size ceiling (#5954); re-exported
+    _RDO_IMPACT_R,
+    _RDO_MIN_OVERLAP_DAYS,
+    _recovery_deficit_overlay,
+)
 from web.site_api_common import (
     PT,
+    USER_PREFIX,
     _get_profile,
     _ok,
     _window_span,
@@ -43,9 +51,10 @@ _BLUEPRINT_PUBLIC = os.environ.get("NUTRITION_BLUEPRINT_PUBLIC", "").strip().low
 
 _TDEE_FIELDS = ("expenditure_kcal", "tdee_kcal", "tdee", "expenditure")
 
-_RDO_MIN_OVERLAP_DAYS = 14
-
-_RDO_IMPACT_R = 0.15
+#: #5954: the micronutrient block (and the electrolytes' potassium figure, its same derivation) is ONE day —
+#: the last complete food log joined with that day's supplements — never a partial export and never an average.
+#: Served with its window so a reader can tell it from the window averages beside it.
+MICRONUTRIENT_BASIS = "last_complete_day"
 
 # #5074 — NO rate target on this published surface: the band lives under the charter's `governing_goal`
 # (NEVER_PUBLISHED), so the public readout is the MEASURED rate in both units only. `target_rate_lb_wk`,
@@ -109,6 +118,102 @@ def _resolve_mf_tdee(items):
     return None, None
 
 
+def _tdee_as_of(items, tdee_source, today):
+    """#6195 (MAINTENANCE_LABELLED): the date the served maintenance estimate is FROM — the MacroFactor row
+    ``_resolve_mf_tdee`` read for an adaptive figure (it can be weeks old), else ``today`` for a formula estimate."""
+    if tdee_source != "macrofactor_adaptive":
+        return today
+    for it in reversed(items or []):
+        for field in _TDEE_FIELDS:
+            val = _num(it.get(field))
+            if val is not None and val > 0:
+                return str(it.get("date") or it.get("sk", "")).replace("DATE#", "")[:10] or None
+    return None
+
+
+def _held(channels):
+    """#6195 F1: (held steady, drifted down under the strain line, too few days) — a channel with too few days held
+    nothing, and one that fell without crossing its cut-off did not hold steady."""
+    calm = [c for c in channels if c["status"] == "stable"]
+    few = sum(1 for c in calm if c["direction"] == "insufficient_data")
+    drift = sum(1 for c in calm if c["direction"] == "declining")
+    return len(calm) - few - drift, drift, few
+
+
+def _trend_dir(vals):
+    """A channel's first-third vs last-third direction (moved out of ``deficit_sustainability`` for #4880, unchanged)."""
+    v = [x for x in vals if x is not None]
+    if len(v) < 6:
+        return "insufficient_data", 0
+    third = len(v) // 3
+    first_avg = sum(v[:third]) / third
+    last_avg = sum(v[-third:]) / third
+    if first_avg == 0:
+        return "stable", 0
+    dp = round((last_avg - first_avg) / abs(first_avg) * 100, 1)
+    return ("declining", dp) if dp < -5 else ("improving", dp) if dp > 5 else ("stable", dp)
+
+
+def _eating_window(items):
+    """The average first/last meal time and window over the days with 2+ timed food-log entries (moved out of
+    ``nutrition_overview`` for the #4880 function ceiling, unchanged)."""
+    eating_windows = []
+    for i in items:
+        food_log = i.get("food_log") or []
+        times = []
+        for entry in food_log:
+            t = entry.get("time")
+            if t:
+                try:
+                    parts = t.split(":")
+                    hour_min = int(parts[0]) * 60 + int(parts[1])
+                    times.append(hour_min)
+                except (ValueError, IndexError):
+                    pass
+        if len(times) >= 2:
+            first = min(times)
+            last = max(times)
+            window_hrs = round((last - first) / 60, 1)
+            eating_windows.append(
+                {
+                    "first_meal_min": first,
+                    "last_meal_min": last,
+                    "window_hrs": window_hrs,
+                }
+            )
+
+    eating_window = None
+    if eating_windows:
+        avg_first = round(sum(e["first_meal_min"] for e in eating_windows) / len(eating_windows))
+        avg_last = round(sum(e["last_meal_min"] for e in eating_windows) / len(eating_windows))
+        avg_window = round(sum(e["window_hrs"] for e in eating_windows) / len(eating_windows), 1)
+        eating_window = {
+            "avg_hours": avg_window,
+            "avg_first_meal": f"{avg_first // 60}:{avg_first % 60:02d}",
+            "avg_last_meal": f"{avg_last // 60}:{avg_last % 60:02d}",
+            "days_with_data": len(eating_windows),
+        }
+    return eating_window
+
+
+def _switched_verdict(severity, verdict, channels, start, today, deficit_published):
+    """#6195 F1 (PUBLIC_VERDICT_NOT_CLEARANCE, default OFF; owner ruling 2026-11-22): five recovery channels holding is not
+    a clearance of the deficit. With the switch on, the no-strain verdict says what held, what drifted, over which dates and
+    what the read cannot say, and the basis fields join the payload. Every strain verdict passes through unchanged."""
+    if not nc.on(nc.PUBLIC_VERDICT_NOT_CLEARANCE):
+        return severity, verdict, {}
+    basis = {
+        "as_of": today,
+        "based_on": list(nc.PUBLIC_BASED_ON),
+        "not_based_on": list(nc.PUBLIC_NOT_BASED_ON),
+        "honesty": nc.PUBLIC_HONESTY,
+    }
+    if severity != "sustainable":
+        return severity, verdict, basis
+    hold, drift, few = _held(channels)
+    return "channels_holding", nc.public_holding_verdict(hold, start, today, deficit_published, drifting=drift, too_few=few), basis
+
+
 def _mifflin_tdee(weight_lbs, strava_items=None, profile=None, hevy_items=None):
     """The ADR-152 TDEE estimate — Mifflin-St Jeor BMR + MEASURED trailing-7-day exercise
     energy — from the ONE shared implementation in ``health.tdee`` (#2310).
@@ -125,7 +230,6 @@ def _mifflin_tdee(weight_lbs, strava_items=None, profile=None, hevy_items=None):
     per cm of height — assuming one would publish a guess as a measurement)."""
     prof = profile if profile is not None else (_get_profile() or {})
     height_in = prof.get("height_inches")
-    age_years, age_basis, _ = health_tdee.resolve_age(prof.get("date_of_birth"))
     wkg = _num(weight_lbs)
     # #3931: the Hevy set log is the worked-set input. Absent, the lifting term uses the
     # stated 0.25 work fraction of logged duration — never the full duration with rest in it.
@@ -133,8 +237,10 @@ def _mifflin_tdee(weight_lbs, strava_items=None, profile=None, hevy_items=None):
     budget = health_tdee.energy_budget(
         weight_lbs=weight_lbs,
         height_inches=height_in,
-        age_years=age_years,
-        age_basis=age_basis,
+        # Owner ruling 2026-11-14: this is a PUBLIC door, so the estimate is computed at the stated reference age and
+        # the birth date is never read here — Mifflin carries -5 kcal per year of age, and a TDEE at his real age
+        # served to the kcal is his age (health.tdee.PUBLIC_REFERENCE_AGE_YEARS; tests/test_age_inversion.py).
+        public=True,
         sex=(prof.get("biological_sex") or "male"),
         exercise_kcal=ex["kcal"],
         exercise_energy_days=ex["days"],
@@ -153,93 +259,6 @@ def _latest_weight_lbs(start, today, *, _g):
         return None
     latest = sorted(wt, key=lambda x: x.get("sk", ""))[-1]
     return _num(latest.get("weight_lbs"))
-
-
-def _recovery_deficit_overlay(deficit_by_date: dict, recovery_by_date: dict, start_date: str, end_date: str) -> dict:
-    """
-    RQA-08 (#388): overlay this morning's recovery score against the PRIOR day's
-    caloric deficit (tdee - calories) — recovery lags the stimulus by one night,
-    so day D's recovery is paired with day D-1's deficit.
-
-    `deficit_by_date` / `recovery_by_date` are {"YYYY-MM-DD": float} maps; a
-    calendar day absent from a map is data-absent, not zero. Walks every
-    calendar day from start_date to end_date inclusive so a day with no
-    MacroFactor upload or no Whoop sync renders as an explicit None in the
-    output — never interpolated or dropped (acceptance criterion: gaps stay
-    gaps). No Pearson r anywhere in the returned payload — only n, a
-    compute_confidence tier, and a correlative (never causal) caption.
-    """
-    try:
-        start = datetime.strptime(start_date, "%Y-%m-%d")
-        end = datetime.strptime(end_date, "%Y-%m-%d")
-    except (ValueError, TypeError):
-        return {
-            "days": [],
-            "overlap_days": 0,
-            "min_days": _RDO_MIN_OVERLAP_DAYS,
-            "ready": False,
-            "confidence": "LOW",
-            "caption": None,
-        }
-
-    days = []
-    cur = start
-    while cur <= end:
-        d = cur.strftime("%Y-%m-%d")
-        prior = (cur - timedelta(days=1)).strftime("%Y-%m-%d")
-        days.append(
-            {
-                "date": d,
-                "recovery": recovery_by_date.get(d),
-                "prior_deficit_kcal": deficit_by_date.get(prior),
-            }
-        )
-        cur += timedelta(days=1)
-
-    xs = [row["prior_deficit_kcal"] for row in days if row["prior_deficit_kcal"] is not None and row["recovery"] is not None]
-    ys = [row["recovery"] for row in days if row["prior_deficit_kcal"] is not None and row["recovery"] is not None]
-    n = len(xs)
-    ready = n >= _RDO_MIN_OVERLAP_DAYS
-
-    r = None
-    n_eff = n
-    if n >= 3:
-        r = stats_core.pearson_r(xs, ys, min_n=3)
-        n_eff = stats_core.effective_sample_size(xs, ys)
-
-    conf_level = digest_utils.compute_confidence(n=n, n_eff=n_eff, days_of_data=n).get("level", "LOW")
-
-    if not ready:
-        caption = (
-            f"Recovery vs. yesterday's deficit: {n} overlapping day{'s' if n != 1 else ''} logged so far — the "
-            f"overlay needs {_RDO_MIN_OVERLAP_DAYS}+ before it says anything about how the two move together."
-        )
-    elif conf_level == "LOW" or r is None:
-        caption = (
-            "Both lines are drawing in, but it's still too early to tell whether recovery and the prior day's "
-            "deficit move together — check back as more days land."
-        )
-    elif abs(r) < _RDO_IMPACT_R:
-        caption = "No consistent relationship has shown up yet between recovery and the prior day's deficit at this sample size."
-    elif r < 0:
-        caption = (
-            "Recovery has tended to run lower the morning after a heavier deficit day, and higher after a lighter "
-            "one — correlative, not causal, and still an early read."
-        )
-    else:
-        caption = (
-            "Recovery and the prior day's deficit have tended to move together rather than in opposite directions "
-            "— correlative, not causal, and still an early read."
-        )
-
-    return {
-        "days": days,
-        "overlap_days": n,
-        "min_days": _RDO_MIN_OVERLAP_DAYS,
-        "ready": ready,
-        "confidence": conf_level,
-        "caption": caption,
-    }
 
 
 def _mf(item, field, alt_field=None):
@@ -273,6 +292,9 @@ def _trend_row(i: dict) -> dict:
     d = i.get("date") or i.get("sk", "").replace("DATE#", "")
     return {
         "date": d,
+        "logging_gap": nutrition_logging.is_stub(i),  # #5607: a stub stays in the trend, flagged
+        # #5954: a row exported while its day was still being logged stays in the trend, flagged — never a day's intake
+        "partial_export": nutrition_logging.is_partial_export(i),
         "calories": round(_mf(i, "calories")) if _mf(i, "calories") is not None else None,
         "protein_g": (round(_mf(i, "protein_g", "total_protein_g"), 1) if _mf(i, "protein_g", "total_protein_g") is not None else None),
         "carbs_g": round(_mf(i, "carbs_g", "total_carbs_g"), 1) if _mf(i, "carbs_g", "total_carbs_g") is not None else None,
@@ -280,18 +302,100 @@ def _trend_row(i: dict) -> dict:
     }
 
 
-def nutrition_overview(*, _g) -> dict:
+def _group_avg(group, field, alt_field=None):
+    vals = [_mf(x, field, alt_field) for x in group if _mf(x, field, alt_field) is not None]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
+def _group_pro_hit(group, protein_target):
+    # #2221: grade only the days that actually logged protein — the headline
+    # `nutrition.protein_hit_pct` divides by exactly that set. This one divided by
+    # EVERY day in the bucket and coerced a missing value to 0 via `(… or 0) >=`,
+    # so an unlogged macro counted as a MISS. One field name, two definitions: a
+    # reader comparing the panels saw 100% and 50%. Absence is not a miss (ADR-104).
+    # #2360: `else None` — an empty bucket (a weekend with nothing logged) has no
+    # adherence rate to report, and `_empty_grp` publishes None for exactly this
+    # key. Returning 0 made "no weekend data" render as "cleared the target on 0%
+    # of weekend days."
+    vals = [v for v in (_mf(x, "protein_g", "total_protein_g") for x in group) if v is not None]
+    return round(sum(1 for v in vals if met_floor(v, protein_target)) / len(vals) * 100) if vals else None
+
+
+def _weekday_vs_weekend(items, protein_target) -> dict:
+    """The weekday/weekend split of the complete logs (extracted from nutrition_overview, #4880 paydown for #5954)."""
+    weekday_items = []
+    weekend_items = []
+    for i in items:
+        d = i.get("date") or i.get("sk", "").replace("DATE#", "")
+        try:
+            dow = datetime.strptime(d, "%Y-%m-%d").weekday()
+        except Exception:
+            continue
+        if dow >= 5:
+            weekend_items.append(i)
+        else:
+            weekday_items.append(i)
+
+    return {
+        "weekday": {
+            "avg_calories": _group_avg(weekday_items, "calories"),
+            "avg_protein_g": _group_avg(weekday_items, "protein_g", "total_protein_g"),
+            "avg_carbs_g": _group_avg(weekday_items, "carbs_g", "total_carbs_g"),
+            "avg_fat_g": _group_avg(weekday_items, "fat_g", "total_fat_g"),
+            "avg_fiber_g": _group_avg(weekday_items, "fiber_g", "total_fiber_g"),
+            "days": len(weekday_items),
+            "protein_hit_pct": _group_pro_hit(weekday_items, protein_target),
+        },
+        "weekend": {
+            "avg_calories": _group_avg(weekend_items, "calories"),
+            "avg_protein_g": _group_avg(weekend_items, "protein_g", "total_protein_g"),
+            "avg_carbs_g": _group_avg(weekend_items, "carbs_g", "total_carbs_g"),
+            "avg_fat_g": _group_avg(weekend_items, "fat_g", "total_fat_g"),
+            "avg_fiber_g": _group_avg(weekend_items, "fiber_g", "total_fiber_g"),
+            "days": len(weekend_items),
+            "protein_hit_pct": _group_pro_hit(weekend_items, protein_target),
+        },
+    }
+
+
+def _overview_bounds(_g, window: tuple[str, str] | None) -> tuple[str, str, str, str]:
+    """``(today, d30, d7, d60)`` for nutrition_overview — the trailing windows ending today by default.
+
+    #5584: a ``window`` (``web.day_window``'s clamped inclusive ``(from, to)``) makes ``to`` the
+    as-of day and ``from`` the main window's start; the 7-day "recent" window is its last 7 days
+    and the 60-day body-comp lookback ends at ``to`` too, both still floored at genesis.
+    """
+    if window is None:
+        _experiment_date = _g["_experiment_date"]
+        today = datetime.now(PT).strftime("%Y-%m-%d")  # #2414: the reader's "today" is the Pacific day
+        return today, _experiment_date(30), _experiment_date(7), _experiment_date(60)
+    start, end = window
+    return end, start, max(start, shift_day_key(end, -6)), max(_g["EXPERIMENT_START"], shift_day_key(end, -59))
+
+
+def with_food_log(resp: dict, *, _g, window: tuple[str, str] | None = None) -> dict:
+    """#6240 (additive): `food_log` on a 200 — the window's days whose food export has not ARRIVED yet (pending data,
+    never "not logged"), by common.food_log_state, the determination the Morning Brief reads too. The day page reads it
+    (scripts/publish_snapshot_day.py), so the email and its detail link cannot disagree about one day. The intake days
+    are the served `nutrition_trend` rows with calories — the payload's own, so no second partition read."""
+    if resp.get("statusCode") != 200:
+        return resp
+    body = json.loads(resp["body"])
+    today, d30, _d7, _d60 = _overview_bounds(_g, window)
+    intake = [str(r.get("date")) for r in body.get("nutrition_trend") or [] if isinstance(r, dict) and r.get("calories") is not None]
+    body["food_log"] = food_log_state.served_block(_g.get("table"), USER_PREFIX, d30, today, intake)
+    return {**resp, "body": json.dumps(body)}
+
+
+def nutrition_overview(*, _g, window: tuple[str, str] | None = None) -> dict:
     """
     GET /api/nutrition_overview
     Returns: 30-day macro averages, protein adherence, eating window, deficit status.
-    Source: MacroFactor DynamoDB partition.
+    Source: MacroFactor DynamoDB partition. #5584: ``window`` → over that range, as of its last day.
     Cache: 3600s.
     """
     _query_source = _g["_query_source"]
-    _experiment_date = _g["_experiment_date"]
-    today = datetime.now(PT).strftime("%Y-%m-%d")  # #2414: the reader's "today" is the Pacific day
-    d30 = _experiment_date(30)
-    d7 = _experiment_date(7)
+    today, d30, d7, d60 = _overview_bounds(_g, window)
 
     # One protein story on every door (#4540): the plan root states ONE protein line — a
     # floor — and this door, daily_metrics_compute (canonical_facts' protein_g_target /
@@ -339,6 +443,8 @@ def nutrition_overview(*, _g) -> dict:
                     "protein_floor_hit_pct": None,
                     "protein_floor_hit_days": 0,
                     "days_logged": 0,
+                    "incomplete_days": [],
+                    "partial_days": [],
                     "tdee": None,
                     # #3931 box 4: the populated block carries the TDEE method and the
                     # impossibility basis, so the empty one must too — a field that
@@ -408,6 +514,8 @@ def nutrition_overview(*, _g) -> dict:
                     "sodium_ref_low": 1500,
                     "sodium_ref_high": 2300,
                     "potassium_pct": None,
+                    "potassium_as_of": None,
+                    "potassium_basis": MICRONUTRIENT_BASIS,
                     "days_logged": 0,
                 },
                 "lean_mass": None,
@@ -426,6 +534,9 @@ def nutrition_overview(*, _g) -> dict:
                     "food_only_avg_pct": None,
                     "protein_distribution_score": None,
                     "as_of": None,
+                    "basis": MICRONUTRIENT_BASIS,
+                    "window": {"from": None, "to": None, "days": 0},
+                    "partial": False,
                 },
                 "weekday_vs_weekend": {"weekday": dict(_empty_grp), "weekend": dict(_empty_grp)},
                 "eating_window": None,
@@ -443,6 +554,14 @@ def nutrition_overview(*, _g) -> dict:
         )
 
     items.sort(key=lambda x: x.get("sk", ""))
+    # #5607: every count, average, latest day and group below reads complete logs only; the trend (all rows, stubs
+    # flagged) and `incomplete_days` say which days were stubs. A real low day is a log and stays in.
+    # #5954: a partial export (the export's creation day, still being logged) is not a complete log either — it is
+    # flagged in `incomplete_days` (and `partial_days`) and kept out of every average, the floor count and the
+    # "latest" headline. The in-progress-day class of #5925.
+    all_items, items = items, nutrition_logging.complete_logs(items)
+    incomplete_days = nutrition_logging.incomplete_days(all_items)
+    partial_days = nutrition_logging.partial_days(all_items)
 
     cal_vals = [_mf(i, "calories") for i in items if _mf(i, "calories") is not None]
     pro_vals = [_mf(i, "protein_g", "total_protein_g") for i in items if _mf(i, "protein_g", "total_protein_g") is not None]
@@ -524,7 +643,7 @@ def nutrition_overview(*, _g) -> dict:
             hevy_items=_g["_query_source"]("hevy", d7, today),
         )
         if est:
-            tdee, tdee_source, tdee_method = est, "estimate_mifflin", health_tdee.METHOD
+            tdee, tdee_source, tdee_method = est, "estimate_mifflin", health_tdee.METHOD_PUBLIC
     avg_cal = round(sum(cal_vals) / len(cal_vals)) if cal_vals else None
     deficit = round(tdee - avg_cal) if tdee and avg_cal else None
     # #3931 box 2/4: the published deficit is checked against the MEASURED weight trend
@@ -536,97 +655,13 @@ def nutrition_overview(*, _g) -> dict:
     deficit_published = bool(trend_check.get("publish"))
 
     # Daily trend for chart
-    trend = [_trend_row(i) for i in items]
+    trend = [_trend_row(i) for i in all_items]
 
     # ── Weekday vs Weekend comparison ──
-    weekday_items = []
-    weekend_items = []
-    for i in items:
-        d = i.get("date") or i.get("sk", "").replace("DATE#", "")
-        try:
-            dow = datetime.strptime(d, "%Y-%m-%d").weekday()
-        except Exception:
-            continue
-        if dow >= 5:
-            weekend_items.append(i)
-        else:
-            weekday_items.append(i)
-
-    def _group_avg(group, field, alt_field=None):
-        vals = [_mf(x, field, alt_field) for x in group if _mf(x, field, alt_field) is not None]
-        return round(sum(vals) / len(vals), 1) if vals else None
-
-    def _group_pro_hit(group):
-        # #2221: grade only the days that actually logged protein — the headline
-        # `nutrition.protein_hit_pct` divides by exactly that set. This one divided by
-        # EVERY day in the bucket and coerced a missing value to 0 via `(… or 0) >=`,
-        # so an unlogged macro counted as a MISS. One field name, two definitions: a
-        # reader comparing the panels saw 100% and 50%. Absence is not a miss (ADR-104).
-        # #2360: `else None` — an empty bucket (a weekend with nothing logged) has no
-        # adherence rate to report, and `_empty_grp` publishes None for exactly this
-        # key. Returning 0 made "no weekend data" render as "cleared the target on 0%
-        # of weekend days."
-        vals = [v for v in (_mf(x, "protein_g", "total_protein_g") for x in group) if v is not None]
-        return round(sum(1 for v in vals if met_floor(v, protein_target)) / len(vals) * 100) if vals else None
-
-    weekday_vs_weekend = {
-        "weekday": {
-            "avg_calories": _group_avg(weekday_items, "calories"),
-            "avg_protein_g": _group_avg(weekday_items, "protein_g", "total_protein_g"),
-            "avg_carbs_g": _group_avg(weekday_items, "carbs_g", "total_carbs_g"),
-            "avg_fat_g": _group_avg(weekday_items, "fat_g", "total_fat_g"),
-            "avg_fiber_g": _group_avg(weekday_items, "fiber_g", "total_fiber_g"),
-            "days": len(weekday_items),
-            "protein_hit_pct": _group_pro_hit(weekday_items),
-        },
-        "weekend": {
-            "avg_calories": _group_avg(weekend_items, "calories"),
-            "avg_protein_g": _group_avg(weekend_items, "protein_g", "total_protein_g"),
-            "avg_carbs_g": _group_avg(weekend_items, "carbs_g", "total_carbs_g"),
-            "avg_fat_g": _group_avg(weekend_items, "fat_g", "total_fat_g"),
-            "avg_fiber_g": _group_avg(weekend_items, "fiber_g", "total_fiber_g"),
-            "days": len(weekend_items),
-            "protein_hit_pct": _group_pro_hit(weekend_items),
-        },
-    }
+    weekday_vs_weekend = _weekday_vs_weekend(items, protein_target)
 
     # ── Eating window (first/last meal time from food_log) ──
-    eating_windows = []
-    for i in items:
-        food_log = i.get("food_log") or []
-        times = []
-        for entry in food_log:
-            t = entry.get("time")
-            if t:
-                try:
-                    parts = t.split(":")
-                    hour_min = int(parts[0]) * 60 + int(parts[1])
-                    times.append(hour_min)
-                except (ValueError, IndexError):
-                    pass
-        if len(times) >= 2:
-            first = min(times)
-            last = max(times)
-            window_hrs = round((last - first) / 60, 1)
-            eating_windows.append(
-                {
-                    "first_meal_min": first,
-                    "last_meal_min": last,
-                    "window_hrs": window_hrs,
-                }
-            )
-
-    eating_window = None
-    if eating_windows:
-        avg_first = round(sum(e["first_meal_min"] for e in eating_windows) / len(eating_windows))
-        avg_last = round(sum(e["last_meal_min"] for e in eating_windows) / len(eating_windows))
-        avg_window = round(sum(e["window_hrs"] for e in eating_windows) / len(eating_windows), 1)
-        eating_window = {
-            "avg_hours": avg_window,
-            "avg_first_meal": f"{avg_first // 60}:{avg_first % 60:02d}",
-            "avg_last_meal": f"{avg_last // 60}:{avg_last % 60:02d}",
-            "days_with_data": len(eating_windows),
-        }
+    eating_window = _eating_window(items)
 
     # ── Caloric periodization (training days vs rest days) ──
     strava_items_30d = _query_source("strava", d30, today)
@@ -691,6 +726,7 @@ def nutrition_overview(*, _g) -> dict:
         # The plan's floor is what "the protein floor holds" language grades against.
         "protein_floor_hit_pct": floor_hit_pct,
         "protein_floor_g": protein_floor,
+        **({"rate_line_v2": True} if nc.on(nc.RATE_LINE_WORDING) else {}),  # #6195 F7: the page drops "defensible early"
     }
 
     # ── Meal rhythm (P1.1): per-meal timing + protein, from food_log entries (each entry
@@ -758,13 +794,15 @@ def nutrition_overview(*, _g) -> dict:
         "sodium_ref_low": 1500,
         "sodium_ref_high": 2300,
         "potassium_pct": _pot.get("pct"),
+        "potassium_as_of": latest_date,  # #5954: one day (MICRONUTRIENT_BASIS), not the sodium average's window
+        "potassium_basis": MICRONUTRIENT_BASIS,
         "days_logged": len(items),
     }
 
     # ── Lean mass (P1.4): from Withings body-comp → grounds the protein target as a
     # g/kg-lean muscle-retention floor in §2 (Helms: ~2.3 g/kg FFM to retain muscle on a cut).
     lean_mass = None
-    wt_items = _query_source("withings", _experiment_date(60), today)
+    wt_items = _query_source("withings", d60, today)
     lean_lb = None
     for w in sorted(wt_items, key=lambda x: x.get("sk", ""), reverse=True):
         lean_lb = _num(w.get("fat_free_mass_lbs"))
@@ -796,7 +834,7 @@ def nutrition_overview(*, _g) -> dict:
     # bet + band are stated now; the verdict resolves over weeks (pending until the date).
     projection = None
     implied = loss_rate.get("implied_rate_lb_wk")
-    if cur_weight is not None and implied and implied > 0:
+    if window is None and cur_weight is not None and implied and implied > 0:  # #5584: a forward bet is from TODAY only
         # Next 5-lb mark strictly below the current weight. #2221: this was
         # `int((cur_weight - 0.1) // 5) * 5` — the 0.1 lb epsilon existed to stop a weight
         # sitting exactly ON a mark from targeting itself, but it also created a 0.1 lb
@@ -845,11 +883,13 @@ def nutrition_overview(*, _g) -> dict:
         # by exactly that prefix. Accumulate from the first day carrying BOTH a logged
         # intake and a weigh-in; earlier days have no baseline to be measured against, so
         # they carry no projected value rather than a misleading one (ADR-104).
-        baseline_date = next((t["date"] for t in trend if t.get("calories") is not None and t["date"] in w_series), None)
+        baseline_date = next(
+            (t["date"] for t in trend if t.get("calories") is not None and not t.get("partial_export") and t["date"] in w_series), None
+        )
         cum_def = 0.0
         for t in trend:
             cal = t.get("calories")
-            if cal is None:
+            if cal is None or t.get("partial_export"):  # #5954: part of a day's intake is not a day's deficit
                 continue
             if baseline_date is not None and t["date"] < baseline_date:
                 recon_days.append({"date": t["date"], "projected_loss_lbs": None, "actual_loss_lbs": None})
@@ -888,7 +928,7 @@ def nutrition_overview(*, _g) -> dict:
     deficit_by_date = {}
     if tdee:
         for t in trend:
-            if t.get("calories") is not None:
+            if t.get("calories") is not None and not t.get("partial_export"):  # #5954: never a partial day's "deficit"
                 deficit_by_date[t["date"]] = tdee - t["calories"]
     recovery_deficit_overlay = _recovery_deficit_overlay(deficit_by_date, recovery_by_date, d30, today)
 
@@ -955,8 +995,13 @@ def nutrition_overview(*, _g) -> dict:
                 "protein_floor_hit_pct": floor_hit_pct,
                 "protein_floor_hit_days": floor_hit_days,
                 "days_logged": _log_rec["days_logged"],
+                # #5607 stub rows (no diary entries) and #5954 partial exports — not counted, not averaged, never "latest"
+                "incomplete_days": incomplete_days,
+                "partial_days": partial_days,  # #5954: the subset of incomplete_days exported mid-day
                 "tdee": round(tdee) if tdee else None,
                 "tdee_source": tdee_source,
+                # #6195 (MAINTENANCE_LABELLED): the estimate's own date — an adaptive figure can be weeks old
+                **({"tdee_as_of": _tdee_as_of(items, tdee_source, today) if tdee else None} if nc.on(nc.MAINTENANCE_LABELLED) else {}),
                 # #3931 box 4: the method behind the number, and the impossibility verdict.
                 "tdee_method": tdee_method,
                 "basis": trend_check.get("basis"),
@@ -1018,6 +1063,11 @@ def nutrition_overview(*, _g) -> dict:
                 "food_only_avg_pct": _intake["food_only_avg_pct"],
                 "protein_distribution_score": (latest or {}).get("protein_distribution_score"),
                 "as_of": latest_date,
+                # #5954: what the figure is computed over — ONE day, the last complete log, never a partial export.
+                # The block sits beside window averages (sodium), so it states its own one-day window.
+                "basis": MICRONUTRIENT_BASIS,
+                "window": {"from": latest_date, "to": latest_date, "days": 1 if latest_date else 0},
+                "partial": nutrition_logging.is_partial_export(latest),
             },
         },
         cache_seconds=3600,
@@ -1050,6 +1100,7 @@ def deficit_sustainability(*, _g) -> dict:
     today = datetime.now(PT).strftime("%Y-%m-%d")  # #2414: the reader's "today" is the Pacific day
     start = _experiment_date(14)
     mf = _query_source("macrofactor", start, today)
+    mf = nutrition_logging.complete_logs(mf) if nc.on(nc.PARTIAL_EXPORT_EXCLUDED) else mf  # #6195 F3: a partial export is not a day eaten
     if len(mf) < 7:
         return _ok(
             {
@@ -1084,7 +1135,7 @@ def deficit_sustainability(*, _g) -> dict:
             hevy_items=_query_source("hevy", _d7, today),
         )
         if est:
-            tdee, tdee_source, tdee_method = est, "estimate_mifflin", health_tdee.METHOD
+            tdee, tdee_source, tdee_method = est, "estimate_mifflin", health_tdee.METHOD_PUBLIC
         else:
             tdee, tdee_source, tdee_method = 2400, "estimate_default", "flat_default_no_weight_or_height"
     deficit_kcal = round(tdee - avg_cal)
@@ -1110,21 +1161,9 @@ def deficit_sustainability(*, _g) -> dict:
     strava = _by_day("strava")
     hevy = _by_day("hevy")
 
-    def trend_dir(vals):
-        v = [x for x in vals if x is not None]
-        if len(v) < 6:
-            return "insufficient_data", 0
-        third = len(v) // 3
-        first_avg = sum(v[:third]) / third
-        last_avg = sum(v[-third:]) / third
-        if first_avg == 0:
-            return "stable", 0
-        dp = round((last_avg - first_avg) / abs(first_avg) * 100, 1)
-        return ("declining", dp) if dp < -5 else ("improving", dp) if dp > 5 else ("stable", dp)
-
     # Channel 1 — HRV
     hrv = [_f(w.get("hrv")) for w in whoop if w.get("hrv")]
-    hrv_dir, hrv_d = trend_dir(hrv)
+    hrv_dir, hrv_d = _trend_dir(hrv)
     hrv_bad = hrv_dir == "declining" and abs(hrv_d) > 8
     # Channel 2 — sleep quality (efficiency OR deep%)
     eff = [
@@ -1137,8 +1176,8 @@ def deficit_sustainability(*, _g) -> dict:
         for w in whoop
         if w.get("slow_wave_sleep_hours") and w.get("sleep_duration_hours")
     ]
-    eff_dir, eff_d = trend_dir(eff)
-    deep_dir, deep_d = trend_dir(deep)
+    eff_dir, eff_d = _trend_dir(eff)
+    deep_dir, deep_d = _trend_dir(deep)
     sleep_bad = (eff_dir == "declining" and abs(eff_d) > 3) or (deep_dir == "declining" and abs(deep_d) > 8)
     # Surface the sub-signal that actually triggered the strain (deep% can flag while
     # efficiency holds) so the displayed direction never reads "stable" next to "strain".
@@ -1146,7 +1185,7 @@ def deficit_sustainability(*, _g) -> dict:
         eff_dir, eff_d = deep_dir, deep_d
     # Channel 3 — recovery
     rec = [_f(w.get("recovery_score")) for w in whoop if w.get("recovery_score")]
-    rec_dir, rec_d = trend_dir(rec)
+    rec_dir, rec_d = _trend_dir(rec)
     rec_bad = rec_dir == "declining" and abs(rec_d) > 10
     # Channel 4 — habit completion.
     # #2221 READER/WRITER AGREEMENT: `ingestion/habitify_lambda.py` writes
@@ -1165,14 +1204,14 @@ def deficit_sustainability(*, _g) -> dict:
             hv = _f(h.get("completion_pct_strict"))
         if hv is not None:
             t0.append(hv)
-    t0_dir, t0_d = trend_dir(t0)
+    t0_dir, t0_d = _trend_dir(t0)
     t0_bad = t0_dir == "declining" and abs(t0_d) > 10
     # Channel 5 — training output. #3754 (2026-10-04 sweep): this read the Strava day
     # row's `total_kilojoules`, > 0 on 0 of 1,242 stored day rows all-time, so the public
     # channel could never read "degraded". It is now the daily training load — the same
     # model the TSB/ACWR surfaces read (#4075) — see health/training_output_channel.py.
     training = training_output_channel.series(strava, hevy)
-    train_dir, train_d = trend_dir(training["values"])
+    train_dir, train_d = _trend_dir(training["values"])
     train_bad = train_dir == "declining" and abs(train_d) > 15
 
     channels = [
@@ -1208,6 +1247,7 @@ def deficit_sustainability(*, _g) -> dict:
             "sustainable",
             "The body's absorbing the deficit — recovery, sleep, and output are holding while the weight comes off.",
         )
+    severity, verdict, _verdict_basis = _switched_verdict(severity, verdict, channels, start, today, deficit_published)  # #6195 F1
 
     return _ok(
         {
@@ -1223,6 +1263,7 @@ def deficit_sustainability(*, _g) -> dict:
                     "avg_intake_kcal": avg_cal,
                     "tdee": round(tdee),
                     "tdee_source": tdee_source,
+                    **({"tdee_as_of": _tdee_as_of(mf, tdee_source, today)} if nc.on(nc.MAINTENANCE_LABELLED) else {}),  # #6195 F4
                     "deficit_kcal": deficit_kcal if deficit_published else None,
                     "deficit_pct": deficit_pct if deficit_published else None,
                     "label": deficit_label if deficit_published else None,
@@ -1237,6 +1278,7 @@ def deficit_sustainability(*, _g) -> dict:
                 "degraded_count": degraded,
                 "severity": severity,
                 "verdict": verdict,
+                **_verdict_basis,  # #6195 F1: as_of, based_on, not_based_on, honesty — only when the switch is on
             }
         },
         cache_seconds=3600,
@@ -1249,7 +1291,15 @@ def deficit_sustainability(*, _g) -> dict:
 #: `_query_source`). Measured 2026-10-09: the whole route parsed ~670 KB of DynamoDB JSON
 #: over eleven reads (the food log, supplements, habits, three Withings, two Strava, Hevy,
 #: Whoop and the profile) for the five facts the front page prints.
-_EDITION_MF_FIELDS = ("date", "calories", "total_calories", "total_calories_kcal", "protein_g", "total_protein_g")
+_EDITION_MF_FIELDS = (
+    "date",
+    "calories",
+    "total_calories",
+    "total_calories_kcal",
+    "protein_g",
+    "total_protein_g",
+    *nutrition_logging.RULE_FIELDS,  # #5954/#6401: every attribute the complete-day rule reads (`nutrition_logging.complete_logs`)
+)
 
 #: The `nutrition_trend` row keys the edition reads (``site_api_edition._week`` / ``_day_detail``).
 _EDITION_TREND_KEYS = ("date", "calories", "protein_g")
@@ -1272,8 +1322,9 @@ def edition_nutrition(*, _g) -> dict:
     today = datetime.now(PT).strftime("%Y-%m-%d")
     d30 = _g["_experiment_date"](30)
     protein_floor = float(PLAN_DAILY_PROTEIN_MIN_G)
-    items = _query_source("macrofactor", d30, today, projection=_EDITION_MF_FIELDS)
-    items.sort(key=lambda x: x.get("sk", ""))
+    all_items = _query_source("macrofactor", d30, today, projection=_EDITION_MF_FIELDS)
+    all_items.sort(key=lambda x: x.get("sk", ""))
+    items = nutrition_logging.complete_logs(all_items)  # #5607: the route's own rule — counts over complete logs, the trend over every row
     pro_vals = [_mf(i, "protein_g", "total_protein_g") for i in items if _mf(i, "protein_g", "total_protein_g") is not None]
     log_rec = nutrition_logging.logging_record(items, today)
     return {
@@ -1284,6 +1335,6 @@ def edition_nutrition(*, _g) -> dict:
                 "days_logged": log_rec["days_logged"],
                 "latest_date": log_rec["latest_date"],
             },
-            "nutrition_trend": [{k: row[k] for k in _EDITION_TREND_KEYS} for row in (_trend_row(i) for i in items)],
+            "nutrition_trend": [{k: row[k] for k in _EDITION_TREND_KEYS} for row in (_trend_row(i) for i in all_items)],
         }
     }

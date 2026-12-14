@@ -1,6 +1,6 @@
 """
 Anomaly Detector Lambda — v2.5.0 (TB7-21: raise Z-floor to 2.0, reduce single-day FP rate)
-Fires at 8:05am PT daily (16:05 UTC via EventBridge) — after enrichment, before daily brief.
+Fires at 8:05am PT daily (config/schedules.json) — after enrichment, before daily brief.
 
 v2.5.0 Changes:
   - CV_THRESHOLDS: floor raised from Z=1.5/1.75 to Z=2.0 across all buckets
@@ -63,8 +63,6 @@ import logging
 import math
 import os
 import statistics
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -515,27 +513,19 @@ def call_anthropic_with_retry(req, timeout=30, max_attempts=None, backoff_s=None
 
 
 def call_haiku_hypothesis(flagged, context):
-    payload = json.dumps(
-        {
-            "model": AI_MODEL_HAIKU,
-            "max_tokens": 250,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": HYPOTHESIS_PROMPT.format(
-                        anomalies_json=json.dumps(flagged, indent=2), context_json=json.dumps(context, indent=2)
-                    ),
-                }
-            ],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
-    resp = call_anthropic_with_retry(req, timeout=25)
+    body = {
+        "model": AI_MODEL_HAIKU,
+        "max_tokens": 250,
+        "messages": [
+            {
+                "role": "user",
+                "content": HYPOTHESIS_PROMPT.format(
+                    anomalies_json=json.dumps(flagged, indent=2), context_json=json.dumps(context, indent=2)
+                ),
+            }
+        ],
+    }
+    resp = call_anthropic_with_retry(body, timeout=25)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"].strip()
 
 
@@ -778,13 +768,23 @@ def build_sustained_alert_html(sustained_list, date_str):
 </html>"""
 
 
+def _direction_word(sustained_list):
+    """The subject's verb names the direction of the reading (#6152): a low HRV is not 'elevated'."""
+    directions = {s["direction"] for s in sustained_list[:3]}
+    if directions == {"low"}:
+        return "low"
+    if directions == {"high"}:
+        return "elevated"
+    return "off baseline"
+
+
 def send_sustained_alert_email(sustained_list, date_str, dry_run: bool = False):
     """Send sustained anomaly trend alert email."""
     metrics_summary = ", ".join(s["label"] for s in sustained_list[:3])
     if len(sustained_list) > 3:
         metrics_summary += f" +{len(sustained_list) - 3} more"
 
-    subject = f"Trend Alert — {metrics_summary} elevated {sustained_list[0]['streak_days']} consecutive days"
+    subject = f"Trend Alert — {metrics_summary} {_direction_word(sustained_list)} {sustained_list[0]['streak_days']} consecutive days"
     html = build_sustained_alert_html(sustained_list, date_str)
 
     guarded_send_email(
@@ -846,6 +846,11 @@ def write_anomaly_record(
         item["sustained_metrics"] = sustained_metrics
     if sustained_alert_sent:
         item["sustained_alert_sent"] = True
+    # #3599/#6591: the class-gated write-time stamp, dated by the row's own DATE# day (the day the
+    # tagger and phase_stamp_sweep grade it by), so a back-dated write is never stamped current.
+    from experiment.phase_taxonomy import experiment_stamp_for
+
+    item.update(experiment_stamp_for(item["pk"], item["sk"], as_of=date_str))
     item = json.loads(json.dumps(item), parse_float=Decimal)
     table.put_item(Item=item)
     logger.info(

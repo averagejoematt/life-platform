@@ -39,6 +39,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from web import site_api_common as sac, site_api_nutrition as nut
 
+from tests.food_fixture_stamps import stamped
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clock
 # ──────────────────────────────────────────────────────────────────────────────
@@ -108,8 +110,9 @@ class FakeSources:
 
 
 def mf(date: str, **fields) -> dict:
-    """A MacroFactor day record keyed the way the real partition keys it."""
-    return {"pk": "USER#matthew#SOURCE#macrofactor", "sk": f"DATE#{date}", **fields}
+    """A MacroFactor day record keyed the way the real partition keys it, stamped as an import made after its day
+    ended (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    return stamped({"pk": "USER#matthew#SOURCE#macrofactor", "sk": f"DATE#{date}", **fields}, date)
 
 
 def row(source: str, date: str, **fields) -> dict:
@@ -478,7 +481,15 @@ def test_the_daily_trend_carries_one_row_per_logged_day_with_absent_macros_as_nu
     src = FakeSources(macrofactor=[mf("2026-05-06", total_calories_kcal=2000), mf("2026-05-07", total_protein_g=180)])
     trend = overview(src)["nutrition_trend"]
     assert len(trend) == 2
-    assert trend[0] == {"date": "2026-05-06", "calories": 2000, "protein_g": None, "carbs_g": None, "fat_g": None}
+    assert trend[0] == {
+        "date": "2026-05-06",
+        "logging_gap": False,
+        "partial_export": False,  # #5954
+        "calories": 2000,
+        "protein_g": None,
+        "carbs_g": None,
+        "fat_g": None,
+    }
     assert trend[1]["protein_g"] == 180.0
     assert trend[1]["calories"] is None
 
@@ -1222,7 +1233,7 @@ def test_the_latest_day_headline_reports_that_days_own_numbers():
 def test_an_unparseable_latest_date_leaves_the_lag_absent_rather_than_failing_the_page():
     """The freshness read is one field; if it cannot be computed the rest of the
     page must still serve, with the lag honestly absent and no stalled claim."""
-    src = FakeSources(macrofactor=[mf("2026-04-31", total_calories_kcal=2000)])
+    src = FakeSources(macrofactor=[mf("2026-04-31", total_calories_kcal=2000, ingested_at="2026-05-02T12:00:00Z")])  # #6401: stamped
     n = overview(src)["nutrition"]
     assert n["lag_days"] is None
     assert n["stalled"] is False

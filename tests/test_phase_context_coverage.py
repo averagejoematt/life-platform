@@ -224,7 +224,7 @@ class TestEveryNarrativePromptBuilderCarriesTheBlock:
         assert MARKER in body["system"]
         # the phase numbers ride the payload → the ADR-104 allow-list
         payload = som._narration_payload(state)
-        assert payload["phase"]["days_in"] == 4 and payload["phase"]["week_num"] == 1
+        assert payload["phase_context"]["days_in"] == 4 and payload["phase_context"]["week_num"] == 1
 
     def test_state_of_matthew_hand_built_state_still_gets_block(self):
         # fixtures/evals that skip assemble_state cannot dodge the block
@@ -376,7 +376,6 @@ class TestEveryNarrativePromptBuilderCarriesTheBlock:
         table = FakeDdbTable(put_item_hook=json_safe_put_hook)
         monkeypatch.setattr(ai, "table", table)
         monkeypatch.setattr(ai, "_ai_paused_response", lambda: None)
-        monkeypatch.setattr(ai, "_get_anthropic_key", lambda: "fake-key")
         monkeypatch.setattr(ai, "_ddb_rate_check", lambda *a, **k: (True, 4, 0))
         monkeypatch.setattr(ai, "_RATE_LIMITER_READY", True)
         monkeypatch.setattr(ai, "_ask_fetch_context", lambda: {"recovery_pct": 64.0})

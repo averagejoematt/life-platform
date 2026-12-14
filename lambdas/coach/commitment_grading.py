@@ -81,8 +81,10 @@ COUNT_KEYS = (STATUS_KEPT, STATUS_BROKEN, STATUS_UNRESOLVED, STATUS_UNGRADEABLE,
 #
 #   CommitmentsDueCheckable — commitments past their due date that HAVE a deterministic
 #                             check. The denominator: "there was work to grade".
-#   CommitmentsGraded       — kept + broken this run, plus a per-outcome dimensioned
-#                             copy. The numerator: "a verdict came out".
+#   CommitmentsGraded       — kept + broken this run. The numerator: "a verdict came out".
+#                             (#5888: the per-outcome dimensioned copies are gone — four
+#                             series no alarm, dashboard or reader used; the split is in
+#                             the `Commitment stats:` log line every run.)
 #
 # ALARM when there was work and no verdict came out, sustained for DEADMAN_DAYS daily
 # periods (7 — see the constant's own note; CloudWatch cannot express more). Both halves matter: `graded == 0` alone fires on a legitimately quiet week,
@@ -441,9 +443,10 @@ def emit_liveness(cw, stats, logger) -> dict:
 
     Unconditional for the same reason #727's gauges are: an alarm with no daily
     datapoint cannot tell "healthy" from "the Lambda stopped running", and the second is
-    exactly the failure that hid this instrument for its whole life. `CommitmentsGraded`
-    also carries a per-outcome dimensioned copy so the kept/broken split is legible on
-    the dashboard without re-querying DDB. Fail-soft — a metrics error must never sink
+    exactly the failure that hid this instrument for its whole life. The kept/broken
+    split is NOT a metric (#5888: the four `CommitmentsGraded{Outcome=…}` series had no
+    alarm, dashboard or reader — the alarm reads the bare series); it is logged as
+    `Commitment stats:` by the grading pass. Fail-soft — a metrics error must never sink
     the grading pass it is reporting on.
     """
     due = int((stats or {}).get("due_checkable", 0))
@@ -452,15 +455,6 @@ def emit_liveness(cw, stats, logger) -> dict:
         {"MetricName": DEADMAN_METRIC_DUE, "Value": float(due), "Unit": "Count"},
         {"MetricName": DEADMAN_METRIC_GRADED, "Value": float(graded), "Unit": "Count"},
     ]
-    for outcome in (STATUS_KEPT, STATUS_BROKEN, STATUS_UNRESOLVED, STATUS_UNGRADEABLE):
-        data.append(
-            {
-                "MetricName": DEADMAN_METRIC_GRADED,
-                "Dimensions": [{"Name": "Outcome", "Value": outcome}],
-                "Value": float((stats or {}).get(outcome, 0)),
-                "Unit": "Count",
-            }
-        )
     try:
         cw.put_metric_data(Namespace=DEADMAN_NAMESPACE, MetricData=data)
     except Exception as e:  # noqa: BLE001
@@ -497,18 +491,22 @@ def build_tally(corpus, applied=None) -> dict:
     fire-and-forget per record, so the in-memory rows still carry their pre-run status
     and a tally built off them would be one day stale on the day it matters most.
     """
+    from common import prediction_publication  # owner ruling 2026-11-05: the public tally counts eligible asks only
     from experiment.phase_filter import singleton_visible
 
     applied = applied or {}
     career, season = [], []
     for rec in corpus or []:
         row = dict(rec or {})
+        if not prediction_publication.row_is_public(row.get("pk"), row):
+            continue  # a private ask is graded and kept on its row; it is never in the public tally
         if row.get("sk") in applied:
             row["status"] = applied[row["sk"]]
         career.append(row)
         if singleton_visible(row):
             season.append(row)
-    return {"lifetime": tally(career), "season": tally(season)}
+    # `method` names the publication rule the tally was counted under; the public read serves no other.
+    return {"lifetime": tally(career), "season": tally(season), "method": prediction_publication.METHOD_VERSION}
 
 
 def write_tally(table, corpus, applied, today_str, logger) -> dict:

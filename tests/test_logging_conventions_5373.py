@@ -264,9 +264,9 @@ def test_the_routine_note_renders_the_estimate_and_his_rule():
     cue = session_cues.exposure_cue("carry", sets, stride=lc.trailing_stride(STRIDE_ROWS, DAY))
     # #5428 (standard §3.5): the carry note is the effort + per hand, the carry cue and his steps rule — the step count is
     # the row's own distance field, and the stride estimate is the chat's, never the set's
-    # (re-grade #3: plus the one adjust rule after set 1)
+    # (re-grade #3: plus the one adjust rule — session to session since #6460, owner ruling 2026-11-30: no in-session step)
     assert cue == (
-        "RPE 8–9 · pick the load per hand\nTall, ribs down, bells off your legs.\nSet 1 at RPE 7 or less: +10 lb per hand.\n"
+        "RPE 8–9 · pick the load per hand\nTall, ribs down, bells off your legs.\nBoth RPE 7 or less → heavier next time.\n"
         "Steps go in the yards box."
     )
     assert "est. from unloaded stride" not in cue and "60 steps" not in cue
@@ -369,13 +369,12 @@ def test_the_weekly_tonnage_counts_a_per_hand_load_twice(monkeypatch):
 
 
 # ── the distance readers (the 2026-10-26 Set additions) ──────────────────────────────────────────────────────────────
-def test_the_vacation_fund_never_sums_a_carry_into_miles(monkeypatch):
+def test_the_vacation_fund_never_sums_a_carry_into_miles():
     from content import vacation_fund
 
     treadmill = {"name": "Treadmill", "template_id": "243710DE", "sets": [{"type": "normal", "distance_m": 1609.344, "duration_sec": 900}]}
     row = {**_stored(), "exercises": _stored()["exercises"] + [treadmill]}
-    monkeypatch.setattr(vacation_fund, "_query_range", lambda src, s, e: [row])
-    assert vacation_fund._hevy_miles(DAY, DAY) == 1.0  # the treadmill mile only — the 180 steps are not 180 m
+    assert vacation_fund._hevy_miles([row]) == 1.0  # the treadmill mile only — the 180 steps are not 180 m
 
 
 def test_tdee_never_reads_a_carry_distance_as_a_walk(monkeypatch):

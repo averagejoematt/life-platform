@@ -37,13 +37,14 @@ from __future__ import annotations
 import logging
 import time
 import urllib.error
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from common.pacific_time import pacific_today  # #2798: target_date is a Pacific-day WRITE KEY
-from training import commit_binding  # #4066: the commit is bound to the red-teamed routine
+from training import commit_binding, superset_stations, week_commitments  # #4066 binding; #6457 gym stations; #5774
 from training.warmup_sets import working_set_count  # #5049: the set ceilings count working sets
 
+from mcp import tool_deadlines  # #6464: the commit's write is checked against the call's deadline BEFORE it starts
 from mcp.draft_custom_session import custom_args_refusal, finish_custom_draft, lift_note_warnings  # #5005 #5049 #5057 #5055 #5428
 from mcp.hevy_prescription_gate import prescription_gate, refusal as _gate_refusal, summary as _gate_summary
 
@@ -81,10 +82,6 @@ _VALID_ACTIONS = {
 _LB_TO_KG = 0.45359237
 
 
-def _ts_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _make_resolver():
     """movement_key -> Hevy template_id resolver with a reconcile-by-title fallback.
 
@@ -110,25 +107,31 @@ def _make_resolver():
         except MovementUnmappable:
             return reconcile_custom(movement_key, wc.list_templates)
 
-    return _resolve
+    from training.live_balance import template_resolver  # #5861 FIX3: the KB template setting (approved library only)
+
+    return template_resolver(_resolve)
 
 
 def _generator_inputs(args: dict[str, Any]):
-    """#4410: every draft path (chat, floor, re-entry, the nightly pre-draft) reads the aerobic minutes
-    from `mcp.shared_quantities.z2_minutes_7d` — None when unread, never a hard-coded or caller-typed 0."""
-    from training.routine_generator import GeneratorInputs
+    """Every draft path (chat, floor, re-entry, the nightly pre-draft and its shadow) builds its inputs through THE shared
+    reader (`training.generator_inputs`, #6461): the real Whoop morning, sleep, ACWR, 7-day volume, days since the last
+    workout, red-band mornings and stop line — each labelled — over `mcp.core.query_source_range`. A value the caller passes
+    explicitly wins and is recorded as passed. #4410: the aerobic minutes from `mcp.shared_quantities.z2_minutes_7d`."""
+    from training import generator_inputs
 
+    from mcp.core import query_source_range
     from mcp.shared_quantities import z2_minutes_7d
 
     target_date = args.get("target_date") or pacific_today()
-    return GeneratorInputs(
-        target_date=target_date,
-        recovery_tier=args.get("recovery_tier", "yellow"),
-        acwr_flag=args.get("acwr_flag", "safe"),
-        volume_7d=args.get("volume_7d") or {},
+    overrides = {
+        k: args[k] for k in ("recovery_tier", "acwr_flag", "volume_7d", "days_since_last_workout") if args.get(k) not in (None, "", {})
+    }
+    return generator_inputs.build(
+        target_date,
+        generator_inputs.gather(target_date, query_source_range),
         z2_minutes_7d=z2_minutes_7d(target_date),
-        days_since_last_workout=int(args.get("days_since_last_workout") or 2),
         add_load_enabled=False,  # never permitted from chat; SSM-gated only
+        overrides=overrides,
         deload_records=args.get("deload_records"),  # #5070: injected when the caller read the store; None = read once, fail-soft
         disruption_records=args.get("disruption_records"),  # #5088: the same contract for his disruption-mode records
     )
@@ -328,11 +331,21 @@ def _catalog_movements() -> dict[str, Any]:
 # reaches these through this module — the names are the module's public surface.
 from mcp.hevy_resolution import (  # noqa: E402
     _index_fuzzy,
+    _index_fuzzy_titles,
     _live_template_id_by_title,
     _LiveWalk,
     _normalize_title,
     _template_index,
+    ambiguity_note,
+    note_ambiguous,
+    note_resolution,
+    resolved_titles,
 )
+
+
+def _loose_hit(nlow: str, entry: dict[str, Any]) -> bool:
+    title = (entry.get("title") or "").strip().lower()
+    return bool(title) and (nlow in title or title in nlow)
 
 
 def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_LiveWalk | None" = None) -> str | None:
@@ -350,11 +363,14 @@ def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_L
       2. exact title match against the curated catalog
       3. exact normalized-title match against the full Hevy index -> "tmpl:<id>"
       4. unambiguous token-subset match against the index -> "tmpl:<id>"
-      5. loose contains match within the small curated catalog only
+      5. loose contains match within the small curated catalog only — ONE reviewed entry, and
+         never after step 4 found the title ambiguous (#6375)
       6. the live Hevy list (self-heal for templates newer than the index) -> "tmpl:<id>",
          walked at most ONCE per draft and shared across every unresolved title
 
-    Returns None when nothing maps — caller surfaces a loud, listy error.
+    Returns None when nothing maps — caller surfaces a loud, listy error. #6375: a step-4/5
+    resolution is not exact, so it is recorded on `walk` (`note_resolution`) and `draft_custom`
+    echoes it; an ambiguous title is recorded with its candidates (`note_ambiguous`).
     """
     mk = (ex.get("movement_key") or "").strip()
     if mk and mk in catalog:
@@ -378,23 +394,28 @@ def _resolve_movement_key(ex: dict[str, Any], catalog: dict[str, Any], walk: "_L
 
     # 4. index, unambiguous token-subset ("Leg Curl (Machine)" -> "Seated Leg Curl (Machine)")
     fuzzy_id = _index_fuzzy(name)
+    candidates = _index_fuzzy_titles(name)
     if fuzzy_id:
+        note_resolution(walk, name, candidates[0] if len(candidates) == 1 else "")
         return "tmpl:" + fuzzy_id
 
     # 5. loose contains within the curated catalog only (small + trusted). #4108: the catalog also
     #    carries every Hevy-history exercise (`reviewed: false`); a substring match over ~540
-    #    titles is a guess, so this step still reads ONLY the reviewed entries.
-    for k, v in catalog.items():
-        if not v.get("reviewed", True):
-            continue
-        title = (v.get("title") or "").strip().lower()
-        if title and (nlow in title or title in nlow):
-            return k
+    #    titles is a guess, so this step still reads ONLY the reviewed entries. #6375: it used to
+    #    run after step 4 REFUSED the title as ambiguous and pick the first contains-hit anyway
+    #    ("Deadlift" -> Sumo Deadlift); now an ambiguous title, or two catalog hits, refuses.
+    hits = [k for k, v in catalog.items() if v.get("reviewed", True) and _loose_hit(nlow, v)]
+    if len(candidates) < 2 and len(hits) == 1:
+        note_resolution(walk, name, str(catalog[hits[0]].get("title") or ""))
+        return hits[0]
+    if len(candidates) > 1 or hits:
+        note_ambiguous(walk, name, candidates if len(candidates) > 1 else [str(catalog[k].get("title")) for k in hits])
 
     # 6. LAST: the live Hevy walk. Everything above is in-memory; this is ~9s of paged
     #    HTTP at the client throttle, so it runs only when nothing free could answer.
     live_id = (walk.id_for(name) if walk is not None else _live_template_id_by_title(name)) or None
-    if live_id:
+    if live_id:  # an EXACT live title is never a guess, ambiguous neighbours or not
+        (getattr(walk, "ambiguous", None) or {}).pop(name, None)
         return "tmpl:" + live_id
     return None
 
@@ -741,6 +762,7 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
             "(any built-in or custom Hevy exercise resolves by title; a new one "
             "is auto-created when you give a human title and create_missing is on)."
         )
+        msg += ambiguity_note(walk)  # #6375: a refused ambiguous title names its candidates
         suggestions = []
         for u in unknown:
             suggestions += _index_suggestions(u, limit=6)
@@ -819,13 +841,8 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
     # AFTER `_new_routine_id` and BEFORE `draft_versioned`, so the persisted draft carries it.
     cardio_cues = attach_custom_cardio_notes(ir, target_date)
     ir.inputs_snapshot["cardio_cues"] = cardio_cues
-    # #5005 slot tags (the commit gate checks the engine's floors), #5049 the warm-up climb, #5057 the stall rule's step
+    # #5005 slot tags, #6460 the engine's safety pass, #5049 warm-ups, #5057 the step, #5428 the notes and the session block
     finished = finish_custom_draft(ir, catalog, args)
-    # #5428: the chat path gets the SAME three-line session block as `draft` (the 10-25 routine shipped with none);
-    # after the program slot, so the session line reads the slot's role
-    from training import session_block
-
-    session_block.place_on_first(ir)
     draft_versioned(ir)
     resp = {
         "status": "drafted_custom",
@@ -835,8 +852,9 @@ def _action_draft_custom(args: dict[str, Any]) -> dict[str, Any]:
         "exercise_count": len(blocks),
         "total_sets": total_sets,
         "cardio_cues": cardio_cues,
-        **finished,  # warmup_sets, program_slot, step_due
+        **finished,  # warmup_sets, program_slot, step_due, cardio_block, safety_pass (#6460: the one line the chat says)
         "warnings": warnings + replaced_note_warnings(ir) + lift_note_warnings(ir),  # #5312, #5428
+        **resolved_titles(walk),  # #6375: every non-exact title resolution, requested -> resolved
         "note": "Run action=dry_run with this routine_id to preview the exact Hevy "
         "body, then action=commit to push. Commit requires explicit routine_id.",
     }
@@ -938,6 +956,7 @@ def _action_dry_run(args: dict[str, Any]) -> dict[str, Any]:
         # #3971 box 1 — dry_run REPORTS what commit will refuse on: the derived load
         # floors and every find_conditional_up hit, before anything reaches Hevy.
         "prescription_audit": prescription_gate(ir),
+        "station_rule": superset_stations.audit(ir),  # #6457: a two-station superset commit refuses, previewed here
         # #5083: each charter field and where it shows; #5428: the session block heads exercise 1 when there is no WHY line
         "render_check": hevy_render.render_check(body, session_note=why or session_block.block_of(ir), ir=ir),
     }
@@ -968,13 +987,15 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             "commit requires explicit routine_id — no inferred intent",
             error_code="MISSING_ARG",
         )
-    from training import hevy_write_client as wc
+    from training import hevy_write_client as wc, routine_identity as ident  # #6371 #6381 #6385: one owner of link + record
     from training.hevy_compiler import from_hevy_response, to_create_body, to_update_body
-    from training.routine_repo import get_current, put_versioned, upsert_id_map
+    from training.routine_repo import get_current
 
     ir = get_current(routine_id)
     if not ir:
         return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
+    if superseded := ident.superseded_refusal(ir):
+        return mcp_error(superseded, error_code="ROUTINE_SUPERSEDED")
     # A5: fail loud BEFORE the POST if the IR carries a field Hevy will reject,
     # naming it — so a bad routine never reaches a silent 400 at commit.
     _v = _validate_ir_for_hevy(ir)
@@ -999,7 +1020,11 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
     # provenance; `floor`/`re_entry` are exempt by design and say so. The audit is stamped
     # into inputs_snapshot so the stored IR records what ran (box 4's readback).
     gate = prescription_gate(ir)
-    if refused := _gate_refusal(gate, mcp_error):  # #4172: message AND suggestions derived from the violations
+    # #4172: message AND suggestions derived from the violations; #5774: then the week fails stage 1 on a ledger commitment;
+    # #6457: and a superset still on two fixed gym stations, whatever wrote it — no override (the #4066 one is the binding's)
+    if refused := (
+        _gate_refusal(gate, mcp_error) or week_commitments.commit_refusal(ir, mcp_error) or superset_stations.commit_refusal(ir, mcp_error)
+    ):
         return refused
     # #4066: the commit must be the routine stage 2 verdicted, unchanged since — or an explicit owner override.
     binding_refusal, binding_line, binding_warnings = commit_binding.preflight(ir, args, mcp_error)
@@ -1014,13 +1039,8 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         title_ctx, why = _resolve_title_inputs(ir)  # #3938: the verdict block is already on exercises[0].notes
         before_updated_at = ir.hevy_updated_at
         took_update_branch = bool(ir.hevy_routine_id)
-        if ir.hevy_routine_id:
+        if took_update_branch:
             body = to_update_body(ir, resolve, title_context=title_ctx, why_note=why)
-            resp = wc.update_routine_with_guard(
-                ir.hevy_routine_id,
-                body,
-                expected_updated_at=ir.hevy_updated_at,
-            )
         else:
             # File new routines into a per-type folder so the Hevy home page
             # doesn't accumulate every routine. folder_id is create-only in Hevy
@@ -1032,8 +1052,15 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 folder_note = folder_title
             body = to_create_body(ir, resolve, title_context=title_ctx, why_note=why)
-            resp = wc.create_routine(body)
-        parsed = from_hevy_response(resp)
+        # #6464: the deadline is checked HERE, before the routine write, and never again until the record is written —
+        # past this line the handler waits for the commit instead of cutting it between Hevy and record_commit.
+        if late := tool_deadlines.begin_write("the Hevy commit", tool_deadlines.HEVY_COMMIT_RESERVE_SECS):
+            return mcp_error(late, error_code="COMMIT_NOT_STARTED")
+        if took_update_branch:
+            resp = wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=ir.hevy_updated_at)
+        else:
+            resp = ident.create_once(ir.routine_id, body)  # #6465 pending-push row; #6371 a title link to ANOTHER routine refuses
+        parsed = from_hevy_response(resp)  # #6386: an errored PUT that landed arrives here reconciled
         ir.hevy_routine_id = parsed["hevy_routine_id"] or ir.hevy_routine_id
         ir.hevy_updated_at = parsed["updated_at"]
 
@@ -1042,16 +1069,9 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         # create-only, so on the update branch an intended value is fiction).
         check = wc.verify_commit_landed(ir.hevy_routine_id, body, before_updated_at)
         ir.hevy_folder_id = check.get("folder_id")
-        ir.hevy_pushed_at = _ts_now()
-        ir.status = "active"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        if ir.hevy_routine_id:
-            try:
-                upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-            except Exception:
-                logger.info(f"id-map already present for routine {ir.routine_id}")
+        ir.hevy_updated_at = ir.hevy_updated_at or check.get("updated_at")
+        # #6385: ONE versioned write, with the status the readback earned; #6381: the id map's outcome is reported
+        warnings += ident.record_commit(ir, "active" if check.get("verified") else ident.UNVERIFIED)
         out: dict[str, Any] = {
             "status": "committed" if check.get("verified") else "unverified",
             "routine_id": ir.routine_id,
@@ -1073,8 +1093,6 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
 
         out["routine_spec"] = save_routine_spec(ir)
         if not check.get("verified"):
-            ir.status = "unverified"
-            put_versioned(ir)
             out["error"] = wc.UNVERIFIED_NOTE.format(reason=check.get("reason"))
             warnings.append(out["error"])
         if warnings:
@@ -1085,22 +1103,18 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         # so future updates target it (instead of POSTing a third copy).
         ir.hevy_routine_id = e.hevy_routine_id
         ir.hevy_updated_at = e.hevy_updated_at
-        ir.hevy_pushed_at = _ts_now()
-        ir.status = "active"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        try:
-            upsert_id_map(ir.routine_id, ir.hevy_routine_id)
-        except Exception:
-            pass
+        map_lines = ident.record_commit(ir, "active")
         return mcp_error(
             f"Hevy returned {e.status} but created routine {e.hevy_routine_id}. "
             f"Local IR linked to it so future commits target the same routine. "
             f"Inspect in the Hevy app and delete or fix as needed. "
-            f"Original Hevy body: {e.body[:200]}",
+            f"Original Hevy body: {e.body[:200]}" + "".join(" " + m for m in map_lines),
             error_code="HEVY_ORPHAN_CREATED",
         )
+    except ident.HevyRoutineTaken as e:
+        return mcp_error(str(e), error_code="HEVY_ROUTINE_TAKEN")
+    except wc.HevyWriteUnverified as e:  # #6386: named apart from an in-app edit
+        return mcp_error(f"Hevy write not confirmed: {e}", error_code="HEVY_WRITE_UNVERIFIED")
     except wc.HevyConflict as e:
         return mcp_error(
             f"Hevy in-app edit detected — refusing to clobber. {e}",
@@ -1149,56 +1163,10 @@ def _action_get(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _action_archive(args: dict[str, Any]) -> dict[str, Any]:
-    routine_id = args.get("routine_id")
-    if not routine_id:
-        return mcp_error(
-            "archive requires explicit routine_id — no inferred intent",
-            error_code="MISSING_ARG",
-        )
-    from training import hevy_write_client as wc
-    from training.hevy_compiler import to_update_body
-    from training.hevy_template_cache import resolve_movement
-    from training.routine_repo import get_current, put_versioned
+    """#6387: the rename lives in `mcp/hevy_routine_archive.py`; this module's resolver and folder seams are passed in."""
+    from mcp.hevy_routine_archive import action_archive
 
-    ir = get_current(routine_id)
-    if not ir:
-        return mcp_error(f"routine_id={routine_id} not found", error_code="NOT_FOUND")
-    if not ir.hevy_routine_id:
-        ir.status = "archived"
-        ir.parent_version = ir.version
-        ir.version += 1
-        put_versioned(ir)
-        return {
-            "status": "archived_local_only",
-            "routine_id": ir.routine_id,
-            "note": "Routine was never pushed to Hevy; nothing to rename.",
-        }
-    # Ensure an Archive folder, then RENAME in Hevy. Hevy has no DELETE — and no
-    # folder move either: folder_id is create-only, to_update_body omits it, so the
-    # archive_folder_id below is resolved but never reaches the wire. The rename is
-    # what actually lands; the result says so rather than implying a move (#3670).
-    # Resolved through _ensure_folder so it walks EVERY page (Hevy caps pageSize at
-    # 10; a page-1-only scan creates a second "Archive" once the account passes 10
-    # folders) and stays fail-soft: a folder outage must not block the rename.
-    archive_folder_id = _ensure_folder("Archive")[0]
-    ir.title = f"[archived {pacific_today()}] {ir.title or ir.archetype}"
-    ir.hevy_folder_id = archive_folder_id
-    body = to_update_body(ir, resolve_movement)
-    try:
-        wc.update_routine_with_guard(ir.hevy_routine_id, body, expected_updated_at=ir.hevy_updated_at)
-    except wc.HevyConflict as e:
-        return mcp_error(f"Hevy in-app edit detected on archive — refusing to clobber. {e}", error_code="HEVY_CONFLICT")
-    ir.status = "archived"
-    ir.parent_version = ir.version
-    ir.version += 1
-    put_versioned(ir)
-    return {
-        "status": "archived",
-        "routine_id": ir.routine_id,
-        "archive_folder_id": archive_folder_id,
-        "folder": "unchanged — folder_id is create-only in Hevy; the routine was RENAMED, "
-        "not moved. Drag it into Archive in the app if you want it out of the list.",
-    }
+    return action_archive(args, _make_resolver, _ensure_folder)
 
 
 def _action_floor(args: dict[str, Any]) -> dict[str, Any]:
@@ -1215,11 +1183,12 @@ def _action_floor(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _action_re_entry(args: dict[str, Any]) -> dict[str, Any]:
+    from training import layoff_tiers  # #6502: forced to the ladder's re-entry rung, never a typed 7
     from training.routine_generator import generate_routines
     from training.routine_repo import draft_versioned  # #3115
 
     inputs = _generator_inputs(args)  # add_load_enabled is already False on every chat path
-    inputs.days_since_last_workout = max(inputs.days_since_last_workout, 7)
+    inputs.days_since_last_workout = max(inputs.days_since_last_workout or 0, layoff_tiers.reentry_from_days())
     routines = generate_routines(inputs)
     re_entry = next((r for r in routines if r.variant == "re_entry"), None)
     if not re_entry:

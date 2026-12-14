@@ -314,7 +314,7 @@ def test_i4_dynamodb_table_healthy():
 # ══════════════════════════════════════════════════════════════════════════════
 
 REQUIRED_SECRETS = [
-    "life-platform/ai-keys",
+    # #6351: the legacy Anthropic key secret is no longer required — nothing reads it (Bedrock/IAM, ADR-062).
     "life-platform/whoop",
     "life-platform/strava",
     "life-platform/withings",
@@ -341,8 +341,9 @@ def test_i5_required_secrets_exist():
             if desc.get("DeletedDate"):
                 missing.append(f"{secret_name}: MARKED FOR DELETION")
         except Exception as e:
-            if "ResourceNotFoundException" in str(e):
-                missing.append(f"{secret_name}: DOES NOT EXIST")
+            if "ResourceNotFoundException" not in str(e):
+                raise  # #6238: AccessDenied etc. must fail loudly, never read as "secret present"
+            missing.append(f"{secret_name}: DOES NOT EXIST")
 
     # Verify permanently deleted secrets are actually gone
     still_alive = []
@@ -351,8 +352,9 @@ def test_i5_required_secrets_exist():
             desc = sm.describe_secret(SecretId=secret_name)
             if not desc.get("DeletedDate"):
                 still_alive.append(f"{secret_name}: still active (should be deleted)")
-        except Exception:
-            pass  # Not found = correct
+        except Exception as e:
+            if "ResourceNotFoundException" not in str(e):
+                raise  # #6238: only "not found" proves a secret is gone
 
     assert not missing, f"I5 FAIL: {len(missing)} required secret(s) missing or deleted:\n" + "\n".join(f"  ❌ {s}" for s in missing)
 
@@ -644,16 +646,19 @@ def test_i9_dlq_no_deploy_caused_messages():
 
 
 def test_i10_mcp_lambda_responds():
-    """I10: MCP Lambda must respond to a basic invocation without structural errors.
+    """I10: MCP Lambda must boot, and must refuse a privileged payload (#5540).
 
-    Tests that the MCP Lambda boots and its handler is reachable. A warmer
-    payload is used to avoid needing auth credentials in the test.
+    Tests that the MCP Lambda boots and its handler is reachable, with no auth credentials: it sends
+    the scheduled-event shape to the request-serving function, which the #5540 gate
+    (mcp/invoke_gate.py) refuses with a 403 BEFORE any privileged branch runs — privileged work
+    runs only on life-platform-mcp-warmer. The refusal is logged as `Rejected privileged invoke`
+    with the event's keys, so `__integration_test` in that log line attributes it to this test.
     """
     boto3 = _get_boto3()
     lc = boto3.client("lambda", region_name=REGION)
 
     try:
-        # Invoke with a minimal event that triggers the warmer path (no auth needed)
+        # The scheduled-event shape on the MAIN function: booting is proven by the gate answering.
         response = lc.invoke(
             FunctionName="life-platform-mcp",
             Payload=json.dumps({"source": "aws.events", "__integration_test": True}),
@@ -676,7 +681,13 @@ def test_i10_mcp_lambda_responds():
                 f"Error: {error_msg}\n"
                 f"Fix: bash deploy/deploy_lambda.sh life-platform-mcp lambdas/mcp_server.py"
             )
-        # Other functional errors (e.g. bad warmer step) are warnings, not failures
+        pytest.fail(f"I10 FAIL: MCP Lambda raised {payload.get('errorType', '')}: {str(payload.get('errorMessage', ''))[:150]}")
+
+    # #5540: the request-serving function must refuse the privileged shape, never run the warmer.
+    assert payload.get("statusCode") == 403, (
+        f"I10 FAIL: life-platform-mcp did not refuse a privileged scheduled-event payload "
+        f"(statusCode={payload.get('statusCode')!r}) — the #5540 invoke gate is not live on it"
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════

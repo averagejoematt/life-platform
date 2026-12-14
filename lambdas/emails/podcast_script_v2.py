@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context  # #1086: mandatory phase block
+from content import elena_canon as _canon  # #6155: the one Elena
 
 # #1178: optional topical color — the caller fetches once per run into beats["zeitgeist"].
 try:
@@ -146,14 +147,18 @@ def write_show_memory(table, user_id, logger, week, title, pull_quote, guest_id,
         cbs.append({"week": week, "title": title or "", "pull_quote": pull_quote or "", "open_bet": open_bet or ""})
         gh = [g for g in memory["guest_history"] if g.get("week") != week]
         gh.append({"week": week, "coach_id": guest_id, "name": guest_name or guest_id})
+        from experiment.phase_taxonomy import experiment_stamp_for
+
+        pk = f"USER#{user_id}#SOURCE#panelcast"
         table.put_item(
             Item={
-                "pk": f"USER#{user_id}#SOURCE#panelcast",
+                "pk": pk,
                 "sk": SHOW_MEMORY_SK,
                 "record_type": "show_memory",
                 "callbacks": cbs[-MAX_CALLBACKS:],
                 "guest_history": gh[-MAX_GUEST_HISTORY:],
                 "updated_at": datetime.now(timezone.utc).isoformat(),
+                **experiment_stamp_for(pk, SHOW_MEMORY_SK),  # #3599/#6591: the class-gated write-time stamp
             }
         )
     except Exception as e:
@@ -243,7 +248,8 @@ _HARD_RULES = (
     "HARD RULES: correlative only (never causal); use ONLY numbers present in the material; hedge anything on a small sample; "
     "process over outcome — never a report-card tone; handle a hard week with compassion; never open a line with 'Matt'. "
     "NEVER mention or allude to: a death, grief, a funeral, cancer, or any named family member; any specific vice or substance; "
-    "or any body weight at all — numeric OR spelled-out. Stay on training, sleep, recovery, habits, the deficit's effects, the bet, "
+    "or any body weight at all — no figure with its unit or bare, in digits or in words, from this experiment or an earlier year, "
+    "and no amount lost or regained (the pace per week is the one figure allowed). Stay on training, sleep, recovery, habits, the deficit's effects, the bet, "
     "and the week's effort. Do NOT invent scenes, settings, times of day, anecdotes, or sensory detail — if it isn't in the data, "
     "it didn't happen. No AI tells: never say 'in this episode'; no tidy three-item lists; no neat bow at the end."
 )
@@ -264,7 +270,8 @@ def build_weekly_script_v2(beats: dict, bible: dict, deps: dict) -> dict:
 
     # Pass 1 — Elena's half. She owns the structure, the bet, the title.
     elena_system = (
-        f'You are Elena Voss, embedded journalist and host of "{bible.get("show_name", "The Measured Life")}". '
+        f"{_canon.host_block()}\n\n"  # #6155: Elena from the one canon, not the bible's characters.elena
+        f'You host "{bible.get("show_name", "The Measured Life")}". '
         "Write YOUR half of this week's episode: your opening hook, your framings and questions to the guest, and your sign-off. "
         "The guest's answers will be written separately — for each of your turns, say what you're asking or putting to them. "
         f"FORMAT:\n{json.dumps(fmt.get('segments', []))}\nSign-off line: {fmt.get('sign_off', '')}\n\n"

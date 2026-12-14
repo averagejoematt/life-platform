@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""scripts/publish_snapshot.py — the publication snapshot: the ONE boundary between the
-platform and the v9 static build (docs/design/v9/STAGE4_ENGINEERING_PLAN.md §B, §D; #5530,
-epic #5529).
+"""scripts/publish_snapshot.py — the publication snapshot: the ONE boundary between the platform and the
+v9 static build (docs/design/v9/STAGE4_ENGINEERING_PLAN.md §B, §D; #5530, epic #5529).
 
 What it does
   * reads the platform's PUBLIC surface over HTTPS (``--mode live``) — never DynamoDB, never
@@ -39,7 +38,6 @@ Exit codes: 0 ok · 2 schema violation · 3 dangling edge · 4 fetch failure (li
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -48,294 +46,99 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-EXPORTER_VERSION = "0.1.0"
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_FIXTURES = os.path.join(REPO, "www", "content", "fixtures")
-DEFAULT_BASE_URL = "https://averagejoematt.com"
-ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
-
-OBJECT_TYPES = (
-    "chapter",
-    "episode",
-    "essay",
-    "metric",
-    "insight",
-    "experiment",
-    "prediction",
-    "disagreement",
-    "coach",
-    "source",
-    "method",
-    "edition",
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from publish_snapshot_calibration import (  # noqa: E402 — the Coaching Room's data file, WEB_ROOM=1 only (CR1)
+    fixture_calibration,
+    live_calibration,
+    resolve_and_validate,
+    room_all,
+    room_cr2,
+    room_enabled,
 )
-COLLECTION_OF = {
-    "chapter": "chapters",
-    "episode": "episodes",
-    "essay": "essays",
-    "metric": "metrics",
-    "insight": "insights",
-    "experiment": "experiments",
-    "prediction": "predictions",
-    "disagreement": "disagreements",
-    "coach": "coaches",
-    "source": "sources",
-    "method": "methods",
-    "edition": "editions",
-}
-VISIBILITIES = ("public", "held", "private")
-
-# ── the schema mirror ────────────────────────────────────────────────────────────────────
-# Each field: (kind, nullable). kinds: str (non-empty), text (may be empty), int, num, bool, day, id, list[str], list[id],
-# edges, approval, enum:<a|b|c>, obj (unchecked structure), list[obj].
-ENVELOPE: dict[str, tuple[str, bool]] = {
-    "id": ("id", False),
-    "type": ("str", False),
-    "visibility": ("enum:public|held|private", False),
-    "as_of": ("day", False),
-    "data_through": ("day", True),
-    "source": ("list[str]", False),
-    "state": ("enum:ok|stale|absent", False),
-    "absent_text": ("str", True),
-    "approved": ("approval", True),
-    "method_ids": ("list[id]", False),
-    "edges": ("edges", False),
-    "sample": ("bool", False),
-    "title": ("str", False),
-    "summary": ("str", True),
-}
-SCHEMA: dict[str, dict[str, tuple[str, bool]]] = {
-    "chapter": {
-        "week": ("int", True),
-        "week_label": ("str", False),
-        "date": ("day", False),
-        "status": ("enum:published|held|skipped", False),
-        "excerpt": ("str", True),
-        "body_html": ("str", True),
-        "word_count": ("int", True),
-        "read_minutes": ("int", True),
-        "url_legacy": ("str", True),
-        "episode_id": ("id", True),
-    },
-    "episode": {
-        "number": ("int", False),
-        "date": ("day", False),
-        "duration_sec": ("int", True),
-        "audio_url": ("str", True),
-        "transcript_url": ("str", True),
-        "byline": ("str", True),
-        "chapter_id": ("id", True),
-    },
-    "essay": {"date": ("day", False), "body_html": ("str", True), "url_legacy": ("str", True)},
-    "metric": {
-        "label": ("str", False),
-        "unit": ("text", False),
-        "source_id": ("id", True),
-        "decimals": ("int", False),
-        "sentence": ("str", True),
-        "instrument": ("str", True),
-        "series_url": ("str", True),
-    },
-    "insight": {
-        "date": ("day", False),
-        "kind": ("enum:insight|hypothesis", False),
-        "status": ("str", False),
-        "text": ("str", False),
-        "metric_id": ("id", True),
-    },
-    "experiment": {
-        "name": ("str", False),
-        "status": ("str", False),
-        "hypothesis": ("str", True),
-        "pillar": ("str", True),
-        "start_date": ("day", True),
-        "end_date": ("day", True),
-        "pre_registered": ("bool", False),
-        "metric_id": ("id", True),
-    },
-    "prediction": {
-        "coach_id": ("id", False),
-        "metric_id": ("id", True),
-        "claim": ("str", False),
-        "logged_date": ("day", False),
-        "due_date": ("day", True),
-        "settled_date": ("day", True),
-        "kind": ("enum:number|direction|yes_no|sealed|interval|observation|unknown", False),
-        "status": ("enum:pending|confirmed|refuted|expired|inconclusive|observation", False),
-        "verdict_text": ("str", True),
-        "grading": ("obj", True),
-        "simple_guess": ("obj", True),
-        "quality_flags": ("list[str]", False),
-        "sealed": ("bool", False),
-        "confidence": ("num", True),
-    },
-    "disagreement": {
-        "topic": ("str", False),
-        "coach_a": ("id", False),
-        "coach_b": ("id", False),
-        "claim_a": ("str", True),
-        "claim_b": ("str", True),
-        "status": ("enum:open|resolved|void", False),
-        "resolved_date": ("day", True),
-        "verdict": ("str", True),
-        "metric_id": ("id", True),
-    },
-    "coach": {
-        "name": ("str", False),
-        "domain": ("str", False),
-        "tier": ("enum:lead|staff", False),
-        "retired": ("bool", False),
-        "retired_date": ("day", True),
-        "short_bio": ("str", True),
-        "record": ("obj", True),
-        "comparison_text": ("str", True),
-        "instrument_absent": ("obj", True),
-    },
-    "source": {
-        "label": ("str", False),
-        "category": ("str", True),
-        "since": ("str", True),
-        "latest": ("str", True),
-        "status": ("enum:live|stale|paused|behavioral-stale|unknown", False),
-        "stale_hours": ("int", True),
-        "instrument_for": ("id", True),
-        "behavioral": ("bool", False),
-    },
-    "method": {
-        "name": ("str", False),
-        "category": ("str", True),
-        "formula": ("str", True),
-        "window": ("str", True),
-        "limitations": ("str", True),
-        "min_n": ("int", True),
-        "used_by": ("list[str]", False),
-    },
-    "edition": {
-        "day_n": ("int", True),
-        "start_date": ("day", True),
-        "order": ("list[str]", False),
-        "blocks": ("obj", False),
-    },
-}
-QUALITY_FLAGS = ("logging_gap", "low_power", "proxy_metric")
-
-
-class SchemaError(ValueError):
-    pass
-
-
-def _check(kind: str, nullable: bool, value: Any, where: str) -> None:
-    if value is None:
-        if nullable:
-            return
-        raise SchemaError(f"{where}: null not allowed")
-    if kind.startswith("enum:"):
-        allowed = kind[5:].split("|")
-        if value not in allowed:
-            raise SchemaError(f"{where}: {value!r} not in {allowed}")
-        return
-    if kind == "str":
-        if not isinstance(value, str) or not value.strip():
-            raise SchemaError(f"{where}: expected non-empty string, got {value!r}")
-    elif kind == "text":
-        if not isinstance(value, str):
-            raise SchemaError(f"{where}: expected string, got {value!r}")
-    elif kind == "int":
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise SchemaError(f"{where}: expected int, got {value!r}")
-    elif kind == "num":
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise SchemaError(f"{where}: expected number, got {value!r}")
-    elif kind == "bool":
-        if not isinstance(value, bool):
-            raise SchemaError(f"{where}: expected bool, got {value!r}")
-    elif kind == "day":
-        if not isinstance(value, str) or not ISO_DAY.match(value):
-            raise SchemaError(f"{where}: expected YYYY-MM-DD, got {value!r}")
-    elif kind == "id":
-        if not isinstance(value, str) or not ID_RE.match(value):
-            raise SchemaError(f"{where}: bad id {value!r}")
-    elif kind == "list[str]":
-        if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
-            raise SchemaError(f"{where}: expected list of non-empty strings")
-    elif kind == "list[id]":
-        if not isinstance(value, list) or not all(isinstance(x, str) and ID_RE.match(x) for x in value):
-            raise SchemaError(f"{where}: expected list of ids")
-    elif kind == "edges":
-        if not isinstance(value, list):
-            raise SchemaError(f"{where}: expected list")
-        for i, e in enumerate(value):
-            if not isinstance(e, dict) or e.get("type") not in OBJECT_TYPES or not isinstance(e.get("id"), str) or not ID_RE.match(e["id"]):
-                raise SchemaError(f"{where}[{i}]: bad edge {e!r}")
-            extra = set(e) - {"type", "id", "rel"}
-            if extra:
-                raise SchemaError(f"{where}[{i}]: unknown edge keys {sorted(extra)}")
-    elif kind == "approval":
-        if (
-            not isinstance(value, dict)
-            or set(value) != {"by", "at", "via"}
-            or not all(isinstance(value[k], str) and value[k] for k in value)
-        ):
-            raise SchemaError(f"{where}: approval needs by/at/via strings")
-    elif kind == "obj":
-        if not isinstance(value, dict):
-            raise SchemaError(f"{where}: expected object")
-    else:  # pragma: no cover — a typo in SCHEMA
-        raise SchemaError(f"{where}: unknown kind {kind}")
-
-
-def validate(obj: dict, type_: str) -> None:
-    """Raise SchemaError unless ``obj`` is a well-formed object of ``type_`` (strict keys)."""
-    if obj.get("type") != type_:
-        raise SchemaError(f"{obj.get('id')}: type {obj.get('type')!r} != {type_!r}")
-    fields = {**ENVELOPE, **SCHEMA[type_]}
-    unknown = set(obj) - set(fields)
-    if unknown:
-        raise SchemaError(f"{type_} {obj.get('id')}: unknown field(s) {sorted(unknown)}")
-    for name, (kind, nullable) in fields.items():
-        if name not in obj:
-            raise SchemaError(f"{type_} {obj.get('id')}: missing field {name}")
-        _check(kind, nullable, obj[name], f"{type_} {obj.get('id')}.{name}")
-    if type_ == "prediction":
-        bad = [f for f in obj["quality_flags"] if f not in QUALITY_FLAGS]
-        if bad:
-            raise SchemaError(f"prediction {obj['id']}: unknown quality flag(s) {bad}")
-    if "decimals" in obj and not 0 <= obj["decimals"] <= 3:
-        raise SchemaError(f"metric {obj['id']}: decimals out of range")
-
-
-def envelope(**kw: Any) -> dict:
-    """The publication envelope with Phase 0 defaults; callers override what they know."""
-    base = {
-        "visibility": "public",
-        "data_through": None,
-        "source": [],
-        "state": "ok",
-        "absent_text": None,
-        "approved": None,
-        "method_ids": [],
-        "edges": [],
-        "sample": False,
-        "summary": None,
-    }
-    base.update(kw)
-    return base
-
-
-# ── fixture mode ─────────────────────────────────────────────────────────────────────────
-def load_fixtures(fixtures_dir: str) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for type_, coll in COLLECTION_OF.items():
-        path = os.path.join(fixtures_dir, f"{coll}.json")
-        if not os.path.exists(path):
-            out[type_] = []
-            continue
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        if not isinstance(data, list):
-            raise SchemaError(f"{path}: expected a JSON array")
-        out[type_] = data
-    return out
+from publish_snapshot_chapter_corrections import resolve as resolve_chapter_corrections  # noqa: E402 — #6177, approved corrections only
+from publish_snapshot_chapter_editions import attach as attach_chapter_editions  # noqa: E402 — #6193, dark: nothing while the switch is off
+from publish_snapshot_chapters import (
+    CALL_OUTCOME,
+    apply_week_intervals,
+    chapter_summary,
+    quality_counts as _quality_counts,
+    versus_guess,
+    week_id as _week_id,  # None for a withdrawn installment: never a chapter (owner ruling 2026-11-10)
+    whole_sentence_summary,
+    withdrawn_episode_weeks,
+)  # noqa: E402 — one vocabulary for weeks, excerpts and calls
+from publish_snapshot_coach_room import (  # noqa: E402 — the Coaching Room's coach profiles, WEB_ROOM=1 only (CR2)
+    fixture_coach_room,
+    live_coach_room,
+    resolve_and_validate as resolve_coach_room,
+)
+from publish_snapshot_contract import (  # noqa: E402,F401 — re-exported: the contract is one module, reached through this one
+    _ISO_IN_TEXT,
+    _MONTHS,
+    _ON_ATTR,
+    _PROSE,
+    _ROOT_LINK,
+    _SCRIPT,
+    _WORDED_TEXT_KEYS,
+    ABSENT_JOURNEY,
+    COLLECTION_OF,
+    CORRECTION_FIELDS,
+    DEFAULT_BASE_URL,
+    DEFAULT_FIXTURES,
+    ENVELOPE,
+    EXPORTER_VERSION,
+    GROUPS,
+    ID_RE,
+    ISO_DAY,
+    KIT_LIVE,
+    OBJECT_TYPES,
+    QUALITY_FLAGS,
+    REFERENCE_GROUP,
+    REPO,
+    SCHEMA,
+    UTILITY,
+    VISIBILITIES,
+    WEEK_STATE_TEXT,
+    SchemaError,
+    _check,
+    _dump,
+    _words_in_text,
+    _write_data_files,
+    attach_own_words_and_forecasts,
+    build_appendix,
+    dangling_edges,
+    day_in_words,
+    envelope,
+    extract_prose,
+    journey_rungs,
+    load_fixture_data_files,
+    load_fixtures,
+    log,
+    noted_claim,
+    partition,
+    reference_copies,
+    validate,
+    validate_correction,
+    validate_data_files,
+    word_dates,
+    write_snapshot,
+)
+from publish_snapshot_day import DAY_ENDPOINTS, live_days  # noqa: E402 — the Day objects (#5585), out of the ceiling too
+from publish_snapshot_journey import (
+    live_journey,
+)  # noqa: E402 — the Journey's data file (#5579), kept out of this module's 1000-line ceiling
+from publish_snapshot_lab import (  # noqa: E402 — the Laboratory's data file, WEB_LAB=1 only (L1)
+    fixture_lab,
+    lab_enabled,
+    live_lab,
+    resolve_and_validate as resolve_lab,
+)
+from publish_snapshot_story import (  # noqa: E402 — HS1, WEB_STORY=1 only
+    fixture_story,
+    live_story,
+    story_enabled,
+    validate as validate_story,
+)
 
 
 # ── live mode ────────────────────────────────────────────────────────────────────────────
@@ -348,6 +151,13 @@ def _get(base_url: str, path: str, timeout: float) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _get_text(base_url: str, path: str, timeout: float) -> str:
+    url = base_url.rstrip("/") + path
+    req = urllib.request.Request(url, headers={"User-Agent": "life-platform publish_snapshot/" + EXPORTER_VERSION, "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — constant public base URL
+        return resp.read().decode("utf-8", errors="replace")
+
+
 def _slug(s: str) -> str:
     s = re.sub(r"[^A-Za-z0-9._:-]+", "-", s).strip("-")
     return s or "x"
@@ -357,25 +167,74 @@ def _persona(short: str) -> str:
     return short if short.endswith("_coach") or short == "eli_marsh" else f"{short}_coach"
 
 
-def _week_id(url: str | None) -> str | None:
-    m = re.search(r"/week-(\d+)/?$", url or "")
-    return f"week-{int(m.group(1)):02d}" if m else None
-
-
 LIVE_ENDPOINTS = {
     "edition": "/api/edition",
     "posts": "/journal/posts.json",
     "episodes": "/panelcast/episodes.json",
     "coaches": "/api/coaches",
     "predictions": "/api/predictions",
-    "calls": "/api/calls",
     "docket": "/api/coach_docket",
     "freshness": "/api/source_freshness",
     "methods": "/api/methods",
     "experiments": "/api/experiments",
     "blog": "/journal/blog.json",
+    "chapters": "/api/chapters",  # the program-week states (PR #5538); optional until it is live
+    "series_catalogue": "/api/series",  # the publishable metric keys (PR #5538)
+    "pairs": "/api/pairs",  # the precomputed pair statistics for the data room (PR #5538)
+    "mind_overview": "/api/mind_overview",  # the logged-interaction counts for the portrait's Connection tile
+    "journey": "/api/journey",  # the weight story's published rate, interval and projection (#5579)
+    "forecast": "/api/forecast",  # the platform's short forecasts and their coverage (#5579)
+    "physical_overview": "/api/physical_overview",  # the Journey's body: the DEXA baseline, blood pressure, tape (#5583)
+    "phenoage": "/api/phenoage",  # the Journey's PhenoAge (Option A: never an age beside it, #5583)
+    **DAY_ENDPOINTS,  # /api/pulse_history + the three window-bound endpoints, read for their dates (#5585)
 }
-OPTIONAL_ENDPOINTS = ("blog", "docket", "experiments")
+OPTIONAL_ENDPOINTS = (
+    "blog",
+    "docket",
+    "experiments",
+    "chapters",
+    "series_catalogue",
+    "pairs",
+    "mind_overview",
+    "journey",
+    "forecast",
+    "physical_overview",
+    "phenoage",
+    *DAY_ENDPOINTS,
+)
+
+
+# Presentation labels for the metric keys the series catalogue serves (the key is the id; the
+# label is how a page names it). A key not listed falls back to the key with spaces.
+METRIC_LABELS = {
+    "weight_lbs": "Body · weight",
+    "sleep_duration_hours": "Sleep · duration",
+    "hrv": "Recovery · HRV",
+    "resting_hr": "Resting heart rate",
+    "recovery_score": "Recovery score",
+    "deep_pct": "Sleep · deep share",
+    "rem_pct": "Sleep · REM share",
+    "total_protein_g": "Fuel · protein",
+    "total_calories_kcal": "Fuel · calories",
+    "steps": "Movement · steps",
+}
+HR_REGIME_METRICS = ("hrv", "resting_hr", "recovery_score")
+
+
+def _baseline_change_markers() -> list[dict]:
+    """The reader-facing baseline-change date (lambdas/web/baseline_change.py is the one public
+    door onto it; its vocabulary — "baseline change", never the clinical term — is the contract
+    tests/test_hr_regime_surfaces_5029.py enforces). Read from the module, never typed here; an
+    import failure leaves the list empty and the chart unmarked."""
+    try:
+        sys.path.insert(0, os.path.join(REPO, "lambdas"))
+        from web.baseline_change import baseline_change_date  # type: ignore
+
+        d = baseline_change_date()
+        return [{"date": d, "label": "baseline change"}] if d and ISO_DAY.match(d) else []
+    except Exception as exc:  # pragma: no cover — the module is in the repo
+        log(f"  baseline-change marker unavailable ({exc})")
+        return []
 
 
 class LiveContext:
@@ -383,15 +242,20 @@ class LiveContext:
     built as the collections are mapped (episodes by week, chapters by week, the coach ids,
     the metric keys the pending calls name)."""
 
-    def __init__(self, base_url: str, fetched: dict[str, Any]):
+    def __init__(self, base_url: str, fetched: dict[str, Any], timeout: float = 20.0):
         self.base_url = base_url.rstrip("/")
         self.fetched = fetched
+        self.timeout = timeout
         self.as_of: str = (fetched["edition"] or {}).get("as_of")
         self.objs: dict[str, list[dict]] = {t: [] for t in OBJECT_TYPES}
         self.ep_by_week: dict[int, str] = {}
         self.chapter_by_week: dict[int, str] = {}
         self.coach_ids: set[str] = set()
         self.metric_keys: set[str] = set()
+        self.series: dict[str, dict] = {}  # metric key -> the series payload (written as a data file)
+        self.pairs: dict | None = None
+        self.journey: dict | None = None  # the Journey's data file (#5579), built after the metrics
+        self.ledger_counts: dict | None = None  # the export route's own served / counted / withheld numbers
 
     def rows(self, key: str, field: str) -> list:
         return (self.fetched.get(key) or {}).get(field) or []
@@ -403,6 +267,8 @@ def fetch_live(base_url: str, timeout: float) -> dict[str, Any]:
         try:
             fetched[key] = _get(base_url, path, timeout)
         except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as exc:
+            # HTTPError is a URLError: a 404 on an optional route (e.g. /api/chapters before PR #5538
+            # is live) leaves that collection empty; anything else is fatal.
             if key in OPTIONAL_ENDPOINTS:
                 log(f"  optional {path} unavailable ({exc}); collection left empty")
                 fetched[key] = None
@@ -414,7 +280,8 @@ def fetch_live(base_url: str, timeout: float) -> dict[str, Any]:
 def _live_episodes(ctx: LiveContext) -> None:
     for e in ctx.rows("episodes", "episodes"):
         m = re.search(r"wk(\d+)", e.get("url") or "")
-        if not m:
+        # #6177: a week the manifest lists as held or retired is never published — no player, no transcript, no edge
+        if not m or int(m.group(1)) in withdrawn_episode_weeks(ctx.fetched.get("episodes")):
             continue
         n = int(m.group(1))
         eid = f"wk{n}"
@@ -422,6 +289,16 @@ def _live_episodes(ctx: LiveContext) -> None:
         audio = e.get("url")
         if audio and audio.startswith("/"):
             audio = ctx.base_url + audio
+        transcript = None
+        t_url = e.get("transcript_url")
+        if isinstance(t_url, str) and t_url.startswith("/"):
+            try:
+                turns = (_get(ctx.base_url, t_url, ctx.timeout) or {}).get("turns") or []
+                transcript = [
+                    {"speaker": str(t.get("speaker") or ""), "line": str(t.get("line") or "")} for t in turns if t.get("line")
+                ] or None
+            except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, ValueError) as exc:
+                log(f"  transcript {t_url} unavailable ({exc})")
         ctx.objs["episode"].append(
             envelope(
                 id=eid,
@@ -430,16 +307,103 @@ def _live_episodes(ctx: LiveContext) -> None:
                 data_through=e.get("date"),
                 source=["/panelcast/episodes.json"],
                 title=e.get("title") or f"Episode {n}",
-                summary=e.get("excerpt"),
+                summary=whole_sentence_summary(e.get("excerpt")),
                 number=n,
                 date=e["date"],
                 duration_sec=int(e["duration_sec"]) if e.get("duration_sec") is not None else None,
                 audio_url=audio,
-                transcript_url=e.get("transcript_url"),
+                transcript_url=(ctx.base_url + t_url) if isinstance(t_url, str) and t_url.startswith("/") else t_url,
                 byline=e.get("byline"),
                 chapter_id=None,
+                transcript=transcript,
             )
         )
+
+
+def _chapter_body(ctx: LiveContext, url: str | None) -> str | None:
+    """The published permalink's prose, as published. A fetch failure is logged and leaves the
+    body None (the page says the text lives on the site), never a fabricated body."""
+    if not url:
+        return None
+    try:
+        return extract_prose(_get_text(ctx.base_url, url, ctx.timeout), ctx.base_url)
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        log(f"  body {url} unavailable ({exc})")
+        return None
+
+
+def _live_week_states(ctx: LiveContext) -> None:
+    """Weeks with no published chapter, each with its one WEEK_STATE_TEXT line (#6178): held (one neutral line, never
+    "waiting"/"sent back"), retired (a draft that did not meet the standard), skipped, pending; an unknown state is held. From
+    `/api/chapters`, else derived from the published weeks and the edition's day count — never a title or a body."""
+    published = {c["week"] for c in ctx.objs["chapter"] if isinstance(c.get("week"), int)}
+    weeks_api = (ctx.fetched.get("chapters") or {}).get("weeks") or []
+    states: dict[int, dict] = {}
+    if weeks_api:
+        for w in weeks_api:
+            n, st = w.get("week"), w.get("status")
+            if isinstance(n, int) and st != "published" and n not in published:
+                st = st if st in WEEK_STATE_TEXT else "held"  # an unknown state is an unpublished draft, never "skipped"
+                states[n] = {"status": st, "start": w.get("start"), "reason": w.get("reason"), "drafted_at": w.get("drafted_at")}
+    else:
+        edition = ctx.fetched.get("edition") or {}
+        day_n = edition.get("day_n") if isinstance(edition.get("day_n"), int) else 0
+        last_week = max(day_n // 7, max(published, default=0))
+        held = ((((edition.get("blocks") or {}).get("chapter") or {}).get("data") or {}) or {}).get("held")
+        for n in range(1, last_week + 1):
+            if n in published:
+                continue
+            later_published = any(m > n for m in published)
+            st = "skipped" if later_published else "pending"
+            if isinstance(held, dict) and held.get("week") == n:
+                st = "held"
+            states[n] = {
+                "status": st,
+                "start": None,
+                "reason": None,
+                "drafted_at": held.get("drafted_at") if st == "held" and isinstance(held, dict) else None,
+            }
+    for n, st in sorted(states.items()):
+        status = st["status"]
+        text = WEEK_STATE_TEXT[status]
+        if st.get("reason") and status == "skipped":  # a held or retired week says only its one line (#6178)
+            text = str(st["reason"])[:1].upper() + str(st["reason"])[1:].rstrip(".") + "."  # a sentence, like its siblings
+        ctx.objs["chapter"].append(
+            envelope(
+                id=f"program-week-{n:02d}",
+                type="chapter",
+                as_of=ctx.as_of,
+                source=["/api/chapters"] if weeks_api else ["/journal/posts.json", "/api/edition"],
+                state="stale" if status == "held" else "absent",
+                absent_text=text,
+                title=f"Week {n}",
+                summary=None,
+                week=n,
+                week_label=f"Week {n}",
+                date=st.get("start") if ISO_DAY.match(str(st.get("start") or "")) else _program_week_start(ctx, n),
+                status=status,
+                excerpt=None,
+                body_html=None,
+                word_count=None,
+                read_minutes=None,
+                url_legacy=None,
+                episode_id=None,
+            )
+        )
+
+
+def _program_week_start(ctx: LiveContext, n: int) -> str:
+    """The Tuesday-anchored week date used for ordering a weekless row: genesis + 7·n days,
+    read from the edition's start_date; falls back to as_of."""
+    import datetime as _dt
+
+    edition = ctx.fetched.get("edition") or {}
+    today = (((edition.get("blocks") or {}).get("today") or {}).get("data") or {}) or {}
+    start = today.get("start_date") if ISO_DAY.match(str(today.get("start_date") or "")) else None
+    if not start:
+        return ctx.as_of
+    d = _dt.date.fromisoformat(start) + _dt.timedelta(days=7 * n)
+    return d.isoformat()
 
 
 def _live_chapters(ctx: LiveContext) -> None:
@@ -461,13 +425,13 @@ def _live_chapters(ctx: LiveContext) -> None:
                 source=["/journal/posts.json"],
                 approved={"by": "owner", "at": p["date"], "via": "chronicle-approve"},
                 title=p.get("title") or cid,
-                summary=p.get("excerpt"),
+                summary=(summary := chapter_summary(body := _chapter_body(ctx, p.get("url")), p.get("excerpt"))),
                 week=week,
                 week_label=p.get("label") or (f"Week {week}" if week is not None else cid),
                 date=p["date"],
                 status="published",
-                excerpt=p.get("excerpt"),
-                body_html=None,  # Phase 1 carries the published body across, as published
+                excerpt=summary,
+                body_html=body,
                 word_count=wc,
                 read_minutes=max(1, round(wc / 230)) if wc else None,
                 url_legacy=p.get("url"),
@@ -506,76 +470,138 @@ def _live_coaches(ctx: LiveContext) -> None:
                 short_bio=c.get("short_bio"),
                 record=record,
                 comparison_text=comp if isinstance(comp, str) and comp else None,
+                versus_guess=versus_guess(bc.get("comparison")),
+                quality=_quality_counts(bc.get("quality")),
                 instrument_absent={"absent": bool(c.get("absent")), "reason": c.get("reason")} if c.get("absent") else None,
             )
         )
     ctx.coach_ids = {c["id"] for c in ctx.objs["coach"]}
 
 
-def _live_checked_calls(ctx: LiveContext) -> set[str]:
-    """The checked calls (`/api/calls`): real ids, grading, the simple guess. Returns the ids seen."""
-    seen: set[str] = set()
-    for k in ctx.rows("calls", "calls"):
-        pid = _persona(k["coach_id"])
-        if pid not in ctx.coach_ids:
-            continue
-        status = {"right": "confirmed", "wrong": "refuted"}.get(k.get("verdict"), "inconclusive")
-        tol = k.get("tolerance") or {}
-        act = k.get("actual") or {}
-        sg = k.get("simple_guess") or None
-        kind = k.get("kind") if k.get("kind") in ("number", "direction", "yes_no", "sealed", "interval") else "unknown"
-        ctx.objs["prediction"].append(
-            envelope(
-                id=k["id"],
-                type="prediction",
-                as_of=ctx.as_of,
-                data_through=k.get("settled_date"),
-                source=["/api/calls"],
-                title=k.get("title") or k.get("called_short") or k["claim"],
-                summary=k.get("happened_short"),
-                coach_id=pid,
-                metric_id=None,
-                claim=k["claim"],
-                logged_date=k["logged_date"],
-                due_date=None,
-                settled_date=k.get("settled_date"),
-                kind=kind,
-                status=status,
-                verdict_text=k.get("verdict_text"),
-                grading={
-                    "how": tol.get("statistic"),
-                    "actual_text": act.get("text"),
-                    "tolerance_text": tol.get("text"),
-                    "outcome_notes": k.get("happened"),
-                },
-                simple_guess={"state": sg.get("state", "unknown"), "right": sg.get("right"), "text": sg.get("text")} if sg else None,
-                quality_flags=[],
-                sealed=bool(k.get("sealed")),
-                confidence=None,
-                edges=[{"type": "coach", "id": pid, "rel": "made_by"}],
-            )
+LEDGER_STATUS = {
+    "observational": "observation",
+    "pending": "pending",
+    "confirmed": "confirmed",
+    "refuted": "refuted",
+    "expired": "expired",
+    "inconclusive": "inconclusive",
+}
+LEDGER_KIND = ("number", "direction", "yes_no", "sealed", "interval", "observation")
+
+
+def _ledger_pages(ctx: LiveContext) -> list[dict]:
+    """Every row of `/api/ledger_export`, page by page (the route serves at most 100 a page). A page
+    that cannot be fetched is a hard failure — a partial ledger would read as a smaller record.
+    The route's own accounting (`total` served) is kept on the context for the edition's `ledger` block.
+    Owner ruling 2026-11-04: the route no longer counts the rows it withholds (a count of rows that speak
+    of the journal moves with the journal's activity), so neither does the edition."""
+    out: list[dict] = []
+    page = 1
+    while True:
+        payload = _get(ctx.base_url, f"/api/ledger_export?page={page}&size=100", ctx.timeout)
+        if page == 1:
+            ctx.ledger_counts = {
+                "served": payload.get("total"),
+                "as_of": payload.get("as_of"),
+            }
+            # Owner ruling 2026-11-05: the publication method the count is under, shown on the ledger page.
+            if isinstance(payload.get("method"), dict):
+                ctx.ledger_counts["method"] = {k: payload["method"].get(k) for k in ("version", "effective", "note")}
+        out.extend(r for r in payload.get("items") or [] if isinstance(r, dict))
+        pages = int(payload.get("pages") or 1)
+        if page >= pages:
+            break
+        page += 1
+    return out
+
+
+def _correction_entry(e: dict) -> dict:
+    """One correction as the ledger serves it (#5610, owner decision D 2026-11-02): every key the
+    contract declares (``CORRECTION_FIELDS`` — the served ``lambdas/web/correction_history.FIELDS``
+    plus ``aggregate_impact``), each copied as served, nothing derived. A key the API did not serve is
+    null; a served key the contract does not declare is dropped here and the strict
+    ``validate_correction`` then names a MISSING one — so a pre-#5610 API (no ``source``, no
+    ``explanation``) fails the export instead of rendering engineering text."""
+    # An emptied string is the API's provenance gate withholding the words (2026-11-03): absent (null), never ''.
+    return {k: (e.get(k) or None) if isinstance(e.get(k), str) else e.get(k) for k in CORRECTION_FIELDS}
+
+
+def _retired_coach(ctx: LiveContext, pid: str, short: str, name: str) -> None:
+    """A retired coach is off the active roster (`/api/coaches` serves staff and the lead only) but its
+    historical predictions stay discoverable (owner direction, 2026-11-01): the ledger's own `retired`
+    rows give the byline, `/api/predictions` `by_coach` the career record. One Coach object, retired."""
+    bc = ((ctx.fetched.get("predictions") or {}).get("by_coach") or {}).get(short) or {}
+    rec = bc.get("record") or {}
+    decided = bc.get("decided")
+    ctx.objs["coach"].append(
+        envelope(
+            id=pid,
+            type="coach",
+            as_of=ctx.as_of,
+            source=["/api/ledger_export", "/api/predictions"],
+            title=name,
+            summary=f"{short} · retired",
+            name=name,
+            domain=short,
+            tier="staff",
+            retired=True,
+            retired_date=None,
+            short_bio="A retired seat: off the active roster, its calls kept under its own byline.",
+            record={"right": bc.get("confirmed"), "n": int(decided), "through": rec.get("through")} if isinstance(decided, int) else None,
+            comparison_text=None,
+            versus_guess=None,
+            quality=_quality_counts(bc.get("quality")),
+            instrument_absent=None,
         )
-        seen.add(k["id"])
-    return seen
+    )
+    ctx.coach_ids.add(pid)
 
 
-def _live_pending_calls(ctx: LiveContext, seen: set[str]) -> None:
-    """The pending rows (`/api/predictions`): served without an id, so a stable one is minted
-    from coach · date · claim until Phase 3 exports prediction_id."""
-    for r in ctx.rows("predictions", "predictions"):
-        if r.get("status") != "pending":
+# The one sentence every ledger row without words carries (owner ruling 2026-11-06: never a reason, never a mark).
+NO_WORDS_SENTENCE = "The words of this call are not published."
+
+
+def _live_ledger(ctx: LiveContext) -> None:
+    """The whole prediction ledger from `/api/ledger_export` (Phase 3, #5537): one Prediction per
+    row, id = coach · prediction_id (a prediction_id repeats across coaches). The grade, the
+    simple guess, the grader's quality flags and every correction travel as served — nothing is
+    re-graded here. A metric the row names becomes an edge when it is a public Metric id."""
+    for r in _ledger_pages(ctx):
+        coach = str(r.get("coach_id") or "")
+        pred = str(r.get("prediction_id") or "")
+        if not coach or not pred or not ID_RE.match(pred):
             continue
-        pid = _persona(r["coach_id"])
+        claim_text = str(r.get("claim") or "").strip()
+        withheld = None
+        if not claim_text:
+            # The route removes the words on purpose: `unsourced` (#4701 — the claim rests on an instrument that
+            # had sent no reading when it was said) or `withheld` (the dossier filter). The row keeps its place
+            # and its grade; the page prints the hold's own sentence, never the words and never a stand-in claim.
+            hold = r.get("unsourced") if isinstance(r.get("unsourced"), dict) else None
+            if hold and isinstance(hold.get("text"), str) and hold["text"].strip():
+                claim_text, withheld = hold["text"].strip(), "unsourced"
+            else:
+                # Owner ruling 2026-11-06: the API no longer marks WHY a row has no words (no `withheld` /
+                # `words_withheld`), and neither does the page — every row without words reads the same,
+                # whatever kept them off the wire. The row keeps its place, its grade and its count.
+                claim_text, withheld = NO_WORDS_SENTENCE, "no_words"
+        pid = _persona(coach)
         if pid not in ctx.coach_ids:
-            continue
-        digest = hashlib.sha1((r.get("text") or "").encode("utf-8")).hexdigest()[:10]  # noqa: S324 — id minting, not security
-        rid = f"{r['coach_id']}-{r['date'].replace('-', '')}-{digest}"
-        if rid in seen:
-            continue
-        seen.add(rid)
+            if not r.get("retired"):
+                continue  # an unknown ACTIVE coach is a roster defect, not a page
+            _retired_coach(ctx, pid, coach, str(r.get("coach_name") or pid))  # a retired seat keeps its history (owner, 2026-11-01)
+        rid = f"{coach}-{pred}"
+        status = LEDGER_STATUS.get(str(r.get("status") or ""), "inconclusive")
+        kind = r.get("kind") if r.get("kind") in LEDGER_KIND else "unknown"
         metric = r.get("metric") if isinstance(r.get("metric"), str) and ID_RE.match(r.get("metric") or "") else None
         if metric:
             ctx.metric_keys.add(metric)
+        g = r.get("grading") or {}
+        sg = r.get("simple_guess") or None
+        flags = [f for f in (r.get("quality_flags") or []) if isinstance(f, str)]
+        corrections = [_correction_entry(e) for e in (r.get("corrections") or []) if isinstance(e, dict)]
+        review = r.get("classification_review") is True
+        review_reason = str(r.get("classification_review_reason") or "").strip() or "Disputed: under classification review."
         edges = [{"type": "coach", "id": pid, "rel": "made_by"}]
         if metric:
             edges.append({"type": "metric", "id": metric, "rel": "about"})
@@ -584,38 +610,147 @@ def _live_pending_calls(ctx: LiveContext, seen: set[str]) -> None:
                 id=rid,
                 type="prediction",
                 as_of=ctx.as_of,
-                source=["/api/predictions"],
-                title=(r.get("text") or rid)[:120],
+                data_through=r.get("settled_date") if ISO_DAY.match(str(r.get("settled_date") or "")) else None,
+                source=["/api/ledger_export"],
+                summary=CALL_OUTCOME.get(status, status),  # the call's own outcome; the simple guess is its own field
                 coach_id=pid,
+                coach_name=str(r.get("coach_name") or pid),
+                retired=bool(r.get("retired")),
                 metric_id=metric,
-                claim=r["text"],
-                logged_date=r["date"],
-                due_date=r.get("due_date"),
-                settled_date=None,
-                kind={"directional": "direction", "point": "number", "machine": "number"}.get(r.get("eval_type") or "", "unknown"),
-                status="pending",
-                verdict_text=None,
-                grading=None,
-                simple_guess=None,
-                quality_flags=[],
-                sealed=bool(r.get("pre_registered")),
-                confidence=float(r["confidence"]) if isinstance(r.get("confidence"), (int, float)) else None,
+                metric_key=r.get("metric") if isinstance(r.get("metric"), str) else None,
+                # owner ruling 2026-11-15 (#6079): a call published only beside its dated note carries its words apart
+                **noted_claim(r, claim_text, withheld, NO_WORDS_SENTENCE),  # title, claim, claim_withheld, claim_with_note, owner_note
+                logged_date=r.get("logged_date"),
+                due_date=r.get("due_date") if ISO_DAY.match(str(r.get("due_date") or "")) else None,
+                settled_date=r.get("settled_date") if ISO_DAY.match(str(r.get("settled_date") or "")) else None,
+                kind=kind,
+                status=status,
+                # `or None`: the API empties a withheld row's words (provenance gate, 2026-11-03) — absent, never ''.
+                verdict_text=(g.get("outcome_notes") or None) if isinstance(g.get("outcome_notes"), str) else None,
+                grading=(
+                    {
+                        "how": g.get("how") or None,
+                        "actual_text": g.get("actual_text") or None,
+                        "tolerance_text": g.get("tolerance_text") or None,
+                        "outcome_notes": g.get("outcome_notes") or None,
+                    }
+                    if g
+                    else None
+                ),
+                simple_guess=(
+                    {"state": str(sg.get("state") or "unknown"), "right": sg.get("right"), "text": sg.get("text") or None} if sg else None
+                ),
+                quality_flags=flags,
+                corrections=corrections,
+                # Owner rulings 2026-11-03: the verdict under classification review travels as served — status stays
+                # the stored verdict; the page shows it disputed and counts it nowhere as verified.
+                classification_review=review,
+                classification_review_reason=review_reason if review else None,
+                sealed=bool(r.get("sealed")),
+                confidence=(
+                    float(r["confidence"])
+                    if isinstance(r.get("confidence"), (int, float)) and not isinstance(r.get("confidence"), bool)
+                    else None
+                ),
                 edges=edges,
             )
         )
 
 
+def _decimals_for(unit: str) -> int:
+    return {"lb": 1, "hours": 2, "ms": 1, "bpm": 0, "out of 100": 0, "%": 1, "g": 0, "kcal": 0, "steps": 0}.get(unit, 1)
+
+
+def _metric_series(ctx: LiveContext, key: str, start: str | None) -> dict | None:
+    if not start:
+        return None
+    try:
+        return _get(ctx.base_url, f"/api/series?metric={key}&from={start}&to={ctx.as_of}", ctx.timeout)
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as exc:
+        log(f"  series {key} unavailable ({exc})")
+        return None
+
+
+def _series_payload(
+    ctx: LiveContext, key: str, m: dict, src: str | None, payload: dict, days: list[dict], start: str | None, markers: list
+) -> dict:
+    return {
+        "metric": key,
+        "unit": str(m.get("unit") or ""),
+        "source_id": src,
+        "behavioral": bool(m.get("behavioral")),
+        "window": payload.get("window") or {"from": start, "to": ctx.as_of},
+        "n_present": int(payload.get("n_present") or sum(1 for d in days if d.get("present"))),
+        "n_gap": int(payload.get("n_gap") or sum(1 for d in days if d.get("gap"))),
+        "markers": markers if key in HR_REGIME_METRICS else [],
+        "days": [
+            {
+                "date": d["date"],
+                "value": d.get("value") if isinstance(d.get("value"), (int, float)) and not isinstance(d.get("value"), bool) else None,
+                "present": bool(d.get("present")),
+                "gap": bool(d.get("gap")),
+            }
+            for d in days
+        ],
+    }
+
+
 def _live_metrics(ctx: LiveContext) -> None:
-    """The metric keys the pending calls name (Phase 2 exports the registry proper)."""
-    for key in sorted(ctx.metric_keys):
+    """One Metric per publishable key in the series catalogue, each with its daily series fetched
+    for the experiment window and kept as a data file beside the collections. A key a pending call
+    names that the catalogue does not serve gets a series-less stub, so the ledger can still link it."""
+    edition = ctx.fetched.get("edition") or {}
+    today = (((edition.get("blocks") or {}).get("today") or {}).get("data") or {}) or {}
+    start = today.get("start_date") if ISO_DAY.match(str(today.get("start_date") or "")) else None
+    source_ids = {o["id"] for o in ctx.objs["source"]}
+    markers = _baseline_change_markers()
+    seen: set[str] = set()
+    for m in ctx.rows("series_catalogue", "metrics"):
+        key = m.get("metric")
+        if not isinstance(key, str) or not ID_RE.match(key):
+            continue
+        seen.add(key)
+        unit = str(m.get("unit") or "")
+        src = m.get("source_id") if isinstance(m.get("source_id"), str) and m["source_id"] in source_ids else None
+        payload = _metric_series(ctx, key, start) or {}
+        days = [d for d in (payload.get("days") or []) if ISO_DAY.match(str(d.get("date") or ""))]
+        method_ids = [x for x in (payload.get("method_ids") or []) if isinstance(x, str) and ID_RE.match(x)]
+        if days:
+            ctx.series[key] = _series_payload(ctx, key, m, src, payload, days, start, markers)
+        instrument = next((o["label"] for o in ctx.objs["source"] if o["id"] == src), None)
+        ctx.objs["metric"].append(
+            envelope(
+                id=key,
+                type="metric",
+                as_of=ctx.as_of,
+                data_through=ctx.as_of if days else None,
+                source=["/api/series"],
+                state="ok" if days else "absent",
+                absent_text=None if days else "No series is served for this measure yet.",
+                method_ids=method_ids,
+                title=METRIC_LABELS.get(key, key.replace("_", " ")),
+                summary=None,
+                label=METRIC_LABELS.get(key, key.replace("_", " ")),
+                unit=unit,
+                source_id=src,
+                decimals=_decimals_for(unit),
+                sentence=None,
+                instrument=instrument,
+                series_url=f"/api/series?metric={key}" if days else None,
+                edges=[{"type": "source", "id": src, "rel": "measured_by"}] if src else [],
+            )
+        )
+    for key in sorted(ctx.metric_keys - seen):
         ctx.objs["metric"].append(
             envelope(
                 id=key,
                 type="metric",
                 as_of=ctx.as_of,
                 source=["/api/predictions"],
-                title=key.replace("_", " "),
-                label=key.replace("_", " "),
+                state="absent",
+                absent_text="Named by a coach's call; no public series is served for it.",
+                title=METRIC_LABELS.get(key, key.replace("_", " ")),
+                label=METRIC_LABELS.get(key, key.replace("_", " ")),
                 unit="",
                 source_id=None,
                 decimals=1,
@@ -624,9 +759,58 @@ def _live_metrics(ctx: LiveContext) -> None:
                 series_url=None,
             )
         )
+    pairs = ctx.fetched.get("pairs") or None
+    if isinstance(pairs, dict) and isinstance(pairs.get("pairs"), list):
+        known = {o["id"] for o in ctx.objs["metric"]}
+        ctx.pairs = {
+            "as_of": ctx.as_of,
+            "lags": pairs.get("lags") or [],
+            "min_n": pairs.get("min_n"),
+            "window": pairs.get("window"),
+            "family": pairs.get("family"),
+            "lag_meaning": pairs.get("lag_meaning"),
+            "method_ids": [x for x in (pairs.get("method_ids") or []) if isinstance(x, str)],
+            "pairs": [r for r in pairs["pairs"] if r.get("a") in known and r.get("b") in known],
+        }
+
+
+def _coach_words(text: str | None, names: dict[str, str]) -> str | None:
+    """A persona id inside prose becomes the coach's name (#5572): `nutrition_coach's` -> `Marcus Webb's`."""
+    if not isinstance(text, str):
+        return text
+    for pid in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w-]){re.escape(pid)}(?![\w-])", names[pid], text)
+    return text
+
+
+def _docket_verdict_text(d: dict) -> str | None:
+    """The docket's settled verdict as one sentence. On the wire `verdict` is a dict
+    ({winner, loser, holds, outcome, actual_value}) once code has settled the bet — the
+    platform's verdict, carried, never recomputed here; a string is passed through."""
+    v = d.get("verdict")
+    if isinstance(v, str):
+        return v.strip() or None
+    if isinstance(v, dict):
+        winner, loser, outcome = v.get("winner"), v.get("loser"), v.get("outcome")
+        actual = v.get("actual_value")
+        parts = []
+        if outcome:
+            parts.append(f"Settled by code ({outcome})")
+        if winner:
+            parts.append(f"the call that held was {winner}'s")
+        if loser:
+            parts.append(f"{loser}'s did not")
+        if isinstance(actual, (int, float)):
+            parts.append(f"the measured value was {actual:.1f}")
+        return "; ".join(parts) + "." if parts else None
+    for key in ("resolution_text", "resolution"):
+        if isinstance(d.get(key), str) and d[key].strip():
+            return d[key].strip()
+    return None
 
 
 def _live_disagreements(ctx: LiveContext) -> None:
+    names = {c["id"]: c["name"] for c in ctx.objs["coach"] if c.get("name") and c.get("name") != c["id"]}
     docket = ctx.fetched.get("docket") or {}
     for status_key, status in (("open", "open"), ("resolved", "resolved")):
         for d in docket.get(status_key) or []:
@@ -636,6 +820,11 @@ def _live_disagreements(ctx: LiveContext) -> None:
             slug = d.get("topic_slug") or _slug(d.get("topic") or "topic")
             did = f"{slug}-{(d.get('resolved_date') or d.get('opened') or ctx.as_of)}"
             claims = d.get("claims") or {}
+            if not all(isinstance(claims.get(c), str) and claims[c].strip() for c in (a, b)):
+                # The API withheld a side's words (owner ruling 2026-11-03: its sources are not recorded as
+                # publishable). A disagreement is its two claims; without them there is nothing to print.
+                log(f"  disagreement {slug or 'topic'}: a side's words are withheld by the API — not published")
+                continue
             ctx.objs["disagreement"].append(
                 envelope(
                     id=_slug(did),
@@ -646,11 +835,11 @@ def _live_disagreements(ctx: LiveContext) -> None:
                     topic=d.get("topic") or slug,
                     coach_a=a,
                     coach_b=b,
-                    claim_a=claims.get(a),
-                    claim_b=claims.get(b),
+                    claim_a=_coach_words(claims.get(a), names) if isinstance(claims.get(a), str) else None,
+                    claim_b=_coach_words(claims.get(b), names) if isinstance(claims.get(b), str) else None,
                     status=status if d.get("resolution") != "void_no_data" else "void",
                     resolved_date=d.get("resolved_date") if ISO_DAY.match(str(d.get("resolved_date") or "")) else None,
-                    verdict=d.get("verdict") or d.get("resolution_text") or d.get("resolution"),
+                    verdict=_coach_words(_docket_verdict_text(d), names),
                     metric_id=None,
                     edges=[{"type": "coach", "id": a, "rel": "side_a"}, {"type": "coach", "id": b, "rel": "side_b"}],
                 )
@@ -665,6 +854,7 @@ def _live_sources(ctx: LiveContext) -> None:
             else ("live" if s.get("status") == "fresh" else "unknown")
         )
         last = (s.get("last_update") or "")[:10]
+        latest_day = last if ISO_DAY.match(last) else None
         ctx.objs["source"].append(
             envelope(
                 id=s["id"],
@@ -678,7 +868,7 @@ def _live_sources(ctx: LiveContext) -> None:
                 label=s.get("label") or s["id"],
                 category=s.get("category"),
                 since=None,
-                latest=s.get("last_update"),
+                latest=latest_day,
                 status=status,
                 stale_hours=int(s["stale_hours"]) if isinstance(s.get("stale_hours"), int) else None,
                 instrument_for=None,
@@ -703,7 +893,7 @@ def _live_methods(ctx: LiveContext) -> None:
                 window=m.get("window"),
                 limitations=m.get("limitations"),
                 min_n=int(m["min_n"]) if isinstance(m.get("min_n"), int) else None,
-                used_by=[str(x) for x in (m.get("used_by") or [])],
+                used_by=[str(x) for x in ([m["used_by"]] if isinstance(m.get("used_by"), str) else m.get("used_by") or []) if x],
             )
         )
 
@@ -746,20 +936,60 @@ def _live_essays(ctx: LiveContext) -> None:
                 title=p.get("title") or slug,
                 summary=p.get("excerpt") or p.get("summary"),
                 date=p["date"],
-                body_html=None,
+                body_html=_chapter_body(ctx, p.get("url") or f"/journal/essays/{slug}/"),
                 url_legacy=p.get("url") or f"/journal/essays/{slug}/",
             )
         )
 
 
+# Owner ruling 2026-11-03: journal activity is private — whether, when and how often he writes. The
+# portrait's Mind tile carries no journal number, date or bar, and the snapshot does not fetch one.
+MIND_PRIVATE_TEXT = "The journal is private: what is written, and whether or when, is not published."
+
+
+def _portrait_block(ctx: LiveContext, start: str | None) -> dict:
+    """The portrait's three un-instrumented dimensions (Stage 2 Fig. 1): Mind (the journal — private,
+    no figure of any kind), Connection from the logged-interaction counts, Purpose with no
+    instrument. Body, Sleep and Recovery come from the series files. ``start`` is kept for the
+    signature; no journal date is read (owner ruling 2026-11-03)."""
+    mind = ((ctx.fetched.get("mind_overview") or {}).get("mind")) or {}
+    interactions = mind.get("total_interactions_30d") if isinstance(mind.get("total_interactions_30d"), int) else None
+    data = {
+        "mind": {"state": "private", "text": MIND_PRIVATE_TEXT},
+        "connection": {
+            "state": "ok" if interactions is not None else "absent",
+            "interactions_30d": interactions,
+            "meaningful_pct": mind.get("meaningful_pct") if isinstance(mind.get("meaningful_pct"), (int, float)) else None,
+        },
+        "purpose": {"state": "absent", "text": "No instrument for this yet. Deliberately an empty frame."},
+    }
+    ok = any(v.get("state") == "ok" for k, v in data.items() if k not in ("purpose", "mind"))
+    return {
+        "state": "ok" if ok else "absent",
+        "as_of": ctx.as_of,
+        "source": ["/api/mind_overview"],
+        "absent_text": None if ok else "The interaction counts were not served at build time.",
+        "data": data,
+    }
+
+
 def _live_edition(ctx: LiveContext) -> None:
     edition = ctx.fetched["edition"]
-    blocks = edition.get("blocks") or {}
+    blocks = dict(edition.get("blocks") or {})
     today_data = (blocks.get("today") or {}).get("data")
     today = today_data if isinstance(today_data, dict) else {}
     chapter_block = (blocks.get("chapter") or {}).get("data") or {}
     latest_chapter = _week_id(chapter_block.get("url")) if isinstance(chapter_block, dict) else None
     known = latest_chapter and any(c["id"] == latest_chapter for c in ctx.objs["chapter"])
+    blocks["portrait"] = _portrait_block(ctx, today.get("start_date") if ISO_DAY.match(str(today.get("start_date") or "")) else None)
+    if ctx.ledger_counts:
+        blocks["ledger"] = {
+            "state": "ok",
+            "as_of": ctx.ledger_counts.get("as_of") or ctx.as_of,
+            "source": ["/api/ledger_export"],
+            "absent_text": None,
+            "data": ctx.ledger_counts,
+        }
     ctx.objs["edition"].append(
         envelope(
             id=ctx.as_of,
@@ -767,7 +997,7 @@ def _live_edition(ctx: LiveContext) -> None:
             as_of=ctx.as_of,
             data_through=ctx.as_of,
             source=["/api/edition"],
-            title=f"The edition of {ctx.as_of}",
+            title=f"The edition of {day_in_words(ctx.as_of)}",
             day_n=edition.get("day_n") if isinstance(edition.get("day_n"), int) else None,
             start_date=today.get("start_date") if ISO_DAY.match(str(today.get("start_date") or "")) else None,
             order=[str(k) for k in (edition.get("order") or [])],
@@ -783,142 +1013,79 @@ def _live_edition(ctx: LiveContext) -> None:
 
 def build_live(base_url: str, timeout: float) -> dict[str, list[dict]]:
     """Map the public Site API onto the content model. Only public endpoints, only GETs."""
-    ctx = LiveContext(base_url, fetch_live(base_url, timeout))
+    return build_live_with_data(base_url, timeout)[0]
+
+
+def build_live_with_data(base_url: str, timeout: float) -> tuple[dict[str, list[dict]], dict]:
+    ctx = _build_live_ctx(base_url, timeout)
+    return ctx.objs, {"series": ctx.series, "pairs": ctx.pairs, "journey": ctx.journey}
+
+
+def _build_live_ctx(base_url: str, timeout: float) -> "LiveContext":
+    ctx = LiveContext(base_url, fetch_live(base_url, timeout), timeout)
     _live_episodes(ctx)  # first, so chapters can point at them
     _live_chapters(ctx)
+    _live_week_states(ctx)
+    apply_week_intervals(ctx.objs["chapter"], ctx.fetched.get("chapters"), None)  # week intervals + true published/covered days
     _live_coaches(ctx)
-    seen = _live_checked_calls(ctx)
-    _live_pending_calls(ctx, seen)
-    _live_metrics(ctx)
+    _live_ledger(ctx)
     _live_disagreements(ctx)
     _live_sources(ctx)
     _live_methods(ctx)
+    _live_metrics(ctx)  # after sources and methods: its edges point at them
+    live_journey(ctx, _baseline_change_markers)  # after the metrics: it derives the rungs from the weight series (#5579)
+    live_days(ctx, lambda path: _get(ctx.base_url, path, ctx.timeout))  # after chapters, ledger, metrics: edges point at them (#5585/#5586)
     _live_experiments(ctx)
     _live_essays(ctx)
     _live_edition(ctx)
-    return ctx.objs
-
-
-# ── the appendix (the kept pages, from the page registry) ───────────────────────────────
-KIT_LIVE = {"/", "/start/", "/story/", "/coaches/"}
-UTILITY = {"/subscribe/", "/privacy/", "/404.html"}
-GROUPS = [
-    ("/cockpit/", "Today's slice"),
-    ("/data/", "Detailed data pages"),
-    ("/protocols/", "What he tries"),
-    ("/coaching/", "The coaches, in detail"),
-    ("/story/", "The story, in detail"),
-    ("/journal/", "The story, in detail"),
-    ("/method/", "How it's built, in detail"),
-    ("/gear/", "How it's built, in detail"),
-]
-
-
-def build_appendix() -> dict:
-    """Every registered page that keeps an earlier design, grouped — read from qa/qa_manifest.py."""
-    sys.path.insert(0, REPO)
-    try:
-        from qa.qa_manifest import MANIFEST  # type: ignore
-    except Exception as exc:  # pragma: no cover — the registry is in the repo
-        log(f"  qa_manifest unavailable ({exc}); appendix left empty")
-        return {"items": []}
-    items = []
-    for m in MANIFEST:
-        path = m.get("path")
-        if not path or path in KIT_LIVE or path in UTILITY:
-            continue
-        group = next((g for prefix, g in GROUPS if path.startswith(prefix)), "Other pages")
-        items.append({"path": path, "name": m.get("name") or path, "group": group, "unlisted": bool(m.get("unlisted"))})
-    items.sort(key=lambda it: (it["group"], it["path"]))
-    return {"items": items}
-
-
-# ── the gate: validate · partition · dangling edges · write ─────────────────────────────
-def partition(objs: dict[str, list[dict]]) -> tuple[dict[str, list[dict]], dict[str, int]]:
-    public: dict[str, list[dict]] = {t: [] for t in OBJECT_TYPES}
-    excluded = {"held": 0, "private": 0}
-    for type_, items in objs.items():
-        for o in items:
-            vis = o.get("visibility")
-            if vis not in VISIBILITIES:
-                raise SchemaError(f"{type_} {o.get('id')}: visibility {vis!r} is not one of {VISIBILITIES}")
-            if vis == "public":
-                validate(o, type_)
-                public[type_].append(o)
-            else:
-                excluded[vis] += 1
-    for type_, items in public.items():
-        ids = [o["id"] for o in items]
-        dupes = sorted({i for i in ids if ids.count(i) > 1})
-        if dupes:
-            raise SchemaError(f"{type_}: duplicate id(s) {dupes}")
-        items.sort(key=lambda o: o["id"])
-    return public, excluded
-
-
-def dangling_edges(public: dict[str, list[dict]]) -> list[str]:
-    known = {(t, o["id"]) for t, items in public.items() for o in items}
-    bad = []
-    for t, items in public.items():
-        for o in items:
-            for e in o["edges"]:
-                if (e["type"], e["id"]) not in known:
-                    bad.append(f"{t}:{o['id']} -> {e['type']}:{e['id']}")
-            for mid in o["method_ids"]:
-                if ("method", mid) not in known:
-                    bad.append(f"{t}:{o['id']} -> method:{mid} (method_ids)")
-            for ref in ("coach_id", "coach_a", "coach_b"):
-                if ref in o and ("coach", o[ref]) not in known:
-                    bad.append(f"{t}:{o['id']} -> coach:{o[ref]} ({ref})")
-    return bad
-
-
-def _dump(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
-
-
-def write_snapshot(
-    out_dir: str, public: dict[str, list[dict]], excluded: dict[str, int], mode: str, base_url: str | None, appendix: dict
-) -> dict:
-    os.makedirs(out_dir, exist_ok=True)
-    files: dict[str, dict] = {}
-    for type_, coll in COLLECTION_OF.items():
-        text = _dump(public[type_])
-        path = os.path.join(out_dir, f"{coll}.json")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        files[f"{coll}.json"] = {"count": len(public[type_]), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
-    text = _dump(appendix)
-    with open(os.path.join(out_dir, "appendix.json"), "w", encoding="utf-8") as fh:
-        fh.write(text)
-    files["appendix.json"] = {"count": len(appendix.get("items", [])), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
-    as_of = max((o["as_of"] for items in public.values() for o in items), default=None)
-    manifest = {
-        "exporter_version": EXPORTER_VERSION,
-        "mode": mode,
-        "base_url": base_url if mode == "live" else None,
-        "as_of": as_of,
-        "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(timespec="seconds"),
-        "files": files,
-        "excluded": excluded,
-        "note": "Only visibility=public objects are written. held/private are counted here and never serialised.",
-    }
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-        fh.write(_dump(manifest))
-    return manifest
-
-
-def log(msg: str) -> None:
-    print(msg, file=sys.stderr)
+    return ctx
 
 
 def run(mode: str, out_dir: str, fixtures_dir: str, base_url: str, timeout: float) -> dict:
-    objs = load_fixtures(fixtures_dir) if mode == "fixture" else build_live(base_url, timeout)
+    if mode == "fixture":
+        objs = load_fixtures(fixtures_dir)
+        data_files = load_fixture_data_files(fixtures_dir)
+    else:
+        objs, data_files = build_live_with_data(base_url, timeout)
     public, excluded = partition(objs)
     bad = dangling_edges(public)
     if bad:
         raise LookupError("dangling edge(s): " + "; ".join(bad[:12]) + (f" (+{len(bad) - 12})" if len(bad) > 12 else ""))
-    return write_snapshot(out_dir, public, excluded, mode, base_url, build_appendix())
+    validate_data_files(data_files, public)
+    if room_enabled():  # the Coaching Room (CR1: WEB_ROOM=1/cr1 or the committed room_public): off = not fetched, not written
+        cal = fixture_calibration(fixtures_dir) if mode == "fixture" else live_calibration(lambda p: _get(base_url, p, timeout), log)
+        try:
+            data_files["calibration"] = resolve_and_validate(cal, public)
+        except ValueError as exc:
+            raise SchemaError(str(exc)) from exc
+    if room_cr2():  # CR2 (the committed "cr2", WEB_ROOM=cr2 or =1): the coach profiles — never on a CR1 build
+        coach_ids = [o["id"] for o in public.get("coach", [])]
+        room = (
+            fixture_coach_room(fixtures_dir) if mode == "fixture" else live_coach_room(lambda p: _get(base_url, p, timeout), coach_ids, log)
+        )
+        try:
+            # CR3 (the docket) stays dark: a CR2 build carries no docket entry, position, count or disclosure
+            data_files["coach_room"] = resolve_coach_room(room, public, cr3=room_all())
+        except ValueError as exc:
+            raise SchemaError(str(exc)) from exc
+    if lab_enabled():  # the Laboratory, built dark (L1): off = not fetched, not written, snapshot byte-identical
+        lab = fixture_lab(fixtures_dir) if mode == "fixture" else live_lab(lambda p: _get(base_url, p, timeout), log)
+        try:
+            data_files["lab"] = resolve_lab(lab, public, set((data_files.get("series") or {}).keys()))
+        except ValueError as exc:
+            raise SchemaError(str(exc)) from exc
+    if story_enabled():  # the Human Story, built dark (HS1): off = not fetched, not written, snapshot byte-identical
+        story = fixture_story(fixtures_dir, public) if mode == "fixture" else live_story(lambda p: _get(base_url, p, timeout), public, log)
+        try:
+            data_files["story"] = validate_story(story, public)
+        except ValueError as exc:
+            raise SchemaError(str(exc)) from exc
+    # his own words (owner ruling 2026-11-15): a page places a line only where own_words.js pins it AND this file carries it;
+    # and the rules-based platform forecasts (#6170): only when the route served one (none while dark) or WEB_FORECAST=1
+    attach_own_words_and_forecasts(data_files, mode, fixtures_dir, lambda p: _get(base_url, p, timeout))
+    data_files["chapter_corrections"] = resolve_chapter_corrections(mode, fixtures_dir, lambda p: _get(base_url, p, timeout), log, public)
+    attach_chapter_editions(data_files, mode, fixtures_dir, lambda p: _get(base_url, p, timeout), log, public)  # #6193: no file while dark
+    return write_snapshot(out_dir, public, excluded, mode, base_url, build_appendix(), data_files)
 
 
 def main(argv: list[str] | None = None) -> int:

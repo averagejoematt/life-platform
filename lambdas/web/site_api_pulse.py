@@ -22,9 +22,11 @@ from datetime import datetime, timedelta, timezone
 from boto3.dynamodb.conditions import Key
 from common.macrofactor_fields import latest_day_condition  # #5431: intake reads bounded at the Pacific today
 from common.metric_truth import (
+    fields_by_source as resolved_steps_fields,  # #6271/#6432: the steps resolver's per-source fields, for the projection
     steps_by_date as resolved_steps_by_date,  # #4630 — the ONE steps resolver
     steps_sources_by_date as resolved_steps_sources_by_date,  # #4980 — whose count it is
 )
+from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 
 from web import instruments  # #4980 — the watch's first day
 from web.baseline_change import with_baseline_change  # #5029 — the neutral public date of the HR baseline change
@@ -226,6 +228,29 @@ def _positive(value):
         return False
 
 
+def _nutrition_logged_7d(table, today_pt) -> int:
+    """N2: how many of the SEVEN finished days before today carry a whole day's food log. Never raises.
+
+    #5929 (aiq-3) fixed two defects behind the narrative's "N/7 days logged". The window was
+    ``DATE#{today-7}`` .. ``DATE#{today}~``, eight dates under a "/7" label, so it could read 8/7.
+    And any row with calories counted as logged, so a partial export (#5954: the row of the export's
+    own creation day, holding only what was eaten by then) read as a logged day. The window is now
+    the seven days that have ended, and the count reads ``complete_logs``, the ONE predicate #5954
+    put every reader on. Stubs (#5607) drop out by the same predicate.
+    """
+    from health.nutrition_logging import complete_logs, row_date
+
+    end = datetime.strptime(today_pt, "%Y-%m-%d").date()
+    lo, hi = (end - timedelta(days=7)).isoformat(), (end - timedelta(days=1)).isoformat()
+    try:
+        items = table.query(
+            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}macrofactor") & Key("sk").between(f"DATE#{lo}", f"DATE#{hi}~"),
+        ).get("Items", [])
+    except Exception:
+        return 0
+    return sum(1 for i in complete_logs(items) if lo <= (row_date(i) or "") <= hi and _positive(i.get("total_calories_kcal")))
+
+
 def pulse(*, _g) -> dict:
     """
     GET /api/pulse
@@ -284,35 +309,6 @@ def pulse(*, _g) -> dict:
         ah = {}
     habitify = _latest_item("habit_scores") or {}
 
-    # Check for journal entry today + streak (single query for last 30 days)
-    journal_today = False
-    journal_streak = 0
-    journal_gap_days = None  # staleness honesty: days since the LAST entry, for the narrative
-    try:
-        d30_ago = (datetime.now(PT) - timedelta(days=30)).strftime("%Y-%m-%d")
-        j_resp = table.query(
-            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}notion") & Key("sk").between(f"DATE#{d30_ago}", f"DATE#{q_end}~"),
-            ProjectionExpression="sk",
-        )
-        j_dates = set()
-        for item in j_resp.get("Items", []):
-            j_dates.add(item["sk"][:15])  # "DATE#YYYY-MM-DD"
-        # Check both PT and UTC dates for today's journal (entry may be stored under either)
-        journal_today = f"DATE#{today_pt}" in j_dates or f"DATE#{today_utc}" in j_dates
-        if journal_today:
-            journal_streak = 1
-            for days_back in range(1, 31):
-                check_sk = f"DATE#{(datetime.now(PT) - timedelta(days=days_back)).strftime('%Y-%m-%d')}"
-                if check_sk in j_dates:
-                    journal_streak += 1
-                else:
-                    break
-        elif j_dates:
-            _last_j = max(d[5:] for d in j_dates)
-            journal_gap_days = max(0, (datetime.strptime(today_pt, "%Y-%m-%d").date() - datetime.strptime(_last_j, "%Y-%m-%d").date()).days)
-    except Exception:
-        pass
-
     # Also check apple_health for weight fallback
     w_val = float(withings.get("weight_lbs", 0)) if withings.get("weight_lbs") else None
     ah_wt = float(ah.get("weight_lbs", 0)) if ah and ah.get("weight_lbs") else None
@@ -334,7 +330,16 @@ def pulse(*, _g) -> dict:
     # Water: get the PT-date record specifically (user logs water throughout the day in their timezone)
     water_ml = float(ah.get("water_intake_ml", 0)) if ah and ah.get("water_intake_ml") else None
     water_l = round(water_ml / 1000, 2) if water_ml else None
-    t0_pct = float(habitify.get("tier0_pct", 0)) if habitify.get("tier0_pct") else None
+    # #6224: the PUBLIC tier-0 share (0-100, restraint habits out — ``site_api_habits.public_tier0_summary``, the one
+    # predicate), never the stored ``habit_scores.tier0_pct`` (a 0-1 fraction that counts restraint habits; compared with
+    # 80 below it never fired). A failed read is no figure, never a stored one.
+    t0_pct = None
+    _hs_day = str(habitify.get("date") or str(habitify.get("sk", "")).replace("DATE#", ""))[:10]
+    if _hs_day:
+        from web import site_api_habits  # noqa: PLC0415 — the pulse does not otherwise depend on the habits module
+
+        _t0 = site_api_habits.public_tier0_or_none(table, _hs_day, _hs_day)
+        t0_pct = float(_t0["pct"]) if _t0 and _t0.get("total") else None
 
     # --- Lift glyph: check for a strength session today (Hevy or Strava) ---
     trained_today = False
@@ -371,7 +376,7 @@ def pulse(*, _g) -> dict:
                 KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}strava") & Key("sk").between(f"DATE#{today_pt}", f"DATE#{today_pt}~"),
                 Limit=1,
             )
-            _strava_items = _strava_today.get("Items", [])
+            _strava_items = strava_read_seam("strava", _strava_today.get("Items", []))  # #4419 (exposed when the journal read left pulse())
             if _strava_items:
                 # Only count strength-type activities for the lift glyph — not walks/runs/rides
                 _LIFT_TYPES = {"WeightTraining", "Crossfit", "Workout", "HIIT", "Yoga", "RockClimbing"}
@@ -392,45 +397,12 @@ def pulse(*, _g) -> dict:
         except Exception:
             pass
 
-    # --- Mind glyph: State of Mind valence score ---
-    mind_score = None
-    try:
-        _som_resp = table.query(
-            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}state_of_mind") & Key("sk").between(f"DATE#{today_pt}", f"DATE#{today_pt}~"),
-            ScanIndexForward=False,
-            Limit=1,
-        )
-        _som_items = _som_resp.get("Items", [])
-        if _som_items:
-            mind_score = float(_som_items[0].get("som_avg_valence", 0)) or None
-        if not mind_score:
-            # Fallback: apple_health partition
-            _ah_som = table.query(
-                KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}apple_health")
-                & Key("sk").between(f"DATE#{today_pt}", f"DATE#{today_pt}~"),
-                ScanIndexForward=False,
-                Limit=1,
-            )
-            for _a in _ah_som.get("Items", []):
-                _sv = _a.get("som_avg_valence")
-                if _sv:
-                    mind_score = float(_sv)
-                    break
-    except Exception:
-        pass
+    # --- (retired) The mind glyph: it was the State-of-Mind valence of the day, private activity
+    #     (owner ruling 2026-11-05, common.activity_publication) — no glyph, no read, and so no share
+    #     of signals_reporting / signals_total either (omit, never mark).
 
-    # --- N2: Nutrition logging check (last 7 days) ---
-    nutrition_logged_7d = 0
-    try:
-        _d7 = (datetime.now(PT) - timedelta(days=7)).strftime("%Y-%m-%d")
-        _mf_resp = table.query(
-            KeyConditionExpression=Key("pk").eq(f"{USER_PREFIX}macrofactor") & Key("sk").between(f"DATE#{_d7}", f"DATE#{today_pt}~"),
-        )
-        nutrition_logged_7d = sum(
-            1 for i in _mf_resp.get("Items", []) if i.get("total_calories_kcal") and float(str(i["total_calories_kcal"])) > 0
-        )
-    except Exception:
-        pass
+    # --- N2: Nutrition logging check (the seven finished days before today) ---
+    nutrition_logged_7d = _nutrition_logged_7d(table, today_pt)
 
     # --- Glyph state classification (DPR-1.02) ---
     # RULE: gray = genuinely no data (value is None/null/absent).
@@ -477,13 +449,6 @@ def pulse(*, _g) -> dict:
             return "green"
         return "amber" if sleep_hrs >= 6 else "red"
 
-    def _mind_state():
-        if mind_score is None or mind_score == 0:
-            return "gray"
-        if mind_score >= 4:
-            return "green"
-        return "amber" if mind_score >= 2 else "red"
-
     # #2957 (ADR-104 / phase rubric): the two gap counters below are LIFETIME memory —
     # they measure back from today to the last record of their kind, and neither the
     # wipe nor the genesis resets them. On Day 5 of cycle 14 that produced the honest
@@ -501,7 +466,6 @@ def pulse(*, _g) -> dict:
     # #3268's question is "can this pipe speak for the window", and an Apple Health that
     # reports daily and shows no workout minutes has spoken.
     _lift_licensed = _absence_licensed(_WORKOUT_CATEGORY, _workout_consulted, _workout_liveness, EXPERIMENT_START)
-    _journal_spans = spans_cycle(journal_gap_days, _pulse_day)
 
     # #3293: the scale glyph's direction, from the shared ruling rather than from a
     # two-way test with a falsy collapse. `null` is the honest value when there is no
@@ -566,22 +530,6 @@ def pulse(*, _g) -> dict:
             "as_of": _vr["sleep_as_of"],
             "night_of": night_of_for(_vr["sleep_as_of"]),  # #1968, same frame
         },
-        "journal": {
-            "state": "green" if journal_today else "gray",
-            "written_today": journal_today,
-            "streak_days": journal_streak,
-            "gap_days": journal_gap_days,
-            "spans_cycles": _journal_spans,  # #2957
-            "label": (
-                "Journaled"
-                if journal_today
-                else (
-                    label_with_span(f"No entry in {journal_gap_days} days", journal_gap_days, _pulse_day, EXPERIMENT_START)
-                    if journal_gap_days is not None and journal_gap_days >= 2
-                    else "No entry yet"
-                )
-            ),
-        },
         "lift": {
             "state": "green" if trained_today else "gray",
             "trained_today": trained_today,
@@ -605,11 +553,6 @@ def pulse(*, _g) -> dict:
                     else _lift_absence_label(days_since_workout, _last_workout_date, _lift_licensed, _pulse_day, EXPERIMENT_START)
                 )
             ),
-        },
-        "mind": {
-            "state": _mind_state(),
-            "score": mind_score,
-            "label": f"{mind_score:.1f}/5" if mind_score else None,
         },
     }
 
@@ -665,19 +608,8 @@ def pulse(*, _g) -> dict:
             narrative_parts.append(f"Recovery strong at {r_val}%.")
         else:
             narrative_parts.append(f"Recovery at {r_val}%.")
-    if journal_today:
-        narrative_parts.append("Journal logged.")
-    elif journal_gap_days is not None and journal_gap_days >= 2:
-        # "yet" implies today is the exception — past the threshold, the gap is the fact.
-        # #2957: and past Day 1 the gap is a LIFETIME fact — say so, or the sentence
-        # asserts a history the cycle it sits in cannot contain.
-        narrative_parts.append(
-            label_with_span(f"No journal entry in {journal_gap_days} days", journal_gap_days, _pulse_day, EXPERIMENT_START) + "."
-        )
-    else:
-        narrative_parts.append("No journal entry yet.")
     if nutrition_logged_7d > 0:
-        narrative_parts.append(f"Nutrition: {nutrition_logged_7d}/7 days logged.")
+        narrative_parts.append(f"Nutrition: {nutrition_logged_7d} of the 7 days before today fully logged.")
     if not narrative_parts or signals_reporting == 0:
         narrative = "No data reported today. Signals populate as wearables sync."
     else:
@@ -798,7 +730,7 @@ def pulse(*, _g) -> dict:
                 "status": status,
                 "status_color": {"strong": "#22c55e", "green": "#22c55e", "mixed": "#f5a623", "quiet": "#3a5a48"}.get(status, "#3a5a48"),
                 "signals_reporting": signals_reporting,
-                "signals_total": 8,
+                "signals_total": len(glyphs),
                 "narrative": narrative,
                 "since_yesterday": since_yesterday,
                 "notable_signals": notable_signals,
@@ -850,8 +782,16 @@ def pulse_history(*, _g) -> dict:
     today = datetime.now(PT).strftime("%Y-%m-%d")
     whoop_items = _query_source("whoop", EXPERIMENT_START, today)
     withings_items = _query_source("withings", EXPERIMENT_START, today)
-    garmin_items = _query_source("garmin", EXPERIMENT_START, today)
-    ah_items = _query_source("apple_health", EXPERIMENT_START, today)
+    # #6271: the two step sources carry only what is read off them here — the date, the steps resolver's field and (Apple
+    # Health) the active energy — not every whole Apple Health day since genesis (~1.9 MB of DynamoDB JSON per uncached
+    # read, the largest single read of an uncached /api/edition).
+    # #6432: every field the facet reads across its dated periods (Apple's UTC `steps` before the switch,
+    # its Pacific-day total after), so a range that crosses the switch sees both sides.
+    _steps_fields = resolved_steps_fields("steps")
+    garmin_items = _query_source("garmin", EXPERIMENT_START, today, projection=("date", *_steps_fields["garmin"]))
+    ah_items = _query_source(
+        "apple_health", EXPERIMENT_START, today, projection=("date", *_steps_fields["apple_health"], _ACTIVE_KCAL_FIELD)
+    )
 
     # Index by date
     whoop_by_date = {}
@@ -864,8 +804,8 @@ def pulse_history(*, _g) -> dict:
         d = w.get("sk", "").replace("DATE#", "")[:10]
         if d and w.get("weight_lbs"):
             withings_by_date[d] = w
-    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — Whoop's
-    # step_count, else Apple Health, else Garmin at >=1000, which still drops the phantom
+    # #4630: steps through the ONE resolver (registry METRIC_TRUTH facet — dated precedence,
+    # #6432: Apple Health first from 2026-10-18, Whoop first before; Garmin last at >=1000, which still drops the phantom
     # ~298 partial-sync record). Raw whoop_items, NOT whoop_by_date: a day whose recovery
     # is not yet scored can still carry the wrist's count.
     steps_rows = {"whoop": whoop_items, "apple_health": ah_items, "garmin": garmin_items}

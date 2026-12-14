@@ -134,6 +134,11 @@ FIRST_DUE: dict[str, dict] = {
 
 # ── on-demand: silence carries no information (the census's named residual) ──
 ON_DEMAND: dict[str, dict] = {
+    "between-chronicle": {
+        "since": "2026-12-10",
+        "reason": "owner ruling 2026-12-10 (#6563): the Sunday note is OFF — its schedule row is enabled:false, so nothing "
+        "invokes it. Re-enabling it moves it back to a graded weekly cadence (delete this row).",
+    },
     "coach-observatory-renderer": {
         "since": "2026-09-23",
         "reason": "no schedule and no in-tree invoker (its docstring names site-api/API Gateway/Step Functions; none call it); last "
@@ -151,10 +156,6 @@ ON_DEMAND: dict[str, dict] = {
         "since": "2026-09-23",
         "reason": "SES receipt rule on an inbound reply (#2821); last invocation 2026-02-27 — fires only when someone writes in.",
     },
-    "life-platform-data-export": {
-        "since": "2026-09-23",
-        "reason": "no enabled schedule (sentinel_events.py records its targetless out-of-IaC rule, #3279); last invocation 2026-03-05.",
-    },
     "progress-viewer": {
         "since": "2026-09-23",
         "reason": "owner-only progress-photo viewer (#4024, deployed 2026-09-22); zero invocations yet by design.",
@@ -170,6 +171,12 @@ ON_DEMAND: dict[str, dict] = {
     "hevy-routine-cron": {
         "since": "2026-09-23",
         "reason": "its EventBridge rule ships enabled=False (ADR-066); invoked manually — last 2026-08-25.",
+    },
+    "coach-recommendation-writer": {
+        "since": "2026-11-22",
+        "reason": "#6158 Morning Brief pilot writer, DARK: invoked only by daily-brief, and only while "
+        "brief_recommendations.CANONICAL_INTAKE_LIVE is True, so its silence carries no information until activation. "
+        "The switch PR moves it to EVENT_WINDOWS (window_days 3, gap_h 24, triggered by the daily brief).",
     },
 }
 

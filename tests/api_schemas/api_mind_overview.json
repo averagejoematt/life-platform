@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-08-31T06:47:34.497546+00:00",
+  "captured_at": "2026-12-11T02:29:56.696820+00:00",
   "fetch_path": "/api/mind_overview",
   "is_prefix_sample": false,
   "path": "/api/mind_overview",
@@ -43,9 +43,6 @@
       },
       "mind": {
         "keys": {
-          "avg_valence": {
-            "type": "null"
-          },
           "depth_counts": {
             "keys": {
               "deep": {
@@ -60,31 +57,28 @@
             },
             "type": "object"
           },
-          "energy_level": {
-            "type": "null"
-          },
-          "journal_entries_30d": {
-            "type": "integer"
-          },
           "meaningful_pct": {
             "type": "integer"
           },
           "mind_pillar": {
             "keys": {
               "level": {
-                "type": "number"
+                "type": "null"
+              },
+              "note": {
+                "type": "string"
               },
               "raw_score": {
-                "type": "number"
+                "type": "null"
+              },
+              "state": {
+                "type": "string"
               },
               "tier": {
-                "type": "string"
+                "type": "null"
               }
             },
             "type": "object"
-          },
-          "mood_entries_count": {
-            "type": "integer"
           },
           "resist_rate_pct": {
             "type": "null"
@@ -101,68 +95,14 @@
         },
         "type": "object"
       },
-      "mood_trend": {
+      "vice_streaks": {
         "items": null,
         "length_sample": 0,
         "type": "array"
       },
-      "vice_streaks": {
-        "items": {
-          "keys": {
-            "current_streak": {
-              "type": "integer"
-            },
-            "holding": {
-              "type": "boolean"
-            },
-            "name": {
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "length_sample": 6,
-        "type": "array"
-      },
       "vice_timeline": {
-        "items": {
-          "keys": {
-            "date": {
-              "type": "string"
-            },
-            "held": {
-              "type": "integer"
-            },
-            "streaks": {
-              "keys": {
-                "No Fried Food": {
-                  "type": "integer"
-                },
-                "No Phone 30 Mins Before Bed": {
-                  "type": "integer"
-                },
-                "No alcohol": {
-                  "type": "integer"
-                },
-                "No mindless scrolling": {
-                  "type": "integer"
-                },
-                "No solo takeout": {
-                  "type": "integer"
-                },
-                "No sweets": {
-                  "type": "integer"
-                }
-              },
-              "type": "object"
-            },
-            "total": {
-              "type": "integer"
-            }
-          },
-          "type": "object"
-        },
-        "length_sample": 13,
+        "items": null,
+        "length_sample": 0,
         "type": "array"
       }
     },

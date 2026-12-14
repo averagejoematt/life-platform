@@ -411,6 +411,12 @@ def discover_ci_mirror_sites(repo_root: str = REPO_ROOT) -> set[str]:
 
 
 CI_MIRROR_SITES: dict[str, dict[str, str]] = {
+    "scripts/check_web_gate_required.py": {
+        "clause": "C",
+        "claim": ".github/workflows/web-gate.yml",
+        "notes": "the web gate's scope router + required verdict: SCOPE names the workflow file because a change to it must run "
+        "the build; tests/test_web_gate_required_check.py pins SCOPE to that workflow's on.push.paths. It mirrors no check set",
+    },
     "scripts/reader_surface.py": {
         "clause": "C",
         "claim": ".github/workflows/ci-cd.yml",
@@ -471,8 +477,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/drift_sentinel.py": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "the sentinel's cadence leg stands in for remediation-agent.yml's schedule",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "names the workflow that runs it; the sentinel's cadence leg stands in for that workflow's schedule (#6349)",
     },
     "deploy/generate_review_bundle.py": {
         "clause": "C",
@@ -496,8 +502,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/sentinel_cadence.py": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "cadence freshness for the remediation-agent.yml schedule",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "cadence freshness for the drift-sentinel.yml schedule, the sentinel's one cadence source since #6349",
     },
     "deploy/sentinel_github.py": {
         "clause": "C",
@@ -616,7 +622,14 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
 # path — registered, not reworded.
 # C 28 -> 29 (2026-10-26, #5405): scripts/check_staged_secrets.py is the wrap's local run of
 # secret-scan.yml's gitleaks scan and names it by path (and reads its version pin from it).
-MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 29}
+# C 29 -> 30 (2026-11-02, the web gate made REQUIRED): scripts/check_web_gate_required.py's SCOPE names
+# web-gate.yml by path (a change to the workflow must run the build) — registered, not reworded.
+# C 30 -> 31 (2026-11-29, #6349): deploy/sentinel_parallel.py names drift-sentinel.yml and
+# remediation-agent.yml by path, the two workflows whose sentinel reports it keeps apart and
+# compares — registered, not reworded. Temporary: the row leaves with the module at the cut-over.
+# C 31 -> 30 (2026-12-05, #6349 cut-over): deploy/sentinel_parallel.py deleted with the
+# remediation workflow's sentinel step; its row left with it.
+MIRROR_CLAUSE_BASELINE_2026_09_19 = {"A": 3, "B": 4, "C": 30}
 
 
 def main() -> None:
@@ -630,4 +643,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from lib.prod_write_guard import install_prod_write_guard  # #6116: under a test runner, no real AWS write
+
+    install_prod_write_guard()
     main()

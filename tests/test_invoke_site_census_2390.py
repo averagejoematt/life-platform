@@ -102,6 +102,15 @@ def _ex(destination, reason, gated_by=None):
 # ("it's internal") is not a reason; each says WHERE the text lands and WHY that
 # destination does not need a registered grounding surface.
 EXEMPTIONS: dict[str, dict[str, str]] = {
+    # — the structured prediction round (#6408): numbers, not prose —
+    "lambdas/coach/structured_round.py": _ex(
+        INTERNAL_INPUT,
+        "the forecaster's reply carries no prose to ground: structured_round.validate_answers accepts, per question, three "
+        "finite quantiles or one probability inside the question's bounds and refuses the whole reply otherwise, and "
+        "question_row stores only those numbers. The rows are scored by code (structured_resolver) and are served "
+        "nowhere while structured_prediction_policy.PUBLIC_LIVE is off; when a page is approved it reads allowlisted "
+        "fields only (public_view), none of which is model-written text.",
+    ),
     # — the Story Desk (#4531) —
     "lambdas/content/story_questions.py": _ex(
         OWNER_EMAIL,
@@ -122,6 +131,13 @@ EXEMPTIONS: dict[str, dict[str, str]] = {
     "lambdas/emails/weekly_digest_lambda.py": _ex(
         OWNER_EMAIL,
         "SES to EMAIL_RECIPIENT only; the DDB write is a send-log. No reader surface reads it.",
+    ),
+    "lambdas/intelligence/weekly_assessment.py": _ex(
+        OWNER_EMAIL,
+        "the integrated weekly assessment (#6395, built dark) — sent only by the Sunday sender, SES to EMAIL_RECIPIENT only; the "
+        "one row it leaves (email_log#weekly_assessment) is the mail's own log and no /api/ route, MCP tool or page reads it "
+        "(tests/test_weekly_assessment_6395.py sweeps for it). Held to its own fail-closed check all the same: "
+        "`weekly_assessment.check` refuses any number that is not a number of the evidence item cited for that statement.",
     ),
     "lambdas/emails/monday_compass_lambda.py": _ex(
         OWNER_EMAIL,
@@ -160,9 +176,9 @@ EXEMPTIONS: dict[str, dict[str, str]] = {
         "mcp/panel_weekly_grade.py writes and MCP reads, and in the panel-rubric-gate CI verdict; no /api/ route, site page "
         "or email reads PANEL#.",
     ),
-    "mcp/tools_plan.py": _ex(
+    "mcp/plan_stage2_run.py": _ex(
         OWNER_CHAT_MCP,
-        "#3752 stage 2: the four debrief critics — each model reply is ONE JSON object {verdict, metric, value, field, to, sentence} parsed by "
+        "#3752 stage 2 (moved from mcp/tools_plan.py by #5781): the four debrief critics — each model reply is ONE JSON object {verdict, metric, value, field, to, sentence} parsed by "
         "coach.critics.parse_model_verdict; the verdict is floored by the deterministic layer and a `metric` outside the packet is discarded, "
         "so the model cannot introduce a number. The only free text is a single <=200-char sentence that lands in Matthew's own Hevy routine "
         "notes and the training coach thread (owner-only surfaces, never rendered publicly).",
@@ -306,11 +322,19 @@ EXEMPTIONS: dict[str, dict[str, str]] = {
 # exemptions: each says what a reader sees and where the fix is tracked. An entry
 # leaves this table by landing a SURFACES registration, never by being re-described.
 UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
+    "lambdas/content/story_editor.py": {
+        "issue": 4535,
+        "note": "the Story Desk's editor (#6179, STORY_EDITOR, default off) revises the writer's chronicle post; its revision is "
+        "reader prose held by the same desk gates as the writer's (content.story_checks, the exact-quote and callback gates, "
+        "the structured fact read, the publish audit) plus a mechanical no-new-claims check that discards any revision adding "
+        "a number, date, name, quote, scene, feeling or cause — real gates, not yet the registered grounding chokepoint; "
+        "registering the desk's gates as SURFACES was the #4535 goal; #4535 closed 2026-10-12 (completed, no SURFACES registration) with no successor, so this row is ACCEPTED as-is, not tracked.",
+    },
     "lambdas/content/story_writers.py": {
         "issue": 4535,
         "note": "the Story Desk's chronicle post and Panel script are reader prose held by the desk's OWN gates "
         "(content.story_checks + story_craft + a structured fact read + the story-auditor publish gate, #4549) — real gates, "
-        "but not yet the registered grounding chokepoint; registering them as SURFACES is tracked on #4535.",
+        "but not yet the registered grounding chokepoint; registering them as SURFACES was the #4535 goal; #4535 closed 2026-10-12 (completed, no SURFACES registration) with no successor, so this row is ACCEPTED as-is, not tracked.",
     },
     # coach_state_updater.py left this table 2026-08-10 the designed way (#2418): its
     # DERIVED READER PROSE — observatory_summary AND the key_recommendation that
@@ -331,11 +355,11 @@ UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
     "lambdas/emails/anomaly_detector_lambda.py": {
         "issue": 2422,
         "note": "the anomaly hypothesis enters the chronicle data packet as a grounding SOURCE — model-introduced numbers become "
-        "allow-list vocabulary for reader text.",
+        "allow-list vocabulary for reader text. (#2422 closed 2026-08-09 as fixed — fenced MODEL_CONJECTURE spans; no open tracker, row kept for the census to re-judge.)",
     },
     "lambdas/intelligence/challenge_generator_lambda.py": {
         "issue": 2424,
-        "note": "/api/challenges serves candidate rows, so LLM-authored challenge copy is reader-visible before review.",
+        "note": "/api/challenges serves candidate rows, so LLM-authored challenge copy is reader-visible before review. (#2424 closed 2026-08-09 as fixed — candidate rows owner-only; no open tracker, row kept for the census to re-judge.)",
     },
     # reading_enrich.py + reading_constellation.py left this table 2026-08-09 the
     # designed way (#2425): closed-vocabulary deterministic validation (domainTags/era)
@@ -367,7 +391,7 @@ UNGATED_READER_KNOWN: dict[str, dict[str, object]] = {
         "issue": 2430,
         "note": "Margaret's revision + editor's note run AFTER the chronicle's grounding gate (wednesday_chronicle_lambda.py:768). The "
         "revision is number-guarded deterministically (margaret_editor_pass._deterministic_ok → fabricated_numbers against the same "
-        "allow-list, rejecting to Elena's gated draft), so it is partial rather than open — but numbers are the only class it arms.",
+        "allow-list, rejecting to Elena's gated draft), so it is partial rather than open — but numbers are the only class it arms. (#2430 closed 2026-08-10 and this file was outside its scope; no open tracker — ACCEPTED as a partial gate until a new issue says otherwise.)",
     },
 }
 
@@ -719,7 +743,7 @@ class TestExtractThreadIsGuarded:
         import common.retry_utils as retry_utils
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", fake_call)
-        out = ic.extract_thread_from_narrative("sleep", narrative, "fake-key")
+        out = ic.extract_thread_from_narrative("sleep", narrative)
         assert (
             "133" not in out["position_summary"]
         ), "the re-parse published a number the narrative never contained — a condensation is not licensed to introduce data (#2390)"
@@ -748,7 +772,7 @@ class TestExtractThreadIsGuarded:
         import common.retry_utils as retry_utils
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", fake_call)
-        out = ic.extract_thread_from_narrative("sleep", narrative, "fake-key")
+        out = ic.extract_thread_from_narrative("sleep", narrative)
         assert out["position_summary"] == faithful
 
 

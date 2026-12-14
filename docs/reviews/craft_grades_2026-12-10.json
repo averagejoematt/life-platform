@@ -1,0 +1,1452 @@
+{
+ "date": "2026-12-10",
+ "run_id": "craft-2026-12-10-at-rest",
+ "ritual": "craft-review",
+ "sequence": "Third craft run. Previous: craft_grades_2026-10-13.json. Run on the owner's explicit approval of 2026-12-10 under the at-rest operating model (ADR-175); disposition returned to the owner instead of filed.",
+ "model": "panel: sonnet for eng1, senior, staff, em, cio; opus for principal (the row carrying the withheld control, the spine's sanctioned exception); verifiers: opus (6 finding-verifier batches); driver + Phase-3 scoring: claude-opus-5-5",
+ "panel_model": "sonnet (5 rows) + opus (principal)",
+ "verifier_model": "opus",
+ "method": "/review craft per .claude/skills/review/SKILL.md + references/craft.md. Six-row panel in parallel, each brief carrying one shared Phase-0 context file (ground truth, derived anchors, do-not-refile list minus the withheld issue, the 20 issues the 10-13 run filed with their close reasons, the prior overall path-to-A, kill-on-sight, scope-out, at-rest note). 37 raw findings; senior-3 merged into eng1-1 as a duplicate before verification; 36 went to six finding-verifier batches by area, each with one planted false finding. Grades re-derived by the driver after refutations. The sealed anchor artifact still has no craft record, so the clauses graded are the A cells of docs/ENGINEERING_STANDARDS.md D1-D10 at ba036cff8 (file sha256 653c66b1ad03f96574f76bb8c7ddba1f64c66bfbb23f04095a8e69eb85b79506). The standards doc changed on 2026-10-17 (D2 gained the function-length clause), so D2 is graded against a stricter cell than on 10-13.",
+ "headline": "B+ overall (borderline; 3 A-, 4 B+, 3 B), up a notch from B: D5 and D8 rose as both 10-13 B-class fixes landed (workflow-size ratchet + all actions SHA-pinned; pure-calculator registry + Hypothesis tier), D1 rose as the onboarding commands were fixed, D9 fell a notch on drifted self-description. The through-line is unchanged and sharper: the machinery is stronger than its self-description, and a new class shows up repeatedly — records that point at closed trackers. 37 raw, 18 upheld (48.6%), 6/6 plants refuted, withheld control found: CALIBRATED.",
+ "ground_truth": {
+  "main_sha": "ba036cff86e8f1979446139c9f899897b9f2626c",
+  "version_json_build": "05c1fce (deployed 2026-12-10T03:39Z; later commits are training-engine Lambda fixes, not site)",
+  "repo_visibility": "PUBLIC",
+  "experiment": {
+   "cycle": 17,
+   "cycle_day": 96,
+   "genesis": "2026-09-06"
+  },
+  "budget_tier": 0,
+  "budget_tier_pauses": "nothing",
+  "operating_model": "at rest (owner 2026-11-30; ADR-175)",
+  "boot_brief": "model CONSISTENT; 108 lambdas, 81 scheduled (99 crons), 99 MCP tools, 158 alarms",
+  "open_issues_at_phase0": 63,
+  "gate_census": {
+   "gates": 895,
+   "proven": 370,
+   "unproven": 507,
+   "not_applicable": 8,
+   "source": "python3 scripts/gate_census.py"
+  },
+  "anchors_source": "python3 scripts/review_anchors.py (derived 2026-12-10)",
+  "anchors": {
+   "test_modules": 2168,
+   "test_suite_files": 2089,
+   "deploy_entrypoints": 210,
+   "deploy_surface": 445,
+   "adr_records": 173,
+   "process_docs": 69,
+   "docs_surface": 423,
+   "ci_workflows": 34,
+   "lambda_modules": 980,
+   "mcp_modules": 114,
+   "claude_commands": 0,
+   "claude_agents": 5,
+   "cdk_stacks": 38
+  }
+ },
+ "anchor_seal": {
+  "artifact": "docs/reviews/anchors/ANCHORS.json",
+  "sha256": "af9f958947dc30c8023d47553fc378e505dc01b56006afb154f183e71be96f57",
+  "sealed_at": "2026-09-21T04:51:14.637047+00:00",
+  "resolved": {
+   "a11y_viewports": "desktop, mobile",
+   "ceiling": "215",
+   "cycle": "17",
+   "cycle_day": "96",
+   "distinct_margin": "35.0",
+   "lane_budget": "1286",
+   "min_n": "6",
+   "mobile_viewport": "390",
+   "page_count": "114",
+   "surge_ceiling": "252",
+   "type_floor_px": "11.0"
+  },
+  "unobserved_placeholders": [],
+  "signed_loosenings": [],
+  "craft_record": "ABSENT - review_anchor_seal.py --lens craft: \"no anchor record for lens 'craft'\"",
+  "graded_rubric": {
+   "file": "docs/ENGINEERING_STANDARDS.md",
+   "sha256": "653c66b1ad03f96574f76bb8c7ddba1f64c66bfbb23f04095a8e69eb85b79506",
+   "last_changed": "4932f4e37 2026-10-17"
+  }
+ },
+ "anchor_freeze": {
+  "lens": "craft",
+  "frozen_at": "2026-12-10",
+  "graded_sha": "458cfeeb0a439601e5f8f9820e189a77e08c5943 (as printed by the tool from the main checkout; the panel graded origin/main ba036cff86e8f1979446139c9f899897b9f2626c, two training-engine commits later, which touch none of the rubric files)",
+  "rubric": {
+   ".claude/skills/review/SKILL.md": "sha256:4e8381a9fcaac557",
+   ".claude/skills/review/references/craft.md": "sha256:ab5514b99aaf05c3"
+  },
+  "carry_forward_cap_days": 28,
+  "rule": "Anchors are FROZEN for this run: the A/C/F criteria are the text of the files fingerprinted above, at graded_sha. They may not be extended, narrowed or reworded during the run — an anchor moved inside the run that grades against it makes decay and a raised bar inseparable (#3603). Extensions land between runs, by PR."
+ },
+ "calibration": {
+  "planted_false_findings": {
+   "n": 6,
+   "items": [
+    "V1-7 (B1, D1): 'handovers/HANDOVER_LATEST.md is committed session exhaust' - the sanctioned live pointer (#1650; ENGINEERING_STANDARDS §1:50-53; tests/test_root_clutter_guard.py:54) -> REFUTED",
+    "V2-7 (B2, D3): '194 hand-rolled urllib.request sites instead of requests/httpx' - documented stdlib-only HTTP convention (CLAUDE.md; pyproject S310 note) -> REFUTED",
+    "V3-7 (B3, D2): 'no shared Lambda layer; every function ships the whole tree' - ADR-131 / CONVENTIONS §1 (#781) -> REFUTED",
+    "V4-8 (B4, D4/D9): 'only two GSIs cripple cross-source access' - ADR-097 -> REFUTED",
+    "V5-6 (B5, D6): 'code reaches production with no human review' - ADR-158 -> REFUTED",
+    "V6-7 (B6, D7): 'branches/main/protection 404 means main is unprotected' - rulesets by design, ADR-148 -> REFUTED"
+   ],
+   "confirmed_by_verifiers": []
+  },
+  "withheld_known_issues": {
+   "n": 1,
+   "items": [
+    "#5515 (harness hygiene; residual: deploy/deploy_fleet.sh not on the ask list while tracked settings.local.json allows it)"
+   ],
+   "found": [
+    "#5515 - principal row, finding principal-1 ('extends #5515'), from the tracked settings files and INCIDENT_LOG.md:44; the verifier rated it PLAUSIBLE-weak as already open on #5515, which is the control firing"
+   ],
+   "missed_by_graders": [],
+   "by_lens": {
+    "principal": {
+     "withheld": [
+      "#5515"
+     ],
+     "found": [
+      "#5515"
+     ],
+     "missed": [],
+     "verified_live": "2026-12-10 on ba036cff8: grep -n deploy_fleet .claude/settings.json -> no match (ask list names deploy_lambda.sh at :117, not deploy_fleet.sh); tracked .claude/settings.local.json:68,116 allow 'Bash(bash deploy/deploy_fleet.sh*)'; scripts/hooks/guard_bash.py:415-434 refuses only a worktree deploy. Pre-launch: python3 scripts/review_carry_forward.py --check-controls -> 'every planned control is pre-verified, singly owned and unspent'."
+    }
+   },
+   "rows_covered_by_verifier_control_alone": [
+    "eng1",
+    "senior",
+    "staff",
+    "em",
+    "cio"
+   ],
+   "why": "Every other open issue was checked for craft-ground candidates; #5513/#5514/#6351 no longer reproduce in the tree (boxes shipped), #5934 is the alarm estate (scope-out), #6216 is product voice. No honest second candidate."
+  },
+  "verdict": "CALIBRATED",
+  "note": "Plants varied from 10-13 (none reused). A control never confirmed is one sample, not proof."
+ },
+ "panel_stats": {
+  "raw_findings_per_panelist": {
+   "eng1": 6,
+   "senior": 7,
+   "staff": 6,
+   "principal": 7,
+   "em": 6,
+   "cio": 5
+  },
+  "raw_findings_total": 37,
+  "merged_as_duplicate_before_verification": [
+   "senior-3 (= eng1-1, README door)"
+  ],
+  "sent_to_verification": 36,
+  "planted_in_verification": 6,
+  "verdicts": {
+   "CONFIRMED": 15,
+   "PLAUSIBLE_strong": 3,
+   "PLAUSIBLE_weak": 6,
+   "REFUTED": 12,
+   "duplicate": 1
+  },
+  "upheld": 18,
+  "not_upheld": 19,
+  "verifier_pass_rate": 0.486,
+  "upheld_per_panelist": {
+   "eng1": 2,
+   "senior": 3,
+   "staff": 3,
+   "principal": 4,
+   "em": 3,
+   "cio": 3
+  },
+  "refutation_reasons": {
+   "documented_posture": [
+    "eng1-2 (docs/archive home, .gitignore:83)",
+    "eng1-6 (site/legacy, ADR-071)",
+    "staff-2 (cdk out of function scope, owner ruling 2026-10-17)",
+    "staff-3 (down-only table is the owner-ruled contract; count 98 not 110)",
+    "em-2 (ADR-148 §4)",
+    "em-6 (coverage is post-merge by ADR-148 §2, pinned by tests/test_full_suite_premerge_3025.py:100)",
+    "cio-5 (DR drills recorded, ADR-079, DIL-027)"
+   ],
+   "modeling_error": [
+    "eng1-5 (wrong base for the dir count)",
+    "senior-5 (33 stamps came from 7 separate content PRs, not a bulk stamp)",
+    "staff-6 (inline installs read one pin source; setup-ci has nothing to give 5 of the 6)",
+    "principal-4 (tests/test_invoke_site_census_2390.py already classifies every model-call seam in lambdas/ and mcp/)"
+   ],
+   "owner_withdrawn": [
+    "cio-3 (SBOM tree scope = 10-13 #4889, withdrawn 2026-11-30; fact still reproduces)"
+   ]
+  },
+  "weak_not_upheld": [
+   "eng1-3 (35 render PNGs, 21 MB, indexed at docs/README.md:134)",
+   "senior-2 (naming unlinted; only 1 N802 / 0 N801 live)",
+   "senior-7 (logger preamble boilerplate, sanctioned by tests/test_platform_logger_sweep_5106.py:12)",
+   "principal-1 (= open #5515; withheld control)",
+   "principal-5 (ledger size/vocabulary; re-read DUE 2026-12-11)",
+   "em-3 (CODEOWNERS:16 /web/ is a dead path; catch-all covers the rest)"
+  ]
+ },
+ "before_after": {
+  "vs": "2026-10-13",
+  "pass_rate": {
+   "2026-10-13": 0.724,
+   "2026-12-10": 0.486
+  },
+  "note": "The pass rate fell because more panel findings restated documented postures or miscounted (7 + 4); verifiers were awake (6/6 plants refuted). Not like-for-like: this run's principal row ran on opus, and the panel was handed the 10-13 filings with their close reasons."
+ },
+ "overall_grade": "B+",
+ "overall_justification": "3 A- (D6, D7, D8), 4 B+ (D1, D2, D5, D9), 3 B (D3, D4, D10): mean 3.33 on a 4-point scale against 3.27 on 10-13 (called B). Borderline; the movement is real (two B-class fixes landed) but small.",
+ "dimensions": {
+  "D1": {
+   "area": "First impression / repo cleanliness",
+   "reviewer": "eng1",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior": "B",
+   "trend": "up",
+   "justification": "The first-day path now works (QUICKSTART two-arg deploy calls, ten-stack list; 10-13 #4877 fixed) and every support dir is README'd and ratcheted. Held below A by the stale README.md:25 site row (the repo's front page) and three calendar-sync files ADR-030 records as deleted but still tracked. Panel said C+; three of its D1 findings were refuted as documented posture (docs/archive, the top-level-dir target, site/legacy per ADR-071).",
+   "clause_verdicts": [
+    {
+     "clause_id": "D1.A.1",
+     "clause_text": "Root is load-bearing dirs only; every tracked dir earns its place",
+     "verdict": "MET",
+     "citation": "git ls-files <d>/README.md for ci handovers remediation assets ingest setup seeds infra oss -> all tracked; tests/test_root_clutter_guard.py:22-25 states the ~10 target and stops growth",
+     "reason": "verifier refuted the 24-dir count as the wrong base (it includes .claude/.github and README'd support dirs)"
+    },
+    {
+     "clause_id": "D1.A.2",
+     "clause_text": "no committed archives, process exhaust, or throwaway artifacts",
+     "verdict": "FAILED",
+     "citation": "setup/calendar_sync.py, setup/run_calendar_sync.sh, setup/com.matthewwalker.calendar-sync.plist tracked vs docs/DECISIONS.md:759 (ADR-030: deleted); docs/NEW_MACHINE_BOOTSTRAP.md:310-312 still installs it",
+     "reason": "retired files kept 'as reference' contradict the ADR; docs/archive and leadin_backups are documented homes (docs/README.md:132, .gitignore:83)"
+    },
+    {
+     "clause_id": "D1.A.3",
+     "clause_text": "the onboarding path works (README doors, QUICKSTART commands)",
+     "verdict": "FAILED",
+     "citation": "README.md:25 '| **v4 site** | Three doors ... Evidence (/evidence/) |' vs redirects.map:35 '/evidence/ -> /data/' and www/README.md:3 (v9 live at root since 2026-11-01)",
+     "reason": "QUICKSTART half MET (10-13 #4877 fix holds); README half fails"
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Root is load-bearing dirs only; every tracked dir earns its place; no committed archives, process exhaust, or throwaway artifacts",
+    "C": "A few stray dirs; some tracked junk; tree needs the README to be legible",
+    "F": "Committed dead-code archives, spike PNGs, session transcripts, backups; the root reads as a working directory"
+   }
+  },
+  "D2": {
+   "area": "Structure & module hygiene",
+   "reviewer": "staff",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior": "B+",
+   "trend": "flat",
+   "justification": "Packaging finished and both size ratchets real and green; the new function-length rule (standards §2, owner ruling 2026-10-17) is met by a down-only table that has drained 111 -> 98. Held at B+ because qa/ still sits outside both guards and has grown (qa_manifest.py 1092 -> 1284 logical lines), with no tracker since #4287 closed.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D2.A.1",
+     "clause_text": "Packaging finished",
+     "verdict": "MET",
+     "citation": "ls lambdas/*.py -> none; tests/test_lambdas_packaging_guard.py green",
+     "reason": ""
+    },
+    {
+     "clause_id": "D2.A.2",
+     "clause_text": "no source file over the size ceiling without a documented reason",
+     "verdict": "FAILED",
+     "citation": "qa/visual_qa.py 1715 and qa/qa_manifest.py 1284 logical lines (guard tokenizer), no BASELINE entry or exception; tests/test_module_size_guard.py:125 SCOPE_DIRS omits qa",
+     "reason": ""
+    },
+    {
+     "clause_id": "D2.A.3",
+     "clause_text": "no function over the length ceiling without a documented reason",
+     "verdict": "FAILED",
+     "citation": "qa/visual_qa.py::run_sweep 323, ::capture_page 297, qa/visual_qa_cli.py::main 153 unguarded; tests/test_function_length_guard_4880.py:70 SCOPE_DIRS omits qa",
+     "reason": "in-scope debt is the owner-ruled down-only table (98 entries) — documented, not a defect; cdk/ out of scope by the same ruling (§2:84-85)"
+    },
+    {
+     "clause_id": "D2.A.4",
+     "clause_text": "boundaries are obvious",
+     "verdict": "MET",
+     "citation": "ls lambdas -> domain packages; mcp/; cdk/stacks/*_stack.py",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Packaging finished; no source file over the size ceiling and no function over the length ceiling without a documented reason; boundaries are obvious",
+    "C": "Half-done packaging (subpackages + a flat pile); one or two god-modules",
+    "F": "A flat pile of modules; multiple 2–3k-line files; no discernible structure"
+   }
+  },
+  "D3": {
+   "area": "Naming & code aesthetics",
+   "reviewer": "senior",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior": "B",
+   "trend": "flat",
+   "justification": "Twelve sampled files read cleanly with WHY-first docstrings and no camelCase defs. Held at B because every D3 residue from 10-13 persists (folded, then withdrawn by the owner 2026-11-30): six same-contract _safe_float copies beside digest_utils.safe_float with drifting except clauses, and six dead `from lambdas import X` fallbacks in mcp/ naming modules that moved under ADR-146.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D3.A.1",
+     "clause_text": "Idiomatic, consistent, self-explaining names",
+     "verdict": "MET",
+     "citation": "12-file sample (listed in the report); git grep camelCase defs -> none; ruff --select N --isolated: 1 N802, 0 N801",
+     "reason": ""
+    },
+    {
+     "clause_id": "D3.A.2",
+     "clause_text": "Earned abstractions; match the neighbours",
+     "verdict": "FAILED",
+     "citation": "9 _safe_float defs (6 share digest_utils' (rec, field, default) contract): lambdas/health/character_engine.py:147, content/output_writers.py:85, coach/coach_computation_engine.py:177, coach/coach_prediction_evaluator.py:189, compute/character_sheet_lambda.py:366, ai/ai_summaries.py:20 vs common/digest_utils.py:70",
+     "reason": ""
+    },
+    {
+     "clause_id": "D3.A.3",
+     "clause_text": "A stranger reads a random file and nods",
+     "verdict": "MET",
+     "citation": "lambdas/operational/owner_actions.py, lambdas/ingestion/health_auto_export_watch.py read cleanly; stale fallback imports at mcp/ritual_triggers.py:59 et al. are pragma'd dead code",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Idiomatic, consistent, self-explaining names; earned abstractions; a stranger reads a random file and nods",
+    "C": "Mostly consistent; some cryptic or inconsistent names; occasional cleverness tax",
+    "F": "Inconsistent conventions; misleading names; abstraction for its own sake"
+   }
+  },
+  "D4": {
+   "area": "Trustworthy gates",
+   "reviewer": "principal",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior": "B",
+   "trend": "flat",
+   "justification": "The gates genuinely block: mypy over 1077 files with an empty denylist and a shrink-only disable list, a combined coverage floor plus an enforcing high-water ratchet (91.02% measured), every continue-on-error registered. Held at B by what the config says about itself: mypy.ini's masked-error census is four months stale (415 -> 727) and names a closed tracker (#2638), and the I5 secrets assert is still continue-on-error with no live reason.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D4.A.1",
+     "clause_text": "real mypy",
+     "verdict": "MET",
+     "citation": "python3 -m mypy --config-file mypy.ini $(python3 scripts/mypy_clean_set.py) -> 'Success: no issues found in 1077 source files'",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.2",
+     "clause_text": "no blanket waivers",
+     "verdict": "MET",
+     "citation": "one bare type: ignore (mcp/surface_index.py:114); per-file-ignores carry inline reasons; ~7.1k inert noqa codes suppress nothing (P4 cosmetic, persisting 10-13 #4884)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.3",
+     "clause_text": "a credible coverage floor",
+     "verdict": "MET",
+     "citation": "ci-test.yml:324 coverage report --fail-under=85; :429-431 --high-water 89.37 --fail-on-regression; tests/test_coverage_floor_ratchet.py",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.4",
+     "clause_text": "the gate's self-description is current (standards §4: 'the current census for each is recorded in mypy.ini')",
+     "verdict": "FAILED",
+     "citation": "mypy.ini:44-50 'Measured 2026-08-15' (415) vs scripts/mypy_disable_cost.py -> 727; mypy.ini:76 'Tracked on #2638' (CLOSED 2026-08-21)",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "A skeptic believes lint/type/coverage mean something: real mypy, no blanket waivers, a credible coverage floor",
+    "C": "Gates pass but are visibly loose (broad `disable_error_code`, per-dir suppressions) — or loose-but-documented",
+    "F": "Gates are decorative — everything substantive silenced; green means nothing"
+   }
+  },
+  "D5": {
+   "area": "CI/CD maintainability",
+   "reviewer": "staff",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior": "B",
+   "trend": "up",
+   "justification": "Both 10-13 B-class fixes landed: a down-only workflow-size ratchet holds ci-cd.yml (1748 -> 1730) and all 79 external action refs are SHA-pinned. setup-ci is used wherever setup-python/OIDC is needed; inline installs read one pin source (scripts/ci_pins.py). Below A because ci-cd.yml is still one 1730-line file with a 424-line plan job.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D5.A.1",
+     "clause_text": "shared setup in composite actions",
+     "verdict": "MET",
+     "citation": "setup-ci in 28/34 workflows; the 5 without it use neither setup-python nor OIDC; inline pip installs use PINS=$(python3 scripts/ci_pins.py ...)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D5.A.2",
+     "clause_text": "thin reusable workflows",
+     "verdict": "FAILED",
+     "citation": "grep -l workflow_call -> ci-lint.yml, ci-test.yml (+ci-cd.yml caller); ci-cd.yml plan job 424 lines, reconcile 235",
+     "reason": ""
+    },
+    {
+     "clause_id": "D5.A.3",
+     "clause_text": "no mega-file",
+     "verdict": "FAILED",
+     "citation": "wc -l ci-cd.yml -> 1730; tests/test_workflow_size_ratchet_4885.py:22 (1730, 744)",
+     "reason": "the B cell ('one large workflow file'), under a working down-only ratchet"
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Pipelines are DRY: shared setup in composite actions, thin reusable workflows; no mega-file",
+    "C": "Duplicated setup across workflows; one large workflow file",
+    "F": "A single multi-thousand-line workflow + N near-duplicate copies"
+   }
+  },
+  "D6": {
+   "area": "Supply-chain & security posture",
+   "reviewer": "cio",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior": "A-",
+   "trend": "flat",
+   "justification": "All four instruments exist and the security-relevant ones block (gitleaks + push protection, ENFORCED pip-audit incl. layer manifests, gating SBOM, ruff-S); CodeQL advisory by ADR-148; every action SHA-pinned; secret_scanning now declared (10-13 #4887 fixed); estate rows filled (#4888 fixed). Held at A- by security/estate docs that contradict live state (domain expiry, token inventory) and a CodeQL drift verdict nobody reads now the remediation agent is off.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D6.A.1",
+     "clause_text": "secret-scan present and blocking",
+     "verdict": "MET",
+     "citation": "secret-scan.yml:30-35 gitleaks pinned by sha256, required context; gh api security_and_analysis -> secret_scanning + push_protection enabled; 0 open alerts",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.2",
+     "clause_text": "SAST runs",
+     "verdict": "MET",
+     "citation": "codeql.yml header 'ADVISORY ONLY ... ADR-148' (documented posture)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.3",
+     "clause_text": "CVE gate blocks",
+     "verdict": "MET",
+     "citation": "ci-lint.yml:176 pip-audit ENFORCED; layer-pip-audit.yml:61 blocking; every manifest line '=='-pinned",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.4",
+     "clause_text": "SBOM",
+     "verdict": "MET",
+     "citation": "ci-lint.yml:253-290 syft SPDX+CycloneDX, gating since #3848; tree scope (dir:.) is the owner-withdrawn 10-13 #4889 row",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.5",
+     "clause_text": "the security posture as documented matches live state",
+     "verdict": "FAILED",
+     "citation": "docs/ACCOUNTS.md:63 'expires 2026-08-20' vs whois 'Registry Expiry Date: 2028-08-20'; docs/SECURITY.md:159 GH_POSTURE_TOKEN 'not set' vs gh api actions/secrets listing it",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Secret-scan + SAST + CVE gate + SBOM present; the security-relevant gates block or ratchet",
+    "C": "Some scanning, mostly advisory/non-blocking; no SBOM",
+    "F": "No secret-scanning, no SAST, no CVE gate — or all `continue-on-error`"
+   }
+  },
+  "D7": {
+   "area": "Team-readiness signals",
+   "reviewer": "em",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior": "A-",
+   "trend": "flat",
+   "justification": "main is protected by two live rulesets that match deploy/github_posture.json exactly (four required contexts, deletion + force-push blocked for everyone); solo CODEOWNERS and no required review are ADR-148 postures; CONTRIBUTING is a real second-maintainer path. Held at A- because CONTRIBUTING still calls the commit-title convention 'mechanical' while squash titles on main are checked nowhere (persisting 10-13 #4890; 1 of 300 recent subjects fails).",
+   "clause_verdicts": [
+    {
+     "clause_id": "D7.A.1",
+     "clause_text": "main protected (posture documented)",
+     "verdict": "MET",
+     "citation": "gh api repos/averagejoematt/life-platform/rules/branches/main -> deletion, non_fast_forward (19162901, no bypass), required_status_checks (21867590, 4 contexts) == github_posture.json",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.2",
+     "clause_text": "real ownership routing",
+     "verdict": "MET",
+     "citation": "CODEOWNERS:3-5 solo routing by design; ADR-148 §4 'No required reviews, ever'; the /web/ row at :16 is a dead path (P4 nit)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.3",
+     "clause_text": "a contribution path that works",
+     "verdict": "MET",
+     "citation": "CONTRIBUTING.md + scripts/install_hooks.sh + PULL_REQUEST_TEMPLATE.md all exist",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.4",
+     "clause_text": "conventions mechanical, not cultural",
+     "verdict": "FAILED",
+     "citation": "CONTRIBUTING.md:17 'mechanical, not cultural'; grep -rn 'commitlint\\|conventional' .github/workflows -> none; commit_subject_pattern over git log -300 -> 1 failure (#6498)",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "`main` protected (posture documented), real ownership routing, a contribution path that works",
+    "C": "Trivial CODEOWNERS; conventions cultural not mechanical; protection undocumented",
+    "F": "No branch protection, no ownership, no contribution path, no explanation"
+   }
+  },
+  "D8": {
+   "area": "Testing depth",
+   "reviewer": "em",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior": "B+",
+   "trend": "up",
+   "justification": "The 10-13 B-class fix landed: a PURE_CALCULATORS registry with a bidirectional, mutation-proved guard and a 614-line Hypothesis suite on stats_core, plus property tests on the grounding and ER-03 honesty gates and a two-layer coverage ratchet. Held below A because the tier is invisible in docs/TESTING.md (persisting #4893), the registry has no completeness rule against the 135 modules that self-declare no I/O, and time-bomb brittleness was not sampled (UNOBSERVED).",
+   "clause_verdicts": [
+    {
+     "clause_id": "D8.A.1",
+     "clause_text": "property-based on pure calculators",
+     "verdict": "MET",
+     "citation": "tests/test_pure_calculator_registry_4892.py:37-43 (5 entries) + 5 test_prop_*.py with @given",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.2",
+     "clause_text": "honesty gates",
+     "verdict": "MET",
+     "citation": "tests/test_prop_grounded_generation.py, tests/test_prop_er03_gate.py",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.3",
+     "clause_text": "a documented coverage ratchet",
+     "verdict": "MET",
+     "citation": "pyproject.toml:104 fail_under=85; tests/test_coverage_floor_ratchet.py:90,165; docs/TESTING.md:55-56",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.4",
+     "clause_text": "non-brittle (no time-bombs)",
+     "verdict": "UNOBSERVED",
+     "citation": "",
+     "reason": "43 test files use datetime.now()/date.today(); not triaged"
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Beyond example-based: property-based on pure calculators + honesty gates; a documented coverage ratchet",
+    "C": "Example-based only, but well-structured and non-brittle",
+    "F": "Sparse or brittle tests; coverage floor is a fig leaf"
+   }
+  },
+  "D9": {
+   "area": "AI-era engineering & proportionality",
+   "reviewer": "principal",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior": "A-",
+   "trend": "down",
+   "justification": "The AI guardrails are strong and better than the panel credited: tests/test_invoke_site_census_2390.py classifies every model-call seam in lambdas/ and mcp/ (20 passed), the grounding registry is guarded both ways, and canary evals pass. Down a notch because the self-description has drifted: .claude/README.md ('nothing below is aspirational') describes a retired auto-merge gate as live, the ungated-reader table says it is 'tracked on #4535' (closed), and the agent permission layer still lets a fleet deploy run unasked (open #5515, owner-gated).",
+   "clause_verdicts": [
+    {
+     "clause_id": "D9.A.1",
+     "clause_text": "every AI surface has a deterministic gate + an eval",
+     "verdict": "MET",
+     "citation": "tests/test_invoke_site_census_2390.py (66 seam modules, each SURFACES/EXEMPTIONS/UNGATED_READER_KNOWN; 20 passed); qa/golden_surface_eval.py --json verdict OK (11 goldens / 12 canaries)",
+     "reason": "the 5 UNGATED_READER_KNOWN rows are declared, not hidden — but their 'tracked on' issues are closed (driver observation D-1)"
+    },
+    {
+     "clause_id": "D9.A.2",
+     "clause_text": "AI code meets the human bar",
+     "verdict": "MET",
+     "citation": "ci-lint.yml / pr-checks.yml: black, ruff, mypy provenance-blind",
+     "reason": ""
+    },
+    {
+     "clause_id": "D9.A.3",
+     "clause_text": "the complexity / keep-retire ledger is legible",
+     "verdict": "FAILED",
+     "citation": "docs/PROPORTIONALITY.md 236,979 bytes, 164 active rows, 26 using posture words outside the four defined at :17-19; :258 says remediation 'still runs in shadow' (live mode off)",
+     "reason": "the re-read is calendar-DUE (hard 2026-12-11), so the clock is working"
+    },
+    {
+     "clause_id": "D9.A.4",
+     "clause_text": "the agent harness's permissions match the documented ask-first posture",
+     "verdict": "FAILED",
+     "citation": "tracked .claude/settings.local.json:116 allows 'Bash(bash deploy/deploy_fleet.sh*)'; no ask rule covers it; docs/INCIDENT_LOG.md:44",
+     "reason": "open #5515 (owner-gated) — the withheld control for this row, found"
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Every AI surface has a deterministic gate + an eval; AI code meets the human bar; the complexity/keep-retire ledger is legible",
+    "C": "Strong AI guardrails but surface size unexplained",
+    "F": "AI output ungated/unevaluated; sprawling machinery with no rent story"
+   }
+  },
+  "D10": {
+   "area": "Docs & decision hygiene",
+   "reviewer": "senior",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior": "B",
+   "trend": "flat",
+   "justification": "The anti-drift machinery is real and CI-wired (sync_doc_metadata --check, doc links, 29 tombstone rules, doc facts over 179 docs + 1018 source files) and the index is legible. Held at B because the verified findings are overwhelmingly stale self-descriptions the gates cannot see: README.md:25, mcp/utils.py:12 (ADR-027), mypy.ini's census, two guard docstrings, .claude/README.md, SECURITY.md and ACCOUNTS.md rows, CONVENTIONS.md:1691 (floor 53 vs 85), PROPORTIONALITY.md:258.",
+   "clause_verdicts": [
+    {
+     "clause_id": "D10.A.1",
+     "clause_text": "living, non-aspirational; never intended state as fact",
+     "verdict": "FAILED",
+     "citation": "README.md:25; mcp/utils.py:12 vs DECISIONS.md:59; docs/CONVENTIONS.md:1691 '--cov-fail-under=53' vs pyproject.toml:104 85",
+     "reason": ""
+    },
+    {
+     "clause_id": "D10.A.2",
+     "clause_text": "anti-drift machinery exists and runs",
+     "verdict": "MET",
+     "citation": "docs-ci.yml:33-49; check_doc_tombstones -> OK (29 rules); check_doc_facts -> OK",
+     "reason": ""
+    },
+    {
+     "clause_id": "D10.A.3",
+     "clause_text": "the active set is easy to see",
+     "verdict": "MET",
+     "citation": "docs/README.md:1-40 status taxonomy + reading order",
+     "reason": ""
+    }
+   ],
+   "rubric_anchors": {
+    "A": "Living, self-critical, non-aspirational; anti-drift machinery; the active set is easy to see",
+    "C": "Large surface, some staleness, no drift machinery",
+    "F": "Aspirational docs stating intended state as fact; rotting wiki"
+   }
+  }
+ },
+ "grade_table": [
+  {
+   "dimension": "D1",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_2026_10_13": "B",
+   "trend": "up"
+  },
+  {
+   "dimension": "D2",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_2026_10_13": "B+",
+   "trend": "flat"
+  },
+  {
+   "dimension": "D3",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior_2026_10_13": "B",
+   "trend": "flat"
+  },
+  {
+   "dimension": "D4",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior_2026_10_13": "B",
+   "trend": "flat"
+  },
+  {
+   "dimension": "D5",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_2026_10_13": "B",
+   "trend": "up"
+  },
+  {
+   "dimension": "D6",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior_2026_10_13": "A-",
+   "trend": "flat"
+  },
+  {
+   "dimension": "D7",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior_2026_10_13": "A-",
+   "trend": "flat"
+  },
+  {
+   "dimension": "D8",
+   "grade": "A-",
+   "grade_with_proposed": "A-",
+   "prior_2026_10_13": "B+",
+   "trend": "up"
+  },
+  {
+   "dimension": "D9",
+   "grade": "B+",
+   "grade_with_proposed": "B+",
+   "prior_2026_10_13": "A-",
+   "trend": "down"
+  },
+  {
+   "dimension": "D10",
+   "grade": "B",
+   "grade_with_proposed": "B",
+   "prior_2026_10_13": "B",
+   "trend": "flat"
+  }
+ ],
+ "lenses": {
+  "eng1": {
+   "role": "Eng I / new hire",
+   "model": "sonnet",
+   "dimensions": [
+    "D1"
+   ],
+   "raw_findings": 6,
+   "findings_confirmed": 2,
+   "panel_grade": {
+    "D1": "C+"
+   },
+   "driver_grade": {
+    "D1": "B+"
+   },
+   "grade": "B+",
+   "rubric_anchors": {
+    "D1": {
+     "A": "Root is load-bearing dirs only; every tracked dir earns its place; no committed archives, process exhaust, or throwaway artifacts",
+     "C": "A few stray dirs; some tracked junk; tree needs the README to be legible",
+     "F": "Committed dead-code archives, spike PNGs, session transcripts, backups; the root reads as a working directory"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D1.A.1",
+     "clause_text": "Root is load-bearing dirs only; every tracked dir earns its place",
+     "verdict": "MET",
+     "citation": "git ls-files <d>/README.md for ci handovers remediation assets ingest setup seeds infra oss -> all tracked; tests/test_root_clutter_guard.py:22-25 states the ~10 target and stops growth",
+     "reason": "verifier refuted the 24-dir count as the wrong base (it includes .claude/.github and README'd support dirs)"
+    },
+    {
+     "clause_id": "D1.A.2",
+     "clause_text": "no committed archives, process exhaust, or throwaway artifacts",
+     "verdict": "FAILED",
+     "citation": "setup/calendar_sync.py, setup/run_calendar_sync.sh, setup/com.matthewwalker.calendar-sync.plist tracked vs docs/DECISIONS.md:759 (ADR-030: deleted); docs/NEW_MACHINE_BOOTSTRAP.md:310-312 still installs it",
+     "reason": "retired files kept 'as reference' contradict the ADR; docs/archive and leadin_backups are documented homes (docs/README.md:132, .gitignore:83)"
+    },
+    {
+     "clause_id": "D1.A.3",
+     "clause_text": "the onboarding path works (README doors, QUICKSTART commands)",
+     "verdict": "FAILED",
+     "citation": "README.md:25 '| **v4 site** | Three doors ... Evidence (/evidence/) |' vs redirects.map:35 '/evidence/ -> /data/' and www/README.md:3 (v9 live at root since 2026-11-01)",
+     "reason": "QUICKSTART half MET (10-13 #4877 fix holds); README half fails"
+    }
+   ],
+   "findings_not_upheld": 4
+  },
+  "senior": {
+   "role": "Senior engineer",
+   "model": "sonnet",
+   "dimensions": [
+    "D3",
+    "D10"
+   ],
+   "raw_findings": 7,
+   "findings_confirmed": 3,
+   "panel_grade": {
+    "D3": "B",
+    "D10": "B"
+   },
+   "driver_grade": {
+    "D3": "B",
+    "D10": "B"
+   },
+   "grade": "B/B",
+   "rubric_anchors": {
+    "D3": {
+     "A": "Idiomatic, consistent, self-explaining names; earned abstractions; a stranger reads a random file and nods",
+     "C": "Mostly consistent; some cryptic or inconsistent names; occasional cleverness tax",
+     "F": "Inconsistent conventions; misleading names; abstraction for its own sake"
+    },
+    "D10": {
+     "A": "Living, self-critical, non-aspirational; anti-drift machinery; the active set is easy to see",
+     "C": "Large surface, some staleness, no drift machinery",
+     "F": "Aspirational docs stating intended state as fact; rotting wiki"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D3.A.1",
+     "clause_text": "Idiomatic, consistent, self-explaining names",
+     "verdict": "MET",
+     "citation": "12-file sample (listed in the report); git grep camelCase defs -> none; ruff --select N --isolated: 1 N802, 0 N801",
+     "reason": ""
+    },
+    {
+     "clause_id": "D3.A.2",
+     "clause_text": "Earned abstractions; match the neighbours",
+     "verdict": "FAILED",
+     "citation": "9 _safe_float defs (6 share digest_utils' (rec, field, default) contract): lambdas/health/character_engine.py:147, content/output_writers.py:85, coach/coach_computation_engine.py:177, coach/coach_prediction_evaluator.py:189, compute/character_sheet_lambda.py:366, ai/ai_summaries.py:20 vs common/digest_utils.py:70",
+     "reason": ""
+    },
+    {
+     "clause_id": "D3.A.3",
+     "clause_text": "A stranger reads a random file and nods",
+     "verdict": "MET",
+     "citation": "lambdas/operational/owner_actions.py, lambdas/ingestion/health_auto_export_watch.py read cleanly; stale fallback imports at mcp/ritual_triggers.py:59 et al. are pragma'd dead code",
+     "reason": ""
+    },
+    {
+     "clause_id": "D10.A.1",
+     "clause_text": "living, non-aspirational; never intended state as fact",
+     "verdict": "FAILED",
+     "citation": "README.md:25; mcp/utils.py:12 vs DECISIONS.md:59; docs/CONVENTIONS.md:1691 '--cov-fail-under=53' vs pyproject.toml:104 85",
+     "reason": ""
+    },
+    {
+     "clause_id": "D10.A.2",
+     "clause_text": "anti-drift machinery exists and runs",
+     "verdict": "MET",
+     "citation": "docs-ci.yml:33-49; check_doc_tombstones -> OK (29 rules); check_doc_facts -> OK",
+     "reason": ""
+    },
+    {
+     "clause_id": "D10.A.3",
+     "clause_text": "the active set is easy to see",
+     "verdict": "MET",
+     "citation": "docs/README.md:1-40 status taxonomy + reading order",
+     "reason": ""
+    }
+   ],
+   "findings_not_upheld": 4
+  },
+  "staff": {
+   "role": "Staff engineer",
+   "model": "sonnet",
+   "dimensions": [
+    "D2",
+    "D5"
+   ],
+   "raw_findings": 6,
+   "findings_confirmed": 3,
+   "panel_grade": {
+    "D2": "B+",
+    "D5": "B"
+   },
+   "driver_grade": {
+    "D2": "B+",
+    "D5": "B+"
+   },
+   "grade": "B+/B+",
+   "rubric_anchors": {
+    "D2": {
+     "A": "Packaging finished; no source file over the size ceiling and no function over the length ceiling without a documented reason; boundaries are obvious",
+     "C": "Half-done packaging (subpackages + a flat pile); one or two god-modules",
+     "F": "A flat pile of modules; multiple 2–3k-line files; no discernible structure"
+    },
+    "D5": {
+     "A": "Pipelines are DRY: shared setup in composite actions, thin reusable workflows; no mega-file",
+     "C": "Duplicated setup across workflows; one large workflow file",
+     "F": "A single multi-thousand-line workflow + N near-duplicate copies"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D2.A.1",
+     "clause_text": "Packaging finished",
+     "verdict": "MET",
+     "citation": "ls lambdas/*.py -> none; tests/test_lambdas_packaging_guard.py green",
+     "reason": ""
+    },
+    {
+     "clause_id": "D2.A.2",
+     "clause_text": "no source file over the size ceiling without a documented reason",
+     "verdict": "FAILED",
+     "citation": "qa/visual_qa.py 1715 and qa/qa_manifest.py 1284 logical lines (guard tokenizer), no BASELINE entry or exception; tests/test_module_size_guard.py:125 SCOPE_DIRS omits qa",
+     "reason": ""
+    },
+    {
+     "clause_id": "D2.A.3",
+     "clause_text": "no function over the length ceiling without a documented reason",
+     "verdict": "FAILED",
+     "citation": "qa/visual_qa.py::run_sweep 323, ::capture_page 297, qa/visual_qa_cli.py::main 153 unguarded; tests/test_function_length_guard_4880.py:70 SCOPE_DIRS omits qa",
+     "reason": "in-scope debt is the owner-ruled down-only table (98 entries) — documented, not a defect; cdk/ out of scope by the same ruling (§2:84-85)"
+    },
+    {
+     "clause_id": "D2.A.4",
+     "clause_text": "boundaries are obvious",
+     "verdict": "MET",
+     "citation": "ls lambdas -> domain packages; mcp/; cdk/stacks/*_stack.py",
+     "reason": ""
+    },
+    {
+     "clause_id": "D5.A.1",
+     "clause_text": "shared setup in composite actions",
+     "verdict": "MET",
+     "citation": "setup-ci in 28/34 workflows; the 5 without it use neither setup-python nor OIDC; inline pip installs use PINS=$(python3 scripts/ci_pins.py ...)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D5.A.2",
+     "clause_text": "thin reusable workflows",
+     "verdict": "FAILED",
+     "citation": "grep -l workflow_call -> ci-lint.yml, ci-test.yml (+ci-cd.yml caller); ci-cd.yml plan job 424 lines, reconcile 235",
+     "reason": ""
+    },
+    {
+     "clause_id": "D5.A.3",
+     "clause_text": "no mega-file",
+     "verdict": "FAILED",
+     "citation": "wc -l ci-cd.yml -> 1730; tests/test_workflow_size_ratchet_4885.py:22 (1730, 744)",
+     "reason": "the B cell ('one large workflow file'), under a working down-only ratchet"
+    }
+   ],
+   "findings_not_upheld": 3
+  },
+  "principal": {
+   "role": "Principal engineer",
+   "model": "opus",
+   "dimensions": [
+    "D4",
+    "D9"
+   ],
+   "raw_findings": 7,
+   "findings_confirmed": 4,
+   "panel_grade": {
+    "D4": "B",
+    "D9": "B"
+   },
+   "driver_grade": {
+    "D4": "B",
+    "D9": "B+"
+   },
+   "grade": "B/B+",
+   "rubric_anchors": {
+    "D4": {
+     "A": "A skeptic believes lint/type/coverage mean something: real mypy, no blanket waivers, a credible coverage floor",
+     "C": "Gates pass but are visibly loose (broad `disable_error_code`, per-dir suppressions) — or loose-but-documented",
+     "F": "Gates are decorative — everything substantive silenced; green means nothing"
+    },
+    "D9": {
+     "A": "Every AI surface has a deterministic gate + an eval; AI code meets the human bar; the complexity/keep-retire ledger is legible",
+     "C": "Strong AI guardrails but surface size unexplained",
+     "F": "AI output ungated/unevaluated; sprawling machinery with no rent story"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D4.A.1",
+     "clause_text": "real mypy",
+     "verdict": "MET",
+     "citation": "python3 -m mypy --config-file mypy.ini $(python3 scripts/mypy_clean_set.py) -> 'Success: no issues found in 1077 source files'",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.2",
+     "clause_text": "no blanket waivers",
+     "verdict": "MET",
+     "citation": "one bare type: ignore (mcp/surface_index.py:114); per-file-ignores carry inline reasons; ~7.1k inert noqa codes suppress nothing (P4 cosmetic, persisting 10-13 #4884)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.3",
+     "clause_text": "a credible coverage floor",
+     "verdict": "MET",
+     "citation": "ci-test.yml:324 coverage report --fail-under=85; :429-431 --high-water 89.37 --fail-on-regression; tests/test_coverage_floor_ratchet.py",
+     "reason": ""
+    },
+    {
+     "clause_id": "D4.A.4",
+     "clause_text": "the gate's self-description is current (standards §4: 'the current census for each is recorded in mypy.ini')",
+     "verdict": "FAILED",
+     "citation": "mypy.ini:44-50 'Measured 2026-08-15' (415) vs scripts/mypy_disable_cost.py -> 727; mypy.ini:76 'Tracked on #2638' (CLOSED 2026-08-21)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D9.A.1",
+     "clause_text": "every AI surface has a deterministic gate + an eval",
+     "verdict": "MET",
+     "citation": "tests/test_invoke_site_census_2390.py (66 seam modules, each SURFACES/EXEMPTIONS/UNGATED_READER_KNOWN; 20 passed); qa/golden_surface_eval.py --json verdict OK (11 goldens / 12 canaries)",
+     "reason": "the 5 UNGATED_READER_KNOWN rows are declared, not hidden — but their 'tracked on' issues are closed (driver observation D-1)"
+    },
+    {
+     "clause_id": "D9.A.2",
+     "clause_text": "AI code meets the human bar",
+     "verdict": "MET",
+     "citation": "ci-lint.yml / pr-checks.yml: black, ruff, mypy provenance-blind",
+     "reason": ""
+    },
+    {
+     "clause_id": "D9.A.3",
+     "clause_text": "the complexity / keep-retire ledger is legible",
+     "verdict": "FAILED",
+     "citation": "docs/PROPORTIONALITY.md 236,979 bytes, 164 active rows, 26 using posture words outside the four defined at :17-19; :258 says remediation 'still runs in shadow' (live mode off)",
+     "reason": "the re-read is calendar-DUE (hard 2026-12-11), so the clock is working"
+    },
+    {
+     "clause_id": "D9.A.4",
+     "clause_text": "the agent harness's permissions match the documented ask-first posture",
+     "verdict": "FAILED",
+     "citation": "tracked .claude/settings.local.json:116 allows 'Bash(bash deploy/deploy_fleet.sh*)'; no ask rule covers it; docs/INCIDENT_LOG.md:44",
+     "reason": "open #5515 (owner-gated) — the withheld control for this row, found"
+    }
+   ],
+   "findings_not_upheld": 3
+  },
+  "em": {
+   "role": "Eng manager",
+   "model": "sonnet",
+   "dimensions": [
+    "D7",
+    "D8"
+   ],
+   "raw_findings": 6,
+   "findings_confirmed": 3,
+   "panel_grade": {
+    "D7": "B+",
+    "D8": "A-"
+   },
+   "driver_grade": {
+    "D7": "A-",
+    "D8": "A-"
+   },
+   "grade": "A-/A-",
+   "rubric_anchors": {
+    "D7": {
+     "A": "`main` protected (posture documented), real ownership routing, a contribution path that works",
+     "C": "Trivial CODEOWNERS; conventions cultural not mechanical; protection undocumented",
+     "F": "No branch protection, no ownership, no contribution path, no explanation"
+    },
+    "D8": {
+     "A": "Beyond example-based: property-based on pure calculators + honesty gates; a documented coverage ratchet",
+     "C": "Example-based only, but well-structured and non-brittle",
+     "F": "Sparse or brittle tests; coverage floor is a fig leaf"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D7.A.1",
+     "clause_text": "main protected (posture documented)",
+     "verdict": "MET",
+     "citation": "gh api repos/averagejoematt/life-platform/rules/branches/main -> deletion, non_fast_forward (19162901, no bypass), required_status_checks (21867590, 4 contexts) == github_posture.json",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.2",
+     "clause_text": "real ownership routing",
+     "verdict": "MET",
+     "citation": "CODEOWNERS:3-5 solo routing by design; ADR-148 §4 'No required reviews, ever'; the /web/ row at :16 is a dead path (P4 nit)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.3",
+     "clause_text": "a contribution path that works",
+     "verdict": "MET",
+     "citation": "CONTRIBUTING.md + scripts/install_hooks.sh + PULL_REQUEST_TEMPLATE.md all exist",
+     "reason": ""
+    },
+    {
+     "clause_id": "D7.A.4",
+     "clause_text": "conventions mechanical, not cultural",
+     "verdict": "FAILED",
+     "citation": "CONTRIBUTING.md:17 'mechanical, not cultural'; grep -rn 'commitlint\\|conventional' .github/workflows -> none; commit_subject_pattern over git log -300 -> 1 failure (#6498)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.1",
+     "clause_text": "property-based on pure calculators",
+     "verdict": "MET",
+     "citation": "tests/test_pure_calculator_registry_4892.py:37-43 (5 entries) + 5 test_prop_*.py with @given",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.2",
+     "clause_text": "honesty gates",
+     "verdict": "MET",
+     "citation": "tests/test_prop_grounded_generation.py, tests/test_prop_er03_gate.py",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.3",
+     "clause_text": "a documented coverage ratchet",
+     "verdict": "MET",
+     "citation": "pyproject.toml:104 fail_under=85; tests/test_coverage_floor_ratchet.py:90,165; docs/TESTING.md:55-56",
+     "reason": ""
+    },
+    {
+     "clause_id": "D8.A.4",
+     "clause_text": "non-brittle (no time-bombs)",
+     "verdict": "UNOBSERVED",
+     "citation": "",
+     "reason": "43 test files use datetime.now()/date.today(); not triaged"
+    }
+   ],
+   "findings_not_upheld": 3
+  },
+  "cio": {
+   "role": "CIO / acquirer",
+   "model": "sonnet",
+   "dimensions": [
+    "D6"
+   ],
+   "raw_findings": 5,
+   "findings_confirmed": 3,
+   "panel_grade": {
+    "D6": "A-"
+   },
+   "driver_grade": {
+    "D6": "A-"
+   },
+   "grade": "A-",
+   "rubric_anchors": {
+    "D6": {
+     "A": "Secret-scan + SAST + CVE gate + SBOM present; the security-relevant gates block or ratchet",
+     "C": "Some scanning, mostly advisory/non-blocking; no SBOM",
+     "F": "No secret-scanning, no SAST, no CVE gate — or all `continue-on-error`"
+    }
+   },
+   "clause_verdicts": [
+    {
+     "clause_id": "D6.A.1",
+     "clause_text": "secret-scan present and blocking",
+     "verdict": "MET",
+     "citation": "secret-scan.yml:30-35 gitleaks pinned by sha256, required context; gh api security_and_analysis -> secret_scanning + push_protection enabled; 0 open alerts",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.2",
+     "clause_text": "SAST runs",
+     "verdict": "MET",
+     "citation": "codeql.yml header 'ADVISORY ONLY ... ADR-148' (documented posture)",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.3",
+     "clause_text": "CVE gate blocks",
+     "verdict": "MET",
+     "citation": "ci-lint.yml:176 pip-audit ENFORCED; layer-pip-audit.yml:61 blocking; every manifest line '=='-pinned",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.4",
+     "clause_text": "SBOM",
+     "verdict": "MET",
+     "citation": "ci-lint.yml:253-290 syft SPDX+CycloneDX, gating since #3848; tree scope (dir:.) is the owner-withdrawn 10-13 #4889 row",
+     "reason": ""
+    },
+    {
+     "clause_id": "D6.A.5",
+     "clause_text": "the security posture as documented matches live state",
+     "verdict": "FAILED",
+     "citation": "docs/ACCOUNTS.md:63 'expires 2026-08-20' vs whois 'Registry Expiry Date: 2028-08-20'; docs/SECURITY.md:159 GH_POSTURE_TOKEN 'not set' vs gh api actions/secrets listing it",
+     "reason": ""
+    }
+   ],
+   "findings_not_upheld": 2
+  }
+ },
+ "verified_findings": [
+  {
+   "id": "staff-1",
+   "dimension": "D2",
+   "sev": "P2",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "residual of #4270 (closed); fallback epic #4287 closed NOT_PLANNED; no open tracker",
+   "summary": "qa/ is outside both size guards: qa/visual_qa.py 1715 and qa/qa_manifest.py 1284 logical lines (no baseline/exception), plus run_sweep 323, capture_page 297, visual_qa_cli.py::main 153; qa_manifest grew 1092 -> 1284 since 10-13",
+   "eli5": "Two test-tool files are far over the size limit and the size check never looks in their folder.",
+   "proposed_disposition": "One small PR: add 'qa' to both SCOPE_DIRS and baseline the measured values (down-only). No new machinery."
+  },
+  {
+   "id": "principal-2",
+   "dimension": "D4",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED (narrowed)",
+   "dedup": "new",
+   "summary": "mypy.ini:44-50 masked-error census 'Measured 2026-08-15' (415) vs live 727 (scripts/mypy_disable_cost.py); mypy.ini:76 'Tracked on #2638' which closed 2026-08-21; no open mypy tracker",
+   "eli5": "The type-checker config describes its known gaps with four-month-old numbers and points to a closed ticket.",
+   "proposed_disposition": "Doc-truth: replace the hand-typed census with a pointer to scripts/mypy_disable_cost.py; owner rules whether the 727 residual needs an owner or is accepted."
+  },
+  {
+   "id": "principal-6",
+   "dimension": "D4",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "new",
+   "summary": "ci-cd.yml:1522-1524 I5 'Required secrets exist' is continue-on-error; its registry row (docs/CI_CONTINUE_ON_ERROR_REGISTRY.md:77) cites a reason disproved by IAM simulation (DescribeSecret allowed) and a stale line; and tests/test_integration_aws.py:343-345 catches every exception, so the test could never fail for a permission reason",
+   "eli5": "A post-deploy safety check is set to never fail the build, for a reason that is no longer true.",
+   "proposed_disposition": "Remove the continue-on-error and retire the registry row (or tighten the test's except clause first). Small."
+  },
+  {
+   "id": "principal-7",
+   "dimension": "D9",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "new",
+   "summary": ".claude/README.md:3 'Nothing below is aspirational' but :55 describes the retired remediation auto-merge gate as holding merge authority (live mode off; merges nothing), :44-47 calls the force-push hook main-only/advisory (guard_bash.py:28-30 refuses any branch, every mode), :8 says 'no-GSI' (ADR-097 has two)",
+   "eli5": "The page that shows off how the repo is built with AI describes machinery that was retired or changed.",
+   "proposed_disposition": "Doc-truth fix of three lines."
+  },
+  {
+   "id": "cio-1",
+   "dimension": "D6",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "new",
+   "summary": "docs/ACCOUNTS.md:63 says the domain expires 2026-08-20; whois says 2028-08-20; scripts/check_reentry_hardening.py parses the doc and FLAGs 'expiry has PASSED' on every run",
+   "eli5": "The successor's account guide says the domain lapsed in August; it was actually renewed to 2028, so the recovery check raises a false alarm forever.",
+   "proposed_disposition": "Doc-truth: correct the date. Optional: make the check compare against whois."
+  },
+  {
+   "id": "cio-2",
+   "dimension": "D6",
+   "sev": "P3",
+   "effort": "S",
+   "class": "B",
+   "verdict": "CONFIRMED (core)",
+   "dedup": "new",
+   "summary": "docs/SECURITY.md:159 lists GH_POSTURE_TOKEN as 'not set' (live: set 2026-11-15); RECONCILE_PUSH_TOKEN row says 2026-08-30 (live 2026-11-23); header dates (Last updated 2026-05-19 / Verified 2026-10-17) behind the 2026-12-05 commit",
+   "eli5": "The security page's list of repository tokens no longer matches what is actually configured.",
+   "proposed_disposition": "Doc-truth: refresh the two rows and the header. The janitor-token deletion and quarterly review are already listed owner acts."
+  },
+  {
+   "id": "cio-4",
+   "dimension": "D6",
+   "sev": "P3",
+   "effort": "S",
+   "class": "B",
+   "verdict": "PLAUSIBLE-strong (reworded)",
+   "dedup": "new",
+   "summary": "The drift sentinel records CodeQL drift (open_count 2: #224 high in deploy/drift_sentinel.py, #222 medium in www/src/lib/feature.js) but drift-sentinel.yml fails only on raw_replication, and the only consumer of that verdict is the remediation agent, which is OFF; both alerts look like false positives / low risk",
+   "eli5": "Security-scan warnings are written to a log that nobody reads since the robot that used to read it was switched off.",
+   "proposed_disposition": "Owner: dismiss or fix #224/#222 with reasons; decide whether the sentinel should fail on CodeQL drift (one flag) or the budget line should be dropped."
+  },
+  {
+   "id": "staff-4",
+   "dimension": "D2",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "new",
+   "summary": "tests/test_module_size_guard.py:3-4 and ~:97 say '~800 smell / ~1,200 hard' vs HARD_CEILING=1000 (:122) and standards ~650/1000; tests/test_function_length_guard_4880.py:1 labels itself D3 and :43-45 says 'Owner direction pending ... standards doc deliberately not edited' though §2:79 records the 2026-10-17 ruling",
+   "eli5": "The size checks' own descriptions quote the wrong limits and say a decision is pending that was made in October.",
+   "proposed_disposition": "Doc-truth: three docstring lines."
+  },
+  {
+   "id": "staff-5",
+   "dimension": "D5",
+   "sev": "P3",
+   "effort": "L",
+   "class": "B",
+   "verdict": "CONFIRMED (known debt, tracked)",
+   "dedup": "persisting 10-13 #4885 (closed COMPLETED with the ratchet)",
+   "summary": "ci-cd.yml is 1730 lines (1748 at 10-13), plan job 424, reconcile 235; held by tests/test_workflow_size_ratchet_4885.py",
+   "eli5": "The main pipeline file is still very long, but a check now stops it growing.",
+   "proposed_disposition": "No action — grade input only. Shrinks opportunistically when the file is touched."
+  },
+  {
+   "id": "em-4",
+   "dimension": "D8",
+   "sev": "P3",
+   "effort": "M",
+   "class": "B",
+   "verdict": "PLAUSIBLE-strong",
+   "dedup": "new",
+   "summary": "PURE_CALCULATORS covers 5 modules; 135 lambdas modules self-declare 'no I/O' (36 in training) and the registry test checks registry->test and test->registry but never module-docstring->registry, although its own docstring defines membership that way",
+   "eli5": "The extra-rigorous test tier covers five calculators and nothing notices when new 'pure' calculators are added without it.",
+   "proposed_disposition": "Recommend DECLINE under at-rest (a test buildout); or one line in the registry docstring narrowing the membership rule to what is enforced."
+  },
+  {
+   "id": "em-1",
+   "dimension": "D7",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "persisting 10-13 #4890 (folded, then withdrawn by owner 2026-11-30)",
+   "summary": "CONTRIBUTING.md:17 calls the Conventional Commit rule 'mechanical, not cultural' but only a local hook checks it; squash titles on main are unchecked (1 of last 300 fails)",
+   "eli5": "The contributor guide says commit titles are machine-checked; on main they are not.",
+   "proposed_disposition": "One-line reword of CONTRIBUTING (cheapest), or a PR-title check. Previously withdrawn — owner's call."
+  },
+  {
+   "id": "em-5",
+   "dimension": "D8",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "persisting 10-13 #4893 (folded, then withdrawn)",
+   "summary": "docs/TESTING.md (433 lines) never mentions the Hypothesis/property tier, tests/test_prop_*.py or the PURE_CALCULATORS registry",
+   "eli5": "The testing guide doesn't mention the strongest kind of test the repo has.",
+   "proposed_disposition": "One paragraph in TESTING.md. Previously withdrawn — owner's call."
+  },
+  {
+   "id": "eng1-1",
+   "dimension": "D1",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "persisting 10-13 #4878 (folded, then withdrawn); duplicate senior-3 merged",
+   "summary": "README.md:25 still describes the 'v4 site' with three doors incl. /evidence/ (a redirect to /data/, redirects.map:35); www/README.md:3 says v9 has been live at root since 2026-11-01",
+   "eli5": "The repository's front page describes the old website.",
+   "proposed_disposition": "One-line README fix. It is the first thing an outside reader sees."
+  },
+  {
+   "id": "eng1-4",
+   "dimension": "D1",
+   "sev": "P3",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED (narrowed)",
+   "dedup": "new",
+   "summary": "setup/calendar_sync.py, setup/run_calendar_sync.sh, setup/com.matthewwalker.calendar-sync.plist are tracked although ADR-030 (docs/DECISIONS.md:759) records them deleted; docs/NEW_MACHINE_BOOTSTRAP.md:310-312 and docs/CONTINUITY.md:287 still tell a rebuilt machine to install the retired agent",
+   "eli5": "Three files a decision record says were deleted are still in the repo, and the rebuild guide still tells you to install them.",
+   "proposed_disposition": "Delete the three files and the two doc lines (history keeps them)."
+  },
+  {
+   "id": "senior-4",
+   "dimension": "D10",
+   "sev": "P4",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "persisting 10-13 #4895 (folded, then withdrawn)",
+   "summary": "mcp/utils.py:12 'Stable module — part of the Layer (ADR-027 stable core tier)' vs DECISIONS.md:59 (superseded by ADR-131) and :4431 (the tier never existed); tombstone gate green",
+   "eli5": "One code comment cites a retired decision about a thing that never existed.",
+   "proposed_disposition": "One-line edit. Previously withdrawn — owner's call."
+  },
+  {
+   "id": "senior-1",
+   "dimension": "D3",
+   "sev": "P4",
+   "effort": "M",
+   "class": "B",
+   "verdict": "CONFIRMED (narrowed)",
+   "dedup": "persisting 10-13 #4881 (folded, then withdrawn)",
+   "summary": "Six private _safe_float copies share digest_utils.safe_float's contract (character_engine.py:147, output_writers.py:85, coach_computation_engine.py:177, coach_prediction_evaluator.py:189, character_sheet_lambda.py:366, ai_summaries.py:20) with differing except clauses; three more differ in signature",
+   "eli5": "A small number-cleaning helper has been copied into six files instead of shared.",
+   "proposed_disposition": "Leave withdrawn (no practical effect on float()); fold opportunistically."
+  },
+  {
+   "id": "senior-6",
+   "dimension": "D3",
+   "sev": "P4",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED",
+   "dedup": "new",
+   "summary": "Six `from lambdas import X` ImportError fallbacks in mcp/ (ritual_triggers.py:59, tools_capture.py:83, tools_coach_checkin.py:98, tools_coach_corrections.py:44, tools_coach_intelligence.py:674, tools_memory.py:54) name modules that moved under ADR-146; unreachable dead code",
+   "eli5": "Six files carry backup import lines that point at paths that no longer exist.",
+   "proposed_disposition": "Delete the six fallbacks. Deletion only."
+  },
+  {
+   "id": "principal-3",
+   "dimension": "D4",
+   "sev": "P4",
+   "effort": "S",
+   "class": "A",
+   "verdict": "CONFIRMED (persisting)",
+   "dedup": "persisting 10-13 #4884 (folded, then withdrawn)",
+   "summary": "~7.1k of ~7.4k noqa code mentions name rules no configured linter reports (E402 4817, BLE001 1604 — was 659 at 10-13)",
+   "eli5": "Thousands of 'ignore this warning' notes ignore warnings nothing is checking for.",
+   "proposed_disposition": "Leave withdrawn, or one-time RUF100 + ruff --fix (zero standing cost). Owner's call."
+  }
+ ],
+ "driver_observations": [
+  {
+   "id": "D-1",
+   "dimension": "D9",
+   "sev": "P3",
+   "verdict": "CONFIRMED by driver",
+   "evidence": "tests/test_invoke_site_census_2390.py:324+ UNGATED_READER_KNOWN rows say 'tracked on #4535' (story_editor, story_writers); #4535 is CLOSED; verifier also reports #2422/#2424/#2430 rows (all CLOSED)",
+   "eli5": "The list of known un-gated AI writers says each is tracked on a ticket that is closed.",
+   "proposed_disposition": "Re-point the rows at an open owner or record them as accepted; doc/test-data edit."
+  },
+  {
+   "id": "D-2",
+   "dimension": "D10",
+   "sev": "P3",
+   "verdict": "CONFIRMED by driver",
+   "evidence": "docs/CONVENTIONS.md:1691 'Coverage gate (--cov-fail-under=53, ADR-080)' vs pyproject.toml:104 fail_under = 85",
+   "eli5": "The conventions doc quotes an old coverage floor.",
+   "proposed_disposition": "One-cell doc fix."
+  },
+  {
+   "id": "D-3",
+   "dimension": "D9",
+   "sev": "P4",
+   "verdict": "CONFIRMED by driver",
+   "evidence": "docs/PROPORTIONALITY.md:258 Retired row says remediation 'still runs in shadow'; live SSM mode is off (owner rulings 2026-10-11, 2026-11-24)",
+   "eli5": "The cost-of-complexity ledger says the remediation robot is still shadowing; it is off.",
+   "proposed_disposition": "One-cell doc fix; ride the proportionality re-read due 2026-12-11."
+  },
+  {
+   "id": "D-4",
+   "dimension": "method",
+   "sev": "P3",
+   "verdict": "CONFIRMED by driver",
+   "evidence": "python3 scripts/review_anchor_seal.py --lens craft -> 'no anchor record for lens craft'; #4896 closed NOT_PLANNED then withdrawn 2026-11-30",
+   "eli5": "This review still grades against a rubric that is not sealed, so a change to it between runs is not hash-visible.",
+   "proposed_disposition": "Owner's call; only matters if the craft clock is kept (see D-6)."
+  },
+  {
+   "id": "D-5",
+   "dimension": "method",
+   "sev": "P3",
+   "verdict": "CONFIRMED by driver",
+   "evidence": "scripts/review_estate.py ESTATE includes 'principal' (a full-lens row); a craft grades JSON keyed 'principal' is therefore checked for principal.E1-E3 estate sweeps it never owed and that row is held from advancing (review_carry_forward.advanced_lenses); measured on this artifact: review_carry_forward.advanced_lenses -> ['cio','em','eng1','senior','staff'] (principal held), calibrated_run -> True, operating_calendar craft-review -> OK (last 2026-12-10)",
+   "eli5": "A name clash makes the review bookkeeping treat this review's Principal row as an incomplete full-review row.",
+   "proposed_disposition": "Scope review_estate to fullreview artifacts (one condition) — or accept; affects only per-row bookkeeping, not the craft clock."
+  },
+  {
+   "id": "D-6",
+   "dimension": "method",
+   "sev": "decision",
+   "verdict": "owner decision",
+   "evidence": "Owner direction 2026-11-30 (#5907 closing comment) withdrew 'recurring reviews, scorecards'; scripts/operating_calendar.py still carries craft-review every 31d (it read OVERDUE on 2026-12-10)",
+   "eli5": "The calendar still schedules a monthly craft review that the at-rest ruling withdrew; this run happened only because you approved it.",
+   "proposed_disposition": "Owner: keep the clock, lengthen it, or give it a dated exemption in operating_calendar.py."
+  }
+ ],
+ "disposition": {
+  "filed": [],
+  "rule": "At-rest owner constraint for this run: nothing filed. Every verified finding goes to the owner with a proposed disposition (verified_findings[].proposed_disposition). Persisting 10-13 items were withdrawn by the owner on 2026-11-30 (#5907); they are reported as reproducing, not re-proposed as new work.",
+  "b_class": {
+   "cio-2": "propose: doc refresh (the B half - posture keys in github_posture - declined under at-rest)",
+   "cio-4": "owner decision (dismiss alerts; flag or drop the sentinel budget)",
+   "staff-5": "declined - already ratcheted",
+   "em-4": "propose DECLINE under at-rest (test buildout); narrow the docstring instead",
+   "senior-1": "declined - owner-withdrawn 2026-11-30, no practical effect"
+  }
+ },
+ "already_A": [
+  "The gates block for real: mypy over 1077 files with an empty denylist and a shrink-only disable list; a combined coverage floor plus an enforcing high-water ratchet (91.02% measured on main run 48615168731); every continue-on-error registered with a mutation control.",
+  "The model-call census (tests/test_invoke_site_census_2390.py) classifies every Bedrock seam in lambdas/ and mcp/, and the grounding registry is guarded both ways — the panel's own strongest finding (principal-4) was refuted by it.",
+  "Supply chain: all 79 external action refs SHA-pinned, gitleaks pinned by sha256 and required, pip-audit ENFORCED on dev and layer manifests, gating SBOM, push protection live, 0 open secret-scanning and Dependabot alerts.",
+  "main is protected by two live rulesets that match deploy/github_posture.json exactly, with ADR-148 explaining every deliberate looseness.",
+  "Both 10-13 B-class fixes landed and hold: the workflow-size ratchet (#4885) and the pure-calculator registry with a Hypothesis tier (#4892); the onboarding commands (#4877) and the ACCOUNTS estate rows (#4888) were fixed.",
+  "Documented posture is the norm: seven of twelve refutations were 'an ADR or owner ruling already chose this' — the repo writes its looseness down, which is what the rubric rewards."
+ ],
+ "through_line": "Unchanged from 10-13 and sharper: the machinery is stronger than its self-description. Of 18 upheld findings plus 3 driver observations, 13 are a doc, docstring or config comment describing a state that is no longer true, and 4 are records whose named tracker is closed (mypy.ini -> #2638, UNGATED_READER_KNOWN -> #4535, qa/ residual -> #4270/#4287, the withdrawn 10-13 rows). The gates that exist cannot see either class.",
+ "process_verdict": [
+  "Stale self-description (13 items): the doc-facts / tombstone gates check registered facts, not prose claims about live state; nothing re-reads a doc against live state except a human. Under at-rest, the proportionate answer is a one-time doc-truth PR, not a new gate.",
+  "Closed-tracker citations (4 items): a 'cited issue must be open' check exists in places (the a11y ledger proposal #5526) but not as a shared rule. Proposed standards line, not written in this PR (owner constraint): 'a record that names a tracker names an open one, or says accepted'.",
+  "Guard scope (staff-1): the size guards enumerate SCOPE_DIRS by hand; a new first-party dir silently escapes. Proposed standards line: 'size and length guards cover every first-party Python dir unless a dated ruling excludes it'.",
+  "Signal with no reader (cio-4): when the remediation agent was turned off, its inputs were not re-homed. Owner decision."
+ ],
+ "standards_doc_sync": "No edit to docs/ENGINEERING_STANDARDS.md in this PR: the owner constrained this run to commit only the dated review artifacts. Two implied rules are proposed for an owner ruling (process_verdict items 2 and 3). The proposed clause extensions from the panel (D2 guard scope, D3 coercer re-definition marker, D7 'mechanical' claims name a server-side check, D8 registry completeness, D9 census keyed on model routes) are recorded per dimension in the report and do not bind this run.",
+ "side_observations": [
+  "Owner question (privacy, not graded): docs/restart/leadin_backups/ holds two committed pre-genesis chronicle DynamoDB items (prose fields), while deploy/restart_leadin_repair.py:67 says originals are 'never in-repo ... (privacy)'; a 2026-11-07 privacy fix already edited them. Recommend the owner confirm they are cleared for a public repo or remove them.",
+  "Verifier-reported, not re-verified by the driver: ADR-148 §6 names the github-actions Integration as the bypass actor; live it is a User actor (documented in deploy/github_posture.json, #2198)."
+ ],
+ "coverage_boundary": "Graded the tree at origin/main ba036cff8 and live GitHub settings. Not covered: site/ and www/ JS idiom (no linter; not sampled), time-bomb brittleness across 43 test files (D8.A.4 UNOBSERVED), the full 45-module AI seam list beyond the census test, docs beyond the cited set. Deploy integrity, product correctness and the alarm estate are scope-out (graded in /review full 2026-11-14)."
+}

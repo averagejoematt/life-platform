@@ -457,14 +457,15 @@ def _novel_again_flag(ex: dict[str, Any], dk: str, ds: int | None, stale: dict[s
         reason = f"{ex['label']}: last performed {ds} days ago — novel-again pattern, tendons lag muscle"
     loaded = ex.get("top_weight_lbs") is not None
     if loaded and (ex.get("n_working_sets") or 0) > cap:
-        warmups = (ex.get("n_sets") or 0) - (ex.get("n_working_sets") or 0)
         return _flag(
             dk,
             "change",
             f"{reason}: {ex['n_working_sets']} -> {cap} working sets (load stays the entry ramp's, never cut here)",
             provenance="owner-history",
             field=f"exercises[{ex['idx']}].set_count",
-            to=warmups + cap,
+            # WORKING sets — the count `critics_apply` reads (#5428). `warmups + cap` (a TOTAL) was read as working sets, so a
+            # 3-working + 1-W fly "capped" to 3 changed nothing and was reported applied (2026-11-30 draft; the 11-08 reverse fly)
+            to=cap,
             governed=True,
         )
     tail = f"; working sets already <= {cap}" if loaded else "; unloaded"
@@ -1044,9 +1045,13 @@ def veto_reason(ir: Any) -> str | None:
     An owner-overridden veto (#4076) does not refuse; every other veto still does."""
     rec = ((getattr(ir, "inputs_snapshot", None) or {}).get("critics")) or {}
     vetoes = standing_vetoes(rec.get("verdicts", []))
+    # the draft-vs-plan check (`mcp.plan_conformance`): a one-member superset is refused like a veto — no owner override,
+    # because it is a malformed routine, not a judgement
+    conformance = rec.get("plan_conformance") or {}
+    lone = f"plan_conformance: {conformance.get('reason')}" if conformance.get("failed") else None
     if not vetoes:
-        return None
-    return "; ".join(f"{v['critic']}: {v.get('reason')}" for v in vetoes)
+        return lone
+    return "; ".join([f"{v['critic']}: {v.get('reason')}" for v in vetoes] + ([lone] if lone else []))
 
 
 _SHORT = {

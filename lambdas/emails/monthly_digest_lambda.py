@@ -1,7 +1,7 @@
 """
 Monthly Coach's Letter Lambda — v1.2.0 (digest_utils consolidation)
-Fires first Sunday of each month at 16:00 UTC (8am PT).
-EventBridge cron: cron(0 16 ? * 1#1 *)
+Fires first Sunday of each month at 9:00 AM PT (config/schedules.json).
+EventBridge cron: cron(0 9 ? * 1#1 *), wall-clock in platform_timezone.
 
 Delivers a narrative coach's letter: 30-day current vs 30-day prior month,
 6-person council loaded from centralized S3 config, annual goals tracking,
@@ -14,20 +14,24 @@ v1.3.0 (#1658): cadence is enforced by the send log (at most one letter per cale
         schedule above — the first SUNDAY — could never satisfy it, so the letter had
         never actually been delivered. The month labels now name the month the data
         covers rather than the month the send happens in.
+#6395 (stage 2, BUILT DARK): while `outbound_trial.DARK[MONTHLY_INTO_FIRST_SUNDAY]` is exactly
+        True the letter is folded into the first-Sunday weekly (`emails.monthly_fold`) and this
+        handler holds its send before any read, logging one `[outbound-trial]` line. Committed
+        False: the letter sends as before, and the schedule is not touched either way.
 """
 
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
 from ai.model_routing import model_for  # #4770: the one model registry
+from common import outbound_trial  # #6395: the letter's fold into the first-Sunday weekly, built dark
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, PLAN_DAILY_PROTEIN_MIN_G  # ADR-058
 from common.macrofactor_fields import intake_window  # #5431: intake reads bounded at the Pacific today
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target, resolved per call
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 
@@ -94,6 +98,7 @@ from common.digest_utils import (
     filter_day_rows,
 )
 from common.pacific_time import pacific_now  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
+from common.query_pages import query_pages  # #5656: whole-history reads follow every page
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 from training import session_count  # #5387: THE session count; its zone2_total reads THE Zone 2 computation
 
@@ -124,7 +129,7 @@ PROTEIN_TARGET_G = PLAN_DAILY_PROTEIN_MIN_G
 # queries a month were issued and discarded while Whoop remained the sleep SOT
 # (#1658). Kept module-level so the behaviour test can derive the fetched set from
 # the code instead of restating it — a fetch with no consumer reds the test.
-SOURCES = ["whoop", "withings", "strava", "hevy", "macrofactor", "todoist", "chronicling"]
+SOURCES = ["whoop", "withings", "strava", "hevy", "macrofactor", "todoist"]
 
 # The stub the letter ships when the board could not speak. It is a NAMED constant
 # because the handler must be able to tell it apart from a real verdict by identity
@@ -279,6 +284,11 @@ def ex_hevy(recs):
     }
 
 
+#: The days each monthly window covers (`gather_all`: current = today-30 .. today-1). #6401: the base of the
+#: complete-day minimum below.
+MONTH_WINDOW_DAYS = 30
+
+
 def ex_macrofactor(recs, profile=None):
     """Extract MacroFactor nutrition summary.
 
@@ -288,6 +298,12 @@ def ex_macrofactor(recs, profile=None):
     """
     if not recs:
         return None
+    # #6401: averages and hit rates are over COMPLETE days only (`nutrition_logging.day_state`): a partly imported or
+    # summary-only row is not a day's intake. Under a majority of the window's stored days they are withheld.
+    rows_in_window = len(recs)
+    whole = nutrition_logging.complete_logs(recs)
+    withheld = len(whole) < nutrition_logging.min_complete_days(MONTH_WINDOW_DAYS)
+    recs = [] if withheld else whole
     prot_target = PROTEIN_TARGET_G
     cal_target = target_kcal()
     cals = [float(r["total_calories_kcal"]) for r in recs if "total_calories_kcal" in r]
@@ -305,7 +321,10 @@ def ex_macrofactor(recs, profile=None):
         "calorie_target": cal_target,
         "protein_target": prot_target,
         "days_logged": days_logged,
-        "days_in_window": len(recs),
+        "complete_days": len(whole),
+        "averages_withheld": withheld,
+        "min_complete_days": nutrition_logging.min_complete_days(MONTH_WINDOW_DAYS),
+        "days_in_window": rows_in_window,
         "protein_hit_rate": round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None,
         "calorie_hit_rate": round(sum(1 for c in cals if c <= cal_target) / len(cals) * 100) if (cals and cal_target) else None,
         "protein_hit_rate_n": len(prots),
@@ -347,42 +366,6 @@ def ex_character_sheet(recs):
         "xp_delta_30d": xp_delta,
         "pillars": pillars,
         "days_tracked": len(recs),
-    }
-
-
-def ex_chronicling(recs):
-    """Habit / P40 summary for the window.
-
-    #1658, two ADR-104/105 corrections:
-      * `days` is now the n `score_avg` was actually computed over, not every row
-        in the window — a mean must be published with ITS OWN n;
-      * a group present in the schema but never scored this month (value None)
-        used to reach `float(v)` and raise, and — had it not — would have sorted
-        as zero and been named the month's "⚠️ Weakest Group". An unmeasured
-        group is neither the best nor the worst; it is unmeasured.
-    """
-    if not recs:
-        return None
-    scores = []
-    group_totals = {}
-    for r in recs:
-        s = float(r["total_score"]) if r.get("total_score") is not None else None
-        if s is not None:
-            scores.append(s)
-        for g, v in (r.get("group_scores") or {}).items():
-            group_totals.setdefault(g, [])
-            if v is not None:
-                group_totals[g].append(float(v))
-    group_avgs = {g: avg(v) for g, v in group_totals.items()}
-    # Rank only the groups that carry a measured average.
-    ranked = sorted(((g, v) for g, v in group_avgs.items() if v is not None), key=lambda x: x[1])
-    return {
-        "score_avg": avg(scores),
-        "group_avgs": group_avgs,
-        "days": len(scores),
-        "days_in_window": len(recs),
-        "best_group": ranked[-1][0] if ranked else None,
-        "worst_group": ranked[0][0] if ranked else None,
     }
 
 
@@ -442,11 +425,6 @@ def compute_annual_goals(cur, windows, profile=None):
         goals["training_activities_30d"] = st.get("activity_count", 0)  # session-count: ex_strava's own count (THE count)
         goals["zone2_minutes_30d"] = st.get("zone2_minutes", 0)
 
-    # Habit adherence monthly avg
-    ch = cur.get("chronicling")
-    if ch:
-        goals["habit_score_avg"] = ch.get("score_avg")
-
     return goals
 
 
@@ -489,7 +467,7 @@ def _build_monthly_prompt_from_config():
     prompt = f"""You are the coordinating intelligence for Matthew's Monthly Health Board of Advisors.
 
 CONTEXT:
-Matthew Walker, 36, Seattle. Senior Director at a SaaS company. Goals: lose weight, build muscle,
+Matthew Walker, Seattle. Goals: lose weight, build muscle,
 improve sleep and stress management. He tracks obsessively but struggles to translate data into
 consistent behavioural change.
 His CURRENT weight goal, journey start weight and progress are in the ANNUAL GOALS CONTEXT block
@@ -535,7 +513,7 @@ Be honest. A month of data deserves a month's worth of insight."""
 _FALLBACK_MONTHLY_PROMPT = """You are the coordinating intelligence for Matthew's Monthly Health Board of Advisors.
 
 CONTEXT:
-Matthew Walker, 36, Seattle. Senior Director at a SaaS company. Goals: lose weight, build muscle,
+Matthew Walker, Seattle. Goals: lose weight, build muscle,
 improve sleep and stress management. He tracks obsessively but struggles to translate data into
 consistent behavioural change.
 His CURRENT weight goal, journey start weight and progress are in the ANNUAL GOALS CONTEXT block
@@ -659,16 +637,8 @@ def call_haiku_monthly(data, goals):
     # platform's flagship narrative surface: six advisor voices plus a chair's
     # verdict over 30 days of data, read once a month. The misnomer is the
     # function's name (kept for its call sites), not the model.
-    payload = json.dumps(
-        {"model": model_for("monthly_digest"), "max_tokens": 2500, "messages": [{"role": "user", "content": prompt}]}
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
-    resp = call_anthropic_with_retry(req, timeout=60)
+    body = {"model": model_for("monthly_digest"), "max_tokens": 2500, "messages": [{"role": "user", "content": prompt}]}
+    resp = call_anthropic_with_retry(body, timeout=60)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"]
 
 
@@ -708,7 +678,6 @@ def gather_all():
             "strava": ex_strava(raw["strava"], profile, raw["hevy"]),  # #5387: Hevy anchors a gym visit
             "hevy": ex_hevy(raw["hevy"]),
             "macrofactor": ex_macrofactor(raw["macrofactor"], profile),
-            "chronicling": ex_chronicling(raw["chronicling"]),
         }
 
     cur = _extract(raw_cur)
@@ -738,13 +707,14 @@ def gather_all():
         def _cs_fetch(s, e):
             from experiment.phase_filter import with_phase_filter
 
-            resp = table.query(
+            resp = query_pages(
+                table,
                 **with_phase_filter(
                     {
                         "KeyConditionExpression": "pk = :pk AND sk BETWEEN :s AND :e",
                         "ExpressionAttributeValues": {":pk": cs_pk, ":s": f"DATE#{s}", ":e": f"DATE#{e}"},
                     }
-                )
+                ),
             )
             return [d2f(i) for i in resp.get("Items", [])]
 
@@ -847,6 +817,11 @@ def lambda_handler(event, context):
     # is exactly-once (retries, manual re-runs, at-least-once redelivery). So the
     # guard that stays is the one that matters: at most one letter per calendar
     # month, from the send log this handler now writes.
+    if outbound_trial.is_live(outbound_trial.MONTHLY_INTO_FIRST_SUNDAY):  # #6395 stage 2: built dark, committed off
+        # The letter is folded into the first-Sunday weekly (emails.monthly_fold): held before any read or model call.
+        reason = outbound_trial.DARK_DESCRIPTIONS[outbound_trial.MONTHLY_INTO_FIRST_SUNDAY]
+        rec = outbound_trial.suppressed(outbound_trial.MONTHLY_INTO_FIRST_SUNDAY, "monthly-digest", reason, log=logger.info, issue="#6395")
+        return {"statusCode": 200, "body": json.dumps({**rec, "suppressed": True})}
     dry_run = is_dry_run(event)
     today = pacific_now().date()
     if not dry_run and _already_sent_this_month(today):
@@ -858,7 +833,7 @@ def lambda_handler(event, context):
     windows = data["windows"]
     logger.info(f"{windows['month_label']} | {windows['cur_start']} → {windows['cur_end']}")
 
-    logger.info("Calling Haiku for monthly council commentary...")
+    logger.info(f"Calling {model_for('monthly_digest')} for monthly council commentary...")
     # Whether the board actually spoke is tracked as a FLAG, not sniffed back out of
     # the rendered text (#1658). The old gate was `"unavailable" not in
     # commentary[:50]`, and the failure stub's word "unavailable" starts at index 42
@@ -871,7 +846,7 @@ def lambda_handler(event, context):
     try:
         commentary = call_haiku_monthly(data, goals)
     except Exception as e:
-        logger.warning(f"Haiku failed: {e}")
+        logger.warning(f"Commentary model call failed: {e}")
         commentary = COMMENTARY_UNAVAILABLE
         commentary_ok = False
 
@@ -902,7 +877,7 @@ def lambda_handler(event, context):
         ConfigurationSetName="life-platform-emails",  # V2 P1.6: open/bounce tracking
         EmailTags=[{"Name": "message_type", "Value": "monthly_digest"}],
     )
-    logger.info(f"Sent: Monthly Coach's Letter · {month}")
+    logger.info(f"{'DRY-RUN (not sent)' if dry_run else 'Sent'}: Monthly Coach's Letter · {month}")
 
     # A dry run must leave NO trace that looks like a delivery: writing the send
     # record would make the real scheduled invocation later that month skip as

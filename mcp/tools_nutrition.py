@@ -6,11 +6,13 @@ import math
 from collections import defaultdict
 from datetime import datetime, timedelta
 
+from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
 from health import (
     calorie_target as calorie_resolver,  # #5095: the ONE calorie target
     deficit_disclosures,  # #3754: BS-12 cutoff provenance + the ADR-104 sentence
     eating_window,  # #5099: THE eating window (charter nutrition.eating_window)
     macro_floors,
+    nutrition_logging,  # #6195 F3: the complete-log rule (#5607/#5954)
     protein_engine,  # #5098: THE protein hit, the charter range and the feedings
     tdee as tdee_core,  # ADR-152 / #2310: THE one TDEE definition
     training_output_channel,  # #3754: THE training-output input (daily training load, never Strava kJ)
@@ -340,9 +342,10 @@ def _get_meal_timing(args):
     """
     start_date, end_date = _nutrition_default_range(args)
 
-    items = query_source_cross_phase("macrofactor", start_date, end_date)
+    raw = query_source_cross_phase("macrofactor", start_date, end_date)
+    items, excluded_days = nutrition_logging.complete_logs(raw), nutrition_logging.incomplete_days(raw)  # #6401: whole days
     if not items:
-        return {"error": "No MacroFactor data for range.", "start_date": start_date, "end_date": end_date}
+        return {"error": "No complete MacroFactor day for range.", "start_date": start_date, "end_date": end_date}
 
     def t2d(t):
         if not t:
@@ -484,7 +487,7 @@ def _get_meal_timing(args):
         )
 
     return {
-        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n},
+        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": n, "days_excluded_incomplete": excluded_days},
         "eating_window": {
             "avg_first_bite": d2hm(avg_fb),
             "avg_last_bite": d2hm(avg_lb),
@@ -539,7 +542,8 @@ def _get_nutrition_summary(args):
 
     daily_rows = []
     for item in sorted(items, key=lambda x: x.get("date", "")):  # `.get`: a row with no date must not KeyError the tool
-        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0)}
+        # #6401 `log_state`: complete | partial | missing. Every row is returned; only complete rows are averaged below.
+        row = {"date": item.get("date", ""), "entries_logged": item.get("entries_count", 0), **nutrition_logging.log_fields(item)}
         for db_field, out_field in MACRO_FIELDS:
             v = item.get(db_field)
             if v is not None:
@@ -555,22 +559,26 @@ def _get_nutrition_summary(args):
             row["fiber_per_1000kcal"] = round(fib / (cal / 1000), 1)
         daily_rows.append(row)
 
-    # Period averages
+    whole_rows = [r for r in daily_rows if r["log_state"] == nutrition_logging.DAY_COMPLETE]  # #6401
+
     def field_n(field):
-        return sum(1 for r in daily_rows if field in r)
+        return sum(1 for r in whole_rows if field in r)
 
     def avg(field):
-        vals = [r[field] for r in daily_rows if field in r]
+        vals = [r[field] for r in whole_rows if field in r]
         return round(sum(vals) / len(vals), 1) if vals else None
 
     averages = {out: avg(out) for _, out in MACRO_FIELDS}
     averages["protein_pct_of_calories"] = avg("protein_pct_of_calories")
     averages["fiber_per_1000kcal"] = avg("fiber_per_1000kcal")
 
-    # Reference targets (from profile / common goals)
-    # Matthew-specific targets: 2400 kcal deficit; protein is the plan's floor (common.constants, #4540)
+    # Reference targets. #5095: calories are the ONE calorie target (health.calorie_target — the number the macros view,
+    # scoring, the emails and the coach read). This view kept a 2,400 kcal literal after the resolver landed, so the coach
+    # packet graded his intake against a target the charter retired. An unavailable target is no row, never a stand-in.
+    # Protein is the plan's floor (common.constants, #4540).
+    kcal_target = calorie_resolver.resolve(end_date).get("kcal")
     TARGETS = {
-        "calories_kcal": 2400,
+        **({"calories_kcal": kcal_target} if kcal_target else {}),
         "protein_g": protein_engine.range_low(),
         "fiber_g": macro_floors.floor_g("fibre"),  # #5102: the charter floor, not a second 30 g literal
         "fiber_per_1000kcal": 14,  # Board rec 1A (Norton): minimum fiber density
@@ -595,7 +603,8 @@ def _get_nutrition_summary(args):
             }
 
     return {
-        "period": {"start_date": start_date, "end_date": end_date, "days_with_data": len(daily_rows)},
+        # #6401: + complete_days / partial_days / averages_basis / averages_below_minimum — what the averages cover
+        "period": {"start_date": start_date, "end_date": end_date, **nutrition_logging.period_fields(daily_rows, start_date, end_date)},
         "daily_averages": averages,
         "target_comparison": target_comparison,
         "daily_breakdown": daily_rows,
@@ -628,7 +637,10 @@ def _get_macro_targets(args):
     # #3931: the impossibility check needs the measured intake, so it is averaged BEFORE
     # the budget is built. A day MacroFactor could not total carries no rollup and is
     # absent from this mean (ADR-104) — it is not a zero-calorie day.
-    _logged = [float(i["total_calories_kcal"]) for i in items if i.get("total_calories_kcal") not in (None, "")]
+    # #6401: COMPLETE days only (`nutrition_logging.day_state`) — a partly imported row is not a day's intake.
+    _logged = [
+        float(i["total_calories_kcal"]) for i in nutrition_logging.complete_logs(items) if i.get("total_calories_kcal") not in (None, "")
+    ]
     _intake_avg = round(sum(_logged) / len(_logged), 1) if _logged else None
 
     # #5095: the graded target is the ONE calorie target (health.calorie_target — the number scoring,
@@ -670,6 +682,9 @@ def _get_macro_targets(args):
         hit_prot = prot_day["hit"]
         floors_day = macro_floors.evaluate_day(item)
         hit_fiber = floors_day["fibre"]["met"]  # ONE fibre hit: the charter floor (#5102)
+        log_state = nutrition_logging.day_state(item)
+        if log_state != nutrition_logging.DAY_COMPLETE:  # #6401: listed with its state, not graded — never a miss
+            hit_cal = hit_prot = hit_fiber = None
         for axis, hit in (("calorie", hit_cal), ("protein", hit_prot), ("fiber", hit_fiber)):
             if hit is not None:
                 measured_days[axis] += 1
@@ -678,6 +693,7 @@ def _get_macro_targets(args):
         daily_rows.append(
             {
                 "date": item.get("date", ""),
+                **nutrition_logging.log_fields(item),
                 "calories_kcal": round(cal, 0) if cal is not None else None,
                 "calories_pct": round(cal / calorie_target * 100, 1) if (cal is not None and calorie_target) else None,
                 "protein_g": round(prot, 1) if prot is not None else None,
@@ -720,7 +736,7 @@ def _get_macro_targets(args):
             "calorie_target_check": _labelled_trend_check(budget.get("trend_check")) if budget else None,
             "note": (
                 "Calorie target = the platform's ONE calorie target (health.calorie_target: the week's titration record "
-                "when one exists, else the charter's nutrition.calories target; the energy floors are warnings, never a clamp) — the same "
+                "when one exists, else the charter's nutrition.calories target; the served target is clamped at the day's energy floor, #5794) — the same "
                 "number scoring, the emails, the coach and the critics use. Adherence below is graded against it. "
                 "energy_budget is maintenance context (TDEE), not a target."
                 if calorie_target
@@ -786,6 +802,7 @@ def tool_get_deficit_sustainability(args):
 
     # ── 1. Caloric deficit detection ──
     mf_items = query_source_cross_phase("macrofactor", start_date, end_date)
+    mf_items = nutrition_logging.complete_logs(mf_items) if _nc.on(_nc.PARTIAL_EXPORT_EXCLUDED) else mf_items  # #6195 F3 (#5954)
     if len(mf_items) < 7:
         return {"error": f"Need ≥7 days of MacroFactor data. Found {len(mf_items)}."}
 
@@ -994,18 +1011,9 @@ def tool_get_deficit_sustainability(args):
         severity = "SUSTAINABLE"
         recommendation = "Deficit appears sustainable. All systems holding."
 
-    _label_bands = deficit_disclosures.DEFICIT_LABEL_BANDS
-    deficit_label = (
-        "aggressive"
-        if deficit_pct > _label_bands["aggressive_above_pct"]
-        else (
-            "moderate"
-            if deficit_pct > _label_bands["moderate_above_pct"]
-            else "mild" if deficit_pct > _label_bands["mild_above_pct"] else "maintenance"
-        )
-    )
+    deficit_label = _deficit_label(deficit_pct)
 
-    return {
+    out = {
         # ADR-105/#1917: `days` is the REQUESTED window; every intake figure below is
         # computed over however many days actually carried a calorie rollup. Publishing
         # only the request let seven logged days inside a fourteen-day ask read as "days: 14".
@@ -1059,6 +1067,26 @@ def tool_get_deficit_sustainability(args):
         # Withings trend; a reader that fails is named in `critics.unknown`, never a crash.
         **_nutrition_critics_block(end_date, severity, degraded_count, tdee_estimate if _deficit_published else None, args),
     }
+    return _holding_wording(out, severity, _deficit_published)
+
+
+def _deficit_label(deficit_pct):
+    """The deficit-intensity label from deficit_disclosures' bands (moved out of the tool for the #4880 ceiling, unchanged)."""
+    bands = deficit_disclosures.DEFICIT_LABEL_BANDS
+    if deficit_pct > bands["aggressive_above_pct"]:
+        return "aggressive"
+    if deficit_pct > bands["moderate_above_pct"]:
+        return "moderate"
+    return "mild" if deficit_pct > bands["mild_above_pct"] else "maintenance"
+
+
+def _holding_wording(out, severity, deficit_published):
+    """#6195 F15 (MCP_SUSTAINABILITY_WORDING, default OFF): the severity token stays (the critics and the deload word read
+    it); with the switch on, the all-holding recommendation stops reading as a clearance and names a refused deficit and
+    a critic veto when the same response carries them."""
+    if severity == "SUSTAINABLE" and _nc.on(_nc.MCP_SUSTAINABILITY_WORDING):
+        out["recommendation"] = _nc.mcp_holding_recommendation(deficit_published, bool((out.get("critics") or {}).get("veto")))
+    return out
 
 
 def _nutrition_critics_block(end_date, severity, degraded_count, maintenance_kcal, args=None):

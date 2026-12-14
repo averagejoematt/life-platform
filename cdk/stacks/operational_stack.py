@@ -7,8 +7,9 @@ v2.1 (v3.4.0): CDK-managed IAM roles + CDK-managed EventBridge rules.
   Freshness-checker and insight-email-parser added (previously unmanaged).
 
 Schedules: every one is a row in config/schedules.json (#4284) — the stack carries no cron literal.
-Unscheduled here: life-platform-key-rotator (Secrets Manager rotation), life-platform-data-export
-(on-demand), insight-email-parser (SES inbound), reading-cover-pipeline (on-demand).
+Unscheduled here: life-platform-key-rotator (Secrets Manager rotation), insight-email-parser (SES inbound),
+reading-cover-pipeline (on-demand). life-platform-data-export's JSON dump is on-demand; its one schedule is the
+monthly table snapshot (#6352).
 """
 
 import aws_cdk as cdk
@@ -30,10 +31,12 @@ from aws_cdk import (
 
 from stacks import (
     role_policies as rp,
+    role_policies_operational as rpo,  # #5513: the delete-user-data partition lists the Deny below reads
     role_policies_permanence as rpp,  # #1400 — sibling module; role_policies.py is at its size ceiling
 )
 from stacks.constants import PILLOW_LAYER_ARN, TABLE_NAME  # CONF-01 / #936: one source for the table name (DR cutover)
 from stacks.lambda_helpers import add_table_schedule, create_platform_lambda, table_schedule
+from stacks.recovery_export_key import add_recovery_export_key, grant_export_use  # #6352
 
 # ── #793 (2026-07-08): the public serving path moved OUT of this stack ───────
 # site-api + site-api-ai (functions, Function URLs, roles, alarms, outputs) now
@@ -149,6 +152,12 @@ class OperationalStack(Stack):
         # Subscribe the queue to the digest SNS topic (raw delivery for simpler parsing).
         local_digest_topic.add_subscription(
             sns_subs.SqsSubscription(digest_queue, raw_message_delivery=True),
+        )
+        # ADR-170: the urgent topic feeds the same queue, so an owner action raised there (a
+        # Panel hold, a tier-3 hard stop) reaches the one owner email. NOT raw: plain-text
+        # publishes need their SNS Subject, which only the envelope carries.
+        local_alerts_topic.add_subscription(
+            sns_subs.SqsSubscription(digest_queue, raw_message_delivery=False),
         )
 
         digest_lambda = create_platform_lambda(
@@ -447,20 +456,11 @@ class OperationalStack(Stack):
         )
         local_alerts_topic.add_subscription(sns_subs.LambdaSubscription(dispatcher_lambda))
 
-        # #1444: the alerts topic's ONLY IaC-declared subscriber was this Lambda —
-        # the human email leg existed only as a manual (console) subscription,
-        # invisible to IaC and at risk of silently vanishing on any topic
-        # recreation. Codify it so an urgent alarm always has a human fast path
-        # even when the dispatcher itself is the thing that's broken.
-        # Live check (2026-07-18, `aws sns list-subscriptions-by-topic
-        # --topic-arn arn:aws:sns:us-west-2:205930651321:life-platform-alerts`):
-        # a CONFIRMED manual email subscription to this same address already
-        # exists. On first deploy of this construct, `cdk import` it (the same
-        # CDK-managed-via-import pattern core_stack.py already uses for the
-        # alerts/digest topics themselves) rather than letting `cdk deploy`
-        # create a second, separately-pending subscription to the same inbox.
-        alerts_email = self.node.try_get_context("alerts_email") or "awsdev@mattsusername.com"
-        local_alerts_topic.add_subscription(sns_subs.EmailSubscription(alerts_email))
+        # ADR-170 (2026-11-21): the raw "ALARM: …" email subscription (#1444) is retired. In six
+        # months its mail was never acted on; the urgent topic now reaches the owner only through
+        # the digest queue above, which emails just the steps only he can take
+        # (operational/owner_actions.py). The dispatcher above keeps the real-time triage path,
+        # and the four life-platform-paging alarms keep their SMS for a dead pipeline / tier 3.
 
         # ── 4. (retired 2026-10-30, #5474) Pip Audit — `life-platform-pip-audit` scanned the pinned layer manifests on
         # a Monday cron, but the python3.12 runtime ships no pip, so every scan errored and read "0 vulnerabilities"
@@ -526,8 +526,9 @@ class OperationalStack(Stack):
             source_arn=f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/mcp-api-key-*",
         )
 
-        # ── 7. Data Export — on-demand only
-        create_platform_lambda(
+        # ── 7. Data Export — the JSON dump is on-demand only; the ONE schedule is the monthly table snapshot (#6352)
+        recovery_export_key = add_recovery_export_key(self)  # its own key, so an export outlives the table's
+        data_export_fn = create_platform_lambda(
             self,
             "DataExport",
             function_name="life-platform-data-export",
@@ -537,13 +538,30 @@ class OperationalStack(Stack):
             memory_mb=512,
             alarm_name="life-platform-data-export-errors",
             custom_policies=rp.operational_data_export(),
+            environment={"TABLE_ARN": rp.TABLE_ARN, "EXPORT_KMS_KEY_ARN": recovery_export_key.key_arn},  # #6352
             # #498: export census derives from phase_taxonomy (shared layer as of v109).
             table=local_table,
             bucket=local_bucket,
+            # #6352: no DLQ on purpose. The DLQ consumer re-invokes hours later, outside DynamoDB's 8-hour idempotency
+            # window, which would start a SECOND export for the month. A failed run reaches the error alarm below.
             dlq=None,
             alerts_topic=local_alerts_topic,
             digest_topic=local_digest_topic,
             digest=True,
+        )
+        # #6352: PITR reaches back 35 days and nothing older existed. Once a month this starts a native
+        # ExportTableToPointInTime to backups/ddb-export/ (operational/recovery_posture.py), encrypted under the
+        # recovery key above; the bucket lifecycle
+        # (deploy/s3_lifecycle.json) keeps ~13 and expires the rest. A Lambda target, not a Scheduler universal
+        # target: every schedule is a config/schedules.json row keyed by its function (#4284).
+        grant_export_use(recovery_export_key, data_export_fn)
+        add_table_schedule(
+            self,
+            "MonthlyTableSnapshot",
+            target=data_export_fn,
+            schedule=table_schedule("life-platform-data-export#MonthlyTableSnapshot"),
+            schedule_input={"export_type": "table_snapshot"},
+            description="#6352: monthly whole-table DynamoDB export to backups/ddb-export/",
         )
 
         # ── 7b. Delete User Data (P7.3) — on-demand + weekly retention sweep ──
@@ -567,6 +585,21 @@ class OperationalStack(Stack):
             alerts_topic=local_alerts_topic,
             digest_topic=local_digest_topic,
             digest=True,
+        )
+        # #5513: the write grant reaches USER#*; this Deny takes the protected owner, admin and system partitions back
+        # out, except the subscriber list and the deletion log this role legitimately writes. It lives here, not in
+        # rp.operational_delete_user_data(), because the policy-enumeration test stubs do not model iam.Effect.
+        delete_user_data_fn.role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DenyProtectedPartitionWrites",
+                effect=iam.Effect.DENY,
+                actions=rpo.DELETE_USER_DATA_WRITE_ACTIONS + ["dynamodb:UpdateItem"],
+                resources=[f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}"],
+                conditions={
+                    "ForAnyValue:StringLike": {"dynamodb:LeadingKeys": list(rpo.DELETE_USER_DATA_PROTECTED_PARTITIONS)},
+                    "ForAnyValue:StringNotEquals": {"dynamodb:LeadingKeys": list(rpo.DELETE_USER_DATA_OWNED_PROTECTED_PARTITIONS)},
+                },
+            )
         )
 
         # #1350: weekly subscriber-email retention sweep. Enacts the SIGNED policy in
@@ -810,11 +843,12 @@ class OperationalStack(Stack):
         # failure is not a reader outage; it stays digest-only.
         local_paging_topic = sns.Topic.from_topic_arn(self, "PagingTopic", PAGING_TOPIC_ARN)
 
-        def _canary_alarm(aid, aname, mname, page=False):
+        def _canary_alarm(aid, aname, mname, page=False, description=None):
             a = cloudwatch.Alarm(
                 self,
                 aid,
                 alarm_name=aname,
+                alarm_description=description,
                 metric=cloudwatch.Metric(namespace="LifePlatform/Canary", metric_name=mname, period=Duration.seconds(300), statistic="Sum"),
                 evaluation_periods=1,
                 threshold=1,
@@ -849,6 +883,25 @@ class OperationalStack(Stack):
         # the CAUSE on the day it happens.
         _canary_alarm("CanarySubscribeResidueAlarm", "life-platform-canary-subscribe-residue", "CanarySubscribeResidueFail")
         _canary_alarm("CanarySubscribeCleanupFailureAlarm", "life-platform-canary-subscribe-cleanup-failure", "CanarySubscribeCleanupFail")
+
+        # ── Recovery posture (#6352) ──
+        # DynamoDB publishes no metric for point-in-time recovery, so switching it off was silent. The canary asks
+        # on every full run (4-hourly) and emits CanaryPitrFail only when the answer is not ENABLED or cannot be
+        # read, so the metric costs nothing while healthy. Digest, not paging: nothing is down, the 35-day undo is.
+        # Rent (ADR-103): $0.10/mo. Demote when: the drift sentinel asserts PITR and runs daily.
+        _canary_alarm(
+            "CanaryPitrDisabledAlarm",
+            "life-platform-canary-pitr-disabled",
+            "CanaryPitrFail",
+            description=(
+                "#6352: point-in-time recovery on the life-platform table is not ENABLED, or the canary could not read "
+                "its status (the 'PITR:' line in /aws/lambda/life-platform-canary says which). While it is off there is "
+                "no 35-day restore and the monthly export cannot run. Check: aws dynamodb describe-continuous-backups "
+                "--table-name life-platform. Re-enable: aws dynamodb update-continuous-backups --table-name life-platform "
+                "--point-in-time-recovery-specification PointInTimeRecoveryEnabled=true. Then find who changed it: "
+                "CloudTrail event UpdateContinuousBackups. Runbook: docs/DISASTER_RECOVERY.md."
+            ),
+        )
 
         # ── The canary's own dead-man (#3506) ──
         # Every alarm above is treat_missing_data=NOT_BREACHING on a

@@ -557,13 +557,19 @@ def test_the_title_lookup_fails_SOFT_so_a_lookup_outage_never_blocks_a_push():
         assert wc.find_routine_by_title("Push A #12") is None
 
 
-def test_the_title_lookup_walks_a_bounded_number_of_pages():
+def test_the_title_lookup_walks_to_the_accounts_page_count_and_stops_there():
+    """#6465: the walk is bounded by the account's own `page_count`, never a fixed page cap — the 10-page cap was the
+    idempotency horizon, and the account outgrew it (101 routines, Hevy lists folder by folder)."""
     pages = []
 
-    def _listing(page=1, page_size=10):
+    def _listing(page=1, page_size=10, throttle=True):
         pages.append(page)
-        return {"routines": [{"id": f"r{page}-{i}", "title": f"other {page}-{i}"} for i in range(page_size)]}
+        return {
+            "page": page,
+            "page_count": 13,
+            "routines": [{"id": f"r{page}-{i}", "title": f"other {page}-{i}"} for i in range(page_size)],
+        }
 
     with patch.object(wc, "list_routines", side_effect=_listing):
         assert wc.find_routine_by_title("Nowhere To Be Found") is None
-    assert pages == list(range(1, wc.FIND_MAX_PAGES + 1)), "an unbounded walk turns one write into an open-ended read loop"
+    assert pages == list(range(1, 14)), "every page the account reports is read, and not one past it"

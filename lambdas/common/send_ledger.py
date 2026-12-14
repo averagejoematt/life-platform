@@ -170,8 +170,13 @@ def record_sent(
     ttl_days: int = DEFAULT_TTL_DAYS,
     now: Optional[int] = None,
     logger: Optional[Any] = None,
+    outcome: Optional[str] = None,
 ) -> None:
     """Record that `period_key` has been mailed for `lambda_name`.
+
+    `outcome` (#6394) marks a run that COMPLETED WITHOUT a letter on purpose (the daily exception note on a quiet
+    day: ``"suppressed"``). The row is otherwise the same, so the replay guard does not re-run the day and the
+    status page reads the run as one that happened. Absent, the row is byte for byte what it has always been.
 
     Call this IMMEDIATELY after the SES call returns — not at the end of the
     handler. Everything between the send and this write is a window in which a
@@ -203,6 +208,7 @@ def record_sent(
                 "status": "success",
                 PERIOD_KEY_ATTR: period_key,
                 "ttl": int(_now + 86400 * ttl_days),
+                **({"outcome": outcome} if outcome else {}),
             }
         )
     except Exception as e:

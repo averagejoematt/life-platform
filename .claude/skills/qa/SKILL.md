@@ -3,7 +3,7 @@ name: qa
 description: "Run a QA sweep of averagejoematt.com to catch broken pages, stale data and rendering issues, across smoke, API-freshness, visual and AI-vision modes. Use after a site deploy, or when something on the site looks wrong."
 user-invocable: true
 argument-hint: "[tier1 | smoke | freshness | visual | ai | page <path>]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Task, Agent, TodoWrite
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, TodoWrite
 ---
 
 Run a QA sweep of averagejoematt.com to check for broken pages, stale data, and rendering issues.
@@ -50,9 +50,9 @@ running shallow, so a manual `/qa full` matters more.
 3. Report any failures, stale data, or HTTP errors.
 
 ### Mode: `tier1` — the deploy-gate shape (#1428)
-Exactly what the deploy-time gates run — flagship doors only, deterministic + AI-vision
-(no `--reader-truth`: since #3251/C1 the prose judge runs only in the daily standalone;
-the `full` mode below carries it):
+Exactly what the deploy-time gates run on an `ai_qa=true` dispatch — flagship doors only,
+deterministic + AI-vision (since #6340 a push runs the deterministic sweep and reports the AI skip; no `--reader-truth`:
+since #3251/C1 the prose judge runs only in the daily standalone; the `full` mode below carries it):
 ```bash
 python3 qa/visual_qa.py --max-tier 1 --screenshot --ai-qa --ai-qa-max-tier 1
 ```

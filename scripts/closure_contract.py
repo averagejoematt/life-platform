@@ -236,7 +236,7 @@ CLOSURE_CONTRACT: tuple = (
             "An INSTRUMENT — an alarm, gate, sweep, judge, ledger, scheduled job or fail-soft write — "
             "closes on its first non-degraded LIVE output, never on the merge. Its PR carries `Refs #N`, "
             "not `Fixes #N`, and names the output it will be closed on; the closing comment carries "
-            "`**Live proof:** <UTC instant> — <where>`. `Fixes #N` is for product/config/doc fixes a live "
+            "`**Live proof:** <UTC instant> — <where>` (or the same proof in specific prose: a dated instant and where it was seen, owner ruling 2026-12-10). `Fixes #N` is for product/config/doc fixes a live "
             "curl can prove after deploy. Class 3 of the 2026-09-05 forensic RCA: INT-1 (49 days), G-3 (28), "
             "OBS-1 (30+), CPO-2 (21 runs) all read CLOSED while non-functional."
         ),
@@ -583,6 +583,33 @@ def names_live_proof(text: str) -> bool:
             continue
         m = LIVE_PROOF_INSTANT.search(line)
         if m and len(line[m.end() :].strip(" -—–:·")) >= LIVE_PROOF_WHERE_MIN:
+            return True
+    return names_prose_live_proof(text)
+
+
+# Owner ruling 2026-12-10 (#6238 F24): a specific PROSE proof is equivalent to the stamp. The
+# 30-close sample found real proof (an owner decision with its date, "Closing on live proof
+# (2026-12-06)" with the deploy) written outside the `**Live proof:**` grammar. The requirement
+# that proof EXIST and be SPECIFIC is unchanged: a prose line counts only with (a) a dated
+# instant (date and time, or a date beside the words "live proof"/"live output"), (b) a proof cue
+# word, and (c) enough other text to name where it was seen. Never a bare assertion.
+PROSE_PROOF_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+PROSE_PROOF_CUE = re.compile(r"\b(?:live proof|live output|observed|verified|confirmed|owner decision)\b", re.I)
+PROSE_PROOF_NAMED_LIVE = re.compile(r"\blive (?:proof|output)\b", re.I)
+PROSE_PROOF_WHERE_MIN = 30  # chars left once the instant is removed: where/what, not a bare stamp
+
+
+def names_prose_live_proof(text: str) -> bool:
+    """True when a closing comment states its proof in specific prose (instant + cue + where)."""
+    for line in (text or "").splitlines():
+        if not PROSE_PROOF_CUE.search(line):
+            continue
+        timed = LIVE_PROOF_INSTANT.search(line)
+        dated = PROSE_PROOF_DATE.search(line)
+        if not (timed or (dated and PROSE_PROOF_NAMED_LIVE.search(line) or dated and "owner decision" in line.lower())):
+            continue
+        rest = (line[: (timed or dated).start()] + line[(timed or dated).end() :]).strip(" -—–:·*")
+        if len(rest) >= PROSE_PROOF_WHERE_MIN:
             return True
     return False
 

@@ -47,9 +47,9 @@ SEEDED_VIOLATIONS = [
     ("age_turns", "before he turns 44 I want the RHR under 60"),
     ("age_im", "he told me: I'm 43 and tired of restarting"),
     # genotype strings (PRE-13 / DATA_GOVERNANCE)
-    ("genotype_rsid", "the rs429358 variant explains the lipid response"),
+    ("genotype_rsid", "the rs0000000 variant explains the lipid response"),
     ("genotype_gene", "given his APOE status we keep saturated fat conservative"),
-    ("genotype_allele_pair", "as an e3/e4 carrier the target stays aggressive"),
+    ("genotype_allele_pair", "a synthetic e2/e2 allele pair sets the target"),
     ("genotype_vocab", "he is heterozygous for the relevant polymorphism"),
     # real-person third parties (privacy_guard banned-name sets)
     ("real_name_full", "as Peter Attia says, zone 2 is the base of the pyramid"),
@@ -292,6 +292,58 @@ def test_relationship_entry_carries_a_record_id():
     assert entry["record_id"] == "RELATIONSHIP#state"
 
 
+# #5611 F4 (owner ruling 2026-11-15): the RELATIONSHIP#state free text is not on the public
+# projection. A provenance stamp that would make the row eligible must not publish it — the
+# field is never read, so there is nothing for a stamp to unlock. Synthetic text only.
+_SYNTHETIC_REL_NOTE_5611 = "SYNTHETIC-5611 relationship note, placeholder only"
+
+
+def _eligible_stamp_5611():
+    from common import narrative_provenance as NP
+
+    stamp = NP.stamp(["strava"], producer="test_5611")
+    assert NP.is_publishable({NP.PROVENANCE_KEY: stamp}), "the control must use a stamp the chokepoint would publish"
+    return {NP.PROVENANCE_KEY: stamp}
+
+
+def test_relationship_entry_never_projects_context_summary_even_when_stamped_eligible_5611():
+    row = {
+        "sk": "RELATIONSHIP#state",
+        "journey_phase": "working_rapport",
+        "rapport_level": 0.4231,
+        "interaction_count": 9,
+        "tenure_days": 34,
+        "first_interaction_date": "2026-06-22",
+        "last_interaction_date": "2026-07-24",
+        "updated_at": "2026-07-25T04:00:00+00:00",
+        "context_summary": _SYNTHETIC_REL_NOTE_5611,
+    } | _eligible_stamp_5611()
+    entry, status = cd.relationship_entry(row)
+    assert status == cd.OK
+    assert "context_summary" not in entry
+    assert _SYNTHETIC_REL_NOTE_5611 not in json.dumps(entry)
+    # Owner kept the structured arc public, unchanged (rapport_level explicitly).
+    assert entry == {
+        "kind": "relationship",
+        "record_id": "RELATIONSHIP#state",
+        "date": "2026-07-25",
+        "journey_phase": "working_rapport",
+        "rapport_level": 0.423,
+        "interaction_count": 9,
+        "tenure_days": 34,
+        "first_interaction_date": "2026-06-22",
+        "last_interaction_date": "2026-07-24",
+    }
+
+
+def test_relationship_free_text_no_longer_gates_the_structured_arc_5611():
+    # The summary is not served, so its content cannot withhold the arc that IS served.
+    entry, status = cd.relationship_entry(
+        {"sk": "RELATIONSHIP#state", "updated_at": "2026-07-25T04:00:00+00:00", "context_summary": "reach me at someone@example.com"}
+    )
+    assert status == cd.OK and "context_summary" not in entry
+
+
 def test_docket_entry_takes_this_coachs_side_both_id_forms():
     row = {
         "sk": "OPEN#glucose|sleep#late-eating",
@@ -363,12 +415,21 @@ def test_apply_corrections_correct_attaches_dated_note():
 
 
 def test_apply_corrections_violating_note_is_withheld_but_dated():
-    kept, _ = cd.apply_corrections(
-        [{"record_id": "COMMITMENT#a", "date": "2026-07-20", "text": "x"}],
-        cd.dossier_corrections([_ledger_row("COMMITMENT#a", "correct", note="actually it was about fizzlewick")], "sleep_coach"),
-    )
-    n = kept[0]["corrections"][0]
-    assert n["note"] is None and n["note_withheld"] is True and n["date"]
+    """Owner ruling 2026-11-06: a refused note reads exactly like a correction with no note — dated, never
+    marked. Invariance: the violating note and an absent note give the same bytes (mutation control: a
+    clean note does show)."""
+
+    def corrected(note):
+        kept, _ = cd.apply_corrections(
+            [{"record_id": "COMMITMENT#a", "date": "2026-07-20", "text": "x"}],
+            cd.dossier_corrections([_ledger_row("COMMITMENT#a", "correct", note=note)], "sleep_coach"),
+        )
+        return kept[0]["corrections"][0]
+
+    n = corrected("actually it was about fizzlewick")
+    assert n["note"] is None and n["date"] and "note_withheld" not in n
+    assert json.dumps(n, sort_keys=True) == json.dumps(corrected(None), sort_keys=True)
+    assert corrected("the baseline cited was stale")["note"] == "the baseline cited was stale"
 
 
 def test_apply_corrections_retracts_the_relationship_singleton():
@@ -423,12 +484,13 @@ def _cond_parts(cond):
     return expr["values"][1], None
 
 
-def _seeded_table(corrections_rows=None, corrections_error=False, extra_commitments=None):
+def _seeded_table(corrections_rows=None, corrections_error=False, extra_commitments=None, relationship_extra=None):
     """`corrections_rows` overrides the default single commitment-retract ledger
     row (#1794/#1796 tests exercise other correction shapes); `corrections_error`
     makes the corrections-partition query raise, to pin the #1796 fail-closed path;
     `extra_commitments` appends rows (#1800's PII case) without disturbing the
-    counts every other test in this file asserts against the default seed."""
+    counts every other test in this file asserts against the default seed.
+    `relationship_extra` merges fields onto the RELATIONSHIP#state row (#5611 F4)."""
     coach_pk = "COACH#sleep_coach"
     if corrections_rows is None:
         corrections_rows = [_ledger_row("COMMITMENT#commit_20260720_stale", "retract")]
@@ -512,6 +574,7 @@ def _seeded_table(corrections_rows=None, corrections_error=False, extra_commitme
                     "updated_at": "2026-07-25T04:00:00+00:00",
                     "context_summary": "steady adherence, one commitment revisited",
                 }
+                | dict(relationship_extra or {})
             }
         return {}
 
@@ -538,11 +601,21 @@ def test_site_dossier_renders_verbatim_with_dates_and_evidence(monkeypatch):
     assert d["docket_positions"][0]["date"] == "2026-07-20"
 
 
+def test_site_dossier_relationship_omits_context_summary_even_when_stamped_eligible_5611(monkeypatch):
+    d = _dossier_via_api(monkeypatch, relationship_extra={"context_summary": _SYNTHETIC_REL_NOTE_5611} | _eligible_stamp_5611())
+    rel = d["relationship"]
+    assert "context_summary" not in rel
+    assert _SYNTHETIC_REL_NOTE_5611 not in json.dumps(d)
+    assert (rel["journey_phase"], rel["rapport_level"], rel["interaction_count"], rel["tenure_days"]) == ("working_rapport", 0.41, 7, 30)
+    assert (rel["first_interaction_date"], rel["last_interaction_date"], rel["date"]) == ("2026-06-22", "2026-07-24", "2026-07-25")
+    assert (rel["record_id"], rel["kind"]) == ("RELATIONSHIP#state", "relationship")
+
+
 def test_site_dossier_withholds_seeded_violation_and_counts_it(monkeypatch):
     d = _dossier_via_api(monkeypatch)
     blob = json.dumps(d)
     assert "fizzlewick" not in blob
-    assert d["withheld"] >= 1
+    assert "withheld" not in d  # owner ruling 2026-11-06: held lines are not counted on the wire
 
 
 def test_site_dossier_withholds_a_pii_carrying_record_and_counts_it(monkeypatch):
@@ -562,7 +635,64 @@ def test_site_dossier_withholds_a_pii_carrying_record_and_counts_it(monkeypatch)
     )
     blob = json.dumps(d)
     assert "555-867-5309" not in blob
-    assert d["withheld"] >= 2  # the seeded vice row + this one
+    assert "withheld" not in d
+
+
+def test_site_dossier_is_byte_identical_however_many_lines_the_privacy_filter_holds(monkeypatch):
+    """Owner ruling 2026-11-06 ("eliminate values that disclose private activity"): vary ONLY the number of
+    commitments the privacy filter refuses (0, 1, 3 extra) and the served dossier is the same bytes.
+    Mutation control: one extra CLEAN commitment does move it."""
+
+    def held(i):
+        return {
+            "pk": "COACH#sleep_coach",
+            "sk": f"COMMITMENT#commit_2026072{i}_held",
+            "created_date": f"2026-07-2{i}",
+            "commitment_natural": f"text the partner at 555-867-530{i} every Sunday",
+            "status": "pending",
+        }
+
+    outs = {json.dumps(_dossier_via_api(monkeypatch, extra_commitments=[held(i) for i in range(n)]), sort_keys=True) for n in (0, 1, 3)}
+    assert len(outs) == 1
+    clean = {
+        "pk": "COACH#sleep_coach",
+        "sk": "COMMITMENT#commit_20260729_clean",
+        "created_date": "2026-07-29",
+        "commitment_natural": "lights out by 10:30 on weeknights",
+        "status": "pending",
+    }
+    assert json.dumps(_dossier_via_api(monkeypatch, extra_commitments=[clean]), sort_keys=True) not in outs
+
+
+def test_the_retracted_count_cannot_reveal_private_source_activity(monkeypatch):
+    """Owner ruling 2026-11-06: keep `retracted` "provided it cannot reveal private-source activity". It counts only
+    a record a reader could have been served. A retraction aimed at a privacy-held line, a conversation learning, a
+    line the wire guard would drop (the journal's silence) or an unknown record moves nothing — byte-identical,
+    and the silent line moves no commitment count either. Mutation control: retracting a served record counts."""
+    silent = {
+        "pk": "COACH#sleep_coach",
+        "sk": "COMMITMENT#commit_20260724_silent",
+        "created_date": "2026-07-24",
+        "commitment_natural": "Write something down this week.",
+        "public_ask": "I've asked him to dim the lights by nine.",
+        "outcome_notes": "There was no journal entry this week.",
+        "status": "pending",
+    }
+    base_rows = [_ledger_row("COMMITMENT#commit_20260720_stale", "retract")]
+
+    def dossier(rows, extra=()):
+        return _dossier_via_api(monkeypatch, corrections_rows=rows, extra_commitments=list(extra))
+
+    base = json.dumps(dossier(base_rows), sort_keys=True)
+    for sk in (
+        "COMMITMENT#commit_20260721_vice",
+        "LEARNING#conversation_x",
+        "COMMITMENT#commit_20260724_silent",
+        "COMMITMENT#no_such_record",
+    ):
+        assert json.dumps(dossier(base_rows + [_ledger_row(sk, "retract")], [silent]), sort_keys=True) == base, sk
+    assert json.dumps(dossier(base_rows, [silent]), sort_keys=True) == base, "a line the wire guard drops moved a count"
+    assert dossier([])["retracted"] == 0 and json.loads(base)["retracted"] == 1
 
 
 def test_site_dossier_excludes_conversation_learnings_structurally(monkeypatch):
@@ -613,7 +743,7 @@ def test_site_dossier_zero_state_is_honest(monkeypatch):
     assert d["commitments"] == [] and d["learnings"] == [] and d["docket_positions"] == []
     assert d["relationship"] is None
     assert d["commitment_counts"]["held"] == 0
-    assert d["withheld"] == 0 and d["retracted"] == 0
+    assert "withheld" not in d and d["retracted"] == 0
 
 
 # ══════════════════════════════════════════════════════════════════════════════

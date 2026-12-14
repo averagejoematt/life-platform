@@ -26,14 +26,15 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import boto3
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946 / #1969
 
-from coach import coach_json_schemas as _schemas  # #4276: structured-output schemas
+from coach import (
+    coach_json_schemas as _schemas,  # #4276: structured-output schemas
+    coach_output_provenance as _cop,  # owner ruling 2026-11-03: the digest's source families
+)
 from coach.persona_registry import OPERATIONAL_COACH_IDS
 
 # Structured logger
@@ -53,7 +54,6 @@ REGION = os.environ.get("AWS_REGION", "us-west-2")
 TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL_HAIKU = model_for("ensemble")
@@ -80,6 +80,7 @@ _CW_NAMESPACE = "LifePlatform/AI"
 # AWS clients
 dynamodb = boto3.resource("dynamodb", region_name=REGION)
 table = dynamodb.Table(TABLE_NAME)
+_RUN: dict = {}  # this invocation's provenance record — set right after the gather, read by _put_item
 secrets = boto3.client("secretsmanager", region_name=REGION)
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -166,23 +167,13 @@ def _call_haiku(system, user_message, max_tokens=6000, temperature=0.2, schema=N
         body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
 
     # ADR-062 (2026-05-27): route through retry_utils.call_anthropic_raw, now
-    # backed by Bedrock (was urllib → api.anthropic.com). Handles backoff +
-    # token metrics + failure metric. `req` is still built above; the body is
-    # extracted and forwarded to bedrock_client.invoke().
+    # backed by Bedrock (was a urllib POST to the vendor API). Handles backoff +
+    # token metrics + failure metric; the body dict is forwarded to bedrock_client.invoke().
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: the digest is requested under ENSEMBLE_OUTPUT_SCHEMA when `schema` is given (see
     # coach/coach_json_schemas.py); call_json keeps the fence-tolerant parse as the fallback. An
@@ -232,6 +223,8 @@ def _put_item(item):
     """
     from experiment.phase_taxonomy import experiment_stamp_for
 
+    # Owner ruling 2026-11-03: every row this run writes is derived from the coaches' stored reads it gathered.
+    item = {**item, "provenance": _cop.merged(item.get("provenance"), _RUN.get("provenance") or _cop.digest_record(None))}
     try:
         table.put_item(Item=floats_to_decimal({**experiment_stamp_for(item.get("pk", ""), item.get("sk", "")), **item}))
         return True
@@ -454,7 +447,7 @@ def _build_user_message(coach_data, cycle_date, expected_coach_ids=None):
         if compressed:
             parts.append("#### Compressed State")
             # Filter out pk/sk for cleaner prompt
-            filtered = {k: v for k, v in compressed.items() if k not in ("pk", "sk")}
+            filtered = {k: v for k, v in compressed.items() if k not in ("pk", "sk", "provenance")}  # records: not prompt text
             parts.append(json.dumps(filtered, indent=2, default=str))
         else:
             parts.append("#### Compressed State: None available")
@@ -1096,6 +1089,7 @@ def lambda_handler(event, context):
 
     # Step 1: Gather data from all coaches
     coach_data = _gather_coach_data(coach_ids)
+    _RUN["provenance"] = _cop.digest_record(coach_data)  # owner ruling 2026-11-03: the digest carries its inputs' sources
 
     if not coach_data:
         logger.warning(

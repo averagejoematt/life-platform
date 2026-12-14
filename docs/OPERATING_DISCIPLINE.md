@@ -211,6 +211,34 @@ Working-style corrections the owner has made more than once. They are not author
    and report one grade.
 6. **Ideation includes the off-site channels.** Syndication, messaging surfaces, video and
    audio formats are in scope for a product ideation pass, not only pages on the site.
+7. **State the finish line before the work starts** (owner, 2026-11-24). Every multi-step
+   job and every agent brief names its success criteria and its stopping point; prefer a
+   small, well-scoped change; give mechanical work to a cheaper model where quality permits;
+   stop a review loop when a round finds nothing new; in the wrap, record the defects the
+   checks actually caught, the rework and the time saved. Rigour stays where the risk is
+   real — security, privacy and correctness.
+8. **Times told to the owner are in Seattle time** (owner, 2026-11-27). A deadline, a window or
+   "when X runs" is written as Pacific time, with UTC in brackets only where it must match a log
+   or a schedule source. Code, commits and cross-session technical messages stay in UTC.
+9. **The platform runs at rest** (owner, 2026-11-30). No new programmes, epics, automation or
+   dashboards; preserve the product; about $50–70 a month at rest ($80–100 while developing).
+   Bring him material risks and decisions; otherwise proceed. A recurrence of a known defect gets
+   the known remedy, not new machinery. Training work responds to his actual use, with safety
+   excepted; the 30 Nov Hevy review was his explicit one-off exception, not a reopening.
+10. **When a helper or a permission blocks, stop** (owner, 2026-11-29). Explain the blocker, leave
+    a durable patch or note, and ask. Never take a second route around the block, and never ask
+    another session to do what this one was refused.
+11. **Inventory dumps capture plaintext secrets.** A dump of function configuration, distribution
+    settings or environment for an assessment carries credential values and origin headers;
+    exclude environment values and origin headers at the source, and never copy them into a
+    report, even a private one.
+12. **An issue waiting only on a confirmation event closes now, with a reopen trigger** (owner,
+    2026-12-11 → 12-13). Fixed and deployed work whose last box is a rare or scheduled live event
+    closes as delivered. The closing comment names the event and the exact reopen trigger, and a
+    fired trigger reopens THAT issue rather than filing a new one. Deferral is not a close: unbuilt
+    work stays open. A synthetic proof never crosses consent (no Hevy commit, no publish) and never
+    fakes a pre-registered input such as a prediction round. Before closing, grep
+    `docs/alarm_citations.json`: an alarm lit for more than 14 days still needs an OPEN owner.
 
 ---
 

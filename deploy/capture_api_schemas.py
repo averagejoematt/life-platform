@@ -130,6 +130,16 @@ REQUIRES_PARAM_EXEMPT = {
     ),
 }
 
+# ── doors that answer only to a credential this script cannot hold (category auth-gated).
+# A row here is what the live PII arm and a full recapture both read: before #6272 the
+# brief door's auth-gated row lived in the committed ledger alone, so build_plan() still
+# planned a live capture, the token-less GET got its by-design HTML 404, and the daily
+# sweep went red on a door that holds no JSON to screen. The door's refusal (never a 200
+# without a token) stays asserted by the QA API sweep (qa_manifest, the auth-gated rows). ──
+AUTH_GATED_EXEMPT = {
+    "/api/brief_response": "#6175: an owner-only HTML door behind a one-use 256-bit token minted by the Morning Brief — GET is a confirmation page, POST records his answer; no public JSON contract to snapshot",
+}
+
 # ── a concrete sample URL for a route the AST enumerator reports as a path-parameter
 # PREFIX (path.startswith(...)), not a literal path. Verified live (2026-07-19): the
 # domain-key form ("sleep", "mind", ...) 404s — handle_coach's persona registry keys
@@ -370,8 +380,13 @@ def diff_shape(old, new, path="$") -> list:
     if t == "object":
         old_keys = old.get("keys", {}) or {}
         new_keys = new.get("keys", {}) or {}
+        # `_merge_object_shapes` lists the keys it saw absent from some element as `optional`; one absent again is that
+        # same variance (a trend row that is not `discounted`), not a removal — the #3354 rule, read back on compare.
+        optional = set(old.get("optional") or [])
         for k in sorted(old_keys):
-            if k not in new_keys:
+            if k not in new_keys and k in optional:
+                diffs.append(f"{path}.{k}: optional key absent (informational)")
+            elif k not in new_keys:
                 diffs.append(f"{path}.{k}: key removed")
             else:
                 diffs.extend(diff_shape(old_keys[k], new_keys[k], f"{path}.{k}"))
@@ -517,6 +532,8 @@ def build_plan():
             plan.append({"path": path, "action": "exempt", "category": "write-path", "reason": WRITE_PATH_EXEMPT[path]})
         elif path in REQUIRES_PARAM_EXEMPT:
             plan.append({"path": path, "action": "exempt", "category": "requires-path-param", "reason": REQUIRES_PARAM_EXEMPT[path]})
+        elif path in AUTH_GATED_EXEMPT:
+            plan.append({"path": path, "action": "exempt", "category": "auth-gated", "reason": AUTH_GATED_EXEMPT[path]})
         elif rec.is_prefix and path in PREFIX_SAMPLES:
             plan.append({"path": path, "action": "capture", "fetch_path": PREFIX_SAMPLES[path], "is_prefix": True})
         elif rec.is_prefix:

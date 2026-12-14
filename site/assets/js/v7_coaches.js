@@ -26,6 +26,7 @@
 import { chooseTodaysRead, ptDate } from "/assets/js/coach_today.js";
 import { dayInWords, dataThrough, countWord } from "/assets/js/entry_age.js";
 import { coachComparison } from "/assets/js/coach_comparison.js"; // #4585 — no coach count without what a simple guess scored
+import { summaryProvenanceHTML } from "/assets/js/summary_provenance.js"; // owner ruling 2026-11-03 — as-of, provenance, dated corrections
 
 const PT = "America/Los_Angeles";
 const esc = (s) =>
@@ -264,7 +265,11 @@ export function recentLine(row, who) {
   } else {
     text = `${name}’s call on ${metricWords(row.metric)}.`;
   }
-  return { verdict: right ? "right" : "wrong", text, rule, checked: checked ? `Checked ${checked}.` : "" };
+  // #5626: a corrected grade is served at its CURRENT verdict; the first one is named beside it, never hidden.
+  const g = row.grade_correction;
+  const first = g ? ({ confirmed: "right", refuted: "wrong" }[g.original_status] || String(g.original_status || "")) : "";
+  const fixed = g ? ` Corrected${g.corrected_at ? ` ${dayInWords(String(g.corrected_at).slice(0, 10))}` : ""}; first marked ${first}.` : "";
+  return { verdict: right ? "right" : "wrong", text, rule, checked: `${checked ? `Checked ${checked}.` : ""}${fixed}`.trim() };
 }
 export function recentLines(recent, who) {
   return (Array.isArray(recent) ? recent : []).map((r) => recentLine(r, who)).filter(Boolean);
@@ -529,6 +534,7 @@ export function readHTML(pick, profile, now, calibration) {
   if (text && !why.length) parts.push(`<blockquote class="v7c-coach" data-src="${src}">${esc(text)}</blockquote>`);
   else if (text) parts.push(`<details class="v7c-details"><summary>The read, as served</summary><blockquote class="v7c-coach" data-src="${src}">${esc(text)}</blockquote><p class="v7c-note">Kept off the main screen: it carries ${esc(why.join(", "))}. Served without edits.</p></details>`);
   else parts.push(`<p class="v7c-absent">No public read is served for today.</p>`);
+  if (!c.lead) parts.push(summaryProvenanceHTML(c, { cls: "v7c", src: "api_coaching-dashboard.coaches[].derived_from" }));
   const reason = reasonSentence(pick, calibration);
   if (reason) parts.push(`<p class="v7c-note" data-src="${esc(reason.src)}">${esc(reason.text)}</p>`);
   // #4585: a "K of N held up" reason is a coach count — it never appears alone.

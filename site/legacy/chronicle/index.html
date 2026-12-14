@@ -223,7 +223,7 @@
 <div style="max-width:var(--max-width);margin:0 auto;padding:var(--space-4) var(--page-padding) var(--space-6);" class="reveal">
   <div style="border-left:2px solid var(--accent);padding:var(--space-4) var(--space-6);background:rgba(61,184,138,0.03);">
     <p style="font-family:var(--font-serif);font-size:var(--text-sm);color:var(--text-muted);line-height:1.8;margin:0;">
-      The Measured Life is narrated by Elena Voss, an AI-generated editorial voice. She writes weekly, drawing from Matthew&rsquo;s real data &mdash; wearables, journals, and lab results &mdash; to tell the story behind the numbers. <strong style="color:var(--text);">The data is real. The analysis is real. The voice is AI. The honesty is deliberate.</strong>
+      The Measured Life is narrated by Elena Voss, an AI-generated editorial voice. She writes weekly, drawing from Matthew&rsquo;s real data &mdash; wearables, food and training logs, and lab results &mdash; to tell the story behind the numbers. <strong style="color:var(--text);">The data is real. The analysis is real. The voice is AI. The honesty is deliberate.</strong>
     </p>
   </div>
 </div>
@@ -243,12 +243,11 @@
     <div class="series-intro__label">The Series</div>
     <div class="series-intro__heading">The Measured Life</div>
     <div class="series-intro__body">Matthew is attempting to transform his body and health using a custom-built platform that pulls data from <span data-const="platform.data_sources">26</span> sources. He started at <span data-const="journey.start_weight">307</span> lbs. The goal is <span data-const="journey.goal_weight">185</span>. This is the weekly account of what the data actually shows — not a highlight reel.</div>
-    <a href="/legacy/journal/posts/week-00/" class="series-intro__start">Start from the beginning →</a>
   </div>
   <div class="series-intro__card">
     <div class="series-intro__label">The Reporter</div>
     <div class="series-intro__heading">Elena Voss</div>
-    <div class="series-intro__body">A fictional journalist with embedded access to all of Matthew's data — recovery scores, sleep, glucose, weight, labs, journal entries. She writes each installment as narrative non-fiction: honest about the bad weeks, curious about the numbers, never cheerleading.</div>
+    <div class="series-intro__body">A fictional journalist with embedded access to all of Matthew's data — recovery scores, sleep, glucose, weight, labs. She writes each installment as narrative non-fiction: honest about the bad weeks, curious about the numbers, never cheerleading.</div>
     <a href="/legacy/elena/" class="series-intro__start">About the reporter →</a>
   </div>
 </div>
@@ -338,12 +337,6 @@
           });
         });
       }
-
-      // Binge read entry point (21l)
-      html += `<div style="padding:var(--space-8) 0;text-align:center;border-top:1px solid var(--border);">
-        <a href="/legacy/chronicle/posts/week-00/" style="font-family:var(--font-display);font-size:var(--text-lg);color:var(--accent);text-decoration:none;letter-spacing:var(--ls-display);">Start from the beginning →</a>
-        <div style="font-family:var(--font-mono);font-size:var(--text-2xs);color:var(--text-faint);margin-top:var(--space-2);letter-spacing:var(--ls-tag);">${sorted.length} installments · ${sorted.reduce((a,p) => a + (p.word_count||0), 0).toLocaleString()} words</div>
-      </div>`;
 
       list.innerHTML = html;
     })

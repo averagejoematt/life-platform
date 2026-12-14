@@ -59,6 +59,7 @@ from pacific_clock import freeze_pacific  # #2817: the Pacific clock a converted
 
 from mcp import core as mcore, tools_nutrition as tn  # noqa: E402
 from mcp.registry import TOOLS  # noqa: E402
+from tests.food_fixture_stamps import stamped  # noqa: E402
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Frozen clocks
@@ -195,8 +196,9 @@ def row(source: str, date: str, **fields) -> dict:
 
 def mf(date: str, **fields) -> dict:
     """A MacroFactor day. ``ingestion/macrofactor_lambda.py`` prefixes every
-    nutrient rollup with ``total_`` and drops zero totals entirely."""
-    return row("macrofactor", date, **fields)
+    nutrient rollup with ``total_`` and drops zero totals entirely. Stamped as an import made after its day ended
+    (#6401: an unstamped food row is of unknown completeness and is not counted)."""
+    return stamped(row("macrofactor", date, **fields), date)
 
 
 def meal(time: str, calories_kcal: float, **extra) -> dict:
@@ -610,6 +612,33 @@ def test_meal_timing_errors_when_the_range_is_empty(monkeypatch):
     assert "error" in tn.tool_get_nutrition(TIMING_ARGS)
 
 
+def test_meal_timing_reads_complete_days_only_and_names_the_rest(monkeypatch):
+    """#6401: a partly imported day ends at the export, so its last bite is the export time, not the end of eating.
+    The window reads complete days only and lists the excluded days instead of averaging them in."""
+    partial = {
+        **mf("2026-05-06", total_calories_kcal=300, food_log=[meal("07:30", 300)]),
+        "partial_at_export": True,
+    }
+    install(monkeypatch, [TIMING_ROWS[0], partial])
+    out = tn.tool_get_nutrition(TIMING_ARGS)
+    assert out["period"]["days_with_data"] == 1
+    assert out["period"]["days_excluded_incomplete"] == ["2026-05-06"]
+    assert out["eating_window"]["avg_last_bite"] == "19:00"  # day 1 only; the partial day's 07:30 is not read
+    install(monkeypatch, [partial])
+    only = tn.tool_get_nutrition(TIMING_ARGS)
+    assert "No complete MacroFactor day" in only["error"]
+
+
+def test_the_experiment_reads_take_the_canonical_food_day_rule():
+    """#6401: both experiment comparisons read food rows through `nutrition_logging.readable_rows` (no parallel rule)."""
+    import inspect
+
+    from mcp import experiment_close, tools_lifestyle
+
+    assert "nutrition_logging.readable_rows(metric_query(src, start, end))" in inspect.getsource(experiment_close)
+    assert "nutrition_logging.readable_rows(_query_metric_source(src, before_start, before_end))" in inspect.getsource(tools_lifestyle)
+
+
 def test_meal_timing_reports_no_sleep_data_rather_than_a_null_gap(monkeypatch):
     """The honest half: with nothing in the eightsleep partition the overlap block
     says so instead of publishing a bare null."""
@@ -841,6 +870,20 @@ def test_summary_compares_each_average_to_its_target_with_a_signed_gap(monkeypat
     install(monkeypatch, SUMMARY_ROWS)
     tc = tn.tool_get_nutrition(SUMMARY_ARGS)["target_comparison"]["protein_g"]
     assert tc == {"target": 170, "average": 125.0, "gap": -45.0, "pct_of_target": 73.5, "n": 2}
+
+
+def test_summary_grades_calories_against_the_one_calorie_target(monkeypatch):
+    """#5095: the summary view kept a 2,400 kcal literal after the ONE resolver landed, so the coach packet graded intake
+    against a retired number. The summary and the macros view now publish the same target, the resolver's; an unavailable
+    target publishes no calories row rather than a stand-in."""
+    install(monkeypatch, SUMMARY_ROWS)
+    row = tn.tool_get_nutrition(SUMMARY_ARGS)["target_comparison"]["calories_kcal"]
+    assert row["target"] == _one_target() and _one_target() and row["target"] != 2400
+    assert row["gap"] == round(2250.0 - _one_target(), 1)
+    macros = tn.tool_get_nutrition(dict(SUMMARY_ARGS, view="macros"))
+    assert row["target"] == macros["targets"]["calories_kcal"]
+    monkeypatch.setattr(tn.calorie_resolver, "resolve", lambda day=None, **kw: {"kcal": None, "source": "unavailable"})
+    assert "calories_kcal" not in tn.tool_get_nutrition(SUMMARY_ARGS)["target_comparison"]
 
 
 def test_summary_errors_and_echoes_the_window_when_macrofactor_is_silent(monkeypatch):

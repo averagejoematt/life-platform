@@ -48,8 +48,9 @@
       "function": "between-chronicle",
       "stack": "LifePlatformEmail",
       "expression": "cron(0 10 ? * SUN *)",
+      "enabled": false,
       "facing": "reader",
-      "purpose": "#398: the machine's between-chronicle note."
+      "purpose": "#398: the machine's between-chronicle note. OFF per owner ruling 2026-12-10 (#6563): schedule kept disabled so a LifePlatformEmail deploy cannot re-enable it."
     },
     "challenge-generator": {
       "function": "challenge-generator",
@@ -61,7 +62,7 @@
     "character-sheet-compute": {
       "function": "character-sheet-compute",
       "stack": "LifePlatformCompute",
-      "expression": "cron(30 9 * * ? *)",
+      "expression": "cron(50 9 * * ? *)",
       "facing": "internal",
       "purpose": "Character Sheet Compute Lambda — v1.1.0"
     },
@@ -99,6 +100,21 @@
       "expression": "cron(0 10 ? * SUN *)",
       "facing": "internal",
       "purpose": "Coach Intelligence: Weekly History Compressor"
+    },
+    "coach-history-summarizer#PublicBrief": {
+      "function": "coach-history-summarizer",
+      "stack": "LifePlatformCompute",
+      "expression": "cron(0 9 ? * MON *)",
+      "facing": "internal",
+      "purpose": "Owner ruling 2026-11-09 (third, E): the weekly public-safe coaching brief (coach.public_brief); dark until public_brief_policy.PUBLICATION_LIVE"
+    },
+    "coach-history-summarizer#StructuredRound": {
+      "function": "coach-history-summarizer",
+      "stack": "LifePlatformCompute",
+      "expression": "cron(30 9 ? * MON *)",
+      "enabled": true,
+      "facing": "internal",
+      "purpose": "#6408: the weekly structured prediction round, method 2 (coach.structured_round_door); ships disabled, enabled at cut-over with structured_prediction_policy.ROUND_LIVE and SSM /life-platform/structured-predictions"
     },
     "coach-memoir": {
       "function": "coach-memoir",
@@ -349,6 +365,13 @@
       "expression": "cron(0 1/8 * * ? *)",
       "facing": "internal",
       "purpose": "near-real-time AWS spend estimator + budget-tier setter."
+    },
+    "life-platform-data-export#MonthlyTableSnapshot": {
+      "function": "life-platform-data-export",
+      "stack": "LifePlatformOperational",
+      "expression": "cron(0 3 1 * ? *)",
+      "facing": "internal",
+      "purpose": "#6352: monthly whole-table DynamoDB export to backups/ddb-export/ (the copy older than PITR's 35 days)"
     },
     "life-platform-data-reconciliation": {
       "function": "life-platform-data-reconciliation",

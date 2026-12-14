@@ -36,8 +36,6 @@ v1.0.0 — 2026-04-06 (Coach Intelligence)
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import boto3
@@ -64,7 +62,6 @@ S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry (each route keeps its env override)
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
 AI_MODEL_HAIKU = model_for("coach_narrative.history_summary")
 # All coach IDs in the system — derived from the canonical persona registry,
 # never re-typed (#2334). The #531 fix below replaced the hand-copied NAME dict
@@ -73,6 +70,7 @@ AI_MODEL_HAIKU = model_for("coach_narrative.history_summary")
 # own copy.
 from coach import (
     audience_guard,  # #4213: the stance read is a public-audience slot
+    authoritative_grades,  # owner ruling 2026-11-03: LEARNING# read at each call's current grade
     coach_json_schemas as _schemas,  # #4276: structured-output schemas
     coach_presence_gate,  # #4217: the absent-coach gate's shared glue
 )
@@ -299,17 +297,8 @@ def _call_haiku(system, user_message, max_tokens=1500, temperature=0.2, schema=N
     from common.retry_utils import call_anthropic_raw
 
     def _send(b):
-        req = urllib.request.Request(
-            ANTHROPIC_API,
-            data=json.dumps(b).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-                "anthropic-beta": "prompt-caching-2024-07-31",
-            },
-            method="POST",
-        )
-        return call_anthropic_raw(req)
+        # #6351: the Messages dict goes to the Bedrock transport as-is — no vendor-API Request wrapper.
+        return call_anthropic_raw(b)
 
     # #4276: with `schema`, the reply is requested under `output_config.format` (structured
     # outputs); ai.structured_json.call_json re-sends without it if Bedrock refuses the schema,
@@ -1192,7 +1181,8 @@ def _gather_learning(coach_id, limit=40):
     Shared by the stance engine's grounding (below) and, since #533, the main
     compression gather (_gather_coach_state) — same records, two callers.
     """
-    return _query_begins_with(f"COACH#{coach_id}", "LEARNING#", scan_forward=False, limit=limit)
+    raw = _query_begins_with(f"COACH#{coach_id}", "LEARNING#", scan_forward=False, limit=limit)
+    return authoritative_grades.reconcile_from_table(table, coach_id, raw)[0]  # owner ruling 2026-11-03: CURRENT grades
 
 
 def _summarize_track_record(learning, confidence_records):
@@ -1586,6 +1576,14 @@ def lambda_handler(event, context):
     """
     if event.get("mode") == "event_stance_refresh":
         return _handle_event_stance_refresh(event)
+    if event.get("mode") == "public_brief":  # owner ruling 2026-11-09 (third, E): its own Monday schedule, its own inputs
+        from coach import public_brief
+
+        return public_brief.handle_event(table, event)  # today= only with dry_run; stamps the cycle's run for its dead-man
+    if event.get("mode") == "structured_round":  # #6408: the weekly structured prediction round, its own Monday schedule
+        from coach import structured_round_door
+
+        return structured_round_door.handle_event(table, event)  # today= only with dry_run; stamps RUN#<day> for its dead-man
 
     try:
         coach_ids = event.get("coach_ids", ALL_COACH_IDS)

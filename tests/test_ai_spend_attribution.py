@@ -28,13 +28,25 @@ def _tok(cost, i=0, o=0, cr=0, cw=0):
 
 
 def test_guess_model_haiku():
-    # 1M in @ $1 + 1M out @ $5 = $6.00 → haiku
+    # A datapoint written BEFORE #6409 was priced at list: 1M in @ $1 + 1M out @ $5 = $6.00 → haiku
     assert asa._guess_model(_tok(6.0, i=1_000_000, o=1_000_000)) == "haiku"
 
 
 def test_guess_model_sonnet():
-    # 1M in @ $3 + 1M out @ $15 = $18.00 → sonnet
+    # Before #6409, at list: 1M in @ $3 + 1M out @ $15 = $18.00 → sonnet
     assert asa._guess_model(_tok(18.0, i=1_000_000, o=1_000_000)) == "sonnet"
+
+
+def test_guess_model_matches_the_billed_price_and_a_window_that_spans_the_change_6409():
+    """Since #6409 the metric is priced at list x the 10% inference-profile premium, so the
+    same tokens read $6.60 (haiku) and $19.80 (sonnet). A window that spans the change sums
+    datapoints at both prices and lands between them; that is still one model, not "mixed"."""
+    assert asa._guess_model(_tok(6.6, i=1_000_000, o=1_000_000)) == "haiku"
+    assert asa._guess_model(_tok(19.8, i=1_000_000, o=1_000_000)) == "sonnet"
+    assert asa._guess_model(_tok(6.3, i=1_000_000, o=1_000_000)) == "haiku"
+    assert asa._guess_model(_tok(18.9, i=1_000_000, o=1_000_000)) == "sonnet"
+    # ...and the band does not swallow a genuinely different price: 10% ABOVE the billed rate is no tier.
+    assert asa._guess_model(_tok(7.3, i=1_000_000, o=1_000_000)) == "mixed"
 
 
 def test_guess_model_mixed_when_no_tier_matches():
@@ -44,7 +56,9 @@ def test_guess_model_mixed_when_no_tier_matches():
     # test used $12 while that was a gap; #4275 added Sonnet 5, whose 1M/1M price IS
     # exactly $12, so `_guess_model` correctly answered "sonnet-5" and the premise, not
     # the function, was wrong. $9 is 50% off haiku and 25% off sonnet-5 — far outside
-    # _MODEL_MATCH_TOL (2%) — and no row prices 1M/1M anywhere near it.
+    # _MODEL_MATCH_TOL (2%) — and no row prices 1M/1M anywhere near it. (#6409: those
+    # are the LIST figures; at the billed rates the ladder reads $6.60 · $13.20 · $19.80 …
+    # and $9 is still 27% from the nearest edge of any tier's list-to-billed band.)
     ladder = sorted(asa.estimate_cost_usd({"input_tokens": 1_000_000, "output_tokens": 1_000_000}, k) for k in asa._PRICES)
     assert all(abs(9.0 - c) / 9.0 > asa._MODEL_MATCH_TOL for c in ladder), f"$9 now sits on a tier: {ladder}"
     assert asa._guess_model(_tok(9.0, i=1_000_000, o=1_000_000)) == "mixed"
@@ -263,8 +277,10 @@ def test_main_json_end_to_end(monkeypatch, capsys):
     assert out["features"][0]["feature"] == "sonnet-feat"
     assert feats["haiku-feat"]["model"] == "haiku"
     assert feats["sonnet-feat"]["model"] == "sonnet"
-    # authoritative footer: haiku ModelId → 5M in @1 + 1M out @5 = $10
-    assert out["by_model_authoritative"]["haiku"] == pytest.approx(10.0)
+    # authoritative footer: haiku ModelId → 5M in @ $1.10 + 1M out @ $5.50 = $11 — AWS's own token
+    # counts at the price the account is charged (#6409; $10 at list until then). The per-feature
+    # dollars above are the fake's RECORDED metric, written at list, and still back-solve.
+    assert out["by_model_authoritative"]["haiku"] == pytest.approx(11.0)
 
 
 def test_main_table_renders(monkeypatch, capsys):

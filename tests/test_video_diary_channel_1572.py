@@ -8,9 +8,11 @@ journal pipeline (notion → enrichment → flourishing → character → hypoth
         channel stamp); journal_enrichment does NOT whitelist templates.
   AC3 — channel provenance is carried on the entry + projected onto the
         flourishing row, and surfaces in get_mood / get_flourishing_trend.
-  AC4 — one synthetic Video Diary entry produces a flourishing row, is eligible
-        for the character-sheet journal view, and (given a causal hint) yields a
-        HYPO_CANDIDATE.
+  AC4 — one synthetic Video Diary entry produces a flourishing row and (given a
+        causal hint) yields a HYPO_CANDIDATE. Since #6293 (owner decision 3,
+        2026-12-12) the character compute reads no journal row of any channel —
+        no score uses one — so the old "eligible for the character-sheet journal
+        view" check is now the opposite pin.
   AC5 — regression guard: channel is provenance only; the enriched signals a
         diary contributes are the same ones typed journal already does.
 """
@@ -224,19 +226,13 @@ def test_e2e_video_diary_produces_flourishing_row():
     assert row["values_lived_count"] == 2
 
 
-def test_e2e_video_diary_eligible_for_character_sheet():
-    """The entry is in the character-sheet journal SK range AND collapses into a
-    non-empty journal view (themes + mood_avg) — i.e. input-eligible."""
+def test_e2e_video_diary_is_not_a_character_sheet_input():
+    """#6293 decision 3: the character compute reads no journal row, so a diary entry reaches no character score."""
     import character_sheet_lambda as cs
 
-    entry = _enriched_video_diary_entry()
-    # #890 query range in fetch_journal_entries: DATE#{d}#journal# .. DATE#{d}#journal#zzz
-    lo, hi = "DATE#2026-07-25#journal#", "DATE#2026-07-25#journal#zzz"
-    assert lo <= entry["sk"] <= hi
-    view = cs.merge_journal_view([entry])
-    assert view is not None
-    assert "personal growth" in view["themes"]
-    assert "mood_avg" in view  # enriched_mood mapped onto the engine scale
+    src = open(cs.__file__, encoding="utf-8").read()
+    assert "SOURCE#notion" not in src and "#journal#" not in src
+    assert not {"fetch_journal_entries", "merge_journal_view"} & set(vars(cs))
 
 
 def test_e2e_video_diary_yields_hypo_candidate():

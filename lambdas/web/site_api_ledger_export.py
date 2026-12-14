@@ -19,19 +19,46 @@ THE ITEM. Every field is read off the stored row or derived by the module that o
 derivation — never a second copy: the four record kinds and the "nothing changes" verdict
 from ``coach.coach_baseline``, the due day from ``coach.prediction_windows``, the grader's
 reason in reader words from ``web.prediction_reason``, the simple-guess sentence from
-``web.site_api_calls``. ``quality_flags`` and ``corrections`` are the grader's (#5533): read
-off the row when present, ``[]`` otherwise — a row written before the grader stamped them is
-an empty list, not a missing key.
+``web.site_api_calls``. ``quality_flags`` is the grader's (#5533): read off the row when present,
+``[]`` otherwise. ``corrections`` is EVERY correction the row stores — the #5533 ``corrections[]``
+entries and the older writers' ``verdict_correction`` / ``respecified_*`` trails — in one shape
+(``web.correction_history``, #5610, owner decision D 2026-11-02): original and corrected grade, the
+day each names, the recorded instant of the correction, a null publication day (never recorded),
+the stored reason verbatim and a plain-words explanation (``web.correction_rules``). A row with
+none is an empty list, not a missing key; a row whose words are held serves ``[]`` (and, only when the
+hold is the public instrument hold ``unsourced``, ``corrections_withheld: N``).
 
     {items: [{prediction_id, coach_id, coach_name, retired, metric, claim, logged_date,
               due_date, settled_date, kind, status, confidence, sealed,
               grading: {how, actual_text, tolerance_text, outcome_notes},
-              simple_guess, quality_flags: [], corrections: []}],
-     total, page, size, pages, as_of}
+              simple_guess, quality_flags: [], corrections: [],
+              evaluator_version, algo_version, verification: {outcome, verified_at, ruleset_version,
+                                                              classification_validated} | null,
+              owner_note: {kind, dated, required, text, short} | null,   # owner ruling 2026-11-15 (#6079)
+              grading_held?, grading_held_reason?,     # only on a row under an owner evaluation hold (#5607)
+              classification_review?, classification_review_reason?}],  # only on a settled row under review
+     total, page, size, pages, as_of,
+     verification_summary: {reproduced, corrected, could_not_verify, none}}   # over the `total` served rows
+
+CLASSIFICATION REVIEW (owner rulings 2026-11-03). A settled verdict the owner disputed keeps its place and its
+STORED status (e.g. ``refuted``) and carries ``classification_review: true`` + a public reason; it is out of every
+verified count (``coach.classification_review``) and the page shows it as disputed beside the verdict.
 
 PRIVACY. A claim is served only when the dossier filter clears it (``coach_dossier.dossier_safe``,
-the same gate `/api/calls` and the docket apply); a withheld claim is ``""`` with
-``withheld: true`` — the row keeps its place and its grade, its words do not travel.
+the same gate `/api/calls` and the docket apply); a withheld claim is ``""`` and the row reads like a
+row with no words — no ``withheld`` flag and no count of its held corrections (owner ruling 2026-11-06).
+The row keeps its place and its grade; its words do not travel.
+
+THE JOURNAL'S SILENCE (#5131). The Lambda's last step before the wire drops every list element
+whose subtree speaks of the journal's silence (``common.journal_silence.guard_api_response``), and
+a ledger row carries that pattern in its claim AND in its stored id (``…_journaling_silence_…``),
+so such a row cannot be served at all — not even as a held row. Measured 2026-11-01: twelve of
+468 rows. The wire guard ran AFTER this handler had counted and paged, so ``total`` named rows
+no page could reach and a 100-row page came back with 97 (#5532). The handler now applies the
+SAME scrub to the item set BEFORE paging: ``total`` and ``pages`` count what is served, every
+page is whole. Owner ruling 2026-11-04: the withheld rows are NOT counted on the wire — no
+``withheld.journal_silence``, no ``record_total`` beside ``total`` — because a count of rows that speak of
+the journal moves with the journal's activity. ``total`` is what is served; nothing else is named.
 
 THE READ. One concurrent, projected Query per coach partition — the `/api/predictions` sweep
 (``site_api_coach_ledger._query_partition`` / ``_parallel_fetch``), paginated to the end of
@@ -45,10 +72,19 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
-from coach import coach_baseline, coach_dossier, coach_record, prediction_windows
+from coach import (
+    authoritative_grades,
+    classification_review,
+    coach_baseline,
+    coach_dossier,
+    coach_record,
+    evaluation_hold,
+    prediction_windows,
+)
+from common import journal_silence, prediction_publication
 from common.pacific_time import pacific_date_of, pacific_today
 
-from web import claim_sourcing, prediction_reason, site_api_calls
+from web import claim_sourcing, correction_history, prediction_reason, site_api_calls, site_api_structured, verification_fields
 from web.site_api_coach_ledger import (
     _CALIB_COACH_NAMES,
     _PREDICTION_PROJECTION_FIELDS,
@@ -68,10 +104,19 @@ BAD_PAGE = "page and size must be positive integers (size at most 200)."
 UNAVAILABLE = "The ledger is not served right now."
 
 #: The `/api/predictions` sweep's projection plus what this export serves beside it.
-PROJECTION = tuple(dict.fromkeys(_PREDICTION_PROJECTION_FIELDS + ("sk", "coach_id", "quality_flags", "corrections", "gradeable_by")))
+#: #5610: the three correction trails (``web.correction_history``) — ``corrections[]`` plus the older writers'
+#: ``verdict_correction`` map and #4618's ``respecified_*`` trail, which this route did not read before.
+PROJECTION = tuple(
+    dict.fromkeys(
+        _PREDICTION_PROJECTION_FIELDS
+        + ("sk", "coach_id", "quality_flags", "corrections", "gradeable_by")
+        + ("verdict_correction", "respecified_at", "respecified_from", "respecified_reason")
+        + (evaluation_hold.ATTR,)  # #5607: an owner evaluation hold is shown, not hidden
+    )
+)
 
 #: The status buckets `/api/predictions` counts — one vocabulary (DIL-007: observational is its own).
-BUCKETS = ("confirmed", "refuted", "pending", "inconclusive", "expired", "observational")
+BUCKETS = authoritative_grades.BUCKETS
 
 
 def _spec(row: dict) -> dict:
@@ -81,12 +126,9 @@ def _spec(row: dict) -> dict:
 
 
 def bucket_status(row: dict) -> str:
-    """The served status of one row — the same classification `/api/predictions` tallies."""
-    ev = _spec(row)
-    status = str(row.get("status") or "pending")
-    if status == "observation" or (not prediction_windows.is_gradeable(ev) and status in ("pending", "confirming")):
-        return "observational"
-    return status if status in BUCKETS else "pending"
+    """The served status of one row — the same classification `/api/predictions` tallies. One definition, shared
+    with every coach-facing summary writer (``coach.authoritative_grades.status_of``, owner ruling 2026-11-03)."""
+    return authoritative_grades.status_of(row)
 
 
 def _num_text(value: Any, metric: Any) -> str | None:
@@ -136,6 +178,12 @@ def grading_block(row: dict) -> dict:
         "tolerance_text": tolerance_text,
         "outcome_notes": reason or (str(notes.get("reason") or "").strip() or None),
     }
+
+
+def corrections_of(row: dict, said_on: str | None) -> list[dict]:
+    """Every correction the row stores, in the one served shape (#5610, ``web.correction_history``). A
+    stored spec's due day is derived by the same ``_due`` the item's own ``due_date`` uses."""
+    return correction_history.history(row, said_on=said_on, due_of=lambda spec: _due(row, spec if isinstance(spec, dict) else {}))
 
 
 def _due(row: dict, ev: dict) -> str | None:
@@ -192,15 +240,45 @@ def export_item(short_id: str, row: dict, dark: list | None = None) -> dict:
         "confidence": row.get("confidence"),
         "sealed": sealed,
         "grading": grading_block(row),
-        "simple_guess": site_api_calls.simple_guess(row.get("baseline"), kind, coach_right=status == "confirmed", metric=ev.get("metric")),
+        "simple_guess": site_api_calls.simple_guess(
+            coach_baseline.effective(row), kind, coach_right=status == "confirmed", metric=ev.get("metric")
+        ),
         "quality_flags": _list(row.get("quality_flags")),
-        "corrections": _list(row.get("corrections")),
+        "corrections": [],
+        # Owner 2026-11-09: the version stamp, the grade text's own version and the verification record's pointer
+        # (null when the call has none — never inferred from a version number). web.verification_fields.
+        # Owner ruling 2026-11-15 (#6079): `owner_note` — the dated note on an owner-ruled call, beside its words only.
+        **verification_fields.item_fields(row, f"COACH#{short_id}_coach", words_served=bool(claim) and not (withheld or held)),
     }
-    if withheld:
-        item["withheld"] = True
+    corrections = corrections_of(row, logged)
+    if withheld or held:
+        # A row whose words are held keeps its place and its grade; its correction history is held with the
+        # words (the stored reasons and notes describe the claim). Counted only beside the PUBLIC instrument
+        # hold; a privacy-held row carries no flag and no count (owner ruling 2026-11-06).
+        if corrections and held and not withheld:
+            item["corrections_withheld"] = len(corrections)
+    else:
+        item["corrections"] = corrections
     if held:
         item["unsourced"] = held  # the same note shape /api/predictions, /api/calls and the docket serve
+    if evaluation_hold.is_grading_held(row):
+        # #5607: grading is held under an owner ruling — the status stays what the row stores (pending),
+        # and the reader is told why it is not being graded rather than seeing a silent stall.
+        item["grading_held"] = True
+        item["grading_held_reason"] = evaluation_hold.hold_reason(row)
+    if classification_review.is_under_review(row):
+        # Owner rulings 2026-11-03: the verdict is preserved as stored and shown DISPUTED, pending classification.
+        item.update(classification_review.served_fields(row, words_held=bool(withheld or held)))
     return item
+
+
+def servable(items: list[dict]) -> tuple[list[dict], int]:
+    """``(served, withheld)``: the items the wire guard (#5131) would let through, and how many it would
+    drop. The guard works on the serialised body; running its payload form here, on the SAME items, is
+    what keeps ``total`` honest — a row it drops is counted as withheld, never as a page's missing seat."""
+    kept, _hits = journal_silence.scrub_payload(items)
+    kept = [i for i in kept if isinstance(i, dict)]
+    return kept, len(items) - len(kept)
 
 
 def export_items(rows_by_short: dict[str, list], genesis: str | None = EXPERIMENT_START, dark: list | None = None) -> list[dict]:
@@ -212,7 +290,7 @@ def export_items(rows_by_short: dict[str, list], genesis: str | None = EXPERIMEN
                 continue  # a diary claim's shape, never a coach's call
             if not coach_record.counts_this_cycle(row, genesis):
                 continue
-            items.append(export_item(short_id, row, dark))
+            items.append(site_api_structured.ledger_label(export_item(short_id, row, dark)))  # #6408: "1" once public
     items.sort(key=lambda i: (str(i.get("logged_date") or ""), str(i.get("prediction_id") or "")), reverse=True)
     return items
 
@@ -257,7 +335,8 @@ def handle_ledger_export(event, *, fetch: Callable = fetch_rows, today: str | No
         rows_by_short, failed, dark = fetch()
         if failed and len(failed) >= len(_CALIB_COACH_NAMES):
             raise RuntimeError(f"all {len(failed)} coach partition reads failed: {failed}")
-        items = export_items(rows_by_short, dark=dark)
+        counted = export_items(rows_by_short, dark=dark)
+        items, withheld = servable(counted)
     except Exception as e:  # noqa: BLE001 — a failed read is a 503, never a shorter ledger
         logger.error(f"[ledger_export] {type(e).__name__}: {e}")
         return _error(503, UNAVAILABLE)
@@ -271,7 +350,15 @@ def handle_ledger_export(event, *, fetch: Callable = fetch_rows, today: str | No
         "pages": max(1, math.ceil(total / size)),
         "as_of": today,
         "source": SOURCE,
+        # Owner 2026-11-09: counts by verification outcome over exactly the served rows (`total`).
+        "verification_summary": verification_fields.summary(i.get("verification") for i in items),
+        # Owner ruling 2026-11-05: the ledger is publication-eligible calls only, counted the same as /api/predictions.
+        "method": prediction_publication.method_block(),
+        # Owner ruling 2026-11-04: no count of withheld rows and no `record_total` — either would publish how
+        # many rows speak of the journal (#5131), which moves with private activity. Logged, never served.
     }
+    if withheld:
+        logger.info(f"[ledger_export] {withheld} rows withheld by the journal-silence guard (not served, not counted)")
     degraded = {"partitions_failed": failed} if failed else None
     if failed:
         logger.error(f"[ledger_export] degraded — {len(failed)} partitions failed: {failed}")

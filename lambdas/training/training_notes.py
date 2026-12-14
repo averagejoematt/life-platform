@@ -22,8 +22,10 @@ INVARIANTS (tests enforce):
      never mutated (we store note_raw, we don't touch the workout).
   4. Conservation — every non-empty note → exactly one record; on LLM failure keep
      note_raw + deterministic signals + degraded:true; never drop a note.
-  5. Pain never missed — the deterministic pain lexicon is authoritative for pain_flag;
-     the LLM can ADD a pain signal but can never CLEAR the deterministic hit.
+  5. Pain never missed — the deterministic pain lexicon is authoritative for the pain NET
+     (`pain_net`); the LLM can ADD a pain signal but can never CLEAR the deterministic hit.
+     Since #5800 `pain_flag` is the net's `pain` class only (`training_notes_pain`): a
+     discomfort or form/equipment note stays on the record, listed, and moves nothing.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from common.pacific_time import pacific_today  # #2798: workout DATE# keys name 
 # signals are unchanged by it.
 from training.cardio_note import performed_shape  # noqa: F401
 from training.pinned_setup import is_setup_only, split_setup  # #5010: owner-marked setup lines
+from training.training_notes_deviation import compute_deviation  # noqa: F401 — moved out for the #1665 ceiling (#5573)
 
 # The head-key scheme lives in ONE module (#3918) and is re-exported here, so every
 # existing `training_notes.<helper>` caller — and every monkeypatch of one — is unchanged.
@@ -65,6 +68,8 @@ from training.training_notes_keys import (  # noqa: F401
     workout_id_from_uid,
     workout_id_of_raw_row,
 )
+from training.training_notes_pain import PAIN, classify_pain, pain_class  # noqa: F401 — #5800
+from training.training_notes_requests import OWNER_REQUEST_SUBTYPES, owner_request_of  # noqa: F401 — #5573, spec §5d
 from training.wrist_clock import walk_signal  # #5374 box 3 / #5428: his treadmill speed / incline shorthand
 
 # pk SOURCE partition is `training_notes`; the projection's `source` label is the
@@ -72,7 +77,12 @@ from training.wrist_clock import walk_signal  # #5374 box 3 / #5428: his treadmi
 NOTES_SOURCE = "training_notes"
 SOURCE_LABEL = "training_feedback_loop"
 RAW_SOURCE = "hevy"  # never written — provenance guard target
-ALGO_VERSION = "note-extractor@1.1.0"  # 1.1.0 = per-block merge + calibration + readiness join (#3817)
+# 1.1.0 = per-block merge + calibration + readiness join (#3817); 1.2.0 = owner_request (#5573); 1.3.0 = pain severity (#5800)
+# 1.4.0 = owner_request reads a form CONCERN with no ask as form_guidance (#5573, the 11-20 / 11-25 misses)
+# 1.5.0 = the pain class reads a pulled muscle / shin splints / numbness / tingling as pain, and an explicit resolution or a
+# stated 0/10 as not pain (#6562)
+# 1.6.0 = owner_request reads a direct ask to check his form ("check my form") as form_guidance (#6474 safety-9)
+ALGO_VERSION = "note-extractor@1.6.0"
 
 # ── Frozen taxonomy (Phase 0 lock, brief §5) ──
 # AMENDED 2026-09-19 (#3817): `calibration` joins the lock. The amendment is dated and
@@ -95,6 +105,7 @@ TAXONOMY = frozenset(
         "deviation",
         "rest_adherence",
         "calibration",
+        "owner_request",  # AMENDED 2026-11-08 (#5573, spec §5d): he ASKED for something — the one class that expects a reply
     }
 )
 
@@ -138,6 +149,24 @@ _JOINT_REGIONS = [
     "joint",
 ]
 _JOINT_SENSATION = _PAIN_WORDS + ["ache", "aching", "achy"]
+# #6562 (owner ruling 2026-12-10): the injury and nerve words the word list misses — a pulled muscle, shin splints, numbness,
+# tingling. PHRASES matched as whole words, never substrings: "numb" sits inside "number", and "pulled" is every deadlift note,
+# so "pulled" counts only beside a muscle ("pulled my calf", "a calf pull", "pulled something"). A lift cue is not an injury:
+# "pulled my shoulders back", "pulled to my chest", "lat pull", "tricep pull down" stay clear.
+_PULLED_PART = (
+    r"calf|calves|hamstrings?|hammy|hammies|groin|quads?|quadriceps|muscles?|pecs?|biceps?|triceps?|obliques?|adductors?|"
+    r"abductors?|glutes?|neck|traps?|hip\s+flexors?|ribs?|intercostals?|ab|forearms?|achilles|soleus|gastroc\w*"
+)
+_PAIN_PHRASE_RE = re.compile(
+    r"\bpulled\s+(?:(?:my|a|an|the|his|her|that|this|left|right|l|r|lower|upper|inner|outer)\s+){0,3}(?:" + _PULLED_PART + r")\b"
+    r"|\bpulled\s+(?:my|a|the)\s+(?:(?:left|right|lower|upper)\s+)?(?:back|shoulder)\b"
+    r"(?!\s+(?:blades?|back|down|tight|flat|straight|in|into|up)\b)"
+    r"|\bpulled\s+something\b"
+    r"|\b(?:" + _PULLED_PART + r")\s+pull\b(?![\s-]*(?:downs?|ups?|aparts?|throughs?|overs?|ins?)\b)"
+    r"|\bshin\s*splints?\b"
+    r"|(?<!mind-)(?<!mind )\bnumb(?:ness|ed|ing)?\b"
+    r"|\btingl(?:e|es|ed|ing|y)\b|\bpins\s+and\s+needles\b"
+)
 # Ambiguous terms → NOT auto-pain; surfaced to the coach as a judgment call (not here).
 PAIN_REVIEW_TERMS = ["burn", "sore", "soreness", "tight", "tightness"]
 
@@ -346,7 +375,7 @@ def pain_lexicon_hit(note_text: str) -> bool:
     if not note_text:
         return False
     t = _strip_grip_modality(note_text.lower())
-    if any(w in t for w in _PAIN_WORDS):
+    if any(w in t for w in _PAIN_WORDS) or _PAIN_PHRASE_RE.search(t):
         return True
     # joint/region + a sensation word co-occurring (e.g. "knee felt sharp")
     if any(r in t for r in _JOINT_REGIONS) and any(s in t for s in _JOINT_SENSATION):
@@ -568,6 +597,8 @@ def deterministic_pass(note_text: str, date=None, user: str = "matthew") -> list
     if any(k in t for k in _LOGGING_QUIRK_KW):
         out.append(_signal("logging_quirk", "how the metric was logged", 0.8, None))
 
+    if req := owner_request_of(note_text):  # owner_request (#5573) — `training.note_requests` raises the row
+        out.append(_signal("owner_request", "the owner asks the platform for something", 0.85, req))
     return out
 
 
@@ -655,7 +686,9 @@ def extract_signals(note_text: str, llm_fn=None, date=None, user: str = "matthew
             # of Lambda logs carried no Bedrock line at all. Log the CLASS and message,
             # never the note text (raw notes are owner-private, ADR-104/Tier-2 discipline).
             logger.warning("training_notes llm degraded: %s", degraded_reason)
-    signals, pain_flag = merge_signals(det, llm, pain_det)
+    signals, pain_net = merge_signals(det, llm, pain_det)
+    # #5800: the net stays whole on the record; only its `pain` class is a pain_flag (the tripwire + deload input).
+    signals, pain_net, pclass = classify_pain(signals, pain_net, raw, llm)
     extracted_by = "hybrid" if (used_llm and det) else ("haiku" if used_llm else "deterministic")
     # The two tag fields exist ONLY when a marked line is present, so every untagged note's
     # record — and its extraction fingerprint — is byte-identical to before #5010.
@@ -665,7 +698,9 @@ def extract_signals(note_text: str, llm_fn=None, date=None, user: str = "matthew
         "note_raw": raw,  # verbatim, never mutated (Invariant 1/3)
         "note_hash": note_hash(raw),
         "signals": signals,
-        "pain_flag": pain_flag,
+        "pain_flag": pclass == PAIN,
+        "pain_net": pain_net,
+        "pain_class": pclass,
         "sentiment": _sentiment_label(signals),
         "degraded": degraded,
         "degraded_reason": degraded_reason,  # None when healthy; ABSENT on pre-#3699 records
@@ -836,44 +871,6 @@ def training_notes_health(table, lookback_days=14, user="matthew") -> dict:
     }
 
 
-def compute_deviation(pushed_exercises, performed_exercises) -> dict:
-    """Pure diff of the pushed routine vs the performed workout (brief §14.1). No LLM.
-
-    Returns {by_template: {tid: deviation_signal}, added: [...], removed: [...]} — a
-    durable preference/capacity signal (consistently adds a 4th set, swaps DB→barbell).
-    Keyed by template_id so it folds into the exercise-keyed projection.
-    """
-
-    def _index(exs):
-        out = {}
-        for e in exs or []:
-            tid = str(e.get("template_id") or e.get("movement_key") or "")
-            if not tid:
-                continue
-            sets = e.get("sets") or []
-            out[tid] = {"name": e.get("name") or e.get("title") or "", "set_count": len(sets)}
-        return out
-
-    pushed, performed = _index(pushed_exercises), _index(performed_exercises)
-    by_template, added, removed = {}, [], []
-    for tid, p in performed.items():
-        if tid not in pushed:
-            added.append({"template_id": tid, "name": p["name"]})
-            continue
-        sd = p["set_count"] - pushed[tid]["set_count"]
-        if sd:
-            by_template[tid] = {
-                "class": "deviation",
-                "summary": f"performed {p['set_count']} sets vs {pushed[tid]['set_count']} prescribed",
-                "confidence": 1.0,
-                "value": {"set_delta": sd},
-            }
-    for tid, p in pushed.items():
-        if tid not in performed:
-            removed.append({"template_id": tid, "name": p["name"]})
-    return {"by_template": by_template, "added": added, "removed": removed}
-
-
 def _is_historical_pain_note(note_date, today: str | None = None) -> bool:
     """True when `note_date` is more than PREFLIGHT_LOOKBACK_DAYS before `today` (#3972).
 
@@ -981,6 +978,8 @@ COMPARED_FIELDS = (
     "note_raw",
     "signals",
     "pain_flag",
+    "pain_net",
+    "pain_class",
     "sentiment",
     "degraded",
     "degraded_reason",

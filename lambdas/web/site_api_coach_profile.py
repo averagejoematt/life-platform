@@ -21,6 +21,7 @@ the split, and it is why nothing here imports the facade — no import cycle.
 
 from boto3.dynamodb.conditions import Key
 from coach import (
+    ask_outcomes,  # owner 2026-11-12: Matthew's self-reported answer to an ask — the public projection only
     audience_guard,  # #4213: the by-coach slots serve the public twin or nothing
     coach_baseline,  # #4585: the record and what a simple guess scored, from one read
     coach_corrections,  # #1689 ledger — reused by the dossier retract/correct path (#1387)
@@ -31,12 +32,18 @@ from coach import (
     latest_checked,  # E1 / #4182: the ledger line — the coach's most recent GRADED call, audience-guarded
     lead_daily_read,  # #4188: the head coach's daily grounded lead read (LEAD_DAILY# rows)
 )
+from common import activity_publication as _activity_publication  # owner rulings 2026-11-03/05
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946
 from health import instrument_presence  # #4217: the absent coach — the same liveness /api/source_freshness serves
 from privacy import diary_consent  # #1483 (ADR-142 tier 2): the conversation-allude projection (bundled module)
 
-from web import claim_sourcing  # #4673: dated words citing a sensor with no reading that day are not quoted
+from web import (
+    claim_sourcing,  # #4673: dated words citing a sensor with no reading that day are not quoted
+    derived_summary_freshness,  # owner ruling 2026-11-03: summaries at each call's current grade, as-of + derived_from served
+    trail_corrections,  # #5626: the learning trail read against the ledger's current verdicts
+)
 from web.site_api_common import (
+    USER_ID,
     USER_PREFIX,
     _decimal_to_float,
     _error,
@@ -143,6 +150,7 @@ def _track_record(coach_id, *, _g):
     table = _g["table"]
     record, comparison = coach_baseline.for_coach(table, coach_id, genesis=_g["EXPERIMENT_START"])  # #4585: one read, both
     recent = []
+    candidates = []
     seen = set()
     try:
         resp = table.query(
@@ -166,17 +174,22 @@ def _track_record(coach_id, *, _g):
             if st not in ("confirmed", "refuted") or not pid or pid in seen:
                 continue  # #4220: a graded call, named, once
             seen.add(pid)
-            if len(recent) < 6:
-                recent.append(
-                    {
-                        "date": it.get("date") or it.get("sk", "").replace("LEARNING#", "").split("#")[0],
-                        "status": st,
-                        "metric": it.get("metric"),
-                        "reason": _reader_reason(it.get("reason", "")),
-                    }
-                )
+            candidates.append(
+                {
+                    "date": it.get("date") or it.get("sk", "").replace("LEARNING#", "").split("#")[0],
+                    "status": st,
+                    "metric": it.get("metric"),
+                    "reason": _reader_reason(it.get("reason", "")),
+                    "prediction_id": pid,
+                }
+            )
+        # #5626: the trail is the grade AS FIRST WRITTEN; a correction lives on the PREDICTION# row. Each
+        # line is read against its row — the current verdict, the original beside it, a withheld row dropped.
+        served, _counts = trail_corrections.reconcile_until(candidates, 6, table, coach_id, chunk=8, translate=_reader_reason)
+        recent = [{k: v for k, v in e.items() if k != "prediction_id"} for e in served]
     except Exception as _e:
         logger.warning(f"[coaches] track_record {coach_id}: {_e}")
+        recent = []  # #5626: a trail that could not be checked against the ledger is not served
     confirmed = record["confirmed"] if record else None
     refuted = record["refuted"] if record else None
     decided = record["n"] if record else None
@@ -320,7 +333,9 @@ def _character(p, *, _g):
         "title": m.get("title"),
         # #1113 prompt transparency: the real source list this coach's prompt reads
         # (config-authored, public-safe source names — never values).
-        "data_sources": (m.get("data_sources") or [])[:8],
+        # Owner rulings 2026-11-03/05: only sources the publication policy classifies public are named
+        # (the journal and State of Mind are private; an unclassified label fails closed).
+        "data_sources": [s for s in (m.get("data_sources") or []) if _activity_publication.source_is_public(s)][:8],
         "principles": (m.get("principles") or [])[:5],
         "voice": {k: voice.get(k) for k in ("tone", "style", "catchphrase") if voice.get(k)},
         "tendencies": (persn.get("tendencies") or [])[:4],
@@ -366,7 +381,13 @@ def _coach_memoir(coach_id, *, _g):
     _load_s3_json = _g["_load_s3_json"]
     doc = _load_s3_json("generated/coach_memoirs.json", "coach_memoirs")
     m = (doc.get("memoirs") or {}).get(coach_id)
-    return m if isinstance(m, dict) else None
+    if not isinstance(m, dict):
+        return None
+    # Owner ruling 2026-11-03: an S3 artifact is outside the table chokepoint, so the memoir is
+    # gated here by the same policy (its own provenance record; none → withheld).
+    from web import narrative_publication
+
+    return narrative_publication.gate_document(m)
 
 
 def _recent_outputs(coach_id, limit=25, *, _g):  # CC-07: depth for the daily-journey timeline
@@ -406,10 +427,11 @@ def _recent_outputs(coach_id, limit=25, *, _g):  # CC-07: depth for the daily-jo
 
     from web import superseded_gap_reads
 
-    return superseded_gap_reads.apply(out, table, pacific_today())
+    # Owner ruling 2026-11-03: a dated read stays verbatim; a dated correction rides beside a verdict the ledger has since changed.
+    return derived_summary_freshness.annotate_timeline(superseded_gap_reads.apply(out, table, pacific_today()), table, coach_id)
 
 
-def _dossier_block(coach_id, *, _g):
+def _dossier_block(coach_id, *, _g, commitments_only=False):
     """#1387 — The Coach Dossier: what this coach knows, rendered VERBATIM from the
     COACH# partitions. Deterministic build — no LLM anywhere in this path; every
     line carries its date and, where derivable, an evidence link.
@@ -427,7 +449,14 @@ def _dossier_block(coach_id, *, _g):
     error there withholds every section corrections apply to (rather than
     serving them unfiltered, which could republish a record under an unread
     retraction) and sets `degraded=True` so the failure is disclosed, not
-    masked behind `retracted: 0`."""
+    masked behind `retracted: 0`.
+
+    ``commitments_only`` (/api/coaching-dashboard's open_actions, which reads nothing else):
+    the commitments are built exactly as above — same rows, privacy pass and fail-closed
+    corrections — and the learnings, relationship and docket reads are skipped. Since #5627
+    the learning trail costs a prediction read per learning; the dashboard paid that for
+    every coach and threw it away, roughly doubling the route's time (measured: p50
+    ~1.1 s to ~2.2 s from 2026-11-03), and the dashboard gates the coaching door's LCP."""
     _docket_rows = _g["_docket_rows"]
     _reader_reason = _g["_reader_reason"]
     table = _g["table"]
@@ -458,20 +487,24 @@ def _dossier_block(coach_id, *, _g):
     commitments.sort(key=lambda e: e.get("date") or "", reverse=True)
 
     learnings = []
+    trail_counts = {"corrected": 0, "withheld": 0, "unverified": 0}
     try:
-        for it in _rows("LEARNING#", 60):
+        for it in [] if commitments_only else _rows("LEARNING#", 60):
             entry, status = coach_dossier.learning_entry(it, reason_translator=_reader_reason)
             if status == coach_dossier.WITHHELD:
                 withheld += 1
             elif entry:
                 learnings.append(entry)
+        # #5626: read each learning against its prediction's CURRENT row (the LEARNING# row is never rewritten).
+        learnings, trail_counts = trail_corrections.reconcile_until(learnings, 25, table, coach_id, translate=_reader_reason)
     except Exception as _e:
         logger.warning(f"[dossier] learnings {coach_id}: {_e}")
+        learnings = []  # #5626: unchecked against the ledger — honest-empty, never the first grades unchecked
     learnings = learnings[:25]
 
     relationship = None
     try:
-        rel_item = table.get_item(Key={"pk": f"COACH#{coach_id}", "sk": "RELATIONSHIP#state"}).get("Item")
+        rel_item = None if commitments_only else table.get_item(Key={"pk": f"COACH#{coach_id}", "sk": "RELATIONSHIP#state"}).get("Item")
         if singleton_visible(rel_item):  # #946/#1085: a wiped cycle's state never serves pre-start
             entry, status = coach_dossier.relationship_entry(_decimal_to_float(rel_item))
             if status == coach_dossier.WITHHELD:
@@ -486,7 +519,7 @@ def _dossier_block(coach_id, *, _g):
         # #1799: phase-filter IN the query here too — tombstoned prior-cycle OPEN# rows
         # (the reset tombstones, never deletes) must not consume this page either. The
         # post-query singleton_visible check below stays as the belt to that suspenders.
-        for it in _docket_rows("OPEN#", 40, newest_first=False):
+        for it in [] if commitments_only else _docket_rows("OPEN#", 40, newest_first=False):
             if not singleton_visible(it):
                 continue
             entry, status = coach_dossier.docket_entry(_decimal_to_float(it), coach_id)
@@ -498,6 +531,7 @@ def _dossier_block(coach_id, *, _g):
         logger.warning(f"[dossier] docket {coach_id}: {_e}")
     docket_positions.sort(key=lambda e: e.get("resolution_date") or "")
 
+    commitments, learnings, docket_positions = map(coach_dossier.wire_servable, (commitments, learnings, docket_positions))
     retracted = 0
     degraded = False
     try:
@@ -523,12 +557,22 @@ def _dossier_block(coach_id, *, _g):
         commitments, learnings, docket_positions, relationship = [], [], [], None
         degraded = True
 
+    if not commitments_only and commitments:
+        commitments = _with_what_matt_did(commitments, coach_id, table)
+
     disclosure = (
         "Rendered verbatim from this coach's memory records — deterministic build, no AI in the "
         "render path. Every line carries its date. Lines that fail the standing privacy filter are "
-        "withheld and counted; records Matthew has retracted are removed and counted — the "
+        "not shown; records Matthew has retracted are removed and counted — the "
         "retraction itself is a logged correction, never a silent edit."
     )
+    # Owner ruling 2026-11-06 ("eliminate values that disclose private activity"): how many lines the
+    # privacy filter held, and how many learnings rest on calls that are not publication-eligible, move
+    # with private activity — logged here, never served.
+    if withheld or trail_counts.get("withheld"):
+        logger.info(
+            f"[dossier] {coach_id}: {withheld} line(s) privacy-held, {trail_counts.get('withheld', 0)} learning(s) not eligible (not served)"
+        )
     if degraded:
         disclosure += (
             " The corrections ledger could not be read for this request, so commitments, learnings, "
@@ -541,13 +585,30 @@ def _dossier_block(coach_id, *, _g):
         "commitments": commitments,
         "commitment_counts": coach_dossier.commitment_counts(commitments),
         "learnings": learnings,
+        # #5626: learnings shown at their corrected verdict, dropped as the ledger drops them, or unread.
+        "learning_corrections": {k: v for k, v in trail_counts.items() if k != "withheld"},
         "relationship": relationship,
         "docket_positions": docket_positions,
-        "withheld": withheld,
         "retracted": retracted,
         "degraded": degraded,
         "disclosure": disclosure,
     }
+
+
+def _with_what_matt_did(commitments, coach_id, table):
+    """Owner 2026-11-12: each ask Matthew answered carries `what_matt_did` — exactly {ask_id, state, responded_on,
+    self_reported: True} from `coach.ask_outcomes.public_outcomes` (acted_on / declined / partially_followed only).
+    An unanswered, withdrawn or not-yet-decided ask carries nothing: the page reads "not recorded", and a missing
+    answer is never "declined". Nothing is inferred from the grader or the data; a read error publishes nothing."""
+    outcomes = ask_outcomes.public_outcomes(table, USER_ID, coach_id)
+    if not outcomes:
+        return commitments
+    out = []
+    for e in commitments:
+        ask_id = str(e.get("record_id") or "").removeprefix("COMMITMENT#")
+        did = outcomes.get(ask_id)
+        out.append({**e, "what_matt_did": dict(did)} if did else e)
+    return out
 
 
 def _absent_coaches(_g):
@@ -726,6 +787,8 @@ def handle_coach(event, *, _g):
             # #4649: a coach that has written a stance still serves the author's stage
             # ladder beside it (it used to be one or the other).
             stance = _g["_stance_with_ladder"](_stance_block(pid, weight), pid, weight)
+            # Owner ruling 2026-11-03: a stance a later grade correction overtook is not served as current.
+            stance = derived_summary_freshness.apply_to_stance(stance, _g["table"], pid)
         return _ok(
             {
                 "persona_id": pid,
@@ -755,8 +818,14 @@ def handle_coach(event, *, _g):
                 "absent": bool(absent_state),
                 "reason": absent_state.get("reason") if absent_state else None,
                 "stance": stance,
-                "stance_history": claim_sourcing.scrub_rows(
-                    _stance_history(pid), dark, day_key="as_of", text_keys=("headline_read", "how_my_read_changed")
+                # Owner ruling 2026-11-03: the dated stances stay verbatim; a dated grade correction rides beside a contradicted verdict.
+                "stance_history": derived_summary_freshness.annotate_timeline(
+                    claim_sourcing.scrub_rows(
+                        _stance_history(pid), dark, day_key="as_of", text_keys=("headline_read", "how_my_read_changed")
+                    ),
+                    _g["table"],
+                    pid,
+                    ("headline_read", "how_my_read_changed"),
                 ),
                 # The lead has no generation voice spec (config/coaches/{id}.json) —
                 # null is the honest value, and the front-end omits the section.

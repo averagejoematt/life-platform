@@ -47,11 +47,12 @@ from fakes import FakeDdbTable  # noqa: E402
 from web import site_api_coach as C  # noqa: E402
 
 # ── The LIVE specimens (/api/coach/mind_coach, 2026-09-26 19:31Z) ───────────────────
+# The journal day count in _REEVES_HEADLINE is synthetic: real journal-activity values replaced with synthetic ones for privacy (owner ruling 2026-11-05).
 
 _REEVES_HEADLINE = (
     "You're still operating under significant structural load—grief, protein intake sliding well short of what I "
     "suspect you need for cognitive clarity—yet you're showing up and engaging with genuine curiosity about your own "
-    "signals. What's shifted in my read: the six-day journaling silence now feels like a more urgent signal than I "
+    "signals. What's shifted in my read: the four-day journaling silence now feels like a more urgent signal than I "
     "initially weighted it."
 )
 _REEVES_DAILY = (
@@ -760,6 +761,34 @@ def test_the_one_thing_prefers_the_public_ask(monkeypatch):
     assert _analysis_body(monkeypatch, "mind", rows)["key_recommendation"] == _PUBLIC_ASK
 
 
+# #5611 F4 (owner ruling 2026-11-15): a THREAD# row's `summary` never rides /api/coach_analysis
+# as `thread_reference`. The control row is reader-safe third-person prose (so the reader register
+# would have passed it) AND carries a provenance stamp the publication chokepoint deems eligible —
+# the field must still be absent. Synthetic text only.
+_SYNTHETIC_THREAD_5611 = "SYNTHETIC-5611 the coach is following a placeholder thread about his routine."
+
+
+def test_an_open_thread_summary_is_never_served_even_when_stamped_eligible_5611(monkeypatch):
+    from common import narrative_provenance as NP
+
+    stamp = NP.stamp(["strava"], producer="test_5611")
+    for domain in ("sleep", "nutrition", "mind"):
+        cid = _WIRE[domain]["coach_id"]
+        thread = {
+            "pk": f"COACH#{cid}",
+            "sk": "THREAD#2026-09-26#synthetic_5611",
+            "status": "open",
+            "last_referenced": "2026-09-26",
+            "summary": _SYNTHETIC_THREAD_5611,
+            NP.PROVENANCE_KEY: stamp,
+        }
+        assert NP.is_publishable(thread), "the control must carry a stamp the chokepoint would publish"
+        assert audience_guard.reader_prose(_SYNTHETIC_THREAD_5611) == _SYNTHETIC_THREAD_5611, "the reader register would pass it"
+        body = _analysis_body(monkeypatch, domain, [*_wire_rows(domain, _WIRE[domain]), thread])
+        assert "thread_reference" not in body, domain
+        assert "SYNTHETIC-5611" not in json.dumps(body), domain
+
+
 def _absent_glucose_body(monkeypatch, cgm_dark, domain="glucose"):
     live = dict(glucose_output_row(), observatory_summary=_WIRE["glucose"]["analysis"], public_summary=_WIRE["glucose"]["public_read"])
     rows = [sentinel_item(cgm_dark=cgm_dark), *fresh_instrument_rows(), live]
@@ -969,10 +998,13 @@ def _expert_body_4384(monkeypatch, key_recommendation):
 
 
 def test_ai_analysis_never_serves_a_slug_as_its_recommendation(monkeypatch):
-    """#4384 set sweep: /api/ai_analysis's EXPERT# key_recommendation is the same slot."""
+    """#4384 set sweep: /api/ai_analysis's EXPERT# key_recommendation is the same slot.
+
+    #5607 (owner ruling 2026-11-03): the whole EXPERT# row is the owner register and is
+    withheld — neither a slug nor a real ask is served."""
     assert "key_recommendation" not in _expert_body_4384(monkeypatch, "deep_sleep_variability")
     ask = "Write down the time he got into bed one night this week."
-    assert _expert_body_4384(monkeypatch, ask)["key_recommendation"] == ask
+    assert "key_recommendation" not in _expert_body_4384(monkeypatch, ask)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -981,10 +1013,10 @@ def test_ai_analysis_never_serves_a_slug_as_its_recommendation(monkeypatch):
 # ["themes"] verbatim; /coaching/ (coaching.js ce-themes) printed up to four of them.
 # The set of public endpoints serving a theme list (grep lambdas/web for "themes"):
 #   /api/coach/<id>          recent_outputs[].themes   (site_api_coach_profile)
-#   /api/journal_analysis    daily_themes[].themes + top_themes[].theme (site_api_mind)
+#   /api/journal_analysis    retired 2026-11-03 (journal-derived; private — serves no themes)
 #   /api/reading_shelf + /api/reading_overview  book.themes (site_api_reading — pinned
 #                            in tests/test_site_api_reading.py)
-# All three go through audience_guard.public_themes.
+# The remaining two go through audience_guard.public_themes.
 # ══════════════════════════════════════════════════════════════════════════════
 
 
@@ -1041,19 +1073,15 @@ def _journal_body_4392(monkeypatch):
     return json.loads(resp["body"])
 
 
-def test_journal_analysis_serves_reader_labels_in_both_theme_lists(monkeypatch):
+def test_journal_analysis_serves_no_journal_derived_field(monkeypatch):
+    """Owner ruling 2026-11-03: /api/journal_analysis is journal-derived end to end (the per-day themes,
+    sentiment, word counts and analysed-entry dates), so it serves the same empty shape whatever the
+    journal holds — no theme list remains on it to humanise (#4392's two theme lists are gone)."""
     body = _journal_body_4392(monkeypatch)
-    daily = [t for d in body["daily_themes"] for t in d["themes"]]
-    top = [t["theme"] for t in body["top_themes"]]
-    assert daily == ["protein metabolism cognition link", "journaling silence", "journaling silence", "grief"], daily
-    assert top[0] == "journaling silence" and body["top_themes"][0]["count"] == 2, "counted by the reader label"
-    assert [t for t in daily + top if "_" in t] == []
-
-
-def test_mutation_control_journal_analysis_without_public_themes_serves_slugs(monkeypatch):
-    monkeypatch.setattr(audience_guard, "public_themes", lambda values: values or [])
-    body = _journal_body_4392(monkeypatch)
-    assert "protein_metabolism_cognition_link" in body["daily_themes"][0]["themes"]
+    assert body["daily_themes"] == [] and body["top_themes"] == [] and body["sentiment_trend"] == []
+    assert body["total_analyzed"] is None
+    raw = json.dumps(body)
+    assert "journaling" not in raw and "grief" not in raw and "2026-09-2" not in raw
 
 
 def test_coach_analysis_serves_the_output_rows_data_through_beside_generated_at(monkeypatch):

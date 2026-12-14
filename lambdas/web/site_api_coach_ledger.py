@@ -22,8 +22,10 @@ This module does NOT import the facade; no import cycle.
 import json
 from concurrent.futures import ThreadPoolExecutor
 
+from ai import voice_fidelity_core  # #5521: the method note is built next to the chance calculation
 from boto3.dynamodb.conditions import Key
 from coach import (
+    classification_review,  # owner ruling 2026-11-03: a disputed verdict is out of every verified count, disclosed
     coach_baseline,  # #4585: the "nothing changes" rule served beside every coach count
     coach_dossier,  # #1795: the docket reuses the dossier's privacy filter, never a fork
     coach_record,  # #4220: the ONE per-coach record producer — K of N through <day>, one resolution per prediction
@@ -31,13 +33,21 @@ from coach import (
     plain_words,  # #4714: the coach page's "Next" lists a plain in-cycle call; a sealed bet is always listed, labelled if jargon
     prediction_windows,  # #3046: due dates from the evaluator's OWN window clamp, never a copy
 )
+from common import (
+    activity_publication as _activity_publication,  # owner rulings 2026-11-03/05: private metrics off the wire
+    prediction_publication,  # owner ruling 2026-11-05: the method every public count of calls is under
+)
 from experiment import calibration_core  # #538: the ONE prediction-calibration scorer (Brier + reliability)
 from experiment.phase_filter import singleton_visible, with_phase_filter  # ADR-058 / #946
 
 from web import (
     claim_sourcing,  # #4673: a dated claim citing a sensor with no reading that day is not quoted
+    held_partition,  # #6271: a partition this request already read whole is not queried a second time
     prediction_reason,  # #4220: a graded call's reason in reader words
+    public_call_id,  # owner ruling 2026-11-14: the opaque public identity of a call
     record_words,  # #4580 round 1: the base-rate guess's exact rate, beside the counts
+    site_api_calibration_v2,  # owner requirement 2026-11-09: calibration-v2, dark and additive
+    verification_fields,  # owner 2026-11-09: versions + the verification record's pointer, additive
 )
 from web.site_api_common import (
     PT,
@@ -121,6 +131,24 @@ def _docket_rows(prefix, limit, newest_first, *, _g):
     return rows[:limit]
 
 
+# #5607 (owner ruling 2026-11-03, item 5): a docket stake's `confidence` is the coach's
+# CONFIDENCE# Beta-posterior mean frozen when the bet opened (coach.dispute_docket.
+# _confidence_at_open) — internal coach state that docs/DATA_GOVERNANCE.md Tier 3 says is
+# never exposed. The page never printed it (coaching.js stakeLine reads brier/brier_n);
+# the stored docket keeps it.
+STAKE_PRIVATE_FIELDS = ("confidence",)
+
+
+def _public_stakes(stakes):
+    """{coach_id: stake} as served: the Brier record and subdomain, never the posterior."""
+    if not isinstance(stakes, dict):
+        return {}
+    return {
+        cid: ({k: v for k, v in stake.items() if k not in STAKE_PRIVATE_FIELDS} if isinstance(stake, dict) else stake)
+        for cid, stake in stakes.items()
+    }
+
+
 def handle_coach_docket(event, *, _g):
     """GET /api/coach_docket — The Dispute Docket (#1386): standing coach
     disagreements with skin in the game.
@@ -195,7 +223,7 @@ def handle_coach_docket(event, *, _g):
                 "sides": it.get("sides") or {},
                 "resolution_date": it.get("resolution_date"),
                 "opened_date": it.get("opened_date"),
-                "stakes": it.get("stakes") or {},
+                "stakes": _public_stakes(it.get("stakes")),
             }
             if dark:
                 kept, held = claim_sourcing.split_claims(claims, it.get("opened_date"), dark)
@@ -229,19 +257,20 @@ def handle_coach_docket(event, *, _g):
     except Exception as _e:
         logger.warning(f"[coach_docket] {_e}")
     open_entries.sort(key=lambda e: (e.get("resolution_date") or "", e.get("topic_slug") or ""))
+    if withheld:  # owner ruling 2026-11-06: logged, never served — the count moves with private activity
+        logger.info(f"[coach_docket] {withheld} entr(ies) privacy-held (not served, not counted)")
     return _ok(
         {
             "open": open_entries,
             "resolved": resolved,
             "counts": {"open": len(open_entries), "resolved": len(resolved)},
-            "withheld": withheld,
             "disclosure": (
                 "Standing disagreements between AI coaches, each with skin in the game: the stake is the "
                 "coach's own Brier record, frozen when the docket opened. The resolution criterion and date "
                 "are agreed at open and graded by deterministic code against real data — no AI writes the "
                 "verdict, and lost disputes stay on the record next to the wins. Claims and concessions cross "
                 "the same standing privacy filter as the coach dossier before publishing; any hit withholds "
-                "the whole entry and this payload counts it."
+                "the whole entry, and withheld entries are not counted."
             ),
         },
         cache_seconds=300,
@@ -284,7 +313,6 @@ _RETIRED_SHORT_IDS = frozenset(
 
 
 _CALIB_COACH_ID_MAP = {c: f"{c}_coach" for c in _CALIB_COACH_NAMES}
-
 
 # ── #1527: parallel, projected PREDICTION#-partition fetch ────────────────────
 # /api/predictions and /api/calibration each walked all 8 coaches' full
@@ -332,6 +360,12 @@ def admit_sealed(predictions: list, limit: int) -> list:
 _PREDICTION_PROJECTION_FIELDS = (
     "status",
     "outcome",
+    # #5564 (2026-11-01): the grader's quality stamp travels with the sweep. `coach_record.quality_counts` reads
+    # `quality_flags` off these projected rows; without the two fields every decided row read as `unassessed`
+    # on /api/predictions and /api/calibration while the row itself carried the stamp (the export route had
+    # added them to its own projection — the tell). A row without the attribute is still `unassessed`.
+    "quality_flags",
+    "evaluator_version",
     "confidence",
     "tombstone",
     "phase",
@@ -350,13 +384,21 @@ _PREDICTION_PROJECTION_FIELDS = (
     # #4220: the record producer's two keys — the identity a re-written row shares with its
     # original (`prediction_id`, the `_put_unique` -2…-5 trail of #4216 keeps it) and the
     # resolution date that decides which cycle a graded call belongs to.
-    "prediction_id",
+    *("prediction_id", "created_at"),  # owner ruling 2026-11-14: created_at is a call's public identity (web.public_call_id)
     "outcome_date",
     # #4585: the "nothing changes" rule's frozen verdict (coach.coach_baseline) and the
     # docket marker that makes a docket position a yes/no bet — both read by the
     # `comparison` block served beside every count on this module's two endpoints.
     "baseline",
+    # Owner ruling 2026-11-09 (A): recorded re-scores of the frozen verdict (coach_baseline.effective reads them).
+    "baseline_corrections",
     "source",
+    # Owner ruling 2026-11-03: a verdict under classification review is out of every verified count and
+    # disclosed as `under_review` (coach.classification_review) — the flag must ride the sweep to be seen.
+    "classification_review",
+    # Owner 2026-11-09: the verification record's pointer, the first grade a correction kept and (ruling 2026-11-09 B)
+    # the repeat-family marker — the row fields web.verification_fields reads, owned by that module.
+    *verification_fields.ROW_FIELDS,
 )
 
 
@@ -393,7 +435,6 @@ def _query_partition(pk, sk_prefix, projection_fields=None, paginate=False, *, _
     and dropping the OLDEST — raising Limit would not have moved it one row. Only
     following LastEvaluatedKey returns the whole ledger.
     """
-    table = _g["table"]
     kwargs = {
         "KeyConditionExpression": Key("pk").eq(pk) & Key("sk").begins_with(sk_prefix),
         "ScanIndexForward": False,  # sk is date-prefixed → newest first
@@ -403,7 +444,8 @@ def _query_partition(pk, sk_prefix, projection_fields=None, paginate=False, *, _
         names = {f"#f{i}": f for i, f in enumerate(projection_fields)}
         kwargs["ProjectionExpression"] = ", ".join(names)
         kwargs["ExpressionAttributeNames"] = names
-    resp = table.query(**kwargs)
+    # #6271: answered from this request's whole read of the partition when the publication snapshot made one
+    table, resp = held_partition.first_page(pk, sk_prefix, kwargs, _g["table"])
     items = list(resp.get("Items", []))
     if paginate:
         pages = 1
@@ -416,7 +458,7 @@ def _query_partition(pk, sk_prefix, projection_fields=None, paginate=False, *, _
             resp = table.query(**kwargs, ExclusiveStartKey=resp["LastEvaluatedKey"])
             items.extend(resp.get("Items", []))
             pages += 1
-    return [_decimal_to_float(r) for r in items]
+    return public_call_id.remember_read(pk, sk_prefix, [_decimal_to_float(r) for r in items])  # owner 2026-11-14
 
 
 def _commitment_block(*, _g):
@@ -457,6 +499,16 @@ def _commitment_block(*, _g):
         logger.info("[/api/predictions] commitment tally is archived (pre-genesis) — serving null, not a stale season")
         return None
     out = _decimal_to_float(item)
+    # Owner ruling 2026-11-05: a tally counted before the call publication rule included private asks — its totals
+    # would publish how many there were. Only a tally the grader counted under the current method is served; until
+    # its next daily run the block is null (the page renders nothing), never the old numbers.
+    try:
+        method = int(out.get("method") or 0)
+    except (TypeError, ValueError):
+        method = 0
+    if method != prediction_publication.METHOD_VERSION:
+        logger.info("[/api/predictions] commitment tally predates the call publication method — serving null")
+        return None
     return {"as_of": out.get("as_of"), "lifetime": out.get("lifetime") or {}, "season": out.get("season") or {}}
 
 
@@ -624,6 +676,13 @@ def _score_coach_calibration(cid, records=None, *, _g):
     return season_summary, season_pairs, career_summary, career_pairs
 
 
+def _decided_blocks(coach_decided):
+    """The two blocks every record-bearing surface serves BESIDE ``record`` over the SAME decided
+    rows: the "nothing changes" comparison (#4585) and the grader's quality counts (#5533 —
+    ``{clean, flagged, unassessed, n, by_flag}``; the clean count never replaces K of N)."""
+    return {"comparison": coach_baseline.comparison_block(coach_decided), "quality": coach_record.quality_counts(coach_decided)}
+
+
 def handle_calibration(event, *, _g):
     """GET /api/calibration — the calibration scoreboard (#538).
 
@@ -645,7 +704,6 @@ def handle_calibration(event, *, _g):
     EXPERIMENT_START = _g["EXPERIMENT_START"]
     _current_cycle = _g["_current_cycle"]
     _fetch_prediction_partition = _g["_fetch_prediction_partition"]
-    _parallel_fetch = _g["_parallel_fetch"]
     _query_partition = _g["_query_partition"]
     _score_coach_calibration = _g["_score_coach_calibration"]
     datetime = _g["datetime"]
@@ -677,17 +735,24 @@ def handle_calibration(event, *, _g):
 
         jobs = {cid: (lambda pk=f"COACH#{_CALIB_COACH_ID_MAP[cid]}": _fetch_prediction_partition(pk)) for cid in _CALIB_COACH_NAMES}
         jobs["hypothesis-ledger"] = _fetch_hyp_ledger
-        fetched = _parallel_fetch(jobs)
-        hyp_rows = fetched.pop("hypothesis-ledger")
+        # CR1: + each coach's VERIFY# rows (web.verification_fields.fetch_with_headline)
+        fetched, headline = verification_fields.fetch_with_headline(jobs, _CALIB_COACH_ID_MAP, _g)
+        # Owner rulings 2026-11-03/05: a graded bet on a private metric stays out of the public scores.
+        hyp_rows = [r for r in fetched.pop("hypothesis-ledger") if _activity_publication.hypothesis_is_public(r)]
 
         per_coach = []
         season_decided = []  # #4585: every coach's decided rows this cycle — the comparison's row-set
+        decided_by_coach = {}  # calibration-v2 (owner 2026-11-09): the same rows, per coach
+        season_under_review = 0  # owner ruling 2026-11-03: disputed verdicts, out of every score, disclosed
         platform_pairs = []  # season
         platform_career_pairs = []  # career (all cycles, #1376)
         for cid, name in _CALIB_COACH_NAMES.items():
             summary, pairs, career_summary, career_pairs = _score_coach_calibration(cid, records=fetched[cid])
             coach_decided = coach_record.decided_rows(fetched[cid], genesis=EXPERIMENT_START)
             season_decided.extend(coach_decided)
+            decided_by_coach[cid] = coach_decided
+            coach_under_review = len(coach_record.under_review_rows(fetched[cid], genesis=EXPERIMENT_START))
+            season_under_review += coach_under_review
             platform_pairs.extend(pairs)
             platform_career_pairs.extend(career_pairs)
             per_coach.append(
@@ -699,8 +764,12 @@ def handle_calibration(event, *, _g):
                     # #4220: K of N through <day> — the ONE record producer's block, over the
                     # same rows the Brier numbers beside it were scored on.
                     "record": coach_record.record_from_rows(fetched[cid], genesis=EXPERIMENT_START),
-                    # #4585: the record never appears alone — the same rows, scored by a guess.
-                    "comparison": coach_baseline.comparison_block(coach_decided),
+                    # #4585: the record never appears alone — the same rows, scored by a guess; #5533: and
+                    # beside K of N, how many of the N the grader graded clean — never instead of it.
+                    **_decided_blocks(coach_decided),
+                    # Owner ruling 2026-11-03: graded calls under classification review — not in n / Brier / record.
+                    "under_review": coach_under_review,
+                    "verified": ((headline or {}).get("by_coach") or {}).get(cid),  # owner 2026-11-09 (CR1); null until recorded
                     "lifetime": career_summary,
                 }
             )
@@ -741,11 +810,13 @@ def handle_calibration(event, *, _g):
         # #3712: the forecast strata are now plural and data-derived, so a second
         # interval-forecasting model is scored against its OWN base rate from its
         # first graded week rather than after someone notices the blend.
-        platform = calibration_core.score_strata({"coaches": platform_pairs, "hypotheses": hyp_pairs, **forecast_strata})
+        season_strata = {"coaches": platform_pairs, "hypotheses": hyp_pairs, **forecast_strata}
+        platform = calibration_core.score_strata(season_strata)
         platform_lifetime = calibration_core.score_strata(
             {"coaches": platform_career_pairs, "hypotheses": hyp_career_pairs, **forecast_career_strata}
         )
         platform["lifetime"] = platform_lifetime
+        verification_fields.attach_stratum_extras(platform, season_strata, (headline or {}).get("verified"))
 
         # #1893: the void ledger stops being write-only. Every reset stamps one
         # voided_at_reset row per still-open pre-registered bet into this SAME
@@ -765,9 +836,17 @@ def handle_calibration(event, *, _g):
                 # #4585 / epic #4580 rule 3: no coach count without what a simple guess would
                 # have scored — four separate records, never added together.
                 "comparison": coach_baseline.comparison_block(season_decided),
+                # Owner ruling 2026-11-03: this season's coach verdicts under classification review — excluded from
+                # every number above (record, Brier, comparison) and disclosed here so a headline can say so.
+                "under_review": season_under_review,
+                "verification_summary": headline,  # Owner ruling 2026-11-09 (CR1); null until a verification record exists
                 "hypotheses": {**hypotheses, "lifetime": hypotheses_lifetime},
                 "interval_forecasts": {**interval_forecasts, "lifetime": interval_forecasts_lifetime},
                 "voided": voided,
+                # Owner ruling 2026-11-09: calibration-v2 is ADOPTED — the authority for every calibration verdict.
+                "assessment_v2": site_api_calibration_v2.assessment_v2(decided_by_coach, {"hypotheses": hyp_pairs, **forecast_strata}),
+                # …and the v1 `calibration` / `label` / `score` fields above are deprecated: kept for API compatibility only.
+                "calibration_method": site_api_calibration_v2.method_block(),
                 "cycle": _current_cycle(),
                 # #2957: the season card said "THIS SEASON · CYCLE 14" beside a career
                 # forecast count and the reader-truth judge read the pair as one claim —
@@ -777,20 +856,24 @@ def handle_calibration(event, *, _g):
                 # can name its own window instead of leaving it to proximity.
                 "cycle_start": EXPERIMENT_START,
                 "prereg_seal": seal,
+                # Owner ruling 2026-11-05: every coach number above is over publication-eligible calls only.
+                "method": prediction_publication.method_block(),
                 "disclosure": (
                     "Self-graded: every prediction here was resolved against the platform's own data by a "
                     "deterministic evaluator — no human scoring. Brier score: 0 is perfect, 0.25 is the "
-                    "always-say-50% baseline, lower is better. Calibrated and skilled are different claims: "
-                    "calibrated means stated confidence matches how often calls turn out right (reliability); "
-                    "skilled means beating the base rate (Brier skill > 0). A surface can be reliable without "
-                    "being skillful — when skill is at or below zero it reads Not Yet Skillful, never Well "
-                    "Calibrated. The platform-wide card scores skill against a STRATIFIED base rate — coach "
+                    "always-say-50% baseline, lower is better. The calibration verdict is calibration-v2 "
+                    "(`assessment_v2`, adopted 2026-11-09): three separate questions, each with its own test and "
+                    "interval — can calibration across confidence levels be estimated; is there statistically "
+                    "supported over- or under-confidence at an observed confidence level (exact binomial test, "
+                    "Holm-corrected); does a coach beat the same-call guess that nothing changes. Failing to detect "
+                    "a problem is never proof of good calibration. The older `calibration` / `label` / `score` "
+                    "fields are deprecated (see `calibration_method`). The platform-wide card scores skill against a STRATIFIED base rate — coach "
                     "calls, hypothesis bets and each forecasting MODEL's interval forecasts separately, every "
                     "one against its own climatology (the daily metric engine and the weekly training "
                     "prescription are different models and are never counted as one number) — so "
-                    "pooling strata with different base rates cannot manufacture a skill no stratum has; its "
-                    "over/under-confidence verdict is driven by the worst stratum's gap, and each stratum's own "
-                    "n, Brier and skill are served beside it. Voided bets: a reset voids — never grades — every still-open pre-registered "
+                    "pooling strata with different base rates cannot manufacture a skill no stratum has, and each "
+                    "stratum's own n, Brier and skill are served beside it; calibration-v2 assesses each stratum "
+                    "separately and never pools them. Voided bets: a reset voids — never grades — every still-open pre-registered "
                     "bet; each is recorded in the ledger and counted in `voided` so the graded denominator "
                     "is honest. They are excluded from Brier because they never resolved. Every hit rate here "
                     "carries its 95% Wilson interval (`accuracy_ci95`) alongside `n` — a hit rate off a small "
@@ -813,10 +896,27 @@ def _counted_block(decided) -> dict:
     return {"counted": counted, "counted_text": coach_record.counted_text(counted)}
 
 
-def _record_extras(decided_rows, confirmed: int, decided: int) -> dict:
+def _beats_simple_guess(rows) -> bool | None:
+    """Whether the coaches beat the base-rate guess on these rows — the edition's rule (``site_api_edition``: the
+    coaches stratum's Brier skill > 0), scored by the same calibration functions over the same rows. ``None`` only
+    when no skill can be computed. #5615: this used to be omitted, so the sentence said "too few calls are checked
+    to make it yet" at any N (211 checked calls on 2026-11-03)."""
+    stratum = calibration_core.score_strata({"coaches": calibration_core.pairs_from_prediction_records(rows)})["strata"]["coaches"]
+    skill = stratum.get("brier_skill")
+    return record_words.claimable_advantage(skill)  # owner 2026-11-09: a point estimate alone never claims a win
+
+
+def _record_extras(decided_rows, confirmed: int, decided: int, under_review: int = 0) -> dict:
     """What rides beside a record's counts: what they count (#4617) and, #4580 round 1, the exact rate a
-    base-rate guess assigns every call (``web.record_words.baseline``) — the field behind the one sentence."""
-    return {**_counted_block(decided_rows), "baseline": record_words.baseline(confirmed, decided)}
+    base-rate guess assigns every call (``web.record_words.baseline``) — the field behind the one sentence,
+    with the skill verdict the edition already passes (#5615) — and ``under_review`` (owner ruling 2026-11-03):
+    how many graded calls are disputed under classification review and therefore NOT in ``decided`` or any
+    number beside it, so a headline can disclose them (``coach.classification_review``)."""
+    return {
+        **_counted_block(decided_rows),
+        "baseline": record_words.baseline(confirmed, decided, _beats_simple_guess(decided_rows)),
+        "under_review": int(under_review),
+    }
 
 
 def record_bodies(rows_by_cid: dict, today_pt: str, genesis) -> dict:
@@ -830,7 +930,7 @@ def record_bodies(rows_by_cid: dict, today_pt: str, genesis) -> dict:
     scoring the coaches' stratum without the hypothesis and forecast strata returns the same
     ``strata.coaches``. Returns ``{"predictions": {...}, "calibration": {...}}`` — each the
     subset of that route's body the record line reads, in the route's own shape."""
-    confirmed = refuted = 0
+    confirmed = refuted = under_review = 0
     coach_pairs: list = []
     season_all: list = []  # #4617: the rows the class counts are taken over — the same season
     for cid in _CALIB_COACH_NAMES:
@@ -839,11 +939,15 @@ def record_bodies(rows_by_cid: dict, today_pt: str, genesis) -> dict:
         season_all.extend(season)
         for rec in season:
             status = rec.get("status", "pending")  # the bucket key handle_predictions tallies
-            if status == "confirmed":
+            if status in ("confirmed", "refuted") and classification_review.is_under_review(rec):
+                under_review += 1  # owner ruling 2026-11-03: disputed — disclosed, never counted as verified
+            elif status == "confirmed":
                 confirmed += 1
             elif status == "refuted":
                 refuted += 1
         coach_pairs.extend(calibration_core.pairs_from_prediction_records(season))
+    platform = {"strata": {"coaches": calibration_core.score_strata({"coaches": coach_pairs})["strata"]["coaches"]}}
+    verification_fields.attach_stratum_extras(platform, {"coaches": coach_pairs})
     return {
         "predictions": {
             "overall": {
@@ -851,11 +955,11 @@ def record_bodies(rows_by_cid: dict, today_pt: str, genesis) -> dict:
                 "refuted": refuted,
                 "decided": confirmed + refuted,
                 "due": {"as_of": today_pt},
-                **_record_extras(season_all, confirmed, confirmed + refuted),
+                **_record_extras(season_all, confirmed, confirmed + refuted, under_review),
             }
         },
         "calibration": {
-            "platform": {"strata": {"coaches": calibration_core.score_strata({"coaches": coach_pairs})["strata"]["coaches"]}},
+            "platform": platform,
             "as_of": today_pt,
         },
     }
@@ -904,7 +1008,7 @@ def handle_voice_fidelity(event, *, _g):
 
     Monthly, a 3-judge Haiku panel reads a blinded sample of each coach's own real
     recent output (board answers, brief narratives — no synthetic foils) and guesses
-    which of the 8 operational coaches wrote it. voice_fidelity_harness.py does the
+    which coach on the current roster wrote it. voice_fidelity_harness.py does the
     actual sampling + panel + deterministic scoring (voice_fidelity_core.score_run);
     this endpoint only serves the pre-computed, cumulative scoreboard it persists at
     VOICEFIDELITY#scoreboard/latest — the same "measure the platform's own honesty
@@ -933,16 +1037,7 @@ def handle_voice_fidelity(event, *, _g):
                 "verdict": board.get("verdict", "insufficient_data"),
                 "run_month": board.get("run_month"),
                 "updated_at": board.get("updated_at"),
-                "disclosure": (
-                    "Self-measured: a 3-judge Haiku panel reads a blinded sample of each coach's own real "
-                    "recent output and guesses which of the 8 coaches wrote it — no attribution shown. "
-                    "Accuracy is scored deterministically against ground truth, never an LLM's opinion of "
-                    '"does this sound right." Chance accuracy at an 8-coach roster is 12.5% — a coach '
-                    "scoring near chance is confusable with the rest of the team, not genuinely distinct. "
-                    "The tally accumulates across every cycle and is never reset at a restart — a "
-                    "cross-phase measurement of whether the coaches sound distinct, not a claim about the "
-                    "live cycle."
-                ),
+                "disclosure": voice_fidelity_core.disclosure(board),  # #5521: from the served roster and chance
             },
             cache_seconds=3600,
         )
@@ -955,6 +1050,26 @@ def handle_voice_fidelity(event, *, _g):
         # this sweep where the `_meta.degraded` marker alone was not enough, because the
         # payload itself was asserting something untrue.
         return _ok({"n": 0, "coaches": [], "confusion": {}, "verdict": "unavailable"}, cache_seconds=60, degraded=e)
+
+
+_TALLY_KEYS = ("total", "confirmed", "refuted", "pending", "inconclusive", "expired", "observational", "under_review")
+
+
+def _summed_tally(blocks) -> dict:
+    """The bucket counts summed over per-coach tallies, plus ``decided`` (confirmed + refuted — never a disputed
+    verdict, which tallies as ``under_review``; owner ruling 2026-11-03) and its ``accuracy_pct``."""
+    out = {k: sum(b[k] for b in blocks) for k in _TALLY_KEYS}
+    decided = out["confirmed"] + out["refuted"]
+    return {**out, "decided": decided, "accuracy_pct": round(out["confirmed"] / decided * 100, 1) if decided > 0 else None}
+
+
+def _due_block(due_dates, today_pt) -> dict:
+    """``{as_of, due_now, earliest_due}`` over the pending calls' due days (#3046)."""
+    return {
+        "as_of": today_pt,
+        "due_now": sum(1 for d in due_dates if d <= today_pt),
+        "earliest_due": min(due_dates) if due_dates else None,
+    }
 
 
 def handle_predictions(event, *, _g):
@@ -1040,6 +1155,9 @@ def handle_predictions(event, *, _g):
             "total": 0,
             "confirmed": 0,
             "refuted": 0,
+            # Owner ruling 2026-11-03: a graded call under classification review is its own bucket — never in
+            # confirmed / refuted / decided — while its served `status` stays the stored verdict.
+            "under_review": 0,
             "pending": 0,
             "inconclusive": 0,
             "expired": 0,
@@ -1050,6 +1168,7 @@ def handle_predictions(event, *, _g):
         # #3046: due-date context for the pending set, from the evaluator's OWN
         # domain-clamped window (coach.prediction_windows — single source, no copy).
         _due_dates = []
+        _verifications = []  # owner 2026-11-09: one per season row `overall.total` counts
 
         for cid in scan_coaches:
             by_coach[cid] = dict(_LIFETIME_ZERO)
@@ -1076,7 +1195,7 @@ def handle_predictions(event, *, _g):
                 by_coach[cid]["record"] = coach_record.record_from_rows(records, genesis=EXPERIMENT_START)
                 coach_decided = coach_record.decided_rows(records, genesis=EXPERIMENT_START)
                 season_decided.extend(coach_decided)
-                by_coach[cid]["comparison"] = coach_baseline.comparison_block(coach_decided)  # #4585
+                by_coach[cid].update(_decided_blocks(coach_decided))  # #4585 comparison + #5533 quality, beside `record`
                 for rec in records:
                     ev = rec.get("evaluation") or {}
                     ungradeable = not prediction_windows.is_gradeable(ev)
@@ -1085,18 +1204,21 @@ def handle_predictions(event, *, _g):
                         p_status = "observational"
                     elif p_status not in _BUCKETS:
                         p_status = "pending"
+                    _disputed = p_status in ("confirmed", "refuted") and classification_review.is_under_review(rec)
+                    _tally = "under_review" if _disputed else p_status
 
                     by_coach[cid]["lifetime"]["total"] += 1
-                    by_coach[cid]["lifetime"][p_status] += 1
-                    if p_status in ("confirmed", "refuted"):
+                    by_coach[cid]["lifetime"][_tally] += 1
+                    if _tally in ("confirmed", "refuted"):
                         by_coach[cid]["lifetime"]["decided"] += 1
 
                     if not coach_record.counts_this_cycle(rec, EXPERIMENT_START):  # archived cycle / pre-genesis — career-only
                         continue
 
                     by_coach[cid]["total"] += 1
-                    by_coach[cid][p_status] += 1
-                    if p_status in ("confirmed", "refuted"):
+                    by_coach[cid][_tally] += 1
+                    _verifications.append(verification_fields.item_fields(rec)["verification"])
+                    if _tally in ("confirmed", "refuted"):
                         by_coach[cid]["decided"] += 1
 
                     due = None
@@ -1161,6 +1283,10 @@ def handle_predictions(event, *, _g):
                             **({"unsourced": _held} if _held else {}),
                             # #4714: present only on a sealed bet in specialist words — the page labels it, never drops it.
                             **({"reader_plain": False} if _plain_label is False else {}),
+                            # Owner ruling 2026-11-03: the stored verdict, shown disputed — not counted as verified.
+                            **(classification_review.served_fields(rec, words_held=bool(_held)) if _disputed else {}),
+                            # owner 2026-11-09: versions + verification (or null); 2026-11-15 (#6079): the owner-ruled note
+                            **verification_fields.item_fields(rec, words_served=bool(_said) and not _held),
                         }
                     )
             except Exception as _qe:
@@ -1194,62 +1320,13 @@ def handle_predictions(event, *, _g):
         # sealed set degrades to "sealed rows only" rather than silently dropping some.
         all_predictions = admit_sealed(all_predictions, limit)
 
-        # Compute overall stats — season (unchanged shape) + career (#1376).
-        total = sum(c["total"] for c in by_coach.values())
-        confirmed = sum(c["confirmed"] for c in by_coach.values())
-        refuted = sum(c["refuted"] for c in by_coach.values())
-        pending = sum(c["pending"] for c in by_coach.values())
-        inconclusive = sum(c["inconclusive"] for c in by_coach.values())
-        expired = sum(c["expired"] for c in by_coach.values())
-        observational = sum(c["observational"] for c in by_coach.values())
-        resolved = confirmed + refuted
-        accuracy_pct = round(confirmed / resolved * 100, 1) if resolved > 0 else None
-
         # #3046: due-vs-pending context — "N pending" with no due date reads as a
         # stall on a fresh cycle when in truth nothing is due yet (DIL-007).
-        today_pt = _g["datetime"].now(PT).strftime("%Y-%m-%d")
-        due = {
-            "as_of": today_pt,
-            "due_now": sum(1 for d in _due_dates if d <= today_pt),
-            "earliest_due": min(_due_dates) if _due_dates else None,
-        }
-
-        l_total = sum(c["lifetime"]["total"] for c in by_coach.values())
-        l_confirmed = sum(c["lifetime"]["confirmed"] for c in by_coach.values())
-        l_refuted = sum(c["lifetime"]["refuted"] for c in by_coach.values())
-        l_pending = sum(c["lifetime"]["pending"] for c in by_coach.values())
-        l_inconclusive = sum(c["lifetime"]["inconclusive"] for c in by_coach.values())
-        l_expired = sum(c["lifetime"]["expired"] for c in by_coach.values())
-        l_observational = sum(c["lifetime"]["observational"] for c in by_coach.values())
-        l_resolved = l_confirmed + l_refuted
-        l_accuracy_pct = round(l_confirmed / l_resolved * 100, 1) if l_resolved > 0 else None
+        due = _due_block(_due_dates, _g["datetime"].now(PT).strftime("%Y-%m-%d"))
 
         return _ok(
             {
-                "overall": {
-                    "total": total,
-                    "confirmed": confirmed,
-                    "refuted": refuted,
-                    "pending": pending,
-                    "inconclusive": inconclusive,
-                    "expired": expired,
-                    "observational": observational,
-                    "decided": resolved,
-                    "accuracy_pct": accuracy_pct,
-                    "due": due,
-                    **_record_extras(season_decided, confirmed, resolved),  # #4617 counts + the #4580 base-rate guess's rate
-                    "lifetime": {
-                        "total": l_total,
-                        "confirmed": l_confirmed,
-                        "refuted": l_refuted,
-                        "pending": l_pending,
-                        "inconclusive": l_inconclusive,
-                        "expired": l_expired,
-                        "observational": l_observational,
-                        "decided": l_resolved,
-                        "accuracy_pct": l_accuracy_pct,
-                    },
-                },
+                "overall": _overall_block(by_coach, season_decided, due),
                 "by_coach": by_coach,
                 # #4585 / epic #4580 rule 3: the record never appears alone. The "nothing
                 # changes" rule's right / scored / unscorable counts per record (number calls,
@@ -1259,11 +1336,15 @@ def handle_predictions(event, *, _g):
                 # #4220: below this many decided calls a rendered record prints counts, not a %.
                 "percent_floor": coach_record.PERCENT_FLOOR,
                 "predictions": all_predictions,
+                # Owner 2026-11-09: counts by verification outcome over the season rows `overall.total` counts.
+                "verification_summary": verification_fields.summary(_verifications),
                 # #3553: the follow-through half of the same record. Fail-soft — the
                 # prediction scorecard must not go dark because the commitment read did.
                 "commitments": _commitment_block_safe(_g=_g),
                 "cycle": _current_cycle(),
                 "prereg_seal": seal,
+                # Owner ruling 2026-11-05: every count, denominator and accuracy here is over eligible calls only.
+                "method": prediction_publication.method_block(),
             },
             cache_seconds=300,
         )
@@ -1278,6 +1359,35 @@ def handle_predictions(event, *, _g):
         # either one being given up.
         logger.error(f"[/api/predictions] {_e}", exc_info=True)
         return _error(500, "Prediction ledger temporarily unavailable", prereg_seal=seal)
+
+
+def _overall_block(by_coach: dict, season_decided: list, due) -> dict:
+    """``/api/predictions`` ``overall`` — season (unchanged shape) + career (#1376), summed over ``by_coach``.
+    Extracted from ``handle_predictions`` unchanged (#4880 function-length ratchet, owner 2026-11-09)."""
+    total = sum(c["total"] for c in by_coach.values())
+    confirmed = sum(c["confirmed"] for c in by_coach.values())
+    refuted = sum(c["refuted"] for c in by_coach.values())
+    pending = sum(c["pending"] for c in by_coach.values())
+    inconclusive = sum(c["inconclusive"] for c in by_coach.values())
+    expired = sum(c["expired"] for c in by_coach.values())
+    observational = sum(c["observational"] for c in by_coach.values())
+    under_review = sum(c["under_review"] for c in by_coach.values())
+    resolved = confirmed + refuted
+    accuracy_pct = round(confirmed / resolved * 100, 1) if resolved > 0 else None
+    return {
+        "total": total,
+        "confirmed": confirmed,
+        "refuted": refuted,
+        "pending": pending,
+        "inconclusive": inconclusive,
+        "expired": expired,
+        "observational": observational,
+        "decided": resolved,
+        "accuracy_pct": accuracy_pct,
+        "due": due,
+        **_record_extras(season_decided, confirmed, resolved, under_review),  # #4617 counts + #4580 guess + disputed
+        "lifetime": _summed_tally([c["lifetime"] for c in by_coach.values()]),  # career (#1376)
+    }
 
 
 def _commitment_block_safe(*, _g):

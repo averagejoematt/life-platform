@@ -3,7 +3,7 @@ name: deploy
 description: "Deploy a Lambda function, the public site, or the whole fleet as one bundle. Use when shipping code to AWS, after merging a change that needs to reach production, or when asked to deploy, redeploy or roll back a specific function."
 user-invocable: true
 argument-hint: "[lambda <name> | site | fleet]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Task, Agent, TodoWrite
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, TodoWrite
 ---
 
 Deploy a Lambda function, the site, or the fleet (one full-tree bundle, #781).
@@ -40,7 +40,7 @@ shared-module change to every function:
 ```bash
 bash deploy/deploy_fleet.sh          # one bundle → S3 → every function
 ```
-(or `cd cdk && npx cdk deploy --all`, which ships the same staged bundle).
+(infra changes go through `bash deploy/cdk_deploy.sh <StackName>`, the drift-guarded path; a bare `cdk deploy` skips the guard).
 
 ### Mode 3: Lambda function (anything else)
 Match the argument against the function-name mapping below using fuzzy matching (e.g., "whoop" matches "whoop-data-ingestion", "site-api" matches "life-platform-site-api"). If ambiguous, list the matches and ask which one. The table is GENERATED from `ci/lambda_map.json` (the same map CI and `deploy_lambda.sh` resolve from) — if a function isn't listed, check the map directly; never hand-edit the block.
@@ -149,6 +149,7 @@ Generated from `ci/lambda_map.json` by `deploy/sync_deploy_doc_map.py` (#2005);
 - coach-observatory-renderer → `lambdas/coach/coach_observatory_renderer.py`
 - coach-prediction-evaluator → `lambdas/coach/coach_prediction_evaluator.py`
 - coach-quality-gate → `lambdas/coach/coach_quality_gate.py`
+- coach-recommendation-writer → `lambdas/coach/recommendation_writer_lambda.py`
 - coach-state-updater → `lambdas/coach/coach_state_updater.py`
 - coach-vision → `lambdas/coach/coach_vision_lambda.py`
 - inter-coach-dialogue → `lambdas/coach/inter_coach_dialogue_lambda.py` (cdk_only†)

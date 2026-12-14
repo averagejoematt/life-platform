@@ -20,7 +20,7 @@ Covers:
   tests/test_token_alarm_composite_2116.py::test_the_docstring_states_the_real_count,
   so this line cannot rot again:
     ai-tokens-daily-brief-runaway      AnthropicOutputTokens Sum >= 35000, 3600s (ONE run)
-    ai-tokens-platform-daily-total     AnthropicOutputTokens Sum >= 1529000, 86400s (#4517, budget bar)
+    ai-tokens-platform-daily-total     AnthropicOutputTokens Sum >= 834000, 86400s (#4517, budget bar)
     token-alarm-genesis-window-active  TokenAlarmGenesisWindowActive gauge (no routing)
     ai-daily-spend-high                EstimatedCostUSD Sum >= $22.93, 86400s (#4517, budget bar)
     composites: ai-tokens-platform-daily-total-{urgent,genesis-window} (#2116) and
@@ -30,7 +30,7 @@ Covers:
     life-platform-ddb-item-size-warning  LifePlatform/DynamoDB ItemSizeBytes Max >= 307200, 300s
 
   S3 storage size alarm (1):  OBS-08
-    life-platform-s3-bucket-size-high  BucketSizeBytes Max >= 65GiB, 86400s (was 50GB, DIL-026/#2799)
+    life-platform-s3-bucket-size-high  BucketSizeBytes Max >= 85GiB, 86400s (was 65GiB; 50GB before DIL-026/#2799)
 
   #411 / ADR-116 (CloudWatch cost audit, 2026-07 — docs/reviews/CLOUDWATCH_AUDIT_2026-07.md):
     Adopted 2 previously-orphan silent-failure signals into IaC:
@@ -42,7 +42,7 @@ Covers:
   EMF LifePlatform/QaSmoke summary on EVERY run, including all-green:
       qa-smoke-heartbeat   RunCompleted SampleCount < 1, 2 consecutive days, BREACHING (digest)
       qa-smoke-failures    FailCount Max >= 1, 86400s (digest)
-      qa-smoke-warnings    WarnCount Max >= 1, 86400s (digest) — a warnings-only
+      qa-smoke-warnings    PersistentWarnCount Max >= 1, 86400s (digest; #5928: an id on 3 straight days) — a warnings-only
                             run is visible in the digest. #3317 review 2026-08-30: docs/reviews/ALARM_REVIEW_QA_SMOKE_2026-08-30.md
 
   #1455 (heartbeat completeness, 2026-07-19): the compute-output check's gauge is
@@ -66,6 +66,9 @@ Covers:
       SubscriberSendSkippedByKillSwitch Sum >= 1, 86400s (digest)
     life-platform-weekly-signal-kill-switch-skip            (same metric, digest)
     life-platform-between-chronicle-kill-switch-skip        (same metric, digest)
+
+  #5541 (MCP auth, 2026-11-08):
+    mcp-auth-failures    LifePlatform/MCP AuthFailures (EventType=AuthFailure) Sum >= 50, 3600s (digest)
 """
 
 from aws_cdk import (
@@ -85,7 +88,9 @@ from stacks.monitoring_denial_alarms import add_denial_alarms  # #3563: the perm
 from stacks.monitoring_prediction_alarms import (
     add_commitment_alarms,
     add_prediction_alarms,
-)  # #727/#3046/#3553: the science alarms, same seam
+    add_prereg_overdue_alarm,
+)  # #727/#3046/#3553/#5518: the science alarms, same seam
+from stacks.monitoring_recovery_alarms import add_recovery_alarms  # #6352: brief-not-sent
 from stacks.monitoring_silence_alarms import add_silence_alarms  # #2977: the fail-soft token alarms, same seam
 from stacks.monitoring_token_alarms import add_token_alarms  # #3505: the AI token/spend family, same seam
 from stacks.reader_audience import route_reader_audience  # #3499: the reader-audience facet decides the urgent route
@@ -274,6 +279,25 @@ class MonitoringStack(Stack):
             "cloudtrail-delivery-stale",
             "LifePlatform/IngestLiveness",
             "CloudTrailDeliveryStale",
+            86400,
+            "Maximum",
+            1,
+            GTE,
+            to_digest=True,
+        )
+
+        # #5522: the post-deploy sensor self-test's dead-man. deploy/sensor_self_test.py runs as
+        # the last step of every attended deploy/cdk_deploy.sh; nothing else calls it, so its
+        # silence is the failure. The same daily {check_ingest_liveness} run reads
+        # LifePlatform/SelfTest SelfTestWrite over 35 days (one alarm window cannot span that —
+        # CloudWatch caps it at 7 days) and emits SensorSelfTestStale = 1 when no self-test wrote
+        # in that window or the read failed. Same namespace as the run's other gauges, so
+        # ingest-liveness-heartbeat covers this detector's own death. Digest (ADR-050).
+        _alarm(
+            "SensorSelfTestStale",
+            "sensor-self-test-stale",
+            "LifePlatform/IngestLiveness",
+            "SensorSelfTestStale",
             86400,
             "Maximum",
             1,
@@ -559,11 +583,22 @@ class MonitoringStack(Stack):
             GTE,
             to_digest=True,
         )
+        # #5928 (owner ruling 2026-11-23): this alarm watches PersistentWarnCount, not WarnCount. WarnCount >= 1 was
+        # red on 27 of 30 days across 13 ids, most of them one- or two-day visitors, so the state said nothing.
+        # PersistentWarnCount is the platform warning ids present on each of the last 3 Pacific days
+        # (qa_check.advance_warn_streaks; the state row sits beside STATE#predict_dark), plus an unconfirmed HIGH
+        # reader-truth finding on its first day (qa_check.IMMEDIATE_WARNS). Replayed over 30 days of real runs it is
+        # red on fewer than half the days the old trigger was, each naming its cause. The window is unchanged — 86400s Maximum, one period — so the
+        # #2912 sliding-window note above still describes its state behaviour. WarnCount is still emitted and still
+        # in the logs and the QA email. Owner-engagement warnings (a check-in not answered) are on
+        # OwnerEngagementWarnCount, which no alarm here watches: that is a product condition, read weekly.
+        # If the streak state cannot be read the job counts every platform warning, i.e. this alarm falls back to
+        # the old trigger rather than going quiet.
         _alarm(
             "QaSmokeWarnings",
             "qa-smoke-warnings",
             "LifePlatform/QaSmoke",
-            "WarnCount",
+            "PersistentWarnCount",
             86400,
             "Maximum",
             1,
@@ -609,6 +644,7 @@ class MonitoringStack(Stack):
         # #727/#3046 science + #2824 budget-unreadable alarms — siblings on the #2610 extraction seam (same scope, same digest topic).
         add_prediction_alarms(self, digest)
         add_commitment_alarms(self, digest)  # #3553: the follow-through ledger's dead-man
+        add_prereg_overdue_alarm(self, digest)  # #5518: a sealed bet open past its due date
         add_budget_alarms(self, digest)
 
         # ══════════════════════════════════════════════════════════════
@@ -1076,6 +1112,7 @@ class MonitoringStack(Stack):
         # same construct ids: no deployed alarm is replaced.
         # ══════════════════════════════════════════════════════════════
         add_silence_alarms(self, digest)
+        add_recovery_alarms(self, topic)  # #6352
 
         # ══════════════════════════════════════════════════════════════
         # #3563: the sibling ABOVE alarms on tokens a lambda deliberately logs.
@@ -1088,6 +1125,34 @@ class MonitoringStack(Stack):
         add_denial_alarms(self, digest)
 
         # ══════════════════════════════════════════════════════════════
+        # #5541: MCP authentication failures. mcp/handler.py emits
+        # LifePlatform/MCP AuthFailures (EventType=AuthFailure) on every rejected
+        # Bearer — and, since #5540, every refused privileged invoke — and nothing
+        # alarmed on it. Baseline over the 14 days to 2026-11-08: 2-30/day, hourly
+        # Sum max 8 (100 non-empty hours). 50 in one hour is >6x the worst hour seen:
+        # a credential-probing burst reaches the digest within the hour, the normal
+        # trickle (expired session Bearers, the 401 boot probe) never does.
+        # Missing = NOT_BREACHING: no failures is the healthy state.
+        # ══════════════════════════════════════════════════════════════
+        mcp_auth = _alarm(
+            "McpAuthFailures",
+            "mcp-auth-failures",
+            "LifePlatform/MCP",
+            "AuthFailures",
+            3600,
+            "Sum",
+            50,
+            GTE,
+            dims={"EventType": "AuthFailure"},
+            to_digest=True,
+        )
+        mcp_auth.node.default_child.alarm_description = (
+            "#5541: >= 50 MCP authentication failures in one hour (baseline 2-30/day, worst hour 8). Read "
+            "the life-platform-mcp log group for '[Remote] Rejected' and 'Rejected privileged invoke' lines: "
+            "a single source IP or payload shape is probing; a broad spread after a deploy is a broken auth path."
+        )
+
+        # ══════════════════════════════════════════════════════════════
         # OBS-08: S3 bucket storage size alarm (period 86400s, daily metric).
         # Threshold re-derived 50GB→65GiB 2026-08-24 (DIL-026/#2799, ADR-105 —
         # from measured growth; full derivation + prefix sizing in the DIL-026
@@ -1098,6 +1163,11 @@ class MonitoringStack(Stack):
         # 30d history shows a ~52-55GB post-fix steady state, i.e. 50GB sat AT
         # the median and would page most weeks; 65GiB gives ~20-25% headroom.
         # Revisit on a real steady-state shift — re-derive, never silently re-bump.
+        # Re-derived 65GiB→85GiB 2026-12-12 (owner ruling): 45 daily Maximums 2026-10-28→12-11 run
+        # min 18.5 · median 33.6 · p90 56.8 · max 69.1 GiB. The floor is ~20-25 GiB; every high is a
+        # fleet-deploy day (~100 superseded deploys/ zips live ~1 day — S3 lifecycle's 1-day minimum,
+        # so it cannot expire them sooner). 65GiB fired on 12-10 (69.1) with nothing wrong. 85GiB sits
+        # ~23% over the measured max, so it pages on growth beyond the normal deploy swing, not on it.
         # ══════════════════════════════════════════════════════════════
         _alarm(
             "S3BucketSizeHigh",
@@ -1106,7 +1176,7 @@ class MonitoringStack(Stack):
             "BucketSizeBytes",
             86400,
             "Maximum",
-            65 * 1024**3,
+            85 * 1024**3,
             GTE,
             {"BucketName": S3_BUCKET, "StorageType": "StandardStorage"},
             to_digest=True,

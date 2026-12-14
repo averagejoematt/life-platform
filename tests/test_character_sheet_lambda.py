@@ -20,15 +20,15 @@ What is pinned here:
     aggregation) and the post-store consume marking
   - the #1373 receipt provenance (`collect_input_rows`) and the write path's
     self-replay verdict
-  - `assemble_data`'s completeness/BP/labs/journal derivations and the
-    presence-signal recency fallback
+  - `assemble_data`'s completeness/BP/labs derivations and the presence-signal
+    recency fallback (no journal partition is read since #6293 decision 3 —
+    tests/test_character_compute_no_journal_reads_6293.py)
   - the handler's branches: healthcheck, idempotency, `force`, sick-day EMA
     freeze (both with and without previous state), config-load failure, and the
     full store → consume → receipt → site-writer path
 
 Existing suites already pin `fetch_date`'s phase/tombstone semantics
-(test_character_sheet_phase_947.py) and the journal merge/mood mapping
-(test_character_sheet_journal_890.py); those are deliberately not repeated.
+(test_character_sheet_phase_947.py); those are deliberately not repeated.
 """
 
 import os
@@ -58,6 +58,7 @@ from health import (  # noqa: E402
     sick_day_checker,
 )
 from pacific_clock import freeze_pacific  # noqa: E402 — #2811: the PT clock the module actually calls
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: the public variant
 
 PREFIX = "USER#matthew#SOURCE#"
 # A Wednesday. The whole fixture web below hardcodes dates around it; tests whose
@@ -66,6 +67,15 @@ PREFIX = "USER#matthew#SOURCE#"
 # and made this date pre-genesis at the cycle-13 reset (genesis 2026-08-10).
 DATE = "2026-08-05"
 _NOW = datetime(2026, 8, 6, 17, 35, tzinfo=timezone.utc)  # the 17:35 UTC cron slot, the day after
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 class _FrozenDatetime(datetime):
@@ -231,34 +241,6 @@ class TestLoadPreviousState:
         assert csl.load_previous_state(DATE) is None
 
 
-class TestFetchJournalEntries:
-    def test_only_the_days_templated_entries_come_back(self, monkeypatch):
-        table = _install(
-            monkeypatch,
-            _PkTable(
-                [
-                    _row("notion", f"DATE#{DATE}#journal#morning", enriched_mood=Decimal("4")),
-                    _row("notion", f"DATE#{DATE}#journal#evening"),
-                    _row("notion", "DATE#2026-08-04#journal#morning"),
-                ]
-            ),
-        )
-
-        entries = csl.fetch_journal_entries(DATE)
-
-        assert len(entries) == 2
-        assert {e["sk"] for e in entries} == {f"DATE#{DATE}#journal#morning", f"DATE#{DATE}#journal#evening"}
-        morning = [e for e in entries if e["sk"].endswith("morning")][0]
-        assert morning["enriched_mood"] == 4.0
-        eav = table.query_calls[0]["ExpressionAttributeValues"]
-        assert eav[":s"] == f"DATE#{DATE}#journal#"
-        assert eav[":e"] == f"DATE#{DATE}#journal#zzz"
-
-    def test_query_failure_is_fail_soft(self, monkeypatch):
-        _install(monkeypatch, _PkTable(fail=True))
-        assert csl.fetch_journal_entries(DATE) == []
-
-
 class TestFetchHevyWorkoutDays:
     def test_end_date_workouts_are_included_via_the_high_sentinel(self, monkeypatch):
         # The regression this bound exists for (#965): `DATE#{end}#WORKOUT#...`
@@ -399,15 +381,26 @@ class TestLoadRawScoreHistories:
         assert [r["date"] for r in records] == ["2026-08-04"]
         assert histories["sleep"] == [52.0]
 
-    def test_every_pillar_is_keyed_and_unscored_days_default_to_40(self, monkeypatch):
+    def test_every_pillar_is_keyed_and_unscored_days_are_left_out(self, monkeypatch):
+        """#6293 amendment: a day with no raw score for a pillar is left out of its history — never a stand-in 40."""
         _install(monkeypatch, _PkTable([self._sheet("2026-08-03", sleep=61), self._sheet("2026-08-04", movement=70)]))
 
         histories, _ = csl.load_raw_score_histories(DATE)
 
         assert set(histories) == set(csl.PILLAR_ORDER)
-        assert histories["sleep"] == [61.0, 40.0]  # day 2 carried no sleep raw_score
-        assert histories["movement"] == [40.0, 70.0]
-        assert histories["mind"] == [40.0, 40.0]
+        assert histories["sleep"] == [61.0]  # day 2 carried no sleep raw_score
+        assert histories["movement"] == [70.0]
+        assert histories["mind"] == []
+
+    def test_held_pillar_days_are_left_out_of_the_history(self, monkeypatch):
+        """#6293 amendment: a stored not-instrumented or coverage-held pillar-day never reaches the EMA window."""
+        held = self._sheet("2026-08-03", sleep=50)
+        held["pillar_sleep"]["not_instrumented"] = True
+        thin = self._sheet("2026-08-04", sleep=44)
+        thin["pillar_sleep"]["coverage_hold"] = True
+        _install(monkeypatch, _PkTable([held, thin, self._sheet("2026-08-02", sleep=70)]))
+        histories, _ = csl.load_raw_score_histories(DATE)
+        assert histories["sleep"] == [70.0]
 
     def test_no_history_yields_empty_lists_not_missing_keys(self, monkeypatch):
         _install(monkeypatch, _PkTable([]))
@@ -659,6 +652,46 @@ class TestWriteProgressionReceipt:
         assert out["replay_verified"] is False
         assert '"ReceiptReplayMismatch"' in capsys.readouterr().out
 
+    def test_write_time_replay_verifies_the_receipt_as_stored_not_as_built(self, monkeypatch):
+        """#6066: the self-verify replays what a READ hands back (DynamoDB's types, map keys sorted), so a replay that
+        depends on the stored form is caught before the write. The class is emulated with the v1.10.0 headline — a float
+        mean summed in whatever order the map arrives in — over a SYNTHETIC exact-boundary day (mean exactly 16:
+        15.999… in the compute's order, 16.000… alphabetically). From memory it verified; as stored it must not."""
+        import math
+
+        from health import character_engine as ce
+
+        levels = {"sleep": 11, "movement": 18, "nutrition": 18, "metabolic": 25, "mind": 18, "consistency": 5}
+        weights = {"sleep": 0.2, "movement": 0.18, "nutrition": 0.18, "metabolic": 0.12, "mind": 0.15, "consistency": 0.1}
+
+        def float_headline(terms):
+            w = t = 0.0
+            for level, weight in terms:
+                w += float(level) * float(weight)
+                t += float(weight)
+            return math.floor(w / t)
+
+        monkeypatch.setattr(ce, "headline_level", float_headline, raising=False)
+        monkeypatch.setattr(progression_receipts, "_compute_order", lambda names, engine=None: list(names))
+        monkeypatch.setattr(progression_receipts, "_replay_pillar", lambda name, t, cfg, dn, eng: t["outputs"])
+        table = _install(monkeypatch, _PkTable())
+        record = {
+            "date": DATE,
+            "engine_version": ce.ENGINE_VERSION,
+            "progression_transitions": {
+                "day_number": 30,
+                "pillars": {n: {"inputs": {"not_instrumented": False}, "outputs": {"level": lv}} for n, lv in levels.items()},
+                "headline": {"inputs": {"prev_character_level": 15}, "outputs": {"character_level": 15, "events": []}},
+            },
+        }
+        cfg = {"pillars": {n: {"weight": w} for n, w in weights.items()}}
+        assert progression_receipts.replay(progression_receipts.build_receipt(record, cfg), cfg)["verified"]  # from memory
+
+        out = csl.write_progression_receipt(record, cfg, {}, [], [], DATE)
+
+        assert out["replay_verified"] is False
+        assert table.puts and table.puts[0]["replay_verified"] is False
+
     def test_receipt_failure_never_takes_down_the_stored_sheet(self, monkeypatch):
         def _boom(rec, cfg, input_rows=None):
             raise RuntimeError("receipt module broken")
@@ -723,8 +756,30 @@ class TestAssembleData:
         assert by_pk[PREFIX + "hevy"] == [f"DATE#{DATE}#WORKOUT#h1"]
 
     def test_partial_day_reports_a_partial_percentage(self, monkeypatch, frozen_clock):
+        """#6293 rest_day_completeness: no source shows a session, so the absent Strava row is not expected (2 of 4)."""
         _install(monkeypatch, _PkTable([_row("whoop", "DATE#" + DATE, date=DATE), _row("apple_health", "DATE#" + DATE, date=DATE)]))
+        assert csl.assemble_data(DATE)["data_completeness_pct"] == 50.0
+
+    def test_a_missing_strava_sync_on_a_training_day_still_counts_missing(self, monkeypatch, frozen_clock):
+        """#6293: when another source shows a session that day, the absent Strava row is a missing sync (2 of 5)."""
+        _install(monkeypatch, _PkTable([_row("whoop", "DATE#" + DATE, date=DATE), _row("apple_health", "DATE#" + DATE, date=DATE)]))
+        monkeypatch.setattr(csl, "activity_elsewhere", lambda data, day: True)
         assert csl.assemble_data(DATE)["data_completeness_pct"] == 40.0
+
+    def test_activity_elsewhere_reads_the_session_count_without_strava(self, monkeypatch):
+        from training import session_count
+
+        seen = {}
+
+        def _count(**kw):
+            seen.update(kw)
+            return {"sessions": 1}
+
+        monkeypatch.setattr(session_count, "count", _count)
+        assert csl.activity_elsewhere({"hevy_7d": ["h"], "whoop_7d": ["w"], "apple_7d": ["a"], "strava_7d": ["s"]}, DATE) is True
+        assert "strava" not in seen and seen["start_date"] == seen["end_date"] == DATE
+        monkeypatch.setattr(session_count, "count", lambda **kw: {"sessions": 0})
+        assert csl.activity_elsewhere({}, DATE) is False
 
     def test_empty_platform_yields_honest_nulls(self, monkeypatch, frozen_clock):
         _install(monkeypatch, _PkTable([]))
@@ -735,9 +790,9 @@ class TestAssembleData:
         assert data["bp_data"] is None
         assert data["labs_latest"] is None
         assert data["latest_weight"] is None
-        assert data["journal_14d_count"] == 0
         assert data["vice_streaks"] is None
-        assert data["journal"] is None
+        # #6293 decision 3: no journal key is assembled — the compute reads no journal partition
+        assert not {"journal_entries", "journal", "journal_14d_count", "flourishing"} & set(data)
 
     def test_blood_pressure_needs_both_halves(self, monkeypatch, frozen_clock):
         _install(
@@ -762,7 +817,7 @@ class TestAssembleData:
         )
         assert csl.assemble_data(DATE)["bp_data"] == {"systolic": 124.0, "diastolic": 78.0}
 
-    def test_latest_labs_and_journal_day_count_come_from_the_windows(self, monkeypatch, frozen_clock):
+    def test_latest_labs_come_from_the_window_and_journal_rows_are_not_read(self, monkeypatch, frozen_clock):
         _install(
             monkeypatch,
             _PkTable(
@@ -779,7 +834,9 @@ class TestAssembleData:
         data = csl.assemble_data(DATE)
 
         assert data["labs_latest"]["apoB"] == 78.0
-        assert data["journal_14d_count"] == 2
+        # #6293 decision 3: the seeded journal rows are never read (no score uses them)
+        assert "journal_14d_count" not in data
+        assert not [c for c in csl.table.query_calls if PREFIX + "notion" in str(c.get("ExpressionAttributeValues"))]
 
     def test_vice_streaks_are_lifted_out_of_the_habit_record(self, monkeypatch, frozen_clock):
         _install(
@@ -841,7 +898,7 @@ def _sheet_row(date_str, level, **pillars):
     row = _row("character_sheet", "DATE#" + date_str, date=date_str, character_level=level, character_tier="Foundation")
     for name in csl.PILLAR_ORDER:
         row["pillar_" + name] = {"raw_score": Decimal(str(pillars.get(name, 45)))}
-    return row
+    return with_public(row)  # owner ruling 2026-11-05: stored sheets carry their public variant
 
 
 class TestHandlerShortCircuits:
@@ -1062,9 +1119,12 @@ class TestHandlerFullCompute:
         monkeypatch.setattr(csl, "assemble_data", lambda d: {"date": d, "whoop": {"pk": PREFIX + "whoop", "sk": "DATE#" + d}})
 
         def _compute(data, previous_state, histories, cfg):
-            captured["data"] = data
-            captured["previous_state"] = previous_state
-            captured["histories"] = histories
+            # The FIRST call is method 1's; the second is the public variant's (owner ruling 2026-11-05), which
+            # these tests do not inspect here (tests/test_character_public_variant.py owns it).
+            if "data" not in captured:
+                captured["data"] = data
+                captured["previous_state"] = previous_state
+                captured["histories"] = histories
             return _stub_record(data["date"])
 
         monkeypatch.setattr(character_engine, "compute_character_sheet", _compute)
@@ -1175,7 +1235,8 @@ class TestHandlerFullCompute:
         assert [h["week_end"] for h in history] == ["2026-07-28", DATE]
         assert history[-1]["week_start"] == "2026-08-03"  # Monday of the week
         assert history[-1]["week_label"].startswith("Wk ")
-        assert set(history[-1]["pillars"]) == set(csl.PILLAR_ORDER)
+        # #6224: Mind is not scored in public — it has no weekly value (omitted, never a 0)
+        assert set(history[-1]["pillars"]) == set(csl.PILLAR_ORDER) - {"mind", "relationships"}  # #6293: not instrumented
         assert history[0]["pillars"]["sleep"] == 45.0
 
     def test_site_writer_failure_never_fails_the_compute(self, monkeypatch, wired):

@@ -15,69 +15,10 @@ from common.journal_silence import public_body  # #5131: the one public-surface 
 from common.pacific_time import pacific_now  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from common.text_utils import truncate_at_word
 from content import chronicle_schema  # #4191 — the ONE envelope→body / stat-line→words derivation
+from content.chronicle_markdown import markdown_to_html  # noqa: F401 — #6193: moved, one copy, re-exported here
 from training import session_count  # #5398: THE session count
 
 _HAS_CONFIDENCE = True
-
-
-def markdown_to_html(md_text):
-    """Convert Elena's markdown prose to clean HTML for email and journal."""
-    lines = md_text.strip().split("\n")
-    html_parts = []
-    in_blockquote = False
-    bq_buffer = []
-
-    for line in lines:
-        stripped = line.strip()
-
-        # Blockquotes (Board interviews). #2221: the marker is ">" — the space after
-        # it is OPTIONAL in markdown. Requiring "> " rendered an interview written as
-        # ">Park said..." as ordinary prose with a stray ">" in front of it.
-        if stripped.startswith(">"):
-            if not in_blockquote:
-                in_blockquote = True
-                bq_buffer = []
-            bq_buffer.append(stripped[1:].lstrip())
-            continue
-        elif in_blockquote:
-            # End of blockquote
-            bq_text = " ".join(bq_buffer)
-            # Convert **bold** and *italic*
-            bq_text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", bq_text)
-            bq_text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", bq_text)
-            html_parts.append(f"<blockquote>{bq_text}</blockquote>")
-            in_blockquote = False
-            bq_buffer = []
-
-        # Horizontal rule
-        if stripped == "---":
-            html_parts.append("<hr>")
-            continue
-
-        # Empty line
-        if not stripped:
-            continue
-
-        # Italic line (closing signature like *Week N of The Measured Life*)
-        if stripped.startswith("*") and stripped.endswith("*") and not stripped.startswith("**"):
-            inner = stripped[1:-1]
-            html_parts.append(f'<p class="signature"><em>{inner}</em></p>')
-            continue
-
-        # Regular paragraph — apply inline formatting
-        text = stripped
-        text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
-        text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", text)
-        html_parts.append(f"<p>{text}</p>")
-
-    # Flush any remaining blockquote
-    if in_blockquote and bq_buffer:
-        bq_text = " ".join(bq_buffer)
-        bq_text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", bq_text)
-        bq_text = re.sub(r"\*(.+?)\*", r"<em>\1</em>", bq_text)
-        html_parts.append(f"<blockquote>{bq_text}</blockquote>")
-
-    return "\n".join(html_parts)
 
 
 def parse_installment(raw_text):
@@ -310,6 +251,12 @@ def _recall_card_html(outcome):
     )
 
 
+def _off_the_list(inst, date_str):
+    """chronicle_schema.off_the_list, with the row being published right now exempt from the status test (it still reads
+    ``draft`` when its manifest is built). Every other unpublished row stays off the reading list."""
+    return chronicle_schema.off_the_list(inst, publishing=str(inst.get("sk", "")) == f"DATE#{date_str}")
+
+
 def publish_to_journal(title, stats_line, body_html, week_num, date_str, all_installments, write_to_s3=True, *, _g):
     """Publish installment to the Signal-themed journal on averagejoematt.com.
 
@@ -346,7 +293,7 @@ def publish_to_journal(title, stats_line, body_html, week_num, date_str, all_ins
     _all_dates = [k[0] for k in _all_keys]
     # #4537: an unlisted installment keeps its URL slot (seq is over ALL keys) but leaves the
     # manifest and the Prologue part numbering. Parity with deploy/restart_leadin_pages.run.
-    _unlisted = {(x.get("date", ""), str(x.get("sk", ""))) for x in all_installments if x.get("unlisted")}
+    _unlisted = {(x.get("date", ""), str(x.get("sk", ""))) for x in all_installments if _off_the_list(x, date_str)}
     _pre_keys = [k for k in _all_keys if k[0] < _genesis and k not in _unlisted]
 
     def _series_label(d, k=""):
@@ -652,7 +599,7 @@ def publish_to_journal(title, stats_line, body_html, week_num, date_str, all_ins
     # "label" carries the genesis-anchored truth (Prologue vs Week N).
     posts_manifest = []
     for inst in sorted(
-        [x for x in all_installments if not x.get("unlisted")],
+        [x for x in all_installments if not _off_the_list(x, date_str)],
         key=lambda x: (x.get("date", ""), _seq_for(x.get("date", ""), x.get("sk", ""))),
         reverse=True,
     ):

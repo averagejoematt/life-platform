@@ -22,6 +22,8 @@ pre-split module).
 from datetime import timedelta
 
 from common.pacific_time import parse_iso_utc  # #1964: the ONE ISO-8601 parser
+from common.stats_core import correlation_tier  # #5523: the ONE correlation-tier rule
+from health import nutrition_logging  # #5954: the partial-export predicate
 
 from web.site_api_common import (
     NIGHT_OF_FRAME,
@@ -278,6 +280,8 @@ def _log_stage_consistency(label, block):
 _CORR_MIN_COEF_DAYS = 14  # >=2 weeks of overlap before any coefficient
 
 _CORR_MIN_DIR_DAYS = 4  # below this, not even a direction
+# #5523: the served words for the shared tier (stats_core.correlation_tier). "weak" keeps the board's old words.
+_CORR_TIER_LABEL = {"strong": "strong", "moderate": "moderate", "weak": "low confidence"}
 
 
 def _shift_date(d, lag, *, _g):
@@ -312,6 +316,10 @@ def _corr_card(cid, label, predictor, outcome, pred_series, outc_series, lag=0, 
         "confidence": "watching — too early",
         "noise": False,
         "note": note,
+        "tier": None,
+        "ci95": None,
+        "ci_lo": None,
+        "ci_hi": None,
     }
     if n >= _CORR_MIN_DIR_DAYS:
         mx, my = sum(xs) / n, sum(ys) / n
@@ -327,7 +335,10 @@ def _corr_card(cid, label, predictor, outcome, pred_series, outc_series, lag=0, 
         sx = sum((a - mx) ** 2 for a in xs) ** 0.5
         sy = sum((b - my) ** 2 for b in ys) ** 0.5
         card["coefficient"] = round(cov / (sx * sy), 2) if sx > 0 and sy > 0 else None
-        card["confidence"] = "low confidence" if n < 30 else "moderate"
+        # #5523: the shared tier (|r| ceiling, Fisher interval demotes) and the interval itself — never n alone.
+        tier = correlation_tier(cov / (sx * sy), n) if card["coefficient"] is not None else {"tier": None}
+        card["confidence"] = _CORR_TIER_LABEL.get(tier["tier"], "low confidence")
+        card.update(tier=tier["tier"], ci95=tier.get("ci95"), ci_lo=tier.get("ci_lo"), ci_hi=tier.get("ci_hi"))
     return card
 
 
@@ -357,6 +368,28 @@ def _f(v):
         return float(v) if v is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def _last_meal_minutes(rows) -> dict:
+    """``{day: minutes after midnight of the latest timed food-log entry}`` for the A4 card.
+
+    #5954: a partial export's latest entry is the last meal before the export, not the day's last meal —
+    left out of the series, the same rule as a provisional night."""
+    last_meal = {}
+    for m in rows:
+        dt = m.get("date") or m.get("sk", "").replace("DATE#", "")[:10]
+        if nutrition_logging.is_partial_export(m):
+            continue
+        times = []
+        for ent in m.get("food_log") or []:
+            try:
+                p = str(ent.get("time")).split(":")
+                times.append(int(p[0]) * 60 + int(p[1]))
+            except (ValueError, IndexError, AttributeError):
+                pass
+        if times and dt:
+            last_meal[dt] = max(times)
+    return last_meal
 
 
 def sleep_correlations(*, _g) -> dict:
@@ -423,18 +456,7 @@ def sleep_correlations(*, _g) -> dict:
             eight[dt] = {"score": _f(e.get("sleep_score"))}
     sleep_score = {d: v["score"] for d, v in eight.items() if v["score"] is not None}
     # A4 — last meal time → sleep score. MacroFactor food_log latest time per day.
-    last_meal = {}
-    for m in _query_source("macrofactor", d30, today):
-        dt = m.get("date") or m.get("sk", "").replace("DATE#", "")[:10]
-        times = []
-        for ent in m.get("food_log") or []:
-            try:
-                p = str(ent.get("time")).split(":")
-                times.append(int(p[0]) * 60 + int(p[1]))
-            except (ValueError, IndexError, AttributeError):
-                pass
-        if times and dt:
-            last_meal[dt] = max(times)
+    last_meal = _last_meal_minutes(_query_source("macrofactor", d30, today))
     cards.append(
         _corr_card(
             "A4",
@@ -471,29 +493,8 @@ def sleep_correlations(*, _g) -> dict:
             _g=_g,
         )
     )
-    # B2 — mood/journal → sleep (bidirectional). State-of-Mind valence as the mood proxy;
-    # empty (n=0 → watching) when mood/journal logging is stale.
-    mood = {}
-    # SoM daily valence lands on the apple_health partition as som_avg_valence
-    # (there is no separate state_of_mind partition).
-    for sm in _query_source("apple_health", d30, today):
-        dt = sm.get("date") or sm.get("sk", "").replace("DATE#", "")[:10]
-        v = _f(sm.get("som_avg_valence"))
-        if v is not None and dt:
-            mood[dt] = v
-    cards.append(
-        _corr_card(
-            "B2",
-            "Mood → sleep score",
-            "mood / valence",
-            "sleep score",
-            mood,
-            sleep_score,
-            lag=0,
-            note="Mood and sleep move together both ways — gated on active mood/journal logging; empty until entries accrue.",
-            _g=_g,
-        )
-    )
+    # B2 (retired) — mood → sleep read the State-of-Mind valence, private activity (owner ruling
+    # 2026-11-05, common.activity_publication): the card is omitted, not served empty.
     # B3 — day-of-week best duration. Not a Pearson pair; n=1/day at week one = noise.
     durations = {d: v["hours"] for d, v in wd.items() if v["hours"] is not None}
     dow: dict[int, list[float]] = {}
@@ -556,7 +557,22 @@ def sleep_correlations(*, _g) -> dict:
     return _ok({"cards": cards, "min_coef_days": _CORR_MIN_COEF_DAYS, "as_of": today}, cache_seconds=3600)
 
 
-def sleep_detail(*, _g) -> dict:
+def _sleep_bounds(_g, window: tuple[str, str] | None) -> tuple[str, str, dict]:
+    """``(today, d30, _w30)`` for sleep_detail. Default: the trailing 30-night window ending today.
+
+    #5584: a ``window`` (``web.day_window``'s clamped inclusive ``(from, to)``) moves both bounds
+    and every figure becomes "over the window, as of its last day". The ``30d_``-named keys stay
+    truthful (#1917): ``full`` holds only when the window IS 30 days, never for a longer one.
+    """
+    if window is None:
+        today = _g["datetime"].now(PT).strftime("%Y-%m-%d")
+        d30 = _g["_experiment_date"](30)
+        return today, d30, _window_span(d30, today, 30)  # #1917: is "30d" a true name today?
+    span = _window_span(window[0], window[1], 30)
+    return window[1], window[0], {**span, "full": span["actual_days"] == 30}
+
+
+def sleep_detail(*, _g, window: tuple[str, str] | None = None) -> dict:
     """
     GET /api/sleep_detail
     Returns: 30-day sleep stats from Eight Sleep + Whoop cross-referenced.
@@ -564,13 +580,8 @@ def sleep_detail(*, _g) -> dict:
     Cache: 3600s (1h).
     """
     EXPERIMENT_START = _g["EXPERIMENT_START"]
-    _experiment_date = _g["_experiment_date"]
     _query_source = _g["_query_source"]
-    datetime = _g["datetime"]
-
-    today = datetime.now(PT).strftime("%Y-%m-%d")
-    d30 = _experiment_date(30)
-    _w30 = _window_span(d30, today, 30)  # #1917: is "30d" a true name today?
+    today, d30, _w30 = _sleep_bounds(_g, window)  # #5584: an optional day window moves both bounds
 
     eight_days = _query_source("eightsleep", d30, today)
     whoop_days = _query_source("whoop", d30, today)
@@ -903,10 +914,14 @@ def circadian(*, _g) -> dict:
     _latest_item = _g["_latest_item"]
 
     item = _latest_item("circadian")
-    if not item:
+    # Owner ruling 2026-11-03: journal activity is private. The stored record's top level scores
+    # anchors read from the journal; the route serves ONLY the producer's journal-free ``public``
+    # block, and a record without one (written before it existed) is not served (fail closed).
+    public = (item or {}).get("public")
+    if not item or not isinstance(public, dict):
         return _ok({"available": False}, cache_seconds=900)
 
-    comps = item.get("components", {}) or {}
+    comps = public.get("components", {}) or {}
     components = {
         name: {
             "score": c.get("score"),
@@ -914,7 +929,6 @@ def circadian(*, _g) -> dict:
             "note": c.get("note"),
             # Staleness honesty (truth audit 2026-07-10): False = the lambda had no
             # real signal for this anchor — render "unknown", never a scored default.
-            # Legacy records predate the flag; absent means measured (old behavior).
             "measured": c.get("measured", True),
         }
         for name, c in comps.items()
@@ -926,11 +940,11 @@ def circadian(*, _g) -> dict:
             # Temporal frame (additive): this is a forward-looking forecast of how
             # tonight's sleep will turn out given today's behaviours — not a measurement.
             "frame": "tonight",
-            "score": item.get("score"),
-            "category": item.get("category"),
-            "prescription": item.get("prescription"),
-            "weakest_component": item.get("weakest_component"),
-            "measured_count": item.get("measured_count"),
+            "score": public.get("score"),
+            "category": public.get("category"),
+            "prescription": public.get("prescription"),
+            "weakest_component": public.get("weakest_component"),
+            "measured_count": public.get("measured_count"),
             "components": components,
         },
         cache_seconds=900,

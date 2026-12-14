@@ -321,6 +321,8 @@ SOURCE_CLASS: dict[str, str] = {
     # rolling window of RAW_TIMESERIES inputs; each row is self-contained, and a reset hiding earlier weeks would cut the trend.
     "nutrition_titration": CROSS_PHASE,  # #5096: the weekly calorie titration decision (WEEK#<monday>) — a decision
     # trail the next week's step reads (spacing, consecutive reads); like may_tracker it spans the campaign.
+    "weekly_checkin": CROSS_PHASE,  # #6484: the Sunday check-in (WEEK#<sunday>) + his answer (DECISION#<sunday>) — a
+    # decision trail the next Sundays read (two-Sunday 'behind', three-Sunday lean risk, the trial report); like may_tracker.
     "may_tracker": CROSS_PHASE,  # #5073: the weekly May tracker row (WEEK#<monday>) — a trajectory toward a
     # dated target that spans the whole campaign; every row is recomputable from its RAW inputs, but a
     # reset that hid the earlier weeks would cut the trend the two-weeks-running triggers read.
@@ -355,6 +357,17 @@ SOURCE_CLASS: dict[str, str] = {
     # score it cannot be recomputed from anything, because the input was a sentence he spoke
     # once. NEVER tagged, never wiped, never phase-filtered.
     "training_constraints": CROSS_PHASE,
+    # #6158: the recommendation record (REC#<rec_id> + its REC#<rec_id>#EV# events, `coach/recommendation_record.py`).
+    # CROSS_PHASE for the coach_corrections reason: his answers to coaching are his own statements, and the
+    # record of what he was told and what came of it is the learning — it must outlive any cycle. Never tagged,
+    # never wiped, never phase-filtered. (Under the 2026-09-21 no-further-resets ruling there is no wipe to join.)
+    "coach_recommendations": CROSS_PHASE,
+    # #6208: the research findings store (FINDING#<id> + its FINDING#<id>#EV# events, `research/findings.py`).
+    # CROSS_PHASE: external evidence and what he decided about it do not belong to a cycle — a finding read in one
+    # cycle still answers its question in the next. Never tagged, never wiped, never phase-filtered.
+    # #6292: its second record kind, PERSONAL_HYPOTHESIS#<id> (+ #EV# events, `research/hypotheses.py`), is CROSS_PHASE
+    # for the same reason and more so: a hypothesis about the person, and his rejection of one, is not about a cycle.
+    "research_findings": CROSS_PHASE,
     "coach_corrections": CROSS_PHASE,  # #1689 (epic #1687 "The Coach Correction Loop"): Matthew's
     # class-tagged corrections to weekly AI-review-pack items (`lambdas/coach_corrections.py`,
     # pk USER#matthew#SOURCE#coach_corrections / sk CORRECTION#<date>#<id8>). Same rationale as
@@ -414,6 +427,7 @@ SOURCE_CLASS: dict[str, str] = {
     "anomalies": EXPERIMENT_SCOPED,
     "weekly_correlations": EXPERIMENT_SCOPED,
     "scenarios": EXPERIMENT_SCOPED,  # #550: nightly what-followed distributions — recomputed daily
+    "public_corrections": CROSS_PHASE,  # owner rulings 2026-11-05/06: the public correction ledger of the scoring methods
     "what_changed": EXPERIMENT_SCOPED,  # SS-08 monthly delta + first-seen ledger; resets with cycle
     "centenarian_progress": EXPERIMENT_SCOPED,
     "nutrition_review": EXPERIMENT_SCOPED,
@@ -427,7 +441,7 @@ SOURCE_CLASS: dict[str, str] = {
     "field_notes": EXPERIMENT_SCOPED,
     "field_notes_held": EXPERIMENT_SCOPED,  # #5128: held-edition markers (WEEK#YYYY-WNN), same lifecycle as field_notes
     "discovery_annotations": EXPERIMENT_SCOPED,
-    "ledger": EXPERIMENT_SCOPED,  # TOTALS#current resets; txns tombstone + LIFETIME# (dec F)
+    "ledger": EXPERIMENT_SCOPED,  # TOTALS#current resets; txns tombstone + LIFETIME# (dec F). Per-sk: SOURCE_SK_CLASS (#6594)
     # #1624: the achievement first-earn ledger (BADGE#<id> — written once, on first
     # crossing, by daily-metrics-compute; read by /api/achievements). EXPERIMENT_SCOPED,
     # deliberately, and the argument is worth keeping: EVERY badge condition is
@@ -460,6 +474,13 @@ SOURCE_CLASS: dict[str, str] = {
     # cycle-stamps and tombstones it so cycle N's on-tape record stays navigable in the archive. NB
     # the SOURCE ENTRY the claim points at (notion) is RAW_TIMESERIES and is kept forever — his words
     # survive the reset; only the ledger's forecast bookkeeping resets with the run.
+    "public_forecast": EXPERIMENT_SCOPED,  # #6156: the platform's forecast rule — deterministic number calls from
+    # public series (coach/public_forecast.py), sk PREDICTION#pred_<cycle>_forecast_<rule> + RUN#<cycle>, graded by the
+    # same evaluator as diary_claims. EXPERIMENT_SCOPED for the same reason: a forecast is about THIS run's calendar.
+    "structured_predictions": CROSS_PHASE,  # #6408 (owner decision 2026-11-29): structured predictions, method 2
+    # (coach/structured_round.py) — sk ROUND#<round day>, ROUND#<round day>#Q#<question id>, and appended #ERRATUM#<ts>
+    # rows. CROSS_PHASE: a filed prediction is a pre-registration, so a restart alone never voids, tags or hides it;
+    # only its own resolution, void and erratum mechanisms (coach/structured_resolver.py) touch a filed row.
     "ai_analysis": EXPERIMENT_SCOPED,
     "decisions": EXPERIMENT_SCOPED,
     "rewards": EXPERIMENT_SCOPED,
@@ -536,6 +557,14 @@ SOURCE_CLASS: dict[str, str] = {
     # unfiltered (the same reasoning as experiment_suggestions above); SYSTEM_STATE is the class the
     # phase machinery ignores entirely. Resolved rows self-expire via `ttl`; open rows never do.
     "pending_writes": SYSTEM_STATE,
+    # #6521: two owner-set delivery switches and their send bookkeeping. `brief_trial` (#6175/#6240/#6394,
+    # `emails/brief_trial.py`): SWITCH#format, the per-send TOKEN#/SEND# rows behind /api/brief_response,
+    # and the daily note's snapshots. `outbound_format` (#6245, `emails/nutrition_review_compact.py`):
+    # SWITCH#nutrition_review. Which format the owner reads his mail in is not a fact about any cycle — a
+    # reset must not flip his choice back — and the send rows are dedup/retention state like email_log.
+    # SYSTEM_STATE: kept across a reset, never tagged, never wiped (so no restart_intelligence_wipe entry).
+    "brief_trial": SYSTEM_STATE,
+    "outbound_format": SYSTEM_STATE,
     # #4182: /api/page_feedback rows (FEEDBACK#<content-hash>) — reader answers to "did this page make
     # sense? / what were you looking for?", read weekly by Matthew. Audience state about the SITE, not a
     # fact about the experiment — kept across resets like experiment_suggestions; never phase-filtered.
@@ -561,6 +590,9 @@ MEMORY_DURABLE_CATEGORIES = frozenset(
         # fact about Matthew's body, not the current experiment run — same reasoning
         # as constraints_preferences, a reset must not silently clear one.
         "training",
+        # #6287: a reviewed personal record (a recollection, a confirmed event) is a fact
+        # about Matthew's life the owner approved — a reset must not clear it.
+        "personal_record",
     }
 )
 MEMORY_SCOPED_CATEGORIES = frozenset(
@@ -578,6 +610,38 @@ MEMORY_SCOPED_CATEGORIES = frozenset(
         "hypothesis_monitoring",
     }
 )
+
+# ── Per-sk classes inside one SOURCE partition (#6594) ────────────────────────
+# source -> ((sk prefix, class), ...), first match wins, consulted BEFORE SOURCE_CLASS. An
+# sk that matches no prefix takes the partition's SOURCE_CLASS default. Only a partition
+# that really holds rows of two classes belongs here; everything else stays a one-line
+# SOURCE_CLASS entry.
+#
+# `ledger` (ADR-072/077 decision F). The partition holds four sk families, written by
+# `deploy/restart_ledger_reset.py` at a reset (the MCP `log_ledger_entry` writer is gone):
+#   * `LIFETIME#aggregate` — CROSS_PHASE. The running sum of every closed run's totals.
+#     It spans all cycles by construction, and decision F's reason for it is that "lifetime
+#     donated dollars must survive every reset". A phase or a cycle stamp would give one
+#     cycle's label to a row that belongs to all of them. Never tagged, never wiped, never
+#     phase-filtered. Live 2026-12-12: one row, no phase/cycle/tombstone attribute, so the
+#     reclass leaves no residue for `forbidden_provenance` to report.
+#   * `CYCLE_TOTALS#<NNN>` — EXPERIMENT_SCOPED, on purpose. Each row is ONE closed run's
+#     closing totals: it belongs to exactly one cycle, its sk names that cycle, and it
+#     already carries `cycle=<NNN>` (live 2026-12-12: 16 rows, cycles 2-17, `cycle` only).
+#     That is the archive shape the wipe gives every scoped row (`cycle=N`), so the
+#     cross-cycle objection to LIFETIME does not apply. The writer stamps it as the
+#     CLOSING run's row (`phase=pilot`, as of the closing run's last day), and the wipe's
+#     `pregenesis` mode never tombstones it because the row carries no extractable date.
+#     Classed CROSS_PHASE instead, the 16 live `cycle` labels would become an unruled
+#     finding in the #3915 inverse census, which is an owner-ruled registry.
+#   * `TOTALS#current` / `LEDGER#<id>` — the partition default (EXPERIMENT_SCOPED): the
+#     current run's accumulator and its transactions, which reset/tombstone with the run.
+SOURCE_SK_CLASS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ledger": (
+        ("LIFETIME#", CROSS_PHASE),
+        ("CYCLE_TOTALS#", EXPERIMENT_SCOPED),
+    ),
+}
 
 # ── Classification for non-SOURCE pks (full pk or pk prefix) ───────────────────
 # Evaluated in order; first match wins. Each entry: (predicate(pk, sk) -> bool, class).
@@ -622,6 +686,15 @@ _PK_RULES: list = [
     # sent today". Carrying a reset into them would either destroy a live send counter or
     # re-open a spend window mid-day. "I already sent N today" is not an artifact of the
     # cycle that produced it — the same sentence that settles outbound_events.
+    #
+    # #6591: COACH#public_brief joins them. Its only rows are RUN#<cycle> — the weekly public-brief run's
+    # stamp (`coach/public_brief.py::stamp_run`, #5846): {brief_cycle, run_on, status, results: {coach: {status,
+    # reason, missing, stale}}}, read by the Monday dead-man `operational/public_brief_qa.py`. No narrative, no
+    # forecast, no graded claim: the BRIEFS and their filed calls live under COACH#<coach_id> (PUBLIC_BRIEF#,
+    # PREDICTION#), which COACH_PARTITIONS already archives. The same shape as the EVAL#<day> dead-man stamps of
+    # the check-in/nudge partitions here. It was EXPERIMENT_SCOPED only by the blanket COACH#* rule below — so,
+    # like the two #3514 ledgers, wipeable on paper, unstamped by its writer and outside the wipe. A reset
+    # archiving it would only blind the dead-man: "did this week's run happen" is not an artifact of a cycle.
     (
         lambda pk, sk: pk
         in (
@@ -631,6 +704,7 @@ _PK_RULES: list = [
             "COACH#protein_nudge",
             "COACH#evening_checkin",
             "COACH#morning_checkin",
+            "COACH#public_brief",
         ),
         SYSTEM_STATE,
     ),
@@ -697,6 +771,13 @@ _PK_RULES: list = [
     # routine_index entry in SOURCE_CLASS): pre-genesis drafts are history a genesis-reading
     # consumer excludes by `target_date`, never a partition the reset tombstones.
     (lambda pk, sk: pk.startswith("USER#matthew#ROUTINE#"), SYSTEM_STATE),
+    # #5524: the MCP write-tool idempotency ledger (`mcp/idempotency.py` LEDGER_PK, since
+    # 1316cec12, #3114/#3115) — claim/payload/release rows keyed by `<scope>#<content key>`,
+    # each with a 180-day TTL. Dedup bookkeeping about tool CALLS, not run intelligence: a
+    # replay suppressed in cycle N would still be a replay in cycle N+1, so the reset neither
+    # tags nor wipes it. Unclassified for ten weeks because pk_census folded every per-user
+    # partition into one `USER` family whose representative was a ROUTINE# pk.
+    (lambda pk, sk: pk == "USER#matthew#MCP_IDEMPOTENCY", SYSTEM_STATE),
     (lambda pk, sk: pk == "USER#system", SYSTEM_STATE),
     # Presentation/cache/infra.
     (lambda pk, sk: pk == "PULSE", SYSTEM_STATE),
@@ -730,10 +811,20 @@ _PK_RULES: list = [
     # submits — blocking every future reset until the fix lands (the bug this rule
     # closes, filed adversarially before any live COHORT# row existed).
     (lambda pk, sk: pk.startswith("COHORT#"), SYSTEM_STATE),
+    # #6088: readers' own calls beside a coach's open call (READERCALL#<call id> / TAP#<ip_hash>, TALLY#<choice>).
+    # Audience data about the READER population, like VOTES#/COHORT# above — never Matthew's evidence and never a
+    # coach's record (the owner's hard line, 2026-11-16). SYSTEM_STATE: the phase machinery ignores it (no tag, no
+    # wipe, no filter); the TAP# markers carry their own TTL, and a tally names one call id, which a reset never reuses.
+    (lambda pk, sk: pk.startswith("READERCALL#"), SYSTEM_STATE),
     # Challenge-follow interest records (site_api_social.handle_challenge_follow) —
     # reader emails awaiting a "challenge started" notification. Audience state like
     # SUBSCRIBE#/VOTES#: kept across resets, ignored by the phase machinery.
     (lambda pk, sk: pk.startswith("CHALLENGE_FOLLOWS"), SYSTEM_STATE),
+    # #6087: reader challenge check-ins (CHALLENGE_CHECKINS#<id> / READER#<ip_hash>#DATE#<d>,
+    # common/challenge_checkins.py) — a READER's "doing this too", kept apart from Matthew's own
+    # challenge row. Audience state like COHORT#/VOTES#: never his run intelligence, 180-day TTL,
+    # ignored by the phase machinery (no tag, no wipe, no filter).
+    (lambda pk, sk: pk.startswith("CHALLENGE_CHECKINS#"), SYSTEM_STATE),
     # ── #930/#951: the ops pk families, classified deliberately (all were previously
     # unclassified — classify() raised). None are traversed by the restart tooling
     # (the tagger scans USER#…#SOURCE# only); these rules make the registry total.
@@ -808,6 +899,9 @@ def classify(pk: str, sk: str = "", *, category: str | None = None, memory_type:
                     return EXPERIMENT_SCOPED
             # Unknown memory category → treat as scoped (safe: tombstoned, recoverable).
             return EXPERIMENT_SCOPED
+        for prefix, sk_cls in SOURCE_SK_CLASS.get(source, ()):  # #6594: a per-sk class inside one partition
+            if sk.startswith(prefix):
+                return sk_cls
         try:
             return SOURCE_CLASS[source]
         except KeyError:

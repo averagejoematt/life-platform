@@ -29,32 +29,35 @@ from bundle_stubs import stub_bundled_module
 # ── estimate_cost_usd (pure) ─────────────────────────────────────────────────
 
 
+# #6409: every expectation below is the rate the account is CHARGED before tax — the list
+# price x the 10% us. inference-profile premium — not the list price these tests pinned
+# until then. tests/test_inference_profile_prices_6409.py holds the table to its source.
 def test_cost_haiku_in_out():
-    # 1M in @ $1 + 1M out @ $5 = $6.00
+    # 1M in @ $1.10 + 1M out @ $5.50 = $6.60 (list $1 / $5 x 1.10)
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
-    assert abs(bc.estimate_cost_usd(usage, "us.anthropic.claude-haiku-4-5-20251001-v1:0") - 6.0) < 1e-9
+    assert abs(bc.estimate_cost_usd(usage, "us.anthropic.claude-haiku-4-5-20251001-v1:0") - 6.6) < 1e-9
 
 
 def test_cost_sonnet_in_out():
-    # 1M in @ $3 + 1M out @ $15 = $18.00
+    # 1M in @ $3.30 + 1M out @ $16.50 = $19.80 (list $3 / $15 x 1.10)
     usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000}
-    assert abs(bc.estimate_cost_usd(usage, "us.anthropic.claude-sonnet-4-6") - 18.0) < 1e-9
+    assert abs(bc.estimate_cost_usd(usage, "us.anthropic.claude-sonnet-4-6") - 19.8) < 1e-9
 
 
 def test_cost_includes_cache_tokens():
     usage = {
         "input_tokens": 0,
         "output_tokens": 0,
-        "cache_read_input_tokens": 1_000_000,  # haiku cache_read $0.10
-        "cache_creation_input_tokens": 1_000_000,  # haiku cache_write $1.25
+        "cache_read_input_tokens": 1_000_000,  # haiku cache_read $0.11 (list $0.10 x 1.10)
+        "cache_creation_input_tokens": 1_000_000,  # haiku cache_write $1.375 (list $1.25 x 1.10)
     }
-    assert abs(bc.estimate_cost_usd(usage, "haiku") - 1.35) < 1e-9
+    assert abs(bc.estimate_cost_usd(usage, "haiku") - 1.485) < 1e-9
 
 
 def test_unknown_model_prices_as_most_expensive():
     # An unmapped model must not under-report — defaults to the fable tier.
     usage = {"input_tokens": 1_000_000, "output_tokens": 0}
-    assert abs(bc.estimate_cost_usd(usage, "claude-from-the-future") - 10.0) < 1e-9
+    assert abs(bc.estimate_cost_usd(usage, "claude-from-the-future") - 11.0) < 1e-9  # fable: list $10 x 1.10
 
 
 def test_zero_usage_is_zero_cost():

@@ -97,10 +97,14 @@ def test_a_planted_anchor_field_that_IS_registered_does_not_red():
 
 def test_the_four_anchor_shaped_files_from_the_issue_are_all_classified():
     """The issue's own '## Set' enumeration: character_sheet/user_goals RESET,
-    training_phases DELIBERATE, vacation_fund's null start_date RULED."""
+    training_phases DELIBERATE, vacation_fund's null start_date RULED. #5576 retired
+    training_phases.json whole: its deliberate carry (`current_started`) moved to the
+    PHASE#STATE row's `since`, in a CROSS_PHASE partition the phase taxonomy keeps across a
+    reset, so the file has no registry entry and no file on disk."""
     assert car._registered("character_sheet.json", "start_date").treatment == car.RESET_TO_GENESIS  # noqa: SLF001
     assert car._registered("user_goals.json", "start_date").treatment == car.RESET_TO_GENESIS  # noqa: SLF001
-    assert car._registered("training_phases.json", "current_started").treatment == car.DELIBERATE_CARRY  # noqa: SLF001
+    assert car._registered("training_phases.json", "current_started") is None  # noqa: SLF001 — retired (#5576)
+    assert not os.path.exists(os.path.join(CONFIG_DIR, "training_phases.json"))
     assert car._registered("vacation_fund.json", "start_date").treatment == car.DERIVES_LIVE  # noqa: SLF001
 
 
@@ -149,11 +153,12 @@ def test_report_lines_shows_a_reset_to_genesis_change():
 
 
 def test_report_lines_shows_deliberate_carry_as_unchanged_even_when_untouched_this_run():
-    """A file this run's caller never loaded (training_phases.json — the reset
-    doesn't write it) still appears in the report, read fresh off disk, so the
-    reset's own output names it instead of leaving it invisible."""
+    """A file this run's caller never loaded (training_charter.json — the reset
+    doesn't write it; training_phases.json was the specimen until #5576 retired it) still
+    appears in the report, read fresh off disk, so the reset's own output names it instead
+    of leaving it invisible."""
     lines = car.report_lines(before_docs={}, after_docs={}, config_dir=CONFIG_DIR)
-    hit = [line for line in lines if "training_phases.json:current_started" in line]
+    hit = [line for line in lines if "training_charter.json:governing_goal.target_date" in line]
     assert len(hit) == 1
     assert "[deliberate_carry]" in hit[0]
     assert "unchanged" in hit[0]

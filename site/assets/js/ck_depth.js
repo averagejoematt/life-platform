@@ -43,7 +43,7 @@ const shift = (iso, days) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86
 export const MEASURES = {
   weight: { name: "Weight", unit: "lb", write: (v) => `${v.toFixed(1)} lb`, about: "Every weigh-in since the start." },
   // #4980: each day's steps say whose count they are (the served `steps_source`, the resolver's answer).
-  steps: { name: "Steps", unit: "steps", write: (v) => whole(v), about: "The wrist strap’s step count, or the phone and watch’s on a day the strap counted none; each day below says whose count it is. A day nothing was worn or carried reads low, so some days here are lower than the training recorded suggests.", source: "wrist strap, else phone and watch" },
+  steps: { name: "Steps", unit: "steps", write: (v) => whole(v), about: "The phone and watch’s step count from the watch’s first full day, 18 October 2026, or the wrist strap’s on a day they counted none; before that day the wrist strap’s count came first. Each day below says whose count it is. A day nothing was worn or carried reads low, so some days here are lower than the training recorded suggests.", source: "phone and watch, else wrist strap" },
   sleep: { name: "Sleep", unit: "hours", write: (v) => `${trim1(v)} hours`, about: "Hours asleep each night." },
   // One unit for recovery on every kit page (site-to-A round 1, re-graded 2026-10-18): the unit the
   // route serves beside the score — " out of 100" (prediction_reason.MEASURE_UNITS, PR #4964) — so the
@@ -454,8 +454,8 @@ export function daySaidHTML(iso, movesBody, base) {
       // The coach's page returns to this day by name (#4675).
       const name = l.coach_id ? `<a class="ck-link" href="${esc(withFrom(coachHref(base, l.coach_id), iso))}">${esc(l.coach)}</a>` : esc(l.coach);
       // A "call" with no date and no number in it cannot be checked, so it is labelled a note
-      // (#4580 D3: "38 days without a journal entry … I expect the silence continues" was served
-      // as "A call"). The engine's own relabelling is lane E's; this is the page's floor.
+      // (#4580 D3: an undated "I expect this continues" line was served as "A call"). The
+      // engine's own relabelling is lane E's; this is the page's floor.
       const label = l.move === "call" && !datedCall(l.text) ? "A note" : l.move_label;
       const kind = l.move === "reply" && l.replies_to ? `A reply to ${l.replies_to}` : [label, l.replies_to ? `replying to ${l.replies_to}` : ""].filter(Boolean).join(" · ");
       return `<li><span class="ck-coach__who">${name}${kind ? esc(` · ${kind}`) : ""}</span><span>“${esc(l.text)}”</span></li>`;

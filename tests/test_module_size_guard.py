@@ -1,6 +1,6 @@
 """tests/test_module_size_guard.py — #1665: the module-size ratchet guard (D2).
 
-docs/ENGINEERING_STANDARDS.md §2 sets a **~800-line smell / ~1,200-line hard ceiling**
+docs/ENGINEERING_STANDARDS.md §2 sets a **logical-line hard ceiling** (``HARD_CEILING`` below — the number is never typed here)
 on first-party source. A file over the hard ceiling is a maintainability finding: split
 it into cohesive helper modules behind the same public entrypoint (no contract change).
 
@@ -122,7 +122,7 @@ _REPO = os.path.dirname(_HERE)
 HARD_CEILING = 1000
 
 # First-party source roots the ceiling applies to (§2). tests/ is deliberately excluded.
-SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "cdk")
+SCOPE_DIRS = ("lambdas", "mcp", "scripts", "deploy", "cdk", "qa")
 
 # Paths that are build output, never first-party source (git doesn't track them, but the
 # filter keeps the guard honest if one is ever committed by mistake).
@@ -159,6 +159,9 @@ _EXCEPTION_SCAN_LINES = 40
 # this module's docstring).
 # ─────────────────────────────────────────────────────────────────────────────
 BASELINE = {
+    # qa/ joined SCOPE_DIRS 2026-12-10 (craft review staff-1, #6238): recorded at today's size, down-only.
+    "qa/visual_qa.py": 1715,
+    "qa/qa_manifest.py": 1284,
     # site_api_data.py (baselined 3016) drained to 362 lines — pruned 2026-08-09. Leaving a
     # stale entry in would have licensed it to regrow 8x unpoliced, which is exactly the
     # hole this ratchet closes; test_baseline_has_no_stale_entries now forces the prune.
@@ -242,7 +245,24 @@ BASELINE = {
     # 2026-10-04 (#4584): 2130 -> 2124. log_owner_note's entry (+6) was paid by moving the two surface tools'
     # input schemas beside their tools in mcp/tools_surfaces.py (18 logical lines out, 5 import lines in, so 13
     # extracted); 2 of those (a fifth, #2610) are banked and the rest handed back. Measured 2122.
-    "mcp/registry.py": 2124,
+    # 2026-11-08 (#5575): 2124 -> 2120. manage_training_phase's entry (+7) was paid by moving get_training's input table
+    # beside its description in mcp/tools_descriptions.py (14 logical lines out, 1 import line in); measured 2118, 2 of
+    # the 14 (a fifth, #2610) banked, the rest handed back.
+    # 2026-11-11 (#5803): 2120 -> 2093. plan_next_session's `detail` parameter (+12) was paid by moving its whole input
+    # table beside its description in mcp/tools_descriptions.py (32 logical lines out, 1 import line in); measured 2087,
+    # 6 of the 32 (a fifth, #2610) banked, the rest handed back.
+    # 2026-11-11 (get_advice_link_queue): 2093 -> 2086. The read-only ask queue's entry (+5) was paid by moving
+    # get_decisions' input table beside its tool in mcp/tools_decisions.py (8 logical lines out, 0 import lines in);
+    # measured 2084, 2 of the 8 (a fifth, #2610) banked, the rest handed back.
+    # 2026-11-16 (#6087): 2086 -> 2059. log_challenge_checkin's entry and import (+3) were paid by moving
+    # log_coach_checkin's and log_coach_calibration's input tables beside their tools in mcp/tools_coach_checkin.py
+    # (~42 logical lines out, the split import's +5 in); measured 2051, 8 of the ~42 (a fifth, #2610) banked, the
+    # rest handed back.
+    # 2026-11-22 (#6208): 2059 -> 2043. manage_research_finding's entry and import (+5) were paid by moving
+    # manage_sick_days' input table beside its tool in mcp/tools_sick_days.py (22 logical lines out, 0 import lines in:
+    # the name joined the existing import line); measured 2039 (main 2056), 4 of the 22 (a fifth, #2610) banked, the
+    # rest handed back. docs/MCP_TOOL_CATALOG.md is byte-identical after the move.
+    "mcp/registry.py": 2043,
     # 2026-08-23 (#3082): 2396 → 2290. This file was at 2396/2396 — zero headroom — and the
     # cost of that was measurable, not theoretical: #3081 fixed the #2893 retry re-bill in
     # common/retry_utils.py and could NOT fix the identical defect here, leaving a strict
@@ -293,7 +313,7 @@ BASELINE = {
     # mcp/tools_social_connection.py (257 lines, under the ceiling), which paid for the
     # honest-numbers fixes that stayed behind (get_insights pagination + corpus counts)
     # and still handed back 160 lines. The ratchet tightening.
-    "mcp/tools_lifestyle.py": 1463,  # #4630: 1477 -> 1455 measured after the experiment_metrics split; 8 of ~40 extracted lines banked
+    "mcp/tools_lifestyle.py": 1416,  # #6209: 1461 -> 1405 measured after the experiment_close split; 11 of 56 extracted lines banked. #4630: 1477 -> 1455 (experiment_metrics split), 8 banked
     "lambdas/emails/coach_panel_podcast_lambda.py": 1508,
     # site_api_coach.py (2664 by the time the slice ran) drained to a ~440-line facade by
     # #1654 — the handler logic now lives in cohesive web/site_api_coach_{profile,stance,
@@ -343,7 +363,12 @@ BASELINE = {
     # inside the fifth-of-what-you-extracted earned-headroom allowance (#2610).
     "lambdas/intelligence/intelligence_common.py": 1355,
     "lambdas/coach/coach_history_summarizer.py": 1264,
-    "lambdas/coach/coach_prediction_evaluator.py": 1181,  # #3553: 1218 -> 1181, the commitment ledger extracted to coach/commitment_grading.py
+    # #6408: 1181 -> 1168. The structured-prediction hand-off and the grading-stalled term cost 7 lines in a FULL
+    # file; three pure helpers and one constant (_scalar_to_decimal, _slugify, _days_since, _NEVER_DECIDED_DAYS) moved
+    # verbatim to coach/evaluator_helpers.py and are re-imported by name. Net 1188 -> 1164; 4 lines banked (a fifth
+    # of the net, #2610), the rest handed back. _safe_float stayed: _get_ewma_trend's registered fingerprint covers it.
+    # Before: #3553, 1218 -> 1181, the commitment ledger extracted to coach/commitment_grading.py.
+    "lambdas/coach/coach_prediction_evaluator.py": 1168,
     # 2026-08-13 (#2610): 1623 → 1382. This file was at 1623/1623 — zero headroom — and
     # adding an alarm is the most routine change it ever takes, so it was the next
     # role_policies.py. Both CloudWatch DASHBOARDS (311 lines, pure composition, not one
@@ -857,3 +882,16 @@ def test_every_baseline_is_at_or_above_the_ceiling():
 
 
 # premerge-gate: #1665: the 1,200-line ceiling + the BASELINE ratchet
+
+
+# ── qa/ is in scope (craft review 2026-12-10 staff-1, #6238) ────────────────────────────────
+def test_qa_is_in_scope_and_its_files_are_ratcheted():
+    """qa/ is scanned, its two over-ceiling files are recorded, and growing one reds."""
+    assert "qa" in SCOPE_DIRS
+    tracked = _tracked_scope_py_files()
+    assert any(f.startswith("qa/") for f in tracked), "qa/ files must be scanned"
+    for rel in ("qa/visual_qa.py", "qa/qa_manifest.py"):
+        assert rel in BASELINE, f"{rel} must carry a can't-grow count"
+        assert _classify(BASELINE[rel] + 1, in_baseline=True, has_exception=False, baseline_cap=BASELINE[rel]) != _classify(
+            BASELINE[rel], in_baseline=True, has_exception=False, baseline_cap=BASELINE[rel]
+        )

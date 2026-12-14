@@ -40,7 +40,6 @@ pending/confirming) are skipped. Learning log uses put_item (upsert).
 import json
 import logging
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -64,7 +63,7 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 
 USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
-ALGO_VERSION = "1.0"
+from coach.grading_quality import EVALUATOR_VERSION as ALGO_VERSION  # noqa: E402  (#5533: 1.1 — the rules below + the quality flags)
 
 # #1841 — the on-tape claims ledger. Claims the SUBJECT made on camera are written in the
 # canonical PREDICTION# record shape (diary_claims.build_claim_record) into their own
@@ -72,21 +71,27 @@ ALGO_VERSION = "1.0"
 # grader that would drift from this one. They carry `coach_id: ""`, which the existing
 # `if bayesian_update and coach_id` guard below already honours — a claim of Matthew's
 # must never move a coach's Bayesian confidence or write to a coach's LEARNING# trail.
-DIARY_CLAIMS_PK = f"{USER_PREFIX}diary_claims"
+# #6156: the platform's forecast rule files into its own partition the same way (coach_id "", FORECAST_PK).
+# #5518: HYPOTHESES_PK is read-only, for the pre-registration overdue count.
+DIARY_CLAIMS_PK, HYPOTHESES_PK = f"{USER_PREFIX}diary_claims", f"{USER_PREFIX}hypotheses"
+from common.public_forecast_policy import FORECAST_PK  # noqa: E402
 
 # Coach IDs — exhaustive list of all coaches that can issue predictions, derived
 # from the canonical persona registry, never re-typed (#2334; guard:
 # tests/test_coach_roster_set_guard_2334.py).
-from coach.persona_registry import OPERATIONAL_COACH_IDS
+from coach.persona_registry import OPERATIONAL_COACH_IDS, RETIRED_COACH_IDS
 
 COACH_IDS = list(OPERATIONAL_COACH_IDS)
+# #5533 (b): a retired coach's sealed bets and pending calls are still graded — the seat is closed to NEW
+# emissions (coach_state_updater reads OPERATIONAL_COACH_IDS), never to the grade it already owes.
+GRADING_COACH_IDS = COACH_IDS + [c for c in RETIRED_COACH_IDS if c not in COACH_IDS]
 
 # Metric → DynamoDB source mapping. CONSOLIDATED 2026-06-28 (Coherence Program
 # Phase 2): this was a hand-synced duplicate of coach_state_updater's allowlist —
 # drift silently broke prediction grading. Single source now; MEASURABLE_METRICS is
 # DERIVED from this map, so the extractor's allowlist and the evaluator's source-map
 # cannot diverge. See lambdas/measurable_metrics.py.
-from experiment.measurable_metrics import METRIC_SOURCES, infer_direction  # noqa: E402
+from experiment.measurable_metrics import METRIC_SOURCES, infer_direction, row_is_reading  # noqa: E402
 
 # Window policy (domain minimums + subdomain map) moved to
 # coach.prediction_windows (#3046) so the public scorecard surface computes due
@@ -114,11 +119,16 @@ EWMA_DECAY = 0.87
 # direction call; every dated call is graded against its own window's day-to-day swing.
 DIRECTIONAL_NOISE_THRESHOLD = 0.02
 
-from coach import (  # noqa: E402  (#4585 baseline; #3553 ledger; #4541 counts)
+from coach import (  # noqa: E402  (#4585 baseline; #3553 ledger; #4541 counts; #5613 the settled-grade guard)
     coach_baseline,
     commitment_grading,
+    conditional_branches,  # #5607: a conditional filed with its antecedent as a frozen, checkable spec
+    evaluation_hold,  # #5607: a held row is skipped by every grading/expiry step here
+    grade_corrections,
+    grading_quality,  # #5533: zero-entry days, the HR regime marker, the quality flags
     prediction_count_grader,
     prediction_direction_window as direction_window,  # noqa: E402  (#4617: a direction call graded across its window)
+    prereg_overdue,  # #5518: a sealed row is graded whatever its stamp; the overdue dead-man
 )
 from coach.prediction_grading import (  # noqa: E402  — #2221: the EWMA observation floor + the provisional-grade rules, reasoned out there
     EWMA_MIN_OBSERVATIONS,
@@ -128,6 +138,7 @@ from coach.prediction_grading import (  # noqa: E402  — #2221: the EWMA observ
     build_outcome_notes,
     check_expiry as _check_expiry,
     grading_window_still_open,
+    was_terminalized_by_duplicate_grader as _was_terminalized_by_duplicate_grader,  # #5533: moved beside its #2221 sibling
 )
 from coach.prediction_point_grader import (  # noqa: E402,F401  (#3551 — the point path + the threshold comparison it shares with machine specs)
     POINT_GRACE_DAYS,
@@ -156,10 +167,6 @@ _cw = boto3.client("cloudwatch", region_name=_REGION)  # #727: grading-liveness 
 LIVENESS_NAMESPACE = "LifePlatform/Predictions"
 _LAST_DECIDED_PK = "EVALUATOR#coach_prediction"
 _LAST_DECIDED_SK = "STATE#last_decided"
-# Emitted when the marker has never been written (grading has produced nothing in
-# this experiment cycle). Any value >= the 14-day alarm threshold works; 999 reads
-# unambiguously as "never" in a dashboard without pretending to be a real day count.
-_NEVER_DECIDED_DAYS = 999
 
 
 # =============================================================================
@@ -170,21 +177,13 @@ _NEVER_DECIDED_DAYS = 999
 from common.numeric import decimals_to_float as _decimal_to_float  # noqa: E402,F401
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 
-
-def _scalar_to_decimal(val):
-    """Coerce a SCALAR numeric value to a 6-dp Decimal for DynamoDB writes.
-
-    Distinct contract from numeric.floats_to_decimal (#1207): this coerces a
-    single value via float() (accepting ints/str), rounds to 6 dp, and returns
-    None on None/unparseable input — it is NOT a recursive structure walker, so
-    it is deliberately not consolidated into the canonical helper.
-    """
-    if val is None:
-        return None
-    try:
-        return Decimal(str(round(float(val), 6)))
-    except Exception:
-        return None
+from coach.evaluator_helpers import (  # noqa: E402,F401  (#6408: moved verbatim; still read off this module by name)
+    _NEVER_DECIDED_DAYS,
+    _days_since,
+    _narratives_retired,
+    _scalar_to_decimal,
+    _slugify,
+)
 
 
 def _safe_float(item, field, default=None):
@@ -195,12 +194,6 @@ def _safe_float(item, field, default=None):
         except (TypeError, ValueError):
             return default
     return default
-
-
-def _slugify(text):
-    """Create a URL-safe slug from text for LEARNING# sort keys."""
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower().strip())
-    return slug[:60].strip("-")
 
 
 # =============================================================================
@@ -233,25 +226,6 @@ def _fetch_range(source, start_date, end_date, include_pilot=False):
         return []
 
 
-def _was_terminalized_by_duplicate_grader(item):
-    """#813: True for status='inconclusive' records graded by coach_computation_engine's
-    now-removed duplicate grader — those were killed at the raw stated window (before
-    this evaluator's domain-clamped window elapsed) and with threshold=None could only
-    ever be inconclusive, so they never got a real grading pass.
-
-    Deterministic discriminator: THIS evaluator always stamps algo_version into
-    outcome_notes; the duplicate grader never did. One-way — once re-graded here (any
-    outcome), algo_version is present and the record is terminal again.
-    """
-    if item.get("status") != "inconclusive":
-        return False
-    try:
-        notes = json.loads(item.get("outcome_notes") or "{}")
-    except (ValueError, TypeError):
-        return False
-    return isinstance(notes, dict) and "algo_version" not in notes
-
-
 def _fetch_predictions():
     """
     Fetch all evaluable predictions across all coaches.
@@ -276,7 +250,7 @@ def _fetch_predictions():
     ungradeable = []
     reclaimed = 0
     second_look = 0
-    partitions = [f"COACH#{coach_id}" for coach_id in COACH_IDS] + [DIARY_CLAIMS_PK]
+    partitions = [f"COACH#{coach_id}" for coach_id in GRADING_COACH_IDS] + [DIARY_CLAIMS_PK, FORECAST_PK]  # #5533 (b): retired incl.
     for partition_pk in partitions:
         try:
             kwargs = {
@@ -287,8 +261,9 @@ def _fetch_predictions():
                 },
             }
             while True:
-                resp = table.query(**with_phase_filter(kwargs))
-                items = [_decimal_to_float(i) for i in resp.get("Items", [])]
+                # #5518: the phase filter applied item-level, so a sealed row stamped pilot by the wall clock is still graded.
+                resp = table.query(**with_phase_filter(kwargs, include_pilot=True))
+                items = [_decimal_to_float(i) for i in resp.get("Items", []) if prereg_overdue.grader_visible(i)]
                 for item in items:
                     status = item.get("status", "")
                     if not _is_gradeable(item.get("evaluation", {})):
@@ -299,6 +274,8 @@ def _fetch_predictions():
                         continue
                     if status in EVALUABLE_STATUSES:
                         predictions.append(item)
+                    elif grade_corrections.is_settled(item):  # #5613: a corrected or decided row is the ledger's
+                        continue
                     elif _was_terminalized_by_duplicate_grader(item):
                         reclaimed += 1
                         predictions.append(item)
@@ -335,6 +312,8 @@ def _retire_ungradeable(ungradeable, today_str):
     today = datetime.strptime(today_str, "%Y-%m-%d")
     retired = 0
     for pred in ungradeable:
+        if evaluation_hold.skip_held(pred, logger):  # #5607: a held row is not retired while held
+            continue
         try:
             created_dt = datetime.strptime(str(pred.get("created_date")), "%Y-%m-%d")
         except (ValueError, TypeError):
@@ -414,8 +393,9 @@ def _extract_metric_series(records, metric):
     from a list of DynamoDB records, sorted by date.
     """
     series = []
-    for rec in records:
-        val = _safe_float(rec, metric)
+    for rec in grading_quality.readable_rows(records):
+        # #5533 (c): an unlogged day is no reading; nor is a row the metric's reading rule excludes (a Hevy plan, a load-free session)
+        val = None if not row_is_reading(rec, metric) else _safe_float(rec, metric)
         if val is not None:
             date_str = rec.get("date") or (rec.get("sk", "").replace("DATE#", ""))
             if date_str:
@@ -690,22 +670,45 @@ def _evaluate_directional(pred, eval_spec, data_cache, today_str, include_pilot=
     coach.prediction_direction_window. A flat window refutes (#801); only missing data or a
     malformed call is inconclusive. An undated row keeps the legacy EWMA trend verdict.
     """
-    return direction_window.evaluate(
+    window_days = eval_spec.get("evaluation_window_days") or _get_effective_window(eval_spec, (pred or {}).get("subdomain", ""))
+    # #5533 (e): an HR call whose window spans the 2026-10-10 regime marker is re-baselined after it (health.hr_regime)
+    pred, window_days, series_fn, regime = grading_quality.regime_adjust(
+        pred or {}, eval_spec, window_days, today_str, _extract_metric_series, _fetch_range, data_cache
+    )
+    if regime and regime.get("verdict"):
+        return regime["verdict"]
+    result = direction_window.evaluate(
         pred,
         eval_spec,
         data_cache,
         today_str,
-        window_days=eval_spec.get("evaluation_window_days") or _get_effective_window(eval_spec, (pred or {}).get("subdomain", "")),
+        window_days=window_days,
         get_source_data=_get_source_data,
-        extract_metric_series=_extract_metric_series,
+        extract_metric_series=series_fn,
         ewma_trend=_get_ewma_trend,  # resolved at call time: the legacy path for an undated row
         noise_threshold=DIRECTIONAL_NOISE_THRESHOLD,
         include_pilot=include_pilot,
     )
+    return grading_quality.note_regime(result, regime)
 
 
 def _evaluate_point(pred, eval_spec, data_cache, today_str):
-    """#3551 — delegates to prediction_point_grader with this module's own data path."""
+    """#3551 — delegates to prediction_point_grader with this module's own data path.
+    #5533 (e): a number call priced before the 2026-10-10 HR regime marker and due after it has no single-regime comparison."""
+    pred, _days, series_fn, regime = grading_quality.regime_adjust(
+        pred,
+        eval_spec,
+        _get_effective_window(eval_spec, pred.get("subdomain", "")),
+        today_str,
+        _extract_metric_series,
+        _fetch_range,
+        data_cache,
+    )
+    if regime:
+        return regime.get("verdict") or grading_quality.note_regime(
+            evaluate_point(pred, eval_spec, data_cache, today_str, get_source_data=_get_source_data, extract_metric_series=series_fn),
+            regime,
+        )
     return evaluate_point(
         pred, eval_spec, data_cache, today_str, get_source_data=_get_source_data, extract_metric_series=_extract_metric_series
     )
@@ -726,6 +729,9 @@ def _evaluate_conditional(pred, eval_spec, data_cache, today_str):
     If the precondition is not met, status remains 'pending' (re-evaluate later).
     If precondition met, evaluate Y normally.
     """
+    if eval_spec.get("branches"):  # #5607: the antecedent tested on its frozen window; only the branch that held is graded
+        graders = {"directional": _evaluate_directional, "point": _evaluate_point, "machine": _evaluate_machine}
+        return conditional_branches.grade(pred, eval_spec, data_cache, today_str, _get_source_data, _extract_metric_series, graders)
     # Check precondition X
     cond_metric = eval_spec.get("condition_metric")
     cond_threshold = eval_spec.get("condition_threshold")
@@ -767,28 +773,19 @@ def _evaluate_conditional(pred, eval_spec, data_cache, today_str):
 
 
 def _update_prediction_status(prediction, evaluation, baseline=None):
-    """Update a prediction record with its evaluation outcome."""
+    """Write a grade onto a row that is not yet settled — through `grade_corrections.write_first_grade`, which
+    refuses a settled row (#5613: a settled grade changes only through `apply_correction`). False when refused/failed."""
     try:
-        pk = prediction.get("pk") or f"COACH#{prediction.get('coach_id', '')}"
-        sk = prediction.get("sk") or f"PREDICTION#{prediction.get('prediction_id', '')}"
-
-        outcome_notes = build_outcome_notes(evaluation, ALGO_VERSION)
-
-        table.update_item(
-            Key={"pk": pk, "sk": sk},
-            UpdateExpression=("SET #status = :status, outcome = :outcome, " "outcome_date = :odate, outcome_notes = :notes"),
-            ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues={
-                ":status": evaluation["status"],
-                ":outcome": evaluation["status"],
-                ":odate": evaluation["evaluated_date"],
-                ":notes": outcome_notes,
-            },
+        grade_corrections.write_first_grade(
+            table, prediction, evaluation, outcome_notes=build_outcome_notes(evaluation, ALGO_VERSION), evaluator_version=ALGO_VERSION
         )
-        coach_baseline.write_stamp(table, pk, sk, baseline)
+        pk = prediction.get("pk") or f"COACH#{prediction.get('coach_id', '')}"
+        coach_baseline.write_stamp(table, pk, prediction.get("sk") or f"PREDICTION#{prediction.get('prediction_id', '')}", baseline)
         logger.info("Updated prediction %s -> %s", evaluation.get("prediction_id", "?"), evaluation["status"])
+        return True
     except Exception as e:
         logger.error("Failed to update prediction %s: %s", evaluation.get("prediction_id", "?"), e)
+        return False
 
 
 def _update_bayesian_confidence(coach_id, subdomain, update_type):
@@ -933,7 +930,7 @@ def _write_learning_record(coach_id, today_str, evaluation):
 _BASELINE_IO = (_get_source_data, _extract_metric_series, DIRECTIONAL_NOISE_THRESHOLD)  # #4585: the rule reads the grader's own data path
 
 
-def _evaluate_all(predictions, today_str):
+def _evaluate_all(predictions, today_str, write=True):
     """
     Evaluate all pending predictions.
 
@@ -945,6 +942,9 @@ def _evaluate_all(predictions, today_str):
       5. Update prediction status in DynamoDB
       6. Update Bayesian confidence if confirmed or refuted
       7. Write LEARNING# record
+
+    ``write=False`` (#5533) grades without steps 5-7 — the re-grade script's dry run and
+    its correction path read the evaluation dicts (each carries its ``baseline`` stamp).
 
     Returns a list of evaluation result dicts.
     """
@@ -959,9 +959,14 @@ def _evaluate_all(predictions, today_str):
         "skipped_window": 0,
         "skipped_error": 0,
         "pending": 0,
+        "held": 0,  # #5607: rows under an owner evaluation hold — not graded, not expired
     }
 
     for pred in predictions:
+        # #5607: BEFORE any window, grading or expiry logic — a held row emits nothing (no grade, no
+        # confidence move, no learning row, no expiry) until the hold is released.
+        if evaluation_hold.skip_held(pred, logger, stats) or conditional_branches.skip_misfiled(pred, logger, stats):  # #5611
+            continue
         eval_spec = pred.get("evaluation", {})
         eval_type = eval_spec.get("type", "machine")
         coach_id = pred.get("coach_id", "")
@@ -1059,12 +1064,17 @@ def _evaluate_all(predictions, today_str):
             # #2221: undecidable inside the grace period -> provisional, re-graded tomorrow.
             "grading_open": status == "inconclusive" and not past_grace,
             "window": result.get("window"),  # #4617: the start/end readings a direction call was graded on
+            **grading_quality.stamp(pred, eval_spec, result, data_cache, effective_window, today_str),  # #5533 (a): flags + version
         }
         evaluations.append(evaluation)
 
         # Write status update to prediction record
         _bl = coach_baseline.stamp_at_grading(pred, result.get("rule_spec", eval_spec), result, status, data_cache, *_BASELINE_IO)  # #4585
-        _update_prediction_status(pred, evaluation, _bl)
+        evaluation["baseline"] = _bl  # #5533: carried so a re-grade can write the stamp with its correction
+        if not write:
+            continue
+        if _update_prediction_status(pred, evaluation, _bl) is False:
+            continue  # #5613: a refused or failed write moves no confidence and writes no learning row
 
         # Update Bayesian confidence if applicable
         if bayesian_update and coach_id and subdomain:
@@ -1078,16 +1088,8 @@ def _evaluate_all(predictions, today_str):
 
         stats[status] = stats.get(status, 0) + 1
 
-    logger.info(
-        "Evaluation stats: confirmed=%d refuted=%d inconclusive=%d " "expired=%d pending=%d skipped_window=%d skipped_error=%d",
-        stats["confirmed"],
-        stats["refuted"],
-        stats["inconclusive"],
-        stats["expired"],
-        stats["pending"],
-        stats["skipped_window"],
-        stats["skipped_error"],
-    )
+    _keys = ("confirmed", "refuted", "inconclusive", "expired", "pending", "skipped_window", "skipped_error", "held")  # #5607: + held
+    logger.info("Evaluation stats: %s", " ".join(f"{k}={stats[k]}" for k in _keys))
     return evaluations, stats
 
 
@@ -1379,18 +1381,6 @@ def _write_last_decided_date(today_str):
         logger.warning("[liveness] write last-decided marker failed (non-fatal): %s", e)
 
 
-def _days_since(today_str, prior_str):
-    """Whole days between two YYYY-MM-DD strings (>= 0), or the never sentinel if
-    prior is missing/unparseable."""
-    if not prior_str:
-        return _NEVER_DECIDED_DAYS
-    try:
-        d = (datetime.strptime(today_str, "%Y-%m-%d") - datetime.strptime(prior_str, "%Y-%m-%d")).days
-        return max(0, d)
-    except (ValueError, TypeError):
-        return _NEVER_DECIDED_DAYS
-
-
 def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0):
     """#727: emit the scientific-liveness metrics EVERY run (even a zero run — the
     whole point is that a metric must be present daily for the stall alarm to have
@@ -1415,7 +1405,10 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
     """
     decided_count = int(stats.get("confirmed", 0)) + int(stats.get("refuted", 0))
 
-    if decided_count > 0:
+    # #6408 (owner decision 2026-11-29): a method 2 RESOLUTION also resets the grading-stalled gauge, so the one
+    # existing alarm keeps watching "is anything being decided" after cut-over. DecidedCount stays method 1 only.
+    # Inert until the method is live: structured_resolved is 0 while structured_prediction_policy.ROUND_LIVE is off.
+    if decided_count > 0 or int(stats.get("structured_resolved", 0) or 0) > 0:
         _write_last_decided_date(today_str)
         days_since = 0
     else:
@@ -1438,7 +1431,8 @@ def emit_grading_liveness(stats, gradable_count, today_str, ungradeable_count=0)
             {"MetricName": "DaysSinceLastDecided", "Value": float(days_since), "Unit": "Count"},
             {"MetricName": "UngradeablePendingCount", "Value": float(ungradeable_count), "Unit": "Count"},
         ]
-        if gradable_share is not None:
+        # #6408: after the narratives retire the method 1 corpus only drains; the share stands down (helper's note).
+        if gradable_share is not None and not _narratives_retired(today_str):
             metric_data.append({"MetricName": "GradableShare", "Value": gradable_share, "Unit": "None"})
         _cw.put_metric_data(Namespace=LIVENESS_NAMESPACE, MetricData=metric_data)
         logger.info(
@@ -1549,14 +1543,33 @@ def lambda_handler(event: dict, context) -> dict:
         except Exception as e:
             logger.error("Dispute-docket resolution failed (non-fatal): %s", e)
 
+        # #6408: structured predictions (method 2) are resolved AFTER and APART from the pass above, from each row's
+        # own frozen rule, in a partition _fetch_predictions never reads — so nothing here can change a method 1
+        # grade, and a resolution here counts toward none of the method 1 statistics or liveness gauges below.
+        # Off (no read) while structured_prediction_policy.ROUND_LIVE is off. Fail-soft.
+        structured_stats = {}
+        try:
+            from coach import structured_resolver
+
+            structured_stats = structured_resolver.resolve_due(table, today_str)
+        except Exception as e:
+            logger.error("Structured-prediction resolution failed (non-fatal): %s", e)
+
         # #727: scientific-liveness — emit decided/gradable counts + the
         # days-since-last-decided gauge EVERY run (the stall alarm needs a daily
         # datapoint). gradable_count is the evaluable predictions found this run.
         liveness = {}
         try:
-            liveness = emit_grading_liveness(stats, len(predictions), today_str, ungradeable_count=len(ungradeable))
+            liveness = emit_grading_liveness({**stats, **structured_stats}, len(predictions), today_str, ungradeable_count=len(ungradeable))
         except Exception as e:
             logger.error("Grading-liveness emit failed (non-fatal): %s", e)
+        # #5518: the pre-registration dead-man — a failed scan emits nothing, and the alarm hears the silence.
+        try:
+            liveness["prereg_overdue"] = prereg_overdue.emit(
+                _cw, prereg_overdue.scan(table, GRADING_COACH_IDS, HYPOTHESES_PK, today_str), logger
+            )
+        except Exception as e:
+            logger.error("[#5518] pre-registration overdue scan failed — no datapoint, so prereg-overdue breaches: %s", e)
 
         return {
             "statusCode": 200,
@@ -1570,6 +1583,7 @@ def lambda_handler(event: dict, context) -> dict:
             "commitment_stats": commitment_stats,
             "stance_refresh_stats": stance_refresh_stats,
             "docket_stats": docket_stats,
+            "structured_stats": structured_stats,
             "liveness": liveness,
             "evaluations": evaluations,
         }

@@ -23,6 +23,8 @@ from health.calorie_target import target_kcal  # noqa: E402
 from health.character_engine import compute_nutrition_raw  # noqa: E402
 from training.training_charter import charter_value  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "character_sheet.json")
 
 ROW_2026_10_17 = {
@@ -41,6 +43,7 @@ ROW_2026_10_17 = {
     "total_meals": Decimal("1"),
     "total_snacks": Decimal("4"),
     "food_log": [{"food_name": "Morning Smoothies", "time": "07:30", "calories_kcal": Decimal("80"), "protein_g": Decimal("0")}],
+    "ingested_at": "2026-10-18T12:00:00Z",  # #6401: imported after the day ended (an unstamped row is not counted)
 }
 
 # date, total_calories_kcal, total_protein_g, meals_above_30g_protein — stored rows 2026-10-04..10-17.
@@ -61,8 +64,8 @@ _DAYS = [
     ("2026-10-17", "1561", "133", "1"),
 ]
 ROWS_14D = [
-    {"date": d, "total_calories_kcal": Decimal(c), "total_protein_g": Decimal(p), "meals_above_30g_protein": Decimal(m)}
-    for d, c, p, m in _DAYS
+    stamped({"date": d, "total_calories_kcal": Decimal(c), "total_protein_g": Decimal(p), "meals_above_30g_protein": Decimal(m)})
+    for d, c, p, m in _DAYS  # #6401: stamped, as every stored row is
 ]
 
 
@@ -84,16 +87,16 @@ def test_logged_day_has_no_absent_food_behaviors():
 
 def test_food_components_score_the_wire_row():
     d = _details()
-    # #5095: the reference is the ONE calorie target (charter nutrition.calories; ~1,500 since charter 1.21.0, owner
-    # ruling 2026-10-23 R1): |1561 - 1500| / 1500 = 4.07 % against a 20 % band -> 100 - 20.3 = 79.7
-    assert target_kcal("2026-10-17") == 1500
-    assert d["calorie_adherence"]["score"] == 79.7
+    # #5095: the reference is the ONE calorie target (charter nutrition.calories: the ~1,500 base served at the 1,600
+    # any-day floor, owner ruling 2026-11-11 #5794): |1561 - 1600| / 1600 = 2.44 % against a 20 % band -> 100 - 12.2 = 87.8
+    assert target_kcal("2026-10-17") == 1600
+    assert d["calorie_adherence"]["score"] == 87.8
     # 133 g / 170 g target, perfect at 1.2x -> 65.2
     assert d["protein_total"]["score"] == 65.2
     # #5214: feedings are the protein engine's (charter threshold) — the one timed row carries 0 g -> 0 feedings -> 0.0
     assert d["protein_distribution"]["score"] == 0.0
-    # 8 of 14 days (1,407 1,632 1,622 1,512 1,512 1,579 1,460 1,561) within 10 % of 1,500 kcal
-    assert d["consistency"]["score"] == 57.1
+    # 7 of 14 days within 10 % of the 1,600 kcal served target (#5794; it was 8 of 14 against 1,500)
+    assert d["consistency"]["score"] == 50.0
 
 
 def test_shared_accessor_resolves_by_presence():
@@ -118,10 +121,14 @@ def test_mutation_legacy_names_only_reads_absent(monkeypatch):
     monkeypatch.setitem(mff.MACRO_FIELDS, "protein", ("protein", "total_protein"))
     monkeypatch.setattr(mff, "MEALS_ABOVE_30G_PROTEIN_FIELD", "meals")
     d = _details()
-    absent = sorted(k for k, v in d.items() if isinstance(v, dict) and v.get("absent"))
-    # calorie_adherence keeps the plan target but loses the intake, so it is absent too
-    # #5214: the distribution slot no longer reads the legacy stored count, so it is not among the absences
-    assert absent == ["calorie_adherence", "consistency", "protein_total"]
+    unknown = sorted(
+        k for k, v in d.items() if isinstance(v, dict) and "score" in v and v["score"] is None and k != "body_composition_progress"
+    )
+    # calorie_adherence keeps the plan target but loses the intake, so it is unread too
+    # #5214: the distribution slot no longer reads the legacy stored count, so it is not among them
+    # #6293 amendment: a non-habit component with no input is unknown (score None), never a 0 flagged absent
+    assert unknown == ["calorie_adherence", "consistency", "protein_total"]
+    assert not d["_absent_behaviors"]
 
 
 def test_distribution_counts_engine_feedings_not_the_legacy_stored_count():
@@ -133,4 +140,4 @@ def test_distribution_counts_engine_feedings_not_the_legacy_stored_count():
     assert d["protein_distribution"]["score"] == 20.0
     untimed = dict(ROW_2026_10_17, food_log=[{"protein_g": thr}], meals_above_30g_protein=Decimal("4"))
     _, d = compute_nutrition_raw({"macrofactor": untimed, "macrofactor_14d": ROWS_14D, "latest_weight": None}, _config())
-    assert d["protein_distribution"].get("absent")
+    assert d["protein_distribution"]["score"] is None and not d["protein_distribution"].get("absent")  # #6293: unknown

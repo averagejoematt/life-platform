@@ -101,7 +101,6 @@ class ComputeStack(Stack):
             # at 115/256MB — it needed TIME, not memory).
             timeout_seconds=600,
             memory_mb=256,
-            environment={"AI_SECRET_NAME": "life-platform/ai-keys"},
             custom_policies=rp.intelligence_ai_expert(),
             **shared,
         )
@@ -219,6 +218,7 @@ class ComputeStack(Stack):
             handler="compute.character_sheet_lambda.lambda_handler",
             source_file="lambdas/compute/character_sheet_lambda.py",
             # schedule: config/schedules.json (#4284) — Phase 3.1 (2026-05-16): 17:35→16:30 (9:30 AM PT) so character_sheet completes BEFORE daily-brief at 17:00 UTC. Was reading yesterday's sheet.
+            # 2026-11-06 (owner rulings): 09:30→09:50 PT, AFTER daily-metrics and its retries — at 09:30 Mind read the day's habit_scores before they existed.
             timeout_seconds=60,
             memory_mb=512,
             custom_policies=rp.compute_character_sheet(),
@@ -400,6 +400,32 @@ class ComputeStack(Stack):
         )
         coach_vision_absent.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # #6158 Morning Brief pilot (OWNER-REQUIRED, dark): `coach-recommendation-writer`, the dedicated function that
+        # writes the brief's recommendations into the canonical record (not the partition's only possible writer: older
+        # table-wide grants on other roles remain, #6237). PutItem-only, LeadingKeys-scoped to the record partition
+        # (`rp.compute_recommendation_writer`); invoked synchronously by daily-brief and by nothing else — no schedule,
+        # no URL, no event source. No absence heartbeat: it is invoked only while `CANONICAL_INTAKE_LIVE` is True, so an
+        # absence alarm would breach every day the pilot is dark; while live, the daily SEND# row's `rec_offer` /
+        # `rec_answers` fields are the absence evidence the acceptance reads check.
+        create_platform_lambda(
+            self,
+            "CoachRecommendationWriter",
+            function_name="coach-recommendation-writer",
+            handler="coach.recommendation_writer_lambda.lambda_handler",
+            source_file="lambdas/coach/recommendation_writer_lambda.py",
+            timeout_seconds=30,
+            memory_mb=256,
+            custom_policies=rp.compute_recommendation_writer(),
+            # Its alarm story: the constructor's per-Lambda Errors alarm, on the existing digest topic (no new path).
+            # No DLQ: it is only ever invoked synchronously, so a failure returns to the brief, which logs it.
+            table=local_table,
+            bucket=local_bucket,
+            alerts_topic=local_alerts_topic,
+            digest_topic=local_digest_topic,
+            digest=True,
+            error_alarm=True,
+        )
+
         create_platform_lambda(
             self,
             "WeeklyCorrelationCompute",
@@ -502,7 +528,6 @@ class ComputeStack(Stack):
             timeout_seconds=300,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_failure_pattern(),
@@ -522,9 +547,6 @@ class ComputeStack(Stack):
             # schedule: config/schedules.json (#4284) — Sunday 3:00 PM PT (22:00 UTC)
             timeout_seconds=120,
             memory_mb=512,
-            environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
-            },
             custom_policies=rp.compute_challenge_generator(),
             **shared,
         )
@@ -554,7 +576,6 @@ class ComputeStack(Stack):
             timeout_seconds=90,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),
@@ -570,7 +591,6 @@ class ComputeStack(Stack):
             timeout_seconds=60,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_state_updater(),
@@ -635,7 +655,6 @@ class ComputeStack(Stack):
             timeout_seconds=300,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),  # same permissions as orchestrator
@@ -676,14 +695,13 @@ class ComputeStack(Stack):
             timeout_seconds=600,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_voice_fidelity_harness(),
             **shared,
         )
 
-        create_platform_lambda(
+        coach_history_summarizer = create_platform_lambda(
             self,
             "CoachHistorySummarizer",
             function_name="coach-history-summarizer",
@@ -697,11 +715,31 @@ class ComputeStack(Stack):
             timeout_seconds=600,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_orchestrator(),
             **shared,
+        )
+        # Owner ruling 2026-11-09 (third, E): the public-safe coaching brief's Monday run (coach.public_brief) — its own
+        # schedule and its own inputs on the same function and role (DDB table, Bedrock, config read are all granted).
+        add_table_schedule(
+            self,
+            "PublicBrief",
+            target=coach_history_summarizer,
+            schedule=table_schedule("coach-history-summarizer#PublicBrief"),
+            schedule_input={"mode": "public_brief"},
+            description="2026-11-09 E: the weekly public-safe coaching brief (dark until its switch)",
+        )
+        # #6408: the weekly structured prediction round (method 2) — its own row on the same function and role (DDB table,
+        # Bedrock and the budget tier are granted; role_policies_compute grants the round's runtime switch). The table
+        # row ships "enabled": false, so the schedule exists DISABLED until the cut-over flips it.
+        add_table_schedule(
+            self,
+            "StructuredRound",
+            target=coach_history_summarizer,
+            schedule=table_schedule("coach-history-summarizer#StructuredRound"),
+            schedule_input={"mode": "structured_round"},
+            description="#6408: the weekly structured prediction round, method 2 (disabled until cut-over)",
         )
 
         create_platform_lambda(
@@ -713,7 +751,6 @@ class ComputeStack(Stack):
             timeout_seconds=30,
             memory_mb=256,
             environment={
-                "ANTHROPIC_SECRET": "life-platform/ai-keys",
                 "AI_MODEL_HAIKU": AI_MODEL_HAIKU,
             },
             custom_policies=rp.compute_coach_state_updater(),

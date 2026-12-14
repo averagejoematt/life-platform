@@ -121,6 +121,20 @@ def load_recent_history(
     return load_history_indexes(lookback_days=lookback_days, today=today)[0]
 
 
+# #5813: every item attribute `load_history_indexes` reads — keep in step with the loop body (a new `item.get` needs a name here).
+_HISTORY_INDEX_NAMES = {
+    "#sk": "sk",
+    "#d": "date",
+    "#ex": "exercises",
+    "#swid": "source_workout_id",
+    "#rid": "hevy_routine_id",
+    "#st": "start_time",
+    "#et": "end_time",
+    "#chr": "cardio_hr",  # #6477: the block's ride-scoped heart rate (effort evidence) — ~1.5% of the partition's bytes
+}
+_HISTORY_INDEX_PROJECTION = ", ".join(_HISTORY_INDEX_NAMES)
+
+
 def load_history_indexes(
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     today: date | None = None,
@@ -128,7 +142,8 @@ def load_history_indexes(
     """ONE batched Query over the SOURCE#hevy partition → (weighted, cardio).
 
     **weighted** — keyed by Hevy template_id → session dicts ordered most-recent first,
-    each {date, sets: [{weight_kg, reps, rpe}], top_weight_kg}. ADR-068's shape; `rpe` added by #4408 (None = not logged).
+    each {date, sets: [{weight_kg, reps, rpe, type}], top_weight_kg}. ADR-068's shape; `rpe` added by #4408 (None = not logged);
+    `type` (the logged set type, `normal` when absent) by #6389, so a working-set reader can skip warm-ups.
 
     **cardio** (#3700) — keyed the same way, each {date, name, note, duration_sec,
     distance_m, session_start, session_end}. It exists because the weighted index
@@ -166,6 +181,10 @@ def load_history_indexes(
         kwargs: dict[str, Any] = with_phase_filter(
             {
                 "KeyConditionExpression": Key("pk").eq(pk) & Key("sk").gte(f"DATE#{start}"),
+                # #5813: only the attributes read below. A Hevy row is ~half `adherence` + `cardio_hr`, which this index
+                # never reads; projecting them out halved this read live (2.5 s -> 1.3 s over the whole partition).
+                "ProjectionExpression": _HISTORY_INDEX_PROJECTION,
+                "ExpressionAttributeNames": dict(_HISTORY_INDEX_NAMES),
             },
             include_pilot=True,
         )
@@ -191,26 +210,7 @@ def load_history_indexes(
                 # the reps filter below, which would otherwise discard it silently.
                 block_seconds = block_secs_by_pos.get(pos, 0.0)
                 if block_seconds > 0:
-                    block_meters = sum(_to_float(s.get("distance_m")) for s in sets_raw)
-                    # #5010: owner-marked setup lines ("📌 seat 7, level 11 warm-up") are not this
-                    # ride's level — the cardio cue parses the session text only; setup is tagged.
-                    ride_note, setup_note = split_setup(ex.get("notes") or ex.get("note") or "")
-                    cardio.setdefault(tid, []).append(
-                        {
-                            "date": workout_date,
-                            "name": ex.get("name") or "",
-                            # the live wire field is `notes`, plural, on the EXERCISE
-                            "note": ride_note,
-                            **({"setup_note": setup_note} if setup_note else {}),
-                            # #5076: the routine he performed, so the menu reads the kind it prescribed for an empty-note ride
-                            **({"hevy_routine_id": str(item["hevy_routine_id"])} if item.get("hevy_routine_id") else {}),
-                            "duration_sec": block_seconds,
-                            "distance_m": block_meters if block_meters > 0 else None,
-                            "session_start": item.get("start_time"),
-                            "session_end": item.get("end_time"),
-                            "sibling_block_seconds": [v for k, v in block_secs_by_pos.items() if k != pos and v > 0],
-                        }
-                    )
+                    cardio.setdefault(tid, []).append(_cardio_session(item, pos, ex, block_secs_by_pos))
                 # #5373: a load is compared and progressed in the movement's CURRENT unit — a two-dumbbell carry logged as the
                 # TOTAL before 2026-10-27 is halved to the per-hand number the owner logs now, so a 140 total never reads as a
                 # 140-lb per-hand floor. `day` is the session's Pacific date (the DATE# key of the row).
@@ -223,6 +223,8 @@ def load_history_indexes(
                         "reps": _to_int(s.get("reps")),
                         # #4408 review: the logged RPE (None when he logged none) — the v0.3 hold is RPE-aware
                         "rpe": _to_float(s.get("rpe")) if s.get("rpe") is not None else None,
+                        # #6389: the logged set type, so a reader that counts WORKING sets (the RPE calibration pair) skips warm-ups
+                        "type": str(s.get("set_type") or s.get("type") or "normal"),
                     }
                     for s in sets_raw
                     if _to_int(s.get("reps")) > 0
@@ -236,6 +238,8 @@ def load_history_indexes(
                         "date": workout_date,
                         "sets": sets,
                         "top_weight_kg": top_weight,
+                        # #5797: the routine he performed, so a calibration mark joins to its set (`rpe_calibration.annotate`)
+                        **({"hevy_routine_id": str(item["hevy_routine_id"])} if item.get("hevy_routine_id") else {}),
                     }
                 )
         last_key = resp.get("LastEvaluatedKey")
@@ -246,7 +250,95 @@ def load_history_indexes(
         index[tid].sort(key=lambda s: s["date"], reverse=True)
     for tid in cardio:
         cardio[tid].sort(key=lambda s: s["date"], reverse=True)
+    _annotate_calibration(index, start)
+    _annotate_prescriptions(index, today)
     return index, cardio
+
+
+def _cardio_session(item: dict[str, Any], pos: int, ex: dict[str, Any], block_secs_by_pos: dict[int, float]) -> dict[str, Any]:
+    """One cardio-index session (#3700) for the duration-bearing block at `pos` of a stored Hevy row."""
+    workout_date = item.get("date") or ""
+    sets_raw = ex.get("sets") or []
+    block_seconds = block_secs_by_pos.get(pos, 0.0)
+    block_meters = sum(_to_float(s.get("distance_m")) for s in sets_raw)
+    # #5010: owner-marked setup lines ("📌 seat 7, level 11 warm-up") are not this
+    # ride's level — the cardio cue parses the session text only; setup is tagged.
+    ride_note, setup_note = split_setup(ex.get("notes") or ex.get("note") or "")
+    return {
+        "date": workout_date,
+        "name": ex.get("name") or "",
+        # the live wire field is `notes`, plural, on the EXERCISE
+        "note": ride_note,
+        **({"setup_note": setup_note} if setup_note else {}),
+        # #5076: the routine he performed, so the menu reads the kind it prescribed for an empty-note ride
+        **({"hevy_routine_id": str(item["hevy_routine_id"])} if item.get("hevy_routine_id") else {}),
+        "duration_sec": block_seconds,
+        # #5796: the effort on the set row when Hevy carries one (read before his note)
+        **({"set_rpe": max(rpes)} if (rpes := [_to_float(s["rpe"]) for s in sets_raw if s.get("rpe") is not None]) else {}),
+        "distance_m": block_meters if block_meters > 0 else None,
+        "session_start": item.get("start_time"),
+        "session_end": item.get("end_time"),
+        "sibling_block_seconds": [v for k, v in block_secs_by_pos.items() if k != pos and v > 0],
+        **_block_hr_fields(item, pos, ex),
+    }
+
+
+def cardio_sessions(item: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """(template id, cardio-index session) for every duration-bearing block of one stored Hevy row — the loader's own
+    shape, for a reader that holds rows rather than the index (#6477: the adherence regrade's heart-rate reference)."""
+    secs = {i: sum(_to_float(s.get("duration_sec")) for s in (ex.get("sets") or [])) for i, ex in enumerate(item.get("exercises") or [])}
+    return [
+        (str(ex["template_id"]), _cardio_session(item, pos, ex, secs))
+        for pos, ex in enumerate(item.get("exercises") or [])
+        if ex.get("template_id") and secs.get(pos, 0.0) > 0
+    ]
+
+
+def _block_hr_fields(item: dict[str, Any], pos: int, ex: dict[str, Any]) -> dict[str, Any]:
+    """#6477: what the effort evidence and the ride-scoped join read for one cardio block — its modality, its minutes
+    placed by block order (`cardio_hr.block_windows`), its stored ride-scoped heart rate (`cardio_hr.ride_hr`) and, on a
+    ~20-minute walk, the fixed-workload window's mean (`cardio_hr.final_window`). Absent fields stay absent."""
+    from training import cardio_hr
+
+    out: dict[str, Any] = {}
+    modality = cardio_hr.cardio_modality(ex)
+    if modality:
+        out["modality"] = modality
+    w = next((w for w in cardio_hr.block_windows(item) if w["index"] == pos), None)
+    if w is not None:
+        out["block_start"], out["block_end"] = w["start"].isoformat(), w["end"].isoformat()
+    stored = cardio_hr.block_for(item, pos) or {}
+    ride = stored.get("ride_hr") if isinstance(stored.get("ride_hr"), dict) else None
+    if ride and ride.get("avg_hr") is not None:
+        out["ride_hr"] = {"avg_hr": _to_float(ride["avg_hr"]), "status": ride.get("status"), "scope": ride.get("scope")}
+    fw = stored.get("final_window") if isinstance(stored.get("final_window"), dict) else None
+    if fw and fw.get("state") == "joined" and fw.get("mean_hr") is not None:
+        out["final_window_hr"] = _to_float(fw["mean_hr"])
+    return out
+
+
+def _annotate_calibration(index: dict[str, list[dict[str, Any]]], start: str) -> None:
+    """#5797: stamp each performed RPE calibration set with its predicted-vs-actual pair, here in the ONE loader so the
+    generator, the planner and the chat gate read the same pairs. Only when a session carries a Hevy routine id (nothing
+    else can join); fail-soft (`rpe_calibration.load_marks_failsoft`)."""
+    if not any(s.get("hevy_routine_id") for sessions in index.values() for s in sessions):
+        return
+    from training import rpe_calibration
+
+    rpe_calibration.annotate(index, rpe_calibration.load_marks_failsoft(_table(), start))
+
+
+def _annotate_prescriptions(index: dict[str, list[dict[str, Any]]], today: date) -> None:
+    """#6468 (owner ruling 1, 2026-11-30): stamp `prescribed_kg` — the load the routine he performed prescribed — on each
+    session, here in the ONE loader so the generator, the planner and the chat gate read the same prescriptions; every load
+    reader then skips a set above it (`off_script`). Only when a session carries a Hevy routine id (nothing else can join),
+    over `off_script.LOOKBACK_DAYS`; fail-soft (`off_script.load_failsoft`: {} stamps nothing)."""
+    if not any(s.get("hevy_routine_id") for sessions in index.values() for s in sessions):
+        return
+    from training import off_script
+
+    start = (today - timedelta(days=off_script.LOOKBACK_DAYS)).isoformat()
+    off_script.stamp(index, off_script.load_failsoft(_table(), start))
 
 
 CARRY_INDEX_PREFIX = "carry:"

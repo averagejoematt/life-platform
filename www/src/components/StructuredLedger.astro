@@ -1,0 +1,51 @@
+---
+// /system/ledger/ while the structured prediction record (method 2, #6408) is public (approved page proposal C):
+// method 2 first, one row per round, each expanding to its questions on this page (no page per question); then the
+// method 1 heading with its two disclosures, above the existing list, which is unchanged. A sealed question shows its
+// question, the day it resolves and its commitment hash; its answer, references and nonce appear when it resolves.
+// SELF-GATING: rendered only when structured.json exists. Words: lib/structured.js; figures: the snapshot's.
+import { earlierBlock, ledgerRounds } from "../lib/structured.js";
+import { dayInWords } from "../lib/format.js";
+
+interface Props {
+  doc: any;
+  since: string | null;
+  start: string | null;
+}
+const { doc, since, start } = Astro.props;
+const rounds = ledgerRounds(doc);
+const m1 = earlierBlock(doc, start, since);
+---
+
+{
+  m1 && (
+    <div data-structured-ledger style="display:flex;flex-direction:column;gap:14px;max-width:960px;margin-top:22px">
+        <h2 style="font-size:28px">Method 2: structured predictions{since ? `, since ${since}` : ""}</h2>
+        <p class="muted" style="font-size:14px">One row per weekly round. A sealed question shows its question, the day it resolves and its commitment hash; the answer, its references and the key that verifies the hash appear when it resolves.</p>
+        {rounds.length === 0 && <p class="muted">No round has been filed yet.</p>}
+        {rounds.map((r) => (
+          <details class="ed-details">
+            <summary>
+              <b>{dayInWords(r.round) || r.round}</b> · {r.status} · {r.kind} · {r.asked} asked · {r.resolved} resolved · {r.void} void · {r.sealed} sealed
+            </summary>
+            <div class="body">
+              <ul>
+                {r.questions.map((q) =>
+                  q.sealed ? (
+                    <li data-sealed>{q.text} Sealed until it resolves ({q.resolves || "date not served"}). Commitment: <span class="mono">{q.hash || "not served"}</span></li>
+                  ) : (
+                    <li>{q.text} Answer: {q.answer}. {q.outcome}.{q.nonce ? ` Key: ${q.nonce}` : ""}</li>
+                  ),
+                )}
+              </ul>
+            </div>
+          </details>
+        ))}
+        <h2 style="font-size:28px;margin-top:18px">{m1.ledgerHeading}</h2>
+        <p>{m1.text}</p>
+        {m1.disclosures.map((d) => (
+          <p><b>{d.title}</b> {d.text}</p>
+        ))}
+    </div>
+  )
+}

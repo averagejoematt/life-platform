@@ -38,6 +38,10 @@ LIFE_PLATFORM_BUCKET = "matthew-life-platform"
 ALERTS_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts"
 DIGEST_TOPIC_ARN = f"arn:aws:sns:{REGION}:{ACCT}:life-platform-alerts-digest"
 MCP_FUNCTION_NAME = "life-platform-mcp"
+MCP_RESERVED_CONCURRENCY = 10  # ADR-010 (#5541)
+# #6464: the heavy training tools' own deadline (`mcp/tool_deadlines.py` LONG_SECS = 50 s) x ALARM_FRACTION (0.9), in
+# ms — a literal because CI's CDK synth does not import the MCP package; tests/test_tool_deadlines_6464.py holds it equal.
+TOOL_DURATION_ALARM_MS = {"manage_hevy_routine": 45000, "plan_next_session": 45000}
 WARMER_FUNCTION_NAME = "life-platform-mcp-warmer"
 
 
@@ -102,6 +106,15 @@ class McpStack(Stack):
             dlq=None,
             alerts_topic=None,
         )
+        # #5541 / ADR-010: the request-serving function's concurrency ceiling. ADR-010 chose a
+        # reserved-concurrency cap over WAF (WAF cannot front a Function URL) and said 10; the
+        # override was never live (get-function-concurrency empty, 2026-10-31). 10 caps nothing
+        # measured: ConcurrentExecutions daily Max over the 14 days to 2026-11-08 was 1-4, and the
+        # 100-execution account pool keeps 62 unreserved (72 before; account peak 13). The warmer is
+        # a separate function and is NOT capped. MCP_RESERVED_CONCURRENCY is pinned against
+        # ADR-010 by tests/test_mcp_auth_alarm_concurrency_5541.py; mcp-throttles below makes a
+        # binding cap visible instead of a silent 429 to a Claude session.
+        mcp.node.default_child.add_property_override("ReservedConcurrentExecutions", MCP_RESERVED_CONCURRENCY)
 
         # Existing EventBridge permission kept for legacy nightly-warmer rule.
         # The new dedicated warmer Lambda (below) is the primary warmer from v3.7.22.
@@ -123,7 +136,9 @@ class McpStack(Stack):
         # Separated from MCP request-serving Lambda so a 90s warm run does not
         # hold MCP concurrency. Same mcp_server.py source; warmer event triggers
         # the nightly_cache_warmer() path inside mcp/handler.py.
-        # Uses same IAM policy as MCP server (reads same DDB partitions, writes cache).
+        # Uses same IAM policy function as MCP server (reads same DDB partitions, writes cache), with
+        # `serves_requests=False` (#5513 g): no mcp-api-key (no transport auth runs here), + habitify
+        # (the pre-draft's titration leg, a warmer-only job).
         warmer = create_platform_lambda(
             self,
             "McpWarmer",
@@ -136,7 +151,7 @@ class McpStack(Stack):
             memory_mb=768,  # R5: matched to MCP server power-tuned value
             alarm_name="mcp-warmer-error",
             environment={"DEPLOY_VERSION": "2.74.0"},
-            custom_policies=rp.mcp_server(),
+            custom_policies=rp.mcp_server(serves_requests=False),
             table=local_table,
             bucket=local_bucket,
             dlq=None,
@@ -182,6 +197,84 @@ class McpStack(Stack):
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         slo_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #5541: the ADR-010 cap's own visibility (the #1328 lesson: a reserved-concurrency cap
+        # bound daily for a week with zero Throttles alarms anywhere). 5 throttles in 15 min: a
+        # lone collision stays quiet, a binding cap does not. Digest (ADR-050) — a throttled MCP
+        # call is a retry in a Claude session, not a reader-facing 429.
+        mcp_throttles = cloudwatch.Alarm(
+            self,
+            "McpThrottles",
+            alarm_name="mcp-throttles",
+            alarm_description=(
+                "#5541: life-platform-mcp throttled >= 5 times in 15 min — the ADR-010 reserved-concurrency cap "
+                "(MCP_RESERVED_CONCURRENCY in cdk/stacks/mcp_stack.py) is binding. Check ConcurrentExecutions "
+                "against the cap before raising it; a burst of AuthFailures alongside is abuse, not load."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="AWS/Lambda",
+                metric_name="Throttles",
+                dimensions_map={"FunctionName": MCP_FUNCTION_NAME},
+                period=Duration.seconds(900),
+                statistic="Sum",
+            ),
+            evaluation_periods=1,
+            threshold=5,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        mcp_throttles.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
+        # #6464: a heavy training tool whose ToolDuration p90 reaches 90% of its own deadline (45 s of 50 s, owner ruling
+        # 2026-12-10; first set at 60%) is about to hit the
+        # timeouts that froze it mid-write (p90 24-25 s against a 30 s cap, 2026-11-22..12-06). Daily p90 (a few calls a
+        # day), missing = not breaching (no calls is not slow). Digest (ADR-050): a degradation signal, not a page.
+        # One literal constructor per tool (not a loop or a kwargs helper): deploy/alarm_discovery.py, the window resolver
+        # (tests/test_alarm_evaluation_window_3685.py) and the per-alarm AST tests each read the call's own literals.
+        duration_manage_hevy_routine = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90ManageHevyRoutine",
+            alarm_name="mcp-tool-duration-manage-hevy-routine",
+            alarm_description=(
+                "#6464: LifePlatform/MCP ToolDuration p90 for manage_hevy_routine over 1 day at or above 90% of its per-tool deadline "
+                "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
+                "deadline; the deadline must stay under the client's 60 s."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/MCP",
+                metric_name="ToolDuration",
+                dimensions_map={"ToolName": "manage_hevy_routine"},
+                period=Duration.seconds(86400),
+                statistic="p90",
+            ),
+            evaluation_periods=1,
+            threshold=TOOL_DURATION_ALARM_MS["manage_hevy_routine"],
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        duration_manage_hevy_routine.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+        duration_plan_next_session = cloudwatch.Alarm(
+            self,
+            "ToolDurationP90PlanNextSession",
+            alarm_name="mcp-tool-duration-plan-next-session",
+            alarm_description=(
+                "#6464: LifePlatform/MCP ToolDuration p90 for plan_next_session over 1 day at or above 90% of its per-tool deadline "
+                "(mcp/tool_deadlines.py). Read the call's timing_ms / the commit's Hevy page walk before raising the "
+                "deadline; the deadline must stay under the client's 60 s."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/MCP",
+                metric_name="ToolDuration",
+                dimensions_map={"ToolName": "plan_next_session"},
+                period=Duration.seconds(86400),
+                statistic="p90",
+            ),
+            evaluation_periods=1,
+            threshold=TOOL_DURATION_ALARM_MS["plan_next_session"],
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        duration_plan_next_session.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── SLO-5: Warmer completeness alarm (R9 A+ hardening) ────────────────
         # Fires if the dedicated warmer Lambda errors on its daily run.
@@ -284,6 +377,35 @@ class McpStack(Stack):
         )
         predraft_missing_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
+        # ── #6459: the pre-draft is committable UNCHANGED ─────────────────────────────
+        # mcp/predraft_commit_check.py runs every refusal `manage_hevy_routine commit` runs, in dry mode, on the night's
+        # pre-draft and emits PredraftNotCommittable{Job=nightly_predraft} = 1 when commit would refuse it (or stage 1's
+        # session lost a slot with no named reason), 0 when commit takes it as drafted; nothing when the check could not
+        # run. Its liveness is the pre-draft's dead-man above (same run), so missing data is NOT a breach. Digest: the chat
+        # then repairs the session as before — slower, never wrong.
+        predraft_not_committable_alarm = cloudwatch.Alarm(
+            self,
+            "PredraftNotCommittable",
+            alarm_name="predraft-not-committable",
+            alarm_description=(
+                "#6459: tonight's nightly pre-draft would be refused by its own commit gate (or drops a slot stage 1 served with "
+                "no reason named). The NIGHTLY_PREDRAFT_SUMMARY line in /aws/lambda/life-platform-mcp-warmer carries "
+                "commit_check.codes; the routine's nightly_predraft.commit_check marker carries every reason."
+            ),
+            metric=cloudwatch.Metric(
+                namespace="LifePlatform/HevyRoutine",
+                metric_name="PredraftNotCommittable",
+                dimensions_map={"Job": "nightly_predraft"},
+                period=Duration.seconds(86400),
+                statistic="Maximum",
+            ),
+            evaluation_periods=1,
+            threshold=1,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        predraft_not_committable_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
+
         # ── #5072: the weekly panel-rubric grade of the committed plan ──────────────────
         # The pre-draft idiom again: same function, constant input. mcp.handler dispatches
         # {"job": "panel_weekly_grade"} to mcp/panel_weekly_grade.py, whose JOB dict is the one
@@ -363,6 +485,8 @@ class McpStack(Stack):
         battery_missed_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
         # ── #5203: the calibration dead-man's email alarm ─────────────────────────────
+        # #5934 (owner ruling 2026-12-07): tape and progress photos are OPTIONAL (charter calibration.tape_and_photos.dead_man
+        # "none") and no longer feed this alarm; it stays for the titration and the other dead-man kinds.
         # Owner ruling 2026-10-23: the missed tape/photo alert reaches him by BOTH a plain fixed-text Telegram
         # message (coach.calibration_deadman_alert, any budget tier) AND this alarm. mcp/calibration_leg.py rides
         # the 02:00Z pre-draft and emits CalibrationDeadman{Job=calibration} = the number of kinds at the dead-man
@@ -374,8 +498,9 @@ class McpStack(Stack):
             "CalibrationDeadman",
             alarm_name="calibration-deadman",
             alarm_description=(
-                "#5203: a calibration (tape, progress photos, or the titration run) has gone its dead-man count of "
-                "cycles with nothing logged. Log it this week; the CALIB_DEADMAN log line in "
+                "#5203: a calibration with a dead-man (the nutrition titration run, the Sunday check-in, the lab draw, "
+                "the post-May plan or the travel food kit; NOT tape or progress photos, optional since #5934) has gone "
+                "its dead-man count of cycles with nothing logged. Act on it this week; the CALIB_DEADMAN log line in "
                 "/aws/lambda/life-platform-mcp-warmer names the kind and the last logged date."
             ),
             metric=cloudwatch.Metric(

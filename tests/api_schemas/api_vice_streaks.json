@@ -22,38 +22,8 @@
         },
         "type": "object"
       },
-      "as_of_date": {
-        "type": "string"
-      },
-      "total_held": {
-        "type": "integer"
-      },
-      "total_tracked": {
-        "type": "integer"
-      },
-      "vices": {
-        "items": {
-          "keys": {
-            "best_streak": {
-              "type": "integer"
-            },
-            "current_streak": {
-              "type": "integer"
-            },
-            "holding": {
-              "type": "boolean"
-            },
-            "name": {
-              "type": "string"
-            },
-            "relapses_90d": {
-              "type": "integer"
-            }
-          },
-          "type": "object"
-        },
-        "length_sample": 6,
-        "type": "array"
+      "published": {
+        "type": "boolean"
       }
     },
     "type": "object"

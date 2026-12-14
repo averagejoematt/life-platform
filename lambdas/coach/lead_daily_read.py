@@ -44,6 +44,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Callable, Optional
 
+from common import narrative_provenance as NP
+
 from coach.reader_checks import READER_BANNED_TERMS
 
 logger = logging.getLogger(__name__)
@@ -184,6 +186,23 @@ def build_cited(data: dict, profile: dict, vitals: dict, today: str) -> list:
     _cite(cited, "sleep last night (hours)", _fmt(vitals.get("sleep_hours")), vitals.get("sleep_as_of"), "whoop.sleep_duration_hours")
 
     mf = data.get("macrofactor") or {}
+    from coach.grading_quality import is_zero_entry_day
+
+    if is_zero_entry_day(mf):
+        # A summary-only stub (no diary entries) is not intake: the lead is told the day was not logged, never its
+        # stub totals (acceptance review 2026-11-02 — "only 15 grams logged Wednesday" quoted a stub as eaten).
+        _cite(cited, "food log", "not logged (no diary entries)", data.get("date"), "macrofactor.entries_count")
+        return cited
+    from health.nutrition_logging import DAY_PARTIAL, DAY_UNKNOWN, basis_words, day_basis, day_state
+
+    if day_state(mf) in (DAY_PARTIAL, DAY_UNKNOWN):
+        # #6401: the lead is told the state of the LOG, by what it is known from ("partly imported" when the export
+        # itself says so, "not yet confirmed complete" when inferred from timing, "completeness unknown" on a row with
+        # no import stamp) — never the part as the day's intake.
+        _cite(
+            cited, "food log", f"{basis_words(day_basis(mf))} (no day's intake stated)", data.get("date"), "macrofactor.partial_at_export"
+        )
+        return cited
     protein = mf.get("total_protein_g")
     if protein is not None:
         _cite(cited, "protein eaten (grams)", _fmt(protein, 0), data.get("date"), "macrofactor.total_protein_g")
@@ -310,7 +329,14 @@ def build_row(text: str, cited: list, data_through: str, today: str, cost: dict,
         except Exception:  # noqa: BLE001 — a score is metadata, never a reason to drop the row
             pass
     row.update(experiment_stamp_for(PK, sk))
+    row[NP.PROVENANCE_KEY] = provenance_for(cited)  # owner ruling 2026-11-03: what the read was written from
     return row
+
+
+def provenance_for(cited: list) -> dict:
+    """The read's provenance: the families of every cited fact (the prompt's only data) + the persona."""
+    fields = [c.get("source_field") for c in cited or [] if isinstance(c, dict)]
+    return NP.stamp(NP.families_from_fields(fields) + ["persona"], producer="coach.lead_daily_read")
 
 
 def run(

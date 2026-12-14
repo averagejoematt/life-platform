@@ -5,7 +5,6 @@ Coach Intelligence MCP tools — query coach threads, predictions, disagreements
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
 
 from boto3.dynamodb.conditions import Key
 from experiment import calibration_core  # #538: shared Brier + reliability scorer (layer module)
@@ -376,6 +375,44 @@ def _cycle_record(cid: str):
     return coach_record.for_coach(table, cid, genesis=str(EXPERIMENT_START_DATE))
 
 
+def _calibration_block(pred_recs: list) -> dict:
+    """The track record's calibration block from the coach's PREDICTION# rows (pure). Owner ruling 2026-11-09: the
+    verdict is calibration-v2's three answers over this cycle's decided rows (the assessment /api/calibration serves
+    as ``assessment_v2.coaches[<coach>]``); the v1 ``calibration`` word stays only as a deprecated field."""
+    from common.constants import EXPERIMENT_START_DATE
+    from web import site_api_calibration_v2
+
+    _summary = calibration_core.score_pairs(calibration_core.pairs_from_prediction_records(pred_recs))
+    return {
+        "brier": _summary["brier"],
+        "brier_skill": _summary["brier_skill"],
+        "calibration": _summary["calibration"],  # calibration-v1 label: DEPRECATED (owner 2026-11-09)
+        "reliability_bins": _summary["reliability_bins"],
+        "scored_n": _summary["n"],
+        "deprecated_fields": ["calibration"],
+        "assessment_v2": site_api_calibration_v2.coach_answers(coach_record.decided_rows(pred_recs, genesis=str(EXPERIMENT_START_DATE))),
+    }
+
+
+def _window_labels(days: int, cutoff: str, subdomain_filter) -> dict:
+    """#6172: which window each part of the track-record payload covers, in words."""
+    from common.constants import EXPERIMENT_START_DATE
+
+    record_scope = "subdomain-filtered breakdown window (see breakdown_window)" if subdomain_filter else "this cycle"
+    return {
+        "record_window": (
+            f"this cycle: every call resolved on or after {EXPERIMENT_START_DATE} (genesis), one resolution per prediction, "
+            "from the PREDICTION# ledger (coach.coach_record). The days argument does not narrow record, headline or "
+            "decided_count. The same count the public coach page and the coach's chat facts and brief use."
+        ),
+        "hit_rate_window": record_scope,
+        "breakdown_window": (
+            f"last {days} days ({cutoff} onward) of the LEARNING# audit trail, one result per prediction: by_outcome, "
+            "by_subdomain, by_metric, total_evaluations and recent_evaluations cover this window only and are not the record."
+        ),
+    }
+
+
 def tool_get_coach_track_record(args):
     """Hit-rate track record for a coach over a time window.
 
@@ -500,15 +537,7 @@ def tool_get_coach_track_record(args):
                 }
             )
         )
-        pred_recs = [decimal_to_float(i) for i in pred_resp.get("Items", [])]
-        _summary = calibration_core.score_pairs(calibration_core.pairs_from_prediction_records(pred_recs))
-        calibration = {
-            "brier": _summary["brier"],
-            "brier_skill": _summary["brier_skill"],
-            "calibration": _summary["calibration"],
-            "reliability_bins": _summary["reliability_bins"],
-            "scored_n": _summary["n"],
-        }
+        calibration = _calibration_block([decimal_to_float(i) for i in pred_resp.get("Items", [])])
     except Exception as _cal_ex:
         logger.warning("track_record calibration for %s failed: %s", cid, _cal_ex)
 
@@ -544,6 +573,8 @@ def tool_get_coach_track_record(args):
         # /api/predictions and /api/wrong serve; None = the read failed (never a zero).
         "record": record,
         "headline": coach_record.headline(record),
+        # #6172: the payload carries two windows; each is named so the 30-day breakdown is never read as the record.
+        **_window_labels(days, cutoff, subdomain_filter),
         "excluded_learnings": {"no_prediction_id": unkeyed, "repeat_result_for_a_prediction": rewrites},
         **_learning_layer(learnings),
         "calibration": calibration,
@@ -629,17 +660,13 @@ def tool_evaluate_prediction(args):
 # COACH# record in place. The public /api/coach dossier applies those rows at
 # read time (retract = removed + counted, correct = dated note under the line).
 
-try:
-    # Shared, bundled modules (#781) — staged at zip root in the Lambda.
-    from coach import (
-        coach_checkin as _ck,  # #1791: read_cycle() — cycle-stamps the correction below
-        coach_corrections as _cc,
-        coach_dossier as _cd,
-        dispute_docket as _dd,  # #1794: DOCKET_PK — docket rows live off-coach
-    )
-except ImportError:  # pragma: no cover — local/test path
-    if not TYPE_CHECKING:  # the dual-name import trips mypy's "source found twice"
-        from lambdas import coach_checkin as _ck, coach_corrections as _cc, coach_dossier as _cd, dispute_docket as _dd
+# Shared, bundled modules (#781) — staged at zip root in the Lambda.
+from coach import (
+    coach_checkin as _ck,  # #1791: read_cycle() — cycle-stamps the correction below
+    coach_corrections as _cc,
+    coach_dossier as _cd,
+    dispute_docket as _dd,  # #1794: DOCKET_PK — docket rows live off-coach
+)
 
 _DOSSIER_PREFIXES = ("COMMITMENT#", "LEARNING#", "QUALITY#")
 _DOSSIER_SINGLETONS = ("RELATIONSHIP#state",)

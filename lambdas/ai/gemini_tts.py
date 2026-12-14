@@ -1,4 +1,4 @@
-"""gemini_tts.py — single-pass, multi-speaker TTS via Gemini 2.5 (AI Studio key).
+"""gemini_tts.py — single-pass, multi-speaker TTS via Gemini 3.8 Flash TTS (AI Studio key).
 
 Generates a genuine two-person conversation in ONE pass — turn-taking, intonation
 and timing are natural (the "NotebookLM" feel), unlike per-line Chirp stitching.
@@ -27,7 +27,8 @@ import boto3
 from common.secret_cache import get_secret_json
 
 SECRET_NAME = os.environ.get("GOOGLE_TTS_SECRET", "life-platform/google-tts")
-MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+# #6532: the 2.5 preview shuts down 2026-12-18; Google's replacement is gemini-3.8-flash-tts.
+MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 SAMPLE_RATE = 24000
 # Prefer ONE call so the whole conversation is truly single-pass (no prosody reset
 # at a seam — an 8-turn split produced an audible "handoff" ~2 min in). A full
@@ -64,10 +65,17 @@ def _wav(pcm: bytes, rate: int = SAMPLE_RATE) -> bytes:
     )
 
 
-def _call(transcript: str, label_voice: dict) -> bytes:
+def _parts(turns: list, style: str = "") -> list:
+    """#6532: one text part per turn, its speaker in ``speechMetadata`` (the 3.8 TTS models refuse inline "Name:" prefixes
+    and a system instruction); the style rides on every turn as its delivery direction."""
+    meta = lambda t: {"speaker": t["speaker"], **({"style": style} if style else {})}  # noqa: E731
+    return [{"text": t["line"], "speechMetadata": meta(t)} for t in turns]
+
+
+def _call(parts: list, label_voice: dict) -> bytes:
     cfgs = [{"speaker": s, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": v}}} for s, v in label_voice.items()]
     body = {
-        "contents": [{"parts": [{"text": transcript}]}],
+        "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": cfgs}},
@@ -98,7 +106,5 @@ def synthesize_dialogue(turns: list, label_voice: dict, style: str = "") -> byte
     for g in groups:
         if not g:
             continue
-        lines = "\n".join(f"{t['speaker']}: {t['line']}" for t in g)
-        transcript = (style + "\n\n" if style else "") + lines
-        pcm += _call(transcript, label_voice)
+        pcm += _call(_parts(g, style), label_voice)
     return _wav(pcm)

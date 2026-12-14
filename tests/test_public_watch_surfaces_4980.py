@@ -141,7 +141,9 @@ def test_device_agreement_names_the_instruments_from_the_registry(monkeypatch):
     body, _ = _agreement_body(monkeypatch, 4)
     by = {r["measure"]: r for r in body["instruments"]}
     assert set(by) == {"Steps", "VO2 max", "Resting heart rate", "Sleep", "Heart-rate variability"}
-    assert by["Steps"]["answers"].startswith("Whoop first")  # METRIC_TRUTH steps: whoop, then apple_health
+    # METRIC_TRUTH steps (#6432): apple_health, then whoop — and before the switch, Whoop first
+    assert by["Steps"]["answers"].startswith("The phone and Apple Watch first; when it has none, Whoop")
+    assert by["Steps"]["answers"].endswith("Before 18 October 2026, Whoop first.")
     assert "never combined" in by["Heart-rate variability"]["other"]  # blend "never"
     assert "kept private" in by["Resting heart rate"]["other"]
 
@@ -167,7 +169,7 @@ def test_vo2max_points_name_their_device(monkeypatch):
             {"date": "2026-10-20", "vo2max": 33.0, **_restricted_apple_fields()},
         ],
     }
-    monkeypatch.setattr(vd, "_query_source", lambda source, start, end, include_pilot=False: rows.get(source, []))
+    monkeypatch.setattr(vd, "_query_source", lambda source, start, end, include_pilot=False, projection=None: rows.get(source, []))
     text = vd.handle_vitals_depth()["body"]
     _assert_clean(text)
     vo = json.loads(text)["vo2max"]
@@ -183,11 +185,17 @@ def test_vo2max_points_name_their_device(monkeypatch):
 # ── /api/pulse_history: whose steps, and the watch's active energy ────────────
 
 
+def _as_projected(rows: list, projection) -> list:
+    """What DynamoDB returns for ``projection`` (#6271): ``sk``/``tombstone`` and the named attributes only."""
+    keep = None if projection is None else {"sk", "tombstone", *projection}
+    return [r if keep is None else {k: v for k, v in r.items() if k in keep} for r in rows]
+
+
 def _pulse_body(rows: dict) -> tuple[dict, str]:
     g = {
         "EXPERIMENT_START": "2026-10-14",
         "_get_profile": lambda: {"journey_start_weight_lbs": 300},
-        "_query_source": lambda source, start, end, include_pilot=False: rows.get(source, []),
+        "_query_source": lambda source, start, end, include_pilot=False, projection=None: _as_projected(rows.get(source, []), projection),
     }
     text = pulse.pulse_history(_g=g)["body"]
     return json.loads(text), text
@@ -200,7 +208,7 @@ def test_pulse_history_says_whose_steps_and_starts_energy_at_the_watch():
         "apple_health": [
             {"sk": "DATE#2026-10-15", "date": "2026-10-15", "steps": 7000, "active_calories": 300, **extra},  # pre-watch
             {"sk": "DATE#2026-10-16", "date": "2026-10-16", "steps": 6000, "active_calories": 280, **extra},  # pre-watch
-            {"sk": "DATE#2026-10-18", "date": "2026-10-18", "steps": 12000, "active_calories": 812.6, **extra},
+            {"sk": "DATE#2026-10-18", "date": "2026-10-18", "steps_pacific_day": 12000, "active_calories": 812.6, **extra},
         ],
     }
     body, text = _pulse_body(rows)
@@ -216,7 +224,8 @@ def test_pulse_history_says_whose_steps_and_starts_energy_at_the_watch():
 
 def test_steps_source_is_the_resolvers_answer():
     """The served source is exactly what the ONE resolver decided (#4630), never re-derived."""
-    rows = {"whoop": [{"date": "2026-10-20", "step_count": 0}], "apple_health": [{"date": "2026-10-20", "steps": 5000}]}
+    # #6432: from the watch's first day the Apple candidate is its Pacific-day total
+    rows = {"whoop": [{"date": "2026-10-20", "step_count": 0}], "apple_health": [{"date": "2026-10-20", "steps_pacific_day": 5000}]}
     assert metric_truth.steps_sources_by_date(rows) == {"2026-10-20": "apple_health"}
     assert metric_truth.steps_by_date(rows) == {"2026-10-20": 5000}
 

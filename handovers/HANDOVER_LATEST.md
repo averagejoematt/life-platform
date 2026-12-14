@@ -1,48 +1,98 @@
-# Handover — Session CQ: CloudTrail repaired live after 115 dark days, and the monthly /review full baseline that read UNCALIBRATED — PRs #5517 + #5528 merged and deployed, #5518–#5527 filed (2026-10-31)
+# Handover — 2026-12-13: backlog pay-down 66 → 3, IAM least-privilege finished, mobile MCP stays connected
 
 ## Driving instruction
-- **Owner, 2026-10-31 ~22:20Z (attended, Fable 5.1):** "what should we work on?" → recommended (1) fix CloudTrail (#5512) while he was present for the one AWS write, (2) run the overdue review that resets the 17 expired lens clocks → **"ok yes do both."** Two mid-turn asks answered Go: the `put-bucket-policy` apply (22:31Z) and the owner-required CDK deploy of Operational + Monitoring (23:3xZ).
-- **Correction made in flight:** the Session CP handover named the review "/review platform"; the 17 expired lenses are the `full` panel and only a suffix-free `fullreview_grades_<date>.json` resets them, so `/review full` was run instead.
+On 2026-12-11 the owner set the goal "drive the open backlog from 66 toward 0". The approval scope was the same as the overnight run: merge on green; deploys, including the deploy-iam gate; closes with evidence; read-only proof checks; safe triggers. The at-rest model (ADR-175) still holds: no new programmes, epics or automation, and only material risks and decisions go to the owner.
 
-## Shipped (merged, deployed, verified by content)
-- **PR #5517** (`1856e73d7`) — **#5512 CloudTrail.** Root cause confirmed live before the apply: the live bucket policy was byte-identical to `deploy/bucket_policy.json`, which never carried the two `cloudtrail.amazonaws.com` statements — they lived only as an inline literal in `setup/setup_cloudtrail.sh`; two twin documents for one policy, and `put-bucket-policy` replaces. Shipped: both halves in `deploy/bucket_policy.json` (the ONE document); the setup script applies that file and refuses one without `AWSCloudTrailWrite`, its create-trail flags match the live multi-region trail; `_check_cloudtrail_delivery` on the daily `{check_ingest_liveness}` run emits `CloudTrailDeliveryStale` (1 on >24 h, a delivery error, logging off, OR an unreadable status) + `CloudTrailDeliveryAgeHours` in the existing `LifePlatform/IngestLiveness` emit; `cloudtrail-delivery-stale` alarm (digest, covered by `ingest-liveness-heartbeat`); `cloudtrail:GetTrailStatus` on the one trail ARN; 20 tests in `tests/test_cloudtrail_delivery_deadman_5512.py`; INCIDENT_LOG P2 row; CONVENTIONS §9 row; RUNBOOK note; cost-surface baseline alarms 144 → 145. **Applied owner-attended 22:31Z** (backup `~/Desktop/bucket-policy-backup-2026-10-31.json`): delivery resumed in 7 min — `LatestDeliveryError null`, digest error cleared by 22:59Z, 2,047 objects under `cloudtrail/` by 23:4xZ. **CDK deployed** `bash deploy/cdk_deploy.sh LifePlatformOperational LifePlatformMonitoring -- --require-approval never` from `85b43f079` (guard: fresh + clean): UPDATE_COMPLETE 36.5 s / 11.0 s; grant present on the health-check role, alarm live (INSUFFICIENT_DATA until the 11-01 17:10Z run). Fleet code deployed by the Plan rerun of run 41252443934 (Deploy + Smoke + I1/I2/I5 success); `verify_deployed_symbol.sh` finds `_check_cloudtrail_delivery` ×2 in the live `pipeline-health-check` bundle.
-- **PR #5528** (`e3241694c`) — the `/review full` artifacts `docs/reviews/FULLREVIEW_2026-10-31.md` + `fullreview_grades_2026-10-31.json` (suffix-free), plus `lambdas/web/site_api_common.py` `review_grade_distribution` = "A- 3 · B+ 10 · B 2 · B- 2 (17 lenses, 2026-10-31)" (modal B+ unchanged; `review_count` 20). Code-only → deploying on run 41254677622 at wrap.
+The owner walked every contested item in plain-words sittings. The rulings are in memory: `feedback_backlog_rulings_2026_12_11.md`, which now includes the 12-13 additions. This handover is from one session, `drive-backlog-to-zero`. The two peer sessions were idle for 6 days and nothing of theirs is carried.
 
-## The review (Workflow `wf_6d0fb11f-417`: 17 Sonnet graders, 17 Opus finding-verifier batches with one planted control each, 34 agents, 0 errors, 2.75M subagent tokens, 20.8 min)
-- **Grades (frozen seal):** observability / cost / devex **A-**; cto / principal / aiq / cpo / designer / dataviz / security / a11y / reader / integrations **B+**; qs / data-architect **B**; narrative / growth **B-**. vs 09-05: 10 up, 7 held, 0 down, no A (every row has a FAILED or UNOBSERVED clause). Driver re-derivations recorded in the report: principal and security A- → B+ (clause ceiling), designer B+ frozen / A- proposed (owner-ruled kit vs the frozen A.1 text), growth C+ → B- (its C-band findings refuted), observability A.4/A.5 re-derived MET after refutations; three graders' "FAILED = condition absent" on band-descriptor clauses normalised to MET.
-- **Verification:** 28 CONFIRMED · 7 PLAUSIBLE · 41 REFUTED (54%; 09-05's Fable panel: 10%). One P1 (sealed prereg hypotheses stamped phase=pilot at the 02:13Z freeze and never loaded; a retired coach seat's sealed bets ungradeable by construction).
-- **Calibration: UNCALIBRATED.** Planted 17/17 REFUTED (verifiers awake). Withheld 0/4 re-found (#5421, #4887, #5514, #4641). `review_carry_forward.calibration_verdict` reads a non-empty `missed_by_graders` as UNCALIBRATED → **the run advances no lens clock; `fullreview-full`/`-delta` stay OVERDUE and the boot brief keeps printing 17 expired lenses.** The instrument-level proposal (per-lens withheld control, recall seed in the grader brief) is in the report's process verdict and memory — a between-runs PR, not taken this run.
-- **Filed** (label `review:fullreview-2026-10-31`): #5518 P1 prereg seam · #5519 MacroFactor summary re-upload writes future-at-export days as intake (3 rows narrated on Home, the coaching door and the AI read) · #5520 Story door ignores the held Week 8 / skipped Week 7 (epic #4531) · #5521 coaching door 'as of' over 16-day-old reads + stale 8-coach disclosure · #5522 #4034 self-test has no caller (epic #5134) · #5523 sleep board n-only tier, no CI · #5524 pk census folds USER#matthew#<X>, stale census snapshot, no AST Decimal gate (epic #4625) · #5525 week-03 permalink 691 px overflow, permalinks unswept · #5526 a11y ledger disarmed (closed owners, shrink ledger never persisted, ember-on-wash 4.45:1) · #5527 hand-listed DAILY_SOURCES + duplicate apple_health ids (epic #4626). 12 rows on #3493 / #5134 / #4531 / #4580; comments on #5513, #5512, #4531. `## Set` sections added to the six the hygiene lint flagged.
+## READ FIRST — the next 72 hours (Pacific)
+- **Mon 12-14 07:00 PT, the expert analyzer's Monday run.**
+  - The experiment arc should publish unheld. #6520 is closed; a held arc reopens it.
+  - The Coherence Sentinel's `facts_agreement` WARN (stale expert records from 11-23 and 12-07) should clear.
+- **Mon 12-14, the public-brief cycle.**
+  - The run stamp must brief `nutrition_coach`; the MacroFactor export was ingested 12-13.
+  - Then `qa-smoke-warnings` should return to OK by about 12-16/17. **Close #6635 only when it does.** It was reopened because the citation gate requires an open owner for an alarm lit more than 14 days.
+- **Mon 12-14 09:30 PT, the structured-prediction round 2** (#6395 go-live gate, condition 1: 4 Mondays filed).
+- **Nightly 19:00 PT pre-draft.**
+  - 12-14 (fitness-battery day) was redrafted on the fixed engine: committable unchanged, note lint clean. #6459 is closed; a `predraft-not-committable` ALARM reopens it.
+  - Each night's warmer run is also the live check that the #6647 secret swap holds: 0 `AccessDenied`.
+- **After the next performed workout's Hevy ingest:** `HEVY_AUTO_ARCHIVE` should archive on the FIRST pass and log `readback` `tolerated`/`unchecked` field names. This is the live proof for #6649's fix. Any `HEVY_WRITE_UNVERIFIED` reopens #6474.
+- **Todoist ingestion: fixed 12-13 ~15:05 PT.** A 401 had stopped it since the 07:00 PT run.
+  - The owner replaced the token in BOTH secrets: `life-platform/ingestion-keys.todoist_api_token` (ingestion) and `life-platform/todoist` (MCP tools, Monday Compass).
+  - The driver cleared the auth breaker and re-ran ingestion; 12-12 is backfilled.
+  - Check on 12-14: `ingest-auth-unhealthy-24h` should be OK by about 22:00 PT on 12-13 and `ingest-auth-unhealthy-todoist` by about 07:00 PT on 12-14; `DATE#2026-12-13` should be stored after the 07:00 PT run. If either alarm is still lit after that, read the ingestion log.
+
+## Shipped — merged, deployed, verified (12-11 → 12-13)
+55 PRs merged (#6581 → #6649); 69 issues closed with evidence. The ones that matter next:
+- **IAM least privilege, #5513 closed.** Live read-back and simulate-principal-policy after each change.
+  - #6601: Panel reads only the live `posts.json`.
+  - #6615: HAE webhook reads only its own secret.
+  - #6647: the MCP warmer lost `mcp-api-key`, the MCP server lost `habitify`, and all four grants use exact `name-??????` ARNs. Owner ack after an independent red-team.
+  - Account password policy set (14+ chars, mixed classes, reuse 5, no expiry).
+  - (a) and (d) were already live since #5910 (11-15). The 12-13 ruling was made against stale text.
+- **Mobile MCP stays connected, #6639 closed.** PR #6640 adds rotating OAuth refresh tokens. Live proof 21:03Z: the session was forced to expire and the phone refreshed without a code (old refresh token retired, new one issued in the same family).
+- **Legacy Anthropic keys, #6351 closed.**
+  - The org's only console key `mw-key` was disabled 12-13 12:58 PT; delete it 2027-01-13 (owner Todoist).
+  - The two AWS secret copies are deleted permanently on 2027-01-01.
+  - Nothing reads them; every path is Bedrock on IAM.
+- **Training engine.**
+  - Test-day protected slots kept (#6637); all five tests plus conditioning (#6638); longer test-day notes (#6641).
+  - The chat-path 'If taken' check (#6642, #6019 closed).
+  - Stale-lift substitute (#6613).
+  - Set-raise on the recorded answer (#6611); one phase accessor (#6612).
+  - Tape measurement via chat (#6610).
+- **Hevy hygiene, #6474.**
+  - Auto-archive of performed platform routines (#6620).
+  - Form-check routing (#6622).
+  - Title-only archive that keeps in-app edits (#6646), and a readback that no longer false-fails (#6649).
+  - Five routines from 12-06 to 12-11 archived live 12-13.
+- **Coherence and alarms.**
+  - #6644: the arc gets a computed elapsed span; `coherence-overall` emitted 0 for the first time since 11-28.
+  - #6636: S3 size alarm re-derived to 85 GiB.
+  - Carriers #5526 and #6596 folded into #6595 (#6645).
+- **Option D (weekly page).**
+  - Stage 0 (#6634) and stage 1 (#6648) built dark; byte-identical while off.
+  - #6408 folded into #6395: one go-live tracker, flip 2027-01-04.
+  - Predictions method v2 approved (#6614, #6617).
+- **Harness:** `deploy_fleet.sh` added to the ask list (#6643, #5515 closed).
+
+## Owner decisions this session (verbatim where they bind)
+- Proof acceleration approved: shortened windows, synthetic on-demand pre-drafts, forced OAuth refresh, provisional retro. Nothing that crosses consent (no Hevy commit, no publish).
+- "Fold into one" for the carriers; count #6595 as a standing carrier, not work.
+- Owner-process items go to Todoist, not issues: #4968 (Ultra 4/HAE setup), #5771 (gym audit) and the tape measure.
+- #6474: "Go, rename them now". #6352: "Yes, I get them". #5515: "I approve you to do it".
+- In-session IAM acks on #6601, #6615 and #6647. The driver applied `owner-required-ack` as his recorded decision; the label stays his alone to give.
+- #6408 and #6395: "Fold into one, flip 4 Jan". Never fake prediction rounds.
+- #6474 and #6635: "Close both today". #6635 was then reopened by the citation guard (see READ FIRST).
 
 ## Gotchas learned
-- **`cdk diff` writes the diff to stderr** — `2>&1 > file` captures nothing; use `> file 2>&1`.
-- **The IAM PR gate reads labels at trigger time** — add `owner-required-ack` BEFORE the push, or remove/re-add it to fire the `labeled` run.
-- **A `put-bucket-policy` from either twin document drops the other half** — the reconcile smoke's own "Fix:" line was the apply that kept the trail dark. One document now; the test bans the inline literal.
-- **The wrap's `main-green` reads the newest COMPLETED run** — a stranded run followed by an in-progress rerun still reads stranded until the rerun completes; the Plan rerun needs the owner deploy to have landed first (it did: Plan green on retry).
-- **The review-carry-forward calibration rule is run-level** — four narrow withheld issues can un-calibrate 17 fresh grades; pick withheld issues a grader could re-find from the live surface, and scope the control per lens by PR.
-
-## Next session plan (Sun 2026-11-01 / Mon 11-02)
-- **Owner acts:** approve Week 8 of the chronicle from the 10-28 preview (clears `chronicle-delivery-heartbeat` before 11-04) · `gh secret set GH_POSTURE_TOKEN` (#4887) · re-upload `~/Desktop/worktree-archive-2026-10-31/coach-session-skill-2026-10-31.zip` · #5513 go · #5515 "apply" · photos + tape (#3759, `calibration-deadman` red 9 d) · delete `~/Desktop/worktree-archive-2026-10-31/` + `bucket-policy-backup-2026-10-31.json` when sure.
-- **Natural clocks:** 11-01 17:10Z first `CloudTrailDeliveryStale` datapoint → #5512 box 4 (expect 0; alarm leaves INSUFFICIENT_DATA) · 11-01 after 00:00Z the $300 window reverts to $215 — verify `/api/receipts ceiling_usd 215` (cost path-to-A) · 11-07 seven delivery days → #5512 `**Live proof:**` and close · Sun 02:00Z pre-draft → #5428 / #5505 · Sun 06:21Z `ingestion_churn_remeasure.py` → #4641 box 5 · Mon 15:30Z panel → #5110 box 4.
-- **Lanes with work:** opus — #5518 (P1), #5520, #5521; sonnet — #5522, #5523, #5525, #5526; fable — none startable (NO REMEDY IN THE CORPUS stands; the review filed into the sonnet/opus lanes).
-- **Review instrument (between runs, by PR):** per-lens withheld control + recall seed in the grader brief (`.claude/skills/review/SKILL.md` Phase 2), designer.A.1 rewording for the owner-ruled kit, cost.A.3 reading the ceiling from the governor — then the next `/review full` can be the baseline that resets the clocks.
+- **An alarm citation's owner issue:** closing the issue a lit alarm cites reds `check_alarm_citations.py`. For alarms lit more than 14 days it needs an OPEN `#N`; prose doesn't release it. Grep `docs/alarm_citations.json` before closing (memory `reference_closing_an_alarm_owner_issue_breaks_citations.md`).
+- **Hevy readback:** Hevy rewrites read-only routine fields (index, rpe and others) on a PUT. Compare only what the PUT carried.
+- **`gh issue edit --remove-label`** matches case-insensitively, so removing `prio:p3` removed `prio:P3`.
+- **CDK with no TTY:** `cdk_deploy.sh` needs `-- --require-approval never` for security changes. Main CI strands at Plan after an OWNER-REQUIRED merge, so deploy the stack locally and re-dispatch.
+- **Secrets pending deletion** cannot be read (GetSecretValue refuses), so a vendor key can't be matched by hint. Match by created date.
 
 ## Residual / next picks
-- #5512 box 4 (first gauge datapoint 11-01 17:10Z) and box 5 (seven delivery days → Live proof ~11-07, then close with the ADR-099 verdict).
-- #5518 P1 → opus lane first; #5520 #5521 opus; #5522 #5523 #5525 #5526 sonnet; #5519 #5524 #5527 Next.
-- The review-instrument PR (per-lens withheld control, recall seed, designer.A.1 / cost.A.3 rewordings) — not-work — a ritual change decided between runs, recorded in the report's process verdict; file it as a story only when a session picks it up.
-- The 17 expired lens clocks and the 6 OVERDUE calendar rituals stay red by rule — not-work — the next CALIBRATED `/review full` clears the review pair; `accuracy-full`, `managed-where-reverify`, `emf-series-census`, `rhythm-checkpoint-30d` are their own rituals (cto-2 row on #3493 covers the missing tenure rule).
-- #5431 post-close read flagged by the closure sweep — not-work — a prior-session comment that does not dispute the close (CP's disposition stands).
-- `.claude/settings.local.json` carries one harness-added allow line (a `jq` read) left uncommitted — not-work — commit it with the next settings record (#5510 class).
+- #6395 — the single option-D go-live, 2027-01-04. Before the flip, the owner answers the five flip questions in PR #6648's body. Section 9's four conditions must hold. Then `PUBLIC_LIVE`, `RETIRED_ON`, the closer script (dry run, then `--apply`), and `deploy_fleet.sh` + `deploy_site_api.sh`.
+- #6635 — close when `qa-smoke-warnings` is OK (about 12-16/17). Reopen trigger: the 12-14 brief holds nutrition.
+- #6595 — the standing carrier: a11y review 2027-02-05, gate census 2027-03-05. Not work.
+- not-work — check: the two Todoist auth alarms clear by 12-14 07:00 PT (token replaced 12-13; see READ FIRST).
+- not-work — OWNER DECISION, not filed (at rest): the v9 homepage's 'latest weigh-in' line runs a day behind the API whenever the weigh-in lands after the 15:30Z static rebuild. Reader-truth fails it (fingerprint 539c6d; seen 12-02 and 12-13), and it self-clears the next day. It is cited in `docs/alarm_citations.json` (qa-smoke-failures). A ready-to-file draft is in PR #6650's lane report. File it only if the owner wants it fixed: a rebuild on ingest, 'as of' wording, or a client refresh.
+- not-work — OWNER: delete `mw-key` on 2027-01-13 if nothing broke (Todoist task 6j9Fq8GqH6g3C7Pr).
+- not-work — the 2027-01-01 permanent deletion of the two legacy secrets: confirm it happened, then nothing more.
+- not-work — billing read #3 on 12-29 (cost programme calendar) re-runs `emf_series_census.py --strict`. If it's still over budget, reopen #5888.
+- not-work — after 2027-01-04, a Strava alarm or a `STRAVA-NEW-BASE-FALLBACK` line reopens #6578.
+- not-work — chronicle weeks 12–14 are held awaiting the owner's approval from the preview emails.
+- not-work — the `Now` queue is below 3 by design: the at-rest model leaves no actionable stories. That's an owner hand-off, not a floor change (`NO REMEDY IN THE CORPUS`).
 
-**Build beat:** none — an audit-trail repair and a review baseline; the only reader-facing change is the platform-stats grade distribution literal
-**Docs:** `docs/INCIDENT_LOG.md` (+1 P2 row, CloudTrail, via #5517) · `docs/CONVENTIONS.md` §9 (+1 row) · `docs/RUNBOOK.md` (CloudTrail line) · `docs/PROPORTIONALITY.md` (+1 row, this wrap) · `docs/OPERATING_KNOWLEDGE_LEDGER.md` (+3 rows) · `docs/reviews/FULLREVIEW_2026-10-31.md` + grades JSON (#5528)
-**Decisions:** none needed — no new posture; the twin-document fix enforces an existing rule (one source of truth), and the review's instrument proposals are not yet decided
-**Main:** stranded → recovered — run 41252390883 (`1856e73d7`) Plan-red on the OWNER-REQUIRED grant by design; after the owner deploy the rerun of 41252443934 (`85b43f079`) went Plan → Deploy → Smoke → I1/I2/I5 green, Visual QA in progress at wrap; 41254677622 (`e3241694c`, #5528) in progress
-**Incidents:** 1 row added — the 115-day CloudTrail delivery gap (P2 security, silent; via PR #5517, Patterns regenerated there)
-**Stash/hooks:** clean
-**Closures:** none — no issues closed this session (#5512 stays open for its live proof) · DoD: scanned=22 hits=1 — #5431 post-close-comment, a prior-session read that does not dispute the close — not-work — the verdict stands
-**Backlog:** Now live at 1 startable fable story (floor 3) — NO REMEDY IN THE CORPUS for lane fable (0 promotable); this session FILED 10 stories (6 Now) into the opus/sonnet lanes, which is the sanctioned lever; Later sweep — OK, 51 open issues satisfy the filing contract, no stale Later issue; hygiene bare run 0 violations after the six `## Set` sections
-**Alarms:** 2 red >72h, both cited — calibration-deadman (#3759, owner act, 9 d), chronicle-delivery-heartbeat (#4531, Week 8 approval); census CLEAN (live 147 = model 145 + 2 accepted orphans; +1 this session)
-**CI warnings:** none triaged — the newest completed main run was not green at wrap (the stranded Plan-red, decoded above); re-read on the next green run
-**Ledger:** CloudTrail delivery dead-man row added (docs/PROPORTIONALITY.md)
+**Build beat:** none — an at-rest pay-down: closures, IAM tightening and engine fixes, with no reader-facing change worth a beat.
+**Docs:** PR #6651, the doc-truth sweep for the day's changes across 10 docs (ARCHITECTURE, INFRASTRUCTURE, SECRETS_MAP, SECRETS_ROTATION, RUNBOOK, ACCOUNTS, DATA_GOVERNANCE, DISASTER_RECOVERY, SECURITY, SCHEMA). PR #6650 (`docs/alarm_citations.json`, 3 entries re-derived). This commit: `docs/OPERATING_DISCIPLINE.md` §3a.12, `docs/OPERATING_KNOWLEDGE_LEDGER.md` (+7 rows), `docs/INCIDENT_LOG.md` (+2 rows). Left for a later pass: SECRETS_MAP's ingestion-keys reader list names two DescribeSecret-only roles and omits qa-smoke, and SECURITY.md's janitor-PAT line still says 'owner revokes'.
+**Decisions:** none needed — every ruling applied existing ADRs (ADR-099 closures, ADR-175 at rest, ADR-062 Bedrock); the rulings are recorded on their issues and in memory.
+**Main:** green (45d7d6a8; the docs-only merges 81d4e2a3 and #6651 have runs in flight)
+**Incidents:** 2 rows added: Todoist ingestion 401 data gap (open, owner token), and main stranded at Plan ~29 min after the #6601/#6615 OWNER-REQUIRED merges (recovered by local cdk_deploy + re-dispatch).
+**Stash/hooks:** clean · worktree-reap removed 119 lanes. 4 dirty lanes, all from the 12-06 wrap, were left untouched because each holds owner-held prepared work: `issue-6349-retire-remediation-agent` (D6; patches also in the private cost workspace), `issue-6407-evidence-generator` (parked patches in `~/dev/ajm-backlog-review/parked-worktrees-2026-12-06/`), `issue-6519-recap-card-list-grant`, and `alarm-citation-macrofactor`. The main checkout's `tests/a11y_shrink_ledger.json` was already modified at session start (not this session's) and is left unstaged.
+**Closures:** 69 closed 12-11 → 12-13, each with a Shipped/Outcome or Live-proof comment · DoD: scanned 28 (12-13), hits 0 after homing 4 residuals (#4968/#5771 owner Todoist, #5515 box 5 dropped by ruling, #6520 Monday run)
+**Backlog:** Now 1 actionable; `NO REMEDY IN THE CORPUS` — at-rest by owner design, handed off, floor not lowered. Later: none open.
+**Alarms:** all lit alarms cited (`check_alarm_citations.py` green on PR #6650's tree): `qa-smoke-warnings` → open #6635 (window to 12-17); `qa-smoke-failures` → the homepage weigh-in lag (self-clearing); `ingest-reconciliation-whoop` → a timing race that clears at the 12-14 reconcile; the Todoist auth pair → the incident row (owner token).
+**CI warnings:** 8 — coverage high-water stale (91.11% vs 89.37%; bank it in the next test PR, no action now) · 6× Playwright SKIPPED in CI (deliberate, #3640) · `test_fix12_5861` floor-run test 102.6 s vs the 90 s per-test bar (one slow integration test, noted; no action at rest)
+**Ledger:** none — no standing machinery shipped (the auto-archive rides the existing ingest trigger, and the refresh tokens ride the existing OAuth path)

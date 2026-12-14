@@ -6,35 +6,84 @@
     "generated_by": "deploy/build_movement_catalog.py",
     "source": "DynamoDB life-platform pk=USER#matthew#SOURCE#hevy per-workout rows, every phase (read-only query) + Hevy GET /v1/exercise_templates (read-only)",
     "history_first": "2021-04-12",
-    "history_through": "2026-10-18",
-    "workouts": 518,
-    "distinct_templates": 538,
-    "entries": 543,
-    "reviewed": 26,
-    "coach_added": 2,
-    "generated": 515,
+    "history_through": "2026-11-11",
+    "workouts": 535,
+    "distinct_templates": 539,
+    "entries": 571,
+    "reviewed": 27,
+    "coach_added": 28,
+    "generated": 516,
     "entries_by_skill_tier": {
-      "1": 278,
-      "2": 197,
-      "3": 68
+      "1": 291,
+      "2": 211,
+      "3": 69
     },
     "entries_by_anchor_family": {
-      "bench": 10,
+      "bench": 11,
       "hinge": 15,
       "overhead_press": 11,
-      "row": 25,
-      "squat": 14,
-      "vertical_pull": 17
+      "row": 26,
+      "squat": 19,
+      "vertical_pull": 20
     },
     "excluded_retired_template_ids": [],
     "metadata_unavailable_template_ids": [
       "21633117-7848-4BE5-AF7A-8003068BD7CE"
-    ]
+    ],
+    "library_muscle": {
+      "applied": 87,
+      "held": {
+        "1_legged_squat": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "alternating_side_kickthrough": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "bottomed_out_squat_reaches": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "bulgarian_split_squat_with_twist": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "cable_squat_to_standing_row": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "curl_and_press": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "db_adductor_slides": "library adductors: no planner muscle carries the adductors",
+        "db_crush_grip_squats": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "db_gun_carries": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "db_heel_touch_squats": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "db_overhead_farmers_carry": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "db_push_press": "library front_delts: shoulders moves anchor family None -> overhead_press (a programming ruling)",
+        "db_rocket_squats": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "db_single_leg_rdl_calf_raises": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "db_sumo_drop_squat": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "db_tripod_rows": "library back: back moves anchor family None -> row (a programming ruling)",
+        "deadlift_twist": "library glutes: glutes moves anchor family None -> hinge (a programming ruling)",
+        "drop_squat": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "high_cable_row": "library back: back moves anchor family None -> row (a programming ruling)",
+        "hurdle_over_unders": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "inchworms": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "kettlebell_step_back_curl": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "kettlebell_swing": "library glutes: #5774 design: the kettlebell slot's swing never moves a weekly muscle count",
+        "kettlebell_thrusters": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "kneeling_straight_arm_pulldown": "library back: back moves anchor family None -> vertical_pull (a programming ruling)",
+        "landmine_pivot_press": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "landmine_thrusters": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "lat_pulldown_wide_grip_cable": "library back: back moves anchor family None -> vertical_pull (a programming ruling)",
+        "leaning_bulgarian_split_squats": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "lunge_and_reach_bodyweight": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "military_press": "library front_delts: shoulders moves anchor family None -> overhead_press (a programming ruling)",
+        "one_arm_bench_press": "library chest: chest moves anchor family None -> bench (a programming ruling)",
+        "reverse_lunge_curls": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "row_and_kickback": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "shoulder_press": "library front_delts: shoulders moves anchor family None -> overhead_press (a programming ruling)",
+        "single_db_split_squats": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "single_leg_static_balance_with_eyes_closed": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "spiderman_crawls": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "squat_jumps": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "straight_arm_pulldown": "library back: back moves anchor family None -> vertical_pull (a programming ruling)",
+        "tke_split_squat_drops": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)",
+        "walking_reverse_lunge_and_twist": "library full_body: graded against no single muscle; an owner call since the B3 farmers-walk ruling",
+        "wall_squat": "library quadriceps: quadriceps moves anchor family None -> squat (a programming ruling)"
+      }
+    }
   },
   "_rules": {
     "skill_tier": "Hevy equipment: machine/resistance_band/none -> 1; dumbbell/kettlebell/plate/suspension/other and cable (by title) -> 2; barbell and smith (by title) -> 3; metadata unavailable -> 3. See deploy/build_movement_catalog.py EQUIPMENT_SKILL_TIER. Bodyweight-loaded titles (pull/chin-up, dip, inverted row -> 2; muscle-up, pistol, Nordic, handstand push-up, flag, one-arm push/pull -> 3; never an assisted/machine/band title) are raised above their equipment tier by title (#5054, BODYWEIGHT_SKILL_TIER_*).",
     "joint_friendly_score_unreviewed": 1,
-    "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); volume_muscle is column 0 (muscle_volume.MUSCLES).",
+    "primary_muscle": "Hevy primary_muscle_group through training/muscle_volume.HEVY_MUSCLE_GROUP (column 1); volume_muscle is column 0 (muscle_volume.MUSCLES). Exception (#6384): the exercise library's reviewed target wins — each LIBRARY_TARGET_MUSCLE entry, and every generated/coach_added entry whose target maps unambiguously and moves no anchor family (else held, _provenance.library_muscle.held) — and an OWNER_MUSCLE_RULINGS row wins over both (a volume_only ruling writes volume_credit, read by training/movement_catalog.credited_muscle). primary_muscle_source names the source.",
+    "fine_muscle": "#6384: the finer muscle a planner key collapses (traps -> back), from the same source as primary_muscle (owner ruling, else the library target it carries, else Hevy's label); absent otherwise. For a reader that splits traps out of back (training/panel_rubric's trap floor); no planner tally reads it. See build_movement_catalog.fine_muscle.",
     "generator_eligibility": "training/movement_catalog.generator_eligible: skill_tier <= ceiling AND (reviewed OR a default_rep_range) AND not plyometric, bar the charter's lower-leg prep carve-out while the prep is on (#5090). No frequency gate (owner ruling C, #4108).",
     "anchor_family": "training/movement_catalog.anchor_family: program_structure.classify_movement(title) AND primary muscle in the anchor's primary_muscles AND loaded (Hevy weight_reps; any rep-based type for vertical_pull).",
     "coach_added": "A never-trained exercise may be added as {title, hevy_template_id_hint, provenance: coach_added}; the builder fills absent fields from Hevy metadata and keeps every written field. See training/movement_catalog.py.",
@@ -104,9 +153,9 @@
       "equipment": "dumbbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 71,
+      "sessions": 74,
       "first_done": "2021-06-15",
-      "last_done": "2026-09-19",
+      "last_done": "2026-11-09",
       "anchor_family": "bench",
       "load_convention": "per_hand"
     },
@@ -145,9 +194,9 @@
       "equipment": "cable",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 66,
+      "sessions": 73,
       "first_done": "2021-06-12",
-      "last_done": "2026-10-18",
+      "last_done": "2026-11-11",
       "anchor_family": "vertical_pull"
     },
     "machine_row": {
@@ -187,9 +236,9 @@
       "equipment": "dumbbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 35,
+      "sessions": 42,
       "first_done": "2021-06-10",
-      "last_done": "2026-10-18",
+      "last_done": "2026-11-11",
       "anchor_family": "row"
     },
     "machine_shoulder_press": {
@@ -227,9 +276,9 @@
       "equipment": "dumbbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 68,
+      "sessions": 72,
       "first_done": "2021-04-18",
-      "last_done": "2026-10-04",
+      "last_done": "2026-11-11",
       "anchor_family": null,
       "load_convention": "per_hand"
     },
@@ -249,9 +298,9 @@
       "equipment": "dumbbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 63,
+      "sessions": 64,
       "first_done": "2021-06-12",
-      "last_done": "2026-10-18",
+      "last_done": "2026-10-21",
       "anchor_family": null,
       "load_convention": "per_hand"
     },
@@ -269,9 +318,9 @@
       "equipment": "cable",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 59,
+      "sessions": 60,
       "first_done": "2021-04-13",
-      "last_done": "2026-10-18",
+      "last_done": "2026-10-21",
       "anchor_family": null
     },
     "leg_press": {
@@ -291,9 +340,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 9,
+      "sessions": 12,
       "first_done": "2022-08-31",
-      "last_done": "2026-10-16",
+      "last_done": "2026-10-28",
       "anchor_family": "squat"
     },
     "goblet_squat": {
@@ -338,9 +387,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 37,
+      "sessions": 39,
       "first_done": "2021-04-12",
-      "last_done": "2026-10-16",
+      "last_done": "2026-10-23",
       "anchor_family": null,
       "notes": "Remapped 2026-09-26 (#4169): the hint pointed to Lying Leg Curl (Machine, B8127AD1), a machine the owner has not logged since 2024-11-29; his 4 most recent leg-curl sessions (09-09..09-24, 90 lb x10-12) are all Seated Leg Curl (Machine). The prior template is preserved, unclaimed, as `lying_leg_curl_machine`."
     },
@@ -384,9 +433,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 13,
+      "sessions": 16,
       "first_done": "2023-05-29",
-      "last_done": "2026-10-16",
+      "last_done": "2026-10-28",
       "anchor_family": null,
       "notes": "Remapped 2026-09-26 (#4169): the hint pointed to Standing Calf Raise (Machine, E05C2C38), a machine the owner has not logged since 2025-05-14; his 6 most recent calf-raise sessions (09-09..09-24, 270-320 lb x15) are all Calf Press (Machine). The prior template is preserved, unclaimed, as `standing_calf_raise_machine`."
     },
@@ -446,9 +495,9 @@
       "equipment": "barbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 130,
+      "sessions": 134,
       "first_done": "2021-04-12",
-      "last_done": "2026-10-18",
+      "last_done": "2026-11-11",
       "anchor_family": "bench",
       "hevy_template_id_hint": "79D0BB3A"
     },
@@ -468,9 +517,9 @@
       "equipment": "dumbbell",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 46,
+      "sessions": 50,
       "first_done": "2023-01-04",
-      "last_done": "2026-10-18",
+      "last_done": "2026-11-08",
       "anchor_family": "overhead_press",
       "load_convention": "per_hand"
     },
@@ -488,9 +537,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 2,
+      "sessions": 4,
       "first_done": "2026-06-01",
-      "last_done": "2026-06-16",
+      "last_done": "2026-11-01",
       "anchor_family": null
     },
     "cycling": {
@@ -504,9 +553,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 33,
+      "sessions": 42,
       "first_done": "2026-05-31",
-      "last_done": "2026-10-18",
+      "last_done": "2026-11-10",
       "anchor_family": null
     },
     "rowing_machine": {
@@ -536,9 +585,9 @@
       "equipment": "machine",
       "provenance": "hand_curated",
       "reviewed": true,
-      "sessions": 13,
+      "sessions": 21,
       "first_done": "2026-06-23",
-      "last_done": "2026-10-07",
+      "last_done": "2026-11-11",
       "anchor_family": null
     },
     "elliptical": {
@@ -573,15 +622,130 @@
       "last_done": null,
       "anchor_family": null
     },
-    "face_pull": {
-      "title": "Face Pull",
-      "hevy_template_id_hint": "BE640BA0",
+    "kettlebell_deadlift": {
+      "title": "Deadlift (Kettlebell)",
+      "hevy_template_id_hint": "6c4e54c2-c4b8-4e42-b712-e4f879d57d80",
+      "primary_muscle": "other",
+      "secondary_muscles": [],
+      "volume_muscle": null,
+      "hevy_primary_muscle_group": "glutes",
+      "hevy_type": "weight_reps",
+      "is_custom": true,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:kettlebell",
+      "joint_friendly_score": 2,
+      "default_rep_range": {
+        "start": 6,
+        "end": 8
+      },
+      "equipment": "kettlebell",
+      "notes": "#5774 owner ruling 2026-11-11: the kettlebell slot enters through 2 kettlebell-deadlift exposures, then the swing. #6025 owner ruling 2026-11-29 (#6014): the slot logs under his own custom Hevy template 'Deadlift (Kettlebell)' (6c4e54c2, live Hevy template index 2026-11-29), and kettlebell history reads ONLY that template. Hevy's Sumo Deadlift (D20D7BBE) is a barbell lift's template: a sumo deadlift logged there stays sumo deadlift and never counts as a kettlebell exposure. Counted `other` for the selection pools, so it never fills a glute slot; no anchor_family, so it is never the hinge anchor; its sets count toward glutes and hamstrings through `volume_credit` (owner ruling 2026-11-29). One kettlebell, logged as the bell's weight.",
+      "provenance": "hand_curated",
+      "reviewed": true,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "volume_credit": {
+        "primary": "glutes",
+        "secondary": [
+          "hamstrings"
+        ],
+        "source": "owner ruling 2026-11-29 on #6014: glutes and hamstrings for volume only, never the hinge anchor"
+      }
+    },
+    "pike_pushup": {
+      "title": "Pike Pushup",
+      "hevy_template_id_hint": "0EFE8162",
       "primary_muscle": "shoulders",
       "secondary_muscles": [
-        "biceps"
+        "triceps"
       ],
       "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "reps_only",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "coach_added: the press loads most of the bodyweight onto the shoulders, so tier 2 by hand (#5088)",
+      "joint_friendly_score": 2,
+      "default_rep_range": {
+        "start": 6,
+        "end": 10
+      },
+      "equipment": "none",
+      "provenance": "coach_added",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "notes": "coach_added for the #5088 bodyweight travel variants (owner ruling 2026-10-18); template id from the Hevy template index built 2026-10-18"
+    },
+    "single_leg_glute_bridge": {
+      "title": "Single Leg Glute Bridge",
+      "hevy_template_id_hint": "CBC0D834",
+      "primary_muscle": "glutes",
+      "secondary_muscles": [
+        "hamstrings"
+      ],
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "glutes",
+      "hevy_type": "reps_only",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:none",
+      "joint_friendly_score": 3,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "none",
+      "provenance": "coach_added",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "notes": "coach_added for the #5088 bodyweight travel variants (owner ruling 2026-10-18); template id from the Hevy template index built 2026-10-18"
+    },
+    "romanian_deadlift_dumbbell": {
+      "title": "Romanian Deadlift (Dumbbell)",
+      "hevy_template_id_hint": "72CFFAD5",
+      "provenance": "coach_added",
+      "notes": "Re-added as coach_added 2026-11-12: the owner-approved 2026-11-01 Hevy relabel moved its logged history to Deadlift (those pulls were conventional), so a true dumbbell RDL is a new movement; kept because the disruption pools program it.",
+      "primary_muscle": "hamstrings",
+      "secondary_muscles": [
+        "glutes",
+        "back"
+      ],
+      "volume_muscle": "Hamstrings",
+      "hevy_primary_muscle_group": "hamstrings",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "hinge",
+      "load_convention": "per_hand"
+    },
+    "hip_abduction_machine": {
+      "title": "Hip Abduction (Machine)",
+      "hevy_template_id_hint": "F4B4C6EE",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the only loadable movement for its function (#5861 L2 P0): glute med/min, lateral hip strength; template id from Hevy's built-in index",
+      "primary_muscle": "glutes",
+      "secondary_muscles": [],
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "abductors",
       "hevy_type": "weight_reps",
       "is_custom": false,
       "skill_tier": 1,
@@ -592,12 +756,642 @@
         "end": 15
       },
       "equipment": "machine",
-      "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 93,
-      "first_done": "2021-06-12",
-      "last_done": "2026-10-04",
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
       "anchor_family": null
+    },
+    "hip_adduction_machine": {
+      "title": "Hip Adduction (Machine)",
+      "hevy_template_id_hint": "8BEBFED6",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the only loadable movement for its function (#5861 L2 P0): the adductors, large and nearly unserved; template id from Hevy's built-in index",
+      "primary_muscle": "other",
+      "secondary_muscles": [],
+      "volume_muscle": null,
+      "hevy_primary_muscle_group": "adductors",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "chest_supported_y_raise_dumbbell": {
+      "title": "Chest Supported Y Raise (Dumbbell)",
+      "hevy_template_id_hint": "F21D5693",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the only lower-trap upward-rotation movement (L2 P1); template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
+    },
+    "cable_crunch": {
+      "title": "Cable Crunch",
+      "hevy_template_id_hint": "23A48484",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: loaded spinal flexion — the crunch slot served a rotation machine without it; template id from Hevy's built-in index",
+      "primary_muscle": "abs",
+      "secondary_muscles": [],
+      "volume_muscle": "Core",
+      "hevy_primary_muscle_group": "abdominals",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "reverse_crunch": {
+      "title": "Reverse Crunch",
+      "hevy_template_id_hint": "7952B5CD",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: loaded flexion from the pelvis (L2 P2), a bodyweight crunch option; template id from Hevy's built-in index",
+      "primary_muscle": "abs",
+      "secondary_muscles": [],
+      "volume_muscle": "Core",
+      "hevy_primary_muscle_group": "abdominals",
+      "hevy_type": "reps_only",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:none",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "none",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "sled_drag": {
+      "title": "Sled Pull",
+      "hevy_template_id_hint": "7D1BD41D",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: loaded locomotion (Hevy's Sled Pull); home_gym sled state unknown until confirmed; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "full_body",
+      "hevy_type": "short_distance_weight",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:other",
+      "joint_friendly_score": 1,
+      "equipment": "other",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "distance_unit_convention": "steps",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
+    },
+    "sled_push": {
+      "title": "Sled Push",
+      "hevy_template_id_hint": "AC0A1BF3",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: loaded locomotion, knee-dominant; home_gym sled state unknown until confirmed; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "full_body",
+      "hevy_type": "short_distance_weight",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:other",
+      "joint_friendly_score": 1,
+      "equipment": "other",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "distance_unit_convention": "steps",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
+    },
+    "lateral_raise_cable_single_arm": {
+      "title": "Single Arm Lateral Raise (Cable)",
+      "hevy_template_id_hint": "DE68C825",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the side delts' best-rated raise (long-length loading); template id from Hevy's built-in index",
+      "primary_muscle": "shoulders",
+      "secondary_muscles": [],
+      "volume_muscle": "Shoulders",
+      "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "low_cable_fly": {
+      "title": "Low Cable Fly Crossovers",
+      "hevy_template_id_hint": "293483AD",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated chest adduction movement; template id from Hevy's built-in index",
+      "primary_muscle": "chest",
+      "secondary_muscles": [],
+      "volume_muscle": "Chest",
+      "hevy_primary_muscle_group": "chest",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "behind_the_back_curl_cable": {
+      "title": "Behind the Back Curl (Cable)",
+      "hevy_template_id_hint": "2DBCA395",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated lengthened biceps curl; template id from Hevy's built-in index",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "overhead_curl_cable": {
+      "title": "Overhead Curl (Cable)",
+      "hevy_template_id_hint": "582ADA23",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a lengthened biceps curl option; template id from Hevy's built-in index",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "single_leg_extension": {
+      "title": "Single Leg Extensions",
+      "hevy_template_id_hint": "629AE73D",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated quadriceps isolation, one leg at a time; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "single_leg_standing_calf_raise_machine": {
+      "title": "Single Leg Standing Calf Raise (Machine)",
+      "hevy_template_id_hint": "B05C2C29",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated calf raise; template id from Hevy's built-in index",
+      "primary_muscle": "calves",
+      "secondary_muscles": [],
+      "volume_muscle": "Calves",
+      "hevy_primary_muscle_group": "calves",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "split_squat_dumbbell": {
+      "title": "Split Squat (Dumbbell)",
+      "hevy_template_id_hint": "20C1A3CB",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the basic loaded split squat: single-leg strength; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [
+        "hamstrings",
+        "glutes"
+      ],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "squat",
+      "load_convention": "per_hand"
+    },
+    "single_leg_press": {
+      "title": "Single Leg Press (Machine)",
+      "hevy_template_id_hint": "3FD83744",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: single-leg quadriceps work at a low balance cost; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [
+        "glutes",
+        "hamstrings"
+      ],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "squat"
+    },
+    "belt_squat": {
+      "title": "Belt Squat (Machine)",
+      "hevy_template_id_hint": "3D1CDC75",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated squat with no spinal load; equipment state unknown; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [
+        "glutes",
+        "hamstrings"
+      ],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "squat"
+    },
+    "pendulum_squat": {
+      "title": "Pendulum Squat (Machine)",
+      "hevy_template_id_hint": "30E293E3",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated machine squat; equipment state unknown; template id from Hevy's built-in index",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [
+        "glutes",
+        "hamstrings"
+      ],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "squat"
+    },
+    "chin_up": {
+      "title": "Chin Up",
+      "hevy_template_id_hint": "29083183",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the bodyweight vertical pull (gated by the library's bodyweight gate); template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [
+        "biceps",
+        "forearms"
+      ],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "lats",
+      "hevy_type": "reps_only",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:bodyweight_loaded",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "vertical_pull"
+    },
+    "pull_up_negative": {
+      "title": "Negative Pull Up",
+      "hevy_template_id_hint": "F60BDDF8",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: the eccentric rung of the pull-up ladder (gated); template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [
+        "biceps",
+        "forearms"
+      ],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "lats",
+      "hevy_type": "bodyweight_weighted",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:bodyweight_loaded",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "none",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "vertical_pull"
+    },
+    "chest_supported_t_bar_row": {
+      "title": "Chest Supported T Bar Row",
+      "hevy_template_id_hint": "6A8D3193",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a loadable row with no spinal load; template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [
+        "biceps",
+        "forearms"
+      ],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "upper_back",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "row"
+    },
+    "pullover_machine": {
+      "title": "Pullover (Machine)",
+      "hevy_template_id_hint": "B123DD01",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a top-rated lat isolation; equipment state unknown; template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [
+        "chest",
+        "triceps"
+      ],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "lats",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "incline_chest_press_machine": {
+      "title": "Incline Chest Press (Machine)",
+      "hevy_template_id_hint": "FBF92739",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: a stable incline press; equipment state unknown; template id from Hevy's built-in index",
+      "primary_muscle": "chest",
+      "secondary_muscles": [
+        "shoulders",
+        "triceps"
+      ],
+      "volume_muscle": "Chest",
+      "hevy_primary_muscle_group": "chest",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "bench"
+    },
+    "wrist_extension_dumbbell": {
+      "title": "Reverse Wrist Curl (Dumbbell)",
+      "hevy_template_id_hint": "D8460FA6",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: wrist extension had no movement (L2 P2, optional); template id from Hevy's built-in index",
+      "primary_muscle": "forearms",
+      "secondary_muscles": [],
+      "volume_muscle": null,
+      "hevy_primary_muscle_group": "forearms",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null,
+      "load_convention": "per_hand"
+    },
+    "lateral_band_walks": {
+      "title": "Banded Lateral Steps",
+      "hevy_template_id_hint": "EC02979E",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: hip abduction in a closed chain (L2 P3), warm-up work; template id from Hevy's built-in index",
+      "primary_muscle": "glutes",
+      "secondary_muscles": [],
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "glutes",
+      "hevy_type": "reps_only",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:resistance_band",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "resistance_band",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": null
+    },
+    "pull_up_band": {
+      "title": "Pull Up (Band)",
+      "hevy_template_id_hint": "56808FD2",
+      "provenance": "coach_added",
+      "notes": "coach_added #5861 L6: #5861 FIX4: the band rung of the pull-up ladder — a garage with a bar keeps a vertical pull (VERTICAL_PULL_FALLBACK); template id from Hevy's built-in index",
+      "primary_muscle": "back",
+      "secondary_muscles": [
+        "biceps",
+        "forearms"
+      ],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "lats",
+      "hevy_type": "bodyweight_assisted",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:resistance_band",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "resistance_band",
+      "reviewed": false,
+      "sessions": 0,
+      "first_done": null,
+      "last_done": null,
+      "anchor_family": "vertical_pull"
     },
     "squat_barbell": {
       "title": "Squat (Barbell)",
@@ -621,60 +1415,35 @@
       "equipment": "barbell",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 92,
+      "sessions": 99,
       "first_done": "2021-04-12",
-      "last_done": "2026-10-16",
+      "last_done": "2026-11-10",
       "anchor_family": "squat"
     },
-    "hammer_curl_dumbbell": {
-      "title": "Hammer Curl (Dumbbell)",
-      "hevy_template_id_hint": "7E3BC8B6",
-      "primary_muscle": "biceps",
+    "face_pull": {
+      "title": "Face Pull",
+      "hevy_template_id_hint": "BE640BA0",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [
-        "forearms"
+        "biceps"
       ],
-      "volume_muscle": "Biceps",
-      "hevy_primary_muscle_group": "biceps",
+      "volume_muscle": "Shoulders",
+      "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
       "joint_friendly_score": 1,
       "default_rep_range": {
-        "start": 8,
-        "end": 12
+        "start": 10,
+        "end": 15
       },
-      "equipment": "dumbbell",
+      "equipment": "machine",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 78,
-      "first_done": "2021-04-13",
-      "last_done": "2026-09-20",
-      "anchor_family": null,
-      "load_convention": "per_hand"
-    },
-    "shrug_barbell": {
-      "title": "Shrug (Barbell)",
-      "hevy_template_id_hint": "0B841777",
-      "primary_muscle": "back",
-      "secondary_muscles": [],
-      "volume_muscle": "Back",
-      "hevy_primary_muscle_group": "traps",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 3,
-      "skill_tier_source": "hevy_equipment:barbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 5,
-        "end": 8
-      },
-      "equipment": "barbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 75,
-      "first_done": "2021-06-10",
-      "last_done": "2026-06-17",
+      "sessions": 96,
+      "first_done": "2021-06-12",
+      "last_done": "2026-11-05",
       "anchor_family": null
     },
     "deadlift_barbell": {
@@ -700,10 +1469,86 @@
       "equipment": "barbell",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 68,
+      "sessions": 87,
       "first_done": "2021-06-17",
-      "last_done": "2025-11-04",
+      "last_done": "2026-10-30",
       "anchor_family": "hinge"
+    },
+    "hammer_curl_dumbbell": {
+      "title": "Hammer Curl (Dumbbell)",
+      "hevy_template_id_hint": "7E3BC8B6",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [
+        "forearms"
+      ],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 80,
+      "first_done": "2021-04-13",
+      "last_done": "2026-11-05",
+      "anchor_family": null,
+      "load_convention": "per_hand"
+    },
+    "shrug_barbell": {
+      "title": "Shrug (Barbell)",
+      "hevy_template_id_hint": "0B841777",
+      "primary_muscle": "back",
+      "secondary_muscles": [],
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "traps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 5,
+        "end": 8
+      },
+      "equipment": "barbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 75,
+      "first_done": "2021-06-10",
+      "last_done": "2026-06-17",
+      "anchor_family": null,
+      "fine_muscle": "traps"
+    },
+    "leg_extension_machine": {
+      "title": "Leg Extension (Machine)",
+      "hevy_template_id_hint": "75A4F6C4",
+      "primary_muscle": "quadriceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Quads",
+      "hevy_primary_muscle_group": "quadriceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 60,
+      "first_done": "2021-04-12",
+      "last_done": "2026-10-19",
+      "anchor_family": null
     },
     "incline_bench_press_barbell": {
       "title": "Incline Bench Press (Barbell)",
@@ -732,28 +1577,24 @@
       "last_done": "2025-05-12",
       "anchor_family": "bench"
     },
-    "leg_extension_machine": {
-      "title": "Leg Extension (Machine)",
-      "hevy_template_id_hint": "75A4F6C4",
-      "primary_muscle": "quadriceps",
+    "stretching": {
+      "title": "Stretching",
+      "hevy_template_id_hint": "527DA061",
+      "primary_muscle": "other",
       "secondary_muscles": [],
-      "volume_muscle": "Quads",
-      "hevy_primary_muscle_group": "quadriceps",
-      "hevy_type": "weight_reps",
+      "volume_muscle": null,
+      "hevy_primary_muscle_group": "other",
+      "hevy_type": "duration",
       "is_custom": false,
       "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
+      "skill_tier_source": "hevy_equipment:none",
       "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
+      "equipment": "none",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 59,
-      "first_done": "2021-04-12",
-      "last_done": "2026-10-09",
+      "sessions": 56,
+      "first_done": "2026-06-19",
+      "last_done": "2026-11-11",
       "anchor_family": null
     },
     "bulgarian_split_squat_dumbbell": {
@@ -778,11 +1619,35 @@
       "equipment": "dumbbell",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 51,
+      "sessions": 53,
       "first_done": "2021-06-11",
-      "last_done": "2025-04-08",
+      "last_done": "2026-11-06",
       "anchor_family": "squat",
       "load_convention": "per_hand"
+    },
+    "side_bend_dumbbell": {
+      "title": "Side Bend (Dumbbell)",
+      "hevy_template_id_hint": "026FD047",
+      "primary_muscle": "abs",
+      "secondary_muscles": [],
+      "volume_muscle": "Core",
+      "hevy_primary_muscle_group": "abdominals",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 43,
+      "first_done": "2021-06-11",
+      "last_done": "2026-11-03",
+      "anchor_family": null
     },
     "seated_cable_row_bar_grip": {
       "title": "Seated Cable Row - Bar Grip",
@@ -811,50 +1676,6 @@
       "last_done": "2023-07-25",
       "anchor_family": "row"
     },
-    "side_bend_dumbbell": {
-      "title": "Side Bend (Dumbbell)",
-      "hevy_template_id_hint": "026FD047",
-      "primary_muscle": "abs",
-      "secondary_muscles": [],
-      "volume_muscle": "Core",
-      "hevy_primary_muscle_group": "abdominals",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 41,
-      "first_done": "2021-06-11",
-      "last_done": "2026-09-26",
-      "anchor_family": null
-    },
-    "stretching": {
-      "title": "Stretching",
-      "hevy_template_id_hint": "527DA061",
-      "primary_muscle": "other",
-      "secondary_muscles": [],
-      "volume_muscle": null,
-      "hevy_primary_muscle_group": "other",
-      "hevy_type": "duration",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:none",
-      "joint_friendly_score": 1,
-      "equipment": "none",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 40,
-      "first_done": "2026-06-19",
-      "last_done": "2026-10-18",
-      "anchor_family": null
-    },
     "standing_calf_raise_machine": {
       "title": "Standing Calf Raise (Machine)",
       "hevy_template_id_hint": "E05C2C38",
@@ -879,6 +1700,33 @@
       "last_done": "2025-05-14",
       "anchor_family": null,
       "notes": "#4169: the `calf_raise_machine` catalog key's hint until 2026-09-26, when it was moved to `91237BDD` (Calf Press) because that is the machine the owner actually logs. This id is real logged history (38 sessions), not deleted — just no longer the pool's active choice. Field values other than title/hint/sessions/first_done/last_done are carried over from the prior curated entry, not a fresh live enrichment."
+    },
+    "decline_bench_press_machine": {
+      "title": "Decline Bench Press (Machine)",
+      "hevy_template_id_hint": "FAF31231",
+      "primary_muscle": "chest",
+      "secondary_muscles": [
+        "shoulders",
+        "triceps"
+      ],
+      "volume_muscle": "Chest",
+      "hevy_primary_muscle_group": "chest",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 31,
+      "first_done": "2022-05-08",
+      "last_done": "2026-11-05",
+      "anchor_family": "bench"
     },
     "ez_bar_biceps_curl": {
       "title": "EZ Bar Biceps Curl",
@@ -954,33 +1802,6 @@
       "first_done": "2023-01-10",
       "last_done": "2026-09-20",
       "anchor_family": "vertical_pull"
-    },
-    "decline_bench_press_machine": {
-      "title": "Decline Bench Press (Machine)",
-      "hevy_template_id_hint": "FAF31231",
-      "primary_muscle": "chest",
-      "secondary_muscles": [
-        "shoulders",
-        "triceps"
-      ],
-      "volume_muscle": "Chest",
-      "hevy_primary_muscle_group": "chest",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 30,
-      "first_done": "2022-05-08",
-      "last_done": "2024-11-30",
-      "anchor_family": "bench"
     },
     "bicep_curl_barbell": {
       "title": "Bicep Curl (Barbell)",
@@ -1082,14 +1903,15 @@
       "first_done": "2021-06-15",
       "last_done": "2025-05-21",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "fine_muscle": "traps"
     },
     "tricep_pushdown": {
       "title": "Tricep Pushdown",
       "hevy_template_id_hint": "d1945b6e-1ca3-4d45-985c-15af96088b40",
-      "primary_muscle": "other",
+      "primary_muscle": "triceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Triceps",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -1106,7 +1928,8 @@
       "sessions": 25,
       "first_done": "2022-08-25",
       "last_done": "2026-05-30",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:triceps (#6384 sweep)"
     },
     "front_raise_dumbbell": {
       "title": "Front Raise (Dumbbell)",
@@ -1163,9 +1986,9 @@
     "scarecrow": {
       "title": "Scarecrow",
       "hevy_template_id_hint": "ac425584-7785-40bc-af88-e20e7205dfc0",
-      "primary_muscle": "other",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -1182,14 +2005,15 @@
       "sessions": 24,
       "first_done": "2021-06-13",
       "last_done": "2024-02-23",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:shoulders (#6384 sweep)"
     },
     "shoulder_pushdown": {
       "title": "Shoulder Pushdown",
       "hevy_template_id_hint": "5f8ca03c-c71b-4353-a0df-c5749666e7d3",
-      "primary_muscle": "other",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -1206,7 +2030,8 @@
       "sessions": 24,
       "first_done": "2022-08-25",
       "last_done": "2026-05-29",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:back (#6384 sweep)"
     },
     "military_press": {
       "title": "Military Press",
@@ -1258,6 +2083,34 @@
       "first_done": "2022-08-28",
       "last_done": "2025-11-07",
       "anchor_family": "row"
+    },
+    "deadlift_trap_bar": {
+      "title": "Deadlift (Trap bar)",
+      "hevy_template_id_hint": "B923B230",
+      "primary_muscle": "glutes",
+      "secondary_muscles": [
+        "hamstrings",
+        "quadriceps",
+        "back"
+      ],
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "glutes",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 5,
+        "end": 8
+      },
+      "equipment": "barbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 20,
+      "first_done": "2023-10-26",
+      "last_done": "2026-11-03",
+      "anchor_family": "hinge"
     },
     "incline_chest_fly_dumbbell": {
       "title": "Incline Chest Fly (Dumbbell)",
@@ -1338,6 +2191,31 @@
       "last_done": "2026-05-31",
       "anchor_family": "row"
     },
+    "seated_incline_curl_dumbbell": {
+      "title": "Seated Incline Curl (Dumbbell)",
+      "hevy_template_id_hint": "8BAB2735",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 19,
+      "first_done": "2021-04-13",
+      "last_done": "2026-11-11",
+      "anchor_family": null,
+      "load_convention": "per_hand"
+    },
     "triceps_extension_cable": {
       "title": "Triceps Extension (Cable)",
       "hevy_template_id_hint": "21310F5F",
@@ -1357,65 +2235,10 @@
       "equipment": "cable",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 19,
+      "sessions": 18,
       "first_done": "2021-04-13",
-      "last_done": "2026-09-19",
+      "last_done": "2026-11-05",
       "anchor_family": null
-    },
-    "deadlift_trap_bar": {
-      "title": "Deadlift (Trap bar)",
-      "hevy_template_id_hint": "B923B230",
-      "primary_muscle": "glutes",
-      "secondary_muscles": [
-        "hamstrings",
-        "quadriceps",
-        "back"
-      ],
-      "volume_muscle": "Glutes",
-      "hevy_primary_muscle_group": "glutes",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 3,
-      "skill_tier_source": "hevy_equipment:barbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 5,
-        "end": 8
-      },
-      "equipment": "barbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 17,
-      "first_done": "2023-10-26",
-      "last_done": "2026-10-13",
-      "anchor_family": "hinge"
-    },
-    "romanian_deadlift_barbell": {
-      "title": "Romanian Deadlift (Barbell)",
-      "hevy_template_id_hint": "2B4B7310",
-      "primary_muscle": "hamstrings",
-      "secondary_muscles": [
-        "glutes",
-        "back"
-      ],
-      "volume_muscle": "Hamstrings",
-      "hevy_primary_muscle_group": "hamstrings",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 3,
-      "skill_tier_source": "hevy_equipment:barbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 5,
-        "end": 8
-      },
-      "equipment": "barbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 17,
-      "first_done": "2023-01-03",
-      "last_done": "2026-10-16",
-      "anchor_family": "hinge"
     },
     "lat_pulldown_wide_grip_cable": {
       "title": "Lat Pulldown - Wide Grip (Cable)",
@@ -1441,31 +2264,6 @@
       "last_done": "2025-05-09",
       "anchor_family": null
     },
-    "seated_incline_curl_dumbbell": {
-      "title": "Seated Incline Curl (Dumbbell)",
-      "hevy_template_id_hint": "8BAB2735",
-      "primary_muscle": "biceps",
-      "secondary_muscles": [],
-      "volume_muscle": "Biceps",
-      "hevy_primary_muscle_group": "biceps",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 16,
-      "first_done": "2021-04-13",
-      "last_done": "2025-05-21",
-      "anchor_family": null,
-      "load_convention": "per_hand"
-    },
     "pull_up_assisted": {
       "title": "Pull Up (Assisted)",
       "hevy_template_id_hint": "2C37EC5E",
@@ -1488,10 +2286,62 @@
       "equipment": "machine",
       "provenance": "hevy_history",
       "reviewed": false,
+      "sessions": 15,
+      "first_done": "2023-04-28",
+      "last_done": "2026-11-01",
+      "anchor_family": "vertical_pull"
+    },
+    "lying_leg_curl_machine": {
+      "title": "Lying Leg Curl (Machine)",
+      "hevy_template_id_hint": "B8127AD1",
+      "primary_muscle": "hamstrings",
+      "secondary_muscles": [
+        "calves"
+      ],
+      "volume_muscle": "Hamstrings",
+      "hevy_primary_muscle_group": "hamstrings",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 14,
+      "first_done": "2022-08-31",
+      "last_done": "2026-11-06",
+      "anchor_family": null,
+      "notes": "#4169: the `leg_curl` catalog key's hint until 2026-09-26, when it was moved to `11A123F3` (Seated Leg Curl) because that is the machine the owner actually logs. This id is real logged history (12 sessions), not deleted — just no longer the pool's active choice. Field values other than title/hint/sessions/first_done/last_done are carried over from the prior curated entry, not a fresh live enrichment."
+    },
+    "spider_curl": {
+      "title": "Spider Curl",
+      "hevy_template_id_hint": "610e3cbe-3eca-4651-9a9f-85761c9afe7c",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": true,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
       "sessions": 14,
       "first_done": "2023-04-28",
-      "last_done": "2025-05-21",
-      "anchor_family": "vertical_pull"
+      "last_done": "2026-11-09",
+      "anchor_family": null,
+      "load_convention": "per_hand"
     },
     "cable_pull_through": {
       "title": "Cable Pull Through",
@@ -1520,13 +2370,42 @@
       "last_done": "2025-03-16",
       "anchor_family": null
     },
-    "spider_curl": {
-      "title": "Spider Curl",
-      "hevy_template_id_hint": "610e3cbe-3eca-4651-9a9f-85761c9afe7c",
-      "primary_muscle": "biceps",
+    "deadlift_dumbbell": {
+      "title": "Deadlift (Dumbbell)",
+      "hevy_template_id_hint": "5F4E6DD3",
+      "primary_muscle": "glutes",
+      "secondary_muscles": [
+        "hamstrings",
+        "quadriceps",
+        "back"
+      ],
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "glutes",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 13,
+      "first_done": "2021-06-11",
+      "last_done": "2025-04-13",
+      "anchor_family": "hinge",
+      "load_convention": "per_hand"
+    },
+    "lying_db_tricep_extension": {
+      "title": "Lying Db Tricep Extension",
+      "hevy_template_id_hint": "2affffa8-bd9f-4f27-bb8c-159c2875c4b1",
+      "primary_muscle": "triceps",
       "secondary_muscles": [],
-      "volume_muscle": "Biceps",
-      "hevy_primary_muscle_group": "biceps",
+      "volume_muscle": "Triceps",
+      "hevy_primary_muscle_group": "triceps",
       "hevy_type": "weight_reps",
       "is_custom": true,
       "skill_tier": 2,
@@ -1540,8 +2419,8 @@
       "provenance": "hevy_history",
       "reviewed": false,
       "sessions": 13,
-      "first_done": "2023-04-28",
-      "last_done": "2025-04-03",
+      "first_done": "2024-09-17",
+      "last_done": "2026-11-08",
       "anchor_family": null,
       "load_convention": "per_hand"
     },
@@ -1572,40 +2451,47 @@
       "last_done": "2023-01-03",
       "anchor_family": "vertical_pull"
     },
-    "lying_db_tricep_extension": {
-      "title": "Lying Db Tricep Extension",
-      "hevy_template_id_hint": "2affffa8-bd9f-4f27-bb8c-159c2875c4b1",
-      "primary_muscle": "triceps",
+    "farmers_walk": {
+      "title": "Farmers Walk",
+      "hevy_template_id_hint": "50C613D0",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Triceps",
-      "hevy_primary_muscle_group": "triceps",
-      "hevy_type": "weight_reps",
-      "is_custom": true,
+      "volume_muscle": "Back",
+      "hevy_primary_muscle_group": "full_body",
+      "hevy_type": "short_distance_weight",
+      "is_custom": false,
       "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
+      "skill_tier_source": "hevy_equipment:other",
       "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
+      "equipment": "other",
       "provenance": "hevy_history",
       "reviewed": false,
       "sessions": 12,
-      "first_done": "2024-09-17",
-      "last_done": "2025-09-15",
+      "first_done": "2023-04-21",
+      "last_done": "2026-11-08",
       "anchor_family": null,
-      "load_convention": "per_hand"
-    },
-    "lying_leg_curl_machine": {
-      "title": "Lying Leg Curl (Machine)",
-      "hevy_template_id_hint": "B8127AD1",
-      "primary_muscle": "hamstrings",
-      "secondary_muscles": [
-        "calves"
+      "distance_unit_convention": "steps",
+      "load_convention": "per_hand",
+      "load_convention_history": [
+        {
+          "until": "2026-10-26",
+          "convention": "total_carried"
+        }
       ],
-      "volume_muscle": "Hamstrings",
-      "hevy_primary_muscle_group": "hamstrings",
+      "primary_muscle_source": "owner_ruling:traps (owner ruling B3 (#5318), restated 2026-11-29 on #6014: the carry replaced the shrug — traps, then grip and core)",
+      "ruled_secondary_muscles": [
+        "forearms",
+        "abs"
+      ],
+      "fine_muscle": "traps"
+    },
+    "bicep_curl_machine": {
+      "title": "Bicep Curl (Machine)",
+      "hevy_template_id_hint": "AF328E3D",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
       "hevy_type": "weight_reps",
       "is_custom": false,
       "skill_tier": 1,
@@ -1618,11 +2504,10 @@
       "equipment": "machine",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 12,
-      "first_done": "2022-08-31",
-      "last_done": "2024-11-29",
-      "anchor_family": null,
-      "notes": "#4169: the `leg_curl` catalog key's hint until 2026-09-26, when it was moved to `11A123F3` (Seated Leg Curl) because that is the machine the owner actually logs. This id is real logged history (12 sessions), not deleted — just no longer the pool's active choice. Field values other than title/hint/sessions/first_done/last_done are carried over from the prior curated entry, not a fresh live enrichment."
+      "sessions": 11,
+      "first_done": "2023-09-10",
+      "last_done": "2026-11-02",
+      "anchor_family": null
     },
     "bottomed_out_squat_reaches": {
       "title": "Bottomed Out Squat Reaches",
@@ -1651,9 +2536,9 @@
     "db_alt_reverse_sprinter_lunges": {
       "title": "Db Alt Reverse Sprinter Lunges",
       "hevy_template_id_hint": "37ea389c-1bad-444b-ab03-9338c108be32",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -1671,7 +2556,8 @@
       "first_done": "2024-09-18",
       "last_done": "2025-04-08",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "straight_arm_pulldown": {
       "title": "Straight Arm Pulldown",
@@ -1697,13 +2583,13 @@
       "last_done": "2025-10-28",
       "anchor_family": null
     },
-    "bicep_curl_machine": {
-      "title": "Bicep Curl (Machine)",
-      "hevy_template_id_hint": "AF328E3D",
-      "primary_muscle": "biceps",
+    "torso_rotation": {
+      "title": "Torso Rotation",
+      "hevy_template_id_hint": "FBB62888",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Biceps",
-      "hevy_primary_muscle_group": "biceps",
+      "volume_muscle": "Core",
+      "hevy_primary_muscle_group": "abdominals",
       "hevy_type": "weight_reps",
       "is_custom": false,
       "skill_tier": 1,
@@ -1716,9 +2602,9 @@
       "equipment": "machine",
       "provenance": "hevy_history",
       "reviewed": false,
-      "sessions": 10,
-      "first_done": "2023-09-10",
-      "last_done": "2024-11-22",
+      "sessions": 11,
+      "first_done": "2022-02-08",
+      "last_done": "2026-11-10",
       "anchor_family": null
     },
     "chest_dip_weighted": {
@@ -1800,12 +2686,36 @@
       "last_done": "2025-04-23",
       "anchor_family": "vertical_pull"
     },
+    "lateral_raise_machine": {
+      "title": "Lateral Raise (Machine)",
+      "hevy_template_id_hint": "D5D0354D",
+      "primary_muscle": "shoulders",
+      "secondary_muscles": [],
+      "volume_muscle": "Shoulders",
+      "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 10,
+      "first_done": "2023-09-08",
+      "last_done": "2026-11-05",
+      "anchor_family": null
+    },
     "linear_leg_press": {
       "title": "Linear Leg Press",
       "hevy_template_id_hint": "cb2d3813-d5b7-4c2e-a85e-6508c4a18d8b",
-      "primary_muscle": "other",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -1822,7 +2732,8 @@
       "sessions": 10,
       "first_done": "2022-09-25",
       "last_done": "2026-10-01",
-      "anchor_family": null
+      "anchor_family": "squat",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384)"
     },
     "rope_pulling": {
       "title": "Rope Pulling",
@@ -1842,30 +2753,6 @@
       "sessions": 10,
       "first_done": "2023-04-28",
       "last_done": "2024-12-01",
-      "anchor_family": null
-    },
-    "torso_rotation": {
-      "title": "Torso Rotation",
-      "hevy_template_id_hint": "FBB62888",
-      "primary_muscle": "abs",
-      "secondary_muscles": [],
-      "volume_muscle": "Core",
-      "hevy_primary_muscle_group": "abdominals",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 10,
-      "first_done": "2022-02-08",
-      "last_done": "2024-02-20",
       "anchor_family": null
     },
     "upright_row_barbell": {
@@ -1948,34 +2835,6 @@
       "last_done": "2025-03-09",
       "anchor_family": null,
       "load_convention": "per_hand"
-    },
-    "farmers_walk": {
-      "title": "Farmers Walk",
-      "hevy_template_id_hint": "50C613D0",
-      "primary_muscle": "other",
-      "secondary_muscles": [],
-      "volume_muscle": null,
-      "hevy_primary_muscle_group": "full_body",
-      "hevy_type": "short_distance_weight",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:other",
-      "joint_friendly_score": 1,
-      "equipment": "other",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 9,
-      "first_done": "2023-04-21",
-      "last_done": "2026-06-20",
-      "anchor_family": null,
-      "distance_unit_convention": "steps",
-      "load_convention": "per_hand",
-      "load_convention_history": [
-        {
-          "until": "2026-10-26",
-          "convention": "total_carried"
-        }
-      ]
     },
     "jump_rope": {
       "title": "Jump Rope",
@@ -2133,9 +2992,9 @@
     "db_cossack_squats": {
       "title": "DB Cossack squats",
       "hevy_template_id_hint": "d636d0b1-e9bd-44ec-9fc8-31713ea59cf3",
-      "primary_muscle": "glutes",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Glutes",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "glutes",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2153,7 +3012,8 @@
       "first_done": "2024-10-31",
       "last_done": "2025-03-13",
       "anchor_family": "squat",
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_floor_flyes": {
       "title": "DB Floor Flyes",
@@ -2183,9 +3043,9 @@
     "db_step_up": {
       "title": "Db Step Up",
       "hevy_template_id_hint": "86ca13da-35e0-4c89-8e5d-cd383c38eb58",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2203,38 +3063,15 @@
       "first_done": "2024-09-18",
       "last_done": "2025-04-22",
       "anchor_family": null,
-      "load_convention": "per_hand"
-    },
-    "lateral_raise_machine": {
-      "title": "Lateral Raise (Machine)",
-      "hevy_template_id_hint": "D5D0354D",
-      "primary_muscle": "shoulders",
-      "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
-      "hevy_primary_muscle_group": "shoulders",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 8,
-      "first_done": "2023-09-08",
-      "last_done": "2024-02-09",
-      "anchor_family": null
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "power_clean": {
       "title": "Power Clean",
       "hevy_template_id_hint": "C628D768",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -2251,14 +3088,15 @@
       "sessions": 8,
       "first_done": "2022-05-10",
       "last_done": "2025-03-18",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "prone_leg_curl": {
       "title": "Prone Leg Curl",
       "hevy_template_id_hint": "a971b35f-b915-4a9d-a8aa-4000db397a70",
-      "primary_muscle": "other",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2275,35 +3113,8 @@
       "sessions": 8,
       "first_done": "2022-08-24",
       "last_done": "2025-11-05",
-      "anchor_family": null
-    },
-    "romanian_deadlift_dumbbell": {
-      "title": "Romanian Deadlift (Dumbbell)",
-      "hevy_template_id_hint": "72CFFAD5",
-      "primary_muscle": "hamstrings",
-      "secondary_muscles": [
-        "glutes",
-        "back"
-      ],
-      "volume_muscle": "Hamstrings",
-      "hevy_primary_muscle_group": "hamstrings",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 8,
-      "first_done": "2023-05-29",
-      "last_done": "2025-03-02",
-      "anchor_family": "hinge",
-      "load_convention": "per_hand"
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "superman_press_outs": {
       "title": "Superman Press Outs",
@@ -2329,12 +3140,61 @@
       "last_done": "2025-01-13",
       "anchor_family": null
     },
+    "triceps_kickback_dumbbell": {
+      "title": "Triceps Kickback (Dumbbell)",
+      "hevy_template_id_hint": "6127A3AD",
+      "primary_muscle": "triceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Triceps",
+      "hevy_primary_muscle_group": "triceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 8,
+      "first_done": "2023-04-24",
+      "last_done": "2026-11-09",
+      "anchor_family": null,
+      "load_convention": "per_hand"
+    },
+    "triceps_rope_pushdown": {
+      "title": "Triceps Rope Pushdown",
+      "hevy_template_id_hint": "94B7239B",
+      "primary_muscle": "triceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Triceps",
+      "hevy_primary_muscle_group": "triceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 8,
+      "first_done": "2024-01-15",
+      "last_done": "2026-11-11",
+      "anchor_family": null
+    },
     "3_way_lunge": {
       "title": "3 Way Lunge",
       "hevy_template_id_hint": "540aa2a7-abe1-46c7-baee-46089a5c4894",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2352,14 +3212,15 @@
       "first_done": "2023-05-03",
       "last_done": "2025-04-14",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "angels_and_devils": {
       "title": "Angels And Devils",
       "hevy_template_id_hint": "584d4370-0d2d-4489-9a4e-99690a9bbce8",
-      "primary_muscle": "biceps",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Biceps",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "biceps",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -2376,7 +3237,8 @@
       "sessions": 7,
       "first_done": "2024-09-20",
       "last_done": "2024-12-14",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:back (#6384 sweep)"
     },
     "bench_dip": {
       "title": "Bench Dip",
@@ -2429,12 +3291,36 @@
       "last_done": "2024-12-26",
       "anchor_family": null
     },
+    "chest_fly_machine": {
+      "title": "Chest Fly (Machine)",
+      "hevy_template_id_hint": "78683336",
+      "primary_muscle": "chest",
+      "secondary_muscles": [],
+      "volume_muscle": "Chest",
+      "hevy_primary_muscle_group": "chest",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 7,
+      "first_done": "2022-01-17",
+      "last_done": "2026-11-09",
+      "anchor_family": null
+    },
     "chinnies": {
       "title": "Chinnies",
       "hevy_template_id_hint": "b5970124-d383-41a6-b6a9-35f4f8e7585f",
-      "primary_muscle": "other",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -2451,7 +3337,8 @@
       "sessions": 7,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "concentration_curl": {
       "title": "Concentration Curl",
@@ -2527,6 +3414,31 @@
       "anchor_family": null,
       "load_convention": "per_hand"
     },
+    "db_rear_delt_rows": {
+      "title": "DB Rear Delt Rows",
+      "hevy_template_id_hint": "6e1f6811-3457-40da-ab93-92de19b84707",
+      "primary_muscle": "shoulders",
+      "secondary_muscles": [],
+      "volume_muscle": "Shoulders",
+      "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "weight_reps",
+      "is_custom": true,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 7,
+      "first_done": "2024-10-04",
+      "last_done": "2026-11-08",
+      "anchor_family": null,
+      "load_convention": "per_hand"
+    },
     "er_wall_slides": {
       "title": "ER Wall slides",
       "hevy_template_id_hint": "064c4446-9621-45a1-8a09-9746aa69f50e",
@@ -2581,9 +3493,9 @@
     "overhead_tricep_extension": {
       "title": "Overhead Tricep Extension",
       "hevy_template_id_hint": "9651a7bb-d948-4f56-aa67-c1e1cf7c9044",
-      "primary_muscle": "other",
+      "primary_muscle": "triceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Triceps",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2600,7 +3512,8 @@
       "sessions": 7,
       "first_done": "2022-08-30",
       "last_done": "2024-11-07",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:triceps (#6384 sweep)"
     },
     "plank": {
       "title": "Plank",
@@ -2645,31 +3558,6 @@
       "first_done": "2024-12-03",
       "last_done": "2026-10-04",
       "anchor_family": null
-    },
-    "triceps_kickback_dumbbell": {
-      "title": "Triceps Kickback (Dumbbell)",
-      "hevy_template_id_hint": "6127A3AD",
-      "primary_muscle": "triceps",
-      "secondary_muscles": [],
-      "volume_muscle": "Triceps",
-      "hevy_primary_muscle_group": "triceps",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 7,
-      "first_done": "2023-04-24",
-      "last_done": "2025-03-06",
-      "anchor_family": null,
-      "load_convention": "per_hand"
     },
     "underhand_barbell_dead_rows": {
       "title": "Underhand Barbell Dead Rows",
@@ -2725,9 +3613,9 @@
     "cable_kickback": {
       "title": "Cable Kickback",
       "hevy_template_id_hint": "1ff06a4f-7a12-40ad-9514-0b3c89d65380",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2744,14 +3632,15 @@
       "sessions": 6,
       "first_done": "2021-04-13",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "cable_pallof_press": {
       "title": "Cable Pallof Press",
       "hevy_template_id_hint": "4eea8956-e0f1-4327-9e7d-e4f4f9a0b1df",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2768,7 +3657,35 @@
       "sessions": 6,
       "first_done": "2026-09-07",
       "last_done": "2026-10-04",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384)"
+    },
+    "chest_supported_reverse_fly_dumbbell": {
+      "title": "Chest Supported Reverse Fly (Dumbbell)",
+      "hevy_template_id_hint": "B582299E",
+      "primary_muscle": "shoulders",
+      "secondary_muscles": [
+        "back"
+      ],
+      "volume_muscle": "Shoulders",
+      "hevy_primary_muscle_group": "shoulders",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "hevy_equipment:dumbbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "dumbbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 6,
+      "first_done": "2021-06-10",
+      "last_done": "2026-11-11",
+      "anchor_family": null,
+      "load_convention": "per_hand"
     },
     "db_chest_supported_rows": {
       "title": "DB Chest Supported Rows",
@@ -2798,9 +3715,9 @@
     "db_reverse_lunge": {
       "title": "DB Reverse Lunge",
       "hevy_template_id_hint": "1510df83-b0ac-4d65-8cc5-626ed6123cb9",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -2818,7 +3735,8 @@
       "first_done": "2024-10-03",
       "last_done": "2025-03-02",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_straight_bar_curls": {
       "title": "Db Straight Bar Curls",
@@ -2993,6 +3911,30 @@
       "anchor_family": "overhead_press",
       "load_convention": "per_hand"
     },
+    "overhead_triceps_extension_cable": {
+      "title": "Overhead Triceps Extension (Cable)",
+      "hevy_template_id_hint": "B5EFBF9C",
+      "primary_muscle": "triceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Triceps",
+      "hevy_primary_muscle_group": "triceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 2,
+      "skill_tier_source": "title:cable",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 8,
+        "end": 12
+      },
+      "equipment": "cable",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 6,
+      "first_done": "2025-10-27",
+      "last_done": "2026-11-02",
+      "anchor_family": null
+    },
     "skullcrusher_barbell": {
       "title": "Skullcrusher (Barbell)",
       "hevy_template_id_hint": "875F585F",
@@ -3092,6 +4034,31 @@
       "last_done": "2023-01-03",
       "anchor_family": null
     },
+    "21s": {
+      "title": "21s",
+      "hevy_template_id_hint": "6cb744a3-2830-4fd4-a208-d6fecd2f730c",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "other",
+      "hevy_type": "weight_reps",
+      "is_custom": true,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:none",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "none",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 5,
+      "first_done": "2022-04-01",
+      "last_done": "2026-10-25",
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:biceps (#6384 sweep)"
+    },
     "ab_wheel": {
       "title": "Ab Wheel",
       "hevy_template_id_hint": "99D5F10E",
@@ -3145,9 +4112,9 @@
     "bent_over_lateral_raise": {
       "title": "Bent Over Lateral Raise",
       "hevy_template_id_hint": "144d4d82-224a-4e73-8d8a-f38eb5715d6e",
-      "primary_muscle": "other",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -3164,7 +4131,8 @@
       "sessions": 5,
       "first_done": "2021-04-18",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:rear_delts (#6384 sweep)"
     },
     "db_abduction_rows": {
       "title": "DB Abduction Rows",
@@ -3318,41 +4286,12 @@
       "anchor_family": null,
       "load_convention": "per_hand"
     },
-    "deadlift_dumbbell": {
-      "title": "Deadlift (Dumbbell)",
-      "hevy_template_id_hint": "5F4E6DD3",
-      "primary_muscle": "glutes",
-      "secondary_muscles": [
-        "hamstrings",
-        "quadriceps",
-        "back"
-      ],
-      "volume_muscle": "Glutes",
-      "hevy_primary_muscle_group": "glutes",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 5,
-      "first_done": "2021-06-11",
-      "last_done": "2025-04-13",
-      "anchor_family": "hinge",
-      "load_convention": "per_hand"
-    },
     "doorway_face_pulls": {
       "title": "Doorway Face Pulls",
       "hevy_template_id_hint": "f78f086f-8e04-4032-860a-df4dc124e5fe",
-      "primary_muscle": "chest",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": "Chest",
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "chest",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -3369,7 +4308,8 @@
       "sessions": 5,
       "first_done": "2024-09-23",
       "last_done": "2024-11-11",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:rear_delts (#6384 sweep)"
     },
     "gorilla_rows": {
       "title": "Gorilla Rows",
@@ -3517,6 +4457,54 @@
       "last_done": "2023-01-03",
       "anchor_family": null
     },
+    "seated_calf_raise": {
+      "title": "Seated Calf Raise",
+      "hevy_template_id_hint": "062AB91A",
+      "primary_muscle": "calves",
+      "secondary_muscles": [],
+      "volume_muscle": "Calves",
+      "hevy_primary_muscle_group": "calves",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:machine",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 10,
+        "end": 15
+      },
+      "equipment": "machine",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 5,
+      "first_done": "2025-01-03",
+      "last_done": "2026-11-03",
+      "anchor_family": null
+    },
+    "standing_calf_raise_barbell": {
+      "title": "Standing Calf Raise (Barbell)",
+      "hevy_template_id_hint": "E53CCBE5",
+      "primary_muscle": "calves",
+      "secondary_muscles": [],
+      "volume_muscle": "Calves",
+      "hevy_primary_muscle_group": "calves",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 5,
+        "end": 8
+      },
+      "equipment": "barbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 5,
+      "first_done": "2026-06-18",
+      "last_done": "2026-11-10",
+      "anchor_family": null
+    },
     "t_spine_rotations": {
       "title": "T Spine Rotations",
       "hevy_template_id_hint": "d6ff5f88-2466-4e34-9fdb-c2253a037372",
@@ -3539,30 +4527,6 @@
       "sessions": 5,
       "first_done": "2024-10-01",
       "last_done": "2025-01-04",
-      "anchor_family": null
-    },
-    "triceps_rope_pushdown": {
-      "title": "Triceps Rope Pushdown",
-      "hevy_template_id_hint": "94B7239B",
-      "primary_muscle": "triceps",
-      "secondary_muscles": [],
-      "volume_muscle": "Triceps",
-      "hevy_primary_muscle_group": "triceps",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 5,
-      "first_done": "2024-01-15",
-      "last_done": "2025-11-06",
       "anchor_family": null
     },
     "walking": {
@@ -3633,39 +4597,14 @@
       "last_done": "2025-02-16",
       "anchor_family": "row"
     },
-    "21s": {
-      "title": "21s",
-      "hevy_template_id_hint": "6cb744a3-2830-4fd4-a208-d6fecd2f730c",
-      "primary_muscle": "other",
-      "secondary_muscles": [],
-      "volume_muscle": null,
-      "hevy_primary_muscle_group": "other",
-      "hevy_type": "weight_reps",
-      "is_custom": true,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:none",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "none",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 4,
-      "first_done": "2022-04-01",
-      "last_done": "2025-10-28",
-      "anchor_family": null
-    },
     "back_extension_hyperextension": {
       "title": "Back Extension (Hyperextension)",
       "hevy_template_id_hint": "4F5866F8",
-      "primary_muscle": "back",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [
-        "hamstrings",
         "glutes"
       ],
-      "volume_muscle": "Back",
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "lower_back",
       "hevy_type": "reps_only",
       "is_custom": false,
@@ -3682,7 +4621,8 @@
       "sessions": 4,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "banded_trap_raises_retreats": {
       "title": "Banded Trap Raises Retreats",
@@ -3706,7 +4646,8 @@
       "sessions": 4,
       "first_done": "2025-01-08",
       "last_done": "2025-03-16",
-      "anchor_family": null
+      "anchor_family": null,
+      "fine_muscle": "traps"
     },
     "bicep_curl_cable": {
       "title": "Bicep Curl (Cable)",
@@ -3756,56 +4697,30 @@
       "last_done": "2022-09-20",
       "anchor_family": null
     },
-    "chest_fly_machine": {
-      "title": "Chest Fly (Machine)",
-      "hevy_template_id_hint": "78683336",
-      "primary_muscle": "chest",
+    "clean": {
+      "title": "Clean",
+      "hevy_template_id_hint": "ABB00838",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": "Chest",
-      "hevy_primary_muscle_group": "chest",
+      "volume_muscle": "Glutes",
+      "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
       "joint_friendly_score": 1,
       "default_rep_range": {
-        "start": 10,
-        "end": 15
+        "start": 5,
+        "end": 8
       },
-      "equipment": "machine",
+      "equipment": "barbell",
       "provenance": "hevy_history",
       "reviewed": false,
       "sessions": 4,
-      "first_done": "2022-01-17",
-      "last_done": "2024-11-30",
-      "anchor_family": null
-    },
-    "chest_supported_reverse_fly_dumbbell": {
-      "title": "Chest Supported Reverse Fly (Dumbbell)",
-      "hevy_template_id_hint": "B582299E",
-      "primary_muscle": "shoulders",
-      "secondary_muscles": [
-        "back"
-      ],
-      "volume_muscle": "Shoulders",
-      "hevy_primary_muscle_group": "shoulders",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 4,
-      "first_done": "2021-06-10",
-      "last_done": "2021-07-19",
+      "first_done": "2022-08-30",
+      "last_done": "2026-11-10",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "db_drag_curls": {
       "title": "DB Drag Curls",
@@ -3832,37 +4747,12 @@
       "anchor_family": null,
       "load_convention": "per_hand"
     },
-    "db_rear_delt_rows": {
-      "title": "DB Rear Delt Rows",
-      "hevy_template_id_hint": "6e1f6811-3457-40da-ab93-92de19b84707",
-      "primary_muscle": "shoulders",
-      "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
-      "hevy_primary_muscle_group": "shoulders",
-      "hevy_type": "weight_reps",
-      "is_custom": true,
-      "skill_tier": 2,
-      "skill_tier_source": "hevy_equipment:dumbbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 8,
-        "end": 12
-      },
-      "equipment": "dumbbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 4,
-      "first_done": "2024-10-04",
-      "last_done": "2025-03-19",
-      "anchor_family": null,
-      "load_convention": "per_hand"
-    },
     "db_ucv_raise": {
       "title": "DB UCV Raise",
       "hevy_template_id_hint": "c27fa0ed-5c8b-45f9-b105-c61c592c9262",
-      "primary_muscle": "chest",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": "Chest",
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "chest",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -3880,7 +4770,8 @@
       "first_done": "2024-09-30",
       "last_done": "2024-11-03",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:rear_delts (#6384 sweep)"
     },
     "db_waiter_curls": {
       "title": "DB Waiter Curls",
@@ -3910,9 +4801,9 @@
     "dead_arm_hang": {
       "title": "Dead Arm Hang",
       "hevy_template_id_hint": "50c6f8e4-f219-4b4d-9d93-6f56208f2b78",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "forearms",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": null,
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "duration",
       "is_custom": true,
@@ -3925,7 +4816,8 @@
       "sessions": 4,
       "first_done": "2024-12-24",
       "last_done": "2025-04-13",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:forearms (#6384 sweep)"
     },
     "double_db_frog_press": {
       "title": "Double DB Frog press",
@@ -4027,9 +4919,9 @@
     "jane_fondas": {
       "title": "Jane Fondas",
       "hevy_template_id_hint": "38c7181a-ce19-4fde-a354-93a46cc1ff44",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -4046,7 +4938,8 @@
       "sessions": 4,
       "first_done": "2024-10-03",
       "last_done": "2024-11-04",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "landmine_offset_underhand_row": {
       "title": "Landmine Offset Underhand Row",
@@ -4173,9 +5066,9 @@
     "prone_w_raise": {
       "title": "Prone W Raise",
       "hevy_template_id_hint": "59cea5c4-f24c-415a-9cfb-21aa07227e14",
-      "primary_muscle": "chest",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": "Chest",
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "chest",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -4192,7 +5085,8 @@
       "sessions": 4,
       "first_done": "2024-09-30",
       "last_done": "2024-11-07",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:rear_delts (#6384 sweep)"
     },
     "prowler_pushup": {
       "title": "Prowler Pushup",
@@ -4297,9 +5191,9 @@
     "sprinter_switches": {
       "title": "Sprinter Switches",
       "hevy_template_id_hint": "fcc034da-5095-48a7-bb5f-feb089749e5b",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -4316,7 +5210,8 @@
       "sessions": 4,
       "first_done": "2024-12-20",
       "last_done": "2025-01-22",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "superman": {
       "title": "Superman",
@@ -4420,9 +5315,9 @@
     "banded_overhead_squats": {
       "title": "Banded Overhead Squats",
       "hevy_template_id_hint": "8f5c9c0f-c0be-4645-96ca-848e3be7d149",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -4439,7 +5334,8 @@
       "sessions": 3,
       "first_done": "2024-12-02",
       "last_done": "2025-09-14",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "banded_prone_press": {
       "title": "Banded Prone Press",
@@ -4513,30 +5409,6 @@
       "last_done": "2026-10-04",
       "anchor_family": null
     },
-    "clean": {
-      "title": "Clean",
-      "hevy_template_id_hint": "ABB00838",
-      "primary_muscle": "other",
-      "secondary_muscles": [],
-      "volume_muscle": null,
-      "hevy_primary_muscle_group": "full_body",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 3,
-      "skill_tier_source": "hevy_equipment:barbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 5,
-        "end": 8
-      },
-      "equipment": "barbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 3,
-      "first_done": "2022-08-30",
-      "last_done": "2022-09-25",
-      "anchor_family": null
-    },
     "cobra_pushups": {
       "title": "Cobra Pushups",
       "hevy_template_id_hint": "84baf2b6-c3de-4c66-a5cc-087cdf6c80a0",
@@ -4564,9 +5436,9 @@
     "cross_body_hammer_curls": {
       "title": "Cross Body Hammer Curls",
       "hevy_template_id_hint": "8b718143-5f98-407e-bb19-afbb0d18d9f3",
-      "primary_muscle": "forearms",
+      "primary_muscle": "biceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Biceps",
       "hevy_primary_muscle_group": "forearms",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -4584,14 +5456,15 @@
       "first_done": "2024-10-05",
       "last_done": "2025-03-06",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:biceps (#6384 sweep)"
     },
     "db_alt_side_lunges": {
       "title": "DB Alt Side Lunges",
       "hevy_template_id_hint": "26821c97-c068-4c31-ba91-229567fa3c6e",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -4609,14 +5482,15 @@
       "first_done": "2024-12-20",
       "last_done": "2024-12-31",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_bench_front_squats": {
       "title": "DB Bench Front Squats",
       "hevy_template_id_hint": "13bc6c47-ada9-4d31-92af-3d85daefcf4e",
-      "primary_muscle": "glutes",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Glutes",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "glutes",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -4634,7 +5508,8 @@
       "first_done": "2024-10-23",
       "last_done": "2025-01-03",
       "anchor_family": "squat",
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_crush_grip_squats": {
       "title": "DB Crush Grip Squats",
@@ -4837,9 +5712,9 @@
     "double_swings": {
       "title": "Double Swings",
       "hevy_template_id_hint": "d8eeceda-ff22-42bc-8023-44e4f05b9cf5",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -4856,7 +5731,8 @@
       "sessions": 3,
       "first_done": "2023-01-03",
       "last_done": "2024-11-04",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "external_rotation": {
       "title": "External Rotation",
@@ -4885,9 +5761,9 @@
     "farmers_walk_8d414b80": {
       "title": "Farmers Walk",
       "hevy_template_id_hint": "8d414b80-2b55-4863-b319-cefffa83931f",
-      "primary_muscle": "other",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -4911,7 +5787,13 @@
           "until": "2026-10-26",
           "convention": "total_carried"
         }
-      ]
+      ],
+      "primary_muscle_source": "owner_ruling:traps (owner ruling B3 (#5318), restated 2026-11-29 on #6014: the carry replaced the shrug — traps, then grip and core)",
+      "ruled_secondary_muscles": [
+        "forearms",
+        "abs"
+      ],
+      "fine_muscle": "traps"
     },
     "floor_press_dumbbell": {
       "title": "Floor Press (Dumbbell)",
@@ -5069,11 +5951,11 @@
     "kettlebell_high_pull": {
       "title": "Kettlebell High Pull",
       "hevy_template_id_hint": "9B13BA4B",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [
         "back"
       ],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -5090,7 +5972,8 @@
       "sessions": 3,
       "first_done": "2025-11-01",
       "last_done": "2026-06-19",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "kneeling_banded_hip_thrusts": {
       "title": "Kneeling Banded Hip Thrusts",
@@ -5195,9 +6078,9 @@
     "leaning_step_ups": {
       "title": "Leaning Step Ups",
       "hevy_template_id_hint": "58cb5225-7cba-4faa-a2d6-4a8e11ca64ff",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -5215,7 +6098,8 @@
       "first_done": "2024-10-23",
       "last_done": "2025-02-12",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "leg_press_horizontal_machine": {
       "title": "Leg Press Horizontal (Machine)",
@@ -5472,36 +6356,12 @@
       "last_done": "2023-06-02",
       "anchor_family": null
     },
-    "seated_calf_raise": {
-      "title": "Seated Calf Raise",
-      "hevy_template_id_hint": "062AB91A",
-      "primary_muscle": "calves",
-      "secondary_muscles": [],
-      "volume_muscle": "Calves",
-      "hevy_primary_muscle_group": "calves",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:machine",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "machine",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 3,
-      "first_done": "2025-01-03",
-      "last_done": "2026-06-20",
-      "anchor_family": null
-    },
     "seated_shrugs": {
       "title": "Seated Shrugs",
       "hevy_template_id_hint": "62fdea29-5208-4eb7-8a34-388fc67049ca",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -5519,7 +6379,9 @@
       "first_done": "2025-01-09",
       "last_done": "2025-02-16",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "shoulder_press": {
       "title": "Shoulder Press",
@@ -5548,9 +6410,9 @@
     "side_lateral_raises": {
       "title": "Side lateral Raises",
       "hevy_template_id_hint": "9e47fc66-d39d-4d0a-b098-ff2f34d60131",
-      "primary_muscle": "back",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": "Back",
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "traps",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -5567,7 +6429,8 @@
       "sessions": 3,
       "first_done": "2023-11-01",
       "last_done": "2025-02-27",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:side_delts (#6384 sweep)"
     },
     "side_to_side_hops": {
       "title": "Side To Side Hops",
@@ -5669,30 +6532,6 @@
       "last_done": "2025-02-02",
       "anchor_family": null
     },
-    "standing_calf_raise_barbell": {
-      "title": "Standing Calf Raise (Barbell)",
-      "hevy_template_id_hint": "E53CCBE5",
-      "primary_muscle": "calves",
-      "secondary_muscles": [],
-      "volume_muscle": "Calves",
-      "hevy_primary_muscle_group": "calves",
-      "hevy_type": "weight_reps",
-      "is_custom": false,
-      "skill_tier": 3,
-      "skill_tier_source": "hevy_equipment:barbell",
-      "joint_friendly_score": 1,
-      "default_rep_range": {
-        "start": 5,
-        "end": 8
-      },
-      "equipment": "barbell",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 3,
-      "first_done": "2026-06-18",
-      "last_done": "2026-06-21",
-      "anchor_family": null
-    },
     "standing_calf_raise_dumbbell": {
       "title": "Standing Calf Raise (Dumbbell)",
       "hevy_template_id_hint": "6DA40660",
@@ -5721,9 +6560,9 @@
     "static_creeping_lunges": {
       "title": "Static Creeping Lunges",
       "hevy_template_id_hint": "efccc88c-388d-4ad2-9243-989415767703",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -5741,7 +6580,8 @@
       "first_done": "2024-10-23",
       "last_done": "2024-12-31",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "straight_arm_lat_pulldown_cable": {
       "title": "Straight Arm Lat Pulldown (Cable)",
@@ -6011,9 +6851,9 @@
     "banded_clam_shells": {
       "title": "Banded Clam Shells",
       "hevy_template_id_hint": "a2780398-d41c-43e6-b84b-e6a524a5feb4",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -6030,7 +6870,8 @@
       "sessions": 2,
       "first_done": "2024-12-17",
       "last_done": "2024-12-23",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "banded_curls": {
       "title": "Banded Curls",
@@ -6059,9 +6900,9 @@
     "banded_er_pause_squats": {
       "title": "Banded ER Pause Squats",
       "hevy_template_id_hint": "c0af487a-a570-4927-bdd1-5820c9bccc48",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -6078,7 +6919,8 @@
       "sessions": 2,
       "first_done": "2024-12-17",
       "last_done": "2024-12-23",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "banded_er_step_outs": {
       "title": "Banded ER Step Outs",
@@ -6155,9 +6997,9 @@
     "banded_static_bridge_curls": {
       "title": "Banded Static Bridge Curls",
       "hevy_template_id_hint": "17fbac6e-d29c-45ea-a027-01e275dcc56a",
-      "primary_muscle": "abs",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [],
-      "volume_muscle": "Core",
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "abdominals",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -6174,7 +7016,8 @@
       "sessions": 2,
       "first_done": "2025-01-06",
       "last_done": "2025-01-19",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "barbell_dead_rows": {
       "title": "Barbell Dead Rows",
@@ -6203,12 +7046,12 @@
     "bird_dog": {
       "title": "Bird Dog",
       "hevy_template_id_hint": "BD0AD077",
-      "primary_muscle": "glutes",
+      "primary_muscle": "abs",
       "secondary_muscles": [
         "hamstrings",
         "shoulders"
       ],
-      "volume_muscle": "Glutes",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "glutes",
       "hevy_type": "reps_only",
       "is_custom": false,
@@ -6225,7 +7068,8 @@
       "sessions": 2,
       "first_done": "2024-12-20",
       "last_done": "2024-12-26",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "bridge_knee_to_chest": {
       "title": "Bridge Knee To Chest",
@@ -6350,9 +7194,9 @@
     "cable_low_to_high_crossovers": {
       "title": "Cable Low To High Crossovers",
       "hevy_template_id_hint": "16cf4af3-1dea-4f72-8956-d85e242e9198",
-      "primary_muscle": "back",
+      "primary_muscle": "chest",
       "secondary_muscles": [],
-      "volume_muscle": "Back",
+      "volume_muscle": "Chest",
       "hevy_primary_muscle_group": "traps",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -6369,7 +7213,8 @@
       "sessions": 2,
       "first_done": "2025-01-22",
       "last_done": "2025-02-20",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:chest (#6384 sweep)"
     },
     "cable_stretch_front_raises": {
       "title": "Cable Stretch Front Raises",
@@ -6449,9 +7294,9 @@
     "db_haney_shrugs": {
       "title": "DB Haney Shrugs",
       "hevy_template_id_hint": "6122e1cf-3155-45a6-be27-3590eda59819",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -6469,7 +7314,9 @@
       "first_done": "2024-10-29",
       "last_done": "2024-11-10",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "db_over_and_backs": {
       "title": "DB Over And Backs",
@@ -6671,6 +7518,27 @@
       "anchor_family": "overhead_press",
       "load_convention": "per_hand"
     },
+    "dead_hang": {
+      "title": "Dead Hang",
+      "hevy_template_id_hint": "B9380898",
+      "primary_muscle": "forearms",
+      "secondary_muscles": [],
+      "volume_muscle": null,
+      "hevy_primary_muscle_group": "upper_back",
+      "hevy_type": "duration",
+      "is_custom": false,
+      "skill_tier": 1,
+      "skill_tier_source": "hevy_equipment:none",
+      "joint_friendly_score": 1,
+      "equipment": "none",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 2,
+      "first_done": "2025-03-24",
+      "last_done": "2026-11-01",
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:forearms (#6384 sweep)"
+    },
     "deadlift_twist": {
       "title": "Deadlift Twist",
       "hevy_template_id_hint": "d348d144-da66-4e2c-bf9c-87e0129a5d28",
@@ -6826,9 +7694,9 @@
     "hang_clean": {
       "title": "Hang Clean",
       "hevy_template_id_hint": "BD4E7E53",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -6845,7 +7713,8 @@
       "sessions": 2,
       "first_done": "2025-02-25",
       "last_done": "2025-03-04",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "hanging_scap_pulls": {
       "title": "Hanging Scap Pulls",
@@ -7023,9 +7892,9 @@
     "kettlebell_turkish_get_up": {
       "title": "Kettlebell Turkish Get Up",
       "hevy_template_id_hint": "5F8903BF",
-      "primary_muscle": "other",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -7042,7 +7911,8 @@
       "sessions": 2,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:shoulders (#6384 sweep)"
     },
     "knee_cobra_push_up": {
       "title": "Knee Cobra Push Up",
@@ -7120,9 +7990,9 @@
     "leaning_speed_step_ups": {
       "title": "Leaning Speed Step Ups",
       "hevy_template_id_hint": "7582ff23-fd68-4859-bbc9-2a033e034b51",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7139,7 +8009,8 @@
       "sessions": 2,
       "first_done": "2024-12-17",
       "last_done": "2024-12-23",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "leg_raise_parallel_bars": {
       "title": "Leg Raise Parallel Bars",
@@ -7212,9 +8083,9 @@
     "pallof_press": {
       "title": "Pallof Press",
       "hevy_template_id_hint": "ee0911e8-c017-42db-b271-633d99e13507",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -7231,7 +8102,8 @@
       "sessions": 2,
       "first_done": "2026-06-20",
       "last_done": "2026-06-21",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384)"
     },
     "physio_ball_glute_ham_raise": {
       "title": "Physio Ball Glute / Ham Raise",
@@ -7255,6 +8127,30 @@
       "sessions": 2,
       "first_done": "2025-01-15",
       "last_done": "2025-01-29",
+      "anchor_family": null
+    },
+    "preacher_curl_barbell": {
+      "title": "Preacher Curl (Barbell)",
+      "hevy_template_id_hint": "4F942934",
+      "primary_muscle": "biceps",
+      "secondary_muscles": [],
+      "volume_muscle": "Biceps",
+      "hevy_primary_muscle_group": "biceps",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 5,
+        "end": 8
+      },
+      "equipment": "barbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 2,
+      "first_done": "2026-10-26",
+      "last_done": "2026-11-08",
       "anchor_family": null
     },
     "press_outs": {
@@ -7285,9 +8181,9 @@
     "prisoner_squats": {
       "title": "Prisoner Squats",
       "hevy_template_id_hint": "a1cc7fc2-92e0-45dc-8666-c27dcf9471ad",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7304,7 +8200,8 @@
       "sessions": 2,
       "first_done": "2025-04-02",
       "last_done": "2025-04-14",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "pull_up": {
       "title": "Pull Up",
@@ -7388,9 +8285,9 @@
     "rear_delt_fly": {
       "title": "Rear Delt fly",
       "hevy_template_id_hint": "dfb5ae0b-3b13-4290-abbe-691ef1ced607",
-      "primary_muscle": "other",
+      "primary_muscle": "shoulders",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Shoulders",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -7407,7 +8304,8 @@
       "sessions": 2,
       "first_done": "2021-11-07",
       "last_done": "2021-11-19",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:rear_delts (#6384 sweep)"
     },
     "rear_delt_reverse_fly_cable": {
       "title": "Rear Delt Reverse Fly (Cable)",
@@ -7494,9 +8392,9 @@
     "ring_inverted_rows": {
       "title": "Ring Inverted Rows",
       "hevy_template_id_hint": "67b4de60-ad81-4b15-84fc-ce6d72478b40",
-      "primary_muscle": "chest",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Chest",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "chest",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7513,7 +8411,35 @@
       "sessions": 2,
       "first_done": "2025-11-01",
       "last_done": "2025-11-08",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:back (#6384 sweep)"
+    },
+    "romanian_deadlift_barbell": {
+      "title": "Romanian Deadlift (Barbell)",
+      "hevy_template_id_hint": "2B4B7310",
+      "primary_muscle": "hamstrings",
+      "secondary_muscles": [
+        "glutes",
+        "back"
+      ],
+      "volume_muscle": "Hamstrings",
+      "hevy_primary_muscle_group": "hamstrings",
+      "hevy_type": "weight_reps",
+      "is_custom": false,
+      "skill_tier": 3,
+      "skill_tier_source": "hevy_equipment:barbell",
+      "joint_friendly_score": 1,
+      "default_rep_range": {
+        "start": 5,
+        "end": 8
+      },
+      "equipment": "barbell",
+      "provenance": "hevy_history",
+      "reviewed": false,
+      "sessions": 2,
+      "first_done": "2026-11-06",
+      "last_done": "2026-11-10",
+      "anchor_family": "hinge"
     },
     "running": {
       "title": "Running",
@@ -7538,9 +8464,9 @@
     "side_crunch_slow_cadence": {
       "title": "Side Crunch Slow Cadence",
       "hevy_template_id_hint": "f3794807-9a23-4be8-a989-f6a4ef3d9d87",
-      "primary_muscle": "other",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7557,14 +8483,15 @@
       "sessions": 2,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "side_lunge": {
       "title": "Side Lunge",
       "hevy_template_id_hint": "7afe367d-2910-4870-8ef1-69444f5ffa0c",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -7582,7 +8509,8 @@
       "first_done": "2023-04-19",
       "last_done": "2023-09-06",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "single_leg_drop_sticks": {
       "title": "Single Leg Drop Sticks",
@@ -7611,9 +8539,9 @@
     "single_leg_wall_sit_time": {
       "title": "Single Leg Wall Sit Time",
       "hevy_template_id_hint": "e22e5257-128f-48f6-9e6e-061aa48c9324",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "duration",
       "is_custom": true,
@@ -7626,7 +8554,8 @@
       "sessions": 2,
       "first_done": "2024-12-20",
       "last_done": "2025-03-16",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "sit_up": {
       "title": "Sit Up",
@@ -7704,9 +8633,9 @@
     "slick_floor_bridge_hammer_curls": {
       "title": "Slick Floor Bridge Hammer Curls",
       "hevy_template_id_hint": "67e97baa-d76a-4e13-a6a3-f9dc04a6325f",
-      "primary_muscle": "abs",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [],
-      "volume_muscle": "Core",
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "abdominals",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7723,14 +8652,15 @@
       "sessions": 2,
       "first_done": "2025-01-11",
       "last_done": "2025-01-12",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "split_squat_switches": {
       "title": "Split Squat Switches",
       "hevy_template_id_hint": "513c55d9-4cac-47fe-ab8e-a659e99742d3",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7747,7 +8677,8 @@
       "sessions": 2,
       "first_done": "2024-12-05",
       "last_done": "2024-12-13",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "sprints": {
       "title": "Sprints",
@@ -7917,9 +8848,9 @@
     "tricep_extension": {
       "title": "Tricep Extension",
       "hevy_template_id_hint": "e0faa936-1eee-47a3-8307-0acbe553f6cf",
-      "primary_muscle": "other",
+      "primary_muscle": "triceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Triceps",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -7936,7 +8867,8 @@
       "sessions": 2,
       "first_done": "2023-01-03",
       "last_done": "2025-04-21",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:triceps (#6384 sweep)"
     },
     "triceps_dip": {
       "title": "Triceps Dip",
@@ -8042,9 +8974,9 @@
     "walking_hip_circles": {
       "title": "Walking Hip Circles",
       "hevy_template_id_hint": "c4fc052b-d914-4126-90b4-72052a069274",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -8061,7 +8993,8 @@
       "sessions": 2,
       "first_done": "2024-12-15",
       "last_done": "2025-02-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "walking_lunge_dumbbell": {
       "title": "Walking Lunge (Dumbbell)",
@@ -8139,9 +9072,9 @@
     "1_arm_clean_and_press": {
       "title": "1 Arm Clean And Press",
       "hevy_template_id_hint": "779bf654-f55d-4dcc-a220-e23dd038bad9",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -8158,14 +9091,15 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "1_arm_push_up": {
       "title": "1 Arm Push Up",
       "hevy_template_id_hint": "420ab5f7-ca70-4ec6-8403-23a07485cdac",
-      "primary_muscle": "other",
+      "primary_muscle": "chest",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Chest",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -8182,14 +9116,15 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:chest (#6384 sweep)"
     },
     "1_arm_snatch": {
       "title": "1 Arm Snatch",
       "hevy_template_id_hint": "54fb68c3-8fc3-4af8-8141-2ac2176597a0",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -8206,7 +9141,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "200_yard_shuttle_runs": {
       "title": "200 Yard Shuttle Runs",
@@ -8331,9 +9267,9 @@
     "alternating_db_curtsy_lunges": {
       "title": "Alternating DB Curtsy Lunges",
       "hevy_template_id_hint": "9291ce65-858e-478e-82ac-1fb307ad933c",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -8351,7 +9287,8 @@
       "first_done": "2024-12-31",
       "last_done": "2024-12-31",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "alternating_side_kickthrough": {
       "title": "Alternating Side Kickthrough",
@@ -8376,12 +9313,11 @@
     "back_extension_weighted_hyperextension": {
       "title": "Back Extension (Weighted Hyperextension)",
       "hevy_template_id_hint": "091737FA",
-      "primary_muscle": "back",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [
-        "hamstrings",
         "glutes"
       ],
-      "volume_muscle": "Back",
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "lower_back",
       "hevy_type": "bodyweight_weighted",
       "is_custom": false,
@@ -8398,7 +9334,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "banded_alt_cross_body_hammer_curls": {
       "title": "Banded Alt Cross Body Hammer Curls",
@@ -8427,9 +9364,9 @@
     "banded_bridge_curls": {
       "title": "Banded Bridge Curls",
       "hevy_template_id_hint": "a9c79751-9dd9-43aa-ab63-ee11285b848a",
-      "primary_muscle": "abs",
+      "primary_muscle": "hamstrings",
       "secondary_muscles": [],
-      "volume_muscle": "Core",
+      "volume_muscle": "Hamstrings",
       "hevy_primary_muscle_group": "abdominals",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -8446,14 +9383,15 @@
       "sessions": 1,
       "first_done": "2025-01-06",
       "last_done": "2025-01-06",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:hamstrings (#6384 sweep)"
     },
     "banded_db_alternate_reverse_lunge": {
       "title": "Banded DB Alternate Reverse Lunge",
       "hevy_template_id_hint": "3bcab034-b635-43dd-b1c2-aea8f19b0f38",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -8471,7 +9409,8 @@
       "first_done": "2025-02-18",
       "last_done": "2025-02-18",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "banded_db_curls": {
       "title": "Banded DB Curls",
@@ -8573,9 +9512,9 @@
     "barbell_high_pulls": {
       "title": "Barbell High Pulls",
       "hevy_template_id_hint": "d5ca687b-c387-4f5b-a5b5-ea7a4bf8e8d6",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -8592,7 +9531,8 @@
       "sessions": 1,
       "first_done": "2025-02-23",
       "last_done": "2025-02-23",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:back (#6384 sweep)"
     },
     "barbell_plyo_curls": {
       "title": "Barbell Plyo Curls",
@@ -8985,9 +9925,9 @@
     "clean_and_jerk": {
       "title": "Clean and Jerk",
       "hevy_template_id_hint": "9E09CEC3",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -9004,7 +9944,8 @@
       "sessions": 1,
       "first_done": "2022-05-05",
       "last_done": "2022-05-05",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "clean_and_press_db": {
       "title": "Clean And Press DB",
@@ -9536,9 +10477,9 @@
     "db_split_snatch_front_variation": {
       "title": "Db Split Snatch Front Variation",
       "hevy_template_id_hint": "0c78fbc4-5d18-4da9-ab8b-1c2df3636bd4",
-      "primary_muscle": "other",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -9556,14 +10497,15 @@
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_split_snatch_side_variation": {
       "title": "DB Split Snatch Side Variation",
       "hevy_template_id_hint": "fee13408-83bd-4a40-b12f-f833c6387a14",
-      "primary_muscle": "other",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -9581,7 +10523,8 @@
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "db_sumo_drop_squat": {
       "title": "DB Sumo Drop Squat",
@@ -9611,9 +10554,9 @@
     "dead_arm_switch_grip_hang": {
       "title": "Dead Arm Switch Grip Hang",
       "hevy_template_id_hint": "1211f57c-ab54-4489-9daf-514337decede",
-      "primary_muscle": "back",
+      "primary_muscle": "forearms",
       "secondary_muscles": [],
-      "volume_muscle": "Back",
+      "volume_muscle": null,
       "hevy_primary_muscle_group": "lats",
       "hevy_type": "duration",
       "is_custom": true,
@@ -9626,29 +10569,8 @@
       "sessions": 1,
       "first_done": "2024-12-18",
       "last_done": "2024-12-18",
-      "anchor_family": null
-    },
-    "dead_hang": {
-      "title": "Dead Hang",
-      "hevy_template_id_hint": "B9380898",
-      "primary_muscle": "back",
-      "secondary_muscles": [
-        "forearms"
-      ],
-      "volume_muscle": "Back",
-      "hevy_primary_muscle_group": "upper_back",
-      "hevy_type": "duration",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:none",
-      "joint_friendly_score": 1,
-      "equipment": "none",
-      "provenance": "hevy_history",
-      "reviewed": false,
-      "sessions": 1,
-      "first_done": "2025-03-24",
-      "last_done": "2025-03-24",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:forearms (#6384 sweep)"
     },
     "decline_bench_press_dumbbell": {
       "title": "Decline Bench Press (Dumbbell)",
@@ -9706,9 +10628,9 @@
     "depth_ploymetric_push_up": {
       "title": "Depth Ploymetric Push-up",
       "hevy_template_id_hint": "f6655881-aaa2-4e5e-ad1a-b8f176be431a",
-      "primary_muscle": "other",
+      "primary_muscle": "chest",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Chest",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -9725,7 +10647,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:chest (#6384 sweep)"
     },
     "dive_bomber_pushups": {
       "title": "Dive Bomber Pushups",
@@ -9778,9 +10701,9 @@
     "drop_step_lunges": {
       "title": "Drop Step Lunges",
       "hevy_template_id_hint": "8253a81e-bf2e-4c3a-9520-0a91ab4b4224",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -9798,7 +10721,8 @@
       "first_done": "2025-01-06",
       "last_done": "2025-01-06",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "dual_lip_busters": {
       "title": "Dual Lip Busters",
@@ -9855,9 +10779,9 @@
     "dumbbell_twists": {
       "title": "Dumbbell Twists",
       "hevy_template_id_hint": "196a6fc7-9382-4937-87fd-ad9dbbd6bce7",
-      "primary_muscle": "other",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -9875,7 +10799,8 @@
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "eccentric_step_aways": {
       "title": "Eccentric Step Aways",
@@ -9924,14 +10849,15 @@
       "first_done": "2025-02-02",
       "last_done": "2025-02-02",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "fine_muscle": "traps"
     },
     "finger_tip_mountain_climbers": {
       "title": "Finger Tip Mountain Climbers",
       "hevy_template_id_hint": "3922ed2f-4485-4e76-9bd0-921b27fd34ad",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -9948,7 +10874,8 @@
       "sessions": 1,
       "first_done": "2025-04-13",
       "last_done": "2025-04-13",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "finger_tip_pushups": {
       "title": "Finger Tip Pushups",
@@ -10442,9 +11369,9 @@
     "hover_hold_time": {
       "title": "Hover Hold Time",
       "hevy_template_id_hint": "4cfeb90b-9650-4231-813b-f369b2f7f76d",
-      "primary_muscle": "glutes",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Glutes",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "abductors",
       "hevy_type": "duration",
       "is_custom": true,
@@ -10457,7 +11384,8 @@
       "sessions": 1,
       "first_done": "2024-12-14",
       "last_done": "2024-12-14",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "incline_db_front_raises": {
       "title": "Incline DB Front Raises",
@@ -11001,9 +11929,9 @@
     "landmine_power_twists": {
       "title": "Landmine Power Twists",
       "hevy_template_id_hint": "17d73f83-2468-4d16-9197-d72fd484518d",
-      "primary_muscle": "back",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": "Back",
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "traps",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -11020,7 +11948,8 @@
       "sessions": 1,
       "first_done": "2025-01-26",
       "last_done": "2025-01-26",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "landmine_press": {
       "title": "Landmine Press",
@@ -11251,9 +12180,9 @@
     "lunge_jumps": {
       "title": "Lunge Jumps",
       "hevy_template_id_hint": "e053dd15-3955-4c4d-9db5-50aab66a00d5",
-      "primary_muscle": "other",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -11270,14 +12199,15 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "medicine_ball_twist_throws": {
       "title": "Medicine Ball Twist Throws",
       "hevy_template_id_hint": "00293b3e-5df0-450a-8c6e-4e8250761cfd",
-      "primary_muscle": "other",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -11294,7 +12224,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "mountain_climber_time": {
       "title": "Mountain Climber Time",
@@ -11407,9 +12338,9 @@
     "no_money_zottman_curls": {
       "title": "No Money Zottman curls",
       "hevy_template_id_hint": "50a27c12-5c99-4f97-b337-31e62678cadc",
-      "primary_muscle": "forearms",
+      "primary_muscle": "biceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Biceps",
       "hevy_primary_muscle_group": "forearms",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -11427,14 +12358,15 @@
       "first_done": "2024-10-21",
       "last_done": "2024-10-21",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:biceps (#6384 sweep)"
     },
     "offset_lunges": {
       "title": "Offset Lunges",
       "hevy_template_id_hint": "ca86c591-21dd-4c78-992f-c66c41ba57be",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -11452,7 +12384,8 @@
       "first_done": "2025-01-23",
       "last_done": "2025-01-23",
       "anchor_family": null,
-      "load_convention": "per_hand"
+      "load_convention": "per_hand",
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "one_arm_bench_press": {
       "title": "One Arm Bench Press",
@@ -12026,9 +12959,9 @@
     "reverse_lunge_front_rack": {
       "title": "Reverse Lunge Front Rack",
       "hevy_template_id_hint": "0b711f88-12aa-4952-9c72-8c47fc7d3e45",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -12045,7 +12978,8 @@
       "sessions": 1,
       "first_done": "2025-03-11",
       "last_done": "2025-03-11",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "reverse_woodchopper_extension": {
       "title": "Reverse Woodchopper Extension",
@@ -12318,9 +13252,9 @@
     "saxon_side_bends": {
       "title": "Saxon Side Bends",
       "hevy_template_id_hint": "490cd7ab-4c26-4806-aa19-291f8e22bf8b",
-      "primary_muscle": "other",
+      "primary_muscle": "abs",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Core",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -12337,7 +13271,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:abs (#6384 sweep)"
     },
     "scap_pulldowns": {
       "title": "Scap Pulldowns",
@@ -12391,9 +13326,9 @@
     "seated_bicep_curls": {
       "title": "Seated Bicep Curls",
       "hevy_template_id_hint": "f8f1fec1-212a-4452-942a-1c5c8d97c725",
-      "primary_muscle": "other",
+      "primary_muscle": "biceps",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Biceps",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -12410,7 +13345,8 @@
       "sessions": 1,
       "first_done": "2022-04-11",
       "last_done": "2022-04-11",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:biceps (#6384 sweep)"
     },
     "seated_overhead_press_dumbbell": {
       "title": "Seated Overhead Press (Dumbbell)",
@@ -12442,9 +13378,9 @@
     "shrug_machine": {
       "title": "Shrug (Machine)",
       "hevy_template_id_hint": "b9f57647-309b-4fd5-a19d-5ad15cd8f79a",
-      "primary_muscle": "other",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -12461,7 +13397,9 @@
       "sessions": 1,
       "first_done": "2021-11-19",
       "last_done": "2021-11-19",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:traps (#6384 sweep)",
+      "fine_muscle": "traps"
     },
     "side_plank": {
       "title": "Side Plank",
@@ -12703,9 +13641,9 @@
     "snatch": {
       "title": "Snatch",
       "hevy_template_id_hint": "FB09C938",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "full_body",
       "hevy_type": "weight_reps",
       "is_custom": false,
@@ -12722,7 +13660,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "solo_donkey_calf_raise": {
       "title": "Solo Donkey Calf Raise",
@@ -12823,9 +13762,9 @@
     "step_up_thrusts": {
       "title": "Step Up Thrusts",
       "hevy_template_id_hint": "bc922cc1-f3be-4ceb-b361-2e1b59bdbeff",
-      "primary_muscle": "hamstrings",
+      "primary_muscle": "quadriceps",
       "secondary_muscles": [],
-      "volume_muscle": "Hamstrings",
+      "volume_muscle": "Quads",
       "hevy_primary_muscle_group": "hamstrings",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -12842,7 +13781,8 @@
       "sessions": 1,
       "first_done": "2025-04-28",
       "last_done": "2025-04-28",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:quadriceps (#6384 sweep)"
     },
     "sumo_squat_dumbbell": {
       "title": "Sumo Squat (Dumbbell)",
@@ -12874,9 +13814,9 @@
     "swing": {
       "title": "Swing",
       "hevy_template_id_hint": "2cfa90eb-d60c-4ae1-bad9-fb242ec4bfb1",
-      "primary_muscle": "other",
+      "primary_muscle": "glutes",
       "secondary_muscles": [],
-      "volume_muscle": null,
+      "volume_muscle": "Glutes",
       "hevy_primary_muscle_group": "other",
       "hevy_type": "weight_reps",
       "is_custom": true,
@@ -12893,7 +13833,8 @@
       "sessions": 1,
       "first_done": "2023-01-03",
       "last_done": "2023-01-03",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:glutes (#6384 sweep)"
     },
     "switch_grip_barbell_wiring_out": {
       "title": "Switch Grip Barbell Wiring Out",
@@ -12922,9 +13863,9 @@
     "thoracic_extension": {
       "title": "Thoracic Extension",
       "hevy_template_id_hint": "06b86a8a-aacb-4cae-8a04-f61c2f568411",
-      "primary_muscle": "shoulders",
+      "primary_muscle": "back",
       "secondary_muscles": [],
-      "volume_muscle": "Shoulders",
+      "volume_muscle": "Back",
       "hevy_primary_muscle_group": "shoulders",
       "hevy_type": "reps_only",
       "is_custom": true,
@@ -12941,7 +13882,8 @@
       "sessions": 1,
       "first_done": "2025-01-11",
       "last_done": "2025-01-11",
-      "anchor_family": null
+      "anchor_family": null,
+      "primary_muscle_source": "exercise_library.target:back (#6384 sweep)"
     },
     "thruster_barbell": {
       "title": "Thruster (Barbell)",
@@ -13246,60 +14188,6 @@
       "first_done": "2025-02-13",
       "last_done": "2025-02-13",
       "anchor_family": null
-    },
-    "pike_pushup": {
-      "title": "Pike Pushup",
-      "hevy_template_id_hint": "0EFE8162",
-      "primary_muscle": "shoulders",
-      "secondary_muscles": [
-        "triceps"
-      ],
-      "volume_muscle": "Shoulders",
-      "hevy_primary_muscle_group": "shoulders",
-      "hevy_type": "reps_only",
-      "is_custom": false,
-      "skill_tier": 2,
-      "skill_tier_source": "coach_added: the press loads most of the bodyweight onto the shoulders, so tier 2 by hand (#5088)",
-      "joint_friendly_score": 2,
-      "default_rep_range": {
-        "start": 6,
-        "end": 10
-      },
-      "equipment": "none",
-      "provenance": "coach_added",
-      "reviewed": false,
-      "sessions": 0,
-      "first_done": null,
-      "last_done": null,
-      "anchor_family": null,
-      "notes": "coach_added for the #5088 bodyweight travel variants (owner ruling 2026-10-18); template id from the Hevy template index built 2026-10-18"
-    },
-    "single_leg_glute_bridge": {
-      "title": "Single Leg Glute Bridge",
-      "hevy_template_id_hint": "CBC0D834",
-      "primary_muscle": "glutes",
-      "secondary_muscles": [
-        "hamstrings"
-      ],
-      "volume_muscle": "Glutes",
-      "hevy_primary_muscle_group": "glutes",
-      "hevy_type": "reps_only",
-      "is_custom": false,
-      "skill_tier": 1,
-      "skill_tier_source": "hevy_equipment:none",
-      "joint_friendly_score": 3,
-      "default_rep_range": {
-        "start": 10,
-        "end": 15
-      },
-      "equipment": "none",
-      "provenance": "coach_added",
-      "reviewed": false,
-      "sessions": 0,
-      "first_done": null,
-      "last_done": null,
-      "anchor_family": null,
-      "notes": "coach_added for the #5088 bodyweight travel variants (owner ruling 2026-10-18); template id from the Hevy template index built 2026-10-18"
     }
   }
 }

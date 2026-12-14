@@ -2,12 +2,14 @@
  {
   "absent_text": null,
   "approved": {
-   "at": "2026-10-13T18:00:00Z",
+   "at": "2026-10-17",
    "by": "owner",
    "via": "chronicle-approve"
   },
   "as_of": "2026-10-31",
-  "body_html": "<p>Sample chapter body, for layout only. The published chronicle text moves here in Phase 1.</p><h2>What Lisa got wrong</h2><p>Two weeks later the evaluator looked at the window and graded it.</p>",
+  "body_html": "<p class=\"signature\"><em>Editor's note, October 2026 — Margaret Calloway: a sample editor's note, for layout only.</em></p><p>Sample chapter body, for layout only. The published chronicle text moves here in Phase 1.</p><p>A sample paragraph that names the morning recovery score, for layout only.</p><p>A sample paragraph that names the scale, for layout only.</p><h2>What Lisa got wrong</h2><p>Two weeks later the evaluator looked at the window and graded it.</p>",
+  "covers_end": "2026-10-12",
+  "covers_start": "2026-10-06",
   "data_through": "2026-10-13",
   "date": "2026-10-13",
   "edges": [
@@ -31,6 +33,8 @@
   "excerpt": "Lisa and Marcus go on the record. The ledger will decide.",
   "id": "week-06",
   "method_ids": [],
+  "published_at": "2026-10-17",
+  "published_via": "approval",
   "read_minutes": 8,
   "sample": true,
   "source": [
@@ -44,7 +48,9 @@
   "url_legacy": "/journal/posts/week-09/",
   "visibility": "public",
   "week": 6,
+  "week_end": "2026-10-17",
   "week_label": "Week 6",
+  "week_start": "2026-10-11",
   "word_count": 1800
  },
  {
@@ -52,6 +58,8 @@
   "approved": null,
   "as_of": "2026-10-31",
   "body_html": null,
+  "covers_end": null,
+  "covers_start": null,
   "data_through": null,
   "date": "2026-10-20",
   "edges": [],
@@ -59,6 +67,8 @@
   "excerpt": null,
   "id": "week-07",
   "method_ids": [],
+  "published_at": null,
+  "published_via": null,
   "read_minutes": null,
   "sample": true,
   "source": [
@@ -72,7 +82,9 @@
   "url_legacy": null,
   "visibility": "public",
   "week": 7,
+  "week_end": "2026-10-24",
   "week_label": "Week 7",
+  "week_start": "2026-10-18",
   "word_count": null
  },
  {
@@ -80,6 +92,8 @@
   "approved": null,
   "as_of": "2026-10-31",
   "body_html": null,
+  "covers_end": null,
+  "covers_start": null,
   "data_through": null,
   "date": "2026-10-27",
   "edges": [
@@ -93,6 +107,8 @@
   "excerpt": null,
   "id": "week-08",
   "method_ids": [],
+  "published_at": null,
+  "published_via": null,
   "read_minutes": null,
   "sample": true,
   "source": [
@@ -106,7 +122,9 @@
   "url_legacy": null,
   "visibility": "public",
   "week": 8,
+  "week_end": "2026-10-31",
   "week_label": "Week 8",
+  "week_start": "2026-10-25",
   "word_count": null
  },
  {
@@ -114,6 +132,8 @@
   "approved": null,
   "as_of": "2026-10-31",
   "body_html": "<p>HELD-SENTINEL-DO-NOT-PUBLISH</p>",
+  "covers_end": null,
+  "covers_start": null,
   "data_through": null,
   "date": "2026-11-10",
   "edges": [],
@@ -121,6 +141,8 @@
   "excerpt": "HELD-SENTINEL-DO-NOT-PUBLISH",
   "id": "week-10",
   "method_ids": [],
+  "published_at": null,
+  "published_via": null,
   "read_minutes": 1,
   "sample": true,
   "source": [
@@ -134,7 +156,44 @@
   "url_legacy": null,
   "visibility": "held",
   "week": 10,
+  "week_end": "2026-11-14",
   "week_label": "Week 10",
+  "week_start": "2026-11-08",
   "word_count": 10
+ },
+ {
+  "absent_text": "No chapter yet for this week.",
+  "approved": null,
+  "as_of": "2026-10-31",
+  "body_html": null,
+  "covers_end": null,
+  "covers_start": null,
+  "data_through": null,
+  "date": "2026-11-03",
+  "edges": [],
+  "episode_id": null,
+  "excerpt": null,
+  "id": "program-week-09",
+  "method_ids": [],
+  "published_at": null,
+  "published_via": null,
+  "read_minutes": null,
+  "sample": true,
+  "source": [
+   "/journal/posts.json",
+   "/api/edition"
+  ],
+  "state": "absent",
+  "status": "pending",
+  "summary": null,
+  "title": "Week 9",
+  "type": "chapter",
+  "url_legacy": null,
+  "visibility": "public",
+  "week": 9,
+  "week_end": "2026-11-07",
+  "week_label": "Week 9",
+  "week_start": "2026-11-01",
+  "word_count": null
  }
 ]

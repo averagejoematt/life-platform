@@ -8,9 +8,14 @@ single-write. Just adds metadata so post-hoc analysis can detect double-runs
 (e.g., two records with the same (pk, sk) but different run_ids written
 within minutes of each other indicate accidental double-trigger).
 
-Also emits a CloudWatch metric `LifePlatform/Compute RecordWritten` per
-write so we can graph daily write counts per source. A graph showing 2x
-expected count surfaces double-trigger trends.
+Also emits one dimensionless CloudWatch metric `LifePlatform/Compute
+RecordWritten` per write (the fleet's daily write count). #5888: it used to
+carry `Source` x `LambdaFunction` dimensions for a per-source graph nobody
+built — 21 live series, no alarm, no dashboard, no reader. The per-write
+detail that a double-trigger investigation needs is the record's own
+`run_id` / `computed_at`, not the metric. The emit itself stays: it is what
+makes every compute Lambda a member of the producer census
+(deploy/sentinel_producer_census.py), which reds on a silent producer.
 
 Why not full idempotency? Compute Lambdas are intentionally re-runnable
 (manual invocation for backfill, recovery). Blocking re-writes is wrong.
@@ -24,18 +29,20 @@ Usage:
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
 
 import boto3
 
+logger = logging.getLogger(__name__)
+
 # Per-invocation run_id, set lazily on first call.
 _RUN_ID: str | None = None
 
 # Per-Lambda CloudWatch client (lazy-init to avoid import-time cost).
 _CW = None
-_LAMBDA_NAME = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "unknown")
 
 
 def _get_run_id() -> str:
@@ -56,7 +63,9 @@ def tag_record(record: dict, source_id: str = "unknown", phase: str | None = Non
     default-deny phase filter (with_phase_filter) hides pre-genesis records
     on the read path. Phase resolution order:
       1. Explicit `phase=` argument from caller (wins always).
-      2. record["phase"] already set (preserved — no override).
+      2. record["phase"] already set AS A STRING (preserved — no override). A
+         non-string pre-set value is a domain field squatting on the provenance
+         key; it is overwritten by step 3/4 with a warning (#5931).
       3. Auto-infer from record["sk"] if it matches DATE#YYYY-MM-DD:
          date < EXPERIMENT_START_DATE → "pilot", else "experiment".
       4. Otherwise from the WRITE'S OWN DATE (`as_of`, default: the Pacific calendar
@@ -77,6 +86,21 @@ def tag_record(record: dict, source_id: str = "unknown", phase: str | None = Non
     if phase is not None:
         record["phase"] = phase
     elif "phase" not in record:
+        record["phase"] = _infer_phase_from_record(record, as_of=as_of)
+    elif not isinstance(record["phase"], str):
+        # #5931: `phase` is the PROVENANCE attribute — the string the ADR-058 read path
+        # (with_phase_filter / singleton_visible) compares against. A writer that put a
+        # domain value under the same key (state_of_matthew stored its day/week map
+        # there) made every row invisible for a whole cycle. Overwrite, never raise:
+        # raising would drop the write and leave the reader exactly as dark as the bug
+        # did, and this function's rule is that provenance never breaks a write. The
+        # clobbered domain value is the writer's defect, caught by
+        # tests/test_tag_record_phase_shape_5931.py; the warning names it in the logs.
+        logger.warning(
+            "[compute_metadata] #5931 %s pre-set a non-string `phase` (%s) — overwritten with the provenance phase",
+            source_id,
+            type(record["phase"]).__name__,
+        )
         record["phase"] = _infer_phase_from_record(record, as_of=as_of)
     try:
         from common.input_manifest import stamp_output
@@ -117,6 +141,9 @@ def _infer_phase_from_record(record: dict, as_of: str | None = None) -> str:
 
 
 def _emit_write_metric(source_id: str) -> None:
+    """One dimensionless RecordWritten datapoint. `source_id` is accepted for the call
+    site's shape and deliberately NOT a dimension (#5888: one series, not one per source x
+    Lambda — nothing read the split)."""
     global _CW
     try:
         if _CW is None:
@@ -126,10 +153,6 @@ def _emit_write_metric(source_id: str) -> None:
             MetricData=[
                 {
                     "MetricName": "RecordWritten",
-                    "Dimensions": [
-                        {"Name": "Source", "Value": source_id},
-                        {"Name": "LambdaFunction", "Value": _LAMBDA_NAME},
-                    ],
                     "Value": 1.0,
                     "Unit": "Count",
                 }

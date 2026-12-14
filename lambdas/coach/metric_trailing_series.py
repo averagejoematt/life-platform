@@ -14,8 +14,9 @@ from datetime import datetime, timedelta, timezone
 
 from common.metric_truth import resolved_metric, resolved_rows, sources_for  # #4630: resolved pseudo-sources
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device duplicates removed at the read
-from experiment.measurable_metrics import METRIC_SOURCES, base_metric
+from experiment.measurable_metrics import METRIC_SOURCES, base_metric, row_is_reading
 from experiment.phase_filter import with_phase_filter
+from health.nutrition_logging import readable_rows  # #6401: stubs (#5552) and partial days — the one definition
 
 from coach.prediction_emission import point_tolerance_from_series
 
@@ -62,7 +63,7 @@ def trailing_values(table, user_id, metric_key, lookback_days):
         start = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
         rows = []
         for item in source_items(table, user_id, source, start, end):
-            val = item.get(base)
+            val = item.get(base) if row_is_reading(item, base) else None
             if val is None:
                 continue
             try:
@@ -84,3 +85,27 @@ def point_tolerance(table, user_id, metric_key, tolerance_cache, lookback_days):
     tol = point_tolerance_from_series(trailing_values(table, user_id, metric_key, lookback_days), lookback_days=lookback_days)
     tolerance_cache[metric_key] = tol
     return tol
+
+
+def window_readings(table, user_id, metric_key, start, end):
+    """[(day, value)] for `metric_key` over [start, end] — a KNOWN antecedent's window read at filing
+    (#5607). None on a read error: the antecedent is then left for the grader, never guessed."""
+    base = base_metric(metric_key or "")
+    source = METRIC_SOURCES.get(base)
+    if not source:
+        return None
+    try:
+        out = []
+        for item in readable_rows(source_items(table, user_id, source, start, end)):
+            # #5533 (c): an unlogged day is no reading (#6401: `readable_rows`); nor is a row the metric's reading rule excludes
+            val = None if not row_is_reading(item, base) else item.get(base)
+            if val is None:
+                continue
+            try:
+                out.append((str(item.get("sk", "")).replace("DATE#", "")[:10], float(val)))
+            except (TypeError, ValueError):
+                pass
+        return sorted(out)
+    except Exception as e:
+        logger.warning("Antecedent window read failed for %s (%s) — left for the grader: %s", metric_key, source, e)
+        return None

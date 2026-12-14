@@ -18,6 +18,14 @@ from stacks.role_policies_base import (
     BUCKET_ARN,
     DLQ_ARN,
     KMS_KEY_ARN,
+    NS_AI,
+    NS_COMPUTE,
+    NS_HEVY_ROUTINE,
+    NS_INGEST_LIVENESS,
+    NS_INGEST_SHARED,
+    NS_PIPELINE,
+    NS_PREDICTIONS,
+    NS_TELEGRAM,
     REGION,
     SES_IDENTITY,
     SES_SITE_IDENTITY,
@@ -25,6 +33,7 @@ from stacks.role_policies_base import (
     _bedrock_statement,
     _bedrock_telemetry_statement,
     _charter_twin_list,
+    _put_metric_data_statement,
     _s3,
     _secret_arn,
 )
@@ -32,6 +41,76 @@ from stacks.role_policies_base import (
 # #5512: the account's one CloudTrail trail (setup/setup_cloudtrail.sh; outside CDK).
 CLOUDTRAIL_TRAIL_NAME = "life-platform-trail"
 CLOUDTRAIL_TRAIL_ARN = f"arn:aws:cloudtrail:{REGION}:{ACCT}:trail/{CLOUDTRAIL_TRAIL_NAME}"
+
+# ── #5543: the partitions each public serving role may READ (dynamodb:LeadingKeys) ─────────
+# Before #5543 the three roles below read GetItem/Query on the WHOLE table, so privacy rested
+# on lambdas/privacy/field_tiers.py alone and a code bug in a public Lambda could read any
+# partition. These are the allowlists, derived two ways and held by
+# tests/test_site_api_write_scope.py:
+#   1. statically — every registered partition family (phase_taxonomy.classify) and every
+#      USER#… key shape named anywhere in the Lambda's import closure must be covered;
+#   2. empirically — a read-only replay of every GET route against the live table on
+#      2026-11-15 (~375 requests, 115 distinct partitions) recorded the families listed.
+# Granularity is the FAMILY, on purpose: the site legitimately reads ~85 of the ~115 owner
+# source partitions (sensitive ones included, gated by field_tiers), so a per-source list
+# would add an under-grant risk for little protection. What these lists DO keep out is every
+# partition no public route reads: PERSONA#, NARRATIVE#, SYSTEM#, SUBSCRIBE#, CACHE#,
+# COACHSIM#, PULSE, EVALRET#, PROGRESS_LINK#, and any family added later.
+SITE_API_READ_PARTITIONS = (
+    "USER#matthew",  # the profile row (PROFILE#v1)
+    "USER#matthew#SOURCE#*",  # every owner source partition; field_tiers is the per-field gate
+    "USER#matthew#ROUTINE#*",  # /api/routine, /api/protocols (training/routine_repo)
+    "USER#system",  # ingest_health liveness sentinels (/api/source_freshness)
+    "COACH#*",
+    "ENSEMBLE#*",
+    "EVALUATOR#*",  # coach_prediction grade summary
+    "VOICEFIDELITY#*",
+    "READING#*",
+    "BOOK#*",
+    "BROADCAST_ORIGIN#*",  # the social membrane
+    "VOTES#*",
+    "RATE#*",
+    "COHORT#*",
+    "EXPERIMENT_FOLLOWS",
+    "CHALLENGE_FOLLOWS",
+    "CHALLENGE_CHECKINS#*",  # reader "doing this too" partitions (common.challenge_checkins, #6087)
+    "READERCALL#*",  # reader calls (web.reader_call_rules, #6114)
+)
+# The GSI half: for a Query on an index, LeadingKeys is the INDEX partition key. GSI2 is the
+# reading state/time index (reading/reading_keys.py); GSI1 (RECALL_DUE, private recall
+# prompts) is deliberately absent — no public route reads it.
+SITE_API_INDEX_READ_PARTITIONS = (
+    "READING_STATUS#*",
+    "READING_SESSION",
+)
+SITE_API_AI_READ_PARTITIONS = (
+    "USER#matthew",
+    "USER#matthew#SOURCE#*",
+    "USER#matthew#ROUTINE#*",  # training/routine_repo is in this Lambda's closure too
+    "COACH#*",
+    "ENSEMBLE#*",
+    "BOARDSESS#*",  # #546 board follow-up sessions
+    "RATE#*",
+    "BROADCAST_ORIGIN#*",
+)
+# The viewer renders one page from three partitions (its docstring); nothing else.
+PROGRESS_VIEWER_READ_PARTITIONS = (
+    "USER#matthew#SOURCE#progress_photos",
+    "USER#matthew#SOURCE#withings",
+    "USER#matthew#SOURCE#measurements",
+)
+
+
+#: #5513 (b): the food-delivery ingestion role's one partition.
+FOOD_DELIVERY_PARTITIONS = ("USER#matthew#SOURCE#food_delivery",)
+
+#: #5543: the signup role's one partition (the subscriber list).
+SUBSCRIBER_ONBOARDING_PARTITIONS = ("USER#matthew#SOURCE#subscribers",)
+
+
+def _leading_keys(partitions: tuple) -> dict:
+    """The one condition shape every scoped DynamoDB statement in this module uses."""
+    return {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": list(partitions)}}
 
 
 def site_api() -> list[iam.PolicyStatement]:
@@ -43,7 +122,7 @@ def site_api() -> list[iam.PolicyStatement]:
     Yael directive: never expose MCP endpoint publicly — this is a
     separate, minimal-permission Lambda.
     WEB-WCT: Added S3 site/config/* read for /api/current_challenge endpoint.
-    R17-04: Added dedicated Secrets read for life-platform/site-api-ai-key (isolated from main ai-keys).
+    R17-04 gave this role a dedicated Anthropic key secret; #6351 removed the grant with its last reader (Bedrock/IAM, ADR-062).
     BL-02: Added S3 dashboard/* and generated/* read for /api/labs (clinical.json) and health check (public_stats.json).
     BL-02: Added S3 findings/* write for /api/submit_finding (generated/ until #3559; reader_input/ since).
     #1781: codified 3 permissions that were live-only (out-of-band console grants,
@@ -60,14 +139,21 @@ def site_api() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="DynamoDBRead",
             actions=["dynamodb:GetItem", "dynamodb:Query"],
-            # ADR-097: /index/* added for the reading GSIs (GSI1/GSI2) — the public
-            # /api/reading_shelf + /api/reading_overview endpoints query GSI2.
-            resources=[TABLE_ARN, f"{TABLE_ARN}/index/*"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(SITE_API_READ_PARTITIONS),  # #5543
+        ),
+        iam.PolicyStatement(
+            # ADR-097: the public /api/reading_shelf + /api/reading_overview endpoints query
+            # GSI2. #5543: split from the table statement so each carries its own key scope.
+            sid="DynamoDBIndexRead",
+            actions=["dynamodb:Query"],
+            resources=[f"{TABLE_ARN}/index/*"],
+            conditions=_leading_keys(SITE_API_INDEX_READ_PARTITIONS),
         ),
         iam.PolicyStatement(
             # SEC-01 (AUDIT 2026-06-30): the public site-api write was unconditioned on
             # the WHOLE table. Scope it to the exact interactive partitions the code
-            # writes (votes, follows, challenge check-ins, experiment suggestions, and
+            # writes (votes, follows, reader challenge check-ins, experiment suggestions, and
             # the shared rate limiter), mirroring site_api_ai's RATE#* LeadingKeys.
             # tests/test_site_api_write_scope.py greps the site-api code and FAILS if a
             # new write partition appears that isn't covered here — keep them in lockstep.
@@ -84,9 +170,15 @@ def site_api() -> list[iam.PolicyStatement]:
                         "USER#matthew#SOURCE#experiment_suggestions",  # reader experiment suggestions
                         "USER#matthew#SOURCE#reader_feedback",  # #4182: /api/page_feedback two-question reader door
                         "USER#matthew#SOURCE#morning_note",  # #4189: /api/morning_note — the owner's four words (owner-token write)
-                        "USER#matthew#SOURCE#challenges",  # challenge daily check-ins
+                        # #6087: NOT USER#matthew#SOURCE#challenges — the owner's challenge record is written only
+                        # by the MCP tool log_challenge_checkin. A reader's check-in lands in its own partition:
+                        "CHALLENGE_CHECKINS#*",  # reader challenge check-ins (common/challenge_checkins.py)
                         "USER#matthew#SOURCE#evening_ritual",  # #769 (ADR-124): one-tap ritual taps
                         "COHORT#*",  # #1394 (epic #1366): anonymous cohort-strip submissions (COHORT#<metric>#<week>)
+                        "READERCALL#*",  # #6088: a reader's call beside a coach's call — TAP# dedup + TALLY# counters, DARK
+                        # #6175 (OWNER-REQUIRED, additive): the Morning Brief trial's answer door spends a TOKEN# row and
+                        # stamps the answer on its SEND# row — POST only, behind a one-use 256-bit token.
+                        "USER#matthew#SOURCE#brief_trial",
                     ],
                 },
             },
@@ -124,11 +216,6 @@ def site_api() -> list[iam.PolicyStatement]:
             ],
         ),
         iam.PolicyStatement(
-            sid="AiKeySecret",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/site-api-ai-key")],
-        ),
-        iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #106 (2026-05-30): HMAC signing key for subscriber tokens.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/subscriber-token-secret")],
@@ -163,6 +250,13 @@ def site_api() -> list[iam.PolicyStatement]:
             sid="BudgetTierRead",
             actions=["ssm:GetParameter"],
             resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/budget-tier"],
+        ),
+        # #6114: the reader-call door's runtime kill switch (web/site_api_reader_call.SWITCH_PARAM). Read-only, one
+        # parameter; the door fails CLOSED when this read is denied or the parameter is missing.
+        iam.PolicyStatement(
+            sid="ReaderCallSwitchRead",
+            actions=["ssm:GetParameter"],
+            resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/reader-call"],
         ),
         # #1371 follow-up: /api/source_freshness stamps carried/carried_from_cycle
         # provenance from the experiment-cycle param; without this read the payload
@@ -205,7 +299,8 @@ def progress_viewer() -> list[iam.PolicyStatement]:
     Four statements, and each one is the minimum that makes a page render:
 
       * **DDB read** — the photo index (`USER#matthew#SOURCE#progress_photos`), plus the
-        `withings` and `measurements` partitions the weight/tape figures come from. Read-only.
+        `withings` and `measurements` partitions the weight/tape figures come from. Read-only,
+        and since #5543 LeadingKeys-scoped to exactly those three.
       * **DDB write, LeadingKeys `PROGRESS_LINK#*`** — the one-time link nonce, and nothing
         else on the table. This single conditional put is what makes a link single-use; the
         rows are TTL'd auth exhaust (SYSTEM_STATE in `phase_taxonomy`).
@@ -221,6 +316,7 @@ def progress_viewer() -> list[iam.PolicyStatement]:
             sid="DynamoDBRead",
             actions=["dynamodb:GetItem", "dynamodb:Query"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(PROGRESS_VIEWER_READ_PARTITIONS),  # #5543: the three partitions above
         ),
         iam.PolicyStatement(
             sid="DynamoDBLinkNonceWrite",
@@ -264,6 +360,7 @@ def site_api_ai() -> list[iam.PolicyStatement]:
             sid="DynamoDBRead",
             actions=["dynamodb:GetItem", "dynamodb:Query"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(SITE_API_AI_READ_PARTITIONS),  # #5543
         ),
         iam.PolicyStatement(
             sid="DynamoDBRateLimit",
@@ -348,11 +445,6 @@ def site_api_ai() -> list[iam.PolicyStatement]:
             resources=[f"{BUCKET_ARN}/generated/qa_archive/text/*"],
         ),
         iam.PolicyStatement(
-            sid="AiKeySecret",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/site-api-ai-key")],
-        ),
-        iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #106 (2026-05-30): HMAC signing key for subscriber tokens.
             actions=["secretsmanager:GetSecretValue"],
             resources=[_secret_arn("life-platform/subscriber-token-secret")],
@@ -389,11 +481,7 @@ def site_api_ai() -> list[iam.PolicyStatement]:
         # dropped. Same class as coach_state_updater / coach_prediction_evaluator;
         # surfaced by the test_put_metric_data_grant_lockstep gate. PutMetricData
         # only accepts "*".
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_AI, NS_COMPUTE),  # #5545
     ]
 
 
@@ -404,8 +492,18 @@ def site_api_ai() -> list[iam.PolicyStatement]:
 _COVER_PIPELINE_ARN = f"arn:aws:lambda:{REGION}:{ACCT}:function:reading-cover-pipeline"
 
 
-def mcp_server() -> list[iam.PolicyStatement]:
+def mcp_server(*, serves_requests: bool = True) -> list[iam.PolicyStatement]:
     """MCP server: DDB read/write (cache), S3 read (config + CGM only), secrets, no full-bucket access.
+
+    #5513 (g), owner ruling 2026-12-13: ONE policy function for both MCP roles, split on the two
+    secrets only one of them reads.
+      - `serves_requests=True` (life-platform-mcp, the default): + life-platform/mcp-api-key. Only
+        the transport auth in mcp/handler.py reads it (bridge x-api-key, static Bearer, /authorize
+        passcode + remembered-browser cookie, the /token refresh-token HMAC).
+      - `serves_requests=False` (life-platform-mcp-warmer): + life-platform/habitify. Only the
+        nightly pre-draft's titration leg (health/band_description.sync) reads it, and
+        mcp/invoke_gate.py refuses that job anywhere but the warmer.
+    Both keep todoist and hevy-write. A role-scoped pin: tests/test_mcp_warmer_secret_swap_5513.py.
 
     S3 tightened from BUCKET_ARN/* → explicit prefixes only (Yael, item 5, v3.7.27):
       - config/*                      board personas, character config, profile
@@ -493,25 +591,34 @@ def mcp_server() -> list[iam.PolicyStatement]:
         iam.PolicyStatement(
             sid="Secrets",
             actions=["secretsmanager:GetSecretValue"],
+            # #5513 (g): `exact=True` (`name-??????`) — this secret only, never a `name*` sibling (#6350).
             resources=[
-                _secret_arn("life-platform/mcp-api-key"),
-                _secret_arn("life-platform/ai-keys"),
+                # The transport auth key — request-serving role only (#5513 g; see the docstring).
+                *([_secret_arn("life-platform/mcp-api-key", exact=True)] if serves_requests else []),
                 # TD-23 (2026-05-02): MCP write tools for Todoist read this secret
                 # via mcp/tools_todoist.py:22. Without it, all create/update/close
                 # Todoist tools fail with AccessDeniedException.
-                _secret_arn("life-platform/todoist"),
+                _secret_arn("life-platform/todoist", exact=True),
                 # ADR-066: manage_hevy_routine commits/dry-runs through the write secret.
                 # Distinct from life-platform/hevy (read) per Yael bundling rule.
-                _secret_arn("life-platform/hevy-write"),
+                _secret_arn("life-platform/hevy-write", exact=True),
             ],
         ),
-        iam.PolicyStatement(
-            # #5099: the weekly titration leg (mcp/titration_leg.py, run by the warmer's nightly pre-draft on THIS role)
-            # rewrites the Habitify calorie-band habit's description when the band moves (health/band_description.py).
-            # Read-only here; the secret holds the v1 ingestion key and the v2 key, the leg reads the v2 field only.
-            sid="HabitifyBandDescription",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[_secret_arn("life-platform/habitify")],
+        *(
+            []
+            if serves_requests
+            else [
+                iam.PolicyStatement(
+                    # #5099: the weekly titration leg (mcp/titration_leg.py, run by the nightly pre-draft on the
+                    # WARMER role — `serves_requests=False`; mcp/invoke_gate.py refuses the job on the server)
+                    # rewrites the Habitify calorie-band habit's description when the band moves
+                    # (health/band_description.py). Read-only; the secret holds the v1 ingestion key and the v2
+                    # key, the leg reads the v2 field only. #5513 (g): warmer role only.
+                    sid="HabitifyBandDescription",
+                    actions=["secretsmanager:GetSecretValue"],
+                    resources=[_secret_arn("life-platform/habitify", exact=True)],
+                )
+            ]
         ),
         iam.PolicyStatement(
             sid="HevySsmParams",
@@ -550,6 +657,13 @@ def mcp_server() -> list[iam.PolicyStatement]:
         # #4439: invoke implies record (#3563) — without it every MCP Bedrock call's
         # EstimatedCostUSD is dropped AccessDenied and the cost governor never sees it.
         _bedrock_telemetry_statement(),
+        # #5545: the namespaces the MCP bundle reaches besides LifePlatform/AI. It is the widest
+        # closure in the fleet because the surface waiter runs the site-api handlers in-process
+        # (#4774): Budget via site_api_budget -> cost_governor_lambda (DevSessionSpendMTD),
+        # Predictions via dispute_docket -> coach_prediction_evaluator, DynamoDB/OAuth via the
+        # ingestion framework, Compute via compute_metadata. #5905: NOT Budget — site_api_budget imports
+        # constants from cost_governor_lambda, whose Budget emitters run only from its own lambda_handler.
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE, NS_PREDICTIONS, *NS_INGEST_SHARED),
         # #4774: the surface waiter (mcp/tools_surfaces._dispatch) runs the site-api
         # handlers IN-PROCESS, so they execute under THIS role, not site_api()'s. With no
         # CloudWatch read here, get_platform_cost's inference_receipt 503'd on
@@ -580,7 +694,7 @@ def hevy_routine_cron() -> list[iam.PolicyStatement]:
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:BatchGetItem"],  # #6603
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
@@ -619,11 +733,7 @@ def hevy_routine_cron() -> list[iam.PolicyStatement]:
             actions=["sqs:SendMessage"],
             resources=[DLQ_ARN],
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_HEVY_ROUTINE),  # #5545; #5905: no AI (reached, never called)
     ]
 
 
@@ -637,7 +747,7 @@ def hevy_restamp() -> list[iam.PolicyStatement]:
     return [
         iam.PolicyStatement(
             sid="DynamoDB",
-            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+            actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:BatchGetItem"],  # #6603
             resources=[TABLE_ARN],
         ),
         iam.PolicyStatement(
@@ -670,11 +780,7 @@ def hevy_restamp() -> list[iam.PolicyStatement]:
                 f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/hevy/restamp_enabled",
             ],
         ),
-        iam.PolicyStatement(
-            sid="CloudWatchMetrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE),  # #5905: no AI (reached, never called)
     ]
 
 
@@ -726,10 +832,15 @@ def food_delivery_ingestion() -> list[iam.PolicyStatement]:
         dead ARN and an owner-run narrowing may drop it.
     """
     return [
+        # #5513 (b), owner approval 2026-11-29: BatchWriteItem carries DeleteRequests and is authorised by its own
+        # action alone, so unconditioned it let this role delete any item in any partition — the class #5910 closed
+        # for DeleteItem. Every table call the handler makes (food_delivery_lambda.py: the query, the batch writer,
+        # the month/summary puts) targets PK = USER#matthew#SOURCE#food_delivery, so all four actions are scoped to it.
         iam.PolicyStatement(
             sid="DynamoDB",
             actions=["dynamodb:PutItem", "dynamodb:BatchWriteItem", "dynamodb:GetItem", "dynamodb:Query"],
             resources=[TABLE_ARN],
+            conditions=_leading_keys(FOOD_DELIVERY_PARTITIONS),
         ),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
         iam.PolicyStatement(
@@ -755,11 +866,18 @@ def pipeline_health_check() -> list[iam.PolicyStatement]:
     Phase 3.2 (2026-05-16): added cloudwatch:PutMetricData (compute-output metric)
     and sns:Publish on alerts-digest topic (compute-incomplete warning).
     """
+    # #5980: read at call time — role_policies_base (imported above) is what puts lambdas/ on sys.path.
+    from operational.probe_targets import probe_function_names
+
     return [
         iam.PolicyStatement(sid="DynamoDB", actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query"], resources=[TABLE_ARN]),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
+        # #5980: scoped from `function:*` to the functions the boot probe invokes —
+        # operational/probe_targets.py, the same list the Lambda iterates.
         iam.PolicyStatement(
-            sid="LambdaInvoke", actions=["lambda:InvokeFunction"], resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:*"]
+            sid="LambdaInvoke",
+            actions=["lambda:InvokeFunction"],
+            resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:{name}" for name in probe_function_names()],
         ),
         iam.PolicyStatement(
             # ER/elite-review 2026-06-15: the health check only calls describe_secret
@@ -770,7 +888,8 @@ def pipeline_health_check() -> list[iam.PolicyStatement]:
             actions=["secretsmanager:DescribeSecret"],
             resources=[f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/*"],
         ),
-        iam.PolicyStatement(sid="CloudWatchMetrics", actions=["cloudwatch:PutMetricData"], resources=["*"]),
+        # #5545: IngestLiveness (CloudTrail delivery, sensor self-test, unhealthy-source gauges) + Pipeline.
+        _put_metric_data_statement("CloudWatchMetrics", NS_INGEST_LIVENESS, NS_PIPELINE),
         iam.PolicyStatement(
             sid="SnsPublishDigest",
             actions=["sns:Publish"],
@@ -789,14 +908,30 @@ def pipeline_health_check() -> list[iam.PolicyStatement]:
             actions=["cloudtrail:GetTrailStatus"],
             resources=[CLOUDTRAIL_TRAIL_ARN],
         ),
+        iam.PolicyStatement(
+            # #5522: the sensor self-test dead-man. The daily run reads LifePlatform/SelfTest
+            # SelfTestWrite over 35 days and emits SensorSelfTestStale. CloudWatch metric reads
+            # support no resource-level scoping, so `*` is the only expressible resource.
+            sid="SelfTestMetricRead",
+            actions=["cloudwatch:GetMetricStatistics"],
+            resources=["*"],
+        ),
     ]
 
 
 def subscriber_onboarding() -> list[iam.PolicyStatement]:
     """Subscriber onboarding: DDB read, SES send, Secrets Manager read, S3 dispatch cards."""
     return [
+        # #5543 (owner approval 2026-11-29): the onboarding Lambda's whole import closure names ONE partition, the
+        # subscriber list, and makes two calls on it — the confirmed-subscriber Query and the onboarding_sent
+        # UpdateItem (web/subscriber_onboarding_lambda.py). the never-called read-one and write-new actions are dropped. The
+        # explicit deny of every other partition is added beside the role in email_stack.py (it needs iam.Effect,
+        # which the policy-enumeration test stubs do not model).
         iam.PolicyStatement(
-            sid="DynamoDB", actions=["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"], resources=[TABLE_ARN]
+            sid="DynamoDBSubscribers",
+            actions=["dynamodb:Query", "dynamodb:UpdateItem"],
+            resources=[TABLE_ARN],
+            conditions=_leading_keys(SUBSCRIBER_ONBOARDING_PARTITIONS),
         ),
         iam.PolicyStatement(sid="KMS", actions=["kms:Decrypt", "kms:GenerateDataKey"], resources=[KMS_KEY_ARN]),
         iam.PolicyStatement(
@@ -804,11 +939,6 @@ def subscriber_onboarding() -> list[iam.PolicyStatement]:
             actions=["ses:SendEmail", "ses:SendRawEmail"],
             # #3568: + the site identity — onboarding is reader mail.
             resources=[SES_IDENTITY, SES_SITE_IDENTITY],
-        ),
-        iam.PolicyStatement(
-            sid="SecretsRead",
-            actions=["secretsmanager:GetSecretValue"],
-            resources=[f"arn:aws:secretsmanager:{REGION}:{ACCT}:secret:life-platform/ai-keys*"],
         ),
         iam.PolicyStatement(
             sid="SubscriberTokenSecret",  # #3044: HMAC key minting the signed unsubscribe link (common/unsubscribe_token.py).
@@ -948,9 +1078,5 @@ def telegram_worker() -> list[iam.PolicyStatement]:
         _charter_twin_list(),
         # Fail-loud partner of the same fix: an empty persona/registry now emits
         # TelegramPersonaMissing instead of a WARN nobody reads.
-        iam.PolicyStatement(
-            sid="Metrics",
-            actions=["cloudwatch:PutMetricData"],
-            resources=["*"],
-        ),
+        _put_metric_data_statement("Metrics", NS_AI, NS_COMPUTE, NS_TELEGRAM),  # #5545
     ]

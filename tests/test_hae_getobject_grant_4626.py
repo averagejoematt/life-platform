@@ -139,18 +139,19 @@ def test_a_missing_day_file_is_the_empty_case_and_the_first_delivery_is_written_
         assert len(s3.put_body) == 2, sub
 
 
-def test_an_unreadable_day_file_is_overwritten_with_only_the_delivery_which_is_why_the_grant_exists(monkeypatch):
-    """The live defect's shape: AccessDenied is not NoSuchKey, so the merge logs `s3_read_<sub> <key>: …`
-    at WARNING and the put carries the delivery alone — the earlier delivery of the day is gone.
-    Pinned so the log line stays greppable as the live evidence (the module's logger is swapped for a
-    recorder: its structured handler is bound to a stream neither capsys nor capfd sees)."""
-    warnings: list[str] = []
-    monkeypatch.setattr(archive, "logger", SimpleNamespace(warning=lambda fmt, *a: warnings.append(fmt % a)))
+def test_an_unreadable_day_file_is_never_overwritten_and_the_read_failure_stays_greppable(monkeypatch):
+    """The live defect's shape (#4626): AccessDenied is not NoSuchKey. The merge used to log a WARNING and put the
+    delivery alone, so the earlier delivery of the day was gone. #4625: it now logs at ERROR and writes NOTHING; the
+    day's file is left as it was, and the delivery's raw payload is archived separately. The log line stays greppable
+    as the live evidence (the module's logger is swapped for a recorder: its structured handler is bound to a stream
+    neither capsys nor capfd sees)."""
+    errors: list[str] = []
+    monkeypatch.setattr(archive, "logger", SimpleNamespace(error=lambda fmt, *a: errors.append(fmt % a)))
     for saver, sub, _existing, delivery in _SAVERS:
         s3 = _FakeS3(Exception("An error occurred (AccessDenied) when calling the GetObject operation"))
-        saver(s3, "bucket", "matthew", DAY, delivery)
-        assert len(s3.put_body) == 2 and s3.calls[0][0] == "get", sub
+        assert saver(s3, "bucket", "matthew", DAY, delivery) == 0, sub
+        assert s3.put_body is None and [c[0] for c in s3.calls] == ["get"], sub  # read, then no write at all
         key = sr.raw_date_key("apple_health", DAY, sub=sub)
         # The tag is the module's own (`s3_read_bp_readings`, not the registry sub name) — pin the shape, not the spelling.
-        assert warnings and warnings[-1].startswith("s3_read_") and f" {key}: " in warnings[-1], (sub, warnings)
-        assert "AccessDenied" in warnings[-1], (sub, warnings)
+        assert errors and errors[-1].startswith("s3_read_") and f" {key}: " in errors[-1], (sub, errors)
+        assert "AccessDenied" in errors[-1] and "NOT rewritten" in errors[-1], (sub, errors)

@@ -63,7 +63,6 @@ REGION = os.environ.get("AWS_REGION", "us-west-2")
 TABLE = os.environ.get("TABLE_NAME", "life-platform")
 BUCKET = os.environ["S3_BUCKET"]
 USER_ID = os.environ.get("USER_ID", "matthew")
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
 LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "7"))
 
 # #2835: the stable artifact key the Monday ops pack (traffic_digest_lambda)

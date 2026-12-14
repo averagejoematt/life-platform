@@ -27,6 +27,33 @@ POINT_LOOKBACK_DAYS = 60
 _AGGREGATE_SUFFIXES = (("_30day_avg", 30), ("_14day_avg", 14), ("_7day_avg", 7))
 
 
+#: #6156 (owner ruling 2026-11-22 §5): the frozen head-to-head rule of the rules-based platform forecast partition —
+#: ``common.public_forecast_policy.SCORING_RULE``, repeated here as a literal so this grader imports nothing from the
+#: producer side (tests/test_public_forecast_backtest_6156.py pins the two equal). A spec without it is graded exactly
+#: as before.
+HEAD_TO_HEAD = "closer_than_nothing_changes"
+
+
+def forecast_closer(actual, forecast, guess):
+    """True when ``forecast`` is STRICTLY closer to ``actual`` than ``guess`` is (a tie counts for the guess)."""
+    return abs(float(actual) - float(forecast)) < abs(float(actual) - float(guess))
+
+
+def head_to_head_result(metric_key, actual, on_date, forecast, guess):
+    """The evaluator's result shape for a head-to-head spec: confirmed iff the forecast beat the frozen guess."""
+    hit = forecast_closer(actual, forecast, guess)
+    e_f, e_g = abs(actual - forecast), abs(actual - guess)
+    return {
+        "status": "confirmed" if hit else "refuted",
+        "reason": (
+            f"{metric_key}={actual:.2f} on {on_date}: the forecast {forecast:g} was {e_f:.2f} away, the guess that nothing "
+            f"changes {guess:g} was {e_g:.2f} away → {'the forecast was closer' if hit else 'the guess was as close or closer'}"
+        ),
+        "actual_value": round(actual, 4),
+        "beats_null": hit,
+    }
+
+
 def evaluate_condition(actual, condition, threshold):
     """Evaluate a machine spec's condition against a threshold — None (inconclusive)
     when either side is missing. Shared by the evaluator's machine path; lives here
@@ -43,17 +70,33 @@ def evaluate_condition(actual, condition, threshold):
     return cond_map.get(condition)
 
 
+def read_anchor(target_date, today_str):
+    """The end day of the point grader's source read: the call's TARGET day, capped at the run day.
+
+    Owner 2026-11-09 (manifest v3 §2.15): the read used to end on the run day with a 60-day
+    look-back, so re-grading an old call read a window that no longer reached its target day —
+    a September call re-run in November found "no reading" and expired although its reading is in
+    the table (Whoop recovery 67 on 2026-09-08). Anchored on the target, the window always covers
+    the readings the verdict is decided on, whenever the grade runs. For a call graded when it
+    falls due the target is within days of the run day, so the readings on or before the target —
+    the only ones the verdict reads — are the same either way (``tests/test_point_lookback_anchor.py``)."""
+    target, today = str(target_date)[:10], str(today_str)[:10]
+    return min(target, today) if today else target
+
+
 def metric_value_on(metric_key, data_cache, today_str, target_date, *, get_source_data, extract_metric_series, after_day=None):
     """(value, date) of `metric_key` ON `target_date` — the reading that day, else the
     latest within POINT_GRACE_DAYS before it; an aggregate key (`_7day_avg`) is the
     mean of the last N readings on or before the target. (None, None) when nothing
-    qualifies. Reads the shared source cache anchored on today (its key is
-    source+lookback, never the end date), then filters by date itself.
+    qualifies. Reads the shared source cache ANCHORED ON THE CALL'S OWN TARGET DAY (never
+    on the run day — ``read_anchor``), then filters by date itself.
 
-    `after_day` (#4618) is the day the call was filed: a raw reading on or before it can
+    `after_day` (#4618) is the day the call was filed: a reading on or before it can
     never settle the call — the coach had already seen it. Without this bound the grace
     look-back turned "about 61% tomorrow" with no reading tomorrow into a verdict on the
-    filing day's own reading."""
+    filing day's own reading. #5533 (d): the bound applies to an AGGREGATE key too — the
+    `_7day_avg` branch used to return before it, so a seven-day mean on the target day
+    was built mostly from readings the coach had on the page when the call was filed."""
     base = metric_key
     agg_days = None
     for suffix, days in _AGGREGATE_SUFFIXES:
@@ -64,8 +107,9 @@ def metric_value_on(metric_key, data_cache, today_str, target_date, *, get_sourc
     source = METRIC_SOURCES.get(base)
     if not source or not target_date:
         return None, None
-    records = get_source_data(source, data_cache, today_str, lookback_days=POINT_LOOKBACK_DAYS)
-    series = [(d, v) for d, v in extract_metric_series(records, base) if d <= target_date]
+    records = get_source_data(source, data_cache, read_anchor(target_date, today_str), lookback_days=POINT_LOOKBACK_DAYS)
+    filed = str(after_day)[:10] if after_day else None
+    series = [(d, v) for d, v in extract_metric_series(records, base) if d <= target_date and not (filed and d <= filed)]
     if not series:
         return None, None
     if agg_days:
@@ -76,7 +120,7 @@ def metric_value_on(metric_key, data_cache, today_str, target_date, *, get_sourc
     except (TypeError, ValueError):
         return None, None
     d, v = series[-1]
-    if d < floor or (after_day and d <= str(after_day)[:10]):
+    if d < floor:  # the after_day bound was applied to the whole series above
         return None, None
     return v, d
 
@@ -87,7 +131,10 @@ def evaluate_point(pred, eval_spec, data_cache, today_str, *, get_source_data, e
     metric_key = eval_spec.get("metric")
     target = eval_spec.get("threshold")
     tolerance = eval_spec.get("tolerance")
-    if not metric_key or target is None or tolerance is None:
+    head_to_head = eval_spec.get("scoring") == HEAD_TO_HEAD  # #6156: the platform-forecast partition's frozen rule only
+    if not metric_key or target is None or (tolerance is None and not head_to_head):
+        return None
+    if head_to_head and eval_spec.get("baseline_value") is None:
         return None
     target_date = eval_spec.get("target_date")
     if not target_date:
@@ -112,6 +159,8 @@ def evaluate_point(pred, eval_spec, data_cache, today_str, *, get_source_data, e
             "actual_value": None,
             "beats_null": False,
         }
+    if head_to_head:
+        return head_to_head_result(metric_key, actual, on_date, float(target), float(eval_spec["baseline_value"]))
     target = float(target)
     tolerance = float(tolerance)
     delta = actual - target

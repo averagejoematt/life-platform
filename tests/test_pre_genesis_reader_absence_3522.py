@@ -35,8 +35,11 @@ import re
 import sys
 from datetime import datetime, timedelta
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
 
+from public_variant_fixtures import with_public  # noqa: E402 — 2026-11-05: public readers serve the public variant
 from web import (  # noqa: E402
     site_api_character as char,
     site_api_common as common,
@@ -47,6 +50,15 @@ from web import (  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PILLARS = ["sleep", "movement", "nutrition", "metabolic", "mind", "relationships", "consistency"]
+
+
+@pytest.fixture(autouse=True)
+def _scores_live_6224(monkeypatch):
+    """#6224: this file tests the SCORED public serving — the state after a verified recompute flips
+    ``PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE`` off. The pending state is tests/test_public_mind_unscored_6224.py's."""
+    from health import character_privacy as _cp
+
+    monkeypatch.setattr(_cp, "PUBLIC_CHARACTER_SCORES_PENDING_RECOMPUTE", False)
 
 
 def _today_pt():
@@ -145,16 +157,20 @@ def test_a_real_sheet_is_untouched(monkeypatch):
                     "data_coverage": 1.0,
                     "coverage_hold": False,
                 }
-            return {"Items": [rec]}
+            return {"Items": [with_public(rec)]}
 
     for mod in (common, char, vitals):
         monkeypatch.setattr(mod, "EXPERIMENT_START", _iso(_today_pt() - timedelta(days=30)), raising=False)
     monkeypatch.setattr(vitals, "table", _Table(), raising=False)
     b = _body(vitals.handle_character())
-    assert [p["raw_score"] for p in b["pillars"]] == [40, 45, 50, 55, 60, 65, 70]
+    # relationships (index 5) reads only private sources: served held (owner rulings 2026-11-03/04); Mind (index 4) is
+    # not scored in public (#6224, owner rulings 2026-11-26): no score at all
+    # #6293 amendment: relationships is not scored in public at all (not instrumented) — no number, like Mind
+    assert [p["raw_score"] for p in b["pillars"]] == [40, 45, 50, 55, None, None, 70]
     for p in b["pillars"]:
-        assert p["not_instrumented"] is False
-        assert p["coverage_hold"] is False
+        held = p["name"] in ("relationships", "mind")
+        assert p["not_instrumented"] is held
+        assert p["coverage_hold"] is held
 
 
 # ── #3523 · the pre-genesis training week ─────────────────────────────────────

@@ -25,6 +25,7 @@ from aws_cdk import (
     aws_cloudwatch as cloudwatch,
     aws_cloudwatch_actions as cw_actions,
     aws_dynamodb as dynamodb,
+    aws_iam as iam,
     aws_lambda as _lambda,
     aws_s3 as s3,
     aws_sns as sns,
@@ -35,6 +36,7 @@ from constructs import Construct
 from stacks import role_policies as rp
 from stacks.constants import ACCT, CF_DIST_ID, LAMEENC_LAYER_ARN, REGION, TABLE_NAME
 from stacks.lambda_helpers import add_table_schedule, create_platform_lambda, table_schedule
+from stacks.role_policies_serve import SUBSCRIBER_ONBOARDING_PARTITIONS  # #5543: the signup role's one partition
 
 # ── #3568: the reader-facing From addresses, read at synth time from the ONE
 # registry (lambdas/common/email_identity.py) rather than hand-typed here.
@@ -88,7 +90,6 @@ class EmailStack(Stack):
         #  daily-brief-no-invocations-24h, daily-brief-duration-high).
         # Suppressed here to avoid ingestion-error-daily-brief duplicate. COST-A 2026-03-10.
         _email_env = {
-            "ANTHROPIC_SECRET": "life-platform/ai-keys",
             # Editorial cover imagery (visual uplevel P3, 2026-07-03): the durable ON
             # switch for editorial_image.py — chronicle + podcast covers. Must live here
             # (a CLI env-set is wiped by the next stack deploy). Fail-soft by design;
@@ -103,7 +104,7 @@ class EmailStack(Stack):
         # disable — calls actually completed but blew past the 300s budget. 900s
         # gives ample headroom; daily-brief typically completes in 4-5 min when
         # Anthropic is healthy. Memory bumped 512→768 MB for some headroom too.
-        create_platform_lambda(
+        _daily_brief = create_platform_lambda(
             self,
             "DailyBrief",
             function_name="daily-brief",
@@ -118,6 +119,8 @@ class EmailStack(Stack):
             custom_policies=rp.email_daily_brief(),
             **{**shared, "alerts_topic": None},
         )
+        # #6158/#6237: like every role create_platform_lambda makes except the two named writers, this role carries the
+        # one no-write Deny on the coach record partition (see lambda_helpers).
 
         create_platform_lambda(
             self,
@@ -634,15 +637,15 @@ class EmailStack(Stack):
             source_file="lambdas/emails/chronicle_approve_lambda.py",
             timeout_seconds=60,
             memory_mb=256,
-            # SS-01: a daily sweep auto-publishes any draft older than the review window
-            # (CHRONICLE_AUTOPUBLISH_HOURS) so the weekly story never goes dark unattended.
+            # SS-01: a daily sweep HOLDS and pages on any draft unapproved past the review window
+            # (CHRONICLE_AUTOPUBLISH_HOURS); it never publishes (owner ruling 2026-11-13: elapsed time is not consent).
             # The scheduled invoke arrives as source=aws.events → handled as a sweep.
             # schedule: config/schedules.json (#4284) — daily 10:00 AM PT
             environment={
                 "CF_DIST_ID": CF_DIST_ID,
                 "CHRONICLE_EMAIL_SENDER_ARN": chronicle_sender.function_arn,
-                "CHRONICLE_AUTOPUBLISH_HOURS": "48",  # publish a draft unapproved for this long…
-                "CHRONICLE_AUTOPUBLISH_MAX_DAYS": "10",  # …but never resurrect one abandoned past this
+                "CHRONICLE_AUTOPUBLISH_HOURS": "48",  # page on a draft unapproved for this long…
+                "CHRONICLE_AUTOPUBLISH_MAX_DAYS": "10",  # …until it is this old (the heartbeat alarm still pages after)
             },
             custom_policies=rp.email_chronicle_approve(),
             **shared,
@@ -664,7 +667,7 @@ class EmailStack(Stack):
         wednesday_chronicle.add_environment("APPROVE_LAMBDA_URL", approve_url_obj.url)
 
         # ── Subscriber Onboarding — daily (Day 2 bridge email for new subscribers)
-        create_platform_lambda(
+        subscriber_onboarding_fn = create_platform_lambda(
             self,
             "SubscriberOnboarding",
             function_name="subscriber-onboarding",
@@ -677,4 +680,19 @@ class EmailStack(Stack):
             environment={**_email_env, "EMAIL_SENDER": TRANSACTIONAL_SENDER},
             custom_policies=rp.subscriber_onboarding(),
             **shared,
+        )
+        # #5543 (owner approval 2026-11-29): an explicit deny of every partition outside the subscriber list, on the
+        # table and its indexes — whatever a future allow statement on this role grants. Beside the role rather than
+        # in rp.subscriber_onboarding() because the policy-enumeration test stubs do not model iam.Effect.
+        subscriber_onboarding_fn.role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DenyOtherPartitions",
+                effect=iam.Effect.DENY,
+                actions=["dynamodb:*"],
+                resources=[
+                    f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}",
+                    f"arn:aws:dynamodb:{REGION}:{ACCT}:table/{TABLE_NAME}/index/*",
+                ],
+                conditions={"ForAnyValue:StringNotLike": {"dynamodb:LeadingKeys": list(SUBSCRIBER_ONBOARDING_PARTITIONS)}},
+            )
         )

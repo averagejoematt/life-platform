@@ -7,6 +7,7 @@ PREREQS §A.9). GET-before-PUT conflict guard via updated_at compare.
 
 Public methods:
   list_routines, get_routine, create_routine, update_routine_with_guard
+  update_title_only, verify_title_only  (#6474: the archive rename, title only)
   list_templates, get_template, create_template
   list_folders, create_folder
   get_workouts, get_workout_events  (Phase 2 adherence readback)
@@ -60,6 +61,13 @@ class HevyRetryable(Exception):
     pass
 
 
+class HevyWriteUnverified(HevyRetryable):
+    """#6386: a PUT errored ambiguously (timeout, connection drop, 5xx) and a readback could not show it landed.
+
+    NOT an in-app edit, and named apart from `HevyConflict` so the caller never reports one as the other. A subclass of
+    `HevyRetryable` so an existing `except HevyRetryable` still catches it."""
+
+
 class HevyOrphanCreated(Exception):
     """Hevy returned a 4xx on POST /v1/routines but ALSO created the routine
     (a quirk of Hevy's create-then-validate flow we observed on 2026-05-31:
@@ -88,17 +96,24 @@ def _api_key() -> str:
     return key
 
 
-def _throttle() -> None:
+def _throttle(wait_for_interval: bool = True) -> None:
+    """Hold requests `MIN_INTERVAL_SECONDS` apart. `wait_for_interval=False` (a paged routine-list READ, #6465) skips the
+    sleep but still stamps the clock, so the write that follows a walk keeps its interval from the walk's last page."""
     with _throttle_lock:
         elapsed = time.time() - _last_request_ts[0]
         wait = MIN_INTERVAL_SECONDS - elapsed
-        if wait > 0:
+        if wait > 0 and wait_for_interval:
             time.sleep(wait)
         _last_request_ts[0] = time.time()
 
 
 def _request(
-    method: str, path: str, body: dict[str, Any] | None = None, query: dict[str, Any] | None = None, timeout: int = 30
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    query: dict[str, Any] | None = None,
+    timeout: int = 30,
+    throttle: bool = True,
 ) -> dict[str, Any]:
     url = f"{API_BASE}{path}"
     if query:
@@ -106,7 +121,7 @@ def _request(
     headers = {"api-key": _api_key(), "Content-Type": "application/json", "Accept": "application/json"}
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    _throttle()
+    _throttle(wait_for_interval=throttle or method != "GET")
     # #501/X-11: only idempotent GETs get the full retry policy. A retried
     # POST/PUT after an ambiguous 5xx (Hevy applied the write, response just
     # never made it back) risks a duplicate-creation window — those mutations
@@ -131,8 +146,11 @@ def _request(
 # ── Routines ──────────────────────────────────────────────────────────────
 
 
-def list_routines(page: int = 1, page_size: int = 10) -> dict[str, Any]:
-    return _request("GET", "/v1/routines", query={"page": page, "pageSize": page_size})
+def list_routines(page: int = 1, page_size: int = 10, throttle: bool = True) -> dict[str, Any]:
+    """One page of the routine list. `throttle=False` is for the paged lookup walk only (#6465): Hevy publishes no rate
+    limit (the 1 req/s here is defensive, ARCHITECTURE.md), the workout-events feed is already paged unthrottled by
+    `hevy_common.fetch_events_page`, and a GET 429 is retried with backoff by `urlopen_with_retry`."""
+    return _request("GET", "/v1/routines", query={"page": page, "pageSize": page_size}, throttle=throttle)
 
 
 def get_routine(routine_id: str) -> dict[str, Any]:
@@ -140,6 +158,90 @@ def get_routine(routine_id: str) -> dict[str, Any]:
 
 
 _ORPHAN_PROBE_WINDOW_SECONDS = 180
+
+#: Routines per page of the lookup walk — Hevy's cap on /v1/routines (`HEVY_MAX_PAGE_SIZE`, #3670).
+FIND_PAGE_SIZE = 10
+
+#: Runaway ceiling for `iter_routines` — 100 pages x 10 = 1,000 routines, about ten times the account on 2026-12-06
+#: (105). It bounds a walk that would otherwise never end (a mis-reported `page_count`, or a listing that keeps serving
+#: fresh ids) so a Lambda cannot spin to its timeout. It is NOT a horizon the lookup quietly stops at: a walk that needs
+#: more pages RAISES `RoutineListTruncated`, because a lookup that stopped short and answered "not found" is exactly the
+#: duplicate POST #6465 removed. `ROUTINE_PAGE_HEADROOM` is the fraction of the ceiling past which every walk logs a warning.
+ROUTINE_PAGE_LIMIT = 100
+ROUTINE_PAGE_HEADROOM = 0.8
+
+
+class RoutineListTruncated(RuntimeError):
+    """The routine walk hit `ROUTINE_PAGE_LIMIT` with more pages still to read (#6465). Never a "not found": the
+    fail-soft callers log it and proceed as on any unreadable list, the strict caller turns it into `HevyRetryable`."""
+
+
+def _created_epoch(routine: dict[str, Any]) -> float | None:
+    from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (aware; a tz-less stamp is UTC)
+
+    when = parse_iso_utc(routine.get("created_at"))
+    return when.timestamp() if when else None
+
+
+def _norm_title(title: Any) -> str:
+    return " ".join(str(title or "").split()).lower()
+
+
+def iter_routines():
+    """Every routine on the account, page by page, to the `page_count` Hevy reports (#6465). Raises what a read raises.
+
+    No silent page cap. The cap this replaced (10 pages x 10 = 100 routines) was the idempotency mechanism's horizon,
+    and Hevy lists routines FOLDER BY FOLDER (newest first within a folder), so a fresh routine in a later folder sits
+    deep in the list: on 2026-11-30 the account held 101 routines, the newest Lower routine at row ~84, and the cap
+    would have stopped seeing it within weeks — a replayed commit then POSTs a duplicate. The bound is the account's
+    own `page_count` (the largest any page reported, so a routine added mid-walk still gets its page); a page with no
+    `page_count` continues only while it is full, and a page that adds no routine the walk has not already seen ends it
+    (a listing that ignores `page` would otherwise repeat forever). A walk that still has pages to read at
+    `ROUTINE_PAGE_LIMIT` raises `RoutineListTruncated` — explicit, never a truncated "not found" — and an account whose
+    `page_count` passes `ROUTINE_PAGE_HEADROOM` of the ceiling logs a warning on every walk, long before the raise.
+    Every page is read without the 1 s write throttle (the clock is still stamped, so the write after a walk keeps its
+    interval)."""
+    page, page_count = 1, 0
+    seen: set = set()
+    warned = False
+    while True:
+        listing = list_routines(page=page, page_size=FIND_PAGE_SIZE, throttle=False)
+        batch = listing.get("routines") or []
+        fresh = [r for r in batch if r.get("id") not in seen]
+        if batch and not fresh:
+            logger.warning(f"iter_routines: page {page} repeats routines already read — the listing is not paging; stopping")
+            return
+        seen.update(r.get("id") for r in batch)
+        yield from batch
+        try:
+            page_count = max(page_count, int(listing.get("page_count") or 0))
+        except (TypeError, ValueError):
+            pass
+        if not warned and page_count >= ROUTINE_PAGE_LIMIT * ROUTINE_PAGE_HEADROOM:
+            warned = True
+            logger.warning(f"iter_routines: the account reports {page_count} routine pages; the walk's ceiling is {ROUTINE_PAGE_LIMIT}")
+        more = page < page_count if page_count else len(batch) >= FIND_PAGE_SIZE
+        if not batch or not more:
+            return
+        if page >= ROUTINE_PAGE_LIMIT:
+            raise RoutineListTruncated(
+                f"routine walk stopped at the {ROUTINE_PAGE_LIMIT}-page ceiling with more to read "
+                f"(page_count={page_count or 'unreported'}); a lookup this short cannot say a routine is absent"
+            )
+        page += 1
+
+
+def _find_by_title(title: str, created_after: float | None = None) -> dict[str, Any] | None:
+    """The first routine titled `title` (case/whitespace-normalised) across EVERY page, optionally only one created at
+    or after `created_after` (epoch seconds). Raises what the walk raises — the fail-soft decision is the caller's."""
+    target = _norm_title(title)
+    for r in iter_routines():
+        if _norm_title(r.get("title")) != target:
+            continue
+        created = _created_epoch(r)
+        if created_after is None or created is None or created >= created_after:
+            return r
+    return None
 
 
 def _maybe_recover_orphan(title: str | None, http_error: urllib.error.HTTPError) -> None:
@@ -149,53 +251,32 @@ def _maybe_recover_orphan(title: str | None, http_error: urllib.error.HTTPError)
     routine — observed 2026-05-31 with bad exercise_template_id values.
     If we find a match within the probe window, raise HevyOrphanCreated so
     the caller can link the id; otherwise return None (caller re-raises the
-    original HTTPError).
+    original HTTPError). #6465: the probe walks every page — it read page 1 only, and a routine lands at the head of
+    its FOLDER, not of the list.
     """
     if not title:
         return
     try:
-        listing = list_routines(page=1, page_size=10)
-    except Exception:
+        r = _find_by_title(title, created_after=time.time() - _ORPHAN_PROBE_WINDOW_SECONDS)
+    except Exception:  # noqa: BLE001 — an unreadable list recovers nothing; the caller re-raises the 4xx
         return
-    routines = listing.get("routines") or []
-    now = time.time()
-    for r in routines:
-        if (r.get("title") or "") != title:
-            continue
-        created_at = r.get("created_at") or ""
-        try:
-            from datetime import datetime
-
-            iso = created_at.replace("Z", "+00:00")
-            age = now - datetime.fromisoformat(iso).timestamp()
-        except Exception:
-            age = 0
-        if age <= _ORPHAN_PROBE_WINDOW_SECONDS:
-            try:
-                body_text = (http_error.read() or b"").decode("utf-8", errors="replace")
-            except Exception:
-                body_text = ""
-            raise HevyOrphanCreated(
-                hevy_routine_id=r.get("id"),
-                hevy_updated_at=r.get("updated_at"),
-                status=http_error.code,
-                body=body_text,
-            )
+    if r is None:
+        return
+    try:
+        body_text = (http_error.read() or b"").decode("utf-8", errors="replace")
+    except Exception:
+        body_text = ""
+    raise HevyOrphanCreated(hevy_routine_id=r.get("id"), hevy_updated_at=r.get("updated_at"), status=http_error.code, body=body_text)
 
 
-#: How far back a title lookup walks before giving up (pages × page_size routines).
-#: Bounded on purpose: this runs before every first push, and an unbounded walk of a
-#: growing routine list would turn one write into an open-ended read loop.
-FIND_MAX_PAGES = 10
-FIND_PAGE_SIZE = 10
-
-
-def find_routine_by_title(title: str | None) -> dict[str, Any] | None:
+def find_routine_by_title(title: str | None, strict: bool = False) -> dict[str, Any] | None:
     """The account's routine with this exact (case/whitespace-normalised) title, or None.
 
     Hevy publishes no idempotency key, so this read IS the idempotency mechanism for
     `create_routine` (#3115) — the same find-or-create shape `_ensure_folder` and the
     template resolver already use, which the routine create was the one write missing.
+    It walks EVERY page (`iter_routines`, #6465): a lookup that stops short of the
+    account's last routine is a duplicate POST waiting for the list to grow.
 
     Exact-title identity is sound here because the compiler renders titles through
     `routine_title.format_title` (`Phase - Type - N - Y`), so a genuinely new session
@@ -203,25 +284,19 @@ def find_routine_by_title(title: str | None) -> dict[str, Any] | None:
     the same identity `_maybe_recover_orphan` has always used to recognise a 4xx-but-
     created routine. Fail-soft: any read error returns None and the POST proceeds —
     a duplicate routine is recoverable, a blocked push is a session Matthew can't train.
+    `strict=True` (#6465) raises `HevyRetryable` instead: a caller that KNOWS an earlier
+    POST of this routine may have landed (`routine_identity.create_once`'s pending row)
+    must not POST blind.
     """
     if not title:
         return None
-    target = " ".join(str(title).split()).lower()
-    for page in range(1, FIND_MAX_PAGES + 1):
-        try:
-            listing = list_routines(page=page, page_size=FIND_PAGE_SIZE)
-        except Exception as e:  # noqa: BLE001 — never block a push on a lookup
-            logger.warning(f"find_routine_by_title({title!r}) lookup failed on page {page}; POST proceeds: {e}")
-            return None
-        routines = listing.get("routines") or []
-        if not routines:
-            return None
-        for r in routines:
-            if " ".join(str(r.get("title") or "").split()).lower() == target:
-                return r
-        if len(routines) < FIND_PAGE_SIZE:
-            return None
-    return None
+    try:
+        return _find_by_title(title)
+    except Exception as e:  # noqa: BLE001 — never block a push on a lookup (unless the caller said strict)
+        if strict:
+            raise HevyRetryable(f"routine lookup for {title!r} failed ({type(e).__name__}: {e}); an earlier push may have landed") from e
+        logger.warning(f"find_routine_by_title({title!r}) lookup failed; POST proceeds: {e}")
+        return None
 
 
 def create_routine(body: dict[str, Any]) -> dict[str, Any]:
@@ -248,24 +323,284 @@ def create_routine(body: dict[str, Any]) -> dict[str, Any]:
         # Auth + retryable are already wrapped by _request; anything else that
         # surfaces here is a non-retryable 4xx (typically 400/422). Probe for
         # an orphan-created routine matching the title.
-        title = (body.get("routine") or {}).get("title") if isinstance(body, dict) else None
         _maybe_recover_orphan(title, e)
         raise
 
 
+def routine_of(payload: dict[str, Any]) -> dict[str, Any]:
+    """The routine object of a Hevy routine payload: `{"routine": {...}}`, `{"routine": [{...}]}` or the bare object."""
+    rt = payload.get("routine", payload) if isinstance(payload, dict) else {}
+    if isinstance(rt, list):
+        rt = rt[0] if rt else {}
+    return rt if isinstance(rt, dict) else {}
+
+
 def update_routine_with_guard(routine_id: str, body: dict[str, Any], expected_updated_at: str | None) -> dict[str, Any]:
-    """GET-before-PUT conflict guard. Refuses to clobber if remote updated_at moved."""
+    """GET-before-PUT conflict guard. Refuses to clobber if remote updated_at moved.
+
+    #6386, two halves of one defect (a PUT that errored but landed left `hevy_updated_at` stale, so the NEXT commit read
+    its own write as an in-app edit and locked the routine out):
+      * a moved `updated_at` whose content already IS this body is our own earlier write — no edit to clobber — so the
+        PUT proceeds; only a moved timestamp over DIFFERENT content is `HevyConflict`;
+      * an ambiguous PUT failure (timeout, dropped connection, 5xx) is reconciled by reading the routine back: when Hevy
+        holds this body and `updated_at` moved, the write landed and the readback is returned as the response (so the
+        caller advances `hevy_updated_at`); otherwise `HevyWriteUnverified`, never a conflict.
+    """
     if expected_updated_at:
-        current = get_routine(routine_id)
-        remote_routine = current.get("routine", current)
-        if isinstance(remote_routine, list):
-            remote_routine = remote_routine[0] if remote_routine else {}
+        remote_routine = routine_of(get_routine(routine_id))
         remote_updated = remote_routine.get("updated_at")
         if remote_updated and remote_updated != expected_updated_at:
-            raise HevyConflict(
-                f"routine {routine_id}: expected updated_at={expected_updated_at} " f"but remote is {remote_updated} (in-app edit?)"
-            )
-    return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+            if not holds_body(remote_routine, body):
+                raise HevyConflict(
+                    f"routine {routine_id}: expected updated_at={expected_updated_at} but remote is {remote_updated} and its "
+                    "content differs from this routine (an in-app edit)"
+                )
+            logger.info(f"routine {routine_id}: updated_at moved but Hevy already holds this content — our own earlier write (#6386)")
+    try:
+        return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+    except urllib.error.HTTPError:
+        raise  # a definite 4xx: the caller reads Hevy's rejection body
+    except (HevyRetryable, urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        return _reconcile_ambiguous_put(routine_id, body, expected_updated_at, e)
+
+
+def _reconcile_ambiguous_put(routine_id: str, body: dict[str, Any], expected_updated_at: str | None, error: Exception) -> dict[str, Any]:
+    """#6386: did the PUT that just errored land? Read it back; the readback IS the response when it did."""
+    check = verify_commit_landed(routine_id, body, expected_updated_at)
+    if check.get("verified"):
+        logger.warning(f"PUT {routine_id} errored ({type(error).__name__}) but landed — reconciled updated_at={check.get('updated_at')}")
+        return {
+            "routine": {"id": routine_id, "updated_at": check.get("updated_at"), "folder_id": check.get("folder_id")},
+            "reconciled": True,
+        }
+    raise HevyWriteUnverified(
+        f"PUT routine {routine_id} errored ({type(error).__name__}: {error}) and a readback does not show it landed "
+        f"({check.get('reason')}). This is NOT an in-app edit — re-run the commit."
+    ) from error
+
+
+def update_title_only(routine_id: str, body: dict[str, Any], live_routine: dict[str, Any]) -> dict[str, Any]:
+    """PUT a title-only body built from `live_routine` (`hevy_compiler.title_only_update_body`, #6474), guarded STRICTLY.
+
+    Hevy's API has no conditional PUT (no ETag, no If-Match in the spec), so the guard is a re-read immediately before the
+    PUT: the routine's `updated_at` must still be the one `live_routine` was read at, or `HevyConflict` — something edited
+    it between the read and this write, and the body no longer holds that edit. Stricter than `update_routine_with_guard`
+    on purpose: there is no "our own earlier write" case here (a title-only body IS the live routine), and #6386's
+    `holds_body` compares template ids, notes, rest and set COUNTS, so it would let a weight edit through. A routine read
+    with no `updated_at` cannot be guarded and is refused the same way. An ambiguous PUT failure is reconciled by
+    `verify_title_only`, as `_reconcile_ambiguous_put` does for a compiled body."""
+    expected = str(live_routine.get("updated_at") or "")
+    if not expected:
+        raise HevyConflict(f"routine {routine_id}: the read carried no updated_at — nothing to guard a title-only PUT on")
+    remote = str(routine_of(get_routine(routine_id)).get("updated_at") or "")
+    if remote != expected:
+        raise HevyConflict(f"routine {routine_id}: updated_at moved from {expected} to {remote} since it was read — edited meanwhile")
+    try:
+        return _request("PUT", f"/v1/routines/{routine_id}", body=body)
+    except urllib.error.HTTPError:
+        raise  # a definite 4xx: the caller reads Hevy's rejection
+    except (HevyRetryable, urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        title = str((body.get("routine") or {}).get("title") or "")
+        check = verify_title_only(routine_id, live_routine, title)
+        if check.get("verified"):
+            logger.warning(f"PUT {routine_id} (title only) errored ({type(e).__name__}) but landed — updated_at={check.get('updated_at')}")
+            return {"routine": {"id": routine_id, "updated_at": check.get("updated_at")}, "reconciled": True}
+        raise HevyWriteUnverified(
+            f"PUT routine {routine_id} (title only) errored ({type(e).__name__}: {e}) and a readback does not show it landed "
+            f"({check.get('reason')}). This is NOT an in-app edit — re-run."
+        ) from e
+
+
+#: #6474: two numbers in a Hevy routine (kg, reps, seconds, metres, a rep-range end) are the same number within this. A
+#: lb-entered load is a long kg float that a store may round; 0.01 is far below any real change (the smallest plate step is
+#: ~0.23 kg, a rep is 1), so a rounding never reads as an edit and an edit never reads as a rounding.
+TITLE_ONLY_NUMBER_TOLERANCE = 0.01
+#: How many field names a readback result carries per list (each a pattern with a count, never a value).
+_READBACK_NAME_CAP = 12
+
+
+def _norm_text(s: str) -> str:
+    """Unicode-NFC and whitespace-collapsed: the same text, however a store re-spaces or re-composes it (#3938's note rule)."""
+    import unicodedata
+
+    return " ".join(unicodedata.normalize("NFC", s).split())
+
+
+def _norm_value(v: Any) -> Any:
+    """A PUT-able value as a comparison sees it (#6474): None, missing, an empty or blank string and an object whose every
+    member is empty are ONE value (nothing) — a store may write any of them for "not set"."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        return _norm_text(v) or None
+    if isinstance(v, dict):
+        kept = {k: x for k, x in ((k, _norm_value(x)) for k, x in v.items()) if x is not None}
+        return kept or None
+    return v
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    """Equal after `_norm_value`, numbers numerically (20 == 20.0, within `TITLE_ONLY_NUMBER_TOLERANCE`)."""
+    a, b = _norm_value(a), _norm_value(b)
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) <= TITLE_ONLY_NUMBER_TOLERANCE
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(_same_value(a[k], b[k]) for k in a)
+    return a == b
+
+
+def _raw_differs(a: dict, b: dict, key: str) -> bool:
+    """The two reads disagree byte-wise on `key` — presence, type or value (20 vs 20.0, null vs missing)."""
+    if (key in a) != (key in b):
+        return True
+    return json.dumps(a.get(key), sort_keys=True, default=str) != json.dumps(b.get(key), sort_keys=True, default=str)
+
+
+def _superset_groups(exercises: list) -> list:
+    """Each exercise's superset as the order its group first appears (None = no superset): the GROUPING the PUT carries,
+    so a store that renumbers superset ids (0, 1 -> 1, 2) reads as unchanged and a regrouping does not."""
+    seen: dict[str, int] = {}
+    out: list = []
+    for ex in exercises:
+        sid = _norm_value(ex.get("superset_id")) if isinstance(ex, dict) else None
+        if sid is None:
+            out.append(None)
+            continue
+        key = repr(float(sid)) if isinstance(sid, (int, float)) and not isinstance(sid, bool) else repr(sid)
+        out.append(seen.setdefault(key, len(seen)))
+    return out
+
+
+def _named(names: list[str]) -> list[str]:
+    """Field paths collapsed to patterns with a count (`exercises[*].sets[*].rpe x6`), capped — names only, never values."""
+    import re
+
+    counts: dict[str, int] = {}
+    for n in names:
+        pat = re.sub(r"\[\d+\]", "[*]", n)
+        counts[pat] = counts.get(pat, 0) + 1
+    out = [p if c == 1 else f"{p} x{c}" for p, c in counts.items()]
+    return out[:_READBACK_NAME_CAP] + ([f"(+{len(out) - _READBACK_NAME_CAP} more)"] if len(out) > _READBACK_NAME_CAP else [])
+
+
+def title_only_differences(before: dict[str, Any], after: dict[str, Any]) -> dict[str, list[str]]:
+    """How the routine Hevy holds after a title-only PUT (`after`) differs from the read the body was built from (`before`),
+    by field NAME (#6474). Three lists, each of patterns, never values (loads and reps are health-adjacent; these reach logs):
+
+      * `differs` — a PUT-ABLE field (`hevy_compiler.PUT_EXERCISE_FIELDS` / `PUT_SET_FIELDS`, the keys the body carried)
+        that is not the same value (`_same_value`), the exercise or set count, or the superset grouping. Any entry means
+        the routine Hevy holds is not his routine renamed.
+      * `tolerated` — a PUT-able field equal after normalisation but not byte-for-byte (20 vs 20.0, null vs missing,
+        re-spaced text, renumbered superset ids). Not a change; named so the next live run shows what Hevy rewrites.
+      * `unchecked` — a field the PUT cannot carry that differs: the routine's own keys other than its title (`folder_id`,
+        `created_at`, `updated_at`, any key the spec does not declare) and each exercise's or set's read-only keys
+        (`index`, the template `title`, `rpe`, ...). Hevy regenerates these on a write, so they are not compared; named.
+
+    The 2026-12-13 live run: all 5 renames landed and this check, comparing every read field including the read-only ones,
+    called each one unverified."""
+    from training.hevy_compiler import PUT_EXERCISE_FIELDS, PUT_SET_FIELDS
+
+    differs: list[str] = []
+    tolerated: list[str] = []
+    unchecked: list[str] = []
+
+    def put_able(a: dict, b: dict, key: str, name: str, same: bool | None = None) -> None:
+        if not (_same_value(a.get(key), b.get(key)) if same is None else same):
+            differs.append(name)
+        elif _raw_differs(a, b, key):
+            tolerated.append(name)
+
+    for k in sorted((set(before) | set(after)) - {"title", "exercises"}):
+        if _raw_differs(before, after, k) and k != "updated_at":
+            unchecked.append(k)
+    b_ex = [e for e in (before.get("exercises") or []) if isinstance(e, dict)]
+    a_ex = [e for e in (after.get("exercises") or []) if isinstance(e, dict)]
+    if len(b_ex) != len(a_ex):
+        differs.append("exercises (count)")
+        return {"differs": _named(differs), "tolerated": _named(tolerated), "unchecked": _named(unchecked)}
+    b_groups, a_groups = _superset_groups(b_ex), _superset_groups(a_ex)
+    for i, (be, ae) in enumerate(zip(b_ex, a_ex)):
+        for k in sorted((set(be) | set(ae)) - {"sets"}):
+            name = f"exercises[{i}].{k}"
+            if k == "superset_id":
+                put_able(be, ae, k, name, same=b_groups[i] == a_groups[i])
+            elif k in PUT_EXERCISE_FIELDS:
+                put_able(be, ae, k, name)
+            elif _raw_differs(be, ae, k):
+                unchecked.append(name)
+        b_sets = [x for x in (be.get("sets") or []) if isinstance(x, dict)]
+        a_sets = [x for x in (ae.get("sets") or []) if isinstance(x, dict)]
+        if len(b_sets) != len(a_sets):
+            differs.append(f"exercises[{i}].sets (count)")
+            continue
+        for j, (bs, as_) in enumerate(zip(b_sets, a_sets)):
+            for k in sorted(set(bs) | set(as_)):
+                name = f"exercises[{i}].sets[{j}].{k}"
+                if k in PUT_SET_FIELDS:
+                    put_able(bs, as_, k, name)
+                elif _raw_differs(bs, as_, k):
+                    unchecked.append(name)
+    return {"differs": _named(differs), "tolerated": _named(tolerated), "unchecked": _named(unchecked)}
+
+
+def verify_title_only(routine_id: str, live_before: dict[str, Any], title: str) -> dict[str, Any]:
+    """Read the routine back after a title-only PUT and say whether it is the routine it was read as, renamed (#6474; the
+    #3718 rule — a 200 is not evidence of state).
+
+    Verified when Hevy now shows `title` (whitespace/Unicode-normalised) and every PUT-ABLE field — the fields the body
+    carried, each exercise and set — is the same value as in the read the body was built from (`title_only_differences`:
+    numbers numerically, None = missing = empty). Read-only fields (ids, `index`, the exercise `title`, `created_at`,
+    `folder_id`, `rpe`) are NOT compared: Hevy regenerates them on a write, and comparing them made the 2026-12-13 live run
+    report all 5 landed renames unverified. They are named in the result instead (`unchecked`), as are values equal only
+    after normalisation (`tolerated`), so a live run records what Hevy rewrote — by field name, never by value.
+
+    `updated_at` moving is not required when the title changed: the read did not carry this title, so Hevy showing it IS
+    the write. Only when the title was already the new one (it proves nothing) must `updated_at` have moved.
+
+    `reason` (on failure) names the failing comparison and field names only — it reaches the archive result and its log."""
+    out: dict[str, Any] = {"verified": False, "reason": None, "updated_at": None, "title": None}
+    try:
+        rt = routine_of(get_routine(routine_id))
+    except Exception as e:  # noqa: BLE001 - an unreadable routine is an unverified one
+        out["reason"] = f"readback failed ({type(e).__name__}: {e})"
+        return _logged(routine_id, out)
+    if not rt:
+        out["reason"] = "readback returned no routine"
+        return _logged(routine_id, out)
+    out["updated_at"] = rt.get("updated_at")
+    shown, wanted, was = (_norm_text(str(x or "")) for x in (rt.get("title"), title, live_before.get("title")))
+    if shown != wanted:
+        which = "Hevy still shows the title it was read with" if shown == was else "Hevy shows a different title"
+        out["reason"] = f"title not applied ({which})"
+        return _logged(routine_id, out)
+    out["title"] = str(rt.get("title") or "").strip()
+    diff = title_only_differences(live_before, rt)
+    out["tolerated"], out["unchecked"] = diff["tolerated"], diff["unchecked"]
+    if diff["differs"]:
+        out["differs"] = diff["differs"]
+        out["reason"] = f"not a title-only change — {', '.join(diff['differs'])} differ from the routine it was built from"
+        return _logged(routine_id, out)
+    if was == wanted and str(rt.get("updated_at") or "") == str(live_before.get("updated_at") or ""):
+        out["reason"] = (
+            f"updated_at did not move (still {live_before.get('updated_at')}) and the title was already this one — no write shown"
+        )
+        return _logged(routine_id, out)
+    out["verified"] = True
+    return _logged(routine_id, out)
+
+
+def _logged(routine_id: str, check: dict[str, Any]) -> dict[str, Any]:
+    """One log line per title-only readback, names only: the failure reason, or what a verified readback tolerated or did
+    not compare (the evidence the 2026-12-13 run lacked)."""
+    if not check.get("verified"):
+        logger.warning(f"title-only readback of {routine_id} NOT verified: {check.get('reason')}")
+    elif check.get("tolerated") or check.get("unchecked"):
+        logger.warning(
+            f"title-only readback of {routine_id} verified; tolerated={check.get('tolerated')} unchecked={check.get('unchecked')}"
+        )
+    return check
 
 
 # ── Exercise templates ────────────────────────────────────────────────────
@@ -331,6 +666,33 @@ def readback_fields(check: dict, took_update_branch: bool) -> dict:
     return out
 
 
+def content_mismatch(body: dict, rt: dict) -> tuple[str, list[str]] | None:
+    """Why the routine Hevy holds (`rt`) is NOT the routine this body sends — `(reason, field mismatches)` — or None
+    when it is. Template ids in order, then every per-exercise field the readback carries (#3938). The one content
+    comparison: the commit readback (#3718), the ambiguous-PUT reconcile (#6386) and the title-link ownership check
+    (#6371) all read it."""
+    sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
+    sent_exercises = sent_routine.get("exercises", []) or []
+    live_exercises = rt.get("exercises") or []
+    sent = [str(e.get("exercise_template_id")) for e in sent_exercises]
+    live = [str(e.get("exercise_template_id")) for e in live_exercises]
+    if sent and live != sent:
+        return f"content mismatch — sent {len(sent)} exercise(s), Hevy holds {len(live)}", []
+    # #3938: notes and rest_seconds are where the gym-readable text lives, so a note that did not
+    # land (truncated, dropped) is a write that did not apply, not a detail.
+    mismatches = _exercise_field_mismatches(sent_exercises, live_exercises)
+    if mismatches:
+        return "content mismatch — " + "; ".join(mismatches[:3]), mismatches
+    return None
+
+
+def holds_body(rt: dict, body: dict) -> bool:
+    """True when the routine Hevy holds (`rt`) IS this body — at least one exercise sent, and no content mismatch.
+    The ownership tests (#6386's guard, #6371's link) read this; an empty body proves nothing, so it never matches."""
+    sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
+    return bool(sent_routine.get("exercises")) and bool(rt.get("exercises")) and content_mismatch(body, rt) is None
+
+
 def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | None) -> dict:
     """Read the routine back from Hevy and say whether the write actually landed (#3718).
 
@@ -360,9 +722,7 @@ def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | N
     except Exception as e:  # noqa: BLE001 - an unreadable routine is an unverified one
         out["reason"] = f"readback failed ({type(e).__name__}: {e})"
         return out
-    rt = got.get("routine") if isinstance(got.get("routine"), dict) else got
-    if isinstance(rt, list):
-        rt = rt[0] if rt else {}
+    rt = routine_of(got)
     if not rt:
         out["reason"] = "readback returned no routine"
         return out
@@ -371,24 +731,15 @@ def verify_commit_landed(routine_id: str, body: dict, before_updated_at: str | N
     out["updated_at"] = rt.get("updated_at")
 
     sent_routine: dict[str, Any] = body["routine"] if isinstance(body.get("routine"), dict) else body
-    sent_exercises = sent_routine.get("exercises", []) or []
-    live_exercises = rt.get("exercises") or []
     # #3938: a field we SENT that the readback does not carry cannot be verified — say so by
     # name instead of passing over it in silence. Routine-level `notes` was exactly this for
     # the life of the feature (Hevy's routine object has no such field; the write is dropped).
     out["unverifiable"] = sorted(k for k in sent_routine if k not in rt)
-    sent = [str(e.get("exercise_template_id")) for e in sent_exercises]
-    live = [str(e.get("exercise_template_id")) for e in live_exercises]
-    if sent and live != sent:
-        out["reason"] = f"content mismatch — sent {len(sent)} exercise(s), Hevy holds {len(live)}"
-        return out
-    # #3938: compare every per-exercise field the readback DOES carry against what was sent —
-    # notes and rest_seconds are where the gym-readable text now lives, so a note that did not
-    # land (truncated, dropped) is a write that did not apply, not a detail.
-    mismatches = _exercise_field_mismatches(sent_exercises, live_exercises)
-    if mismatches:
-        out["mismatches"] = mismatches
-        out["reason"] = "content mismatch — " + "; ".join(mismatches[:3])
+    mismatch = content_mismatch(body, rt)
+    if mismatch is not None:
+        out["reason"] = mismatch[0]
+        if mismatch[1]:
+            out["mismatches"] = mismatch[1]
         return out
     if before_updated_at and str(rt.get("updated_at") or "") == str(before_updated_at):
         # The decisive check for the #3718 case: a PUT that changed nothing.

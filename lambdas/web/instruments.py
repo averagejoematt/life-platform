@@ -79,9 +79,19 @@ def _answers(metric: str, facet: dict) -> str:
     first, rest = facet["fallback_order"][0], facet["fallback_order"][1:]
     lead = _answering(first, metric)
     lead = lead[0].upper() + lead[1:]
-    if not rest:
-        return f"{lead}."
-    return f"{lead} first; when it has none, {', then '.join(_answering(s, metric) for s in rest)}."
+    sentence = f"{lead}." if not rest else f"{lead} first; when it has none, {', then '.join(_answering(s, metric) for s in rest)}."
+    before = facet.get("before")
+    if before:  # #6432: a dated precedence switch — say which device answered before it
+        earlier = _answering(before["fallback_order"][0], metric)
+        sentence += f" Before {_long_day(facet['effective_from'])}, {earlier} first."
+    return sentence
+
+
+def _long_day(iso: str) -> str:
+    """'2026-10-18' -> '18 October 2026'."""
+    months = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+    y, m, d = iso[:10].split("-")
+    return f"{int(d)} {months[int(m) - 1]} {y}"
 
 
 def _other(metric: str, facet: dict) -> str:

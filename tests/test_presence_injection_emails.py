@@ -20,7 +20,6 @@ fail-soft, empty when Matthew is present):
 No real Bedrock, DDB, SES, or HTTP calls anywhere in this file.
 """
 
-import json
 import os
 import sys
 
@@ -76,11 +75,13 @@ def _sig(**kw):
 
 
 def _table_with_signal(sig):
-    """Serves STATE#current for the engagement_state partition, {} otherwise."""
+    """Serves STATE#current for the engagement_state partition, {} otherwise. The record carries the signal both at
+    the top level and as its PUBLIC projection (``public``) — the shape adaptive_mode writes — because the public
+    daily debrief steers on the projection only (owner rulings 2026-11-03/06)."""
 
     def _hook(_table, key, **_kw):
         if key.get("pk", "").endswith("SOURCE#engagement_state") and key.get("sk") == "STATE#current":
-            return {"Item": sig} if sig else {}
+            return {"Item": {**sig, "public": dict(sig)}} if sig else {}
         return {}
 
     return FakeDdbTable(get_item_hook=_hook)
@@ -194,7 +195,7 @@ def _capture_request(monkeypatch, mod):
     captured = {}
 
     def _fake_call(req, timeout=55, **_kw):
-        captured["prompt"] = json.loads(req.data)["messages"][0]["content"]
+        captured["prompt"] = req["messages"][0]["content"]
         return {"content": [{"text": "board verdict"}]}
 
     monkeypatch.setattr(mod, "call_anthropic_with_retry", _fake_call)

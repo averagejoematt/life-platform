@@ -15,6 +15,8 @@ same way:
   * walking hr this week / last    — `mcp.shared_quantities.weekly_walking_hours` (Strava UNION
                                      Hevy, de-duplicated in time, 7 completed days), called twice
   * IC-29 adaptation severity      — `mcp.tools_nutrition._get_metabolic_adaptation`
+  * sleep hours / RHR by day       — the Whoop partition (#5802: the `sleep` tripwire, the RHR stop line)
+  * lab draws                      — `mcp.labs_helpers` (#5802: the medical stop lines' lab arms)
   * already-logged decisions       — `get_decisions` rows, trailing 14 days, source
                                      `nutrition_critics`, for box 4's dedup
 
@@ -26,9 +28,10 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
 from common.constants import day_n
 from common.pacific_time import shift_day_key
-from health import nutrition_critics, weight_trend
+from health import nutrition_critics, nutrition_logging, weight_trend
 from training import walking_volume
 
 from mcp import shared_quantities
@@ -36,6 +39,7 @@ from mcp.core import query_source
 
 SERIES_DAYS = 14
 DECISIONS_LOOKBACK_DAYS = 14
+PARTIAL_REFERENCE_DAYS = int(nutrition_logging.PARTIAL_DAY_RULE["reference_days"])  # #6430
 
 
 def _guidance_cap():
@@ -121,6 +125,7 @@ def withings_trend(rows: list[dict[str, Any]] | None, keys: list[str]) -> dict[s
         "weight_trend_lb_wk": None,
         "weighin_count": None,
         "weighin_span_days": None,
+        "last_weighin_date": None,  # #5802: weigh_in_dark's input
         "rate_provisional": None,
         "weekly_loss_rates_lb_wk": None,
         "weekly_loss_rate_weeks": None,
@@ -128,7 +133,8 @@ def withings_trend(rows: list[dict[str, Any]] | None, keys: list[str]) -> dict[s
     if rows is None:
         return out
     usable = [r for r in rows if (_num(r.get("weight_lbs")) or 0) > 0]
-    out["weight_lb"] = weight_trend.latest_weight(usable).get("weight_lbs")
+    latest = weight_trend.latest_weight(usable)
+    out["weight_lb"], out["last_weighin_date"] = latest.get("weight_lbs"), latest.get("as_of")
     end = shared_quantities.completed_end(keys[-1])
     rate = shared_quantities.loss_rate_from_rows(usable, end)
     out["weighin_count"] = rate["n_weighins"]
@@ -145,6 +151,28 @@ def withings_trend(rows: list[dict[str, Any]] | None, keys: list[str]) -> dict[s
         usable, end, trend_days=shared_quantities.LOSS_RATE_WINDOW_DAYS
     )
     return out
+
+
+def whoop_series(rows: list[dict[str, Any]] | None, keys: list[str], field: str = "sleep_duration_hours") -> list[float | None] | None:
+    """(#5802) one Whoop field by day over `keys` — `sleep_duration_hours` (the `sleep` tripwire) and `resting_heart_rate`
+    (the medical stop line's RHR arm), from the same partition the readiness_floor tripwire reads; None per unmeasured
+    night, None when the partition could not be read."""
+    if rows is None:
+        return None
+    by_day: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sk = str(r.get("sk") or "")
+        if sk.count("#") > 1:  # `DATE#<day>#WORKOUT#<id>` sub-rows share the day's prefix and carry no daily fields
+            continue
+        by_day[str(r.get("date") or sk.replace("DATE#", ""))[:10]] = r
+    return [_num((by_day.get(k) or {}).get(field)) for k in keys]
+
+
+def _lab_draws() -> list[dict[str, Any]] | None:
+    """(#5802) every labs draw, chronological by draw date (`mcp.labs_helpers`) — the medical stop lines' panel; None on a raise."""
+    from mcp.labs_helpers import _query_all_lab_draws
+
+    return _safe(_query_all_lab_draws)
 
 
 def _walking_hours(end_date: str) -> float | None:
@@ -195,6 +223,24 @@ def already_logged(days: int = DECISIONS_LOOKBACK_DAYS) -> list[dict[str, Any]] 
     return [d for d in res["decisions"] if isinstance(d, dict) and d.get("source") == nutrition_critics.DECISION_SOURCE]
 
 
+def _pace_and_food_log(
+    keys: list[str], intake: Any, logged_days: list[str], withings: Any, cap: Any, cap_read: bool
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """#6503: THE pace over the 28 days ending this block's own rate end (`completed_end`, the 14-day rate's end) from the
+    Withings rows this resolver already read, and the food-log gap over the series' last 7 days — both through
+    `mcp.coach_pace` (the check-in's pace inputs and comparison; no read of its own, #5813); None on a raise."""
+    from training import weekly_checkin as wc
+
+    from mcp import coach_pace
+
+    end = shared_quantities.completed_end(keys[-1])
+    pace = None
+    if withings is not None:
+        pace = _safe(lambda: coach_pace.view(coach_pace.inputs_from_rows(withings, end, cap, band_readable=cap_read), wc.settings(), end))
+    food = _safe(coach_pace.food_gap_from_series, keys, intake, logged_days, _safe(coach_pace.min_complete_food_logs))
+    return pace, food
+
+
 def resolve(
     end_date: str,
     *,
@@ -208,12 +254,22 @@ def resolve(
     keys = day_keys(end_date)
     start = keys[0]
     unresolved: dict[str, str] = {}
-    mf = _safe(query_source, "macrofactor", start, end_date)
+    # #6430: the partial-day rule's reference window reaches back further than the series; the series read only `keys`
+    mf = _safe(query_source, "macrofactor", min(start, day_keys(end_date, PARTIAL_REFERENCE_DAYS)[0]), end_date)
+    mf_logged = [str(r.get("date") or str(r.get("sk") or "").replace("DATE#", ""))[:10] for r in mf or []]  # any log, partial too
+    if mf is not None and _nc.on(_nc.PARTIAL_EXPORT_EXCLUDED):
+        mf = nutrition_logging.complete_logs(mf)  # #6195 F3: a partial export or stub is an unlogged day here, never a low one
+    mf, partial = nutrition_logging.drop_partial_days(mf, keys)
     hevy = _safe(query_source, "hevy", start, end_date)
     # the oldest weekly checkpoint (`end - 7`) reads its own 14-day trend, so weigh-ins reach back
     # LOSS_RATE_WINDOW_DAYS + 7 days; a 14-day fetch left it the week's own slope (#5100, live 10-20)
-    wt = _safe(query_source, "withings", shift_day_key(start, -shared_quantities.WEEK_DAYS), end_date)
-    for name, rows in (("macrofactor", mf), ("hevy", hevy), ("withings", wt)):
+    # #6503: and THE pace's 28-day window (`coach_pace`) — the earlier of the two starts, still one read
+    wt = _safe(query_source, "withings", min(shift_day_key(start, -shared_quantities.WEEK_DAYS), shift_day_key(end_date, -34)), end_date)
+    whoop = _safe(query_source, "whoop", start, end_date)  # #5802: the sleep tripwire's nights + the RHR stop line
+    labs = _lab_draws()
+    if labs is None:
+        unresolved["labs"] = "the labs partition read raised — the medical stop lines' lab arms are unknown"
+    for name, rows in (("macrofactor", mf), ("hevy", hevy), ("withings", wt), ("whoop", whoop)):
         if rows is None:
             unresolved[name] = "partition read raised"
     intake, protein = macrofactor_series(mf, keys)
@@ -223,7 +279,10 @@ def resolve(
     this_wk = _walking_hours(walk_end)
     last_wk = _walking_hours(shift_day_key(walk_end, -7))
     if this_wk is None or last_wk is None:
-        unresolved["walking_volume"] = "the walking-volume layer could not be built for one or both weeks"
+        unresolved["walking_volume"] = (
+            "the walking-volume layer could not be built for one or both weeks, or a walk signal (a WHOOP walk or a completed "
+            "walk habit) had no counted walk, so the week's hours are only a floor (#5669)"
+        )
     sev = _metabolic_severity(end_date) if include_metabolic else None
     if include_metabolic and sev is None:
         unresolved["metabolic_adaptation"] = "IC-29 returned an error or could not be read (thin data reads the same as an outage here)"
@@ -238,13 +297,17 @@ def resolve(
     except Exception:  # noqa: BLE001 — reported by name below; a broken read is not 'no cap'
         guidance_cap = None
         unresolved["guidance_cap"] = "the clinical guidance read failed — the rate cap could not be applied (report-only)"
+    pace, food_log = _pace_and_food_log(keys, intake, mf_logged, wt, guidance_cap, "guidance_cap" not in unresolved)
     inputs: dict[str, Any] = {
         "window_end": end_date,
+        "partial_intake_days": partial,  # #6430: the days the partial-day rule left out of every series below
         "intake_kcal_by_day": intake,
         "protein_g_by_day": protein,
         **macro_floor_series(mf, keys),
         "lifting_day_flags": lifting_day_flags(hevy, keys),
         **trend,
+        "pace": pace,  # #6503: THE pace (the check-in's 28-day read) — the deficit advocate argues from this, not the 14-day rate
+        "food_log": food_log,  # #6503: the check-in's rule 1 over this series — a gap concludes nothing about intake
         "weeks_since_genesis": ((dn - 1) // 7) if dn else 0,
         "walking_hr_this_wk": this_wk,
         "walking_hr_last_wk": last_wk,
@@ -257,6 +320,9 @@ def resolve(
         "estimated_maintenance_kcal": estimated_maintenance_kcal,
         "dxa_scans": dxa,
         "guidance_cap_lb_wk": guidance_cap,  # #5074: the clinical record's rate cap outranks the charter band
+        "sleep_hours_by_day": whoop_series(whoop, keys),  # #5802
+        "rhr_by_day": whoop_series(whoop, keys, "resting_heart_rate"),  # #5802: the RHR stop line
+        "lab_draws": labs,  # #5802: the medical stop lines' panel
     }
     return {"inputs": inputs, "unresolved": unresolved}
 
@@ -285,6 +351,8 @@ def block(end_date: str, *, model: bool = False, **kw: Any) -> dict[str, Any]:
         logged = already_logged()
         out = nutrition_critics.block(resolved["inputs"], already_logged=logged or [])
         out["window_end"] = end_date
+        out["pace"] = resolved["inputs"].get("pace")  # #6503: THE pace the verdicts argued from, carried for the summary
+        out["food_log"] = resolved["inputs"].get("food_log")
         out["inputs_unresolved"] = resolved["unresolved"]
         if logged is None:
             out["inputs_unresolved"]["decisions"] = "get_decisions could not be read — dedup against prior decisions did not run"

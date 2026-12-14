@@ -83,3 +83,15 @@ def test_as_of_is_not_a_blanket_tolerance():
         facts_for=lambda day: chk.facts_from_served(_overview(), JOURNEY, today=TODAY, as_of=day),
     )
     assert [f.get("metric") for _p, f in hits] == ["days_logged"]
+
+
+def test_the_served_rebuild_counts_the_routes_complete_days_and_drops_the_flagged_ones():
+    """#6401: a served trend row carries no import stamp, so read through the food-day rule again every row would be of
+    unknown completeness and the gate would see no logged day. The rebuild hands over the route's judgement: the
+    flagged rows (a summary-only stub, a partial export) are dropped, the rest are the route's complete days."""
+    overview = _overview()
+    overview["nutrition_trend"][0]["logging_gap"] = True
+    overview["nutrition_trend"][1]["partial_export"] = True
+    facts = chk.facts_from_served(overview, JOURNEY, today=TODAY)
+    assert facts["nutrition"]["days_logged"] == 27
+    assert len(facts["protein_series"]) == 27

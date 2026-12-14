@@ -152,7 +152,11 @@ def test_the_deploy_time_vision_gate_consults_the_reader_surface():
     assert "deploy_base: ${{ steps.base.outputs.sha }}" in wf
     # RUN keeps the exact pre-#4589 judge invocation; SKIP keeps the deterministic sweep.
     assert "python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1" in wf
-    assert 'if [ "${RUN_AI}" = "false" ]; then' in wf
+    # #6340: the judge is asked for only by an ai_qa=true dispatch; an asked-for judge still consults this
+    # gate (the second arm), so the gate step's outputs are consumed, not decorative.
+    ask, gate = wf.index('if [ "${AI_QA}" != "true" ]; then'), wf.index('elif [ "${RUN_AI}" = "false" ]; then')
+    assert ask < gate < wf.index("python3 qa/visual_qa.py --screenshot --ai-qa --ai-qa-max-tier 1\n")
+    assert "RUN_AI: ${{ steps.reader_surface.outputs.run_ai }}" in wf
 
 
 def test_the_scheduled_judges_consult_the_reader_surface_per_judge_window():

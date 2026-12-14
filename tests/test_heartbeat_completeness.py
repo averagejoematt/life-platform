@@ -812,7 +812,16 @@ COVERAGE = {
     "coach-history-summarizer": (
         CENSUS,
         "2026-07-19",
-        "Context compaction only; a missed run means coaches read slightly longer raw history — no correctness impact.",
+        "Context compaction only; a missed run means coaches read slightly longer raw history — no correctness impact. "
+        "Its Monday public-brief schedule (2026-11-09 E) is NOT waived (2026-11-12): handle_event stamps "
+        "COACH#public_brief/RUN#<cycle> with each coach's outcome, and the nightly qa-smoke leg public_brief_liveness "
+        "(operational/public_brief_qa.py) FAILs when the stamp is missing after the Monday deadline, the run errored or "
+        "a coach was held/errored without a sanctioned reason. Its Monday structured prediction round (#6408, row "
+        "coach-history-summarizer#StructuredRound, shipped disabled) is NOT waived either: the round door stamps "
+        "RUN#<day> in the method's partition, and the nightly qa-smoke leg prediction_round_liveness "
+        "(operational/public_brief_qa.check_round_liveness) FAILs on no stamp after the Monday deadline, not_filed, "
+        "refused or error once ROUND_LIVE is committed on (OK while off by commit).",
+        "qa-smoke-failures",
     ),
     "weekly-digest": (
         CENSUS,
@@ -820,6 +829,14 @@ COVERAGE = {
         "Operator email on a weekly rhythm; a missing Sunday issue is noticed by its reader (Matthew).",
     ),
     "monthly-digest": (CENSUS, "2026-07-19", "Operator email on a monthly rhythm; a missing first-Monday issue is noticed by its reader."),
+    "life-platform-data-export": (
+        CENSUS,
+        "2026-11-29",
+        "#6352: one run on the first of the month starts the whole-table export; a period that long is outside what a "
+        "CloudWatch no-invocations alarm can evaluate. A run that fails raises into the function's error alarm, and each "
+        "run raises if the export before it left no completion manifest (operational/recovery_posture.py).",
+        "life-platform-data-export-errors",
+    ),
     "milestone-digest": (
         CENSUS,
         "2026-07-26",
@@ -961,12 +978,9 @@ COVERAGE = {
         "chronicle-delivery-heartbeat pages at the weekly promise boundary; delivery-side coverage, not invocation-side.",
     ),
     "chronicle-email-sender": (ALARM, "chronicle-delivery-heartbeat"),
-    "between-chronicle": (
-        CENSUS,
-        "2026-08-21",
-        "#2820: subscriber-facing mid-gap note, but explicitly cadence POLISH, not the every-Wednesday promise — the promise "
-        "carries the delivery dead-man; a deliberate pause here is separately visible via its #1951 kill-switch-skip alarm.",
-    ),
+    # between-chronicle left COVERAGE on 2026-12-10 (#6563): the owner ruled the Sunday note OFF, its schedule row is
+    # "enabled": false, and a function nothing schedules is not a ledger row (test_no_stale_ledger_entries).
+    # Re-enabling it means re-adding a row here.
     # #4539 re-dated this row. Its 2026-07-19 reason ended "a missing episode is visible on
     # the site and in the operator's week", and that was not true: episodes 1 and 2 went
     # ungenerated for three weeks (#4365) and the week-3 hold sat from 2026-09-25 with nobody
@@ -1291,6 +1305,7 @@ STORY_SEASON_DEADMEN = {
     "story_season:episode_or_hold": "a published chronicle week with no Panel episode and no named dated hold, or a hold grown old",
     "story_season:ledger_advanced": "a published week that left no LEDGER# row for the next installment to read",
     "story_season:monday_questions": "the StoryQuestionsMonday rule on wednesday-chronicle not sending (no STORYQ# marker)",
+    "story_season:chapter_door": "the Story door gone stale: no chapter approved for 10 days, or an elapsed week served with no state",
 }
 
 
@@ -1306,7 +1321,15 @@ def _story_season_qa():
                 consts[node.targets[0].id] = ast.literal_eval(node.value)
             except ValueError:
                 continue
-    needed = ("EPISODE_CHECK", "LEDGER_CHECK", "QUESTIONS_CHECK", "QUESTIONS_WEEKDAY", "QUESTIONS_HOUR_PT", "QUESTIONS_MINUTE_PT")
+    needed = (
+        "EPISODE_CHECK",
+        "LEDGER_CHECK",
+        "QUESTIONS_CHECK",
+        "DOOR_CHECK",
+        "QUESTIONS_WEEKDAY",
+        "QUESTIONS_HOUR_PT",
+        "QUESTIONS_MINUTE_PT",
+    )
     missing = [k for k in needed if k not in consts]
     assert not missing, f"story_season_qa no longer declares {missing} as module-level literals — this enrolment reads nothing"
     return type("StorySeasonConstants", (), consts)
@@ -1318,6 +1341,7 @@ def test_story_season_deadmen_are_enrolled():
         ssq.EPISODE_CHECK,
         ssq.LEDGER_CHECK,
         ssq.QUESTIONS_CHECK,
+        ssq.DOOR_CHECK,
     }, "STORY_SEASON_DEADMEN and story_season_qa's check ids diverged — a dead-man was added or dropped on one side only"
     # The leg's registration in the nightly run list is asserted where the detector is exercised
     # (tests/test_chronicle_status_row_deadman_3563.py) — this file stays a static sweep of cdk/.

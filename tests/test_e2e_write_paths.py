@@ -552,36 +552,52 @@ def test_challenge_follow_roundtrip(wp):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# challenge_checkin — POST → daily_checkins mutation → readback via /api/challenges
+# challenge_checkin — #6087: POST → the READER partition, never the owner's row
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def test_challenge_checkin_roundtrip_idempotency_and_daily_limit(wp):
+def _open_checkin_door(monkeypatch):
+    from web import site_api_social_challenges as chal
+
+    monkeypatch.setattr(chal, "PUBLIC_CHECKIN_LIVE", True)
+
+
+def test_challenge_checkin_is_shut_by_default_and_writes_nothing(wp):
     wp.seed_live_challenge()
-    date = "2026-07-15"
+    status, _ = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True}, ip=IP_A)
+    assert status == 403 and wp.table.written_pks == []
 
-    status, body = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True, "date": date}, ip=IP_A)
-    assert status == 200
-    assert body["checked_in"] is True and body["total_checkins"] == 1
 
-    # Readback through the public GET: the active challenge now shows progress.
+def test_challenge_checkin_roundtrip_isolation_replay_and_daily_limit(wp, monkeypatch):
+    _open_checkin_door(monkeypatch)
+    wp.seed_live_challenge()
+    owner_key = ("USER#matthew#SOURCE#challenges", f"CHALLENGE#{LIVE_CHALLENGE_ID}")
+    owner_before = copy.deepcopy(wp.table.store[owner_key])
+
+    status, body = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True}, ip=IP_A)
+    assert (status, body["checked_in"], body["duplicate"]) == (200, True, False)
+    reader = [it for (pk, _sk), it in wp.table.store.items() if pk == f"CHALLENGE_CHECKINS#{LIVE_CHALLENGE_ID}"]
+    assert len(reader) == 1 and reader[0]["completed"] is True
+
+    # Readback through the public GET: the owner's progress is untouched by the reader's tap.
     status, data = wp.call("/api/challenges", method="GET")
-    assert status == 200
+    assert status == 200 and data["reader_checkins_open"] is True
     live = [c for c in data["challenges"] if c.get("origin") == "live" and c["challenge_id"] == LIVE_CHALLENGE_ID]
-    assert len(live) == 1
-    assert live[0]["progress"]["checkin_days"] == 1 and live[0]["progress"]["completed_days"] == 1
+    assert len(live) == 1 and live[0]["progress"]["checkin_days"] == 0
 
     # Same IP, same challenge, same day → the REAL 1/day DDB rate limit 429s.
-    status, _ = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True, "date": date}, ip=IP_A)
+    status, _ = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True}, ip=IP_A)
     assert status == 429
 
-    # A retry from another IP for the SAME date replaces rather than duplicates
-    # (per-date idempotency: completion_pct must not inflate).
-    status, body = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": False, "date": date}, ip=IP_B)
-    assert (status, body["total_checkins"]) == (200, 1)
-    stored = wp.table.store[("USER#matthew#SOURCE#challenges", f"CHALLENGE#{LIVE_CHALLENGE_ID}")]
-    assert [c["date"] for c in stored["daily_checkins"]] == [date]
-    assert stored["daily_checkins"][0]["completed"] is False  # replaced with the newest value
+    # A past day is refused; another reader is its own item. The owner row never changed.
+    status, _ = wp.call(
+        "/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": False, "date": "2026-07-14"}, ip=IP_B
+    )
+    assert status == 400
+    status, _ = wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": False}, ip=IP_B)
+    assert status == 200
+    assert wp.table.store[owner_key] == owner_before
+    assert not [pk for pk in wp.table.written_pks if pk.startswith("USER#")]
 
     # Unknown challenge → 404, nothing minted.
     status, _ = wp.call("/api/challenge_checkin", body={"challenge_id": "e2e-ghost", "completed": True}, ip=IP_C)
@@ -781,6 +797,89 @@ def test_subscribe_confirm_unsubscribe_lifecycle(wp):
     assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
 
 
+def test_unsubscribe_of_a_pending_row_voids_its_confirm_link_and_a_new_subscribe_still_works(wp):
+    """#6173: a requester who unsubscribes before confirming has left for good. The late confirm click confirms nothing;
+    a deliberate re-subscribe issues a fresh token that does confirm."""
+    import hashlib
+
+    wp.call_subscriber(body={"email": SUB_EMAIL})
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    key = ("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")
+    old_token = wp.table.store[key]["confirm_token"]
+
+    # The confirmation email now carries List-Unsubscribe; follow it while the row is still pending.
+    headers = {h["Name"]: h["Value"] for h in wp.ses.sent[0]["Content"]["Simple"]["Headers"]}
+    unsub_token = re.search(r"action=unsubscribe&t=([A-Za-z0-9.]+)", headers["List-Unsubscribe"]).group(1)
+    resp = wp.call_subscriber(method="GET", qs={"action": "unsubscribe", "t": unsub_token})
+    assert resp["statusCode"] == 302 and "unsubscribed=true" in resp["headers"]["Location"]
+    record = wp.table.store[key]
+    assert record["status"] == "unsubscribed" and record["email"] == "[redacted]"
+    assert "confirm_token" not in record and "token_expires" not in record
+
+    # The late confirm click: "invalid link", nothing confirmed, no welcome email.
+    sent_before = len(wp.ses.sent)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": old_token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert wp.table.store[key]["status"] == "unsubscribed" and len(wp.ses.sent) == sent_before
+
+    # A deliberate re-subscribe issues a NEW token, and that one confirms.
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL})
+    assert json.loads(resp["body"])["status"] == "pending_confirmation"
+    new_token = wp.table.store[key]["confirm_token"]
+    assert new_token != old_token
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": new_token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "confirmed=true" in resp["headers"]["Location"]
+    assert wp.table.store[key]["status"] == "confirmed"
+
+
+def test_a_row_unsubscribed_before_the_fix_still_holding_a_token_is_not_confirmed(wp):
+    """#6173 defence in depth: rows unsubscribed before unsubscribe began removing the token still carry one."""
+    import hashlib
+
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = "a" * 64
+    wp.table.seed(
+        {
+            "pk": "USER#matthew#SOURCE#subscribers",
+            "sk": f"EMAIL#{email_hash}",
+            "email": "[redacted]",
+            "email_hash": email_hash,
+            "status": "unsubscribed",
+            "confirm_token": token,
+            "token_expires": "2999-01-01T00:00:00+00:00",
+        }
+    )
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["status"] == "unsubscribed"
+    assert len(wp.ses.sent) == 0
+
+
+def test_an_unsubscribe_racing_the_confirm_write_wins(wp, monkeypatch):
+    """#6173: the confirm flip is conditional on the row still being pending on this token."""
+    import hashlib
+
+    wp.call_subscriber(body={"email": SUB_EMAIL})
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["confirm_token"]
+    seen = {}
+
+    class _Conditional(Exception):
+        response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+    def _lost_race(**kw):
+        seen.update(kw)
+        raise _Conditional()
+
+    monkeypatch.setattr(wp.sub.table, "update_item", _lost_race)
+    sent_before = len(wp.ses.sent)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]})
+    assert resp["statusCode"] == 302 and "error=invalid_token" in resp["headers"]["Location"]
+    assert seen["ConditionExpression"] == "#s = :p AND confirm_token = :t"
+    assert seen["ExpressionAttributeValues"][":p"] == "pending_confirmation" and seen["ExpressionAttributeValues"][":t"] == token
+    assert len(wp.ses.sent) == sent_before  # no welcome email
+
+
 def test_unsubscribe_legacy_email_param_grace_window(wp):
     """#3044: pre-token `email=` links (already in inboxes) are honored until the
     dated sunset — and the legacy path ALSO anonymizes on the spot. The harness
@@ -830,17 +929,74 @@ def test_subscribe_rate_limit_via_preseeded_counter(wp):
     assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
 
 
+def _assert_subscribe_refused_untouched(wp, resp):
+    assert resp["statusCode"] == 503, resp
+    assert set(json.loads(resp["body"])) == {"error"}
+    assert resp["headers"]["Retry-After"] == "60"
+    assert not any(pk == "USER#matthew#SOURCE#subscribers" for (pk, _sk) in wp.table.store), "a refused signup wrote a subscriber row"
+    assert "USER#matthew#SOURCE#subscribers" not in wp.table.written_pks
+    assert wp.ses.sent == [], "a refused signup sent mail"
+
+
+def test_subscribe_limiter_error_refuses_the_signup_6353(wp, monkeypatch):
+    """#6353: a limiter that cannot count the request refuses it. Before, a counter
+    error returned (allowed=True) and the signup went on to write and send."""
+    real_update = wp.table.update_item
+    limiter_calls = []
+
+    def failing_counter(Key=None, **kw):
+        if Key["pk"] == "SUBSCRIBE#rate_limit":
+            limiter_calls.append(Key)
+            raise RuntimeError("ProvisionedThroughputExceededException: injected limiter failure")
+        return real_update(Key=Key, **kw)
+
+    monkeypatch.setattr(wp.table, "update_item", failing_counter)
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)
+    assert len(limiter_calls) == 1, "the injected failure must be the limiter's own write"
+    _assert_subscribe_refused_untouched(wp, resp)
+
+    # The refusal is the limiter's, not a broken door: with the counter back, the same request lands.
+    monkeypatch.setattr(wp.table, "update_item", real_update)
+    assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
+    assert len(wp.ses.sent) == 1
+
+
+def test_subscribe_without_the_ip_salt_refuses_the_signup_6353(wp, monkeypatch):
+    """#6353: no salt means no bucket key, so no limit. That is a limiter error too."""
+    monkeypatch.setattr(wp.sub, "salted_ip_hash", lambda *_a, **_kw: None)
+    resp = wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)
+    _assert_subscribe_refused_untouched(wp, resp)
+    assert "SUBSCRIBE#rate_limit" not in wp.table.written_pks
+
+
+def test_subscribe_limiter_error_leaves_confirm_and_unsubscribe_alone_6353(wp, monkeypatch):
+    """The limiter guards the POST signup only. Confirm and unsubscribe are token-gated
+    GETs that never consult it, so a limiter outage must not strand a pending reader."""
+    assert wp.call_subscriber(body={"email": SUB_EMAIL}, ip=IP_B)["statusCode"] == 200
+    import hashlib
+
+    email_hash = hashlib.sha256(SUB_EMAIL.encode()).hexdigest()
+    token = wp.table.store[("USER#matthew#SOURCE#subscribers", f"EMAIL#{email_hash}")]["confirm_token"]
+
+    def boom(*_a, **_kw):
+        raise AssertionError("the limiter must not be consulted outside the POST signup")
+
+    monkeypatch.setattr(wp.sub, "_check_subscribe_rate_limit", boom)
+    resp = wp.call_subscriber(method="GET", qs={"action": "confirm", "token": token, "h": email_hash[:16]}, ip=IP_B)
+    assert resp["statusCode"] == 302 and "confirmed=true" in resp["headers"]["Location"]
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Isolation gate — the full sweep touches ONLY sanctioned interactive partitions
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-def test_writes_stay_inside_sanctioned_partitions(wp):
+def test_writes_stay_inside_sanctioned_partitions(wp, monkeypatch):
     """#1438 acceptance criterion 2, made structural: run every write path, then
     prove (a) each site-api pk it wrote is covered by the SEC-01 LeadingKeys
     allowlist parsed from the LIVE role policy (so these writes are exactly what
     the public role could do in prod — nothing more), and (b) no write escaped
-    into a real data partition (the only USER#… partitions touched are the three
+    into a real data partition (the only USER#… partitions touched are the two
     sanctioned interactive ones), and (c) S3 writes stay in the two moderated
     generated/ prefixes."""
     from fnmatch import fnmatch
@@ -852,6 +1008,9 @@ def test_writes_stay_inside_sanctioned_partitions(wp):
     assert wp.call("/api/challenge_vote", body={"catalog_id": CATALOG_ID}, ip=IP_A)[0] == 200
     assert wp.call("/api/experiment_follow", body={"email": SUB_EMAIL, "library_id": LIB_ID}, ip=IP_A)[0] == 200
     assert wp.call("/api/challenge_follow", body={"email": SUB_EMAIL, "catalog_id": CATALOG_ID}, ip=IP_A)[0] == 200
+    from web import site_api_social_challenges as chal
+
+    monkeypatch.setattr(chal, "PUBLIC_CHECKIN_LIVE", True)  # #6087: sweep the door open — it ships shut
     assert wp.call("/api/challenge_checkin", body={"challenge_id": LIVE_CHALLENGE_ID, "completed": True}, ip=IP_A)[0] == 200
     assert wp.call("/api/experiment_suggest", body={"idea": "e2e-test sweep suggestion payload"}, ip=IP_A)[0] == 200
     assert wp.call("/api/predict_week", body={"week_id": wp.week_id, "metric": "weight", "choice": "flat"}, ip=IP_A)[0] == 200
@@ -872,10 +1031,10 @@ def test_writes_stay_inside_sanctioned_partitions(wp):
     assert subscriber_pks <= {"USER#matthew#SOURCE#subscribers", "SUBSCRIBE#rate_limit"}
 
     # (b) No stray keys: the only USER#… partitions ANY write path touched are the
-    # three sanctioned interactive ones — reader/experiment data partitions
+    # two sanctioned interactive ones (+ the subscriber lambda's own) — reader/experiment data partitions
     # (whoop, nutrition, chronicle, …) are untouchable from this surface.
+    # #6087: USER#matthew#SOURCE#challenges left this set — a reader's check-in is CHALLENGE_CHECKINS#.
     sanctioned_user_partitions = {
-        "USER#matthew#SOURCE#challenges",
         "USER#matthew#SOURCE#experiment_suggestions",
         "USER#matthew#SOURCE#subscribers",
     }

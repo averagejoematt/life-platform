@@ -7,12 +7,22 @@ memory. Facade state via `_g` (the module's live globals), the #1654 split shape
 import json
 import os
 import re
+from typing import TYPE_CHECKING
 
 from common import constants
-from content import autopublish_audit, story_checks
+from content import autopublish_audit, story_checks, story_ledger
 from experiment.phase_filter import singleton_visible
 
+try:  # #6136: the one fail-closed reader of episodes.json
+    from emails import panelcast_retire
+except ImportError:  # the flat layout; one canonical module name for mypy (#1656)
+    if not TYPE_CHECKING:
+        import panelcast_retire
+
 # The season ledger's verdict vocabulary (content.story_ledger bets[].result) → the Panel scoreboard's (#4536).
+#: #6199 G2: the withheld-paths annotation for the desk's copy of the ledger on a chapter row (``desk_ledger_json``); the
+#: chapter row's own fields are not ledger paths, so the name says whose paths they are.
+DESK_LEDGER_WITHHELD_ATTR = "desk_ledger_withheld_paths"
 _OUTCOME = {"right": "won", "wrong": "lost", "won": "won", "lost": "lost", "not_gradable": "none", "none": "none"}
 
 
@@ -59,10 +69,13 @@ def season_ledger(post: dict, *, _g) -> dict:
     pk = f"USER#{_g['USER_ID']}#SOURCE#chronicle"
     try:
         row = visible(_g["table"].get_item(Key={"pk": pk, "sk": f"LEDGER#{post.get('date')}"}).get("Item"))
-        raw = row.get("ledger_json")
+        raw, withheld = row.get("ledger_json"), row.get(story_ledger.WITHHELD_ATTR)
         if not raw:
-            raw = visible(_g["table"].get_item(Key={"pk": pk, "sk": f"DATE#{post.get('date')}"}).get("Item")).get("desk_ledger_json")
-        return json.loads(raw) if raw else {}
+            day = visible(_g["table"].get_item(Key={"pk": pk, "sk": f"DATE#{post.get('date')}"}).get("Item"))
+            raw, withheld = day.get("desk_ledger_json"), day.get(DESK_LEDGER_WITHHELD_ATTR)
+        led = json.loads(raw) if raw else {}
+        # #6199 G2: the second read door to the season memory returns the same public view as latest_visible
+        return story_ledger.public_view(led, story_ledger.call_classifier(_g["table"], led), withheld) if led else {}
     except Exception as e:  # noqa: BLE001 — an unread ledger leaves bets open, never invents a verdict
         _g["logger"].warning("[panel] season ledger read failed — %s; bets stay open", e)
         return {}
@@ -173,6 +186,36 @@ def door_reasons(text: str) -> list:
     return ["story-door"] if story_checks.reader_surface(text) else []
 
 
+# ── #6199 P: the calls the publication policy keeps private, checked on every voiced line ─────────────
+# A run ARMS the check (``arm_private_calls``) by reading the calls once: the Panel's handler at the start of every run,
+# and scripts/panel_recut.py before it gates a re-cut. Armed with None (the calls could not be read), every line holds.
+# A process that never armed it (a unit test calling ``_safety_gate`` on a literal) skips it.
+_PRIVATE_CALLS: dict = {"armed": False, "calls": None}
+
+
+def arm_private_calls(table) -> None:
+    from content import private_call_check
+
+    try:
+        calls = private_call_check.load(table)
+    except Exception as e:  # noqa: BLE001 — unreadable calls: every line holds (fail closed)
+        print(f"[panel] #6199 private-call check: the coach calls could not be read ({type(e).__name__}: {e}) — every line holds")
+        calls = None
+    _PRIVATE_CALLS.update(armed=True, calls=calls)
+
+
+def private_call_reasons(text: str) -> list:
+    """A Panel hold reason for a line that echoes, names or describes a private call (``private-call``), or for every
+    line when the calls could not be read (``private-call-check-unavailable``). Empty when the check is not armed."""
+    if not _PRIVATE_CALLS["armed"]:
+        return []
+    from content import private_call_check
+
+    if _PRIVATE_CALLS["calls"] is None:
+        return ["private-call-check-unavailable"]
+    return ["private-call"] if private_call_check.findings(text, _PRIVATE_CALLS["calls"]) else []
+
+
 def door_safe(text: str) -> str:
     """A title or excerpt that fails the door is not published: the episode falls back to its bare number."""
     return "" if story_checks.reader_surface(text or "") else (text or "")
@@ -255,12 +298,7 @@ def publish_desk_episode(week, post: dict, ep: dict, dry_run: bool = False, *, _
         Body=transcript.encode("utf-8"),
         ContentType="text/plain; charset=utf-8",
     )
-    try:
-        existing = json.loads(_g["s3"].get_object(Bucket=_g["S3_BUCKET"], Key=f"{_g["PREFIX"]}/episodes.json")["Body"].read()).get(
-            "episodes", []
-        )
-    except Exception:
-        existing = []
+    existing = panelcast_retire.episodes_doc(_g).get("episodes", [])  # #6136: an unreadable index raises, never []
     rec = {
         "week": week,
         "title": f"EP{week} · {episode_title(post, ep)}",

@@ -3,7 +3,7 @@
 > SECURITY), and this belongs beside its work order.
 > **One correction to the section below:** the title-counter inflation is NOT the 2024-25
 > backfill. `build_title_context` counts correctly; its anchors in
-> `config/training_phases.json` were frozen at 2026-06-16 and had survived eleven resets.
+> `config/training_phases.json` (since retired, #5576) were frozen at 2026-06-16 and had survived eleven resets.
 > #3671 owns the durable fix. See the Resolution section of
 > `WORKORDER_HEVY_FOLDER_AND_TITLE.md`.
 

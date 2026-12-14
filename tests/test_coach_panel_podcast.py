@@ -307,7 +307,13 @@ def _render_feed(monkeypatch, episodes):
             captured["feed"] = kw["Body"]
         return {}
 
+    def _missing(**kw):  # #6136: hermetic — no index yet, in boto3's shape (this read once reached real S3)
+        err = Exception("NoSuchKey")
+        err.response = {"Error": {"Code": "NoSuchKey"}}
+        raise err
+
     monkeypatch.setattr(panel.s3, "put_object", lambda **kw: _put(**kw))
+    monkeypatch.setattr(panel.s3, "get_object", _missing)
     monkeypatch.setattr(panel, "_invalidate_cdn", lambda: None)
     panel._write_indexes(episodes)
     return captured["feed"]
@@ -593,6 +599,25 @@ def test_an_unreadable_hold_is_logged_not_passed_off_as_none(monkeypatch):
     assert log.lines == []  # a genuinely absent hold is quiet
 
 
+def test_an_unreadable_chronicle_feed_fails_closed_with_no_retired_fallback(monkeypatch):
+    # #6136: the fallback to site/chronicle/posts.json (quarantined in #6115) is gone. An unreadable live feed raises,
+    # names itself in one log line, and no other key is ever asked for.
+    class _RecordingDenied(_DeniedS3):
+        keys = []
+
+        def get_object(self, Bucket, Key, **kw):
+            self.keys.append(Key)
+            return super().get_object(Bucket, Key, **kw)
+
+    fs, log = _RecordingDenied("NoSuchKey"), _LogRecorder()
+    monkeypatch.setattr(panel, "s3", fs)
+    monkeypatch.setattr(panel, "logger", log)
+    with pytest.raises(Exception, match="NoSuchKey"):
+        panel._published_posts()
+    assert fs.keys == ["generated/journal/posts.json"], fs.keys
+    assert any("PANEL-FEED-UNREADABLE" in ln and "NoSuchKey" in ln for ln in log.lines), log.lines
+
+
 # ── #4514: the two LLM judges run under a schema with a measured budget ──────
 # The 10-01 dry run held wk3 on `qa-judge-error (fail-closed): Unterminated string … (char 1889)`:
 # the QA judge's reply was cut at max_tokens=500. A truncation is a judge failure, not a verdict.
@@ -636,3 +661,15 @@ def test_4514_a_truncated_judge_reply_holds_and_names_the_stop_reason(monkeypatc
     ok, fails, cited = qa._craft_judge([{"speaker": "elena_voss", "line": "hi"}], "1. anything")
     assert ok is False and cited == []
     assert "fail-closed" in fails[0] and "stop_reason=max_tokens" in fails[0]
+
+
+# #6112: every Panel publish now asks the owner-hold store first (emails/panelcast_hold.refuse, fail closed). These
+# tests are about other gates, and their S3 fakes carry no hold store — so the store reads as "no owner holds" here.
+# The hold itself, and the fail-closed read, are tested in tests/test_panel_owner_hold_6112.py.
+import pytest as _pytest_6112  # noqa: E402
+from emails import panelcast_hold as _panelcast_hold_6112  # noqa: E402
+
+
+@_pytest_6112.fixture(autouse=True)
+def _no_owner_holds_6112(monkeypatch):
+    monkeypatch.setattr(_panelcast_hold_6112, "owner_held_weeks", lambda *a, **k: {})

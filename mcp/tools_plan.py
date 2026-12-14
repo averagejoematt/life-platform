@@ -41,16 +41,11 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
 from typing import Any, Optional
 
-from common.pacific_time import pacific_today
-from training.commit_binding import binding_for  # #4066
+from common.pacific_time import pacific_today, shift_day_key
 
-from mcp import (
-    plan_call_scope,  # #5313: one read per plan call, the call clock, stage 2's write deadline
-    plan_stage2_writes,  # #4076: stage 2's writes and its dry run
-)
+from mcp import plan_call_scope, plan_summary  # #5313 one read per plan call + the write deadline; #5803 the summary view
 from mcp.core import LAYER_UNKNOWN
 from mcp.plan_draft_evidence import ANCHOR_HISTORY_LOOKBACK_DAYS, BLOCK_LOOKBACK_DAYS, PAIN_LOOKBACK_DAYS  # noqa: F401 (#4161)
 from mcp.plan_helpers import (  # noqa: F401 (#4149)
@@ -63,6 +58,7 @@ from mcp.plan_helpers import (  # noqa: F401 (#4149)
     _union_evidence_rows,
     attach_coach_context,  # #5071
     attach_morning_note,  # #4189
+    calibration_due_field,  # #5760
     critics_with_charter,  # #5071
 )
 from mcp.plan_hevy_windows import _block_workouts, _prescription_window, _rotation_window  # noqa: F401  (#4110 size fix)
@@ -120,6 +116,27 @@ def _guidance_freshness() -> dict[str, Any]:
     return guidance_freshness.read_freshness(table, pacific_today())
 
 
+def _training_phase_field() -> dict[str, Any]:
+    """#5576: the weekly evaluator's phase brief (`phase_evaluator_leg.phase_brief_field`, the coach packet's same read) —
+    current phase + since, next phase, and the closest unmet gate with its measured value. Never raises: a failed read
+    is `read_failed` with its class, a not-yet-seeded state is `absent`. Owner-only (MCP)."""
+    from mcp.phase_evaluator_leg import phase_brief_field
+
+    value, status = phase_brief_field()
+    return {**status, "value": value}
+
+
+def _training_fields(*, stage_1: bool, dry_run: bool) -> dict[str, Any]:
+    """#5576 `training_phase` + #5772 `exercise_unlocks` — a newly unlocked movement is announced ONCE: stage 1 claims
+    the record (`exercise_gates_leg.unlock_announcements_field`), stage 2 and a dry run read without claiming."""
+    from mcp.exercise_gates_leg import unlock_announcements_field
+
+    return {
+        "training_phase": _training_phase_field(),
+        "exercise_unlocks": unlock_announcements_field(claim_rows=stage_1 and not dry_run),
+    }
+
+
 def _read(name: str, fn, *a, **kw) -> tuple[Any, dict[str, Any]]:
     """(value, input status) — `_safe`, but the failure is KEPT (#4072).
 
@@ -131,7 +148,8 @@ def _read(name: str, fn, *a, **kw) -> tuple[Any, dict[str, Any]]:
     from training.plan_engine import ABSENT, MEASURED, READ_FAILED, error_label, input_status
 
     try:
-        value = fn(*a, **kw)
+        with plan_call_scope.reading(name):  # #5813: timed per reader on `timing_ms.stage_1`
+            value = fn(*a, **kw)
     except Exception as e:  # noqa: BLE001 — reported in the block, never swallowed (#4072)
         logger.warning("plan_next_session input %s read failed: %s", name, e)
         return None, input_status(READ_FAILED, error=error_label(e))
@@ -315,23 +333,43 @@ def _disruption_records() -> list[dict[str, Any]]:
     return read()
 
 
-def _owner_word_records(status: dict[str, Any]) -> tuple[Any, Any]:
-    """The two owner-word stores stage 1 reads, each status stamped onto `status` (extracted for the #4880 ratchet):
-    #5070's deload word (a deload applies ONLY when one covers the day) and #5088's disruption-mode switch (the mode
-    applies ONLY when his record covers the day; otherwise the block may OFFER it). An empty store is ABSENT, a raise
-    is `read_failed` — never "no word on file"."""
+def _set_raise_records() -> list[dict[str, Any]]:
+    """His recorded set-raise words (#5796), read from the module that writes them; a raise is `read_failed`."""
+    from mcp.tools_training_notes import _set_raise_records as read
+
+    return read()
+
+
+def _owner_word_records(status: dict[str, Any]) -> tuple[Any, Any, Any]:
+    """The three owner-word stores stage 1 reads, each status stamped onto `status` (extracted for the #4880 ratchet):
+    #5070's deload word (a deload applies ONLY when one covers the day), #5088's disruption-mode switch (the mode
+    applies ONLY when his record covers the day; otherwise the block may OFFER it) and #5796's set-raise word (a raise
+    applies ONLY on his approval; a decline holds the proposal). An empty store is ABSENT, a raise is `read_failed` —
+    never "no word on file"."""
     from training.plan_engine import ABSENT, READ_FAILED, input_status as st
 
     out = []
     for name, reader, absent in (
         ("deload_records", _deload_records, "no owner deload word on file"),
         ("disruption_records", _disruption_records, "no disruption-mode record on file"),
+        ("set_raise_records", _set_raise_records, "no owner set-raise word on file"),
     ):
         records, status[name] = _read(name, reader)
         if records == [] and status[name]["state"] != READ_FAILED:
             status[name] = st(ABSENT, absent)
         out.append(records)
-    return out[0], out[1]
+    return out[0], out[1], out[2]
+
+
+def _training_memory(status: dict[str, Any]) -> Any:
+    """#4077's standing training constraints written from chat (`write_platform_memory(category='training')`), the status
+    stamped onto `status` (extracted for the #4880 ratchet). An empty read is ABSENT, a raise `read_failed`."""
+    from training.plan_engine import ABSENT, READ_FAILED, input_status as st
+
+    training_memory, status["training_memory_constraints"] = _read("training_memory_constraints", _training_memory_constraints)
+    if training_memory == [] and status["training_memory_constraints"]["state"] != READ_FAILED:
+        status["training_memory_constraints"] = st(ABSENT, "no training constraint recorded in platform memory (category='training')")
+    return training_memory
 
 
 _DEFICIT_NOT_READ = object()
@@ -414,6 +452,8 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     Raises if the Hevy read raises; the caller wraps it in `_safe` and reports the scope
     unreadable, because an unread partition is not an empty one.
     """
+    from training import pain_read_safety
+
     from mcp.tools_training_notes import pain_flags_for_templates
 
     rows, phases, start, orphans = _performed_movements(target_date)
@@ -424,7 +464,8 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     flags = pain_flags_for_templates([r["template_id"] for r in considered], start, layer_status)
     unreadable = 0
     for r in considered:
-        f = flags.get(r["template_id"]) or {}
+        # #6466: a template the batch returned NO entry for was not read either — never folded into the clean ones
+        f = flags.get(r["template_id"]) or {"error": "NoEntryReturned: the batch notes read returned nothing for this template"}
         if f.get("error"):
             unreadable += 1
             r["pain_flag_any"] = None
@@ -434,7 +475,12 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
         r["pain_flag_any"] = bool(f.get("pain_flag_any"))
         r["pain_dates"] = f.get("pain_dates") or []
         r["pain_notes"] = f.get("pain_notes") or []  # #4174: the words tie a note to its site
+        r["not_pain_notes"] = f.get("not_pain_notes") or []  # #5800: discomfort / form-or-equipment — listed only
         r["sessions_with_notes"] = f.get("sessions_with_notes")
+        unsettled = pain_read_safety.unsettled_error(f)
+        if unsettled and not r["pain_flag_any"]:  # #6467: not a flag (it trips nothing) and not clear — unverified, held
+            unreadable += 1
+            r["pain_flag_any"], r["pain_read_error"], r["pain_unsettled"] = None, unsettled, True
     scope = {
         # `read` is the only value `plan_engine._evidence_scope_read` accepts, and it also
         # requires movements_considered > 0 — a successful read of an empty window is still
@@ -446,6 +492,8 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
         "phases_read": phases,
         "movements_considered": len(considered),
         "movements_flagged": sum(1 for r in considered if r.get("pain_flag_any")),
+        # #5800: the net's discomfort and form/equipment notes — shown to the coaches here, acted on nowhere
+        "not_acted_on": [{"movement": r["label"], **n} for r in considered for n in r.get("not_pain_notes") or []],
         "note_layer_status": layer_status,
         "reason": (
             f"{len(considered)} movement(s) performed in {start}..{target_date} were checked against the derived note layer"
@@ -460,7 +508,15 @@ def _gather_performed_evidence(target_date: str, layer_status: str) -> dict[str,
     if orphans:
         scope["blocks_without_template_id"] = orphans
     if unreadable:
+        # #6466: NAMED, not only counted — the tripwire reads `unknown` over them and their loads are held (`pain_read_safety`)
         scope["unreadable_movements"] = unreadable
+        scope["unreadable_movement_names"] = [
+            r["label"] + (pain_read_safety.UNSETTLED_SUFFIX if r.get("pain_unsettled") else "")
+            for r in considered
+            if r.get("pain_read_error")
+        ]
+        scope["unreadable_template_ids"] = [r["template_id"] for r in considered if r.get("pain_read_error")]
+        logger.warning("[#6466] pain notes unread for %d of %d movement(s) in %s..%s", unreadable, len(considered), start, target_date)
     return {"exercises": considered, "scope": scope}
 
 
@@ -532,24 +588,41 @@ def _between_dxa_lean(target_date: str, dxa: list[dict[str, Any]] | None, dxa_st
     return {**between_dxa_read(rows, dxa, target_date), "input_status": status, "dxa_read": dxa_state}
 
 
-def _protein_days_7d(end_date: str) -> tuple[int | None, int | None]:
+class ProteinCount(tuple):
+    """`(missed, measured)` — unpacks as the pair every caller reads; `.partial` carries the #6430 partial-day
+    exclusion (`health.nutrition_logging.partial_intake_days`): which window days the rule left out, and why."""
+
+    partial: dict[str, Any] | None
+
+    def __new__(cls, missed: int | None, measured: int | None, partial: dict[str, Any] | None = None):
+        self = super().__new__(cls, (missed, measured))
+        self.partial = partial
+        return self
+
+
+def _protein_days_7d(end_date: str) -> ProteinCount:
     """(days below the owner's protein floor, days measured) over THE protein-gate window for a plan on
     `end_date` (#4161: `owner_redlines.protein_window` — the 7 COMPLETED days ending the day before the
     plan and never after yesterday, the same window the nutrition critics' deficit advocate reads).
 
     Counts only days MacroFactor logged — an unlogged day is not a missed day, it is an
     unmeasured one, and the measured count travels with the answer so 0-of-2 is never
-    read as 0-of-7 (ADR-104).
+    read as 0-of-7 (ADR-104). A PARTIAL day (#6430 — logged calories under the labelled
+    heuristic's share of his own trailing median, read over the rule's reference window) is
+    unmeasured too: it is neither a miss nor a measured day, and `.partial` names it. The two
+    rules compose: a day is measured only when #6401 calls it complete AND #6430 does not.
     """
+    from health import nutrition_logging as nl
     from training import owner_redlines
 
     from mcp.tools_nutrition import tool_get_nutrition
 
     win = owner_redlines.protein_window(end_date, pacific_today())
-    res = tool_get_nutrition({"view": "summary", "start_date": win["start"], "end_date": win["end"]}) or {}
+    ref_start = shift_day_key(win["end"], -(int(nl.PARTIAL_DAY_RULE["reference_days"]) - 1))
+    res = tool_get_nutrition({"view": "summary", "start_date": ref_start, "end_date": win["end"]}) or {}
     if isinstance(res, dict) and res.get("error"):
         if _NO_DATA_ERROR.search(str(res.get("error"))):
-            return None, None  # "No MacroFactor data" is an empty window, not a broken read
+            return ProteinCount(None, None)  # "No MacroFactor data" is an empty window, not a broken read
         raise RuntimeError(f"get_nutrition returned an error: {str(res.get('error'))[:160]}")
     # LIVE SHAPE (2026-09-20): the summary view returns `daily_breakdown`, not `daily_rows`. The
     # first deployed stage-2 run read the wrong key and reported protein UNKNOWN on a week with
@@ -557,10 +630,38 @@ def _protein_days_7d(end_date: str) -> tuple[int | None, int | None]:
     if res and "daily_breakdown" not in res and "daily_rows" not in res:
         # #4072: a non-empty return with neither key is a shape change, not an empty week.
         raise InputShapeError(f"get_nutrition summary carried neither daily_breakdown nor daily_rows (keys: {sorted(res)[:12]})")
+    rows = [r for r in (res.get("daily_breakdown") or res.get("daily_rows") or []) if isinstance(r, dict)]
+    window = [r for r in rows if win["start"] <= str(r.get("date") or "")[:10] <= win["end"]]
+
+    # #6401: only a COMPLETE day's intake is read (`log_state`, health.nutrition_logging.day_state; a row without it
+    # is read as before) — a partly imported, summary-only or completeness-unknown day is unmeasured, never a miss.
+    def whole(r: dict[str, Any]) -> bool:
+        return r.get("log_state", nl.DAY_COMPLETE) == nl.DAY_COMPLETE
+
+    # #6430, composed with #6401: the heuristic's median is read over complete days, and it judges complete days only
+    kcal = {str(r.get("date") or "")[:10]: r.get("calories_kcal") for r in rows if whole(r)}
+    partial = nl.partial_intake_days(kcal, [str(r.get("date") or "")[:10] for r in window])
+    # #4161: THE count, shared with the nutrition critics — an excluded day reads as unlogged (None), never as a miss
     missed, measured = owner_redlines.protein_days_missed(
-        [r.get("protein_g") for r in (res.get("daily_breakdown") or res.get("daily_rows") or [])]
+        [r.get("protein_g") if whole(r) and r.get("date") not in partial["days"] else None for r in window]
     )
-    return (missed, measured) if measured else (None, None)  # #4161: THE count, shared with the nutrition critics
+    return ProteinCount(missed, measured, partial) if measured else ProteinCount(None, None, partial)
+
+
+def _protein_read(target_date: str, status: dict[str, dict[str, Any]]) -> tuple[int | None, int | None]:
+    """(missed, measured) for stage 1, its input status written into `status` — extracted from
+    `tool_plan_next_session` (#6430, the #4880 function-length ratchet). The partial-day exclusion
+    (#6430) rides on the status as `partial_days`, so the tripwire row and `inputs` both show it."""
+    from training.plan_engine import ABSENT, READ_FAILED, input_status
+
+    pair, status["protein_days_missed_7d"] = _read("protein_days_missed_7d", _protein_days_7d, target_date)
+    missed, measured = pair or (None, None)
+    if missed is None and status["protein_days_missed_7d"]["state"] != READ_FAILED:
+        status["protein_days_missed_7d"] = input_status(ABSENT, "no MacroFactor day with protein logged in the trailing 7 days")
+    partial = getattr(pair, "partial", None)
+    if partial and partial.get("days"):
+        status["protein_days_missed_7d"]["partial_days"] = partial
+    return missed, measured
 
 
 def _weight_of(reference: Any, ref_status: dict[str, Any]) -> tuple[float | None, dict[str, Any]]:
@@ -577,10 +678,17 @@ def _weight_of(reference: Any, ref_status: dict[str, Any]) -> tuple[float | None
 
 
 def _pain_scope_of(
-    performed: dict[str, Any] | None, performed_status: dict[str, Any], layer_status: str, target_date: str, status: dict[str, Any]
+    performed: dict[str, Any] | None,
+    performed_status: dict[str, Any],
+    layer_status: str,
+    target_date: str,
+    status: dict[str, Any],
+    rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The stage-1 pain-evidence scope, and its input status stamped onto `status` (#4051/#4072) — extracted from
-    `tool_plan_next_session` for the #4880 function-length ratchet (#5070)."""
+    `tool_plan_next_session` for the #4880 function-length ratchet (#5070). #6466: `rows` (performed UNION drafted) settle
+    which unread movements a draft's own read reached; any still unread make the input `read_failed`, never `measured`."""
+    from training import pain_read_safety
     from training.plan_engine import ABSENT, MEASURED, READ_FAILED, input_status as st
 
     pain_scope = (performed or {}).get("scope") or {
@@ -599,7 +707,8 @@ def _pain_scope_of(
     if performed_status["state"] == READ_FAILED:
         status["pain_evidence_scope"] = performed_status
     elif pain_scope.get("status") == "read":
-        status["pain_evidence_scope"] = st(MEASURED, pain_scope.get("reason"))
+        pain_read_safety.settle(pain_scope, rows or [])
+        status["pain_evidence_scope"] = pain_read_safety.input_status_for(pain_scope, st(MEASURED, pain_scope.get("reason")))
     else:
         status["pain_evidence_scope"] = st(ABSENT, pain_scope.get("reason"))
     return pain_scope
@@ -615,6 +724,14 @@ _STAGE_2_HOW_TO_USE = (
 )
 
 
+def _routine_own_date(args: dict[str, Any], ir: Any, today: str) -> str:
+    """Stage 2's date: the caller's explicit `target_date`, else the routine's OWN day — never today by default. The nightly
+    call passes only routine_id (daily-debrief), and defaulting to today critiqued tomorrow's routine against today's session
+    (plan_conformance flagged every slot; the critics' readiness and fatigue windows were a day off)."""
+    return args.get("target_date") or str(getattr(ir, "target_date", "") or "")[:10] or today
+
+
+@plan_summary.detail_mode  # #5803: detail='summary' — the compact view, projected from the full result after it is built
 @plan_call_scope.plan_call  # #5313
 def tool_plan_next_session(args):
     """Stage 1: the deterministic constraint block (#3751). Stage 2, with `routine_id`: the
@@ -623,7 +740,7 @@ def tool_plan_next_session(args):
     target_date = args.get("target_date") or pacific_today()
     routine_id = args.get("routine_id")
 
-    from training import accessory_strength_trend, plan_engine
+    from training import accessory_strength_trend, pain_read_safety, plan_engine, set_raise_word, step_gap_walk, week_commitments
 
     # #4076: the owner override is parsed BEFORE anything runs — a malformed one is an error,
     # never a stage-2 run that silently ignored it and left the veto standing unexplained.
@@ -651,6 +768,7 @@ def tool_plan_next_session(args):
         ir = _safe(get_current, routine_id)
         if not ir:
             return mcp_error(f"routine_id={routine_id} not found — draft it first (manage_hevy_routine draft)", error_code="NOT_FOUND")
+        target_date = _routine_own_date(args, ir, target_date)
 
     # #4072: every reader reports HOW it came back — measured / absent / read_failed (with the
     # error class) — so a None the engine receives is never ambiguous. Before this, `_safe`
@@ -696,10 +814,7 @@ def tool_plan_next_session(args):
             )
         )
 
-    protein_pair, status["protein_days_missed_7d"] = _read("protein_days_missed_7d", _protein_days_7d, target_date)
-    protein_missed, protein_measured = protein_pair or (None, None)
-    if protein_missed is None and status["protein_days_missed_7d"]["state"] != READ_FAILED:
-        status["protein_days_missed_7d"] = st(ABSENT, "no MacroFactor day with protein logged in the trailing 7 days")
+    protein_missed, protein_measured = _protein_read(target_date, status)
 
     # #4166: the protein gate's body-fat tier reads the latest DXA — a failed read is reported, never "no scan"
     from mcp.shared_quantities import dxa_scans as _dxa_scans, loss_rate_lb_wk
@@ -720,12 +835,11 @@ def tool_plan_next_session(args):
     layer_status = LAYER_UNKNOWN
     status["pain_layer_status"] = st(plan_engine.MEASURED)
     try:
-        from training.training_notes import training_notes_health
-
         from mcp.config import table
         from mcp.core import derived_layer_status
+        from mcp.plan_call_scope import notes_health  # #5813: the one health sweep per call
 
-        layer_status = derived_layer_status(training_notes_health(table))[0]
+        layer_status = derived_layer_status(notes_health(table))[0]
     except Exception as e:  # noqa: BLE001
         status["pain_layer_status"] = st(READ_FAILED, error=plan_engine.error_label(e))
 
@@ -736,7 +850,7 @@ def tool_plan_next_session(args):
     if dismissals == [] and status["pain_dismissals"]["state"] != READ_FAILED:
         status["pain_dismissals"] = st(ABSENT, "no owner dismissal on file")
 
-    deload_records, disruption_records = _owner_word_records(status)
+    deload_records, disruption_records, set_raise_words = _owner_word_records(status)
     event_inputs, deficit_raw = _event_inputs(target_date)  # #5146: sick days + the deficit band, for the deload recommendation
 
     # #5082: the steps ramp's base — the resolver's trailing window; the ramp itself is computed in the engine
@@ -745,9 +859,7 @@ def tool_plan_next_session(args):
     # #4077: standing training constraints (RDL gate, toe flag, back flag, …) written from
     # chat via write_platform_memory(category='training') — the durable home that category
     # used to reject outright.
-    training_memory, status["training_memory_constraints"] = _read("training_memory_constraints", _training_memory_constraints)
-    if training_memory == [] and status["training_memory_constraints"]["state"] != READ_FAILED:
-        status["training_memory_constraints"] = st(ABSENT, "no training constraint recorded in platform memory (category='training')")
+    training_memory = _training_memory(status)
 
     evidence = _gather_draft_evidence(ir, target_date, layer_status) if ir is not None else None
     worst = _worst_anchor(evidence) if evidence else (None, None)
@@ -757,8 +869,6 @@ def tool_plan_next_session(args):
         status["anchor_lift_drop_pct"] = st(ABSENT, "no drafted lift has enough history for a band-matched comparison")
     else:
         status["anchor_lift_drop_pct"] = st(plan_engine.MEASURED)
-    for name in ("weight_stall_days", "adherence_on_plan"):
-        status[name] = st(NOT_READ, "no reader is wired for this input yet — the weight_stall_with_adherence tripwire cannot evaluate")
 
     # #4051: the evidence set stage 1 never had — every movement PERFORMED in the trailing
     # window, with the note layer's flags for each. Gathered on EVERY call (a draft's
@@ -766,8 +876,8 @@ def tool_plan_next_session(args):
     # draft's rows below. A raise is reported `read_failed` with its error class (#4072) —
     # never as "he performed nothing", and never as a bare unknown.
     performed, performed_status = _read("pain_evidence_scope", _gather_performed_evidence, target_date, layer_status)
-    pain_scope = _pain_scope_of(performed, performed_status, layer_status, target_date, status)
     rows = _union_evidence_rows((performed or {}).get("exercises") or [], (evidence or {}).get("exercises") or [])
+    pain_scope = _pain_scope_of(performed, performed_status, layer_status, target_date, status, rows)
     flagged = [r for r in rows if r.get("pain_flag_any")]
 
     # #3930: the walking read is a UNION layer (Strava + Hevy treadmill/cycling blocks), not a
@@ -816,6 +926,11 @@ def tool_plan_next_session(args):
     if block_workouts == [] and status["block_workouts"]["state"] != READ_FAILED:
         status["block_workouts"] = st(ABSENT, "no Hevy session since the program's block start")
 
+    # #3754 boxes 3+4: the nutrition critics ride beside the constraint block on the daily surface the owner reads — the same
+    # block get_deficit_sustainability carries, built by the same resolver (owner-only MCP, never a site or email surface).
+    # #5802: built BEFORE the block, because weight_stall_with_adherence is ITS evaluation, read by the engine (one, not two).
+    nutrition = _safe(_nutrition_critics_block, deficit_raw) or {"error": "nutrition critics could not be built", "verdicts": []}
+    stall, status["weight_stall_evaluation"] = plan_engine.stall_input(nutrition)
     attach_fatigue_inputs(
         evidence,
         readiness_low_streak_days=readiness_streak,
@@ -861,6 +976,7 @@ def tool_plan_next_session(args):
         pain_dismissals=dismissals,
         # #4051: what was examined, so `clear` is only reachable from a set that was read.
         pain_evidence_scope=pain_scope,
+        weight_stall_evaluation=stall,  # #5802
         # with a draft in hand the per-movement note reads report the layer's status themselves
         pain_layer_status=((evidence or {}).get("pain_layer_status") or layer_status),
         hevy_workouts_rotation_window=rotation_rows,
@@ -877,11 +993,15 @@ def tool_plan_next_session(args):
         event_inputs=event_inputs,
         input_status=status,
     )
+    set_raise_word.attach(block, set_raise_words, status["set_raise_records"]["state"])  # #5796: his word on a set raise
     _merge_walking_volume(block, walk_layer)
+    step_gap_walk.attach(block, steps_window, prescription_rows)  # #5758: the walk that closes the day's projected step gap
     _attach_below_mev(block, volume)  # #5053
     _attach_collapse_actuator(block)  # #4503 OD7: the named-human actuator mark, read only on a tripped collapse
     attach_morning_note(block, target_date, recovery_tier)  # #4189: his four words beside the recovery tier
     _attach_session_loads(block, target_date, catalog_movements)
+    pain_read_safety.hold_session_loads(block.get("session"), pain_scope)  # #6466: no load step on an unread movement
+    week_commitments.attach(block, ir, target_date, catalog_movements)  # #5774: the ledger's weekly commitments, hard at stage 1
     # #4112: the accessory half of the two-tier trend split — tracked/reported, never a
     # change/veto flag. Reads the SAME per-exercise rows `_worst_anchor` already built above.
     accessory_strength_trend.attach(block, evidence)
@@ -891,6 +1011,7 @@ def tool_plan_next_session(args):
         "target_date": target_date,
         "constraint_block": block,
         "protein_days_measured_7d": protein_measured,
+        "protein_partial_days_7d": status["protein_days_missed_7d"].get("partial_days"),  # #6430: named, never silent
         "how_to_use": (
             "Stage 1 is the deterministic constraint block. `constraint_block.session` is the NEXT UNDONE session "
             f"of the v{plan_engine.program_structure.PROGRAM_VERSION} sequence (its position, and the completed session that advanced it, #4110) with its prescription — "
@@ -907,16 +1028,14 @@ def tool_plan_next_session(args):
             "Consult a qualified healthcare provider before making health decisions based on this data."
         ),
     }
-    # #3754 boxes 3+4: the nutrition critics ride beside the constraint block on the daily
-    # surface the owner reads — the same block get_deficit_sustainability carries, built by
-    # the same resolver, so the two surfaces cannot disagree. Owner-only (MCP), never a site
-    # or email surface.
-    out["nutrition_critics"] = _safe(_nutrition_critics_block, deficit_raw) or {
-        "error": "nutrition critics could not be built",
-        "verdicts": [],
-    }
+    out["nutrition_critics"] = nutrition  # #3754: built above (#5802), the same block get_deficit_sustainability carries
     # #4503 OD6: between DXA scans, Body Scan 2 is the lean/regional trend — labelled bioimpedance, never the DXA anchor
     out["between_dxa_lean"] = _safe(_between_dxa_lean, target_date, dxa, status["dxa_scans"]["state"]) or {"state": "read_failed"}
+    out.update(_training_fields(stage_1=ir is None, dry_run=bool(args.get("dry_run"))))  # #5576 training_phase + #5772 exercise_unlocks
+    out["calibration_due"] = calibration_due_field(target_date)  # #5760: tape / photos / battery due, named until logged
+    from training import cardio_reason  # #6503: the draft's own cardio decision (stage 2), never one the chat infers
+
+    out["cardio_reason"] = cardio_reason.of_routine(ir) if ir is not None else cardio_reason.not_drafted()
     attach_coach_context(out, target_date, constraint_block=block, packet_reason=PACKET_NOT_REREAD)  # #5071/#5200
     if ir is None:  # #4084: the overnight pre-draft comes FIRST — the evening chat reviews it instead of rebuilding
         from mcp.nightly_predraft import attach_to_stage_1
@@ -998,155 +1117,24 @@ def _run_stage_2(
     overrides: list[dict[str, Any]] | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """The red team. `dry_run` (#4076) runs every step — critics, the owner override, the changes — and
-    WRITES NOTHING: no version, no index row, no thread row, no ledger row; each is returned under
-    `would_write` (`mcp.plan_stage2_writes`)."""
-    from coach import critic_overrides, critics
-    from training import session_block
-    from training.cardio_note import apply_after_lines
-    from training.routine_repo import put_versioned
+    """The red team — `mcp.plan_stage2_run.run` (#5781: the deterministic verdicts are STORED before the model step,
+    each phase timed on `timing_ms`). `dry_run` (#4076) runs every step and writes nothing (`would_write`)."""
+    from mcp import plan_stage2_run
 
-    from mcp.hevy_prescription_gate import critic_set_floors
-    from mcp.tools_hevy_routine import _validate_ir_for_hevy
-
-    by_idx = {e["idx"]: e for e in evidence["exercises"]}
-
-    def build(draft: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        return {
-            "muscle_defense": critics.build_muscle_defense_packet(
-                draft,
-                anchor_trends={i: e for i, e in by_idx.items() if e.get("drop_pct") is not None},
-                program_week=block.get("program_week"),
-                protein_days_missed_7d=protein_missed,
-                protein_days_measured_7d=protein_measured,
-            ),
-            "joints_tendons": critics.build_joints_packet(
-                draft,
-                pain_by_idx={i: e for i, e in by_idx.items() if "pain_flag_any" in e},
-                days_since_by_idx={i: e.get("days_since") for i, e in by_idx.items()},
-                loaded_lifting_streak=evidence.get("loaded_lifting_streak"),
-                pain_layer_status=evidence.get("pain_layer_status"),
-                dismissals=dismissals,  # #4036 — the owner's own override of a flag instance
-                stale_by_idx={i: e["stale"] for i, e in by_idx.items() if e.get("stale")},  # #4161: the cap scales with the gap
-                fatigue=evidence.get("fatigue"),  # #4161: performance / readiness, not a loaded-day count
-                recent_aerobic=block.get("recent_aerobic"),  # #4387: what his legs did in the last 48-72 h
-            ),
-            "rate_advocate": critics.build_rate_advocate_packet(
-                draft,
-                tripwires=block.get("tripwires"),
-                walking=block.get("walking"),
-                rate_target=block.get("rate_target"),
-                # #4068: THE loss rate (mcp.shared_quantities via get_benchmark's `loss_rate`
-                # block) — the number the deficit critic reads, provisional flag included.
-                # #5001: the constraint block's `shared_quantities.loss_rate_lb_wk` first — the SAME quantity its
-                # rate_ceiling row was evaluated over, so the advocate's rate and its tripwire can never disagree.
-                current_rate_lb_wk=_loss_rate_of(reference, _block_rate(block))[0],
-                rate_provisional=_loss_rate_of(reference, _block_rate(block))[1],
-                lifting_sessions_7d=evidence.get("lifting_sessions_7d"),
-            ),
-            "blueprint_historian": critics.build_historian_packet(
-                draft, reference=reference, weeks_in_block=evidence.get("weeks_in_block")
-            ),
-        }
-
-    # LIVE FINDING 2026-09-20 (routine 73bc228c v5 -> v6): a re-run on an already-critiqued
-    # routine compounded the joints critic's cut (22 -> 18 -> 14) because every `session.total_sets`
-    # change is relative to the draft the critic sees. Stage 2 must be a re-EVALUATION of the
-    # coach's draft, never a second cut on its own output: restore the pre-critics exercise list
-    # first, and keep that snapshot on the record so the next run can do the same.
-    prior = (getattr(ir, "inputs_snapshot", None) or {}).get("critics") or {}
-    if prior.get("draft_exercises"):
-        from training.routine_ir import _exercise_from_raw
-
-        ir.exercises = [_exercise_from_raw(dict(e)) for e in prior["draft_exercises"]]
-    from dataclasses import asdict
-
-    draft_exercises = [asdict(e) for e in ir.exercises]
-    draft = critics.draft_summary(ir)
-    packets = critics_with_charter(build(draft), target_date, block)  # #5071: the critics read the one context
-    allowed, paused = _model_allowed()
-    invoke = None
-    if allowed:
-        from ai.bedrock_client import invoke as _invoke
-
-        invoke = _invoke
-    # #5313: the four model calls run concurrently, their wait bounded by the time left before the write deadline
-    wait = plan_call_scope.model_budget_secs()
-    verdicts = critics.run_critics(packets, draft, invoke=invoke, model_allowed=allowed, model_paused_reason=paused, model_timeout_s=wait)
-    ran_at = datetime.now(timezone.utc).isoformat()
-    would: list[dict[str, Any]] = []  # #4076 dry run: the ledger rows the override WOULD write
-    # #4076: the owner's override marks ONLY the named critic's veto; it runs before the
-    # changes so the record is complete, and it moves no change — `apply_changes` below sees
-    # every other critic's verdict exactly as the critics returned it.
-    override_records = critic_overrides.apply_overrides(
-        verdicts,
-        overrides or [],
-        at=ran_at,
-        routine_id=getattr(ir, "routine_id", None),
-        target_date=target_date,
-        record_correction=plan_stage2_writes.dry_ledger(would) if dry_run else _record_override_correction,
+    return plan_stage2_run.run(
+        ir,
+        block,
+        reference,
+        evidence,
+        protein_missed,
+        protein_measured,
+        target_date,
+        dismissals,
+        overrides,
+        dry_run,
+        write_thread=_write_thread,  # resolved HERE, where the tests patch it
+        record_correction=_record_override_correction,
     )
-    changes = critics.apply_changes(ir, verdicts, set_floors=critic_set_floors(ir))  # #4149: held to the commit gate's floor
-    apply_after_lines(ir.exercises)  # #5428: a swap or drop moves what follows the cardio — re-stamp `After:` on the final order
-    session_block.sync_low_energy(ir)  # #5428 re-grade #2: and can change whether the session has easy cardio to fall back on
-    overridden = {v["critic"] for v in verdicts if critics.is_overridden(v)}
-    rc = critics.recheck(ir, build, overridden=overridden)
-    precheck = _validate_ir_for_hevy(ir)
-    rc["hevy_precheck_errors"] = precheck["errors"]
-    rc["passed"] = bool(rc["passed"] and not precheck["errors"])
-    record = {
-        "engine": critics.CRITICS_VERSION,
-        "ran_at": ran_at,
-        "target_date": target_date,
-        "model_ran": allowed,
-        "model_paused_reason": paused,
-        "verdicts": verdicts,
-        "changes": changes,
-        "recheck": rc,
-        "veto": bool(critics.standing_vetoes(verdicts)),
-        # #4076: every override asked for on this run, applied or not, with his words verbatim.
-        "owner_overrides": override_records,
-        "packet_numbers": {cid: p["numbers"] for cid, p in packets.items()},
-        # #4387: the per-activity rows the joints critic argued from, on the stored record (the live-proof read)
-        "recent_aerobic": {k: (block.get("recent_aerobic") or {}).get(k) for k in ("window", "rows", "totals", "cardio_pick")},
-        # the coach's draft as critiqued, so a re-run re-evaluates THIS, not its own output
-        "draft_exercises": draft_exercises,
-    }
-    # #5313: past the deadline, store NOTHING and say so — never race the MCP cap. A dry run (#4076) stores nothing anyway.
-    late = None if dry_run else plan_call_scope.past_write_deadline()
-    if late:
-        return {**record, "routine_id": ir.routine_id, "written": False, "verdict_state": "not_written", "next": late}
-    ir.inputs_snapshot = {**(getattr(ir, "inputs_snapshot", None) or {}), "critics": record}
-    # #5428: the verdicts are STORED (`record` above, on inputs_snapshot) and never ride a Hevy note; an applied
-    # change already wrote its one plain clause on the exercise it changed. This strips a legacy RED TEAM block.
-    _place_block_on_first_exercise(ir)
-    ir.parent_version = ir.version
-    ir.version = int(ir.version) + 1
-    # #4066: bind the verdict to THIS routine and THIS content, stamped after every change and
-    # the notes block are applied (`record` IS inputs_snapshot["critics"]) — commit refuses any
-    # other routine_id or any later edit.
-    record["binding"] = binding_for(ir)
-    if dry_run:
-        return plan_stage2_writes.dry_run_result(record, ir, would, pacific_today(), critics.notes_block(ir))
-    put_versioned(ir)
-    out = dict(record)
-    out["routine_id"] = ir.routine_id
-    out["routine_version"], out["written"], out["verdict_state"] = ir.version, True, "landed"
-    out["thread"] = _write_thread(ir, pacific_today())
-    out["notes_preview"] = critics.notes_block(ir)
-    if record["veto"]:
-        out["next"] = (
-            "VETO — redraft (manage_hevy_routine draft), then run stage 2 again; commit will refuse until no veto "
-            "stands. If Matthew overrules one critic, re-run with veto_override={critic, owner_words} (#4076)."
-        )
-    elif overridden:
-        out["next"] = (
-            f"no standing veto — {', '.join(sorted(overridden))} OVERRIDDEN by the owner (his words are on the record); "
-            "every other critic's changes are applied. manage_hevy_routine dry_run shows the revised body, then commit."
-        )
-    else:
-        out["next"] = "no veto — manage_hevy_routine dry_run shows the revised body, then commit."
-    return out
 
 
 _BLOCK_MARK = "RED TEAM ("
@@ -1194,6 +1182,13 @@ def _recovery_tier_and_status(readiness: dict, read_status: dict[str, Any], st) 
     from training.plan_engine import ABSENT, MEASURED, READ_FAILED
 
     recovery_tier = _recovery_tier(readiness)
+    if recovery_tier in ("green", "yellow", "red") and readiness.get("is_forward_dated") and read_status["state"] != READ_FAILED:
+        # #6461 (sc-12): a plan for a morning that has not happened reads the LATEST morning — `get_readiness_score` says so
+        # (`is_forward_dated`, `staleness_warning`, `date`); the status carries it instead of calling it `measured`.
+        from training.plan_engine import FORWARD_DATED
+
+        why = readiness.get("staleness_warning") or f"the score is from {readiness.get('date')}, before the requested day"
+        return recovery_tier, st(FORWARD_DATED, why, as_of=readiness.get("date"), requested=readiness.get("requested_date"))
     if recovery_tier == "re-baselining" and read_status["state"] != READ_FAILED:
         # #4999: a measured state, not a tier — the HR regime marker's window is open.
         note = (readiness.get("hr_regime") or {}).get("note") or "HR-derived tiers are re-baselining after an HR regime marker"

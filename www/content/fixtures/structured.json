@@ -1,0 +1,2604 @@
+{
+ "sample": true,
+ "source": [
+  "/api/calibration"
+ ],
+ "as_of": "2027-01-18",
+ "state": "ok",
+ "method_version": "2.0",
+ "registry_version": "2.1",
+ "since": "2027-01-04",
+ "questions_per_round": 19,
+ "rounds": {
+  "filed": 1,
+  "scored": 1,
+  "missed": 0,
+  "shakedown": 0,
+  "needed_for_report": 12
+ },
+ "groups": [
+  {
+   "group": "recovery_daily",
+   "label": "Recovery, each day",
+   "resolved": 1,
+   "void": 0,
+   "covered": 1,
+   "coverage_of": 1
+  },
+  {
+   "group": "sleep_daily",
+   "label": "Sleep, each night",
+   "resolved": 1,
+   "void": 0,
+   "covered": 1,
+   "coverage_of": 1
+  },
+  {
+   "group": "weekly",
+   "label": "Weekly questions",
+   "resolved": 0,
+   "void": 0,
+   "covered": 0,
+   "coverage_of": 0
+  }
+ ],
+ "sealed_now": 3,
+ "families": [
+  {
+   "family": "recovery_daily",
+   "rounds": 1,
+   "reference": "ewma_v1",
+   "evidence": "too_early"
+  },
+  {
+   "family": "sleep_daily",
+   "rounds": 1,
+   "reference": "trailing_history",
+   "evidence": "too_early"
+  }
+ ],
+ "segment": {
+  "method_version": "2.0",
+  "registry_version": "2.1",
+  "prompt_version": "2.0.0",
+  "model_id": "us.anthropic.claude-sonnet-4-6"
+ },
+ "references": [
+  {
+   "label": "Recovery, each day",
+   "references": [
+    "the platform's forecast engine",
+    "nothing changes",
+    "the last 28 days"
+   ]
+  },
+  {
+   "label": "Sleep, each night",
+   "references": [
+    "the last 28 days",
+    "nothing changes",
+    "the platform's forecast engine"
+   ]
+  },
+  {
+   "label": "Recovery and sleep, weekly mean",
+   "references": [
+    "the last 8 weeks",
+    "nothing changes"
+   ]
+  },
+  {
+   "label": "Weight, weekly change",
+   "references": [
+    "last week's change repeats",
+    "the last 8 weeks",
+    "zero change"
+   ]
+  },
+  {
+   "label": "Protein, lifting days",
+   "references": [
+    "the last 8 weeks",
+    "nothing changes"
+   ]
+  }
+ ],
+ "record": {
+  "state": "ok",
+  "method_version": "2.0",
+  "rounds": [
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "registry_sha256": "6b730b5b44ff8d9e085fe99de4d936b8baba05507092ecfb7244a339d2f31ecb",
+    "round_id": "2027-01-04",
+    "status": "filed",
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "data_through": "2027-01-03",
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "shakedown": false,
+    "not_asked": {},
+    "questions": [
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d1.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-05 (Tuesday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d1",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-06",
+      "void_from": "2027-01-08",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "efc75020a081e2be66b090b49166c68bdb686574def4839a56cd3ccf4cde8a3d",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-05",
+       "window_end": "2027-01-05",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 46.0344,
+       "q50": 60.6004,
+       "q90": 75.1664
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 42.479,
+        "q50": 63.445,
+        "q90": 78.291,
+        "n": 54,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 46.0344,
+        "q50": 60.6004,
+        "q90": 75.1664,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d2.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-06 (Wednesday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d2",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-07",
+      "void_from": "2027-01-09",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "3abc7e246405bcb2e28fe29e9cf6111aa5675440b6659eec72466009ac8322b9",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-06",
+       "window_end": "2027-01-06",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 42.9138,
+       "q50": 60.6004,
+       "q90": 78.287
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 37.926,
+        "q50": 57.77,
+        "q90": 82.136,
+        "n": 53,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 42.9138,
+        "q50": 60.6004,
+        "q90": 78.287,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d3.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-07 (Thursday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d3",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-08",
+      "void_from": "2027-01-10",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "6ee8d4b560d1bc1f899c18e191918e94b1fcb004b235110e54dff595e93e0875",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-07",
+       "window_end": "2027-01-07",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 40.2666,
+       "q50": 60.6004,
+       "q90": 80.9342
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 39.09,
+        "q50": 62.47,
+        "q90": 83.162,
+        "n": 52,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 40.2666,
+        "q50": 60.6004,
+        "q90": 80.9342,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d4.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-08 (Friday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d4",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-09",
+      "void_from": "2027-01-11",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "54beef084a2e0394afd9b04290ebf84ba5e5321be261c34a55c3708b5205ef92",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-08",
+       "window_end": "2027-01-08",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 37.9264,
+       "q50": 60.6004,
+       "q90": 83.2744
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 42.92,
+        "q50": 57.46,
+        "q90": 78.59,
+        "n": 51,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 37.9264,
+        "q50": 60.6004,
+        "q90": 83.2744,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d5.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-09 (Saturday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d5",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-10",
+      "void_from": "2027-01-12",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "1b7335d3dbe1271a4a18a5bf30f203c255d6260611df19641068d6264c8acaf2",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-09",
+       "window_end": "2027-01-09",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 35.8061,
+       "q50": 60.6004,
+       "q90": 85.3947
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 50.437,
+        "q50": 60.185,
+        "q90": 72.478,
+        "n": 50,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 35.8061,
+        "q50": 60.6004,
+        "q90": 85.3947,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d6.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-10 (Sunday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d6",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-11",
+      "void_from": "2027-01-13",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "0cd6ddec2b14d26a15494776d642b637f20767d5a9ae45aa021757d005ad9c2b",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-10",
+       "window_end": "2027-01-10",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 33.8533,
+       "q50": 60.6004,
+       "q90": 87.3475
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 55.238,
+        "q50": 61.09,
+        "q90": 61.38,
+        "n": 49,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 33.8533,
+        "q50": 60.6004,
+        "q90": 87.3475,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.d7.q",
+      "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-11 (Monday).",
+      "family": "recovery_daily",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "d7",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "ewma_v1",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-12",
+      "void_from": "2027-01-14",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "2b1e2bd1df1a7eea3ec4ded5b687447d20d8766f11c02bbdd1b6d8211974b464",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-11",
+       "window_end": "2027-01-11",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 32.0338,
+       "q50": 60.6004,
+       "q90": 89.167
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 49.235,
+        "q50": 59.395,
+        "q90": 69.42,
+        "n": 48,
+        "latest": 60.0
+       },
+       "trailing_history": {
+        "q10": 51.55,
+        "q50": 63.505,
+        "q90": 74.161,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 32.0338,
+        "q50": 60.6004,
+        "q90": 89.167,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d1.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-05 (Tuesday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d1",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-06",
+      "void_from": "2027-01-08",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "7daaf3d9c559e4d6734688eec71487891d8f8517952fd295bd21ee5f166d65b2",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-05",
+       "window_end": "2027-01-05",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 5.833,
+        "q50": 7.23,
+        "q90": 8.224,
+        "n": 54,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 6.069,
+        "q50": 7.0402,
+        "q90": 8.0114,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d2.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-06 (Wednesday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d2",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-07",
+      "void_from": "2027-01-09",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "43df4443cea25185df7bec62ead5ecd98af6093b3b38fc557e14db250cc8de37",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-06",
+       "window_end": "2027-01-06",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 5.524,
+        "q50": 6.85,
+        "q90": 8.48,
+        "n": 53,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.8609,
+        "q50": 7.0402,
+        "q90": 8.2194,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d3.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-07 (Thursday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d3",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-08",
+      "void_from": "2027-01-10",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "b35746b51b7a66b1efb3f2336c776e0690b0f0c651ba08398221da002c373673",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-07",
+       "window_end": "2027-01-07",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 5.61,
+        "q50": 7.16,
+        "q90": 8.548,
+        "n": 52,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.6844,
+        "q50": 7.0402,
+        "q90": 8.3959,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d4.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-08 (Friday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d4",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-09",
+      "void_from": "2027-01-11",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "590abf1996b165cebe7ed480d170b2e794848c407b2bd5a9a215d3933a4d5595",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-08",
+       "window_end": "2027-01-08",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 5.86,
+        "q50": 6.83,
+        "q90": 8.24,
+        "n": 51,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.5284,
+        "q50": 7.0402,
+        "q90": 8.552,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d5.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-09 (Saturday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d5",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-10",
+      "void_from": "2027-01-12",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "ba237c8e2629761c5f687d90ebbbab1ed614ea7a1576172f6a6429f2f675278d",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-09",
+       "window_end": "2027-01-09",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 6.36,
+        "q50": 7.01,
+        "q90": 7.831,
+        "n": 50,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.387,
+        "q50": 7.0402,
+        "q90": 8.6934,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d6.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-10 (Sunday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d6",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-11",
+      "void_from": "2027-01-13",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "48c6775b688f113b3d3a27c9aaed5259c959dfcc0d640ceeb65393a69c2ba8d3",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-10",
+       "window_end": "2027-01-10",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 6.688,
+        "q50": 7.07,
+        "q90": 7.09,
+        "n": 49,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.2568,
+        "q50": 7.0402,
+        "q90": 8.8236,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.d7.q",
+      "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-11 (Monday).",
+      "family": "sleep_daily",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "d7",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+      "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+      "resolves_from": "2027-01-12",
+      "void_from": "2027-01-14",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "848630513b60f059bbf7ac74fc2eb523d196b0732a339899e40b6c04aa52d32c",
+      "target": {
+       "kind": "daily_level",
+       "window_start": "2027-01-11",
+       "window_end": "2027-01-11",
+       "min_days": 1,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 6.435,
+       "q50": 7.235,
+       "q90": 7.942
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 6.284,
+        "q50": 6.955,
+        "q90": 7.63,
+        "n": 48,
+        "latest": 7.0
+       },
+       "trailing_history": {
+        "q10": 6.435,
+        "q50": 7.235,
+        "q90": 7.942,
+        "n": 28,
+        "days": 28
+       },
+       "ewma_v1": {
+        "q10": 5.1355,
+        "q50": 7.0402,
+        "q90": 8.9449,
+        "n": 60,
+        "model": "ewma-v1"
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "recovery_score.w1.mean.q",
+      "question": "Quantiles (q10, q50, q90) of the mean of recovery_score (%) over 2027-01-05 to 2027-01-11.",
+      "family": "recovery_weekly_mean",
+      "metric": "recovery_score",
+      "unit": "%",
+      "horizon": "w1",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the mean of the readings for the 7 target days, 2 days after the window ends.",
+      "void_rule": "Void if fewer than 5 of the 7 target days have a reading 3 days after the window ends.",
+      "resolves_from": "2027-01-13",
+      "void_from": "2027-01-14",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "1e65cd842d637b364dedf37071dec76e7f4f690d9c1d8bdda81ccf74ff8c3646",
+      "target": {
+       "kind": "weekly_mean",
+       "window_start": "2027-01-05",
+       "window_end": "2027-01-11",
+       "min_days": 5,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 62.0507,
+       "q50": 62.3971,
+       "q90": 62.7407
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 61.682,
+        "q50": 61.7279,
+        "q90": 62.5729,
+        "n": 48,
+        "latest": 62.0443
+       },
+       "trailing_history": {
+        "q10": 62.0507,
+        "q50": 62.3971,
+        "q90": 62.7407,
+        "n": 56,
+        "days": 56
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "hr-2026-10-10"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "sleep_duration_hours.w1.mean.q",
+      "question": "Quantiles (q10, q50, q90) of the mean of sleep_duration_hours (hours) over 2027-01-05 to 2027-01-11.",
+      "family": "sleep_weekly_mean",
+      "metric": "sleep_duration_hours",
+      "unit": "hours",
+      "horizon": "w1",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Resolved on the mean of the readings for the 7 target days, 2 days after the window ends.",
+      "void_rule": "Void if fewer than 5 of the 7 target days have a reading 3 days after the window ends.",
+      "resolves_from": "2027-01-13",
+      "void_from": "2027-01-14",
+      "contamination": "indirect",
+      "blinded": false,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "shakedown": false,
+      "status": "open",
+      "row_sha256": "8b41feb118caa8e0354ddd26193b1f0c718df091f619162115fb78e1492d2bea",
+      "target": {
+       "kind": "weekly_mean",
+       "window_start": "2027-01-05",
+       "window_end": "2027-01-11",
+       "min_days": 5,
+       "line": null,
+       "baseline": null
+      },
+      "answer": {
+       "q10": 7.1371,
+       "q50": 7.16,
+       "q90": 7.1829
+      },
+      "references": {
+       "nothing_changes": {
+        "q10": 7.1129,
+        "q50": 7.1157,
+        "q90": 7.1729,
+        "n": 48,
+        "latest": 7.1371
+       },
+       "trailing_history": {
+        "q10": 7.1371,
+        "q50": 7.16,
+        "q90": 7.1829,
+        "n": 56,
+        "days": 56
+       }
+      },
+      "references_shown": true,
+      "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+      "model": {
+       "route": "coach_narrative.structured_forecast",
+       "name": "claude-sonnet-4-6",
+       "id": "us.anthropic.claude-sonnet-4-6",
+       "reported": "synthetic"
+      },
+      "prompt_version": "2.0.0",
+      "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+      "regime_id": "none"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "weight_lbs.w1.change.q",
+      "question": "Quantiles (q10, q50, q90) of the mean of weight_lbs over 2027-01-05 to 2027-01-11 minus 251.001 (the mean of the 7 days before the round day), in lb.",
+      "family": "weight_weekly_change",
+      "metric": "weight_lbs",
+      "unit": "lb",
+      "horizon": "w1",
+      "answer_type": "quantiles",
+      "threshold": null,
+      "designated_reference": "last_change_repeats",
+      "resolution_rule": "Resolved on the mean weigh-in of the 7 target days minus the mean weigh-in of the 7 days before the round day (that mean is frozen at filing), 2 days after the window ends.",
+      "void_rule": "Void if fewer than 4 of the 7 target days have a weigh-in 3 days after the window ends.",
+      "resolves_from": "2027-01-13",
+      "void_from": "2027-01-14",
+      "contamination": "indirect",
+      "blinded": true,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "commitment": {
+       "sha256": "ec846f4c74c111d0565601b99ce434e8649b8b32a18e62322aac6036d95efad0",
+       "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+      },
+      "shakedown": false,
+      "status": "open"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "total_protein_g.w1.mean.p",
+      "question": "Probability that the mean of total_protein_g (g) over 2027-01-05 to 2027-01-11 is at or above 187.",
+      "family": "behaviour_probability",
+      "metric": "total_protein_g",
+      "unit": "g",
+      "horizon": "w1",
+      "answer_type": "probability",
+      "threshold": 187.0,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Happened if mean logged protein over the COMPLETE food days of the 7 target days is at or above the threshold frozen at filing (the median of the complete days among the 28 before the round day), read 3 days after the window ends. A partly imported or missing day is not a day of intake.",
+      "void_rule": "Void if fewer than 4 of the 7 target days are complete food days 7 days after the window ends.",
+      "resolves_from": "2027-01-14",
+      "void_from": "2027-01-18",
+      "contamination": "direct",
+      "blinded": true,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "commitment": {
+       "sha256": "e66fb221a922c8155c57462d20fda9763f6a0f0d03a2acffc272cbb2ee2c3fad",
+       "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+      },
+      "shakedown": false,
+      "status": "open"
+     },
+     {
+      "method_version": "2.0",
+      "registry_version": "2.1",
+      "round_id": "2027-01-04",
+      "question_id": "total_volume_kg.w1.lifting_days.p",
+      "question": "Probability that the number of days over 2027-01-05 to 2027-01-11 with a reading of total_volume_kg is at or above 4.",
+      "family": "behaviour_probability",
+      "metric": "total_volume_kg",
+      "unit": "days",
+      "horizon": "w1",
+      "answer_type": "probability",
+      "threshold": 4.0,
+      "designated_reference": "trailing_history",
+      "resolution_rule": "Happened if the number of the 7 target days with a logged lifting session is at or above the count frozen at filing (the median of the 4 weeks before the round day), read 2 days after the window ends. A week with no logged session counts as zero ONLY when the source's import is recorded as succeeding after the window closed.",
+      "void_rule": "Void if, 3 days after the window ends, the source's import has no recorded success after the window closed: an import outage is not evidence that no training happened.",
+      "resolves_from": "2027-01-13",
+      "void_from": "2027-01-14",
+      "contamination": "direct",
+      "blinded": true,
+      "filed_at": "2026-11-29T21:54:32.403739+00:00",
+      "commitment": {
+       "sha256": "7e124751ac2f569729e998bba1d8a301a87c5b61aab59fc8f330ea93b5364d88",
+       "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+      },
+      "shakedown": false,
+      "status": "open"
+     }
+    ]
+   }
+  ],
+  "questions": [
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "weight_lbs.w1.change.q",
+    "question": "Quantiles (q10, q50, q90) of the mean of weight_lbs over 2027-01-05 to 2027-01-11 minus 251.001 (the mean of the 7 days before the round day), in lb.",
+    "family": "weight_weekly_change",
+    "metric": "weight_lbs",
+    "unit": "lb",
+    "horizon": "w1",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "last_change_repeats",
+    "resolution_rule": "Resolved on the mean weigh-in of the 7 target days minus the mean weigh-in of the 7 days before the round day (that mean is frozen at filing), 2 days after the window ends.",
+    "void_rule": "Void if fewer than 4 of the 7 target days have a weigh-in 3 days after the window ends.",
+    "resolves_from": "2027-01-13",
+    "void_from": "2027-01-14",
+    "contamination": "indirect",
+    "blinded": true,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "commitment": {
+     "sha256": "ec846f4c74c111d0565601b99ce434e8649b8b32a18e62322aac6036d95efad0",
+     "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+    },
+    "shakedown": false,
+    "status": "open"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "total_volume_kg.w1.lifting_days.p",
+    "question": "Probability that the number of days over 2027-01-05 to 2027-01-11 with a reading of total_volume_kg is at or above 4.",
+    "family": "behaviour_probability",
+    "metric": "total_volume_kg",
+    "unit": "days",
+    "horizon": "w1",
+    "answer_type": "probability",
+    "threshold": 4.0,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Happened if the number of the 7 target days with a logged lifting session is at or above the count frozen at filing (the median of the 4 weeks before the round day), read 2 days after the window ends. A week with no logged session counts as zero ONLY when the source's import is recorded as succeeding after the window closed.",
+    "void_rule": "Void if, 3 days after the window ends, the source's import has no recorded success after the window closed: an import outage is not evidence that no training happened.",
+    "resolves_from": "2027-01-13",
+    "void_from": "2027-01-14",
+    "contamination": "direct",
+    "blinded": true,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "commitment": {
+     "sha256": "7e124751ac2f569729e998bba1d8a301a87c5b61aab59fc8f330ea93b5364d88",
+     "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+    },
+    "shakedown": false,
+    "status": "open"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "total_protein_g.w1.mean.p",
+    "question": "Probability that the mean of total_protein_g (g) over 2027-01-05 to 2027-01-11 is at or above 187.",
+    "family": "behaviour_probability",
+    "metric": "total_protein_g",
+    "unit": "g",
+    "horizon": "w1",
+    "answer_type": "probability",
+    "threshold": 187.0,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Happened if mean logged protein over the COMPLETE food days of the 7 target days is at or above the threshold frozen at filing (the median of the complete days among the 28 before the round day), read 3 days after the window ends. A partly imported or missing day is not a day of intake.",
+    "void_rule": "Void if fewer than 4 of the 7 target days are complete food days 7 days after the window ends.",
+    "resolves_from": "2027-01-14",
+    "void_from": "2027-01-18",
+    "contamination": "direct",
+    "blinded": true,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "commitment": {
+     "sha256": "e66fb221a922c8155c57462d20fda9763f6a0f0d03a2acffc272cbb2ee2c3fad",
+     "scheme": "sha256(canonical_json({round_id, question_id, answer, references, nonce})); numbers as 4-decimal strings"
+    },
+    "shakedown": false,
+    "status": "open"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.w1.mean.q",
+    "question": "Quantiles (q10, q50, q90) of the mean of sleep_duration_hours (hours) over 2027-01-05 to 2027-01-11.",
+    "family": "sleep_weekly_mean",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "w1",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the mean of the readings for the 7 target days, 2 days after the window ends.",
+    "void_rule": "Void if fewer than 5 of the 7 target days have a reading 3 days after the window ends.",
+    "resolves_from": "2027-01-13",
+    "void_from": "2027-01-14",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "8b41feb118caa8e0354ddd26193b1f0c718df091f619162115fb78e1492d2bea",
+    "target": {
+     "kind": "weekly_mean",
+     "window_start": "2027-01-05",
+     "window_end": "2027-01-11",
+     "min_days": 5,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 7.1371,
+     "q50": 7.16,
+     "q90": 7.1829
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 7.1129,
+      "q50": 7.1157,
+      "q90": 7.1729,
+      "n": 48,
+      "latest": 7.1371
+     },
+     "trailing_history": {
+      "q10": 7.1371,
+      "q50": 7.16,
+      "q90": 7.1829,
+      "n": 56,
+      "days": 56
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d7.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-11 (Monday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d7",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-12",
+    "void_from": "2027-01-14",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "848630513b60f059bbf7ac74fc2eb523d196b0732a339899e40b6c04aa52d32c",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-11",
+     "window_end": "2027-01-11",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 6.284,
+      "q50": 6.955,
+      "q90": 7.63,
+      "n": 48,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.1355,
+      "q50": 7.0402,
+      "q90": 8.9449,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d6.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-10 (Sunday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d6",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-11",
+    "void_from": "2027-01-13",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "48c6775b688f113b3d3a27c9aaed5259c959dfcc0d640ceeb65393a69c2ba8d3",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-10",
+     "window_end": "2027-01-10",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 6.688,
+      "q50": 7.07,
+      "q90": 7.09,
+      "n": 49,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.2568,
+      "q50": 7.0402,
+      "q90": 8.8236,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d5.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-09 (Saturday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d5",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-10",
+    "void_from": "2027-01-12",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "ba237c8e2629761c5f687d90ebbbab1ed614ea7a1576172f6a6429f2f675278d",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-09",
+     "window_end": "2027-01-09",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 6.36,
+      "q50": 7.01,
+      "q90": 7.831,
+      "n": 50,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.387,
+      "q50": 7.0402,
+      "q90": 8.6934,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d4.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-08 (Friday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d4",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-09",
+    "void_from": "2027-01-11",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "590abf1996b165cebe7ed480d170b2e794848c407b2bd5a9a215d3933a4d5595",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-08",
+     "window_end": "2027-01-08",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 5.86,
+      "q50": 6.83,
+      "q90": 8.24,
+      "n": 51,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.5284,
+      "q50": 7.0402,
+      "q90": 8.552,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d3.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-07 (Thursday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d3",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-08",
+    "void_from": "2027-01-10",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "b35746b51b7a66b1efb3f2336c776e0690b0f0c651ba08398221da002c373673",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-07",
+     "window_end": "2027-01-07",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 5.61,
+      "q50": 7.16,
+      "q90": 8.548,
+      "n": 52,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.6844,
+      "q50": 7.0402,
+      "q90": 8.3959,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d2.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-06 (Wednesday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d2",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-07",
+    "void_from": "2027-01-09",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "43df4443cea25185df7bec62ead5ecd98af6093b3b38fc557e14db250cc8de37",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-06",
+     "window_end": "2027-01-06",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 5.524,
+      "q50": 6.85,
+      "q90": 8.48,
+      "n": 53,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 5.8609,
+      "q50": 7.0402,
+      "q90": 8.2194,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "sleep_duration_hours.d1.q",
+    "question": "Quantiles (q10, q50, q90) of sleep_duration_hours (hours) on 2027-01-05 (Tuesday).",
+    "family": "sleep_daily",
+    "metric": "sleep_duration_hours",
+    "unit": "hours",
+    "horizon": "d1",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-06",
+    "void_from": "2027-01-08",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "resolved",
+    "row_sha256": "7daaf3d9c559e4d6734688eec71487891d8f8517952fd295bd21ee5f166d65b2",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-05",
+     "window_end": "2027-01-05",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 6.435,
+     "q50": 7.235,
+     "q90": 7.942
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 5.833,
+      "q50": 7.23,
+      "q90": 8.224,
+      "n": 54,
+      "latest": 7.0
+     },
+     "trailing_history": {
+      "q10": 6.435,
+      "q50": 7.235,
+      "q90": 7.942,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 6.069,
+      "q50": 7.0402,
+      "q90": 8.0114,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "none",
+    "resolution": {
+     "value": 7.0,
+     "resolved_on": "2027-01-06",
+     "resolver_version": "2.0",
+     "score": {
+      "pinball": 0.0894,
+      "covered": true
+     },
+     "reference_scores": {
+      "nothing_changes": {
+       "pinball": 0.118033,
+       "covered": true
+      },
+      "trailing_history": {
+       "pinball": 0.0894,
+       "covered": true
+      },
+      "ewma_v1": {
+       "pinball": 0.071447,
+       "covered": true
+      }
+     }
+    },
+    "resolved_at": "2026-11-29T21:54:32.458587+00:00"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.w1.mean.q",
+    "question": "Quantiles (q10, q50, q90) of the mean of recovery_score (%) over 2027-01-05 to 2027-01-11.",
+    "family": "recovery_weekly_mean",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "w1",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "trailing_history",
+    "resolution_rule": "Resolved on the mean of the readings for the 7 target days, 2 days after the window ends.",
+    "void_rule": "Void if fewer than 5 of the 7 target days have a reading 3 days after the window ends.",
+    "resolves_from": "2027-01-13",
+    "void_from": "2027-01-14",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "1e65cd842d637b364dedf37071dec76e7f4f690d9c1d8bdda81ccf74ff8c3646",
+    "target": {
+     "kind": "weekly_mean",
+     "window_start": "2027-01-05",
+     "window_end": "2027-01-11",
+     "min_days": 5,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 62.0507,
+     "q50": 62.3971,
+     "q90": 62.7407
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 61.682,
+      "q50": 61.7279,
+      "q90": 62.5729,
+      "n": 48,
+      "latest": 62.0443
+     },
+     "trailing_history": {
+      "q10": 62.0507,
+      "q50": 62.3971,
+      "q90": 62.7407,
+      "n": 56,
+      "days": 56
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d7.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-11 (Monday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d7",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-12",
+    "void_from": "2027-01-14",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "2b1e2bd1df1a7eea3ec4ded5b687447d20d8766f11c02bbdd1b6d8211974b464",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-11",
+     "window_end": "2027-01-11",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 32.0338,
+     "q50": 60.6004,
+     "q90": 89.167
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 49.235,
+      "q50": 59.395,
+      "q90": 69.42,
+      "n": 48,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 32.0338,
+      "q50": 60.6004,
+      "q90": 89.167,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d6.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-10 (Sunday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d6",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-11",
+    "void_from": "2027-01-13",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "0cd6ddec2b14d26a15494776d642b637f20767d5a9ae45aa021757d005ad9c2b",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-10",
+     "window_end": "2027-01-10",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 33.8533,
+     "q50": 60.6004,
+     "q90": 87.3475
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 55.238,
+      "q50": 61.09,
+      "q90": 61.38,
+      "n": 49,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 33.8533,
+      "q50": 60.6004,
+      "q90": 87.3475,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d5.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-09 (Saturday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d5",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-10",
+    "void_from": "2027-01-12",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "1b7335d3dbe1271a4a18a5bf30f203c255d6260611df19641068d6264c8acaf2",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-09",
+     "window_end": "2027-01-09",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 35.8061,
+     "q50": 60.6004,
+     "q90": 85.3947
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 50.437,
+      "q50": 60.185,
+      "q90": 72.478,
+      "n": 50,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 35.8061,
+      "q50": 60.6004,
+      "q90": 85.3947,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d4.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-08 (Friday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d4",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-09",
+    "void_from": "2027-01-11",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "54beef084a2e0394afd9b04290ebf84ba5e5321be261c34a55c3708b5205ef92",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-08",
+     "window_end": "2027-01-08",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 37.9264,
+     "q50": 60.6004,
+     "q90": 83.2744
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 42.92,
+      "q50": 57.46,
+      "q90": 78.59,
+      "n": 51,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 37.9264,
+      "q50": 60.6004,
+      "q90": 83.2744,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d3.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-07 (Thursday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d3",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-08",
+    "void_from": "2027-01-10",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "6ee8d4b560d1bc1f899c18e191918e94b1fcb004b235110e54dff595e93e0875",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-07",
+     "window_end": "2027-01-07",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 40.2666,
+     "q50": 60.6004,
+     "q90": 80.9342
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 39.09,
+      "q50": 62.47,
+      "q90": 83.162,
+      "n": 52,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 40.2666,
+      "q50": 60.6004,
+      "q90": 80.9342,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d2.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-06 (Wednesday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d2",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-07",
+    "void_from": "2027-01-09",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "open",
+    "row_sha256": "3abc7e246405bcb2e28fe29e9cf6111aa5675440b6659eec72466009ac8322b9",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-06",
+     "window_end": "2027-01-06",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 42.9138,
+     "q50": 60.6004,
+     "q90": 78.287
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 37.926,
+      "q50": 57.77,
+      "q90": 82.136,
+      "n": 53,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 42.9138,
+      "q50": 60.6004,
+      "q90": 78.287,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10"
+   },
+   {
+    "method_version": "2.0",
+    "registry_version": "2.1",
+    "round_id": "2027-01-04",
+    "question_id": "recovery_score.d1.q",
+    "question": "Quantiles (q10, q50, q90) of recovery_score (%) on 2027-01-05 (Tuesday).",
+    "family": "recovery_daily",
+    "metric": "recovery_score",
+    "unit": "%",
+    "horizon": "d1",
+    "answer_type": "quantiles",
+    "threshold": null,
+    "designated_reference": "ewma_v1",
+    "resolution_rule": "Resolved on the reading of the target day's row, read on the first daily run after that day.",
+    "void_rule": "Void if the source has no reading for the target day 3 days after it.",
+    "resolves_from": "2027-01-06",
+    "void_from": "2027-01-08",
+    "contamination": "indirect",
+    "blinded": false,
+    "filed_at": "2026-11-29T21:54:32.403739+00:00",
+    "shakedown": false,
+    "status": "resolved",
+    "row_sha256": "efc75020a081e2be66b090b49166c68bdb686574def4839a56cd3ccf4cde8a3d",
+    "target": {
+     "kind": "daily_level",
+     "window_start": "2027-01-05",
+     "window_end": "2027-01-05",
+     "min_days": 1,
+     "line": null,
+     "baseline": null
+    },
+    "answer": {
+     "q10": 46.0344,
+     "q50": 60.6004,
+     "q90": 75.1664
+    },
+    "references": {
+     "nothing_changes": {
+      "q10": 42.479,
+      "q50": 63.445,
+      "q90": 78.291,
+      "n": 54,
+      "latest": 60.0
+     },
+     "trailing_history": {
+      "q10": 51.55,
+      "q50": 63.505,
+      "q90": 74.161,
+      "n": 28,
+      "days": 28
+     },
+     "ewma_v1": {
+      "q10": 46.0344,
+      "q50": 60.6004,
+      "q90": 75.1664,
+      "n": 60,
+      "model": "ewma-v1"
+     }
+    },
+    "references_shown": true,
+    "evidence_sha256": "37bb851a4f9fd1eac1022a27dc51b992bcbbf15008c94c932d96f7349e03ea75",
+    "model": {
+     "route": "coach_narrative.structured_forecast",
+     "name": "claude-sonnet-4-6",
+     "id": "us.anthropic.claude-sonnet-4-6",
+     "reported": "synthetic"
+    },
+    "prompt_version": "2.0.0",
+    "prompt_sha256": "edae3bc6782afd90f97c85a22f8c8f765d3157eea5fb1428d7740290c015ac79",
+    "regime_id": "hr-2026-10-10",
+    "resolution": {
+     "value": 60.0,
+     "resolved_on": "2027-01-06",
+     "resolver_version": "2.0",
+     "score": {
+      "pinball": 1.071133,
+      "covered": true
+     },
+     "reference_scores": {
+      "nothing_changes": {
+       "pinball": 1.7679,
+       "covered": true
+      },
+      "trailing_history": {
+       "pinball": 1.337867,
+       "covered": true
+      },
+      "ewma_v1": {
+       "pinball": 1.071133,
+       "covered": true
+      }
+     }
+    },
+    "resolved_at": "2026-11-29T21:54:32.458439+00:00"
+   }
+  ],
+  "errata": []
+ },
+ "method_1": {
+  "state": "ok",
+  "as_of": "2027-01-18",
+  "number_calls": 40,
+  "repeating_engine": 30,
+  "ever_graded": 150,
+  "removed": 60,
+  "removed_wrong": 40,
+  "removed_right": 20,
+  "first_pct": 45,
+  "now_n": 90,
+  "now_pct": 50
+ }
+}

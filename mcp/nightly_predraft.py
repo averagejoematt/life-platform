@@ -14,6 +14,9 @@ WHAT A RUN DOES — nothing a chat turn could not already do, in the same order
      (2026-10-11): a live-cycle draft the pre-draft did not author (chat-built, or an unmarked cron
      draft), never pushed to Hevy, whose day has passed and which nobody has touched for
      `STALE_DRAFT_DAYS` (14 = `routine_repo.ORPHAN_DRAFT_DAYS`) days is archived the same way (reason `stale_untouched`).
+     #5795: and a pre-draft whose stamped `sequence_index` the sequence has since CREDITED (reason `sequence_done` —
+     the session it drafted was performed after it was drafted: 2026-11-11, run 03:00:07Z, session over 03:01:30Z).
+     That reason alone reaches past `today`, up to the run's target, because the stale draft IS tomorrow's.
      Fail-soft and reported as `sweep`.
   1. `scheduled_session(tomorrow)` — THE seam (below). No lifting session → the first-class
      `no_session` outcome, never a guessed one. Archetype-agnostic (full / upper / lower).
@@ -39,6 +42,10 @@ WHAT A RUN DOES — nothing a chat turn could not already do, in the same order
      gated by `budget_guard` feature `plan_critics` INSIDE stage 2 (`tools_plan._model_allowed`):
      at a paused tier the deterministic layer still runs and the record says the model did
      not. The outcome carries `model_ran` so the chat never reads a paused run as red-teamed.
+  6. #6459 `_commit_check`: every refusal `commit` runs, in dry mode, on the routine stage 2 left (`predraft_commit_check`) —
+     `committable_unchanged` with its reasons, stamped on the marker (the audit row: `inputs_snapshot` sits outside the
+     red-team binding's content hash, so the verdict stays bound), carried in NIGHTLY_PREDRAFT_SUMMARY and emitted as
+     `PredraftNotCommittable` (alarm `predraft-not-committable`). An `exists` night judges the waiting draft again, unstamped.
 
 WHAT A RUN NEVER DOES
   Commit. Nothing here reaches `_action_commit`, `hevy_write_client.create_routine` or
@@ -67,12 +74,22 @@ SCHEDULE AND DEAD-MAN (the registry — `JOB` below is the one declaration)
   BREACHING, so it goes red at the close of the 02:00–03:00Z bucket in BOTH cases — and the
   bucket's SampleCount tells them apart: 1 (Sum 0) is a run that crashed, 0 is a run that never
   happened. Before #4568 a crash emitted nothing and the two read the same.
+  #6334: every start claims its target date first (`mcp/predraft_claim.py`) — a redelivery of the same start exits
+  `duplicate` (no legs, NO datapoint: the holder emits it); a different start (the Hevy ingest trigger at the same
+  :00) waits for the holder, then runs.
 
 THE READ SIDE
   `predraft_for(target_date)` is what `plan_next_session` stage 1 attaches as `predraft`, so
   the evening chat's first call shows the waiting draft and its verdicts before anything else.
   Writer (`_mark_draft`) and reader share `MARKER`; the round trip through the real routine IR
-  serializer is the contract test.
+  serializer is the contract test. #5795: a draft whose stamped slot is already credited reads
+  `stale_sequence_done`, never `ready`.
+
+THE INGEST TRIGGER (#5795, `mcp/predraft_ingest.py`)
+  The Hevy poller (`ingestion/predraft_trigger.py`, behind `PREDRAFT_ON_INGEST`, default off) invokes the
+  warmer with `{"job": "nightly_predraft", "trigger": "hevy_ingest", ...}`; that run is gated on the
+  sequence crediting the ingested workout and emits NO dead-man datapoint — the 19:00 PT run is the one
+  `nightly-predraft-missing` watches.
 """
 
 from __future__ import annotations
@@ -84,6 +101,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from training.routine_repo import ORPHAN_DRAFT_DAYS
+from training.routine_variants import GENERATOR_VARIANTS  # #6476: the generator variants, named once beside the family rule
 
 from mcp.plan_helpers import coach_context_brief  # #5071
 from mcp.predraft_summary import summary_line  # #5199
@@ -134,12 +152,13 @@ STALE_DRAFT_DAYS = ORPHAN_DRAFT_DAYS
 """#4732 owner ruling 2026-10-11: a non-pre-draft draft untouched this many days is auto-archived. Not a
 local number: `routine_repo.ORPHAN_DRAFT_DAYS`, the same one the qa-smoke orphan-draft leg warns at."""
 STALE_REASON = "stale_untouched"
+SEQUENCE_DONE = "sequence_done"
+"""#5795: the sweep reason for a pre-draft whose stamped `sequence_index` the sequence has credited since."""
+INGEST_TRIGGER = "hevy_ingest"
+"""#5795: `event["trigger"]` on the Hevy poller's invoke (`ingestion/predraft_trigger.TRIGGER` — pinned equal by test)."""
 AUTO_ARCHIVE_KEY = "auto_archived"
 """Where a non-pre-draft archive is stamped — NEVER `MARKER`, which would make the row read as ours."""
 """#4732: the index Query page the sweep reads — the same bound `routine_repo.stale_draft_census` uses."""
-GENERATOR_VARIANTS = ("ideal", "floor", "re_entry", "disruption")  # #5088: the owner-switched short session
-"""The variants `routine_generator` persists for a lifting session — with the date and the archetype,
-each is one routine PARTITION (`_new_routine_id`, #3115)."""
 
 
 # ── THE seam ────────────────────────────────────────────────────────────────────────────
@@ -222,6 +241,24 @@ def _is_owner_routine(ir: Any) -> bool:
     return not _is_ours(ir) or bool(getattr(ir, "hevy_routine_id", None)) or getattr(ir, "status", None) == "active"
 
 
+def _stale_siblings(existing: list[Any]) -> list[Any]:
+    """#6476: the leftovers of an archived draft — never the owner's. A routine is one when it is an unmarked, unpushed
+    `draft` of a generator family (same date + archetype) whose OTHER member is archived: archiving the ideal used to
+    leave its floor sibling live, and on 2026-11-29 that sibling alone made the run skip 11-30 as `skipped_owner_routine`.
+    A `draft_custom` routine is never in a family, and a committed or pushed one is never a draft — both stay his."""
+    from training.routine_variants import family_of
+
+    archived = {r.routine_id for r in existing if getattr(r, "status", None) == "archived"}
+    return [
+        r
+        for r in existing
+        if getattr(r, "status", None) == "draft"
+        and not _is_ours(r)
+        and not getattr(r, "hevy_routine_id", None)
+        and (family_of(r) - {r.routine_id}) & archived
+    ]
+
+
 def _routine_role(ir: Any) -> tuple[str, str | None]:
     """(archetype, session_role or None) of a routine. The role is the generator's calendar stamp or
     the pre-draft marker's; a chat-authored routine carries only its archetype."""
@@ -278,6 +315,7 @@ def _mark_draft(
     before: dict[str, int] | None = None,
     owner_ids: frozenset[str] = frozenset(),
     plan_source: str = "charter",
+    state: dict[str, Any] | None = None,
 ) -> None:
     """Stamp the marker on EVERY routine the draft just persisted (ideal + its floor / re-entry
     siblings — `_action_draft` writes all of them), each as its next version, before stage 2 (see
@@ -318,15 +356,57 @@ def _mark_draft(
                 "drafted_at": run_at,
                 "session_label": session.get("label"),
                 "session_role": session.get("session_role"),
+                "sequence_index": session.get("sequence_index"),  # #5795: the slot drafted — the sweep's `sequence_done` reads it
                 "optional": bool(session.get("optional")),
                 "seam": "program_v04.build_session" if plan_source == "v04" else "plan_engine._scheduled_session",
                 "charter_version": (ir.inputs_snapshot or {}).get("charter_version"),  # #5085: the version that drafted it
                 "plan_source": plan_source,  # #5080: which engine this draft is (`charter`, or the frozen `v04` revert)
+                "state": state,  # #6376: the deload / disruption state it was drafted under — a change makes it stale
             },
         }
         ir.parent_version = ir.version
         ir.version = int(ir.version) + 1
         put_versioned(ir)
+
+
+STATE_CHANGED = "state_changed"
+
+
+def _state_of(session: dict[str, Any] | None, mode: dict[str, Any] | None) -> dict[str, Any]:
+    """#6376: what a draft must match to stay current — the served session's deload flag and the disruption phase."""
+    return {"deload": bool((session or {}).get("deload")), "disruption": str((mode or {}).get("phase") or "off")}
+
+
+def _drafted_state(ir: Any) -> dict[str, Any] | None:
+    """The state a pre-draft was made under, or None for a draft from before #6376 (not judged)."""
+    return ((getattr(ir, "inputs_snapshot", None) or {}).get(MARKER) or {}).get("state")
+
+
+def _archive_state_changed(ir: Any, run_at: str, now: dict[str, Any]) -> dict[str, Any]:
+    """Archive one pre-draft whose deload / disruption state no longer holds (the sweep's archive shape, a named reason)."""
+    from training.routine_repo import put_versioned
+
+    snap = dict(getattr(ir, "inputs_snapshot", None) or {})
+    was = _drafted_state(ir)
+    snap[MARKER] = {**(snap.get(MARKER) or {}), "archived": {"at": run_at, "reason": STATE_CHANGED, "was": was, "now": now}}
+    ir.inputs_snapshot, ir.status = snap, "archived"
+    ir.parent_version, ir.version = int(ir.version), int(ir.version) + 1
+    put_versioned(ir)
+    return {"routine_id": ir.routine_id, "was": was, "now": now}
+
+
+def _week_gate(ir: Any) -> str | None:
+    """#6393: the week-commitment commit gate (`week_commitments.commit_refusal`) on a waiting pre-draft — its refusal message,
+    or None when it would commit. Fail-soft here (stage 1 must answer): an unreadable check is not a refusal; commit itself
+    still fails closed."""
+    try:
+        from training import week_commitments
+
+        hit = week_commitments.commit_refusal(ir, lambda msg, **kw: {"error": msg, **kw})
+        return str(hit["error"])[:300] if hit else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"predraft_for: the week gate could not run ({type(e).__name__}: {e})")
+        return None
 
 
 def _disruption(target_date: str) -> dict[str, Any]:
@@ -367,12 +447,14 @@ def _draft_by_source(target_date: str, switch: dict[str, Any]) -> dict[str, Any]
     return {**ps.draft_v04(target_date, plan), "v04_plan": plan}
 
 
-def _v04_marked(plan: dict[str, Any]) -> dict[str, Any]:
-    """#5080: the marker's session for a v0.4 draft — the frozen plan's own role, so `_routine_role` reads what was drafted."""
+def _v04_marked(plan: dict[str, Any], sequence_index: Any = None) -> dict[str, Any]:
+    """#5080: the marker's session for a v0.4 draft — the frozen plan's own role, so `_routine_role` reads what was drafted.
+    #5795: the slot is the SEQUENCE's (the served session's `sequence_index`) — both engines fill the same next slot."""
     return {
         "label": f"v0.4 {plan['session_role']}",
         "session_role": plan["session_role"],
         "archetype": plan["archetype"],
+        "sequence_index": sequence_index,
         "optional": False,
     }
 
@@ -451,19 +533,52 @@ def _committed(ir: Any) -> bool:
     return bool(getattr(ir, "hevy_routine_id", None)) or getattr(ir, "status", None) == "active"
 
 
-def _sweep_reason(ir: Any, today: str, on_date: list[Any]) -> str | None:
+def _stamped_index(ir: Any) -> int | None:
+    """#5795: the `sequence_index` the pre-draft stamped on its marker, or None (a pre-#5795 draft, a pre-block day)."""
+    v = ((getattr(ir, "inputs_snapshot", None) or {}).get(MARKER) or {}).get("sequence_index")
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        return int(v)  # DynamoDB hands it back as a Decimal
+    except (TypeError, ValueError):
+        return None
+
+
+def _credited_before(day: str) -> int | None:
+    """#5795: how many program sessions the sequence credits before `day` — `session_sequence.completed_sessions` over
+    stage 1's own record (`_block_record`). None when the record was not read: an unknown is never read as done."""
+    from training import session_sequence
+
+    rows = _block_record(day)
+    return None if rows is None else len(session_sequence.completed_sessions(rows, day))
+
+
+def _slot_done(ir: Any, credited: int | None) -> bool:
+    """#5795: the slot this pre-draft drafted is already credited — the session it drafts was performed after the draft.
+    A session logged ON the draft's own day never counts (the sequence credits [block start, day)): it IS that day's."""
+    idx = _stamped_index(ir)
+    return idx is not None and credited is not None and idx < credited
+
+
+def _sweep_reason(ir: Any, today: str, on_date: list[Any], credited: Any = None) -> str | None:
     """Why the pre-draft's OWN uncommitted draft is dead, or None to leave it.
 
     Only a routine the pre-draft stamped (`_is_ours`), still `draft`, never pushed to Hevy. Expired:
     its target day is before `today`. Superseded: a committed routine of the same archetype is on its
-    date (the owner committed a session for that day — his own, or this primary, for a sibling)."""
+    date (the owner committed a session for that day — his own, or this primary, for a sibling).
+    #5795 sequence_done: `credited(day)` (sessions credited before the draft's day) has passed its stamped
+    slot — the ONE reason that also reaches a day after `today`."""
     if not _is_ours(ir) or getattr(ir, "status", None) != "draft" or getattr(ir, "hevy_routine_id", None):
         return None
     day = str(getattr(ir, "target_date", "") or "")
-    if not day or day > today:
+    if not day:
         return None
     if day < today:
         return "expired"
+    if credited is not None and _stamped_index(ir) is not None and _slot_done(ir, credited(day)):
+        return SEQUENCE_DONE
+    if day > today:
+        return None
     archetype = str(getattr(ir, "archetype", "") or "").lower()
     for other in on_date:
         if other.routine_id != ir.routine_id and _committed(other) and str(getattr(other, "archetype", "") or "").lower() == archetype:
@@ -505,15 +620,16 @@ def _stale_reason(ir: Any, today: str, cutoff: str) -> str | None:
     return STALE_REASON
 
 
-def sweep_expired(today: str, run_at: str, genesis: str | None = None) -> dict[str, Any]:
+def sweep_expired(today: str, run_at: str, genesis: str | None = None, horizon: str | None = None) -> dict[str, Any]:
     """Archive the pre-draft's own expired / superseded drafts — NEVER delete (#4732).
 
     The archive is `manage_hevy_routine archive`'s local-only branch (`_action_archive` for a routine
     never pushed to Hevy): status `archived` as the routine's next version, so every prior version stays
     readable. A routine the pre-draft did not author is touched by ONE rule only, the owner's
     (2026-10-11): a draft of his untouched for STALE_DRAFT_DAYS whose day has passed (`_stale_reason`),
-    stamped under `AUTO_ARCHIVE_KEY` so it never reads as a pre-draft. Never targets a day after `today`,
-    so tonight's draft (tomorrow) is never in reach."""
+    stamped under `AUTO_ARCHIVE_KEY` so it never reads as a pre-draft. Expired / superseded / stale never
+    target a day after `today`. #5795: up to `horizon` (the run's target) a pre-draft whose slot is already
+    credited is archived (`sequence_done`) — the run then drafts the slot the sequence now serves."""
     from common.pacific_time import shift_day_key
     from training.routine_repo import list_by_date_range, put_versioned
 
@@ -525,14 +641,21 @@ def sweep_expired(today: str, run_at: str, genesis: str | None = None) -> dict[s
     if genesis and genesis > start:
         start = genesis  # a pre-genesis draft is history, never this sweep's business
     stale_cutoff = shift_day_key(today, -STALE_DRAFT_DAYS)
-    rows = list_by_date_range(start, today, limit=SWEEP_LIMIT)
+    rows = list_by_date_range(start, max(today, horizon or today), limit=SWEEP_LIMIT)
+    credited_memo: dict[str, int | None] = {}
+
+    def credited(day: str) -> int | None:  # one record read per day, and only for a draft carrying a stamped slot
+        if day not in credited_memo:
+            credited_memo[day] = _credited_before(day)
+        return credited_memo[day]
+
     by_date: dict[str, list[Any]] = {}
     for ir in rows:
         by_date.setdefault(str(ir.target_date), []).append(ir)
     archived: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     for ir in rows:
-        reason = _sweep_reason(ir, today, by_date.get(str(ir.target_date), [])) or _stale_reason(ir, today, stale_cutoff)
+        reason = _sweep_reason(ir, today, by_date.get(str(ir.target_date), []), credited) or _stale_reason(ir, today, stale_cutoff)
         if not reason:
             continue
         snap = dict(getattr(ir, "inputs_snapshot", None) or {})
@@ -541,6 +664,8 @@ def sweep_expired(today: str, run_at: str, genesis: str | None = None) -> dict[s
             stamp["last_touched"] = _last_touched_day(ir)
             snap[AUTO_ARCHIVE_KEY] = stamp
         else:
+            if reason == SEQUENCE_DONE:
+                stamp["credited_before"] = credited(str(ir.target_date))
             snap[MARKER] = {**(snap.get(MARKER) or {}), "archived": stamp}
         ir.inputs_snapshot = snap
         ir.status = "archived"
@@ -553,7 +678,7 @@ def sweep_expired(today: str, run_at: str, genesis: str | None = None) -> dict[s
             continue
         archived.append({"routine_id": ir.routine_id, "target_date": ir.target_date, "reason": reason})
     return {
-        "window": {"start": start, "end": today, "stale_cutoff": stale_cutoff},
+        "window": {"start": start, "end": today, "horizon": max(today, horizon or today), "stale_cutoff": stale_cutoff},
         "scanned": len(rows),
         "archived": archived,
         "errors": errors,
@@ -573,7 +698,7 @@ def run(target_date: str | None = None) -> dict[str, Any]:
     # pre-draft as "expired" before its day. Fail-soft: a sweep error is named, never fatal.
     try:
         sweep_today = min(shift_day_key(target, -JOB["target_offset_days"]), pacific_today())
-        out["sweep"] = sweep_expired(sweep_today, run_at)
+        out["sweep"] = sweep_expired(sweep_today, run_at, horizon=target)  # #5795: + a stale-slot draft for the target
     except Exception as e:  # noqa: BLE001 — the draft still runs; the sweep's failure is on the record
         logger.warning(f"nightly predraft: the expired-draft sweep failed ({type(e).__name__}: {e})")
         out["sweep"] = {"error": f"{type(e).__name__}: {e}"[:300]}
@@ -612,7 +737,12 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         return out
 
     existing = _routines_for(target)
+    if stale := _stale_siblings(existing):  # #6476: an archived draft's leftover sibling is not his — named, then drafted over
+        out["stale_siblings"] = [{"routine_id": r.routine_id, "variant": getattr(r, "variant", None)} for r in stale]
+        existing = [r for r in existing if r not in stale]
     mine = [r for r in existing if _is_primary(r) and getattr(r, "status", None) != "archived"]
+    # #5795: a draft of an EARLIER slot than the one now served is never `exists` / resumed (the sweep archives it)
+    mine = [r for r in mine if not _slot_done(r, session.get("sequence_index"))]
     owners = [r for r in existing if _blocks_served_session(r, session, frozenset())]
     if owners:  # the served role is on file: read the record once to drop any already PERFORMED
         performed = _performed_hevy_ids(_block_record(target))
@@ -632,10 +762,15 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         out["other_routines_on_date"] = [
             {"routine_id": r.routine_id, "archetype": _routine_role(r)[0], "session_role": _routine_role(r)[1]} for r in others
         ]
+    changed = [r for r in mine if _drafted_state(r) not in (None, _state_of(session, mode))]
+    if changed:  # #6376: a deload recorded or disruption switched since the draft — it is archived and the slot redrafted
+        out["archived_state_changed"] = [_archive_state_changed(r, run_at, _state_of(session, mode)) for r in changed]
+        mine = [r for r in mine if r not in changed]
     done = [r for r in mine if _red_teamed(r)]
     if done:
         r = done[0]
         out.update(outcome=EXISTS, routine_id=r.routine_id, routine_version=int(r.version), critics=_critics_summary(_critics(r)))
+        out["commit_check"] = _commit_check(target, r.routine_id, stamp=False)  # #6459: the waiting draft, judged again tonight
         return out
 
     v04_built = None
@@ -672,11 +807,14 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         _mark_draft(
             target,
             routine_id,
-            _v04_marked(v04_built) if v04_built else session,  # #5080: a v0.4 draft carries ITS role, never the charter's
+            (
+                _v04_marked(v04_built, session.get("sequence_index")) if v04_built else session
+            ),  # #5080: a v0.4 draft carries ITS role, never the charter's
             run_at,
             {r.routine_id: int(r.version) for r in existing},
             frozenset(r.routine_id for r in others),
             "v04" if v04_built else "charter",
+            _state_of(session, mode),
         )
 
     out["shadow"] = _shadow(target, switch, session, routine_id, run_at, v04_built)
@@ -695,8 +833,29 @@ def run(target_date: str | None = None) -> dict[str, Any]:
         note_lint=_note_lint(target, routine_id),  # #5428: the drafted body, compiled and linted (compile only)
         committed=False,
         coach_context=coach_context_brief(target),  # #5071: the charter version + May frame the evening chat explains it in
+        commit_check=_commit_check(target, routine_id),  # #6459: would commit take the engine's own draft unchanged?
     )
     return out
+
+
+def _commit_check(target_date: str, routine_id: str, stamp: bool = True) -> dict[str, Any]:
+    """#6459: the commit gate's refusals, in dry mode, on the pre-draft as stage 2 left it (`predraft_commit_check`) — stamped on
+    its marker (the audit row) when `stamp`, and emitted as `PredraftNotCommittable` by `_claimed_run`. Never raises."""
+    from mcp import predraft_commit_check as pcc
+
+    try:
+        ir = next((r for r in _routines_for(target_date) if r.routine_id == routine_id), None)
+        if ir is None:
+            return {"committable_unchanged": None, "degraded": ["the drafted routine is not readable back"], "issue": "#6459"}
+        rec = pcc.check(ir)
+        if stamp:
+            try:
+                pcc.stamp(ir, rec, MARKER)
+            except Exception as e:  # noqa: BLE001 — the verdict still rides the summary and the metric
+                rec["stamp_error"] = f"{type(e).__name__}: {e}"[:200]
+        return rec
+    except Exception as e:  # noqa: BLE001 — unknown, named; never a pass and never the run's outcome
+        return {"committable_unchanged": None, "degraded": [f"{type(e).__name__}: {e}"[:200]], "issue": "#6459"}
 
 
 # ── the dead-man datapoint ──────────────────────────────────────────────────────────────
@@ -757,6 +916,24 @@ def _titration_leg() -> dict[str, Any]:
     return nightly_leg()
 
 
+def _weekly_checkin_leg() -> dict[str, Any]:
+    """#6484: the Sunday check-in, built on the Saturday run (after the titration leg, whose record it reads); fail-soft."""
+    try:
+        from mcp.weekly_checkin_leg import nightly_leg
+    except Exception as e:  # noqa: BLE001 — an import failure is named on the result, never raised into the pre-draft
+        return {"outcome": "failed", "error": type(e).__name__}
+    return nightly_leg()
+
+
+def _fuel_loop_leg() -> dict[str, Any]:
+    """#5792: a tripped protein/fat/fibre floor -> the window's menu + one Todoist prep task; fail-soft, never the outcome."""
+    try:
+        from mcp.fuel_loop import nightly_leg
+    except Exception as e:  # noqa: BLE001 — an import failure is named on the result, never raised into the pre-draft
+        return {"outcome": "failed", "error": type(e).__name__}
+    return nightly_leg()
+
+
 def _charter_version() -> Any:
     try:
         from training.training_charter import charter_version
@@ -769,26 +946,60 @@ def _charter_version() -> Any:
 def lambda_entry(event: dict[str, Any]) -> dict[str, Any]:
     """The scheduled entry. Never raises: a failure is logged with its class and emits the
     datapoint at 0 (#4568), so the dead-man — not a misattributed warmer Errors alarm — reports it.
-    #5200: the tracker leg runs FIRST so the draft's coach context reads the week this run just wrote."""
+    #5200: the tracker leg runs FIRST so the draft's coach context reads the week this run just wrote.
+    #5795: an ingest-triggered invoke goes to its own entry — gated on a credited session, no legs, no dead-man datapoint."""
+    if (event or {}).get("trigger") == INGEST_TRIGGER:
+        from mcp.predraft_ingest import lambda_entry as ingest_entry
+
+        return ingest_entry(event)
+    from common.pacific_time import pacific_today, shift_day_key
+
+    from mcp import predraft_claim as pc
+
+    asked = (event or {}).get("target_date")
+    target = asked or shift_day_key(pacific_today(), JOB["target_offset_days"])
+    claim = pc.take(target, pc.ON_DEMAND if asked else pc.SCHEDULED)  # #6334: one run per target date, before any write
+    if claim["state"] == pc.DUPLICATE:  # no sweep, no draft, no legs, no dead-man datapoint — the holder answers for the night
+        result = pc.duplicate_result(target, claim, job=JOB["name"])
+        logger.info("%s", summary_line(result, None))
+        logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
+        return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    try:
+        result = _claimed_run(target, claim)
+    finally:
+        pc.release(target, claim)
+    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+
+
+def _claimed_run(target: str, claim: dict[str, Any]) -> dict[str, Any]:
+    """The scheduled run's body, under the #6334 claim: the tracker leg, the pre-draft, the other legs, the dead-man."""
     tracker = _may_tracker_leg()  # #5073: the newest completed week's tracker row; fail-soft, never the outcome
     try:
-        result = run((event or {}).get("target_date"))
+        result = run(target)
     except Exception as e:  # noqa: BLE001 — reported by name; the dead-man reads the 0
         logger.exception("nightly pre-draft failed")
         result = {"job": JOB["name"], "outcome": FAILED, "error": f"{type(e).__name__}: {e}"[:300]}
+    result["claim"] = claim
     result["may_tracker"] = tracker
     result["fitness_battery"] = _fitness_battery_leg()  # #5078: upcoming|due|overdue|missed + FitnessBatteryMissed; never the outcome
     result["calibration"] = _calibration_leg()  # #5061: the tape/photo dead-man witness; fail-soft, never the outcome
     result["titration"] = _titration_leg()  # #5096: the coming week's calorie titration record; never the outcome
+    result["weekly_checkin"] = _weekly_checkin_leg()  # #6484: Saturday builds Sunday's check-in; never the outcome
+    result["fuel_loop"] = _fuel_loop_leg()  # #5792: the kitchen intervention a tripped floor names; never the outcome
     print(emf_line(result.get("outcome") or FAILED))
+    from mcp.predraft_commit_check import emf_line as commit_emf
+
+    if commit_line := commit_emf(result.get("commit_check"), JOB["metric_dimension"]):  # #6459: alarm `predraft-not-committable`
+        print(commit_line)
     logger.info("%s", summary_line(result, _charter_version()))  # #5199: FIRST and compact — the detail line below is clipped
     logger.info("NIGHTLY_PREDRAFT %s", json.dumps(result, default=str)[:4000])
-    return {"statusCode": 200, "body": json.dumps(result, default=str), "headers": {"Content-Type": "application/json"}}
+    return result
 
 
 # ── read side: what plan_next_session stage 1 shows the evening chat ────────────────────
-def predraft_for(target_date: str) -> dict[str, Any]:
-    """The nightly pre-draft waiting for `target_date`, or an honest statement that none is."""
+def predraft_for(target_date: str, state: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The nightly pre-draft waiting for `target_date`, or an honest statement that none is. `state` (#6376): the served
+    session's current deload / disruption state — a draft made under another state is `stale_state`, never `ready`."""
     mine = [r for r in _routines_for(target_date) if _is_primary(r) and getattr(r, "status", None) != "archived"]
     if not mine:
         return {
@@ -800,13 +1011,50 @@ def predraft_for(target_date: str) -> dict[str, Any]:
                 f"`{JOB['deadman_alarm']}` alarm covers the last). Build the session as usual."
             ),
         }
+    stale: list[Any] = []
+    if any(_stamped_index(r) is not None for r in mine):  # #5795: a slot credited since the draft is not ready
+        n = _credited_before(target_date)
+        stale = [r.routine_id for r in mine if _slot_done(r, n)]
+        mine = [r for r in mine if r.routine_id not in stale] or mine
     r = mine[0]
     rec = _critics(r)
     base = {"target_date": target_date, "routine_id": r.routine_id, "routine_version": int(r.version), "status_in_repo": r.status}
     base["drafted_at"] = ((r.inputs_snapshot or {}).get(MARKER) or {}).get("drafted_at")
     base["plan_source"] = ((r.inputs_snapshot or {}).get(MARKER) or {}).get("plan_source") or "charter"  # #5080: which engine drafted it
+    if r.routine_id in stale:
+        return {
+            **base,
+            "status": "stale_sequence_done",
+            "sequence_index": _stamped_index(r),
+            "how_to_use": (
+                "This pre-draft is of a session ALREADY PERFORMED — its sequence slot was credited after it was drafted — so do "
+                "not review or commit it; build the session the sequence now serves. The next pre-draft run archives it."
+            ),
+        }
+    if state is not None and _drafted_state(r) not in (None, state):
+        return {
+            **base,
+            "status": "stale_state",
+            "drafted_under": _drafted_state(r),
+            "now": state,
+            "how_to_use": (
+                "This pre-draft was built before a deload was recorded or disruption mode changed — do not review or commit it; "
+                "draft the session again (manage_hevy_routine draft). The next pre-draft run archives it."
+            ),
+        }
     if not _red_teamed(r):
         return {**base, "status": "drafted_not_red_teamed", "how_to_use": "Run stage 2 on this routine_id before anything else."}
+    refused = _week_gate(r)
+    if refused:  # #6393: the engine's own draft fails its own commit gate — never offered as "ready" to arbitrate
+        return {
+            **base,
+            "status": "gate_refused",
+            "gate": refused,
+            "how_to_use": (
+                "The engine's own pre-draft FAILS its commit gate (" + refused + "). Do not present it to Matthew as an option or "
+                "repair it silently in chat: say once what fails, then redraft (manage_hevy_routine draft) and run stage 2 again."
+            ),
+        }
     summary = _critics_summary(rec)
     how = (
         "A draft for this date was built and red-teamed overnight — REVIEW it rather than building a new one: "
@@ -815,7 +1063,10 @@ def predraft_for(target_date: str) -> dict[str, Any]:
     )
     if not summary.get("model_ran"):
         how += " The critics' MODEL did not run (see model_paused_reason) — the deterministic layer only; say so."
-    if summary.get("veto"):
+    if ((rec.get("plan_conformance") or {}) if isinstance(rec, dict) else {}).get("failed"):
+        # a malformed routine (a one-member superset), not a critic's judgement: no override clears it (#6366)
+        how += " The routine is malformed (plan conformance FAILED) — redraft; a veto_override cannot clear it."
+    elif summary.get("veto"):
         how += " A veto stands: redraft or re-run stage 2 with veto_override before any commit."
     return {**base, "status": "ready", "critics": summary, "how_to_use": how}
 
@@ -824,7 +1075,12 @@ def attach_to_stage_1(out: dict[str, Any], target_date: str) -> None:
     """Put `predraft` on a stage-1 payload and, when a red-teamed draft is waiting, lead `how_to_use`
     with it. A failed read is reported `unreadable`, never as "no pre-draft" (ADR-104)."""
     try:
-        pre = predraft_for(target_date)
+        session = ((out or {}).get("constraint_block") or {}).get("session") or {}
+        try:
+            mode = _disruption(target_date)
+        except Exception:  # noqa: BLE001 — an unread disruption state is not a change; the deload flag is still compared
+            mode = {}
+        pre = predraft_for(target_date, _state_of(session, mode) if session else None)
     except Exception as e:  # noqa: BLE001 — stage 1 must still answer; the read's failure is named
         pre = {"status": "unreadable", "target_date": target_date, "error": f"{type(e).__name__}: {e}"[:200]}
     out["predraft"] = pre

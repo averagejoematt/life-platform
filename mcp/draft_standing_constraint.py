@@ -87,7 +87,8 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
             from mcp.tools_plan import _protein_days_7d
 
             read = _protein_days_7d
-        missed, measured = read(target_date)
+        pair = read(target_date)
+        missed, measured = pair
     except Exception as e:  # noqa: BLE001 — unknown, never clear
         logger.warning("green block: protein read failed: %s", e)
         return {"id": GREEN_TRIPWIRE, "state": "unknown", "detail": f"protein read failed ({type(e).__name__})"}
@@ -99,6 +100,7 @@ def protein_tripwire(target_date: str, reader: Callable[[str], tuple[int | None,
         "state": "tripped" if tripped else "clear",
         "missed": int(missed),
         "measured": measured,
+        "partial_days": getattr(pair, "partial", None),  # #6430: a partial log is left out, and named
         "threshold_days": int(t["threshold_days"]),
         "provenance": t["provenance"],
     }
@@ -109,7 +111,7 @@ def green_withheld_reason(trip: dict[str, Any]) -> str | None:
     from training import green_block
 
     if trip.get("id") in green_block.GREEN_BLOCKED_BY and trip.get("state") == "tripped":
-        return f"protein floor missed {trip['missed']} of 7"
+        return f"protein floor missed {trip['missed']} of {trip.get('measured')} measured days"  # #6430: never 'of 7'
     return None
 
 
@@ -120,8 +122,13 @@ def cardio_block(
     layer: Any = None,
     cardio_index: dict[str, list] | None = None,
     previous: dict[str, Any] | None = None,
+    live: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """(ExerciseBlock | None, pick) — the day's block from the charter's cardio menu (#5076).
+
+    `live` (#5861, `live_program.cardio_context(ideal)` — None in shadow, so the block is built exactly as before): the live
+    cardio fit (`live_program.cardio_fit`: steps first, conditioning placement, the shared-cap setting, strain) and the
+    symptom line on a conditioning note (`live_program.cardio_note`). A dropped block returns (None, {"state": "live_dropped"}).
 
     The kind and the machine are `cardio_menu.choose_kind` over this week's performed cardio
     (`cardio_index`, None = unread: no conditioning is counted, so the placement starts the week) and the
@@ -132,7 +139,7 @@ def cardio_block(
     menu's choice under `menu`. Under a constraint that forbids HR prescriptions the note carries no HR.
     `previous` (`cardio_menu.previous_performed`) is the previous performed session: the recumbent serves a
     conditioning block only the day after the heavy lower session (owner ruling 2026-10-25 on #5076)."""
-    from training import cardio_menu, cardio_note, recent_aerobic
+    from training import cardio_menu, cardio_note, cardio_reason, recent_aerobic
     from training.routine_ir import ExerciseBlock, Set
 
     try:
@@ -153,7 +160,21 @@ def cardio_block(
         )
     except Exception as e:  # noqa: BLE001 — named, never a lost draft
         logger.warning("cardio block: pick failed: %s", e)
-        return None, {"state": "failed", "error": type(e).__name__}
+        return None, {
+            "state": "failed",
+            "error": type(e).__name__,
+            "reason": cardio_reason.unknown(f"the cardio pick failed: {type(e).__name__}"),
+        }
+    from training import live_program
+
+    if live is not None:  # #5861 second red team: the week-to-week progression reads his performed blocks (live only)
+        live = {**live, "by_machine": hist["by_machine"], "target_date": target_date}
+    fitted, live_lines = live_program.cardio_fit(menu, live)  # shadow: (menu, []); live: the decision on live["cardio_reason"]
+    fit_reason = (live or {}).get("cardio_reason")  # #6503: the engine's own reason, structured (None in shadow)
+    if fitted is None:
+        reason = fit_reason or cardio_reason.unknown("the live fit dropped the block without recording a reason")
+        return None, {"state": "live_dropped", "live": live_lines, "reason": reason}
+    menu = fitted
     key, kind = menu["machine"], menu["kind"]
     compose = lambda k, m: cardio_note.compose(  # noqa: E731 — one call shape, used twice below
         movement_key=key,
@@ -168,12 +189,13 @@ def cardio_block(
         placement_why=menu["why"],
         previous=previous,
     )
-    minutes = cardio_menu.block_minutes(kind)
+    minutes = min(cardio_menu.block_minutes(kind), int(menu.get("live_minutes") or 10**6))
     notes, audit = compose(kind, minutes)
     if audit["kind"] != kind:  # the no-push gate demoted a hard kind: the minutes and the pick follow the kind the note carries
         kind = audit["kind"]
-        minutes = cardio_menu.block_minutes(kind)
+        minutes = min(cardio_menu.block_minutes(kind), int(menu.get("live_minutes") or 10**6))
         notes, audit = compose(kind, minutes)
+    notes = live_program.cardio_note(notes, live, audit["kind"])  # shadow: unchanged
     pick = cardio_menu.align_pick(pick, kind, key)  # #5201: pick, block and note name one modality and one cue
     block = ExerciseBlock(
         movement_key=key,
@@ -182,7 +204,9 @@ def cardio_block(
         rationale_tag=f"cardio:{key}:menu:{audit['kind']}",
     )
     menu_out = {"kind": audit["kind"], "machine": key, "minutes": minutes, "why": menu["why"], "previous_session": previous}
-    return block, {**pick, "menu": menu_out}
+    # #6503: the served block's reason names the block as it ships (the no-push gate may have demoted the kind)
+    reason = cardio_reason.served(audit["kind"], minutes, key, capped_from=(fit_reason or {}).get("capped_from"))
+    return block, {**pick, "menu": menu_out, "reason": reason, **({"live": live_lines} if live else {})}
 
 
 def _catalog() -> dict[str, Any]:
@@ -281,16 +305,15 @@ def apply_gate(
     return structured
 
 
-def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | None, str | None], dict]) -> dict[str, Any]:
-    """`_action_draft`'s #5000 step on the ideal routine: read the constraint and the tripwire, run the
-    adaptation (`adapt(constraint, green_withheld)`), append the cardio block, stamp the reads on the
-    snapshot. Returns the payload keys plus `adaptation` (the structured branches). No ideal → no-op."""
-    if ideal is None:
-        return {"adaptation": {}, "standing_constraint": None, "green_block": None, "cardio_block": None}
-    constraint = read_standing_constraint(target_date)
-    protein = protein_tripwire(target_date)
-    withheld = green_withheld_reason(protein)
-    adaptation = adapt(constraint, withheld)
+def append_cardio(
+    ideal: Any, target_date: str, constraint: dict[str, Any] | None, archetype: str | None = None, serve_baseline: bool = True
+) -> tuple[Any, dict]:
+    """(the appended block or None, pick) — the day's cardio block (`cardio_block`, from the charter's menu) APPENDED to
+    `ideal` after its last lift, the session shape refreshed, the level pass run and the session block's low-energy line
+    synced. The ONE placement both the engine draft (`gate_draft`) and the chat draft (`plan_cardio_pick.place_custom_cardio`,
+    #6380) use. `archetype` overrides the routine's own (a chat draft's is its program slot's). `serve_baseline` (#6477): the
+    engine draft may serve the fixed-workload treadmill test when due; the chat draft passes False — never a chat draft.
+    Fail-soft throughout."""
     layer = None
     try:
         from mcp import shared_quantities
@@ -305,9 +328,16 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
     from training.cardio_cues import previous_of
 
     previous = previous_of(ideal, target_date)  # #5076: the session the Hevy sequence last credited, from the calendar
-    cardio, pick = cardio_block(
-        target_date, getattr(ideal, "archetype", "") or "", constraint, layer=layer, cardio_index=cardio_index, previous=previous
-    )
+    from training import live_program
+
+    live = live_program.cardio_context(ideal)  # #5861: None in shadow
+    arch = archetype or getattr(ideal, "archetype", "") or ""
+    cardio, pick = cardio_block(target_date, arch, constraint, layer=layer, cardio_index=cardio_index, previous=previous, live=live)
+    if live is not None:
+        ideal.rationale = list(getattr(ideal, "rationale", None) or []) + list((pick or {}).get("live") or [])
+        from training.live_shape import walk_note
+
+        walk_note(ideal, (pick or {}).get("live"))  # #5861 FIX4: the week's optional walk, on exercise 1 (live only)
     if cardio is not None:
         ideal.exercises.append(cardio)
         _refresh_session_shape(ideal)
@@ -315,9 +345,28 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
         try:
             from training.routine_generator import attach_cardio_cues
 
-            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer)
+            attach_cardio_cues(ideal, cardio_index=cardio_index, aerobic_block=layer, serve_baseline=serve_baseline)  # #6477
         except Exception as e:  # noqa: BLE001 — the block keeps the note cardio_block wrote
             logger.warning("cardio block: level pass failed: %s", e)
+        from training import session_block
+
+        # the session block went on exercise 1 in `adapt`, before this cardio existed: its low-energy line follows the cardio
+        # the session now has (lint L3) — on the draft itself, not only after stage 2's re-stamp (#6367)
+        session_block.sync_low_energy(ideal)
+    return cardio, pick
+
+
+def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | None, str | None], dict]) -> dict[str, Any]:
+    """`_action_draft`'s #5000 step on the ideal routine: read the constraint and the tripwire, run the
+    adaptation (`adapt(constraint, green_withheld)`), append the cardio block, stamp the reads on the
+    snapshot. Returns the payload keys plus `adaptation` (the structured branches). No ideal → no-op."""
+    if ideal is None:
+        return {"adaptation": {}, "standing_constraint": None, "green_block": None, "cardio_block": None}
+    constraint = read_standing_constraint(target_date)
+    protein = protein_tripwire(target_date)
+    withheld = green_withheld_reason(protein)
+    adaptation = adapt(constraint, withheld)
+    cardio, pick = append_cardio(ideal, target_date, constraint)
     summary = {k: constraint.get(k) for k in ("id", "active_from", "memory_read")} if constraint else None
     green = {**protein, "withheld": bool(withheld)}
     ideal.inputs_snapshot = {**(ideal.inputs_snapshot or {}), "standing_constraint": summary, "green_block": green, "cardio_pick": pick}
@@ -327,6 +376,8 @@ def gate_draft(ideal: Any, target_date: str, adapt: Callable[[dict[str, Any] | N
         "green_block": green,
         "cardio_block": {
             "appended": cardio is not None,
+            # #6503: the engine's own cardio reason — the plan card says `reason.line` verbatim, never an inferred one
+            "reason": (pick or {}).get("reason"),
             "pick": pick,
             # the gym cardio minutes the drafted routine adds to the day's steps/movement goal (#5076 -> #5056)
             "movement_minutes": (ideal.inputs_snapshot.get("cardio_plan") or {}).get("movement_minutes"),

@@ -50,6 +50,8 @@ from ai import ai_calls, ai_context  # noqa: E402
 from coach import coach_input_facts as ci, coach_state_updater  # noqa: E402
 from health import nutrition_logging as nl  # noqa: E402
 
+from tests.food_fixture_stamps import after_day  # noqa: E402
+
 _FIXTURE = os.path.join(_REPO, "tests", "fixtures", "coach_input_premises_4185", "api_nutrition_overview_2026-09-26.json")
 with open(_FIXTURE, encoding="utf-8") as _fh:
     LIVE = json.load(_fh)
@@ -62,6 +64,7 @@ ALL_ROWS = [
         "date": r["date"],
         "total_protein_g": r["protein_g"],
         "total_calories_kcal": r["calories"],
+        "ingested_at": after_day(r["date"]),  # #6401: stored rows carry an import stamp
     }
     for r in LIVE["nutrition_trend"]
 ]
@@ -645,7 +648,7 @@ def _weekly_gate(monkeypatch, text, rows, today):
     monkeypatch.setattr(ci, "pacific_today", lambda: today)
     monkeypatch.setattr(az, "_load_canonical_facts", dict)
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda req, timeout=None: {"content": [{"type": "text", "text": text}]})
-    return az._gate_prose("weekly_priority", text, text, "sk-test", available_logs=frozenset())
+    return az._gate_prose("weekly_priority", text, text, available_logs=frozenset())
 
 
 def test_the_weekly_integrator_gate_holds_the_106_9_protein_read(monkeypatch):
@@ -923,7 +926,7 @@ def _weekly_gate_with(monkeypatch, az, text, rows, today):
     monkeypatch.setattr(az, "pacific_today", lambda: today)
     monkeypatch.setattr(ci, "pacific_today", lambda: today)
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", lambda req, timeout=None: {"content": [{"type": "text", "text": text}]})
-    return az._gate_prose("weekly_priority", text, text, "sk-test", available_logs=frozenset())
+    return az._gate_prose("weekly_priority", text, text, available_logs=frozenset())
 
 
 def test_an_age_decade_idiom_is_not_a_figure_to_ground():

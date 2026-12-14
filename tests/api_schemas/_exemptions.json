@@ -7,6 +7,10 @@
     "category": "write-path",
     "reason": "POST-only \u2014 board follow-up turn (write)"
   },
+  "/api/brief_response": {
+    "category": "auth-gated",
+    "reason": "#6175: an owner-only HTML door behind a one-use 256-bit token minted by the Morning Brief \u2014 GET is a confirmation page, POST records his answer; no public JSON contract to snapshot"
+  },
   "/api/challenge_checkin": {
     "category": "write-path",
     "reason": "POST-only \u2014 records a challenge check-in (write)"
@@ -18,6 +22,14 @@
   "/api/challenge_vote": {
     "category": "write-path",
     "reason": "POST-only \u2014 votes on a challenge (write)"
+  },
+  "/api/coach_brief": {
+    "category": "capture-failed",
+    "reason": "Owner ruling 2026-11-09 (third, E): the public-safe coaching brief is dark \u2014 404 for every coach while common/public_brief_policy.PUBLICATION_LIVE is off; capture a snapshot (?coach=<id>) when the owner turns it on"
+  },
+  "/api/coach_room_words": {
+    "category": "capture-failed",
+    "reason": "Owner ruling 2026-11-09 (third, D); released by the owner's CR2 GO 2026-11-11 (second message): the route answers ?coach=<id> only (bare = 404), so the generic capture fails; its shape is pinned by tests/test_coach_room_words_cr2.py"
   },
   "/api/cohort_submit": {
     "category": "write-path",

@@ -3,7 +3,8 @@
 WHAT THIS IS FOR
 
 The daily recap card needs a whole day in one shape: weight, the workout, habits,
-nutrition, whether he journaled, how far he walked. Six partitions, one date.
+nutrition, how far he walked. One date. (Whether he journaled is private activity and is not read,
+owner rulings 2026-11-03/05.)
 
 WHY A NEW MODULE AND NOT THE BRIEF'S READERS
 
@@ -25,9 +26,10 @@ missing, and the template layer refuses to render a field it does not have (#374
 WHAT IS DELIBERATELY NOT READ
 
 Food ITEM names (macrofactor is TIER_OWNER_ONLY; only rollup numbers cross this boundary)
-and journal BODY text (the template labels are enough to say "he journaled"). Both are
-enforced by the compensating control in `tests/test_recap_gate_3746.py`, because the
-cheapest place to stop a leak is before the value is ever loaded.
+and the journal — not its body text, and since the owner rulings of 2026-11-03/05 not its
+presence either (no template labels, no journal day-grade component). Both are enforced by
+the compensating control in `tests/test_recap_gate_3746.py`, because the cheapest place to
+stop a leak is before the value is ever loaded.
 
 THE ONE FREE-TEXT FIELD, AND WHY IT IS THE ONLY ONE (#3749)
 
@@ -64,6 +66,10 @@ from common.metric_truth import resolve_steps, steps_sources  # #4630 / ADR-163:
 from common.pacific_time import pacific_day_n
 from common.strava_read_seam import strava_read_seam  # #4419: multi-device strava duplicates removed at the read
 from experiment.phase_filter import with_phase_filter
+from health import (
+    day_grade_public,  # owner ruling 2026-11-05: the card's grade is the public variant
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +88,7 @@ def _get_day(table, source: str, date: str) -> dict[str, Any] | None:
 
 
 def _query_prefix(table, source: str, sk_prefix: str) -> list[dict[str, Any]]:
-    """Every row under a sort-key prefix (hevy workouts, journal entries)."""
+    """Every row under a sort-key prefix (hevy workouts)."""
     from boto3.dynamodb.conditions import Key
 
     try:
@@ -192,8 +198,6 @@ class DayFacts:
     steps: float | None = None
     water_oz: float | None = None
     water_target_oz: float | None = None
-    # mind
-    journal_templates: list[str] = field(default_factory=list)
     # the one free-text field on the card — SELECTED from a coach's public_summary,
     # never minted for the card. `coach_line_source` is the OUTPUT# record it came from,
     # so any line on any card can be traced back to the run that wrote it (#3749).
@@ -238,13 +242,6 @@ class DayFacts:
     grade_series: list[str | None] = field(default_factory=list)
     # provenance
     absent: list[str] = field(default_factory=list)
-
-    @property
-    def journaled(self) -> bool | None:
-        """None when the journal partition could not be read at all."""
-        if "notion" in self.absent:
-            return None
-        return bool(self.journal_templates)
 
     @property
     def total_lost_lb(self) -> float | None:
@@ -417,9 +414,12 @@ def day_facts(table, date: str, *, experiment_start: str | None = None) -> DayFa
         facts.tier0_streak = computed.get("tier0_streak")
         # The platform's own verdict on the day, and what earned it. 53 fields were sitting
         # here while the first cards drew four (#3741 rework).
-        facts.grade_letter = computed.get("day_grade_letter")
-        facts.grade_score = computed.get("day_grade_score")
-        facts.component_scores = {k: v for k, v in (computed.get("component_scores") or {}).items() if v is not None}
+        # Owner ruling 2026-11-05: the card is public, so the grade is the PUBLIC variant of the day_grade record
+        # (no journal component; habits over public habits) — none drawn when the record has none (fail closed).
+        _grade = day_grade_public.public_grade(_get_day(table, "day_grade", date)) or {}
+        facts.grade_letter = day_grade_public.public_letter({day_grade_public.PUBLIC_KEY: _grade})
+        facts.grade_score = _grade.get("total_score")
+        facts.component_scores = {k: v for k, v in (_grade.get("component_scores") or {}).items() if v is not None}
         facts.readiness = computed.get("readiness_score")
         facts.readiness_colour = computed.get("readiness_colour")
         facts.acwr = computed.get("acwr")
@@ -485,7 +485,7 @@ def day_facts(table, date: str, *, experiment_start: str | None = None) -> DayFa
         facts.walk_miles = walk_miles(strava.get("activities") or [])
         facts.longest_outdoor_walk_mi = longest_outdoor_walk_mi(strava.get("activities") or [], hevy_rows)
 
-    mf = _get_day(table, "macrofactor", date)
+    mf = nutrition_logging.intake_day(_get_day(table, "macrofactor", date))  # #6401: a partial or stub day is absent
     if mf is None:
         facts.absent.append("macrofactor")
     else:
@@ -514,13 +514,6 @@ def day_facts(table, date: str, *, experiment_start: str | None = None) -> DayFa
         facts.goal_weight_lb = float(EXPERIMENT_GOAL_WEIGHT_LBS)
     except Exception:  # noqa: BLE001
         pass
-
-    journal = _query_prefix(table, "notion", f"DATE#{date}#journal#")
-    if not journal:
-        facts.absent.append("notion")
-    # Template LABELS only. The body is the entry; a public card says that he wrote, never
-    # what he wrote.
-    facts.journal_templates = [t for t in (j.get("template") for j in journal) if t]
 
     facts.met_by_measurement = [m for m in facts.missed_tier0 if measured_twin_met(m, facts)]
     facts.missed_tier0 = [m for m in facts.missed_tier0 if m not in facts.met_by_measurement]
@@ -789,12 +782,13 @@ def coach_line(table, date: str, beat: str = "", *, coach_order=None) -> tuple:
                        because a missing quote is a smaller wrong than a missing card —
                        but it renders saying so.
     """
-    from coach import audience_guard
+    from coach import audience_guard, narrative_stop
 
     order = coach_order if coach_order is not None else card_coach_order(beat)
+    read_rows = _brief_reads if narrative_stop.repointed() else _coach_outputs  # #6395 stage 1 (built dark)
     failed = False
     for coach_id in order:
-        rows, ok = _coach_outputs(table, coach_id, date)
+        rows, ok = read_rows(table, coach_id, date)
         failed = failed or not ok
         for item in rows:
             blurb = audience_guard.public_blurb(item, limit=COACH_LINE_MAX_CHARS * 4)
@@ -825,6 +819,22 @@ def _coach_outputs(table, coach_id: str, date: str) -> tuple:
     return [d2f(i) for i in resp.get("Items", [])], True
 
 
+def _brief_reads(table, coach_id: str, date: str) -> tuple:
+    """(rows, ok) — #6395 stage 1 (built dark, owner ruling 2026-12-12): once the per-coach narratives have stopped,
+    the card's coach line is selected from the coach's WEEKLY PUBLIC BRIEF of the card's own week (the seven days
+    ending on ``date``), laid onto the narrative read's fields (``coach.narrative_stop.as_read``), and never an older
+    one. Selection is unchanged: a verbatim sentence of what the coach wrote, or no line. Source id
+    ``COACH#<id>|PUBLIC_BRIEF#<cycle>``."""
+    from coach import narrative_stop
+
+    try:
+        read = narrative_stop.latest_read(table, coach_id, start=narrative_stop.week_start(date), end=date)
+    except Exception as e:  # noqa: BLE001 — the same three outcomes as the narrative read (#3768)
+        logger.warning("recap coach-line brief read failed for %s on %s: %s: %s", coach_id, date, type(e).__name__, e)
+        return [], False
+    return ([read] if read else []), True
+
+
 def cycle_series(table, start: str, end: str) -> tuple[list[float | None], list[str | None]]:
     """(weights, grades) for every PT day from `start` to `end`, gaps as None.
 
@@ -833,6 +843,7 @@ def cycle_series(table, start: str, end: str) -> tuple[list[float | None], list[
     descent through a single measurement would be the prettiest possible lie.
     """
     rows = {r.get("date"): r for r in _query_range(table, "computed_metrics", start, end) if r.get("date")}
+    graded = {r.get("date"): r for r in _query_range(table, "day_grade", start, end) if r.get("date")}  # public variant (2026-11-05)
     weights: list[float | None] = []
     grades: list[str | None] = []
     last_seen = None
@@ -846,7 +857,7 @@ def cycle_series(table, start: str, end: str) -> tuple[list[float | None], list[
             last_seen = w
         else:
             weights.append(None)
-        grades.append(row.get("day_grade_letter"))
+        grades.append(day_grade_public.public_letter(graded.get(day)))
     return weights, grades
 
 

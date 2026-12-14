@@ -28,12 +28,12 @@ from ai import google_tts
 from ai.ai_context import build_experiment_phase_context, format_experiment_phase_context  # #1086: mandatory phase block
 from ai.model_routing import model_for  # #4770: the one model registry
 from boto3.dynamodb.conditions import Key
-from coach import coach_derived_prose, persona_registry  # #2418: served_summary falls back to gated `content`
+from coach import coach_derived_prose, narrative_stop, persona_registry  # #2418: served_summary falls back to gated `content`
 from common import journal_silence, media_tombstone  # #4365: a tombstone is not an episode; #5131: the public-surface guard
 from common.constants import EXPERIMENT_START_DATE  # ADR-058/077 — current-cycle genesis anchor
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from common.unsubscribe_token import unsub_url_or_fallback  # #3044 — signed unsub link, never plaintext email
-from content import body_numbers  # #4993: ONE body-number detector with the story desk
+from content import body_numbers, chapter_reads, elena_canon  # #4993: ONE body-number detector; #6199 G1; #6216 narrator canon
 from experiment import er03_gate
 from experiment.phase_filter import with_phase_filter
 
@@ -69,13 +69,13 @@ ses = boto3.client("sesv2", region_name=REGION)
 
 
 def _published_posts() -> list:
-    # Read the LIVE chronicle feed the Wednesday chronicle actually writes (generated/journal/
-    # posts.json) — NOT the dead site/chronicle/posts.json, which left the Panel blind to the
-    # current chronicle and drifting a week ahead off a genesis-from-today calc (2026-06-21).
+    # The LIVE feed the Wednesday chronicle writes (2026-06-21). #6136: no fallback — the old
+    # site/chronicle/ copy was quarantined in #6115, so an unreadable feed fails closed, named.
     try:
         obj = s3.get_object(Bucket=S3_BUCKET, Key="generated/journal/posts.json")
-    except Exception:
-        obj = s3.get_object(Bucket=S3_BUCKET, Key="site/chronicle/posts.json")
+    except Exception as e:
+        logger.error("[panel] PANEL-FEED-UNREADABLE generated/journal/posts.json: %s — no episode this run", e)
+        raise
     return json.loads(obj["Body"].read()).get("posts", [])
 
 
@@ -91,8 +91,8 @@ def _chronicle_md(date_str: str) -> str | None:
     base = datetime.strptime(date_str, "%Y-%m-%d")
     for off in (0, 1, -1, 2, -2, 3, -3):
         d = (base + _td(days=off)).strftime("%Y-%m-%d")
-        r = table.get_item(Key={"pk": f"USER#{USER_ID}#SOURCE#chronicle", "sk": f"DATE#{d}"})
-        md = (r.get("Item") or {}).get("content_markdown")
+        it = table.get_item(Key={"pk": f"USER#{USER_ID}#SOURCE#chronicle", "sk": f"DATE#{d}"}).get("Item") or {}
+        md = it.get("content_markdown") if chapter_reads.writer_may_read(it) else None  # #6199 G1
         if md:
             return md
     return None
@@ -100,6 +100,8 @@ def _chronicle_md(date_str: str) -> str | None:
 
 def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
     # #4536: `until` (the reviewed week's last day) bounds the read — a retry never reviews a later week's reads.
+    if narrative_stop.repointed():  # #6395 stage 1 (dark): the weekly public brief of the episode's own week, never older
+        return narrative_stop.panel_read(table, coach_id, until or pacific_today())
     try:
         resp = table.query(
             **with_phase_filter(
@@ -114,9 +116,7 @@ def _coach_latest(coach_id: str, until: str | None = None) -> dict | None:
         items = resp.get("Items", [])
     except Exception:
         items = []
-    if not items:
-        return None
-    it = items[0]
+    it = items[0] if items else {}  # no row: served_summary({}) is "", so None — the same answer in two fewer lines (#6395)
     summary = coach_derived_prose.served_summary(it)
     return {"summary": summary, "themes": (it.get("themes") or [])[:4]} if summary else None
 
@@ -198,7 +198,7 @@ def _build_script(week, title, chronicle_text, coach_id, coach_out, coach_name) 
         elena_block = f"\n{elena_block}"
     system = (
         "You write a short two-host podcast script reviewing one week of a public health experiment. "
-        f"HOST is Elena Voss (embedded journalist). CO-HOST is {coach_name}, an AI coach. "
+        f"HOST is {elena_canon.host_summary()} CO-HOST is {coach_name}, an AI coach. "
         'Output ONLY a JSON array of turns: [{"speaker":"elena"|"coach","line":"..."}]. '
         "8–14 turns, conversational and warm, Elena frames topics and asks, the coach reviews findings. "
         "If Elena's own editorial read or story threads are provided, let her voice them naturally — "
@@ -286,7 +286,7 @@ def _safety_gate(text: str) -> list:
         if term and re.search(rf"\b{re.escape(term)}\b", low):
             reasons.append(f"blocked-vice:{term}")
             break
-    if body_numbers.BODY_NUM_RE.search(t):  # the desk's detector (#4993)
+    if body_numbers.has_body_number(t):  # the desk's detector (#4993) + the bare/worded shapes (#5949)
         reasons.append("body-number")
     if _GRIEF_RE.search(t):
         reasons.append("grief/family/named-person")
@@ -294,7 +294,7 @@ def _safety_gate(text: str) -> list:
         reasons.append("report-card-tone")
     if _CAUSAL_RE.search(t):
         reasons.append("causal-claim")
-    return reasons + _panel_desk().door_reasons(t)  # #4538: the shared story door — no cycle/attempt counts, off-record stays off
+    return reasons + _panel_desk().door_reasons(t) + _panel_desk().private_call_reasons(t)  # #4538 story door; #6199 private calls
 
 
 # ── synthesis + publish ──────────────────────────────────────────────────────
@@ -319,6 +319,7 @@ def _publish_episode_audio(week, wav_audio: bytes) -> dict:
     default in ``panelcast_ident``, so the two can never both open an episode. The ident
     mix is still invoked — it is a no-op while disabled, and remains the one place the
     behaviour can be restored by env flag without a code change."""
+    _panel_retire().panelcast_hold.refuse([week], _g=globals())  # #6112: owner-held never publishes; fail closed
     from ai import audio_encode
 
     try:  # #1179: no-op while PANELCAST_IDENT is off (superseded by #1187's frozen open)
@@ -384,6 +385,7 @@ def _enclosure_type(url: str) -> str:
 
 
 def _write_indexes(episodes: list) -> None:
+    _panel_retire().panelcast_hold.refuse([e.get("week") for e in episodes], _g=globals())  # #6112: never an owner-held week
     episodes = _panel_desk().by_date(episodes)  # #4536: newest air date first, whatever order the writer passed
     s3.put_object(
         Bucket=S3_BUCKET,
@@ -448,12 +450,9 @@ def _set_pending(week, reason: str, display: str, expected_date=None) -> None:
     tab can show WHY no new episode dropped instead of going silent (the silent-skip
     gap, 2026-06-20). Preserves the episodes list; a successful publish rewrites
     episodes.json via _write_indexes (no `pending` key) → the marker clears itself.
-    Fail-open: surfacing a pending state must never break the run."""
+    Fail-open: never breaks the run. #6136: an UNREADABLE episodes.json is not rewritten (the read raises)."""
     try:
-        try:
-            doc = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read())
-        except Exception:
-            doc = {"episodes": []}
+        doc = _panel_retire().episodes_doc(globals())
         doc["pending"] = {
             "week": week,
             "reason": reason,
@@ -564,8 +563,8 @@ WEEKLY_STYLE = (
 # the universal hook: a capable person who knows how, has done it, and watches it slip.
 INTRO_COLD_OPEN = (
     "Here's the part that got me. This is someone who already knows how to do it — he's been in the best shape of his "
-    "life, more than once. He's not missing the information. And he's watched it slip anyway. I'm Elena Voss, the "
-    "journalist living inside this experiment, and that's the question I couldn't put down: if you know exactly what "
+    "life, more than once. He's not missing the information. And he's watched it slip anyway. "
+    f"I'm {elena_canon.NAME}, the AI narrator of {elena_canon.SERIES}, and that's the question I couldn't put down: if you know exactly what "
     "to do, why doesn't that save you — and can a wall of AI and sensors finally catch the thing willpower keeps missing?"
 )
 
@@ -606,7 +605,7 @@ def _gate_intro(turns: list, allowed_numbers) -> list:
         line = (t.get("line") or "").strip()
         if not line:
             continue
-        if _HALLUCINATION_RE.search(line):
+        if _HALLUCINATION_RE.search(line) or body_numbers.has_body_number(line):  # #5949: no spoken weight in Episode 0
             dropped += 1
             logger.info("[panel] intro: dropped Day-Zero-guard line — %s", line[:90])
             continue
@@ -780,7 +779,7 @@ def _run_intro(dry_run: bool = False) -> dict:
         "MATT — the experiment's SUBJECT, the ONLY person whose biographical facts are constrained:\n"
         + _chars.get("matthew", "")
         + "\n\nESTABLISHED show personas (NOT Matt, NOT inventions — never flag their names/roles): "
-        "Elena Voss (host, embedded journalist); Eli Marsh (guest, the head coach Matt cast to lead the AI coach "
+        f"{elena_canon.NAME} ({elena_canon.host_summary().removeprefix(elena_canon.NAME + ', ')}); Eli Marsh (guest, the head coach Matt cast to lead the AI coach "
         "team — Matt himself designed and built the experiment and the platform)."
     )
 
@@ -944,10 +943,7 @@ def _run_intro(dry_run: bool = False) -> dict:
         ContentType="application/json; charset=utf-8",
         CacheControl="max-age=300, public",
     )
-    try:
-        existing = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read()).get("episodes", [])
-    except Exception:
-        existing = []
+    existing = _panel_retire().episodes_doc(globals()).get("episodes", [])  # #6136: unreadable raises, never []
     ep = {
         "week": 0,
         "title": "Episode 0 — Welcome to The Measured Life",
@@ -1017,9 +1013,18 @@ def _state_read() -> dict:
 
 
 def _state_write(state: dict) -> None:
-    # phase="experiment" so reset tooling (ADR-077) re-tags/wipes it with the cycle.
+    # #3599/#6591: the class-gated write-time stamp replaces the hardcoded phase="experiment" (the #3598 shape):
+    # phase + cycle derive from the write's own date, so a countdown-window write is pilot, never the experiment.
+    from experiment.phase_taxonomy import experiment_stamp_for
+
     table.put_item(
-        Item={"pk": PANEL_STATE_PK, "sk": PANEL_STATE_SK, "state_json": json.dumps(state), "phase": "experiment", "updated": _today()}
+        Item={
+            "pk": PANEL_STATE_PK,
+            "sk": PANEL_STATE_SK,
+            "state_json": json.dumps(state),
+            "updated": _today(),
+            **experiment_stamp_for(PANEL_STATE_PK, PANEL_STATE_SK),
+        }
     )
 
 
@@ -1230,7 +1235,8 @@ def _hold_and_alert(week, reasons: list, draft: dict, hold_class: str = "safety"
         indent=1,
     )
     try:
-        s3.put_object(Bucket=S3_BUCKET, Key=f"{HOLD_PREFIX}/wk{week}.json", Body=body.encode("utf-8"), ContentType="application/json")
+        if not _panel_retire().panelcast_hold.is_owner_hold(prior):  # #6112: keep the owner's record
+            s3.put_object(Bucket=S3_BUCKET, Key=f"{HOLD_PREFIX}/wk{week}.json", Body=body.encode("utf-8"), ContentType="application/json")
     except Exception as e:
         logger.error("[panel] hold draft write failed — %s", e)
     try:
@@ -1341,7 +1347,7 @@ def _sweep_held_episodes(dry_run: bool = False) -> dict:
             _delete_hold(week)
         return {"swept": [], "week": week, "cleaned_stale_hold": True}
     if hold_class != "quality":
-        return _skip("safety/sensitivity hold — human review only")
+        return _skip(f"{hold_class} hold — human review only (an owner hold lifts only on the owner's release, #6112)")
     if age < HOLD_RETRY_HOURS / 24.0:
         return _skip(f"too fresh ({age:.1f}d < {HOLD_RETRY_HOURS/24.0:.1f}d review window)")
     if age > HOLD_MAX_DAYS:
@@ -1554,6 +1560,8 @@ def _panel_desk():
 
 
 def _published_skip(week, force: bool, dry_run: bool):
+    if held := _panel_retire().panelcast_hold.run_skip(week, dry_run, _g=globals()):  # #6112: outranks force
+        return held
     published_key = None if force else _episode_exists(week)  # read-only, so a dry run proves it too (#4365)
     if not published_key:
         return None
@@ -1575,7 +1583,7 @@ def _run_weekly(force: bool, dry_run: bool = False, week=None, approved: bool = 
     post = _select_week_post(week) if week is not None else _select_week_post()
     week = post["week"]
     skip = _panel_retire().run_skip(post, week, dry_run, _g=globals()) or _published_skip(week, force, dry_run)
-    if skip:  # #4536: a week retired by name is not generated — force and owner_approved included
+    if skip:  # #4536/#6112: a week retired by name or held by the owner is not generated — force and owner_approved included
         return skip
 
     # #4536: when the week's chronicle was written by the Story Desk, the episode script was written WITH it — from the
@@ -1783,10 +1791,7 @@ def _run_weekly(force: bool, dry_run: bool = False, week=None, approved: bool = 
         Bucket=S3_BUCKET, Key=f"{PREFIX}/wk{week}.transcript.txt", Body=transcript.encode("utf-8"), ContentType="text/plain; charset=utf-8"
     )
 
-    try:
-        existing = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read()).get("episodes", [])
-    except Exception:
-        existing = []
+    existing = _panel_retire().episodes_doc(globals()).get("episodes", [])  # #6136: unreadable raises, never []
     # #4674: the episode carries its chapter's title, through the SAME rule as the desk path — the writer's own
     # episode_title is only the fallback for a week with no chapter. #4538: a title that fails the door is not
     # published — the episode keeps its bare number.
@@ -1855,10 +1860,10 @@ def lambda_handler(event, context):
             return {"skipped": True, "tier": tier}
     except Exception:
         pass
+    _panel_desk().arm_private_calls(table)  # #6199 P: every voiced line is checked against the private calls this run
 
-    # Test-first subscriber notify: email ONLY the given address, using the latest
-    # published episode, without publishing anything. Verify before flipping
-    # PANELCAST_NOTIFY_SUBSCRIBERS=true. Usage: {"notify_test": "you@example.com"}.
+    # Test-first subscriber notify: email ONLY the given address, using the latest published episode, without
+    # publishing anything. Verify before flipping PANELCAST_NOTIFY_SUBSCRIBERS=true. Usage: {"notify_test": "you@example.com"}.
     if event.get("notify_test"):
         try:
             eps = json.loads(s3.get_object(Bucket=S3_BUCKET, Key=f"{PREFIX}/episodes.json")["Body"].read()).get("episodes", [])
@@ -1879,10 +1884,8 @@ def lambda_handler(event, context):
             logger.error("[panel] intro failed — %s", e)
             return {"statusCode": 500, "body": json.dumps({"intro": "failed", "error": str(e)[:200]})}
 
-    # SS-02 hold-aging sweep: a scheduled rule passes {"sweep_holds": true} to auto-
-    # retry a soft (quality) HOLD on the current week so the show can't stall forever on
-    # a fixable flag. Safety/sensitivity holds are never auto-retried. Routed BEFORE the
-    # weekly run, and distinct from the Friday cron (which carries no sweep_holds key).
+    # SS-02 hold-aging sweep ({"sweep_holds": true} from its rule; see _sweep_held_episodes). Routed BEFORE the weekly
+    # run; safety/sensitivity and owner holds are never auto-retried.
     if event.get("sweep_holds"):
         try:
             return {"statusCode": 200, "body": json.dumps(_sweep_held_episodes(dry_run=dry_run))}

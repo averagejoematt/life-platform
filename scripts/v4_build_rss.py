@@ -5,8 +5,12 @@ v4_build_rss.py — generate site/rss.xml from the live chronicle posts.json.
 Replaces the previously hand-maintained (and stale: wrong/duplicate pubDates)
 static feed. Pulls the published chronicle index (the genesis-anchored live feed),
 sorts newest-first, and emits a valid RSS 2.0 feed whose items deep-link to their
-per-post permalink pages. pubDate is derived from each post's own date, and
-lastBuildDate is stamped at generation time.
+per-post permalink pages. A chronicle item's pubDate is its PUBLICATION instant —
+the owner's approval, served as ``published_at`` by /api/chapters — never the post's
+``date``, which is the week's data dateline (#5946: the feed dated an item three days
+before it existed). An item with no recorded publication carries no pubDate (RSS 2.0
+makes it optional): a missing date stays missing. lastBuildDate is stamped at
+generation time.
 
 stdlib only (urllib — matches the repo's no-external-HTTP convention). Run from
 the repo root, then deploy site/ (sync_site_to_s3.sh calls this automatically):
@@ -15,8 +19,10 @@ the repo root, then deploy site/ (sync_site_to_s3.sh calls this automatically):
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -31,12 +37,18 @@ from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lambdas"))
 from common.text_utils import truncate_at_word  # noqa: E402
 from common.utm import with_utm  # noqa: E402  — the ONE canonical outbound UTM tagger (#1621)
-from content import chronicle_schema  # noqa: E402  — #4191: a stored excerpt may still open on the envelope head
+from content import (
+    chapter_corrections,  # noqa: E402  — #6177: approved platform corrections + the persona disclosure
+    chronicle_schema,  # noqa: E402  — #4191: a stored excerpt may still open on the envelope head
+)
 
 # /journal/posts.json is the live genesis-anchored chronicle feed (served from
 # generated/journal/posts.json on S3).  The old /chronicle/posts.json was a
 # dead season-1 snapshot frozen at the pre-reset experiment; don't use it.
 SRC = "https://averagejoematt.com/journal/posts.json"
+# The publication instant of each published chapter (#5946): /api/chapters serves
+# ``published_at`` (the chronicle row's approved_at) per week, keyed here by the post url.
+CHAPTERS_SRC = "https://averagejoematt.com/api/chapters"
 # Matt-authored essays ("In my own words", #741) — a local committed manifest that
 # deploys with site/; read from the tree (not the live URL) so a new post lands in
 # the feed on the same deploy that publishes its permalink page.
@@ -64,13 +76,152 @@ OUT_ALIAS = Path("site/feed.xml")
 TITLE = "The Measured Life — averagejoematt"
 DESC = (
     "The weekly chronicle of an ordinary life, measured in full — every number, "
-    "every week, including the weeks it dips. Written by Elena Voss."
+    "every week, including the weeks it dips. Written by Elena Voss, an AI editorial persona (a language model writing "
+    "from the platform's data); Matthew approves each chapter before it publishes."
 )
+# #6177 (owner ruling 2026-11-22 §6): four early chapters were published by the 48-hour rule, not by a separate approval,
+# so the channel stops saying he approved each one. Read behind the ONE switch, www/src/lib/chapter_truth.js
+# CHAPTER_TRUTH_LIVE (scripts/www_launch_switch.py reads the line as text); off = DESC above, byte for byte.
+DESC_TRUE = (
+    "The weekly chronicle of an ordinary life, measured in full — every number, "
+    "every week, including the weeks it dips. Written by Elena Voss, an AI editorial persona (a language model writing "
+    "from the platform's data). Earlier chapters were published either after Matthew's approval or automatically under "
+    "a 48-hour rule he had authorised; a chapter now publishes only after he approves it."
+)
+
+
+def channel_desc(live: bool | None = None) -> str:
+    """The channel description: DESC while the #6177 switch is off, DESC_TRUE when it is on."""
+    if live is None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from www_launch_switch import chapter_truth_live
+
+        live = chapter_truth_live()
+    return DESC_TRUE if live else DESC
+
+
+HEADER_REVISIONS = Path(__file__).resolve().parent.parent / "www" / "src" / "lib" / "chapter_header_revisions.json"
+
+
+def revised_excerpt(url: str | None, excerpt: str, live: bool | None = None, table: dict | None = None) -> str:
+    """#6177 (owner ruling 2026-11-22 §10): an item whose served summary still begins with words an owner-approved
+    replacement retires carries the replacement instead (www/src/lib/chapter_header_revisions.json, the table the site
+    reads), after any October editor's note it opens with. Off, or no entry, or a summary that no longer begins with
+    those words (a second edition's own): the excerpt unchanged. The item's guid and pubDate are never touched."""
+    if live is None:
+        live = channel_desc() == DESC_TRUE
+    if not live:
+        return excerpt
+    if table is None:
+        try:
+            table = json.loads(HEADER_REVISIONS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return excerpt
+    m = re.search(r"/(week-\d+)/?$", url or "")
+    h = ((table or {}).get("headers") or {}).get(m.group(1)) if m else None
+    if not isinstance(h, dict) or not h.get("replaces") or not h.get("text"):
+        return excerpt
+    lead = _EDITORS_NOTE.match(excerpt)
+    rest = excerpt[lead.end() :].strip() if lead else excerpt
+    if not rest.lstrip("*_ ").startswith(h["replaces"]):
+        return excerpt
+    return f"{lead.group(1)} {h['text']}" if lead else h["text"]
+
+
+def edition_summaries_by_url(chapters) -> dict[str, str]:
+    """#6193 B4: ``{post url: the served edition's own summary}`` from /api/chapters' ``editions`` (present only while
+    ``content.chapter_editions.LIVE`` is on). The SAME rule the site applies (www/src/lib/chapter_truth.js
+    applyChapterSummaries): a served later edition's summary first, then #6177's replacement, then the stored excerpt.
+    Only the description changes here: the item's title, guid and pubDate — and the item count — never do, so a revision
+    is never announced as a new chapter (its ``<link>`` moves to the canonical chapter: ``edition_links_by_url``)."""
+    if not isinstance(chapters, dict) or not isinstance(chapters.get("editions"), list):
+        return {}
+    out: dict[str, str] = {}
+    for e in chapters["editions"]:
+        if isinstance(e, dict) and chapter_corrections.CHAPTER_ID.match(str(e.get("chapter_id") or "")) and e.get("summary"):
+            out[f"/journal/posts/{e['chapter_id']}/"] = str(e["summary"])
+    return out
+
+
+def edition_links_by_url(chapters, urls) -> dict[str, str]:
+    """#6193 (owner ruling 2026-11-22 §4): ``{post url: the canonical chapter URL}`` for each post whose chapter serves a
+    later edition (/api/chapters' ``editions``, present only while ``content.chapter_editions.LIVE`` is on). The chapter
+    id comes from the post's own url through the snapshot producer's rule (``publish_snapshot_chapters.week_id``), never
+    from a week number. Only the item's ``<link>`` moves: its ``<guid>`` stays the bare legacy permalink, byte for byte,
+    so no reader sees a new item; the legacy permalink itself redirects to the same chapter
+    (``content.legacy_chapter_addresses``)."""
+    if not isinstance(chapters, dict) or not isinstance(chapters.get("editions"), list):
+        return {}
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from publish_snapshot_chapters import week_id  # noqa: PLC0415 — the producer's url → chapter id rule, one copy
+
+    served = {str(e.get("chapter_id")) for e in chapters["editions"] if isinstance(e, dict) and e.get("chapter_id")}
+    out: dict[str, str] = {}
+    for url in urls:
+        cid = week_id(url) if url and url.startswith("/journal/posts/") else None
+        if cid and cid in served and chapter_corrections.CHAPTER_ID.match(cid):
+            out[url] = f"{BASE}/story/{cid}/"
+    return out
 
 
 def rfc822(date_str: str) -> str:
     dt = datetime.strptime(date_str, "%Y-%m-%d").replace(hour=12, tzinfo=timezone.utc)
     return format_datetime(dt)
+
+
+def rfc822_instant(iso: str) -> str | None:
+    """An ISO-8601 instant (``2026-11-14T00:24:35+00:00`` / ``…Z``) as an RFC 822 date, or None."""
+    try:
+        dt = datetime.fromisoformat(str(iso).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return format_datetime(dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))
+
+
+def published_at_by_url(chapters) -> dict[str, str]:
+    """``{post url: published_at}`` for every published week /api/chapters serves with one."""
+    weeks = chapters.get("weeks") if isinstance(chapters, dict) else None
+    return {w["url"]: w["published_at"] for w in weeks or [] if isinstance(w, dict) and w.get("url") and w.get("published_at")}
+
+
+_EDITORS_NOTE = re.compile(r"^(\*Editor[’']s note\b[^*]*\*)", re.IGNORECASE)  # the stored note is one emphasised paragraph
+
+
+def corrections_by_url(chapters) -> dict[str, list[dict]]:
+    """``{post url: [approved corrections, standing first]}`` from /api/chapters' ``corrections`` (#6177). A served
+    ``null`` means the platform could not read them — the feed is not built without them (an approved correction is
+    never dropped quietly); a payload without the field (a Site API from before #6177) has none."""
+    if not isinstance(chapters, dict) or "corrections" not in chapters:
+        return {}
+    if chapters["corrections"] is None:
+        print("❌ /api/chapters could not read the chapter corrections — not building a feed without them", file=sys.stderr)
+        raise SystemExit(1)
+    out: dict[str, list[dict]] = {}
+    for c in chapters["corrections"]:
+        if isinstance(c, dict) and chapter_corrections.CHAPTER_ID.match(str(c.get("chapter_id") or "")):
+            out.setdefault(f"/journal/posts/{c['chapter_id']}/", []).append(c)
+    for url, cs in out.items():
+        cs.sort(key=lambda c: (c.get("superseded_by") is not None, [-ord(ch) for ch in str(c.get("dated_on") or "")]))
+    return out
+
+
+def item_description(excerpt: str, corrections: list[dict] | None = None, limit: int = 360) -> str:
+    """One item's description (#6177): the newest standing approved correction first, in the platform's signature; an
+    October 2026 editor's note kept word for word with the persona disclosure right after it; then the excerpt, cut at
+    a word boundary (#1224) — the correction and the disclosure are never cut."""
+    text = " ".join((excerpt or "").split())
+    lead = ""
+    m = _EDITORS_NOTE.match(text)
+    if m and chapter_corrections.names_legacy_persona(m.group(1)):
+        lead = f"{m.group(1)} ({chapter_corrections.PERSONA_DISCLOSURE})"
+        text = text[m.end() :].strip()
+    elif chapter_corrections.names_legacy_persona(text):
+        lead = f"({chapter_corrections.PERSONA_DISCLOSURE})"
+    standing = [c for c in corrections or [] if not c.get("superseded_by")]
+    head = chapter_corrections.summary_line(standing[0]) if standing else ""
+    fixed = " ".join(x for x in (head, lead) if x)
+    rest = truncate_at_word(text, max(80, limit - len(fixed))) if text else ""
+    return " ".join(x for x in (fixed, rest) if x)
 
 
 def esc(s) -> str:
@@ -101,6 +252,49 @@ def _blog_posts() -> list[dict]:
     except (OSError, json.JSONDecodeError):
         return []
     return [p for p in (data.get("posts") or []) if p.get("date") and p.get("title") and p.get("url")]
+
+
+# The editorial release (owner authorisation, review 14, 2026-11-24): ONE item per editorial feature — its permanent
+# address as guid and link, its approved title and summary from its approved text, and its ACTUAL first-publication day
+# as pubDate, all read from the committed www/src/features/ (features.json + the text file). A feature creates no
+# chronicle row, so nothing here — or anywhere — sends it to subscribers.
+FEATURES_JSON = Path(__file__).resolve().parent.parent / "www" / "src" / "features" / "features.json"
+
+
+def _feature_posts() -> list[dict]:
+    """The features as feed posts (fail-closed per feature: one that cannot be read exactly is left out, never guessed)."""
+    try:
+        data = json.loads(FEATURES_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    out = []
+    for f in data.get("features") or []:
+        try:
+            text = (FEATURES_JSON.parent / f["text_file"]).read_bytes().decode("utf-8")
+            day = str(f["first_published"])
+            datetime.strptime(day, "%Y-%m-%d")
+        except (OSError, KeyError, ValueError, UnicodeDecodeError):
+            continue
+        blocks = text.split("\n\n")
+        if len(blocks) < 3 or not blocks[0].startswith("# ") or hashlib.sha256(text.encode("utf-8")).hexdigest() != f.get("sha256"):
+            continue
+        out.append({"date": day, "title": blocks[0][2:], "url": f["path"], "excerpt": blocks[2], "_pub": rfc822(day)})
+    return out
+
+
+# #6224: the essay's canonical page is the v9 one (/story/essays/<id>/); the generated legacy permalink names it as its
+# canonical. The feed item's <link> goes there; its <guid> stays the bare legacy permalink, so no reader is re-notified.
+ESSAY_CANONICAL = "/story/essays/{id}/"
+# #6224: the channel's home is the v9 Story page, which lists every chapter; /story/chronicle/ is the old-template page.
+CHANNEL_HOME = "/story/"
+
+
+def essay_canonical_link(post: dict) -> str | None:
+    """The canonical address of a blog-manifest essay, or None for anything else (a chronicle post)."""
+    pid = str(post.get("id") or "").strip()
+    if not pid or not str(post.get("url") or "").startswith("/journal/essays/"):
+        return None
+    return f"{BASE}{ESSAY_CANONICAL.format(id=pid)}"
 
 
 def build_broadcast_feed() -> int:
@@ -224,11 +418,20 @@ def main() -> int:
     posts = data.get("posts", data if isinstance(data, list) else [])
     posts = [p for p in posts if p.get("date") and p.get("title")]
     posts.sort(key=lambda p: p["date"], reverse=True)
+    with urlopen(CHAPTERS_SRC, timeout=20) as r:  # #5946: a fetch failure fails the build, as SRC does
+        chapters = json.load(r)
+    published = published_at_by_url(chapters)
+    corrections = corrections_by_url(chapters)  # #6177: approved platform corrections, keyed by the post url
+    edition_summary = edition_summaries_by_url(chapters)  # #6193 B4: a served edition's own summary (switch on only)
+    edition_link = edition_links_by_url(chapters, [p.get("url") for p in posts])  # #6193 §4: link → the canonical chapter
+    for p in posts:  # chronicle items only: an essay's `date` (blog.json) is its publication day
+        p["_pub"] = rfc822_instant(published[p["url"]]) if p.get("url") in published else None
 
     # Freshness-guard the CHRONICLE feed only (it detects a dead source path);
     # Matt's essays are occasional by nature and must never trip it — merge after.
     _freshness_check(posts)
     posts += _blog_posts()
+    posts += _feature_posts()  # the editorial release: one item per feature, nothing else changes
     posts.sort(key=lambda p: p["date"], reverse=True)
 
     now = format_datetime(datetime.now(timezone.utc))
@@ -243,20 +446,24 @@ def main() -> int:
         # BARE canonical deliberately — guid is a feed reader's identity key, so
         # tagging it would change every historical item's identity and re-notify
         # every subscriber of every past post on the next build.
-        tagged_link = with_utm(link, source="rss", medium="feed", campaign="chronicle")
+        # #6193 §4: a chapter serving a later edition links to its canonical page; the guid below does not move.
+        tagged_link = with_utm(
+            edition_link.get(post_url) or essay_canonical_link(p) or link, source="rss", medium="feed", campaign="chronicle"
+        )
         # #4191: the manifest excerpts written before the fix open on the quoted title and
         # the bracketed stat line; the feed description is the BODY, same derivation as the writer.
         excerpt = " ".join(chronicle_schema.body_markdown(p.get("excerpt") or "", p.get("title") or "").split())
-        # Word-boundary truncation (#1224 helper) — never a mid-word slice (#1261).
-        excerpt = truncate_at_word(excerpt, 360)
+        # Word-boundary truncation (#1224 helper) — never a mid-word slice (#1261); #6177: an approved correction leads,
+        # a Margaret-signed editor's note is followed by the persona disclosure, and neither is cut.
+        excerpt = edition_summary.get(p.get("url") or "") or revised_excerpt(p.get("url"), excerpt)  # #6193, then #6177
+        excerpt = item_description(excerpt, corrections.get(p.get("url") or ""), 360)
+        pub = p["_pub"] if "_pub" in p else rfc822(p["date"])  # #5946: chronicle = published_at; essay = its date
         items.append(
             "    <item>\n"
             f"      <title>{esc(p['title'])}</title>\n"
             f"      <link>{esc(tagged_link)}</link>\n"
             f'      <guid isPermaLink="true">{esc(link)}</guid>\n'
-            f"      <description>{esc(excerpt)}</description>\n"
-            f"      <pubDate>{rfc822(p['date'])}</pubDate>\n"
-            "    </item>"
+            f"      <description>{esc(excerpt)}</description>\n" + (f"      <pubDate>{pub}</pubDate>\n" if pub else "") + "    </item>"
         )
 
     xml = (
@@ -264,15 +471,15 @@ def main() -> int:
         '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n'
         "  <channel>\n"
         f"    <title>{esc(TITLE)}</title>\n"
-        f"    <link>{BASE}/story/chronicle/</link>\n"
-        f"    <description>{esc(DESC)}</description>\n"
+        f"    <link>{BASE}{CHANNEL_HOME}</link>\n"
+        f"    <description>{esc(channel_desc())}</description>\n"
         "    <language>en-us</language>\n"
         f"    <lastBuildDate>{now}</lastBuildDate>\n"
         f'    <atom:link href="{BASE}/rss.xml" rel="self" type="application/rss+xml"/>\n'
         "    <image>\n"
         f"      <url>{BASE}/assets/images/og-image.png</url>\n"
         f"      <title>{esc(TITLE)}</title>\n"
-        f"      <link>{BASE}/story/chronicle/</link>\n"
+        f"      <link>{BASE}{CHANNEL_HOME}</link>\n"
         "    </image>\n" + "\n".join(items) + "\n"
         "  </channel>\n"
         "</rss>\n"

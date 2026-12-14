@@ -36,7 +36,7 @@ from typing import Any, Callable
 
 from common.repo_config import config_dir
 
-from training import program_conflicts, program_structure  # #3755 the program as data; #4080 its catalog_gaps() audit
+from training import generator_inputs, layoff_tiers, program_conflicts, program_structure  # #3755; #6461; #6502 the ONE layoff ladder
 from training.band_reference import band_key  # #3927: ONE definition of a bodyweight band
 from training.cardio_cues import attach_cardio_cues  # #3700/#5048: the cardio note pass, re-exported for its callers
 from training.lift_note import compose_blocks, render_floor_cue  # noqa: F401 — #5428: the note composer; the floor line moved (chat only)
@@ -70,8 +70,10 @@ def _load_json(name: str) -> dict[str, Any]:
         import boto3
 
         _s3_loader_client = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "us-west-2"))
-    obj = _s3_loader_client.get_object(Bucket=S3_BUCKET, Key=f"{S3_CONFIG_PREFIX}{name}")
-    return json.loads(obj["Body"].read())
+    # #5813: once per plan call (`common.call_memo`) — the catalog alone was fetched ten times per stage 1; parsed per caller
+    from common import call_memo
+
+    return json.loads(call_memo.s3_body(_s3_loader_client, S3_BUCKET, f"{S3_CONFIG_PREFIX}{name}"))
 
 
 def _config_hash(payload: dict[str, Any]) -> str:
@@ -144,9 +146,12 @@ def _schedule_entry_for_date(
         from training import deload_word, session_sequence
 
         records = deload_records if deload_records is not None else deload_word.load_records_failsoft()  # #5070: his word
-        seq = session_sequence.next_session(target_date, block_workouts, records)
+        from training import live_sequence  # #5861 FIX5: LIVE only — the short / dip week's skipped roles; None today
+
+        skip, lib = live_sequence.cron_skip(block_workouts)
+        seq = session_sequence.next_session(target_date, block_workouts, records, skip=skip)
         if seq is not None and seq.get("source") == "session_sequence":
-            return seq
+            return live_sequence.cron_entry(seq, target_date, block_workouts, lib) if skip is not None else seq
         if seq is not None:
             # #4110 review: a non-lifting placeholder that names the unreadable record — the one
             # outcome that cannot prescribe a session the sequence did not choose (walking is every day).
@@ -223,9 +228,9 @@ def _autoreg_multiplier(recovery: str, acwr_flag: str) -> float:
 #   • the band is `band_reference.band_key` — the platform's ONE definition of a
 #     bodyweight band (10 lb), reused rather than redefined so the planner and the
 #     weight-matched reference cannot drift apart;
-#   • the layoff threshold is the platform's OWN re-entry threshold
-#     (`training_week.re_entry_days_threshold`, 7d) — the same gap that already makes
-#     the generator emit a re-entry variant. Nothing new is invented here;
+#   • the layoff threshold is the ONE layoff ladder's (#6502, `layoff_tiers.rung`): from its
+#     hold rung (10+ days) on. The discount is a PERMISSION (it prescribes nothing lighter):
+#     it lets the hold rung's same load and the re-entry rung's ~10 %-lighter session stand;
 #   • the detraining discount is the owner's documented 10-15% band. The FLOOR takes
 #     the deepest end (15%), because a floor is the lowest load the rule permits — a
 #     post-layoff prescription anywhere in 85-100% of best is legal, below 85% is not.
@@ -247,9 +252,6 @@ LB_IN_KG = 0.45359237
 
 # The owner's documented detraining band. The floor takes the deepest end.
 DETRAINING_DISCOUNT_PCT_RANGE = (10, 15)
-
-# Fallback only — `generate_routines` passes `training_week.re_entry_days_threshold`.
-LAYOFF_DAYS_DEFAULT = 7
 
 
 def _kg_to_lb(kg: float) -> float:
@@ -326,14 +328,16 @@ def band_matched_best(
             out["sessions_other_band"] += 1
             continue
         out["sessions_in_band"] += 1
-        top = float(s.get("top_weight_kg") or 0)
+        from training.off_script import session_top
+
+        top, sets = session_top(s)  # #6468 (owner ruling 1): the band best is never a set above the prescription
         if top <= 0:
             continue
         if best is None or top > best["weight_kg"]:
             best = {
                 "date": str(s.get("date") or ""),
                 "weight_kg": top,
-                "reps": [int(x.get("reps") or 0) for x in (s.get("sets") or []) if float(x.get("weight_kg") or 0) >= top - 1e-9],
+                "reps": [int(x.get("reps") or 0) for x in sets if float(x.get("weight_kg") or 0) >= top - 1e-9],
                 "bodyweight_lb": round(float(lbs), 1),
             }
 
@@ -352,29 +356,32 @@ def prescription_floor(
     weight_index: dict[str, float] | None,
     current_weight_lb: float | None,
     days_since_last_workout: int | None = 1,
-    layoff_days: int = LAYOFF_DAYS_DEFAULT,
     as_of: str | None = None,
     tolerance_days: int | None = None,
 ) -> dict[str, Any]:
     """`band_matched_best` plus the ONE sanctioned subtraction: the layoff discount.
 
-    Without a layoff the floor IS the best achieved load. With one, the floor drops by
-    the deepest documented detraining percentage and carries `layoff_reason` — the
-    "documented layoff reason" acceptance box 1 requires. There is no other path to a
-    floor below an achieved load.
+    Without a layoff the floor IS the best achieved load. With one — the ladder's hold rung
+    or past it (`layoff_tiers.rung`, #6502) — the floor drops by the deepest documented
+    detraining percentage and carries `layoff_reason` — the "documented layoff reason"
+    acceptance box 1 requires. There is no other path to a floor below an achieved load.
     """
+
     out = band_matched_best(template_id, history_index, weight_index, current_weight_lb, as_of=as_of, tolerance_days=tolerance_days)
     out.update({"floor_kg": None, "discount_pct": 0, "days_since_last_workout": days_since_last_workout, "layoff_reason": None})
     if out["status"] != "ok":
         return out
 
     floor = float(out["best_kg"])
-    if days_since_last_workout is not None and int(days_since_last_workout) >= int(layoff_days):
+    rung = layoff_tiers.rung(days_since_last_workout)
+    if rung != layoff_tiers.RUNG_NORMAL:
         low, deep = DETRAINING_DISCOUNT_PCT_RANGE
         out["discount_pct"] = deep
+        out["layoff_rung"] = rung
         out["layoff_reason"] = (
-            f"{int(days_since_last_workout)}d since the last logged session (>= the {int(layoff_days)}d re-entry "
-            f"threshold) — the documented {low}-{deep}% detraining discount applies, and the floor takes the deepest end."
+            f"{int(days_since_last_workout)}d since the last logged session (the layoff ladder's {rung} rung, from "
+            f"{layoff_tiers.hold_from_days()}d) — the documented {low}-{deep}% detraining discount applies, and the floor "
+            "takes the deepest end."
         )
         # ONLY the discounted floor is rounded. The undiscounted floor is an achieved
         # load and is passed through EXACTLY: a 80 lb dumbbell reaches DDB as
@@ -401,20 +408,25 @@ def floor_rule_label(floor: dict[str, Any]) -> str:
     """Which rule set this floor's load, in a few words (#5008 C3) — the correction line used to say
     only "(the floor)" even when the prescription HELD an achieved load. Reads the floor's own
     record; it derives no number and changes none."""
+    from training import load_ramp as load_ramp_mod, recent_load
+
     r = (floor or {}).get("ramp") or {}
     basis = (floor or {}).get("basis") or {}
     date = basis.get("date")
     hold = r.get("hold") or {}
     achieved = r.get("achieved_floor") or {}
+    if recent_load.applied(floor):  # #6372/#6373 (R2): the last exposures set the load — the hold/ramp below were superseded
+        return str(recent_load.label(floor))
     if achieved.get("applies"):
         a = achieved.get("achieved") or {}
         return f"held from the {a.get('date') or date} performance (a load moved in the last 14 days is never undercut, #5428)"
     if hold.get("applies"):
         a = hold.get("achieved") or {}
+        if a.get("stepped_down_from"):  # #6369
+            return load_ramp_mod.stepped_down_label(a)
         return f"held from the {a.get('date') or date} performance (the achieved load is never undercut)"
     if r:
-        week = r.get("week")
-        return f"week {week} ramp from the {date} anchor" if week and date else "the entry ramp"
+        return f"week {r.get('week')} ramp from the {date} anchor" if r.get("week") and date else "the entry ramp"
     if floor.get("layoff_reason"):
         return f"best achieved load ({date}) less the {floor.get('discount_pct')}% layoff discount"
     if date:
@@ -578,7 +590,6 @@ def _enforce_load_floors(
     weight_index: dict[str, float],
     target_date: str,
     days_since_last_workout: int | None,
-    layoff_days: int,
     rationale: list[str],
     floor_fn: Callable[..., dict[str, Any]] | None = None,
     hold_reason: str | None = None,
@@ -628,7 +639,6 @@ def _enforce_load_floors(
             weight_index,
             current_lb,
             days_since_last_workout=days_since_last_workout,
-            layoff_days=layoff_days,
             as_of=target_date,
             **extra,
         )
@@ -685,7 +695,7 @@ def _progress_block(
     exercise note — the cue pass's channel, so the note says why the load moved or held. The reason
     leads the note (#5083): a cut of the visible note lands on the history cue behind it, never on it."""
     from training import load_progression as lp, logging_conventions as lc
-    from training.load_ramp import _rep_range_of
+    from training.load_ramp import _rep_range_of, recent_load
 
     entry = (catalog.get("movements") or {}).get(block.movement_key) or {}
     tid = entry.get("hevy_template_id_hint")
@@ -697,7 +707,7 @@ def _progress_block(
         cls=lp.movement_class(entry),
         exposure=str(block.rationale_tag).split(":")[-1] if ":" in str(block.rationale_tag or "") else None,
         re_entry_reason=floor.get("layoff_reason"),
-        hold_reason=hold_reason,
+        hold_reason=hold_reason or recent_load.hold_reason(floor),  # #6372 (R2): a step DOWN holds — a floor raise would undo it
         load_convention=lc.current_load_convention_of(entry),  # #5373: a prescription is in the CURRENT convention (history is read in it)
     )
     lp.round_to_implement(prog, entry.get("equipment"))  # #5428: a step / floor-raise load lands on the rack's step (standard §5)
@@ -763,7 +773,8 @@ def _build_inputs_snapshot(inputs: GeneratorInputs, landmarks: dict[str, Any], c
         # generation, not computed on demand, because the failure is silent by nature: the
         # session comes out fine, just without the lift the program said was an anchor.
         "program_catalog_gaps": program_conflicts.catalog_gaps((catalog.get("movements") or {}).keys()),
-    }
+        # #6461: and, when THE reader built the inputs, what each readiness input was read from (`generator_inputs`)
+    } | ({"readiness_inputs": vars(inputs)["readiness_inputs"]} if vars(inputs).get("readiness_inputs") else {})
 
 
 def _load_note_indexes(
@@ -881,9 +892,9 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
 
     autoreg = _autoreg_multiplier(inputs.recovery_tier, inputs.acwr_flag)
     z2_ok = _portfolio_guard(inputs.z2_minutes_7d, week_cfg.get("z2_floor_minutes", 90))
-    rationale: list[str] = []
-    rationale.append(f"week grid source={resolved_week.source} ({resolved_week.detail})")
+    rationale: list[str] = [f"week grid source={resolved_week.source} ({resolved_week.detail})"]
     rationale.append(f"archetype={archetype}; autoreg={autoreg:.2f} (recovery={inputs.recovery_tier}, acwr={inputs.acwr_flag})")
+    rationale += generator_inputs.rationale_lines(inputs)  # #6461: what each readiness input was read from, or that it was not
     if day_entry.get("session_role"):
         rationale.append(f"session_role={day_entry['session_role']}")
     if day_entry.get("optional"):
@@ -955,7 +966,6 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
         weight_index,
         target_date=inputs.target_date,
         days_since_last_workout=inputs.days_since_last_workout,
-        layoff_days=int(week_cfg.get("re_entry_days_threshold", LAYOFF_DAYS_DEFAULT)),
         rationale=rationale,
     )
     # #5049: warm-up sets before the working sets of a qualifying compound — after the floor, so they climb to its load
@@ -1005,14 +1015,14 @@ def generate_routines(inputs: GeneratorInputs) -> list[RoutineSpec]:
     # the eleven is cardio), so this is a no-op on a pure lifting day; it is the SAME call
     # the `draft_custom` path needs, wired here so the generator path can never diverge
     # from it.
-    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index)
+    attach_cardio_cues(ideal, catalog=catalog, cardio_index=cardio_index, whoop_index=whoop_index, serve_baseline=True)  # #6477
 
     floor = _make_floor(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id)
     ideal.sibling_routine_id = floor.routine_id
     floor.sibling_routine_id = ideal.routine_id
 
     result = [ideal, floor]
-    if inputs.days_since_last_workout >= week_cfg.get("re_entry_days_threshold", 7):
+    if layoff_tiers.offers_re_entry(inputs.days_since_last_workout):  # #6502: the ladder's re-entry rung (#6461: None = unread)
         result.append(_make_re_entry(inputs, archetype, targets, catalog, week_cfg, ideal.routine_id))
     return result
 
@@ -1142,7 +1152,8 @@ def _make_re_entry(
     week_cfg: dict[str, Any],
     sibling_id: str,
 ) -> RoutineSpec:
-    """Re-entry after ≥7 days: half the volume, skill_tier 1 only, no make-up volume."""
+    """Re-entry from the layoff ladder's re-entry rung (`layoff_tiers.offers_re_entry`): half the volume, skill_tier 1 only,
+    no make-up volume."""
     rng = _seeded_random(inputs.target_date, "re_entry")
     exercises: list[ExerciseBlock] = []
     for muscle in targets:

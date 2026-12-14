@@ -241,7 +241,6 @@ def test_main_reds_when_every_vision_call_fails(tmp_path):
         patch.object(fed, "fetch_open_issue_titles", return_value=[]),
         patch.object(fed, "synthesize_board", return_value=[]),
         patch.object(fed, "audit_log"),
-        patch.object(fed, "email_board"),
         patch.object(sys, "argv", ["fresh_eyes_discovery.py", "--screenshot-dir", str(tmp_path)]),
     ):
         rc = fed.main()
@@ -253,3 +252,12 @@ def test_main_reds_when_every_vision_call_fails(tmp_path):
     assert out["findings_count"] == 0
     assert out["screenshots_attempted"] == 1
     assert out["vision_call_failures"] == 1
+
+
+def test_fresh_eyes_sends_no_email_6238():
+    """Owner ruling 2026-12-10 (#6238 F26, ADR-170): the weekly board is a report artifact, never a mail."""
+    import inspect
+
+    assert not hasattr(fed, "email_board") and not hasattr(fed, "RECIPIENT")
+    src = inspect.getsource(fed)
+    assert "sesv2" not in src and "send_email" not in src and "SendEmail" not in src

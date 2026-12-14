@@ -1,9 +1,9 @@
 # Life Platform — Infrastructure Reference
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-10-31 (v8.6.0 — 107 Lambdas, 26 active secrets, 89 MCP tools, ~141 alarms)
+> Last updated: 2026-12-13 (v8.6.0 — 108 Lambdas, 29 active secrets, 100 MCP tools, ~154 alarms)
 
 ---
 
@@ -15,7 +15,7 @@
 | Region | `us-west-2` (Oregon) for everything except: `us-east-1` (`LifePlatformWeb` — CloudFront, Lambda@Edge, OG image, email-subscriber, progress-viewer) and `us-east-2` (`LifePlatformBackup` — the cross-region replica of `raw/`, #3042) |
 | Budget | $215/month all-in, **enforced** (ADR-063 + ADR-133 amendments — was $75, then $85, then $150; floats to $252 on reader-traffic surge; alerts at 50/70/85/100%; cost-governor degrades AI by tier) |
 | CloudTrail | `life-platform-trail` → S3 (data events enabled on `raw/` and `uploads/` S3 prefixes) |
-| Account Lambda concurrency quota | **100** (`aws lambda get-account-settings`, us-west-2, read 2026-10-17; the old default of 10 was raised after the 2026-05-19 request) |
+| Account Lambda concurrency quota | **400** (`aws lambda get-account-settings`, us-west-2, read 2026-12-10; 100 on 2026-10-17, and the old default of 10 was raised after the 2026-05-19 request) |
 
 ### CDK stacks
 
@@ -52,9 +52,6 @@ Per-stack Lambda membership is the `stack` field of each entry in `model/platfor
 | Subdomain | Type | Target |
 |-----------|------|--------|
 | `averagejoematt.com`, `www.averagejoematt.com` | A (alias) | `d2qlzq81ggequb.cloudfront.net` (public site, `E3S424OXQZ8NBE`) |
-| `dash.averagejoematt.com` | A (alias) | `d14jnhrgfrte42.cloudfront.net` |
-| `blog.averagejoematt.com` | A (alias) | `d1aufb59hb2r1q.cloudfront.net` |
-| `buddy.averagejoematt.com` | A (alias) | `d1empeau04e0eg.cloudfront.net` |
 
 ---
 
@@ -63,11 +60,8 @@ Per-stack Lambda membership is the `stack` field of each entry in `model/platfor
 | Property | URL | Auth | CloudFront ID |
 |----------|-----|------|---------------|
 | Public Site | `https://averagejoematt.com/` | None (public) | `E3S424OXQZ8NBE` |
-| Dashboard | `https://dash.averagejoematt.com/` | Lambda@Edge password (`life-platform-cf-auth`) | `EM5NPX6NJN095` |
-| Blog | `https://blog.averagejoematt.com/` | None (public) | `E1JOC1V6E6DDYI` |
-| Buddy Page | `https://buddy.averagejoematt.com/` | None (public — Tom's accountability page, no PII) | `ETTJ44FT0Z4GO` |
 
-Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
+The dash./blog./buddy. subdomains and their CloudFront distributions, certificates and DNS records were retired 2026-12-12 (#6625); the S3 `dashboard/`, `blog/` and `buddy/` prefixes remain.
 
 ---
 
@@ -79,7 +73,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 | Function URL (remote) | `<not committed — SEC-02 #780; read live: aws lambda get-function-url-config --function-name life-platform-mcp --region us-west-2>` |
 | Auth (remote) | OAuth 2.1 auto-approve + HMAC Bearer via `life-platform/mcp-api-key` secret (auto-rotates every 90 days) |
 | Auth (local) | `mcp_bridge.py` → `.config.json` → Function URL |
-| Tools | **89** across **38** tool modules (`mcp/tools_*.py`) |
+| Tools | **100** across **49** tool modules (`mcp/tools_*.py`) |
 | Cache warmer | `life-platform-mcp-warmer` pre-computes the `steps` list in `mcp/warmer.py` nightly into the DDB cache (count: read the list) |
 
 ---
@@ -134,7 +128,7 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 | Field | Value |
 |-------|-------|
 | Alert topics | `life-platform-alerts` (urgent → email to `awsdev@mattsusername.com`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (SMS, the named P1 set only, ADR-143) · `life-platform-ses-events` |
-| CloudWatch alarms | **~141 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
+| CloudWatch alarms | **~154 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
 
 ---
 
@@ -151,16 +145,13 @@ Dashboard and Buddy passwords are stored in **Secrets Manager** (not here).
 
 | Domain | Purpose |
 |--------|---------|
-| `dash.averagejoematt.com` | Dashboard CloudFront |
-| `blog.averagejoematt.com` | Blog CloudFront |
-| `buddy.averagejoematt.com` | Buddy CloudFront |
 | `averagejoematt.com` | Public-site CloudFront |
 
 All DNS-validated via Route 53 CNAME records.
 
 ---
 
-## Secrets Manager (26 active secrets)
+## Secrets Manager (29 active secrets)
 
 All under prefix `life-platform/`. No values stored in this doc — access via AWS console or CLI. The table below is a subset of the long-lived ones; the authoritative name set is `KNOWN_SECRETS` in `tests/test_secret_references.py`.
 
@@ -172,12 +163,13 @@ All under prefix `life-platform/`. No values stored in this doc — access via A
 | `strava` | OAuth | Auto-refreshed by Lambda |
 | `withings` | OAuth | Auto-refreshed by Lambda |
 | `garmin` | Session | garth OAuth tokens. Garmin is paused (ADR-074); AWS shows this secret in its deletion window since 2026-10-12, though `tests/test_secret_references.py` `KNOWN_SECRETS` still lists it — see the PR note on that drift |
-| `ai-keys` | JSON bundle | `anthropic_api_key` + `mcp_api_key` (90-day auto-rotation) |
-| `ingestion-keys` | JSON bundle | `notion_api_key` + `todoist_api_key` + `habitify_api_key` + `dropbox_app_key` + `health_auto_export_api_key`. COST-B pattern — single secret, per-service key fields. Now the **sole** source for Notion + Dropbox creds after the dedicated secrets were soft-deleted 2026-05-17. |
+| `ai-keys` | JSON bundle | **Retired (#6351) — no reader, no grant.** The legacy Anthropic key (`anthropic_api_key`); inference is Bedrock/IAM (ADR-062). Vendor key disabled 2026-12-13; secret in its deletion window, permanently removed 2027-01-01. (This row used to list an `mcp_api_key` field too. No code reads one from here — the MCP bearer token is read from `mcp-api-key`, below; #6351 did not open the secret to see whether a stale copy is stored.) |
+| `ingestion-keys` | JSON bundle | `notion_api_key` + `todoist_api_key` + `habitify_api_key` + `dropbox_app_key` + `health_auto_export_api_key`. COST-B pattern — single secret, per-service key fields. The `health_auto_export_api_key` field is read by nothing since the #5513 (c) follow-up (the webhook reads only `hae-webhook`, and its role can no longer read this bundle); the owner removes the field after that deploy. Now the **sole** source for Notion + Dropbox creds after the dedicated secrets were soft-deleted 2026-05-17. |
+| `hae-webhook` | JSON | `health_auto_export_api_key` only — the internet-facing HAE webhook's bearer token, split out of `ingestion-keys` by #5513 (c) so a leaked webhook role reads one token, not five services' keys. **Owner-provisioned** (a copy of the bundle value; the phone app's token does not change). The cutover fallback to the bundle field was removed by the #5513 (c) follow-up after a soak with no fallback read: the webhook reads only this secret and its role is granted only this secret (`name-??????`). +$0.40/month. |
 | `habitify` | API key | Dedicated Habitify API token. Also present in `ingestion-keys` — see ADR-014 for governing principle. |
 | `todoist` | API key | Todoist API token used by MCP write tools (TD-23). |
-| `mcp-api-key` | Rotation target | MCP server bearer token consumed by `ai-keys`. 90-day auto-rotation via `life-platform-key-rotator`. |
-| `site-api-ai-key` | API key | Subscriber validation key for site-api-ai Lambda (ADR-041). |
+| `mcp-api-key` | Rotation target | MCP server bearer token, read directly by `life-platform-mcp`, the canary and qa-smoke. 90-day auto-rotation via `life-platform-key-rotator`. |
+| `site-api-ai-key` | API key | **Retired (#6351) — no reader, no grant.** The site API's legacy Anthropic key; subscriber tokens moved to `subscriber-token-secret` in #106. Vendor key disabled 2026-12-13; secret in its deletion window, permanently removed 2027-01-01. |
 
 **Soft-deleted (30-day recovery window):**
 - `life-platform/notion` — deleted 2026-05-17 (consumer migrated to `ingestion-keys`)
@@ -195,8 +187,8 @@ The census is the `lambdas` plane of `model/platform_model.json` (generated from
 Named here only where an infrastructure reader needs the role: `life-platform-mcp` + `life-platform-mcp-warmer` (MCP), `life-platform-site-api` + `life-platform-site-api-ai` (website API), `life-platform-key-rotator`, `life-platform-cost-governor` (budget tier), `life-platform-canary` / `life-platform-qa-smoke` (probes), `life-platform-alert-digest`, `life-platform-dlq-consumer`, `life-platform-freshness-checker`.
 
 ### us-east-1 functions (`LifePlatformWeb` plus two standalone)
-- `life-platform-cf-auth` (Lambda@Edge) — attached to dashboard CloudFront (`EM5NPX6NJN095`), password-gates `dash.averagejoematt.com`
-- `life-platform-buddy-auth` (Lambda@Edge) — function exists; buddy CloudFront currently runs **without auth** (intentionally public; see Web Properties table). Source for the Edge auth functions: `lambdas/cf-auth/index.mjs`
+- `life-platform-cf-auth` (Lambda@Edge) — no distribution attached (the dashboard CloudFront was retired 2026-12-12 (#6625))
+- `life-platform-buddy-auth` (Lambda@Edge) — function exists; the buddy CloudFront was retired 2026-12-12 (#6625). Source for the Edge auth functions: `lambdas/cf-auth/index.mjs`
 - `life-platform-og-image` — OG image generation (handler `og_image_lambda.handler`, source `lambdas/og_image_lambda.mjs`)
 - `email-subscriber` — Subscribe form intake (`/api/subscribe*`)
 - `progress-viewer` — private progress-photo viewer (#3760)

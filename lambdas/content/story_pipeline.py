@@ -10,7 +10,7 @@ import os as _os
 import re
 from typing import Any, Dict, List, Optional
 
-from content import story_checks, story_craft, story_ledger, story_writers
+from content import chapter_reads, private_call_check, story_checks, story_craft, story_editor, story_ledger, story_writers
 
 MAX_REWRITES = int(_os.environ.get("STORY_DESK_MAX_REWRITES", "2"))  # live: 1 (the 900s Lambda ceiling, #4535)
 
@@ -26,8 +26,11 @@ class _Gates:
         prev_ledger: Dict[str, Any],
         prev_dossier: Optional[Dict[str, Any]] = None,
         previous: Optional[Dict[int, str]] = None,
+        private_calls: Any = private_call_check.NOT_WIRED,
     ):
         self.n, self.dossier = n, dossier
+        # #6199 P: the calls the publication policy keeps private, read at run time (None: unreadable → every text is held)
+        self.private_calls = private_calls
         self.previous = previous or {}  # week -> that installment's post + episode text (callback checks)
         self.corpus = story_craft.quote_corpus(dossier)
         self.owner_lines = [a.get("quotable") or a.get("answer") or "" for a in (dossier.get("owner_voice") or {}).get("answers", [])]
@@ -52,13 +55,21 @@ class _Gates:
             "previous_week_dossier": prev_dossier or {},
         }
 
+    def private(self, text: str) -> List[str]:
+        """#6199 P: blocking findings for text that echoes, names or describes a call the policy keeps private. A gate
+        built without the calls (an offline re-check) skips it; the live paths always pass them."""
+        return _private(self, text)
+
     def dek(self, top_line: str) -> List[str]:
         """The desk's top line sits above the piece and is added after the writer's gates — so it gets its own."""
         if not top_line:
             return []
         return [
             f"dek: {f}"
-            for f in story_checks.ungrounded_numbers(top_line, self.allowed) + story_checks.story_door(top_line) + self.craft_dek(top_line)
+            for f in story_checks.ungrounded_numbers(top_line, self.allowed)
+            + story_checks.story_door(top_line)
+            + self.craft_dek(top_line)
+            + self.private(top_line)
         ] + [f"dek: {f}" for f in story_writers.fact_check(top_line, self.dossier, context=self.context)]
 
     def craft_dek(self, top_line: str) -> List[str]:
@@ -72,7 +83,13 @@ class _Gates:
             + story_craft.callback_findings(body, self.previous)
             + story_craft.quote_findings(body, self.corpus)
             + story_craft.repeat_findings(body, self.previous, self.owner_lines)
+            + story_checks.activity_word_findings(body, self.dossier)  # #6199: a review note (``review``), never a hold
         )
+
+    def review(self, body: str) -> List[str]:
+        """#6199: the review's regression cases that are notes, not holds (an activity word the stored sport type
+        contradicts). ``craft:``-prefixed, so they route the week to the owner's preview and never block it."""
+        return story_checks.activity_word_findings(body, self.dossier)
 
     def craft_episode(self, ep: Dict[str, Any]) -> List[str]:
         txt = story_writers.episode_text(ep)
@@ -85,11 +102,53 @@ class _Gates:
     def post(self, md: str, stop: Optional[str]) -> List[str]:
         return (
             story_checks.all_findings(
-                md, stop_reason=stop, allowed=self.allowed, not_yet_exported=self.nye, footer_pattern=story_writers.CHRONICLE_FOOTER
+                md,
+                stop_reason=stop,
+                allowed=self.allowed,
+                not_yet_exported=self.nye,
+                footer_pattern=story_writers.CHRONICLE_FOOTER,
+                owner_lines=self.owner_lines,
             )
             + self.craft_post(md)
+            + _private(self, md)
             + story_writers.fact_check(md, self.dossier, context=self.context)
         )
+
+    # ── the hard gates alone (#6179) ─────────────────────────────────────────
+    # With the editor on, the writer's corrective rewrites and the final verdict use these: every check of ``post``
+    # except story_craft's STYLE findings (``chronicle_findings``, ``repeat_findings``), which become the editor's
+    # notes. The quote and callback checks live in story_craft but are claims about sources and numbers, so they stay
+    # here, hard. tests/test_story_editor_6179.py holds ``post_hard`` equal to ``post`` minus its style findings.
+
+    def post_deterministic(self, md: str, stop: Optional[str]) -> List[str]:
+        """The hard gates that need no model call: completeness, the story door, the figures against the dossier, the
+        exact-quote gate and the callback gate."""
+        _title, body = story_writers.split_title(md)
+        return (
+            story_checks.all_findings(
+                md,
+                stop_reason=stop,
+                allowed=self.allowed,
+                not_yet_exported=self.nye,
+                footer_pattern=story_writers.CHRONICLE_FOOTER,
+                owner_lines=self.owner_lines,
+            )
+            + story_craft.callback_findings(body, self.previous)
+            + story_craft.quote_findings(body, self.corpus)
+            + _private(self, md)
+        )
+
+    def post_hard(self, md: str, stop: Optional[str]) -> List[str]:
+        """``post_deterministic`` plus the fact read: the verifier's full verdict on one installment."""
+        return self.post_deterministic(md, stop) + story_writers.fact_check(md, self.dossier, context=self.context)
+
+    def dek_hard(self, top_line: str) -> List[str]:
+        """The dek's truth checks (figures, the story door, the fact read). Its length, figure count and jargon are
+        style (``craft_dek``) and, with the editor on, advisory."""
+        if not top_line:
+            return []
+        hard = story_checks.ungrounded_numbers(top_line, self.allowed) + story_checks.story_door(top_line) + self.private(top_line)
+        return [f"dek: {f}" for f in hard] + [f"dek: {f}" for f in story_writers.fact_check(top_line, self.dossier, context=self.context)]
 
     def episode(self, ep: Dict[str, Any], stop: Optional[str]) -> List[str]:
         txt = story_writers.episode_text(ep)
@@ -99,8 +158,19 @@ class _Gates:
             + story_checks.ungrounded_numbers(txt, self.allowed)
             + story_writers.spoken_word_findings(ep.get("turns", []), body_weights=self.weights)
             + self.craft_episode(ep)
+            + self.private(txt + "\n" + "\n".join(str(ep.get(k) or "") for k in ("title", "excerpt")))
             + story_writers.fact_check(txt, self.dossier, context=self.context)
         )
+
+
+def load_private_calls(table: Any) -> Any:
+    """#6199 P: the calls the policy keeps private, read once for the week; None when they cannot be read (fail closed:
+    the gates then hold every text with ``private_call_check.UNAVAILABLE``)."""
+    try:
+        return private_call_check.load(table)
+    except Exception as e:  # noqa: BLE001 — an unreadable call record is a hold, never a pass
+        print(f"[#6199] private-call check: the coach calls could not be read ({type(e).__name__}: {e}) — every text holds")
+        return None
 
 
 def strip_dek(md: str) -> str:
@@ -138,6 +208,43 @@ def _write_post(g: _Gates, dossier, budget, ledger, n, previous, md=None, findin
     return md, findings or []
 
 
+def _write_post_edited(g: _Gates, dossier, budget, ledger, n, previous, log=print):
+    """#6179, behind ``STORY_EDITOR=on``: the writer drafts; corrective rewrites answer only the HARD findings; the
+    editor revises (at most two rounds, every revision checked for new claims and new hard findings); then the hard
+    gates run, unchanged, on the text the editor hands back. Returns ``(md, hard_findings, editor_record)``.
+
+    The verifier's verdict on the final text is stored exactly as the off path stores it, so a revised draft that
+    fails any hard gate is held exactly as before."""
+    from content import story_editor
+
+    md, stop = story_writers.write_chronicle(dossier, budget, ledger, week=n, previous=previous)
+    findings = g.post_hard(md, stop)
+    for _ in range(MAX_REWRITES):
+        if not findings:
+            break
+        print(f"  wk{n} post: {len(findings)} hard finding(s) → corrective rewrite: {[f[:160] for f in findings]}")
+        md, stop = story_writers.write_chronicle(dossier, budget, ledger, week=n, previous=previous, fix=findings, prior_draft=md)
+        findings = g.post_hard(md, stop)
+    if stop != "end_turn":
+        return md, findings, {"accepted": 0, "rounds": [], "advisory": ["editor skipped: the writer's draft was cut off"], "cost_usd": 0.0}
+    record = story_editor.revise(
+        md,
+        packet=story_editor.packet_for(dossier, budget, ledger, n, previous),
+        allowed=g.allowed | story_editor.packet_numbers(dossier, budget, ledger),
+        notes_for=lambda body: story_editor.craft_notes(
+            body, dossier=dossier, weight_known=g.weight_known, previous=g.previous, owner_lines=g.owner_lines
+        )
+        + story_editor.review_notes(body, dossier),
+        hard_check=lambda text: g.post_deterministic(text, "end_turn"),
+        log=log,
+    )
+    if record.get("accepted"):
+        md = record["text"]
+        findings = g.post_hard(md, "end_turn")  # the verifier, on the revised text — the same gates, never fewer
+    record.pop("text", None)
+    return md, findings, record
+
+
 def _write_ep(g: _Gates, dossier, budget, ledger, n, body, previous_episode, guest, ep=None, findings=None):
     stop: Optional[str] = "end_turn"
     if ep is None:
@@ -172,12 +279,140 @@ def stats_line(week: int, dossier: Dict[str, Any]) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def _published_before(table: Any, chronicle_pk: str, date_str: str, n: int) -> Dict[int, str]:
+    """The last two published installments before ``date_str``, keyed n-1 and n-2: the writer's continuity and the
+    callback/repeat gates' memory. One read for the desk and the legacy audit, so the two gates see the same past."""
+    from boto3.dynamodb.conditions import Key
+
+    resp = table.query(
+        KeyConditionExpression=Key("pk").eq(chronicle_pk) & Key("sk").between("DATE#", f"DATE#{date_str}~"), ScanIndexForward=False
+    )
+    prior = [it for it in resp.get("Items", []) if chapter_reads.writer_may_read(it) and it.get("date", "") < date_str][:2]  # #6199 G1
+    return {max(0, n - 1 - i): str(it.get("content_markdown") or "") for i, it in enumerate(prior)}
+
+
+# ── the legacy writer's door (#6155, #6178) ──────────────────────────────────
+#
+# When the desk declines or fails, the legacy writer drafts the week behind the same approval door. It never had the
+# desk's quote or ledger checks, so a legacy week could carry a quote the platform does not hold (the 2026-10 wk6
+# interview) or repeat a title the season already used.
+#
+# Switch OFF (the default, #6155 behaviour): the legacy draft runs the desk's quote, callback and title checks and is
+# ALWAYS held, the reasons named.
+# Switch ON (``CHRONICLE_LEGACY_ELIGIBLE=on`` on the chronicle Lambda; owner ruling 2026-11-22 §7, #6178): the draft runs
+# EXACTLY the checks the desk's ``_Gates.post`` runs — the same functions, on the same dossier, ledger and published
+# past: completeness + story door + figure grounding + staged encounters (``story_checks.all_findings``), the craft,
+# callback, quote and repeat gates (``_Gates.craft_post``) and the fact read (``story_writers.fact_check``) — plus the
+# season-title check. It then becomes ELIGIBLE for the owner's approve click when every non-craft finding is clear, the
+# way a desk draft does. It is never published by anything but that click. A check that cannot run holds the draft and
+# names which.
+
+LEGACY_HOLD = "legacy_hold"
+LEGACY_NOTE = (
+    "legacy writer: the Story Desk did not write this draft, so its fact read and craft gates did not run and the "
+    "season ledger will not advance on publish — held for the owner"
+)
+LEGACY_ELIGIBLE_ENV = "CHRONICLE_LEGACY_ELIGIBLE"
+_STAT_HEADER = re.compile(r"^\s*\[[^\]\n]*\]\s*$")
+
+
+def legacy_eligibility_on(env=None) -> bool:
+    """The #6178 switch, default OFF: only the literals on/1/true turn it on."""
+    return str((_os.environ if env is None else env).get(LEGACY_ELIGIBLE_ENV) or "").strip().lower() in ("on", "1", "true")
+
+
+def _legacy_text(md: str):
+    """``(title, md_for_the_gates)``: the legacy draft as the desk's gates read a desk post — the quoted title, then the
+    body, without the legacy machine header (a parsed data field, never prose)."""
+    title, body = story_writers.split_title(md)
+    body = "\n".join(line for line in body.splitlines() if not _STAT_HEADER.match(line))
+    return title, f'"{title}"\n\n{body.strip()}', body
+
+
+def _title_findings(title: str, ledger: Dict[str, Any]) -> List[str]:
+    used = {str((t or {}).get("title") if isinstance(t, dict) else t).strip().lower() for t in ledger.get("titles", [])}
+    return [f"ledger: the title {title!r} repeats one the season has already used"] if title and title.strip().lower() in used else []
+
+
+def _private(g: Any, text: str) -> List[str]:
+    """#6199 P on any gate object: a gate built without the calls skips the check (``_Gates.private``)."""
+    calls = getattr(g, "private_calls", private_call_check.NOT_WIRED)
+    return [] if calls is private_call_check.NOT_WIRED else private_call_check.findings(text, calls)
+
+
+def legacy_findings(g: _Gates, md: str, ledger: Dict[str, Any]) -> List[str]:
+    """The desk's quote and ledger checks on a legacy draft: exact quotes against what the platform holds, callbacks
+    against the published installments, and the title against the season's titles. Pure."""
+    title, gmd, body = _legacy_text(md)
+    out = story_craft.quote_findings(body, g.corpus) + story_craft.callback_findings(body, g.previous) + _private(g, gmd)
+    return out + _title_findings(title, ledger)
+
+
+def legacy_gate_findings(g: _Gates, md: str, ledger: Dict[str, Any], *, fact_check=None) -> List[str]:
+    """#6178: the desk's FULL post gate on a legacy draft — the three parts of ``_Gates.post`` called one by one, so a
+    part that cannot run is named. ``stop_reason`` is None: the legacy writer does not carry the model's stop signal, so
+    completeness reads the text (a cut last line, a missing footer). Returns the findings; a part that raised adds a
+    ``legacy audit: … could not run`` item, which blocks (it is not a craft note). ``fact_check`` defaults to the desk's."""
+    title, gmd, _body = _legacy_text(md)
+    fact = fact_check or story_writers.fact_check
+    parts = (
+        (
+            "source, privacy and figure checks",
+            lambda: story_checks.all_findings(
+                gmd,
+                stop_reason=None,
+                allowed=g.allowed,
+                not_yet_exported=g.nye,
+                footer_pattern=story_writers.CHRONICLE_FOOTER,
+                owner_lines=g.owner_lines,  # #6216: the attribution check runs on the fallback gate too
+            ),
+        ),
+        ("quote, callback, craft and repeat checks", lambda: g.craft_post(gmd)),
+        ("private-call check", lambda: _private(g, gmd)),  # #6199 P
+        ("fact read", lambda: fact(gmd, g.dossier, context=g.context)),
+    )
+    out: List[str] = []
+    for name, run in parts:
+        try:
+            out += list(run())
+        except Exception as e:  # noqa: BLE001 — a check that cannot run holds the draft, named
+            out.append(f"legacy audit: the {name} could not run ({type(e).__name__}: {e})")
+    return out + _title_findings(title, ledger)
+
+
+def legacy_audit(
+    table: Any, date_str: str, md: str, *, chronicle_pk: str = "USER#matthew#SOURCE#chronicle", eligible=None, fact_check=None
+) -> List[str]:
+    """Every finding on a LEGACY-written draft for the week ending ``date_str`` (#6155, #6178). Never empty.
+
+    Switch off (``eligible`` defaults to ``legacy_eligibility_on()``): the first item is ``LEGACY_NOTE`` (blocking), then
+    the desk's quote/callback/title findings. Switch on: the first item is ``autopublish_audit.LEGACY_CHECKED_NOTE`` (an
+    information line the audit does not block on), then every finding of the desk's full post gate. Either way, a week
+    the checks cannot read (not a season week end, a read failure) is held with ``LEGACY_NOTE`` and the reason — never a
+    silent pass."""
+    from content import autopublish_audit, story_dossier
+
+    on = legacy_eligibility_on() if eligible is None else bool(eligible)
+    try:
+        wk = next((w for w in story_dossier.season_weeks(through=date_str) if w["end"] == date_str), None)
+        if wk is None:
+            return [LEGACY_NOTE, f"legacy audit: {date_str} is not a season week end, so the desk's quote and ledger checks had no dossier"]
+        n = wk["week"]
+        dossier, _nye = story_dossier.week_dossier(table, wk)
+        ledger = story_ledger.latest_visible(table, chronicle_pk, date_str)
+        previous = _published_before(table, chronicle_pk, date_str, n)
+    except Exception as e:  # noqa: BLE001 — a check that cannot run holds the week, it never passes it
+        return [LEGACY_NOTE, f"legacy audit: the desk's quote and ledger checks could not run ({type(e).__name__}: {e})"]
+    g = _Gates(n, dossier, {}, ledger, None, previous, private_calls=load_private_calls(table))
+    if not on:
+        return [LEGACY_NOTE] + legacy_findings(g, md, ledger)
+    return [autopublish_audit.LEGACY_CHECKED_NOTE] + legacy_gate_findings(g, md, ledger, fact_check=fact_check)
+
+
 def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SOURCE#chronicle", log=print) -> Optional[Dict[str, Any]]:
     """One live week through the desk (#4535): the week ending ``date_str``, built from that window only, picking up
     the season ledger the last published installment left. Returns the installment + its episode + the ledger the
     week will leave on publish, or None when ``date_str`` is not a week end (the caller keeps the legacy path)."""
-    from boto3.dynamodb.conditions import Key
-
     from content import story_desk, story_dossier
 
     wk = next((w for w in story_dossier.season_weeks(through=date_str) if w["end"] == date_str), None)
@@ -186,21 +421,17 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
     n = wk["week"]
     dossier, _nye = story_dossier.week_dossier(table, wk)
     ledger = story_ledger.latest_visible(table, chronicle_pk, date_str)
-    # the last two published installments: the writer's continuity and the callback/repeat gates' memory
-    resp = table.query(
-        KeyConditionExpression=Key("pk").eq(chronicle_pk) & Key("sk").between("DATE#", f"DATE#{date_str}~"), ScanIndexForward=False
-    )
-    prior = [
-        it
-        for it in resp.get("Items", [])
-        if it.get("status") == "published" and not it.get("tombstone") and not it.get("unlisted") and it.get("date", "") < date_str
-    ][:2]
-    previous = {max(0, n - 1 - i): str(it.get("content_markdown") or "") for i, it in enumerate(prior)}
+    previous = _published_before(table, chronicle_pk, date_str, n)  # the writer's continuity and the callback/repeat gates' memory
     previous_post = previous.get(n - 1)
     budget = story_desk.run_desk(dossier, ledger, week=n, log=log)
-    g = _Gates(n, dossier, budget, ledger, None, previous)
-    md, findings = _write_post(g, dossier, budget, ledger, n, previous_post)
-    findings += g.dek(budget.get("top_line") or "")
+    g = _Gates(n, dossier, budget, ledger, None, previous, private_calls=load_private_calls(table))
+    editor: Optional[Dict[str, Any]] = None
+    if story_editor.enabled():  # #6179: the editor revises, the verifier verifies; off = the lines below it, unchanged
+        md, findings, editor = _write_post_edited(g, dossier, budget, ledger, n, previous_post, log=log)
+        findings += g.dek_hard(budget.get("top_line") or "")
+    else:
+        md, findings = _write_post(g, dossier, budget, ledger, n, previous_post)
+        findings += g.dek(budget.get("top_line") or "")
     title, body = story_writers.split_title(md)
     roster = dossier.get("roster", [])
     want = (budget.get("featured_coaches") or [None])[0]
@@ -214,6 +445,24 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
     md = with_dek(md, dossier, new_ledger, budget, n)
     _t, body_with_dek = story_writers.split_title(md)
     sl = stats_line(n, dossier)
+    if editor is not None:
+        # the craft verdict is the editor's input and the owner's ADVISORY notes; never empty, so a revised week always
+        # routes to the preview and waits for his click (publish_holds / craft_hold), whatever PREVIEW_MODE says
+        craft = story_editor.advisory_lines(editor) + [
+            story_editor.ADVISORY_PREFIX + f for f in g.craft_episode(ep) + g.craft_dek(budget.get("top_line") or "") + g.review(body)
+        ]
+        return {
+            "week": n,
+            "title": title,
+            "stats_line": sl,
+            "raw_installment": f'"{title}"\n\n[{sl}]\n\n{body_with_dek}',
+            "budget": budget,
+            "episode": ep,
+            "ledger": new_ledger,
+            "findings": {"post": findings, "episode": efind},
+            "craft_findings": craft,
+            "editor": editor,
+        }
     return {
         "week": n,
         "title": title,

@@ -286,8 +286,10 @@ def build_policy() -> dict[str, Any]:
             "Resource": "*",
         },
         {
-            # No CDK stack creates a KMS key or alias (verified: no `aws_kms` import in
-            # cdk/stacks/), so every one of these is pure fence.
+            # Pure fence when written: no CDK stack created a KMS key or alias. Since #6352 ONE does —
+            # cdk/stacks/recovery_export_key.py — and the fence is why its key policy is static and
+            # names no role: CloudFormation can create that key, and can never rewrite its policy,
+            # disable it, schedule its deletion or drop its alias.
             "Sid": "DenyKeyDestruction",
             "Effect": "Deny",
             "Action": ["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy", "kms:DeleteAlias"],

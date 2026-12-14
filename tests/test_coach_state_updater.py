@@ -382,8 +382,8 @@ class TestCallHaiku:
         captured = {}
 
         def _capture(req):
-            captured["body"] = json.loads(req.data.decode())
-            captured["url"] = req.full_url
+            captured["body"] = json.loads(json.dumps(req))
+            assert isinstance(req, dict), "#6351: the Messages dict itself, not a Request addressed to the vendor API"
             return {"content": [{"text": "{}"}]}
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -397,7 +397,7 @@ class TestCallHaiku:
         captured = {}
 
         def _capture(req):
-            captured["body"] = json.loads(req.data.decode())
+            captured["body"] = json.loads(json.dumps(req))
             return {"content": [{"text": "{}"}]}
 
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -414,7 +414,7 @@ def _capture_body(monkeypatch, reply="{}"):
     captured = {}
 
     def _capture(req):
-        captured["body"] = json.loads(req.data.decode())
+        captured["body"] = json.loads(json.dumps(req))
         return {"content": [{"text": reply}], "stop_reason": "end_turn"}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _capture)
@@ -1131,6 +1131,9 @@ class TestHandlerEndToEnd:
         )
         monkeypatch.setattr(su, "table", t)
         monkeypatch.setattr(su, "_call_haiku", lambda **k: self._extraction_with_everything())
+        # The OUTPUT# verdict check reads its own PREDICTION# page (tests/test_narratives_follow_authoritative_grades.py
+        # owns it); this end-to-end run pins the partition writes, so it does not draw from the routed query queue.
+        monkeypatch.setattr(su.derived_text_guard, "guard_output_item", lambda item, *a, **k: item)
         return t
 
     def test_the_output_record_freezes_the_cockpits_reading_at_publication(self, monkeypatch):
@@ -1202,9 +1205,8 @@ class TestHandlerEndToEnd:
         # Three uses of lead_with_data in the last five outputs -> flagged overused.
         voice = next(p for p in t.puts if p["sk"] == "VOICE#state")
         assert voice["overused_patterns"] == ["opening_with_lead_with_data"]
-        # SS-06 gradability metric: one directional, one qualitative.
-        share = [m for c in cw.calls for m in c["MetricData"] if m["MetricName"] == "PredictionGradableShare"]
-        assert share and share[0]["Value"] == 0.5
+        # SS-06 gradability is log-only since #5888: the run mints no LifePlatform/Predictions series.
+        assert not [c for c in cw.calls if c.get("Namespace") == "LifePlatform/Predictions"]
 
     def test_a_metric_backed_prediction_becomes_gradable(self, monkeypatch):
         t = self._wire(monkeypatch)

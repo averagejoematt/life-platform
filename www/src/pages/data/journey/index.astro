@@ -1,0 +1,612 @@
+---
+// The Journey (#5579, epic #5577) — layers 0 and 1 of the approved prototype (owner, 2026-11-02):
+// one sentence and three facts, then every weigh-in on the whole distance from the start to the
+// goal with the platform's rate, interval and projection; "where this is heading"; the methods;
+// the rail. Every figure is the platform's (journey.json); the page places them, never recomputes.
+// Layers 2–3 (#5583): the pace with its interval, the ten-pound ladder, the body (DEXA · visceral ·
+// PhenoAge as a markers-only reference line, never a figure of his own), resting heart rate and HRV since day one read within device eras,
+// and the coaches' checked calls on the weight. The heart captions are plain means of the readings
+// shown, computed at build and said as such; nothing else is computed here.
+import { isDisputed, verified } from "../../../lib/disputed.js";
+import Base from "../../../layouts/Base.astro";
+import Connected from "../../../components/Connected.astro";
+import Provenance from "../../../components/Provenance.astro";
+import Quote from "../../../components/Quote.astro";
+import { heartChart, heartWeeks, journeyCaption, journeyChart, ladderRows, ordinal, paceBar, rungChapters, visceralBand } from "../../../lib/journey.js";
+import { callOutcome, chapterMeta, clip, dayInWords, num } from "../../../lib/format.js";
+import { offsetWords, referenceFigure, spanWords } from "../../../lib/phenoage.js";
+import { loadAll, loadJourney, loadSeries } from "../../../lib/snapshot.js";
+import { href, pathOf } from "../../../lib/url.js";
+
+const all = await loadAll();
+const J = await loadJourney();
+const ok = J.state !== "absent";
+const metric = all.get("metric", J.metric_id || "weight_lbs");
+const allSeries = ok ? await loadSeries() : {};
+const series = ok ? allSeries[J.metric_id] || null : null;
+const methods = (J.method_ids || []).map((id) => all.get("method", id)).filter(Boolean);
+const source = metric && metric.source_id ? all.get("source", metric.source_id) : null;
+const published = all.byType.chapter.filter((c) => c.status === "published");
+// #6081: a chapter tick is the chapter's number at the last of its days — the same tick the front page draws
+// (format.js chapterMeta); it was "W6" at the program week's first day, "P1" for a prologue before the line begins.
+const chapters = published.map((c) => chapterMeta(c)?.tick).filter(Boolean).map((t: any) => ({ date: t.date, label: t.n }));
+const provenance = { state: J.state, as_of: J.as_of || "", data_through: J.data_through, sample: Boolean(J.sample), source: J.source || [], absent_text: J.absent_text };
+const payload = ok && series ? { days: series.days, journey: J, rungs: J.rungs || [], markers: J.markers || [], chapters, unit: J.unit, decimals: 1 } : null;
+const initial = payload ? { ...payload, frame: "distance", range: null, show: { mean: true, projection: true, rungs: true, chapters: false, events: true } } : null;
+const aria = ok ? `Weight at every weigh-in since ${dayInWords(J.start_date)}, framed from the starting weight to the goal` : "";
+const svg = initial ? journeyChart({ ...initial, aria }) : null;
+const caption = initial ? journeyCaption(initial) : null;
+const silent = ok && J.silent_days > 7;
+const distance = ok ? J.start_weight_lbs - J.goal_weight_lbs : null;
+// The wire names its frames ("tomorrow morning", "in 7 days"); the horizon is the stable key.
+const fc = (h: number) => (J.forecasts || []).find((f) => Number(f.horizon_days) === h) || null;
+const tomorrow = fc(1);
+const week = fc(7);
+const weightCalls = all.byType.prediction.filter((p) => p.metric_id === J.metric_id && p.status !== "observation");
+// Owner rulings 2026-11-03: a verdict under classification review is not a checked call.
+const right = verified(weightCalls, "confirmed").length;
+const checked = right + verified(weightCalls, "refuted").length;
+const pending = weightCalls.filter((p) => p.status === "pending").length;
+const unchecked = weightCalls.filter((p) => ["expired", "inconclusive"].includes(p.status));
+// The interval's own confidence, as served (weight_trend.weight_trajectory, 0.80) — never a hard-coded level.
+const ci = ok && J.projection_confidence != null ? `${Math.round(Number(J.projection_confidence) * 100)}%` : "the published";
+// ── layers 2–3 (#5583)
+const pace = ok ? paceBar(J) : null;
+const ladder = ok ? ladderRows(J.rungs || [], J.current_weight_lbs) : [];
+const rungWeeks = ok ? rungChapters(J.rungs || [], all.byType.chapter) : [];
+const C = ok ? J.composition || null : null;
+const otherLb = C ? Math.max(0, C.total_mass_lb - (C.lean_mass_lb || 0) - (C.fat_mass_lb || 0)) : null;
+const share = (v: number | null) => (C && v != null ? `${((v / C.total_mass_lb) * 100).toFixed(1)}%` : "0%");
+const band = C ? visceralBand(C.visceral_fat_lb) : null;
+const VF_MAX = 4; // the gauge runs 0–4 lb: low under 1, moderate 1 to 2, elevated over 2 — site-defined bands (the previous site's), not a clinical standard
+const vfAt = (v: number) => `${Math.min(97, Math.max(0, (v / VF_MAX) * 100)).toFixed(1)}%`;
+const missingScan = Boolean(C && C.next_recommended && J.as_of && C.next_recommended < J.as_of);
+// PhenoAge is markers-only since the owner's ruling of 2026-11-14 (lib/phenoage.js): the snapshot carries no figure of his own.
+const PA = ok && J.phenoage && J.phenoage.reference ? J.phenoage : null;
+const paWords = PA ? offsetWords(PA.reference) : null;
+const paSpan = PA ? spanWords(PA.reference) : null;
+const paFigure = PA ? referenceFigure(PA.reference) : null;
+const BP = ok ? J.bp || null : null;
+const heartSpec = [
+  { id: "resting_hr", name: "Resting heart rate", unit: "bpm" },
+  { id: "hrv", name: "Heart-rate variability", unit: "ms" },
+];
+const hearts = ok
+  ? heartSpec
+      .map((h) => {
+        // The live snapshot serves the heart series as series/<metric>; the fixture build carries HRV inside
+        // journey.json (heart_series) so a data file here does not register a public metric Start would link (#5598).
+        const s = allSeries[h.id] || (J.heart_series || {})[h.id];
+        if (!s) return null;
+        const days = s.days.filter((d) => d.date >= J.start_date);
+        if (!days.some((d) => d.value != null && !d.gap)) return null;
+        const m = all.get("metric", h.id);
+        const src = m && m.source_id ? all.get("source", m.source_id) : null;
+        const markers = s.markers || [];
+        const aria = `${h.name} on every day since ${dayInWords(J.start_date)}, read within each side of a device change`;
+        const payload = { days, markers, unit: s.unit || h.unit, decimals: m && m.decimals != null ? m.decimals : 0, name: h.name, aria };
+        const w = heartWeeks(days);
+        const firstEnd = days[Math.min(6, days.length - 1)].date;
+        const lastStart = days[Math.max(0, days.length - 7)].date;
+        const straddles = markers.some((mk) => mk.date > firstEnd && mk.date <= lastStart);
+        return { ...h, unit: payload.unit, payload, svg: heartChart(payload), w, straddles, marker: markers[0] || null, source: src ? src.label : null };
+      })
+      .filter(Boolean)
+  : [];
+const coachName = (p: any) => {
+  const c = p.coach_id ? all.get("coach", p.coach_id) : null;
+  return (c && c.title) || p.coach_name || "";
+};
+// Every call the K of N counts is listed — the summary and the list are the same set (acceptance item 1).
+const settled = weightCalls
+  .filter((p) => ["confirmed", "refuted"].includes(p.status) && !isDisputed(p))
+  .sort((a, b) => String(b.settled_date || "").localeCompare(String(a.settled_date || "")) || a.id.localeCompare(b.id));
+const crossed = ok ? (J.rungs || []).filter((r: any) => r.date) : [];
+const gaps = crossed.map((r: any) => r.days).filter((n: any) => n != null);
+const gapWords = gaps.length > 1 ? `${gaps.slice(0, -1).join(", ")} and ${gaps[gaps.length - 1]}` : gaps.length ? String(gaps[0]) : "";
+const headline = ok
+  ? silent
+    ? `The scale has been silent ${J.silent_days} days; everything here reads as of ${dayInWords(J.last_weighin_date)}.`
+    : `From ${num(J.start_weight_lbs, 1)} to ${num(J.current_weight_lbs, 1)} pounds by day ${J.day_n}. ${num(J.remaining_lbs, 1)} to go.`
+  : "The journey";
+---
+
+<Base title="The journey" top="data" description={ok ? `${num(J.lost_lbs, 1)} lb down since ${dayInWords(J.start_date)}; ${num(J.remaining_lbs, 1)} to go at ${num(J.weekly_rate_lbs, 2)} lb a week.` : "The weight-loss journey, from the first weigh-in."}>
+  <section class="section" style="padding-bottom:24px">
+    <div class="wrap" style="display:flex;flex-direction:column;gap:14px">
+      <div class="row"><span class="label">Fig. 1 — the journey, from the first weigh-in{ok ? ` · day ${J.day_n} · ${J.weighin_count} weigh-ins` : ""}</span><Provenance object={provenance} /></div>
+      <h1>{headline}</h1>
+      {
+        ok ? (
+          <p class="dek" style="color:var(--ink)">
+            {num(J.start_weight_lbs, 1)} lb on {dayInWords(J.start_date)}. {num(J.current_weight_lbs, 1)} lb on {dayInWords(J.last_weighin_date)}. {num(J.lost_lbs, 1)} of the{" "}
+            {num(distance, 1)} pounds between the start and {num(J.goal_weight_lbs, 0)} are gone — {num(J.progress_pct, 0)}% of the way.
+          </p>
+        ) : (
+          <p class="dek">{J.absent_text}</p>
+        )
+      }
+    </div>
+  </section>
+
+  {
+    ok && (
+      <section class="wrap" style="padding-bottom:40px">
+        <div class="facts journey-facts">
+          <div>
+            <span class="label">Down</span>
+            <span class="v num">
+              {num(J.lost_lbs, 1)} <small>lb</small>
+            </span>
+            <span class="muted" style="font-size:13px">
+              {J.weighin_count} weigh-ins · {num(J.progress_pct, 0)}% of the way
+            </span>
+          </div>
+          <div>
+            <span class="label">A week</span>
+            <span class="v num">
+              {num(J.weekly_rate_lbs, 2)} <small>lb</small>
+            </span>
+            <span class="muted" style="font-size:13px">
+              {ci} interval {num(J.weekly_rate_ci_low, 2)} to {num(J.weekly_rate_ci_high, 2)} over the last {J.weighin_span_days} days{J.rate_provisional ? " · provisional" : ""}
+            </span>
+          </div>
+          <div>
+            <span class="label">At this pace</span>
+            <span class="v num" style="font-size:30px">
+              {dayInWords(J.projected_goal_date)}
+            </span>
+            <span class="muted" style="font-size:13px">
+              {num(J.goal_weight_lbs, 0)} lb if the pace holds · range {dayInWords(J.projected_goal_date_earliest, { short: true })} to {dayInWords(J.projected_goal_date_latest)} · {J.days_to_goal} days
+            </span>
+          </div>
+        </div>
+        <p class="muted" style="font-size:13px;margin-top:10px">
+          {source ? `${source.label} · ` : ""}through {dayInWords(J.data_through || J.as_of)} · {checked ? `${right} of ${checked} checked calls on the weight came true` : "no checked call on the weight yet"}
+          {unchecked.length ? ` · ${unchecked.length} could not be checked` : ""}
+          {pending ? ` · ${pending} open` : ""}
+        </p>
+      </section>
+    )
+  }
+
+  {
+    ok && svg && (
+      <section class="section hair">
+        <div class="wrap">
+          <h2>Every weigh-in, on one scale</h2>
+          <p class="muted" style="font-size:14px;margin-top:8px;max-width:80ch">
+            The whole distance is the frame (a phone opens on the readings): the top line is where he started, the dashed line is the goal. Move along the readings to see each morning; the cobalt line is the 7-day mean, read within each side of a device change.
+          </p>
+          <p class="srOnly" id="journey-chart-help">
+            The chart can be read with the keyboard: Tab to it, then the left and right arrow keys move between weigh-ins, Home and End jump to the first and last, Escape hides the reading.
+          </p>
+          <div class="explorer" data-journey data-payload={JSON.stringify(payload)} data-aria={aria}>
+            <div class="toolbar" role="toolbar" aria-label="Chart controls" data-needs-js hidden>
+              <div class="toolgroup">
+                <span class="label">Frame</span>
+                <span class="seg" role="group" aria-label="Frame">
+                  <button type="button" data-frame="distance" aria-pressed="true">the whole distance</button>
+                  <button type="button" data-frame="readings" aria-pressed="false">the readings</button>
+                </span>
+              </div>
+              <div class="toolgroup">
+                <span class="label">Range</span>
+                <span class="seg" role="group" aria-label="Range">
+                  <button type="button" data-range="all" aria-pressed="true">since the start</button>
+                  <button type="button" data-range="56" aria-pressed="false">8 weeks</button>
+                  <button type="button" data-range="28" aria-pressed="false">4 weeks</button>
+                </span>
+              </div>
+              <div class="toolgroup">
+                <span class="label">Show</span>
+                <button type="button" class="tog" data-show="mean" aria-pressed="true">7-day mean</button>
+                <button type="button" class="tog" data-show="projection" aria-pressed="true">projection</button>
+                <button type="button" class="tog" data-show="rungs" aria-pressed="true">milestones</button>
+                <button type="button" class="tog" data-show="chapters" aria-pressed="false">chapters</button>
+                <button type="button" class="tog" data-show="events" aria-pressed="true">device changes</button>
+              </div>
+            </div>
+            <div class="chart figure" data-journey-chart set:html={svg} />
+            <p class="muted" style="font-size:13px;margin-top:8px;max-width:80ch" data-journey-caption>
+              {caption}
+            </p>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    ok && pace && (
+      <section class="section hair">
+        <div class="wrap grid cols2" style="gap:56px;align-items:start">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h2>The pace</h2>
+            <p class="muted" style="font-size:14px;max-width:62ch">
+              The platform publishes one rate: the least-squares slope of the weigh-ins over the last {J.weighin_span_days} days, with a moving-block-bootstrap {ci} interval. It publishes no slope over any other window, so none is drawn here.
+            </p>
+            <div class="pace">
+              <span class="k">published · {J.weighin_span_days} days</span>
+              <span class="t" role="img" aria-label={`${num(J.weekly_rate_lbs, 2)} lb a week, ${ci} interval ${num(J.weekly_rate_ci_low, 2)} to ${num(J.weekly_rate_ci_high, 2)}`}>
+                <i style={`width:${pace.bar}%`} />
+                <span class="ci" style={`left:${pace.ciLeft}%;width:${pace.ciWidth}%`} />
+              </span>
+              <span class="v mono">{num(J.weekly_rate_lbs, 2)} lb a week</span>
+            </div>
+            <p class="muted" style="font-size:13px;max-width:62ch">
+              The cobalt whisker is the {ci} interval, {num(J.weekly_rate_ci_low, 2)} to {num(J.weekly_rate_ci_high, 2)} lb a week{J.rate_provisional ? ", and the platform marks the rate provisional" : ""}.{" "}
+              {pace.excludesZero
+                ? `The interval does not reach zero, so the ${pace.losing ? "loss" : "gain"} is established at this pace, not just a noisy week.`
+                : "The interval still reaches zero, so the direction is not established yet."}
+            </p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h2>The milestones</h2>
+            <p class="muted" style="font-size:14px;max-width:62ch">
+              Ten-pound rungs from the start, each crossed on the first morning the scale read below it.{gaps.length ? ` The gaps between crossings were ${gapWords} days; they are dates on the record, not a trend, and nothing here explains them.` : ""}
+            </p>
+            <div class="ladder" role="list" aria-label="Ten-pound milestones">
+              {ladder.map((r) => (
+                <div class={`rung ${r.cls}`} role="listitem">
+                  <span class="lb mono">{r.lb} lb</span>
+                  <span>{r.cls === "next" ? "next" : ""}</span>
+                  <span class="d mono">{r.right}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    ok && (
+      <section class="section hair">
+        <div class="wrap grid cols2" style="gap:56px;align-items:start">
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <h2>Where this is heading</h2>
+            <p class="dek" style="font-size:19px;color:var(--ink)">
+              If the last {J.weighin_span_days} days' pace holds, {num(J.goal_weight_lbs, 0)} lb lands on {dayInWords(J.projected_goal_date)}; at the ends of the rate's {ci} interval, between{" "}
+              {dayInWords(J.projected_goal_date_earliest, { short: true })} and {dayInWords(J.projected_goal_date_latest)}.
+            </p>
+            <p class="muted" style="font-size:13px;max-width:70ch" data-projection-kind>
+              That date is an extrapolation, not a forecast: the published rate carried forward in a straight line to the goal. It assumes the pace holds for{" "}
+              {J.days_to_goal} days, and nothing grades it.
+            </p>
+            <p class="label" style="margin-top:6px">The short-term forecast · a different model</p>
+            <div class="rows">
+              <span>
+                <span>Tomorrow's weigh-in, expected</span>
+                <span class="mono wraps">{tomorrow ? `${num(tomorrow.point, 1)} lb · 80% range ${num(tomorrow.lo, 1)} to ${num(tomorrow.hi, 1)}` : "not served"}</span>
+              </span>
+              <span>
+                <span>In a week</span>
+                <span class="mono wraps">{week ? `${num(week.point, 1)} lb · 80% range ${num(week.lo, 1)} to ${num(week.hi, 1)}` : "not served"}</span>
+              </span>
+              <span>
+                <span>Forecast model</span>
+                <span class="mono">{J.forecast_model || "—"}</span>
+              </span>
+            </div>
+            <p class="muted" style="font-size:13px;max-width:70ch">
+              These two come from the platform's exponentially weighted moving average of the weigh-ins, not from the rate above, and reach no further than a week.{" "}
+              {J.coverage && J.coverage.n_resolved
+                ? `They are graded every night: the 80% range held ${num(J.coverage.coverage_pct, 1)}% of ${J.coverage.n_resolved} graded forecasts so far.`
+                : "They are graded every night."}
+            </p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h2>The body, not just the weight</h2>
+            {C ? (
+              <>
+                <p class="muted" style="font-size:14px;max-width:62ch">
+                  The last DEXA scan was <b style="color:var(--ink)">{dayInWords(C.scan_date)}</b>
+                  {C.days_before_start != null && C.days_before_start > 0
+                    ? ` — ${C.days_before_start} days before day one, so it is the baseline, not a result of this experiment.`
+                    : C.days_before_start != null
+                      ? ` — day ${1 - C.days_before_start} of the experiment.`
+                      : "."}{" "}
+                  {num(C.total_mass_lb, 1)} lb on the scanner{C.body_fat_pct != null ? `: ${num(C.body_fat_pct, 1)}% fat` : ""}.
+                </p>
+                <div class="stack" role="img" aria-label={`At the scan: ${num(C.lean_mass_lb, 1)} lb lean, ${num(C.fat_mass_lb, 1)} lb fat, ${num(otherLb, 1)} lb bone and other`}>
+                  <i style={`width:${share(C.lean_mass_lb)};background:var(--ink)`} />
+                  <i style={`width:${share(C.fat_mass_lb)};background:var(--muted)`} />
+                  <i style={`width:${share(otherLb)};background:var(--rule2)`} />
+                </div>
+                <div class="legend">
+                  <span class="lean">lean</span>
+                  <span class="fat">fat</span>
+                  <span class="other">bone and other</span>
+                </div>
+                <div class="rows">
+                  <span>
+                    <span>Lean mass</span>
+                    <span class="mono">{num(C.lean_mass_lb, 1)} lb</span>
+                  </span>
+                  <span>
+                    <span>Fat mass</span>
+                    <span class="mono">{num(C.fat_mass_lb, 1)} lb</span>
+                  </span>
+                  {C.almi_kg_m2 != null && (
+                    <span>
+                      <span>Appendicular lean mass index</span>
+                      <span class="mono">
+                        {num(C.almi_kg_m2, 1)} kg/m²{C.almi_percentile != null ? ` · ${ordinal(C.almi_percentile)} percentile` : ""}
+                      </span>
+                    </span>
+                  )}
+                  {C.android_fat_pct != null && C.gynoid_fat_pct != null && (
+                    <span>
+                      <span>Android / gynoid fat</span>
+                      <span class="mono">
+                        {num(C.android_fat_pct, 0)}% / {num(C.gynoid_fat_pct, 0)}%{C.ag_ratio != null ? ` · ratio ${num(C.ag_ratio, 2)}` : ""}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                {C.visceral_fat_lb != null && (
+                  <>
+                    <p class="label" style="margin-top:6px">Visceral fat · the metabolic-risk figure</p>
+                    <div class="gauge" role="img" aria-label={`Visceral fat ${num(C.visceral_fat_lb, 2)} lb against the low, moderate and elevated zones${C.visceral_target_lb != null ? `; the target is ${num(C.visceral_target_lb, 1)} lb` : ""}`}>
+                      <i style={`left:${vfAt(C.visceral_fat_lb)}`} />
+                      {C.visceral_target_lb != null && <span class="target" style={`left:${vfAt(C.visceral_target_lb)}`} />}
+                    </div>
+                    <p class="muted" style="font-size:13px;max-width:62ch">
+                      <b style="color:var(--ink)">{num(C.visceral_fat_lb, 2)} lb</b> at the scan{C.visceral_fat_g != null ? ` (${num(C.visceral_fat_g, 0)} g)` : ""}. On this site's own bands (under 1 lb low · 1 to 2 moderate · over 2 elevated) that is {`${band}${C.visceral_target_lb != null ? `; the cobalt line is the ${num(C.visceral_target_lb, 1)} lb target` : ""}.`}{" "}
+                      The bands are site-defined, carried over from the previous site, and cite no clinical source — DEXA systems disagree on cutoffs, so they read a zone, never a diagnosis.
+                    </p>
+                  </>
+                )}
+                {missingScan && (
+                  <p class="callout">
+                    <b>Missing: scan two.</b> {`A follow-up was recommended for ${dayInWords(C.next_recommended)}${C.days_since != null ? `; it is ${C.days_since} days since the last scan` : ""}.`} Until it happens, how much of the {num(J.lost_lbs, 1)} lb was fat is not known, and
+                    nothing on this page estimates it.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p class="callout">The platform did not serve a body-composition scan for this snapshot.</p>
+            )}
+            {PA && paWords && (
+              <details class="more">
+                <summary>
+                  {`PhenoAge, a blood-marker formula · for a reference adult these nine markers read ${paWords}, from the blood draw of ${dayInWords(PA.as_of)}${PA.as_of < J.start_date ? " (before day one)" : ""}`}
+                </summary>
+                {paFigure && (
+                  <figure class="pa-ref" style="margin:10px 0 4px">
+                    <Fragment set:html={paFigure} />
+                    <figcaption class="label" style="margin-top:4px">
+                      A person of each age with these nine markers · solid: the formula's reading · dashed: the calendar · years
+                    </figcaption>
+                  </figure>
+                )}
+                <div class="rows">
+                  {PA.drivers.map((d: any) => (
+                    <span>
+                      <span>
+                        {d.name}
+                        {d.derived ? " · derived" : ""}
+                      </span>
+                      <span class="mono">
+                        {d.value} {d.unit} · <span class={`dir ${d.direction}`}>{d.direction}</span>
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <p class="muted" style="font-size:13px;margin-top:8px;max-width:62ch">
+                  Levine's Phenotypic Age (Aging, 2018) turns {PA.drivers.length} blood markers and a person's age into a published mortality score, and that score back into years. His own
+                  figure is not published. The formula moves {num(PA.reference.slope, 2)} years for every year of age and the markers above are public, so the number, at any precision,
+                  would give his age away. What is drawn is the part the blood draw decides: what these markers return for a person of {paSpan}, from the draw of{" "}
+                  {dayInWords(PA.as_of)}. Where he sits on the line is not shown. Each marker is marked by which way it pushes the estimate. A population-level estimate, volatile to single
+                  markers.
+                </p>
+              </details>
+            )}
+            {(BP || J.tape_date || C) && (
+              <details class="more">
+                <summary>Blood pressure, tape and the checkpoints</summary>
+                <div class="rows">
+                  {BP && (
+                    <span>
+                      <span>Blood pressure</span>
+                      <span>
+                        {`${num(BP.systolic, 0)}/${num(BP.diastolic, 0)} on ${dayInWords(BP.date)}${BP.status ? ` · ${BP.status}` : ""}${BP.readings_count != null ? ` · ${BP.readings_count} readings` : ""}`}
+                      </span>
+                    </span>
+                  )}
+                  {J.tape_date && (
+                    <span>
+                      <span>Tape, last session</span>
+                      <span>{dayInWords(J.tape_date)}</span>
+                    </span>
+                  )}
+                  {C && (
+                    <span>
+                      <span>DEXA, last scan</span>
+                      <span>{dayInWords(C.scan_date)}</span>
+                    </span>
+                  )}
+                  {C && C.next_recommended && (
+                    <span>
+                      <span>DEXA follow-up, recommended for</span>
+                      <span>{dayInWords(C.next_recommended)}</span>
+                    </span>
+                  )}
+                  {PA && (
+                    <span>
+                      <span>PhenoAge</span>
+                      <span>recomputed per blood draw · last {dayInWords(PA.as_of)}</span>
+                    </span>
+                  )}
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    ok && (
+      <section class="section hair">
+        <div class="wrap" style="display:flex;flex-direction:column;gap:12px">
+          <h2>What changed with it</h2>
+          <p class="muted" style="font-size:14px;max-width:80ch">
+            Two signals that move with a cut, on every day since day one. The ochre line marks a device change; the 7-day mean is read within each side of it, never across. Move along a chart, tap it or use the arrow keys to read a day.
+          </p>
+          {hearts.length ? (
+            <div class="grid cols2" style="gap:28px;align-items:start">
+              {hearts.map((h: any) => (
+                <figure class="figure" data-heart data-payload={JSON.stringify(h.payload)} style="margin:0">
+                  <p class="label" style="margin-bottom:8px">
+                    {h.name} · {h.unit}
+                    {h.source ? ` · ${h.source}` : ""}
+                  </p>
+                  <div class="chart" data-heart-chart set:html={h.svg} />
+                  <figcaption class="muted" style="font-size:13px;margin-top:8px;max-width:60ch">
+                    First week {num(h.w.first.mean, 0)} {h.unit} on average; the latest seven days {num(h.w.last.mean, 0)}. Each is a plain mean of the readings shown ({h.w.first.n} and {h.w.last.n} readings).
+                    {h.straddles && h.marker ? ` The two weeks sit on either side of the ${h.marker.label} on ${dayInWords(h.marker.date)}, so the difference is not only the body.` : ""}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : (
+            <p class="callout">The platform did not serve the resting heart rate or HRV series for this snapshot.</p>
+          )}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    ok && (
+      <section class="section hair">
+        <div class="wrap grid cols2" style="gap:56px;align-items:start">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <h2>The coaches on the weight</h2>
+            <p class="muted" style="font-size:14px;max-width:62ch">
+              {`${checked ? `${right} of ${checked} checked calls about the weight came true` : "No call about the weight has been checked yet"}${unchecked.length ? `; ${unchecked.length} could not be checked` : ""}${pending ? `; ${pending} ${pending === 1 ? "is" : "are"} still open` : ""}.`}{" "}
+              {checked ? `The ${checked} are every one listed below. ` : ""}Code grades them; the coaches do not mark their own work.
+            </p>
+            {settled.length > 0 && (
+              <div class="calls">
+                {settled.map((p: any) => (
+                  <a class={`call ${p.status}`} href={href(pathOf("prediction", p.id))} data-call={p.status}>
+                    <span class="k">
+                      {callOutcome(p.status)} · {dayInWords(p.settled_date, { short: true })}
+                      {coachName(p) ? ` · ${coachName(p)}` : ""}
+                    </span>
+                    <span>{p.claim_withheld ? clip(p.claim, 100) : <Quote text={clip(p.claim, 100)} said={p.logged_date} />}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+            {unchecked.length > 0 && (
+              <p class="muted" style="font-size:13px;max-width:62ch">
+                Not counted: {unchecked.map((p: any) => `${coachName(p) || "a coach"}'s call of ${dayInWords(p.logged_date, { short: true })} (${callOutcome(p.status)})`).join("; ")}.
+              </p>
+            )}
+            <p class="muted" style="font-size:13px;max-width:62ch">
+              Each settled call has its own page in the ledger: the claim, what happened, the allowed distance, and what a simple guess would have said.
+            </p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:22px">
+            <div>
+              <h2 style="margin-bottom:12px">How this is measured</h2>
+              {
+                methods.length ? (
+                  <div class="rows">
+                    {methods.map((x) => (
+                      <a href={href(pathOf("method", x.id))}>
+                        <span>
+                          <b>{x.name}</b>
+                          {x.limitations && (
+                            <>
+                              <br />
+                              <span class="muted" style="font-size:13px">
+                                {x.limitations.length > 140 ? `${x.limitations.slice(0, 139)}…` : x.limitations}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                        <span class="mono muted" style="font-size:12px">
+                          {x.category || ""}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                ) : (
+                  <p class="chip">Descriptive only · no method attached</p>
+                )
+              }
+              <p class="muted" style="font-size:13px;margin-top:10px;max-width:60ch">
+                The rate's interval carries the moving-block bootstrap page and the week's forecasts the EWMA forecast page; the goal date is the rate carried forward and has no
+                method of its own. The 7-day mean on the chart is the data room's own, described on every metric page.
+              </p>
+            </div>
+            <div class="rows">
+              <a href={href(pathOf("metric", J.metric_id))}>
+                <span>
+                  <b>Every reading, as a measure</b>
+                  <br />
+                  <span class="muted" style="font-size:13px">
+                    the weight series with the explorer — range, mean, compare, lag
+                  </span>
+                </span>
+                <span class="mono muted" style="font-size:12px">
+                  →
+                </span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <section class="section hair">
+    <div class="wrap" style="display:flex;flex-direction:column;gap:28px">
+      {
+        rungWeeks.length > 0 && (
+          <section aria-label="The weeks the milestones fell">
+            <p class="label" style="margin-bottom:8px">
+              The weeks the milestones fell
+            </p>
+            <div class="conn">
+              {rungWeeks.map((r) => {
+                const when = `the week ${r.lb} lb fell · ${dayInWords(r.date, { short: true })}`;
+                return r.link ? (
+                  <a href={href(pathOf("chapter", r.chapter.id))}>
+                    <span class="k">chapter</span>
+                    <span>
+                      <b>
+                        {r.label} · {r.chapter.title}
+                      </b>
+                    </span>
+                    <span class="r">{when}</span>
+                  </a>
+                ) : (
+                  <div class="rung-held" style="display:grid;grid-template-columns:100px 1fr auto;gap:14px;align-items:baseline;padding:13px 0;border-bottom:1px solid var(--rule);min-height:var(--tap)">
+                    <span class="k" style="font-family:var(--mono);font-size:var(--fs-label);letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)">chapter</span>
+                    <span>
+                      <b>{r.label ? `${r.label} · ${r.state}` : `${r.lb} lb`}</b>
+                    </span>
+                    <span class="r" style="font-family:var(--mono);font-size:var(--fs-label);color:var(--muted);text-align:right">{when}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )
+      }
+      <Connected type="metric" id={J.metric_id || "weight_lbs"} heading="Connected to the journey" />
+    </div>
+  </section>
+</Base>
+
+<script>
+  import "../../../islands/journey.js";
+</script>

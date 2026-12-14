@@ -1,6 +1,6 @@
 """
 Partner Weekly Email — v2.0.0
-Fires Sunday 9:30 AM PT (17:30 UTC) via EventBridge.
+Fires Sunday 10:30 AM PT via EventBridge (config/schedules.json).
 
 Design philosophy: narrative-first, not a data dashboard.
 The recipient is Matthew's partner, not his doctor. She doesn't need Whoop
@@ -26,11 +26,8 @@ Structure:
   - Footer: warm one-liner about the platform
 """
 
-import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta
 from html import escape as html_escape
 
@@ -50,7 +47,10 @@ from common.constants import (
 from common.journal_silence import reader_mail  # #5131: the one public-surface guard
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
-from health import checkin_partner_view  # #5125 R5: the ONE owner-consented projection of the evening check-in
+from health import (
+    checkin_partner_view,  # #5125 R5: the ONE owner-consented projection of the evening check-in
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
+)
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
 from health.protein_floor import met_floor  # #5098: THE protein hit predicate (strict, #5003)
 from training import session_count  # #5387: THE session count; its zone2_total reads THE Zone 2 computation
@@ -68,7 +68,6 @@ _REGION = os.environ.get("AWS_REGION", "us-west-2")
 TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 SENDER = os.environ["EMAIL_SENDER"]
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
 # The recipient is PII — resolved at runtime from SSM (kept out of the repo),
 # cached warm; falls back to Matthew's own address if the parameter is absent.
 _RECIPIENT_PARAM = os.environ.get("PARTNER_EMAIL_PARAM", "/life-platform/partner-email")
@@ -200,13 +199,17 @@ def gather_all():
     recovery_avg = avg(recoveries)
 
     # ── Nutrition ──
-    cals = [safe_float(r, "total_calories_kcal") for r in raw["macrofactor"].values() if safe_float(r, "total_calories_kcal")]
-    prots = [safe_float(r, "total_protein_g") for r in raw["macrofactor"].values() if safe_float(r, "total_protein_g")]
+    # #6401: complete days only (`nutrition_logging.day_state`); under the weekly minimum no rate or mean is stated
+    _mf_whole = nutrition_logging.complete_logs(raw["macrofactor"].values())
+    if len(_mf_whole) < nutrition_logging.MIN_COMPLETE_DAYS_OF_7:
+        _mf_whole = []
+    cals = [safe_float(r, "total_calories_kcal") for r in _mf_whole if safe_float(r, "total_calories_kcal")]
+    prots = [safe_float(r, "total_protein_g") for r in _mf_whole if safe_float(r, "total_protein_g")]
     cal_target = target_kcal()  # #5095: the ONE calorie target
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
     cal_hit_rate = round(sum(1 for c in cals if c <= cal_target * 1.1) / len(cals) * 100) if (cals and cal_target) else None
     prot_hit_rate = round(sum(1 for p in prots if met_floor(p, prot_target)) / len(prots) * 100) if prots else None
-    days_logged = len(raw["macrofactor"])
+    days_logged = len(nutrition_logging.complete_logs(raw["macrofactor"].values()))  # #6401: complete days
 
     # ── Training ──
     total_acts, zone2_mins = training_week(raw["strava"])
@@ -305,8 +308,7 @@ He tracks everything obsessively. This email is for Partner so she understands h
 and how to be a great partner to him this week.
 
 IMPORTANT CONTEXT ABOUT MATTHEW:
-- 36 years old, Senior Director at a SaaS company in Seattle
-- He is in week {journey_week} of his transformation. He has lost {lbs_lost} lbs and has {lbs_to_go} lbs to go. His target is roughly 10 months away from when he started (February 2026). When referencing where he is in his journey, be accurate: he is early — a few weeks in — not in the middle. Do NOT say "10% of the way there" or imply he’s halfway. If you can’t reference his timeline accurately, don’t mention it at all.
+- He is in week {journey_week} of his transformation. He has lost {lbs_lost} lbs and has {lbs_to_go} lbs to go. His target is roughly 10 months away from when he started ({start_month}). When referencing where he is in his journey, be accurate: he is early — a few weeks in — not in the middle. Do NOT say "10% of the way there" or imply he’s halfway. If you can’t reference his timeline accurately, don’t mention it at all.
 - He tends to intellectualise his feelings and rarely asks for help directly
 - High-achiever who can be hard on himself when he falls short
 - Tracking obsessively is part coping mechanism, part genuine commitment to change
@@ -320,7 +322,7 @@ THIS WEEK'S DATA (plain language context only — do NOT repeat these numbers in
 - Sleep duration: {sleep_dur_avg} hrs/night average
 - Recovery: {recovery_avg}% average (Whoop)
 - Training: {activity_count} workouts this week
-- Nutrition: logged food {days_logged}/7 days, hit calorie target {cal_hit_rate}% of days, protein target {prot_hit_rate}% of days
+- Nutrition: {days_logged}/7 complete food-log days, hit calorie target {cal_hit_rate}% of days, protein target {prot_hit_rate}% of days
 
 WRITING RULES (strictly follow these):
 - Write TO Partner. Warm, personal, direct.
@@ -388,6 +390,7 @@ def build_commentary(data):
         lbs_lost=fmt(w.get("lbs_lost")),
         lbs_to_go=fmt(w.get("lbs_to_go")),
         journey_week=data.get("journey_week", 1),
+        start_month=datetime.strptime(EXPERIMENT_START_DATE, "%Y-%m-%d").strftime("%B %Y"),
     )
 
     # #2423: ONE model call, then the grounding chokepoint, regenerate-once-then-HOLD.
@@ -418,22 +421,14 @@ def _call_model(prompt):
     token telemetry + env-overridable model). Deliberately the module's ONLY model
     seam — the #2390 census asserts it stays that way."""
     model = model_for("partner_email")
-    payload = json.dumps(
-        {
-            "model": model,
-            "max_tokens": 1400,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-        method="POST",
-    )
+    body = {
+        "model": model,
+        "max_tokens": 1400,
+        "messages": [{"role": "user", "content": prompt}],
+    }
     from common.retry_utils import call_anthropic_raw
 
-    resp = call_anthropic_raw(req, timeout=45)
+    resp = call_anthropic_raw(body, timeout=45)  # #6351: the Messages dict, no vendor-API Request wrapper
     return resp["content"][0]["text"]
 
 

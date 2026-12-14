@@ -161,10 +161,12 @@ def test_workflow_red_files_a_tracked_issue_not_just_a_swallowed_publish():
 
 def test_workflow_artifact_upload_cannot_flip_the_verdict():
     text = _workflow_text()
-    uploads = [chunk for chunk in re.split(r"\n(?=      - )", text) if "actions/upload-artifact@" in chunk]
-    assert uploads, "no artifact upload — screenshots/report are the debugging evidence for a WebKit-only failure"
+    # #6223: the evidence is kept in the private archive, never as a run artifact on this public repo.
+    uploads = [chunk for chunk in re.split(r"\n(?=      - )", text) if "./.github/actions/archive-qa-sweep" in chunk]
+    assert uploads, "no private archive step — screenshots/report are the debugging evidence for a WebKit-only failure"
+    assert "actions/upload-artifact@" not in text, "a run artifact on this public repo outlives a later removal (#6223)"
     for chunk in uploads:
-        assert "continue-on-error: true" in chunk, "artifact upload can red the run on quota noise (#1331 class)"
+        assert "continue-on-error: true" in chunk, "the archive step must never red the run (#1331 class)"
 
 
 def test_workflow_playwright_pin_matches_ci_gate():

@@ -74,6 +74,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import boto3
+from common import outbound_trial  # #6176: the outbound trial's switchboard
 from common.mcp_url import resolve_mcp_url  # SEC-02 #780: discover the URL at runtime, not a committed env var
 from common.send_guard import guarded_send_email, is_dry_run  # #2222: SES send-suppressor gate
 
@@ -86,6 +87,7 @@ from operational.canary_lanes import (  # #2051: one registry decides what gates
     lane_for_result,
     lane_summary,
 )
+from operational.recovery_posture import pitr_enabled  # #6352: recovery posture, metric only
 
 # OBS-1: Structured logger — JSON output for CloudWatch Logs Insights
 try:
@@ -102,12 +104,11 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 S3_BUCKET = os.environ["S3_BUCKET"]
 MCP_SECRET = os.environ.get("MCP_SECRET_NAME", "life-platform/mcp-api-key")
 
-# Reentry sweep (2026-05-03): Anthropic API canary — catches the "API access
-# turned off" failure mode (key disabled for billing) that hit at 9:10 AM PT
-# on 2026-05-03, surfacing only when the daily brief came back Grade F at 10 AM.
+# Reentry sweep (2026-05-03): the inference canary — catches the "AI access
+# turned off" failure mode that hit at 9:10 AM PT on 2026-05-03, surfacing only
+# when the daily brief came back Grade F at 10 AM. Since ADR-062 it probes Bedrock
+# with the role's own IAM auth (check_anthropic below); it reads no API key (#6351).
 # Tiny call (Haiku, max_tokens=1) ≈ $0.0001/run × 6 runs/day = $0.0006/day.
-ANTHROPIC_SECRET = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
-ANTHROPIC_API_BASE = "https://api.anthropic.com/v1/messages"
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 ANTHROPIC_CANARY_MODEL = model_for("bedrock_canary")
@@ -564,6 +565,42 @@ def check_subscribe_flow(canary_ts: str) -> tuple[bool, str, float, dict]:
         return False, f"subscribe canary error: {e}", latency, {}
 
 
+#: #6176 item 6b: each canary check whose failure a DECLARED CloudWatch alarm already carries to the daily digest
+#: record (operational_stack._canary_alarm; dynamodb and s3 also page by SMS). While the trial's OPS_CANARY_ALARMED
+#: item is on, a failure of one of these is not emailed as well. A check NOT listed here (the subscribe flow) still
+#: emails. tests/test_outbound_trial_6176.py holds every alarm name to a declared CDK alarm.
+CHECK_ALARM_NAMES: dict[str, str] = {
+    "dynamodb": "life-platform-canary-ddb-failure",
+    "s3": "life-platform-canary-s3-failure",
+    "mcp": "life-platform-canary-mcp-failure",
+    "anthropic": "life-platform-canary-anthropic-failure",
+    "subscribe_cleanup": "life-platform-canary-subscribe-cleanup-failure",
+    "subscribe_residue": "life-platform-canary-subscribe-residue",
+}
+
+
+def split_alarmed(failures: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Pure: ``(email, alarmed)`` — the failures still to email, and those a declared alarm already carries."""
+    alarmed = [f for f in failures if f.get("check_key") in CHECK_ALARM_NAMES]
+    return [f for f in failures if f.get("check_key") not in CHECK_ALARM_NAMES], alarmed
+
+
+def send_or_hold(to_alert: list[dict], canary_ts: str, dry_run: bool = False) -> None:
+    """Email ``to_alert`` — less, while the trial's OPS_CANARY_ALARMED item is on, what a declared alarm already carries."""
+    if outbound_trial.is_on(outbound_trial.OPS_CANARY_ALARMED):
+        to_alert, alarmed = split_alarmed(to_alert)
+        if alarmed:
+            outbound_trial.suppressed(
+                outbound_trial.OPS_CANARY_ALARMED,
+                "life-platform-canary",
+                log=print,
+                checks=sorted(f["check_key"] for f in alarmed),
+                alarms=sorted(CHECK_ALARM_NAMES[f["check_key"]] for f in alarmed),
+            )
+    if to_alert:
+        send_alert(to_alert, canary_ts, dry_run=dry_run)
+
+
 def send_alert(failures: list[dict], canary_ts: str, dry_run: bool = False) -> None:
     rows = ""
     for f in failures:
@@ -660,6 +697,15 @@ def is_gate_recheck(event: Any) -> bool:
     return isinstance(event, dict) and event.get(RECHECK_EVENT_KEY) is True
 
 
+def report_recovery_posture() -> None:
+    """#6352: recovery posture, not a round-trip. A metric and a log line only — it joins no lane, so it can neither
+    gate a deploy nor roll one back (a rollback cannot re-enable point-in-time recovery)."""
+    pitr_ok, pitr_msg = pitr_enabled(dynamodb.meta.client, TABLE_NAME)
+    print(f"  PITR: {'✅' if pitr_ok else '❌'} {pitr_msg}")
+    if not pitr_ok:
+        emit("CanaryPitrFail", 1)
+
+
 # ── Handler ────────────────────────────────────────────────────────────────────
 
 
@@ -720,6 +766,8 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
             print(f"  S3:   {'✅' if s3_ok else '❌'} {s3_msg}")
             emit("CanaryS3Pass" if s3_ok else "CanaryS3Fail", 1)
             emit("CanaryLatencyS3_ms", s3_ms, "Milliseconds")
+
+            report_recovery_posture()
 
         # ── MCP check ───────────────────────────────────────────────────────────
         mcp_ok, mcp_msg, mcp_ms = check_mcp(canary_ts)
@@ -833,7 +881,7 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
                     f"  Sending alert: {len(persistent_failures)} persistent + "
                     f"{len(first_occurrence_stored_state)} first-occurrence stored-state failure(s)"
                 )
-                send_alert(to_alert, canary_ts, dry_run=dry_run)
+                send_or_hold(to_alert, canary_ts, dry_run=dry_run)
             elif failures:
                 print(f"  Suppressed first-occurrence alert ({len(failures)} new infra failure(s)); will alert if repeat next run")
 

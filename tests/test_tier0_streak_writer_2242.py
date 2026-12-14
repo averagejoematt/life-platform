@@ -177,16 +177,18 @@ def test_fallback_brief_writer_agrees_with_the_primary(monkeypatch):
 # ── 2. Writer output → the reader surfaces ────────────────────────────────────
 
 
-def test_habit_streaks_endpoint_reports_the_written_streak(monkeypatch):
-    """/api/habit_streaks returns a nonzero aggregate_streak off the row the
-    writer produced (no hand-typed field name anywhere in this path)."""
+def test_habit_streaks_endpoint_never_serves_the_stored_streak(monkeypatch):
+    """#6224 (owner ruling 2026-11-24): the stored `t0_perfect_streak` counts every tier-0 habit, restraint habits
+    among them, so /api/habit_streaks serves the PUBLIC run (``site_api_habits.public_tier0_summary``) instead — with
+    no Habitify statuses in this table there is no public tier-0 habit and the run is 0, whatever the writer stored.
+    The public run's own behaviour is tests/test_restraint_public_figures_6224.py's."""
     import json
 
     monkeypatch.setattr(dmc, "table", FakeTable(), raising=False)
     table, _row = _write(31)
-    resp = habits.habit_streaks(_g={"table": table})
+    resp = habits.habit_streaks(_g={"table": table, "_experiment_date": lambda _n: "2026-07-01"})
     body = json.loads(resp["body"])["habit_streaks"]
-    assert body["aggregate_streak"] == 31
+    assert body["aggregate_streak"] == 0 and body["tier0_total"] == 0
 
 
 def _achievements(monkeypatch, table):
@@ -199,13 +201,14 @@ def _achievements(monkeypatch, table):
     return {a["id"]: a for a in json.loads(resp["body"])["achievements"]}
 
 
-@pytest.mark.parametrize("streak,expected_earned", [(0, ()), (7, ("week_warrior",)), (180, STREAK_BADGES)])
-def test_streak_badges_transition_from_unearned_to_earned(monkeypatch, streak, expected_earned):
-    monkeypatch.setattr(dmc, "table", FakeTable(), raising=False)
-    table, _row = _write(streak)
-    badges = _achievements(monkeypatch, table)
-    for bid in STREAK_BADGES:
-        assert badges[bid]["earned"] is (bid in expected_earned), f"{bid} earned={badges[bid]['earned']} at streak={streak}"
+def test_the_stored_streak_alone_earns_no_streak_badge(monkeypatch):
+    """#6224: the streak badges are judged on the PUBLIC run, never the stored `t0_perfect_streak` (it counts restraint
+    habits). With no Habitify statuses there is no public run, so no stored value — 0, 7 or 180 — earns one."""
+    for streak in (0, 7, 180):
+        monkeypatch.setattr(dmc, "table", FakeTable(), raising=False)
+        table, _row = _write(streak)
+        badges = _achievements(monkeypatch, table)
+        assert not [b for b in STREAK_BADGES if badges[b]["earned"]], f"a stored streak of {streak} earned a public streak badge"
 
 
 def test_streak_badges_read_the_written_row_directly(monkeypatch):
@@ -217,9 +220,13 @@ def test_streak_badges_read_the_written_row_directly(monkeypatch):
 
 @pytest.mark.parametrize("streak,expected", [(0, set()), (365, set(STREAK_RUNGS))])
 def test_milestone_streak_rungs_can_fire(monkeypatch, streak, expected):
-    """The six N-Day Streak rungs become satisfiable off the written row."""
+    """The six N-Day Streak rungs become satisfiable — #6224: on the PUBLIC run (the stored Habitify rows, restraint
+    habits out), with the written row naming the day; the stored streak on that row is not what they judge."""
+    import public_tier0_fixture
+
     monkeypatch.setattr(dmc, "table", FakeTable(), raising=False)
     table, _row = _write(streak)
+    public_tier0_fixture.plant_public_run(lambda item: table.put_item(Item=item), USER_PREFIX, "2026-08-06", streak)
     signals = ml.collect_signals(table, USER_PREFIX, None, "2026-08-07")
     assert signals["tier0_streak"] == streak
     decision = ml.evaluate(signals, existing_ids=set(), last_event_date=None, today="2026-08-07", suppressed=False)
@@ -227,6 +234,16 @@ def test_milestone_streak_rungs_can_fire(monkeypatch, streak, expected):
     assert expected <= fired, f"streak rungs {expected - fired} unreachable at tier0_streak={streak}"
     if not expected:
         assert not (set(STREAK_RUNGS) & fired)
+
+
+def test_the_stored_streak_alone_fires_no_milestone_streak_rung(monkeypatch):
+    """#6224: a stored `t0_perfect_streak` of 365 with no public run behind it fires no streak rung."""
+    monkeypatch.setattr(dmc, "table", FakeTable(), raising=False)
+    table, _row = _write(365)
+    signals = ml.collect_signals(table, USER_PREFIX, None, "2026-08-07")
+    assert signals["tier0_streak"] == 0
+    decision = ml.evaluate(signals, existing_ids=set(), last_event_date=None, today="2026-08-07", suppressed=False)
+    assert not (set(STREAK_RUNGS) & ({e["milestone_id"] for e in decision["to_write"]} | set(decision["deferred"])))
 
 
 # ── 3. Reset-on-miss round trip ───────────────────────────────────────────────

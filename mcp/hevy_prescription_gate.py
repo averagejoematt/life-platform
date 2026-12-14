@@ -40,6 +40,10 @@ from `routine_generator.prescription_floor`, so there is ONE definition of a flo
 used to hold a draft_custom routine to the 100 % best-load floor the generator no longer
 prescribes, so the two paths disagreed about the same session.
 
+#6462: a lift under an OPEN pain flag (the live joint rule's own reach over the fresh note layer) may go lighter than its
+floor — up to the charter's `progression.pain_lighter.max_pct` under it (owner ruling 2026-12-05), no deeper — and the row records why (`apply_pain_lighter`). Without a
+flag a lighter load is still refused; a pain read that fails allows the same capped lighter load and says so.
+
 `floor` and `re_entry` variants are exempt BY DESIGN and say so in the result:
 they prescribe a deliberately reduced session, and a floor asserted over one would
 be the exact inverse of the rule.
@@ -131,8 +135,9 @@ def _days_since_last_workout(history_index: dict[str, list], target_date: str) -
     """Derived from the history itself, never assumed.
 
     The layoff discount is the ONLY sanctioned path to a floor below an achieved load,
-    so the number that triggers it has to come from evidence. None (no prior session on
-    record) means no discount — the strictest floor — rather than a guessed gap.
+    so the number that triggers it has to come from evidence; where it triggers is the
+    layoff ladder's (`layoff_tiers.rung`, #6502), never a line of this module's own. None
+    (no prior session on record) means no discount — the strictest floor — rather than a guessed gap.
     """
     from common.pacific_time import parse_day_key
 
@@ -171,13 +176,19 @@ def derive_load_floors(
     movements: dict[str, Any] | None = None,
     history_index: dict[str, list] | None = None,
     weight_index: dict[str, float] | None = None,
+    engine_routines: list[Any] | None = None,
 ) -> dict[str, Any]:
     """The `inputs_snapshot["load_floors"]` audit for a chat-authored routine.
+
+    #6459 (owner rulings R2/R2a): a lift the same date's engine draft STEPPED DOWN (`live_load.sanctioned_step_down`, the one
+    predicate the generator records) is floored at that sanctioned load, the reason on the row — never at the ramp floor the
+    live model already decided against. `engine_routines`: injectable; else the date's routines are read (fail-soft, named).
 
     Same shape and same `status` vocabulary as `routine_generator._enforce_load_floors`
     so one readback serves both paths — including the movements that got NO floor and
     why, because a silent absence reads as "the rule was satisfied".
     """
+    from training import layoff_tiers
     from training.band_reference import band_key
     from training.exercise_history import nearest_bodyweight
     from training.routine_generator import SUBTRACT_ONLY_RULE, prescription_floor
@@ -212,6 +223,7 @@ def derive_load_floors(
     audit["status"] = "applied"
     dslw = _days_since_last_workout(history_index, target_date)
     audit["days_since_last_workout"] = dslw
+    audit["layoff_rung"] = layoff_tiers.rung(dslw)  # #6502: the ONE ladder the floor's discount and the ramp's tier read
     movements = _catalog_movements() if movements is None else movements
     # #4065: the chat path's half of the #4090 back-off seam. The generator writes
     # `back_off_floor_kg` for the sets it authors; a hand-drafted v0.3 heavy exposure gets the
@@ -240,6 +252,7 @@ def derive_load_floors(
     else:
         performed = []
 
+    stepped = _live_step_downs(ir, engine_routines, audit)
     for ex in getattr(ir, "exercises", None) or []:
         key = getattr(ex, "movement_key", None) or "?"
         # #4408: under v0.3 the floor holds an achieved this-cycle load RPE-adjusted to the slot — the same
@@ -256,7 +269,10 @@ def derive_load_floors(
             as_of=target_date,
             **extra,
         )
+        floor = _honour_step_down(floor, stepped.get(key))
         row = {k: floor.get(k) for k in ("status", "template_id", "floor_kg", "best_kg", "basis", "discount_pct", "layoff_reason")}
+        if floor.get("sanctioned_step_down"):
+            row["sanctioned_step_down"] = floor["sanctioned_step_down"]
         row["template_id_source"] = tid_source
         if v03 is not None:
             row.update({k: floor.get(k) for k in ("ramp", "anchor_band", "anchor_date", "fallback", "fallback_detail")})
@@ -273,6 +289,207 @@ def derive_load_floors(
             row["back_off_floor_kg"] = back_off_min_kg(float(floor["floor_kg"]), scheme)
         audit["movements"][key] = row
     return audit
+
+
+def _live_step_downs(ir: Any, engine_routines: list[Any] | None, audit: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """{movement_key: sanctioned step-down} from the same date's engine draft for the same session role (`live_load.
+    sanctioned_step_down` over its floor rows). The routine in hand is never its own source. A failed read is named on the
+    audit (`live_step_downs`) and honours nothing — the strict floor stands."""
+    from training import live_load
+
+    day = str(getattr(ir, "target_date", "") or "")
+    role = ((getattr(ir, "inputs_snapshot", None) or {}).get("calendar") or {}).get("session_role")
+    try:
+        if engine_routines is None:
+            from training.routine_repo import list_by_date_range
+
+            engine_routines = list_by_date_range(day, day) if day else []
+    except Exception as e:  # noqa: BLE001
+        audit["live_step_downs"] = {"state": "read_failed", "error": f"{type(e).__name__}: {e}"[:200]}
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for r in engine_routines:
+        snap = getattr(r, "inputs_snapshot", None) or {}
+        if getattr(r, "routine_id", None) == getattr(ir, "routine_id", None) or str(getattr(r, "source_action", "")) != "cron_generated":
+            continue
+        if str(getattr(r, "variant", "") or "") != "ideal" or (role and (snap.get("calendar") or {}).get("session_role") != role):
+            continue
+        for key, row in ((snap.get("load_floors") or {}).get("movements") or {}).items():
+            if step := live_load.sanctioned_step_down(row):
+                out[str(key)] = step | {"engine_routine_id": getattr(r, "routine_id", None)}
+    audit["live_step_downs"] = {"state": "read", "honoured": sorted(out)}
+    return out
+
+
+def _honour_step_down(floor: dict[str, Any], step: dict[str, Any] | None) -> dict[str, Any]:
+    """The ramp floor, lowered to the engine's sanctioned step-down when that is under it (never raised by it)."""
+    if not step or not floor.get("floor_kg") or float(step["kg"]) >= float(floor["floor_kg"]):
+        return floor
+    return floor | {"floor_kg": float(step["kg"]), "sanctioned_step_down": step | {"ramp_floor_kg": float(floor["floor_kg"])}}
+
+
+# ── #6462: a lighter load for a pain note is sanctioned, never a violation ───────────────────────────────────────────────
+# The floor is a minimum against sandbagging; a lift under an OPEN pain flag is the one case where lighter is the point. The
+# sanction is the live joint rule's own reach (`live_program.joint_flags` over `live_session.pain_context`, the fresh note
+# layer of #6467, then `live_pain.hit`) — one predicate, never a second reading of a note. The depth is the owner's ruling of
+# 2026-12-05 on #6462, the charter's `progression.pain_lighter.max_pct` (30 % lighter than the floor at most; it does NOT reuse
+# the layoff ladder's 10 % re-entry rung), each floor rounded DOWN on the one 5-lb grid. A pain read that fails
+# allows the same capped lighter load (owner boundary on #6014: conservative is LIGHTER) and says so. The path only lowers a
+# minimum — it can never admit a heavier load — and it is recomputed at every gate run, so it lasts while the flag is open.
+PAIN_ISSUE = "#6462"
+PAIN_LINE = "lighter for a pain note on {site}; software allows it while the flag is open"
+PAIN_UNREAD = "pain notes could not be read"
+PAIN_UNREAD_LINE = PAIN_UNREAD + "; software allows a lighter load, no deeper than the charter's pain cap"
+PAIN_CAP_KEY = "progression.pain_lighter.max_pct"
+PAIN_CAP_RULE = "owner ruling 2026-12-05 (#6462), charter progression.pain_lighter.max_pct: up to that % lighter than the floor"
+
+
+def pain_cap_pct() -> float:
+    """The charter's pain cap, in percent. Raises KeyError when the charter does not state it: a depth is never invented."""
+    from training.training_charter import charter_value
+
+    got = charter_value(PAIN_CAP_KEY)
+    if isinstance(got, bool) or not isinstance(got, int | float) or not 0 < float(got) < 100:
+        raise KeyError(f"training charter {PAIN_CAP_KEY}: not found or out of range ({got!r})")
+    return float(got)
+
+
+def _pain_floor_kg(kg: float, cap_pct: float) -> float:
+    """`kg` less `cap_pct` %, rounded DOWN on the one 5-lb grid (`rep_scheme.load_step_kg`)."""
+    from training.rep_scheme import load_step_kg
+
+    return load_step_kg(float(kg) * (100.0 - cap_pct) / 100.0, down=True)
+
+
+PAIN_SITE_WORDS = {"spinal_load": "low back", "shear": "knee (shear)"}
+
+
+def _pain_workouts(target_date: str) -> list[dict[str, Any]]:
+    """The pain-note record the live draft reads (`chat_safety._workouts`: the block's Hevy rows, memoized per plan call)."""
+    from mcp.plan_hevy_windows import _block_workouts
+
+    return _block_workouts(target_date)
+
+
+def pain_reach(ir: Any) -> dict[str, Any]:
+    """{state, by_key: {movement_key: {kind: open|unread, site, ...}}} for one routine. `not_read` outside a Lambda (the laptop
+    and test path read nothing, as `fresh_pain.reader`); `read_failed` names why when any part of the pain context failed."""
+    import os
+
+    from training import fresh_pain, live_custom, live_pain, live_program, live_session, selection_engine as se
+
+    target = str(getattr(ir, "target_date", "") or "")
+    if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or not target:
+        return {"state": fresh_pain.NOT_READ, "by_key": {}, "issue": PAIN_ISSUE}
+    role = ((getattr(ir, "inputs_snapshot", None) or {}).get("calendar") or {}).get("session_role")
+    try:
+        lib = se.load_library_failsoft()
+        if not isinstance(lib, dict):
+            raise LookupError("the exercise library could not be read")
+        catalog = _catalog_movements()
+        workouts = _pain_workouts(target)
+        ctx, _sig = live_session.pain_context(lib, catalog, workouts, target, role)
+        flags = [f for f in live_program.joint_flags(ctx, workouts, set()) if f.get("source") == "pain"]
+    except Exception as e:  # noqa: BLE001 — a pain context that cannot be read allows LIGHTER (capped), never heavier
+        logger.warning("subtract-only gate: pain context unreadable (%s) — lighter loads allowed to the cap", e)
+        return {"state": fresh_pain.READ_FAILED, "by_key": {}, "error": f"{type(e).__name__}: {e}"[:200], "issue": PAIN_ISSUE}
+    fresh = ctx.get("fresh_pain") or {}
+    # #6467: a lift held on an unsettled note (`review`) or a wholly failed read (`unread_all`) is unverified exactly as an unread one
+    unread = {str(t).upper() for t in fresh.get("unread") or ()} | {str(t).upper() for t in fresh.get("review") or ()}
+    by_key: dict[str, dict[str, Any]] = {}
+    for ex in getattr(ir, "exercises", None) or []:
+        key = str(getattr(ex, "movement_key", None) or "?")
+        ck = live_custom.catalog_key(key, catalog)
+        entry = live_program._entry(ck, ctx) if ck else {}
+        hit = live_pain.hit(entry, {"movement_key": ck}, flags, ctx) if entry else None
+        if hit:
+            _tier, f, joint = hit
+            by_key[key] = {"kind": "open", "site": PAIN_SITE_WORDS.get(joint, joint), "flag_on": f.get("title"), "tier": f.get("tier")}
+        elif str((entry or {}).get("template_id") or key.removeprefix("tmpl:")).upper() in unread:
+            by_key[key] = {"kind": "unread", "site": None}
+    return {"state": fresh.get("state") or fresh_pain.NOT_READ, "mode": se.mode(lib), "by_key": by_key, "issue": PAIN_ISSUE}
+
+
+def _restore_ramp_floor(row: dict[str, Any]) -> dict[str, Any]:
+    """A stored row's floors as they were before any earlier pain exemption — a flag that closed takes its exemption with it."""
+    prior = row.get("pain_lighter") or {}
+    if not prior:
+        return row
+    out = {k: v for k, v in row.items() if k != "pain_lighter"} | {"floor_kg": prior.get("ramp_floor_kg")}
+    if prior.get("ramp_back_off_floor_kg") is not None:
+        out["back_off_floor_kg"] = prior["ramp_back_off_floor_kg"]
+    return out
+
+
+def _lighter_row(row: dict[str, Any], why: dict[str, Any]) -> dict[str, Any]:
+    """The row with its floors lowered by the charter's pain cap (rounded DOWN on the one 5-lb grid), the reason on it."""
+    cap = pain_cap_pct()
+    top = float(row["floor_kg"])
+    back = row.get("back_off_floor_kg")
+    line = PAIN_LINE.format(site=why["site"]) if why.get("kind") == "open" else PAIN_UNREAD_LINE
+    record = why | {
+        "issue": PAIN_ISSUE,
+        "reason": line,
+        "ramp_floor_kg": top,
+        "ramp_back_off_floor_kg": float(back) if back else None,
+        "cap_pct": cap,
+        "cap_rule": PAIN_CAP_RULE,
+        "used": False,
+    }
+    out = row | {"floor_kg": _pain_floor_kg(top, cap), "pain_lighter": record}
+    if back:
+        out["back_off_floor_kg"] = _pain_floor_kg(float(back), cap)
+    return out
+
+
+def apply_pain_lighter(floors: dict[str, Any], ir: Any, reach_fn: Any = None) -> dict[str, Any]:
+    """`floors` with every pain-sanctioned movement's floor lowered (a NEW dict; a stored audit is never mutated). The reach is
+    read only when some movement carries a floor. A cap that cannot be read (the charter) lowers nothing — a depth is never
+    invented; the strict floor stands and the record says why."""
+    rows = {k: _restore_ramp_floor(dict(v or {})) for k, v in (floors.get("movements") or {}).items()}
+    if not any(r.get("floor_kg") for r in rows.values()):
+        return floors | {"movements": rows} if floors.get("movements") else floors
+    try:
+        reach = (reach_fn or pain_reach)(ir)
+    except Exception as e:  # noqa: BLE001
+        reach = {"state": "read_failed", "by_key": {}, "error": f"{type(e).__name__}: {e}"[:200], "issue": PAIN_ISSUE}
+    failed = reach.get("state") == "read_failed"
+    record: dict[str, Any] = {k: reach.get(k) for k in ("state", "mode", "error", "issue") if reach.get(k) is not None}
+    record["sanctioned"] = []
+    for key, row in rows.items():
+        why = (reach.get("by_key") or {}).get(key) or ({"kind": "unread", "site": None} if failed else None)
+        if not why or not row.get("floor_kg"):
+            continue
+        try:
+            rows[key] = _lighter_row(row, why)
+        except (KeyError, TypeError, ValueError) as e:  # the charter's cap unreadable: no depth is invented, the floor stands
+            record["cap_error"] = f"{type(e).__name__}: {e}"[:200]
+            continue
+        record["sanctioned"].append(key)
+    return floors | {"movements": rows, "pain_lighter": record}
+
+
+def _mark_pain_used(floors: dict[str, Any], exercises: list[Any]) -> None:
+    """IN PLACE: `used` on each sanctioned row whose sets go under the floor it would have had without the flag — the rows the
+    chat line names. Judged by `audit_prescription` itself over the ramp floors, never by a second comparison."""
+    from mcp.recovery_authoring import audit_prescription
+
+    rows = floors.get("movements") or {}
+    sanctioned = {k: r for k, r in rows.items() if r.get("pain_lighter")}
+    if not sanctioned:
+        return
+    ramp = {k: _restore_ramp_floor(r) for k, r in sanctioned.items()}
+    strict = audit_prescription([ex for ex in exercises if getattr(ex, "movement_key", None) in ramp], "", ramp)
+    for key in {v.get("where") for v in strict["violations"] if v.get("kind") == "below_floor"}:
+        if key in sanctioned:
+            sanctioned[key]["pain_lighter"]["used"] = True
+
+
+def pain_line(gate: dict[str, Any] | None) -> str | None:
+    """The one line the chat says when a commit carries a pain-sanctioned lighter load, else None."""
+    rows = ((gate or {}).get("load_floors") or {}).get("movements") or {}
+    used = [f"{k}: {r['pain_lighter']['reason']}" for k, r in sorted(rows.items()) if (r.get("pain_lighter") or {}).get("used")]
+    return ("Pain (#6462) — " + " | ".join(used)) if used else None
 
 
 def v03_load_rule(target_date: str, block_workouts: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
@@ -327,12 +544,15 @@ def v03_load_rule(target_date: str, block_workouts: list[dict[str, Any]] | None 
     }
 
 
-def prescription_gate(ir: Any, **kw: Any) -> dict[str, Any]:
+def prescription_gate(ir: Any, *, pain_reach_fn: Any = None, **kw: Any) -> dict[str, Any]:
     """The verdict for ONE routine IR: clean, refuse, or skipped.
 
     A routine the generator already floored carries its own `load_floors` audit; that
     one is REUSED rather than recomputed — the cron path raised the sets, so re-deriving
     would only invite the two derivations to disagree about the same routine.
+
+    #6462: either way the floors then pass `apply_pain_lighter` — a lift under an open pain flag (or whose pain notes could
+    not be read) may go lighter than its floor, by the charter's pain cap at most. `pain_reach_fn`: injectable.
     """
     from training.routine_generator import SUBTRACT_ONLY_RULE
 
@@ -358,8 +578,10 @@ def prescription_gate(ir: Any, **kw: Any) -> dict[str, Any]:
         floors.setdefault("source", "routine_generator")
     else:
         floors = derive_load_floors(ir, **kw)
+    floors = apply_pain_lighter(floors, ir, pain_reach_fn)
 
     audit = audit_prescription(getattr(ir, "exercises", None) or [], getattr(ir, "notes", "") or "", floors.get("movements"))
+    _mark_pain_used(floors, getattr(ir, "exercises", None) or [])
     out.update(
         {
             "enforced": True,
@@ -424,6 +646,10 @@ def _provenance(gate: dict[str, Any], v: dict[str, Any]) -> str:
         bits.append(f"band {floors['band']}")
     if movement.get("layoff_reason"):
         bits.append(str(movement["layoff_reason"]))
+    if pl := movement.get("pain_lighter"):
+        bits.append(
+            f"{pl.get('reason')} — to {pl.get('cap_pct'):g} % under the {_fmt(pl.get('ramp_floor_kg') or 0)} floor, no deeper (#6462)"
+        )
     bits.append(f"floors source={floors.get('source', '?')}, status={floors.get('status', '?')}")
     return "; ".join(bits)
 
@@ -449,7 +675,8 @@ def refusal_message(gate: dict[str, Any] | None) -> str | None:
         f"Refusing to commit — subtract-only violation (#3927/#3971), {len(lines)} finding(s): "
         + " | ".join(lines)
         + f" || Rule: {gate.get('rule')} || Fix the draft (re-run draft) and commit again — "
-        "the gate is not overridable from chat."
+        "the gate is not overridable from chat (a lighter load is sanctioned only by an open pain note on the lift's joint, "
+        "by the charter's pain cap at most, #6462)."
     )
 
 
@@ -513,4 +740,5 @@ def summary(gate: dict[str, Any] | None) -> str:
         f"{len(audit.get('violations') or [])} violation(s), floors_checked={audit.get('floors_checked')}, "
         f"{audit.get('back_offs_checked', 0)} back-off set(s) held to their back-off floor "
         f"(rep scheme {(audit.get('back_off_scheme') or {}).get('status', '?')}, #4065/#4090)"
+        + (f" || {said}" if (said := pain_line(gate)) else "")
     )

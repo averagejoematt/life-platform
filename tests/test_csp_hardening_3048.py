@@ -119,7 +119,9 @@ def test_hardened_scripts_is_a_required_choice():
 def test_web_stack_hardens_exactly_the_main_domain_policy():
     src = open(_WEB_STACK, encoding="utf-8").read()
     assert len(re.findall(r"hardened_scripts=True\b", src)) == 1, "exactly ONE policy (the amj main-domain one) is hardened"
-    assert len(re.findall(r"hardened_scripts=False\b", src)) == 2, "the subdomain + /legacy/* policies stay on the compat profile"
+    assert (
+        len(re.findall(r"hardened_scripts=False\b", src)) == 1
+    ), "the /legacy/* policy stays on the compat profile (subdomain policy retired #6625)"
 
 
 def test_web_stack_carves_out_a_legacy_behavior():

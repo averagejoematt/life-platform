@@ -103,7 +103,7 @@ class FakeModel:
         self.requests: list = []
 
     def __call__(self, req, timeout=None):
-        self.requests.append(json.loads(req.data.decode()))
+        self.requests.append(json.loads(json.dumps(req)))
         reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
         return {"content": [{"type": "text", "text": reply}]}
 
@@ -124,7 +124,6 @@ def model(monkeypatch):
     def _install(*replies):
         m = FakeModel(*replies)
         monkeypatch.setattr(retry_utils, "call_anthropic_raw", m)
-        monkeypatch.setattr(az, "_get_api_key", lambda: "sk-test")
         return m
 
     return _install

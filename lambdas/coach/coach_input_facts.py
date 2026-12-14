@@ -156,9 +156,37 @@ def morning_note_fact(table, today: str) -> dict:
     return _mn.coach_fact(rows[0] if rows else None)
 
 
-def nutrition_record(rows: list, today: str) -> dict:
+def logged_rows(rows) -> list:
+    """The macrofactor rows that are food LOGS: every row but a zero-entry summary stub
+    (`grading_quality.is_zero_entry_day` — entries_count 0, no food_log, a pre-filled ~80 kcal / ~15 g).
+    THE one filter every coach input and the served-fact gate read the window through (#5603, #5613), so
+    the grader (#5552), the engine and the fact-checker all read a stub day as missing."""
+    # #6401: and every partly imported row (`nutrition_logging.is_partial_export`) — the shared definition of a
+    # complete food day (`nutrition_logging.day_state`), so a breakfast-only export day is never a coach's "low day".
+    return _nl.complete_logs(rows)
+
+
+def logged_protein_series(rows) -> list:
+    """`[(day, grams)]` over the logged rows only — the series the served-fact gate judges a cited
+    protein figure against (#5613: a stub's 15 g is not a day eaten, so "the last 3 logged days averaged
+    15 g" is a contradiction, never a match). A real low day (779 kcal / 98 g with entries) is a reading."""
+    return _nl.protein_series(logged_rows(rows))
+
+
+def nutrition_record(rows: list, today: str, judged: bool = False) -> dict:
     """The prompt-facing logging record: `nutrition_logging.logging_record` plus the
-    protein average (with its 95% CI) over the same window."""
+    protein average (with its 95% CI) over the same window.
+
+    A zero-entry row (a summary-only stub: no diary entries, `grading_quality.is_zero_entry_day`) is not a
+    log: it is dropped before the count, the latest-log date and the protein average, so a coach is never
+    told a stub's 15 g was eaten or that a stub day was logged (the owner's Journey/Day acceptance review,
+    2026-11-02: "30 logged days this month, every one of them" counted three stubs). The grader has read
+    such a day as missing since #5552; this makes the coaches' inputs read it the same way.
+
+    `judged=True` (#6401): the rows were already judged complete days by the serving route, from the stored rows'
+    own marks (`nutrition_logging.day_state`), and carry none of those marks — the served-fact gate rebuilding the
+    record from what the site serves. They are not judged a second time."""
+    rows = list(rows or ()) if judged else logged_rows(rows)
     rec = _nl.logging_record(rows, today)
     series = _nl.protein_series(rows)
     # Deliberately ONE protein figure (the served window's `avg_protein_g`, with its CI).
@@ -205,11 +233,14 @@ def served_run_facts(data: Optional[dict] = None, *, table=None, today: Optional
             _run["facts"] = {**_run["facts"], "weight": w}
         return _run["facts"]
     rows = supplied if supplied is not None else fetch_macrofactor_window(table, today)
+    # #6401: rows a serving route already judged complete (the served-fact gate's rebuild) are not judged again
+    judged = supplied is not None and bool(data.get("macrofactor_window_judged"))
     facts = {
         "data_through": data_through(data),
         "weight": weight_fact(data),
-        "nutrition": nutrition_record(rows, today) if rows is not None else None,
-        "protein_series": _nl.protein_series(rows) if rows is not None else [],
+        "nutrition": nutrition_record(rows, today, judged=judged) if rows is not None else None,
+        # #5613: the gate's series reads stubs as missing — the same rows nutrition_record counted.
+        "protein_series": (_nl.protein_series(list(rows)) if judged else logged_protein_series(rows)) if rows is not None else [],
         # #4189: the note is read for TODAY (Pacific) — the brief runs after the morning it
         # was written — not for `data_through`, which is the previous data day.
         "morning_note": morning_note_fact(table, today),
@@ -362,8 +393,12 @@ _GAP_SINCE_DATE = re.compile(
 # A window the sentence names for its protein figure, beyond "N logged days" (which the
 # shared extractor already returns as a `days_logged` claim).
 # #5413: "5-7 days after hitting N g" is a LAG after a future event, not an averaging window.
+# #5613: "this month" / "the past month" is the served 30-day window (`nutrition_logging.WINDOW_DAYS`) — without
+# it "128 g this month" was judged as unwindowed and passed on the 7-day leniency against a served 141.9 g.
+# ("last month" is left alone: it can name the previous calendar month, which no engine serves.)
 _NAMED_WINDOW = re.compile(
-    r"\b(\d{1,2})[- ](?:calendar\s+)?days?\b(?!\s+(?:after|later|from\s+now)\b)|\b(?:this|past|last)\s+week\b|\b7-day\b",
+    r"\b(\d{1,2})[- ](?:calendar\s+)?days?\b(?!\s+(?:after|later|from\s+now)\b)|\b(?:this|past|last)\s+week\b|\b7-day\b"
+    r"|\b(?P<month>(?:this|past)\s+month)\b",
     re.IGNORECASE,
 )
 # #4343: the average refutes only a figure the sentence frames as his daily intake or an
@@ -416,7 +451,7 @@ def _target_framed(sentence: str, value: float) -> bool:
 def _named_windows(sentence: str) -> list:
     out = []
     for m in _NAMED_WINDOW.finditer(sentence):
-        out.append(int(m.group(1)) if m.group(1) else 7)
+        out.append(int(m.group(1)) if m.group(1) else _nl.WINDOW_DAYS if m.group("month") else 7)
     return out
 
 

@@ -2,7 +2,7 @@
 name: wrap
 description: "Close out the current session: run the gate battery, archive the outgoing handover, replace the CLAUDE.md status block, update memory, sweep the backlog and commit. Use at the end of a working session, or when asked to wrap up."
 user-invocable: true
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Task, Agent, TodoWrite
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, TodoWrite
 ---
 
 Close out the current session: archive the outgoing handover, replace the CLAUDE.md
@@ -28,9 +28,14 @@ It runs, in parallel, every gate that does NOT read the finished handover ((e2),
 `UNVERIFIED` degrade verbatim, and prints a **draft marker-line block**. Fix reds with the
 owning step's remedy and re-run; correct every `<placeholder>` in Phase 2 — the draft is a
 start, never a record. **The Docs-CI leg runs ONCE, in Phase 3** (#4262): a Phase 1 run
-could only judge docs Phase 2 was about to rewrite. **(e7) and closure detectors C/D run
+could only judge docs Phase 2 was about to rewrite. **Closure detectors C/D run
 nightly instead** (`.github/workflows/wrap-nightly.yml`, #4262 — `--list` prints them as
 `nightly`): each failing check files or comments on ONE `auto-filed` tracker; read any open one in (e9).
+
+**Which model does which leg (owner, 2026-11-15).** The lookups behind (e9), (e10) and (e11) — open-issue
+searches, the citation entries, the refill plan — and the (e3) incident rows are self-contained: brief a cheaper
+model for them (Sonnet for read-only lookups, `issue-filer` for filing, Opus for the incident write-up) and run them
+beside Phase 2. The handover (a) and the memory files (c) ARE the session's context; write those yourself.
 
 ## Phase 2 — Write everything once (steps (a)–(e))
 
@@ -51,6 +56,20 @@ on the (e4) residual section; the scripts behind the lines still block on their 
 3. **Overwrite** `handovers/HANDOVER_LATEST.md` in place, in the archived files' shape:
    driving instruction, what shipped (PRs, merged/deployed), what was verified, gotchas, the
    residual/next-picks queue (required — `scripts/check_handover_lines.py`) and the marker lines.
+4. **Another session still live in this repo** (`ListAgents` shows it busy): message it before
+   writing, then carry its outgoing handover body VERBATIM as its own section
+   (`## <session> — carried verbatim from its <date> wrap (<sha>)`, headings demoted), note only the
+   lines this session superseded, and merge both residual queues into one list. The handover is
+   shared state; a second wrap that overwrites drops the other session's owner decisions
+   (precedents ece40817a, and the 2026-11-16 paydown wrap).
+   **Several sessions wrapping together run ONE wrap** (2026-12-06, three sessions): one
+   integrator runs `/wrap`; each peer writes a note (shipped, owner decisions verbatim, open items
+   with `#N`, closures, incidents, lessons, its handover body), posts its own missing
+   Shipped/Outcome comments, disposes of its worktrees, touches no shared wrap file, holds merges
+   and replies "ready"; the integrator tells each peer the wrap sha when it lands.
+   **Phase 1 is not read-only**: `worktree-reap` runs `--apply` and `pk-census` may refresh a
+   tracked file, so beside live peers run the reaper dry and the other gates one by one, or run
+   the battery after every peer has stood down.
 
 ### (b) Replace — never stack — the CLAUDE.md session-status block
 
@@ -171,8 +190,8 @@ Every residual/next-picks bullet cites an issue `#N` (file it, ADR-099 shape) or
 
 ### (e7) Backlog-hygiene gate — a wrap gate, same shape as (d)/(e)/(e2)/(e3)/(e4)/(e5) (#1870, blocking since #1872)
 
-Not in the wrap battery since #4262 — the `wrap-backlog-hygiene` leg of `wrap-nightly.yml`
-runs exactly this bare, blocking invocation every night (a red files or comments on its tracker):
+Back in the wrap battery since 2026-12-07 (#6142/#6326: its nightly leg in `wrap-nightly.yml` was
+retired — it ran red for weeks on real violations with no session to fix them). The bare, blocking invocation:
 ```bash
 python3 scripts/check_backlog_hygiene.py
 ```
@@ -234,7 +253,11 @@ Every issue closed this session gets an outcome verdict from the session that me
 cross-references `docs/alarm_citations.json`: an alarm in ALARM >72h needs an entry, one
 >14 days needs a filed issue `#N` (#2378), and a fired-and-cleared flap inside the window
 is answered the same way (#2912). Add the entry (file the issue first), or write the
-shortfall into the handover and re-run with `--decoded`. AWS unreachable → `UNVERIFIED`,
+shortfall into the handover and re-run with `--decoded`. **Runs at /wrap only (#5934, decided 2026-12-11):** no scheduled job is a natural home (the remediation agent that mirrors it is OFF, ADR-129; a new workflow breaks the at-rest model), so the wrap is the runner. A qa-smoke entry's `cause` lists every id it explains,
+each named in a sentence: a live id it does not declare reds, and so does a declared id the cause channel has not
+named in 7 days — prune it (#5934; the any-WARN alarm's cause is a union, never one id). **One leg `--decoded` cannot release** (#5934): an
+alarm lit >14 days whose citation has no OPEN `#N` (no entry, prose only, or every cited issue closed)
+exits 1 regardless and blocks the wrap — fix it or re-point it at an open issue. AWS unreachable → `UNVERIFIED`,
 exit 0 — say so. The handover carries one line either way: `**Alarms:** <N> red >72h, all cited`,
 `**Alarms:** <M> uncited — named: <alarm names>`, or `**Alarms:** unverified — AWS unreachable`.
 
@@ -279,6 +302,7 @@ Phase 3 must have exited 0; stage repo-tracked artifacts only:
 
 ```bash
 git add handovers/HANDOVER_LATEST.md CLAUDE.md docs/ site/story/build/beats.json   # beats.json only if (d) fired; docs/ covers (e) pages, (e3) docs/INCIDENT_LOG.md (#3682 — stage it explicitly), (e10) docs/alarm_citations.json, (e12) docs/PROPORTIONALITY.md
+git add deploy/generated/pk_family_census.json   # only if Phase 1's pk-census gate printed "refreshed" (#5524) — it keeps a refresh only when every reader test passes
 git commit -m "docs(wrap): <short session theme> (<n items/PRs shipped>)"
 ```
 
@@ -293,7 +317,7 @@ git commit -m "docs(wrap): <short session theme> (<n items/PRs shipped>)"
 | Incident rows or explicit skip (#1332), Patterns regenerated and staged (#3682) | (e3) | `incident_log_patterns.py --check` | `**Incidents:**` |
 | Residual bullets cite `#N` or `not-work — <reason>` (#1340) | (e4) | `scripts/check_residual_queue.py` + `check_handover_lines.py` | the section (required) |
 | Stash empty + hook fresh, or explained (#1326) | (e5) | `git stash list` + `session_postflight.py` | `**Stash/hooks:**` |
-| Filing-contract violators fixed, not deferred (#1870, blocking since #1872) | (e7) | `scripts/check_backlog_hygiene.py` bare, nightly (`wrap-nightly.yml`) | its auto-filed tracker |
+| Filing-contract violators fixed, not deferred (#1870, blocking since #1872) | (e7) | `scripts/check_backlog_hygiene.py` bare, in the gather battery | the gate's own exit |
 | An outcome verdict — the ADR-099 closure comment — on every closure (#1870); an instrument closes on live proof (#3595) | (e8) | `closure_sweep.py --session` | `**Closures:**` |
 | `Now` refilled by stored rank; every stale `Later` issue gets a promote-or-close call (#1870) | (e9) | `backlog_next.py --refill-now --lane <model>` | `**Backlog:**` |
 | A red alarm >72h, or a flap, is cited or named (#1959/#2912) | (e10) | `scripts/check_alarm_citations.py` | `**Alarms:**` |

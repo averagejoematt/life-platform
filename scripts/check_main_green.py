@@ -382,7 +382,26 @@ ZR_INDETERMINATE = "indeterminate"
 # before #3101 moved them), so without this state it reads as
 # a PARTIAL SWALLOW and the 15-minute cron fires after every single merge.
 ZR_BOT_PUSH_NO_DISPATCH = "bot-push-no-dispatch"
-BOT_COMMITTERS = {"github-actions[bot]", "web-flow"}
+# #6238 F5: keyed on the commit's AUTHOR login, never its committer. `web-flow` is the
+# COMMITTER of every squash merge made through GitHub — the owner's own merges included
+# (git log on main: committer "GitHub <noreply@github.com>" on every merge; REST
+# author.login "averagejoematt", committer.login "web-flow") — so keying on the
+# committer read every dropped HUMAN merge as an expected bot push and waved it through.
+# The authors whose pushes can arrive with GITHUB_TOKEN: a workflow's github-actions[bot]
+# commit (the reconcile job pushes with a PAT today, so its commits do dispatch — but then
+# a ci-cd run exists and this branch is never reached), and dependabot-automerge.yml's
+# squash of a dependabot[bot] PR (ade96188e dispatched no push workflow at all). Accepted
+# recall limit: a dependabot PR merged by a HUMAN carries the same author and would also
+# be read as a bot push.
+BOT_PUSH_AUTHORS = frozenset({"github-actions[bot]", "dependabot[bot]"})
+
+
+def push_author_login(commit: dict) -> str | None:
+    """The login `classify_zero_run_head` keys the bot-push test on, read from a
+    `GET repos/{repo}/commits/{sha}` payload: the top-level `author.login` (GitHub's
+    resolved account), never `committer.login` — see BOT_PUSH_AUTHORS."""
+    return ((commit or {}).get("author") or {}).get("login")
+
 
 # #3212: the two zero-run states that are EXPECTED and must not fail the gate.
 # Consumers key off these constants — never off matching a workflow name or a
@@ -422,7 +441,7 @@ def classify_zero_run_head(
     all_runs_at_head: list[dict],
     changed_paths: list[str] | None,
     ci_paths: list[str],
-    committer_login: str | None = None,
+    author_login: str | None = None,
 ) -> dict:
     """Given `head_coverage() == "uncovered"`, decide swallowed-push vs an
     expected path-filter-skip. Pure — the only impure part (fetching
@@ -446,10 +465,10 @@ def classify_zero_run_head(
     # A GITHUB_TOKEN push cannot dispatch workflows (GitHub anti-recursion), so a
     # zero-run HEAD is EXPECTED here and must never page — checked before every
     # other branch because it holds regardless of what the diff touched.
-    if committer_login and committer_login in BOT_COMMITTERS:
+    if author_login and author_login in BOT_PUSH_AUTHORS:
         return {
             "state": ZR_BOT_PUSH_NO_DISPATCH,
-            "reason": f"HEAD was pushed by {committer_login}; a GITHUB_TOKEN push never dispatches workflows",
+            "reason": f"HEAD was authored by {author_login}; a GITHUB_TOKEN push never dispatches workflows",
         }
     if not all_runs_at_head:
         return {"state": ZR_SWALLOWED, "reason": "no workflow run of any kind references head_sha"}
@@ -906,13 +925,13 @@ def diagnose_uncovered_head(head_sha: str) -> dict:
         }
 
     changed_paths = None
-    committer_login = None
+    author_login = None
     try:
         commit = _gh_json(["api", f"repos/{REPO}/commits/{head_sha}"])
         changed_paths = [f.get("filename") for f in (commit.get("files") or []) if f.get("filename")]
         # Same payload — no extra request. Used to spot a GITHUB_TOKEN push,
         # which never dispatches workflows (the reconcile-commit false positive).
-        committer_login = ((commit.get("committer") or {}).get("login")) or ((commit.get("author") or {}).get("login"))
+        author_login = push_author_login(commit)
     except Exception as e:  # noqa: BLE001 - degrades to indeterminate via classify_zero_run_head, never to a false OK
         warnings.append(f"could not read changed files for {head_sha[:8]} ({str(e)[:80]}) — paths treated as unreadable.")
 
@@ -923,7 +942,7 @@ def diagnose_uncovered_head(head_sha: str) -> dict:
         warnings.append(f"could not read ci-cd.yml's `paths:` filter ({str(e)[:80]}) — treating as unrestricted.")
         ci_paths = []
 
-    verdict = classify_zero_run_head(all_runs, changed_paths, ci_paths, committer_login=committer_login)
+    verdict = classify_zero_run_head(all_runs, changed_paths, ci_paths, author_login=author_login)
     verdict["warnings"] = warnings
     return verdict
 

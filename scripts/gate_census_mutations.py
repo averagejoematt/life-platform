@@ -602,6 +602,15 @@ _STRAVA_COUNTED_DIRECTLY_PY = (
     "def workouts_30d(rows):\n"
     '    return sum(len(r.get("activities") or []) for r in rows)\n'
 )
+_SETTLED_GRADE_REWRITER_PY = (
+    '"""census probe — a writer that rewrites a settled grade outside the correction ledger, which must never exist (#5613)."""\n\n\n'
+    "def silent_regrade(table, row):\n"
+    "    table.update_item(\n"
+    '        Key={"pk": row["pk"], "sk": row["sk"]},\n'
+    '        UpdateExpression="SET outcome_notes = :n",\n'
+    '        ExpressionAttributeValues={":n": "1.2 text"},\n'
+    "    )\n"
+)
 _MAY_TRACKER_PUBLISHED_IMPORTER_PY = (
     '"""census probe — a published importer that must never exist."""\n\n'
     "from training import may_tracker\n\n\n"
@@ -777,7 +786,7 @@ MUTATION_SPECS: dict[str, MutationSpec] = {
         detects=(
             "a NEW put_item writer landing a row on an EXPERIMENT_SCOPED `USER#matthew#SOURCE#*` "
             "partition with no write-time stamp (experiment_stamp_for/experiment_stamp/tag_record) "
-            "and no dated line in tests/scoped_writer_residue_3599.py — the #3513/#3877 class, which "
+            "(the dated waiver ledger drained and was retired in #6594, so no waiver path remains) — the #3513/#3877 class, which "
             "the #2119 guard cannot see because its scan set is COACH#/ENSEMBLE# only"
         ),
         plants=(("lambdas/emails/_census_probe_3599.py", _UNSTAMPED_SCOPED_WRITER_PY),),
@@ -1550,6 +1559,17 @@ MUTATION_SPECS: dict[str, MutationSpec] = {
         plants=(("lambdas/web/_census_probe_5387.py", _STRAVA_COUNTED_DIRECTLY_PY),),
         track=False,  # the guard os.walks lambdas/ mcp/ on disk
     ),
+    # #5613: a settled PREDICTION# grade changes only through coach.grade_corrections.apply_correction.
+    "structural::test_settled_grade_writers_5613.py": MutationSpec(
+        gate_id="structural::test_settled_grade_writers_5613.py",
+        target="tests/test_settled_grade_writers_5613.py",
+        detects=(
+            "a module (lambdas/coach) writing `outcome_notes` onto a prediction row with a bare update_item — a grade "
+            "rewritten with no original kept and no corrected_at / reason / evaluator_version, outside grade_corrections"
+        ),
+        plants=(("lambdas/coach/_census_probe_5613.py", _SETTLED_GRADE_REWRITER_PY),),
+        track=False,  # the guard os.walks lambdas/ deploy/ scripts/ mcp/ on disk
+    ),
 }
 
 
@@ -1681,6 +1701,18 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
         "came from a day row), a count in the front end (site/ JS), and the six residual modules named on #5387's PR.",
         proved_on="2026-10-26",
     ),
+    "structural::test_settled_grade_writers_5613.py": _proof(
+        "structural::test_settled_grade_writers_5613.py",
+        "ARMED 1/1 — baseline: 7 passed in 8.22s | mutated: 1 failed, 6 passed in 6.99s :: "
+        "test_no_writer_changes_a_settled_grade_outside_grade_corrections | reverted: 7 passed in 6.83s",
+        "lambdas/, deploy/, scripts/ and mcp/ on disk (os.walk, every .py parsed): a function that writes a DynamoDB update "
+        "(update_item / transact_write_items, or an UpdateExpression it builds) whose string constants SET `outcome` or "
+        "`outcome_notes`, or SET `status` (directly or through a `#alias`) in a module naming `PREDICTION#`, fails unless "
+        "it is one of grade_corrections' three writers or a registered other-row-family / retired / open-only writer. "
+        "STILL INVISIBLE, stated: an expression assembled wholly from runtime values (no constant naming the field), and a "
+        "full-item put_item that overwrites a settled row.",
+        proved_on="2026-11-02",
+    ),
     "structural::test_repo_walk_5273.py": _proof(
         "structural::test_repo_walk_5273.py",
         "ARMED 1/1 — baseline: 11 passed in 0.90s | mutated: 1 failed, 10 passed in 0.90s :: "
@@ -1715,7 +1747,9 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
         "tests/ scripts/ lambdas/ deploy/ mcp/ cdk/, plus data files matching tests/*_baseline.json and "
         "tests/*residue*.json. Invisible: a debt ledger named anything else (`*_ALLOWLIST`, `*_EXEMPT`, `*_WAIVER` — "
         "133 such bindings, mostly constants, classified under #4122), an untracked module, and a ledger nested "
-        "inside a function. The obligation half is a cue-nominated, structurally-homed rule over four named surfaces "
+        "inside a function. Deliberately not a ledger (#6591): a `*_RESIDUE` binding that is an empty container "
+        "literal, or a data ledger whose every non-`_meta` value is empty — no debt, so no carrier; its first entry "
+        "re-discovers it. The obligation half is a cue-nominated, structurally-homed rule over four named surfaces "
         "(DECISIONS, PROPORTIONALITY, alarm_citations.json, the heartbeat COVERAGE exemptions); an obligation phrased "
         "outside the cue vocabulary, or on any other surface, is not seen. Expiry itself is probed by the daily "
         "operating-calendar sweep, never by this file.",
@@ -1761,8 +1795,9 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
     ),
     "structural::test_scoped_writer_provenance_guard_3599.py": _proof(
         "structural::test_scoped_writer_provenance_guard_3599.py",
-        "ARMED 1/1 — baseline: 13 passed, 1 xfailed in 12.04s | mutated: 1 failed, 12 passed, 1 xfailed in 11.80s :: "
-        "test_every_scoped_source_writer_stamps_or_carries_a_dated_waiver | reverted: 13 passed, 1 xfailed in 11.72s",
+        "ARMED 1/1 — re-measured 2026-12-12 (#6594: the residue ledger and its clauses retired, the set test renamed) — "
+        "baseline: 10 passed, 1 xfailed in 23.94s | mutated: 1 failed, 9 passed, 1 xfailed in 24.25s :: "
+        "test_every_scoped_source_writer_stamps | reverted: 10 passed, 1 xfailed in 24.03s",
         "lambdas/ mcp/ deploy/ scripts/ on disk (rglob, .py only, deploy/archive excluded), so an "
         "UNTRACKED module is in scope. It sees a writer only through a LITERAL `#SOURCE#<name>` "
         "fragment — in the function's own body, or one hop away in a module-scoped string binding "
@@ -1777,7 +1812,7 @@ STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
         "(COACH#outbound_events reads EXPERIMENT_SCOPED against a DATE# sk and SYSTEM_STATE against "
         "its real EVENT# rows). It judges SOURCE SHAPE, never live rows: whether an unstamped row "
         "actually exists is the qa-smoke inverse leg's question, not this gate's.",
-        proved_on="2026-09-20",
+        proved_on="2026-12-12",
     ),
     "structural::test_reader_surface_sweep_4604.py": _proof(
         "structural::test_reader_surface_sweep_4604.py",

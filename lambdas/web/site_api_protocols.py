@@ -7,6 +7,10 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
+from common import (
+    activity_publication as AP,  # owner ruling 2026-11-04: private habits are not named publicly
+    restraint_publication as RP,  # #5948: nor is a restraint habit outside the nameable categories
+)
 from experiment.phase_filter import with_phase_filter
 
 from web.site_api_common import (
@@ -46,6 +50,42 @@ def _public_note(text):
 
 
 # S3-config container caches for the protocols/domains passthroughs.
+# #6209 PRIVACY: the public projection of an experiment's close-path `analysis` is an ALLOWLIST. These are exactly the
+# keys the #539 close path wrote before #6209 (windows, the stats_core result, the #1413 randomization and #1410
+# counterfactual blocks, the summary and its stamp), so every existing public payload is byte-identical. Everything else —
+# a lift criterion's `observations` (per-session dates, workout ids, adherence, exercise names, kg), the private
+# `reason`, and any key a future writer adds — stays out by default. `baseline_snapshot` is a separate row field this
+# handler never reads.
+PUBLIC_ANALYSIS_KEYS = (
+    "windows",
+    "metric",
+    "n_baseline",
+    "n_window",
+    "mean_baseline",
+    "mean_window",
+    "effect_size",
+    "ci95_low",
+    "ci95_high",
+    "cohens_d",
+    "verdict",
+    "randomization",
+    "counterfactual",
+    "summary",
+    "analyzed_at",
+    "engine",
+    # #6209: the late-capture disclosure (captured_at, captured_after_start, capture_lag_days) — no personal measurement,
+    # and the caveat matters to a reader; present only when a lift baseline was captured after the start.
+    "baseline_capture",
+)
+
+
+def public_analysis(analysis):
+    """The served `analysis`: the allowlisted keys in their stored order; a non-dict (None on an open experiment) as-is."""
+    if not isinstance(analysis, dict):
+        return analysis
+    return {k: v for k, v in analysis.items() if k in PUBLIC_ANALYSIS_KEYS}
+
+
 _protocols_cache = None
 _domains_cache = None
 
@@ -165,7 +205,7 @@ def experiments(*, _g) -> dict:
                 # #728: the public timestamped artifact frozen at creation —
                 # the page renders this as the before-the-results proof link.
                 "pre_registration_url": item.get("prereg_url"),
-                "analysis": item.get("analysis"),
+                "analysis": public_analysis(item.get("analysis")),  # #6209: an allowlist, never the stored dict
                 # #1117: the justification contract — why now (with its provenance:
                 # explicit | hypothesis | library), priority, hoped outcome, the
                 # measurement plan, evidence links. Legacy/unannotated records simply
@@ -253,7 +293,10 @@ def supplements(*, _g) -> dict:
         {
             "as_of_date": as_of_date,
             "groups": groups,
-            "genome_snps": registry.get("genome_snps", []),
+            # Owner ruling 2026-11-11: genetic findings are private, so a variant list in the
+            # registry is never passed through to this public route (fail closed; key kept
+            # empty so existing readers still get a list).
+            "genome_snps": [],
             "total_count": total_count,
         },
         cache_seconds=3600,
@@ -361,22 +404,53 @@ def protocols(*, _g) -> dict:
             item.pop("pk", None)
             item.pop("sk", None)
             protocols.append(item)
+        restraints = RP.load_restraint_names(table, USER_PREFIX, USER_ID)
+        protocols = [_public_protocol(p, restraints) for p in protocols]
         return _ok({"protocols": protocols, "count": len(protocols)}, cache_seconds=3600)
     except Exception as e:
         logger.warning("handle_protocols: DynamoDB query failed, falling back to S3: %s", e)
         global _protocols_cache
         if _protocols_cache is None:
             _protocols_cache = _load_s3_json("site/config/protocols.json", "protocols")
-        protocols = _protocols_cache.get("protocols", [])
+        # DynamoDB is what failed, so the restraint set is unknown: only nameable names are served.
+        protocols = [_public_protocol(p, None) for p in _protocols_cache.get("protocols", [])]
         return _ok({"protocols": protocols, "count": len(protocols)}, cache_seconds=3600, degraded=e)
 
 
-def domains() -> dict:
+def _public_habit_names(names, restraints) -> list:
+    """A config's list of habit names as it may be served: no habit the publication policy knows to be
+    PRIVATE by identity (owner ruling 2026-11-04), and no restraint habit outside the categories the
+    governance doc allows to be named (#5948, ``common.restraint_publication``; ``restraints`` is the
+    known restraint set, or None when it could not be read — then only nameable names are served)."""
+    kept = [n for n in names if AP.NP.classify(AP.habit_family(n)) != AP.PRIVATE]
+    return RP.nameable_names(kept, restraints)
+
+
+def _public_domain(domain: dict, restraints=None) -> dict:
+    """One domain with every habit name that may not be served removed (owner ruling 2026-11-04: "Remove
+    Morning Journal and Evening Journal from the public configuration"; #5948: restraint labels).
+    The config itself no longer names them; this is the policy's own check on whatever the config says."""
+    if not isinstance(domain, dict) or not isinstance(domain.get("habit_names"), list):
+        return domain
+    return {**domain, "habit_names": _public_habit_names(domain["habit_names"], restraints)}
+
+
+def _public_protocol(protocol: dict, restraints=None) -> dict:
+    """One protocol with its ``related_habits`` screened the same way (#5948)."""
+    if not isinstance(protocol, dict) or not isinstance(protocol.get("related_habits"), list):
+        return protocol
+    return {**protocol, "related_habits": _public_habit_names(protocol["related_habits"], restraints)}
+
+
+def domains(*, _g=None) -> dict:
     """GET /api/domains — Return domain groupings from S3 config."""
     global _domains_cache
     if _domains_cache is None:
         _domains_cache = _load_s3_json("site/config/domains.json", "domains")
-    domains = _domains_cache.get("domains", [])
+    restraints = RP.load_restraint_names((_g or {}).get("table"), USER_PREFIX, USER_ID)
+    domains = [_public_domain(d, restraints) for d in _domains_cache.get("domains", [])]
+    if restraints is None:  # the restraint set could not be read: served closed, and not cached for the hour
+        return _ok({"domains": domains, "count": len(domains)}, cache_seconds=300, degraded="restraint set unavailable")
     return _ok({"domains": domains, "count": len(domains)}, cache_seconds=3600)
 
 

@@ -197,11 +197,11 @@ export function labRows(biomarkers) {
 // The five instruments the strip names, in the design order (CONCEPT §14 "the skips, in one
 // vocabulary"). Each row is stated as an absence with its served day count; none of them is
 // narrated as anyone going dark. `key` is the apple_health datatype key on /api/source_freshness.
+// State of mind is not a row: its check-ins are private activity (owner ruling 2026-11-05) and the
+// board no longer serves its liveness.
 const ABSENT = [
-  { id: "journal", label: "Journal" },
   { id: "cgm", label: "Blood-sugar sensor", key: "cgm" },
   { id: "blood_pressure", label: "Blood pressure", key: "blood_pressure" },
-  { id: "state_of_mind", label: "State of mind", key: "state_of_mind" },
   { id: "garmin", label: "Garmin" },
 ];
 
@@ -215,19 +215,12 @@ const dayCount = (n) => (Number.isFinite(Number(n)) ? `${num(Math.round(Number(n
  *  feed did not answer says "not served right now"; a served feed with no row for the instrument
  *  says "nothing on record" (R7 fix 9 — two different facts, and neither is "the payload"); a row
  *  that is being recorded says that. */
-export function absenceRows({ freshness, pulse } = {}) {
+export function absenceRows({ freshness } = {}) {
   const sources = (freshness && freshness.sources) || [];
   const ah = sources.find((s) => s && s.id === "apple_health") || null;
   const dts = (ah && Array.isArray(ah.datatypes)) ? ah.datatypes : null;
   const garmin = sources.find((s) => s && s.id === "garmin") || null;
-  const journal = pulse && pulse.pulse && pulse.pulse.glyphs && pulse.pulse.glyphs.journal;
   return ABSENT.map((row) => {
-    if (row.id === "journal") {
-      if (!journal) return { ...row, text: pulse ? NO_ROW : NOT_SERVED, src: "api_pulse.pulse.glyphs.journal" };
-      if (journal.written_today) return { ...row, text: "an entry today", src: "api_pulse.pulse.glyphs.journal.written_today" };
-      const gap = Number(journal.gap_days);
-      return { ...row, text: Number.isFinite(gap) && gap > 0 ? `nothing written for <span data-src="api_pulse.pulse.glyphs.journal.gap_days">${esc(dayCount(gap))}</span>` : "no entry on record", src: "api_pulse.pulse.glyphs.journal.gap_days" };
-    }
     if (row.id === "garmin") {
       if (!garmin) return { ...row, text: freshness ? NO_ROW : NOT_SERVED, src: "api_source_freshness.sources[garmin]" };
       const dk = garmin.days_dark;
@@ -242,7 +235,7 @@ export function absenceRows({ freshness, pulse } = {}) {
     const floor = dt.age_days == null && dt.age_floor_days != null ? `more than <span data-src="${src}.age_floor_days">${esc(dayCount(dt.age_floor_days))}</span>` : `<span data-src="${src}.age_days">${esc(dayCount(dt.age_days))}</span>`;
     if (!dt.dark) return { ...row, text: `being recorded; last reading ${esc(dayInWords(dt.last_seen) || "on record")}`, src };
     if (row.id === "cgm") return { ...row, text: `no sensor worn; ${floor} without a reading`, src };
-    return { ...row, text: `${floor} without ${row.id === "state_of_mind" ? "an entry" : "a reading"}`, src };
+    return { ...row, text: `${floor} without a reading`, src };
   });
 }
 

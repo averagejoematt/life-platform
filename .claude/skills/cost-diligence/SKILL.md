@@ -3,7 +3,7 @@ name: cost-diligence
 description: "Run full-P&L cost diligence: pull live AWS cost truth, decompose the drivers, and produce a ranked stop/reduce/redesign/merge portfolio with numbered owner asks. Use when asked about spend, the Bedrock budget ceiling, a cost spike, or where money is going."
 user-invocable: true
 argument-hint: "[focus area]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Task, Agent, TodoWrite, WebFetch, WebSearch
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, TodoWrite, WebFetch, WebSearch
 ---
 
 Run the full-P&L cost diligence: pull live cost truth, decompose the drivers, and turn
@@ -90,6 +90,14 @@ diverge, trust neither and run a third, using the numbers two runs agree on. And
 AWS CE forecast (`aws ce get-cost-forecast`) **only to distrust it** — record it next
 to the measured spike-free run-rate (mean ± CI of recent clean days); the measured
 number is the forecast of record, the CE forecast is spike-contaminated.
+
+**Per-day reads (2026-12 billing reads).** Cost Explorer books Bedrock one day late: a CE
+row for day D carries day D−1's usage, and its newest rows stay `Estimated`. For a per-day
+AI figure use `LifePlatform/AI EstimatedCostUSD` at `Period=3600` summed by **Pacific** day:
+a 1-day period aligns to UTC midnight and shifts figures by a day. boto3 returns CloudWatch
+timestamps in the laptop's LOCAL zone, so convert to UTC before printing a `Z` time; a local
+hour labelled `Z` once mis-attributed a scheduled run's cost. Normalise a saving by its
+driver (deploy runs, invocations), never extrapolate one week to a month.
 
 ## Phase 2 — Decompose
 

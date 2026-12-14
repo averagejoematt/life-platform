@@ -2,6 +2,8 @@
 // The Connected rail — one object, every place it surfaces, derived from the edge index.
 // Nothing here is a copy: each row is a link plus the one line that makes it relevant.
 import { connectedTo } from "../lib/snapshot.js";
+import Quote from "./Quote.astro";
+import { callOutcome, clip, domainWords, heldCallWords } from "../lib/format.js";
 import { href, pathOf } from "../lib/url.js";
 
 interface Props {
@@ -13,10 +15,25 @@ interface Props {
 const { type, id, heading = "Connected", cap = 7 } = Astro.props;
 const rail = await connectedTo(type, id, { cap });
 
+// The one line under a title. A coach's summary in the snapshot is its raw domain id (the wire's shape); the
+// rail says it in words (#5568) — the id itself stays on the object and in the data contract.
+const line = (o: any): string => {
+  if (o.type === "coach") {
+    const w = domainWords(o.domain);
+    return o.retired ? (w ? `${w} · retired` : "retired") : w;
+  }
+  // A call's line is what happened to IT (the grader's own sentence), never the simple guess's result.
+  if (o.type === "prediction") return o.verdict_text ? clip(o.verdict_text, 110) : callOutcome(o.status);
+  return o.summary || "";
+};
+// #6193: the site's DAILY edition (the dated front page) is not a chapter's second edition — on a chapter's rail the
+// word "edition" read as one. The rail names it for what it is; the link is unchanged.
+const kind = (t: string): string => (t === "edition" ? "daily front page" : t);
+const railTitle = (o: any): string => (o.type === "edition" ? String(o.title || "").replace(/^The edition of /, "Daily front page of ") : o.title);
 const tail = (o: any): string => {
   switch (o.type) {
     case "prediction":
-      return o.status;
+      return callOutcome(o.status);
     case "coach":
       return o.retired ? "retired" : o.record && o.record.n ? `${o.record.right ?? "–"} of ${o.record.n}` : "";
     case "chapter":
@@ -40,14 +57,14 @@ const tail = (o: any): string => {
       <div class="conn">
         {rail.items.map((e) => (
           <a href={href(pathOf(e.type, e.id, e.object))}>
-            <span class="k">{e.type}</span>
+            <span class="k">{kind(e.type)}</span>
             <span>
-              <b>{e.object.title}</b>
-              {e.object.summary && (
+              <b>{e.type === "prediction" && !e.object.claim_withheld ? <Quote text={clip(e.object.claim, 120)} said={e.object.logged_date} /> : e.type === "prediction" ? `${e.object.coach_name ? `${e.object.coach_name} · ` : ""}${heldCallWords(e.object) || e.object.title}` : railTitle(e.object)}</b>
+              {line(e.object) && (
                 <>
                   <br />
                   <span class="muted" style="font-size:13px">
-                    {e.object.summary}
+                    {line(e.object)}
                   </span>
                 </>
               )}

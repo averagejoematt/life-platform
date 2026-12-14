@@ -5,10 +5,10 @@
     "_comment": "Lambda@Edge functions \u2014 deployed in us-east-1, manually managed outside CDK. NOT auto-deployed via CI/CD pipeline. Metrics aggregated to us-east-1 per AWS requirement.",
     "functions": {
       "lambdas/cf-auth/index.mjs": {
-        "cloudfront_distribution": "EM5NPX6NJN095",
+        "cloudfront_distribution": null,
         "function": "life-platform-cf-auth",
-        "note": "Manually deployed \u2014 NOT CDK-managed. Lambda@Edge requires us-east-1 and cannot be deployed from us-west-2 CDK stacks. Secret: life-platform/cf-auth (must exist in us-east-1). Alarm: none \u2014 life-platform-cf-auth-errors (us-east-1 CloudWatch) was retired by the owner 2026-10-25 (#5143; it watched a function on no request path).",
-        "protects": "dash.averagejoematt.com",
+        "note": "dash.averagejoematt.com (EM5NPX6NJN095) retired 2026-12-12 (#6625); no distribution is attached to this function now. Manually deployed \u2014 NOT CDK-managed. Lambda@Edge requires us-east-1 and cannot be deployed from us-west-2 CDK stacks. Secret: life-platform/cf-auth (must exist in us-east-1). Alarm: none \u2014 life-platform-cf-auth-errors (us-east-1 CloudWatch) was retired by the owner 2026-10-25 (#5143; it watched a function on no request path).",
+        "protects": null,
         "region": "us-east-1"
       }
     }
@@ -42,6 +42,12 @@
       "function": "coach-vision",
       "handler": "coach.coach_vision_lambda.lambda_handler",
       "note": "#3759: Monday coach-vision read over the progress photos (one Haiku vision call). Writes USER#matthew#SOURCE#coach_vision, owner-only.",
+      "stack": "LifePlatformCompute"
+    },
+    "lambdas/coach/recommendation_writer_lambda.py": {
+      "function": "coach-recommendation-writer",
+      "handler": "coach.recommendation_writer_lambda.lambda_handler",
+      "note": "#6158: the Morning Brief pilot's dedicated recommendation-record writer (dark). PutItem-only on USER#matthew#SOURCE#coach_recommendations; invoked synchronously by daily-brief.",
       "stack": "LifePlatformCompute"
     },
     "lambdas/coach/inter_coach_dialogue_lambda.py": {

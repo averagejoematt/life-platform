@@ -47,6 +47,8 @@ from web import (  # noqa: E402
 )
 from web.prediction_reason import metric_words  # noqa: E402
 
+from tests.food_fixture_stamps import stamped  # noqa: E402
+
 _WIRE_DIR = os.path.join(_REPO, "tests", "fixtures", "edition_wire_4582")
 _PREFIX = common.USER_PREFIX
 
@@ -81,10 +83,46 @@ def _macrofactor_rows():
         {"sk": f"DATE#{_day(4)}", "date": _day(4), "total_calories_kcal": 1600, "total_protein_g": 185, "tombstone": True},
         {"sk": f"DATE#{_day(3)}", "total_calories_kcal": 1755.5, "protein_g": 182.95, "total_protein_g": 1.0},  # no `date`
         {"sk": f"DATE#{_day(1)}", "date": _day(1), "calories": 0, "protein_g": 190, "total_fiber_g": 31, "food_log": food_log},
+        # #5607: a summary-only stub (no diary entries) is a missing day — counted nowhere, flagged in the trend — and a
+        # row with a zero count but a food log is a log. Dropping `entries_count` or `food_log` from the projection
+        # changes which is which, so the mutation below must notice either.
+        {"sk": f"DATE#{_day(2)}", "date": _day(2), "entries_count": 0, "total_calories_kcal": 80, "total_protein_g": 15},
+        {
+            "sk": f"DATE#{_day(10)}",
+            "date": _day(10),
+            "entries_count": 0,
+            "total_calories_kcal": 1500,
+            "total_protein_g": 175,
+            "food_log": food_log,
+        },
+        # #5954: today's row from a mid-day export (`partial_at_export`) is not a complete log — never the latest day.
+        # Dropping `partial_at_export` from the projection makes it the latest day, so the mutation below must notice.
+        {
+            "sk": f"DATE#{_day(0)}",
+            "date": _day(0),
+            "entries_count": 1,
+            "total_calories_kcal": 80,
+            "total_protein_g": 15,
+            "food_log": food_log[:1],
+            "partial_at_export": True,
+        },
+        # #6401: a diary row imported on its own Pacific day (20:00Z is midday there) and never flagged is a partial day
+        # too, inferred from the stamp. Dropping `ingested_at` from the projection makes it a logged day at the floor.
+        {
+            "sk": f"DATE#{_day(11)}",
+            "date": _day(11),
+            "entries_count": 3,
+            "total_calories_kcal": 900,
+            "total_protein_g": PLAN_DAILY_PROTEIN_MIN_G + 20,
+            "food_log": food_log,
+            "ingested_at": f"{_day(11)}T20:00:00Z",
+        },
     ]
     for r in rows:
         r.update(pk=f"{_PREFIX}macrofactor", phase="experiment")
-    return rows
+    # #6401: every other row carries the import stamp a stored row carries (an export after its day ended); an
+    # unstamped food row is of unknown completeness and is not counted.
+    return [stamped(r) for r in rows]
 
 
 def _act(sid, day, hhmm, sport, device, **fields):
@@ -236,9 +274,13 @@ def _edition_nutrition_subset(body):
 def test_the_narrow_nutrition_reader_serves_the_routes_own_edition_fields(fake_table):
     whole = ed.body_of(obs.handle_nutrition_overview())
     assert whole is not None
-    # The fixture exercises the facts: 7 visible in-window rows (the tombstone and the 40-day
-    # row are not), a protein-floor hit count, and both macro field spellings.
-    assert whole["nutrition"]["days_logged"] == 7 and whole["nutrition"]["latest_date"] == _day(1), whole["nutrition"]
+    # The fixture exercises the facts: 8 logged in-window rows (the tombstone and the 40-day row are not; #5607: the
+    # stub is not a log, the zero-count row with a food log is), a protein-floor hit count, and both macro spellings.
+    assert whole["nutrition"]["days_logged"] == 8 and whole["nutrition"]["latest_date"] == _day(1), whole["nutrition"]
+    assert whole["nutrition"]["incomplete_days"] == [_day(11), _day(2), _day(0)]
+    assert whole["nutrition"]["partial_days"] == [_day(11), _day(0)]  # #6401: the stamped one, then the flagged one
+    stub = next(r for r in whole["nutrition_trend"] if r["date"] == _day(2))
+    assert stub["logging_gap"] is True and stub["protein_g"] == 15, "the trend keeps the stub, flagged"
     assert whole["nutrition"]["protein_floor_hit_days"] > 0
 
     del fake_table[:]
@@ -260,7 +302,9 @@ def test_MUST_FAIL_a_nutrition_projection_one_field_too_narrow_is_caught(fake_ta
     fields = nutrition_mod._EDITION_MF_FIELDS
     # Every macro spelling `_mf` resolves. (`date` is carried for the day; a row without it is
     # read by its `sk`, which is always projected — so the fixture cannot tell them apart.)
-    for dropped in [f for f in fields if f != "date"]:
+    # #6401: `export_created_at` only decides a row that carries no `ingested_at`; the writer stamps both, so this
+    # fixture cannot tell its absence apart either.
+    for dropped in [f for f in fields if f not in ("date", "export_created_at")]:
         monkeypatch.setattr(nutrition_mod, "_EDITION_MF_FIELDS", tuple(f for f in fields if f != dropped))
         narrow = json.dumps(obs.edition_nutrition()["nutrition"], sort_keys=True)
         assert narrow != whole, f"dropping {dropped!r} from the projection went unnoticed"

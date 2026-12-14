@@ -65,8 +65,10 @@ _BEFORE_4770 = {
     "coach_narrative.quality_gate": _H45,
     "coach_narrative.state_update": _H45,
     "coach_narrative.lead_read": _H45,
+    "coach_narrative.public_brief": _H45,  # owner ruling 2026-11-09 (third, E): a NEW route for a new caller — no model moved
     "coach_narrative.moves_cast": _H45,
     "coach_narrative.moves_line": _S46,
+    "coach_narrative.structured_forecast": _S46,  # #6408: a NEW route for a new caller (the structured round) — no model moved
     "coach_narrative.memoir": _S46,
     "coach_vision": _H45,  # #3759: a NEW route on the VISION tier (its caller is new too — no model moved)
     "coherence_semantic": _H45,
@@ -109,10 +111,12 @@ _BEFORE_4770 = {
     "reading.recall": _H45,
     "review_pack.critic": _H45,
     "story.desk": _S46,
+    "story.editor": _H45,  # #6179: a NEW route for a new caller (the Story Desk's editor) — no existing caller moved
     "story.questions": _S46,
     "story.writer": _S46,
     "voice_fidelity": _H45,
     "weekly_digest": _S46,
+    "weekly_assessment": "claude-opus-4-6",  # #6395: a NEW route for a new caller, built dark — no existing caller moved
 }
 
 # The env each Lambda actually carries, read live 2026-10-10 (`aws lambda list-functions`):

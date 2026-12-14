@@ -111,7 +111,16 @@ def _module_literal(name):
     raise AssertionError(f"site_api_status.py no longer defines {name} as a literal — the tests derive from it")
 
 
-DATA_SOURCES = _module_literal("_DATA_SOURCES")
+# Owner ruling 2026-11-03: the module's table is the private AND public rows; the panel publishes the
+# PUBLIC rows only (common.activity_publication — the journal's row is private activity, and since the
+# owner ruling of 2026-11-05 so is a row tracked by a private FIELD of a public source: State of Mind).
+from common import activity_publication as _AP  # noqa: E402
+
+ALL_DATA_SOURCES = _module_literal("_DATA_SOURCES")
+# #5930: the published rows are `_board_rows()` — the presentation literal above plus a registry-worded
+# row for any registry board source it lacks, already filtered to the public ones. Read THAT, so a source
+# the registry adds extends these tests the same way it extends the board.
+DATA_SOURCES = sas._board_rows()
 COMPUTE_SOURCES = _module_literal("_COMPUTE_SOURCES")
 EMAIL_LAMBDAS = _module_literal("_EMAIL_LAMBDAS")
 LAGGED_SOURCES = _module_literal("_LAGGED_SOURCES")
@@ -133,6 +142,7 @@ def _row(raw):
     """A `_DATA_SOURCES` tuple as a dict — the rows are 9 or 10 wide."""
     return {
         "id": raw[0],
+        "cid": sas._component_id(raw[0], raw[9] if len(raw) > 9 else None),  # #5930: the published, unique id
         "name": raw[1],
         "description": raw[2],
         "yellow_h": raw[3],
@@ -401,9 +411,11 @@ def _reset_status_cache():
     test in the file (and to any other test file that touches these handlers)."""
     sas._status_cache = {}
     sas._status_cache_ts = 0
+    sas._exhausted_memo.clear()  # #5930: the "never" memo is module state too
     yield
     sas._status_cache = {}
     sas._status_cache_ts = 0
+    sas._exhausted_memo.clear()
 
 
 class Harness:
@@ -507,8 +519,8 @@ def test_each_pipeline_component_reports_when_it_last_produced_data(monkeypatch)
 def test_the_data_source_panel_publishes_one_component_per_row_of_the_modules_table(monkeypatch):
     """Derived from the module's own table — never a frozen list of names."""
     body = Harness(monkeypatch, healthy_platform().build()).body()
-    published = [(c["id"], c["name"]) for c in components(body, "data_sources")]
-    assert published == [(r["id"], r["name"]) for r in DATA_ROWS]
+    published = [(c["id"], c["source"], c["name"]) for c in components(body, "data_sources")]
+    assert published == [(r["cid"], r["id"], r["name"]) for r in DATA_ROWS]
 
 
 def test_the_compute_and_email_panels_publish_one_component_per_table_row(monkeypatch):
@@ -892,31 +904,68 @@ def test_a_cloudwatch_alarm_outranks_a_failed_health_check(monkeypatch):
     assert "health check" not in c["comment"]
 
 
+def _probe_results(passed, failed, private_failing=False):
+    """A probe run's per-function results: `passed` healthy + `failed` failing PUBLIC probes, plus the
+    journal's two probes (private activity — never counted, whichever way they went)."""
+    rows = [{"function_name": f"fn-{i}", "source_id": "whoop", "healthy": True} for i in range(passed)]
+    rows += [{"function_name": f"bad-{i}", "source_id": "withings", "healthy": False} for i in range(failed)]
+    rows += [
+        {"function_name": "notion-journal-ingestion", "source_id": "notion", "healthy": not private_failing},
+        {"function_name": "journal-enrichment", "source_id": "notion:enrichment", "healthy": not private_failing},
+    ]
+    return json.dumps(rows)
+
+
 def test_the_health_check_probe_summary_is_republished_for_the_reader(monkeypatch):
+    for private_failing in (False, True):
+        b = healthy_platform()
+        b.add(
+            "health_check",
+            days_ago(0),
+            checked_at="2026-08-05T06:00:00+00:00",
+            passed=Decimal("24"),
+            failed=Decimal("3"),
+            failures=json.dumps([]),
+            results=_probe_results(22, 3, private_failing),
+        )
+        hc = Harness(monkeypatch, b.build()).body()["health_check"]
+        assert hc == {"checked_at": "2026-08-05T06:00:00+00:00", "passed": 22, "failed": 3}
+
+
+def test_a_probe_run_without_per_function_results_publishes_no_tally(monkeypatch):
+    """Fail closed (owner ruling 2026-11-03): the stored totals count the journal's probes too."""
     b = healthy_platform()
-    b.add(
-        "health_check",
-        days_ago(0),
-        checked_at="2026-08-05T06:00:00+00:00",
-        passed=Decimal("22"),
-        failed=Decimal("3"),
-        failures=json.dumps([]),
-    )
-    hc = Harness(monkeypatch, b.build()).body()["health_check"]
-    assert hc == {"checked_at": "2026-08-05T06:00:00+00:00", "passed": 22, "failed": 3}
+    b.add("health_check", days_ago(0), checked_at="x", passed=Decimal("22"), failed=Decimal("0"), failures="[]")
+    assert Harness(monkeypatch, b.build()).body()["health_check"] == {"checked_at": "x"}
 
 
 def test_only_the_most_recent_health_check_run_is_published(monkeypatch):
     b = healthy_platform()
-    for n, passed in ((3, "5"), (0, "22")):
-        b.add("health_check", days_ago(n), checked_at=days_ago(n), passed=Decimal(passed), failed=Decimal("0"), failures="[]")
+    for n, passed in ((3, 5), (0, 22)):
+        b.add(
+            "health_check",
+            days_ago(n),
+            checked_at=days_ago(n),
+            passed=Decimal(passed),
+            failed=Decimal("0"),
+            failures="[]",
+            results=_probe_results(passed, 0),
+        )
     assert Harness(monkeypatch, b.build()).body()["health_check"]["passed"] == 22
 
 
 def test_a_malformed_failure_list_still_publishes_the_probe_counts(monkeypatch):
     """Half a probe result is better than none — and no source is falsely reddened."""
     b = healthy_platform()
-    b.add("health_check", days_ago(0), checked_at="x", passed=Decimal("20"), failed=Decimal("1"), failures="{not json")
+    b.add(
+        "health_check",
+        days_ago(0),
+        checked_at="x",
+        passed=Decimal("20"),
+        failed=Decimal("1"),
+        failures="{not json",
+        results=_probe_results(20, 1),
+    )
     body = Harness(monkeypatch, b.build()).body()
     assert body["health_check"]["passed"] == 20
     assert body["overall"] == "green"
@@ -1143,6 +1192,65 @@ def test_an_absent_onetime_import_is_blue_and_awaiting_rather_than_failed(monkey
     assert c["status"] == "blue"
     assert c["last_sync_relative"] == "not imported"
     assert "Awaiting" in c["comment"]
+
+
+def _board_bytes(monkeypatch, builder) -> str:
+    sas._status_cache = {}
+    sas._status_cache_ts = 0
+    body = Harness(monkeypatch, builder.build()).body()
+    body.pop("_meta", None)
+    return json.dumps(body, sort_keys=True)
+
+
+def test_the_state_of_mind_row_is_omitted_and_its_check_ins_never_move_the_board(monkeypatch):
+    """Owner ruling 2026-11-05: "Treat How We Feel / State of Mind as private. Remove its activity,
+    last-sync date, status and other revealing metadata from public surfaces." The row tracked by
+    `som_avg_valence` inside the PUBLIC apple_health partition is not published, and the board is
+    byte-identical whether no, some or every day carries a check-in (vary ONLY the som_* fields).
+
+    Mutation control: the same check-ins on the module's FULL table (the policy bypassed) publish a
+    State-of-Mind row whose status follows them — so the comparison can fail."""
+    som_rows = [r for r in ALL_DATA_SOURCES if len(r) > 9 and r[9] in _AP.STATE_OF_MIND_FIELDS]
+    assert len(som_rows) == 1 and som_rows[0] not in DATA_SOURCES
+    outs = set()
+    for days in ((), (0, 3, 9), tuple(range(14))):
+        b = healthy_platform()
+        if days:
+            b.add_days("apple_health", days, som_avg_valence=Decimal("0.3"), som_check_in_count=Decimal("2"), som_top_labels="Synthetic")
+        outs.add(_board_bytes(monkeypatch, b))
+    assert len(outs) == 1
+    assert "State of Mind" not in next(iter(outs)) and "som_" not in next(iter(outs))
+
+    monkeypatch.setattr(sas, "_status_row_is_public", lambda r: _AP.source_is_public(r[0]))  # the policy's field half removed
+    seen = set()
+    for days in ((), (0, 1, 2)):
+        b = healthy_platform()
+        if days:
+            b.add_days("apple_health", days, som_avg_valence=Decimal("0.3"))
+        body = json.loads(_board_bytes(monkeypatch, b))
+        seen.add(by_name(body, "data_sources", som_rows[0][1])["status"])
+    assert len(seen) == 2, "the control could not see State-of-Mind activity — the invariance above is vacuous"
+
+
+def test_the_genome_row_states_one_constant_fact_whatever_the_genome_holds(monkeypatch):
+    """Owner ruling 2026-11-05: keep the genome row only if it reveals no private genomic result,
+    attribute, interpretation or sensitive metadata. The row is the ACTIVITY_OVERRIDES entry; vary
+    the stored genome (one row or many, any dates, any fields) and it is the same bytes: a constant
+    "imported" fact — no date, count, cadence or content."""
+    row = pick_data_source(lambda r: r["category"] == "onetime", "a one-time import")
+    assert row["id"] == "genome" and set(_AP.ACTIVITY_OVERRIDES) == {"genome"}
+    cards = set()
+    for dates in (("2026-01-15",), ("2025-03-02", "2026-01-15", "2026-07-30")):
+        b = healthy_platform().clear("genome")
+        for i, d in enumerate(dates):
+            b.add("genome", d, synthetic_variant=f"rsSYNTH{i}", synthetic_risk="elevated" if i else "typical")
+        sas._status_cache = {}
+        sas._status_cache_ts = 0
+        cards.add(json.dumps(by_name(Harness(monkeypatch, b.build()).body(), "data_sources", row["name"]), sort_keys=True))
+    assert len(cards) == 1
+    card = json.loads(next(iter(cards)))
+    assert card["last_sync_relative"] == "imported" and card["uptime_90d"] == [] and card["status"] == "green"
+    assert not any(ch.isdigit() for ch in card["comment"] + card["last_sync_relative"]), card
 
 
 def test_a_onetime_import_is_never_aged_out(monkeypatch):

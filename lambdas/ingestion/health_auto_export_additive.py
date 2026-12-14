@@ -43,6 +43,16 @@ metadata (`received-at`, health_auto_export_archive.save_raw_payload) so a repla
 archive orders deliveries the way the writer saw them — LastModified is whole seconds and two
 deliveries of 2026-10-15 00:47:23Z tie on it. Equal stamps resolve to processing order.
 
+Two automations, one minute (#4968, owner-approved build 2026-12-08): since the 2026-10-25 reconfiguration
+two HAE automations both export Walking + Running Distance, and each buckets a minute at its OWN run-second
+(`16:00:17` and `16:00:19` for the same minute). The archive dedups on the raw stamp, so both copies are stored
+and the distance day summed the same minute twice (45% of archived distance readings 10-26..12-06). For the
+fields in MINUTE_COLLAPSE_FIELDS `day_value` counts ONE quantity per UTC minute — the largest of that minute's
+counted readings, across the counted sources — before it sums. The archive still keeps every copy (capture-all);
+only the sum collapses. A day with one reading per minute sums exactly as before. Steps, active, basal and
+flights are not collapsed: their stored sum equals their minute-collapsed sum (ratio 1.00), so they keep the
+per-stamp rule.
+
 Concurrent deliveries (#5440): the object is read-merge-written as a compare-and-swap on its ETag, so two
 deliveries received milliseconds apart cannot overwrite each other's readings.
 
@@ -56,8 +66,10 @@ import json
 import logging
 from datetime import timezone
 
+from common.pacific_time import pacific_date_of, shift_day_key
+
 from ingestion import health_auto_export_echo as _echo
-from ingestion.source_registry import raw_date_key
+from ingestion.source_registry import APPLE_PACIFIC_STEPS_FIELD, raw_date_key
 
 try:
     from common.platform_logger import get_logger
@@ -71,8 +83,19 @@ except ImportError:
 # (cycling/swimming/snow) were not seen in the measured window and keep the old path.
 ADDITIVE_SUM_FIELDS = ("steps", "active_calories", "basal_calories", "distance_walk_run_miles", "flights_climbed")
 
+# #4968: the additive fields whose day total counts ONE reading per UTC minute (the largest), because two HAE
+# automations deliver the same minute stamped at different run-seconds. Distance only: the other four sum to
+# the same total either way (measured 10-26..12-06), so they keep the per-stamp rule untouched.
+MINUTE_COLLAPSE_FIELDS = frozenset({"distance_walk_run_miles"})
+
 # Q3's label on the row ("what the phone delivered") — docs/SCHEMA.md apple_health.
 PROVENANCE_FIELD = "delivered_readings_only"
+
+# #6432: the steps total for the PACIFIC calendar day, on the DATE#<Pacific day> row. `steps` stays the
+# UTC-day sum (the #3677 keep-UTC frame of every apple_health field); this one field is the Pacific
+# day the platform reads steps by (CONVENTIONS §1b) — the sum of every archived reading whose own
+# timestamp falls on that Pacific day, from the two UTC-day objects the day straddles.
+PACIFIC_STEPS_FIELD = APPLE_PACIFIC_STEPS_FIELD
 
 _SOURCE = "apple_health"
 
@@ -149,10 +172,32 @@ def merge_readings(stored, new, revisions=None, received_at=""):
     return merged, changes, revs
 
 
+def minute_quantities(counted):
+    """One quantity per UTC minute of a counted `{source: {ts: qty}}` map — the largest of that minute's readings (#4968).
+
+    Minutes keep the order their first reading was met in, so a map with one reading per minute yields exactly the
+    quantities, in exactly the order, the per-stamp sum adds (the sum is bit-identical). A stamp that is not an instant
+    (`reading_minute` None) is never merged with anything: it keeps its own slot."""
+    by_minute = {}
+    for src, tsq in counted.items():
+        for ts, q in tsq.items():
+            minute = _echo.reading_minute(ts)
+            key = ("minute", minute) if minute is not None else ("stamp", src, ts)
+            if key not in by_minute or q > by_minute[key]:
+                by_minute[key] = q
+    return list(by_minute.values())
+
+
 def day_value(field, readings, units):
     """The stored day value: the sum over every source of the sum over unique timestamps, less the
-    untagged echoes of a watch-tagged minute (#4969 — the archive keeps them; the total counts each minute once)."""
-    total = round(sum(q for tsq in _echo.counted_by_source(readings).values() for q in tsq.values()), 2)
+    untagged echoes of a watch-tagged minute (#4969 — the archive keeps them; the total counts each minute once).
+    A MINUTE_COLLAPSE_FIELDS field sums one quantity per UTC minute of those counted readings (#4968)."""
+    counted = _echo.counted_by_source(readings)
+    if field in MINUTE_COLLAPSE_FIELDS:
+        quantities = minute_quantities(counted)
+    else:
+        quantities = [q for tsq in counted.values() for q in tsq.values()]
+    total = round(sum(quantities), 2)
     return to_miles(total, units) if field.endswith("_miles") else total
 
 
@@ -216,6 +261,47 @@ def archive_and_sum(s3_client, bucket, date_str, field, entry, received_at=""):
     return None
 
 
+def reading_pacific_day(ts):
+    """The Pacific calendar day of one reading's own stamp ('2026-11-16 18:00:00 -0800'), or None.
+
+    The HAE form is normalised to ISO ('T', '-08:00') and parsed by THE parser (`pacific_date_of`); a
+    stamp with no offset is read as UTC — the same rule `parse_date_str` keys the UTC-day row by."""
+    s = (ts or "").strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return s  # a date-only reading names its own day (parse_date_str's date-only rule)
+    s = s.replace(" ", "T", 1)
+    if len(s) >= 24 and s[-5] in "+-" and s[-3] != ":":
+        s = s[:-2] + ":" + s[-2:]
+    return pacific_date_of(s.replace(" ", "")) if s else None
+
+
+def pacific_day_total(objects, pacific_day):
+    """The Pacific day's steps from the archived UTC-day objects it straddles (`[{readings: ...}, ...]`):
+    each object's counted readings (echoes out, #4969 — per object, as `day_value` does), summed over the
+    readings stamped on `pacific_day`. None when no object holds a reading for that day."""
+    total, seen = 0.0, False
+    for obj in objects:
+        for tsq in _echo.counted_by_source((obj or {}).get("readings") or {}).values():
+            for ts, q in tsq.items():
+                if reading_pacific_day(ts) == pacific_day:
+                    total += q
+                    seen = True
+    return round(total, 2) if seen else None
+
+
+def pacific_steps(s3_client, bucket, pacific_day):
+    """`pacific_day`'s steps from the archive: the UTC-day objects for the day and the next one (a Pacific
+    day runs from 07:00/08:00 UTC to the same time next UTC day). None when either object cannot be read
+    (fail-safe: the field is left as stored) or neither holds a reading for the day."""
+    objects = []
+    for utc_day in (pacific_day, shift_day_key(pacific_day, 1)):
+        stored, _etag = _read(s3_client, bucket, raw_date_key(_SOURCE, utc_day, sub="additive_steps"))
+        if stored is None:
+            return None
+        objects.append(stored)
+    return pacific_day_total(objects, pacific_day)
+
+
 def apply_archived_sums(daily_data, metrics, metric_map, parse_date_str, s3_client, bucket, received=None):
     """Replace each additive field in `daily_data` with its archived day sum.
 
@@ -236,4 +322,12 @@ def apply_archived_sums(daily_data, metrics, metric_map, parse_date_str, s3_clie
             fields[PROVENANCE_FIELD] = True
             if fields.get("active_calories") is not None and fields.get("basal_calories") is not None:
                 fields["total_calories_burned"] = round(fields["active_calories"] + fields["basal_calories"], 2)
+    # #6432: a UTC-day steps object holds the evening of the PREVIOUS Pacific day and most of its own,
+    # so every steps delivery recomputes both Pacific days it can touch.
+    utc_days = sorted(d for d, f in archived.items() if "steps" in f)  # steps-truth: archived FIELD NAMES, not a row read
+    for pacific_day in sorted({p for d in utc_days for p in (shift_day_key(d, -1), d)}):
+        value = pacific_steps(s3_client, bucket, pacific_day)
+        if value is not None:
+            daily_data.setdefault(pacific_day, {})[PACIFIC_STEPS_FIELD] = value
+            archived.setdefault(pacific_day, set()).add(PACIFIC_STEPS_FIELD)
     return archived

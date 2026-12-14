@@ -75,9 +75,7 @@ from typing import Any
 
 from common.pacific_time import pacific_date_of, pacific_weekday, parse_iso_utc
 
-WALKING_VOLUME_VERSION = (
-    "walking-volume@1.2.0"  # 1.1.0 (#4068): time de-dup across Strava devices and against Hevy sessions; 1.2.0 (#5369): the watch backstop
-)
+WALKING_VOLUME_VERSION = "walking-volume@1.5.0"  # 1.1.0 (#4068): time de-dup; 1.2.0 (#5369): the watch backstop; 1.3.0: walk-signal completeness gaps; 1.3.1 (#5669): WHOOP walks Pacific-dated, an unread signal source said; 1.4.0 (#5669): owner walk corrections; 1.5.0: a manual Strava re-post of a recorded walk, clock shifted whole hours, is dropped
 
 # ── what counts ──────────────────────────────────────────────────────────────────────
 # Strava activity `type`/`sport_type` (lower-cased) → the modality it counts as.
@@ -193,12 +191,67 @@ def strava_sessions(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
                     "modality": modality,
                     "label": a.get("name") or label,
                     "device": a.get("device_name"),
+                    "manual": is_manual(a),
                     "seconds": _float(a.get("moving_time_seconds") or a.get("moving_time")),
                     "start": start,
                     "end": (start + timedelta(seconds=elapsed)) if (start is not None and elapsed > 0) else None,
                 }
             )
     return counted, skipped
+
+
+def is_manual(activity: dict[str, Any]) -> bool:
+    """Strava's `manual` flag (a hand-entered or app-posted activity with no recording behind it), as stored ("true"/True)."""
+    return str(activity.get("manual")).strip().lower() == "true"
+
+
+# THE RE-POST RULE. A manual Strava activity with no device whose start is an exact, nonzero whole number of hours (to the
+# second) from a RECORDED activity of the same modality is that recording re-posted with its clock shifted — not a second
+# walk. Live record (2026-10-06, 11-13, 11-14, 11-28): every manual device-less `Walk` starts exactly +9 h 00 m 00 s after a
+# watch walk (17:29:02Z -> 02:29:02Z next UTC day on 11-28), no HR, no polyline, about twice the recorded distance; the watch
+# logged no walking in the shifted window. The shift puts the copy outside the original's interval, so the time de-dup
+# (`_claim_in_time`) can never see it: 11-28's copy added 3.9 h to the week. A hand-typed entry carries :00 seconds; matching
+# seconds at a whole-hour offset by chance is a 1-in-3600 coincidence per pair, and the window bounds it further.
+REPOST_MAX_SHIFT_HOURS = 14
+
+
+def _shifted_hours(a: datetime, b: datetime) -> int | None:
+    d = (a - b).total_seconds()
+    if d == 0 or abs(d) > REPOST_MAX_SHIFT_HOURS * 3600 or d != int(d) or int(d) % 3600:
+        return None
+    return int(d) // 3600
+
+
+def _drop_reposts(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(kept, removed[]) — the re-post rule above over one source's records (Strava's)."""
+    recorded = [r for r in records if not r.get("manual") and r.get("start") is not None]
+    kept: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    for r in records:
+        orig = None
+        if r.get("manual") and not r.get("device") and r.get("start") is not None:
+            orig = next(
+                (o for o in recorded if o.get("modality") == r.get("modality") and _shifted_hours(r["start"], o["start"]) is not None),
+                None,
+            )
+        if orig is None:
+            kept.append(r)
+            continue
+        shift = _shifted_hours(r["start"], orig["start"])
+        removed.append(
+            {
+                "date": r["date"],
+                "weekday": pacific_weekday(r["date"]),
+                "label": r["label"],
+                "device": None,
+                "hours_removed": _hours(r["seconds"]),
+                "why": (
+                    f"a manual Strava copy of the recorded {orig.get('label')} ({orig.get('device') or 'device'}, "
+                    f"{orig['start'].isoformat()}), its clock shifted {shift:+d} h — the same walk, counted once"
+                ),
+            }
+        )
+    return kept, removed
 
 
 def _parse_utc(v: Any) -> datetime | None:
@@ -351,6 +404,8 @@ def _claim_in_time(
     kept: list[dict[str, Any]] = []
     removed: list[dict[str, Any]] = []
     untimed = 0
+    if source == "strava":  # a manual re-post of a recorded walk sits hours away from it: no interval can claim it
+        records, removed = _drop_reposts(records)
     for c in sorted(records, key=lambda c: -c["seconds"]):
         start, end = c.get("start"), c.get("end")
         if start is None or end is None:
@@ -472,8 +527,330 @@ def derived_steps_estimate(walking_hours: float | None, cadence_spm: int = ASSUM
     }
 
 
+# ── completeness: a walk the layer did not count (the 2026-10-20 specimen) ───────────
+# On 2026-10-20 a WHOOP-detected outdoor walk reached Strava (activity 20669407754), was
+# ingested, then vanished from Strava's list the next morning; the #4638 reconciler wrote the
+# day as an explicit empty tombstone and every reader of this layer counted 0 for it — the
+# 10-16..22 week read 7.95 h with `total_is_floor: False` and no honesty line, while the WHOOP
+# workout and a completed "Walk Outdoor >2mi" habit both said he walked. Since 2026-10-26 WHOOP
+# no longer shares to Strava, so a walk only WHOOP saw reaches no counted source at all.
+# These are SIGNALS, never hours: a WHOOP auto-detect over-runs (that one spans 16:09–19:03 PT;
+# the Apple gait samples stop at 16:58), so its span is not a walking measurement. A signal
+# with no counted walk turns the total into a FLOOR and names the day.
+WHOOP_WALK_SPORTS = frozenset({"walking", "hiking", "rucking"})
+# The habit's current name and the alias Habitify rows still carry (#4362).
+WALK_HABIT_NAMES = frozenset({"Walk Outdoor >2mi", "Walk 5k"})
+# The partition reads `completeness` needs past a Pacific window's end: WHOOP rows are keyed by the UTC
+# day of the start, so a walk on the window's last evening sits one key past it; Habitify is Pacific-keyed.
+COMPLETENESS_READ_PAST_END_DAYS = {"whoop": 1, "habitify": 0}
+
+
+def _row_day(r: dict[str, Any]) -> str:
+    return str(r.get("date") or str(r.get("sk", ""))[5:15])[:10]
+
+
+def _whoop_walks(rows: list[dict[str, Any]], window_start: str, window_end: str) -> list[dict[str, Any]]:
+    """WHOOP walking workouts whose PACIFIC start date lies in the window (#5669).
+
+    A WHOOP workout row is filed under the UTC day of its start (`DATE#2026-10-06#WORKOUT#…` holds a
+    walk that began 2026-10-05 17:41 PT), while every counted source is Pacific-dated. Judged by the
+    row's key, a Pacific-evening walk on the day BEFORE the window read as a gap on its first day (live:
+    10-06, 10-27 and four more window-start days, 2026-08-30..10-27), and one on the window's last
+    evening was never read. So the day is the Pacific date of `start_time` — the key only when the
+    start cannot be parsed — and a caller reads WHOOP one UTC day past its window
+    (`COMPLETENESS_READ_PAST_END_DAYS`)."""
+    out = []
+    for r in rows or []:
+        if "#WORKOUT#" not in str(r.get("sk", "")):
+            continue
+        sport = str(r.get("sport_name") or r.get("vendor_sport_name") or "").strip().lower()
+        day = pacific_date_of(str(r.get("start_time") or "")) or _row_day(r)
+        if sport not in WHOOP_WALK_SPORTS or not (window_start <= day <= window_end):
+            continue
+        start, end = _parse_utc(r.get("start_time")), _parse_utc(r.get("end_time"))
+        out.append(
+            {
+                "date": day,
+                "workout_id": r.get("workout_id"),
+                "start": start,
+                "end": end,
+                "span_minutes": round((end - start).total_seconds() / 60.0, 1) if start and end and end > start else None,
+                "zone_1_5_minutes": round(sum(_float(r.get(f"zone_{z}_minutes")) for z in range(1, 6)), 1),
+            }
+        )
+    return out
+
+
+def _walk_habit_days(rows: list[dict[str, Any]], window_start: str, window_end: str) -> list[str]:
+    days = set()
+    for r in rows or []:
+        day = _row_day(r)
+        if not (window_start <= day <= window_end):
+            continue
+        for name, st in (r.get("habit_statuses") or {}).items():
+            if not isinstance(st, dict) or st.get("status") != "completed":
+                continue
+            if name in WALK_HABIT_NAMES or WALK_HABIT_NAMES.intersection(st.get("aliases") or []):
+                days.add(day)
+    return sorted(days)
+
+
+def completeness(
+    *,
+    window_start: str,
+    window_end: str,
+    counted: list[dict[str, Any]],
+    hevy_intervals: list[tuple[datetime, datetime]],
+    inputs: dict[str, list[dict[str, Any]] | None] | None,
+) -> dict[str, Any]:
+    """Days a walk SIGNAL says he walked but the layer counted no walk.
+
+    `inputs` maps `whoop` (WHOOP rows, workouts read off their `#WORKOUT#` keys) and `habitify`
+    (day rows) to their rows, None for a source that could not be read. A WHOOP walk is a gap
+    when NO counted walk (any source) or Hevy cardio session overlaps it at all — any overlap is
+    the same walk, even when the auto-detect over-ran past it; a completed walk habit is a gap
+    when the day has no counted walking. `inputs=None` is a caller that did not ask: `not_checked`."""
+    if inputs is None:
+        return {"status": "not_checked", "gaps": []}
+    walks = [c for c in counted if c["modality"] == "walking"]
+    claimed = [(c["start"], c["end"]) for c in walks if c.get("start") and c.get("end")] + list(hevy_intervals)
+    walked_days = {c["date"] for c in walks if c["seconds"] > 0}
+    gaps: list[dict[str, Any]] = []
+    for w in _whoop_walks(inputs.get("whoop") or [], window_start, window_end):
+        if w["start"] is None or w["end"] is None or w["end"] <= w["start"]:
+            overlapped = w["date"] in walked_days  # untimed: the day is the only place to look
+        else:
+            overlapped = _uncovered_seconds(w["start"], w["end"], claimed) < (w["end"] - w["start"]).total_seconds()
+        if not overlapped:
+            gaps.append(
+                {
+                    "date": w["date"],
+                    "signal": "whoop_walk_workout",
+                    "workout_id": w["workout_id"],
+                    "start": w["start"].isoformat() if w["start"] else None,
+                    "end": w["end"].isoformat() if w["end"] else None,
+                    "span_minutes": w["span_minutes"],
+                    "zone_1_5_minutes": w["zone_1_5_minutes"],
+                    "counted": False,
+                }
+            )
+    for day in _walk_habit_days(inputs.get("habitify") or [], window_start, window_end):
+        if day not in walked_days:
+            gaps.append({"date": day, "signal": "walk_habit_completed", "counted": False})
+    return {
+        "status": "checked",
+        "unreadable": sorted(k for k, rows in inputs.items() if rows is None),
+        "gaps": sorted(gaps, key=lambda g: (g["date"], g["signal"])),
+        "rule": (
+            "a WHOOP walking/hiking workout no counted walk or Hevy cardio session overlaps, or a completed walk habit on a "
+            "day with no counted walking — reported, never counted (a WHOOP auto-detect's span is not a walking duration)"
+        ),
+    }
+
+
+def completeness_honesty(complete: dict[str, Any]) -> list[str]:
+    """The honesty lines for a `completeness` record — one per gap, and one per signal source the check
+    could not read (#5669). An unread signal source is NOT a floor (signals are never counted), but the
+    check is then blind to a walk only that source saw, and the reader is told so rather than shown a
+    silent `gaps: []`. Shared by this layer and `training.recent_aerobic`, so the two say it one way."""
+    lines = []
+    for gap in complete.get("gaps") or []:
+        what = "a WHOOP walking workout" if gap["signal"] == "whoop_walk_workout" else "the walk habit was completed"
+        lines.append(
+            f"{gap['date']}: {what} but no counted walk activity — that walk is missing from this total, which is a floor, "
+            "not a zero for the day"
+        )
+    for name in complete.get("unreadable") or []:
+        lines.append(
+            f"the walk-signal check could not read {name} — a walk only {name} recorded would not be named here (the total "
+            "itself is unaffected: signals are never counted)"
+        )
+    return lines
+
+
 #: `apple_items` default: the caller did not wire the watch backstop (distinct from None = the read failed).
 NOT_WIRED: Any = object()
+
+
+# ── the owner's correction: a walk no counted source holds, measured by him (#5669) ───────────
+# The 2026-10-20 walk is gone from every counted source (the #4638 Strava tombstone) and the only
+# record left, the WHOOP auto-detect, spans 174 min — not a walking duration. The owner ruled
+# 2026-11-09 that it counts at 55 min. Vendor partitions hold vendor data only (capture-all), so the
+# ruling lives in his own owner-only partition, one row per day:
+#     pk  USER#matthew#SOURCE#training_constraints   sk  WALK_CORRECTION#<YYYY-MM-DD>
+#     minutes, kind (outdoor_walk), basis, ruled_by, ruled_at, source (owner_correction), issue
+# The layer counts a row as a LABELLED walk (method `owner_correction`, its own `by_source` block,
+# an honesty line) — never blended into a device source. It resolves that day's completeness gap.
+# It is never added on top of a counted walk the same day: that is a conflict, reported, not summed.
+CORRECTION_SOURCE = "training_constraints"
+CORRECTION_PK = f"USER#matthew#SOURCE#{CORRECTION_SOURCE}"
+CORRECTION_SK_PREFIX = "WALK_CORRECTION#"
+CORRECTION_METHOD = "owner_correction"
+CORRECTION_KINDS = {"outdoor_walk": "walking"}
+#: the `completeness_inputs` key the shared readers hand the correction rows in under
+CORRECTION_INPUT = CORRECTION_METHOD
+
+
+def query_corrections(table: Any, start: str, end: str) -> list[dict[str, Any]]:
+    """Every WALK_CORRECTION# row dated in [start, end] (Pacific day keys), from `table`. Raises on a
+    failed read — the caller turns a raise into None (unreadable), never into "no correction"."""
+    kwargs: dict[str, Any] = {  # the string form, readable by every table double
+        "KeyConditionExpression": "pk = :pk AND sk BETWEEN :lo AND :hi",
+        "ExpressionAttributeValues": {":pk": CORRECTION_PK, ":lo": CORRECTION_SK_PREFIX + start, ":hi": CORRECTION_SK_PREFIX + end + "~"},
+    }
+    items: list[dict[str, Any]] = []
+    while True:
+        resp = table.query(**kwargs)
+        items.extend(i for i in resp.get("Items", []) if not i.get("tombstone"))
+        if not resp.get("LastEvaluatedKey"):
+            return items
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
+def correction_records(rows: list[dict[str, Any]] | None, window_start: str, window_end: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """(valid correction records in the window, why each malformed row was refused). A row counts only
+    when its sk is a WALK_CORRECTION#, its `source` is `owner_correction`, its `kind` is a counted kind
+    and its `minutes` a positive number — a malformed row is named, never guessed at."""
+    out: list[dict[str, Any]] = []
+    refused: list[str] = []
+    for r in rows or []:
+        sk = str(r.get("sk") or "")
+        if not sk.startswith(CORRECTION_SK_PREFIX):
+            continue
+        day = sk[len(CORRECTION_SK_PREFIX) :][:10]
+        if not (window_start <= day <= window_end):
+            continue
+        modality = CORRECTION_KINDS.get(str(r.get("kind") or ""))
+        minutes = _float(r.get("minutes"))
+        if r.get("source") != CORRECTION_METHOD or modality is None or minutes <= 0:
+            refused.append(
+                f"{day}: correction row refused (source={r.get('source')!r}, kind={r.get('kind')!r}, minutes={r.get('minutes')!r})"
+            )
+            continue
+        out.append(
+            {
+                "date": day,
+                "source": CORRECTION_METHOD,
+                "method": CORRECTION_METHOD,
+                "modality": modality,
+                "kind": r.get("kind"),
+                "label": f"owner correction ({r.get('kind')})",
+                "device": None,
+                "seconds": minutes * 60.0,
+                "minutes": round(minutes, 1),
+                "start": None,
+                "end": None,
+                "basis": r.get("basis"),
+                "ruled_by": r.get("ruled_by"),
+                "ruled_at": r.get("ruled_at"),
+                "issue": r.get("issue"),
+            }
+        )
+    return sorted(out, key=lambda c: c["date"]), refused
+
+
+def apply_corrections(rows: Any, window_start: str, window_end: str, counted: list[dict[str, Any]], sources_read: bool) -> dict[str, Any]:
+    """The owner-correction record for a window: which corrections are COUNTED, which conflict, which are held.
+
+    `rows` is NOT_WIRED (the caller did not hand corrections in: `not_checked`), None (the read failed:
+    `unreadable`) or the partition rows. `counted` is every counted record (`modality` walking/cycling).
+    A correction on a day that already holds a counted walk is a CONFLICT — reported, never added (the
+    owner's minutes and the device's would be one walk counted twice). With a device source unread
+    (`sources_read` False) a same-day walk cannot be ruled out, so the correction is HELD, not counted."""
+    if rows is NOT_WIRED:
+        return {"status": "not_checked", "applied": [], "conflicts": [], "held": [], "refused": []}
+    if rows is None:
+        return {"status": "unreadable", "applied": [], "conflicts": [], "held": [], "refused": []}
+    records, refused = correction_records(rows, window_start, window_end)
+    walked: dict[str, list[dict[str, Any]]] = {}
+    for c in counted:
+        if c.get("modality") == "walking" and c.get("seconds", 0) > 0:
+            walked.setdefault(c["date"], []).append(c)
+    applied, conflicts, held = [], [], []
+    for rec in records:
+        same_day = walked.get(rec["date"]) or []
+        if same_day:
+            conflicts.append(
+                {
+                    "date": rec["date"],
+                    "correction_minutes": rec["minutes"],
+                    "counted_minutes": round(sum(c["seconds"] for c in same_day) / 60.0, 1),
+                    "counted_sources": sorted({str(c.get("source")) for c in same_day}),
+                    "issue": rec.get("issue"),
+                }
+            )
+        elif not sources_read:
+            held.append({"date": rec["date"], "correction_minutes": rec["minutes"], "issue": rec.get("issue")})
+        else:
+            applied.append(rec)
+    return {
+        "status": "read",
+        "applied": applied,
+        "conflicts": conflicts,
+        "held": held,
+        "refused": refused,
+        "rule": (
+            "a WALK_CORRECTION# row in the owner-only training_constraints partition counts as a labelled walk "
+            "(method owner_correction) on a day with no counted walk, and resolves that day's walk-signal gap; on a day "
+            "that already holds a counted walk it is a conflict, reported and never added (#5669)"
+        ),
+    }
+
+
+def corrections_public(corr: dict[str, Any]) -> dict[str, Any]:
+    """The correction record as it rides a layer's output: the applied rows without their datetimes."""
+    out = {k: v for k, v in corr.items() if k != "applied"}
+    out["applied"] = [
+        {k: rec.get(k) for k in ("date", "minutes", "kind", "method", "basis", "ruled_by", "ruled_at", "issue")} for rec in corr["applied"]
+    ]
+    return out
+
+
+def correction_honesty(corr: dict[str, Any]) -> list[str]:
+    """One line per counted, conflicting, held or refused correction, and one when the read failed —
+    shared by this layer and `training.recent_aerobic`."""
+    lines = []
+    for rec in corr.get("applied") or []:
+        lines.append(
+            f"{rec['date']}: {rec['minutes']:g} min of walking counted from the owner's correction (owner_correction, "
+            f"ruled {rec.get('ruled_at') or 'undated'}, {rec.get('issue') or 'no issue'}) — his own measurement, not a device record"
+        )
+    for c in corr.get("conflicts") or []:
+        lines.append(
+            f"{c['date']}: CONFLICT — an owner correction of {c['correction_minutes']:g} min and {c['counted_minutes']:g} min of "
+            f"counted walking ({', '.join(c['counted_sources'])}) on the same day; the correction is NOT added (never counted "
+            "twice) — resolve which record is the walk"
+        )
+    for h in corr.get("held") or []:
+        lines.append(
+            f"{h['date']}: an owner correction of {h['correction_minutes']:g} min is held — a device source could not be read, "
+            "so a counted walk that day cannot be ruled out"
+        )
+    lines.extend(corr.get("refused") or [])
+    if corr.get("status") == "unreadable":
+        lines.append(
+            "the owner corrections (training_constraints WALK_CORRECTION#) could not be read — a day he corrected still reads " "as its gap"
+        )
+    return lines
+
+
+def _split_inputs(inputs: dict[str, Any] | None) -> tuple[dict[str, Any] | None, Any]:
+    """(the walk-signal inputs, the correction rows) — the shared readers hand both in one dict."""
+    if inputs is None:
+        return None, NOT_WIRED
+    signals = {k: v for k, v in inputs.items() if k != CORRECTION_INPUT}
+    return signals, inputs.get(CORRECTION_INPUT, NOT_WIRED)
+
+
+def resolve_gaps(complete: dict[str, Any], corr: dict[str, Any]) -> dict[str, Any]:
+    """`complete` with every gap on a day a COUNTED correction covers moved to `resolved` — the gap is
+    the walk the correction now counts. A conflicting or held correction resolves nothing."""
+    days = {rec["date"] for rec in corr.get("applied") or []}
+    if not days or complete.get("status") != "checked":
+        return complete
+    kept = [g for g in complete["gaps"] if g["date"] not in days]
+    resolved = [{**g, "resolved_by": CORRECTION_METHOD} for g in complete["gaps"] if g["date"] in days]
+    return {**complete, "gaps": kept, "resolved": resolved}
 
 
 def build(
@@ -483,6 +860,7 @@ def build(
     strava_items: list[dict[str, Any]] | None,
     hevy_workouts: list[dict[str, Any]] | None,
     apple_items: Any = NOT_WIRED,
+    completeness_inputs: dict[str, list[dict[str, Any]] | None] | None = None,
 ) -> dict[str, Any]:
     """The derived walking-volume layer: Strava UNION Hevy cardio blocks, in HOURS.
 
@@ -495,6 +873,9 @@ def build(
     time de-dup. Unlike Strava and Hevy, an Apple read with nothing counted is ordinary (a watch
     workout only adds what no other source holds) and never makes the total a floor; a FAILED
     Apple read (None) does, because a walk only the watch recorded could be missing.
+
+    `completeness_inputs` (WHOOP + Habitify rows) adds the walk-signal check: a signalled walk
+    no source counted makes the total a floor too, with the day named under `completeness.gaps`.
     """
     s_raw, s_skipped = strava_sessions(strava_items or [])
     h_counted, h_skipped = hevy_sessions(hevy_workouts or [])
@@ -505,6 +886,20 @@ def build(
     else:
         s_counted, dedup = dedup_strava(s_raw, hevy_cardio_intervals(hevy_workouts or []))
         a_counted = []
+    signal_inputs, correction_rows = _split_inputs(completeness_inputs)
+    device_read = strava_items is not None and hevy_workouts is not None and (not wired or apple_items is not None)
+    corr = apply_corrections(correction_rows, window_start, window_end, s_counted + h_counted + a_counted, device_read)
+    c_counted = corr["applied"]
+    complete = resolve_gaps(
+        completeness(
+            window_start=window_start,
+            window_end=window_end,
+            counted=s_counted + h_counted + a_counted,
+            hevy_intervals=hevy_cardio_intervals(hevy_workouts or []),
+            inputs=signal_inputs,
+        ),
+        corr,
+    )
 
     def _source_block(raw: list[dict[str, Any]] | None, counted: list[dict[str, Any]], skipped: list[str]) -> dict:
         if raw is None:
@@ -538,8 +933,11 @@ def build(
         )
         if a_raw:
             contributing.append(by_source[APPLE_SOURCE])
+    if c_counted:  # #5669: the owner's correction is its own labelled source, never folded into a device's block
+        by_source[CORRECTION_METHOD] = {**_source_block(c_counted, c_counted, []), "method": CORRECTION_METHOD}
+        contributing.append(by_source[CORRECTION_METHOD])
 
-    every = s_counted + h_counted + a_counted
+    every = s_counted + h_counted + a_counted + c_counted
     total_hr = _hours(sum(c["seconds"] for c in every)) if contributing else None
     by_modality = {m: _hours(sum(c["seconds"] for c in every if c["modality"] == m)) for m in MODALITIES}
 
@@ -558,6 +956,8 @@ def build(
             f"{dedup['untimed']} Strava activit{'y' if dedup['untimed'] == 1 else 'ies'} carried no start timestamp — the "
             "cross-device de-dup could not place them in time, so they are counted whole"
         )
+    honesty.extend(completeness_honesty(complete))
+    honesty.extend(correction_honesty(corr))
 
     return {
         "layer": "walking_volume",
@@ -565,7 +965,7 @@ def build(
         "unit": "hours",
         "window": {"start": window_start, "end": window_end, "days": 7},
         "total_hr": total_hr,
-        "total_is_floor": bool(silent and contributing),
+        "total_is_floor": bool(silent and contributing) or bool(contributing and complete["gaps"]),
         "by_source": by_source,
         "by_modality": {m: v for m, v in by_modality.items() if v},
         "counted_modalities": list(MODALITIES),
@@ -582,6 +982,8 @@ def build(
             "Hevy treadmill sessions)."
         ),
         "dedup": dedup,
+        "completeness": complete,
+        "owner_corrections": corrections_public(corr),
         "excluded_proxies": [dict(STEPS_EXCLUSION)],
         "derived_steps_estimate": derived_steps_estimate(by_modality.get("walking") if contributing else None),
         "honesty": honesty,

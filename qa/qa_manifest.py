@@ -77,6 +77,186 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
 
 
+# ── #5534: the v9 build's pages, derived from www/owned_paths.json ─────────────
+# The v9 build (www/, Astro) emits its route manifest on every build; the deploy excludes those
+# paths from the site/ sync by it (deploy/www_owned_paths.py) and THIS registry derives the v9
+# rows from it, so the sweeps know the pages without a hand list (plan §E4). Only the STATIC
+# routes (one per template file without a [param]) can be registered — the object pages
+# (/story/week-NN/, /system/ledger/<id>/ …) are the snapshot's and differ between the fixture
+# build and the live one. While `live_at_root` is false the build is served at /next/v9/ only
+# (EXEMPT, below) and no v9 row exists; once the owner's one-line switch merge sets it, the v9
+# rows REPLACE the site/ rows for the paths the build owns at `/` and the rest join as new pages.
+_V9_TIER1 = {
+    "/",
+    "/story/",
+    "/data/",
+    "/system/",
+    "/data/journey/",
+}  # the four destinations (plan §C) + the Journey (owner decision 9, #5579)
+# #5585: a route PATTERN the sweeps sample rather than enumerate — one row, tier 3 (owner decision 9: day pages
+# are visual-QA tier 3, sampled; never tier 1/2). The sample is a FIXED exemplar the build must have written (the
+# fixture's days are real dates inside the experiment, so the live build writes the same page), never "the newest
+# day", so the registry and qa/site_review_bindings.py name the same path and neither drifts with the data.
+# #5525: the chapter permalinks (/story/week-NN/, where /journal/posts/week-NN/ now redirects) had no row, so the
+# 390 px overflow assertion never ran on chapter prose. One fixed exemplar the fixture build and the live build both write.
+_V9_SAMPLED = {
+    "/data/day/*/": ("/data/day/2026-10-16/", "Data · one day, sampled (v9, #5585)"),
+    "/story/*/": ("/story/week-06/", "Story · one chapter permalink, sampled (v9, #5525)"),
+}
+# #1429 named /privacy/ as a structural-sweep surface; the v9 page is static text, so it keeps a declared
+# marker (the h1 in www/src/pages/privacy/index.astro) and the smoke asserts it after the cut-over.
+_V9_STRUCTURAL = {
+    "/privacy/": "Only deliberately published figures appear here.",
+    # #5920: the maintained policy's twin — the current-edition line the page frames it with (the clauses are a visual check).
+    "/privacy/policy/": "data-policy-current",
+}
+# #5920: the policy checks the v8 /privacy/ row carried (#2574) — the permanence clauses and the live archive panel —
+# move with the policy to its v9 address. The panel reads the two archive documents, so they are this row's api_deps.
+_V9_EXTRA = {
+    "/privacy/policy/": {
+        "api_deps": ["/archive/continuity.json", "/archive/manifest.json"],
+        "visual_checks": [
+            {"selector": ".perm-clause", "min_count": 8, "desc": "the permanence clauses render"},
+            {"selector": "#perm-live .pl-grid dd", "not_empty": True, "desc": "the live archive panel resolved"},
+        ],
+    },
+}
+# The doors' declared intent (qa/comprehension_qa.py grades a newcomer's read against it; <=30 words each).
+_V9_INTENTS = {
+    # owner ruling 2026-11-15 (#6067): the weight is the catalyst; the purpose is the broader experiment
+    "/": (
+        "The front page: an experiment in engineering a better life with AI coaches. The weight loss is measured; "
+        "the rest is open. The days, the latest chapter and three doors."
+    ),
+    "/story/": (
+        "The narration: weekly chapters of an experiment in changing a life, not only a weight; "
+        "the latest chapter and its episode, then every chapter in order."
+    ),
+    # owner ruling 2026-11-16 (#6067): these measurements are one part of a broader experiment, not its verdict
+    "/data/": (
+        "The data room: the measurable part of a four-part experiment — each published series with its latest "
+        "reading; open one to compare it with another and see what is missing."
+    ),
+    "/system/": (
+        "How the platform works: the AI coaches' graded record beside a simple guess, the ledger of every prediction, "
+        "the sources and the methods."
+    ),
+    "/data/journey/": (
+        "The weight-loss journey: every weigh-in from the start on the whole distance to the goal, "
+        "the published rate with its interval, the projected date, and where it is heading next."
+    ),
+}
+_V9_NAMES = {
+    "/": "Start (the v9 front page)",
+    "/story/": "Story (v9)",
+    "/data/": "Data room (v9)",
+    "/data/journey/": "Data · the journey (v9, #5579)",
+    "/system/": "System (v9)",
+    "/system/ledger/": "System · the ledger (v9)",
+    "/system/sources/": "System · sources (v9)",
+    "/system/everything-else/": "Everything else on the site (the footnote appendix, v9)",
+    "/privacy/": "Privacy (v9)",
+    "/privacy/policy/": "Privacy · the full policy (v9, #5920)",
+}
+# The shell every v9 page shares (www/src/layouts/Base.astro): masthead, main, footer, tab bar.
+_V9_VISUAL = {
+    "wait_for": "main#main",
+    "checks": [
+        {"selector": "header.mast nav a", "min_count": 4, "desc": "the four destinations in the masthead"},
+        {"selector": "main#main", "not_empty": True, "desc": "the page body rendered"},
+        {"selector": "footer.site a", "min_count": 2, "desc": "the footer's appendix + privacy links"},
+    ],
+}
+
+
+def www_owned() -> dict | None:
+    """www/owned_paths.json via deploy/www_owned_paths.py, or None when the build has not emitted it."""
+    if _REPO not in sys.path:
+        sys.path.insert(0, _REPO)
+    try:
+        from deploy import www_owned_paths  # noqa: E402
+
+        return www_owned_paths.load()
+    except (OSError, ValueError, ImportError):
+        return None
+
+
+def www_live_at_root(owned: dict | None = None) -> bool:
+    owned = owned if owned is not None else www_owned()
+    return bool(owned and owned.get("live_at_root") is True)
+
+
+def _v9_rows(owned: dict | None = None, live: bool | None = None) -> list[dict]:
+    """One registry row per STATIC v9 route, at `/` once the build owns the root; [] before that."""
+    owned = owned if owned is not None else www_owned()
+    live = www_live_at_root(owned) if live is None else live
+    if not owned or not live:
+        return []
+    scripts = os.path.join(_REPO, "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import publish_snapshot as ps  # noqa: E402 — LIVE_ENDPOINTS: what the snapshot (and so every page) reads
+
+    api_deps = sorted(path for key, path in ps.LIVE_ENDPOINTS.items() if key not in ps.OPTIONAL_ENDPOINTS)
+    rows = []
+    for route in sorted(owned["static_routes"]):
+        row = {
+            "path": route,
+            "name": _V9_NAMES.get(route, f"{route} (v9)"),
+            "owner": "www",  # the v9 build writes this page; site/ has no file for it
+            "tier": 1 if route in _V9_TIER1 else 2,
+            "content_class": "live-data",  # baked from the nightly publication snapshot
+            "api_deps": api_deps,
+            "js_modules": [],
+            "visual": dict(_V9_VISUAL),
+            "leak_scan": True,
+            "smoke": "200",
+            "static_core": False,  # the whole page is static; there is no <noscript> core to assert
+        }
+        if route in _V9_INTENTS:
+            row["intent"] = _V9_INTENTS[route]
+        if route in _V9_STRUCTURAL:  # #1429's named surface keeps its structural marker across the cut-over
+            row["content_class"] = "static"
+            row["structural"] = {"marker": _V9_STRUCTURAL[route]}
+        extra = _V9_EXTRA.get(route)
+        if extra:
+            row["api_deps"] = sorted(set(row["api_deps"]) | set(extra["api_deps"]))
+            row["visual"] = {**_V9_VISUAL, "checks": [*_V9_VISUAL["checks"], *extra["visual_checks"]]}
+        rows.append(row)
+    for pattern, (exemplar, name) in sorted(_V9_SAMPLED.items()):
+        if pattern in owned.get("route_patterns", []) and exemplar in owned.get("routes", []):
+            rows.append(
+                {
+                    "path": exemplar,
+                    "name": name,
+                    "owner": "www",
+                    "tier": 3,
+                    "content_class": "live-data",
+                    "api_deps": api_deps,
+                    "js_modules": [],
+                    "visual": dict(_V9_VISUAL),
+                    "leak_scan": True,
+                    "smoke": "200",
+                    "static_core": False,
+                    "sampled_pattern": pattern,
+                }
+            )
+    rows.append(
+        {
+            "path": "/404.html",
+            "name": "404 page (v9, direct object)",
+            "owner": "www",
+            "tier": 4,
+            "content_class": "utility",
+            "api_deps": [],
+            "js_modules": [],
+            "visual": None,
+            "structural": {"marker": "Not here", "fetch_path": "/nonexistent-page-xyz/"},
+        }
+    )
+    return rows
+
+
 def _evidence_rows():
     """(path, title, group, mode, endpoint, flags) per archive topic, from the build registry."""
     scripts = os.path.join(_REPO, "scripts")
@@ -208,7 +388,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Home (the dated edition)",
         "intent": (
             "The front door: a dated daily edition of one man's public weight-loss experiment — this week's "
@@ -231,7 +411,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/start/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Start here",
         "intent": ("The story in two minutes: who Matthew is, what has happened so far in the experiment, " "and what is open now."),
         "tier": 2,  # a page one tap from the front door, not a door (tier 1 is the six doors)
@@ -286,7 +466,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/story/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "Story (the chapters)",
         "intent": ("The narration: the latest weekly chapter and its podcast, then every chapter in order."),
         "tier": 1,
@@ -305,7 +485,7 @@ _CURATED = [
         # #4588 cut-over: the kit page from /next/v8/coaches/ placed at its live path (epic #4580).
         # Hand-authored, rendered by ck_pages.js from /api/edition; no v4 static core (the v4
         # generators leave a kit page alone, scripts/v4_apply_chrome.py::is_kit_page). Its height
-        # and axe budget is tests/kit_page_gate.py on the /next/v8/ original.
+        # and axe budget is tests/kit_page_gate.py (the /next/v8/ original was retired in #6223).
         "name": "The AI coaches",
         "intent": (
             "The AI coaches: their graded record beside what a simple guess would have scored, the team, "
@@ -356,7 +536,7 @@ _CURATED = [
     },
     {
         "path": "/story/attempts/",
-        "name": "Story · the attempts (#1375)",
+        "name": "Story · the attempts",
         "tier": 2,
         "content_class": "live-data",
         "api_deps": ["/api/cycle_compare"],
@@ -414,7 +594,7 @@ _CURATED = [
         # remediation-log audit trail via remediation/track_record.py) into the HTML,
         # so there is NO /api dep and no autodeploy race. Re-run the builder to refresh.
         "path": "/story/build/agent-review/",
-        "name": "Story · agent performance review (#1399)",
+        "name": "Story · agent performance review",
         "tier": 3,
         "content_class": "static",
         "api_deps": [],
@@ -482,25 +662,6 @@ _CURATED = [
         },
     },
     {
-        # #1381 (epic #1364): the Theme River — evolving journal-enrichment themes across
-        # the attempt, rendered as monochrome small-multiples. GENERATED —
-        # scripts/v4_build_theme_river.py bakes the HTML + reads a STATIC artifact
-        # (/data/theme_river.json), NOT a site-api /api endpoint — so NO api_deps and NO
-        # autodeploy race. Honest empty/warming-up at low n (currently n=0 at genesis+days).
-        "path": "/story/theme-river/",
-        "name": "Story · the theme river (#1381)",
-        "tier": 3,
-        "content_class": "generated",
-        "api_deps": [],
-        "js_modules": [],
-        "visual": {
-            "wait_for": "[data-readout]",
-            "checks": [
-                {"selector": "[data-readout]", "not_empty": True, "desc": "theme river readout rendered (empty/warming-up/flowing)"},
-            ],
-        },
-    },
-    {
         # #1846: the consent-gated diary shelf — one card per Video Diary / Solo
         # Recording entry Matthew explicitly cleared, carrying only the lines he
         # marked publishable. LIVE-DATA (/api/diary_shelf, site_api_diary.py), so
@@ -510,7 +671,7 @@ _CURATED = [
         # "nothing published yet" line, or the fetch-failed line — so the visual
         # check is not_empty regardless of how much (if anything) is consented.
         "path": "/story/diary/",
-        "name": "Story · the diary shelf (#1846)",
+        "name": "Story · the diary shelf",
         "tier": 3,
         "content_class": "live-data",
         "api_deps": ["/api/diary_shelf"],
@@ -578,7 +739,7 @@ _CURATED = [
     },
     {
         "path": "/method/game/",
-        "name": "Method · the game, explained (GENERATED — v4_build_game_explained.py)",
+        "name": "Method · the game, explained",
         "tier": 3,
         "content_class": "generated",
         "api_deps": [],
@@ -839,7 +1000,7 @@ _CURATED = [
     # ── Mind (redirect shell → /data/reading/) ───────────────────────────────
     {
         "path": "/mind/",
-        "name": "Mind → /data/reading (redirect + readout)",
+        "name": "Mind (now part of Reading)",
         "tier": 4,
         "content_class": "utility",
         "api_deps": [],
@@ -940,7 +1101,7 @@ _CURATED = [
     },
     {
         "path": "/subscribe.html",
-        "name": "Legacy /subscribe.html (meta-refresh stub → /subscribe/)",
+        "name": "Subscribe (old address)",
         "tier": 4,
         "content_class": "utility",
         "api_deps": [],
@@ -989,19 +1150,29 @@ def private_rows():
 # its reason — the completeness gate treats anything else as unregistered.
 EXEMPT = {
     "/legacy/": "verbatim pre-v4 archive, private rollback surface — never QA-swept by policy (ADR-071)",
-    "/next/": "v7 preview subtree (#4182, plan §1b), noindex + unlinked from the live pages; struck at cut-over when the nine get real rows",
+    "/next/": (
+        "preview subtree: the v9 build's rehearsal at /next/v9/ (S3 only, never under site/; #5530) — noindex, unlinked, empty "
+        "outside a rehearsal; the v9 rows arrive at `/` through _v9_rows() (#5534). The v7 and v8 preview pages that were "
+        "committed under site/next/ are retired (#6223): each address 301s to its successor (redirects.map), and "
+        "tests/test_next_previews_retired_6223.py holds the prefix empty in the repo"
+    ),
     "/kit/": "v8 kit specimen (#4581): the twelve components on one unlisted, noindex page — a build reference, not a reader page; scripts/check_css_tokens.py holds it to the kit rules",
     "/index.html": "the '/' entry covers it (directory index)",
     "/reference/": (
-        "reference copies of layouts a cut-over replaced (#4588, owner ruling 2026-10-18): served, noindex, out of navigation, "
-        "listed under the appendix's Replaced layouts, kept byte-for-byte as last served (the last live sha is in each head comment); "
-        "never rebuilt by a generator (scripts/v4_apply_chrome.py prunes the tree) and never QA-swept"
+        "reference copies of layouts a cut-over replaced (#4588, owner ruling 2026-10-18; #5534 adds the 2026-11-01 v8 + v5 copies): "
+        "served, noindex, out of navigation, listed under the appendix's Replaced layouts (v8) / Earlier front pages (v9), kept "
+        "byte-for-byte as last served (the last live sha is in each head comment); never rebuilt by a generator "
+        "(scripts/v4_apply_chrome.py prunes the tree) and never QA-swept"
     ),
 }
 
 
-def _build():
-    pages = list(_CURATED) + _archive_entries() + _essay_rows()
+def _build(v9_rows: list[dict] | None = None):
+    v9_rows = _v9_rows() if v9_rows is None else v9_rows
+    replaced = {r["path"] for r in v9_rows}
+    # #5534: once the v9 build owns `/`, its rows REPLACE the site/ rows for the same paths
+    # (the v8 and v5 pages those rows described live on as /reference/ copies, EXEMPT below).
+    pages = [dict(p) for p in list(_CURATED) + _archive_entries() + _essay_rows() if p["path"] not in replaced] + v9_rows
     for p in pages:
         p.setdefault("leak_scan", True)
         p.setdefault("smoke", "200")
@@ -1011,6 +1182,7 @@ def _build():
         # real content, not a blank shell? True only for the growth-surface pages
         # (Home + the doors); deploy/smoke_test_site.sh asserts it per page.
         p.setdefault("static_core", False)
+        p.setdefault("owner", "site")  # #5534: "site" = site/<path>; "www" = the v9 build writes it
     seen = {}
     for p in pages:
         if p["path"] in seen:
@@ -1154,6 +1326,30 @@ def api_dep_endpoints():
 # All expectations below were MEASURED against live 2026-08-22 before this
 # sweep was allowed to gate (the 2026-07-17 lesson: never arm an unmeasured
 # widened gate).
+def _coach_brief_live():
+    """common.public_brief_policy.PUBLICATION_LIVE, read as text (the module imports the Lambda tree); unreadable = dark."""
+    try:
+        with open(os.path.join(_REPO, "lambdas", "common", "public_brief_policy.py"), encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError:
+        return False
+    import re  # noqa: E402
+
+    return re.search(r"^PUBLICATION_LIVE = True\s*$", src, re.M) is not None
+
+
+def _cr2_words_live():
+    """common.narrative_allowlist.CR2_PUBLIC, read as text (the module imports the Lambda tree); unreadable = dark."""
+    try:
+        with open(os.path.join(_REPO, "lambdas", "common", "narrative_allowlist.py"), encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError:
+        return False
+    import re  # noqa: E402
+
+    return re.search(r"^CR2_PUBLIC = True\s*$", src, re.M) is not None
+
+
 _API_SWEEP_OVERRIDES = {
     "/api/coach/": {
         "fetch": "/api/coach/eli_marsh",
@@ -1190,6 +1386,26 @@ _API_SWEEP_OVERRIDES = {
     "/api/social_context": {
         "expect": "400",
         "reason": "param-gated (?route= in {mind, training} required): the validator's structured 400 is " "the alive signal.",
+    },
+    "/api/coach_brief": {
+        "expect": "200" if _coach_brief_live() else "404",
+        "reason": "dark until common.public_brief_policy.PUBLICATION_LIVE (owner ruling 2026-11-09 E): every coach "
+        "answers 404 while the switch is off (measured live 2026-11-09, bare and ?coach=sleep_coach); the "
+        "expectation follows the committed switch, so the launch flips it with no edit here.",
+    },
+    "/api/coach_room_words": {
+        "fetch": "/api/coach_room_words?coach=eli_marsh",
+        "expect": "200" if _cr2_words_live() else "404",
+        "reason": "live since the CR2 release (owner GO 2026-11-11, second message; common.narrative_allowlist.CR2_PUBLIC): "
+        "the lead's approved reads; every coach answers 404 while the switch is off, and the expectation follows the "
+        "committed switch.",
+    },
+    "/api/brief_response": {
+        "expect": "404",
+        "reason": "#6175 token-only owner door (lambdas/web/site_api_brief_response.py): without a valid one-use token it "
+        "answers 404 and records nothing — by design, so a stranger learns nothing. The sweep proves the REFUSAL "
+        "(measured live 2026-11-23: 404 bare); a 200 here would mean the door opened without a token. Never probed with "
+        "a real token (one-use, owner-only). tests/api_schemas/_exemptions.json carries it as auth-gated.",
     },
     "/api/verify_subscriber": {
         "expect": "400",
@@ -1322,9 +1538,11 @@ def self_check():
     exempt_prefixes = tuple(k for k in EXEMPT if k.endswith("/"))
     exempt_exact = {k for k in EXEMPT if not k.endswith("/")}
     unregistered = {f for f in files if f not in registered and f not in exempt_exact and not f.startswith(exempt_prefixes)}
+    # #5534: a v9 row is written by the build, not by a file under site/ — never a ghost.
+    www_owned_paths = {p for p, e in PAGES_BY_PATH.items() if e.get("owner") == "www"}
     ghosts = {
         p
-        for p in registered
+        for p in registered - www_owned_paths
         if p not in files
         and not os.path.exists(os.path.join(_REPO, "site", p.strip("/").replace("/", os.sep), "index.html"))
         and not os.path.exists(os.path.join(_REPO, "site", p.strip("/")))

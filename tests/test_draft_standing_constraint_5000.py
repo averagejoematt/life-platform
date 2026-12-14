@@ -133,14 +133,18 @@ def test_mutation_control_without_the_constraint_no_gate_is_written(monkeypatch)
     assert session_block.split(first)[0] and "Take an ECG" not in first
     assert not [m for m in BAND_MARKERS if m in "\n".join(e.notes for e in ir.exercises)]
     assert structured["exercises"], "the branches are still stored for adherence"
-    assert pick["hr_ceiling_bpm"] == recent_aerobic.HR_CEILING_BPM
+    # #5916 (owner ruling 2026-11-13): the walking HR cap is retired, so the pick carries no HR field on ANY day; what
+    # still separates this day from a constrained one is that no constraint is named on the pick.
+    assert not set(sc.HR_PICK_FIELDS) & set(pick) and "hr_fields_dropped_by" not in pick
 
 
 # ── box 3: a tripped protein_floor_missed omits the 🟢 branch ────────────────────
 def test_a_tripped_protein_tripwire_omits_the_green_branch_under_the_gate(monkeypatch):
     ir, structured, _, _ = _redraft(monkeypatch)
     first = ir.exercises[0].notes
-    assert f"No 🟢 this week — protein floor missed {HAND['first_exercise_gate']['green_withheld_with_count']}." in first
+    assert (
+        f"No 🟢 this week — protein floor missed {HAND['first_exercise_gate']['green_withheld_with_count']} measured days." in first
+    )  # #6430
     assert all(b["green"].get("withheld") for b in structured["exercises"].values())
 
 
@@ -150,7 +154,7 @@ def test_a_tripped_protein_tripwire_omits_the_green_branch_without_the_constrain
     ir, structured, _, _ = _redraft(monkeypatch, day="2026-10-05", protein_missed=6)
     notes = "\n".join(e.notes for e in ir.exercises)
     assert "🟢" not in notes and "protein" not in notes
-    assert structured["green_withheld"] == "protein floor missed 6 of 7"
+    assert structured["green_withheld"] == "protein floor missed 6 of 7 measured days"  # #6430: of the MEASURED days
     assert all(b["green"].get("withheld") for b in structured["exercises"].values())
     assert all(b["green"]["rpe_cap"] == b["yellow"]["rpe_cap"] for b in structured["exercises"].values())
     _, clear, _, _ = _redraft(monkeypatch, day="2026-10-05", protein_missed=2)
@@ -189,7 +193,10 @@ def test_the_cardio_pick_is_appended_with_the_talk_test_and_no_hr_fields(monkeyp
     assert not set(sc.HR_PICK_FIELDS) & set(pick) and pick["hr_fields_dropped_by"] == "hr_regime_change_2026_10_10"
     # the served stage-1 pick is the same constrained pick
     assert not set(sc.HR_PICK_FIELDS) & set(recent_aerobic.cardio_pick({"state": "read"}, "upper", DAY))
-    assert set(sc.HR_PICK_FIELDS) <= set(recent_aerobic.cardio_pick({"state": "read"}, "upper"))  # undated: unchanged
+    # #5916: the undated pick has no HR field either (the cap is retired) — its intensity is the talk test plus RPE
+    undated = recent_aerobic.cardio_pick({"state": "read"}, "upper")
+    assert not set(sc.HR_PICK_FIELDS) & set(undated) and undated["intensity"] == recent_aerobic.EASY_EFFORT_CUE
+    assert "hr_fields_dropped_by" not in undated  # mutation control: only a dated pick under the constraint names it
 
 
 # ── box 5: the hand-built routine is the fixture ───────────────────────────────

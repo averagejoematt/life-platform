@@ -100,7 +100,7 @@ def _docstring_secret_claims():
     return out
 
 
-CLAIMS = _docstring_secret_claims()
+CLAIMS = None  # built by `_derived_once` below (#6585)
 
 
 def granted_secret_ids():
@@ -123,7 +123,17 @@ def granted_secret_ids():
     return ids
 
 
-GRANTED = granted_secret_ids()
+GRANTED = None  # built by `_derived_once` below (#6585)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _derived_once():
+    """#6585: built when this file's first test runs, not at import — at import every xdist worker (and the serial pass)
+    paid this whole-tree walk during COLLECTION, whether or not it ran this file."""
+    global CLAIMS, GRANTED
+    if CLAIMS is None:
+        CLAIMS = _docstring_secret_claims()
+        GRANTED = granted_secret_ids()
 
 
 def _live_secret_names():
@@ -210,15 +220,16 @@ def test_the_unprovisioned_allowlist_is_not_stale():
 
 
 @pytest.mark.parametrize(
-    "rel,dead_id",
+    "rel,dead_id,read_id",
     [
-        ("lambdas/ingestion/dropbox_poll_lambda.py", "life-platform/dropbox"),
-        ("lambdas/ingestion/health_auto_export_lambda.py", "life-platform/health-auto-export"),
+        ("lambdas/ingestion/dropbox_poll_lambda.py", "life-platform/dropbox", "life-platform/ingestion-keys"),
+        # #5513 (c): the webhook now reads its own secret, not the bundle.
+        ("lambdas/ingestion/health_auto_export_lambda.py", "life-platform/health-auto-export", "life-platform/hae-webhook"),
     ],
 )
-def test_the_stale_docstrings_now_name_the_bundle(rel, dead_id):
+def test_the_stale_docstrings_now_name_the_secret_read(rel, dead_id, read_id):
     doc = ast.get_docstring(ast.parse((pathlib.Path(_REPO) / rel).read_text())) or ""
-    assert "life-platform/ingestion-keys" in doc, f"{rel} still does not name the secret it reads"
+    assert read_id in doc, f"{rel} still does not name the secret it reads"
     if dead_id in doc:
         # Scoped to the surrounding sentence, not the physical line: a wrapped docstring
         # splits "was DELETED" onto the next one, and a line-scoped check would fail on
@@ -228,11 +239,16 @@ def test_the_stale_docstrings_now_name_the_bundle(rel, dead_id):
         assert re.search(r"delet|never existed|outlived", window, re.I), f"{rel} mentions {dead_id} without saying it is gone"
 
 
-@pytest.mark.parametrize("rel", ["lambdas/ingestion/dropbox_poll_lambda.py", "lambdas/ingestion/health_auto_export_lambda.py"])
+# #5513: the HAE secret read (the `SECRET_NAME` this compares) moved to the webhook's auth sibling.
+@pytest.mark.parametrize("rel", ["lambdas/ingestion/dropbox_poll_lambda.py", "lambdas/ingestion/health_auto_export_auth.py"])
 def test_the_docstring_matches_the_code_path(rel):
     """The root defect: docstring and code disagreed. Read the actual default, not prose."""
     src = (pathlib.Path(_REPO) / rel).read_text()
-    m = re.search(r'SECRET_NAME\s*=\s*os\.environ\.get\(\s*"SECRET_NAME"\s*,\s*"([^"]+)"', src)
+    # An env default (`os.environ.get("SECRET_NAME", "<id>")`) or, since #5513 (c) made the HAE id
+    # unconfigurable, a plain constant (`SECRET_NAME = "<id>"`).
+    m = re.search(r'SECRET_NAME\s*=\s*os\.environ\.get\(\s*"SECRET_NAME"\s*,\s*"([^"]+)"', src) or re.search(
+        r'^SECRET_NAME\s*=\s*"([^"]+)"', src, re.M
+    )
     assert m, f"{rel} no longer has a SECRET_NAME default to compare against"
     doc = ast.get_docstring(ast.parse(src)) or ""
     assert m.group(1) in doc, f"{rel} reads {m.group(1)} but its docstring does not name it"

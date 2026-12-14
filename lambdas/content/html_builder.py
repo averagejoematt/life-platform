@@ -10,15 +10,16 @@ Exports:
   _section_error_html()  — graceful section error placeholder
 """
 
+from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
 from common.constants import EXPERIMENT_BASELINE_WEIGHT_LBS, EXPERIMENT_START_DATE, PLAN_DAILY_PROTEIN_MIN_G
 from common.digest_utils import compute_confidence, safe_float  # safe_float: shared bundled helper (#970; the local d2f copy was unused)
 from common.habit_registry import habit_tier  # #5232
 from common.metric_truth import resolve_steps  # #4630: the ONE steps resolver
 from common.pacific_time import day_in_words, shift_day_key  # #4182: dates in words, one PT spelling
-from health.calorie_target import target_kcal  # #5095: the ONE calorie target
+from health.calorie_target import calorie_band, target_kcal  # #5095: the ONE calorie target
 from health.scoring_engine import habitify_reading  # #4362
 
-from content import brief_hr_regime  # #5029: the brief's reading of the HR regime markers
+from content import brief_editorial, brief_hr_regime  # #5029: the brief's reading of the HR regime markers; #6163 editorial labels
 from content.brief_format import esc, supplement_timing_label, supplement_timing_order, v2_coach_header_titles, weather_context_cells
 
 # ==============================================================================
@@ -188,8 +189,11 @@ def _brief_header(brief_mode, data, day_grade_score, grade, tldr_guidance, vacat
             'padding:12px 16px;text-align:center;">'
             '<p style="color:#94a3b8;font-size:10px;margin:0 0 2px;font-weight:600;">DAY GRADE</p>'
             '<p style="color:' + grade_color + ';font-size:36px;font-weight:800;margin:0;line-height:1;">' + grade + "</p>"
-            '<p style="color:#94a3b8;font-size:11px;margin:2px 0 0;">' + str(day_grade_score) + "/100</p>"
-            "</div>"
+            '<p style="color:#94a3b8;font-size:11px;margin:2px 0 0;">'
+            + str(day_grade_score)
+            + "/100</p>"
+            + brief_editorial.grade_provisional_html(data, day_grade_score)  # #6163: no food log -> labelled provisional
+            + "</div>"
         )
 
     out += "</div></div>"
@@ -250,7 +254,7 @@ def _brief_header(brief_mode, data, day_grade_score, grade, tldr_guidance, vacat
     return out
 
 
-def _brief_character(character_sheet, protocol_recs, triggered_rewards):
+def _brief_character(character_sheet, protocol_recs, triggered_rewards, data=None):
     """Section group of the daily brief (extracted from build_html, ADR-pending).
 
     Returns the HTML fragment for these sections; behavior-preserving extraction.
@@ -435,27 +439,8 @@ def _brief_character(character_sheet, protocol_recs, triggered_rewards):
                     )
                 out += "</div>"
 
-            # Protocol recommendations (pre-computed, passed in)
-            if protocol_recs:
-                out += '<div style="padding:8px 24px 12px;background:rgba(0,0,0,0.15);border-top:1px solid #2d2d5e;">'
-                out += (
-                    '<p style="color:#94a3b8;font-size:10px;margin:0 0 4px;font-weight:700;">PROTOCOLS TO TRY</p>'
-                    '<p style="color:#64748b;font-size:10px;margin:0 0 4px;">A protocol is a rule followed on purpose, to see if a number moves.</p>'
-                )
-                for rec in protocol_recs:
-                    pillar_name = (rec.get("pillar") or "").capitalize()
-                    dropped = rec.get("dropped", False)
-                    arrow = "↓" if dropped else "⚠"
-                    protos = rec.get("protocols", [])
-                    out += '<p style="color:#f87171;font-size:11px;margin:2px 0;">' + arrow + " " + pillar_name + ":</p>"
-                    for proto in protos:
-                        if isinstance(proto, dict):
-                            out += (
-                                '<p style="color:#9ca3af;font-size:10px;margin:0 0 2px 12px;">• ' + str(proto.get("name", proto)) + "</p>"
-                            )
-                        else:
-                            out += '<p style="color:#9ca3af;font-size:10px;margin:0 0 2px 12px;">• ' + str(proto) + "</p>"
-                out += "</div>"
+            # Protocol recommendations (pre-computed, passed in); a bullet unchanged since the previous brief folds (#6163)
+            out += brief_editorial.protocols_html(protocol_recs, data)
 
             out += "<!-- /S:character_sheet --></div>"
 
@@ -942,7 +927,7 @@ def _brief_training_body(data, full_streak, mvp_streak, profile, training_nutrit
 
             out += '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">'
             macro_items = [
-                ("Calories", fmt_num(cals), "/" + str(cal_target or "—"), cal_color),
+                ("Calories", fmt_num(cals), _cal_tile_label(data.get("date"), cal_target), cal_color),
                 ("Protein", str(round(protein)) + "g" if protein else "—", "/" + str(protein_target) + "g", prot_color),
                 ("Fat", str(round(fat)) + "g" if fat else "—", "", "#94a3b8"),
                 ("Carbs", str(round(carbs)) + "g" if carbs else "—", "", "#94a3b8"),
@@ -959,7 +944,7 @@ def _brief_training_body(data, full_streak, mvp_streak, profile, training_nutrit
             if fiber:
                 out += '<p style="color:#475569;font-size:10px;margin:0;">Fiber: ' + str(round(fiber)) + "g</p>"
         else:
-            out += '<p style="color:#64748b;font-size:12px;margin:0;">No nutrition data logged yesterday.</p>'
+            out += brief_editorial.nutrition_absent_html(data)  # #6163: 'not logged' only once an export has arrived
 
         nutrition_text = (training_nutrition or {}).get("nutrition", "")
         if nutrition_text:
@@ -1825,6 +1810,41 @@ def _brief_footer(compute_age_msg, compute_stale, data, date_str, budget_headroo
     return out
 
 
+def _brief_rhythm(lines):
+    """#4972: the owner-only heart-rhythm section — escaped data lines, wrapped in demo-hideable markers. "" when none."""
+    if not lines:
+        return ""
+    from html import escape  # noqa: PLC0415
+
+    body = "".join('<p style="font-size:12px;color:#475569;margin:0 0 4px;">' + escape(str(ln)) + "</p>" for ln in lines)
+    return (
+        '<!-- S:rhythm --><div style="padding:8px 24px 12px;"><p style="font-size:11px;font-weight:700;color:#334155;margin:0 0 6px;">'
+        "Heart rhythm (owner-only)</p>" + body + "</div><!-- /S:rhythm -->"
+    )
+
+
+def _brief_folded(sections):
+    """#5821: the owner's folded emails (emails.brief_lines.folded_sections) — one compact block per section, escaped,
+    inside demo-hideable markers. "" when there are none, so a morning with nothing folded renders exactly as before."""
+    if not sections:
+        return ""
+    from html import escape  # noqa: PLC0415
+
+    out = ""
+    for sec in sections:
+        body = "".join(
+            '<p style="font-size:12px;color:#475569;margin:0 0 4px;">' + escape(str(ln)) + "</p>" for ln in sec.get("lines") or []
+        )
+        out += (
+            '<div style="padding:8px 24px 8px;"><p style="font-size:11px;font-weight:700;color:#334155;margin:0 0 6px;">'
+            + escape(str(sec.get("title", "")))
+            + "</p>"
+            + body
+            + "</div>"
+        )
+    return "<!-- S:folded -->" + out + "<!-- /S:folded -->"
+
+
 def build_html(
     data,
     profile,
@@ -1862,6 +1882,9 @@ def build_html(
     intake_line=None,
     journal_coach_absent=False,
     steps_line=None,
+    rhythm_lines=None,
+    folded_sections=None,
+    editorial=None,
 ):
     """Build the full daily brief HTML email.
 
@@ -1870,13 +1893,18 @@ def build_html(
 
     intake_line (#1405: intake_response.brief_line, n + CI per ADR-105) and steps_line (#5056) are pre-formatted
     Matthew-private one-liners; they must never reach a public surface.
+    rhythm_lines (#4972, emails.brief_lines.rhythm_lines) are the owner-only heart-rhythm section's data lines —
+    the same rule: this email only. folded_sections (#5821, emails.brief_lines.folded_sections) are the owner's
+    folded emails (protein note, nutrition review, habits to settle) — owner-only, the same rule.
     """
     date_str = data["date"]
     # #4182: the H1 names the morning the brief is read (data day + 1); the freshness line names the data day.
     day_label = day_in_words(shift_day_key(date_str, 1))
 
-    # Defaults
+    # Defaults; #6163: the editorial inputs ride a render-local copy of `data`, never the caller's dict
     triggered_rewards, protocol_recs = triggered_rewards or [], protocol_recs or []
+    data = {**data, "brief_editorial": editorial or {}}
+    tldr_guidance = brief_editorial.collapse_guidance(tldr_guidance, data)  # #6163: unchanged items fold into one line
 
     # Adaptive mode banner colour
     banner_color = "#1a1a2e"
@@ -1888,7 +1916,7 @@ def build_html(
     html = _brief_header(
         brief_mode, data, day_grade_score, grade, tldr_guidance, vacation_fund, banner_color, day_label, data_through=day_in_words(date_str)
     )
-    html += _brief_character(character_sheet, protocol_recs, triggered_rewards)
+    html += _brief_character(character_sheet, protocol_recs, triggered_rewards, data)
     html += _brief_scorecards(component_details, component_scores, data, mvp_streak, profile, readiness_colour, vice_streaks)
     html += _brief_training_body(data, full_streak, mvp_streak, profile, training_nutrition)
     html += _brief_lifestyle(data, profile, tldr_guidance)
@@ -1913,5 +1941,15 @@ def build_html(
         html += '<div style="padding:4px 24px 4px;"><p style="font-size:12px;color:#475569;margin:0;">👣 ' + steps_line + "</p></div>"
     if intake_line:
         html += '<div style="padding:4px 24px 12px;"><p style="font-size:12px;color:#475569;margin:0;">🌙 ' + intake_line + "</p></div>"
+    html += _brief_folded(folded_sections)
+    html += _brief_rhythm(rhythm_lines)
     html += _brief_footer(compute_age_msg, compute_stale, data, date_str, budget_headroom_line=budget_headroom_line)
     return html
+
+
+def _cal_tile_label(day, cal_target):
+    """The NUTRITION REPORT tile's calorie label. #6195 F12 (BRIEF_TILE_LAYERS): with the switch on it names the served
+    band — the rest-day to the lifting-day minimum — so a lifting morning does not read one layer as the day's figure.
+    Label only: the tile's colour still grades against ``target_kcal`` exactly as before."""
+    band = calorie_band(day) if _nc.on(_nc.BRIEF_TILE_LAYERS) else None
+    return f"/{band[0]}–{band[1]}" if band else "/" + str(cal_target or "—")

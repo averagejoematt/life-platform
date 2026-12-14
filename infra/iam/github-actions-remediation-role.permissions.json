@@ -186,6 +186,16 @@
       ]
     },
     {
+      "Sid": "QaArchiveScreenshotWrite",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::matthew-life-platform/generated/qa_archive/screenshots/*"
+      ]
+    },
+    {
       "Sid": "SQS",
       "Effect": "Allow",
       "Action": [
@@ -215,12 +225,16 @@
       }
     },
     {
+      "Sid": "OpsDigestLine",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:us-west-2:205930651321:life-platform-alerts-digest"
+    },
+    {
       "Sid": "SecretsDescribe",
       "Effect": "Allow",
       "Action": "secretsmanager:DescribeSecret",
       "Resource": [
-        "arn:aws:secretsmanager:us-west-2:205930651321:secret:life-platform/ai-keys*",
-        "arn:aws:secretsmanager:us-west-2:205930651321:secret:life-platform/site-api-ai-key*",
         "arn:aws:secretsmanager:us-west-2:205930651321:secret:life-platform/eightsleep-client*",
         "arn:aws:secretsmanager:us-west-2:205930651321:secret:life-platform/notion*",
         "arn:aws:secretsmanager:us-west-2:205930651321:secret:life-platform/todoist*",

@@ -11,24 +11,42 @@
 # The snapshot contract tests (tests/test_web_publication_snapshot_5530.py) run in the
 # pre-merge Python lane with the rest of the suite. The live-snapshot preview deploy is
 # web-preview-deploy.yml and runs only after a merge to main.
+#
+# REQUIRED (owner ruling: the site build check is required before further implementation
+# merges). The REQUIRED context is the `web-gate-verdict` job's `name:` below, NOT the
+# build job's. Why three jobs:
+#   * the pull_request trigger has NO `paths:` filter — a path-filtered workflow never
+#     starts on an out-of-scope PR, and a required check that never starts sits
+#     "Expected — Waiting for status to be reported" forever (GitHub docs, "Handling
+#     skipped but required checks");
+#   * `scope` decides in-run whether the PR touches the build's inputs (the same globs the
+#     push trigger filters on, plus this file and the router; scripts/check_web_gate_required.py
+#     holds the list and tests/test_web_gate_required_check.py pins it to on.push.paths);
+#   * `web-gate` (the heavy build) runs only when `scope` says so — a job skipped by `if:`
+#     reports Success, which is exactly why it is NOT the required context;
+#   * `web-gate-verdict` runs `if: always()` (never skipped, even when the run is cancelled)
+#     and passes only on: scope succeeded AND (build succeeded, OR build skipped because
+#     scope said out-of-scope). failure / cancelled / timed-out / skipped-when-in-scope = red.
+# Renaming the verdict job's `name:`, giving it any `if:` other than always(), or adding a
+# `paths:` filter to pull_request silently un-requires it or wedges every PR:
+# tests/test_branch_protection_spec.py reds on all three. Push-to-main is unchanged: the
+# push trigger keeps its path filter and `scope` answers run=true on push.
 
 name: v9 web gate
 
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'www/**'
-      - 'scripts/publish_snapshot.py'
-      - 'scripts/check_www_build.py'
-      - 'tests/web_preview_gate.py'
-      - '.github/workflows/web-gate.yml'
   push:
     branches: [main]
     paths:
       - 'www/**'
-      - 'scripts/publish_snapshot.py'
+      - 'scripts/publish_snapshot*.py'
       - 'scripts/check_www_build.py'
+      - 'scripts/www_verbatim.py'
+      - 'deploy/www_owned_paths.py'
+      - 'deploy/smoke_test_site.sh'   # its page assertions are held to the built pages (#6320)
+      - 'scripts/www_smoke_pins.py'
       - 'tests/web_preview_gate.py'
 
 permissions:
@@ -39,8 +57,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    name: v9 web gate scope (does this change touch the www build inputs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      # depth 2: on pull_request HEAD is GitHub's test merge commit, HEAD^1 the base tip —
+      # their diff is exactly what this PR would change on main. Stdlib python, no action.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Route — in scope runs the build, out of scope skips it by design
+        id: scope
+        run: python3 scripts/check_web_gate_required.py scope
+
   web-gate:
     name: Build from fixtures · schema + visibility + edge mutations · render gate
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,7 +84,7 @@ jobs:
       - uses: ./.github/actions/setup-ci
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: '^22.23.4'  # Astro 7.4 needs >=22.23.4; the runner's cached 22.x was 22.23.3 on 2026-11-01 (run 41283361073)
           cache: npm
           cache-dependency-path: www/package-lock.json
 
@@ -71,12 +107,21 @@ jobs:
       - name: Render gate at 390 + 1280 with axe (mutation control first)
         run: python3 tests/web_preview_gate.py --dist www/dist --base /next/v9/ --out /tmp/web-gate
 
-      - name: Upload the build and the screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: v9-preview-${{ github.sha }}
-          path: |
-            www/dist
-            /tmp/web-gate
-          retention-days: 14
+      # #6223 (owner ruling 2026-11-23): the build and the gate screenshots are NOT uploaded as an artifact. On a public
+      # repo any signed-in account can download an artifact, and this job renders unmerged branches; nothing downloaded
+      # it. The gate's findings are in the step log above; to see the render, run tests/web_preview_gate.py locally.
+
+  web-gate-verdict:
+    name: v9 web gate verdict (www build, required)
+    needs: [scope, web-gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verdict — scope ok and (build green, or build skipped as out of scope)
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          IN_SCOPE: ${{ needs.scope.outputs.run }}
+          BUILD_RESULT: ${{ needs.web-gate.result }}
+        run: python3 scripts/check_web_gate_required.py verdict

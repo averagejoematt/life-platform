@@ -106,6 +106,10 @@ SITE_EXCLUDED_PREFIXES: dict[str, str] = {
         "the superseded pre-v4 site, unlinked and kept only as a rollback target — "
         "archiving it would file retired pages alongside current ones as if they still stood"
     ),
+    "site/next/": (
+        "the rehearsal previews (noindex, robots-disallowed) — at best a duplicate of the live pages, at worst a stale "
+        "copy of pages a later fix withdrew; on 2026-11-15 every stale preview page was re-published nightly (#6083)"
+    ),
 }
 
 SITE_EXCLUDED_SUFFIX_REASON = (
@@ -128,6 +132,10 @@ PARAMETERISED_ROUTES: dict[str, str] = {
         "2026-10-11 (#4738): his words stay public live (E2) but never enter the public archive"
     ),
     "/api/experiment_detail": "requires ?id= — per-experiment slice; the set is archived via /api/experiments",
+    "/api/reader_call": (
+        "#6114: the bare GET is the door's state ({available}), and a GET with ?call= mints a per-reader, no-store timing "
+        "token — neither is a standing artefact; the calls themselves are archived via /api/ledger_export"
+    ),
     "/api/social_context": "requires ?route= — per-route slice of data archived elsewhere",
 }
 
@@ -210,6 +218,7 @@ ARCHIVE_ROUTES: tuple[str, ...] = (
     "/api/phenoage",
     "/api/physical_overview",
     "/api/pillar_coupling",
+    "/api/platform_forecasts",  # #6170: the rules-based platform forecasts (an empty list while the stream is dark)
     "/api/platform_stats",
     "/api/predict_week",
     "/api/predictions",

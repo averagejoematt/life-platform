@@ -1,12 +1,11 @@
 """
 WebStack — CloudFront distributions for all three web properties.
 
-Distributions (all import existing; CDK manages config going forward):
-  EM5NPX6NJN095  dash.averagejoematt.com    → S3 /dashboard  (Life Platform Dashboard)
-  E1JOC1V6E6DDYI blog.averagejoematt.com    → S3 /blog       (The Measured Life Blog)
-  ETTJ44FT0Z4GO  buddy.averagejoematt.com   → S3 /buddy      (Buddy Accountability Page)
+Retired 2026-12-12 (#6625, owner ruling): the dash./blog./buddy. subdomain distributions
+(EM5NPX6NJN095, E1JOC1V6E6DDYI, ETTJ44FT0Z4GO) and their hard-coded ACM certs. The S3
+dashboard/, blog/ and buddy/ prefixes are untouched.
 
-All distributions:
+Distributions:
   - Origin: matthew-life-platform.s3-website-us-west-2.amazonaws.com (S3 website endpoint)
   - Viewer protocol: redirect-to-https
   - PriceClass: PriceClass_100
@@ -38,7 +37,6 @@ from aws_cdk import (
     aws_iam as iam,
     aws_lambda as _lambda,
     aws_s3 as s3,
-    aws_sns as sns,
     aws_sqs as sqs,
 )
 from constructs import Construct
@@ -62,6 +60,7 @@ from stacks.lambda_helpers import create_platform_lambda
 from stacks.secrets_helpers import site_api_origin_secret_value
 from stacks.web_alarms import add_web_alarms  # #2829: the us-east-1 alarm estate, extracted sibling
 from stacks.web_cloudfront_policies import build_api_policies  # #1221: /api cache + origin-request policies
+from stacks.web_edge_rate_rule import web_acl_properties  # #6114: the ONE edge rate rule (reader write POSTs)
 
 # ── #3568: reader-facing From address from the ONE registry (see email_stack.py). ──
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "lambdas"))
@@ -79,11 +78,6 @@ CERT_ARN_AMJ = "arn:aws:acm:us-east-1:205930651321:certificate/e85e4b63-e7d0-440
 
 # S3 website endpoint (not the REST endpoint — required for static website hosting)
 S3_WEBSITE_DOMAIN = f"{BUCKET}.s3-website-{REGION}.amazonaws.com"
-
-# Existing ACM certificate ARNs (us-east-1, required for CloudFront)
-CERT_ARN_DASH = "arn:aws:acm:us-east-1:205930651321:certificate/8e560416-e5f6-4f87-82a6-17b5e7df25d0"
-CERT_ARN_BLOG = "arn:aws:acm:us-east-1:205930651321:certificate/952ddf18-d073-4d04-a0b7-42c7f5150dc2"
-CERT_ARN_BUDDY = "arn:aws:acm:us-east-1:205930651321:certificate/cfaf8364-1353-48d3-8522-6892a5aef680"
 
 
 def _s3_origin(origin_path: str) -> dict:
@@ -108,178 +102,11 @@ class WebStack(Stack):
         # Resolve shared resources (accept injected or import by name)
         local_table = table or dynamodb.Table.from_table_name(self, "LifePlatformTable", TABLE_NAME)
         local_bucket = bucket or s3.Bucket.from_bucket_name(self, "LifePlatformBucket", BUCKET)
-        local_dlq = dlq or sqs.Queue.from_queue_arn(self, "IngestionDLQ", INGESTION_DLQ_ARN)
-        local_alerts = alerts_topic or sns.Topic.from_topic_arn(self, "AlertsTopic", ALERTS_TOPIC_ARN)
 
         # ADR-149 (#1678): native social embeds — OFF unless cdk.json (or -c) says
         # otherwise. Read ONCE and passed to both CSP builders so the two policies
         # cannot disagree.
         native_embeds = native_embeds_enabled(self.node.try_get_context(NATIVE_EMBED_CONTEXT_KEY))
-
-        # ══════════════════════════════════════════════════════════════
-        # Phase 2.3 (2026-05-16): Shared security headers policy for all
-        # subdomain distributions (dash, blog, buddy). Originally only the
-        # main averagejoematt.com distribution had this (R17-15 added below).
-        # Hoisted up here so dash/blog/buddy can reference it via .ref.
-        # ══════════════════════════════════════════════════════════════
-        subdomain_security_headers = cloudfront.CfnResponseHeadersPolicy(
-            self,
-            "SubdomainSecurityHeadersPolicy",
-            response_headers_policy_config=cloudfront.CfnResponseHeadersPolicy.ResponseHeadersPolicyConfigProperty(
-                name="life-platform-subdomain-security-headers",
-                comment="CSP + HSTS + X-Frame-Options for dash/blog/buddy subdomains",
-                security_headers_config=cloudfront.CfnResponseHeadersPolicy.SecurityHeadersConfigProperty(
-                    content_security_policy=cloudfront.CfnResponseHeadersPolicy.ContentSecurityPolicyProperty(
-                        # Dashboard pages fetch only relative paths (/public_stats.json,
-                        # /api/*) — 'self' is sufficient. Allow main domain too for any
-                        # cross-subdomain inclusion (e.g., shared site_api endpoints).
-                        # ADR-149: built, not hand-written — see build_site_csp().
-                        content_security_policy=build_site_csp(
-                            connect_src="'self' https://averagejoematt.com https://*.averagejoematt.com",
-                            # #3048: the subdomain dashboards still carry inline
-                            # scripts — they keep the compat profile and are out
-                            # of DIL-015's scope (main domain only).
-                            hardened_scripts=False,
-                            native_social_embeds=native_embeds,
-                        ),
-                        override=True,
-                    ),
-                    frame_options=cloudfront.CfnResponseHeadersPolicy.FrameOptionsProperty(
-                        frame_option="DENY",
-                        override=True,
-                    ),
-                    content_type_options=cloudfront.CfnResponseHeadersPolicy.ContentTypeOptionsProperty(
-                        override=True,
-                    ),
-                    referrer_policy=cloudfront.CfnResponseHeadersPolicy.ReferrerPolicyProperty(
-                        referrer_policy="strict-origin-when-cross-origin",
-                        override=True,
-                    ),
-                    strict_transport_security=cloudfront.CfnResponseHeadersPolicy.StrictTransportSecurityProperty(
-                        access_control_max_age_sec=31536000,
-                        include_subdomains=True,
-                        override=True,
-                    ),
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Dashboard — dash.averagejoematt.com  (EM5NPX6NJN095)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "DashboardDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="Life Platform Dashboard — dash.averagejoematt.com",
-                aliases=["dash.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_DASH,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/dashboard",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Blog — blog.averagejoematt.com  (E1JOC1V6E6DDYI)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "BlogDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="The Measured Life Blog — blog.averagejoematt.com",
-                aliases=["blog.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_BLOG,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/blog",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
-                ),
-            ),
-        )
-
-        # ══════════════════════════════════════════════════════════════
-        # Buddy — buddy.averagejoematt.com  (ETTJ44FT0Z4GO)
-        # ══════════════════════════════════════════════════════════════
-        cloudfront.CfnDistribution(
-            self,
-            "BuddyDistribution",
-            distribution_config=cloudfront.CfnDistribution.DistributionConfigProperty(
-                enabled=True,
-                comment="Buddy Accountability Page — buddy.averagejoematt.com",
-                aliases=["buddy.averagejoematt.com"],
-                price_class="PriceClass_100",
-                viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
-                    acm_certificate_arn=CERT_ARN_BUDDY,
-                    ssl_support_method="sni-only",
-                    minimum_protocol_version="TLSv1.2_2021",
-                ),
-                origins=[
-                    cloudfront.CfnDistribution.OriginProperty(
-                        domain_name=S3_WEBSITE_DOMAIN,
-                        id="S3WebsiteOrigin",
-                        origin_path="/buddy",
-                        custom_origin_config=cloudfront.CfnDistribution.CustomOriginConfigProperty(
-                            http_port=80,
-                            https_port=443,
-                            origin_protocol_policy="http-only",
-                        ),
-                    )
-                ],
-                default_cache_behavior=cloudfront.CfnDistribution.DefaultCacheBehaviorProperty(
-                    target_origin_id="S3WebsiteOrigin",
-                    viewer_protocol_policy="redirect-to-https",
-                    forwarded_values=cloudfront.CfnDistribution.ForwardedValuesProperty(
-                        query_string=False,
-                    ),
-                    response_headers_policy_id=subdomain_security_headers.ref,  # Phase 2.3
-                ),
-            ),
-        )
 
         # ══════════════════════════════════════════════════════════════
         # Site API Lambda — life-platform-site-api
@@ -410,7 +237,7 @@ class WebStack(Stack):
         # concurrency headroom is limited (cf-auth Lambda@Edge functions already
         # consume reserved slots). Primary defence is CloudFront TTL caching
         # (300s-3600s per endpoint) which caps Lambda invocations regardless of
-        # traffic volume. Secondary: add WAF rate limiting after go-live.
+        # traffic volume. Secondary: the #6114 edge rate rule on reader write POSTs (below).
 
         # Function URL (AuthType NONE — CloudFront is the only public caller).
         # #815 hardened LambdaApiOrigin/AiLambdaOrigin (site-api / site-api-ai)
@@ -569,15 +396,21 @@ class WebStack(Stack):
         )
 
         # ══════════════════════════════════════════════════════════════
-        # WAF REMOVED (2026-06). `life-platform-amj-waf` was deleted (~−$8/mo;
-        # the WebACL no longer exists in us-east-1). Rate limiting is now done
-        # in-Lambda (DDB-backed, PG-10) on /api/ask, /api/board_ask, /api/subscribe,
-        # plus the cost-governor tier-2 pause — so the CloudFront WAF association
-        # is intentionally gone. Do NOT re-add a `web_acl_id` pointing at a
-        # non-existent WebACL: cdk deploy would fail associating a dead ARN.
-        # (Original SEC-02 WAF: SubscribeRateLimit/GlobalRateLimit/RateLimitAsk/
-        # RateLimitBoardAsk — superseded by the in-Lambda limiters.)
+        # Edge rate rule (#6114, owner ruling 2026-11-16). History: the SEC-02 WAF
+        # (`life-platform-amj-waf`) was deleted 2026-06 and rate limiting moved in-Lambda
+        # (DDB-backed); the in-Lambda limiters stay the real per-route control. This ACL
+        # is ONE rate-based rule on POSTs to the reader write doors only, default ALLOW —
+        # the spec, its scope and the measured limit live in stacks/web_edge_rate_rule.py.
+        # It is declared HERE, in the stack that owns the distribution, and associated by
+        # GetAtt below: never paste a WebACL ARN into `web_acl_id` (the 2026-06 failure
+        # mode — a dead ARN fails the distribution update).
         # ══════════════════════════════════════════════════════════════
+        reader_write_acl = cdk.CfnResource(
+            self,
+            "ReaderWriteEdgeAcl",
+            type="AWS::WAFv2::WebACL",
+            properties=web_acl_properties(),
+        )
 
         # ══════════════════════════════════════════════════════════════
         # averagejoematt.com — main website
@@ -609,7 +442,7 @@ class WebStack(Stack):
                     prefix="cf/",
                     include_cookies=False,
                 ),
-                # web_acl_id intentionally omitted — WAF removed (2026-06); see note above.
+                web_acl_id=reader_write_acl.get_att("Arn").to_string(),  # #6114: same-stack ACL, never a pasted ARN
                 viewer_certificate=cloudfront.CfnDistribution.ViewerCertificateProperty(
                     acm_certificate_arn=CERT_ARN_AMJ,
                     ssl_support_method="sni-only",
@@ -1180,24 +1013,6 @@ class WebStack(Stack):
         )
 
         # ── Outputs
-        cdk.CfnOutput(
-            self,
-            "DashboardDistributionId",
-            value="EM5NPX6NJN095",
-            description="CloudFront distribution ID for dash.averagejoematt.com",
-        )
-        cdk.CfnOutput(
-            self,
-            "BlogDistributionId",
-            value="E1JOC1V6E6DDYI",
-            description="CloudFront distribution ID for blog.averagejoematt.com",
-        )
-        cdk.CfnOutput(
-            self,
-            "BuddyDistributionId",
-            value="ETTJ44FT0Z4GO",
-            description="CloudFront distribution ID for buddy.averagejoematt.com",
-        )
         cdk.CfnOutput(
             self,
             "AmjDistributionId",

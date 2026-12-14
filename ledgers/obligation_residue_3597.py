@@ -74,7 +74,7 @@ OBLIGATION_RESIDUE: dict[str, str] = {
 # neither `demote_by: YYYY-MM-DD` nor `demote_when: <condition>` when the rule landed —
 # 81 of 81 on 2026-09-23 (most state a free-text **Demote trigger:**, which the calendar
 # cannot read). Keyed on the digit-masked subsystem cell (`obligation_carriers.demote_row_key`).
-# Seeded by `python3 scripts/obligation_carriers.py --demote-keys`. Shrink-only; drain = #4122.
+# Seeded by `python3 scripts/obligation_carriers.py --demote-keys`. Shrink-only; drain = #6595 (successor of #4122, 2026-12-10).
 DEMOTE_FIELD_RESIDUE: dict[str, str] = {
     "docs/PROPORTIONALITY.md::1bd2f64860a6": "2026-09-23",  # Review carry-forward cap + frozen anchors + calibration controls (#3603)
     "docs/PROPORTIONALITY.md::a966659ba7dc": "2026-09-23",  # a11y shrink-ledger dead-man + phase flag (#3546)
@@ -136,7 +136,6 @@ DEMOTE_FIELD_RESIDUE: dict[str, str] = {
     "docs/PROPORTIONALITY.md::a3b9816c7206": "2026-09-23",  # Chronicle / Weekly-Signal delivery dead-men (#2820)
     "docs/PROPORTIONALITY.md::40c65ca28322": "2026-09-23",  # Alarm flap detector in the wrap citation gate (#2912)
     "docs/PROPORTIONALITY.md::a09d1fb22f89": "2026-09-23",  # Producer↔gate cron mirror check (#2818)
-    "docs/PROPORTIONALITY.md::0b15797ec3c1": "2026-09-23",  # Nightly edge-429 observation (#3058: qa-smoke `ratelimit:edge_429`, `lambdas/operational/q
     "docs/PROPORTIONALITY.md::6cbc03da2ae4": "2026-09-23",  # Budget-integrity fail-closed channel (#3059: `FAIL_CLOSED_FEATURES` in budget_guard + `bud
     "docs/PROPORTIONALITY.md::86acefeccbad": "2026-09-23",  # Grant-enumeration drift sweep (#2824: `tests/grant_enumeration.py` + `tests/test_grant_enu
     "docs/PROPORTIONALITY.md::2e4528d09321": "2026-09-23",  # Public-claims registry (#3042 Phase D2: `tests/public_claims_registry.py`, `tests/test_pub

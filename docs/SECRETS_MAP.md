@@ -1,6 +1,6 @@
 # Secrets Map — central reference for source → secret mapping
 
-> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-10-17
+> **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 > **Dated publication note (2026-08-23, #3043 DIL-012):** this inventory of secret
 > **names and locations** is published deliberately — names are references, not
 > credentials; every value lives in AWS Secrets Manager behind IAM. The map is what
@@ -62,11 +62,11 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 | Habitify | `life-platform/habitify` | API key | static | rotate manually if exposed | ✅ 2026-07-10 (dedicated secret, ADR-014) |
 | Hevy (read) | `life-platform/hevy` | API key | static | regenerate in Hevy app settings | ✅ 2026-07-10 — consumed by `lambdas/training/hevy_common.py` |
 | Hevy (write — MCP routines) | `life-platform/hevy-write` | API key | static | regenerate in Hevy app settings | ✅ 2026-07-10 — `lambdas/training/hevy_write_client.py` + `mcp/tools_hevy_routine.py` |
-| Todoist (ingestion) | `life-platform/ingestion-keys` (todoist field) | API key | static | rotate manually | ✅ 2026-07-10 — bundled with Notion / Dropbox / HAE webhook keys |
+| Todoist (ingestion) | `life-platform/ingestion-keys` (todoist field) | API key | static | rotate manually | ✅ 2026-07-10 — bundled with Notion / Dropbox keys (the bundle's HAE field is vestigial and unread, #6615) |
 | Todoist (MCP write tools) | `life-platform/todoist` | API key | static | rotate manually | ✅ 2026-07-10 |
 | Notion | `life-platform/ingestion-keys` (notion fields) — dedicated `life-platform/notion` also LIVE but idle (see Cleanup) | Integration token | static | rotate via Notion settings | ⚠️ Bundle path is authoritative for ingestion |
 | Dropbox (MacroFactor poll) | `life-platform/ingestion-keys` (dropbox fields) — dedicated `life-platform/dropbox` **deleted** (window closed 2026-05) | OAuth2 | refresh on expiry | re-auth Dropbox if expired | ✅ 2026-07-10 bundle-only |
-| Apple Health (HAE) webhook key | `life-platform/ingestion-keys` (`health_auto_export_api_key` field) | bearer | static | regenerate if exposed | ✅ 2026-07-10 |
+| Apple Health (HAE) webhook key | `life-platform/hae-webhook` (`health_auto_export_api_key`), #5513 (c) — owner-provisioned; the webhook's only secret (the bundle fallback and bundle grant were removed by the follow-up) | bearer | static | regenerate if exposed — write the new value to `life-platform/hae-webhook` only, then into the app | ✅ split (#5513 c) |
 | Function Health | n/a | n/a | n/a | manual PDF acquisition + ingest script | ✅ no secret needed (PDF-driven, no API) |
 | MacroFactor | n/a (uses Dropbox) | n/a | n/a | re-auth Dropbox if expired | ✅ no MacroFactor-side secret; flows via Dropbox |
 | Weather | **none** — Open-Meteo is a free, keyless API (`lambdas/ingestion/weather_lambda.py`) | n/a | n/a | n/a | ✅ 2026-07-10 — the old "env var API key" claim was stale; no key exists in the Lambda |
@@ -75,8 +75,8 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 
 | Purpose | Secret name | Auth pattern | Verified |
 |---|---|---|---|
-| Anthropic — legacy main pool | `life-platform/ai-keys` | API key. **Runtime inference is Bedrock/IAM (ADR-062)** — this is the direct-API fallback path (`AI_SECRET_NAME` default in `lambdas/intelligence/intelligence_common.py`); still referenced by many Lambdas (`grep -lrn life-platform/ai-keys lambdas/`) | ✅ 2026-07-10 |
-| Anthropic — site-api isolated | `life-platform/site-api-ai-key` | API key, isolated per R17-04 | ✅ 2026-07-10 |
+| Anthropic — legacy main pool | `life-platform/ai-keys` | API key. **Retired (#6351): no reader, no grant** — inference is Bedrock/IAM (ADR-062). Retired: vendor key disabled 2026-12-13; secret in its deletion window, permanently removed 2027-01-01 | ✅ 2026-11-29 |
+| Anthropic — site-api isolated | `life-platform/site-api-ai-key` | API key, isolated per R17-04. **Retired (#6351): no reader, no grant**; same: vendor key disabled 2026-12-13, secret in its deletion window, permanently removed 2027-01-01 | ✅ 2026-11-29 |
 | MCP bearer token | `life-platform/mcp-api-key` | HMAC-derived bearer; 90-day auto-rotation via `life-platform-key-rotator` Lambda | ✅ 2026-07-10 |
 | GitHub workflow dispatch | `life-platform/github-dispatch-token` | Repo-scoped GitHub PAT — lets `remediation_dispatcher_lambda` trigger GitHub Actions runs (ADR-064 self-healing loop) | ✅ 2026-07-10 |
 | Subscriber link signing | `life-platform/subscriber-token-secret` | HMAC signing secret for subscriber tokens (`lambdas/web/site_api_social.py`, `site_api_ai_lambda.py`) | ✅ 2026-07-10 |
@@ -95,7 +95,7 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 
 **Pattern:** all source-specific secrets follow `life-platform/<source-slug>`. Notable exceptions:
 
-1. **`life-platform/ingestion-keys`** — bundled secret containing the Todoist / Notion / Dropbox / HAE-webhook keys. Created 2026-03-08 in the P0 security split that retired the original `life-platform/api-keys`. Migration to per-source secrets has been deferred indefinitely; it requires a Lambda code change AND a secret rename in lock-step. Habitify (ADR-014), Todoist-for-MCP, and Hevy got dedicated secrets, but the **ingestion** path still reads from the bundle for Todoist/Notion/Dropbox/HAE.
+1. **`life-platform/ingestion-keys`** — bundled secret containing the Todoist / Notion / Dropbox keys (plus a vestigial, unread `health_auto_export_api_key` copy — the HAE webhook reads only `life-platform/hae-webhook`, #6615). Created 2026-03-08 in the P0 security split that retired the original `life-platform/api-keys`. Migration to per-source secrets has been deferred indefinitely; it requires a Lambda code change AND a secret rename in lock-step. Habitify (ADR-014), Todoist-for-MCP, and Hevy got dedicated secrets, but the **ingestion** path still reads from the bundle for Todoist/Notion/Dropbox.
 
 2. **`life-platform/eightsleep` + `life-platform/eightsleep-client`** — Eight Sleep needs a separate client credential alongside the user credentials. Two secrets is the cleanest representation.
 
@@ -138,8 +138,8 @@ split/merge decisions are priced in #2890.
 |---|---|---|---|
 | OAuth data sources | `whoop` · `withings` · `strava` · `garmin` | Lambda auto-refresh; **Matthew** on refresh-token death (re-auth procedures above) | No fixed expiry; garmin retired (#4640), in its deletion window — no re-auth |
 | Static source keys (dedicated) | `habitify` · `hevy` · `hevy-write` · `todoist` · `eightsleep` + `eightsleep-client` | **Matthew** | Static — on exposure |
-| Bundled ingestion keys | `ingestion-keys` (todoist / notion / dropbox / HAE fields) | **Matthew** (per-field, at the provider) | Static — on exposure; dropbox OAuth refresh in-Lambda. Widest blast radius: one secret → 4 providers × 6 consumer Lambdas (#2890 prices the split) |
-| Anthropic direct-API | `ai-keys` · `site-api-ai-key` | **Matthew** | Static — on exposure; runtime inference is Bedrock/IAM (ADR-062), these are fallback/isolated paths |
+| Bundled ingestion keys | `ingestion-keys` (todoist / notion / dropbox fields; the HAE field is a vestigial, unread copy) | **Matthew** (per-field, at the provider) | Static — on exposure; dropbox OAuth refresh in-Lambda. Widest blast radius: one secret → 3 providers × 5 consumer Lambdas (#2890 prices the split) |
+| Anthropic direct-API (retired #6351) | `ai-keys` · `site-api-ai-key` | **Matthew** | Never rotated again — retired: vendor key disabled 2026-12-13 (#6351); secret in its deletion window, permanently removed 2027-01-01 (both); nothing reads them (inference is Bedrock/IAM, ADR-062) |
 | Platform-minted HMAC | `subscriber-token-secret` · `ritual-token-secret` · `site-api-origin-secret` | **Matthew** (rotation = mass token invalidation — plan it) | Static — on exposure |
 | Auto-rotating | `mcp-api-key` | **Automated** (`life-platform-key-rotator`, 90d) | Last rotated 2026-10-09; next ~2027-01-08 (live `describe`, 90-day schedule) |
 | GitHub PATs | `github-dispatch-token` · `github-billing` | **Matthew** (regenerate in GitHub → update secret) | ⚠️ Expiry set in GitHub UI, unrecorded here — record on next regeneration |
@@ -175,15 +175,16 @@ Cache TTL note: COST-OPT-1 uses `secret_cache.py` (15-min in-memory TTL — a bu
 | `life-platform/strava` | `strava-data-ingestion`, `life-platform-freshness-checker`, `pipeline-health-check` | OAuth tokens |
 | `life-platform/garmin` | none — direct-API function retired (#4640); no checker names it since the #4640 follow-up; owner-attended delete pending | garth OAuth tokens (dormant) |
 | `life-platform/eightsleep` + `life-platform/eightsleep-client` | `eightsleep-data-ingestion`, `life-platform-freshness-checker`, `pipeline-health-check` | creds + client ID |
-| `life-platform/habitify` | `habitify-data-ingestion`, `pipeline-health-check` | API key |
+| `life-platform/habitify` | `habitify-data-ingestion`, `pipeline-health-check`, `life-platform-mcp-warmer` (titration leg, `health/band_description`; the MCP server role no longer holds it, #6647) | API key |
 | `life-platform/hevy` | `hevy-backfill` (via `hevy_common.py`), `pipeline-health-check` | read API key |
 | `life-platform/hevy-write` | `life-platform-mcp` (`tools_hevy_routine.py` via `hevy_write_client.py`) | routine/rest-seconds writes |
 | `life-platform/notion` | referenced by `life-platform-freshness-checker` + `pipeline-health-check` only; **last accessed 2026-03-09** | ingestion reads the bundle — retire-candidate (below) |
 | `life-platform/todoist` | `life-platform-mcp` (via `mcp/tools_todoist.py`), `life-platform-freshness-checker`, `pipeline-health-check` | MCP write tools |
-| `life-platform/ingestion-keys` | `todoist-data-ingestion`, `notion-journal-ingestion`, `dropbox-poll`, `health-auto-export-webhook`, `life-platform-freshness-checker`, `pipeline-health-check` | bundled — multiple keys per source |
-| `life-platform/ai-keys` | legacy direct-API fallback (`AI_SECRET_NAME` in `intelligence_common.py`); referenced across intelligence/email Lambdas — `grep -lrn life-platform/ai-keys lambdas/ mcp/` for the live list | Bedrock/IAM is the primary inference path (ADR-062) |
-| `life-platform/site-api-ai-key` | `life-platform-site-api`, `life-platform-site-api-ai`, `site_api_social`, `life-platform-freshness-checker`, `pipeline-health-check` | Isolated per R17-04 |
-| `life-platform/mcp-api-key` | `life-platform-mcp` (config), `life-platform-canary`, `life-platform-qa-smoke`, `life-platform-key-rotator` | HMAC bearer; auto-rotates 90d |
+| `life-platform/ingestion-keys` | `todoist-data-ingestion`, `notion-journal-ingestion`, `dropbox-poll`, `life-platform-freshness-checker`, `pipeline-health-check` | bundled — multiple keys per source |
+| `life-platform/hae-webhook` | `health-auto-export-webhook` (`ingestion/health_auto_export_auth.py`; grant `role_policies_ingestion.ingestion_hae`), `pipeline-health-check` | the webhook's own bearer token (#5513 c); owner-provisioned |
+| `life-platform/ai-keys` | none since #6351 (was fetched, and discarded, by `ai-expert-analyzer`, `field-notes-generate` and `daily-insight-compute`) | retired; `tests/test_no_legacy_anthropic_key_path_6351.py` keeps it unread and ungranted |
+| `life-platform/site-api-ai-key` | none since #6351 (was fetched, and discarded, by `life-platform-site-api-ai`) | retired; same guard |
+| `life-platform/mcp-api-key` | `life-platform-mcp` (config; not the warmer, #5513 g), `life-platform-canary`, `life-platform-qa-smoke`, `life-platform-key-rotator` | HMAC bearer; auto-rotates 90d |
 | `life-platform/ip-hash-salt` | `life-platform-site-api` social-engage doors (`site_api_social_engage.py`, `common/client_ip.py`; grant `role_policies_serve.py`) | salt, fail-closed when absent (#3620) |
 | `life-platform/progress-photos-signing` | `telegram-coach-worker` (mints link), `progress-viewer` (verifies) — `lambdas/privacy/progress_access.py`; grants `role_policies_serve.py` | owner-only photo viewer (#3760) |
 | `life-platform/progress-token-secret` | **none** — orphan, no reader in the tree, never accessed | delete candidate (owner-attended) |

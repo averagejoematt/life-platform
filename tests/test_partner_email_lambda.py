@@ -233,9 +233,13 @@ RAW = {
         "2026-07-31": {"sleep_score": 60, "sleep_duration_hours": 6.0, "recovery_score": 50, "hrv": 40},
     },
     "apple_health": {},
+    # #6401: a weekly mean needs 4 complete days, so the synthetic pair appears twice (same means, same shares)
     "macrofactor": {
-        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200},
-        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150},
+        # #6401: each carries an import stamp after its day, as stored rows do
+        "2026-07-28": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-29T12:00:00Z"},
+        "2026-07-29": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-07-30T12:00:00Z"},
+        "2026-07-30": {"total_calories_kcal": 1700, "total_protein_g": 200, "ingested_at": "2026-07-31T12:00:00Z"},
+        "2026-07-31": {"total_calories_kcal": 2400, "total_protein_g": 150, "ingested_at": "2026-08-01T12:00:00Z"},
     },
     "habitify": {"2026-07-30": {"completion_pct": 0.8}, "2026-07-31": {"completion_pct": 0.6}},
     "strava": {
@@ -347,7 +351,7 @@ def test_gather_all_nutrition_hit_rates_use_the_ten_percent_calorie_grace(monkey
     nu = partner.gather_all()["nutrition"]
     assert nu["calories_avg"] == 2050.0
     assert nu["protein_avg"] == 175.0
-    assert nu["days_logged"] == 2
+    assert nu["days_logged"] == 4  # #6401: complete days
     assert nu["cal_hit_rate"] == 50  # 1700 <= 1800*1.1; 2400 is not
     assert nu["prot_hit_rate"] == 50  # 200 >= 190; 150 is not
     assert nu["cal_target"] == 1800
@@ -796,9 +800,8 @@ def test_build_commentary_composes_the_anthropic_payload_and_returns_the_text(mo
     assert out == "🪞 THIS WEEK IN ONE LINE\nHe held the line."
 
     req = captured["req"]
-    assert req.full_url == "https://api.anthropic.com/v1/messages"
-    assert req.get_method() == "POST"
-    body = json.loads(req.data.decode())
+    assert isinstance(req, dict), "#6351: the Messages dict itself, not a Request addressed to the vendor API"
+    body = json.loads(json.dumps(req))
     assert body["model"] == "claude-sonnet-4-6"
     assert body["max_tokens"] == 1400
     assert len(body["messages"]) == 1
@@ -812,7 +815,7 @@ def test_build_commentary_prompt_is_fully_substituted_with_this_weeks_context(mo
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["p"] = json.loads(req.data.decode())["messages"][0]["content"]
+        captured["p"] = json.loads(json.dumps(req))["messages"][0]["content"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -836,7 +839,7 @@ def test_build_commentary_renders_unknown_and_none_for_absent_signals(monkeypatc
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["p"] = json.loads(req.data.decode())["messages"][0]["content"]
+        captured["p"] = json.loads(json.dumps(req))["messages"][0]["content"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -880,7 +883,7 @@ def _wire_model(monkeypatch, texts):
     replies = list(texts)
 
     def _fake_call(req, timeout=55):
-        calls["prompts"].append(json.loads(req.data.decode())["messages"][0]["content"])
+        calls["prompts"].append(json.loads(json.dumps(req))["messages"][0]["content"])
         return {"content": [{"text": replies[len(calls["prompts"]) - 1]}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)
@@ -929,7 +932,7 @@ def test_build_commentary_respects_the_ai_model_env_override(monkeypatch):
     captured = {}
 
     def _fake_call(req, timeout=55):
-        captured["m"] = json.loads(req.data.decode())["model"]
+        captured["m"] = json.loads(json.dumps(req))["model"]
         return {"content": [{"text": "ok"}]}
 
     monkeypatch.setattr(retry_utils, "call_anthropic_raw", _fake_call)

@@ -184,6 +184,16 @@ RULINGS: tuple[Ruling, ...] = (
         "and any `coach_added` entry are preserved field-for-field by the builder, so a human edit in the repo is still "
         "an edit to the authority. Read by six modules, written by no Lambda. Uploading it is a publish.",
     ),
+    Ruling(
+        "config/exercise_library.json",
+        REPO_GENERATED,
+        "#5769: the owner's exercise library (status `proposed` until the owner runs scripts/approve_exercise_library.py). "
+        "Its `_provenance.generated_by` names deploy/build_exercise_library.py, which writes LIBRARY_PATH under the repo's "
+        "config/ dir from a read-only DynamoDB Hevy query + config/movement_catalog.json + the hand-owned curation module "
+        "deploy/exercise_library_curation.py, and preserves `version` / `change_log` / `status` — so the owner's approval is "
+        "an edit to the authority. Public half only; the N=1 half is the owner-private S3 object "
+        "config/coaching/exercise_library.private.json (no repo copy). Read by no Lambda yet. Uploading it is a publish.",
+    ),
     # ── hand_owned: a human edits the repo copy; it is the authority ──
     Ruling(
         "config/hevy_template_aliases.json",
@@ -193,6 +203,35 @@ RULINGS: tuple[Ruling, ...] = (
         "find_alias_candidates() report — the scoring path never writes it. Read by lambdas/health/adherence_calc.py "
         "(local copy first, S3 twin as the Lambda fallback); no writer in lambdas/mcp, no repo-side generator. "
         "Landed 2026-09-20 (PR #3957) without a ruling — the serial pass of every PR red on it until this line.",
+    ),
+    Ruling(
+        "config/form_video_channel_allowlist.json",
+        HAND_OWNED,
+        "#5573 (owner ruling R3, 2026-11-29): the channel allowlist the form follow-up email takes its video links from — "
+        "YouTube channel pages only, seeded as a PROPOSED list for the owner to strike from. Hand-authored; read by "
+        "lambdas/training/form_followup.py (the S3 twin in the alert-digest Lambda, the repo file locally). No writer "
+        "anywhere; a change is a reviewed PR. Public content, so the twin upload is harmless and REQUIRED (the Lambda "
+        "has no other copy).",
+    ),
+    Ruling(
+        "config/form_video_library.json",
+        HAND_OWNED,
+        "#6497 (owner feedback 2026-12-01: direct links, not search queries): the verified per-exercise form videos the form "
+        "follow-up email links — each URL checked with YouTube oEmbed (exists, channel on form_video_channel_allowlist.json, "
+        "title names the exercise) and stamped verified_on by scripts/verify_form_video_library.py, a repo-side check that "
+        "never runs in a Lambda. Hand-curated; read by lambdas/training/form_video_library.py from the bundle "
+        "(deploy/build_bundle.py stages it), the repo file locally. No writer in lambdas/mcp; a change is a reviewed PR. "
+        "Public content, so a twin upload is harmless (and not needed: the Lambda reads its bundled copy).",
+    ),
+    Ruling(
+        "config/evidence_source_allowlist.json",
+        HAND_OWNED,
+        "#5778: the allow-listed source set for the exercise library's per-block evidence review (channels, study designs "
+        "and the tiers each may back, named evidence-based reviewers, denied social/blog hosts; since #6208 also the "
+        "official guideline hosts the research findings store accepts). Hand-authored; read only by "
+        "scripts/library_evidence_review.py and scripts/research_finding_verify.py from the repo tree. No writer anywhere "
+        "and no Lambda reader (lambdas/research/findings.py carries a test-held copy); a change is a reviewed PR. Public "
+        "content, so a twin upload is harmless.",
     ),
     Ruling(
         "config/action_detection_rules.json",
@@ -335,12 +374,11 @@ RULINGS: tuple[Ruling, ...] = (
         "Hand-authored per-muscle volume landmarks (`_authors`: the Personal Board) read by routine_generator. "
         "Nothing writes it; RUNBOOK §Hevy lists it as hand-owned.",
     ),
-    Ruling(
-        "config/training_phases.json",
-        HAND_OWNED,
-        "Hand-authored phase ladder; `current`/`current_started` are re-anchored by hand at each cycle (the "
-        "2026-09-07 genesis edit). Read by routine_title/site_api_data; no writer.",
-    ),
+    # config/training_phases.json — RETIRED by #5576 (2026-12): the hand-edited phase ladder (`current` /
+    # `current_started`) was replaced by the weekly phase evaluator's PHASE#STATE row, read through
+    # `routine_title.current_phase` by the Hevy titles, the site and the coach packet. The repo copy is deleted, so it
+    # carries no ruling (rule 5 would call one stale). The S3 object stays because config/ is delete-denied; nothing
+    # reads it, and tests/test_training_phases_retired_5576.py fails if a reader or a repo copy comes back.
     Ruling(
         "config/schedules.json",
         HAND_OWNED,
@@ -357,8 +395,10 @@ RULINGS: tuple[Ruling, ...] = (
     Ruling(
         "config/user_goals.json",
         HAND_OWNED,
-        "Hand-authored mission/targets. Like character_sheet.json, deploy/restart_pipeline.py rewrites FIELDS in the "
-        "tree at each reset (USER_GOALS, line 145) and the result is committed — the repo stays the authority, and "
+        "Hand-authored plan targets — the PUBLIC part only since the owner's 2026-11-11 ruling (the private part is "
+        "S3-only at config/private/user_goals_private.json, no repo twin, merged by lambdas/common/user_goals.py). "
+        "Like character_sheet.json, deploy/restart_pipeline.py rewrites FIELDS in the tree at each reset (USER_GOALS) "
+        "and the result is committed — the repo stays the authority for the public part, and "
         "deploy/sync_constants_from_config.py reads it to generate constants (the opposite direction).",
     ),
     Ruling(

@@ -46,7 +46,7 @@ import json
 import math
 import os
 
-__version__ = "1.2.0"
+__version__ = "1.4.0"  # 1.4.0: positive labels -> under_review on one-band confidence; 1.3.0: "well-calibrated" withheld when >= CONCENTRATED_SHARE of calls sit in one band
 
 __all__ = [
     "WORD_CONFIDENCE",
@@ -275,6 +275,11 @@ def reliability_bins(pairs, n_bins=10):
     return out
 
 
+#: #5615: when this share of a forecaster's resolved calls sits in ONE stated-confidence band, calibration
+#: across confidences cannot be read, so the positive verdict "well-calibrated" is withheld ("not_measurable").
+CONCENTRATED_SHARE = 0.9
+
+
 def score_pairs(pairs, n_bins=10):
     """Score a set of ``(confidence, outcome)`` pairs into a calibration summary.
 
@@ -329,6 +334,9 @@ def score_pairs(pairs, n_bins=10):
             calibration = "under-confident"
         elif skilled is False:
             calibration = "not_yet_skillful"
+        elif max(b["n"] for b in bins) >= CONCENTRATED_SHARE * total:
+            # One stated-confidence band cannot show calibration across confidences: no positive verdict.
+            calibration = "not_measurable"
         else:
             calibration = "well-calibrated"
 
@@ -345,6 +353,12 @@ def score_pairs(pairs, n_bins=10):
         label, score = "reliable", 70
     else:
         label, score = "developing", 50
+    # #5615 (owner ruling 2026-11-03): a positive label on nearly-one-band confidence is fragile — its skill comes
+    # from a handful of calls off the band — so it is withheld as under_review; score, n and skill stay served.
+    # "developing" (skill > 0 with a weak Brier) is held for review outright (owner, 2026-11-03); the stronger rungs are
+    # held only when their skill rests on one-band confidence.
+    if label == "developing" or (label in ("reliable", "authoritative") and calibration == "not_measurable" and skilled is True):
+        label = "under_review"
 
     return {
         "n": n,

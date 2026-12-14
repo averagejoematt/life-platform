@@ -10,6 +10,8 @@ freeze still governs it.
 
 from collections import defaultdict
 
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
+
 from mcp.core import query_source
 
 
@@ -68,7 +70,8 @@ def _get_micronutrient_report(args):
     """
     start_date, end_date = _nutrition_default_range(args)
 
-    items = query_source("macrofactor", start_date, end_date)
+    # #6401: COMPLETE days only (`nutrition_logging.day_state`) — a partly imported day's micronutrients are part of a day
+    items = nutrition_logging.complete_logs(query_source("macrofactor", start_date, end_date))
     if not items:
         return {"error": "No MacroFactor data for range.", "start_date": start_date, "end_date": end_date}
 

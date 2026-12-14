@@ -46,6 +46,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from common.macrofactor_fields import intake_window, latest_sk_ceiling  # #5431: intake reads bounded at the Pacific today
 from common.metric_truth import STEPS, resolve_by_date  # #4630: the ONE steps resolver
+from health import nutrition_logging  # #6401: THE complete / partial / missing food-day definition
 
 # #1993: labs fact extraction against the real draw-record schema (SCHEMA.md).
 from intelligence import (
@@ -96,7 +97,6 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "life-platform")
 USER_ID = os.environ.get("USER_ID", "matthew")
 USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
 CACHE_PK = f"{USER_PREFIX}ai_analysis"
-AI_SECRET_NAME = os.environ.get("AI_SECRET_NAME", "life-platform/ai-keys")
 from ai.model_routing import model_for  # noqa: E402 — #4770: the one model registry
 
 AI_MODEL = model_for("expert_analyzer")
@@ -118,25 +118,6 @@ table = dynamodb.Table(TABLE_NAME)
 # #531: voice specs live at S3 config/coaches/ (role already has config/* read).
 S3_BUCKET = os.environ.get("S3_BUCKET", "matthew-life-platform")
 s3 = boto3.client("s3", region_name="us-west-2")
-
-_api_key_cache = None
-
-
-def _get_api_key():
-    global _api_key_cache
-    if _api_key_cache:
-        return _api_key_cache
-    sm = boto3.client("secretsmanager", region_name="us-west-2")
-    resp = sm.get_secret_value(SecretId=AI_SECRET_NAME)
-    secret = resp["SecretString"]
-    # Handle JSON-wrapped secret (life-platform/ai-keys has {"anthropic_api_key": "..."})
-    try:
-        parsed = json.loads(secret)
-        _api_key_cache = parsed.get("anthropic_api_key", secret)
-    except (json.JSONDecodeError, TypeError):
-        _api_key_cache = secret
-    return _api_key_cache
-
 
 from common.numeric import decimals_to_float as _decimal_to_float  # noqa: E402,F401
 from experiment import phase_taxonomy as _phase_taxonomy  # noqa: E402 — #2113: ADR-077 read bound
@@ -343,9 +324,12 @@ def gather_data_for_expert(expert_key):
             }
         # ADR-104 (#2221): `is not None`, not truthiness — a row that EXISTS with no macro fields is absence (a null
         # average, never "0 kcal across N tracked days"); a logged 0 (the fast `zero_calorie_days` counts) stays in.
-        cal_vals = [float(i["total_calories_kcal"]) for i in items if i.get("total_calories_kcal") is not None]
-        pro_vals = [float(i["total_protein_g"]) for i in items if i.get("total_protein_g") is not None]
-        fiber_vals = [float(i["total_fiber_g"]) for i in items if i.get("total_fiber_g") is not None]
+        # #6401: averages and adherence are over COMPLETE days (`nutrition_logging.day_state`); a partly imported or
+        # summary-only row is not a day's intake.
+        whole = nutrition_logging.complete_logs(items)
+        cal_vals = [float(i["total_calories_kcal"]) for i in whole if i.get("total_calories_kcal") is not None]
+        pro_vals = [float(i["total_protein_g"]) for i in whole if i.get("total_protein_g") is not None]
+        fiber_vals = [float(i["total_fiber_g"]) for i in whole if i.get("total_fiber_g") is not None]
         avg_cal = round(sum(cal_vals) / len(cal_vals)) if cal_vals else None
         avg_pro = round(sum(pro_vals) / len(pro_vals), 1) if pro_vals else None
         avg_fiber = round(sum(fiber_vals) / len(fiber_vals), 1) if fiber_vals else None
@@ -353,7 +337,7 @@ def gather_data_for_expert(expert_key):
         # and canonical_facts carry — not the profile row, not a stored copy of it.
         protein_target = PLAN_DAILY_PROTEIN_MIN_G
         adherence = round(sum(1 for v in pro_vals if _pf.met_floor(v, protein_target)) / len(pro_vals) * 100) if pro_vals else None
-        zero_cal_days = sum(1 for i in items if i.get("total_calories_kcal") is not None and float(i.get("total_calories_kcal", 0)) == 0)
+        zero_cal_days = sum(1 for i in whole if i.get("total_calories_kcal") is not None and float(i.get("total_calories_kcal", 0)) == 0)
         # #914 anti-dilution: recency alongside the whole-window averages.
         _f_since, _f_14 = _recency_stats(_item_dates(items), today)
         # #4185 box 1: ONE logging record. The served derivation (paginated, tombstones dropped) owns
@@ -371,6 +355,7 @@ def gather_data_for_expert(expert_key):
             "protein_adherence_pct": adherence,
             "protein_floor_gap": _pf.floor_gap(protein_target, (_lr or {}).get("protein_avg_g"), avg_pro),  # #5458: served, not computed
             "days_tracked": _lr["days_logged"] if _lr else len(items),
+            "averages_over_complete_days": len(whole),  # #6401: say "over N complete days" beside any average above
             "zero_calorie_days": zero_cal_days,
             "recency_note": _recency_note,
             # #4185: the SERVED logging record (/api/nutrition_overview's own derivation) — authoritative over the counts above.
@@ -574,6 +559,7 @@ def gather_data_for_expert(expert_key):
             "avg_sleep_score": avg(score_vals),
             "avg_recovery": avg(recovery_vals),
             "avg_hrv": avg(hrv_vals),
+            "hrv_latest_night": _ag.hrv_latest_night(_load_canonical_facts()),  # #6520: the night the facts block names
             "avg_deep_pct": avg(deep_pcts),
             "avg_rem_pct": avg(rem_pcts),
             "sleep_onset_times": _ci.localize_sleep_instants({"sleep_onset_times": sleep_starts[-7:]})["sleep_onset_times"],  # #4185: PT
@@ -849,6 +835,8 @@ def _presence_block():
 # phase-context block. Dual import path per the grounding_guard convention.
 try:
     from intelligence.integrator_prompts import (
+        ARC_FIGURE_MASK,  # #6520
+        arc_week_prose,  # #6520: the arc reads the notes with their figures masked
         build_arc_prompt,
         build_month_rollup_prompt,
         build_synthesis_prompt,
@@ -859,6 +847,8 @@ try:
 except ImportError:  # pragma: no cover — flat-staged runtime layout
     if not TYPE_CHECKING:  # one canonical module name for mypy; runtime unchanged (#1656)
         from integrator_prompts import (  # noqa: F401
+            ARC_FIGURE_MASK,  # #6520
+            arc_week_prose,  # #6520: the arc reads the notes with their figures masked
             build_arc_prompt,
             build_month_rollup_prompt,
             build_synthesis_prompt,
@@ -994,18 +984,16 @@ def _load_prior_analysis(expert_key):
         return "", ""
 
 
-def _anthropic_req(prompt, api_key, max_tokens=2048, system=None):
-    """The one shaped messages-API POST this module's non-cached calls share; `system` lets a regen (#3170) reuse it verbatim."""
+def _anthropic_req(prompt, max_tokens=2048, system=None):
+    """The one shaped Messages body this module's non-cached calls share; `system` lets a regen (#3170) reuse it verbatim.
+
+    #6351: a plain dict, handed to the Bedrock transport as-is (ADR-062, IAM auth). It used to be a
+    urllib Request addressed to the vendor API carrying a key header read from Secrets Manager; the
+    transport discarded both and kept only the body."""
     body = {"model": AI_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
-    headers = {"Content-Type": "application/json", "x-api-key": api_key, "anthropic-version": "2023-06-01"}
     if system:
         body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
-        headers["anthropic-beta"] = "prompt-caching-2024-07-31"
-    return urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(body).encode(),
-        headers=headers,
-    )
+    return body
 
 
 def _presence_logs(gen_date_iso):
@@ -1027,7 +1015,6 @@ def _gate_prose(
     label,
     text,
     prompt,
-    api_key,
     *,
     shared_system=None,
     extra_sources=(),
@@ -1036,6 +1023,7 @@ def _gate_prose(
     extract=None,
     reader=None,
     week_window=False,  # #5458: the prompt asked for "averaged … in Week <N>"; the rewrite offers it
+    hrv_agreement=False,  # #6520: an expert record — the sentinel's facts_agreement HRV check runs on the draft
 ):
     """The module's ONE grounding chokepoint (#2421) — every model call routes here.
 
@@ -1085,13 +1073,14 @@ def _gate_prose(
                 available_logs=available_logs,  # #2056/#1699
                 known_absence_days=absence,  # #2756: narrated absence spans vs measured
             )
+            + (_ag.hrv_agreement_findings(_t, facts) if hrv_agreement else [])
         )
 
     def _regen(_correction):
         from intelligence.vendor_outage_breaker import call_guarded as call_anthropic_raw  # #5412
 
         # #3170: same shared_system as the primary call — a regen is not a weaker contract.
-        _req = _anthropic_req(prompt + "\n\n" + _correction, api_key, system=shared_system)
+        _req = _anthropic_req(prompt + "\n\n" + _correction, system=shared_system)
         _raw = "".join(b["text"] for b in call_anthropic_raw(_req, timeout=60).get("content", []) if b.get("type") == "text")
         if extract is not None:
             return extract(_raw)
@@ -1117,9 +1106,9 @@ def _gate_prose(
 
 # #2421/#3018: gating wrapper — the JSON-record logic itself lives in
 # integrator_prompts.gate_json_record (extracted at the #1665 size ratchet).
-def _gate_json_record(label, parsed, key, partial, prompt, api_key, reader_keys=()):
+def _gate_json_record(label, parsed, key, partial, prompt, reader_keys=()):
     return _integrator_gate_json_record(
-        label, parsed, key, partial, prompt, api_key, gate_prose=_gate_prose, lenient_json=_lenient_json, reader_keys=reader_keys
+        label, parsed, key, partial, prompt, gate_prose=_gate_prose, lenient_json=_lenient_json, reader_keys=reader_keys
     )
 
 
@@ -1137,28 +1126,9 @@ def generate_and_cache(expert_key, shared_system=None):
 
     _gframe = _ag.experiment_frame(today_iso=pacific_today())  # #3517: one derivation, no clamp before genesis
     prompt = build_prompt(expert_key, data, _gframe.days_in, _gframe.week_num)
-    api_key = _get_api_key()
 
     # COST-OPT: Use system message with prompt caching for shared context
-    body = {
-        "model": AI_MODEL,
-        "max_tokens": 1200,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    headers = {
-        "Content-Type": "application/json",
-        "x-api-key": api_key,
-        "anthropic-version": "2023-06-01",
-    }
-    if shared_system:
-        body["system"] = [{"type": "text", "text": shared_system, "cache_control": {"type": "ephemeral"}}]
-        headers["anthropic-beta"] = "prompt-caching-2024-07-31"
-
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(body).encode(),
-        headers=headers,
-    )
+    req = _anthropic_req(prompt, max_tokens=1200, system=shared_system)
 
     # Phase 3.4 (2026-05-16): retry via retry_utils → bedrock_client.invoke_with_retry, the one policy (#4279).
     try:
@@ -1209,8 +1179,8 @@ def generate_and_cache(expert_key, shared_system=None):
     # #2056/#1699 availability contract: ai/behavior_logs.LogAvailability docstring.
     if analysis_text:
         try:
-            _g = dict(shared_system=shared_system, available_logs=_avail_logs(data), absence=absence_gate_map(data))
-            _gated = _gate_prose(expert_key, analysis_text, prompt, api_key, **_g)
+            _g = dict(shared_system=shared_system, available_logs=_avail_logs(data), absence=absence_gate_map(data), hrv_agreement=True)
+            _gated = _gate_prose(expert_key, analysis_text, prompt, **_g)
             if not _gated:
                 return ""  # #2391 hold — prior cached analysis keeps serving
             analysis_text = _gated
@@ -1278,7 +1248,7 @@ def generate_and_cache(expert_key, shared_system=None):
                 correction_prompt = prompt + "\n\n" + "\n".join(correction_parts)
 
                 try:
-                    corr_req = _anthropic_req(correction_prompt, api_key, max_tokens=1200)
+                    corr_req = _anthropic_req(correction_prompt, max_tokens=1200)
                     # Phase 3.4 + CRIT-AI-01 (2026-05-16): correction call now retries via
                     # retry_utils (was raw urlopen, no retry — caused silent quality failures
                     # when Anthropic was briefly unavailable mid-observatory).
@@ -1306,7 +1276,7 @@ def generate_and_cache(expert_key, shared_system=None):
                     _regated = ""
                     if new_errors < len(errors):
                         _regated = _gate_prose(
-                            f"{expert_key}/mode-b", corrected_text, correction_prompt, api_key, available_logs=_avail_logs(data)
+                            f"{expert_key}/mode-b", corrected_text, correction_prompt, available_logs=_avail_logs(data), hrv_agreement=True
                         )
                         if not _regated:
                             logger.warning("Mode B rewrite for %s failed re-grounding (#2421) — gated draft preserved", expert_key)
@@ -1361,7 +1331,7 @@ def generate_and_cache(expert_key, shared_system=None):
     # V2.1: Thread extraction — extract and write coach thread entry
     if _HAS_INTELLIGENCE_COMMON and analysis_text:
         try:
-            thread_data = extract_thread_from_narrative(expert_key, analysis_text, api_key)
+            thread_data = extract_thread_from_narrative(expert_key, analysis_text)
             thread_data["generation_context"] = "observatory"
             # DI-1.3: deterministic backstop — if movement isn't assessable, withhold any
             # under-training/sedentary verdict that slipped into the position_summary and
@@ -1465,8 +1435,6 @@ def generate_synthesis(all_coach_outputs):
 
     prompt = build_synthesis_prompt(coach_sections, goals_json, facts_block, presence_block)
 
-    api_key = _get_api_key()
-
     # _anthropic_req's max_tokens default is 2048 on purpose: 1200 truncated the JSON
     # mid-string → json.loads threw and the whole synthesis fail-closed to the previous
     # day's (stale) record (the /cockpit/ "collapsed to one session/week" bug).
@@ -1477,7 +1445,7 @@ def generate_synthesis(all_coach_outputs):
     last_err = None
     for attempt in (1, 2):
         try:
-            result = call_anthropic_raw(_anthropic_req(prompt, api_key), timeout=60)
+            result = call_anthropic_raw(_anthropic_req(prompt), timeout=60)
             text = "".join(b["text"] for b in result.get("content", []) if b.get("type") == "text")
             synthesis = _lenient_json(text, "weekly_priority", {"cross_domain_notes": {}, "disagreements": []})
             if synthesis and synthesis.get("weekly_priority"):
@@ -1495,7 +1463,7 @@ def generate_synthesis(all_coach_outputs):
     _synth_partial = {"cross_domain_notes": {}, "disagreements": []}
     # #4580 A-X1: the public_summary is a reader surface — a cycle/attempt/reset reference gets one rewrite, then HOLDS
     _keys = ("weekly_priority", "public_summary")
-    synthesis = _gate_json_record("weekly_priority", synthesis, _keys, _synth_partial, prompt, api_key, reader_keys=_keys[1:])
+    synthesis = _gate_json_record("weekly_priority", synthesis, _keys, _synth_partial, prompt, reader_keys=_keys[1:])
     if synthesis is None:  # #4703: the hold renews the prior record it promises keeps serving
         return _held.renew_held(table, CACHE_PK, "EXPERT#integrator", _held.WEEKLY_TTL_DAYS)
 
@@ -1581,22 +1549,13 @@ def generate_experiment_arc():
     the Experiment view shows today. Reads field_notes WEEK# (chronological), writes
     EXPERT#experiment_arc. Honest-skip when fewer than 2 weeks exist.
     """
-    fn_pk = f"{USER_PREFIX}field_notes"
-    # ADR-058: hide pre-genesis pilot weeks (phase=pilot) so the arc only synthesizes
-    # the CURRENT experiment's run — matching what the Experiment view's week list shows.
-    from experiment.phase_filter import with_phase_filter
+    # ADR-058: hide pre-genesis pilot weeks (phase=pilot) so the arc only synthesizes the CURRENT
+    # experiment's run. #6520: through the SAME reader as the week list (/api/field_notes), so the
+    # `week_count` written below is that list's length at write time by construction.
+    from experiment.field_note_weeks import current_week_notes
 
     try:
-        resp = table.query(
-            **with_phase_filter(
-                {
-                    "KeyConditionExpression": Key("pk").eq(fn_pk) & Key("sk").begins_with("WEEK#"),
-                    "ScanIndexForward": True,  # oldest → newest, so the arc reads in order
-                    "Limit": 52,
-                }
-            )
-        )
-        weeks = _decimal_to_float(resp.get("Items", []))
+        weeks = _decimal_to_float(current_week_notes(table, USER_PREFIX))  # oldest → newest, so the arc reads in order
     except Exception as e:  # noqa: BLE001
         logger.error("Experiment-arc: field_notes query failed: %s", e)
         return None
@@ -1622,12 +1581,13 @@ def generate_experiment_arc():
                 f"habit-completion days {pres['habit_completion_days']}, food-log days {pres['food_log_days']}"
                 + (" — AN ABSENCE WEEK (no behavioral data at all)" if pres["absence_week"] else "")
             )
+        # #6520: the note's own figures are masked (`integrator_prompts.arc_week_prose`); every arc hold traced to one
         if present:
-            bits.append(present[:600])
+            bits.append(arc_week_prose(present[:600]))
         if w.get("ai_affirming"):
-            bits.append(f"AFFIRMING: {str(w['ai_affirming'])[:200]}")
+            bits.append(f"AFFIRMING: {arc_week_prose(str(w['ai_affirming'])[:200])}")
         if w.get("ai_cautionary"):
-            bits.append(f"CAUTIONARY: {str(w['ai_cautionary'])[:200]}")
+            bits.append(f"CAUTIONARY: {arc_week_prose(str(w['ai_cautionary'])[:200])}")
         blocks.append("\n".join(bits))
     weeks_text = "\n\n".join(blocks)
 
@@ -1643,9 +1603,7 @@ def generate_experiment_arc():
     # #5458: the cycle's start (ADR-058 constants) and the change since it travel as facts, never as the model's arithmetic
     facts_block = rollup_facts_block(_load_canonical_facts(), baseline_lbs=EXPERIMENT_BASELINE_WEIGHT_LBS, start_date_iso=EXPERIMENT_START)
 
-    prompt = build_arc_prompt(weeks_text, goals_json, facts_block, len(weeks))
-
-    api_key = _get_api_key()
+    prompt = build_arc_prompt(weeks_text, goals_json, facts_block, len(weeks), newest_week=weeks[-1].get("week"), today_iso=pacific_today())
 
     from intelligence.vendor_outage_breaker import call_guarded as call_anthropic_raw  # #5412
 
@@ -1653,7 +1611,7 @@ def generate_experiment_arc():
     last_err = None
     for attempt in (1, 2):
         try:
-            result = call_anthropic_raw(_anthropic_req(prompt, api_key), timeout=60)
+            result = call_anthropic_raw(_anthropic_req(prompt), timeout=60)
             text = "".join(b["text"] for b in result.get("content", []) if b.get("type") == "text")
             parsed = _lenient_json(text, "arc", {"throughline": "", "chapters": []})
             if parsed and parsed.get("arc"):
@@ -1667,7 +1625,11 @@ def generate_experiment_arc():
         return None
 
     # #2421: EXPERT#experiment_arc is read straight onto the story surface — gate it.
-    parsed = _gate_json_record("experiment_arc", parsed, "arc", {"throughline": "", "chapters": []}, prompt, api_key)
+    parsed = _gate_json_record("experiment_arc", parsed, "arc", {"throughline": "", "chapters": []}, prompt)
+    if parsed is not None and ARC_FIGURE_MASK in json.dumps([parsed.get(k) for k in ("arc", "throughline", "chapters")], default=str):
+        # #6520: the mask is an input token, never reader text — echoed into the arc it would publish "[figure]"
+        logger.warning("experiment_arc HELD — the draft echoed the %s input mask (#6520)", ARC_FIGURE_MASK)
+        parsed = None
     if parsed is None:  # #4703
         return _held.renew_held(table, CACHE_PK, "EXPERT#experiment_arc", _held.ROLLUP_TTL_DAYS)
 
@@ -1760,15 +1722,13 @@ def generate_month_rollup():
 
     prompt = build_month_rollup_prompt(weeks_text, goals_json, facts_block, len(weeks), window_label)
 
-    api_key = _get_api_key()
-
     from intelligence.vendor_outage_breaker import call_guarded as call_anthropic_raw  # #5412
 
     parsed = None
     last_err = None
     for attempt in (1, 2):
         try:
-            result = call_anthropic_raw(_anthropic_req(prompt, api_key, max_tokens=1024), timeout=60)
+            result = call_anthropic_raw(_anthropic_req(prompt, max_tokens=1024), timeout=60)
             text = "".join(b["text"] for b in result.get("content", []) if b.get("type") == "text")
             parsed = _lenient_json(text, "narrative", {"headline": ""})
             if parsed and parsed.get("narrative"):
@@ -1782,7 +1742,7 @@ def generate_month_rollup():
         return None
 
     # #2421: EXPERT#integrator_month feeds the site's Month lens — gate it.
-    parsed = _gate_json_record("integrator_month", parsed, "narrative", {"headline": ""}, prompt, api_key)
+    parsed = _gate_json_record("integrator_month", parsed, "narrative", {"headline": ""}, prompt)
     if parsed is None:  # #4703
         return _held.renew_held(table, CACHE_PK, "EXPERT#integrator_month", _held.ROLLUP_TTL_DAYS)
 

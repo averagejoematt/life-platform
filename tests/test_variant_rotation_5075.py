@@ -14,6 +14,13 @@ import sys
 from decimal import Decimal
 from unittest.mock import patch
 
+import pytest
+
+ROLLBACK = pytest.mark.usefixtures("exercise_library_rollback")
+"""#5861 (owner approval 2026-11-14): the marked tests pin the PRE-approval generator — the rotation lines are the shadow pools' (live
+selection replaces them). They run on the library's rollback copy (status proposed: tests/conftest.py `exercise_library_rollback`), so
+they keep guarding the rollback path; the approved (live) behaviour is pinned by the #5861 tests."""
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "lambdas"))
@@ -25,7 +32,11 @@ from training.training_charter import charter_value  # noqa: E402
 
 CATALOG = json.loads((REPO / "config" / "movement_catalog.json").read_text())["movements"]
 ROLES = program_structure.SPLIT_ROLES
-GATED = ("deadlift_barbell", "power_clean", "clean")  # charter gated_movements: the conventional pull (275 lb), power clean
+GATED = (
+    "deadlift_barbell",
+    "power_clean",
+    "clean",
+)  # the conventional pull (an anchor since #5694, never a rotation slot), power clean (gated)
 
 
 def _entry(week: int, role: str = "upper_heavy", date: str = "2026-11-02") -> dict:
@@ -73,10 +84,14 @@ def test_the_pool_is_seeded_from_his_hevy_history_and_refuses_with_a_reason():
     seeded = vr.seed_pool("db_curl", fake, missing=[])
     assert "hammer_curl_dumbbell" not in seeded["pool"]
     assert {"key": "hammer_curl_dumbbell", "reason": "never logged in his Hevy history"} in seeded["excluded"]
-    # the charter's Pallof press is refused by the volume rule — the catalog files it under shoulders, not the core
+    # the charter's Pallof press joins the core pool: the catalog credits the core (abs, the exercise library's reviewed
+    # target, #6384) — before #6384 it filed it under shoulders (Hevy's label) and the volume rule refused it
     core = vr.seed_pool("machine_crunch", CATALOG, missing=[])
-    pallof = next(e for e in core["excluded"] if e["key"] == "cable_pallof_press")
-    assert "volume signature" in pallof["reason"] and "cable_pallof_press" not in core["pool"]
+    assert "cable_pallof_press" in core["pool"] and all(e["key"] != "cable_pallof_press" for e in core["excluded"])
+    shoulders = {k: dict(v) for k, v in CATALOG.items()}
+    shoulders["cable_pallof_press"]["primary_muscle"] = "shoulders"  # mutation control: the old label is still refused
+    refused = next(e for e in vr.seed_pool("machine_crunch", shoulders, missing=[])["excluded"] if e["key"] == "cable_pallof_press")
+    assert "volume signature" in refused["reason"]
 
 
 def test_the_owner_editable_not_available_list_drops_a_movement_from_its_pool():
@@ -126,7 +141,9 @@ def test_the_weekly_75_sets_and_every_floor_and_band_hold_across_every_rotation(
         plan = _week_plan(week)
         assert plan["volume_check"]["unchanged"], (week, plan["volume_check"])
         rotated = vr.week_volume(CATALOG, plan["variants_by_role"])
-        assert rotated == template, week
+        # #6384: the template week is the pinned slots' own (the kettlebell slot's entry credits glutes, owner ruling)
+        assert rotated == vr.week_volume(CATALOG, vr.pinned_variants(plan["variants_by_role"])), week
+        assert rotated["total_sets"] == template["total_sets"] and rotated["floors"] == template["floors"], week
         for r in ROLES:
             rx = _rx(r, plan["variants_by_role"].get(r))
             assert rx["time_trim"] is None, (week, r)  # same sets and rests: the session's minutes are unchanged
@@ -281,6 +298,7 @@ def _generate(day: str, rows: list[dict], **kw):
         return routine_generator.generate_routines(routine_generator.GeneratorInputs(target_date=day, block_workouts=rows, **kw))
 
 
+@ROLLBACK
 def test_the_generated_draft_serves_the_rotation_names_it_and_carries_the_ledger_writes():
     ideal = _generate("2026-11-20", _done(40), rotation_rows=[])[0]
     cal, rot = ideal.inputs_snapshot["calendar"], ideal.inputs_snapshot["rotation"]

@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
@@ -38,11 +39,27 @@ from typing import Any, Callable, Optional
 #: costs one cell rather than the leg.
 DEFAULT_TIMEOUT_SECONDS = 6.0
 
+#: #6269 (2026-11-29): two surfaces whose ORIGIN read is legitimately slower than the 6s above was sized for (that size
+#: rested on "slowest observed under 1.5s", 2026-09-21, before #6193's chapter editions). On a cache-cold request the
+#: site API rebuilds its publication snapshot — every graded coach record (~69 DynamoDB pages over 10 partitions) read
+#: and its withheld prose hashed — before /api/chapters and /api/edition can be gated. Measured from the site API's own
+#: route_metric records, 2026-11-22..29: /api/chapters warm p50 4.6s, p90 6.5s, max 10.1s (cold), n=402; /api/edition
+#: warm p50 5.3s, p90 5.9s, max 6.9s, n=492. 15s is 1.5x the observed max. Every other read keeps the 6s default, and
+#: both together spend at most 30s of the shared 60s budget. Narrowing the snapshot's cost is a gate design question,
+#: not the probe's: the probe asks what the route SAYS.
+ROUTE_TIMEOUT_SECONDS = {"/api/chapters": 15.0, "/api/edition": 15.0}
+
 #: Wall-clock ceiling for ALL census fetching in one qa-smoke invocation. The sweep's
 #: own Lambda timeout is 240s (cdk/stacks/operational_stack.py) and the pre-existing
 #: checks own most of it, so the census gets a minute and reports what it could not
 #: reach rather than taking the invocation down with it.
 DEFAULT_BUDGET_SECONDS = 60.0
+
+#: Backstop on the budget's OWN age (#6113). The 60s above is time spent READING; the census
+#: legs are interleaved with unrelated checks, so the budget can be alive far longer than it
+#: has been reading. This caps that age so the census can never push the invocation past its
+#: 240s Lambda ceiling (the whole sweep measures 72-95s live, 2026-11-15).
+DEFAULT_WALL_CAP_SECONDS = 150.0
 
 USER_AGENT = "life-platform-qa-smoke-census"
 
@@ -89,8 +106,11 @@ class ProbeBudget:
         per_request_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         opener: Optional[Callable[[str, float], tuple]] = None,
         clock: Optional[Callable[[], float]] = None,
+        wall_cap_seconds: float = DEFAULT_WALL_CAP_SECONDS,
     ):
         self.total_seconds = float(total_seconds)
+        self.wall_cap_seconds = float(wall_cap_seconds)
+        self._spent = 0.0
         self.per_request_seconds = float(per_request_seconds)
         self._opener = opener
         self._clock = clock or time.monotonic
@@ -101,11 +121,18 @@ class ProbeBudget:
 
     @property
     def elapsed(self) -> float:
-        return self._clock() - self._started
+        """Seconds spent INSIDE reads — not seconds since construction (#6113).
+
+        The budget is shared by census legs that run at different points of the sweep, with
+        ~20 unrelated checks between the first leg and the last. Charging wall-clock since
+        construction billed those checks to the census, so on any run where the first leg
+        started more than 60s before the absence leg (live: 72-95s runs, 2026-11-15/16) the
+        last reads were deferred and `weeks:absence_agreement` said NOT OBSERVED on api_status."""
+        return self._spent
 
     @property
     def exhausted(self) -> bool:
-        return self.elapsed >= self.total_seconds
+        return self._spent >= self.total_seconds or (self._clock() - self._started) >= self.wall_cap_seconds
 
     def get(self, url: str) -> Fetched:
         cached = self._cache.get(url)
@@ -117,20 +144,28 @@ class ProbeBudget:
             # would make a later (cheaper) run of the same url inherit the non-verdict.
             return Fetched(url, deferred=True, error=f"census read budget of {self.total_seconds:.0f}s spent")
         self.requests += 1
+        began = self._clock()
         try:
             status, body = self._open(url)
             result = Fetched(url, status=int(status), body=str(body))
         except Exception as exc:  # noqa: BLE001 — a probe never raises into the sweep
             result = Fetched(url, error=str(exc)[:160])
+        self._spent += max(0.0, self._clock() - began)
         self._cache[url] = result
         return result
 
+    def timeout_for(self, url: str) -> float:
+        """The read timeout for ``url``: the instance default, raised only for a measured slow route (#6269)."""
+        path = urllib.parse.urlsplit(url).path
+        return max(self.per_request_seconds, ROUTE_TIMEOUT_SECONDS.get(path, 0.0))
+
     def _open(self, url: str) -> tuple:
+        timeout = self.timeout_for(url)
         if self._opener is not None:
-            return self._opener(url, self.per_request_seconds)
+            return self._opener(url, timeout)
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         try:
-            with urllib.request.urlopen(req, timeout=self.per_request_seconds) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return resp.status, resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             # A 404/405 is DATA here, not an error: a door that answers "use POST" is

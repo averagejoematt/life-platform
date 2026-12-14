@@ -10,90 +10,42 @@ site_api_common (identical binding semantics to the pre-split facade).
 """
 
 from datetime import datetime, timedelta
-from typing import cast
 
 from boto3.dynamodb.conditions import Key
-from coach import audience_guard  # #4392: public theme lists go through public_themes
 from experiment.phase_filter import with_phase_filter  # ADR-058
+from health import character_privacy  # owner ruling 2026-11-05: the Mind pillar served is the public variant
 
 from web.site_api_common import (
     PT,
     USER_PREFIX,
     _decimal_to_float,
-    _is_blocked_vice,
     _ok,
 )
+
+JOURNAL_PRIVATE_TEXT = "The journal is private: what is written, and whether or when, is not published."
 
 
 def journal_analysis(*, _g) -> dict:
     """
-    GET /api/journal_analysis
-    Returns 90-day journal theme analysis from cache partition.
+    GET /api/journal_analysis — PRIVATE since the owner's ruling of 2026-11-03.
+
+    "Treat journal activity and journal-derived metadata as private by default, including structured
+    data." Every field this route served was journal-derived: the per-day themes and sentiment, the
+    analysed-entry dates (whether and when he wrote), the entry count and the theme percentages over
+    it. ``journal_analysis`` is a private source family (``common.narrative_provenance``), so the
+    route reads nothing and serves the honest empty shape — the same body whatever the journal holds.
+    The analysis rows stay stored for the owner's own tools.
     Cache: 3600s.
     """
-    table = _g["table"]
-    _experiment_date = _g["_experiment_date"]
     today = datetime.now(PT).strftime("%Y-%m-%d")  # #2414: the reader's "today" is the Pacific day
-    d90 = _experiment_date(90)
-
-    ja_pk = f"{USER_PREFIX}journal_analysis"
-    resp = table.query(
-        **with_phase_filter(
-            {  # ADR-058: hide pilot journal analysis
-                "KeyConditionExpression": Key("pk").eq(ja_pk) & Key("sk").between(f"DATE#{d90}", f"DATE#{today}"),
-                "ScanIndexForward": True,
-            }
-        )
-    )
-    items = _decimal_to_float(resp.get("Items", []))
-
-    # Build theme frequency counts
-    theme_counts: dict[str, int] = {}
-    for item in items:
-        for theme in audience_guard.public_themes(item.get("themes")):  # #4392: count the reader label
-            theme_counts[theme] = theme_counts.get(theme, 0) + 1
-
-    total = len(items)
-    top_themes = sorted(
-        [{"theme": k, "count": v, "pct": round(v / max(total, 1) * 100)} for k, v in theme_counts.items()],
-        key=lambda x: cast(int, x["count"]),
-        reverse=True,
-    )[:8]
-
-    # Sentiment trend — rolling 7-day average
-    sentiment_trend = []
-    daily_scores = [(item.get("date", ""), float(item.get("sentiment_score", 0))) for item in items]
-    for i, (date, _) in enumerate(daily_scores):
-        window = [s for _, s in daily_scores[max(0, i - 6) : i + 1]]
-        sentiment_trend.append(
-            {
-                "date": date,
-                "avg_sentiment": round(sum(window) / len(window), 3) if window else 0,
-            }
-        )
-
-    daily_themes = []
-    for item in items:
-        # J-8 (#504): one_line_summary is a per-day journal digest — never
-        # public. Aggregates (themes, sentiment) are the public surface.
-        daily_themes.append(
-            {
-                "date": item.get("date", item.get("sk", "").replace("DATE#", "")),
-                "dominant_theme": item.get("dominant_theme", "other"),
-                "themes": audience_guard.public_themes(item.get("themes")),  # #4392
-                "sentiment_score": float(item.get("sentiment_score", 0)),
-                "sentiment_label": item.get("sentiment_label", "neutral"),
-                "word_count": item.get("word_count", 0),
-            }
-        )
-
     return _ok(
         {
-            "daily_themes": daily_themes,
-            "top_themes": top_themes,
-            "total_analyzed": total,
-            "date_range": {"start": d90, "end": today},
-            "sentiment_trend": sentiment_trend,
+            "daily_themes": [],
+            "top_themes": [],
+            "total_analyzed": None,
+            "date_range": {"start": None, "end": today},
+            "sentiment_trend": [],
+            "private": JOURNAL_PRIVATE_TEXT,
         },
         cache_seconds=3600,
     )
@@ -102,7 +54,7 @@ def journal_analysis(*, _g) -> dict:
 def mind_overview(*, _g) -> dict:
     """
     GET /api/mind_overview
-    Returns: mood/energy/stress trends, vice streaks, social connection quality,
+    Returns: vice streaks, social connection quality,
     mind pillar score, cognitive patterns (when journal data is available).
     Cache: 3600s.
     """
@@ -119,7 +71,7 @@ def mind_overview(*, _g) -> dict:
     cs_pk = f"{USER_PREFIX}character_sheet"
     for date_str in [today, yesterday]:
         resp = table.get_item(Key={"pk": cs_pk, "sk": f"DATE#{date_str}"})
-        record = _decimal_to_float(resp.get("Item"))
+        record = character_privacy.public_sheet(_decimal_to_float(resp.get("Item")))  # the public variant only (2026-11-05)
         if record:
             mp = record.get("pillar_mind", {})
             mind_pillar = {
@@ -127,71 +79,33 @@ def mind_overview(*, _g) -> dict:
                 "raw_score": float(mp.get("raw_score", 0)),
                 "tier": mp.get("tier", "Foundation"),
             }
+            if character_privacy.is_not_scored(mp):  # #6224 (owner rulings 2026-11-26): Mind is not scored in public
+                mind_pillar = {
+                    "level": None,
+                    "raw_score": None,
+                    "tier": None,
+                    "state": "not_scored",
+                    "note": mp.get("not_scored_note"),
+                }
+            elif mp.get("not_instrumented"):  # owner ruling 2026-11-06: insufficient public data is a state, never a 0.0
+                mind_pillar = {
+                    "level": None,
+                    "raw_score": None,
+                    "tier": None,
+                    "state": "unavailable",
+                    "note": mp.get("not_instrumented_note"),
+                }
             break
 
-    # ── 2. State of mind / mood data (Apple Health How We Feel) ──
-    som_items = _query_source("state_of_mind", d30, today)
-    mood_entries = []
-    for s in som_items:
-        valence = s.get("valence")
-        if valence is not None:
-            mood_entries.append(
-                {
-                    "date": s.get("date") or s.get("sk", "").replace("DATE#", ""),
-                    "valence": float(valence),
-                    "label": s.get("label", ""),
-                }
-            )
-    # Fallback: check apple_health partition for som_avg_valence (HAE writes here)
-    if not mood_entries:
-        ah_som = _query_source("apple_health", d30, today)
-        for s in ah_som:
-            valence = s.get("som_avg_valence")
-            if valence is not None:
-                mood_entries.append(
-                    {
-                        "date": s.get("date") or s.get("sk", "").replace("DATE#", ""),
-                        "valence": float(valence),
-                        "label": "",
-                    }
-                )
-    mood_entries.sort(key=lambda x: x["date"])
-    avg_valence = None
-    if mood_entries:
-        vals = [m["valence"] for m in mood_entries]
-        avg_valence = round(sum(vals) / len(vals), 2)
+    # ── 2. (retired) The State-of-Mind mood read (How We Feel check-ins) — private activity (owner
+    #    ruling 2026-11-05: its entries, average and count are omitted, common.activity_publication's
+    #    STATE_OF_MIND_FIELDS); the owner's own tools read the rows directly. Not read here.
 
-    # ── 3. Vice streaks from habit_scores ──
-    # Stage0 Fix 1 (2026-05-30): use _is_blocked_vice (matches both
-    # blocked_vices full names AND blocked_vice_keywords substrings) so the
-    # client doesn't have to ship a keyword list to filter what we missed.
-    hs_pk = f"{USER_PREFIX}habit_scores"
-    hs_resp = table.query(
-        **with_phase_filter(
-            {  # ADR-058: hide pilot habit scores
-                "KeyConditionExpression": Key("pk").eq(hs_pk),
-                "ScanIndexForward": False,
-                "Limit": 1,
-            }
-        )
-    )
-    hs_items = _decimal_to_float(hs_resp.get("Items", []))
-    vice_data = []
-    if hs_items:
-        latest_hs = hs_items[0]
-        raw_vs = latest_hs.get("vice_streaks") or {}
-        if isinstance(raw_vs, dict):
-            for name, streak_val in raw_vs.items():
-                if _is_blocked_vice(name):
-                    continue
-                vice_data.append(
-                    {
-                        "name": name,
-                        "current_streak": int(streak_val or 0),
-                        "holding": int(streak_val or 0) > 0,
-                    }
-                )
-        vice_data.sort(key=lambda v: -v["current_streak"])
+    # ── 3. (withheld) Restraint streaks — #6224, owner ruling 2026-11-23: no restraint streak, count or held/total
+    #    is published without his explicit approval, and none was found. The nameless rows let a reader count the
+    #    private categories and read their behaviour, and the stored daily held/total counted the never-public
+    #    categories too. Both fields stay in the payload, always empty; nothing is read for them.
+    vice_data: list = []
 
     # ── 4. Social connection quality (interactions) ──
     int_pk = f"{USER_PREFIX}interactions"
@@ -234,20 +148,8 @@ def mind_overview(*, _g) -> dict:
     resisted = sum(1 for t in temptations if t.get("resisted"))
     resist_rate = round(resisted / total_temptations * 100) if total_temptations else None
 
-    # ── 6. Journal entry count (as journaling progress signal) ──
-    journal_pk = f"{USER_PREFIX}notion"
-    try:
-        j_resp = table.query(
-            **with_phase_filter(
-                {  # ADR-058: hide pilot journal records
-                    "KeyConditionExpression": Key("pk").eq(journal_pk) & Key("sk").between(f"DATE#{d30}", f"DATE#{today}~"),
-                    "Select": "COUNT",
-                }
-            )
-        )
-        journal_count = j_resp.get("Count", 0)
-    except Exception:
-        journal_count = 0
+    # ── 6. (retired) The journal entry count — journal activity is private (owner ruling 2026-11-03);
+    #    the partition is not read here.
 
     # ── 7. Meditation / breathwork (Apple Health) ──
     ah_mind = _query_source("apple_health", d30, today)
@@ -281,69 +183,25 @@ def mind_overview(*, _g) -> dict:
         "daily": meditation_sessions,
     }
 
-    # ── 8. Vice streak timeline (30-day daily history) ──
-    hs_30d_resp = table.query(
-        **with_phase_filter(
-            {  # ADR-058: hide pilot habit scores
-                "KeyConditionExpression": Key("pk").eq(hs_pk) & Key("sk").between(f"DATE#{d30}", f"DATE#{today}"),
-                "ScanIndexForward": True,
-            }
-        )
-    )
-    hs_30d_items = _decimal_to_float(hs_30d_resp.get("Items", []))
-    vice_timeline = []
-    for hs_day in hs_30d_items:
-        day_date = hs_day.get("date") or hs_day.get("sk", "").replace("DATE#", "")
-        raw_vs = hs_day.get("vice_streaks") or {}
-        day_entry = {"date": day_date, "held": int(hs_day.get("vices_held", 0)), "total": int(hs_day.get("vices_total", 0))}
-        # Include per-vice streaks (filtered)
-        if isinstance(raw_vs, dict):
-            streaks = {}
-            for name, val in raw_vs.items():
-                if _is_blocked_vice(name):
-                    continue
-                streaks[name] = int(val or 0)
-            day_entry["streaks"] = streaks
-        vice_timeline.append(day_entry)
+    # ── 8. (withheld) The restraint timeline — #6224, see section 3. Always empty.
+    vice_timeline: list = []
 
-    # ── 9. Energy level from journal analysis (latest entry) ──
-    energy_level = None
-    try:
-        ja_resp = table.query(
-            **with_phase_filter(
-                {  # ADR-058: hide pilot journal analysis
-                    "KeyConditionExpression": Key("pk").eq(f"{USER_PREFIX}journal_analysis")
-                    & Key("sk").between(f"DATE#{d30}", f"DATE#{today}"),
-                    "ScanIndexForward": False,
-                    "Limit": 5,
-                }
-            )
-        )
-        ja_items = _decimal_to_float(ja_resp.get("Items", []))
-        energy_vals = [i.get("energy_level") for i in ja_items if i.get("energy_level")]
-        if energy_vals:
-            energy_level = energy_vals[0]  # Most recent
-    except Exception:
-        pass
+    # ── 9. (retired) The energy level read from the journal analysis — journal-derived, private
+    #    (owner ruling 2026-11-03); not read.
 
     return _ok(
         {
             "mind": {
                 "mind_pillar": mind_pillar,
-                "avg_valence": avg_valence,
-                "mood_entries_count": len(mood_entries),
-                "journal_entries_30d": journal_count,
                 "resist_rate_pct": resist_rate,
                 "total_temptations_90d": total_temptations,
                 "resisted_90d": resisted,
                 "total_interactions_30d": total_interactions,
                 "meaningful_pct": meaningful_pct,
                 "depth_counts": depth_counts,
-                "energy_level": energy_level,
             },
             "vice_streaks": vice_data,
             "vice_timeline": vice_timeline,
-            "mood_trend": mood_entries[-30:],
             "meditation": meditation_data,
         },
         cache_seconds=3600,

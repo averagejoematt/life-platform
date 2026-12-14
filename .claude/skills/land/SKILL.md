@@ -97,6 +97,55 @@ rolls itself back on a red QA, or fails before publishing, and nothing pages eit
 sha is. A generator change is outside the workflow's `paths` — dispatch it
 (`gh workflow run site-deploy.yml`) and read that run.
 
+**Before merging anything that must go live — and again whenever a live check finds content
+missing — read whether the plane's LAST deploy was rolled back.** A standing red gate rolls
+back every later deploy whatever it carries (2026-11-15: one 5 px overflow reverted the v9
+root ~9.5 h, a privacy fix with it; a smoke boundary reverted a healthy fleet). `success` on
+the rollback job = reverted; `skipped` = not. Fix or land the red first — a green merge is
+not a live change.
+
+```bash
+gh run view "$(gh run list --workflow web-preview-deploy.yml --branch main --status completed --limit 1 --json databaseId -q '.[0].databaseId')" --json headSha,jobs -q '.headSha[0:9] + "  " + ([.jobs[] | select(.name | startswith("Auto-rollback")) | .name + ": " + .conclusion] | join(", "))'   # v9 root
+gh run view "$(gh run list --workflow ci-cd.yml --branch main --status completed --limit 1 --json databaseId -q '.[0].databaseId')" --json headSha,jobs -q '.headSha[0:9] + "  " + ([.jobs[] | select(.name | startswith("Auto-rollback")) | .name + ": " + .conclusion] | join(", "))'   # Lambda fleet
+```
+
+**A page assertion the root smoke makes is held before the merge (2026-11-27, #6320).** `deploy/smoke_test_site.sh`
+asserts fixed strings on the live v9 pages and runs only after the sync; #6321 removed asserted markup, passed every
+pre-merge gate and was rolled back in production. `scripts/check_www_build.py`'s scan now reads those rows
+(`scripts/www_smoke_pins.py`) and fails the web gate on the PR. When a www change removes or renames page markup, change
+the smoke row in the same PR; a `deploy/`- or `qa/`-only fix does not trigger the v9 deploy, so dispatch
+`gh workflow run web-preview-deploy.yml --ref main -f target=root` and read that run.
+
+**A privacy fix to the site has more than one copy (2026-11-15, #6083).** The root being right says nothing about
+the preview `/next/v9/` (empty outside a rehearsal), the pages a build no longer writes (the sync never deletes), or
+the nightly archive `/archive/latest.tar.gz`. One command reads every public copy against the live publication policy
+and prints, in order, what a human runs — it runs none of it:
+
+```bash
+python3 scripts/check_public_copies.py --remediation   # exit 0 = every copy clean AND the archive is newer than the fix
+```
+
+Run it after the fix is live at the root, do what it prints (`deploy/quarantine_public_copy.sh` copies a public
+object to `backups/` before it removes it; the archive is regenerated, never removed), and run it again until it
+exits 0. The v9 deploy runs the same guard (`--check`) after every sync; a red there is a copy to repair, never a
+reason to revert the root.
+
+**The guard does not enumerate every copy yet (#6223), so a privacy removal also walks these by hand (2026-11-23/24):**
+superseded link-preview images (`site/assets/og/**`), CI artifacts on this PUBLIC repo that hold rendered pages or
+screenshots (`gh api repos/{owner}/{repo}/actions/artifacts` — preserve privately, then delete), every generated JSON
+a writer copies the text into (`generated/*.json`, e.g. the brief's summary line in `public_stats.json`/`pulse.json`),
+and every outbound channel that renders it (subscriber email). Then rebuild the archive. **Order matters:** merge the
+repo-side stub or fix FIRST, then quarantine the stored copy — the reverse leaves a window in which the guard reads
+the page as unreadable and reds every build (2026-11-25, ~32 min, #6266).
+
+**A red root smoke also freezes the rollback baseline.** "Record this green root build as the previous build" is
+skipped on every red run, so `www-previous/LATEST` keeps the last green build — 2026-11-22/23 it stayed ~8.7 h at a
+build from before the editions, and a rollback in that window would have restored retired pages. When root smoke is
+red, the rollback target is stale: fix the red before anything else ships to the root.
+
+A CloudFront path is cached (`/archive/latest.tar.gz` for an hour, and a query string is not part of its key), so
+"I re-fetched it" proves nothing until the invalidation completes.
+
 **Merged is not deployed. Deployed is not verified.**
 
 A `Fixes` auto-closure proves the merge and nothing else — if CI/CD died before the deploy

@@ -37,7 +37,7 @@ REGISTRY_PATH = os.path.join(MCP_DIR, "registry.py")
 # Expected tool count range — update when consolidating or adding tools
 EXPECTED_MIN_TOOLS = 50  # #395 ER-04 prune (2026-07-08): registry cut 143 -> 60 against 30d usage telemetry
 EXPECTED_MAX_TOOLS = (
-    88  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
+    99  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
     # +1 audit_coach_dossier (#1387); +1 manage_diary_claims (#1841) — deliberate additions.
     # +5 (#3668): describe_platform_surfaces + get_platform_surface (the index and the waiter — TWO tools
     # covering 59 unreachable owner-relevant endpoints, deliberately NOT 59 tools, because an oversized
@@ -69,6 +69,40 @@ EXPECTED_MAX_TOOLS = (
     # or from his Claude chat; ONE write tool into the store the email door also writes, no read twin.
     # +1 (#5073): get_may_tracker — the owner-only weekly May tracker; a `view` on a shared tool was ruled
     # out because the target date and band must never ride a tool a reader surface or narrative path calls.
+    # +1 (#5612): log_advice_link — owner ruling F (2026-11-02): an evidence-only link between ONE logged
+    # decision and ONE coach recommendation; the sole writer of the ADVICELINK# family, so it is a tool of
+    # its own (the "only the owner write path sets a state" guard needs exactly one writer to name).
+    # +1 (#5575): manage_training_phase — the computed phase's status plus the owner's veto and override (the #5574
+    # ruling: a proposal takes effect at the next block start unless he vetoes, by an MCP write). Owner-only, so not a
+    # `view` on get_training (analytics a narrative path reads); ONE tool with three actions, not three tools.
+    # +1 (2026-11-11): get_advice_link_queue — the read-only queue of the coaches' recent asks beside what Matthew
+    # recorded (owner-approved coach accountability, 2026-11-12). Not a `view` on get_decisions: it spans the coach
+    # partitions, his notes and check-ins, and labelled activity context, and it must stay provably write-free.
+    # +1 (#6087): log_challenge_checkin — owner ruling 2026-11-16: a public interaction must never overwrite his
+    # challenge record, so the anonymous door lost its write on his row and his own check-in needed an
+    # owner-authenticated door. An MCP tool rather than a Site API owner-token route, so the public role holds no
+    # write grant on the partition at all.
+    # +1 (#6158): manage_coach_recommendation — owner ruling 2026-11-22 §1: the ONE recommendation record
+    # (recommendation -> his response -> follow-up -> outcome). Owner-only and the record's sole writer, so a tool of its
+    # own; ONE tool with six actions (record / respond / follow_up / outcome / link_correction / list), not six tools.
+    # +1 (#6177): manage_chapter_corrections — owner rulings 2026-11-22 §3/§7: a dated public correction to a published
+    # chapter, signed by the platform, public only once his approval is recorded ON it. ONE tool, three actions
+    # (list/propose/approve); the sole writer of the CHAPTER_CORRECTION# rows, and an MCP door because the approval
+    # must be his (the Site API stays read-only for it).
+    # +1 (#6208): manage_research_finding — owner rulings 2026-11-22 (epic #6206): the owner-only research findings store
+    # (verified sources, dedupe, append-only history). The store's sole writer, so a tool of its own; ONE tool with seven
+    # actions (record / add_source / set_state / link / decide / correct / list), not seven tools.
+    # +1 (#6292): manage_personal_hypothesis — owner rulings 2026-11-26: revisable, evidence-linked hypotheses about him in
+    # the findings partition. A tool of its own (not more actions on manage_research_finding) because EVERY write of it is
+    # queue-only through the #6287 approval scope, while a finding is a direct owner write; ONE tool, nine actions.
+    # +1 (#6294): get_development_profile — owner rulings 2026-11-26: a private per-domain development profile (status,
+    # basis, evidence, not-observed, his last view, the disagreement call; no roll-up). A READ over stores other tools
+    # already read; ONE tool, no actions, writes nothing.
+    # +1 (#6484): manage_weekly_checkin — owner design approval 2026-11-30 (C1-C3): the Sunday check-in's read, its live
+    # preview and his yes/no answer (a WRITE that binds a yes into next week). Owner-only and never published, so not a
+    # `view` on get_may_tracker (a read verb); ONE tool with three actions, not three tools.
+    # +1 (#6473): log_tape_measurement — the tape-day prompt said 'log it with your coach' and no chat door wrote the
+    # measurements row (only the S3 CSV drop). No existing write tool owns that partition; ONE tool, no read twin.
 )
 
 

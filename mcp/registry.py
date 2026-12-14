@@ -9,6 +9,8 @@ from common.constants import PLAN_DAILY_PROTEIN_MIN_G
 from mcp.config import RAW_DAY_LIMIT, SOURCES
 from mcp.tool_annotations import annotate_tools  # #4286: readOnlyHint/destructiveHint/idempotentHint
 from mcp.tool_output_schemas import attach_output_schemas  # #4286 box 2: outputSchema, the ten most-called tools
+from mcp.tools_advice_links import LOG_ADVICE_LINK_DESCRIPTION, LOG_ADVICE_LINK_INPUT, tool_log_advice_link  # #5612
+from mcp.tools_advice_queue import ADVICE_QUEUE_DESCRIPTION, ADVICE_QUEUE_INPUT, tool_get_advice_link_queue  # read-only ask queue
 
 # BENCH-1: cut-benchmarking & regain firewall (PRIVATE, view-dispatched).
 from mcp.tools_benchmark import GET_BENCHMARK_DESCRIPTION, tool_get_benchmark
@@ -16,9 +18,17 @@ from mcp.tools_benchmark import GET_BENCHMARK_DESCRIPTION, tool_get_benchmark
 # #1478: one-call session opener aggregating six pending-capture surfaces.
 from mcp.tools_capture import tool_get_capture_queues
 from mcp.tools_cgm import tool_get_cgm
+from mcp.tools_challenges import CHALLENGE_CHECKIN_DESCRIPTION, CHALLENGE_CHECKIN_INPUT, tool_log_challenge_checkin  # #6087
+from mcp.tools_chapter_corrections import MCC_DESCRIPTION, MCC_INPUT, tool_manage_chapter_corrections  # #6177
 
 # #915: ad-hoc coach check-in loop — coaches ask, Matthew answers verbatim.
-from mcp.tools_coach_checkin import tool_get_coach_checkin_queue, tool_log_coach_calibration, tool_log_coach_checkin
+from mcp.tools_coach_checkin import (
+    LOG_COACH_CALIBRATION_INPUT,
+    LOG_COACH_CHECKIN_INPUT,
+    tool_get_coach_checkin_queue,
+    tool_log_coach_calibration,
+    tool_log_coach_checkin,
+)
 
 # #1690 (epic #1687 S3): correct a weekly-review-pack item by number from chat.
 from mcp.tools_coach_corrections import tool_log_coach_correction
@@ -31,6 +41,7 @@ from mcp.tools_coach_intelligence import (
     tool_get_predictions,
 )
 from mcp.tools_coach_packet import COACH_PACKET_DESCRIPTION, COACH_PACKET_INPUT, tool_get_coach_session_packet  # #4082
+from mcp.tools_coach_recommendations import MANAGE_REC_DESCRIPTION, MANAGE_REC_INPUT, tool_manage_coach_recommendation  # #6158
 from mcp.tools_coach_vision import GET_COACH_VISION_DESCRIPTION, GET_COACH_VISION_INPUT, tool_get_coach_vision  # #3759
 from mcp.tools_correlation import tool_get_zone2_breakdown
 from mcp.tools_data import (
@@ -41,7 +52,7 @@ from mcp.tools_data import (
     tool_get_sources,
     tool_search_activities,
 )
-from mcp.tools_decisions import tool_get_decisions, tool_log_decision, tool_update_decision_outcome
+from mcp.tools_decisions import GET_DECISIONS_INPUT, tool_get_decisions, tool_log_decision, tool_update_decision_outcome
 
 # #3692: the model-facing selection prose lives in a cohesive sibling so this file
 # stays the wiring table it says it is. Two descriptions stayed inline below — see
@@ -51,10 +62,12 @@ from mcp.tools_descriptions import (
     AUDIT_COACH_DOSSIER_DESCRIPTION,
     CLOSE_TODOIST_TASK_DESCRIPTION,
     CREATE_EXPERIMENT_DESCRIPTION,
+    CREATE_EXPERIMENT_TYPE_PROPS,
     CREATE_TODOIST_TASK_DESCRIPTION,
     CURATE_HORIZON_DESCRIPTION,
     DELETE_PLATFORM_MEMORY_DESCRIPTION,
     DESCRIBE_PLATFORM_SURFACES_DESCRIPTION,
+    DESIGN_METRIC_DESCRIPTION,
     END_EXPERIMENT_DESCRIPTION,
     EVALUATE_PREDICTION_DESCRIPTION,
     FIND_DAYS_DESCRIPTION,
@@ -74,6 +87,7 @@ from mcp.tools_descriptions import (
     GET_EXERCISE_NOTES_DESCRIPTION,
     GET_EXERCISE_NOTES_INPUT,
     GET_EXPERIMENT_CYCLE_DESCRIPTION,
+    GET_EXPERIMENT_CYCLE_INPUT,
     GET_EXPERIMENT_RESULTS_DESCRIPTION,
     GET_FIELD_NOTES_DESCRIPTION,
     GET_FLOURISHING_TREND_DESCRIPTION,
@@ -102,6 +116,7 @@ from mcp.tools_descriptions import (
     GET_SOURCES_DESCRIPTION,
     GET_TODOIST_SNAPSHOT_DESCRIPTION,
     GET_TRAINING_DESCRIPTION,
+    GET_TRAINING_INPUT,
     GET_WEIGHT_LOSS_PROGRESS_DESCRIPTION,
     GET_WORKOUT_DETAIL_DESCRIPTION,
     GET_WORKOUTS_DESCRIPTION,
@@ -124,6 +139,7 @@ from mcp.tools_descriptions import (
     MANAGE_SICK_DAYS_DESCRIPTION,
     MARK_JOURNAL_QUOTE_DESCRIPTION,
     PLAN_NEXT_SESSION_DESCRIPTION,
+    PLAN_NEXT_SESSION_INPUT,
     READ_PLATFORM_MEMORY_DESCRIPTION,
     SAVE_INSIGHT_DESCRIPTION,
     SEARCH_ACTIVITIES_DESCRIPTION,
@@ -131,6 +147,11 @@ from mcp.tools_descriptions import (
     UPDATE_INSIGHT_OUTCOME_DESCRIPTION,
     UPDATE_TODOIST_TASK_DESCRIPTION,
     WRITE_PLATFORM_MEMORY_DESCRIPTION,
+)
+from mcp.tools_development_profile import (  # #6294
+    GET_DEVELOPMENT_PROFILE_DESCRIPTION,
+    GET_DEVELOPMENT_PROFILE_INPUT,
+    tool_get_development_profile,
 )
 from mcp.tools_habits import tool_get_habit_reflection_queue, tool_log_habit_reflection
 from mcp.tools_health import tool_get_daily_metrics, tool_get_readiness_score, tool_get_weight_loss_progress
@@ -156,11 +177,18 @@ from mcp.tools_lifestyle import (
     tool_update_insight_outcome,
 )
 from mcp.tools_may_tracker import GET_MAY_TRACKER_DESCRIPTION, GET_MAY_TRACKER_INPUT, tool_get_may_tracker  # #5073
-from mcp.tools_memory import tool_delete_platform_memory, tool_list_memory_categories, tool_read_platform_memory, tool_write_platform_memory
+from mcp.tools_memory import (
+    WRITE_PLATFORM_MEMORY_INPUT,
+    tool_delete_platform_memory,
+    tool_list_memory_categories,
+    tool_read_platform_memory,
+    tool_write_platform_memory,
+)
 from mcp.tools_meta import list_registered_tools  # #3668: the meta-tool body, lifted out of this table
 from mcp.tools_nutrition import tool_get_deficit_sustainability, tool_get_nutrition
 from mcp.tools_owner_words import LOG_OWNER_NOTE_DESCRIPTION, LOG_OWNER_NOTE_INPUT, tool_log_owner_note  # #4584
 from mcp.tools_pending_writes import MANAGE_PENDING_WRITES_DESCRIPTION, MANAGE_PENDING_WRITES_INPUT, tool_manage_pending_writes  # #4078
+from mcp.tools_personal_hypotheses import MANAGE_HYPOTHESIS_DESCRIPTION, MANAGE_HYPOTHESIS_INPUT, tool_manage_personal_hypothesis  # #6292
 from mcp.tools_plan import tool_plan_next_session
 
 # #3668: the three hot-path named tools (cycle / habits / cost) over the same waiter
@@ -183,7 +211,8 @@ from mcp.tools_reading import (
     tool_get_reading_track_record,
     tool_manage_reading,
 )
-from mcp.tools_sick_days import tool_manage_sick_days
+from mcp.tools_research_findings import MANAGE_FINDING_DESCRIPTION, MANAGE_FINDING_INPUT, tool_manage_research_finding  # #6208
+from mcp.tools_sick_days import MANAGE_SICK_DAYS_INPUT, tool_manage_sick_days  # #6208: input table beside its tool
 from mcp.tools_social import tool_get_social_dashboard
 from mcp.tools_social_connection import tool_get_social_connection_trend  # lifted out of tools_lifestyle by #2221
 from mcp.tools_strength import tool_get_exercise_history, tool_get_muscle_volume
@@ -197,9 +226,12 @@ from mcp.tools_surfaces import (  # #4584: the two input schemas moved beside th
     tool_describe_platform_surfaces,
     tool_get_platform_surface,
 )
+from mcp.tools_tape import LOG_TAPE_MEASUREMENT_DESCRIPTION, LOG_TAPE_MEASUREMENT_INPUT, tool_log_tape_measurement  # #6473
 from mcp.tools_todoist import PRIORITY_DESCRIPTION, close_todoist_task, create_todoist_task, tool_get_todoist_snapshot, update_todoist_task
 from mcp.tools_training import tool_get_acwr_status, tool_get_training
 from mcp.tools_training_notes import tool_get_exercise_notes
+from mcp.tools_training_phase import MANAGE_TRAINING_PHASE_DESCRIPTION, MANAGE_TRAINING_PHASE_INPUT, tool_manage_training_phase  # #5575
+from mcp.tools_weekly_checkin import MANAGE_WEEKLY_CHECKIN_DESCRIPTION, MANAGE_WEEKLY_CHECKIN_INPUT, tool_manage_weekly_checkin  # #6484
 
 # Vacation fund tracker ($1/workout-mile since experiment start).
 
@@ -210,11 +242,7 @@ TOOLS = {
     # schema NAME stays here, which is what R3 reads.
     "get_exercise_notes": {
         "fn": tool_get_exercise_notes,
-        "schema": {
-            "name": "get_exercise_notes",
-            "description": GET_EXERCISE_NOTES_DESCRIPTION,
-            "inputSchema": GET_EXERCISE_NOTES_INPUT,
-        },
+        "schema": {"name": "get_exercise_notes", "description": GET_EXERCISE_NOTES_DESCRIPTION, "inputSchema": GET_EXERCISE_NOTES_INPUT},
     },
     "get_sources": {
         "fn": tool_get_sources,
@@ -347,6 +375,30 @@ TOOLS = {
         "fn": tool_get_may_tracker,
         "schema": {"name": "get_may_tracker", "description": GET_MAY_TRACKER_DESCRIPTION, "inputSchema": GET_MAY_TRACKER_INPUT},
     },
+    "log_tape_measurement": {  # #6473: the chat door to the measurements row the CSV drop writes
+        "fn": tool_log_tape_measurement,
+        "schema": {
+            "name": "log_tape_measurement",
+            "description": LOG_TAPE_MEASUREMENT_DESCRIPTION,
+            "inputSchema": LOG_TAPE_MEASUREMENT_INPUT,
+        },
+    },
+    "manage_weekly_checkin": {  # #6484: the owner-only Sunday check-in — read, preview, his yes/no answer
+        "fn": tool_manage_weekly_checkin,
+        "schema": {
+            "name": "manage_weekly_checkin",
+            "description": MANAGE_WEEKLY_CHECKIN_DESCRIPTION,
+            "inputSchema": MANAGE_WEEKLY_CHECKIN_INPUT,
+        },
+    },
+    "manage_training_phase": {  # #5575: the computed phase — status, the owner's veto and override
+        "fn": tool_manage_training_phase,
+        "schema": {
+            "name": "manage_training_phase",
+            "description": MANAGE_TRAINING_PHASE_DESCRIPTION,
+            "inputSchema": MANAGE_TRAINING_PHASE_INPUT,
+        },
+    },
     "get_predictions": {
         "fn": tool_get_predictions,
         "schema": {
@@ -462,21 +514,7 @@ TOOLS = {
         "schema": {
             "name": "get_training",
             "description": GET_TRAINING_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "view": {
-                        "type": "string",
-                        "description": "load (default), periodization, recommendation, or cardio_fitness (the Apple Watch's VO2 max arc + cardio signals).",
-                        "enum": ["load", "periodization", "recommendation", "cardio_fitness"],
-                    },
-                    "start_date": {"type": "string", "description": "[load/periodization] Start date YYYY-MM-DD."},
-                    "end_date": {"type": "string", "description": "[load/periodization] End date YYYY-MM-DD (default: today)."},
-                    "date": {"type": "string", "description": "[recommendation] Target date YYYY-MM-DD (default: today)."},
-                    "weeks": {"type": "number", "description": "[periodization] Number of weeks to analyse (default: 12)."},
-                },
-                "required": [],
-            },
+            "inputSchema": GET_TRAINING_INPUT,  # #5575: moved beside its description (pays for manage_training_phase)
         },
     },
     "get_daily_metrics": {
@@ -549,51 +587,11 @@ TOOLS = {
     },
     "plan_next_session": {
         "fn": tool_plan_next_session,
-        "schema": {
-            "name": "plan_next_session",
-            "description": PLAN_NEXT_SESSION_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "target_date": {"type": "string", "description": "Session date YYYY-MM-DD. Defaults to today (Pacific)."},
-                    "routine_id": {
-                        "type": "string",
-                        "description": "Stage 2 (#3752): a drafted routine_id to red-team. Runs the four critics over disjoint evidence, applies their changes to the draft, stores the verdicts on it; a veto then blocks commit.",
-                    },
-                    "veto_override": {
-                        "type": "object",
-                        "description": (
-                            "#4076, stage 2 only: Matthew overrules ONE vetoing critic. {critic: muscle_defense|joints_tendons|"
-                            "rate_advocate|blueprint_historian, owner_words: his words VERBATIM, error_class?: corrections-ledger class}. "
-                            "Only that critic's veto is marked overridden (recorded on the routine, in the Hevy notes and in the "
-                            "corrections ledger); every other critic's changes still apply and any other veto still blocks."
-                        ),
-                        "properties": {
-                            "critic": {"type": "string"},
-                            "owner_words": {"type": "string"},
-                            "error_class": {"type": "string"},
-                        },
-                    },
-                    "dry_run": {
-                        "type": "boolean",
-                        "description": (
-                            "#4076, stage 2 only: run the critics, the override and the changes exactly as a real run, but WRITE "
-                            "NOTHING (no routine version or routine_index row, no coach thread row, no corrections-ledger row). "
-                            "Every put it would make is returned under critics.would_write. Default false."
-                        ),
-                    },
-                },
-                "required": [],
-            },
-        },
+        "schema": {"name": "plan_next_session", "description": PLAN_NEXT_SESSION_DESCRIPTION, "inputSchema": PLAN_NEXT_SESSION_INPUT},
     },
     "get_coach_session_packet": {
         "fn": tool_get_coach_session_packet,
-        "schema": {
-            "name": "get_coach_session_packet",
-            "description": COACH_PACKET_DESCRIPTION,
-            "inputSchema": COACH_PACKET_INPUT,
-        },
+        "schema": {"name": "get_coach_session_packet", "description": COACH_PACKET_DESCRIPTION, "inputSchema": COACH_PACKET_INPUT},
     },
     "get_exercise_history": {
         "fn": tool_get_exercise_history,
@@ -925,11 +923,7 @@ TOOLS = {
                     "notes": {"type": "string", "description": "Additional context or protocol details."},
                     "library_id": {"type": "string", "description": "ID from experiment_library.json to link this run to a library entry."},
                     "duration_tier": {"type": "string", "description": "'7-day sprint', '30-day trial', or '60-day deep dive'."},
-                    "experiment_type": {
-                        "type": "string",
-                        "description": "'measurable' (has biomarker endpoint) or 'behavioral' (compliance tracking).",
-                    },
-                    "planned_duration_days": {"type": "integer", "description": "Target duration in days."},
+                    **CREATE_EXPERIMENT_TYPE_PROPS,  # #6210: type/duration/overlap args live in tools_descriptions
                     "why_now": {
                         "type": "string",
                         "description": (
@@ -1006,15 +1000,8 @@ TOOLS = {
                                 "type": "object",
                                 "description": "The frozen success criterion.",
                                 "properties": {
-                                    "metric": {
-                                        "type": "string",
-                                        "description": (
-                                            "One of: sleep_score, sleep_efficiency_pct, deep_pct, rem_pct, sleep_duration_hours, "
-                                            "sleep_onset_latency_min, recovery_score, hrv_rmssd, resting_heart_rate, garmin_stress, "
-                                            "body_battery_high, weight_lbs, calories, protein_g, steps, cgm_mean_glucose, "
-                                            "cgm_time_in_range_pct."
-                                        ),
-                                    },
+                                    # #6209: the literal is pinned to DESIGN_METRICS by tests/test_lift_outcomes_6209.py
+                                    "metric": {"type": "string", "description": DESIGN_METRIC_DESCRIPTION},
                                     "direction": {"type": "string", "description": "'higher' or 'lower' — the predicted change."},
                                     "min_effect": {
                                         "type": "number",
@@ -1165,29 +1152,7 @@ TOOLS = {
     # ── Life Event Tagging (#40) ──
     "manage_sick_days": {
         "fn": tool_manage_sick_days,
-        "schema": {
-            "name": "manage_sick_days",
-            "description": MANAGE_SICK_DAYS_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "description": "list (default), log, or clear.",
-                        "enum": ["list", "log", "clear"],
-                    },
-                    "date": {"type": "string", "description": "[log/clear] Date YYYY-MM-DD."},
-                    "dates": {"type": "array", "items": {"type": "string"}, "description": "[log] List of dates to flag at once."},
-                    "reason": {
-                        "type": "string",
-                        "description": "[log] Optional reason (e.g. 'flu', 'rest day', 'travel'). [clear] Optional note on why it was cleared.",
-                    },
-                    "start_date": {"type": "string", "description": "[list] Start of range (default: 30 days ago)."},
-                    "end_date": {"type": "string", "description": "[list] End of range (default: today)."},
-                },
-                "required": [],
-            },
-        },
+        "schema": {"name": "manage_sick_days", "description": MANAGE_SICK_DAYS_DESCRIPTION, "inputSchema": MANAGE_SICK_DAYS_INPUT},
     },
     # ── Contact Frequency Tracking (#42) ──
     "get_social_dashboard": {
@@ -1298,39 +1263,7 @@ TOOLS = {
         "schema": {
             "name": "write_platform_memory",
             "description": WRITE_PLATFORM_MEMORY_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "category": {
-                        "type": "string",
-                        "description": (
-                            "Sanctioned memory category (e.g. 'life_context', 'constraints_preferences', "
-                            "'failure_patterns', 'what_worked', 'coaching_calibration'). Aliases accepted: "
-                            "'episodic_wins' → what_worked, 'failure_pattern' → failure_patterns."
-                        ),
-                    },
-                    "content": {"type": "object", "description": 'Key-value dict; put the readable core in "summary" — what coaches read.'},
-                    "date": {"type": "string", "description": "Date for the record (YYYY-MM-DD). Defaults to today."},
-                    "replace_key": {"type": "string", "description": "Exact sk of the one row to rewrite; default adds a new row (#4171)"},
-                    "privacy_tier": {
-                        "type": "string",
-                        "enum": ["public_ok", "coach_context", "private"],
-                        "description": (
-                            "Optional per-record privacy override — may only TIGHTEN the category default. "
-                            "'private' never reaches any generation prompt."
-                        ),
-                    },
-                    "domains": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": (
-                            "Optional bare coach ids this memory is relevant to (sleep, training, nutrition, mind, "
-                            "physical, glucose, labs, explorer). Default: the category's rule (usually all coaches)."
-                        ),
-                    },
-                },
-                "required": ["category", "content"],
-            },
+            "inputSchema": WRITE_PLATFORM_MEMORY_INPUT,
         },
     },
     "read_platform_memory": {
@@ -1516,15 +1449,7 @@ TOOLS = {
         "schema": {
             "name": "get_decisions",
             "description": GET_DECISIONS_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "days": {"type": "integer", "description": "Look back N days (default 30)."},
-                    "pillar": {"type": "string", "description": "Filter by pillar (e.g. 'sleep', 'nutrition')."},
-                    "outcome_only": {"type": "boolean", "description": "If true, only return decisions with recorded outcomes."},
-                },
-                "required": [],
-            },
+            "inputSchema": GET_DECISIONS_INPUT,
         },
     },
     "update_decision_outcome": {
@@ -1547,6 +1472,38 @@ TOOLS = {
                 "required": ["sk"],
             },
         },
+    },
+    "log_advice_link": {  # #5612 (ruling F): owner-asserted decision <-> coach recommendation link
+        "fn": tool_log_advice_link,
+        "schema": {"name": "log_advice_link", "description": LOG_ADVICE_LINK_DESCRIPTION, "inputSchema": LOG_ADVICE_LINK_INPUT},
+    },
+    "manage_coach_recommendation": {  # #6158: the ONE recommendation record — owner-only, every write his explicit act
+        "fn": tool_manage_coach_recommendation,
+        "schema": {"name": "manage_coach_recommendation", "description": MANAGE_REC_DESCRIPTION, "inputSchema": MANAGE_REC_INPUT},
+    },
+    "manage_research_finding": {  # #6208: the research findings store — owner-only, every write his explicit act
+        "fn": tool_manage_research_finding,
+        "schema": {"name": "manage_research_finding", "description": MANAGE_FINDING_DESCRIPTION, "inputSchema": MANAGE_FINDING_INPUT},
+    },
+    "manage_personal_hypothesis": {  # #6292: his working hypotheses — reads direct, every write queue-only
+        "fn": tool_manage_personal_hypothesis,
+        "schema": {
+            "name": "manage_personal_hypothesis",
+            "description": MANAGE_HYPOTHESIS_DESCRIPTION,
+            "inputSchema": MANAGE_HYPOTHESIS_INPUT,
+        },
+    },
+    "get_development_profile": {  # #6294: owner-only, read-only — per-domain status with its evidence, no roll-up
+        "fn": tool_get_development_profile,
+        "schema": {
+            "name": "get_development_profile",
+            "description": GET_DEVELOPMENT_PROFILE_DESCRIPTION,
+            "inputSchema": GET_DEVELOPMENT_PROFILE_INPUT,
+        },
+    },
+    "get_advice_link_queue": {  # read-only: the coaches' recent asks beside what Matthew recorded; writes nothing
+        "fn": tool_get_advice_link_queue,
+        "schema": {"name": "get_advice_link_queue", "description": ADVICE_QUEUE_DESCRIPTION, "inputSchema": ADVICE_QUEUE_INPUT},
     },
     # ── IC-18: Cross-Domain Hypothesis Engine ───────────────────────────────────────────
     # ── BS-12: Deficit Sustainability Tracker ──
@@ -1686,6 +1643,10 @@ TOOLS = {
                     },
                     "notes": {"type": "string", "description": "draft_custom only: one-line session WHY-note shown in Hevy."},
                     "departure_reason": {"type": "string", "description": "draft_custom, REQUIRED (#5055): why it departs from `draft`."},
+                    "no_cardio": {
+                        "type": "string",
+                        "description": "draft_custom (#6380): why this session has no cardio block (recorded).",
+                    },
                     "routine_id": {"type": "string", "description": "Routine id. Required for dry_run, commit, get, archive, adherence."},
                     "owner_override_redteam": {"type": "boolean", "description": "commit (#4066): owner-only override."},
                     "override_reason": {"type": "string", "description": "commit (#4066): the owner's own words for that override."},
@@ -1696,7 +1657,7 @@ TOOLS = {
                     "start_date": {"type": "string", "description": "List action: range start (YYYY-MM-DD)."},
                     "end_date": {"type": "string", "description": "List action: range end (YYYY-MM-DD)."},
                     "limit": {"type": "integer", "default": 50, "description": "Max items returned by list."},
-                    "recovery_tier": {"type": "string", "description": "green | yellow | red; overrides the yellow default."},
+                    "recovery_tier": {"type": "string", "description": "green | yellow | red; overrides the Whoop tier the draft reads."},
                     "acwr_flag": {"type": "string", "description": "safe | caution | high | very_high."},
                     "volume_7d": {"type": "object", "description": "Optional map of muscle->sets completed in last 7d."},
                     "days_since_last_workout": {"type": "integer"},
@@ -2043,20 +2004,7 @@ TOOLS = {
         "schema": {
             "name": "log_coach_checkin",
             "description": LOG_COACH_CHECKIN_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "checkin_id": {
-                        "type": "string",
-                        "description": "The question's checkin_id from get_coach_checkin_queue (starts with 'CHECKIN#').",
-                    },
-                    "coach_id": {"type": "string", "description": "Optional: the asking coach's id — speeds up the lookup."},
-                    "answer": {"type": "string", "description": "Matthew's answer, verbatim. Omit when skip=true."},
-                    "skip": {"type": "boolean", "description": "true = Matthew declines this question (zero penalty)."},
-                    "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional topic tags (max 5)."},
-                },
-                "required": ["checkin_id"],
-            },
+            "inputSchema": LOG_COACH_CHECKIN_INPUT,  # #6087: moved beside its tool (pays log_challenge_checkin's lines)
         },
     },
     # #1481: conversational self-calibration — the asking coach re-grades itself from the answer.
@@ -2065,38 +2013,7 @@ TOOLS = {
         "schema": {
             "name": "log_coach_calibration",
             "description": LOG_COACH_CALIBRATION_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "checkin_id": {
-                        "type": "string",
-                        "description": "The ANSWERED check-in this calibration derives from (starts with 'CHECKIN#').",
-                    },
-                    "coach_id": {"type": "string", "description": "Optional: the asking coach's id — speeds up the lookup."},
-                    "subdomain": {
-                        "type": "string",
-                        "description": "The subdomain being re-graded (reuse existing CONFIDENCE# vocabulary where it fits).",
-                    },
-                    "direction": {
-                        "type": "string",
-                        "enum": ["up", "down", "hold"],
-                        "description": "up = the answer clarified/confirmed the coach's read; down = it revealed a blind spot; hold = record the learning without a confidence move.",
-                    },
-                    "takeaway": {
-                        "type": "string",
-                        "description": "What the coach learned, tightly paraphrasing the answer — no invented context (max 600 chars).",
-                    },
-                    "answer_excerpt": {
-                        "type": "string",
-                        "description": "Optional: the exact phrase of Matthew's answer this rests on — must appear verbatim in the stored answer.",
-                    },
-                    "weight": {
-                        "type": "number",
-                        "description": "Optional confidence-move weight 0.1-1.0 (default 0.5; 1.0 = as strong as one graded prediction, the hard cap).",
-                    },
-                },
-                "required": ["checkin_id", "subdomain", "direction", "takeaway"],
-            },
+            "inputSchema": LOG_COACH_CALIBRATION_INPUT,  # #6087: beside its tool
         },
     },
     # #1478: one-call session opener aggregating six pending-capture surfaces.
@@ -2122,6 +2039,14 @@ TOOLS = {
     },
     # #4078: chat's "queued pending approval" made real — enqueue / list / approve / discard.
     # #4584: his own words from chat, stored verbatim; a clean note is public (owner decision 2026-10-04).
+    "log_challenge_checkin": {  # #6087: the owner's own challenge check-in — the public door can no longer write his row
+        "fn": tool_log_challenge_checkin,
+        "schema": {"name": "log_challenge_checkin", "description": CHALLENGE_CHECKIN_DESCRIPTION, "inputSchema": CHALLENGE_CHECKIN_INPUT},
+    },
+    "manage_chapter_corrections": {  # #6177: dated public chapter corrections, platform-signed, public only once he approves
+        "fn": tool_manage_chapter_corrections,
+        "schema": {"name": "manage_chapter_corrections", "description": MCC_DESCRIPTION, "inputSchema": MCC_INPUT},
+    },
     "log_owner_note": {
         "fn": tool_log_owner_note,
         "schema": {"name": "log_owner_note", "description": LOG_OWNER_NOTE_DESCRIPTION, "inputSchema": LOG_OWNER_NOTE_INPUT},
@@ -2156,13 +2081,7 @@ TOOLS = {
         "schema": {
             "name": "get_experiment_cycle",
             "description": GET_EXPERIMENT_CYCLE_DESCRIPTION,
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "date": {"type": "string", "description": "YYYY-MM-DD — which cycle a past date belonged to. Default: today (PT)."}
-                },
-                "required": [],
-            },
+            "inputSchema": GET_EXPERIMENT_CYCLE_INPUT,  # #6177: moved beside its description (pays the two new tools' lines)
         },
     },
     "get_habit_completion": {

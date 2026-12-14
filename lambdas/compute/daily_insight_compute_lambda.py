@@ -56,6 +56,7 @@ from common.pacific_time import pacific_clock_label, pacific_now  # #2811: THE P
 from experiment.phase_filter import source_reads_cross_phase, with_phase_filter  # ADR-058 / #2109
 from health import (
     early_warning,  # #5121: the relapse early-warning detector (IC-5), owner-only
+    nutrition_logging,  # #6401: THE complete / partial / missing food-day definition
     personal_baselines,  # #543: percentile bands from Matthew's own distribution (ADR-105 r4)
 )
 from health.calorie_target import target_kcal  # #5095: the ONE calorie target
@@ -77,8 +78,6 @@ USER_ID = os.environ.get("USER_ID", "matthew")
 
 USER_PREFIX = f"USER#{USER_ID}#SOURCE#"
 PROFILE_PK = f"USER#{USER_ID}"
-
-_api_key_cache = None
 
 dynamodb = boto3.resource("dynamodb", region_name=_REGION)
 table = dynamodb.Table(TABLE_NAME)
@@ -411,18 +410,6 @@ def build_memory_context():
 # ==============================================================================
 
 
-def _get_api_key():
-    """Lazy-load Anthropic API key from Secrets Manager."""
-    global _api_key_cache
-    if _api_key_cache:
-        return _api_key_cache
-    secrets_client = boto3.client("secretsmanager", region_name=_REGION)
-    secret_name = os.environ.get("ANTHROPIC_SECRET", "life-platform/ai-keys")
-    resp = secrets_client.get_secret_value(SecretId=secret_name)
-    _api_key_cache = json.loads(resp["SecretString"])["anthropic_api_key"]
-    return _api_key_cache
-
-
 def _fetch_journal_for_date(date_str):
     """Fetch all notion journal entries for a given date."""
     pk = USER_PREFIX + "notion"
@@ -471,7 +458,7 @@ def _fetch_execution_metrics(date_str, profile):
     prot_target = PLAN_DAILY_PROTEIN_MIN_G
 
     # Nutrition (MacroFactor)
-    mf = fetch_date("macrofactor", date_str)
+    mf = nutrition_logging.intake_day(fetch_date("macrofactor", date_str))  # #6401: a COMPLETE day only
     if mf:
         cal = safe_float(mf, "total_calories_kcal")
         prot = safe_float(mf, "total_protein_g")
@@ -521,7 +508,7 @@ def _fetch_execution_metrics(date_str, profile):
     return metrics
 
 
-def _evaluate_intentions_haiku(intentions_dict, execution_metrics, api_key):
+def _evaluate_intentions_haiku(intentions_dict, execution_metrics):
     """Haiku call: evaluate which stated intentions were actually executed.
 
     Returns list of dicts: [{type, text, executed, evidence, confidence}, ...]
@@ -687,12 +674,8 @@ def analyze_intention_execution_gap(yesterday_str, profile):
     returns a prompt block string for inclusion in ai_context_block.
     Non-fatal throughout -- returns "" on any failure.
     """
-    try:
-        api_key = _get_api_key()
-    except Exception as e:
-        logger.warning(f"IC-8: Could not load API key: {e}")
-        return ""
-
+    # #6351: no key fetch — inference is Bedrock/IAM (ADR-062). The fetch that stood here read a
+    # secret whose value nothing used, and its failure silently turned the whole feature off.
     # Intentions to check for yesterday:
     #   (a) Yesterday's morning check-in: todays_intention
     #   (b) Day-before's evening reflection: tomorrow_focus (refers to yesterday)
@@ -716,7 +699,7 @@ def analyze_intention_execution_gap(yesterday_str, profile):
     execution_metrics = _fetch_execution_metrics(yesterday_str, profile)
 
     # Haiku evaluation
-    evaluations = _evaluate_intentions_haiku(combined, execution_metrics, api_key)
+    evaluations = _evaluate_intentions_haiku(combined, execution_metrics)
     if not evaluations:
         logger.info(f"IC-8: No evaluations produced for {yesterday_str}")
         return ""
@@ -891,6 +874,12 @@ def _check_circadian_consistency(yesterday_str, window_days=21):
         return None
 
 
+def _complete_food_days(mf_recs, cal_target):
+    """#6401: the food days the plateau check may lean on — a COMPLETE log (`nutrition_logging.day_state`) that also
+    clears the check's own under-logging screen (65% of target). The screen narrows the shared rule, never replaces it."""
+    return sum(1 for r in nutrition_logging.complete_logs(mf_recs) if safe_float(r, "total_calories_kcal", 0) >= cal_target * 0.65)
+
+
 def _compute_slow_drift(yesterday_str, profile):
     """Detect gradual metric drift using non-overlapping baseline windows.
 
@@ -1054,7 +1043,7 @@ def _compute_slow_drift(yesterday_str, profile):
             # Check complete nutrition log days (Henning: >=11 of last 14 days)
             cal_target = target_kcal(yesterday_str) or 0  # #5095; 0 = none resolved: every logged day counts complete
             mf_recs = fetch_range("macrofactor", (yest - timedelta(days=14)).isoformat(), yesterday_str)
-            complete_days = sum(1 for r in mf_recs if safe_float(r, "total_calories_kcal", 0) >= cal_target * 0.65)
+            complete_days = _complete_food_days(mf_recs, cal_target)  # #6401
 
             if complete_days >= 11:
                 weights_only = [v for _, v in wt_vals]

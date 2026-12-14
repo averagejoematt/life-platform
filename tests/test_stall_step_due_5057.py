@@ -208,7 +208,7 @@ def test_the_generator_draft_carries_the_rep_step_and_its_reason():
         rationale_tag="accessory:leg_press:accessory",
     )
     rationale: list[str] = []
-    audit = rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 3, 7, rationale)
+    audit = rg._enforce_load_floors([block], catalog, history, weights, "2026-10-19", 3, rationale)
     prog = audit["movements"]["leg_press"]["progression"]
     assert prog["basis"] == lp.BASIS_STEP and prog["trigger"] == lp.TRIGGER_STALL_RULE, prog
     assert prog["charter_version"] == tc.charter_version()
@@ -225,7 +225,7 @@ def test_the_generator_holds_the_stall_step_under_an_applied_deload():
     weights = {d: 300.0 for d in ("2026-10-16", "2026-10-19")}
     block = ExerciseBlock(movement_key="leg_press", sets=[Set(type="normal", weight_kg=_kg(360), rep_range_start=8, rep_range_end=15)])
     audit = rg._enforce_load_floors(
-        [block], catalog, {LEG_PRESS: _history(LEG_PRESS)}, weights, "2026-10-19", 3, 7, [], hold_reason="a deload the owner applied"
+        [block], catalog, {LEG_PRESS: _history(LEG_PRESS)}, weights, "2026-10-19", 3, [], hold_reason="a deload the owner applied"
     )
     assert audit["movements"]["leg_press"]["progression"]["basis"] == lp.BASIS_HOLD
     assert block.sets[0].rep_range_start == 8

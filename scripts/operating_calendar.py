@@ -189,7 +189,9 @@ _DATE_RE_GROUPS = 1  # every probe regex carries exactly one capture group: the 
 REVIEW_SPINE = "review"
 
 
-def _entry(skill, cadence_days, grace_days, attendance, probe, obligations, reason, hold=None, lens=None, starts=None, qualifier=None):
+def _entry(
+    skill, cadence_days, grace_days, attendance, probe, obligations, reason, hold=None, lens=None, starts=None, qualifier=None, skipped=()
+):
     return {
         "skill": skill,  # resolved via skill_registry.skill_path(), or None for a doc-only ritual
         # The `/review <lens>` rubric this entry schedules — a name under
@@ -216,6 +218,11 @@ def _entry(skill, cadence_days, grace_days, attendance, probe, obligations, reas
         # entries pass `calibrated_run`, so an artifact whose own calibration block says its
         # verifiers confirmed a planted false finding does not advance the clock.
         "qualifier": qualifier,
+        # Dated, OCCURRENCE-scoped skips (#6026): ((occurrence due date, ruling date, reason), ...).
+        # An occurrence is named by the due date the clock computes for it. A skip discharges
+        # exactly that missed occurrence (state EXEMPT, no red) and nothing else: a run, a
+        # later occurrence or a re-anchor moves the due date and the skip stops matching.
+        "skipped": tuple(skipped),
     }
 
 
@@ -234,41 +241,6 @@ MAX_SCHEDULE_AHEAD_DAYS = 120
 
 CALENDAR: dict[str, dict] = {
     # ── Weekly ────────────────────────────────────────────────────────────────
-    "fullreview-delta": _entry(
-        skill=REVIEW_SPINE,
-        lens="full",
-        cadence_days=7,
-        grace_days=3,
-        attendance=AUTONOMOUS,
-        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^fullreview_grades_(\d{4}-\d{2}-\d{2})(?:_delta|_partial)?\.json$"),
-        obligations=(),
-        reason=(
-            "The one review family that was still alive at #2832's filing — weekly-ish and "
-            "shrinking (17→7 lenses). Weekly delta keeps the grades comparable session to "
-            "session; any run of the `full` lens (full, delta or partial) resets this clock, "
-            "because the weekly claim is 'the platform was looked at', not 'the look was "
-            "small'. Delta mode itself is defined in the `full` rubric's § 'Delta mode' "
-            "(#3250) — the artifact this probe reads is named there, so the clock and the "
-            "procedure cannot drift apart."
-        ),
-        hold=(
-            "2026-09-19",
-            "2026-09-26",
-            "#3603 (PR #3904, merged 2026-09-19) rewrote the instrument this clock measures — "
-            "frozen anchors per run, the 28-day carry-forward cap, the planted calibration "
-            "controls, and the rubric text in SKILL.md + references/full.md — and the change "
-            "surface since the 2026-09-05 baseline is 896 files across every area, so more than "
-            "~70% of the panel qualifies. Both are the rubric's own 'delta is INVALID' tests "
-            "(references/full.md § Delta mode): a delta across an instrument rewrite measures the "
-            "rubric moving, and a delta touching nearly everything is a full run wearing worse "
-            "anchors. Decision (Session AL, 2026-09-19): do NOT run the overdue delta; the next "
-            "fullreview run is a NEW BASELINE under the rewritten instrument (a full, suffix-free "
-            "grades file, `method` naming #3904), and this clock is re-anchored once to 2026-09-26 "
-            "so the 2026-09-16 hard date is discharged by a written decision rather than a silent "
-            "lapse. Precedent: the 2026-08-27 hold for #3245 (#3250, Session I). One-time: after "
-            "2026-09-26 the ordinary cadence applies and a missed run reds like any other.",
-        ),
-    ),
     # ── Monthly ───────────────────────────────────────────────────────────────
     "fullreview-full": _entry(
         skill=REVIEW_SPINE,
@@ -277,12 +249,26 @@ CALENDAR: dict[str, dict] = {
         grace_days=7,
         attendance=SESSION,
         probe=(NEWEST_DATED_FILE, "docs/reviews", r"^fullreview_grades_(\d{4}-\d{2}-\d{2})\.json$"),
-        obligations=(),
+        obligations=(
+            # Owner ruling 2026-11-06: a scheduled, REVIEW-ONLY classification review riding this clock rather than
+            # a schedule of its own (moved here from the retired weekly clock, owner ruling 2026-11-13). The script
+            # writes the proposal privately (never the repo, never public) and approves nothing; approval stays the
+            # owner's `approve` registry edit, landed by PR.
+            "Run `python3 scripts/prediction_publication_registry.py review` (read-only) and hand the owner the "
+            "private proposed-manifest path it prints — the calls, asks and bets waiting for publication review. "
+            "Approve nothing, and never copy the proposal's ids, words or size into the repo, a PR or the grades file",
+        ),
         reason=(
             "Deltas drift: each one grades against the last, so a slow slide can stay "
             "invisible to every individual delta. A monthly FULL run re-grades every area "
             "from scratch. The probe deliberately excludes _delta/_partial filenames — only "
-            "a full-suffix-free grades file resets this clock."
+            "a full-suffix-free grades file resets this clock. Owner ruling 2026-11-13 (the review "
+            "cadence for rapid development): this monthly adversarial run is the ONE clocked full "
+            "review. The weekly `fullreview-delta` clock is retired (delta mode stays an on-demand "
+            "procedure); a full run is also owed after a material architectural or publication-policy "
+            "change, a focused `/review <lens>` after a serious privacy or integrity incident, and a "
+            "full run whenever the owner asks. Continuous coverage between runs is the automated gates "
+            "on every PR and deploy. The change reset no clock: the next calibrated run is the baseline."
         ),
     ),
     "accuracy-full": _entry(
@@ -301,23 +287,6 @@ CALENDAR: dict[str, dict] = {
             "the cheap deterministic `axis-a` pass writes no dated artifact and deliberately "
             "does not advance this clock, because it cannot see the defect class (a computed "
             "value that is internally consistent and semantically wrong) that `full` exists for."
-        ),
-    ),
-    "craft-review": _entry(
-        skill=REVIEW_SPINE,
-        lens="craft",
-        cadence_days=31,
-        grace_days=7,
-        attendance=SESSION,
-        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^craft_grades_(\d{4}-\d{2}-\d{2})\.json$"),
-        obligations=(),
-        reason=(
-            "Had NEVER executed at #2832's filing despite its own instruction to register a "
-            "scheduled run — the exact silent-stop this calendar exists to make impossible. "
-            "For its first five days on the calendar it read OK purely on the adoption anchor; "
-            "#3250 made that state say NEVER-RUN out loud, and the first real run "
-            "(2026-08-27) is what actually started this clock. The distinction matters: the "
-            "clock is live now because an artifact exists, not because a date was granted."
         ),
     ),
     "managed-where-reverify": _entry(
@@ -365,27 +334,57 @@ CALENDAR: dict[str, dict] = {
             "one-time audit. It rides the monthly cost close (cost-diligence Phase 5) "
             "because the series count is only meaningful next to the dollars it explains."
         ),
+        # #5935 owner ruling 2026-11-14: a dated deferral, not a re-anchor of convenience. The
+        # owner asked for an EXEMPT row; EXEMPT is keyed by review PROCEDURE and the set guard
+        # reads a calendar-entry key there as a phantom, so the calendar's dated per-entry
+        # exemption — this `hold` — is where that ruling lives.
+        hold=(
+            "2026-11-14",
+            "2026-11-28",
+            "#5888: the census cannot pass before its window ends. The 2026-11-13 `--strict` run is red (4 namespaces, "
+            "21 series over budget) and this entry's own obligation forbids appending the dated line over a red, so the "
+            "ritual is deferred to 2026-11-28 by owner ruling 2026-11-14 (#5935) while #5888 cuts or re-prices those rows.",
+        ),
     ),
-    "preview-fixture-recapture": _entry(
-        skill=None,  # not a command — a script run, recorded in the manifest the script writes
+    "live-contract-recapture": _entry(
+        skill=None,  # not a command — a script run, recorded in the snapshots the script writes
         cadence_days=25,
         grace_days=4,
         attendance=SESSION,
-        probe=(REGEX_IN_FILE, "tests/fixtures/kit_pages_4586/_capture.json", r'^ "captured_at": "(\d{4}-\d{2}-\d{2})T'),
+        probe=(REGEX_IN_FILE, "tests/api_schemas/api_edition.json", r'^  "captured_at": "(\d{4}-\d{2}-\d{2})T'),
         obligations=(
-            "Run `python3 scripts/capture_kit_page_fixtures.py` (read-only GETs of the live site: the kit pages "
-            "and the edition wire in one pass), then re-pin whatever a changed served shape reds to BEHAVIOUR, "
-            "never to the new capture's literal (the #4862 pattern), regenerate tests/fixtures/edition_contract_4582/"
-            "editions.json and the scorecard fixture, and change the 'Last recaptured' line in the script's docstring",
+            "Run `python3 tests/test_live_contract_shapes_fresh.py` for the two commands, run the `--check-drift` one "
+            "first (read-only GETs of every route the v9 site reads, shapes only) and read what moved — a removed key "
+            "a page still reads is a defect to fix, not a baseline to update — then run the capture one",
         ),
         reason=(
-            "#4864 (#4839): tests/test_kit_fixtures_fresh_4839.py reds main when the committed captures are over 30 "
-            "days old, by design — so the recapture is a dated task, not a surprise on main. The manifest the script "
-            "writes is the clock (the capture instant, not a file mtime), first captured 2026-10-13: due 2026-11-07, "
-            "overdue 2026-11-11 — the day the 30-day test would red."
+            "Owner ruling 2026-11-13: the v8 kit captures were frozen as historical evidence (ADR-166) and their 30-day "
+            "rule retired; the live API's freshness moved to tests/test_live_contract_shapes_fresh.py, which reds main "
+            "when any v9 route's shape baseline is over 30 days old — so the recapture is a dated task, not a surprise "
+            "on main. Re-pointed from `preview-fixture-recapture` (kit manifest probe, first captured 2026-10-13); the "
+            "probe reads /api/edition's baseline, which the one recapture command writes with the rest."
         ),
     ),
     # ── Quarterly ─────────────────────────────────────────────────────────────
+    "craft-review": _entry(
+        skill=REVIEW_SPINE,
+        lens="craft",
+        cadence_days=92,
+        grace_days=14,
+        attendance=SESSION,
+        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^craft_grades_(\d{4}-\d{2}-\d{2})\.json$"),
+        obligations=(),
+        reason=(
+            "Quarterly (92 days) by owner ruling 2026-12-10 on the craft review (#6238, PR #6576): "
+            "the platform runs at rest and the per-PR format/lint/type gates carry craft between "
+            "runs; the three runs so far (2026-08-27, 2026-10-13, 2026-12-10) came about seven weeks "
+            "apart against a 31-day clock. Was monthly from #2832. History: it had NEVER executed at "
+            "#2832's filing despite its own instruction to register a scheduled run; #3250 made "
+            "that state say NEVER-RUN out loud, and the first real run (2026-08-27) is what "
+            "actually started this clock — live because an artifact exists, not because a date "
+            "was granted."
+        ),
+    ),
     "sdlc-review": _entry(
         skill=REVIEW_SPINE,
         lens="sdlc",
@@ -438,76 +437,26 @@ CALENDAR: dict[str, dict] = {
             "canonical so a run cannot land its artifact somewhere this probe cannot see."
         ),
     ),
-    # ── The launch checkpoints (one-time, dated; #3378) ───────────────────────
-    "rhythm-checkpoint-30d": _entry(
-        skill=None,  # not a command — the owner's read of his own operating rhythm
-        cadence_days=30,
+    # ── The usage read (quarterly; #6332) ─────────────────────────────────────
+    # The 2026-09-01 launch checkpoints (30/60/90-day) were served by the owner's 2026-12-10 ruling and DELETED, as
+    # the 90-day row's own obligation said (not EXEMPT: the set guard reads a non-procedure key there as a phantom).
+    "usage-read": _entry(
+        skill=None,  # not a command — `python3 scripts/usage_read.py` prints; the operator files a number-free dated note
+        cadence_days=92,
         grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 30-day checkpoint: (\d{4}-\d{2}-\d{2})"),
+        attendance=SESSION,
+        probe=(NEWEST_DATED_FILE, "docs/reviews", r"^USAGE_READ_(\d{4}-\d{2}-\d{2})\.md$"),
         obligations=(
-            "Answer the 30-day section of docs/OPERATING_RHYTHM.md from OBSERVED behaviour "
-            "(which surfaces were opened, which were not, which coaches were texted) rather "
-            "than from memory, and append the dated log line this probe reads",
-            "This is the first window in which a feature may be reconsidered at all — "
-            "anything wanted before it waits, and anything wanted at it is filed as an issue "
-            "with the lived usage that motivated it written into the body",
+            "Run `python3 scripts/usage_read.py --site` (print-only, read-only) and read its USED / IGNORED / "
+            "ZERO-INVOCATION lists against the registry's paused state; keep the printed counts in a private note",
+            "Feed the zero-invocation tail to the existing audit ratchets (docs/MCP_TOOL_AUDIT.md, the registry's paused "
+            "facets) — never a silent keep, never a bespoke deletion — then commit docs/reviews/USAGE_READ_<date>.md "
+            "with the date, the window and the decision, and NO counts (public repo)",
         ),
         reason=(
-            "First occurrence 2026-10-01. From the 2026-09-01 launch the owner operates the "
-            "platform instead of building it daily, and Claude sessions go bug-fix-only. Both "
-            "failure modes of that switch are invisible from inside any single day: the rhythm "
-            "quietly lapses, or feature work quietly resumes one 'small' change at a time. A "
-            "dated checkpoint is the only thing that reads a month of behaviour as a month."
-        ),
-    ),
-    "rhythm-checkpoint-60d": _entry(
-        skill=None,  # not a command — the owner's cost + return read, on the closed month
-        cadence_days=60,
-        grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 60-day checkpoint: (\d{4}-\d{2}-\d{2})"),
-        obligations=(
-            "Read September's close in docs/COST_TRACKER.md against what the platform "
-            "actually DID for the owner that month — named, specific things, not a feeling; "
-            "an honest 'nothing I can name' is a valid and important answer",
-            "Append the dated log line this probe reads, with the two numbers (spend, and the "
-            "count of named returns) written down so the 90-day read has a prior",
-        ),
-        reason=(
-            "First occurrence 2026-10-31, deliberately after the September cost close lands "
-            "rather than during it — the first full month of user-mode spend is the first "
-            "month whose cost can be read against use rather than against building. Cost "
-            "without a return read is half an instrument, which is how a platform stays "
-            "expensive and unquestioned (ADR-103/144's ledger asks the same question per "
-            "subsystem; this asks it once, for the whole thing, from the owner's chair)."
-        ),
-    ),
-    "rhythm-checkpoint-90d": _entry(
-        skill=None,  # not a command — the owner's roadmap decision, from lived usage
-        cadence_days=90,
-        grace_days=7,
-        attendance=OWNER,
-        starts="2026-09-01",
-        probe=(REGEX_IN_FILE, "docs/OPERATING_RHYTHM.md", r"^- 90-day checkpoint: (\d{4}-\d{2}-\d{2})"),
-        obligations=(
-            "Decide the next feature horizon from three months of lived usage — what was "
-            "used, what was ignored, what was missed — and file it; speculation from before "
-            "the launch does not qualify as evidence at this checkpoint",
-            "Re-decide these three checkpoint rows themselves: each one is DELETED from the "
-            "registry once it has served (an EXEMPT row cannot hold it — exemptions are for "
-            "discovered review procedures, and the set guard reads a non-procedure key there "
-            "as a phantom), or converted to a standing cadence with its own written reason",
-        ),
-        reason=(
-            "First occurrence 2026-11-30. The roadmap decision is deferred to here on purpose: "
-            "three months of use is the smallest sample that can distinguish 'I need this' from "
-            "'I imagined I would need this', and every roadmap this platform has written from "
-            "speculation has been re-written from usage within a cycle. Ninety days is also long "
-            "enough that the checkpoint must be on a clock — nobody remembers a November date "
-            "they set in August."
+            "Owner ruling 2026-12-10 (#6332, #6238): the one-off usage read #6332 asked for never ran while it had no "
+            "clock — the 30-day and 60-day reads were both missed and superseded — so the read is a quarterly ritual "
+            "the dead-man watches. The probe reads a dated artifact in docs/reviews; the script behind it only prints."
         ),
     ),
 }
@@ -636,7 +585,7 @@ carry_forward_report = _carry.carry_forward_report
 #: The two `full`-lens clocks read a calibration-aware probe. Wired here rather than at the
 #: CALENDAR literal because `calibrated_run` is defined below it; the set is explicit so a
 #: reader can see exactly which clocks a failed planted control stops (#3603).
-for _review_entry in ("fullreview-delta", "fullreview-full"):
+for _review_entry in ("fullreview-full",):
     CALENDAR[_review_entry]["qualifier"] = calibrated_run
 
 
@@ -646,6 +595,7 @@ NEVER = "NEVER-RUN"  # #3250 — the artifact has never existed; an anchor is no
 HELD = "HELD"  # a dated, reasoned, one-time deferral is in force (see `hold`)
 SCHEDULED = "SCHEDULED"  # #3378 — declared `starts`; the first occurrence has not arrived yet
 DUE = "DUE"  # inside the grace window — run it now, nothing screams yet
+SKIPPED = "SKIPPED"  # #6026 — this occurrence carries a dated, reasoned owner skip (see `skipped`)
 OVERDUE = "OVERDUE"  # past cadence + grace — the scheduled workflow reds on this
 
 # The exit codes `main()` returns under --due. Named because the workflow log and the
@@ -699,6 +649,14 @@ def _hold_dates(entry: dict) -> tuple[date, date] | None:
     return d, u
 
 
+def skip_for(entry: dict, due_by: date) -> tuple[str, str, str] | None:
+    """The dated skip that names THIS occurrence (its due date), else None."""
+    for occurrence, ruled, reason in entry.get("skipped") or ():
+        if _parse_date(occurrence) == due_by:
+            return occurrence, ruled, reason
+    return None
+
+
 def status(entry: dict, today: date, repo: str = REPO) -> dict:
     """One ritual's dead-man verdict.
 
@@ -736,7 +694,11 @@ def status(entry: dict, today: date, repo: str = REPO) -> dict:
         state = HELD
     else:
         state = OK
+    skip = skip_for(entry, due_by)
+    if skip and state in (DUE, OVERDUE):
+        state = SKIPPED
     return {
+        "skip": skip,
         "last": last,
         "clock": clock,
         "due_by": due_by,
@@ -755,6 +717,7 @@ def due_report(today: date, repo: str = REPO) -> tuple[str, list[str], list[str]
     never: list[str] = []
     held: list[str] = []
     scheduled: list[str] = []
+    skipped: list[str] = []
     width = max(len(n) for n in CALENDAR)
     for name in sorted(CALENDAR, key=lambda n: CALENDAR[n]["cadence_days"]):
         st = status(CALENDAR[name], today, repo)
@@ -779,6 +742,8 @@ def due_report(today: date, repo: str = REPO) -> tuple[str, list[str], list[str]
             never.append(name)
         if st["state"] == HELD:
             held.append(name)
+        if st["state"] == SKIPPED:
+            skipped.append(name)
         if st["state"] == SCHEDULED:
             scheduled.append(name)
     if held:
@@ -786,6 +751,11 @@ def due_report(today: date, repo: str = REPO) -> tuple[str, list[str], list[str]
         for name in held:
             declared, until, reason = CALENDAR[name]["hold"]
             lines.append(f"   {name}: declared {declared}, resumes {until} — {reason.split('.')[0]}.")
+    if skipped:
+        lines += ["", "⏭  occurrence skipped by a dated owner ruling (scoped to that one occurrence, #6026):"]
+        for name in skipped:
+            occurrence, ruled, reason = status(CALENDAR[name], today, repo)["skip"]
+            lines.append(f"   {name}: occurrence due {occurrence}, ruled {ruled} — {reason}")
     if scheduled:
         lines += ["", "🗓  scheduled — declared first occurrence has not arrived (never-run is not late here):"]
         for name in scheduled:
@@ -975,6 +945,20 @@ def render_doc() -> str:
             out.append(f"| {name} | {e['starts']} | {first} | {hard} |")
     else:
         out.append("_None declared._")
+    out += ["", "## Dated occurrence skips (#6026)", ""]
+    skips = [(n, k) for n in sorted(CALENDAR) for k in CALENDAR[n]["skipped"]]
+    if skips:
+        for name, (occurrence, ruled, reason) in skips:
+            out.append(f"- **{name}** — occurrence due {occurrence}, ruled {ruled}. {reason}")
+    else:
+        out.append("_None in force._")
+    out += [
+        "",
+        "A skip discharges ONE missed occurrence, named by the due date the clock computes for it,",
+        "with the ruling date and a written reason. It scopes to that occurrence only: a run, a later",
+        "occurrence or a re-anchor moves the due date and the skip stops matching, so it can never",
+        "exempt a future checkpoint. An undated or reasonless skip fails the well-formedness test.",
+    ]
     out += ["", "## Dated holds (a deferral is a decision, #3250)", ""]
     holds = [n for n in sorted(CALENDAR) if CALENDAR[n]["hold"]]
     if holds:

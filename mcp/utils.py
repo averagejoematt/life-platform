@@ -9,7 +9,7 @@ Also provides mcp_error() — the canonical error response factory for all
 MCP tool functions. Ensures every error Claude receives has the same shape:
   {"error": str, "error_code": str, "kind": str, "suggestions": list[str]}
 
-Stable module — part of the Layer (ADR-027 stable core tier).
+Stable module — shipped in the one code bundle (ADR-131, which superseded ADR-027's Layer tier).
 
 v1.0.0 — 2026-03-14 (SEC-3 MEDIUM)
 v1.1.0 — 2026-03-15 (R31: mcp_error() + ERROR_CODES)
@@ -132,9 +132,13 @@ _ERROR_CODE_SPECS: dict[str, tuple[str, str]] = {
     "HEVY_RETRYABLE": (KIND_TRANSPORT, "Hevy was unreachable or answered 5xx through the retry budget; nothing was written."),
     "HEVY_AUTH": (KIND_TRANSPORT, "Hevy rejected the platform's write credential."),
     "HEVY_ORPHAN_CREATED": (KIND_TRANSPORT, "Hevy created the routine but answered with an error; the platform IR is now linked to it."),
+    # #6386: a PUT errored ambiguously (timeout/5xx) and a readback could not show it landed — never an in-app edit.
+    "HEVY_WRITE_UNVERIFIED": (KIND_TRANSPORT, "A Hevy write errored and a readback could not show it landed; it was NOT an in-app edit."),
     # #5313: a write tool missed the MCP cap. The Lambda freezes on return, so nothing is "in flight" after it.
     "WRITE_NOT_CONFIRMED": (KIND_TRANSPORT, "A write tool missed the time cap: steps before it may have landed, none after it did."),
     "VERDICTS_NOT_WRITTEN": (KIND_TRANSPORT, "plan_next_session stage 2 missed the time cap: no red-team verdict was stored."),
+    # #6464: a commit that reached its Hevy write with too little of its deadline left is refused BEFORE the write.
+    "COMMIT_NOT_STARTED": (KIND_TRANSPORT, "A commit reached its Hevy write too late in its deadline; nothing was sent to Hevy."),
     # ── the call is wrong ────────────────────────────────────────────────────
     "DATE_RANGE": (KIND_ARGUMENT, "Invalid or out-of-bound date range."),
     "MISSING_ARG": (KIND_ARGUMENT, "A required argument was not provided."),
@@ -155,8 +159,12 @@ _ERROR_CODE_SPECS: dict[str, tuple[str, str]] = {
     "REDTEAM_BINDING": (KIND_POLICY, "Commit refused: the routine is not the one stage 2 red-teamed, unchanged since (#4066)."),
     "SUBTRACT_ONLY_VIOLATION": (KIND_POLICY, "Commit refused: a set under its floor or a conditional up-branch (#3927/#3971)."),
     "CRITIC_VETO": (KIND_POLICY, "Commit refused: a stage-2 critic's veto stands (#3752)."),
+    "WEEK_COMMITMENT": (KIND_POLICY, "Commit refused: the program week misses a concession-ledger weekly commitment (#5774)."),
+    "STATION_SUPERSET": (KIND_POLICY, "Commit refused: a superset needs two fixed gym stations (#6392/#6457)."),
     "HEVY_ROUTINE_DELETED": (KIND_POLICY, "Commit refused: the routine's Hevy copy was deleted in the app (#4066)."),
     "HEVY_CONFLICT": (KIND_POLICY, "Write refused: Hevy's copy was edited in the app since the platform last saw it."),
+    "HEVY_ROUTINE_TAKEN": (KIND_POLICY, "Commit refused: the Hevy routine with this title belongs to another platform routine (#6371)."),
+    "ROUTINE_SUPERSEDED": (KIND_POLICY, "Commit refused: the routine shares another routine's Hevy routine and was superseded (#6371)."),
     # #4190: a WRITE tool's arguments carried the calling client's own tool-call XML
     # envelope (`</decision>`, `<parameter name=…>`, `<invoke`, …). The call was
     # refused before anything was written; nothing was trimmed or rewritten.
@@ -302,6 +310,9 @@ _DEFAULT_SUGGESTIONS: dict[str, list[str]] = {
     "VERDICTS_NOT_WRITTEN": [
         "Run plan_next_session again with the same routine_id — nothing was stored, so the re-run is the first verdict, not a second cut.",
     ],
+    "COMMIT_NOT_STARTED": [
+        "Run the same commit again (manage_hevy_routine action=commit with this routine_id) — nothing was sent to Hevy, so the re-run is the first write.",
+    ],
     "HEVY_ORPHAN_CREATED": [
         "Inspect the created routine in the Hevy app; the platform IR is linked to it, so the next commit of this routine_id UPDATES it rather than creating another.",
     ],
@@ -319,9 +330,29 @@ _DEFAULT_SUGGESTIONS: dict[str, list[str]] = {
         "Address the vetoing critic's finding (the error names the critic and its reason) in a new draft (manage_hevy_routine draft), then run plan_next_session with that routine_id (stage 2) and commit what it verdicts.",
         "Or overrule THAT critic in the owner's own words: plan_next_session with veto_override={critic, owner_words} on this routine_id — the words are stored verbatim on the verdict.",
     ],
+    "WEEK_COMMITMENT": [
+        "Draft so the program week serves the commitment the error names (the engine's session, or a draft_custom day that carries it), then commit that routine_id.",
+        "The week is read from what is served — the routines committed this program week, this draft, and the plan for the rest — so a departure counts toward and against it.",
+    ],
+    "STATION_SUPERSET": [
+        "Re-draft the session (manage_hevy_routine draft_custom unpairs a two-station superset itself, each member keeping its own rest; the engine's draft never pairs one), then run stage 2 and commit that routine_id.",
+        "There is no override for this gate: a superset is run on one station (two moves on the same cable stack; dumbbells with a bench) or not at all.",
+    ],
     "HEVY_ROUTINE_DELETED": [
         "Draft a new routine (manage_hevy_routine draft), red-team it (plan_next_session with routine_id), then commit that new routine_id.",
         "The stored routine still points at a Hevy id the app deleted — committing the same routine_id refuses the same way.",
+    ],
+    "HEVY_WRITE_UNVERIFIED": [
+        "Re-run the same commit (manage_hevy_routine action=commit with this routine_id): a write that did land is recognised by its content and adopted, one that did not is sent again.",
+        "Nothing here was an in-app edit — the readback after the failed write could not confirm it either way.",
+    ],
+    "HEVY_ROUTINE_TAKEN": [
+        "Open the Hevy routine the error names: it is another platform routine's session. Rename or archive it in the app, then commit again.",
+        "Or re-draft this session (manage_hevy_routine draft or draft_custom) so its title renders a new counter, and commit the new routine_id.",
+    ],
+    "ROUTINE_SUPERSEDED": [
+        "Re-draft the session (manage_hevy_routine draft or draft_custom) and commit the new routine_id — a superseded routine is never committed again.",
+        "Read the routine (action=get) to see which Hevy routine it shared; that one belongs to the routine the id map names.",
     ],
     "HEVY_CONFLICT": [
         "Read the routine back (action=get) — Hevy's copy was edited in the app after the platform last wrote it, and the platform will not overwrite an in-app edit.",

@@ -1,0 +1,957 @@
+{
+ "_README": "Verified per-exercise form videos for the form follow-up email (#6497). Every video was checked with YouTube oEmbed (https://www.youtube.com/oembed?url=<url>&format=json) on verified_on: it exists, its channel (author_url) is on config/form_video_channel_allowlist.json, and title_match is a substring of its title. An entry with no video falls back to the allow-listed channels' search, labelled 'search' in the email. Re-verify or re-stamp with scripts/verify_form_video_library.py; never add a URL that has not passed it. Read by lambdas/training/form_video_library.py (bundled into the Lambda by deploy/build_bundle.py). Order: his form-note movements first, then his most frequent lifts.",
+ "version": "1.0.0",
+ "verified_on": "2026-12-02",
+ "exercises": {
+  "seated_calf_raise": {
+   "titles": [
+    "Seated Calf Raise"
+   ],
+   "template_ids": [
+    "062AB91A"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=Xa18jxyeSnM",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Calf Raise",
+     "oembed_title": "8 Calf Raise Mistakes and How to Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "overhead_triceps_extension_cable": {
+   "titles": [
+    "Overhead Triceps Extension (Cable)"
+   ],
+   "template_ids": [
+    "B5EFBF9C"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=1u18yJELsh0",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Overhead Triceps Extension",
+     "oembed_title": "Cable Overhead Triceps Extension",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "cable_fly_crossovers": {
+   "titles": [
+    "Cable Fly Crossovers"
+   ],
+   "template_ids": [
+    "651F844C"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=4mfLHnFL0Uw",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Cable Flye",
+     "oembed_title": "Cable Flye",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "lying_db_tricep_extension": {
+   "titles": [
+    "Lying Db Tricep Extension"
+   ],
+   "template_ids": [
+    "2affffa8-bd9f-4f27-bb8c-159c2875c4b1"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=jPjhQ2hsAds",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Skullcrusher",
+     "oembed_title": "Dumbbell Skullcrusher",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "lateral_raise_machine": {
+   "titles": [
+    "Lateral Raise (Machine)"
+   ],
+   "template_ids": [
+    "D5D0354D"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=0o07iGKUarI",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Machine Lateral Raise",
+     "oembed_title": "Machine Lateral Raise",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "triceps_rope_pushdown": {
+   "titles": [
+    "Triceps Rope Pushdown"
+   ],
+   "template_ids": [
+    "94B7239B"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=-xa-6cQaZKY",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Rope Pushdown",
+     "oembed_title": "Rope Pushdown",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=yftl1tBWmKk",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Pushdown",
+     "oembed_title": "10 Tricep Pushdown Mistakes and How To Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "farmers_walk": {
+   "titles": [
+    "Farmers Walk"
+   ],
+   "template_ids": [
+    "50C613D0"
+   ],
+   "priority": "form_note",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=kL5ZQqrDQlc",
+     "channel": "Alan Thrall (Untamed Strength)",
+     "channel_url": "https://www.youtube.com/@AlanThrall",
+     "title_match": "Farmer's Walk",
+     "oembed_title": "Farmer's Walks and Truck Pulls",
+     "oembed_author_url": "https://www.youtube.com/@AlanThrall",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "chest_supported_reverse_fly_dumbbell": {
+   "titles": [
+    "Chest Supported Reverse Fly (Dumbbell)"
+   ],
+   "template_ids": [
+    "B582299E"
+   ],
+   "priority": "form_note",
+   "videos": [],
+   "fallback": "search"
+  },
+  "triceps_kickback_dumbbell": {
+   "titles": [
+    "Triceps Kickback (Dumbbell)"
+   ],
+   "template_ids": [
+    "6127A3AD"
+   ],
+   "priority": "form_note",
+   "videos": [],
+   "fallback": "search"
+  },
+  "lat_pulldown_cable": {
+   "titles": [
+    "Lat Pulldown (Cable)"
+   ],
+   "template_ids": [
+    "6A6C31A5"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=EUIri47Epcg",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Pulldown",
+     "oembed_title": "Normal Grip Pulldown",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "dumbbell_row": {
+   "titles": [
+    "Dumbbell Row"
+   ],
+   "template_ids": [
+    "F1E57334"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=djKXLt7kv7Q",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Dumbbell Rows",
+     "oembed_title": "How To Do Dumbbell Rows: Build a Thicker Back With Proper \"Cheating\"",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=k2kVniB5eQI",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Dumbbell Row",
+     "oembed_title": "RP 1-Arm Dumbbell Row",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "shoulder_press_dumbbell": {
+   "titles": [
+    "Shoulder Press (Dumbbell)"
+   ],
+   "template_ids": [
+    "878CD1D0"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=HzIiNhHhhtA",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Dumbbell Shoulder Press",
+     "oembed_title": "Seated Dumbbell Shoulder Press",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "bench_press_barbell": {
+   "titles": [
+    "Bench Press (Barbell)"
+   ],
+   "template_ids": [
+    "79D0BB3A"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=vcBig73ojpE",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Bench Press",
+     "oembed_title": "How To Get A Huge Bench Press with Perfect Technique",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=UXu-DIG4t2Y",
+     "channel": "Stronger By Science",
+     "channel_url": "https://www.youtube.com/@StrongerByScience",
+     "title_match": "Bench Press",
+     "oembed_title": "How to Bench Press (Using Science)",
+     "oembed_author_url": "https://www.youtube.com/@strongerbyscience",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "lateral_raise_dumbbell": {
+   "titles": [
+    "Lateral Raise (Dumbbell)"
+   ],
+   "template_ids": [
+    "422B08F1"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=n5dsI9qQXwY",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Lateral Raise",
+     "oembed_title": "Lateral Raise Technique For Huge Delts | Targeting The Muscle Series",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "squat_barbell": {
+   "titles": [
+    "Squat (Barbell)"
+   ],
+   "template_ids": [
+    "D04AC939"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=bEv6CCg2BC8",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Squat",
+     "oembed_title": "How To Get A Huge Squat With Perfect Technique (Fix Mistakes)",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=5alpa1IikQM",
+     "channel": "Squat University",
+     "channel_url": "https://www.youtube.com/@SquatUniversity",
+     "title_match": "Squat",
+     "oembed_title": "How To Perform The Perfect Squat (FOR ANY BODY TYPE)",
+     "oembed_author_url": "https://www.youtube.com/@SquatUniversity",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "calf_press_machine": {
+   "titles": [
+    "Calf Press (Machine)"
+   ],
+   "template_ids": [
+    "91237BDD"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=KxEYX_cuesM",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Leg Press Calves",
+     "oembed_title": "Leg Press Calves",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "seated_leg_curl_machine": {
+   "titles": [
+    "Seated Leg Curl (Machine)"
+   ],
+   "template_ids": [
+    "11A123F3"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=Orxowest56U",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Seated Leg Curl",
+     "oembed_title": "Seated Leg Curl",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "triceps_pushdown": {
+   "titles": [
+    "Triceps Pushdown"
+   ],
+   "template_ids": [
+    "93A552C6"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=6Fzep104f0s",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Triceps Pushdown",
+     "oembed_title": "Cable Triceps Pushdown",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=yftl1tBWmKk",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Tricep Pushdown",
+     "oembed_title": "10 Tricep Pushdown Mistakes and How To Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "deadlift_barbell": {
+   "titles": [
+    "Deadlift (Barbell)"
+   ],
+   "template_ids": [
+    "C6272009"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=VL5Ab0T07e4",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Deadlift",
+     "oembed_title": "Build A Bigger Deadlift With Perfect Technique (Conventional Form)",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=AweC3UaM14o",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Deadlift",
+     "oembed_title": "Deadlift",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "incline_bench_press_dumbbell": {
+   "titles": [
+    "Incline Bench Press (Dumbbell)"
+   ],
+   "template_ids": [
+    "07B38369"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=5CECBjd7HLQ",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Incline Dumbbell Press",
+     "oembed_title": "Incline Dumbbell Press",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "face_pull": {
+   "titles": [
+    "Face Pull"
+   ],
+   "template_ids": [
+    "BE640BA0"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=-MODnZdnmAQ",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Facepull",
+     "oembed_title": "Cable Rope Facepull",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=cc0tasCalHg",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Face Pull",
+     "oembed_title": "10 Cable Face Pull Mistakes and How to Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "bicep_curl_dumbbell": {
+   "titles": [
+    "Bicep Curl (Dumbbell)"
+   ],
+   "template_ids": [
+    "37FCC2BB"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=iixND1P2lik",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Dumbbell Curl",
+     "oembed_title": "Alternating Dumbbell Curl",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "leg_extension_machine": {
+   "titles": [
+    "Leg Extension (Machine)"
+   ],
+   "template_ids": [
+    "75A4F6C4"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=ljO4jkwv8wQ",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Leg Extension",
+     "oembed_title": "How To Do Leg Extensions With Perfect Technique (Grow Every Quad Head)",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=m0FOpMEgero",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Leg Extension",
+     "oembed_title": "Leg Extension",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "leg_press": {
+   "titles": [
+    "Leg Press (Machine)",
+    "Linear Leg Press"
+   ],
+   "template_ids": [
+    "C7973E0E",
+    "cb2d3813-d5b7-4c2e-a85e-6508c4a18d8b"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=nDh_BlnLCGc",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Leg Press",
+     "oembed_title": "How To Leg Press With Perfect Technique",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=yZmx_Ac3880",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Leg Press",
+     "oembed_title": "Leg Press",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "hammer_curl_dumbbell": {
+   "titles": [
+    "Hammer Curl (Dumbbell)"
+   ],
+   "template_ids": [
+    "7E3BC8B6"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=XOEL4MgekYE",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Hammer Curl",
+     "oembed_title": "Hammer Curl",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "lat_pulldown_close_grip_cable": {
+   "titles": [
+    "Lat Pulldown - Close Grip (Cable)"
+   ],
+   "template_ids": [
+    "4E5257DE"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=GRHLNfmr_oI",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Narrow Grip Pulldown",
+     "oembed_title": "Narrow Grip Pulldown",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "standing_calf_raise_barbell": {
+   "titles": [
+    "Standing Calf Raise (Barbell)"
+   ],
+   "template_ids": [
+    "E53CCBE5"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=Xa18jxyeSnM",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Calf Raise",
+     "oembed_title": "8 Calf Raise Mistakes and How to Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "cable_pallof_press": {
+   "titles": [
+    "Cable Pallof Press",
+    "Pallof Press"
+   ],
+   "template_ids": [
+    "4eea8956-e0f1-4327-9e7d-e4f4f9a0b1df",
+    "ee0911e8-c017-42db-b271-633d99e13507"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "deadlift_trap_bar": {
+   "titles": [
+    "Deadlift (Trap bar)"
+   ],
+   "template_ids": [
+    "B923B230"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=v709aJKv-gM",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Trap Bar Deadlift",
+     "oembed_title": "Trap Bar Deadlift",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=TU2xZ7s4jus",
+     "channel": "Alan Thrall (Untamed Strength)",
+     "channel_url": "https://www.youtube.com/@AlanThrall",
+     "title_match": "Trap Bar Deadlift",
+     "oembed_title": "The Trap Bar Deadlift",
+     "oembed_author_url": "https://www.youtube.com/@AlanThrall",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "seated_incline_curl_dumbbell": {
+   "titles": [
+    "Seated Incline Curl (Dumbbell)"
+   ],
+   "template_ids": [
+    "8BAB2735"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=aTYlqC_JacQ",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Incline Dumbbell Curl",
+     "oembed_title": "Incline Dumbbell Curl",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "db_rear_delt_rows": {
+   "titles": [
+    "DB Rear Delt Rows"
+   ],
+   "template_ids": [
+    "6e1f6811-3457-40da-ab93-92de19b84707"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "bulgarian_split_squat_dumbbell": {
+   "titles": [
+    "Bulgarian Split Squat (Dumbbell)"
+   ],
+   "template_ids": [
+    "B5D3A742"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=bwhl_9jN_3o",
+     "channel": "Squat University",
+     "channel_url": "https://www.youtube.com/@SquatUniversity",
+     "title_match": "Bulgarian Split Squat",
+     "oembed_title": "The BEST Bulgarian Split Squat Tutorial",
+     "oembed_author_url": "https://www.youtube.com/@SquatUniversity",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "rear_delt_reverse_fly_machine": {
+   "titles": [
+    "Rear Delt Reverse Fly (Machine)"
+   ],
+   "template_ids": [
+    "D8281C62"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "seated_cable_row": {
+   "titles": [
+    "Seated Cable Row",
+    "Seated Cable Row - V Grip (Cable)"
+   ],
+   "template_ids": [
+    "54508215-4069-4f0b-bd2a-718dc159e1e1",
+    "0393F233"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=UCXxvVItLoM",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Seated Cable Row",
+     "oembed_title": "Seated Cable Row",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "side_bend_dumbbell": {
+   "titles": [
+    "Side Bend (Dumbbell)"
+   ],
+   "template_ids": [
+    "026FD047"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "romanian_deadlift_barbell": {
+   "titles": [
+    "Romanian Deadlift (Barbell)"
+   ],
+   "template_ids": [
+    "2B4B7310"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=_oyxCn2iSjU",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Romanian Deadlift",
+     "oembed_title": "HOW TO DO ROMANIAN DEADLIFTS (RDLs): Build Beefy Hamstrings With Perfect Technique",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "spider_curl": {
+   "titles": [
+    "Spider Curl"
+   ],
+   "template_ids": [
+    "610e3cbe-3eca-4651-9a9f-85761c9afe7c"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "suitcase_carry": {
+   "titles": [
+    "Suitcase Carry"
+   ],
+   "template_ids": [
+    "056a1c53-c778-4ace-bb18-6f72e81b6724"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "glute_machine_kickback": {
+   "titles": [
+    "Glute Machine Kickback"
+   ],
+   "template_ids": [
+    "ce5b0bba-bb9c-4058-b8bb-2339380e8e10"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "straight_arm_lat_pulldown_cable": {
+   "titles": [
+    "Straight Arm Lat Pulldown (Cable)"
+   ],
+   "template_ids": [
+    "D2387AB1"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "chest_fly_machine": {
+   "titles": [
+    "Chest Fly (Machine)"
+   ],
+   "template_ids": [
+    "78683336"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "torso_rotation": {
+   "titles": [
+    "Torso Rotation"
+   ],
+   "template_ids": [
+    "FBB62888"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "front_raise_dumbbell": {
+   "titles": [
+    "Front Raise (Dumbbell)"
+   ],
+   "template_ids": [
+    "8293E554"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "preacher_curl_barbell": {
+   "titles": [
+    "Preacher Curl (Barbell)"
+   ],
+   "template_ids": [
+    "4F942934"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "lying_leg_curl_machine": {
+   "titles": [
+    "Lying Leg Curl (Machine)"
+   ],
+   "template_ids": [
+    "B8127AD1"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=jobEeklwrrs",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Leg Curl",
+     "oembed_title": "9 Leg Curl Mistakes and How to Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "pull_up_assisted": {
+   "titles": [
+    "Pull Up (Assisted)"
+   ],
+   "template_ids": [
+    "2C37EC5E"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=vKpqOpjJt18",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Assisted Pull Up",
+     "oembed_title": "9 Assisted Pull Up Mistakes and How to Fix Them",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "sumo_deadlift": {
+   "titles": [
+    "Sumo Deadlift"
+   ],
+   "template_ids": [
+    "D20D7BBE"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=XsrD5y8EIKU",
+     "channel": "Jeff Nippard",
+     "channel_url": "https://www.youtube.com/@JeffNippard",
+     "title_match": "Sumo",
+     "oembed_title": "The Most Effective Way to Deadlift for Muscle and Strength (Sumo Technique Explained)",
+     "oembed_author_url": "https://www.youtube.com/@JeffNippard",
+     "verified_on": "2026-12-02"
+    },
+    {
+     "url": "https://www.youtube.com/watch?v=4jc26iPSX9s",
+     "channel": "Alan Thrall (Untamed Strength)",
+     "channel_url": "https://www.youtube.com/@AlanThrall",
+     "title_match": "Sumo Deadlift",
+     "oembed_title": "How To Sumo Deadlift - PART 2 - feat. Mark Bell and Silent Mike",
+     "oembed_author_url": "https://www.youtube.com/@AlanThrall",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  },
+  "bicep_curl_cable": {
+   "titles": [
+    "Bicep Curl (Cable)"
+   ],
+   "template_ids": [
+    "ADA8623C"
+   ],
+   "priority": "frequency",
+   "videos": [],
+   "fallback": "search"
+  },
+  "shrug_barbell": {
+   "titles": [
+    "Shrug (Barbell)"
+   ],
+   "template_ids": [
+    "0B841777"
+   ],
+   "priority": "frequency",
+   "videos": [
+    {
+     "url": "https://www.youtube.com/watch?v=M_MjF5Nm_h4",
+     "channel": "Renaissance Periodization",
+     "channel_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "title_match": "Barbell Shrug",
+     "oembed_title": "Barbell Shrug",
+     "oembed_author_url": "https://www.youtube.com/@RenaissancePeriodization",
+     "verified_on": "2026-12-02"
+    }
+   ]
+  }
+ }
+}

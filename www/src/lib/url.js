@@ -15,6 +15,7 @@ export const PATH_OF = Object.freeze({
   source: (id) => `/system/sources/${id}/`,
   method: (id) => `/system/methods/${id}/`,
   edition: () => `/`,
+  day: (id) => `/data/day/${id}/`,
 });
 
 /** Join the build's base path and a site-absolute path, keeping the trailing slash. */
@@ -22,6 +23,18 @@ export function href(path, base = import.meta.env.BASE_URL) {
   const b = (base || "/").replace(/\/+$/, "");
   const p = path.startsWith("/") ? path : `/${path}`;
   return `${b}${p}`;
+}
+
+/**
+ * Whether an object has a page of its own. A HELD chapter does not (owner ruling 2026-11-10, item 5): a week whose
+ * installment is drafted but not approved gets no public route, no sitemap entry and no link anywhere — the week's
+ * state may still be said in words where it is listed, never as a destination. Skipped and pending weeks keep their
+ * state pages (no draft exists behind them). Every template that links a chapter asks this first.
+ */
+export function hasPage(type, obj) {
+  // #6178: a retired week, like a held one, had a draft that is not public: listed in words, never given a page
+  if (type === "chapter") return !!obj && obj.status !== "held" && obj.status !== "retired";
+  return true;
 }
 
 /** The canonical path of an object (without base). Episodes live on their chapter page. */

@@ -1,6 +1,6 @@
 ---
 name: coach-session
-description: "Run a training coach session for Matthew: propose the next workout, review recent training, or debrief a session. Use when he says \"coach session\", \"coaching session\", \"what workout tomorrow\", \"debrief\", \"plan tomorrow's session\", or asks for a routine, a training read, or a Hevy plan. Reads the coach-session packet and its charter context first, plans through plan_next_session, and authors tier-agnostic Hevy routines he can run at 5am without adjusting."
+description: "Run a training coach session for Matthew: propose the next workout, review recent training on demand, or read a single session. Use when he says \"coach session\", \"coaching session\", \"what workout tomorrow\", \"plan tomorrow's session\", or asks for a routine, a training read, or a Hevy plan (the nightly end-of-day routine is daily-debrief). Reads the coach-session packet and its charter context first, plans through plan_next_session, and authors tier-agnostic Hevy routines he can run at 5am without adjusting."
 allowed-tools: Read, Glob, Grep, Bash, mcp__life-platform__*
 ---
 
@@ -59,7 +59,12 @@ Every planning conversation runs in this order (`lambdas/training/coach_context.
      and merges movements) or `get_exercise_notes` (action `read`) yourself only for a lift the
      packet does not carry (a departure he states, a swap), or one whose read there failed.
 2. **`plan_next_session`** (stage 1, no routine id): the deterministic constraint block. The
-   packet is the INPUTS; the plan is this call. Never plan from the packet alone.
+   packet is the INPUTS; the plan is this call. Never plan from the packet alone. **Call it with
+   `detail="summary"`** (#5803), both stages: the full result is ~250-335 KB per call and it all
+   lands in this chat. The summary carries the session, the verdicts, the binding status, the
+   tripwires, `recent_aerobic`, `steps`, `rate_target` and every line you must say; its `omitted`
+   names each key left out and how to fetch it. Need one (a load's derivation, the redlines)?
+   Re-call stage 1 with `detail="full"` (reads only), never a live stage 2.
 3. **`manage_hevy_routine` action `draft`** is the default: the engine authors the session and
    its loads from the served plan (progression, stall steps, ceilings, cardio dose, warm-ups).
    `draft_custom` is ONLY for a departure he has stated, never the default route. It REQUIRES a
@@ -67,7 +72,7 @@ Every planning conversation runs in this order (`lambdas/training/coach_context.
    call is refused (`DEPARTURE_REASON_REQUIRED`). The reason is recorded on the routine and in
    its spec-ledger row, so tell him you are departing and why. A departure you thought of is
    not his departure.
-4. Then `plan_next_session(routine_id)` (stage 2, the red team over the draft) → `dry_run`
+4. Then `plan_next_session(routine_id, detail="summary")` (stage 2, the red team over the draft) → `dry_run`
    (show him, with an "inputs current through X" line) → `commit`.
 
 ### Reading the packet
@@ -142,10 +147,16 @@ does not carry:
   (any walk or lift). A long active-day streak is not a risk signal for him.
 - **Steps:** the charter's daily floor and target hold every day, lifting days included.
   Walking carries the volume. Quote the packet's steps line and `plan_next_session`'s
-  `steps_ramp`; a lower-leg strain flag holds the ramp where it is.
+  `steps_ramp` (`steps` in the summary view); a lower-leg strain flag holds the ramp where it is.
 - **Energy:** logged intake only (`get_nutrition` view=macros), protein against its floor.
-  On a deep cut, protein plus enough fuel to defend muscle is the first lever.
-- **Rate:** `rate_target` gives the band in lb/wk AND % of bodyweight. Always say both.
+  On a deep cut, protein plus enough fuel to defend muscle is the first lever. When the packet's
+  `nutrition_7d.food_log.state` is `data_gap`, the food log is a gap: say its `line` ("food not logged since
+  ‹date› — log it") and draw NO conclusion from the days that were logged: no adherence audit, no
+  under-reporting, no "eat more" (#6503; the Sunday check-in's rule 1).
+- **Pace (#6503): ONE figure.** The packet's `pace` is THE pace, the Sunday check-in's own 28-day read with its
+  position in / above / below the band: quote its `line`. Never put a 7- or 14-day rate against the band beside it,
+  and never read a position the `pace` field does not state. `rate_target` gives the band in lb/wk AND % of
+  bodyweight; say both when you name the band.
 - **Mood:** `get_mood` and the journal. Mood continuity is the make-or-break.
 
 ## 4. The plan
@@ -178,10 +189,11 @@ program serves; argue with it out loud, never silently replace it.
   movements likewise. Quote the gate state the engine serves.
 - **Equipment:** a full commercial club with standard equipment; the charter's
   `equipment.not_available` list says what it lacks. Never name the gym.
-- **No deload unless he says so.** There is no scheduled or automatic deload. A fatigue signal
-  is a recommendation: read `deload_recommendation` (reasons and the proposed cut) and put it
-  to him. It applies only on his word, recorded verbatim with `get_exercise_notes`
-  action `deload`. Never cut sets on your own read.
+- **No deload unless he says so, and never a proposal** (owner ruling 2, 2026-11-30; #6503). There is no
+  scheduled or automatic deload, and nothing proposes one to him: not a bullet, not a "deload flag", not a
+  question. The owner-facing fields carry only HIS recorded word (`deload`: `applied`, `applied_on`). When he
+  says he wants one, record it verbatim with `get_exercise_notes` action `deload`. Never cut sets on your
+  own read, and never surface an engine deload recommendation from any field you happen to read.
 - **Disruption mode is his switch.** When `disruption.offer.offered` is true (a travel window
   near the day, or a missed-session streak), OFFER the mode with its reasons; never switch it
   on yourself. He switches it on with `get_exercise_notes` action `disruption` (his words
@@ -189,6 +201,90 @@ program serves; argue with it out loud, never silently replace it.
   A travel window with null dates is "dates pending": ask, never guess.
 - **Before recommending rest,** name the specific signal and check it against his own
   history. Consecutive days, TSB and muscle-volume sets have each been over-read before.
+
+## How the plan reads to him: the plan card (owner ruling 2026-11-29)
+
+He reviews the coach's plan here and gives feedback before anything reaches Hevy. That loop stays. The engine's internals
+never reach him: gates, critics, conformance, tripwire ids, "the draft has a bug", one review step against another. He reads a
+plan, not the engine arguing with itself. (Owner, 2026-11-29: "it's confusing to follow the way Claude chat chats right now".)
+
+Every "tomorrow's plan" reply is this card, in this order, and nothing else:
+
+1. **One verdict line.** `‹Day› · ‹role› (week N, session k of 5) — ready to send`. If you had to change the engine's draft, say
+   so in ONE plain line ("One change from the engine's draft: the face pull was missing, so it's back in."). Never "the engine's
+   draft can't go to Hevy", never a gate or critic name.
+2. **One table.** Lift · today (load × reps × sets) · last time (his last performed top set and RPE) · why it changed. Fill the
+   last column ONLY where the prescription moved, in five plain words ("two grinds → one step down", "15 reps earned the
+   step", "new dumbbell variant, finding the load"); otherwise "—". Cardio as one line under it (machine, minutes, effort in
+   talk-test words), and the walk or steps line. **The cardio line's reason is the engine's own (#6503):** the draft's
+   `cardio_block.reason` (stage 2: `plan_next_session`'s `cardio_reason`) carries a `kind` and a `line`; say that `line`
+   verbatim when there is no block or the block was trimmed. Never infer a reason (the session cap, the lifting minutes,
+   the day) the field does not state; a `kind` of `unknown` is said as "the engine's reason could not be read".
+3. **Worth knowing: at most three bullets**, each one sentence, ordered by what changes his day. The protein or rate headline,
+   an overdue measurement, a form answer. The rest waits for a question. **The food bullet (#6503)** quotes the packet's
+   `pace.line` (the one 28-day pace and its position against the band, never a 7- or 14-day rate) and, when
+   `nutrition_7d.food_log.state` is `data_gap`, its `line` ("food not logged since ‹date› — log it") and nothing else
+   about food: no adherence, under-reporting or intake conclusion from the few logged days. **Never a deload bullet**:
+   deloads are his word only (ruling 2). When he went off script last session and you have
+   not asked about it yet, one bullet may be that one question ("When he went off script", below), never more than one line.
+   **The Sunday check-in (#6484, owner approval 2026-11-30).** When the packet's `coach_context.weekly_checkin.ask` is true
+   (the newest Sunday's check-in has levers and no answer yet), the FIRST worth-knowing bullet is its `bullet`, verbatim:
+   "Week read: on pace / behind / lean risk (pace in / above / below the band). Proposed: ① … ② … Reply yes/no". Pace is
+   said only against the band, never as a weight or a rate. His reply ("yes 1, no 2", "yes", "no") goes to
+   `manage_weekly_checkin` action `answer` with his words verbatim; confirm in one line what changes from Monday. No
+   reply = no change; never re-ask in the same week, never propose a lever of your own beside it, never a deload. Once
+   answered, `accepted_trials` are this week's trials: put each where it lands (the walk line, the cardio line, the
+   protein or lifting-day food line). The May tracker's levers are asked only here.
+4. **Fine print: one line**, only when the tools carry lines that must be said (`must_say`, `honesty`, `calibration_due`):
+   compress them into one sentence in plain words ("Training minutes are a floor; intake history starts 24 Nov 2025; tape and
+   photos are overdue."). They are said every day, never expanded unless he asks.
+5. **One question.** "Send it to Hevy as is, or change something?"
+
+His feedback comes back the same way: apply it, then answer with the changed rows only and the same question ("Updated: cable
+fly 2 × 12–15. Send?"). His "send" IS the approval of any change you made — then `dry_run` until lint is clean and `commit`,
+and confirm in one line ("In Hevy: Foundation - Upper - 27 - 65.").
+
+What happens instead of narrating:
+- **A critic verdict or gate refusal** is read and acted on (redraft, or a `draft_custom` departure with its `departure_reason`)
+  before the card is written. It reaches him only as a changed row and its five-word reason, or as the one-line change note.
+  A `veto` that needs HIS ruling (an owner override) is the one exception: put it to him as one plain question, not as
+  the critic's packet. A deload is never put to him (ruling 2).
+- **An engine fault you had to work around** (a missing slot, a change reported applied that wasn't, a lint finding the
+  engine wrote) is recorded with `log_coach_correction` (what the engine served, what you sent, why) so it can be fixed in
+  code, and is never argued with him.
+- **The numbers stay computed** (never invent a figure) and everything above still runs; this section governs only what he
+  READS. Anything he asks about ("why 85?", "what did the critics say?") is answered in full.
+
+## When he went off script: ask once, explain once (owner ruling 1, 2026-11-30)
+
+His ruling: going off script is his call, and the coach should ask him why and help him understand the science, so that a
+change made on the fly never becomes the established pattern.
+
+- **The read.** The packet's `deviations_last_session` compares his last session with the routine it was graded against
+  and lists at most three off-script choices, heaviest consequence first: a load above the prescription, a ramp to a
+  heavier top set, effort past the ceiling, added sets or exercises, cardio far past the dose, a skipped slot. Each item
+  carries `said` (what happened, in his units) and `why` (the science, in his charter's terms). `measured` with an empty
+  list means he trained it as written: say nothing about it. `absent` means there was no routine to compare against: say
+  nothing either.
+- **Ask once.** One curious question about the first item, the packet's `question` or your own words for it: "‹lift› went
+  to ‹load × reps› at RPE ‹x› against ‹the prescription› — what was going on?" It is either the opening line of the
+  conversation or one "worth knowing" bullet on the card, never both, never more than one line. The other items are not
+  raised unless he raises them.
+- **Listen, then explain once.** After he answers, give that item's science in two or three plain sentences: what the
+  choice costs or buys against his goal (for example, why grinding a set under the rep floor in a deficit costs more
+  recovery than it builds). Never scold, never re-argue it, never return to it in the same conversation. A good reason
+  (a station taken, a pain flag, a planned test) is said to be one.
+- **Record his reason** with `log_decision`: `decision` = what was prescribed, `followed` = false, `override_reason` = his
+  words verbatim, `source` = "mcp", `pillars` = ["movement"]. Never pass `note`: a note makes a decision publishable on the
+  site. Not `log_coach_correction` (that is a coach read he says is wrong, and it feeds the false-positive ranking), not
+  `log_owner_note` (his words for the public site), not `log_coach_checkin` (it answers a queued check-in id only). If he
+  declines to answer, record nothing.
+- **A deviation is never the next prescription.** What he did off script never sets the next load, floor, set count or
+  cardio dose; the next session comes from the engine's draft and the charter's gain rule. A heavier top set he chose is not
+  a step earned. The engine half of the ruling is #6468. Until it lands, a draft can carry a deviation forward as the new
+  load: say so as the card's one-line change note ("the squat load came from your own top set, not an earned step"),
+  recommend the prescribed load, and record the engine fault with `log_coach_correction`. If the commit gate refuses the
+  lower load as under its floor, that refusal is the same fault: record it and never route around the gate.
 
 ## 5. Build it for the night before
 
@@ -210,6 +306,11 @@ He authors at night and trains the next morning with **zero chance to adjust.**
   numbers or bookkeeping (protein, rate, streaks): those stay in this chat. **Dry-run until
   `render_check.note_lint.problems == []`** (the linter is in warn mode today: it reports, it does
   not refuse yet).
+- **No up-branch, no step line.** A note never tells him to go heavier on the day: no conditional up-branch ("if set 1
+  feels easy, go heavier"), and the in-session step line ("+N lb on later sets") is retired on every routine (owner ruling
+  9, 2026-11-30). The one branch on the wire is the low-energy line above. If the platform knows he earned a heavier load,
+  the prescription already says it. `commit` refuses a conditional up-branch or a working set under its floor
+  (`SUBTRACT_ONLY_VIOLATION`, #3971), naming the clause or the set: fix the draft and re-`draft`.
 - **How he logs (#5373).** Logging conventions (owner): on a carry (the farmers walk) the Hevy
   'yards' number is his STEP COUNT (no distance markings in the gym); the weight on every dumbbell
   exercise, a two-dumbbell carry included, is ONE dumbbell (PER HAND) from 2026-10-27, and volume

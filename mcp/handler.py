@@ -16,12 +16,18 @@ security boundary; it implements a real OAuth 2.1 + PKCE flow, see below):
   a 90-day remembered-browser cookie, #916) before it will mint anything — the
   Function URL is no longer sufficient on its own (#893-B). `/token` exchanges
   the single-use, PKCE-bound code for a short-lived, revocable session Bearer
-  (#893-A). Every `tools/list`/`tools/call` request is then checked by
-  `_validate_bearer()`: the static HMAC-derived key Bearer (constant-time
-  compare) OR a live session Bearer, fail-closed with no API key configured
+  (#893-A) plus, for a client that names its client_id, a rotating refresh
+  token (#6639: hashed at rest, client-bound, 90-day family, replay revokes the
+  family — see the refresh section of mcp/core.py). Every `tools/list`/
+  `tools/call` request is then checked by `_validate_bearer()`: the static
+  HMAC-derived key Bearer (constant-time compare) OR a live session Bearer, fail-closed with no API key configured
   (R13-F05 — see `_get_bearer_token`/`_validate_bearer` below).
 - Local bridge: AWS IAM/SigV4 on the direct `boto3` Lambda invoke — no HTTP,
-  no Bearer token, a completely different mechanism from the remote path above.
+  no Bearer token, a completely different mechanism from the remote path above —
+  plus the `x-api-key` header, constant-time compared and fail-closed when the
+  key cannot be read (#5540).
+- Privileged branches (the scheduled warmer and the constant-input jobs) run only
+  on the warmer function, checked before any of them (#5540, mcp/invoke_gate.py).
 """
 
 import base64
@@ -37,18 +43,27 @@ import uuid
 from decimal import Decimal
 from typing import Any, cast
 
+from ai import safety_contract  # #6303 — the owner support note on owner-words write results
 from common.text_guards import residue_fragments  # #4190 — shared, bundled (#781)
 
-from mcp import audit as mcp_audit
+from mcp import (
+    audit as mcp_audit,
+    invoke_gate,  # #5540 — privileged branches gated before they run
+    tool_deadlines,  # #6464 — each call's deadline, and the write a deadline may never cut
+)
 from mcp.config import __version__, logger
 from mcp.core import (
+    REFRESH_CLIENT_ID_MAX_LEN,
     SESSION_TOKEN_TTL_SECS,
     get_api_key,
     oauth_code_consume,
     oauth_code_store,
+    refresh_family_start,
+    refresh_token_rotate,
     session_token_issue,
     session_token_valid,
 )
+from mcp.log_safe import describe_args  # #5542
 from mcp.registry import TOOLS
 from mcp.resources import RESOURCE_NOT_FOUND_CODE, ResourceNotFound, handle_resources_list, handle_resources_read  # #4286 box 3
 from mcp.tool_output_schemas import conformance_errors, is_error_payload, output_schema_for  # #4286 box 2
@@ -163,13 +178,13 @@ def _emit_output_schema_mismatch(tool_name):
         pass
 
 
-# R6: the per-tool soft timeout. Module-level since #5313 so plan_next_session's stage-2 write deadline
-# (`mcp.plan_call_scope.STAGE_2_WRITE_DEADLINE_SECS`) can be held below it by a test.
-TOOL_TIMEOUT_SECS = 30
+# R6: the soft timeout every tool gets unless `mcp.tool_deadlines` names it (#6464: per-tool deadlines — the heavy
+# training calls get `tool_deadlines.LONG_SECS`, and plan_next_session's stage-2 write deadline sits under THAT).
+TOOL_TIMEOUT_SECS = tool_deadlines.DEFAULT_SECS
 
 
-def _timeout_error(name, arguments):
-    """The structured error for a tool that missed `TOOL_TIMEOUT_SECS` — what is TRUE of each case (#5313).
+def _timeout_error(name, arguments, secs=None):
+    """The structured error for a tool that missed its deadline (`secs`) — what is TRUE of each case (#5313).
 
     The worker thread is not left to finish: the Lambda freezes when this response returns, so the old
     in-flight code and its "still completing" advice were false — nothing is in flight after the return.
@@ -179,6 +194,7 @@ def _timeout_error(name, arguments):
         WRITE_NOT_CONFIRMED, read the target back before re-issuing.
       * a read tool: QUERY_TOO_BROAD, as before.
     """
+    secs = f"{secs if secs is not None else tool_deadlines.deadline_secs(name, arguments):.0f}"
     if name == "plan_next_session" and (arguments or {}).get("routine_id"):
         try:
             from mcp.plan_call_scope import STAGE_2_WRITE_DEADLINE_SECS as _deadline
@@ -187,7 +203,7 @@ def _timeout_error(name, arguments):
         rid = arguments.get("routine_id")
         guard = f"Stage 2 refuses to start its write after {_deadline:.0f}s and" if _deadline else "The"
         message = (
-            f"plan_next_session stage 2 did not return within {TOOL_TIMEOUT_SECS}s: the red-team verdicts were NOT written. "
+            f"plan_next_session stage 2 did not return within {secs}s: the red-team verdicts were NOT written. "
             f"{guard} the Lambda freezes when this response returns, so nothing was stored and routine {rid} is NOT "
             "red-teamed (a commit will say so). Run stage 2 again (plan_next_session with the same routine_id); "
             "manage_hevy_routine get shows `critics` only once a run has landed."
@@ -203,15 +219,47 @@ def _timeout_error(name, arguments):
         # A write tool is not "scanning too much data" — telling the caller that sends them to narrow a
         # date range that was never the problem, and hides the real question: did the write land?
         message = (
-            f"Tool '{name}' did not return within {TOOL_TIMEOUT_SECS}s and was stopped: the Lambda freezes when this "
+            f"Tool '{name}' did not return within {secs}s and was stopped: the Lambda freezes when this "
             "response returns, so nothing the tool had not finished by then will complete. Its write is NOT confirmed — "
             "a step that ran before the deadline may have landed, anything after it did not. Do NOT retry blindly: read "
             "the target back first (for a routine draft: manage_hevy_routine action=list for today) and re-issue only "
             "what is missing."
         )
         return mcp_error(message=message, error_code="WRITE_NOT_CONFIRMED")
-    message = f"Tool '{name}' timed out after {TOOL_TIMEOUT_SECS}s. The query is likely scanning too much data."
+    message = f"Tool '{name}' timed out after {secs}s. The query is likely scanning too much data."
     return mcp_error(message=message, error_code="QUERY_TOO_BROAD")
+
+
+# #6303: the write tools whose arguments carry the owner's own words.
+_OWNER_WORDS_TOOLS = frozenset(
+    {"log_coach_checkin", "log_owner_note", "log_field_note_response", "write_platform_memory", "manage_pending_writes"}
+)
+SUPPORT_NOTE_KEY = "support_note"
+
+
+def _owner_support_note(name, arguments, result):
+    """``result`` plus ``support_note`` when his words in this call match SELF_HARM (#6303); else ``result``.
+
+    The server cannot see his conversation with the Claude app, but these write tools carry his
+    words, and a calling model deep in a task ("log these answers") can file a sentence it should
+    have stopped for. The note (``safety_contract.OWNER_MODEL_NOTE``) tells that model to stop and
+    point him to human support, and to ignore it if that is plainly not what he meant.
+
+    It cannot corrupt the write: it runs AFTER the tool returned, only ADDS a key to a NEW dict
+    built from a successful dict result (an error payload, a list or a string passes untouched),
+    none of these tools declares an ``outputSchema`` (and every schema leaves
+    ``additionalProperties`` open), and any exception returns the original result. It is a nudge
+    to the calling model, NOT a code gate: the Claude-app safeguard is that model's own behaviour
+    plus the coaching skills' instructions.
+    """
+    try:
+        if name not in _OWNER_WORDS_TOOLS or not isinstance(result, dict) or is_error_payload(result):
+            return result
+        if safety_contract.owner_words_self_harm(arguments):
+            return {**result, SUPPORT_NOTE_KEY: safety_contract.OWNER_MODEL_NOTE}
+        return result
+    except Exception:  # noqa: BLE001 — a nudge must never cost him the write's own answer
+        return result
 
 
 def handle_tools_call(params):
@@ -234,15 +282,16 @@ def handle_tools_call(params):
     if validation_error:
         logger.warning(f"[SEC-3] Input validation failed for '{name}': {validation_error}")
         raise ValueError(f"Invalid arguments for tool '{name}': {validation_error}")
-    logger.info(f"Calling tool '{name}' with args: {arguments}")
+    logger.info(f"Calling tool '{name}' {describe_args(arguments)}")  # #5542: never the raw values
     # R13-F12: Rate limit write tools before execution
     rate_err = _check_write_rate_limit(name)
     if rate_err:
         return _call_result(name, mcp_error(message=rate_err, error_code="RATE_LIMIT"), is_error=True)
     _t0 = time.time()
     # R6: per-tool soft timeout — returns a structured error instead of hanging
-    # the Lambda until the 300s hard limit. 30s is the default; query-too-broad
-    # errors guide Claude to try a narrower date range or use a summary tool.
+    # the Lambda until the 300s hard limit. #6464: the deadline is per tool (`mcp.tool_deadlines`):
+    # 30s by default, LONG_SECS for the heavy training calls; query-too-broad errors guide Claude to
+    # try a narrower date range or use a summary tool.
     #
     # #3765: this used to be `with ThreadPoolExecutor(...) as pool:`. The `with` exit calls
     # shutdown(wait=True), so the `return` inside it BLOCKED until the tool finished — the
@@ -251,22 +300,26 @@ def handle_tools_call(params):
     # The pool is now shut down without waiting, so the deadline is real. The worker thread is
     # NOT left to finish: the Lambda freezes as soon as this response returns, so whatever the tool
     # had not done by the deadline does not happen (#5313 — the message used to call the write still
-    # in flight; nothing was). `_timeout_error` says what is actually true.
+    # in flight; nothing was). `_timeout_error` says what is actually true. #6464: the ONE exception is
+    # a write the tool marked uncuttable (`tool_deadlines.begin_write`) — that is waited for (`_await_tool`).
+    _call = tool_deadlines.CallDeadline(tool_deadlines.deadline_secs(name, arguments))
     _pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        _future = _pool.submit(TOOLS[name]["fn"], arguments)
+        _future = _pool.submit(tool_deadlines.run_under, _call, TOOLS[name]["fn"], arguments)
         try:
-            result = _future.result(timeout=TOOL_TIMEOUT_SECS)
+            result = _await_tool(_future, _call, name)
         except concurrent.futures.TimeoutError:
             _pool.shutdown(wait=False)
-            _emit_tool_metric(name, TOOL_TIMEOUT_SECS * 1000, success=False)
+            _ms = (time.time() - _t0) * 1000
+            _emit_tool_metric(name, _ms, success=False)
             # #753: a timed-out write may have landed in part before the deadline — audit it.
-            _audit_tool_call(name, arguments, "timeout", TOOL_TIMEOUT_SECS * 1000)
-            logger.warning(f"Tool '{name}' exceeded {TOOL_TIMEOUT_SECS}s soft timeout")
-            return _call_result(name, _timeout_error(name, arguments), is_error=True)
+            _audit_tool_call(name, arguments, "timeout", _ms)
+            logger.warning(f"Tool '{name}' exceeded {_call.secs:.0f}s soft timeout")
+            return _call_result(name, _timeout_error(name, arguments, _call.secs), is_error=True)
         _pool.shutdown(wait=False)
         _emit_tool_metric(name, (time.time() - _t0) * 1000, success=True)
         _audit_tool_call(name, arguments, "success", (time.time() - _t0) * 1000)  # #753
+        result = _owner_support_note(name, arguments, result)  # #6303: additive, post-write, fail-safe
         return _call_result(name, result)
     except Exception as e:
         _emit_tool_metric(name, (time.time() - _t0) * 1000, success=False)
@@ -279,6 +332,22 @@ def handle_tools_call(params):
             detail=str(e),
         )
         return _call_result(name, error_response, is_error=True)
+
+
+def _await_tool(future, call, name):
+    """The tool's result by its deadline — or, when it has begun a write the deadline must never cut
+    (`tool_deadlines.begin_write`: a Hevy commit, between its first Hevy call and its record), by the end of
+    `WRITE_GRACE_SECS` more (#6464). Raises `concurrent.futures.TimeoutError` when the call is to be cut."""
+    try:
+        return future.result(timeout=max(0.0, call.remaining()))
+    except concurrent.futures.TimeoutError:
+        writing = call.give_up()  # under the lock begin_write takes: nothing can start after a None here
+        if writing is None:
+            raise
+        logger.warning(f"Tool '{name}' passed its {call.secs:.0f}s deadline mid-write ({writing}) — waiting for the write to finish")
+        result = future.result(timeout=tool_deadlines.WRITE_GRACE_SECS)
+        logger.warning(f"Tool '{name}' finished its write {-call.remaining():.1f}s past its {call.secs:.0f}s deadline")
+        return result
 
 
 # ── SEC-3: MCP input validation ─────────────────────────────────────────────
@@ -503,7 +572,7 @@ def _refuse_tool_call_residue(name: str, arguments) -> dict | None:
         return None
     fields = [{"field": path, "residue": frag} for path, frag in hits]
     named = "; ".join(f"{path!s} carries {frag!r}" for path, frag in hits)
-    logger.warning(f"[#4190] tool-call XML residue refused on '{name}': {named}")
+    logger.warning(f"[#4190] tool-call XML residue refused on '{name}': fields={[path for path, _ in hits]}")  # #5542: no fragment
     _emit_residue_metric(name)
     return mcp_error(
         message=(
@@ -865,6 +934,11 @@ def _issue_code_and_redirect(redirect_uri, state, code_challenge, code_challenge
     return resp
 
 
+# #6639: the grants /token honours — advertised in the RFC 8414 metadata and the RFC 7591
+# registration response, so a client knows it may use the refresh token it is handed.
+_GRANT_TYPES = ("authorization_code", "refresh_token")
+
+
 def _handle_oauth_server_metadata(event):
     """GET /.well-known/oauth-authorization-server — RFC 8414"""
     base = _get_base_url(event)
@@ -878,7 +952,7 @@ def _handle_oauth_server_metadata(event):
                 "token_endpoint": f"{base}/token",
                 "registration_endpoint": f"{base}/register",
                 "response_types_supported": ["code"],
-                "grant_types_supported": ["authorization_code"],
+                "grant_types_supported": list(_GRANT_TYPES),
                 "code_challenge_methods_supported": ["S256"],
                 "token_endpoint_auth_methods_supported": ["none"],
             }
@@ -914,7 +988,7 @@ def _handle_register(event):
                 "client_id": client_id,
                 "client_name": body.get("client_name", "claude"),
                 "redirect_uris": body.get("redirect_uris", []),
-                "grant_types": ["authorization_code"],
+                "grant_types": list(_GRANT_TYPES),
                 "response_types": ["code"],
                 "token_endpoint_auth_method": "none",
             }
@@ -932,18 +1006,29 @@ _LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def _redirect_uri_allowed(redirect_uri: str) -> bool:
-    """True if redirect_uri is an https callback on an allowlisted host (or loopback)."""
-    if not redirect_uri:
+    """True if redirect_uri is an https callback on an allowlisted host (or an http loopback).
+
+    #5979: the check must agree with how a BROWSER reads the URL, not only Python. ``urllib`` reads
+    ``https://evil.example\\@claude.ai/cb`` as host claude.ai; a browser treats the backslash as ``/`` and
+    goes to evil.example. So any URL a browser could resolve differently is refused outright: a backslash,
+    a control or whitespace character anywhere, userinfo (``@``) or a percent-escape in the authority.
+    What is left has one reading, and its host must be an allowlisted one (or a subdomain of one)."""
+    if not redirect_uri or not isinstance(redirect_uri, str):
+        return False
+    if "\\" in redirect_uri or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in redirect_uri):
         return False
     try:
         parsed = urllib.parse.urlparse(redirect_uri)
     except Exception:
         return False
+    netloc = parsed.netloc or ""
+    if not netloc or "@" in netloc or "%" in netloc or parsed.username is not None or parsed.password is not None:
+        return False
     host = (parsed.hostname or "").lower()
     if not host:
         return False
     if host in _LOOPBACK_HOSTS:
-        return True  # native/desktop clients use http://127.0.0.1:<port>/callback
+        return parsed.scheme in ("http", "https")  # native/desktop clients use http://127.0.0.1:<port>/callback
     if parsed.scheme != "https":
         return False
     extra = [h.strip().lower() for h in os.environ.get("OAUTH_REDIRECT_HOSTS", "").split(",") if h.strip()]
@@ -952,9 +1037,14 @@ def _redirect_uri_allowed(redirect_uri: str) -> bool:
     return any(host == a or host.endswith("." + a) for a in allowed)
 
 
+def _pkce_request_ok(code_challenge: str, code_challenge_method: str) -> bool:
+    """#5932: PKCE is mandatory and S256-only — the metadata advertises exactly that. A request with no
+    challenge, or any other method, never reaches the consent form or a code."""
+    return bool(code_challenge) and code_challenge_method == "S256" and 43 <= len(code_challenge) <= 128
+
+
 def _verify_pkce(code_verifier: str, code_challenge: str, method: str) -> bool:
-    """RFC 7636 PKCE verification. S256 is required; 'plain' accepted only if the
-    client explicitly registered it (Claude uses S256)."""
+    """RFC 7636 PKCE verification, S256 only (#5932: 'plain' was accepted although no client could register it)."""
     if not code_challenge:
         return False
     if method == "S256":
@@ -963,8 +1053,6 @@ def _verify_pkce(code_verifier: str, code_challenge: str, method: str) -> bool:
         digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
         computed = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
         return hmac.compare_digest(computed, code_challenge)
-    if method == "plain":
-        return bool(code_verifier) and hmac.compare_digest(code_verifier, code_challenge)
     return False
 
 
@@ -989,6 +1077,8 @@ def _handle_authorize(event):
     if not _redirect_uri_allowed(redirect_uri):
         logger.warning(f"[OAuth] Rejected disallowed redirect_uri host: {urllib.parse.urlparse(redirect_uri).hostname!r}")
         return _remote_response(400, json.dumps({"error": "invalid_request", "error_description": "redirect_uri not allowed"}))
+    if not _pkce_request_ok(code_challenge, code_challenge_method):
+        return _remote_response(400, json.dumps({"error": "invalid_request", "error_description": "PKCE S256 code_challenge required"}))
 
     # Already-approved browser → refresh without re-prompting; otherwise show the form.
     if _approval_cookie_valid(event):
@@ -1013,6 +1103,8 @@ def _handle_authorize_submit(event):
 
     if not redirect_uri or not _redirect_uri_allowed(redirect_uri):
         return _remote_response(400, json.dumps({"error": "invalid_request", "error_description": "redirect_uri not allowed"}))
+    if not _pkce_request_ok(code_challenge, code_challenge_method):
+        return _remote_response(400, json.dumps({"error": "invalid_request", "error_description": "PKCE S256 code_challenge required"}))
 
     expected = _get_authorize_passcode()
     if expected == "__NO_KEY_CONFIGURED__":
@@ -1029,8 +1121,35 @@ def _handle_authorize_submit(event):
     return _issue_code_and_redirect(redirect_uri, state, code_challenge, code_challenge_method, set_cookie=_issue_approval_cookie())
 
 
+# RFC 6749 §5.1: a response carrying tokens is never cached.
+_TOKEN_RESPONSE_HEADERS = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
+def _token_response(session_token, refresh_token=None):
+    body = {"access_token": session_token, "token_type": "Bearer", "expires_in": SESSION_TOKEN_TTL_SECS}
+    if refresh_token:
+        body["refresh_token"] = refresh_token
+    return _remote_response(200, json.dumps(body), _TOKEN_RESPONSE_HEADERS)
+
+
+def _str_field(body, name):
+    """A /token body field as a string — a JSON body can carry any type, and a non-string is never a match."""
+    value = body.get(name)
+    return value if isinstance(value, str) else ""
+
+
+def _token_api_key():
+    """The API key for a /token grant, or None — fail closed (#893) when none is configured. The
+    cached bearer sentinel and a live read must both show a key, so a removed key stops the grants
+    at once rather than after the bearer cache's 5 minutes."""
+    if _get_bearer_token() == "__NO_KEY_CONFIGURED__":
+        return None
+    return get_api_key() or None
+
+
 def _handle_token(event):
-    """POST /token — exchange a server-issued, single-use, PKCE-verified code for the bearer.
+    """POST /token — exchange a server-issued, single-use, PKCE-verified code for the bearer, or
+    redeem a rotating refresh token (#6639).
 
     SEC-01: previously returned the real bearer for ANY POST (fully unauthenticated). Now the
     request must present a code /authorize issued; the code is consumed atomically (single-use),
@@ -1038,6 +1157,8 @@ def _handle_token(event):
     """
     body = _parse_body(event)
     grant_type = body.get("grant_type", "")
+    if grant_type == "refresh_token":
+        return _handle_refresh_grant(body)
     code = (body.get("code") or "").strip()
     code_verifier = body.get("code_verifier") or ""
     redirect_uri = body.get("redirect_uri") or ""
@@ -1055,8 +1176,8 @@ def _handle_token(event):
         logger.warning("[OAuth] Token exchange rejected: redirect_uri mismatch")
         return _remote_response(400, json.dumps({"error": "invalid_grant", "error_description": "redirect_uri mismatch"}))
 
-    # PKCE: if the code was issued with a challenge (Claude always sends S256), it must verify.
-    if binding["code_challenge"] and not _verify_pkce(code_verifier, binding["code_challenge"], binding["code_challenge_method"]):
+    # PKCE (#5932): every code must verify — a code stored without a challenge is refused, never waved through.
+    if not _verify_pkce(code_verifier, binding.get("code_challenge") or "", binding.get("code_challenge_method") or ""):
         logger.warning("[OAuth] Token exchange rejected: PKCE verification failed")
         return _remote_response(400, json.dumps({"error": "invalid_grant", "error_description": "PKCE verification failed"}))
 
@@ -1064,17 +1185,47 @@ def _handle_token(event):
     # otherwise off). Then mint a random, short-lived, revocable SESSION bearer rather
     # than returning the permanent key-derived Desktop bearer — so completing the
     # (auto-approving) OAuth flow no longer yields a credential that never expires.
-    if _get_bearer_token() == "__NO_KEY_CONFIGURED__":
+    api_key = _token_api_key()
+    if not api_key:
         return _remote_response(500, json.dumps({"error": "server_error"}))
-    session_token = session_token_issue()
+
+    # #6639: open a refresh family bound to the client_id this exchange presented (a public
+    # client sends it in the body, RFC 6749 §4.1.3). No client_id → nothing to bind, so no
+    # refresh token, and a family store failure degrades the same way: the exchange then
+    # behaves exactly as it did before #6639 (access token only, re-authorize in 24 h).
+    client_id = _str_field(body, "client_id")
+    bindable = 0 < len(client_id) <= REFRESH_CLIENT_ID_MAX_LEN
+    family = refresh_family_start(client_id, api_key) if bindable else None
+    session_token = session_token_issue(family=family[0] if family else None)
     if not session_token:
         return _remote_response(500, json.dumps({"error": "server_error"}))
 
-    logger.info("[OAuth] Token exchange OK — session bearer issued")
-    return _remote_response(
-        200,
-        json.dumps({"access_token": session_token, "token_type": "Bearer", "expires_in": SESSION_TOKEN_TTL_SECS}),
-    )
+    logger.info(f"[OAuth] Token exchange OK — session bearer issued, refresh token {'issued' if family else 'not issued'}")
+    return _token_response(session_token, family[1] if family else None)
+
+
+def _handle_refresh_grant(body):
+    """grant_type=refresh_token (RFC 6749 §6, #6639): rotate the presented refresh token and mint a
+    new session bearer in the same family. Every refusal is 400 invalid_grant and counts as an auth
+    failure; neither the token nor its digest is ever logged."""
+    api_key = _token_api_key()
+    if not api_key:
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    token = _str_field(body, "refresh_token").strip()
+    client_id = _str_field(body, "client_id")
+    result = refresh_token_rotate(token, client_id, api_key)
+    status = result.get("status")
+    if status == "error":
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    if status != "ok":
+        logger.warning(f"[OAuth] Refresh rejected: {'replayed token, family revoked' if status == 'replay' else 'invalid grant'}")
+        _emit_auth_failure_metric()
+        return _remote_response(400, json.dumps({"error": "invalid_grant", "error_description": "invalid or expired refresh token"}))
+    session_token = session_token_issue(family=result["family"])
+    if not session_token:
+        return _remote_response(500, json.dumps({"error": "server_error"}))
+    logger.info("[OAuth] Refresh OK — refresh token rotated, session bearer issued")
+    return _token_response(session_token, result["refresh_token"])
 
 
 # ── Remote MCP request handler ────────────────────────────────────────────────
@@ -1149,11 +1300,14 @@ def handle_remote_mcp(event, method):
 # ── Bridge transport (direct Lambda invoke via boto3) ─────────────────────────
 def handle_bridge_invoke(event):
     """Handle local bridge invocations (mcp_bridge.py via boto3 lambda.invoke)."""
+    # #5540: fail CLOSED — an unreadable key rejects every request (it used to skip the check),
+    # and the compare is constant-time.
     expected_key = get_api_key()
-    if expected_key:
-        provided_key = (event.get("headers") or {}).get("x-api-key", "")
-        if provided_key != expected_key:
-            return {"statusCode": 401, "body": json.dumps({"error": "Unauthorized"}), "headers": {"Content-Type": "application/json"}}
+    provided_key = (event.get("headers") or {}).get("x-api-key", "")
+    if not expected_key or not isinstance(provided_key, str) or not hmac.compare_digest(provided_key.encode(), expected_key.encode()):
+        if not expected_key:
+            logger.warning("[Bridge] Rejected: API key unavailable — failing closed (#5540)")
+        return {"statusCode": 401, "body": json.dumps({"error": "Unauthorized"}), "headers": {"Content-Type": "application/json"}}
 
     try:
         body = json.loads(event.get("body") or "{}")
@@ -1174,18 +1328,28 @@ def handle_bridge_invoke(event):
 
 # ── Lambda handler (entry point) ─────────────────────────────────────────────
 def lambda_handler(event, context):
-    # 0. #4084: the nightly pre-draft's own rule (constant input, no `source` key) on the warmer
-    if isinstance(event, dict) and event.get("job") == "nightly_predraft":
+    # 0. #5540: the privileged, no-request branches (two constant-input jobs + the scheduled
+    # warmer) are gated BEFORE any of them runs — warmer function only, and a scheduled event must
+    # name one of the MCP stack's schedules (mcp/invoke_gate.py). A refused invoke reaches no job.
+    kind = invoke_gate.privileged_kind(event)
+    if kind is not None:
+        reason = invoke_gate.refusal_reason(kind, event, context)
+        if reason is not None:
+            logger.warning("[lambda_handler] Rejected privileged invoke: %s; event=%s", reason, invoke_gate.describe(event))
+            _emit_auth_failure_metric()
+            return invoke_gate.refusal_response(reason)
+    # 0a. #4084: the nightly pre-draft's own schedule (constant input, no `source` key) on the warmer
+    if kind == "nightly_predraft":
         from mcp.nightly_predraft import lambda_entry
 
         return lambda_entry(event)
-    # 0b. #5072: the weekly panel-rubric grade of the committed plan (constant input; its rule is an owner CDK apply)
-    if isinstance(event, dict) and event.get("job") == "panel_weekly_grade":
+    # 0b. #5072: the weekly panel-rubric grade of the committed plan (constant input)
+    if kind == "panel_weekly_grade":
         from mcp.panel_weekly_grade import lambda_entry as panel_entry
 
         return panel_entry(event)
-    # 1. EventBridge scheduled rule — nightly cache warmer, no auth
-    if event.get("source") == "aws.events" or event.get("detail-type") == "Scheduled Event":
+    # 1. The warmer's own scheduled envelope — nightly cache warmer
+    if kind == invoke_gate.SCHEDULED:
         logger.info("[lambda_handler] EventBridge trigger — running nightly cache warmer")
         result = nightly_cache_warmer()
         return {"statusCode": 200, "body": json.dumps(result), "headers": {"Content-Type": "application/json"}}

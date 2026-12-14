@@ -307,10 +307,6 @@ the repo and the watcher went silently inert with a green log. Confirm with
 `./install.sh status`, then prove it by dropping a file and watching it move to
 `processed/`.
 
-There is a second launchd plist — the calendar-sync agent
-(`setup/com.matthewwalker.calendar-sync.plist`); install it the same way if calendar sync
-is in use.
-
 ### 5b. The scheduled backup job (#1026)
 
 **#1026 has landed** (commit `48f635e3`). The script and its LaunchAgent are both

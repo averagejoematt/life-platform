@@ -16,6 +16,11 @@ from stacks.role_policies_base import (
     ACCT,
     DLQ_ARN,
     KMS_KEY_ARN,
+    NS_AI,
+    NS_COMPUTE,
+    NS_DYNAMODB,
+    NS_INGEST_SHARED,
+    NS_PREDICTIONS,
     REGION,
     SES_CONFIG_SET_ARN,
     SES_IDENTITY,
@@ -23,8 +28,8 @@ from stacks.role_policies_base import (
     _bedrock_statement,
     _bedrock_telemetry_statement,
     _charter_twin_list,
+    _put_metric_data_statement,
     _s3,
-    _secret_arn,
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -35,12 +40,18 @@ from stacks.role_policies_base import (
 def _compute_base(
     needs_s3_config: bool = False,
     needs_s3_write: list[str] = None,
-    needs_ai_keys: bool = False,
+    needs_ai: bool = False,
     needs_kms: bool = False,
     needs_ses: bool = False,
     extra_statements: list[iam.PolicyStatement] = None,
+    metric_namespaces: tuple = (NS_AI, NS_COMPUTE),
 ) -> list[iam.PolicyStatement]:
-    """Build standard compute role policies."""
+    """Build standard compute role policies.
+
+    #5545: `metric_namespaces` conditions the AICostMetrics grant (only emitted when
+    `needs_ai`). The default is what every AI-calling compute handler reaches:
+    `bedrock_client` (LifePlatform/AI) and `common.compute_metadata` (LifePlatform/Compute).
+    """
     stmts = [
         iam.PolicyStatement(
             sid="DynamoDB",
@@ -75,30 +86,17 @@ def _compute_base(
                 resources=_s3(*needs_s3_write),
             )
         )
-    if needs_ai_keys:
-        stmts.append(
-            iam.PolicyStatement(
-                sid="Secrets",
-                actions=["secretsmanager:GetSecretValue"],
-                resources=[_secret_arn("life-platform/ai-keys")],
-            )
-        )
-        # ADR-062: needs_ai_keys marks AI-calling roles → also grant Bedrock.
-        # (ai-keys secret kept for now; vestigial post-migration since Bedrock
-        # uses IAM auth, but harmless and eases rollback.)
+    if needs_ai:
+        # ADR-062: needs_ai marks AI-calling roles → grant Bedrock (IAM auth). #6351 removed the
+        # legacy Anthropic key secret grant that used to ride this flag (then named for it):
+        # no handler reads a key, so no role may.
         stmts.append(_bedrock_statement())
         # G1 (PR #142): bedrock_client.invoke() now emits per-feature token +
         # EstimatedCostUSD metrics at the single chokepoint, so EVERY AI-calling
         # role needs PutMetricData. Without it the emit fails AccessDenied (fail-
         # open → log spam) and the cost telemetry is silently dropped for that
         # feature — observed on ai-expert-analyzer. PutMetricData only accepts "*".
-        stmts.append(
-            iam.PolicyStatement(
-                sid="AICostMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            )
-        )
+        stmts.append(_put_metric_data_statement("AICostMetrics", *metric_namespaces))
     if needs_ses:
         stmts.append(
             iam.PolicyStatement(
@@ -120,24 +118,38 @@ def _compute_base(
 
 
 def compute_anomaly_detector() -> list[iam.PolicyStatement]:
-    """Anomaly detector reads DDB + S3 config, sends SES alerts, uses ai-keys."""
+    """Anomaly detector reads DDB + S3 config, sends SES alerts, calls Bedrock.
+
+    #6591: + ssm:GetParameter on experiment-cycle (the single parameter) — the anomalies row is
+    stamped at write time through experiment_stamp_for (#3599); without the grant its SSM
+    fallback AccessDenies inside a fail-soft except and the row lands with no cycle."""
     return _compute_base(
         needs_kms=True,  # reads CMK-encrypted DDB table
         needs_s3_config=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_ses=True,
+        extra_statements=[
+            # #6591: write_anomaly_record now stamps via phase_taxonomy.experiment_stamp_for, whose
+            # post-genesis fallback (registry unavailable) reads the cycle via coach_checkin.read_cycle().
+            iam.PolicyStatement(
+                sid="ExperimentCycleRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
+            ),
+        ],
     )
 
 
 def compute_character_sheet() -> list[iam.PolicyStatement]:
-    """Character sheet: DDB read+write, KMS, S3 config read, ai-keys, S3 site/ write.
+    """Character sheet: DDB read+write, KMS, S3 config read, Bedrock, S3 site/ write.
     site/character_stats.json written via site_writer.py for averagejoematt.com.
     """
     return _compute_base(
         needs_kms=True,
         needs_s3_config=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_write=["site/*", "generated/*"],
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
@@ -157,6 +169,12 @@ def compute_daily_metrics() -> list[iam.PolicyStatement]:
                 actions=["ssm:GetParameter"],
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
+            # #5906: store_computed_metrics -> common.compute_metadata.tag_record emits
+            # LifePlatform/Compute RecordWritten on every write; with no grant it was AccessDenied
+            # (swallowed) on all 98 runs in 14 days. LifePlatform/DynamoDB is owed by the import
+            # closure (ingestion_validator -> item_size_guard), which rule 3 of
+            # tests/test_putmetricdata_namespace_condition_5545.py holds every role to.
+            _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE, NS_DYNAMODB),
         ],
     )
 
@@ -164,13 +182,15 @@ def compute_daily_metrics() -> list[iam.PolicyStatement]:
 def compute_scenario_explorer() -> list[iam.PolicyStatement]:
     """#550 scenario explorer: DDB read (9 source partitions via the hypothesis
     engine's gather) + write (SOURCE#scenarios), KMS. Pure Python — no AI."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_forecast_engine() -> list[iam.PolicyStatement]:
     """#541 forecast engine: DDB read (whoop/withings history + own partition) + write
     (SOURCE#forecast rows + CROSS_PHASE calibration resolutions), KMS. Pure Python — no AI."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_episode_detect() -> list[iam.PolicyStatement]:
@@ -192,7 +212,7 @@ def compute_coach_daily_reflection() -> list[iam.PolicyStatement]:
     base DynamoDB statement."""
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         needs_s3_write=["generated/coach_daily.json"],
         extra_statements=[
@@ -202,6 +222,7 @@ def compute_coach_daily_reflection() -> list[iam.PolicyStatement]:
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
         ],
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_PREDICTIONS),  # #5545: + dispute_docket -> coach_prediction_evaluator
     )
 
 
@@ -220,7 +241,7 @@ def compute_coach_memoir() -> list[iam.PolicyStatement]:
     budget-tier only, so the cycle read fail-softed to an unstamped quarterly memoir."""
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         needs_s3_write=["generated/coach_memoirs.json", "generated/qa_archive/text/*"],
         extra_statements=[
@@ -234,11 +255,12 @@ def compute_coach_memoir() -> list[iam.PolicyStatement]:
 
 
 def compute_daily_insight() -> list[iam.PolicyStatement]:
-    """Daily insight compute (IC-2): reads DDB metrics, writes insight records, uses ai-keys for Haiku."""
+    """Daily insight compute (IC-2): reads DDB metrics, writes insight records, calls Bedrock for Haiku."""
     return _compute_base(
         needs_kms=True,  # writes to platform_memory + insights DDB partitions
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
@@ -252,14 +274,14 @@ def compute_daily_insight() -> list[iam.PolicyStatement]:
 
 
 def intelligence_ai_expert() -> list[iam.PolicyStatement]:
-    """Observatory AI expert analyzer (weekly): reads DDB, uses ai-keys for Bedrock narrative, writes analysis to DDB.
+    """Observatory AI expert analyzer (weekly): reads DDB, calls Bedrock for the narrative, writes analysis to DDB.
 
     #3900: + ssm:GetParameter on experiment-cycle — intelligence_common.write_coach_thread
     now stamps its bare-USER#matthew/SOURCE#coach_thread# rows via experiment_stamp_for(),
     which reads the cycle (fail-soft, but an un-granted read is a stamp with no cycle)."""
     return _compute_base(
         needs_kms=True,  # writes observatory/insight records to DDB
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         extra_statements=[
             iam.PolicyStatement(
@@ -272,51 +294,53 @@ def intelligence_ai_expert() -> list[iam.PolicyStatement]:
 
 
 def intelligence_field_notes() -> list[iam.PolicyStatement]:
-    """Field-notes generator (weekly): reads DDB, uses ai-keys for Bedrock, writes field-note records to DDB.
+    """Field-notes generator (weekly): reads DDB, calls Bedrock, writes field-note records to DDB.
     #1441: + generated/qa_archive/text/* — the generation-time AI-surface archive (text leg only)."""
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         needs_s3_write=["generated/qa_archive/text/*"],
     )
 
 
 def intelligence_journal_analyzer() -> list[iam.PolicyStatement]:
-    """Journal analyzer (nightly): reads journal entries from DDB, uses ai-keys for Bedrock, writes sentiment/insights to DDB."""
+    """Journal analyzer (nightly): reads journal entries from DDB, calls Bedrock, writes sentiment/insights to DDB."""
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, *NS_INGEST_SHARED),  # #5545: imports the ingestion framework (item_size_guard + auth_breaker)
     )
 
 
 def compute_adaptive_mode() -> list[iam.PolicyStatement]:
-    """Adaptive mode compute: reads DDB + S3 config, uses ai-keys for mode inference."""
+    """Adaptive mode compute: reads DDB + S3 config, calls Bedrock for mode inference."""
     return _compute_base(
         needs_kms=True,  # writes adaptive_mode record to DDB
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_DYNAMODB),  # #5545: + common.item_size_guard
     )
 
 
 def compute_hypothesis_engine() -> list[iam.PolicyStatement]:
-    """Hypothesis engine: reads DDB, uses ai-keys for Opus hypothesis generation, writes results to DDB."""
+    """Hypothesis engine: reads DDB, calls Bedrock for Opus hypothesis generation, writes results to DDB."""
     return _compute_base(
         needs_kms=True,  # writes hypothesis records to DDB
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
     )
 
 
 def compute_state_of_matthew() -> list[iam.PolicyStatement]:
     """#552 State of Matthew weekly brief: reads forecast/hypotheses/coach/calibration
-    DDB partitions, uses ai-keys for one weekly Haiku narration call, writes the
+    DDB partitions, calls Bedrock for one weekly Haiku narration call, writes the
     combined brief back to DDB.
     #1441: + generated/qa_archive/text/* — the generation-time AI-surface archive (text leg only)."""
     return _compute_base(
         needs_kms=True,  # writes state_of_matthew records to DDB
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         needs_s3_write=["generated/qa_archive/text/*"],
     )
@@ -370,6 +394,7 @@ def compute_coach_vision() -> list[iam.PolicyStatement]:
         ),
         _bedrock_statement(),
         _bedrock_telemetry_statement(),
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),  # #5545: common.compute_metadata
         iam.PolicyStatement(
             sid="BudgetTierRead",
             actions=["ssm:GetParameter"],
@@ -383,21 +408,76 @@ def compute_coach_vision() -> list[iam.PolicyStatement]:
     ]
 
 
+def compute_recommendation_writer() -> list[iam.PolicyStatement]:
+    """#6158 Morning Brief pilot — `coach-recommendation-writer`, the dedicated function that writes the brief's
+    recommendations into the canonical record. It is NOT the only principal that can write that partition: other
+    roles keep older table-wide grants, a separate remediation (#6237). (Owner feedback 2026-11-22 on #6232: "a small
+    dedicated internal writer with narrowly scoped IAM permissions … the permission actually restricts the DynamoDB
+    keys the function can write".)
+    OWNER-REQUIRED; presented for review, not yet acknowledged.
+
+    Deliberately NOT `_compute_base()` (table-wide PutItem/UpdateItem). Each statement is the minimum:
+
+      * **PutItem ONLY, LeadingKeys `USER#matthew#SOURCE#coach_recommendations`** — an offered head, an exposure,
+        his button answer. No UpdateItem, DeleteItem or BatchWriteItem anywhere: nothing it holds can modify or
+        remove a row. IAM cannot require a condition expression on PutItem; the no-overwrite guarantee is the
+        module's create-only put (`attribute_not_exists(sk)`), held by an AST test, for every row the brief's
+        pilot writes. Other roles' older table-wide grants are outside that guarantee (#6237).
+      * **GetItem/Query, LeadingKeys = the record partition and the brief's trial partition** — the idempotence
+        reads, the stamped token that binds an offer to its send, and the spent tokens it carries.
+      * **KMS** — the table's customer-managed key (reads and writes need it).
+      * Logs come from the helper's basic-execution policy. No S3, no secrets, no Bedrock, no metrics, no DLQ
+        (it is invoked synchronously by the daily brief and by nothing else).
+    """
+    rec_pk = "USER#matthew#SOURCE#coach_recommendations"
+    return [
+        iam.PolicyStatement(
+            sid="RecommendationRecordCreateOnly",
+            actions=["dynamodb:PutItem"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [rec_pk]}},
+        ),
+        iam.PolicyStatement(
+            sid="RecordAndTrialRead",
+            actions=["dynamodb:GetItem", "dynamodb:Query"],
+            resources=[TABLE_ARN],
+            conditions={"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [rec_pk, "USER#matthew#SOURCE#brief_trial"]}},
+        ),
+        iam.PolicyStatement(
+            sid="KMS",
+            actions=["kms:Decrypt", "kms:GenerateDataKey"],
+            resources=[KMS_KEY_ARN],
+        ),
+    ]
+
+
 # ingestion_google_calendar() removed v3.7.46 — ADR-030 (integration retired)
 
 
 def compute_challenge_generator() -> list[iam.PolicyStatement]:
-    """Challenge generator: reads journal/character/habits from DDB, uses ai-keys for Sonnet, writes challenges to DDB."""
+    """Challenge generator: reads journal/character/habits from DDB, calls Bedrock for Sonnet, writes challenges to DDB.
+
+    #6591: + ssm:GetParameter on experiment-cycle — store_challenge stamps via experiment_stamp_for (#3599)."""
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
+        extra_statements=[
+            # #6591: store_challenge now stamps via phase_taxonomy.experiment_stamp_for, whose
+            # post-genesis fallback (registry unavailable) reads the cycle via coach_checkin.read_cycle().
+            iam.PolicyStatement(
+                sid="ExperimentCycleRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
+            ),
+        ],
     )
 
 
 def compute_weekly_correlations() -> list[iam.PolicyStatement]:
     """Weekly correlation compute (R8-LT9): reads 8 source partitions, writes SOURCE#weekly_correlations."""
-    return _compute_base(needs_kms=True)
+    # #5906: tag_record (common.compute_metadata) emits LifePlatform/Compute RecordWritten on every write.
+    return _compute_base(needs_kms=True, extra_statements=[_put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE)])
 
 
 def compute_dashboard_refresh() -> list[iam.PolicyStatement]:
@@ -434,10 +514,10 @@ def compute_personal_baselines() -> list[iam.PolicyStatement]:
 
 
 def compute_failure_pattern() -> list[iam.PolicyStatement]:
-    """Failure pattern compute (IC-4): reads DDB metrics, uses ai-keys for pattern analysis, writes to DDB."""
+    """Failure pattern compute (IC-4): reads DDB metrics, calls Bedrock for pattern analysis, writes to DDB."""
     return _compute_base(
         needs_kms=True,  # writes failure_pattern records to platform_memory DDB partition
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
     )
 
@@ -468,9 +548,9 @@ def compute_coach_computation() -> list[iam.PolicyStatement]:
 def compute_voice_fidelity_harness() -> list[iam.PolicyStatement]:
     """Voice-fidelity harness (#545): reads COACH#{id} OUTPUT# samples + the persona
     registry (S3 config), runs a Haiku judge panel, writes VOICEFIDELITY# judgments
-    + the scoreboard back to DDB. needs_ai_keys=True also covers Bedrock invoke +
+    + the scoreboard back to DDB. needs_ai=True also covers Bedrock invoke +
     the AI cost-metrics PutMetricData grant."""
-    return _compute_base(needs_kms=True, needs_ai_keys=True, needs_s3_config=True)
+    return _compute_base(needs_kms=True, needs_ai=True, needs_s3_config=True)
 
 
 def compute_coach_prediction_evaluator() -> list[iam.PolicyStatement]:
@@ -542,17 +622,15 @@ def compute_coach_prediction_evaluator() -> list[iam.PolicyStatement]:
                 actions=["lambda:InvokeFunction"],
                 resources=[f"arn:aws:lambda:{REGION}:{ACCT}:function:coach-history-summarizer"],
             ),
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            ),
+            # #5545: no needs_ai here, so this is the role's ONLY metric grant. #5905: NOT LifePlatform/AI —
+            # the role holds no Bedrock grant and no code path from the handler calls an AI emitter (reached only).
+            _put_metric_data_statement("CloudWatchMetrics", NS_COMPUTE, NS_PREDICTIONS),
         ],
     )
 
 
 def compute_coach_orchestrator() -> list[iam.PolicyStatement]:
-    """Coach narrative orchestrator: reads COACH#/ENSEMBLE#/NARRATIVE# partitions from DDB, reads S3 voice specs, uses ai-keys for Haiku LLM, writes briefs to DDB.
+    """Coach narrative orchestrator: reads COACH#/ENSEMBLE#/NARRATIVE# partitions from DDB, reads S3 voice specs, calls Bedrock for Haiku LLM, writes briefs to DDB.
 
     Shared with coach-ensemble-digest and coach-history-summarizer (same permissions — see compute_stack.py).
 
@@ -564,7 +642,7 @@ def compute_coach_orchestrator() -> list[iam.PolicyStatement]:
     """
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         extra_statements=[
             iam.PolicyStatement(
@@ -572,12 +650,28 @@ def compute_coach_orchestrator() -> list[iam.PolicyStatement]:
                 actions=["ssm:GetParameter"],
                 resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/experiment-cycle"],
             ),
+            # #6156: the forecast rule (coach.public_forecast, on coach-history-summarizer's Monday public_brief run)
+            # reads its runtime kill switch. Read-only, one parameter; absent or unreadable = off (fail closed).
+            iam.PolicyStatement(
+                sid="PublicForecastSwitchRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/public-forecast"],
+            ),
+            # #6408: the structured prediction round (coach.structured_round, on coach-history-summarizer's Monday
+            # structured_round run) reads its runtime switch. Read-only, one parameter; absent or unreadable = off.
+            iam.PolicyStatement(
+                sid="StructuredPredictionsSwitchRead",
+                actions=["ssm:GetParameter"],
+                resources=[f"arn:aws:ssm:{REGION}:{ACCT}:parameter/life-platform/structured-predictions"],
+            ),
         ],
+        # #5545: coach-ensemble-digest (shares this role) reaches dispute_docket -> coach_prediction_evaluator.
+        metric_namespaces=(NS_AI, NS_COMPUTE, NS_PREDICTIONS),
     )
 
 
 def compute_coach_state_updater() -> list[iam.PolicyStatement]:
-    """Coach state updater: reads S3 voice specs, uses ai-keys for Haiku extraction, writes COACH# state records to DDB.
+    """Coach state updater: reads S3 voice specs, calls Bedrock for Haiku extraction, writes COACH# state records to DDB.
 
     Reentry sweep (2026-05-03 v6.8.10): added cloudwatch:PutMetricData. Lambda emits
     AnthropicInputTokens / AnthropicOutputTokens per coach for cost tracking. Pre-fix
@@ -593,14 +687,10 @@ def compute_coach_state_updater() -> list[iam.PolicyStatement]:
     """
     return _compute_base(
         needs_kms=True,
-        needs_ai_keys=True,
+        needs_ai=True,
         needs_s3_config=True,
         extra_statements=[
-            iam.PolicyStatement(
-                sid="CloudWatchMetrics",
-                actions=["cloudwatch:PutMetricData"],
-                resources=["*"],
-            ),
+            _put_metric_data_statement("CloudWatchMetrics", NS_PREDICTIONS),  # #5545: AI/Compute ride AICostMetrics
             iam.PolicyStatement(
                 sid="ExperimentCycleRead",
                 actions=["ssm:GetParameter"],
@@ -633,4 +723,6 @@ def compute_circadian_compliance() -> list[iam.PolicyStatement]:
             actions=["sqs:SendMessage"],
             resources=[DLQ_ARN],
         ),
+        # #5906: store_circadian_score -> tag_record emits LifePlatform/Compute RecordWritten.
+        _put_metric_data_statement("SharedModuleMetrics", NS_COMPUTE),
     ]

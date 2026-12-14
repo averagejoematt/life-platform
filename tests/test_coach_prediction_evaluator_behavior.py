@@ -55,7 +55,7 @@ try:
         coach_checkin as _coach_checkin,  # noqa: E402
         dispute_docket as _dispute_docket,  # noqa: E402
     )
-    from coach.persona_registry import OPERATIONAL_COACH_IDS  # noqa: E402
+    from coach.persona_registry import OPERATIONAL_COACH_IDS, RETIRED_COACH_IDS  # noqa: E402
     from common.constants import EXPERIMENT_PHASE_CURRENT  # noqa: E402
     from experiment.measurable_metrics import METRIC_SOURCES, METRIC_SUBDOMAIN  # noqa: E402
     from ingestion.source_registry import EXTRA_QUERYABLE_PARTITIONS, SOURCE_REGISTRY  # noqa: E402
@@ -792,18 +792,25 @@ class TestConditionalPredictions:
 
 
 class TestPredictionScan:
-    def test_every_operational_coach_partition_and_the_diary_claims_are_scanned(self, table):
+    def test_every_coach_partition_retired_included_and_the_diary_claims_are_scanned(self, table):
         """Derived from the persona registry — a ninth coach must not be able to
-        vanish from grading without this failing."""
+        vanish from grading without this failing. #5533 (b): a RETIRED seat's partition is
+        scanned too — its sealed bets and pending calls are still owed a grade (the seat is
+        closed to new emissions, never to the grade it already owes)."""
         ev._fetch_predictions()
         scanned = {q["ExpressionAttributeValues"][":pk"] for q in table.queries}
-        expected = {f"COACH#{c}" for c in OPERATIONAL_COACH_IDS} | {ev.DIARY_CLAIMS_PK}
+        expected = {f"COACH#{c}" for c in OPERATIONAL_COACH_IDS} | {f"COACH#{c}" for c in RETIRED_COACH_IDS} | {ev.DIARY_CLAIMS_PK}
+        expected |= {ev.FORECAST_PK}  # #6156: the platform's forecast rule's calls, graded by this same scan
         assert scanned == expected
+        assert RETIRED_COACH_IDS, "the fix is only exercised while the registry carries a retired seat"
 
     def test_the_evaluator_roster_is_the_canonical_operational_roster(self):
         """Order is display-only and differs between the two lists; membership is
-        the contract — a coach absent here is a coach whose calls are never graded."""
+        the contract — a coach absent here is a coach whose calls are never graded.
+        #5533: COACH_IDS stays the OPERATIONAL roster (commitments, stance refresh); only
+        GRADING_COACH_IDS adds the retired seats, and adds nothing else."""
         assert set(ev.COACH_IDS) == set(OPERATIONAL_COACH_IDS)
+        assert set(ev.GRADING_COACH_IDS) == set(OPERATIONAL_COACH_IDS) | set(RETIRED_COACH_IDS)
 
     @pytest.mark.parametrize("status", sorted(ev.EVALUABLE_STATUSES))
     def test_an_open_prediction_is_picked_up_for_grading(self, table, status):
@@ -837,7 +844,7 @@ class TestPredictionScan:
         table.pages = [
             {"Items": [prediction(pred_id="a")], "LastEvaluatedKey": {"pk": "COACH#sleep_coach", "sk": "PREDICTION#a"}},
             {"Items": [prediction(pred_id="b")]},
-        ] + [{"Items": []}] * len(OPERATIONAL_COACH_IDS)
+        ] + [{"Items": []}] * len(ev.GRADING_COACH_IDS)
         assert len(ev._fetch_predictions()[0]) == 2
 
     def test_one_unreadable_partition_does_not_lose_the_other_coaches_forecasts(self, table):
@@ -846,8 +853,21 @@ class TestPredictionScan:
         assert [p["prediction_id"] for p in ev._fetch_predictions()[0]] == ["p2"]
 
     def test_prediction_reads_exclude_other_experiment_cycles(self, table):
-        ev._fetch_predictions()
-        assert all("FilterExpression" in q for q in table.queries)
+        """#5518: the ADR-058 filter is applied item-level (prereg_overdue.grader_visible) so a sealed row of THIS
+        cycle stamped pilot by the wall clock is graded; every other pilot row stays hidden, a prior cycle's sealed
+        copy included (it carries the reset's tombstone)."""
+        genesis = ev.prereg_overdue.EXPERIMENT_START_DATE
+        seed(
+            table,
+            prediction(pred_id="current", phase="experiment"),
+            prediction(pred_id="no_phase"),
+            prediction(pred_id="old_cycle", phase="pilot"),
+            prediction(pred_id="sealed_pilot", phase="pilot", pre_registered=True, created_date=genesis),
+            prediction(pred_id="old_sealed", phase="pilot", pre_registered=True, created_date=genesis, tombstone=True),
+        )
+        got = sorted(p["prediction_id"] for p in ev._fetch_predictions()[0])
+        assert got == ["current", "no_phase", "sealed_pilot"]
+        assert not any("FilterExpression" in q for q in table.queries)
 
 
 class TestSourceReads:
@@ -1465,6 +1485,8 @@ class TestHandler:
             # #3046: pending-corpus composition — no pending rows, so no share to judge.
             "ungradeable_pending_count": 0,
             "gradable_share": None,
+            # #5518: the pre-registration dead-man's count rides every completed run, a zero included.
+            "prereg_overdue": {"count": 0, "as_of": TODAY},
         }
 
     def test_commitments_are_graded_even_on_a_day_with_no_open_predictions(self, table, quiet_docket):
@@ -1501,7 +1523,12 @@ class TestHandler:
         self._due_directional(table, TestEwmaTrend.RISING)
         monkeypatch.setattr(ev, "emit_grading_liveness", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
         out = ev.lambda_handler({}, None)
-        assert (out["statusCode"], out["liveness"], out["predictions_evaluated"]) == (200, {}, 1)
+        # #5518: the overdue scan is its own fail-soft step — a heartbeat failure does not silence it.
+        assert (out["statusCode"], out["liveness"], out["predictions_evaluated"]) == (
+            200,
+            {"prereg_overdue": {"count": 0, "as_of": TODAY}},
+            1,
+        )
 
     def test_the_docket_resolver_is_run_in_the_same_deterministic_lane(self, table, monkeypatch):
         seen = {}
@@ -1588,3 +1615,51 @@ class TestSecondLook:
         daily_series("hrv", [60.0], table=table)
         ev._evaluate_all(ev._fetch_predictions()[0], TODAY)
         assert len([p for p in table.puts if str(p.get("sk", "")).startswith("LEARNING#")]) == 1
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# #6156 — the platform's forecast rule: filed from the PUBLIC series, graded here
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class TestPublicForecastIsGradedByThisGrader:
+    """The must-agree pair: the "nothing changes" value the forecast rule freezes AT FILING (from the public series)
+    and the one this grader stamps AT GRADING (from its own read of the table) — the same function on the same
+    readings. And a forecast row moves no coach's confidence and writes no coach's learning row (coach_id "")."""
+
+    FILED = days_before(7)
+
+    def _seed_weight(self, table):
+        values = [300.0 - 0.3 * i + (0.4 if i % 3 else -0.4) for i in range(37)]  # through TODAY (the target day)
+        return daily_series("weight_lbs", values, end_date=TODAY, source="withings", table=table)
+
+    def _row(self, mapping):
+        from coach import public_forecast as F
+
+        payload = {
+            "metric": "weight_lbs",
+            "unit": "lb",
+            "source_id": "withings",
+            "as_of": self.FILED,
+            "days": [{"date": d, "value": v, "present": True, "gap": False} for d, v in sorted(mapping.items())],
+        }
+        row, why = F.build("weight_trend", self.FILED, payload, "https://example.invalid/api/series", "2026-05-11", phase_stamp=False)
+        assert why is None, why
+        return json.loads(json.dumps(row, default=float))  # the row as the grader reads it back (no Decimals)
+
+    def test_graded_with_the_baseline_it_froze_at_filing_and_no_coach_rows(self, table, monkeypatch):
+        from coach import coach_baseline
+
+        monkeypatch.setattr(coach_baseline, "EXPERIMENT_START_DATE", "2026-01-01")  # the fixture clock predates genesis
+        row = self._row(self._seed_weight(table))
+        assert row["lineage"]["readings"][-1][0] < self.FILED, "nothing on or after the filing day is an input"
+        seed(table, row)
+        evaluable, _ = ev._fetch_predictions()
+        assert [p["sk"] for p in evaluable] == [row["sk"]]
+        evaluations, _ = ev._evaluate_all(evaluable, TODAY)
+        assert [e["status"] for e in evaluations] in (["confirmed"], ["refuted"])
+        stored = table.items[(ev.FORECAST_PK, row["sk"])]
+        assert stored["status"] == evaluations[0]["status"]
+        frozen, graded = row["baseline_at_filing"], stored["baseline"]
+        assert float(graded["filed_value"]) == pytest.approx(frozen["filed_value"]) and graded["filed_on"] == frozen["filed_on"]
+        assert confidence_rows(table) == [] and learning_rows(table) == []

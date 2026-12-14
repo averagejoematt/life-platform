@@ -55,12 +55,14 @@ import itertools
 from typing import Any
 
 from coach.critics import deterministic_verdict, reconcile
-from training import owner_redlines
+from common import nutrition_consistency as _nc  # #6195: the target-neutral consistency switchboard
+from training import owner_redlines, pace as _pace
 from training.training_charter import charter_value
 
 from health import (
     calorie_target,
     deficit_disclosures,
+    deficit_pace,  # #6503: the deficit advocate's pace flags, read from THE pace
     macro_floors,
     protein_engine,
 )  # #5098: THE protein hit; #5095: the ONE calorie target
@@ -83,7 +85,7 @@ IC29_FLAG_SEVERITIES = ("MODERATE", "SEVERE")
 
 # The inputs this module reads. Every key is optional; an absent one lands in `unknown`.
 INPUT_KEYS = (
-    "window_end",  # YYYY-MM-DD, the last day of the 14-day series (informational)
+    "window_end",  # YYYY-MM-DD, the last day of the 14-day series (the floor-clamp re-read's date, #5794)
     "intake_kcal_by_day",  # 14 entries oldest->newest, None for an unlogged day
     "protein_g_by_day",  # 14 entries oldest->newest, None for an unlogged day
     "fat_g_by_day",  # 14 entries oldest->newest, None for an unlogged day (#5102)
@@ -97,6 +99,8 @@ INPUT_KEYS = (
     "rate_provisional",  # bool: the trend window is too short to argue from
     "weekly_loss_rates_lb_wk",  # POSITIVE = loss, one per COUNTED (complete) trailing week, oldest->newest (#4150)
     "weekly_loss_rate_weeks",  # every trailing week with its status — partial/thin weeks reported, not counted (#4150)
+    "pace",  # #6503: THE pace (mcp.coach_pace.view — the check-in's 28-day read): the deficit advocate's position
+    "food_log",  # #6503: the check-in's rule-1 food-log gap (mcp.coach_pace.food_gap): a gap concludes nothing about intake
     "weeks_since_genesis",
     "walking_hr_this_wk",
     "walking_hr_last_wk",
@@ -106,6 +110,12 @@ INPUT_KEYS = (
     "metabolic_adaptation_flag",  # bool derived from the severity by the caller, or None
     "training_above_prescription_weeks",  # int, or None when the platform has no such read yet
     "estimated_maintenance_kcal",  # optional, for sizing a diet break
+    "last_weighin_date",  # #5802: weigh_in_dark's input (health.tripwire_readers)
+    "sleep_hours_by_day",  # #5802: 14 entries oldest->newest (Whoop sleep_duration_hours), None for an unmeasured night
+    "rhr_by_day",  # #5802: same shape (Whoop resting_heart_rate) — the medical stop line's RHR arm
+    "lab_draws",  # #5802: every labs draw, chronological — the medical stop lines' lab arms
+    "mood_instrument",  # #5802: injected by the check-in lane (#5819); never resolved here
+    "joy_answers",  # #5802: injected by the check-in lane (#5819); never resolved here
 )
 
 
@@ -124,6 +134,8 @@ def _energy(inputs: dict[str, Any] | None = None) -> dict[str, Any]:
     e["floor_any_day"] = r["floor_any_day_kcal"] or e["floor_any_day"]
     e["floor_lifting_day"] = r["floor_lifting_day_kcal"] or e["floor_lifting_day"]
     e["target_kcal"], e["target_source"] = r["kcal"], r["source"]
+    # the titrated BASE is what a calorie step moves; the served day is that base clamped at its floor (#5794)
+    e["base_kcal"] = r.get("base_kcal")
     # owner ruling 2026-10-23 R1 (#5091): the energy floors and the rate-ceiling flags stay, as WARNINGS — a breach is
     # reported, never a veto or an automatic "eat more"; one calorie step everywhere (#5205): the titration cap
     e["floors_are_warnings"] = charter_value("nutrition.calories.floor_role") == "warning"
@@ -144,7 +156,7 @@ def _overshoot_cap_flag(
     """The over-the-cap run as a flag: a WARNING under owner ruling 2026-10-23 R1 (`above_ceiling_action` warn — food is
     not pushed up), else a `change` of the one calorie step (#5205) from the 14-day mean."""
     step, warn = energy.get("step_kcal"), energy.get("ceiling_is_warning")
-    base = energy.get("target_kcal")  # the resolver's target (#5095), never the logged mean (#5325): the step moves the PLAN
+    base = energy.get("base_kcal")  # the resolver's titrated base (#5095, #5794), never the logged mean (#5325): the step moves the PLAN
     to = (base + step) if (base is not None and step is not None and not warn) else None
     return _flag(
         "rate_over_cap_consecutive_weeks",
@@ -160,8 +172,25 @@ def _overshoot_cap_flag(
 def _overshoot_to_text(energy: dict[str, Any]) -> str:
     """The decision option's destination — the resolver's target + one step, exactly as
     `_overshoot_cap_flag` computes `to` (#5325 box 3), never the logged mean."""
-    base, step = energy.get("target_kcal"), energy.get("step_kcal")
+    base, step = energy.get("base_kcal"), energy.get("step_kcal")
+    if base is not None and step is not None and _nc.on(_nc.OVERSHOOT_OPTION_LAYERS):
+        return _overshoot_layers_text(energy, base, step)
     return f"to {base + step:.0f}" if (base is not None and step is not None) else "from an unknown target"
+
+
+def _overshoot_layers_text(energy: dict[str, Any], base: float, step: float) -> str:
+    """#6195 F14: what the one step moves — the base, and the served rest-day and lifting-day minimums before and after
+    (``max(base, any-day floor)``, ``max(base + lifting uplift, lifting-day floor)``, owner ruling 2026-11-13, #5794).
+    A restatement of the resolver's rule: no number here is new, and the step itself is unchanged."""
+    fa, fl = energy.get("floor_any_day"), energy.get("floor_lifting_day")
+    up = _num(charter_value(calorie_target.BAND_UPLIFT_PATH))
+    nb = base + step
+    if fa is None or fl is None or up is None:
+        return f"base {base:.0f} -> {nb:.0f}"
+    return (
+        f"base {base:.0f} -> {nb:.0f}; served minimums: rest days {max(base, fa):.0f} -> {max(nb, fa):.0f}, "
+        f"lifting days {max(base + up, fl):.0f} -> {max(nb + up, fl):.0f}"
+    )
 
 
 def _energy_floor_tripped(
@@ -303,6 +332,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
     p_missed, p_measured = _protein7_counts(inputs)
     target = _served_target(weight, p_missed, p_measured, inputs)
     loss = _loss_rate(inputs)
+    pos = _pace.served(loss, target, (inputs.get("loss_rate") or {}).get("rate_se_lb_wk"))  # #6471: THE pace comparison, a tolerance
     intake14 = _logged(_series(inputs, "intake_kcal_by_day"))
     mean14 = _mean(intake14)
     weeks = inputs.get("weeks_since_genesis")
@@ -325,6 +355,7 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
             "rate_band_floor_pct_bodyweight_per_wk": ((target or {}).get("band") or {}).get("floor_pct_bodyweight_per_wk"),
             "rate_band_ceiling_pct_bodyweight_per_wk": ((target or {}).get("band") or {}).get("ceiling_pct_bodyweight_per_wk"),
             "rate_band_high_lb_wk": (target or {}).get("high_lb_wk"),
+            "loss_rate_14d_tolerance_lb_wk": pos["tolerance_lb_wk"],  # #6471: max(the 14-day slope's SE, the charter share)
             "mean_intake_kcal_14d": mean14,
             "prescribed_band_kcal": [lo, hi],
             "weeks_since_genesis": weeks,
@@ -347,69 +378,11 @@ def build_deficit_advocate_packet(inputs: dict[str, Any]) -> dict[str, Any]:
         unknown.append("metabolic_adaptation_severity")
 
     sched_prov = f"{sched['provenance']} ({sched['derived_by']})"
+    # #6503: the position is THE pace's (the Sunday check-in's 28-day read), with the food-log gap rule — never the 14-day rate
+    n.update(deficit_pace.numbers(inputs))
+    flags.extend(deficit_pace.flags(inputs, mean14=mean14, band_kcal=(lo, hi), provenance=sched_prov))
     if target is not None and loss is not None:
-        tgt, cap = target["target_lb_wk"], target["cap_lb_wk"]
-        gate = target.get("protein_gate") or {}
-        sched_word = (
-            f"PROTEIN-GATED ({'the step minus the brake' if gate.get('mode') == 'brake' else 'the lower band'} — "
-            f"{gate.get('missed_7d')} of {gate.get('measured_7d')} measured days under the floor, ruling B, tier {gate.get('tier')})"
-            if gate.get("applied")
-            else "scheduled"
-        )
-        n_str = f"n={inputs.get('weighin_count')} weigh-ins over {inputs.get('weighin_span_days')} d"
-        if inputs.get("rate_provisional"):
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"trend {loss} lb/wk is PROVISIONAL ({n_str}) — no change is argued from it; the {sched_word} target at {weight:.0f} lb is {tgt} lb/wk",
-                    provenance=sched_prov,
-                )
-            )
-        elif loss < tgt:
-            if mean14 is not None and mean14 > hi:
-                flags.append(
-                    _flag(
-                        "loss_rate_14d_lb_wk",
-                        "change",
-                        f"losing {loss} lb/wk against the {sched_word} {tgt} lb/wk at {weight:.0f} lb ({n_str}), and mean intake {mean14:.0f} kcal "
-                        f"is ABOVE the prescribed {lo}-{hi} band — bring intake to the band's top ({hi}), not below it",
-                        provenance=sched_prov,
-                        field="intake_kcal_per_day",
-                        to=hi,
-                    )
-                )
-            else:
-                flags.append(
-                    _flag(
-                        "loss_rate_14d_lb_wk",
-                        "change",
-                        f"losing {loss} lb/wk against the {sched_word} {tgt} lb/wk at {weight:.0f} lb ({n_str}) with mean intake "
-                        f"{'unknown' if mean14 is None else f'{mean14:.0f} kcal'} inside or below the prescribed {lo}-{hi} band — "
-                        "an ADHERENCE AUDIT (gram-scale logging week), never 'eat less': the redline is eat MORE, not less",
-                        provenance=sched_prov,
-                        field="logging",
-                        to="adherence_audit",
-                    )
-                )
-        elif loss > cap:
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"losing {loss} lb/wk, above the {cap} lb/wk cap at {weight:.0f} lb ({n_str}) — the overshoot rule counts consecutive weeks, below",
-                    provenance=sched_prov,
-                )
-            )
-        else:
-            flags.append(
-                _flag(
-                    "loss_rate_14d_lb_wk",
-                    "info",
-                    f"losing {loss} lb/wk, on the schedule ({tgt} target, {cap} cap at {weight:.0f} lb; {n_str})",
-                    provenance=sched_prov,
-                )
-            )
+        cap = target["cap_lb_wk"]
         # the overshoot rule — the redline's own words, quoted
         need = int(overshoot_t["threshold_weeks"])
         over = [r > cap for r in rates[-need:]] if len(rates) >= need else []
@@ -779,8 +752,26 @@ BUILDERS = {
 }
 
 
+def _note_partial_days(packets: dict[str, dict[str, Any]], inputs: dict[str, Any]) -> None:
+    """#6430: a partial day the resolver left out of the series (`partial_intake_days`) is named on muscle_defense — an
+    info flag, so the floor counts and means above read 'of M measured' and the reader sees which day was not one."""
+    from common.pacific_time import shift_day_key
+    from training.redline_rate import partial_days_note
+
+    p, end = inputs.get("partial_intake_days") or {}, inputs.get("window_end")
+    days = [d for d in p.get("days") or [] if end and shift_day_key(end, -6) <= d <= end]
+    if days and "muscle_defense" in packets:
+        packets["muscle_defense"]["numbers"]["partial_intake_days_7d"] = days
+        note = partial_days_note({**p, "days": days})[2:]
+        packets["muscle_defense"]["flags"].append(
+            _flag("partial_intake_days_7d", "info", note, provenance="heuristic (#6430, his own record)")
+        )
+
+
 def build_packets(inputs: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {cid: BUILDERS[cid](inputs or {}) for cid in CRITIC_IDS}
+    packets = {cid: BUILDERS[cid](inputs or {}) for cid in CRITIC_IDS}
+    _note_partial_days(packets, inputs or {})
+    return packets
 
 
 # ── verdicts ───────────────────────────────────────────────────────────────────────────
@@ -890,6 +881,39 @@ def _break_options(inputs: dict[str, Any]) -> list[str]:
         f"refeed: 2 days at {at}, then resume the prescribed {energy['prescribed'][0]}-{energy['prescribed'][1]} band",
         "hold: no change this week",
     ]
+
+
+FLOOR_CLAMP_REREAD_PATH = "nutrition.calories.floor_clamp_reread"
+FLOOR_CLAMP_REREAD_ID = "floor_clamp_reread"
+
+
+def _floor_clamp_reread(inputs: dict[str, Any], energy: dict[str, Any]) -> dict[str, Any] | None:
+    """The owner's re-read rule on the clamped floors (owner ruling 2026-11-11, #5794): from the charter's `reread_on`
+    date, a 14-day loss rate under `decide_below_lb_per_wk` is a PENDING owner decision; before it, or at or above the
+    rate, None. An unreadable rule, date or rate is `unevaluable`, never a silent pass."""
+    rule = charter_value(FLOOR_CLAMP_REREAD_PATH) or {}
+    on, below = str(rule.get("reread_on") or "")[:10], _num(rule.get("decide_below_lb_per_wk"))
+    end, loss = str(inputs.get("window_end") or "")[:10], _loss_rate(inputs)
+    missing = [k for k, ok in (("reread_on", on), ("decide_below_lb_per_wk", below is not None), ("window_end", end)) if not ok]
+    if missing:
+        return {"state": "unevaluable", "trigger": {"id": FLOOR_CLAMP_REREAD_ID}, "unknown": missing}
+    if end < on:
+        return None
+    if loss is None:
+        return {"state": "unevaluable", "trigger": {"id": FLOOR_CLAMP_REREAD_ID}, "unknown": ["weight_trend_lb_wk"]}
+    if loss >= below:
+        return None
+    lift, rest = energy.get("floor_lifting_day"), energy.get("floor_any_day")
+    return _decision(
+        FLOOR_CLAMP_REREAD_ID,
+        {"loss_rate_14d_lb_wk": loss, "decide_below_lb_per_wk": below, "reread_on": on, "window_end": end},
+        provenance=f"owner ruling 2026-11-11 (#5794): charter {FLOOR_CLAMP_REREAD_PATH}",
+        options=[
+            f"keep the clamped floors (lifting day {lift} kcal, every other day {rest} kcal)",
+            "change the floors: a charter ruling on floor_lifting_day_kcal / floor_any_day_kcal",
+        ],
+        decision=f"14-day loss {loss} lb/wk under {below} lb/wk at the {on} re-read of the clamped floors — keep or change them",
+    )
 
 
 def decisions_offered(
@@ -1034,11 +1058,21 @@ def decisions_offered(
                 decision=f"get_deficit_sustainability CRITICAL ({inputs.get('degraded_count')} of 5 channels) — refeed or diet break, the owner's call",
             ),
         )
+
+    # 5. the floor-clamp re-read (owner ruling 2026-11-11, #5794)
+    reread = _floor_clamp_reread(inputs, energy)
+    if reread is not None and reread["state"] == "pending":
+        emit(FLOOR_CLAMP_REREAD_ID, reread)
+    elif reread is not None:
+        out.append(reread)
     return out
 
 
 def block(inputs: dict[str, Any], *, already_logged: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The whole owner-facing block: verdicts + decisions, one call."""
+    from health import tripwire_readers  # imported here: tripwire_readers reads this module's helpers
+
     res = run(inputs)
     res["decisions_offered"] = decisions_offered(res["verdicts"], inputs, already_logged=already_logged or [])
+    res["tripwire_reports"] = tripwire_readers.evaluate(inputs)  # #5802: report-only rows for the tripwires nothing else read
     return res

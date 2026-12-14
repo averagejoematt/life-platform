@@ -50,7 +50,10 @@ PROTEIN = rl.REDLINES["protein_floor_g"]
 LIFTS = rl.REDLINES["lifting_sessions_per_wk"]
 TW = {t["id"]: t for t in rl.TRIPWIRES}
 LO, HI = ENERGY["prescribed"]
-MID = (LO + HI) // 2  # the band's centre: the target (#5099, owner ruling 2026-10-23 R1)
+MID = (LO + HI) // 2  # the band's centre: an in-band intake (#5099)
+BASE = nc.calorie_target.resolve("2026-11-11")[
+    "base_kcal"
+]  # the titrated base a calorie step moves (#5794: the band no longer centres on it)
 STEP = int(nc.charter_value("nutrition.titration.max_step_kcal"))  # the ONE calorie step (#5205)
 
 
@@ -140,31 +143,49 @@ def test_run_refuses_to_run_a_model_even_when_asked():
 
 
 # ── 3. deficit advocate ───────────────────────────────────────────────────────
+def _pace(rate28, rate14=None, provisional=False):
+    """#6503: the deficit advocate argues from THE pace (the check-in's 28-day read via `mcp.coach_pace.view`)."""
+    from training import weekly_checkin as wc
+
+    from mcp import coach_pace
+
+    t = rl.rate_target_lb_per_wk(317.0)
+    band = {"floor_lb_wk": t["low_lb_wk"], "ceiling_lb_wk": t["high_lb_wk"], "source": "test"}
+    r14 = rate28 if rate14 is None else rate14
+    inputs = {
+        "pace28": {"rate_lb_wk": rate28, "provisional": provisional, "reason": "2 weigh-ins span 3 day(s)" if provisional else None},
+        "rate14": {"rate_lb_wk": r14, "provisional": False},
+        "band": band,
+    }
+    return coach_pace.view(inputs, wc.settings(), "2026-09-20")
+
+
 def test_below_target_with_intake_in_band_is_an_adherence_audit_never_eat_less():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.5))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.5)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
     assert f["severity"] == "change" and f["to"] == "adherence_audit"
     assert "never 'eat less'" in f["reason"]
-    assert str(rl.rate_target_lb_per_wk(317.0)["target_lb_wk"]) in f["reason"]
+    assert "28-day pace" in f["reason"]  # #6503: THE pace's line, never the 14-day rate against the served target
     assert f["provenance"].startswith(rl.REDLINES["rate_schedule_lb_wk"]["provenance"])
 
 
 def test_below_target_with_intake_above_the_band_top_brings_intake_to_the_top():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.5, intake_kcal_by_day=[HI + 300] * 14))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.5), intake_kcal_by_day=[HI + 300] * 14))
+    (f,) = _flags(p, "pace_28d_lb_wk")
     assert f["severity"] == "change" and f["field"] == "intake_kcal_per_day" and f["to"] == HI
 
 
 def test_on_schedule_rate_is_info_only():
-    p = nc.build_deficit_advocate_packet(_inputs())
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
-    assert f["severity"] == "info" and "on the schedule" in f["reason"]
+    t = rl.rate_target_lb_per_wk(317.0)
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace((t["low_lb_wk"] + t["high_lb_wk"]) / 2)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
+    assert f["severity"] == "info" and "on pace" in f["reason"]
 
 
-def test_provisional_trend_argues_no_change_and_names_its_n():
-    p = nc.build_deficit_advocate_packet(_inputs(weight_trend_lb_wk=-1.0, rate_provisional=True, weighin_count=3, weighin_span_days=4))
-    (f,) = _flags(p, "loss_rate_14d_lb_wk")
-    assert f["severity"] == "info" and "PROVISIONAL" in f["reason"] and "n=3" in f["reason"]
+def test_provisional_trend_argues_no_change_and_names_why():
+    p = nc.build_deficit_advocate_packet(_inputs(pace=_pace(1.0, provisional=True)))
+    (f,) = _flags(p, "pace_28d_lb_wk")
+    assert f["severity"] == "info" and "unknown" in f["reason"] and "no change is argued" in f["reason"]
 
 
 def _overshoot_flag():
@@ -187,7 +208,7 @@ def test_overshoot_two_weeks_over_cap_after_week_4_is_a_warning_quoting_the_sche
 
 def test_overshoot_under_the_pre_ruling_posture_is_a_change_of_the_one_step(pre_ruling):
     f = _overshoot_flag()
-    assert f["severity"] == "change" and f["to"] == MID + STEP
+    assert f["severity"] == "change" and f["to"] == BASE + STEP
 
 
 @pytest.mark.parametrize("over", [{"weeks_since_genesis": 3}, {"weekly_loss_rates_lb_wk": [2.0, 4.0]}])
@@ -521,7 +542,7 @@ def test_rate_overshoot_option_reads_the_target_not_the_logged_mean_5325():
     )
     offered = nc.decisions_offered(nc.run(inputs)["verdicts"], inputs, already_logged=[])
     (d,) = [d for d in offered if d["trigger"]["id"] == "rate_overshoot"]
-    assert any(f"to {MID + STEP}" in o for o in d["options"]), d["options"]
+    assert any(f"to {BASE + STEP}" in o for o in d["options"]), d["options"]
     assert not any(f"to {MID - 400 + STEP}" in o for o in d["options"]), "the logged mean must not set the destination"
 
 
@@ -631,7 +652,8 @@ def _importers(root: pathlib.Path, scan_dirs=("lambdas", "mcp")) -> list[str]:
     return sorted(hits)
 
 
-ALLOWED_IMPORTERS = ["mcp/nutrition_critics_inputs.py"]
+# #5802: `health.tripwire_readers` reads the critics' helpers and is called only from `nutrition_critics.block` and plan_engine
+ALLOWED_IMPORTERS = sorted(["lambdas/health/tripwire_readers.py", "mcp/nutrition_critics_inputs.py"])
 
 
 def test_only_the_mcp_resolver_imports_nutrition_critics():
@@ -727,6 +749,7 @@ def test_the_resolver_block_carries_the_verdicts_and_names_what_it_could_not_rea
         "macrofactor": [{"date": k, "total_calories_kcal": 1533, "total_protein_g": 146} for k in KEYS],
         "hevy": [{"date": k, "exercises": [{"name": "Squat (Barbell)", "sets": [{"reps": 5, "weight_kg": 80}]}]} for k in KEYS[::2]],
         "withings": [{"date": k, "weight_lbs": 320 - 0.4 * i} for i, k in enumerate(KEYS)],
+        "whoop": [{"date": k, "sleep_duration_hours": 7.2} for k in KEYS],  # #5802: the sleep tripwire's nights
     }
     monkeypatch.setattr(nci, "query_source", lambda source, start, end: rows[source])
     monkeypatch.setattr("training.routine_title._load_routine_index", lambda start: [])  # #4312: the complement split's index read
@@ -735,6 +758,7 @@ def test_the_resolver_block_carries_the_verdicts_and_names_what_it_could_not_rea
     monkeypatch.setattr(nci, "_guidance_cap", lambda: None)  # #5074: the clinical record states no cap (the read succeeded)
     monkeypatch.setattr(nci, "already_logged", lambda days=14: [])
     monkeypatch.setattr(nci.shared_quantities, "dxa_scans", lambda end: [])  # #4166: no scan on file -> tier unknown
+    monkeypatch.setattr(nci, "_lab_draws", lambda: [])  # #5802: the medical stop lines' panel — read, empty
     out = nci.block("2026-09-20", deficit_severity="SUSTAINABLE", degraded_count=0)
     md = next(v for v in out["verdicts"] if v["critic"] == "muscle_defense")
     # owner ruling 2026-10-23 R1: 1,533 kcal sits on the ~1,500 target (the energy floor is a warning); 146 g protein is not
@@ -742,6 +766,10 @@ def test_the_resolver_block_carries_the_verdicts_and_names_what_it_could_not_rea
     assert set(out["inputs_unresolved"]) == {"metabolic_adaptation"}, "only the reader that failed is named"
     assert "metabolic_adaptation_severity" in next(v for v in out["verdicts"] if v["critic"] == "deficit_advocate")["unknown"]
     assert out["window_end"] == "2026-09-20" and out["model_ran"] is False
+    # #5802: the report-only rows ride the same block — sleep read clear off the Whoop nights, the weigh-in fresh
+    reports = {r["id"]: r for r in out["tripwire_reports"]}
+    assert reports["sleep"]["state"] == "clear" and reports["weigh_in_dark"]["state"] == "clear"
+    assert all(r["report_only"] for r in out["tripwire_reports"])
 
 
 def test_the_resolver_block_never_raises_when_every_reader_raises(monkeypatch):
@@ -754,7 +782,8 @@ def test_the_resolver_block_never_raises_when_every_reader_raises(monkeypatch):
     monkeypatch.setattr(nci, "already_logged", lambda days=14: None)
     out = nci.block("2026-09-20")
     assert [v["verdict"] for v in out["verdicts"]] == ["approve", "approve", "approve"]
-    assert set(out["inputs_unresolved"]) >= {"macrofactor", "hevy", "withings", "walking_volume", "decisions"}
+    assert set(out["inputs_unresolved"]) >= {"macrofactor", "hevy", "withings", "whoop", "walking_volume", "decisions"}
+    assert {r["state"] for r in out["tripwire_reports"]} == {"unknown"}, "an unreadable input is never a pass (#5802)"
     assert all(d["state"] == "unevaluable" for d in out["decisions_offered"])
 
 
@@ -795,7 +824,7 @@ def test_overshoot_to_reads_the_resolver_target_not_the_logged_mean(pre_ruling):
         )
     )
     (f,) = _flags(p, "rate_over_cap_consecutive_weeks")
-    assert f["to"] == MID + STEP and f["to"] != (MID - 400) + STEP
+    assert f["to"] == BASE + STEP and f["to"] != (MID - 400) + STEP
 
 
 def test_approve_beside_an_over_cap_warning_states_the_run_in_its_rationale():

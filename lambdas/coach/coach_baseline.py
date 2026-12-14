@@ -8,7 +8,10 @@ the SAME call, by the SAME grader, against the SAME tolerance; only the predicti
 
   * **Number call** (``point`` — "recovery will be about 61 tomorrow, ±1 SD"): the rule
     predicts the target-date reading equals the filed reading; it is right iff
-    ``|graded reading − filed reading| <= the call's own frozen tolerance``.
+    ``|graded reading − filed reading| <= the call's own frozen tolerance``. A rules-based platform
+    forecast (#6156, its own partition — never a coach's record) is graded head-to-head instead: its
+    spec carries ``scoring: closer_than_nothing_changes`` and the rule is right iff it is AS close or
+    closer to the reading than the forecast (the complement of the forecast's own grade).
   * **Direction call** (``directional``, and a threshold-less ``machine`` spec the grader
     re-routes to directional): the rule predicts FLAT; it is right iff the grader's own
     measured change sits inside the grader's own noise band — since #4617 the change across
@@ -60,13 +63,18 @@ from experiment import calibration_core
 from experiment.measurable_metrics import METRIC_SOURCES
 
 from coach import coach_record
-from coach.prediction_point_grader import POINT_GRACE_DAYS, POINT_LOOKBACK_DAYS, evaluate_condition
+from coach.prediction_point_grader import HEAD_TO_HEAD, POINT_GRACE_DAYS, POINT_LOOKBACK_DAYS, evaluate_condition, forecast_closer
 
 logger = logging.getLogger(__name__)
 
 RULE_ID = "nothing_changes"
 RULE_VERSION = 1
 RULE_WORDS = "a guess that nothing changes"
+
+#: Owner ruling 2026-11-09 (third, A): a frozen verdict re-scored under the current rule is an OVERLAY — the row keeps
+#: ``baseline`` exactly as frozen, and ``baseline_corrections[]`` (written only by
+#: ``grade_corrections.apply_baseline_correction``) records each re-score with its reason, ruleset and instant.
+CORRECTIONS_ATTR = "baseline_corrections"
 
 #: Never a percentage — and never a "better" — on fewer than this many scored calls.
 MIN_N_FOR_RATE = 20
@@ -91,6 +99,26 @@ NO_GRADED_READING = "the grade carries no reading"
 NO_RULE = "no rule for this kind of call"
 NOT_GRADED = "the call was not graded right or wrong"
 INCOMPLETE_SPEC = "the call's spec is incomplete"
+
+#: The reason CODE behind each stored reason string (#6254). The string is what a stamp stores (and what a frozen
+#: copy of a stamp keeps, e.g. ``original_grade.baseline``); the code is what a reader-facing sentence is chosen by,
+#: so no served sentence has to carry the stored words. A new reason above needs a code here
+#: (``tests/test_unscorable_sentence_6254.py`` holds the two sets equal).
+UNSCORABLE_CODES = {
+    NO_FILED_READING: "no_filed_reading",
+    NO_GRADED_READING: "no_graded_reading",
+    NO_RULE: "no_rule",
+    NOT_GRADED: "not_graded",
+    INCOMPLETE_SPEC: "incomplete_spec",
+}
+
+
+def unscorable_code(baseline: Any) -> str | None:
+    """The reason code of an unscorable stamp, or None for a stored reason this module does not name."""
+    if not isinstance(baseline, dict):
+        return None
+    return UNSCORABLE_CODES.get(str(baseline.get("unscorable") or NO_RULE).strip())
+
 
 _AGGREGATE_SUFFIXES = (("_30day_avg", 30), ("_14day_avg", 14), ("_7day_avg", 7))
 
@@ -177,6 +205,13 @@ def verdict(kind: str | None, spec: dict, *, actual: Any = None, filed_value: An
             return None, NO_GRADED_READING
         return abs(float(actual)) <= float(noise_band), None
     if kind == "number":
+        if spec.get("scoring") == HEAD_TO_HEAD:  # #6156: the platform-forecast partition's frozen head-to-head rule
+            if actual is None:
+                return None, NO_GRADED_READING
+            guess = spec.get("baseline_value", filed_value)
+            if guess is None or spec.get("threshold") is None:
+                return None, INCOMPLETE_SPEC
+            return not forecast_closer(actual, spec["threshold"], guess), None
         tol = spec.get("tolerance")
         if tol is None:
             return None, INCOMPLETE_SPEC
@@ -320,7 +355,45 @@ def write_stamp(table, pk: str, sk: str, baseline: dict | None, *, only_if_absen
         return False
 
 
+# ── the effective verdict (frozen stamp + recorded corrections) ─────────────────────────
+
+
+def baseline_corrections(row: dict) -> list[dict]:
+    """The recorded re-scores of the frozen verdict, oldest first (a malformed entry is skipped)."""
+    raw = (row or {}).get(CORRECTIONS_ATTR)
+    return [e for e in raw or [] if isinstance(e, dict) and isinstance(e.get("corrected_baseline"), dict)] if isinstance(raw, list) else []
+
+
+def effective(row: dict) -> Any:
+    """The verdict every served comparison reads: the LATEST recorded correction's ``corrected_baseline``, else the
+    frozen ``baseline`` as stamped at grading. The frozen stamp itself is never rewritten (owner 2026-11-09, A)."""
+    corr = baseline_corrections(row)
+    return corr[-1]["corrected_baseline"] if corr else (row or {}).get("baseline")
+
+
 # ── the served comparison ────────────────────────────────────────────────────────────────
+
+
+def paired_records(rows: Iterable[dict]) -> dict:
+    """Per record, ``{"pairs": [(coach right, rule right), ...], "unscorable": n, "not_yet_scored": n}`` over graded
+    ``rows`` — calibration-v2's skill input (``experiment.calibration_v2.skill_vs_baseline``). The same split as
+    ``comparison_block``: a call the rule has no stamp for is not yet scored, a stamp without a verdict is unscorable,
+    and the effective verdict is read (a recorded re-score overlays the frozen stamp, owner ruling 2026-11-09 A)."""
+    out: dict = {}
+    for row in rows or []:
+        status = coach_record.graded_status(row)
+        key = record_of(row) if status else None
+        if key is None:
+            continue
+        rec = out.setdefault(key, {"pairs": [], "unscorable": 0, "not_yet_scored": 0})
+        bl = effective(row)
+        if not isinstance(bl, dict) or bl.get("rule") != RULE_ID:
+            rec["not_yet_scored"] += 1
+        elif bl.get("right") is None:
+            rec["unscorable"] += 1
+        else:
+            rec["pairs"].append((status == "confirmed", bool(bl["right"])))
+    return out
 
 
 def _empty_record() -> dict:
@@ -387,8 +460,8 @@ def skill_sentence(n: int, skill: float | None) -> str:
     calls = "checked call" if n == 1 else "checked calls"
     if n < MIN_N_FOR_RATE or skill is None:
         return f"Too few checked calls yet ({n}) to compare them with a simple guess."
-    if skill > 0:
-        return f"Across {n} {calls}, so far they beat a simple guess."
+    # Owner 2026-11-09 (calibration v2): a positive point estimate is not a demonstrated advantage — no win is
+    # claimed on this untested score, whichever side of zero it falls.
     return f"Across {n} {calls}, so far they do not beat a simple guess."
 
 
@@ -407,7 +480,7 @@ def comparison_block(decided: Iterable[dict]) -> dict:
         coach_right = coach_record.graded_status(row) == "confirmed"
         rec["graded"] += 1
         rec["coach_right"] += coach_right
-        bl = row.get("baseline")
+        bl = effective(row)
         if not isinstance(bl, dict) or bl.get("rule") != RULE_ID:
             rec["not_yet_scored"] += 1
             continue

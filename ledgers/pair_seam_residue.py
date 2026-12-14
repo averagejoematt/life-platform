@@ -77,7 +77,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "apple_health::lambdas/web/site_api_physical.py::read": SEED_DATE,
     "apple_health::lambdas/web/site_api_pulse.py::read": SEED_DATE,
     "apple_health::lambdas/web/site_api_rollups.py::read": SEED_DATE,
-    "apple_health::lambdas/web/site_api_sleep.py::read": SEED_DATE,
     "apple_health::lambdas/web/site_api_training.py::read": SEED_DATE,
     "apple_health::lambdas/web/site_stats_refresh_lambda.py::read": SEED_DATE,
     "apple_health::mcp/tools_cgm.py::read": SEED_DATE,
@@ -87,7 +86,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "challenges::lambdas/intelligence/challenge_generator_lambda.py::read": SEED_DATE,
     "challenges::lambdas/intelligence/challenge_generator_lambda.py::write": SEED_DATE,
     "challenges::lambdas/web/site_api_social_challenges.py::read": SEED_DATE,
-    "challenges::lambdas/web/site_api_social_challenges.py::write": SEED_DATE,
     "chronicle::lambdas/content/site_writer.py::read": SEED_DATE,
     "chronicle::lambdas/emails/chronicle_approve_lambda.py::read": SEED_DATE,
     "chronicle::lambdas/emails/chronicle_approve_lambda.py::write": SEED_DATE,
@@ -123,7 +121,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "computed_metrics::mcp/tools_training.py::read": SEED_DATE,
     "day_grade::lambdas/compute/adaptive_mode_lambda.py::read": SEED_DATE,
     "day_grade::lambdas/compute/daily_metrics_compute_lambda.py::write": SEED_DATE,
-    "day_grade::lambdas/compute/failure_pattern_compute_lambda.py::read": SEED_DATE,
     "day_grade::lambdas/emails/daily_brief_lambda.py::write": SEED_DATE,
     "day_grade::lambdas/emails/monday_compass_lambda.py::read": SEED_DATE,
     "day_grade::lambdas/operational/coherence_sentinel_lambda.py::read": SEED_DATE,
@@ -172,14 +169,12 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "engagement_state::lambdas/emails/monthly_digest_lambda.py::read": SEED_DATE,
     "engagement_state::lambdas/emails/weekly_digest_lambda.py::read": SEED_DATE,
     "engagement_state::lambdas/intelligence/ai_expert_analyzer_lambda.py::read": SEED_DATE,
-    "engagement_state::lambdas/web/site_api_ai_context.py::read": SEED_DATE,
     "engagement_state::mcp/tools_coach_checkin.py::read": SEED_DATE,
     "experiments::lambdas/compute/daily_insight_compute_lambda.py::read": SEED_DATE,
     "experiments::lambdas/emails/chronicle_data.py::read": SEED_DATE,
     "experiments::lambdas/emails/coach_nudge_lambda.py::read": SEED_DATE,
     "experiments::lambdas/intelligence/ai_expert_analyzer_lambda.py::read": SEED_DATE,
     "experiments::lambdas/web/site_api_discovery.py::read": SEED_DATE,
-    "experiments::lambdas/web/site_api_journey.py::read": SEED_DATE,
     "experiments::lambdas/web/site_api_protocols.py::read": SEED_DATE,
     "experiments::lambdas/web/site_api_rollups.py::read": SEED_DATE,
     "experiments::mcp/tools_lifestyle.py::write": SEED_DATE,
@@ -192,7 +187,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "field_notes::mcp/tools_lifestyle.py::write": SEED_DATE,
     "flourishing::lambdas/content/theme_river.py::read": SEED_DATE,
     "flourishing::lambdas/health/flourishing.py::write": SEED_DATE,
-    "flourishing::lambdas/web/site_api_fulfillment.py::read": SEED_DATE,
     "flourishing::mcp/tools_journal.py::read": SEED_DATE,
     "food_delivery::lambdas/common/digest_utils.py::read": SEED_DATE,
     "food_delivery::lambdas/ingestion/food_delivery_lambda.py::write": SEED_DATE,
@@ -210,7 +204,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "habit_scores::lambdas/emails/monday_compass_lambda.py::read": SEED_DATE,
     "habit_scores::lambdas/web/site_api_ai_context.py::read": SEED_DATE,
     "habit_scores::lambdas/web/site_api_habits.py::read": SEED_DATE,
-    "habit_scores::lambdas/web/site_api_mind.py::read": SEED_DATE,
     "health_check::lambdas/operational/pipeline_health_check_lambda.py::write": SEED_DATE,
     "health_check::lambdas/web/site_api_status.py::read": SEED_DATE,
     "hevy::lambdas/compute/daily_metrics_compute_lambda.py::read": SEED_DATE,
@@ -247,9 +240,6 @@ PAIR_SEAM_RESIDUE: dict[str, str] = {
     "notion::lambdas/ingestion/notion_lambda.py::write": SEED_DATE,
     "notion::lambdas/intelligence/field_notes_lambda.py::read": SEED_DATE,
     "notion::lambdas/intelligence/intelligence_common.py::read": SEED_DATE,
-    "notion::lambdas/web/site_api_fulfillment.py::read": SEED_DATE,
-    "notion::lambdas/web/site_api_mind.py::read": SEED_DATE,
-    "notion::lambdas/web/site_api_pulse.py::read": SEED_DATE,
     "notion::mcp/tools_journal.py::read": SEED_DATE,
     "notion::mcp/tools_social_connection.py::read": SEED_DATE,
     "panelcast::lambdas/emails/coach_panel_podcast_lambda.py::read": SEED_DATE,
@@ -375,6 +365,82 @@ REASON_5387_HEVY = (
 )
 
 PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
+    # #6473 (2026-12-11): the chat door to the tape row. It imports the CSV writer's own MEASUREMENT_FIELDS, number parse,
+    # _compute_derived and phase stamp, so the two writers cannot disagree about the shape; its only read is of the same
+    # date's own row, to merge sites. tests/test_tape_chat_log_6473.py pins the parity against the CSV writer's output.
+    "measurements::mcp/tools_tape.py::read": (
+        "2026-12-11",
+        "#6473: shares the CSV writer's field list and derivations by import (one definition, no second shape); it reads only "
+        "its own date's row to merge sites, and the parity test compares its row with the CSV path's field for field",
+    ),
+    # #6294 (2026-11-27): the owner's read-only development profile (mcp/tools_development_profile.py). Every value it reads
+    # passes through `_num`/`.get` in health.development_profile, and every rule there needs a MINIMUM of observations, so a
+    # writer-side rename or drop empties an indicator — it reads not_enough_to_say, by name in `not_observed` — and can never
+    # produce a wrong figure or a `harder` (absence never reads harder; tests/test_development_profile_6294.py pins it).
+    "evening_checkin::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294: reads `date`, `mood` and `stress` only, each through .get and a numeric coercion that drops a non-number; a "
+        "writer drift leaves fewer than 8 rated days and the indicator reads not_enough_to_say — never a wrong mean, never harder",
+    ),
+    "evening_checkin::lambdas/coach/evening_checkin.py::write": (
+        "2026-11-27",
+        "#6294: the one new reader of this row (mcp/tools_development_profile.py) reads `date`/`mood`/`stress` defensively; "
+        "see the read row — a shape change degrades it to not_enough_to_say, nothing is stored or published",
+    ),
+    "habit_scores::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294 (owner ruling on #6317): reads `date`, `core_done` and `core_known` only — the core set's own day counts "
+        "(`health.core_habits.habit_scores_fields`, documented in SCHEMA.md); each passes a numeric coercion and a day with no "
+        "known core habit is skipped, so a writer drift leaves fewer than 14 days and the indicator reads not_enough_to_say — "
+        "never a wrong fraction, never harder; no habit name is read",
+    ),
+    "hevy::mcp/tools_development_profile.py::read": (
+        "2026-11-27",
+        "#6294: does NOT parse the hevy wire shape. Reads through `tools_strength._read_hevy_all_phases` (the ONE sanctioned "
+        "cross-phase Hevy read), `normalize_hevy_items` and `strength_helpers.extract_hevy_sessions` (the get_exercise_history "
+        "path), then uses `date`, `identity`, `exercise_name` and `best_1rm`. A drift that empties those leaves fewer than 3 "
+        "lifts in both windows and the indicator reads not_enough_to_say — owner-only, nothing stored or published",
+    ),
+    "experiments::mcp/experiment_close.py::read": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
+    "experiments::mcp/experiment_close.py::write": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
+    "experiments::mcp/tools_lifestyle.py::read": (
+        "2026-11-23",
+        "#6209: mcp/experiment_close.py is the close-path body split out of mcp/tools_lifestyle.py (the module-size ceiling); the two are one writer of the experiments row split across two files. experiment_close reads only fields tools_lifestyle.tool_create_experiment writes (sk, start_date, design, baseline_snapshot) and writes exactly one field, `baseline_snapshot`, write-once under attribute_not_exists, which no other module interprets and no PUBLIC reader serves (every public reader projects named fields; site_api_protocols allowlists `analysis` keys) — but owner-only MCP tools that return a whole experiment row do return it. tools_lifestyle now reads the row after experiment_close has written to it (list_experiments / get_experiment_results capture a due baseline through the same module). The create -> capture -> close round trip across both files is pinned by tests/test_lift_outcomes_6209.py.",
+    ),
+    "training_constraints::lambdas/training/note_requests.py::read": (
+        "2026-11-08",
+        "training_constraints is sk-family partitioned: training.note_requests reads ONLY sk begins_with REQUEST# (read_rows), and the only writers of that family are note_requests.raise_requests (write-once) and note_requests.resolve (the chat's answer, reached from mcp/tools_training_notes.py's answer_request/decline_request actions). variant_rotation writes ROTATION#, tools_training_notes writes DISMISSAL#/DELOAD#/MODE#disruption# families — none starts with REQUEST#, so no other writer's shape can reach this reader; the round trip is one module's own shape, pinned by tests/test_note_requests_5573.py (#5573).",
+    ),
+    "training_constraints::lambdas/training/variant_rotation.py::write": (
+        "2026-11-08",
+        "training_constraints is sk-family partitioned: training.note_requests reads ONLY sk begins_with REQUEST# (read_rows), and the only writers of that family are note_requests.raise_requests (write-once) and note_requests.resolve (the chat's answer, reached from mcp/tools_training_notes.py's answer_request/decline_request actions). variant_rotation writes ROTATION#, tools_training_notes writes DISMISSAL#/DELOAD#/MODE#disruption# families — none starts with REQUEST#, so no other writer's shape can reach this reader; the round trip is one module's own shape, pinned by tests/test_note_requests_5573.py (#5573).",
+    ),
+    "training_constraints::mcp/tools_training_notes.py::write": (
+        "2026-11-08",
+        "training_constraints is sk-family partitioned: training.note_requests reads ONLY sk begins_with REQUEST# (read_rows), and the only writers of that family are note_requests.raise_requests (write-once) and note_requests.resolve (the chat's answer, reached from mcp/tools_training_notes.py's answer_request/decline_request actions). variant_rotation writes ROTATION#, tools_training_notes writes DISMISSAL#/DELOAD#/MODE#disruption# families — none starts with REQUEST#, so no other writer's shape can reach this reader; the round trip is one module's own shape, pinned by tests/test_note_requests_5573.py (#5573).",
+    ),
+    "day_grade::lambdas/content/recap_data.py::read": (
+        "2026-11-05",
+        "Owner ruling 2026-11-05: the recap card's grade is the day_grade record's PUBLIC variant, read ONLY through "
+        "health.day_grade_public.public_grade/public_letter — the same module whose stored_fields() both writers "
+        "(daily_metrics_compute_lambda.store_day_grade and the daily brief's fallback store_day_grade) store under "
+        "`public`. Reader and writers share the one shape by construction (tests/test_character_public_variant.py pins "
+        "the round trip); a record without the variant reads as no grade, never as method 1.",
+    ),
+    "adaptive_mode::lambdas/compute/adaptive_mode_lambda.py::write": (
+        "2026-11-03",
+        "Owner ruling 2026-11-03 retired the one enrolled PUBLIC reader (/api/ask grounding): the engagement score weights the "
+        "private journal at 25%. The remaining readers are the owner's MCP tools. tools_coach_checkin reads date/brief_mode/"
+        "mode_label/engagement_score, every one written by store_adaptive_mode (pinned by tests/test_adaptive_mode*.py). "
+        "tools_reading reads `mode`/`color`, which the writer does NOT write, so its capacity read always falls back to its "
+        "documented YELLOW default: a pre-existing owner-only mismatch, recorded here rather than contracted, for a follow-up.",
+    ),
     "measurements::lambdas/training/calibration_cadence.py::read": (
         "2026-10-19",
         "#5061: the cadence reads ONLY the `date` (falling back to the `sk` DATE# suffix) of each tape row, to find when a tape was "
@@ -453,13 +519,6 @@ PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
         "the readers are coach_panel_podcast_lambda._desk_episode and chronicle_approve_lambda._commit_ledger. The pair is "
         "proven two-sided on the real row shape with mutation controls in tests/test_story_desk_wiring.py.",
     ),
-    "notion::lambdas/content/story_dossier.py::read": (
-        "2026-10-01",
-        "#4532: the story dossier COUNTS journal rows by key only (ProjectionExpression='sk', begins_with "
-        "'DATE#{d}#journal#') and reads no attribute. The writer's sk shape is pinned at "
-        "lambdas/ingestion/notion_lambda.py:598-599 (DATE#{date}#journal#{suffix}[#{stable}]), the same prefix "
-        "recap_data.py:509 and freshness_checker already count by; no field shape exists to disagree about.",
-    ),
     # #3900 (2026-09-20): the writer gained a write-time `phase`/`cycle` stamp via
     # experiment_stamp_for(); the reader (mcp/tools_coach_intelligence.py) never inspects
     # those keys — it selects rows through with_phase_filter, which IS the contract between
@@ -500,10 +559,6 @@ PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
         "2026-09-13",
         _RECAP_READ_REASON,
     ),
-    "notion::lambdas/content/recap_data.py::read": (
-        "2026-09-13",
-        _RECAP_READ_REASON,
-    ),
     "strava::lambdas/content/recap_data.py::read": (
         "2026-09-13",
         _RECAP_READ_REASON,
@@ -540,6 +595,13 @@ PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
     "apple_health::lambdas/web/site_api_freshness.py::read": (
         "2026-10-18",
         "reads resting_heart_rate_apple + date only; a writer rename degrades to an explicit 'unavailable', never a wrong value",
+    ),
+    # get_advice_link_queue (2026-11-11): owner-facing CONTEXT only, never evidence. Reads `date`, `title`, `duration_sec`,
+    # `set_count`, `total_volume_kg` off per-workout rows (sk carries `#WORKOUT#`); every field is read with a default, so a
+    # writer rename shows a zero or a blank in a labelled context row and never reaches a stored record or a public surface.
+    "hevy::mcp/tools_advice_queue.py::read": (
+        "2026-11-11",
+        "context-only owner read of five per-workout fields, each defaulted; a writer drift degrades a context row, nothing is stored or published",
     ),
     "hevy::mcp/tools_nutrition.py::read": (
         "2026-09-20",
@@ -732,6 +794,19 @@ PAIR_SEAM_DECISIONS: dict[str, tuple[str, str]] = {
         "`state: unknown` with avg/max None (never 0), a visible flip on the stored `cardio_hr` record. Pinned by "
         "tests/test_walking_volume_3930.py::test_no_overlap_or_thin_coverage_is_unknown_never_zero and "
         "::test_the_0925_treadmill_replays_joined_on_the_live_fixture (the live-row fixture).",
+    ),
+    # #6478 (2026-11-30): the packet's `deviations_last_session` — the last session's off-script choices.
+    "hevy::mcp/coach_packet_deviations.py::read": (
+        "2026-11-30",
+        "#6478: reads through `tools_strength._read_hevy_all_phases` (the ONE sanctioned cross-phase Hevy read, itself a "
+        "residue seam) and keys only `sk` (the DATE#<day>#WORKOUT#<id> filter), `date`, `start_time`, `title`, the stored "
+        "`adherence` block the writer embeds from `adherence_calc.derive_adherence` (status, matched_routine_id, movements, "
+        "missing, extra) and the normalized `exercises[].template_id/name/sets[]` that `hevy_common._normalize_exercise` / "
+        "`_normalize_set` write. A drift can only HIDE a deviation, never invent one: no `adherence.status == matched` reads "
+        "`absent` with the status named; a renamed template or load key leaves the sets unmatched or their loads None, so no "
+        "load, set or added-exercise item is produced; skipped slots come only from the stored `missing`. VERIFIED by "
+        "tests/test_session_deviations_6478.py::test_a_writer_side_key_drift_hides_a_deviation_and_never_invents_one and "
+        "::test_packet_is_absent_with_a_reason_when_the_last_day_has_no_routine_or_no_session.",
     ),
     # #5187 (2026-10-22): the breakfast nudge reads the apple_health day row's `_rd_protein_hae` map.
     "apple_health::lambdas/emails/protein_nudge_runner.py::read": (

@@ -63,6 +63,21 @@ def test_bucket_policy_drift_when_a_prefix_is_dropped(monkeypatch):
     assert any(r.endswith("/raw/*") for r in res["missing_prefixes"])
 
 
+def test_bucket_policy_drift_when_the_version_delete_action_is_dropped(monkeypatch):
+    """#6352: the declared Deny names s3:DeleteObjectVersion; a live policy that still denies
+    s3:DeleteObject on every prefix but lost the version action is drift, not clean."""
+    assert "s3:DeleteObjectVersion" in ds._protect_actions(_src_policy())
+    weakened = json.loads(json.dumps(_src_policy()))
+    for st in weakened["Statement"]:
+        if st.get("Sid") == "ProtectDataFromDeployScripts":
+            st["Action"] = "s3:DeleteObject"
+    monkeypatch.setattr(ds, "_client", lambda *a, **k: _FakeS3(weakened))
+    res = ds.check_bucket_policy()
+    assert res["status"] == "drift"
+    assert res["missing_prefixes"] == []
+    assert res["missing_actions"] == ["s3:DeleteObjectVersion"]
+
+
 def test_bucket_policy_drift_when_statement_missing(monkeypatch):
     stripped = {
         "Version": "2012-10-17",
@@ -627,19 +642,39 @@ if __name__ == "__main__":
 # ── OIDC/IAM identity drift (#687 S-E6-01) ───────────────────────────────────
 
 
-def test_oidc_iam_clean_on_zero_exit(monkeypatch):
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: _FakeCompleted(0))
+class _VerifierRun:
+    """`verify_oidc_iam.py --json`'s completed process: exit 0 and its JSON verdict on stdout."""
+
+    def __init__(self, drift=(), unavailable=(), checks=17):
+        self.returncode, self.stderr = 0, ""
+        self.stdout = json.dumps({"checks": {"compared": checks, "unavailable": list(unavailable)}, "drift": list(drift)})
+
+
+def test_oidc_iam_clean_on_an_empty_verdict(monkeypatch):
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: _VerifierRun())
     assert ds.check_oidc_iam()["status"] == "clean"
 
 
 def test_oidc_iam_drift_surfaces_mismatch_lines(monkeypatch):
-    out = "DRIFT — 1 target(s) differ:\n  [DRIFT] github-actions-deploy-role:trust-policy\n"
-    fake = _FakeCompleted(1)
-    fake.stdout = out
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: fake)
+    finding = {"target": "github-actions-deploy-role:trust-policy", "status": "DRIFT", "checked_in": {}, "live": {}}
+    monkeypatch.setattr("subprocess.run", lambda *a, **k: _VerifierRun(drift=[finding]))
     res = ds.check_oidc_iam()
     assert res["status"] == "drift"
     assert any("deploy-role" in m for m in res["mismatches"])
+
+
+def test_oidc_iam_asks_the_comparator_for_json(monkeypatch):
+    """The verdict is read from --json, never from the exit code (#6238 F3): without
+    --strict the comparator exits 0 on drift, which used to read as clean."""
+    seen = {}
+
+    def _run(cmd, *a, **k):
+        seen["cmd"] = cmd
+        return _VerifierRun()
+
+    monkeypatch.setattr("subprocess.run", _run)
+    ds.check_oidc_iam()
+    assert "--json" in seen["cmd"] and "--strict" not in seen["cmd"]
 
 
 # ── #1227 — a dead cfn_drift capability must escalate, not report soft ────────
@@ -860,6 +895,7 @@ _RC_RULESET = {  # the #1662/ADR-148 fast-lane required-checks ruleset, as scrip
                     # #4251 (owner ruling 2026-09-29, option (a)): the full suite is required.
                     {"context": "Full unit suite (pre-merge, issue 3025)", "integration_id": 15368},
                     {"context": "gitleaks (PR commit range only, not full history)", "integration_id": 15368},
+                    {"context": "v9 web gate verdict (www build, required)", "integration_id": 15368},
                 ],
             },
         }
@@ -1196,6 +1232,23 @@ def test_github_config_required_checks_drift_when_absent(monkeypatch):
     assert settings["status"] == "drift" and "allow_auto_merge" in settings["detail"]
     # the pre-existing force-push/deletion ruleset is judged independently and stays clean
     assert res["surfaces"]["main_ruleset"]["status"] == "clean"
+
+
+def test_repo_settings_absent_field_is_unavailable_not_drift_6071(monkeypatch):
+    # #6071: a declared field ABSENT from repos/<repo> (token cannot see it) is UNVERIFIED,
+    # never drift; a field that is PRESENT and differs is still drift.
+    _posture_applied(monkeypatch)
+    blind = {"full_name": "averagejoematt/life-platform"}  # no allow_auto_merge key at all
+    _fake_gh(monkeypatch, _config_routes(env=(_ENV_WITH_REVIEWERS, None), repo=(blind, None)))
+    res = ds.check_github_config()
+    rs = res["surfaces"]["repo_settings"]
+    assert rs["status"] == "unavailable", rs
+    assert "allow_auto_merge" in rs["detail"] and "scope" in rs["detail"] and "drift" in rs["detail"]
+    assert "allow_auto_merge" in res["needs_owner"]
+    assert res["status"] != "clean"  # an unread surface is never a clean pass
+    # present-but-different is still drift
+    _fake_gh(monkeypatch, _config_routes(env=(_ENV_WITH_REVIEWERS, None), repo=(_REPO_AUTO_MERGE_OFF, None)))
+    assert ds.check_github_config()["surfaces"]["repo_settings"]["status"] == "drift"
 
 
 def test_github_config_required_checks_drift_when_a_context_is_dropped(monkeypatch):
@@ -1911,18 +1964,19 @@ def test_unreadable_alert_list_also_reaches_the_triage_path(monkeypatch):
     assert "codeql_alerts" in sig["flagging"]
 
 
-def test_remediation_workflow_grants_security_events_read():
-    """#2578 root cause (b): the workflow declares an explicit `permissions:` block,
+def test_sentinel_workflow_grants_security_events_read():
+    """#2578 root cause (b): the sentinel's workflow (drift-sentinel.yml since #6349)
+    declares an explicit `permissions:` block,
     which zeroes every unlisted scope. Without `security-events: read` the built-in
     GITHUB_TOKEN cannot GET /code-scanning/alerts, so the check is dark no matter what
     the code does. Asserted against the live YAML, not a fixture."""
     yaml = pytest.importorskip("yaml")  # same guard as test_push_trigger_globs_match_workflows (#3100)
 
-    path = os.path.join(_ROOT, ".github", "workflows", "remediation-agent.yml")
+    path = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
     with open(path) as f:
         wf = yaml.safe_load(f)
     assert wf["permissions"].get("security-events") == "read", (
-        "remediation-agent.yml must grant `security-events: read` — drift_sentinel."
+        "drift-sentinel.yml must grant `security-events: read` — drift_sentinel."
         "check_codeql_alerts reads GET /code-scanning/alerts (#2578)"
     )
 
@@ -2219,7 +2273,9 @@ def test_sentinel_cadence_paginates_list_objects_v2():
 # `EXPECTED_WEEKDAYS == {0, 2, 4}` — and passed for weeks while the workflow's own run
 # guard said `date -u +%u == 1` (Mondays only). It pinned two of the three encodings and
 # was blind to the one that decided behaviour. These tests derive instead of pinning.
-_WORKFLOW = os.path.join(_ROOT, ".github", "workflows", "remediation-agent.yml")
+# #6349: the sentinel and its cadence source moved to its own workflow.
+_WORKFLOW = os.path.join(_ROOT, ".github", "workflows", "drift-sentinel.yml")
+_CRON_LITERAL = 'cron: "50 19 * * 1,3,5"'
 
 
 def _workflow_text():
@@ -2238,14 +2294,14 @@ def test_changing_the_cron_moves_the_expectation(tmp_path):
     """NEGATIVE CONTROL: mutate the cron and the derived set MUST move. A test that only
     asserted the constant would pass unchanged here — which is how #3508 survived."""
     text = _workflow_text()
-    assert 'cron: "35 17 * * 1,3,5"' in text, "the cron literal moved — re-point this control"
+    assert _CRON_LITERAL in text, "the cron literal moved — re-point this control"
     mondays_only = tmp_path / "mondays.yml"
-    mondays_only.write_text(text.replace('cron: "35 17 * * 1,3,5"', 'cron: "45 14 * * 1"'), encoding="utf-8")
+    mondays_only.write_text(text.replace(_CRON_LITERAL, 'cron: "45 14 * * 1"'), encoding="utf-8")
     assert scad.workflow_cron_weekdays(str(mondays_only)) == frozenset({0})
     assert scad.workflow_cron_weekdays(str(mondays_only)) != scad.EXPECTED_WEEKDAYS
 
     weekdays = tmp_path / "weekdays.yml"
-    weekdays.write_text(text.replace('cron: "35 17 * * 1,3,5"', 'cron: "45 14 * * 1-5"'), encoding="utf-8")
+    weekdays.write_text(text.replace(_CRON_LITERAL, 'cron: "45 14 * * 1-5"'), encoding="utf-8")
     assert scad.workflow_cron_weekdays(str(weekdays)) == frozenset({0, 1, 2, 3, 4})
 
 
@@ -2276,13 +2332,14 @@ def test_the_workflow_guard_asks_the_module_and_carries_no_weekday_literal():
 def test_the_workflow_step_gate_does_not_re_state_the_cron():
     """A THIRD copy of the cadence. The step's `if:` used to read
     `github.event.schedule == '35 17 * * 1,3,5'` — editing the cron would have silently
-    disabled the sentinel step entirely, with no test and no log line to say so."""
+    disabled the sentinel step entirely, with no test and no log line to say so. The
+    step now lives in drift-sentinel.yml (#6349), which has no other trigger to exclude,
+    so it carries no `if:` at all."""
     text = _workflow_text()
     step = text[text.index("- name: Infra drift sentinel") :]
-    step = step[: step.index("- name: Run remediation agent")]
     executable = "\n".join(ln for ln in step.splitlines() if not ln.lstrip().startswith("#"))
     assert "github.event.schedule" not in executable, "the step gate re-states the cron literal (#3508)"
-    assert "if: github.event_name != 'repository_dispatch'" in executable
+    assert "repository_dispatch" not in executable
 
 
 def test_the_remediation_role_can_read_the_stacks_it_now_checks():

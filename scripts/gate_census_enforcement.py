@@ -175,6 +175,7 @@ silently dropping a real gate is the failure class #2578 is named after.
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 from typing import Any
 
@@ -222,6 +223,12 @@ VERDICTS = (VERDICT_PROVEN, VERDICT_ATTEMPTED, VERDICT_UNPROVEN, VERDICT_NOT_APP
 # into phantom gates by the family-3 walk, and this module would inject six of them
 # into the census it is cleaning up.
 NOT_APPLICABLE_REASONS: dict[str, str] = {
+    "lambdas/coach/derived_text_guard.py": (
+        "A write-side transformer, not a verdict: `guard_output_item()` stamps `derived_from` and, when "
+        "`coach.verdict_claims.findings()` reports a contradiction, holds the derived prose; it never raises and never "
+        "blocks the OUTPUT# write (fail-soft by contract). The verdict is `verdict_claims.findings()`'s, proven with its "
+        "negative control in tests/test_narratives_follow_authoritative_grades.py (owner ruling 2026-11-03)."
+    ),
     "lambdas/ai/grounding_gate_params.py": (
         "Returns kwargs, decides nothing: `cycle_gate_params()` builds the three cycle anchors and its only "
         "failure branch is `except Exception: return {}` (fail-soft by contract — a grounding gate must never "
@@ -474,3 +481,23 @@ def audit_verdicts(gates: list[dict[str, Any]]) -> list[str]:
                 f"`# gate-entrypoint:` marker so it re-enters as a real gate (#3329)"
             )
     return violations
+
+
+# ── #6585: gate_census.annassign_exposure's per-file parse, memoized (kept here: gate_census.py is at the module-size ceiling) ──
+_ANNOTATED_MEMO = {}  # digest -> names
+
+
+def _annotated_upper_names(text: str) -> tuple[str, ...]:
+    """Module-level annotated UPPER names in `text` (() when it does not parse). #6585: this parse of EVERY tracked .py
+    was a third of a census build, and the suite builds the census several times per process; keyed on the text, so an
+    edited file is a new key (its digest — the texts themselves would hold every source file in memory)."""
+    key = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    if key not in _ANNOTATED_MEMO:
+        try:
+            body = ast.parse(text).body
+        except SyntaxError:
+            body = []
+        _ANNOTATED_MEMO[key] = tuple(
+            n.target.id for n in body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id.isupper()
+        )
+    return _ANNOTATED_MEMO[key]
