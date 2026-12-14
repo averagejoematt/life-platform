@@ -496,7 +496,10 @@ def test_github_writes_are_only_comment_and_close():
 
 # ── 6. one parser, re-exported ─────────────────────────────────────────────────────────
 def test_closure_contract_reexports_the_one_parser():
-    assert cc.PROOF_PROBE.__file__ == pp.__file__
+    # Same FILE, not same spelling: a script imported earlier on this worker may have put an
+    # un-normalised `scripts/../lambdas` entry on sys.path, which spells `pp.__file__` differently
+    # (main CI run 49193094301, 2026-12-13).
+    assert pathlib.Path(cc.PROOF_PROBE.__file__).resolve() == pathlib.Path(pp.__file__).resolve()
     assert pp.INSTRUMENT_LABEL == cc.INSTRUMENT_LABEL
     body = _body(GTE)
     assert cc.parse_proof_probe(body).valid and pp.parse_block(body).valid
