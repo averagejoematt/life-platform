@@ -71,6 +71,34 @@ export function progressLine(p) {
     .join(" · ");
 }
 
+// #6654 (owner, 2026-12-13): "Show the actual static-snapshot timestamp." The homepage is a static build rebuilt each
+// morning from a live snapshot, so its data line can trail a weigh-in that lands after the build. The stamp says when the
+// snapshot was taken — the manifest's `generated_at`, the snapshot's one clock — in Pacific time and words. Pure.
+const STAMP_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const PACIFIC_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+/** {at, words} for a snapshot instant: `at` the instant in UTC ("2026-12-13T15:36:08Z", machine-readable — the nightly
+ *  snapshot-age check reads it, never the prose), `words` "13 December 2026, 7:36 am PT" (the homepage prints "Snapshot
+ *  taken <words> · rebuilt each morning"). Null when the instant is absent or carries no offset (no zone, no time). */
+export function snapshotStamp(iso) {
+  if (typeof iso !== "string" || !STAMP_ISO.test(iso)) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const p = Object.fromEntries(PACIFIC_PARTS.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  const day = dayInWords(`${p.year}-${p.month}-${p.day}`);
+  if (!day) return null;
+  const words = `${day}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toLowerCase()} PT`;
+  return { at: new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z"), words };
+}
+
 /** The snapshot's inputs to progress(), read the way the homepage always has: the start from the journey (else the
  *  edition's today block), the day from the edition. */
 export function progressInputs({ series, journey, edition }) {

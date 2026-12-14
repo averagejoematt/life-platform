@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from typing import Any
 
 EXPORTER_VERSION = "0.1.0"
@@ -1002,6 +1003,12 @@ def journey_rungs(days: list[dict], start_weight: float, goal_weight: float, sta
     return out
 
 
+# #6654: the homepage prints the snapshot's `generated_at` (its "Snapshot taken …" stamp), so a fixture export carries a
+# FIXED, synthetic instant — the fixture build then renders the same page on every run and every day. A live export keeps
+# the wall clock: there it is the truth the stamp and the nightly snapshot-age check read.
+FIXTURE_GENERATED_AT = "2026-11-01T15:34:00+00:00"
+
+
 def write_snapshot(
     out_dir: str,
     public: dict[str, list[dict]],
@@ -1031,7 +1038,7 @@ def write_snapshot(
         "mode": mode,
         "base_url": base_url if mode == "live" else None,
         "as_of": as_of,
-        "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": FIXTURE_GENERATED_AT if mode == "fixture" else datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "files": files,
         "excluded": excluded,
         "note": "Only visibility=public objects are written. held/private are counted here and never serialised.",

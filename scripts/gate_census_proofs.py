@@ -2318,6 +2318,28 @@ QA_PROOFS: dict[str, dict[str, Any]] = {
         ),
         "proved_on": "2026-10-27",
     },
+    "qa::lambdas/operational/qa_check_snapshot_age.py::check_snapshot_age": {
+        "gate_name": "check_snapshot_age",
+        "command": "python3 -m pytest tests/test_snapshot_age_6654.py -q",
+        "mutation": (
+            "M1: operational.snapshot_age.assess_snapshot_age's stale branch `age > SNAPSHOT_MAX_AGE` -> "
+            "`age > SNAPSHOT_MAX_AGE * 100` (the rebuild can never be called missed). M3: the wrapper maps a 'fail' "
+            "verdict to check.warn. (M2/M4, on the paired reader-truth ruling: drop its `snapshot_fresh is not True` "
+            "guard; widen 'exactly one day' to 'any earlier day'.)"
+        ),
+        "observed": (
+            "ARMED 2026-12-13: M1 4 failed, 28 passed (the 26 h + 1 s and 27 h verdicts, the wrapper's fail, the 12-07 "
+            "rolled-back replay at 28.0 h); M3 1 failed (test_the_check_reads_the_stamp_the_fetch_recorded); M2 6 "
+            "failed; M4 2 failed (the two-day gap and the repaired 12-07 note); each reverted 32 passed."
+        ),
+        "scope": (
+            "Reads the `/` surface the Reader Truth fetch already made (the page's data-snapshot-at stamp; Last-Modified "
+            "as a fallback capped at WARN because a rollback's S3 copy resets it). CONTENT_TRUTH: it can never revert a "
+            "deploy. What the green does NOT cover: a rebuild that landed but published a wrong snapshot instant, and "
+            "the window between a missed 15:30 UTC rebuild and the next nightly (the threshold is crossed by then)."
+        ),
+        "proved_on": "2026-12-13",
+    },
 }
 
 

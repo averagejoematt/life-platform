@@ -41,7 +41,7 @@ Stdlib-only — safe to import anywhere.
 
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 
 # Haiku by default — structured verdict task (ADR-049 tiering, ADR-063 budget).
@@ -109,6 +109,7 @@ SEVERITIES = ("low", "med", "high")
 # The predicates + their measured histories live in reader_truth_rulings.py
 # (the #1665 module ceiling forced the split; the ledger had outgrown the
 # rubric). Re-exported here so every consumer keeps ONE import surface.
+from operational import snapshot_age  # noqa: E402 — #6654, a leaf (stdlib + common.pacific_time)
 from operational.reader_truth_rulings import (  # noqa: F401
     CODE_OWNED_TEMPORAL_SURFACES,
     DURABLE_DESIGN_COPY,
@@ -906,7 +907,17 @@ def _batches(seq, size):
         yield seq[i : i + size]
 
 
-def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFAULT_BATCH_SIZE, max_chars=MAX_PROSE_CHARS):
+def home_snapshot_fresh(pages, utc_now=None):
+    """#6654: the homepage snapshot's freshness this run (True/False/None), from the `snapshot_at`
+    the fetch recorded on the `/` surface — ONE value per run, never a re-fetch. None (unknown)
+    when `/` carries no readable stamp: the ruling that needs it then does not fire."""
+    home = next((p for p in pages or () if p.get("path") == "/"), None)
+    at = (home or {}).get("snapshot_at")
+    at = snapshot_age.parse_instant(at) if isinstance(at, str) else at
+    return snapshot_age.is_fresh(at, utc_now or datetime.now(timezone.utc))
+
+
+def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFAULT_BATCH_SIZE, max_chars=MAX_PROSE_CHARS, utc_now=None):
     """Run the reader-truth rubric over `pages` in 4-6 surface batches.
 
     Args:
@@ -914,6 +925,7 @@ def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFA
         invoke: a bedrock_client.invoke-compatible callable (injectable for tests).
         model_name: model override; default Haiku (DEFAULT_MODEL).
         today_iso: phase anchor override (tests derive it from EXPERIMENT_START_DATE).
+        utc_now: the run's clock for the homepage snapshot's age (#6654); tests pin it.
 
     Returns (findings, errors):
         findings: normalized dicts {"page", "category", "severity", "note"}.
@@ -928,6 +940,7 @@ def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFA
                 in shape for every caller that just prints it.
     """
     phase = phase_context(today_iso)
+    snapshot_fresh = home_snapshot_fresh(pages, utc_now)
     pages = [p for p in pages if (p.get("prose") or "").strip()]
     findings, errors = [], []
     retry_invoke = _verdict_retry()
@@ -1076,7 +1089,7 @@ def assess_prose(pages, invoke, model_name=None, today_iso=None, batch_size=DEFA
                 # #3337: `phase["today"]` (the resolved Pacific date), never the raw
                 # `today_iso` argument — which is None on every production run, so
                 # every today-aware ruling was silently running without a clock.
-                for ruling_id, label, fires, reason in advisory_rulings(phase["start_date"], phase["today"]):
+                for ruling_id, label, fires, reason in advisory_rulings(phase["start_date"], phase["today"], snapshot_fresh):
                     if not fires(f):
                         continue
                     f = dict(f, **{RULINGS_FIELD: sorted(set(f.get(RULINGS_FIELD) or ()) | {ruling_id})})
