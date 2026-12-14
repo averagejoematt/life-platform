@@ -54,12 +54,18 @@
 ✅ **Lambda deploy artifacts** in S3: `deploys/<fn>/latest.zip` + `previous.zip` per Lambda — **for 30 days only.** The lifecycle rule `expire-lambda-deploy-artifacts` expires every object under `deploys/` 30 days after it is written, so after a month with no deploy of a function both of its zips are gone and `deploy/rollback_lambda.sh` has nothing to restore. The recovery is then a redeploy from a known-good git commit (Scenario 4)
 ✅ **CDK source-of-truth** — entire infrastructure reproducible from `cdk/` + `cdk deploy --all`
 ✅ **Secrets Manager** versioning — 30-day soft-delete recovery window on every secret
-✅ **Off-account copies on the owner's NAS** (the Melwood estate; the only copies outside this AWS account):
-   - a **weekly full DynamoDB table export** — the `melwood-weekly-export` EventBridge Scheduler schedule
-     (role `melwood-export-scheduler`) exports the table to the `melwood-export/` prefix of the bucket every
-     Sunday, and the NAS pulls it from there;
+⚠️ **Off-account copies on the owner's NAS** (the Melwood estate) — **partial; read what is and is not there** (checked 2026-12-13, #6664):
+   - **On the NAS:** the weekly pull of `raw/` and `datadrops-archive/` (the `melwood-lifeplatform-reader`
+     IAM user can read those two prefixes and nothing else).
+   - **NOT on the NAS yet: the weekly full DynamoDB table export.** The `melwood-weekly-export` EventBridge
+     Scheduler schedule (role `melwood-export-scheduler`) exports the table to the `melwood-export/` prefix
+     of the bucket every Sunday. The first good run was 2026-12-13 (the 12-06 run failed on KMS). The NAS
+     pull job refuses that prefix by design, and the separate reader meant to fetch it has not been created.
+     **Until that reader exists and a restore from the NAS copy is proven, the export is an in-account copy
+     only** — so everything that lives only in DynamoDB (the Chronicle and its editions, coach narratives,
+     predictions, the owner's own entries) has **no copy outside this AWS account**.
    - a **nightly git-bundle mirror** of this repository (`git bundle --all`; code and history only — issues
-     and PR history are not in it).
+     and PR history are not in it; no installment text is in git).
    A restore from the NAS copies has not been drilled. **The `melwood-*` resources are intended** — the
    schedule, the `melwood-export-scheduler` role, the `melwood-lifeplatform-reader` IAM user and the
    `melwood-export/` prefix belong to this backup. Never clean them up.
@@ -76,7 +82,7 @@
 ❌ **Cross-account backups** — single AWS account (`aws organizations list-accounts` returns
    exactly one, verified 2026-08-24). The `raw/` replica above lives in the SAME account, so it
    survives regional failure and primary-bucket destruction but **not an account-level
-   compromise**. The only off-account copies are the NAS ones listed above. Dated priced acceptance + revisit triggers: `docs/reviews/DILIGENCE_2026-08-23_RESPONSE.md` (DIL-027)
+   compromise**. The only off-account copies are the NAS ones listed above, and they do not yet include the table export. Dated priced acceptance + revisit triggers: `docs/reviews/DILIGENCE_2026-08-23_RESPONSE.md` (DIL-027)
 
 ---
 
