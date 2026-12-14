@@ -4,7 +4,7 @@ deploy/sentinel_producer_census.py — the producer census dead-man (#4034 box 1
 
 Own module (same split shape as the other `sentinel_*` siblings — module-size ceiling
 #1665), imported into `deploy/drift_sentinel.py` with a one-line registration. It rides
-the drift sentinel's existing Mon/Wed/Fri run in the remediation workflow: NO new
+the drift sentinel's existing Mon/Wed/Fri run (drift-sentinel.yml since #6349): NO new
 schedule, no new infrastructure, the remediation role's read-only
 `cloudwatch:GetMetricData` grant.
 

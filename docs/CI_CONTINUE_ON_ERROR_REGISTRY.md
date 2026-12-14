@@ -53,7 +53,7 @@ $ grep -n "continue-on-error: true" .github/workflows/*.yml
 .github/workflows/webkit-mobile-qa.yml:154
 .github/workflows/visual-qa.yml:219
 .github/workflows/visual-qa.yml:247
-.github/workflows/remediation-agent.yml:126
+.github/workflows/remediation-agent.yml:126   <- the workflow was retired 2026-12-13 (#6654)
 ```
 
 12 grep hits, **11 real step sites** (`ci-cd.yml:1258` is prose inside a comment block). The

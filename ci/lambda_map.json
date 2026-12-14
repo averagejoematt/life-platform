@@ -333,9 +333,6 @@
     "lambdas/operational/qa_smoke_lambda.py": {
       "function": "life-platform-qa-smoke"
     },
-    "lambdas/operational/remediation_dispatcher_lambda.py": {
-      "function": "life-platform-remediation-dispatcher"
-    },
     "lambdas/operational/traffic_digest_lambda.py": {
       "function": "life-platform-traffic-digest"
     },

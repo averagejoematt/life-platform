@@ -24,8 +24,8 @@ WHAT THIS FILE HOLDS
 
   A. every member of the curated facet reaches the URGENT topic in the real synthesized
      CloudFormation, and
-  B. the remediation agent's cron is strictly AFTER the AI canary's on every weekday the
-     two share.
+  B. (retired #6654) the remediation agent's cron strictly AFTER the AI canary's on every
+     weekday the two shared — the agent and its workflow were retired.
 
 MUTATION EVIDENCE (a gate that cannot fail is a green light wired to nothing — CHARTER,
 "a gate"): both A and B FAIL on the pre-#3499 tree. `test_the_routing_derivation_can_fail`
@@ -74,11 +74,9 @@ from __future__ import annotations
 import ast
 import importlib
 import os
-import re
 import sys
 
 import pytest
-import schedule_rows  # noqa: E402 - tests/ is on sys.path; #4284 the schedule table
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CDK_DIR = os.path.join(ROOT, "cdk")
@@ -89,7 +87,6 @@ for _p in (CDK_DIR, SCRIPTS_DIR):
 
 from platform_model_alarms import READER_AUDIENCE_ALARMS, urgent_routed_reader_alarms  # noqa: E402
 
-WORKFLOW = os.path.join(ROOT, ".github", "workflows", "remediation-agent.yml")
 OPERATIONAL_STACK = os.path.join(CDK_DIR, "stacks", "operational_stack.py")
 ROUTING_MODULE = os.path.join(CDK_DIR, "stacks", "reader_audience.py")
 APP = os.path.join(CDK_DIR, "app.py")
@@ -319,144 +316,10 @@ def test_the_synthesized_template_agrees_with_the_ast_derivation():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# B. Ordering — the responder's cron runs AFTER the detector's
+# B. Ordering — retired with the remediation agent (#6654)
 # ══════════════════════════════════════════════════════════════════════════════
 #
-# ADR-052's shape: two scheduled things that must agree get a test that fails when they
-# diverge. Both sides are DERIVED — the workflow's `schedule.cron` and the CDK construct's
-# `schedule="cron(...)"` — so editing either literal moves the assertion. Neither is
-# mirrored by hand anywhere in this file except as a sanity anchor.
-
-_CRON_DOW = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
-
-
-def _dow_set(field: str) -> frozenset[int]:
-    """cron day-of-week field -> {0=Sun..6=Sat}. Handles names, `*`, lists and ranges."""
-    field = field.strip().lower()
-    if field in ("*", "?"):
-        return frozenset(range(7))
-    out: set[int] = set()
-    for part in field.split(","):
-        part = part.strip()
-        if "-" in part:
-            lo, hi = part.split("-", 1)
-            lo_i, hi_i = _dow_token(lo), _dow_token(hi)
-            out.update(range(lo_i, hi_i + 1))
-        else:
-            out.add(_dow_token(part))
-    return frozenset(0 if d == 7 else d for d in out)
-
-
-def _dow_token(tok: str) -> int:
-    tok = tok.strip().lower()
-    if tok in _CRON_DOW:
-        return _CRON_DOW[tok]
-    return int(tok)
-
-
-def _github_cron() -> tuple[int, frozenset[int]]:
-    """(minutes-past-UTC-midnight, weekday set) for the remediation agent's schedule."""
-    text = _read(WORKFLOW)
-    matches = re.findall(r'^\s*-\s*cron:\s*"([^"]+)"', text, re.M)
-    assert len(matches) == 1, f"expected exactly one schedule cron in remediation-agent.yml, found {matches}"
-    return _parse_five_field(matches[0])
-
-
-def _parse_five_field(expr: str) -> tuple[int, frozenset[int]]:
-    minute, hour, _dom, _mon, dow = expr.split()
-    assert minute.isdigit() and hour.isdigit(), f"non-fixed minute/hour in {expr!r} — this assertion needs a single instant"
-    return int(hour) * 60 + int(minute), _dow_set(dow)
-
-
-def _canary_cron() -> tuple[int, frozenset[int]]:
-    """(minutes-past-UTC-midnight, weekday set) for the AI quality canary's EventBridge rule.
-
-    Read from the `schedule=` kwarg of the AiQualityCanary construction in
-    operational_stack.py — the CDK definition, which is what a deploy writes to the live
-    rule (verified live 2026-09-14: `cron(20 16 ? * MON,WED,FRI *)`, ENABLED).
-    """
-    tree = ast.parse(_read(OPERATIONAL_STACK))
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        ids = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-        if "AiQualityCanary" not in ids:
-            continue
-        fn = next((k.value.value for k in node.keywords if k.arg == "function_name" and isinstance(k.value, ast.Constant)), None)
-        assert fn, "AiQualityCanary's function_name= is not a literal — re-point this derivation"
-        expr = schedule_rows.expr(fn)  # #4284: the factory's schedule is the function's table row
-        assert expr.startswith("cron(") and expr.endswith(")"), f"unexpected schedule form {expr!r}"
-        minute, hour, _dom, _mon, dow, *_ = expr[5:-1].split()
-        tz = schedule_rows.rows()[fn].get("timezone")
-        if not tz:
-            return int(hour) * 60 + int(minute), _dow_set(dow)
-        # #4284 (ADR-165): the row is wall clock in the platform zone, so its UTC instant moves with DST.
-        # The sweep is a fixed-UTC GitHub cron; the binding case is the LATEST UTC instant the canary
-        # can fire at (PST), on the same weekday (the canary's Pacific morning is that UTC day too).
-        from datetime import datetime, timezone
-        from zoneinfo import ZoneInfo
-
-        utc = [datetime(2026, mo, 15, int(hour), int(minute), tzinfo=ZoneInfo(tz)).astimezone(timezone.utc) for mo in (1, 7)]
-        assert all(u.day == 15 for u in utc), "the canary's Pacific run crosses a UTC midnight — re-derive the weekday set"
-        return max(u.hour * 60 + u.minute for u in utc), _dow_set(dow)
-    raise AssertionError("AiQualityCanary construction not found in operational_stack.py — the canary was renamed or moved")
-
-
-def test_the_remediation_sweep_runs_after_the_ai_canary_on_every_shared_day():
-    """ACCEPTANCE (2). `remediation/agent.py` reads CURRENT alarm state, so a responder
-    scheduled BEFORE its detector reads a board the detector has not written yet."""
-    agent_minute, agent_days = _github_cron()
-    canary_minute, canary_days = _canary_cron()
-    shared = agent_days & canary_days
-    assert shared, (
-        f"the remediation sweep {sorted(agent_days)} and the AI canary {sorted(canary_days)} now share NO weekday — "
-        "the canary has no scheduled responder at all, which is worse than the inversion #3499 fixed"
-    )
-    assert agent_minute > canary_minute, (
-        f"the remediation sweep runs at {agent_minute // 60:02d}:{agent_minute % 60:02d}Z, "
-        f"{canary_minute - agent_minute} minutes BEFORE the AI canary at "
-        f"{canary_minute // 60:02d}:{canary_minute % 60:02d}Z, on {len(shared)} shared weekday(s) — "
-        "this is the #3499 defect: on those days the responder reads the alarm board before the probe that lights it has run"
-    )
-
-
-def test_the_gap_leaves_room_for_the_canary_to_finish_and_the_alarm_to_transition():
-    """Ordering alone is not enough — the canary's own timeout plus CloudWatch's
-    evaluation has to fit in the gap. The #3413 precedent: the canary ran 16:20Z and
-    `ai-canary-overall` went ALARM at 16:22Z, so ~2 min is the observed transition
-    latency; the canary's CDK timeout is 120s. A 15-minute floor is ~7x that, and is
-    the number this assertion is derived from rather than a round guess."""
-    agent_minute, _ = _github_cron()
-    canary_minute, _ = _canary_cron()
-    assert agent_minute - canary_minute >= 15, (
-        f"only {agent_minute - canary_minute} min between the canary ({canary_minute // 60:02d}:{canary_minute % 60:02d}Z) "
-        "and the sweep — below the 15-minute floor (canary timeout 120s + ~2 min observed alarm-transition latency)"
-    )
-
-
-def test_the_ordering_assertion_can_fail():
-    """MUTATION: the pre-#3499 literal `45 14 * * 1,3,5` against today's canary must red.
-
-    A test that only read today's two values would have passed the moment #3499 landed and
-    told us nothing about whether it could ever catch the inversion again.
-    """
-    pre_3499_minute, pre_3499_days = _parse_five_field("45 14 * * 1,3,5")
-    canary_minute, canary_days = _canary_cron()
-    assert pre_3499_days & canary_days, "sanity: the pre-#3499 schedule shared days with the canary"
-    assert pre_3499_minute < canary_minute, "the pre-#3499 cron was NOT before the canary — the mutation is stale, re-derive it"
-    assert canary_minute - pre_3499_minute == 155, (
-        "the pre-#3499 inversion was 95 minutes (14:45Z vs 16:20Z PDT) — 155 against the canary's PST bound "
-        "(17:20Z, #4284 Pacific wall clock); it is now "
-        f"{canary_minute - pre_3499_minute} — the canary's schedule moved, re-check the fix still holds"
-    )
-
-
-def test_todays_two_schedules_are_the_ones_this_file_was_written_against():
-    """Sanity anchors, NOT the source. If either moves, the assertions above still decide
-    the outcome — this just makes the change visible in the diff of whoever moved it."""
-    assert _github_cron() == (
-        17 * 60 + 35,
-        frozenset({1, 3, 5}),
-    ), "the remediation sweep's schedule moved — confirm it is still after the canary"
-    # #4284: the canary is 09:20 Pacific wall clock; its latest UTC instant (PST) is 17:20Z.
-    assert _canary_cron() == (17 * 60 + 20, frozenset({1, 3, 5})), "the AI canary's schedule moved — confirm the sweep is still after it"
+# B asserted the remediation agent's workflow cron ran AFTER the AI canary's on every
+# shared weekday. The agent and its workflow were retired; the remaining responder to the
+# canary's alarms is the urgent route held in A (through the digest queue), which has no
+# schedule to invert.

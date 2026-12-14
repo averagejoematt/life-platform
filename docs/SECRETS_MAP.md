@@ -78,7 +78,7 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 | Anthropic — legacy main pool | `life-platform/ai-keys` | API key. **Retired (#6351): no reader, no grant** — inference is Bedrock/IAM (ADR-062). Retired: vendor key disabled 2026-12-13; secret in its deletion window, permanently removed 2027-01-01 | ✅ 2026-11-29 |
 | Anthropic — site-api isolated | `life-platform/site-api-ai-key` | API key, isolated per R17-04. **Retired (#6351): no reader, no grant**; same: vendor key disabled 2026-12-13, secret in its deletion window, permanently removed 2027-01-01 | ✅ 2026-11-29 |
 | MCP bearer token | `life-platform/mcp-api-key` | HMAC-derived bearer; 90-day auto-rotation via `life-platform-key-rotator` Lambda | ✅ 2026-07-10 |
-| GitHub workflow dispatch | `life-platform/github-dispatch-token` | Repo-scoped GitHub PAT — lets `remediation_dispatcher_lambda` trigger GitHub Actions runs (ADR-064 self-healing loop) | ✅ 2026-07-10 |
+| GitHub workflow dispatch | `life-platform/github-dispatch-token` | Repo-scoped GitHub PAT — read by qa-smoke's closure-probe leg (#4022); the remediation dispatcher that triggered GitHub Actions runs with it was retired 2026-12-13 (#6654) | ✅ 2026-07-10 |
 | Subscriber link signing | `life-platform/subscriber-token-secret` | HMAC signing secret for subscriber tokens (`lambdas/web/site_api_social.py`, `site_api_ai_lambda.py`) | ✅ 2026-07-10 |
 | Ritual check-in link signing | `life-platform/ritual-token-secret` | HMAC signing secret for evening-nudge ritual tokens (`lambdas/web/site_api_social.py`, `lambdas/emails/evening_nudge_lambda.py`) | ✅ 2026-07-10 |
 | CloudFront → site-api origin verification | `life-platform/site-api-origin-secret` | Shared header secret so the site-api Function URL only serves CloudFront (`cdk/stacks/constants.py`; referenced by NAME — partial-ARN resolution breaks on `…-secret` suffixes) | ✅ 2026-07-10 |
@@ -188,7 +188,7 @@ Cache TTL note: COST-OPT-1 uses `secret_cache.py` (15-min in-memory TTL — a bu
 | `life-platform/ip-hash-salt` | `life-platform-site-api` social-engage doors (`site_api_social_engage.py`, `common/client_ip.py`; grant `role_policies_serve.py`) | salt, fail-closed when absent (#3620) |
 | `life-platform/progress-photos-signing` | `telegram-coach-worker` (mints link), `progress-viewer` (verifies) — `lambdas/privacy/progress_access.py`; grants `role_policies_serve.py` | owner-only photo viewer (#3760) |
 | `life-platform/progress-token-secret` | **none** — orphan, no reader in the tree, never accessed | delete candidate (owner-attended) |
-| `life-platform/github-dispatch-token` | `life-platform-remediation-dispatcher` (`lambdas/operational/remediation_dispatcher_lambda.py`) | repo-scoped PAT |
+| `life-platform/github-dispatch-token` | `life-platform-qa-smoke` (`lambdas/operational/closure_probe_qa.py`; the remediation dispatcher, retired #6654, was its first reader) | repo-scoped PAT |
 | `life-platform/subscriber-token-secret` | `life-platform-site-api` (`site_api_social.py`), `life-platform-site-api-ai` | HMAC signing |
 | `life-platform/ritual-token-secret` | `life-platform-site-api` (`site_api_social.py`), `evening-nudge` | HMAC signing |
 | `life-platform/site-api-origin-secret` | CDK-injected (CloudFront custom origin header ↔ site-api verification; `cdk/stacks/constants.py`) + runtime read by `life-platform-ai-quality-canary` (#1589 — probes present the header) | reference by NAME, not partial ARN |

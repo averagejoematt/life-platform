@@ -283,8 +283,8 @@ def add_token_alarms(scope, topic, digest) -> None:
     # (character sheet + compute + coach dossiers + chronicle backfill regenerating
     # at once) can clear the threshold and page exactly like an unexplained runaway
     # (cycle 11 did, twice). #2114 fixed the automated remediation-triage escalation
-    # (`lambdas/common/token_alarm_window.py`, consulted by
-    # remediation_dispatcher_lambda.py) but left this alarm's own SNS action routed
+    # (`lambdas/common/token_alarm_window.py`, consulted by the remediation dispatcher,
+    # retired 2026-12-13 #6654) but left this alarm's own SNS action routed
     # straight to the urgent topic — a predicted spike still emailed the operator.
     # Mechanism: cost_governor_lambda (on its existing 8h cron, no new schedule,
     # #781) publishes a LifePlatform/AI::TokenAlarmGenesisWindowActive 1/0 gauge

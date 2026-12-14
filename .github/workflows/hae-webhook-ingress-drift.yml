@@ -15,8 +15,8 @@
 # (owner-run, dry-run by default) from main.
 #
 # Deliberately its own workflow rather than living inside the weekly drift
-# sentinel step in remediation-agent.yml — that step runs `continue-on-error:
-# true` (it triages, it doesn't gate) and only on Mondays. This mirrors
+# sentinel step then in remediation-agent.yml (since retired, #6654) — that step ran
+# `continue-on-error: true` (it triaged, it didn't gate) and only on Mondays. This mirrors
 # config-drift.yml instead: scheduled, blocking, narrow in scope.
 #
 # Role: github-actions-remediation-role, not the deploy role. #903 deliberately

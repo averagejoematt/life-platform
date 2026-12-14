@@ -4,20 +4,13 @@ token-alarm suppression window.
 Regression guard (the issue's acceptance criteria, literally):
   1. `token_alarm_window.is_within_token_alarm_window()` correctly bounds
      `[start, end)` and `window_for_genesis()` computes the right offsets.
-  2. A platform-total token alarm breach INSIDE the stamped window routes
-     digest-only (the automated urgent-triage dispatcher does not fire a
-     `repository_dispatch`) — a breach OUTSIDE the window routes urgent as
-     before.
-  3. Non-token urgent alarms are UNAFFECTED by the window either way (the
-     suppression is scoped to the platform-total token alarm specifically,
-     never a blanket "genesis week = no pages" rule).
-
-Uses the same `_drive_dispatcher` pattern as tests/test_oauth_alarm_coverage.py
-(monkeypatch `_dispatch`/`_seen`/`_mark`, feed a synthetic SNS ALARM event).
+  2. (retired #6654) The dispatcher-side legs — an in-window breach routed
+     digest-only, an out-of-window breach and any unrelated urgent alarm still
+     dispatched — went with the remediation dispatcher. The window's other reader,
+     cost_governor, and the CDK composite pair keep the scoping.
 """
 
 import importlib.util
-import json
 import os
 import sys
 from datetime import date, timedelta
@@ -89,61 +82,6 @@ def test_stamped_module_constant_is_internally_consistent():
 # ── 2 + 3. Dispatcher routing ────────────────────────────────────────────────
 
 
-def _sns_event(alarm_name, metric_name="AnthropicOutputTokens", namespace="LifePlatform/AI"):
-    message = {
-        "AlarmName": alarm_name,
-        "NewStateValue": "ALARM",
-        "NewStateReason": "Threshold Crossed: 1 datapoint [183414.0] was greater than or equal to the threshold (150000.0).",
-        "StateChangeTime": "2026-08-04T12:00:00.000+0000",
-        "Trigger": {"MetricName": metric_name, "Namespace": namespace, "Dimensions": []},
-    }
-    return {"Records": [{"Sns": {"Message": json.dumps(message)}}]}
-
-
-def _drive_dispatcher(monkeypatch, event, in_window):
-    from operational import remediation_dispatcher_lambda as disp
-
-    sent = []
-    marked = []
-    monkeypatch.setattr(disp, "_dispatch", lambda payload: sent.append(payload))
-    monkeypatch.setattr(disp, "_seen", lambda key: False)
-    monkeypatch.setattr(disp, "_mark", lambda key, payload: marked.append(payload))
-    monkeypatch.setattr(disp, "is_within_token_alarm_window", lambda check_date=None: in_window)
-    result = disp.lambda_handler(event, None)
-    return sent, marked, json.loads(result["body"])
-
-
-def test_token_platform_breach_inside_window_routes_digest_only(monkeypatch):
-    sent, marked, body = _drive_dispatcher(monkeypatch, _sns_event("ai-tokens-platform-daily-total"), in_window=True)
-    assert sent == [], "a predicted genesis-rebuild token spike must NOT fire an urgent repository_dispatch"
-    assert body["skipped_genesis_window"] == 1
-    assert body["dispatched"] == 0
-    assert len(marked) == 1 and marked[0]["suppressed"] is True
-    assert marked[0]["suppressed_reason"] == "genesis_rebuild_window"
-
-
-def test_token_platform_breach_outside_window_routes_urgent(monkeypatch):
-    sent, marked, body = _drive_dispatcher(monkeypatch, _sns_event("ai-tokens-platform-daily-total"), in_window=False)
-    assert len(sent) == 1, "outside the stamped window a token-platform breach is unexplained and must still page"
-    assert sent[0]["alarm_name"] == "ai-tokens-platform-daily-total"
-    assert body["dispatched"] == 1
-    assert body["skipped_genesis_window"] == 0
-    assert marked[0]["suppressed"] is False
-
-
-def test_unrelated_urgent_alarm_ignores_the_window(monkeypatch):
-    """The window is scoped to the token-platform alarm ONLY — a genuinely
-    unrelated urgent alarm (e.g. ddb-throttled) must page even while the genesis
-    window is active. Proves this isn't a blanket 'quiet week' suppression."""
-    sent, marked, body = _drive_dispatcher(
-        monkeypatch,
-        _sns_event("ddb-throttled-requests", metric_name="ThrottledRequests", namespace="AWS/DynamoDB"),
-        in_window=True,
-    )
-    assert len(sent) == 1, "an unrelated urgent alarm must dispatch even during the genesis rebuild window"
-    assert body["skipped_genesis_window"] == 0
-
-
 # ── restart_pipeline.py's stamping function ──────────────────────────────────
 
 
@@ -182,12 +120,3 @@ def test_stamp_token_alarm_window_writes_the_computed_window(tmp_path, monkeypat
     status3 = pipeline.stamp_token_alarm_window("2026-10-15", apply=False)
     assert status3.startswith("would-stamp")
     assert scratch.read_text() == before
-
-
-def test_non_urgent_alarm_still_skipped_by_the_ordinary_filter(monkeypatch):
-    """Sanity: the new check sits AFTER the existing URGENT_PATTERNS filter, so a
-    routine alarm that was never urgent in the first place is unaffected."""
-    sent, marked, body = _drive_dispatcher(monkeypatch, _sns_event("garmin-ingestion-error"), in_window=True)
-    assert sent == []
-    assert body["skipped_filter"] == 1
-    assert body["skipped_genesis_window"] == 0

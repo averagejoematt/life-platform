@@ -19,9 +19,9 @@ import os
 import sys
 from datetime import date, datetime, timezone
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "remediation"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-import track_record as tr  # noqa: E402
+import agent_track_record as tr  # noqa: E402
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────────

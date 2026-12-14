@@ -90,8 +90,8 @@ def security_tier_log_group_names() -> dict[str, str]:
 # ('2026-09-04','2026-09-12') and the gauge was still 1. Seven triage cycles spent on
 # a working instrument reporting exactly what it was built to report.
 #
-# This is the ONE declared registry. Consumers (`remediation/agent.py`,
-# `scripts/check_alarm_citations.py`) label these rather than triage them;
+# This is the ONE declared registry. Consumers (`scripts/check_alarm_citations.py`; the
+# remediation agent was one until its retirement, #6654) label these rather than triage them;
 # `tests/test_composite_alarm_lookup_3390.py` asserts every name here is a live
 # `alarm_name=` literal in `cdk/stacks/monitoring_stack.py`, so a rename or a deletion
 # in the stack reds the registry instead of silently orphaning it. Adding a name here

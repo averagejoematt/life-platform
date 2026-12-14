@@ -57,7 +57,7 @@ Every other alarm is recorded each morning in the digest log and is not emailed.
 
 ### What is deliberately off
 
-- The self-healing remediation agent: SSM `/life-platform/remediation-mode` = `off`. Never set `shadow` without a separate owner decision.
+- The self-healing remediation agent: retired 2026-12-13 (#6654) — its workflow and dispatcher Lambda are gone. SSM `/life-platform/remediation-mode` stays `off` and nothing reads it as a switch. Never set `shadow`, or rebuild automatic triage or PR generation, without a separate owner decision.
 - Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes.
 - Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin, food delivery and the syndication sources).
 - The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395.
@@ -152,7 +152,7 @@ Lambdas cache Secrets Manager reads for 15 minutes via `secret_cache.py` (a bund
 
 ## GitHub Actions quota glance (#1334, #1453)
 
-GitHub is a metered production dependency (the repo is PUBLIC — `gh repo view --json visibility`, verified 2026-10-17): CI, site-deploy, and the remediation agent all run on Actions minutes. The **automated** path is `deploy/drift_sentinel.py`'s `check_github_quota()`, which runs from the sentinel's own workflow, `drift-sentinel.yml` (Mon/Wed/Fri — `deploy/sentinel_cadence.py` derives the expected weekdays from that workflow's own cron; a step in `remediation-agent.yml` until #6349). Its record (`drift-log/latest.json`) feeds the remediation agent's one curated email (`remediation/drift_report.quota_html()`) with: real minutes-used-vs-allowance + a 70% warn line when the billing API is reachable, top wall-clock-consuming workflows over the trailing 7 days always. See `docs/COST_TRACKER.md` §"GitHub Actions / Repo Hosting" for the full fact table and the confirmed reason the billing figures read as "unavailable" today (the workflow's built-in `GITHUB_TOKEN` lacks the `user` scope).
+GitHub is a metered production dependency (the repo is PUBLIC — `gh repo view --json visibility`, verified 2026-10-17): CI, site-deploy and the scheduled checks all run on Actions minutes. The **automated** path is `deploy/drift_sentinel.py`'s `check_github_quota()`, which runs from the sentinel's own workflow, `drift-sentinel.yml` (Mon/Wed/Fri — `deploy/sentinel_cadence.py` derives the expected weekdays from that workflow's own cron; a step in the remediation workflow until #6349; that workflow was retired, #6654). Its record (`drift-log/latest.json`) and the run log carry: real minutes-used-vs-allowance + a 70% warn line when the billing API is reachable, top wall-clock-consuming workflows over the trailing 7 days always. See `docs/COST_TRACKER.md` §"GitHub Actions / Repo Hosting" for the full fact table and the confirmed reason the billing figures read as "unavailable" today (the workflow's built-in `GITHUB_TOKEN` lacks the `user` scope).
 
 **Manual monthly-close fallback** (run locally, needs a `gh` session with the `user` scope — `gh auth refresh -h github.com -s user` once, interactively, as the account owner):
 
@@ -1751,7 +1751,7 @@ aws lambda invoke --function-name withings-data-ingestion --payload '{}' /tmp/te
 
 ### Platform Wiring (the steps most often missed)
 - [ ] **Source registry**: add the source to `lambdas/ingestion/source_registry.py` — `SOURCES` in `mcp/config.py` is DERIVED from it (`mcp_source_ids()`), not a hand list
-- [ ] **Freshness checker**: `lambdas/emails/freshness_checker_lambda.py` (derives its monitored sources from the registry; its `OAUTH_SECRETS` / `MANUAL_ROTATION_SECRETS` lists are secret names — add a credentialed source there, and mirror in `remediation/agent.py`)
+- [ ] **Freshness checker**: `lambdas/emails/freshness_checker_lambda.py` (derives its monitored sources from the registry; its `OAUTH_SECRETS` / `MANUAL_ROTATION_SECRETS` lists are secret names — add a credentialed source there; the second copy the remediation agent kept was retired with it, #6654)
 - [ ] **Ingestion validator**: Add source schema to `_SCHEMAS` dict in `lambdas/ingestion/ingestion_validator.py`. Update docstring count.
 - [ ] **MCP tools**: Add `mcp/tools_<source>.py` with at least one tool. Register in `mcp/registry.py`. Run `python3 -m pytest tests/test_mcp_registry.py -v` before deploying MCP.
 - [ ] **Cache warmer** (if new tools are expensive >1s): Add warm step to `mcp/warmer.py`
@@ -2127,8 +2127,8 @@ journey/snapshot/pulse API payloads carry `pre_start: true`, `days_until_start`,
 `start_date`, baseline-dependent claims are nulled, and the site renders its countdown state —
 `deploy/smoke_test_site.sh` and the site-deploy gates accept this window. **Expected alarm:**
 the coherence sentinel's `check_experiment_continuity` treats genesis > today as week-underflow
-and ALARMs for the entire pre-start window — this is expected, not an incident (the remediation
-agent should classify it as such); bounded pre-start grace is tracked as issue #942. Everything
+and ALARMs for the entire pre-start window — this is expected, not an incident (treat it as such when it
+shows in the daily alert email); bounded pre-start grace is tracked as issue #942. Everything
 is inert again (`pre_start: false`, no payload change) once genesis ≤ today.
 
 **Pre-reset drill (REQUIRED before any future re-anchor — #1094, first run 2026-07-12):**
@@ -2204,46 +2204,14 @@ aws lambda update-function-configuration --function-name life-platform-cost-gove
 
 **Email alerts:** budget `life-platform-monthly-75` notifies at 50/70/85/100% to `awsdev@mattsusername.com` via SNS.
 
-## Remediation Agent (ADR-064/065)
+## Remediation Agent (ADR-064/065) — retired 2026-12-13
 
-Triage agent runs ~10:35 PT on Mon/Wed/Fri (cron `35 17 * * 1,3,5` — after the 16:20Z AI canary, #3499) via `.github/workflows/remediation-agent.yml`, plus on-demand urgent dispatch. Proposes the safe class and the rest as PRs a human merges, emails what needs the operator. Replaces the raw `[LP digest]` noise. **Shadow permanently** (#2833, ADR-129 amendment 2026-08-30) — it merges nothing.
+Retired by owner direction 2026-12-13 (#6654, ADR-129 amendment): `.github/workflows/remediation-agent.yml`, the `remediation/` agent and the `life-platform-remediation-dispatcher` Lambda are gone. It had been OFF since 2026-10-11 and no PR it wrote was ever merged. Important alarms reach the owner through the daily alert email and the paging alarms (`docs/MONITORING.md`).
 
-**Mode kill-switch (SSM `/life-platform/remediation-mode`):**
-
-| Value | Behavior |
-|---|---|
-| `off` | workflow no-ops immediately |
-| `shadow` | diagnoses + opens PRs + emails; a human merges every PR (the only live running mode) |
-| `auto` | **retired 2026-08-30 (#2833)** — not honoured: `agent.py::gate()` runs as `shadow` and adds a needs-human line telling you to reset the parameter |
-
-**Check mode:**
-```bash
-aws ssm get-parameter --name /life-platform/remediation-mode --region us-west-2 \
-  --query Parameter.Value --output text
-```
-
-**Ruled state: `off`** (owner rulings 2026-10-11 on #4651 and 2026-11-24). Setting `shadow` needs a separate, explicit owner approval — do not run the `shadow` form below without one.
-
-**Switch mode (panic-off, or back to shadow):**
-```bash
-aws ssm put-parameter --name /life-platform/remediation-mode --value shadow \
-  --type String --overwrite --region us-west-2
-```
-
-**Manual trigger (force a run now, useful after pushing a fix):**
-```bash
-gh workflow run remediation-agent.yml
-```
-
-**Audit logs:**
-- Agent decisions: `s3://matthew-life-platform/remediation-log/YYYY/MM/DD/HHMMSS.json`
-- `remediation-log/automerge/` — the retired auto-merge gate's decision prefix (ADR-065; 0 objects ever written). Kept as history; nothing writes it since #2833.
-
-**Budget Tier-3 pauses remediation automatically** — the agent's `gate()` reads `/life-platform/budget-tier` and skips the run if ≥ 3.
-
-**Classifier rubric:** `docs/REMEDIATION_TAXONOMY.md` (A=auto-fix-safe, B=fix-via-pr, C=needs-human, D=stale).
-
-**Nothing merges.** The agent opens PRs labeled `auto-fix-safe` (template-shaped, low-risk) or `needs-review`; a human merges both. The deterministic auto-merge gate (`remediation/automerge.py`, a separate workflow step that merged only in `auto`) was retired 2026-08-30 with the mode (#2833) — `gh pr merge` stays in the agent's `disallowed_tools` and the workflow has no merge step. `ci-cd.yml`'s production approval gate is untouched; a PR touching `cdk/` still needs an operator `cdk deploy` after merge.
+**What stays, and why:**
+- SSM `/life-platform/remediation-mode` stays at `off`. Nothing reads it as a switch; `scripts/monthly_close.py` prints it. **Never set `shadow`** — there is no agent to run, and reviving any automatic triage or PR generation needs a new owner approval and ADR.
+- IAM role `github-actions-remediation-role` — assumed by `drift-sentinel.yml`, `fresh-eyes.yml`, `hae-webhook-ingress-drift.yml` and `raw-kms-readability.yml`. Keep its name; `deploy/setup_remediation_role.sh` applies it.
+- `s3://matthew-life-platform/remediation-log/` — the agent's decisions (`YYYY/MM/DD/HHMMSS.json`, last written 2026-11-23) are history the public agent feed and `/story/build/agent-review/` read; other live writers use `iam-additive-gate/`, `fresh-eyes/` and `closure-probe/` under it. `automerge/` holds 0 objects ever written.
 
 ## QA Depth Dial (#1452)
 
@@ -2281,39 +2249,19 @@ aws ssm put-parameter --name /life-platform/qa-level --value standard \
 non-IaC — DEVOPS-02 deferred); until that role carries `ssm:GetParameter` on the
 param, workflow reads fail open to `standard` (logged).
 
-## Urgent-Alarm Dispatcher (fast path, ADR-064)
+## Urgent-Alarm Dispatcher (ADR-064) — retired 2026-12-13
 
-`life-platform-remediation-dispatcher` Lambda is subscribed to the `life-platform-alerts` SNS topic. On each fire it:
-1. Filters to urgent alarms (substring match on `_DEFAULT_PATTERNS` in `lambdas/operational/remediation_dispatcher_lambda.py` — currently `slo-`, `budget-tier`, `ai-daily-spend`, `ai-tokens-platform`, `ingest-consecutive-failures`, `ingest-auth-unhealthy`, `ddb-throttled`, `dlq`, `alert-digest`, `daily-brief-errors`, `daily-brief-no-invocations`; read the file, it changes). Routine ingestion-source errors stay non-urgent — the Mon/Wed/Fri ~10:35 PT sweep handles them.
-2. Dedupes per 30-min window via S3 marker (`s3://matthew-life-platform/remediation-log/dispatch-dedupe/{alarm}-{stamp}.marker`; markers expire after 1 day via lifecycle rule).
-3. Calls GitHub `POST /repos/averagejoematt/life-platform/dispatches` with `event_type: urgent_alarm`, authenticated via a fine-grained PAT in Secrets Manager (`life-platform/github-dispatch-token`).
-4. The workflow's `repository_dispatch: [urgent_alarm]` trigger fires the agent immediately.
-
-**Inspect the dispatcher logs:**
-```bash
-aws logs tail /aws/lambda/life-platform-remediation-dispatcher --follow --region us-west-2
-```
-
-**Test the path end-to-end (synthetic alarm):**
-```bash
-cat > /tmp/test-alarm.json <<'JSON'
-{"Records":[{"Sns":{"Message":"{\"AlarmName\":\"canary-manual-test\",\"NewStateValue\":\"ALARM\",\"NewStateReason\":\"Manual test\"}"}}]}
-JSON
-aws lambda invoke --function-name life-platform-remediation-dispatcher --region us-west-2 \
-  --cli-binary-format raw-in-base64-out --payload file:///tmp/test-alarm.json /tmp/out.json
-cat /tmp/out.json   # expect dispatched:1, errors:0
-```
-A successful test triggers a real workflow run (~$0.05 of Bedrock, ~10 min). Then check `gh run list --workflow=remediation-agent.yml --limit 1` for `event=repository_dispatch`.
+`life-platform-remediation-dispatcher` was retired with the remediation agent (#6654): it was SNS-subscribed to `life-platform-alerts` and fired a GitHub `repository_dispatch` per urgent alarm into the agent's workflow. The urgent topic's one subscriber is now the digest queue (`life-platform-alert-digest`); the alarms that must reach the owner at once page by email (ADR-143). The 1-day lifecycle rule on `remediation-log/dispatch-dedupe/` stays (no writer; removing it is a separate S3 write).
 
 ### PAT rotation (every 90 days)
 
-The fine-grained PAT in `life-platform/github-dispatch-token` (GitHub name `life-platform-dispatcher`) has two consumers: the remediation dispatcher (urgent alarm → `repository_dispatch`) and qa-smoke's closure-probe leg (#4022, closes `closure:live-proof` issues on observed proof).
+The fine-grained PAT in `life-platform/github-dispatch-token` (GitHub name `life-platform-dispatcher`) has one consumer since the remediation dispatcher was retired (#6654): qa-smoke's closure-probe leg (#4022, closes `closure:live-proof` issues on observed proof). The `Contents: Read and write` permission below existed for the dispatcher; whether to drop it at the next rotation is the owner's call (check `lambdas/operational/closure_probe_qa.py` first).
 
-**Current token: regenerated 2026-09-23, expires 2027-09-23** (owner's 1-year choice). **Incident, 2026-09-23:** the previous token had expired unnoticed. The closure-probe leg's first armed run got `HTTP 401`, and the urgent-alarm fast path had been dark for the same window. A 401 means expired or bad credentials; a missing scope returns 403. Before the expiry, regenerate it (GitHub → the token → **Regenerate token**) and store it with the silent-read recipe below.
+**Current token: regenerated 2026-09-23, expires 2027-09-23** (owner's 1-year choice). **Incident, 2026-09-23:** the previous token had expired unnoticed. The closure-probe leg's first armed run got `HTTP 401`, and the urgent-alarm fast path (since retired) had been dark for the same window. A 401 means expired or bad credentials; a missing scope returns 403. Before the expiry, regenerate it (GitHub → the token → **Regenerate token**) and store it with the silent-read recipe below.
 
 **Setup or rotation:**
 1. Open https://github.com/settings/personal-access-tokens → **Generate new token (fine-grained)**.
-2. Settings: name `life-platform-dispatcher`, repository access **Only `averagejoematt/life-platform`**, permissions **Contents: Read and write** (the dispatcher) and **Issues: Read and write** (the #4022 closure probe). Metadata: Read-only is granted automatically.
+2. Settings: name `life-platform-dispatcher`, repository access **Only `averagejoematt/life-platform`**, permissions **Contents: Read and write** (the retired dispatcher's) and **Issues: Read and write** (the #4022 closure probe). Metadata: Read-only is granted automatically.
 3. Generate, copy. Then:
    ```bash
    # First time:

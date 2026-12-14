@@ -244,7 +244,7 @@ archive. Conventions:
   infra|security|docs|claude-workflow` · routing labels `model:opus|sonnet|fable`
   (which class of model/effort the work needs) · wedge labels `wedge:build-in-public|
   transformation-gated` · remediation-agent labels `auto-fix-safe` / `needs-review`
-  (ADR-064/065) · `parity-debt` (backfill ↔ live drift) · `parked-register` (the one
+  (ADR-064/065; the agent was retired 2026-12-13, #6654 — the labels remain on history) · `parity-debt` (backfill ↔ live drift) · `parked-register` (the one
   gated/won't-do register issue) · **severity** `prio:P0|P1|P2|P3` (#1864 — mirrors the
   score line's `P<n>` prefix so label and score line can never disagree; `prio:P0` is
   the PM-override class ADR-099 already sanctions, "a live reader-facing defect

@@ -19,11 +19,11 @@ threshold; the remediation agent's own triage ack for that run called the spike
 calendar day either side of when the rebuild's token spend actually posts (UTC
 metric aggregation vs. the PT-anchored reset run), hence the 1-day lookback below.
 
-Consulted by `lambdas/operational/remediation_dispatcher_lambda.py` (the urgent-
-alarm fast path): a token-platform alarm breach that lands inside this window is
-treated as an expected, already-understood condition and is NOT escalated into an
-automated `repository_dispatch` triage run — it is logged and marked suppressed
-instead, i.e. it ends up in the digest, not paging the operator.
+Consulted by `lambdas/operational/cost_governor_lambda.py`, which publishes the
+window as the TokenAlarmGenesisWindowActive gauge the composite alarms read (#2116).
+Its first reader, the remediation dispatcher (the urgent-alarm fast path, which kept an
+in-window token breach out of an automated `repository_dispatch` triage run), was
+retired 2026-12-13 (#6654).
 
 NOTE (deploy scope, #1961): this module governs the automated-triage escalation
 path only. The raw CloudWatch alarm's SNS action (`ai-tokens-platform-daily-total`

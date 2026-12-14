@@ -591,7 +591,7 @@ _CURATED = [
     {
         # #1399: the Remediation Agent's public track record. Static build-time page —
         # scripts/v4_build_agent_review.py bakes the computed track record (from the
-        # remediation-log audit trail via remediation/track_record.py) into the HTML,
+        # remediation-log audit trail via scripts/agent_track_record.py) into the HTML,
         # so there is NO /api dep and no autodeploy race. Re-run the builder to refresh.
         "path": "/story/build/agent-review/",
         "name": "Story · agent performance review",

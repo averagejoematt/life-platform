@@ -346,8 +346,9 @@ def create_platform_lambda(
     # ── Per-Lambda error alarm ──
     # 2026-05-29: ingestion Lambdas set error_alarm=False — their ~46 per-Lambda
     # ingestion-error-* alarms ($4.60/mo) are replaced by ONE metric-math
-    # aggregate in monitoring_stack. The remediation agent provides per-Lambda
-    # diagnosis from logs, so per-Lambda alarms add cost without much signal.
+    # aggregate in monitoring_stack. Per-Lambda diagnosis comes from the logs (the
+    # remediation agent that once read them was retired, #6654), so per-Lambda alarms
+    # add cost without much signal.
     error_alarm: bool = True,
     # ── Observability ──
     # ADR-058 follow-up (2026-05-24): default to ACTIVE so all Lambdas emit X-Ray

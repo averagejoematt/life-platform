@@ -38,8 +38,9 @@ Exit codes (the #2753 three-way contract — the check itself must not fail dark
     2  INDETERMINATE — an API read failed; neither verdict is provable
 
 `--alert` additionally keeps one tracking issue (label `deploy-deadman`) in step with the
-verdict and fires the `urgent_alarm` repository_dispatch the remediation agent already
-consumes, once per episode (an episode is the set of alarmed run ids). Best-effort: the
+verdict and fires an `urgent_alarm` repository_dispatch once per episode. Its only listener,
+the remediation-agent workflow, was retired 2026-12-13 (#6654), so the dispatch now reaches
+nothing; the tracking issue and the red scheduled run are the live channels (an episode is the set of alarmed run ids). Best-effort: the
 alert plumbing never changes the exit code.
 
 Usage:

@@ -93,7 +93,7 @@ When a significant decision is made — a design pattern chosen, an approach rej
 | ADR-061 | MacroFactor Unofficial-API Puller as Tier 1 Food-Level Nutrition Path | Accepted | 2026-05-25 |
 | ADR-062 | Migrate Claude inference from direct Anthropic API to AWS Bedrock | Code complete | 2026-05-27 |
 | ADR-063 | $75 Monthly Budget Guardrails with Tiered AI Degradation | Implemented + enforcement enabled | 2026-05-29 |
-| ADR-064 | Self-healing Remediation Agent as the Default Triage Loop | Phase 1 (shadow) validated | 2026-05-29 |
+| ADR-064 | Self-healing Remediation Agent as the Default Triage Loop | Retired 2026-12-13, #6654 (ADR-129… | 2026-05-29 |
 | ADR-065 | Auto-merge as a Deterministic Gate, Not the Agent | Retired 2026-08-30, #2833 | 2026-05-29 |
 | ADR-066 | Hevy Routine Write-Loop — One Path, Two Front Doors, Cron Disabled at Birth | Implemented (chat path + cron Lambda +… | 2026-05-31 |
 | ADR-067 | Hevy Routine Title Convention — "<Phase> - <Type> - <N> - <Y>" | Implemented (code shipped | 2026-05-31 |
@@ -2095,7 +2095,7 @@ Set `OBSERVE_MODE=true` on the governor (CDK env override) to make it observe-on
 ## ADR-064: Self-healing Remediation Agent as the Default Triage Loop
 
 **Date:** 2026-05-29
-**Status:** Phase 1 (shadow) validated; Phase 2 (auto-merge) enabled.
+**Status:** Retired 2026-12-13, #6654 (ADR-129 amendment of that date) · was Phase 1 (shadow) validated; Phase 2 (auto-merge) enabled.
 
 ### Context
 
@@ -4411,6 +4411,14 @@ cross-referenced against `s3://matthew-life-platform/remediation-log/automerge/`
 **Context.** The 2026-08-30 amendment made `shadow` the only running mode. On 2026-10-11 the owner ruled the agent **off** (#4651: about $7 a month, zero pull requests opened in the trailing 30 days); the SSM parameter had read `off` since 2026-10-03. On 2026-10-17 the parameter was set back to `shadow` (SSM parameter history, version 5) with no recorded decision, and the agent ran Mon/Wed/Fri until 2026-11-23 while `docs/PROPORTIONALITY.md` recorded OFF and `CLAUDE.md` said "shadow permanently". A product assessment on 2026-11-24 found the three records disagreeing.
 
 **Decision (owner, 2026-11-24).** **Off.** `/life-platform/remediation-mode` was set to `off` the same day (version 6). The switch, `docs/PROPORTIONALITY.md`, `docs/REMEDIATION_TAXONOMY.md`, `docs/RUNBOOK.md`, `CLAUDE.md`, `remediation/README.md` and the recorded value in `tests/public_claims_registry.py` now say the same thing. Setting `shadow` again needs a separate, explicit owner approval; `auto` stays retired. Ordinary monitoring, detection and alarms are unchanged — none of them depends on the agent. The workflow and code stay in place: the scheduled run fires and no-ops at the gate.
+
+### ADR-129 Amendment (2026-12-13, #6654 — the agent, its workflow and its dispatcher are retired)
+
+**Context.** The agent had been OFF since 2026-10-11 (re-confirmed 2026-11-24, SSM version 6, still `off` on 2026-12-13). In its life no agent-authored pull request was ever merged (the 2026-08-30 measurement above; nothing since). The workflow still fired on its Mon/Wed/Fri cron and on every urgent-alarm `repository_dispatch` from `life-platform-remediation-dispatcher`, installed its pip and npm toolchain, and no-oped at the gate: 8 runs between 2026-11-29 and 2026-12-13 (6 scheduled, 2 dispatched), all doing nothing. Its `remediation/package.json` kept a Dependabot leg opening PRs (#6491). The alert path that replaced its role went live in #6658: important standing reds reach the owner in the daily email and six alarms page by email.
+
+**Decision (owner direction, 2026-12-13).** "Once the human alert path is working, I approve retiring the disabled remediation-agent workflow and dispatcher. Use the current implementation, not the stale December 6 patch. Preserve shared IAM roles, secrets, switches, logs and any functions still used by other workflows. Do not reactivate self-healing, shadow mode or automatic PR generation." Retired: `.github/workflows/remediation-agent.yml`; the `remediation/` directory (`agent.py`, `email_change.py`, `drift_report.py`, `signal_identity.py`, `prompt.md`, `package.json` and its Dependabot leg; `track_record.py` moved to `scripts/agent_track_record.py`, the public agent-review page's one consumer); the `life-platform-remediation-dispatcher` Lambda with its role, its urgent-topic subscription, its errors alarm and its denial-alarm log group; the monthly close's alarm-page block (its signal ledger had no other writer). Kept, because surviving consumers use them: the IAM role `github-actions-remediation-role` (drift-sentinel, fresh-eyes, hae-webhook-ingress-drift, raw-kms-readability), the secret `life-platform/github-dispatch-token` (the qa-smoke closure probe), the `remediation-log/` prefix (other live writers; the public agent feed reads it), the SSM parameter `/life-platform/remediation-mode` at `off` (nothing reads it as a switch now; `scripts/monthly_close.py` prints it), and the `remediation` CallerClass (series history; no live caller). Setting `shadow`, or rebuilding automatic triage or PR generation in any form, needs a new, explicit owner approval and a new ADR.
+
+**Consequences.** The urgent topic `life-platform-alerts` has one subscriber, the digest queue. `docs/PROPORTIONALITY.md` moves the agent to the Retired table. ADR-064 and ADR-065 are marked retired.
 
 ## ADR-130: GitHub Pages disabled — a second, unmanaged public surface redundant with the canonical CloudFront site (E8/#752)
 

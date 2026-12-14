@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# setup_remediation_role.sh — create/update the OIDC role for the self-healing
-# remediation agent (.github/workflows/remediation-agent.yml). Idempotent.
+# setup_remediation_role.sh — create/update the read-only diagnosis OIDC role the
+# scheduled checks assume (.github/workflows/drift-sentinel.yml, fresh-eyes.yml,
+# hae-webhook-ingress-drift.yml, raw-kms-readability.yml). The role keeps the name of the
+# self-healing remediation agent it was built for; the agent was retired 2026-12-13 (#6654).
+# Idempotent.
 #
 # ONE SOURCE (#3336). This script carries NO policy text. It applies the two
 # checked-in documents under infra/iam/ VERBATIM, via file:// — nothing else can
@@ -62,7 +65,7 @@ echo "Applying ${PERMS_FILE#"${REPO_ROOT}"/} as inline policy ${POLICY_NAME}..."
 aws iam put-role-policy --role-name "$ROLE" --policy-name "$POLICY_NAME" --policy-document "file://${PERMS_FILE}"
 
 echo "✅ ${ROLE} applied from infra/iam/: arn:aws:iam::${ACCOUNT}:role/${ROLE}"
-echo "   The workflow (.github/workflows/remediation-agent.yml) assumes this role via OIDC."
+echo "   The scheduled checks (.github/workflows/drift-sentinel.yml and three others) assume this role via OIDC."
 echo ""
 echo "Post-apply proof (read-only — iam:GetRole / GetRolePolicy / GetOpenIDConnectProvider):"
 if ! python3 "${REPO_ROOT}/deploy/verify_oidc_iam.py" --strict; then

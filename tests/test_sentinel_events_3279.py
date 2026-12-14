@@ -25,11 +25,10 @@ import sys
 import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _p in (os.path.join(_ROOT, "deploy"), os.path.join(_ROOT, "remediation")):
+for _p in (os.path.join(_ROOT, "deploy"),):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import drift_report  # noqa: E402
 import drift_sentinel as ds  # noqa: E402
 import sentinel_events as se  # noqa: E402  — the OWNING module; a re-export is NOT a patch point
 import teardown_orphan_export_rule as teardown  # noqa: E402
@@ -321,7 +320,8 @@ _SWEEP_STUBS = {
 
 def test_sweep_eventbridge_drift_reaches_the_triage_path(monkeypatch):
     """run_sweep with every OTHER check stubbed clean and the REAL events check on the
-    planted live shape: the drift must reach drift_report.as_signal's flagging map —
+    planted live shape: the drift must reach a verdict fail_on_findings reds on (the
+    agent's drift_report reader retired, #6654) —
     the #2578 lesson that a finding landing only in the record reaches nobody."""
     for name, value in _SWEEP_STUBS.items():
         monkeypatch.setattr(ds, name, lambda *a, _v=value, **k: _v)
@@ -339,10 +339,7 @@ def test_sweep_eventbridge_drift_reaches_the_triage_path(monkeypatch):
     rec = ds.run_sweep()
     assert rec["status"] == "drift"
     assert "EventBridge rule drift" in rec["summary"]
-    sig = drift_report.as_signal(rec)
-    assert sig is not None
-    assert "eventbridge_rules" in sig["flagging"]
-    assert sig["flagging"]["eventbridge_rules"]["status"] == "drift"
+    assert ds.fail_on_findings(rec, ["eventbridge_rules"]), "eventbridge drift must red the --fail-on run"
 
 
 # ── teardown script (#3279 — driver-run; these prove the dry-run/apply seam) ─

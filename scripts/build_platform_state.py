@@ -437,13 +437,13 @@ def build_cost() -> dict:
 
 
 def build_autonomy() -> dict:
-    src = "model/platform_model.json + remediation/ADR-129"
+    src = "model/platform_model.json + ADR-129"
     try:
         model = json.load(open(os.path.join(ROOT, "model", "platform_model.json")))
         counts = (model.get("meta") or {}).get("counts") or {}
         return _section(
             src,
-            remediation_mode="shadow (permanent — `auto` retired 2026-08-30, ADR-129 amendment; it merges nothing in any mode)",
+            remediation_mode="retired 2026-12-13 (ADR-129 amendment; off since 2026-10-11, it never merged anything)",
             alarms=counts.get("alarms"),
             alarms_by_routing=counts.get("alarms_by_routing"),
             lambdas=counts.get("lambdas"),

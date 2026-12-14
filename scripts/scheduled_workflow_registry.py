@@ -236,22 +236,11 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
         "stops leaves six trackers silently closed — the armed-on-result defect this "
         "registry exists for.",
     },
-    "remediation-agent.yml": {
-        "watched": True,
-        "grace_hours": 12.0,
-        "basis": "Mon/Wed/Fri -> derived worst gap 72h (Fri->Mon); named in #3213 as ~80 min late "
-        "on 2026-08-26. 12h is one sixth of the cadence — enough that a merely-late run "
-        "never reports, little enough that a wholly missed Monday does.",
-        "reason": "The triage channel itself. Its curated email is how alarms, failed CI, DLQ "
-        "depth and QA-smoke results reach a human at all — including, per its own "
-        "design note in operating-calendar.yml, red scheduled workflows. If IT stops, "
-        "the reporting path for everything else stops with it and nothing says so.",
-    },
     "drift-sentinel.yml": {
         "watched": True,
         "grace_hours": 12.0,
         "basis": "newly added (#6349) — no fire history of its own yet. Mon/Wed/Fri -> derived worst gap 72h "
-        "(Fri->Mon), the same cadence as remediation-agent.yml; 12h is carried forward from that row's "
+        "(Fri->Mon), the same cadence as remediation-agent.yml had (retired #6654); 12h is carried forward from that row's "
         "measured lateness as a floor until check_cron_freshness's live derivation can re-derive its own.",
         "reason": "The infra drift sentinel's own home: the only scheduled check of the backup configuration "
         "(raw/ replication, the bucket-policy delete-protection Deny, S3 lifecycle). Its own cadence dead-man "

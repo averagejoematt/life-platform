@@ -11,10 +11,8 @@ Proves, with synthetic input, that:
   * AWS-unreachable degrades honestly (never crashes, never reports a false-clean
     board) — no live AWS/creds required anywhere in this file;
   * docs/alarm_citations.json is well-formed and its entries are non-empty;
-  * the 72h threshold constant doesn't silently drift from remediation/agent.py's
-    twin ALARM_AGE_ESCALATION_HOURS (#1204) — a plain source grep, no import (this
-    script deliberately avoids importing remediation/agent.py's module-level boto3
-    clients / drift_report dependency).
+  * (retired #6654) the 72h constant's drift guard against remediation/agent.py's twin
+    ALARM_AGE_ESCALATION_HOURS left with the agent; this script holds the one copy.
 """
 
 import importlib.util
@@ -288,18 +286,8 @@ def test_real_registry_entries_all_name_a_real_alarm():
     )
 
 
-# ── constant-drift guard (no import of remediation/agent.py) ───────────────────
-
-
-def test_threshold_matches_remediation_agent_constant():
-    agent_src = open(os.path.join(REPO, "remediation", "agent.py"), encoding="utf-8").read()
-    m = re.search(r"^ALARM_AGE_ESCALATION_HOURS\s*=\s*(\d+)", agent_src, re.MULTILINE)
-    assert m, "remediation/agent.py no longer defines ALARM_AGE_ESCALATION_HOURS — update the cross-reference"
-    assert int(m.group(1)) == cac.ALARM_AGE_CITATION_HOURS, (
-        "scripts/check_alarm_citations.py's ALARM_AGE_CITATION_HOURS has drifted from "
-        "remediation/agent.py's ALARM_AGE_ESCALATION_HOURS (#1204) — keep the two 72h "
-        "windows in sync or document why they diverge."
-    )
+# ── (the constant-drift guard against remediation/agent.py's twin 72h constant retired
+#    with the agent, #6654 — this script's ALARM_AGE_CITATION_HOURS is the one copy) ──
 
 
 def test_json_file_itself_parses_with_stdlib_json():

@@ -528,7 +528,7 @@ class MonitoringStack(Stack):
         # LifePlatform/QaSmoke EMF summary (PassCount/WarnCount/FailCount/PausedCount/
         # RunCompleted) on EVERY run, including all-green. Three alarms close the loop, all
         # digest — matching the dispatcher's own "the daily sweep already handles routine ...
-        # QA smoke" posture (remediation_dispatcher_lambda.py), so a routine QA finding stays
+        # QA smoke" posture (the retired remediation dispatcher, #6654), so a routine QA finding stays
         # off the urgent page while still being real, queryable signal:
         #   qa-smoke-heartbeat — RunCompleted absent 2 straight days (the Lambda stopped
         #     running / died before its EMF line, mirrors the REL-01 heartbeats).
@@ -1188,20 +1188,8 @@ class MonitoringStack(Stack):
         # 2026-05-29 note above) — these are NOT that; they watch the self-healer,
         # the DLQ drainer, and the cost-governor, none of which had any alarm.
         # ══════════════════════════════════════════════════════════════
-        # The self-healing remediation agent itself was unwatched — if its daily
-        # run (~10:35 PT, #3499) errors, nobody hears. Digest (not page-worthy same-hour).
-        _alarm(
-            "RemediationDispatcherErrors",
-            "life-platform-remediation-dispatcher-errors",
-            "AWS/Lambda",
-            "Errors",
-            86400,
-            "Sum",
-            1,
-            GTE,
-            {"FunctionName": "life-platform-remediation-dispatcher"},
-            to_digest=True,
-        )
+        # (retired 2026-12-13, #6654) `life-platform-remediation-dispatcher-errors` watched the
+        # self-healer's dispatcher; the dispatcher and the agent were retired together.
 
         # DLQ has a depth alarm, but if the dlq-consumer that drains it is broken,
         # failures pile up silently behind a firing depth alarm. Urgent.

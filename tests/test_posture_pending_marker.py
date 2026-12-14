@@ -46,8 +46,6 @@ import apply_branch_protection as abp  # noqa: E402
 import drift_sentinel as ds  # noqa: E402
 import sentinel_github as sg  # noqa: E402
 
-from remediation import drift_report  # noqa: E402
-
 LEDGER = os.path.join(_ROOT, "docs", "MANAGED_WHERE_LEDGER.md")
 
 # ── live-shape fixtures (the real /rulesets and /repos payload shapes) ────────
@@ -325,26 +323,6 @@ def _pending_record():
             }
         },
     }
-
-
-def test_pending_never_becomes_a_needs_human_signal():
-    # The concrete harm: a needs-human slot consumed three times a week by a false alarm
-    # whose recommended action would break the deploy plane.
-    assert drift_report.as_signal(_pending_record()) is None
-    # and a record whose top-level status says drift while NO check does is also not a
-    # signal — there is nothing for a human to act on.
-    bogus = _pending_record()
-    bogus["status"] = "drift"
-    assert drift_report.as_signal(bogus) is None
-
-
-def test_pending_is_rendered_on_the_report_not_silently_dropped():
-    # Pending is not an alarm, but a state that neither alarms nor prints is exactly how
-    # a stale marker rots unseen.
-    html = drift_report.status_html(_pending_record())
-    assert "main_required_checks_ruleset" in html
-    assert "RECONCILE_PUSH_TOKEN" in html
-    assert "not drift" in html
 
 
 def test_sweep_summary_names_the_pending_surfaces():

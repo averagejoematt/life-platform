@@ -13,8 +13,8 @@ section with each standing red's age — and a digest IS sent when standing
 reds exist even if the transition queue is empty.
 
 #5821: besides CloudWatch alarms the queue carries ops notices published through
-common.ops_digest (a content-truth-only QA-smoke failure, the remediation hand-off, a
-budget-tier change below tier 3) in the same alarm-notification JSON shape, so they
+common.ops_digest (a content-truth-only QA-smoke failure or a budget-tier change below
+tier 3; the remediation hand-off left with the agent, #6654) in the same alarm-notification JSON shape, so they
 group and render here with no special case.
 
 If the queue is empty AND nothing is standing in ALARM, sends nothing

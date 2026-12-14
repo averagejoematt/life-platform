@@ -14,7 +14,8 @@ exclusion hid exactly that. #4034 makes the registry say what it means:
     registry member (guard the SET — an unregistered suppressor is the specimen, not a style
     nit);
   * every member carries a window with a stated end condition, and a dead-man reds past it
-    in BOTH sweeps (remediation/agent.py's needs-human email and the /wrap citation gate);
+    in the /wrap citation gate (and, until its retirement in #6654, remediation/agent.py's
+    needs-human email);
   * the sweeps exclude by TYPE (`suppression_holds`), never by a name written in the sweep.
 """
 
@@ -26,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for sub in ("cdk", "scripts", "remediation", "lambdas"):
+for sub in ("cdk", "scripts", "lambdas"):
     p = os.path.join(_REPO, sub)
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -42,7 +43,7 @@ from stacks.constants import (  # noqa: E402
 )
 
 STACKS_DIR = os.path.join(_REPO, "cdk", "stacks")
-SWEEP_SOURCES = ("remediation/agent.py", "scripts/check_alarm_citations.py")
+SWEEP_SOURCES = ("scripts/check_alarm_citations.py",)  # remediation/agent.py retired #6654
 GAUGE = "token-alarm-genesis-window-active"
 
 
@@ -191,26 +192,6 @@ def test_window_holds_inside_and_expires_past_it():
 def test_unreadable_episode_start_fails_closed():
     assert suppressor_overdue(GAUGE, "", NOW)
     assert not suppression_holds(GAUGE, "not-a-timestamp", NOW)
-
-
-def _agent():
-    import agent  # noqa: PLC0415 — remediation/agent.py builds boto3 clients at import
-
-    return agent
-
-
-def test_agent_holds_an_in_window_suppressor_and_escalates_an_overdue_one():
-    agent = _agent()
-    window = SUPPRESSOR_REGISTRY[GAUGE]["window_hours"]
-    young = {"name": GAUGE, "updated": _ago(100), "transitioned": _ago(100)}
-    assert dict(agent.aged_alarm_escalations({"alarms": [young]}, now=NOW, audience={})) == {}
-
-    stuck = {"name": GAUGE, "updated": _ago(window + 5), "transitioned": _ago(window + 5)}
-    esc = dict(agent.aged_alarm_escalations({"alarms": [stuck]}, now=NOW, audience={}))
-    assert GAUGE in esc, "a suppressor past its window was NOT escalated — the #4034 dead-man cannot fire"
-    assert "past its declared" in esc[GAUGE]["issue"] and "ai-tokens-platform-daily-total-urgent" in esc[GAUGE]["issue"]
-    # the ack ratchet never double-reports it
-    assert agent.ack_ratchet_escalations({"alarms": [stuck]}, {GAUGE: {"renewals": 9}}, now=NOW) == []
 
 
 def test_citation_gate_grades_an_overdue_suppressor_like_any_red(monkeypatch):

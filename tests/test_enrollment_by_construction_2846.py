@@ -423,9 +423,10 @@ def test_alarm_coverage_reads_a_positionally_passed_dimension_map() -> None:
     monitoring_stack.py builds ~50 alarms through one nested `_alarm(...)` helper
     whose `dims` argument is positional. A sweep that only read `dimensions_map=`
     as a keyword saw none of them, and life-platform-remediation-dispatcher — which
-    has a real, dedicated alarm — looked unwatched.
+    had a real, dedicated alarm — looked unwatched. (The dispatcher was retired, #6654;
+    daily-brief's `slo-daily-brief-delivery` is built through the same positional dims.)
     """
-    assert "life-platform-remediation-dispatcher-errors" in ALARM_COVERAGE.get("life-platform-remediation-dispatcher", set()), (
+    assert "slo-daily-brief-delivery" in ALARM_COVERAGE.get("daily-brief", set()), (
         "alarm_coverage() stopped resolving monitoring_stack's local _alarm(...) factory or its positional "
         "dims argument. Every alarm in that file is invisible again, and the alarm-story ledger will grow "
         "rows for Lambdas that are in fact watched."

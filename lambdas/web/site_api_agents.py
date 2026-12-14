@@ -16,9 +16,10 @@ The watchdog agents each persist dated, durable records to S3:
         no-blocked). This is where a served answer citing a number that isn't
         in the canonical facts gets caught — the honesty machinery made visible.
   • Remediation Agent   → remediation-log/{YYYY}/{MM}/{DD}/{HHMMSS}.json
-        (.github/workflows/remediation-agent.yml, remediation/agent.py) —
-        triages CloudWatch alarms, failed CI, DLQ depth; proposes the safe
-        class and the rest as PRs a human merges, escalates needs-human.
+        RETIRED 2026-12-13 (#6654, ADR-129 amendment; OFF since 2026-10-11).
+        It triaged CloudWatch alarms, failed CI, DLQ depth and proposed PRs a
+        human merged. Kept on the roster, like the gate below, because its
+        audit prefix is a historical record the feed still reads.
   • Auto-merge Gate     → remediation-log/automerge/{YYYY}/{MM}/{DD}/pr{N}-*.json
         the deterministic merge gate for auto-fix-safe PRs (ADR-065), RETIRED
         2026-08-30 (#2833, ADR-129 amendment — shadow is permanent). Kept on the
@@ -95,14 +96,15 @@ ROSTER = [
     {
         "id": "remediation_agent",
         "name": "Remediation Agent",
-        "role": "Triages what broke overnight.",
+        "role": "Retired 2026-12-13 — off since October, it never merged anything.",
         "detail": (
-            "Reads CloudWatch alarms, failed CI runs, and dead-letter-queue depth, "
-            "then auto-fixes the safe class, opens PRs for the rest, and escalates "
-            "what needs a human — one curated report a run. Read-only role; it can "
-            "propose but never merge or deploy (shadow, permanently — ADR-129)."
+            "Read CloudWatch alarms, failed CI runs, and dead-letter-queue depth, "
+            "proposed fixes as pull requests a human merged, and escalated what needed "
+            "a human. Switched off in October 2026 and retired on 2026-12-13 (ADR-129 "
+            "amendment): important alarms now reach the owner directly in the daily "
+            "email, and the worst page by email. Its audit log stays readable here as history."
         ),
-        "cadence": "daily",
+        "cadence": "retired",
         "source": "remediation-log/",
     },
     {

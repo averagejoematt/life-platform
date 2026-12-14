@@ -660,12 +660,6 @@
       "stack": "mcp_stack",
       "via": "declaration"
     },
-    "life-platform-remediation-dispatcher-errors": {
-      "kind": "metric",
-      "routing": "digest",
-      "stack": "monitoring_stack",
-      "via": "factory:_alarm"
-    },
     "life-platform-s3-bucket-size-high": {
       "kind": "metric",
       "routing": "digest",
@@ -1166,7 +1160,7 @@
   ],
   "cost_surface": {
     "ai_features": 31,
-    "alarms": 158,
+    "alarms": 157,
     "emf_namespaces": 34,
     "schedules": 99,
     "secrets": 31
@@ -7932,15 +7926,6 @@
       "stack": "operational_stack",
       "timeout_seconds": 240
     },
-    "life-platform-remediation-dispatcher": {
-      "declared_alarm": null,
-      "handler": "operational.remediation_dispatcher_lambda.lambda_handler",
-      "memory_mb": 128,
-      "module": "lambdas/operational/remediation_dispatcher_lambda.py",
-      "schedules": [],
-      "stack": "operational_stack",
-      "timeout_seconds": 30
-    },
     "life-platform-site-api": {
       "declared_alarm": null,
       "handler": "web.site_api_lambda.lambda_handler",
@@ -8571,9 +8556,9 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 158,
+      "alarms": 157,
       "alarms_by_routing": {
-        "digest": 113,
+        "digest": 112,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,
@@ -8587,7 +8572,7 @@
       "contracts_known": 15,
       "contracts_ratchet": 16,
       "edges": 820,
-      "lambdas": 108,
+      "lambdas": 107,
       "mcp_tool_modules": 49,
       "mcp_tools": 100,
       "partitions": 132,

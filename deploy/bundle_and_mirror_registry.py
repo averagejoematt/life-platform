@@ -467,8 +467,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/check_hae_webhook_ingress_drift.py": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "the ingress drift check is the local read of what remediation-agent.yml schedules",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "the ingress drift check is the narrow local read of the leg drift-sentinel.yml sweeps (remediation-agent.yml before #6349; retired #6654)",
     },
     "deploy/deploy_convergence.py": {
         "clause": "C",
@@ -512,8 +512,8 @@ CI_MIRROR_SITES: dict[str, dict[str, str]] = {
     },
     "deploy/setup_remediation_role.sh": {
         "clause": "C",
-        "claim": ".github/workflows/remediation-agent.yml",
-        "notes": "provisions the role remediation-agent.yml assumes",
+        "claim": ".github/workflows/drift-sentinel.yml",
+        "notes": "provisions the role drift-sentinel.yml (and three other scheduled checks) assume; remediation-agent.yml retired #6654",
     },
     "deploy/write_lane_posture.py": {
         "clause": "C",
