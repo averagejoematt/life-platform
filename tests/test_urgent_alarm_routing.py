@@ -208,8 +208,10 @@ def _routing_from_body(body, topic_class):
     # hardcoded name: the sibling's helper had to be renamed to keep factory names unique
     # across modules (tests/test_boot_contract_3314.py::test_stack_helper_names_are_unique),
     # and a name-matched rule would have gone blind on exactly that rename.
+    # #6654: a factory call bound to a variable (`alert_digest_errors = _alarm(...)`, so a second
+    # action can be attached to it) is the same declaration — an Expr-only match went blind on it.
     for stmt in _walk_no_nested_func(body):
-        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+        if isinstance(stmt, (ast.Expr, ast.Assign)) and isinstance(stmt.value, ast.Call):
             call = stmt.value
             fname = getattr(call.func, "id", None)
             if fname == "_heartbeat_alarm":
