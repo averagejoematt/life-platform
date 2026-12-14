@@ -103,3 +103,38 @@ def test_transform_output_is_unchanged_by_the_session_block():
     plain = {"trends": canonical_trends(), "bed_side": "left", "tz": "America/Los_Angeles"}
     full = dict(plain, trends=with_sessions(plain["trends"]))
     assert es.transform(plain, WAKE_DATE) == es.transform(full, WAKE_DATE)
+
+
+# ── Pod 6 does not report tosses: absence with a reason, never a fabricated 0 ──
+
+
+def _day_with(tnt, series):
+    day = canonical_day(tnt=tnt)
+    session = synthetic_session()
+    session["timeseries"]["tnt"] = series
+    day["sessions"] = [session]
+    return canonical_trends(day)
+
+
+def test_a_zero_with_an_empty_series_is_stored_as_absent_with_a_reason():
+    rec = es.parse_trends_for_date(_day_with(0, []), WAKE_DATE, "left")
+    assert "toss_turn_count" not in rec
+    assert "did not report tosses" in rec["toss_turn_count_omitted_reason"]
+    assert rec["sleep_score"] is not None  # the rest of the night is untouched
+
+
+def test_a_reported_count_is_stored_as_sent():
+    rec = es.parse_trends_for_date(_day_with(31, [["2026-05-10T07:00:00.000Z", 2]]), WAKE_DATE, "left")
+    assert rec["toss_turn_count"] == 31.0
+    assert "toss_turn_count_omitted_reason" not in rec
+
+
+def test_a_zero_with_a_non_empty_series_is_a_measured_zero():
+    rec = es.parse_trends_for_date(_day_with(0, [["2026-05-10T07:00:00.000Z", 0]]), WAKE_DATE, "left")
+    assert rec["toss_turn_count"] == 0.0
+    assert "toss_turn_count_omitted_reason" not in rec
+
+
+def test_without_a_sessions_block_the_vendor_zero_is_kept_as_sent():
+    rec = es.parse_trends_for_date(canonical_trends(canonical_day(tnt=0)), WAKE_DATE, "left")
+    assert rec["toss_turn_count"] == 0.0

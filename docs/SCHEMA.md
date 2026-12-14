@@ -4,7 +4,7 @@
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-12-13 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-12-14 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -782,7 +782,8 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `hrv_avg` | number | Average HRV (ms) |
 | `hr_avg` | number | Average heart rate (bpm) |
 | `respiratory_rate` | number | Breaths per minute |
-| `toss_turn_count` | number | Movement count |
+| `toss_turn_count` | number | Movement count — omitted when the device did not report tosses (Pod 6 from 2026-12-13: vendor `tnt` 0 with an empty series, #6670) |
+| `toss_turn_count_omitted_reason` | string | Present only when `toss_turn_count` is omitted; states why (ADR-104) |
 | `sleep_duration_hours` | number | Time actually asleep (hours) |
 | `time_in_bed_hours` | number | Total time in bed (hours, derived) |
 | `sleep_efficiency_pct` | number | Sleep efficiency % (derived) |

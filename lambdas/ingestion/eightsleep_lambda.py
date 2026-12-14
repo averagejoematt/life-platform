@@ -25,7 +25,9 @@ Fields stored (raw):
   hr_avg                   – Average heart rate during sleep (bpm)
   hrv_avg                  – Average HRV during sleep (ms)
   respiratory_rate         – Breaths per minute (flag >18 sustained)
-  toss_turn_count          – Restlessness proxy
+  toss_turn_count          – Restlessness proxy. OMITTED when the device did not report
+                             tosses (Pod 6: tnt 0 with an empty series, #6670), with
+  toss_turn_count_omitted_reason stating why — absence, never a fabricated 0 (ADR-104)
   bed_side                 – "left" or "right" (from secret)
 
 Vendor state flags (stored exactly as the day entry carried them, #4635):
@@ -513,6 +515,28 @@ def compute_derived_fields(record: dict, tz_offset: float | tzinfo = PACIFIC) ->
 # removes the silent 404-swallow (AC: "no silent 404-swallowing").
 
 
+def _tnt_unreported(day: dict) -> str | None:
+    """#6670: why a vendor `tnt` of 0 is a sensor gap, not a measured zero — or None.
+
+    The Pod 6 (in use from wake date 2026-12-13) does not report tosses: the vendor
+    sends day-level `tnt: 0` and an EMPTY `timeseries.tnt` on every session. On the
+    Pod 3 the field read 24-47 and was never 0 across 112 measured nights, so a stored
+    0 here is a sensor gap that every reader would take as a perfectly still night
+    (ADR-104: absence, never a fabricated zero). Only the fuller response carries the
+    session series this test needs; without it the vendor's 0 is stored as sent.
+    The test is deliberately narrow — a zero with a non-empty series, or a night with
+    no sessions block, keeps today's behaviour.
+    """
+    if day.get("tnt") != 0:
+        return None
+    sessions = day.get("sessions")
+    if not isinstance(sessions, list) or not sessions:
+        return None
+    if any(((s or {}).get("timeseries") or {}).get("tnt") for s in sessions):
+        return None
+    return "vendor tnt is 0 with an empty per-session tnt series: the device did not report tosses for this night (sensor gap, not a measured zero)"
+
+
 def parse_trends_for_date(
     trends_data: dict,
     wake_date: str,
@@ -600,7 +624,8 @@ def parse_trends_for_date(
         "hr_avg": hr_avg,
         "hrv_avg": hrv_avg,
         "respiratory_rate": resp_rate,
-        "toss_turn_count": _safe_float(target.get("tnt")),
+        "toss_turn_count": None if _tnt_unreported(target) else _safe_float(target.get("tnt")),
+        "toss_turn_count_omitted_reason": _tnt_unreported(target),
         "bed_side": bed_side,
         # #4635: the vendor's own state flags for this day entry, stored as sent and
         # under a `vendor_` name so no reader mistakes them for a platform verdict.
