@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-13 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
+Last updated: 2026-12-14 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
@@ -1090,9 +1090,10 @@ or retrospectively generate an installment and present it as contemporaneous."
 
 **Known historical gap.** Program week 7, the week ending **2026-10-20**, was never written: the chronicle partition has
 no row for it. The likely cause is the budget guard (tier 2 from 2026-10-19 to 2026-10-23, when the chronicle still
-stopped at tier 2); the generator's logs from that day have expired, so this is an inference. It stays a documented gap.
-It has no missed-week record unless the owner authorizes writing one (the command is in the #6664 pull request's
-post-merge notes).
+stopped at tier 2); the generator's logs from that day have expired, so this is an inference. It stays a documented gap:
+no installment was written for it afterwards and none is presented as contemporaneous. By owner ruling on 2026-12-14 the
+gap is recorded as `MISSED#2026-10-20` (reason `not_generated`, detected by an owner-authorized session), and the record's
+detail says the cause is inferred.
 
 ## The coach-context pilot and the recommendation record (#6158)
 

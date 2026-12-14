@@ -93,6 +93,12 @@ LIVE_DIRS = ("lambdas", "mcp", "deploy", "scripts", "cdk")
 # request_validator.validate_source (deploy/dedup_source_records.py). That they ride in
 # the bundle unused at RUNTIME is a packaging question (#781), not a dead-code one.
 ALLOWED_UNREFERENCED_SHARED_DEFS: dict[str, str] = {
+    "lambdas/ingestion/source_registry.py:device_epoch_start": (
+        "#6670: the accessor for the Eight Sleep Pod 3 -> Pod 6 device boundary (2026-12-13). Its first readers (the "
+        "HRV/AF baselines and the coach trends) change computed and partly public numbers, so wiring them waits for the "
+        "owner's before/after review. Pinned by tests/test_device_boundaries_6670.py. Delete this entry when a reader "
+        "calls it."
+    ),
     "lambdas/common/ddb_fast_parse.py:register_session": (
         "#5813: called by mcp_server.py — the life-platform-mcp / -warmer entry point at the REPO ROOT, which this scan "
         "does not walk — before it imports the mcp package, so every MCP client decodes DynamoDB responses in C. Pinned by "

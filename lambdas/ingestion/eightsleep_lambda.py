@@ -553,7 +553,8 @@ def parse_fuller_fields(day: dict) -> dict:
 
     sq = day.get("sleepQualityScore") or {}
     sr = day.get("sleepRoutineScore") or {}
-    debt = sq.get("sleepDebt") if isinstance(sq.get("sleepDebt"), dict) else {}
+    raw_debt = sq.get("sleepDebt")
+    debt: dict = raw_debt if isinstance(raw_debt, dict) else {}
     out = {
         # day level — vendor-computed totals
         "snore_minutes": _secs_to_min(day.get("snoreDuration")),

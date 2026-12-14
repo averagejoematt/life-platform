@@ -40,13 +40,15 @@ def _is_conditional_check_failure(exc):
     return code == "ConditionalCheckFailedException" or type(exc).__name__ == "ConditionalCheckFailedException"
 
 
-def _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger):
+def _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger, evidence=None):
     """Write ``item``: True when written, False when a protected row (#2254, #6194) or a changed row refuses it.
 
     #6664: reads the row at this key consistently first. A failed read leaves it unknown, so the put may only CREATE;
     an existing row is copied whole to its write-once prior-edition record (content.chronicle_preservation, which raises
     PreservationFailed and so blocks the write) and the put is conditional on the row still being the one copied.
-    ``provenance`` (what the writer saw, models, prompt hashes, quality findings) rides in the same put, private."""
+    ``provenance`` (what the writer saw, models, prompt hashes, quality findings) rides in the same put, private.
+    ``evidence`` (owner decision 2026-12-14: the writer's input itself) is kept once in its own write-once record
+    before the put, and the row carries where it is — or that it could not be kept, which never refuses the row."""
     item.update(_pres.row_attributes(provenance))
     if not allow_overwrite:
         # Allowed when: no row yet, the row carries no status at all, or the row is
@@ -72,13 +74,19 @@ def _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, dat
         read_ok = True
     except Exception as read_e:  # noqa: BLE001
         logger.warning(f"[#6664] existing-row read failed ({read_e}) — writing only if no row exists")
+    prior_status = (prior or {}).get("status")
+    refused = prior is not None and (prior_status == RETIRED_STATUS or (not allow_overwrite and prior_status in PROTECTED_STATUSES))
+    if not refused:  # a week that will not be written keeps no pack
+        ref = _pres.keep_evidence(table, item["pk"], date_str, evidence, week_number=week_num, log=logger.error)
+        item.update(_pres.evidence_attributes(ref))
+        if ref and ref.get("stored"):
+            logger.info(f"[#6664] Week {week_num} ({date_str}): evidence pack kept at {ref['sk']} ({ref['bytes']} bytes)")
     if prior is None:
         put_kwargs["ConditionExpression"] = f"({policy}) AND attribute_not_exists(sk)"
         if read_ok is False:
             logger.info("[#6664] no consistent read: an existing row will refuse this write rather than be replaced unkept")
     else:
-        prior_status = prior.get("status")
-        if prior_status == RETIRED_STATUS or (not allow_overwrite and prior_status in PROTECTED_STATUSES):
+        if refused:
             logger.warning(
                 f"[#2254] REFUSED to overwrite Week {week_num} ({date_str}) — a record already exists in a "
                 f"protected status {PROTECTED_STATUSES}. Nothing was written; the existing draft/published/retired "
@@ -136,6 +144,7 @@ def store_installment(
     allow_overwrite=False,
     *,
     provenance=None,
+    evidence=None,
     _g,
 ):
     """Store installment in DynamoDB for continuity and journal generation.
@@ -159,6 +168,10 @@ def store_installment(
     existing row is never replaced unkept: it is read (consistently), copied whole to its write-once prior-edition
     record and read back, and only then overwritten, conditionally on still being the row that was copied. A failed
     copy raises PreservationFailed and nothing is written; a failed read writes only where no row exists.
+
+    Owner decision 2026-12-14 (evidence packs): `evidence` is the writer's input itself (the desk dossier, or the legacy
+    user message), kept once in a write-once sibling record beside the row; the row carries a reference to it. A pack
+    that cannot be kept is logged and never refuses the installment.
     """
     table = _g["table"]
     USER_ID = _g["USER_ID"]
@@ -226,7 +239,7 @@ def store_installment(
         from experiment.phase_taxonomy import experiment_stamp_for
 
         item.update(experiment_stamp_for(item["pk"], item["sk"]))
-        if not _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger):
+        if not _write_keeping_prior(table, item, provenance, allow_overwrite, week_num, date_str, logger, evidence=evidence):
             return False
         logger.info(f"Installment stored: Week {week_num} (status={status})")
         # #1441: generation-time archive — the final installment markdown (both

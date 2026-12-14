@@ -32,7 +32,24 @@ TWO THINGS LIVE HERE
    after ``DATE#`` and every reader of installments keys on ``DATE#`` (begins_with / BETWEEN), so it lists nowhere; the
    copy is nested one level down, so a restart tagger that stamps top-level ``phase``/``tombstone`` never edits it.
 
-Pure functions except ``preserve_prior_edition`` (which takes the table). No text is constructed here.
+3. THE EVIDENCE PACK — owner decision 2026-12-14 ("Chronicle evidence packs: approved"): the fingerprint above proves
+   WHICH input an edition was written from; it cannot give the input back. So the input itself is kept, once, as a
+   sibling record ``EVIDENCE#<week end>#<sha16>``: for a desk week the canonical JSON of the dossier the writer was
+   handed (its SHA-256 IS ``source_fingerprint.sha256``), for a legacy week the exact user message that was sent (its
+   SHA-256 IS ``prompts.user_message``). Content-addressed and written under ``attribute_not_exists(sk)``: a
+   regeneration from a changed input writes a second record beside the first and never replaces it; a re-run from the
+   same input finds its record already kept. The row carries ``evidence_ref`` (where the pack is, its hash and size,
+   or why it was not kept), and a prior edition's copy carries its own, so each edition points at what IT saw.
+
+   WHAT IS IN IT. Only what the writer was already given: weekly aggregates, per-day figures, the plan, the roster and
+   the watermarks (a desk dossier measured ~21 KB canonical on 2026-12-14). The journal never enters either writer's
+   input, so it is not here; previous installments are their own rows and are not copied. Nothing is fetched for it.
+
+   NEVER A HELD WEEK. A pack that cannot be written, does not read back equal, or is over ``MAX_EVIDENCE_BYTES`` is
+   logged and the row is written with ``evidence_ref.stored = false`` — the installment is the record that must not
+   be lost. Same partition, same role, same weekly table export as the row: no new store and no IAM change.
+
+Pure functions except ``preserve_prior_edition`` and ``keep_evidence`` (which take the table). No text is constructed here.
 """
 
 from __future__ import annotations
@@ -53,6 +70,15 @@ REVISIONS_ATTR = "revisions"
 DIGEST_CHARS = 16  # per-section digests: enough to tell a changed input, short enough to keep the row small
 MAX_FINDINGS = 50  # a pathological run's finding list must not push the row toward the item limit
 MAX_FINDING_CHARS = 400
+EVIDENCE_PREFIX = "EVIDENCE#"
+EVIDENCE_SOURCE = "chronicle_evidence"
+EVIDENCE_SCHEMA = "chronicle-evidence/v1"
+EVIDENCE_ATTR = "evidence_json"  # the pack's text: canonical JSON (desk) or the user message as sent (legacy)
+EVIDENCE_REF_ATTR = "evidence_ref"  # on the installment row: where its pack is, or why there is none
+KIND_DESK = "desk_dossier"
+KIND_LEGACY = "legacy_user_message"
+KIND_LEGACY_REBUILT = "legacy_user_message_rebuilt"  # the week's text came from the raw cache; this run rebuilt the message
+MAX_EVIDENCE_BYTES = 250_000  # DynamoDB's item limit is 400 KB; a pack that large is a defect to look at, not to store
 
 
 class PreservationFailed(Exception):
@@ -271,6 +297,116 @@ def row_attributes(provenance: Optional[Mapping[str, Any]]) -> Dict[str, str]:
     if not provenance:
         return {}
     return {PROVENANCE_ATTR: json.dumps(canonical(provenance), sort_keys=True, ensure_ascii=False)}
+
+
+# ── the evidence pack ───────────────────────────────────────────────────────────────────
+
+
+def dossier_evidence(dossier: Any) -> Dict[str, str]:
+    """The desk week's pack: the dossier in the same canonical form ``fingerprint`` hashes, so the pack's SHA-256 is the
+    row's ``source_fingerprint.sha256`` and anyone holding both can prove the one is the other."""
+    return {"kind": KIND_DESK, "encoding": CANONICAL, "text": canonical_json(dossier)}
+
+
+def evidence_pack(
+    desk: Optional[Mapping[str, Any]], user_message: Optional[str], *, reused_cache: bool = False, log=print
+) -> Optional[Dict[str, str]]:
+    """What this edition's writer was handed, ready to keep — None (and a log line) when there is nothing to keep."""
+    try:
+        if desk:
+            pack = desk.get("evidence")
+            if isinstance(pack, Mapping) and isinstance(pack.get("text"), str) and pack["text"]:
+                return {
+                    "kind": str(pack.get("kind") or KIND_DESK),
+                    "encoding": str(pack.get("encoding") or CANONICAL),
+                    "text": pack["text"],
+                }
+            log("[#6664] the desk returned no evidence pack — the row will say none was kept")
+            return None
+        if isinstance(user_message, str) and user_message:
+            return {"kind": KIND_LEGACY_REBUILT if reused_cache else KIND_LEGACY, "encoding": "text/utf-8", "text": user_message}
+        return None
+    except Exception as e:  # noqa: BLE001 — the pack is a record, never a reason to lose the week
+        log(f"[#6664] evidence pack could not be assembled (row written without it): {type(e).__name__}: {e}")
+        return None
+
+
+def evidence_sk(date_str: str, sha256: str) -> str:
+    """Content-addressed: one record per (week, input). A changed input is a new record beside the old one."""
+    return f"{EVIDENCE_PREFIX}{date_str}#{sha256[:DIGEST_CHARS]}"
+
+
+def keep_evidence(
+    table: Any,
+    pk: str,
+    date_str: str,
+    pack: Optional[Mapping[str, str]],
+    *,
+    week_number: Any = None,
+    now: Optional[str] = None,
+    log=print,
+) -> Optional[Dict[str, Any]]:
+    """Write ``pack`` once beside the installment and prove it reads back equal. Returns the reference the row carries
+    (``stored`` true with the record's sk, or false with the reason) — None only when there was no pack. Never raises:
+    an installment is written whether or not its evidence could be kept."""
+    if not pack:
+        return None
+    ref: Dict[str, Any] = {"stored": False, "kind": str(pack.get("kind") or "")}
+    try:
+        text = pack["text"]
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        size = len(text.encode("utf-8"))
+        ref.update(sha256=digest, bytes=size)
+        if size > MAX_EVIDENCE_BYTES:
+            ref["reason"] = f"over the {MAX_EVIDENCE_BYTES}-byte limit"
+            log(f"[#6664] evidence pack for {date_str} NOT kept: {size} bytes is {ref['reason']}")
+            return ref
+        sk = evidence_sk(date_str, digest)
+        item: Dict[str, Any] = {
+            "pk": pk,
+            "sk": sk,
+            "source": EVIDENCE_SOURCE,
+            "schema": EVIDENCE_SCHEMA,
+            "evidence_of_sk": f"DATE#{date_str}",
+            "week_end": date_str,
+            "kind": ref["kind"],
+            "encoding": str(pack.get("encoding") or ""),
+            "sha256": digest,
+            "bytes": size,
+            "kept_at": now or datetime.now(timezone.utc).isoformat(),
+            EVIDENCE_ATTR: text,
+        }
+        if week_number is not None:
+            item["week_number"] = week_number
+        try:
+            from experiment.phase_taxonomy import experiment_stamp_for
+
+            item.update(experiment_stamp_for(pk, sk))  # #3599/#6591: the class-gated write-time stamp
+        except Exception:  # noqa: BLE001 — an unstamped pack is still the pack
+            pass
+        try:
+            table.put_item(Item=item, ConditionExpression="attribute_not_exists(sk)")
+        except Exception as e:  # noqa: BLE001
+            if not _is_conditional_failure(e):
+                raise
+            # this exact input was already kept by an earlier run of the week: verified below, never rewritten
+        back = (table.get_item(Key={"pk": pk, "sk": sk}, ConsistentRead=True) or {}).get("Item") or {}
+        kept = back.get(EVIDENCE_ATTR)
+        if not isinstance(kept, str) or hashlib.sha256(kept.encode("utf-8")).hexdigest() != digest:
+            ref["reason"] = "the record did not read back equal"
+            log(f"[#6664] evidence pack for {date_str} NOT kept: {ref['reason']} ({sk})")
+            return ref
+        ref.update(stored=True, sk=sk)
+        return ref
+    except Exception as e:  # noqa: BLE001 — every failure is the same outcome: the row says no pack was kept
+        ref["reason"] = type(e).__name__
+        log(f"[#6664] evidence pack for {date_str} NOT kept: {type(e).__name__}: {e}")
+        return ref
+
+
+def evidence_attributes(ref: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The attribute a row write adds for its pack reference — ``{}`` when there was no pack at all."""
+    return {EVIDENCE_REF_ATTR: dict(ref)} if ref else {}
 
 
 # ── prior editions ──────────────────────────────────────────────────────────────────────
