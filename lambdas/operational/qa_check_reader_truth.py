@@ -16,6 +16,7 @@ import urllib.request
 
 from operational import reader_truth_qa
 from operational.qa_check import CONTENT_TRUTH, Check, finding_group, summarize_findings
+from operational.qa_check_snapshot_age import check_snapshot_age, home_snapshot_fields
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +98,11 @@ def _fetch_reader_truth_surfaces():
             req = urllib.request.Request(SITE_BASE_URL + path, headers={"User-Agent": "life-platform-qa-smoke"})
             with urllib.request.urlopen(req, timeout=15) as r:
                 body = r.read().decode("utf-8", "replace")
+                headers = getattr(r, "headers", None)
             prose = body if path.startswith("/api/") else reader_truth_qa.html_to_text(body)
-            surfaces.append({"name": name, "path": path, "prose": prose, "frozen": frozen})
+            # #6654: `/` also carries its snapshot stamp (read from the raw page — the text
+            # extraction drops attributes) for the snapshot-age check and the ruling ledger.
+            surfaces.append({"name": name, "path": path, "prose": prose, "frozen": frozen, **home_snapshot_fields(path, body, headers)})
         except Exception as e:
             warnings.append(f"{name} ({path}) — fetch failed: {str(e)[:100]}")
     return surfaces, warnings
@@ -247,6 +251,9 @@ def check_reader_truth(skip_ai=False):
 
     # #1985: frozen artifacts — deterministic and token-free like the pass above.
     checks.extend(_check_frozen_artifacts(surfaces))
+
+    # #6654: the homepage snapshot's age — deterministic and token-free, off the same `/` fetch.
+    checks.extend(check_snapshot_age(surfaces))
 
     # Frozen artifacts are checked deterministically ONLY; they must not enlarge
     # the Haiku batch (cost) nor be judged by prose rules written for live pages.

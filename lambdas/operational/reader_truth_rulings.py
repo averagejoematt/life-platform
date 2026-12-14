@@ -62,6 +62,7 @@ from operational.reader_truth_evidence import (  # noqa: F401
     MONTHS as _MONTHS,
     cites_payload_date_field,
     cycle_day,
+    day_first_dates,
     day_numbers,
     elapsed_spans,
     evidence_is_phase_anchors_only,
@@ -1581,10 +1582,86 @@ def is_portrait_distinct_signals(finding, today=None):
     return bool(count) and count[0] == 0
 
 
+# ── #6654: the static homepage's snapshot beside the live API, one day apart ──
+#
+# THE OBSERVED FAILURE. The v9 homepage is a static build, rebuilt once a day at
+# 15:30 UTC from a live snapshot; its data line reads "Day 99 · latest weigh-in
+# 277.4 lb on 12 December 2026 · …". The nightly judge (19:3x UTC) reads that page
+# beside the live `/api/vitals`, and whenever a weigh-in lands after the morning
+# build the API's `weight_as_of` is one day later than the page's dated weigh-in.
+# Finding 539c6d, `/aws/lambda/life-platform-qa-smoke`, the `full note` lines:
+#
+#   2026-12-02 FAIL (confirmed on a second pass): page 'Latest weigh-in 282.2 lb on
+#     1 December 2026', payload 'weight_as_of': '2026-12-02' — snapshot built 12-02.
+#   2026-12-13 FAIL (confirmed): page 'Latest weigh-in 277.4 lb on 12 December 2026',
+#     payload 'weight_as_of': '2026-12-13' — snapshot built 12-13.
+#   2026-12-08 WARN (did not reproduce): page 'latest weigh-in 280.7 lb on 7 December
+#     2026', payload 'weight_as_of': '2026-12-08' — snapshot built 12-08.
+#   2026-12-07 WARN (did not reproduce): page 'Day 92 · 6 December 2026' and 'latest
+#     weigh-in 278.3 lb on 5 December 2026' on Day 93, payload 'weight_as_of:
+#     2026-12-07' — the visual gate had failed and the workflow rolled the root back
+#     to the 12-06 build. That page really WAS stale.
+#
+# The alarm ranked the two cases backwards: the expected lag of a fresh snapshot
+# FAILED twice, the genuinely stale page only WARNed. The owner's ruling
+# (2026-12-13): show the snapshot's own timestamp, add a deterministic age check
+# that fails when the daily rebuild goes stale (`operational/snapshot_age`,
+# `qa_check_snapshot_age`), and treat the expected one-day difference between a
+# valid snapshot and the live API as advisory.
+#
+# THE RULING — structural, every input parsed evidence or a measured instant:
+#   * category temporal_contradiction, page `/` (no other page is a static snapshot);
+#   * the note cites a payload date field, and the payload's `weight_as_of` — the
+#     field that dates the same reading — has exactly one value, not after Pacific
+#     today;
+#   * the page copy the note QUOTES dates the weigh-in by the homepage's own data-line
+#     template ("latest weigh-in N lb on <day-first date>" — the claim class, not the
+#     judge's words) on exactly one day, and that day is exactly one before the
+#     payload's;
+#   * the snapshot is FRESH by `snapshot_age.SNAPSHOT_MAX_AGE`, the same 26 h the age
+#     check fails beyond, measured from the page's machine-readable stamp at this
+#     run's clock. Unknown (no stamp, or the caller passed none) → the ruling does not
+#     fire, and the finding keeps its full severity.
+# A two-day gap (the 12-07 rollback quoted 5 December beside 7 December), a stale
+# snapshot, any other page, any other category, or a note that quotes no dated
+# weigh-in all survive at full severity. Advisory, never dropped: the finding stays
+# visible in the check list, the email and the logs.
+HOME_PAGE = "/"
+_WEIGH_IN_PAYLOAD_FIELD = "weight_as_of"
+# The homepage data line's own template (www/src/lib/editorial.js::progressLine), matched
+# on the NORMALIZED quoted copy — the page's words, never the judge's.
+_HOME_WEIGH_IN_RE = re.compile(r"\blatest weigh-in\s+\d+(?:\.\d+)?\s*lb\s+on\s+(\d{1,2}\s+[a-z]+\s+\d{4})\b")
+
+
+def is_snapshot_lag_beside_live_payload(finding, today=None, snapshot_fresh=None):
+    """True when a `/` temporal_contradiction sets a FRESH snapshot's dated weigh-in beside
+    a live `weight_as_of` exactly one day later, not after today (#6654)."""
+    if finding.get("category") != "temporal_contradiction" or finding.get("page") != HOME_PAGE:
+        return False
+    if snapshot_fresh is not True:
+        return False
+    note = str(finding.get("note") or "")
+    if not cites_payload_date_field(note):
+        return False
+    live = payload_field_dates(note).get(_WEIGH_IN_PAYLOAD_FIELD) or set()
+    page = {
+        d for span in quoted_spans(note) for m in _HOME_WEIGH_IN_RE.finditer(_normalize_copy(span)) for d in day_first_dates(m.group(1))
+    }
+    if len(live) != 1 or len(page) != 1:
+        return False
+    try:
+        today_d = date.fromisoformat(str(today))
+        live_d = date.fromisoformat(next(iter(live)))
+        page_d = date.fromisoformat(next(iter(page)))
+    except ValueError:
+        return False
+    return live_d <= today_d and page_d == live_d - timedelta(days=1)
+
+
 RULINGS_FIELD = "rulings"
 
 
-def advisory_rulings(start_date, today=None):
+def advisory_rulings(start_date, today=None, snapshot_fresh=None):
     """The ledger's ADVISORY rulings as ``(id, label, predicate, reason)`` (#3258).
 
     ONE table, so the set the assessment loop consults and the set this file
@@ -1592,6 +1669,9 @@ def advisory_rulings(start_date, today=None):
     rulings were written; a finding may match more than one and records all of
     them. `start_date`/`today` are the phase anchors the two date-aware
     predicates need — bound here so every caller passes the same frame.
+    `snapshot_fresh` (#6654) is the homepage snapshot's freshness this run
+    (`snapshot_age.is_fresh`): True / False / None (unknown — the ruling that needs
+    it does not fire).
 
     `label` is the human phrase the assessment loop prints ("a vagueness-objection
     finding"); it carries its own article and noun so the five log lines stay
@@ -1665,6 +1745,12 @@ def advisory_rulings(start_date, today=None):
             "a portrait Mind-vs-Connection objection",
             lambda f: is_portrait_distinct_signals(f, today),
             "journal entries and logged interactions are two signals; the quoted values agree, #5596",
+        ),
+        (
+            "snapshot_lag_beside_live_payload",
+            "a fresh homepage snapshot one day behind the live API",
+            lambda f: is_snapshot_lag_beside_live_payload(f, today, snapshot_fresh),
+            "a static snapshot taken this morning trails a later weigh-in by one day by design, #6654",
         ),
     )
 

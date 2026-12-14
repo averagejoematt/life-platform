@@ -231,6 +231,15 @@ export async function snapshotAsOf() {
   return _asOf;
 }
 
+let _generatedAt;
+/** The instant the snapshot was taken (the manifest's `generated_at`, its only clock), read once per build — the
+ *  homepage's snapshot stamp (#6654). Null when the manifest carries none. */
+export async function snapshotGeneratedAt() {
+  if (_generatedAt !== undefined) return _generatedAt;
+  _generatedAt = JSON.parse(await readFile(join(SNAPSHOT_DIR, "manifest.json"), "utf8")).generated_at || null;
+  return _generatedAt;
+}
+
 let _story = null;
 /** The Human Story's data file (HS1, built dark): written by the producer ONLY on a WEB_STORY=1 export and read only by
  *  story pages and the self-gating entry, which exist only on a story build. Throws when absent — re-export with
