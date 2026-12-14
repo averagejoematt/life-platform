@@ -60,7 +60,7 @@ def _triggers(wf):
 
 
 def _steps(wf):
-    return [s for job in wf["jobs"].values() for s in job["steps"]]
+    return [s for job in wf["jobs"].values() for s in job.get("steps", [])]  # a reusable-workflow call job has none
 
 
 def _step(wf, name):

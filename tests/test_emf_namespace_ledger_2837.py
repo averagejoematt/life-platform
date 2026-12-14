@@ -271,21 +271,21 @@ def test_a_test_file_is_never_counted_as_a_consumer():
 def test_a_query_shaped_dict_with_a_literal_namespace_is_not_an_emit():
     """The EMF discriminator: an entry dict carries BOTH `Namespace` and `Metrics`.
 
-    `tests/test_oauth_alarm_coverage.py` builds an SNS alarm payload whose
-    `Trigger` block is `{"MetricName": ..., "Namespace": "LifePlatform/OAuth",
-    "Dimensions": ...}` — the query/notification shape, with a LITERAL
-    namespace and no `Metrics` key. Drop the sibling requirement and a test
-    fixture is promoted to an OAuth emitter, which would in turn keep the
-    ledger row alive after the real emitters were deleted. This is the file
-    that makes the rule load-bearing rather than theoretical.
+    `tests/test_sensor_self_test_4034.py` builds a GetMetricData query whose
+    `Metric` block is `{"Namespace": "LifePlatform/AI", "MetricName": ...}` — the
+    query shape, with a LITERAL namespace and no `Metrics` key. Drop the sibling
+    requirement and a test fixture is promoted to an AI emitter, which would in
+    turn keep the ledger row alive after the real emitters were deleted. (Until
+    #6654 the subject was the SNS alarm payload in tests/test_oauth_alarm_coverage.py,
+    retired with the remediation dispatcher it drove.)
     """
-    src = os.path.join(_REPO, "tests", "test_oauth_alarm_coverage.py")
+    src = os.path.join(_REPO, "tests", "test_sensor_self_test_4034.py")
     tree = ast.parse(open(src, encoding="utf-8").read())
     shapes = [
         n for n in ast.walk(tree) if isinstance(n, ast.Dict) and "Namespace" in disc._dict_keys(n) and "Metrics" not in disc._dict_keys(n)
     ]
     assert shapes, "the query-shaped payload this rule exists for is gone — re-verify the discriminator has a subject"
-    assert "tests/test_oauth_alarm_coverage.py" not in PRODUCERS()["LifePlatform/OAuth"].get(
+    assert "tests/test_sensor_self_test_4034.py" not in PRODUCERS()["LifePlatform/AI"].get(
         disc.PRODUCER_EMIT, set()
     ), "a query/notification payload was counted as a metric emit"
 

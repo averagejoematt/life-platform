@@ -44,14 +44,14 @@ def test_mypy_labeled_enforced_not_advisory():
     assert "# Type checking (advisory —" not in reqs, "requirements-dev.txt calls mypy advisory while CI enforces it (#1241)"
 
 
-# ── #1253: the remediation agent runs Mon/Wed/Fri, not daily ───────────────────
+# ── #1253: the remediation agent ran Mon/Wed/Fri, not daily (retired #6654) ───
 def test_remediation_cadence_is_mon_wed_fri():
     for rel in ("CLAUDE.md", "docs/DECISIONS.md", "docs/RUNBOOK.md"):
         txt = _read(rel)
         assert "07:45 PT daily" not in txt, f"{rel} claims remediation runs daily; cron is Mon/Wed/Fri (#1253)"
         assert "every morning ~07:45 PT" not in txt, f"{rel} claims remediation runs every morning; cron is Mon/Wed/Fri (#1253)"
-    # and the true cadence is stated somewhere in the canonical docs
-    assert "Mon/Wed/Fri" in _read("CLAUDE.md")
+    # (The positive half — "Mon/Wed/Fri" stated in CLAUDE.md — retired with the agent, #6654:
+    # there is no cadence left to state. The negative half above still guards the old claim.)
 
 
 # ── #1256: every date-tree raw_layout carries a filename facet ──────────────────
