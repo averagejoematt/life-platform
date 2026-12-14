@@ -562,6 +562,32 @@ Field-level rulings (only non-default fields are declared):
 | `clinical` | `rhythm_notification_kind` | owner_only |
 | `clinical` | `rhythm_notification_kind_inferred` | owner_only |
 | `clinical` | `rhythm_notification_threshold_bpm` | owner_only |
+| `eightsleep` | `awake_after_sleep_min` | owner_only |
+| `eightsleep` | `awake_before_sleep_min` | owner_only |
+| `eightsleep` | `bed_temp_c_avg` | owner_only |
+| `eightsleep` | `bed_temp_c_max` | owner_only |
+| `eightsleep` | `bed_temp_c_min` | owner_only |
+| `eightsleep` | `device_id` | owner_only |
+| `eightsleep` | `heavy_snore_minutes` | owner_only |
+| `eightsleep` | `heavy_snore_pct` | owner_only |
+| `eightsleep` | `hr_min_5m` | owner_only |
+| `eightsleep` | `latency_out_min` | owner_only |
+| `eightsleep` | `out_of_bed_min` | owner_only |
+| `eightsleep` | `rmssd_median` | owner_only |
+| `eightsleep` | `room_temp_c_avg` | owner_only |
+| `eightsleep` | `room_temp_c_max` | owner_only |
+| `eightsleep` | `room_temp_c_min` | owner_only |
+| `eightsleep` | `short_awake_count` | owner_only |
+| `eightsleep` | `sleep_debt_baseline_hours` | owner_only |
+| `eightsleep` | `sleep_debt_calibrating` | owner_only |
+| `eightsleep` | `sleep_debt_minutes` | owner_only |
+| `eightsleep` | `snore_minutes` | owner_only |
+| `eightsleep` | `snore_pct` | owner_only |
+| `eightsleep` | `vendor_session_count` | owner_only |
+| `eightsleep` | `vendor_sleep_quality_score` | owner_only |
+| `eightsleep` | `vendor_sleep_routine_score` | owner_only |
+| `eightsleep` | `vendor_waso_minutes` | owner_only |
+| `eightsleep` | `wakeup_count` | owner_only |
 | `reading` | `moodSnapshot` | owner_only |
 | `reading` | `retentionScore` | owner_only |
 | `whoop` | `hrv` | owner_published |
@@ -614,7 +640,7 @@ Field-level rulings (only non-default fields are declared):
 - Edge sites: 1426 total · 1024 resolved · 402 dynamic (unresolvable at AST time, tagged — never guessed)
 - Schedules: 81 resolved · 0 dynamic of 81 scheduled lambdas (108 lambdas total)
 - Alarms: 158 literal-named declarations across three idioms, 4 composite; routing digest 113 · digest+paging 2 · digest+urgent 10 · paging 2 · paging+urgent 2 · urgent 26 · via-composite 3 (dynamically-named per-Lambda `ingestion-error-*` alarms inside the constructor are a stated scope cut)
-- Privacy: 28 owner-only + 3 owner-published sources; 69 owner-only + 11 owner-published fields — non-default entries only
+- Privacy: 28 owner-only + 3 owner-published sources; 95 owner-only + 11 owner-published fields — non-default entries only
 - Schedules: 99 (lambda, cron) rows; UTC clock on fixed rows, zone + wall-clock if zoned (#4284)
 - Record families referenced in code but outside the SOURCE_CLASS census (6): `coach_credibility`, `coach_thread`, `intelligence_quality`, `journal`, `platform_memory`, `zone2_efficiency` — special-cased in `phase_taxonomy` (category-split `platform_memory`, predicate-classified sk-families) or not yet live; `classify()` raises loudly for a genuinely unknown source by design
 - Scope cuts: field-level edges wait on the #2797 per-field wiring registry · privacy tiers list only the registry's NON-default entries — an unlisted source/field is public by field_tiers.py's stated omission rule; field-level rows exist only where the registry declares them (withings today)
