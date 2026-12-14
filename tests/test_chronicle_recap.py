@@ -342,13 +342,17 @@ def test_endpoint_withholds_stale_record(monkeypatch):
 # "chronicle" feature cutoff, so the front-end can say so honestly.
 
 
-def test_endpoint_recap_flags_regeneration_paused_at_tier_2(monkeypatch):
+def test_endpoint_recap_flags_regeneration_paused_at_the_hard_stop(monkeypatch):
+    """#6664: the recap regenerates with the chronicle, which since 2026-12-13 stops only at tier 3."""
     rec = {"story_so_far": "s", "experiment_day": 11, "as_of": "2026-06-24"}
     monkeypatch.setattr(capi.table, "get_item", lambda Key: {"Item": rec})
     monkeypatch.setattr(capi, "_current_day_n", lambda: 16)
-    monkeypatch.setattr(budget_guard, "current_tier", lambda: 2)
+    monkeypatch.setattr(budget_guard, "current_tier", lambda: 3)
     body = json.loads(capi.handle_recap()["body"])
     assert body["recap"]["regeneration_paused"] is True
+    monkeypatch.setattr(budget_guard, "current_tier", lambda: 2)
+    body = json.loads(capi.handle_recap()["body"])
+    assert body["recap"]["regeneration_paused"] is False
 
 
 def test_endpoint_recap_not_paused_at_tier_0(monkeypatch):

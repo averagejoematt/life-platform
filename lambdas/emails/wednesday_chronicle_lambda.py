@@ -278,8 +278,7 @@ def _send_preview_email(title, week_num, date_str, approval_token, email_html, k
 
 
 def _held_week(week_num, reason, display, body, status_code=500, dry_run=False):
-    if not dry_run:
-        _record_missed_week(reason, week_num)
+    _record_missed_week(reason, week_num, dry_run=dry_run)
     return _store.held_week(week_num, reason, display, body, status_code=status_code, dry_run=dry_run, _g=globals())
 
 
@@ -287,7 +286,7 @@ def _held_week(week_num, reason, display, body, status_code=500, dry_run=False):
 _BUDGET_HELD_REASON = "budget_tier"
 
 
-def _record_missed_week(held_reason, week_num=None):
+def _record_missed_week(held_reason, week_num=None, dry_run=False):
     """#6664: a run that ends without storing an installment records the week as missed (owner decision 2026-12-13).
 
     The week is the one the delivery heartbeat asks about (``chronicle_heartbeat.expected_week_end``); on the Wednesday
@@ -295,7 +294,10 @@ def _record_missed_week(held_reason, week_num=None):
     gather, packet or model failure, a gate that withheld the text — records ``generation_failed`` with the exit's
     reason code as its detail. Nothing is written when a visible installment exists for the week (a forced re-run
     that failed over a stored draft). An exception that escapes the handler is NOT recorded here: Lambda retries it
-    and a retry may still write the week; the delivery heartbeat records it once the generation window has closed."""
+    and a retry may still write the week; the delivery heartbeat records it once the generation window has closed.
+    A rehearsal (``dry_run``) records nothing."""
+    if dry_run:
+        return
     reason = _heartbeat.BUDGET_HARD_STOP if held_reason == _BUDGET_HELD_REASON else _heartbeat.GENERATION_FAILED
     try:
         _heartbeat.record_missed(
@@ -310,6 +312,15 @@ def _record_missed_week(held_reason, week_num=None):
         )
     except Exception as e:  # noqa: BLE001 — recording a miss never changes the run's outcome
         logger.warning(f"[missed-week] record failed (non-fatal): {e}")
+
+
+def _draft_not_stored(week_num, date_str):
+    """#2254: the conditional draft put was refused (a protected row exists) — no preview email, no second draft."""
+    logger.warning(f"[#2254] Week {week_num} draft NOT stored (protected row exists) — preview email suppressed")
+    return {
+        "statusCode": 200,
+        "body": json.dumps({"status": "already_generated", "date": date_str, "week": week_num, "detail": "conditional put refused"}),
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -995,8 +1006,7 @@ def _handler_core(event: dict, context) -> dict:
         # CloudWatch log line. Record a non-content marker so the site can say Week
         # {week_num} was attempted and withheld, instead of the numbering just skipping
         # ahead unexplained next time a clean draft ships.
-        if not _dry:
-            _record_missed_week("privacy_hold", week_num)  # #6664: a withheld week is a missed week, recorded
+        _record_missed_week("privacy_hold", week_num, dry_run=_dry)  # #6664: a withheld week is a missed week, recorded
         _set_chronicle_pending(
             week_num,
             "privacy_hold",
@@ -1018,8 +1028,7 @@ def _handler_core(event: dict, context) -> dict:
         week_num, title, stats_line, raw_installment, _desk, _dry, PREVIEW_MODE, _g=globals(), date_str=_week_end
     )
     if _held:
-        if not _dry:
-            _record_missed_week("story_door_hold", week_num)  # #6664: a withheld week is a missed week, recorded
+        _record_missed_week("story_door_hold", week_num, dry_run=_dry)  # #6664: a withheld week is a missed week, recorded
         return _held
 
     # ── #405: the per-chronicle share kit — machine-made from ALREADY-PUBLISHED fields
@@ -1125,13 +1134,7 @@ def _handler_core(event: dict, context) -> dict:
         # preview itself would be a second, different draft for a week he may have
         # already approved. Stop here instead.
         if not _stored:
-            logger.warning(f"[#2254] Week {week_num} draft NOT stored (protected row exists) — preview email suppressed")
-            return {
-                "statusCode": 200,
-                "body": json.dumps(
-                    {"status": "already_generated", "date": date_str, "week": week_num, "detail": "conditional put refused"}
-                ),
-            }
+            return _draft_not_stored(week_num, date_str)
 
         _send_preview_email(title, week_num, date_str, approval_token, draft_email_html, share_kit_block, _fallback, _craft)
         _store.mark_awaiting_approval(week_num, _g=globals())  # #5520: the door names the waiting draft
