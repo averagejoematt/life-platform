@@ -44,6 +44,7 @@ from decimal import Decimal
 from typing import Any
 
 import boto3
+from common.content_cadence import CHRONICLE_DRAFTS_PAUSED  # owner pause of new weekly drafts (2026-12-13)
 from common.email_identity import CHRONICLE_SENDER  # #3568 — ONE sending vocabulary, gated against the SES-verified set
 from common.journal_silence import reader_mail  # #5131: the one public-surface guard
 from common.pacific_time import pacific_now, pacific_today  # #2817: THE Pacific frame — DATE#/day keys name Pacific calendar days
@@ -600,6 +601,10 @@ def lambda_handler(event, context):
             # trigger — its 0 is absorbed by the real send's earlier datapoint.)
             paused = _chronicle_budget_paused()
             hold = None if paused else _editorial_hold()
+            if not paused and not hold and CHRONICLE_DRAFTS_PAUSED:
+                # Owner direction 2026-12-13: new weekly drafts are paused (wednesday-chronicle schedule enabled:false),
+                # so no row this week is the decided state, not a dead generation leg.
+                hold = "new weekly drafts are paused by the owner"
             if paused:
                 _emit_sent_metric(
                     1,
