@@ -786,7 +786,8 @@ Writer: `lambdas/ingestion/health_auto_export_workouts.py` (`tests/test_hae_work
 | `hrv_avg` | number | Average HRV (ms) |
 | `hr_avg` | number | Average heart rate (bpm) |
 | `respiratory_rate` | number | Breaths per minute |
-| `toss_turn_count` | number | Movement count |
+| `toss_turn_count` | number | Movement count — omitted when the device did not report tosses (Pod 6 from 2026-12-13: vendor `tnt` 0 with an empty series, #6670) |
+| `toss_turn_count_omitted_reason` | string | Present only when `toss_turn_count` is omitted; states why (ADR-104) |
 | `snore_minutes` | number | Vendor snoring time (min). **Owner-only** (#6670) |
 | `heavy_snore_minutes` | number | Vendor heavy-snoring time (min). Owner-only |
 | `snore_pct / heavy_snore_pct` | number | Snoring as % of sleep time (vendor). Owner-only |
