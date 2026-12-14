@@ -2,9 +2,9 @@ name: Operating calendar dead-man
 
 # #2832 — the Platform Operating Calendar's dead-man (charter primitive 5 applied to
 # judgment rituals). Daily sweep of scripts/operating_calendar.py --due: a ritual whose
-# newest run artifact is outside its cadence window REDS this run, and a red scheduled
-# workflow lands in the remediation agent's Mon/Wed/Fri triage email — so a silently
-# stopped review screams instead of waiting for a session to remember it.
+# newest run artifact is outside its cadence window REDS this run. A red surfaces in this
+# run's status and in the session pre-flight's scheduled-workflow line only (the remediation
+# agent's triage email is OFF). Review rituals retired at rest (#6654) never red here.
 #
 # Deliberately NOT part of docs-ci or ci-cd: an overdue ritual is a fact about the
 # calendar date, and a time-based red must land on the schedule, never on whichever
