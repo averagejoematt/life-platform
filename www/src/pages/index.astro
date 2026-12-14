@@ -23,9 +23,9 @@ import { verifiedLead } from "../lib/calibration.js";
 import { roomPublic } from "../lib/room.js";
 import { href, pathOf } from "../lib/url.js";
 import { loadEditorial } from "../lib/editorial_data.js";
-import { PATH, PATH_CHAPTERS, progressLine } from "../lib/editorial.js";
+import { PATH, PATH_CHAPTERS, progressLine, snapshotStamp } from "../lib/editorial.js";
 import { editionFor, editionReading } from "../lib/chapter_editions.js";
-import { loadChapterEditions } from "../lib/snapshot.js";
+import { loadChapterEditions, snapshotGeneratedAt } from "../lib/snapshot.js";
 import StructuredBand from "../components/StructuredBand.astro"; // #6408: the coaches band, method 2, only while its record is public
 import { homeBand } from "../lib/structured.js";
 
@@ -240,6 +240,8 @@ if (labEnabled()) {
 const ed = await loadEditorial();
 const body = ed.p ? ed.p.body : null;
 const dataLine = progressLine(ed.p);
+// #6654: when this page's snapshot was taken, beside the data line (the data line's own words are unchanged)
+const stamp = snapshotStamp(await snapshotGeneratedAt());
 const rateFlag = all.get("chapter", PATH_CHAPTERS["rate-flag"]);
 const rateFlagEd = rateFlag ? editionFor(await loadChapterEditions(), rateFlag.id) : null;
 const rateFlagMin = rateFlagEd ? editionReading(rateFlagEd).read_minutes : rateFlag?.read_minutes;
@@ -295,6 +297,11 @@ const standing: Standing[] = [
         <div>
           <p class="ed-opening" data-first-person>I’m Matt. British, in Seattle. On 6 September 2026 I weighed 327.3 pounds and started again, by my own count ‘the 15th or 16th reset in a few months’. This time a team of AI coaches is part of it. I can’t yet say whether the coaches are helping.</p>
           {dataLine && <p class="ed-dataline" data-progress-line data-progress-below={ed.p.below}>{dataLine}</p>}
+          {stamp && (
+            <p class="ed-dataline ed-stamp" data-snapshot-at={stamp.at}>
+              Snapshot taken <time datetime={stamp.at}>{stamp.words}</time> · rebuilt each morning
+            </p>
+          )}
           <a class="ed-btn" href={href(PATH[0].to)}>Start with one week: The Rate Flag{rateFlagMin ? ` · ${rateFlagMin} min` : ""}{"\u00a0→"}</a>
           <div class="ed-links"><a href={href(PATH[1].to)}>How it started</a><a href={href("/system/coaches/")}>Meet the coaches</a></div>
           <p class="ed-tagline">Can an ordinary person engineer an extraordinary life?</p>

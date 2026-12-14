@@ -149,6 +149,12 @@ RULE_CLASSIFICATION = {
         "category + page / + every quoted span attributed to the Mind or Connection tile template, both tiles quoted, "
         "one parsed value per tile, and the Mind tile's last entry (or zero count) at or before today minus the window",
     ),
+    "is_snapshot_lag_beside_live_payload": (
+        "structural",
+        "category + page / + the quoted data-line weigh-in date (the page's own template, day-first) exactly one day before "
+        "the payload's single weight_as_of, not after today, + the snapshot FRESH by snapshot_age (the page's stamp vs the "
+        "run clock; unknown never fires) — mutations in tests/test_snapshot_age_6654.py",
+    ),
     "is_advisory": ("structural", "reads the `rulings` FIELD the assessment loop wrote — never the note"),
 }
 
@@ -183,8 +189,8 @@ def test_every_is_rule_is_classified():
         "Classify the new rule structural-vs-tiebreak (see the module header's bar) before merging."
     )
     assert (
-        len(found) == 20
-    ), f"the ledger holds {len(found)} rules; the sweep counts 20 (#3337 + #3379 + #4845 + #4834 x2 + #5402 + #5596 + #6242) — update the sweep with the count"
+        len(found) == 21
+    ), f"the ledger holds {len(found)} rules; the sweep counts 21 (#3337 + #3379 + #4845 + #4834 x2 + #5402 + #5596 + #6242 + #6654) — update the sweep with the count"
 
 
 def test_no_rule_is_classified_purely_lexical():

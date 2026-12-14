@@ -130,6 +130,24 @@ def note_dates(note, default_year: Optional[str] = None) -> list:
     return out
 
 
+# #6654: the v9 site writes dates day-first in words ("12 December 2026", the house style),
+# which `_TEXT_DATE_RE` (month-first, the v4 pages' form) does not read. Year required: a
+# bare "12 December" names no single day. Kept apart from `note_dates` so every existing
+# ruling's evidence set is unchanged.
+_DAY_FIRST_DATE_RE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(_MONTH_NAMES) + r")\s+(\d{4})\b", re.IGNORECASE)
+
+
+def day_first_dates(text) -> list:
+    """Every day-first date in words ("12 December 2026") the text cites, as ISO strings, in order."""
+    out = []
+    for day, mon, year in _DAY_FIRST_DATE_RE.findall(text or ""):
+        try:
+            out.append(date(int(year), MONTHS[mon.lower()], int(day)).isoformat())
+        except ValueError:  # "31 November 2026" in prose is not a date
+            continue
+    return out
+
+
 # #6242: a calendar date that carries an explicit UTC label — "2026-12-12 UTC", "2026-12-12
 # (UTC)", "UTC 2026-12-12" — the way a page prints a UTC day key and the judge quotes it. A
 # full instant ("2026-12-12T04:00Z") is not one of these (the lookarounds refuse a 'T' time):

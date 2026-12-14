@@ -216,6 +216,16 @@ def test_two_exports_are_byte_identical_except_the_manifest_clock(tmp_path):
         assert open(a / name, "rb").read() == open(b / name, "rb").read(), name
 
 
+def test_a_fixture_export_carries_the_fixed_synthetic_clock(tmp_path):
+    """#6654: the homepage prints the manifest's generated_at, so a fixture export must carry one fixed instant (the
+    fixture build renders the same page every day); a live export keeps the wall clock."""
+    import publish_snapshot_contract as contract
+
+    manifest, out = _run(tmp_path)
+    assert manifest["generated_at"] == contract.FIXTURE_GENERATED_AT
+    assert json.load(open(out / "manifest.json"))["generated_at"] == contract.FIXTURE_GENERATED_AT
+
+
 def test_manifest_hashes_match_the_files(tmp_path):
     manifest, out = _run(tmp_path)
     for name, meta in manifest["files"].items():
