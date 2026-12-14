@@ -24,7 +24,7 @@ editor's remaining notes attached as ADVISORY notes for the owner — never a bl
 approval click.
 
 Model: a different model from the writer (``story.editor`` route; the writer is ``story.writer``), spent under the
-``chronicle`` budget feature (band 2, reader narrative). If the two routes ever resolve to the same model, the edit is
+``chronicle`` budget feature (the hard stop since #6664; band 2 before). If the two routes ever resolve to the same model, the edit is
 skipped rather than run as self-review. Elena's voice comes from ``content.elena_canon``; this module never restates it.
 
 Switch: ``STORY_EDITOR`` (default ``off``). Off is today's pipeline exactly; nothing here runs.
@@ -43,7 +43,7 @@ from ai.model_routing import model_for  # noqa: E402 — #4770: the one model re
 from content import elena_canon, story_checks, story_craft, story_writers
 
 EDITOR_MODEL = model_for("story.editor")
-BUDGET_FEATURE = "chronicle"  # band 2 (reader narrative), the same feature the weekly installment spends under
+BUDGET_FEATURE = "chronicle"  # hard stop since #6664 (was band 2), the same feature the weekly installment spends under
 SWITCH_ENV = "STORY_EDITOR"
 MAX_ROUNDS = 2  # the owner's bound: at most two editor calls a week, then the best version goes forward
 EDITOR_MAX_TOKENS = 6000  # a 900-1,200-word body plus notes lands near 2,500 tokens; the ceiling is headroom
