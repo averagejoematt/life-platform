@@ -79,7 +79,16 @@ python3 setup/fix_withings_oauth.py
 # Local callback server + browser OAuth consent + writes to life-platform/withings
 ```
 
-**Strava / Eight Sleep:** see `setup/` directory. Dropbox: `python3 setup/setup_dropbox_auth.py`. Eight Sleep: `python3 setup/setup_eightsleep_auth.py`.
+Dropbox: `python3 setup/setup_dropbox_auth.py`. Eight Sleep: `python3 setup/setup_eightsleep_auth.py` (account login, not a browser consent).
+
+The Whoop, Withings, Dropbox and Eight Sleep scripts clear the source's auth-breaker marker themselves once the new token verifies (`setup/oauth_reauth_common.py`, #2085).
+
+**Strava — there is no re-auth script.** `setup/` holds none, and `setup/oauth_reauth_common.py` is only the breaker-clear helper the other scripts call, not a generic OAuth flow. `strava-data-ingestion` reads `life-platform/strava` and uses its `client_id`, `client_secret`, `refresh_token`, `access_token` and `expires_at` fields (`lambdas/ingestion/strava_lambda.py`). If the refresh token dies, re-mint it by hand:
+1. Read `client_id` (and `client_secret`) from `life-platform/strava`.
+2. In a browser, open Strava's authorize page — `https://www.strava.com/oauth/authorize?client_id=<id>&response_type=code&redirect_uri=http://localhost&approval_prompt=force&scope=activity:read_all` — approve, and copy the `code` parameter from the address the browser is sent to (the page itself will not load; that is expected).
+3. Exchange the code at `https://www.strava.com/oauth/token` (`client_id`, `client_secret`, `code`, `grant_type=authorization_code`). The response carries `access_token`, `refresh_token` and `expires_at`.
+4. Write those three fields back into `life-platform/strava`, keeping `client_id` and `client_secret` and every other field as they are (`put-secret-value` replaces the whole secret string, so put back the full JSON with only those three values changed). Do not leave the JSON in a file afterwards.
+5. Nothing clears the breaker for you on this path: delete the `strava` marker (the command is in `docs/RUNBOOK.md` → Common Issues → the Garmin entry's Step 2, "the same shape clears any source"), then trigger one run of `strava-data-ingestion` (`docs/RUNBOOK.md` → "How to Manually Trigger a Lambda").
 
 ## Manual rotation: Anthropic + 3rd-party API keys
 
@@ -106,7 +115,25 @@ are gone: move both names to `DELETED_SECRETS` in `tests/test_iam_secrets_consis
 `tests/test_secret_references.py`, strike their rows in `docs/ARCHITECTURE.md`, and run
 `python3 deploy/sync_doc_metadata.py --refresh-secrets`.
 
-### `todoist`, `habitify` (dedicated secrets)
+### `todoist` — two secrets, then the breaker, then one run
+
+The Todoist token is stored twice, and both copies must carry the new value:
+
+| Secret | Field | Read by |
+|---|---|---|
+| `life-platform/ingestion-keys` | `todoist_api_token` | `todoist-data-ingestion` (`lambdas/ingestion/todoist_lambda.py`) |
+| `life-platform/todoist` | `todoist_api_token` (the readers also accept a `todoist` key — keep whichever key the secret already has) | the MCP Todoist tools (`mcp/tools_todoist.py`) and Monday Compass (`lambdas/emails/monday_compass_lambda.py`) |
+
+1. At Todoist, Settings → Integrations → Developer, copy the new API token (replacing it there invalidates the old one).
+2. Update `life-platform/ingestion-keys`: change **only** the `todoist_api_token` field. The secret is a bundle that also carries the Notion, Habitify and Dropbox keys, and `put-secret-value` replaces the whole string, so put back the full JSON with that one value changed — never `{"todoist_api_token": "…"}` alone (see the `ingestion-keys` procedure below).
+3. Update `life-platform/todoist` the same way: read it, change the token value, put the full JSON back.
+4. Clear the `todoist` auth-breaker marker. The delete command is in `docs/RUNBOOK.md` → Common Issues → the Garmin entry's Step 2 ("the same shape clears any source"); use `USER#matthew#SOURCE#todoist`. Why it matters: on a 401 `lambdas/common/auth_breaker.py` writes a marker that holds the source for 24 hours, and Todoist runs once a day, so the next scheduled run arrives while the marker is still fresh and is skipped too. A token fix without the clear costs another day.
+5. Trigger one run of `todoist-data-ingestion` (`docs/RUNBOOK.md` → "How to Manually Trigger a Lambda"). The gap-aware backfill refills the missed days; check its log for `Ingestion complete` with `0 errors`.
+6. The `ingest-auth-unhealthy-todoist` and `ingest-auth-unhealthy-24h` alarms clear on their own as their windows roll past the last failure.
+
+Worked example: the 2026-12-13 row in `docs/INCIDENT_LOG.md` (a 401 stopped Todoist ingestion; the token was replaced in both secrets, the breaker cleared and one run backfilled the missed day).
+
+### `habitify` (dedicated secret)
 
 1. Log into the source provider's developer settings
 2. Generate a new token/key
