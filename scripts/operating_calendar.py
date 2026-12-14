@@ -144,6 +144,13 @@ field. The carry-forward cap rides ``fullreview-full`` and retires with it. CHEC
 EMF census, the live-contract recapture), the expired-carrier leg and the rituals the owner
 re-ruled on 2026-12-10 are untouched.
 
+The owner's second direction of 2026-12-13 ("No more backlog-sweep exercises, architecture reviews or
+feature development under this mandate") retired three more, each with its OWN dated reason rather than
+the shared constant: ``craft-review``, ``sdlc-review`` and ``frontier-plan`` (superseding their 2026-12-10
+re-ruling). ``usage-read`` stays dated (an owner cost/value decision), and so do the CHECK rows and
+``managed-where-reverify`` (two of its security rows have no armed unattended red). The expired-carrier
+leg retires residue-row REVIEWS the same way (``retired_at_rest`` in scripts/obligation_carriers.py).
+
 USAGE
 -----
     python3 scripts/operating_calendar.py            # human table, exit 0 always
@@ -158,7 +165,7 @@ been carried forward past the 28-day cap (#3603) · 5 none of those, but a resid
 dated obligation is past its `expires`, or a Load-bearing proportionality row is past its
 `demote_by:` (#3597 — `scripts/obligation_carriers.py`).
 
-v1.5.0 — 2026-12-13 (#6654, rituals retired at rest) · v1.4.0 — 2026-09-19 (#3603, the carry-forward cap + a calibration-aware probe) ·
+v1.5.1 — 2026-12-13 (#6654, craft/sdlc/frontier retired; residue reviews retired at rest) · v1.5.0 — 2026-12-13 (#6654, rituals retired at rest) · v1.4.0 — 2026-09-19 (#3603, the carry-forward cap + a calibration-aware probe) ·
 v1.3.0 — 2026-08-31 (launch checkpoints, `starts`) · v1.2.0 — 2026-08-30 (#3250, lens set) ·
 v1.1.0 — 2026-08-27 (#3250) · v1.0.0 — 2026-08-22 (#2832)
 """
@@ -423,6 +430,14 @@ CALENDAR: dict[str, dict] = {
             "actually started this clock — live because an artifact exists, not because a date "
             "was granted."
         ),
+        retired=(
+            "2026-12-13",
+            "Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654): \"No more backlog-sweep "
+            'exercises, architecture reviews or feature development under this mandate." This supersedes the 2026-12-10 '
+            "re-ruling (#6238, PR #6576), which kept the craft review quarterly three days before development stopped. "
+            "With no code changing, there is no new craft to grade; the per-PR format, lint and type gates still hold "
+            "every change. Run `/review craft` on request; reviving the clock is deleting this field.",
+        ),
     ),
     "sdlc-review": _entry(
         skill=REVIEW_SPINE,
@@ -443,6 +458,14 @@ CALENDAR: dict[str, dict] = {
             "'quarterly-ish', then silently stopped, taking its two standing obligations "
             "with it. Those obligations are now recorded HERE, on the calendar entry, so "
             "they cannot die with a session's memory again."
+        ),
+        retired=(
+            "2026-12-13",
+            "Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654), which ends architecture "
+            "and process reviews under the at-rest mandate and supersedes the 2026-12-10 re-ruling that kept this one. "
+            "Its two obligations (re-grade the QA scorecard against the #1425 targets; revisit ADR-138's release topology "
+            "if real multi-user traffic arrives) steer development, and no development is happening. The deploy gates, "
+            "smoke and rollback it would grade keep running on every deploy. Reviving the clock is deleting this field.",
         ),
     ),
     "proportionality-reread": _entry(
@@ -475,6 +498,13 @@ CALENDAR: dict[str, dict] = {
             "The full-horizon review (quantified self → quantified life). Its report is "
             "docs/reviews/FRONTIER_REVIEW_<date>.md — the command file names that path as "
             "canonical so a run cannot land its artifact somewhere this probe cannot see."
+        ),
+        retired=(
+            "2026-12-13",
+            "Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654): the full-horizon review "
+            "plans new capability, and the direction rules out feature development and architecture reviews while the "
+            "platform is at rest. It supersedes the 2026-12-10 re-ruling that kept it quarterly. `/frontier-plan` still "
+            "runs on request; reviving the clock is deleting this field.",
         ),
     ),
     # ── The usage read (quarterly; #6332) ─────────────────────────────────────
@@ -679,12 +709,18 @@ def _obligation_carriers_module():
 def carrier_report(today: date) -> tuple[list[str], list[str]]:
     """(printable lines, [expired entries]) — every residue ledger, dated obligation and
     Load-bearing `docs/PROPORTIONALITY.md` `demote_by:` row past its date."""
-    expired = _obligation_carriers_module().expired_carriers(today)
+    mod = _obligation_carriers_module()
+    expired = mod.expired_carriers(today)
+    retired = mod.retired_at_rest()
+    tail = ["⏹  retired at rest (#6654) — the dated review never reds; the ledger and its ratchet still hold:"] if retired else []
+    tail += [f"   - {r}" for r in retired]
     if not expired:
-        return [f"✅ no residue ledger, dated obligation or Load-bearing `demote_by:` row is past its date (#3597) as of {today}."], []
+        return [
+            f"✅ no residue ledger, dated obligation or Load-bearing `demote_by:` row is past its date (#3597) as of {today}."
+        ] + tail, []
     lines = [f"❌ {len(expired)} carrier(s) past expiry (#3597) — re-review: drain it, or re-date it (≤90d) with its carrier still open:"]
     lines += [f"   - {e}" for e in expired]
-    return lines, expired
+    return lines + tail, expired
 
 
 def _hold_dates(entry: dict) -> tuple[date, date] | None:

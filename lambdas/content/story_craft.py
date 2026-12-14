@@ -230,13 +230,15 @@ def episode_findings(turns: List[Dict[str, Any]], *, segments: bool = False) -> 
     return out
 
 
-def callback_findings(text: str, previous: Dict[int, str]) -> List[str]:
+def callback_findings(text: str, previous: Dict[int, str], *, week: Optional[int] = None) -> List[str]:
     """A sentence that recalls an earlier week ('Week 1', 'last week') must not carry a figure that week never said.
-    ``previous`` maps week number → that installment's text (post + episode)."""
+    ``previous`` maps week number → that installment's text (post + episode), keyed by each row's OWN week (#6664).
+    ``week`` is the week being written: "last week" is then week - 1, checked only when that week is in ``previous``
+    (without it, the newest week held — the pre-#6664 reading, kept for callers that do not know their week)."""
     out: List[str] = []
     if not previous:
         return out
-    last = max(previous)
+    last = max(previous) if week is None else week - 1
     for sent in re.split(r"(?<=[.!?])\s+", text or ""):
         refs = [int(m) for m in re.findall(r"\bWeek\s+(\d+)\b", sent)]
         if re.search(r"\blast week\b", sent, re.IGNORECASE):

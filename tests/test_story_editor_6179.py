@@ -174,7 +174,9 @@ def _wire_live_week(monkeypatch, *, draft=DRAFT, editor=None):
     monkeypatch.setattr(story_dossier, "season_weeks", lambda through=None: [wk])
     monkeypatch.setattr(story_dossier, "week_dossier", lambda table, w: (json.loads(json.dumps(DOSSIER)), []))
     monkeypatch.setattr(story_ledger, "latest_visible", lambda table, pk, d: {})
-    monkeypatch.setattr(story_pipeline, "_published_before", lambda table, pk, d, n: {})
+    monkeypatch.setattr(  # #6664: live_week reads both continuity tiers through one call
+        story_pipeline, "continuity_before", lambda table, pk, d, n: {"week": n, "authoritative": [], "provisional": [], "missing": []}
+    )
     monkeypatch.setattr(story_desk, "run_desk", lambda dossier, ledger, week, log=print: dict(BUDGET))
     writer_calls = []
 

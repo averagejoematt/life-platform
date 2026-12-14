@@ -71,6 +71,18 @@ THE RULE — three parts, one module, each part a registry with a derivation gua
      is time-based on purpose and lives ONLY in the scheduled sweep — never in the unit
      suite, where a calendar date would red whichever innocent PR ran next (#2975).
 
+  4. RETIRED AT REST (owner direction 2026-12-13, ADR-175 amendment, #6654). A residue row's
+     dated REVIEW ("re-measure the drain and decide whether a sweep is worth a lane") is a
+     development ritual; at rest nobody performs it, so its expiry only reds the calendar.
+     A row may carry `retired_at_rest: (ruling day, reason, guard)` — the probe then never
+     reds it and prints it as retired; the ledger, its rows, its ceiling and its shrink-only
+     ratchet are untouched, and `guard` names the test that still holds them (it must exist
+     and name the ledger). Each row carries its OWN reason (the 2026-12-07 no-blanket-waivers
+     rule): `registry_findings` reds two rows sharing a reason. A Load-bearing proportionality
+     row's `demote_by:` date retires the same way through `RETIRED_DEMOTE_BY`, keyed by the
+     row's demote key; the row must keep its `demote_when:` condition. Reviving either is
+     deleting the field.
+
 THE DATE GRAMMAR IS NOT RE-TYPED HERE. `parse_day_literal` / `is_past` are imported from
 `lambdas/operational/proof_probe.py` (#4022), whose `## Proof probe` block's `expires:`
 line this rule generalises — one day parser for every expiry in the closure layer.
@@ -312,6 +324,7 @@ def live_unhomed_obligations(root: Path = ROOT) -> List[Tuple[str, str, str]]:
 # predate the rule are pinned shrink-only in `ledgers/obligation_residue_3597.py::
 # DEMOTE_FIELD_RESIDUE`, keyed on the digit-masked subsystem cell; the drain is #6595 (successor of #4122).
 PROPORTIONALITY = "docs/PROPORTIONALITY.md"
+_AT_REST_RULING_DEMOTE = "2026-12-13"  # the owner's at-rest direction (ADR-175 amendment, #6654)
 DEMOTE_BY_RE = re.compile(r"\bdemote_by:\**\s*`?(\d{4}-\d{2}-\d{2})")
 DEMOTE_WHEN_RE = re.compile(r"\bdemote_when:\**\s*`?[^\s`|]")
 _LOAD_BEARING_RE = re.compile(r"^\**\s*Load-bearing\b")
@@ -360,6 +373,22 @@ def _proportionality_text(root: Path = ROOT) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+# #6654: a Load-bearing row whose `demote_by:` date was a re-read at the (retired) quarterly proportionality pass.
+# key = `demote_row_key(subsystem cell)` → (ruling YYYY-MM-DD, reason, guard path). The row keeps its `demote_when:`
+# condition, and the date stays in the row text, so reviving the clock is deleting the entry here.
+RETIRED_DEMOTE_BY: Dict[str, Tuple[str, str, str]] = {
+    # **Evening check-in + the check-in → intake family** (#5106), demote_by 2027-01-31.
+    "docs/PROPORTIONALITY.md::c4c7d14f975a": (
+        _AT_REST_RULING_DEMOTE,
+        "Retired at rest (#6654). The 2027-01-31 date was a re-read 'at the quarterly proportionality pass against the "
+        "row count', and that pass was retired at rest on 2026-12-13. The row's own demote_when (28 consecutive prompted "
+        "evenings with no check-in) still states when the nightly prompt is noise, and the prompt's dead-man still runs "
+        "nightly in the qa-smoke invoke.",
+        "lambdas/operational/nudge_ledger_qa.py",
+    ),
+}
+
+
 # ── 2. the residue registry ────────────────────────────────────────────────────────────────
 RESIDUE_NAME_RE = re.compile(r"^_?[A-Z][A-Z0-9_]*_RESIDUE$")
 # Data-file ledgers: a committed debt baseline directly under tests/ (`a11y_baseline.json`,
@@ -372,6 +401,9 @@ DATA_LEDGER_GLOBS: Tuple[str, ...] = ("tests/*_baseline.json", "tests/*residue*.
 # drained to zero and was deleted with its registry row on 2026-12-12 (#6594).
 DISCOVERY_ROOTS: Tuple[str, ...] = ("tests", "scripts", "lambdas", "deploy", "mcp", "cdk", "ledgers")
 REQUIRED_FIELDS: Tuple[str, ...] = ("carrier", "condition", "declared", "expires", "consumer")
+# #6654: the at-rest retirement of a row's dated review — (ruling YYYY-MM-DD, reason, guard path).
+RETIRED_AT_REST_FIELD = "retired_at_rest"
+_AT_REST_RULING = "2026-12-13"  # the owner's at-rest direction (ADR-175 amendment, #6654); each row's REASON is its own
 
 _SEEDED = "2026-09-23"
 # #6591 (2026-12-10): the shared `_REVIEW_BY = "2026-12-21"` that every #3597-seeded row carried
@@ -387,7 +419,7 @@ _REVIEWED = "2026-12-10"
 _REGISTRY_CARRIER = "#6595"
 
 # key = `path::SYMBOL` for a Python ledger, or the file path for a data-file ledger.
-RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
+RESIDUE_LEDGERS: Dict[str, Dict[str, Any]] = {
     "ledgers/conformance_residue.py::CONFORMANCE_RESIDUE": {
         "carrier": _REGISTRY_CARRIER,
         "condition": "empties when every exempted hand-typed enumeration is a registry projection (#2844)",
@@ -398,6 +430,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "28 rows (33 at the 2026-09-23 seal): five converted in eleven weeks, each when a lane touched "
             "its file. No drain lane is scheduled under the at-rest model, so the review falls mid-quarter "
             "to decide whether the remaining enumerations are worth converting or worth ruling permanent."
+        ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-02-12 date only asked whether converting the 28 remaining hand-typed enumerations to registry "
+            "projections is worth a lane. No lane runs at rest and the enumerations cannot move while no code changes, "
+            "so missing the date harms nothing live. A new hand-typed enumeration still reds the conformance guard.",
+            "tests/test_conformance_guard_2844.py",
         ),
     },
     "ledgers/pair_seam_residue.py::PAIR_SEAM_RESIDUE": {
@@ -410,6 +450,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "271 rows (285 at the seal): fourteen seams retired or covered in eleven weeks, all as side "
             "effects of other work. The largest single ledger after the gate census; the review re-measures "
             "the rate and decides whether a PairContract sweep is worth a lane or the ledger is the steady state."
+        ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-02-26 date re-measured a drain that only ever happened as a side effect of other work, to decide "
+            "whether a PairContract sweep earns a lane. That is a development decision. At rest no seam is added or "
+            "removed, so the 271 rows cannot change; a new uncovered seam still reds the conformance test.",
+            "tests/test_pair_seam_conformance_2847.py",
         ),
     },
     "ledgers/obligation_residue_3597.py::DEMOTE_FIELD_RESIDUE": {
@@ -424,6 +472,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "walking each Load-bearing row is exactly when it gains a demote field. Dated ~8 weeks after "
             "that re-read fell due, so the re-read, not another bump, is what clears it."
         ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "Its only drain was the quarterly proportionality re-read, which was itself retired at rest on 2026-12-13, "
+            "so the 2027-01-22 date could only red. The 79 pinned rows stay pinned and shrink-only; a new Load-bearing "
+            "row with neither demote_by nor demote_when still reds.",
+            "tests/test_obligation_carriers_3597.py",
+        ),
     },
     "ledgers/obligation_residue_3597.py::OBLIGATION_RESIDUE": {
         "carrier": _REGISTRY_CARRIER,
@@ -435,6 +491,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "44 rows (44 at the seal): zero homed in eleven weeks. Most blocks sit in docs/PROPORTIONALITY.md "
             "and docs/DECISIONS.md, which the same overdue proportionality re-read walks; one week after "
             "DEMOTE_FIELD_RESIDUE's date so the two reviews read one re-read's outcome, not one shared deadline."
+        ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-01-29 date waited on the same retired proportionality re-read and on an ADR pass no session "
+            "performs at rest; none of its 44 blocks was homed in eleven weeks. An unhomed obligation added to a "
+            "governed surface still reds, and an edit to a pinned block still re-keys it and must home it.",
+            "tests/test_obligation_carriers_3597.py",
         ),
     },
     "ledgers/gate_census_unproven_residue.py::UNPROVEN_RESIDUE": {
@@ -448,6 +512,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "time, with no dedicated drain lane. The estate cannot be paid down inside one quarter at that "
             "rate; the review re-measures and either re-dates on a new count or schedules a proving lane."
         ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-03-05 date would re-count the 515 unproven gates and decide whether to schedule a proving lane, "
+            "which is development work by definition. The census moves only with code changes; BASELINE_UNPROVEN_GATES "
+            "is still never raised and a new gate with no verdict still reds the census.",
+            "tests/test_gate_census_lane_3000.py",
+        ),
     },
     "tests/test_fixture_frame_pairing_3222.py::_PT_PAIRED_RESIDUE": {
         "carrier": _REGISTRY_CARRIER,
@@ -459,6 +531,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "5 rows (4 at the seal; one added by ruling #4219 on 2026-09-27). Each row is a RECORDED RULING "
             "that its fixture's UTC frame is the handler's correct frame — not debt awaiting a fix — so the "
             "full 90-day window is the honest horizon: the review re-checks that each ruling still holds."
+        ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "Each of the 5 rows is a recorded ruling that its fixture's UTC frame is the right one for its handler. "
+            "The 2027-03-10 review only re-checked that the rulings still hold, and they cannot stop holding while "
+            "neither the fixtures nor the handlers change. A new unpaired fixture still reds.",
+            "tests/test_fixture_frame_pairing_3222.py",
         ),
     },
     "tests/test_reader_truth_structural_rulings_3337.py::TIEBREAK_RESIDUE": {
@@ -472,6 +552,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "tiebreak condition. The reader-truth judge is advisory since #3251, so neither row gates a "
             "deploy; the review asks whether a structural ruling has become cheap enough to make."
         ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The reader-truth judge has been advisory since #3251, so neither of the 2 tiebreak rows gates anything "
+            "live. The 2027-03-08 review only asked whether a structural ruling had become cheap enough to make. A new "
+            "tiebreak row still reds.",
+            "tests/test_reader_truth_structural_rulings_3337.py",
+        ),
     },
     "tests/test_time_invariant_helpers_1964.py::_ISO_IDIOM_RESIDUE": {
         "carrier": _REGISTRY_CARRIER,
@@ -483,6 +571,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "10 files (10 at the seal): none converted since. Each is a mechanical move to "
             "common.pacific_time.parse_iso_utc in a deployed Lambda, so one lane could drain it; dated "
             "before the larger ledgers because it is the cheapest to finish."
+        ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-02-19 date marked the cheapest drain: moving 10 files to common.pacific_time.parse_iso_utc. That "
+            "is a code change to deployed Lambdas, and code changes stop at rest; the existing call sites behave as "
+            "they have since the seal. A new file using the idiom still reds.",
+            "tests/test_time_invariant_helpers_1964.py",
         ),
     },
     "tests/a11y_baseline.json": {
@@ -496,6 +592,16 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
             "rows cite the registry carrier (#6595; until 2026-12-13 they cited #5526, the P2 that owned this ledger's "
             "guards). Dated first among the large ledgers because that fix is the live question."
         ),
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-02-05 date re-measured the accepted axe debt (40 page rows, 34 serious) to decide whether fixing "
+            "it is worth a lane, which is site development. What protects readers is unchanged: a new serious or "
+            "critical violation still fails the visual-QA gate against this baseline, every serious row must still "
+            "cite an open owner (tests/test_a11y_ledger_3548.py), and the shrink dead-man still reds a row left "
+            "unharvested.",
+            "tests/test_a11y_shrink_deadman_3546.py",
+        ),
     },
     "ledgers/training_charter_residue.py::TRAINING_CHARTER_RESIDUE": {
         "carrier": "#5050",  # the W1 engine epic: each lane that moves a read onto the charter deletes its row
@@ -503,6 +609,14 @@ RESIDUE_LEDGERS: Dict[str, Dict[str, str]] = {
         "declared": "2026-10-18",
         "expires": "2027-01-15",  # declared + 89 days — inside MAX_EXPIRY_DAYS
         "consumer": "tests/test_training_charter_derivation_5068.py",
+        "retired_at_rest": (
+            _AT_REST_RULING,
+            "Retired at rest (#6654). "
+            "The 2027-01-15 date waited on the W1 training-engine epic (#5050), which is closed; moving the remaining "
+            "hand copies onto charter reads is engine development. The ratchet still reds a new hand copy of a charter "
+            "value, and any row whose live count fell.",
+            "tests/test_training_charter_derivation_5068.py",
+        ),
     },
 }
 
@@ -605,7 +719,7 @@ def _symbol_exists(root: Path, key: str) -> bool:
 
 
 def registry_findings(
-    registry: Optional[Dict[str, Dict[str, str]]] = None,
+    registry: Optional[Dict[str, Dict[str, Any]]] = None,
     discovered: Optional[Iterable[str]] = None,
     root: Path = ROOT,
 ) -> List[str]:
@@ -642,6 +756,91 @@ def registry_findings(
     return problems
 
 
+def _retirement_defects(value: Any, root: Path, names: str) -> List[str]:
+    """What is wrong with one `(ruling day, reason, guard path)` at-rest retirement, if anything (#6654)."""
+    if not (isinstance(value, tuple) and len(value) == 3 and all(isinstance(v, str) and v.strip() for v in value)):
+        return ["must be (ruling YYYY-MM-DD, reason, guard path), every part non-empty"]
+    ruled, reason, guard = value
+    problems: List[str] = []
+    if parse_day_literal(ruled) is None:
+        problems.append(f"ruling day {ruled!r} is not YYYY-MM-DD")
+    if "#6654" not in reason or len(reason) < 120:
+        problems.append("the reason must cite #6654 and say, for this row alone, why its date guards nothing live")
+    target = root / guard
+    if not target.is_file():
+        problems.append(f"guard {guard} does not exist — a row may be retired only while a named check still holds it")
+    elif names not in target.read_text(encoding="utf-8"):
+        problems.append(f"guard {guard} never names {names!r}, so it cannot be what still holds it")
+    return problems
+
+
+def retirement_findings(
+    registry: Optional[Dict[str, Dict[str, Any]]] = None,
+    retired_demotes: Optional[Dict[str, Tuple[str, str, str]]] = None,
+    proportionality_text: Optional[str] = None,
+    root: Path = ROOT,
+) -> List[str]:
+    """Pure over its inputs. Every at-rest retirement (#6654) that breaks its contract: malformed, a guard that
+    does not exist or does not name its ledger, a reason shared with another row (no blanket waivers, owner rule
+    2026-12-07), or a retired `demote_by:` key that names no live dated Load-bearing row, or one with no
+    `demote_when:` left."""
+    reg = RESIDUE_LEDGERS if registry is None else registry
+    dem = RETIRED_DEMOTE_BY if retired_demotes is None else retired_demotes
+    ptext = _proportionality_text(root) if proportionality_text is None else proportionality_text
+    problems: List[str] = []
+    seen: Dict[str, str] = {}
+    for key, entry in sorted(reg.items()):
+        value = (entry or {}).get(RETIRED_AT_REST_FIELD)
+        if value is None:
+            continue
+        names = key.partition("::")[2] or Path(key).name
+        problems += [f"{key}: retired_at_rest {p}" for p in _retirement_defects(value, root, names)]
+        if isinstance(value, tuple) and len(value) == 3:
+            other = seen.setdefault(str(value[1]), key)
+            if other != key:
+                problems.append(f"{key}: retired_at_rest shares its reason with {other} — each row carries its own (no blanket waivers)")
+    rows = {demote_row_key(sub): row for sub, row in load_bearing_rows(ptext)}
+    for key, value in sorted(dem.items()):
+        row = rows.get(key)
+        if row is None or not DEMOTE_BY_RE.search(row):
+            problems.append(f"{key}: RETIRED_DEMOTE_BY names no Load-bearing row carrying `demote_by:` (phantom — delete the entry)")
+        elif not DEMOTE_WHEN_RE.search(row):
+            problems.append(f"{key}: a row may retire its `demote_by:` date only while it keeps a `demote_when:` condition")
+        problems += [f"{key}: RETIRED_DEMOTE_BY {p}" for p in _retirement_defects(value, root, "evening_checkin")]
+        if isinstance(value, tuple) and len(value) == 3:
+            other = seen.setdefault(str(value[1]), key)
+            if other != key:
+                problems.append(f"{key}: RETIRED_DEMOTE_BY shares its reason with {other} — each row carries its own")
+    return problems
+
+
+def _is_retired(value: Any) -> bool:
+    """The probe's own reading: a well-formed (day, reason, guard) tuple. A malformed one stays LIVE (fail-closed)."""
+    return isinstance(value, tuple) and len(value) == 3 and parse_day_literal(value[0]) is not None
+
+
+def retired_at_rest(
+    registry: Optional[Dict[str, Dict[str, Any]]] = None,
+    retired_demotes: Optional[Dict[str, Tuple[str, str, str]]] = None,
+    proportionality_text: Optional[str] = None,
+) -> List[str]:
+    """Printable lines for every retired-at-rest row the probe skips (#6654) — never a red, always visible."""
+    reg = RESIDUE_LEDGERS if registry is None else registry
+    dem = RETIRED_DEMOTE_BY if retired_demotes is None else retired_demotes
+    ptext = _proportionality_text() if proportionality_text is None else proportionality_text
+    out = [
+        f"residue ledger {key} — review dated {entry.get('expires')} retired {entry[RETIRED_AT_REST_FIELD][0]}; still held by {entry[RETIRED_AT_REST_FIELD][2]}"
+        for key, entry in sorted(reg.items())
+        if _is_retired((entry or {}).get(RETIRED_AT_REST_FIELD))
+    ]
+    for sub, row in load_bearing_rows(ptext):
+        value = dem.get(demote_row_key(sub))
+        m = DEMOTE_BY_RE.search(row)
+        if m and _is_retired(value):
+            out.append(f"proportionality row {sub[:80]!r} — demote_by {m.group(1)} retired {value[0]}; its demote_when stays")
+    return out
+
+
 def dated_obligation_findings(dated: Optional[Dict[Tuple[str, str], Dict[str, str]]] = None) -> List[str]:
     reg = DATED_OBLIGATIONS if dated is None else dated
     problems: List[str] = []
@@ -661,21 +860,30 @@ def dated_obligation_findings(dated: Optional[Dict[Tuple[str, str], Dict[str, st
 # ── 3. the probe the calendar runs ─────────────────────────────────────────────────────────
 def expired_carriers(
     today: date,
-    registry: Optional[Dict[str, Dict[str, str]]] = None,
+    registry: Optional[Dict[str, Dict[str, Any]]] = None,
     dated: Optional[Dict[Tuple[str, str], Dict[str, str]]] = None,
     proportionality_text: Optional[str] = None,
+    retired_demotes: Optional[Dict[str, Tuple[str, str, str]]] = None,
 ) -> List[str]:
     """Pure over its inputs. Every residue ledger, dated obligation and Load-bearing
     `demote_by:` row strictly past its date on `today` (the file is read only when
-    `proportionality_text` is None)."""
+    `proportionality_text` is None) — except a row retired at rest (#6654), which
+    `retired_at_rest()` prints instead."""
     reg = RESIDUE_LEDGERS if registry is None else registry
     dreg = DATED_OBLIGATIONS if dated is None else dated
+    dem = RETIRED_DEMOTE_BY if retired_demotes is None else retired_demotes
     ptext = _proportionality_text() if proportionality_text is None else proportionality_text
     out: List[str] = []
-    for sub, day in demote_by_dates(ptext):
+    for sub, row in load_bearing_rows(ptext):
+        m = DEMOTE_BY_RE.search(row)
+        if not m or _is_retired(dem.get(demote_row_key(sub))):  # #6654: a retired demote_by never reds
+            continue
+        day = parse_day_literal(m.group(1))
         if day is None or is_past(day, today):
-            out.append(f"proportionality row {sub!r} — demote_by {day or 'UNPARSEABLE'} has passed: demote it, or re-date it")
+            out.append(f"proportionality row {sub[:120]!r} — demote_by {day or 'UNPARSEABLE'} has passed: demote it, or re-date it")
     for key, entry in sorted(reg.items()):
+        if _is_retired((entry or {}).get(RETIRED_AT_REST_FIELD)):  # #6654: retired at rest — printed, never red
+            continue
         exp = parse_day_literal((entry or {}).get("expires"))
         if exp is None or is_past(exp, today):
             out.append(f"residue ledger {key} — expires {exp or 'UNPARSEABLE'} (carrier {(entry or {}).get('carrier', '?')})")
@@ -709,10 +917,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         lapsed = expired_carriers(today)
         for line in lapsed:
             print(f"EXPIRED  {line}")
+        for line in retired_at_rest():
+            print(f"RETIRED  {line}")
         print(f"{len(lapsed)} expired carrier(s) as of {today}")
         return 1 if lapsed else 0
     unhomed = live_unhomed_obligations()
-    problems = registry_findings() + dated_obligation_findings()
+    problems = registry_findings() + dated_obligation_findings() + retirement_findings()
     print(f"obligations unhomed on governed surfaces: {len(unhomed)}")
     print(f"Load-bearing proportionality rows with no demote_by/demote_when: {len(rows_missing_demote_field(_proportionality_text()))}")
     print(f"residue ledgers registered: {len(RESIDUE_LEDGERS)} · dated obligations: {len(DATED_OBLIGATIONS)}")

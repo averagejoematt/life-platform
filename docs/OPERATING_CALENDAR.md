@@ -21,10 +21,10 @@ dated artifact, and the dead-man reds when a window closes empty.
 | emf-series-census | ledger re-read | 31d | +7d | session | dated line in `docs/PROPORTIONALITY.md` · `^- EMF census: (\d{4}-\d{2}-\d{2})` |
 | fullreview-full (RETIRED 2026-12-13) | `/review full` | 31d | +7d | session | `docs/reviews/` · `^fullreview_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | managed-where-reverify | ledger re-read | 31d | +7d | session | dated line in `docs/MANAGED_WHERE_LEDGER.md` · `^- Re-verified: (\d{4}-\d{2}-\d{2})` |
-| craft-review | `/review craft` | 92d | +14d | session | `docs/reviews/` · `^craft_grades_(\d{4}-\d{2}-\d{2})\.json$` |
-| frontier-plan | `/frontier-plan` | 92d | +14d | owner-attended | `docs/reviews/` · `^FRONTIER_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
+| craft-review (RETIRED 2026-12-13) | `/review craft` | 92d | +14d | session | `docs/reviews/` · `^craft_grades_(\d{4}-\d{2}-\d{2})\.json$` |
+| frontier-plan (RETIRED 2026-12-13) | `/frontier-plan` | 92d | +14d | owner-attended | `docs/reviews/` · `^FRONTIER_REVIEW_(\d{4}-\d{2}-\d{2})\.md$` |
 | proportionality-reread (RETIRED 2026-12-13) | ledger re-read | 92d | +14d | owner-attended | dated line in `docs/PROPORTIONALITY.md` · `^- Re-read: (\d{4}-\d{2}-\d{2})` |
-| sdlc-review | `/review sdlc` | 92d | +14d | owner-attended | `docs/reviews/` · `^sdlc_review_grades_(\d{4}-\d{2}-\d{2})\.json$` |
+| sdlc-review (RETIRED 2026-12-13) | `/review sdlc` | 92d | +14d | owner-attended | `docs/reviews/` · `^sdlc_review_grades_(\d{4}-\d{2}-\d{2})\.json$` |
 | usage-read | ledger re-read | 92d | +7d | session | `docs/reviews/` · `^USAGE_READ_(\d{4}-\d{2}-\d{2})\.md$` |
 
 ## Standing obligations (re-homed onto entries — they die with sessions otherwise)
@@ -42,8 +42,11 @@ dated artifact, and the dead-man reds when a window closes empty.
 ## Retired at rest (owner ruling 2026-12-13, ADR-175 amendment, #6654)
 
 - **accuracy-full** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
+- **craft-review** (2026-12-13) — Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654): "No more backlog-sweep exercises, architecture reviews or feature development under this mandate." This supersedes the 2026-12-10 re-ruling (#6238, PR #6576), which kept the craft review quarterly three days before development stopped. With no code changing, there is no new craft to grade; the per-PR format, lint and type gates still hold every change. Run `/review craft` on request; reviving the clock is deleting this field.
+- **frontier-plan** (2026-12-13) — Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654): the full-horizon review plans new capability, and the direction rules out feature development and architecture reviews while the platform is at rest. It supersedes the 2026-12-10 re-ruling that kept it quarterly. `/frontier-plan` still runs on request; reviving the clock is deleting this field.
 - **fullreview-full** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
 - **proportionality-reread** (2026-12-13) — Retired at rest by owner ruling 2026-12-13 (ADR-175 amendment, #6654): under the 2026-11-30 at-rest decision this review ritual is no longer performed, so its clock only produced reds nobody acts on. The procedure stays runnable on request; reviving the clock is deleting this field. Data-integrity, security, freshness, cost and deployment checks are not retired.
+- **sdlc-review** (2026-12-13) — Retired at rest by the owner's direction of 2026-12-13 (ADR-175 amendment, #6654), which ends architecture and process reviews under the at-rest mandate and supersedes the 2026-12-10 re-ruling that kept this one. Its two obligations (re-grade the QA scorecard against the #1425 targets; revisit ADR-138's release topology if real multi-user traffic arrives) steer development, and no development is happening. The deploy gates, smoke and rollback it would grade keep running on every deploy. Reviving the clock is deleting this field.
 - **review carry-forward cap** (#3603) — rides `fullreview-full` and retires with it; `--due` no longer exits 4.
 
 ## Why each entry (registry reasons, verbatim)

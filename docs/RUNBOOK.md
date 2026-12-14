@@ -23,16 +23,28 @@ Active development stopped on 2026-12-13 (ADR-175). This section is the whole of
 
 - **The weekly page**, Sunday morning. It is the regular sign of life: the daily brief is deliberately not sent on quiet days (#6394), so a missing daily brief means nothing, and a missing Sunday page means something is wrong.
 - **An owner-action email**, 8 AM Pacific, only when a step needs you: reconnect a data source, approve or hold a chronicle draft or a held Panel episode, an overdue calibration or fitness battery, or AI paused at the monthly ceiling. The list is `lambdas/operational/owner_actions.py` (ADR-170). The subject line is the instruction.
-- **A text message** for four things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, and budget tier 3.
+- **Important alarms still red**, in that same 8 AM email, under "Still red": what the condition is, how long it has been red, anything you can check yourself, and the action (ADR-170, amended 2026-12-13). "Important" means the alarm is routed to the urgent or the paging topic. An alarm that fired and recovered before 8 AM is not listed. Lower-priority reds are counted in one line and never listed.
+- **A page, by email**, at once, for six things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, budget tier 3, and the two alarms that watch the 8 AM email's own sender (it errored, or its queue has held a notification for more than a day). The page arrives from "AWS Notifications" with a subject beginning `ALARM:`. It does not pass through the function that sends the 8 AM email, so that function's failure still reaches you. Text messages are not in use: the account's SMS never delivered, and email is the chosen channel (owner decision 2026-12-13, ADR-143 amendment).
 
-Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age. Do that about once a month, or whenever the Sunday page fails to arrive.
+Two things keep the page alive. It is one SNS email subscription on `life-platform-paging`: never press "unsubscribe" in an AWS Notifications email, because one click removes the page and nothing reports it. And a new subscription must be confirmed from its "Subscription Confirmation" email within 48 hours or SNS deletes it; re-creating it needs a session. The read-only check is `aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-west-2:<account>:life-platform-paging` — the email row must show a full subscription ARN, not `PendingConfirmation`.
+
+Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age.
+
+### When the Sunday page or the 8 AM email stops arriving
+
+The 8 AM email is silent by design on a day with nothing to act on, so a quiet morning means nothing. The Sunday page is the one message that should always arrive.
+
+1. One Sunday page is missing: look in spam, and check that the forwarding address behind your mail domain still delivers (send yourself a message).
+2. A page email arrived saying the alert email's sender failed: the 8 AM email is down, not the platform. Open a session.
+3. The Sunday page is missing two weeks running, or mail from the platform has stopped altogether: open a session. Its pre-flight lists every lit alarm. The first two reads are `aws sesv2 get-suppressed-destination --email-address <your address>` (a hard bounce puts your address on the SES suppression list, which stops every platform email until it is removed) and the last runs of `weekly-digest` and `life-platform-alert-digest` ("How to Check If Ingestion Ran" below works for any function).
+4. Nothing watches the Sunday page itself. Its absence is the signal; that is the design.
 
 ### What only you can do, and how often
 
 | What | How often | What happens if it is missed |
 |---|---|---|
 | Log food in MacroFactor and export to the Dropbox folder | Daily logging; export at least weekly, before Monday morning | The nutrition coach is held out of the Monday public brief and `qa-smoke-warnings` lights |
-| Keep Health Auto Export syncing on the phone | Continuous; open the app if Apple Health rows stop | Apple Health days arrive late or go missing |
+| Keep Health Auto Export syncing on the phone | Continuous; open the app if Apple Health rows stop | Apple Health days arrive late or go missing. A stopped sync is not emailed. The phone keeps the history: run a manual export over the missing dates, a few days per export ("Apple Health: webhook payload too large" below). One late MacroFactor export likewise refills nutrition |
 | Weigh in | As you choose | The site says how many days the scale has been silent |
 | Approve or hold a chronicle draft | When the preview email arrives | Nothing publishes and nothing is emailed until you approve; drafts stay held. Approving a week older than the newest draft publishes it on the site but sends no subscriber email |
 | Reconnect a source when the "reconnect a data source" email arrives | Rare | That source stops; the gap back-fills after the reconnect (see "When a login expires" below) |
@@ -42,7 +54,7 @@ Every other alarm is recorded each morning in the digest log and is not emailed.
 
 1. The email names the source. Static tokens (Todoist, Habitify, Hevy) are replaced at the provider and stored in Secrets Manager; OAuth sources (Whoop, Withings, Eight Sleep, Dropbox) are re-authorised with the script named in `docs/SECRETS_ROTATION.md`. Strava has no script; its by-hand steps are in the same file.
 2. Clear that source's auth-breaker marker, or the next scheduled run is skipped too. The Whoop, Withings, Dropbox and Eight Sleep scripts clear it themselves once the new token verifies; for every other source, run the delete command in Common Issues below — the Garmin entry's Step 2, "the same shape clears any source" (`sk = AUTH_FAILURE`). The read-only check for a live marker is under "ingest-auth-unhealthy-24h".
-3. Trigger one run ("How to Manually Trigger a Lambda"). The gap-aware backfill refills the missed days.
+3. Trigger one run ("How to Manually Trigger a Lambda"). The gap-aware backfill refills the missed days, but it reaches back only 7 days (`LOOKBACK_DAYS`, default 7). For a longer gap, invoke the source once per missing day with the payload `{"date_override":"YYYY-MM-DD"}`; a session can loop it.
 4. The alarms clear by themselves as their windows roll past the last failure — up to 15 hours for the fleet alarm, up to 24 for a daily source.
 
 ### When something breaks
@@ -51,17 +63,21 @@ Every other alarm is recorded each morning in the digest log and is not emailed.
 |---|---|
 | A bad Lambda deploy | "Rolling Back a Failed Lambda" below. The stored rollback zips expire 30 days after a deploy; after that the rollback is a redeploy from a known-good commit |
 | A bad site deploy | It rolls itself back when the smoke or visual gate fails (`docs/CONVENTIONS.md` §4b). A rolled-back daily rebuild leaves the previous day's snapshot live |
-| Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly export and the NAS copy (`docs/DISASTER_RECOVERY.md`) |
-| Deleted S3 objects | "S3 Safety Rules" below (versioning) |
+| Lost or damaged table data | "DynamoDB PITR Restore" below (35 days), then the monthly and weekly in-account exports — the NAS does not hold a table copy yet (`docs/DISASTER_RECOVERY.md`) |
+| Deleted S3 objects | "S3 Safety Rules" below (versioning). Earlier versions under `site/`, `raw/`, `generated/` and `imports/` are kept for only 7 days; after that, `raw/` comes back from the us-east-2 replica (`docs/DISASTER_RECOVERY.md`) |
+| The homepage's "Snapshot taken" line is more than a day old | The daily rebuild did not run or was rolled back. The site keeps serving the last good snapshot. This is recorded, not emailed. If it persists, the usual cause after a long quiet spell is GitHub switching off scheduled workflows in a public repository after 60 days without activity (GitHub normally emails a warning first): re-enable them in the repository's Actions tab ("Enable workflow") or with `gh workflow enable <file>`, starting with `web-preview-deploy.yml` |
+| A data gap longer than a week after a reconnect | "When a login expires" step 3: one `date_override` run per missing day |
 | AI spend at the ceiling | The tier resets on the 1st; the manual reset is in `CLAUDE.md` → "AI Inference" |
 
 ### What is deliberately off
 
 - The self-healing remediation agent: SSM `/life-platform/remediation-mode` = `off`. Never set `shadow` without a separate owner decision.
-- Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes.
+- Chronicle auto-publish: drafts are generated weekly and held; only the approve link publishes. The weekly generation itself stays on by owner decision (2026-12-13): the Chronicle is the contemporaneous record of the journey and is not paused for cost. A draft you never approve stays private and is kept.
 - Paused sources: the `paused` facet in `lambdas/ingestion/source_registry.py` (Garmin, food delivery and the syndication sources).
-- The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395.
+- The public predictions switch and the retirement of the twice-weekly coach narratives: built, off, tracked on #6395. The coach-page switch is held by owner ruling (2026-12-13): it would leave five of seven coach pages empty or stale. Public predictions wait for a separate, explicit owner go; 2027-01-05 is a checkpoint, not a launch date.
 - The Hevy weekly routine cron and the between-chronicle schedule.
+- Text-message paging: not in use (see "What reaches you without asking").
+- The development review rituals (full review, accuracy review, proportionality re-read): retired at rest (ADR-175 amendment, 2026-12-13). Every data, security, freshness and deployment check still runs.
 
 ### What it costs
 
@@ -71,9 +87,22 @@ A quiet month costs well under the monthly ceiling in `CLAUDE.md` → "AI Infere
 
 - 2026-12-29 — billing read #3 (cost programme).
 - 2027-01-01 — the two legacy Anthropic key secrets are deleted permanently; nothing reads them.
+- 2027-01-03, 4 PM Pacific — Strava's API address changes; the code switches by itself. If a "a device's data is not arriving" email names Strava afterwards, open a session.
+- 2027-01-05 — the earliest checkpoint for the public predictions decision (#6395). Nothing happens on the date by itself.
 - 2027-01-08 — the MCP API key rotates; remote MCP clients sign in once afterwards.
 - 2027-01-13 — delete the disabled `mw-key` at Anthropic if nothing broke.
 - Early February 2027 — January is the first full quiet month; read its bill as the at-rest run rate.
+- 2027-03-01 — the site's certificate expires; AWS renews it automatically from about 1 January. Act only if an AWS email says the renewal failed.
+
+### What reopens development
+
+Nothing on a calendar. Open a session when one of these happens, and not otherwise:
+
+- a page email, or a "Still red" entry in the 8 AM email that returns for several days;
+- the Sunday page missing two weeks running;
+- a "reconnect a data source" email whose reconnect does not clear it, or a gap longer than a week to refill;
+- a notice from a vendor, AWS or GitHub that something the platform uses is changing or being switched off (an API version, a Lambda runtime, the scheduled workflows);
+- a decision you want carried out: the #6395 switches, the Chronicle pause, a new device or source.
 
 ---
 

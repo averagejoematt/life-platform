@@ -71,7 +71,8 @@ def test_the_predicate():
 def test_the_desk_and_legacy_audit_previous_installments():
     from content import story_pipeline
 
-    prev = story_pipeline._published_before(_Table(_rows()), PK, "2026-12-15", 3)
+    # #6664: week 15 is the week that ends 2026-12-15; a row is labelled by its own week, so week 3 had no such past
+    prev = story_pipeline._published_before(_Table(_rows()), PK, "2026-12-15", 15)
     assert list(prev.values()) == [CLEAN_MD]
 
 

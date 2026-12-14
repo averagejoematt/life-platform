@@ -193,7 +193,11 @@ def test_deploy_docs_freshness_ceiling_is_not_vacuous():
     (d / "FRESH.md").write_text("> **Status:** canonical · **Verified:** 2026-07-18\n\nfresh\n", encoding="utf-8")
     (d / "MANIFEST.md").write_text("> **Status:** superseded · dead\n\ndead\n", encoding="utf-8")
     (d / "NOVERIFY.md").write_text("> **Status:** canonical\n\nno date\n", encoding="utf-8")
-    problems, stale = idx.check_deploy_docs(deploy_dir=d, today=date(2026, 7, 18))
+    # #6654: the 180-day leg is retired at rest — OLD.md is advisory-only by default, and passing
+    # hard_retired=None (the revival) re-arms it: the mutation control for the retirement.
+    retired_problems, _ = idx.check_deploy_docs(deploy_dir=d, today=date(2026, 7, 18))
+    assert idx.FRESHNESS_HARD_RETIRED_AT_REST and not any("OLD.md" in p for p in retired_problems), retired_problems
+    problems, stale = idx.check_deploy_docs(deploy_dir=d, today=date(2026, 7, 18), hard_retired=None)
     joined = "\n".join(problems)
     assert any("README.md" in p and "missing status header" in p for p in problems), joined
     assert any("OLD.md" in p and "unverified" in p for p in problems), joined

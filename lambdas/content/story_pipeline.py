@@ -27,8 +27,12 @@ class _Gates:
         prev_dossier: Optional[Dict[str, Any]] = None,
         previous: Optional[Dict[int, str]] = None,
         private_calls: Any = private_call_check.NOT_WIRED,
+        unverified_weeks: Any = (),
     ):
         self.n, self.dossier = n, dossier
+        # #6664: earlier weeks with no APPROVED installment (a draft awaiting approval, or a gap). A recall of one may
+        # carry only what this week's dossier supports — an unapproved draft is never evidence.
+        self.unverified = {int(w) for w in unverified_weeks or () if int(w) < n}
         # #6199 P: the calls the publication policy keeps private, read at run time (None: unreadable → every text is held)
         self.private_calls = private_calls
         self.previous = previous or {}  # week -> that installment's post + episode text (callback checks)
@@ -80,22 +84,26 @@ class _Gates:
         _title, body = story_writers.split_title(md)
         return (
             story_craft.chronicle_findings(body, week=self.n, weight_known=self.weight_known)
-            + story_craft.callback_findings(body, self.previous)
+            + _callbacks(self, body)
             + story_craft.quote_findings(body, self.corpus)
             + story_craft.repeat_findings(body, self.previous, self.owner_lines)
-            + story_checks.activity_word_findings(body, self.dossier)  # #6199: a review note (``review``), never a hold
+            + _review(self, body)
         )
+
+    def callbacks(self, text: str) -> List[str]:
+        return _callbacks(self, text)
 
     def review(self, body: str) -> List[str]:
         """#6199: the review's regression cases that are notes, not holds (an activity word the stored sport type
-        contradicts). ``craft:``-prefixed, so they route the week to the owner's preview and never block it."""
-        return story_checks.activity_word_findings(body, self.dossier)
+        contradicts). ``craft:``-prefixed, so they route the week to the owner's preview and never block it. #6664 G7:
+        causal phrasing in the body is one too — flagged for correction or the owner's review, never rewritten by code."""
+        return _review(self, body)
 
     def craft_episode(self, ep: Dict[str, Any]) -> List[str]:
         txt = story_writers.episode_text(ep)
         return (
             story_craft.episode_findings(ep.get("turns", []), segments=self.n > 0)
-            + story_craft.callback_findings(txt, self.previous)
+            + _callbacks(self, txt)
             + story_craft.repeat_findings(txt, self.previous, self.owner_lines)
         )
 
@@ -133,7 +141,7 @@ class _Gates:
                 footer_pattern=story_writers.CHRONICLE_FOOTER,
                 owner_lines=self.owner_lines,
             )
-            + story_craft.callback_findings(body, self.previous)
+            + _callbacks(self, body)
             + story_craft.quote_findings(body, self.corpus)
             + _private(self, md)
         )
@@ -161,6 +169,53 @@ class _Gates:
             + self.private(txt + "\n" + "\n".join(str(ep.get(k) or "") for k in ("title", "excerpt")))
             + story_writers.fact_check(txt, self.dossier, context=self.context)
         )
+
+
+_WEEK_REF = re.compile(r"\bWeek\s+(\d+)\b", re.IGNORECASE)
+_LAST_WEEK = re.compile(r"\blast week\b", re.IGNORECASE)
+_CLOCK_OR_YEAR = re.compile(r"\b\d{1,2}:\d{2}\b|\b(?:Day|Week|Month)\s+\d+\b|\b20\d\d\b", re.IGNORECASE)
+_FIGURE = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![\w])")
+
+
+def unverified_recall_findings(text: str, unverified: Any, allowed: Any, *, week: int) -> List[str]:
+    """#6664: a sentence that recalls an earlier week with no APPROVED installment — a draft still awaiting approval,
+    or a week nothing covers — may carry only figures this week's dossier supports (``allowed``). A figure that only
+    the unapproved draft could have supplied is a finding: a draft is continuity context, never evidence. Pure."""
+    weeks = {int(w) for w in unverified or ()}
+    if not weeks:
+        return []
+    out: List[str] = []
+    for sent in re.split(r"(?<=[.!?])\s+", text or ""):
+        refs = {int(m) for m in _WEEK_REF.findall(sent)}
+        if _LAST_WEEK.search(sent):
+            refs.add(week - 1)
+        for wk in sorted(refs & weeks):
+            for m in _FIGURE.finditer(_CLOCK_OR_YEAR.sub(" ", sent)):
+                whole = m.group(1).replace(",", "")
+                val = float(f"{whole}.{m.group(2)}" if m.group(2) else whole)
+                if story_checks._fmt(val) in allowed:
+                    continue
+                out.append(
+                    f"callback: {m.group(0)!r} in a sentence recalling Week {wk}, which has no approved installment — an "
+                    f"unapproved draft is not evidence; support it from this week's figures or leave it out: {sent[:110]!r}"
+                )
+    return out
+
+
+def _callbacks(g: Any, text: str) -> List[str]:
+    """The callback gate against the approved past (labelled by each row's own week), plus #6664's continuity check: a
+    figure in a sentence recalling a week with no approved installment must be one this week's dossier carries. On any
+    gate object (a hand-built one without ``unverified`` has no unapproved weeks)."""
+    n = getattr(g, "n", None)
+    out = story_craft.callback_findings(text, g.previous, week=n)
+    if n is not None:
+        out += unverified_recall_findings(text, getattr(g, "unverified", ()), g.allowed, week=n)
+    return out
+
+
+def _review(g: Any, body: str) -> List[str]:
+    """``_Gates.review`` on any gate object: the activity-word notes (#6199) and the causal-phrasing notes (#6664 G7)."""
+    return story_checks.activity_word_findings(body, g.dossier) + story_writers.causal_findings(body)
 
 
 def load_private_calls(table: Any) -> Any:
@@ -229,7 +284,8 @@ def _write_post_edited(g: _Gates, dossier, budget, ledger, n, previous, log=prin
         return md, findings, {"accepted": 0, "rounds": [], "advisory": ["editor skipped: the writer's draft was cut off"], "cost_usd": 0.0}
     record = story_editor.revise(
         md,
-        packet=story_editor.packet_for(dossier, budget, ledger, n, previous),
+        # #6664: the editor is a critic too — its packet (what a revision may draw on) is the AUTHORITATIVE tier only
+        packet=story_editor.packet_for(dossier, budget, ledger, n, story_writers.authoritative_only(previous)),
         allowed=g.allowed | story_editor.packet_numbers(dossier, budget, ledger),
         notes_for=lambda body: story_editor.craft_notes(
             body, dossier=dossier, weight_known=g.weight_known, previous=g.previous, owner_lines=g.owner_lines
@@ -279,16 +335,108 @@ def stats_line(week: int, dossier: Dict[str, Any]) -> str:
     return " · ".join(p for p in parts if p)
 
 
-def _published_before(table: Any, chronicle_pk: str, date_str: str, n: int) -> Dict[int, str]:
-    """The last two published installments before ``date_str``, keyed n-1 and n-2: the writer's continuity and the
-    callback/repeat gates' memory. One read for the desk and the legacy audit, so the two gates see the same past."""
+PROVISIONAL_STATUS = "draft"  # a draft waiting for the owner's approval: continuity context, never evidence (#6664)
+MAX_PROVISIONAL = 3  # the live case (2026-12): three drafts wait after the last published week
+_RECALL_FLAGS = ("withdrawn", "tombstone", "hidden", "unlisted")
+
+
+def _row_week(it: Dict[str, Any], weeks_by_end: Dict[str, int]) -> Optional[int]:
+    """A chapter row's OWN week (#6664 G5): its ``week_number``, else the season week its date ends. Never its position
+    among the rows read — a skipped, held or retired week shifts every position after it."""
+    try:
+        if it.get("week_number") is not None:
+            return int(it["week_number"])
+    except (TypeError, ValueError):
+        pass
+    return weeks_by_end.get(str(it.get("date") or ""))
+
+
+def _provisional(it: Dict[str, Any]) -> bool:
+    """A draft awaiting approval in the current story: status ``draft`` and none of the flags that take a row out of
+    the story (withdrawn, tombstoned, hidden, unlisted). Retired and sent-back rows are not drafts."""
+    if str(it.get("status") or "").strip().lower() != PROVISIONAL_STATUS:
+        return False
+    return not any(it.get(flag) for flag in _RECALL_FLAGS)
+
+
+def _corrections(it: Dict[str, Any]) -> List[Dict[str, str]]:
+    """When the corrections recorded on an approved row (``revisions[]``) were made. Its ``content_markdown`` IS the
+    current edition, so the text read already carries them; the dates tell the writer an earlier edition is superseded.
+    The reasons stay out: one can name what a privacy correction removed."""
+    return [{"at": str(r.get("at") or "")[:10]} for r in it.get("revisions") or [] if isinstance(r, dict) and r.get("at")]
+
+
+def continuity_before(table: Any, chronicle_pk: str, date_str: str, n: int) -> Dict[str, Any]:
+    """Everything before the week ending ``date_str`` that the week ``n`` writer and gates may know, in two tiers (#6664).
+
+    ``authoritative``: the last two owner-approved installments (``chapter_reads.writer_may_read``), newest first, each
+    labelled by its OWN week and date, with its current edition and its recorded corrections. The callback/repeat gates
+    and the fact read read only this tier.
+    ``provisional``: up to ``MAX_PROVISIONAL`` drafts awaiting approval that are newer than the latest approved one —
+    narrative continuity for the writer only, marked as unapproved and not evidence. A draft older than an approved
+    installment is superseded by it and dropped.
+    ``missing``: the weeks after the latest approved installment and before ``n`` that neither tier covers — a gap the
+    writer must not paper over. Read from the absence of the expected week, whatever record (if any) a missed week has.
+
+    Retired, sent-back, withdrawn, hidden, unlisted and tombstoned rows are in neither tier. Rows are walked newest
+    first and their weeks must strictly fall: a row whose week is not below the last one kept (an earlier cycle's
+    colliding number, a duplicate) is not this story's past. Nothing here writes, publishes or changes approval state."""
     from boto3.dynamodb.conditions import Key
 
+    from content import story_dossier
+
+    weeks_by_end = {w["end"]: int(w["week"]) for w in story_dossier.season_weeks(through=date_str)}
     resp = table.query(
         KeyConditionExpression=Key("pk").eq(chronicle_pk) & Key("sk").between("DATE#", f"DATE#{date_str}~"), ScanIndexForward=False
     )
-    prior = [it for it in resp.get("Items", []) if chapter_reads.writer_may_read(it) and it.get("date", "") < date_str][:2]  # #6199 G1
-    return {max(0, n - 1 - i): str(it.get("content_markdown") or "") for i, it in enumerate(prior)}
+    rows = sorted(
+        (it for it in resp.get("Items", []) if str(it.get("date", "")) < date_str), key=lambda it: str(it.get("date", "")), reverse=True
+    )
+    authoritative: List[Dict[str, Any]] = []
+    provisional: List[Dict[str, Any]] = []
+    floor = n
+    for it in rows:
+        approved = chapter_reads.writer_may_read(it)  # #6199 G1: the authoritative tier's predicate, unchanged
+        if not approved and not _provisional(it):
+            continue
+        wk = _row_week(it, weeks_by_end)
+        if wk is None or wk >= floor:
+            continue
+        entry = {"week": wk, "date": str(it.get("date") or ""), "text": str(it.get("content_markdown") or "")}
+        if approved:
+            authoritative.append({**entry, "corrections": _corrections(it)})
+            floor = wk
+            if len(authoritative) == 2:
+                break
+        elif not authoritative and len(provisional) < MAX_PROVISIONAL:
+            provisional.append({**entry, "status": PROVISIONAL_STATUS})
+            floor = wk
+    covered = {e["week"] for e in authoritative + provisional}
+    if authoritative:
+        lo = authoritative[0]["week"]
+    elif provisional:
+        lo = min(e["week"] for e in provisional) - 1
+    else:
+        lo = n - 1
+    missing = [w for w in range(lo + 1, n) if w not in covered]
+    return {"week": n, "authoritative": authoritative, "provisional": provisional, "missing": missing}
+
+
+def previous_texts(continuity: Dict[str, Any]) -> Dict[int, str]:
+    """The callback/repeat gates' memory: the AUTHORITATIVE tier only, keyed by each row's own week (#6664)."""
+    return {e["week"]: e["text"] for e in continuity.get("authoritative", [])}
+
+
+def unverified_weeks(continuity: Dict[str, Any]) -> List[int]:
+    """Earlier weeks with no approved installment the gates can check a recall against: provisional drafts and gaps."""
+    return sorted({e["week"] for e in continuity.get("provisional", [])} | set(continuity.get("missing", [])))
+
+
+def _published_before(table: Any, chronicle_pk: str, date_str: str, n: int) -> Dict[int, str]:
+    """The last two published installments before ``date_str``, keyed by their OWN week numbers (#6664 G5 — once keyed
+    n-1 and n-2 by position, so week 10's text was checked as week 13's): the writer's continuity and the
+    callback/repeat gates' memory. One read for the desk and the legacy audit, so the two gates see the same past."""
+    return previous_texts(continuity_before(table, chronicle_pk, date_str, n))
 
 
 # ── the legacy writer's door (#6155, #6178) ──────────────────────────────────
@@ -344,7 +492,7 @@ def legacy_findings(g: _Gates, md: str, ledger: Dict[str, Any]) -> List[str]:
     """The desk's quote and ledger checks on a legacy draft: exact quotes against what the platform holds, callbacks
     against the published installments, and the title against the season's titles. Pure."""
     title, gmd, body = _legacy_text(md)
-    out = story_craft.quote_findings(body, g.corpus) + story_craft.callback_findings(body, g.previous) + _private(g, gmd)
+    out = story_craft.quote_findings(body, g.corpus) + _callbacks(g, body) + _private(g, gmd)  # #6664: labels by own week
     return out + _title_findings(title, ledger)
 
 
@@ -421,10 +569,16 @@ def live_week(table: Any, date_str: str, *, chronicle_pk: str = "USER#matthew#SO
     n = wk["week"]
     dossier, _nye = story_dossier.week_dossier(table, wk)
     ledger = story_ledger.latest_visible(table, chronicle_pk, date_str)
-    previous = _published_before(table, chronicle_pk, date_str, n)  # the writer's continuity and the callback/repeat gates' memory
-    previous_post = previous.get(n - 1)
+    # #6664: both tiers, every row labelled by its own week. The writer reads the continuity view (approved + marked
+    # drafts + gaps); the callback/repeat gates and the fact read hold claims against the approved tier only.
+    continuity = continuity_before(table, chronicle_pk, date_str, n)
+    previous = previous_texts(continuity)
+    has_past = continuity["authoritative"] or continuity["provisional"] or continuity["missing"]
+    previous_post = continuity if has_past else None
     budget = story_desk.run_desk(dossier, ledger, week=n, log=log)
-    g = _Gates(n, dossier, budget, ledger, None, previous, private_calls=load_private_calls(table))
+    g = _Gates(
+        n, dossier, budget, ledger, None, previous, private_calls=load_private_calls(table), unverified_weeks=unverified_weeks(continuity)
+    )
     editor: Optional[Dict[str, Any]] = None
     if story_editor.enabled():  # #6179: the editor revises, the verifier verifies; off = the lines below it, unchanged
         md, findings, editor = _write_post_edited(g, dossier, budget, ledger, n, previous_post, log=log)
