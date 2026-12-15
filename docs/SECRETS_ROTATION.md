@@ -26,7 +26,7 @@ Phase 2.6 (2026-05-16): single source of truth for how each Life Platform secret
 | `life-platform/habitify` | API key | **Manual** | 180 days | 120 days |
 | `life-platform/ingestion-keys` | Bundle (Notion + Habitify + Todoist + Dropbox; HAE field vestigial and unread, #6615) | **Manual** | follow individual | 120 days |
 | `life-platform/eightsleep-client` | OAuth client credentials | **Manual** (rare) | 365 days | 120 days |
-| `life-platform/bluesky` | Bluesky **scoped app password** (AT `createSession`; never the account password) | **Manual** — `docs/RUNBOOK_SYNDICATION.md` Runbook 1 | 180 days | — (not yet in the freshness checker's `MANUAL_ROTATION_SECRETS`; add in the #1629 PR when the poster consumer ships) |
+| `life-platform/bluesky` | Bluesky **scoped app password** (AT `createSession`; never the account password) | **Manual** — `docs/RUNBOOK_SYNDICATION.md` Runbook 1 | 180 days | — (not yet in the freshness checker's `MANUAL_ROTATION_SECRETS`; add in the #1629 PR when the poster consumer ships). **Deletion scheduled 2026-12-14** (window to 2027-01-13): syndication was never activated; re-provision per `docs/RUNBOOK_SYNDICATION.md` if it is ever started |
 
 ## Auto-rotation: `mcp-api-key`
 
@@ -154,6 +154,7 @@ at the source first — phone-operable) and the post-recall companion runbook:
 Settings → Privacy and Security → App Passwords, `put-secret-value` on
 `life-platform/bluesky` (preserve the JSON shape), verify via `createSession`, then
 revoke the old app password. 15-min `secret_cache.py` TTL applies.
+_Note (2026-12-14, #6654): the secret is scheduled for deletion (recovery window to 2027-01-13) — syndication was never activated. If it is ever started, re-provision the secret per the runbook first._
 
 ### `notion`, `dropbox`, HAE webhook key (bundle path — V2 update)
 

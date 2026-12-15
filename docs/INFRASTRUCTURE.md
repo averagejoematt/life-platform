@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-12-13 (v8.6.0 — 108 Lambdas, 29 active secrets, 100 MCP tools, ~154 alarms)
+> Last updated: 2026-12-15 (v8.6.0 — 108 Lambdas, 28 active secrets, 100 MCP tools, ~153 alarms)
 
 ---
 
@@ -128,7 +128,7 @@ The dash./blog./buddy. subdomains and their CloudFront distributions, certificat
 | Field | Value |
 |-------|-------|
 | Alert topics | `life-platform-alerts` (urgent → email to `awsdev@mattsusername.com`) · `life-platform-alerts-digest` (drained daily via the digest queue, ADR-050) · `life-platform-paging` (email to the same address; the named P1 set only, ADR-143 — its SMS subscription measured non-delivering 2026-12-13) · `life-platform-ses-events` |
-| CloudWatch alarms | **~154 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
+| CloudWatch alarms | **~153 metric alarms** (base + invocation-count + DDB item size + canary + duration + freshness + pipeline health) |
 
 ---
 
@@ -151,7 +151,7 @@ All DNS-validated via Route 53 CNAME records.
 
 ---
 
-## Secrets Manager (29 active secrets)
+## Secrets Manager (28 active secrets)
 
 All under prefix `life-platform/`. No values stored in this doc — access via AWS console or CLI. The table below is a subset of the long-lived ones; the authoritative name set is `KNOWN_SECRETS` in `tests/test_secret_references.py`.
 

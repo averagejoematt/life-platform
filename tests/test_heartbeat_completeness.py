@@ -641,7 +641,8 @@ COVERAGE = {
     # function_name is mcp_stack.py's WARMER_FUNCTION_NAME constant, not a string
     # literal, so scheduled_lambdas()'s old `if not isinstance(fn_kw, ast.Constant):
     # continue` silently dropped it (no COVERAGE row, no gap in test output, nothing).
-    # mcp-warmer already had an Errors alarm (slo-warmer-completeness) but that does
+    # mcp-warmer already had an Errors alarm (mcp-warmer-error; its 24 h duplicate
+    # slo-warmer-completeness was retired 2026-12-14, #6654) but that does
     # NOT satisfy this ledger — errors require an invocation, so it cannot detect "the
     # cron stopped firing." mcp-warmer-no-invocations-24h (new, mcp_stack.py) is the
     # real absence signal, mirroring daily-brief-no-invocations-24h.

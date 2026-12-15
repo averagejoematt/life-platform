@@ -93,6 +93,10 @@ aws cloudwatch put-metric-alarm \
 echo "  ✅ MCP failure alarm created"
 
 # ── CloudWatch alarm: MCP latency degradation ────────────────────────────────
+# #6654 (2026-12-14): the canary no longer emits CanaryLatencyMCP_ms (nothing read
+# it, and this alarm does not exist live). This block must NOT be re-run as is —
+# it would create an alarm on a series nothing writes, which notBreaching keeps
+# green forever. Re-adding a latency alarm needs the emit restored first.
 echo "Creating CloudWatch alarm: MCP canary latency..."
 aws cloudwatch put-metric-alarm \
   --alarm-name "life-platform-mcp-canary-latency-15min" \

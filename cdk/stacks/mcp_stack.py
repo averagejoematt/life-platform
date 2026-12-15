@@ -276,30 +276,8 @@ class McpStack(Stack):
         )
         duration_plan_next_session.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
 
-        # ── SLO-5: Warmer completeness alarm (R9 A+ hardening) ────────────────
-        # Fires if the dedicated warmer Lambda errors on its daily run.
-        # Warmer failure = tools serve stale cached data silently all day.
-        warmer_alarm = cloudwatch.Alarm(
-            self,
-            "SloWarmerCompletenessAlarm",
-            alarm_name="slo-warmer-completeness",
-            metric=cloudwatch.Metric(
-                namespace="AWS/Lambda",
-                metric_name="Errors",
-                dimensions_map={"FunctionName": WARMER_FUNCTION_NAME},
-                period=Duration.seconds(86400),
-                statistic="Sum",
-            ),
-            evaluation_periods=1,
-            threshold=1,
-            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        )
-        # ADR-050: warmer failure means stale caches all day, but not user-blocking → digest.
-        warmer_alarm.add_alarm_action(cw_actions.SnsAction(local_digest_topic))
-
         # ── #3161: warmer ABSENCE alarm (heartbeat-completeness ledger) ────────
-        # slo-warmer-completeness above is an Errors alarm — treat_missing=NOT_BREACHING
+        # mcp-warmer-error (create_platform_lambda above) is an Errors alarm — treat_missing=NOT_BREACHING
         # by construction, so it cannot fire on the "cron stopped firing entirely" case
         # (errors require an invocation; a dead schedule invokes zero times and emits
         # zero Errors datapoints). #3161's audit found life-platform-mcp-warmer was

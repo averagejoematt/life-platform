@@ -32,7 +32,7 @@ first post; the table is the state read from the code and AWS on 2026-10-17:
 
 | Thing | State (2026-10-17) |
 |---|---|
-| `life-platform/bluesky` secret (handle + **scoped app password**, AT Protocol `createSession`) | **EXISTS** — created 2026-07-25, last changed the same day (read-only `describe-secret`), createSession-validated then. App password only, never the account password (#1629 non-negotiable 10). Rotation cadence below is measured from the last-changed date |
+| `life-platform/bluesky` secret (handle + **scoped app password**, AT Protocol `createSession`) | **Deletion scheduled 2026-12-14** (#6654, recovery window to 2027-01-13): syndication was never activated; re-provision per this runbook if it is ever started. Before that: **EXISTS** — created 2026-07-25, last changed the same day (read-only `describe-secret`), createSession-validated then. App password only, never the account password (#1629 non-negotiable 10). Rotation cadence below is measured from the last-changed date |
 | `scripts/post_social.py` manual poster | **LIVE, ungated.** The 30-day usage-trial gate was removed 2026-08-02; Bluesky posts live, `--platform x` prints a pointer to #1631 and exits with no network call. **Its Bluesky credential is read from the macOS keychain (service `life-platform-bluesky`), not from AWS** — a rotation must update the keychain entry as well as the secret |
 | The syndication lambda (`lambdas/syndication/`) | **Does not exist, and will not** — #1629 retired won't-do 2026-09-19 (see Scope) |
 | SSM `/life-platform/syndication-mode` (`off \| shadow \| live`) | **Does not exist** (no code or CDK references it) — there is no automated poster to switch off. ADR-140 rule 3 requires it before any automated poster ships |

@@ -9,7 +9,7 @@
 
 ## Overview
 
-Four SLOs define the platform's reliability contract (a fifth alarm, `slo-warmer-completeness`, is described after SLO-4). Each SLO has a measurable Service Level Indicator (SLI), a target, and a CloudWatch alarm that fires on breach.
+Four SLOs define the platform's reliability contract (the former fifth alarm, `slo-warmer-completeness`, is described after SLO-4: it was retired 2026-12-14). Each SLO has a measurable Service Level Indicator (SLI), a target, and a CloudWatch alarm that fires on breach.
 
 **Alarm routing differs per SLO** (ADR-050): only `slo-daily-brief-delivery` publishes to the urgent `life-platform-alerts` topic. The others (freshness, AI coaching, MCP availability and the warmer alarm below) publish to the digest topic, being degradation signals rather than pages. Read the routing from the alarm declarations, not from this page. The `life-platform-ops` dashboard has **no dedicated SLO section** (see *CloudWatch Dashboard Widgets*).
 
@@ -87,7 +87,7 @@ Four SLOs define the platform's reliability contract (a fifth alarm, `slo-warmer
 
 ### SLO-5: MCP Warmer Completeness (alarm only)
 
-`slo-warmer-completeness` (`cdk/stacks/mcp_stack.py`) fires if `life-platform-mcp-warmer` `Errors` Sum ≥ 1 in 24h (digest-routed): a failed warmer means the tools serve stale cached data all day. It is an Errors alarm and cannot see a warmer that stopped running; the absence case has its own alarm in the same file (#3161). It has no target or error budget below.
+`slo-warmer-completeness` was retired 2026-12-14 as a duplicate of `mcp-warmer-error` (same metric, threshold and digest route; owner approval recorded on #6654). The two alarms differed only in period (24 h vs 1 h), and the 1 h alarm sees every error the 24 h one did, sooner. `mcp-warmer-error` (`cdk/stacks/mcp_stack.py`) now carries this signal: it fires if `life-platform-mcp-warmer` `Errors` Sum ≥ 1 in an hour (digest-routed), because a failed warmer means the tools serve stale cached data all day. It is an Errors alarm and cannot see a warmer that stopped running; the absence case has its own alarm in the same file (#3161). It has no target or error budget below.
 
 ---
 

@@ -481,6 +481,45 @@ def test_handler_healthy_run_emits_blind_zero(monkeypatch):
     assert any(m["MetricName"] == "Blind" and m["Value"] == 0.0 for m in flat)
 
 
+def test_handler_alarming_run_emits_only_the_dimensionless_rollups_6654(monkeypatch):
+    """#6654: the per-check `ProbeAlarming{Check}` gauge is retired (nothing read it).
+    An alarming run still emits OverallAlarm=1 and Blind=0 — the series the alarms
+    read — emits nothing dimensioned, and the failing check stays readable by name
+    in the persisted record and the returned body."""
+    monkeypatch.setattr(canary, "_budget_paused", lambda: False)
+    monkeypatch.setattr(canary, "_grounding_universe", lambda: UNIVERSE)
+    monkeypatch.setattr(canary, "_judge", lambda transcript: None)
+
+    def fake_invoke(endpoint, body):
+        if body.get("personas") == ["definitely_not_a_real_coach"]:
+            return 500, {"error": "boom"}  # a 500 on the invalid persona is an ALARM
+        if endpoint == "/api/board_ask":
+            return 200, {"responses": {p: "A clear, in-character, grounded answer for the week ahead." for p in body["personas"]}}
+        return 200, {"answer": "Matthew's weight is 300 lbs and today's recovery is 64%."}
+
+    monkeypatch.setattr(canary, "_invoke", fake_invoke)
+    gauges = []
+    monkeypatch.setattr(canary._cw, "put_metric_data", lambda **kw: gauges.append(kw))
+    persisted = {}
+    monkeypatch.setattr(canary._s3, "put_object", lambda **kw: persisted.__setitem__(kw["Key"], json.loads(kw["Body"])))
+
+    out = canary.lambda_handler({}, None)
+    body = json.loads(out["body"])
+    assert body["status"] == canary.ALARM and body["alarms"], "fixture did not produce an alarming check"
+
+    flat = [m for g in gauges for m in g["MetricData"]]
+    names = {m["MetricName"] for m in flat}
+    assert "ProbeAlarming" not in names
+    assert names <= {"OverallAlarm", "Blind", "JudgeFailure"}, names
+    assert all(not m.get("Dimensions") for m in flat), "every AICanary series is dimensionless now"
+    assert any(m["MetricName"] == "OverallAlarm" and m["Value"] == 1.0 for m in flat)
+    assert any(m["MetricName"] == "Blind" and m["Value"] == 0.0 for m in flat)
+
+    latest = next(v for k, v in persisted.items() if k.endswith("latest.json"))
+    alarming = {f["name"] for f in latest["findings"] if f["status"] == canary.ALARM}
+    assert alarming and alarming == set(latest["alarms"]) == set(body["alarms"])
+
+
 # ── #1956: the grounded-digits universe IS the ask pipeline's serving context ─
 # The 07-22/07-27/07-31 incident class: the canary graded answers against ONLY
 # the latest computed_metrics snapshot while the pipeline served a strictly
