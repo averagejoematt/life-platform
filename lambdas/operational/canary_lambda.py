@@ -162,6 +162,12 @@ def emit(metric_name: str, value: float, unit: str = "Count"):
         print(f"[WARN] CloudWatch emit failed ({metric_name}): {e}")
 
 
+def emit_failure(metric_stem: str, ok) -> None:
+    """#6654: only a FAILING check writes a metric (``<stem>Fail``) — the alarms read those counters and nothing else."""
+    if not ok:
+        emit(f"{metric_stem}Fail", 1)
+
+
 # ── Check 1: DynamoDB round-trip ───────────────────────────────────────────────
 
 
@@ -762,15 +768,13 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
             ddb_ok, ddb_msg, ddb_ms = check_dynamodb(canary_ts, payload)
             record("dynamodb", ddb_ok, ddb_msg, ddb_ms)
             print(f"  DDB:  {'✅' if ddb_ok else '❌'} {ddb_msg}")
-            if not ddb_ok:
-                emit("CanaryDDBFail", 1)
+            emit_failure("CanaryDDB", ddb_ok)
 
             # ── S3 check ────────────────────────────────────────────────────────────
             s3_ok, s3_msg, s3_ms = check_s3(canary_ts, payload)
             record("s3", s3_ok, s3_msg, s3_ms)
             print(f"  S3:   {'✅' if s3_ok else '❌'} {s3_msg}")
-            if not s3_ok:
-                emit("CanaryS3Fail", 1)
+            emit_failure("CanaryS3", s3_ok)
 
             report_recovery_posture()
 
@@ -779,8 +783,7 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
         if mcp_ok is not None:  # None = skipped
             record("mcp", mcp_ok, mcp_msg, mcp_ms)
             print(f"  MCP:  {'✅' if mcp_ok else '❌'} {mcp_msg}")
-            if not mcp_ok:
-                emit("CanaryMCPFail", 1)
+            emit_failure("CanaryMCP", mcp_ok)
         else:
             record("mcp", None, mcp_msg, 0)
             print(f"  MCP:  ⚪ {mcp_msg}")
@@ -794,8 +797,7 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
             if ant_ok is not None:
                 record("anthropic", ant_ok, ant_msg, ant_ms, ant_code)
                 print(f"  Anthropic: {'✅' if ant_ok else '❌'} {ant_msg}")
-                if not ant_ok:
-                    emit("CanaryAnthropicFail", 1)
+                emit_failure("CanaryAnthropic", ant_ok)
             else:
                 record("anthropic", None, ant_msg, 0)
                 print(f"  Anthropic: ⚪ {ant_msg}")
@@ -809,8 +811,7 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
             if sub_ok is not None:
                 record("subscribe", sub_ok, sub_msg, sub_ms)
                 print(f"  Subscribe: {'✅' if sub_ok else '❌'} {sub_msg}")
-                if not sub_ok:
-                    emit("CanarySubscribeFail", 1)
+                emit_failure("CanarySubscribe", sub_ok)
 
             # ── Stored-state postconditions (#2051) ─────────────────────────
             # Same subscribe probe, different question: what is sitting in the
@@ -829,8 +830,7 @@ def lambda_handler(event: dict, context) -> dict:  # Phase 4.12 type hints
                 if extra.get("residue_rows") is not None:
                     results[extra_key]["residue_rows"] = extra["residue_rows"]
                 print(f"  {label_for(extra_key)}: {'✅' if extra_ok else '❌'} {extra.get('message', '')}")
-                if not extra_ok:
-                    emit(f"{extra_metric}Fail", 1)
+                emit_failure(extra_metric, extra_ok)
 
         # ── Alert only if the SAME check has failed in 2 consecutive runs ──────
         # Persistence is what's load-bearing; transient blips (Anthropic 503,
