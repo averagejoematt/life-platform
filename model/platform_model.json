@@ -935,12 +935,6 @@
       "stack": "monitoring_stack",
       "via": "factory:_alarm"
     },
-    "slo-warmer-completeness": {
-      "kind": "metric",
-      "routing": "digest",
-      "stack": "mcp_stack",
-      "via": "declaration"
-    },
     "swallowed-permission-denial": {
       "kind": "metric",
       "routing": "digest",
@@ -1166,7 +1160,7 @@
   ],
   "cost_surface": {
     "ai_features": 31,
-    "alarms": 158,
+    "alarms": 157,
     "emf_namespaces": 34,
     "schedules": 99,
     "secrets": 31
@@ -8571,9 +8565,9 @@
       "schedules": "the lambdas plane's schedule= declarations, flattened one row per (lambda, cron); utc = HH:MM only for a fixed-time UTC cron; a zoned row (#4284) carries tz + local instead"
     },
     "counts": {
-      "alarms": 158,
+      "alarms": 157,
       "alarms_by_routing": {
-        "digest": 113,
+        "digest": 112,
         "digest+paging": 2,
         "digest+urgent": 10,
         "paging": 2,

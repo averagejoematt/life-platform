@@ -220,8 +220,12 @@ LEDGER: dict[str, dict] = {
         live_series=13,
         series_budget=20,
         note=(
-            "Dimensionless pass/latency pairs per dependency, 6 alarms in operational_stack. "
-            "13 of 13 active — a 5-minute canary is dense by design and is priced accordingly."
+            "Dimensionless per-dependency series, alarmed in operational_stack. 13 of 13 active on MEASURED_ON, when every "
+            "check emitted a Pass-or-Fail counter plus a latency gauge on every run. #6654 (2026-12-14) stopped the "
+            "unread Canary*Pass counters and CanaryLatency*_ms gauges: the code now writes only the alarmed *Fail "
+            "counters (DDB, S3, MCP, Anthropic, Subscribe, SubscribeCleanup, SubscribeResidue, Pitr), each only on a "
+            "failing check, plus CanarySubscribeResidueRows, so at most 9 series and on a healthy run 1. The retired "
+            "series age out of the 14-day list-metrics window on their own; live_series stays the MEASURED_ON record."
         ),
     ),
     "LifePlatform/OAuth": _row(
@@ -259,11 +263,17 @@ LEDGER: dict[str, dict] = {
     "LifePlatform/AICanary": _row(
         owner="lambdas/operational/ai_quality_canary_lambda.py",
         verdict=KEEP,
-        cardinality=FAN_OUT,
-        driver="canary checks x ProbeAlarming + 3 dimensionless roll-ups",
+        cardinality=FIXED,
+        driver=None,
         live_series=20,
         series_budget=30,
-        note="3 alarms on the dimensionless roll-ups (OverallAlarm/Blind/JudgeFailure); the per-check fan-out is the forensic detail behind them.",
+        note=(
+            "3 alarms on the dimensionless roll-ups (OverallAlarm twice, Blind); JudgeFailure is the third roll-up. "
+            "#6654 (2026-12-14) retired the per-check ProbeAlarming{Check} fan-out, which nothing read: the namespace is "
+            "now a fixed set of 3 dimensionless series. The per-check verdicts stay readable in the persisted record "
+            "(ai-canary-log/latest.json + the dated copy, `findings`) and the logged digest. live_series=20 is the "
+            "MEASURED_ON count from the fan-out era; the retired series age out of the 14-day window on their own."
+        ),
     ),
     "LifePlatform/Coherence": _row(
         owner="lambdas/operational/coherence_sentinel_lambda.py",
@@ -272,7 +282,7 @@ LEDGER: dict[str, dict] = {
         driver="invariants x {InvariantViolations, Alarming} + 1 OverallAlarm",
         live_series=13,
         series_budget=20,
-        note="Same roll-up shape as AICanary: the alarm reads OverallAlarm, the per-invariant series say which one broke.",
+        note="The alarm reads OverallAlarm, the per-invariant series say which one broke (AICanary had the same shape until #6654 retired its per-check series).",
     ),
     "LifePlatform/Permanence": _row(
         owner="lambdas/operational/permanence_lambda.py",
