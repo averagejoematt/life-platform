@@ -47,7 +47,7 @@ DISCOVERED_COUNTS = {
     "data_sources": 20,
     "mcp_tools": 100,
     "lambdas": 108,
-    "alarms": 154,
+    "alarms": 153,
     "cdk_stacks": 10,
     "adrs": 173,
 }
