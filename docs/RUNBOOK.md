@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
-Last updated: 2026-12-14 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
+Last updated: 2026-12-15 (v8.6.0 — 100 MCP tools, 114-module package, 108 Lambdas, 20 data sources)
 
 **Ground truth (point-in-time values are drift — run the command instead):**
 - Lambda functions defined (CDK): 108 — re-derive via `python3 deploy/sync_doc_metadata.py` (AST discoverers)
@@ -27,6 +27,8 @@ Active development stopped on 2026-12-13 (ADR-175). This section is the whole of
 - **A page, by email**, at once, for six things only: the DynamoDB canary, the S3 canary, the ingestion pipeline dead, budget tier 3, and the two alarms that watch the 8 AM email's own sender (it errored, or its queue has held a notification for more than a day). The page arrives from "AWS Notifications" with a subject beginning `ALARM:`. It does not pass through the function that sends the 8 AM email, so that function's failure still reaches you. Text messages are not in use: the account's SMS never delivered, and email is the chosen channel (owner decision 2026-12-13, ADR-143 amendment).
 
 Two things keep the page alive. It is one SNS email subscription on `life-platform-paging`: never press "unsubscribe" in an AWS Notifications email, because one click removes the page and nothing reports it. And a new subscription must be confirmed from its "Subscription Confirmation" email within 48 hours or SNS deletes it; re-creating it needs a session. The read-only check is `aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-west-2:<account>:life-platform-paging` — the email row must show a full subscription ARN, not `PendingConfirmation`.
+
+**Status at the last session (2026-12-14):** the page is not live yet. The email subscription on `life-platform-paging` is still `PendingConfirmation`, so no page is delivered, and the three delivery tests (a critical page, the 8 AM email with "Still red", and the sender-failure escalation) have not been run. The 8 AM email is deployed; its receipt in the inbox is not yet verified. Treat this section as the design until those tests are recorded on #6654.
 
 Every other alarm is recorded each morning in the digest log and is not emailed. The way to see them is to open a Claude session in the repo: the start-up pre-flight prints every lit alarm with its age.
 
@@ -85,14 +87,29 @@ A quiet month costs well under the monthly ceiling in `CLAUDE.md` → "AI Infere
 
 ### Dated things still to happen
 
+- 2026-12-16 — the first weekly Chronicle run that stores the writer's evidence beside the installment; a session checks it, read-only, and records the result on #6664.
+- 2026-12-20 — the Sunday table export should contain that evidence record (#6664).
+- 2026-12-27 — re-check the Eight Sleep Pod 6 readings against Pod 3's spread (owner Todoist; #6670 reopens only if the gap moved).
 - 2026-12-29 — billing read #3 (cost programme).
 - 2027-01-01 — the two legacy Anthropic key secrets are deleted permanently; nothing reads them.
 - 2027-01-03, 4 PM Pacific — Strava's API address changes; the code switches by itself. If a "a device's data is not arriving" email names Strava afterwards, open a session.
 - 2027-01-05 — the earliest checkpoint for the public predictions decision (#6395). Nothing happens on the date by itself.
 - 2027-01-08 — the MCP API key rotates; remote MCP clients sign in once afterwards.
 - 2027-01-13 — delete the disabled `mw-key` at Anthropic if nothing broke.
+- 2027-01-13, about 4:47 PM Pacific — three unused credentials (`life-platform/progress-token-secret`, `life-platform/bluesky`, `life-platform/youtube`) are deleted permanently. Nothing reads them (checked 2026-12-14). Until then each comes back with `aws secretsmanager restore-secret --secret-id <name>`.
 - Early February 2027 — January is the first full quiet month; read its bill as the at-rest run rate.
 - 2027-03-01 — the site's certificate expires; AWS renews it automatically from about 1 January. Act only if an AWS email says the renewal failed.
+
+### Open at the last session (2026-12-14)
+
+These are the things the stabilization pass has not finished. Each waits on the owner, not on development.
+
+- **The page email is unconfirmed** (see the status line under "What reaches you without asking"). An unconfirmed subscription lapses about 48 hours after it was created; a lapsed one is re-created in a session.
+- **The remediation agent's retirement** (PR #6663) waits on the three delivery tests and on the owner's acknowledgement of its permission change. The agent stays off either way.
+- **No copy of the table is proven restorable from outside the primary account.** The encrypted NAS procedure is prepared and not applied; it needs an attended sitting. Until a Chronicle installment is restored from the NAS alone, off-account recovery is not proven (#6664).
+- **`qa-smoke-warnings` is lit on an owner decision, not a fault:** the Panel episode for week 10 has been held since 2026-11-16, and a hold older than 28 days warns. It clears when the hold is released, the week is retired by name, or the hold is re-recorded with a new date (#6635).
+- **Three chronicle drafts (weeks 12 to 14) are held** awaiting approval from their preview emails. Held drafts are kept and stay private.
+- **The withdrawn photo is still in git history.** Rewriting history is not done without a separate owner decision; the read-only assessment is in the private at-rest workspace.
 
 ### What reopens development
 
