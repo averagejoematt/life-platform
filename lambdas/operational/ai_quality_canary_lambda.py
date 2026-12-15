@@ -476,7 +476,7 @@ def _emit_judge_failure() -> None:
     """The judge is advisory (never trips OverallAlarm), but a silent failure
     is exactly what let this call drift off its real signature undetected
     (#800/R22-BUG-02) — so failures still get a metric of their own, dimensioned
-    separately from the deterministic ProbeAlarming/OverallAlarm gauges. Fail-soft."""
+    separately from the deterministic OverallAlarm/Blind gauges. Fail-soft."""
     try:
         _cw.put_metric_data(Namespace=CW_NAMESPACE, MetricData=[{"MetricName": "JudgeFailure", "Value": 1.0, "Unit": "Count"}])
     except Exception as e:  # noqa: BLE001
@@ -572,27 +572,6 @@ def run_probes():
         transcript.append({"probe": probe["id"], "status": status, "response": payload})
     judge = _judge(transcript)
     return findings, transcript, judge
-
-
-def _emit(findings):
-    """Per-probe status gauge (dimensioned by Probe) — for graphing which probe
-    regressed — plus the count of alarming checks."""
-    try:
-        data = []
-        for f in findings:
-            data.append(
-                {
-                    "MetricName": "ProbeAlarming",
-                    "Dimensions": [{"Name": "Check", "Value": f.name}],
-                    "Value": 1.0 if f.is_alarm else 0.0,
-                    "Unit": "Count",
-                }
-            )
-        # CloudWatch caps PutMetricData at 1000 entries; our suite is tiny.
-        for i in range(0, len(data), 20):
-            _cw.put_metric_data(Namespace=CW_NAMESPACE, MetricData=data[i : i + 20])
-    except Exception as e:  # noqa: BLE001
-        logger.warning("canary: per-check metric emit failed: %s", e)
 
 
 def _blind(transcript) -> bool:
@@ -716,7 +695,9 @@ def lambda_handler(event, context):
         blind = _blind(transcript)
         if blind:
             findings = [_blind_finding(transcript)] + findings
-        _emit(findings)
+        # #6654: no per-check metric — each check's result lives in the persisted
+        # record's `findings` (ai-canary-log/latest.json + the dated copy) and the
+        # digest logged below; the alarms read only the roll-ups emitted here.
         worst = overall_status(findings)
         _emit_overall(worst)
         _emit_blind(blind)

@@ -13,7 +13,7 @@
 `secret_count` literal + its `live-verified` stamp; `scripts/check_doc_facts.py` reds CI
 when that stamp passes 90 days).
 
-**Current state (re-read live 2026-10-17, names only): 28 active secrets us-west-2 + 1 in its deletion window (`life-platform/garmin`, DeletedDate 2026-10-12, #4640) + 2 us-east-1 — see the us-east-1 section below.** The platform-wide count is the `secrets` key of `model/platform_model.json` `cost_surface` (30 = 28 + 2); the synced `secret_count` literal in `deploy/sync_doc_metadata.py` is refreshed by `--refresh-secrets`, not by hand here.
+**Current state (re-read live 2026-12-14, names only): 25 active secrets us-west-2 + 5 in their deletion window (`ai-keys`, `site-api-ai-key`, and — scheduled 2026-12-14, owner-approved on #6654, window to 2027-01-13 — `progress-token-secret`, `youtube`, `bluesky`) + 2 us-east-1 — see the us-east-1 section below.** (Prior read, 2026-10-17: 28 active us-west-2 + `garmin` in its window, #4640.) The platform-wide registry count is the `secrets` key of `model/platform_model.json` `cost_surface`; the synced `secret_count` literal in `deploy/sync_doc_metadata.py` is refreshed by `--refresh-secrets`, not by hand here.
 The 2026-05-19 state (12 active + 3 pending deletion) is history: `dropbox` and
 `anthropic-api-key` completed deletion; `notion` was kept (restored 2026-05-24, the
 day its deletion was due — it exists live, last accessed 2026-03-09; ingestion reads
@@ -86,7 +86,7 @@ Last reconciled: **2026-10-17**. 28 active us-west-2 + 2 us-east-1, 1 in deletio
 | Pexels (editorial images) | `life-platform/pexels` | API key (`lambdas/content/editorial_image.py`) | ✅ 2026-07-10 |
 | Reader IP-hash salt (#3620) | `life-platform/ip-hash-salt` | Salt for the reader `ip_hash` on the social-engage doors, fail-closed when absent (`lambdas/common/client_ip.py`, `lambdas/web/site_api_social_engage.py`; grant in `cdk/stacks/role_policies_serve.py`) | ✅ 2026-10-17 |
 | Progress-photo viewer signing (#3760) | `life-platform/progress-photos-signing` | HMAC key: mints the one-time owner link and verifies it + the session cookie (`lambdas/privacy/progress_access.py`; secret name injected by `cdk/stacks/serve_stack.py` / `web_stack.py`) | ✅ 2026-10-17 |
-| Progress-photo viewer — **orphan** | `life-platform/progress-token-secret` | Created 2026-09-13 with owner pre-approval for #3760; **no consumer anywhere in the tree** (the viewer reads `progress-photos-signing`) and `LastAccessedDate` is empty. Delete candidate — owner-attended, pre-check the empty access date first | ⚠️ 2026-10-17 |
+| Progress-photo viewer — **orphan** | `life-platform/progress-token-secret` | Created 2026-09-13 with owner pre-approval for #3760; **no consumer anywhere in the tree** (the viewer reads `progress-photos-signing`) and `LastAccessedDate` is empty. **Deletion scheduled 2026-12-14** (owner-approved on #6654; recovery window to 2027-01-13) | ⚠️ 2026-12-14 |
 | Telegram coach chat (#2363) | `life-platform/telegram` | per-bot tokens + chat-id allow-list + `webhook_secret` (`coach/telegram_worker_lambda.py`, `web/telegram_webhook_lambda.py`; owner-provisioned via `setup/setup_telegram_bots.py`) | ✅ 2026-08-09 |
 
 ---
@@ -187,7 +187,7 @@ Cache TTL note: COST-OPT-1 uses `secret_cache.py` (15-min in-memory TTL — a bu
 | `life-platform/mcp-api-key` | `life-platform-mcp` (config; not the warmer, #5513 g), `life-platform-canary`, `life-platform-qa-smoke`, `life-platform-key-rotator` | HMAC bearer; auto-rotates 90d |
 | `life-platform/ip-hash-salt` | `life-platform-site-api` social-engage doors (`site_api_social_engage.py`, `common/client_ip.py`; grant `role_policies_serve.py`) | salt, fail-closed when absent (#3620) |
 | `life-platform/progress-photos-signing` | `telegram-coach-worker` (mints link), `progress-viewer` (verifies) — `lambdas/privacy/progress_access.py`; grants `role_policies_serve.py` | owner-only photo viewer (#3760) |
-| `life-platform/progress-token-secret` | **none** — orphan, no reader in the tree, never accessed | delete candidate (owner-attended) |
+| `life-platform/progress-token-secret` | **none** — orphan, no reader in the tree, never accessed | deletion scheduled 2026-12-14 (window to 2027-01-13) |
 | `life-platform/github-dispatch-token` | `life-platform-remediation-dispatcher` (`lambdas/operational/remediation_dispatcher_lambda.py`) | repo-scoped PAT |
 | `life-platform/subscriber-token-secret` | `life-platform-site-api` (`site_api_social.py`), `life-platform-site-api-ai` | HMAC signing |
 | `life-platform/ritual-token-secret` | `life-platform-site-api` (`site_api_social.py`), `evening-nudge` | HMAC signing |
@@ -195,8 +195,8 @@ Cache TTL note: COST-OPT-1 uses `secret_cache.py` (15-min in-memory TTL — a bu
 | `life-platform/google-tts` | podcast pipeline (`google_tts.py`, `gemini_tts.py`) | ADR-087 |
 | `life-platform/pexels` | editorial image fetcher (`editorial_image.py`) | free-tier API key |
 | `life-platform/telegram` | Telegram coach chat webhook + worker (#2364) | bot tokens (BotFather), chat ids, webhook secret |
-| `life-platform/youtube` | `youtube-social-ingestion` (`lambdas/ingestion/youtube_lambda.py`) | owner-provisioned channel id; RSS pull needs no paid token |
-| `life-platform/bluesky` | syndication (staged — `docs/RUNBOOK_SYNDICATION.md`) | handle + **scoped app password**, never the account password |
+| `life-platform/youtube` | `youtube-social-ingestion` (`lambdas/ingestion/youtube_lambda.py`) | owner-provisioned channel id; RSS pull needs no paid token. Deletion scheduled 2026-12-14 (window to 2027-01-13); source paused since 2026-10-17, the Lambda tolerates the missing secret, IAM grant retained |
+| `life-platform/bluesky` | syndication (staged — `docs/RUNBOOK_SYNDICATION.md`) | handle + **scoped app password**, never the account password. Deletion scheduled 2026-12-14 (window to 2027-01-13); syndication was never activated, IAM grant retained |
 | `life-platform/digest` | `milestone-digest` (`DIGEST_SECRET` env) | operator-configured recipient list, deliberately outside git |
 | `life-platform/github-billing` | `deploy/sentinel_quota.py` (local/CI tooling, not a Lambda) | user-scoped PAT for the Actions-minutes quota probe |
 

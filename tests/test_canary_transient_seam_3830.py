@@ -333,6 +333,30 @@ def test_the_demoted_transient_STILL_reaches_its_alarm(monkeypatch):
     assert "CanaryAnthropicPass" not in metrics
 
 
+def test_a_failing_check_still_emits_its_Fail_metric_and_nothing_else_6654(monkeypatch):
+    """#6654: the unread `Canary*Pass` counters and `CanaryLatency*_ms` gauges are gone,
+    the alarmed `*Fail` counters are not. A failing DDB check (a paging alarm) and a
+    residue survivor (a stored-state alarm) each still reach their metric."""
+    _resp, body, _a, metrics, _s = run_canary(monkeypatch, ddb_ok=False, residue_rows=2)
+    assert "CanaryDDBFail" in metrics
+    assert "CanarySubscribeResidueFail" in metrics
+    assert not [m for m in metrics if m.endswith("Pass") or m.startswith("CanaryLatency")], metrics
+    # the check itself, and its measured latency, are still in the recorded results
+    assert body["results"]["dynamodb"]["ok"] is False
+    assert "latency_ms" in body["results"]["dynamodb"]
+
+
+def test_a_clean_run_emits_no_Pass_and_no_latency_series_6654(monkeypatch):
+    """On a fully passing run nothing per-check is written: no `*Fail` (nothing failed),
+    and no `*Pass` / `CanaryLatency*_ms` (retired, nothing read them)."""
+    monkeypatch.setattr(canary, "pitr_enabled", lambda client, table: (True, "PITR ENABLED"))  # the #6352 posture probe, healthy
+    _resp, body, _a, metrics, _s = run_canary(monkeypatch)
+    assert body["all_pass"] is True
+    assert not [m for m in metrics if m.endswith("Pass") or m.endswith("Fail") or m.startswith("CanaryLatency")], metrics
+    for key in ("dynamodb", "s3", "mcp", "anthropic", "subscribe"):
+        assert body["results"][key]["ok"] is True and "latency_ms" in body["results"][key], key
+
+
 def test_the_demoted_transient_is_STILL_counted_in_the_union(monkeypatch):
     """`failures` and `all_pass` are the honest union across lanes and must not be
     quietly netted off by the demotion."""

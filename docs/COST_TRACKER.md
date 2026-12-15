@@ -2,7 +2,7 @@
 
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-02 (live posture snapshot re-read from Cost Explorer + SSM; the November close row is NOT yet appended — see the snapshot)
 
-Last updated: 2026-12-02 (v8.6.0)
+Last updated: 2026-12-15 (v8.6.0)
 
 > The Secrets rate-card row and the `Last updated` line above are **sync-owned literals**
 > (`deploy/sync_doc_metadata.py` RULES): a hand-edit must keep the rule's exact phrasing or
@@ -52,7 +52,7 @@ computed 2026-12-02T01:00:40Z):
 run 2026-12-02) exits 1 with six problems: two AI budget-ledger rows over budget (`visual_ai_qa`
 $24.89 vs $3.58 and `reader_truth_qa` $14.07 vs $9.72 — the Gate 1 changes of 2026-11-29 cut the
 former's per-deploy path), $6.53 of unclaimed named dimensions, no `unknown` datapoint, two billed
-secrets with no registry row (`life-platform/github-billing`, `life-platform/progress-token-secret`),
+secrets with no registry row (`life-platform/github-billing`, `life-platform/progress-token-secret` — the latter scheduled for deletion 2026-12-14),
 and a signal-ledger merger 8.4 days stale. The row is appended once those are named or fixed.
 
 ## Live posture snapshot — 2026-10-17
@@ -317,7 +317,7 @@ Then update the two **Verified:** stamps in this doc — CI flags the doc at 45 
 |---------|-----------|-------|
 | **Bedrock (AI)** | ~$44–61 (Jun–Aug observed range; steady state ~$1.9/day ≈ $58, spikes on top) | Haiku (structured) + Sonnet (narrative), prompt-cached; tracked near-real-time by the governor; CE lags 24–48h. Token shape Aug MTD: **uncached input $30.81** / output $18.53 / cache-read $6.33 / cache-write $5.67 — half the bill is input that never hits the cache (the #2801 input-diet story). |
 | **CloudWatch** | ~$20–25 | The driver FLIPPED (#2837): **custom metrics now beat alarms** — MetricMonitorUsage $16.46 (Jul) from **741 live custom series** (SiteAPI 328, MCP 156; `aws cloudwatch list-metrics`, 2026-08-18) vs AlarmMonitorUsage ~$9–10 from **103 metric alarms live** (`describe-alarms`, 2026-08-18; 35 per-Lambda). Logs ingestion ≈ $0 at this volume. |
-| **Secrets Manager** | $11.60 | 29 active secrets × $0.40/secret/month (us-west-2; live-listed 2026-08-18 — PLUS 3 us-east-1 secrets ≈ $1.20/mo the sync literal doesn't count, 29 total; inventory: docs/SECRETS_MAP.md). Jul billed 24.0 secret-months = $9.60 with proration. Consolidation story #2890. |
+| **Secrets Manager** | $11.20 | 28 active secrets × $0.40/secret/month (us-west-2; live-listed 2026-08-18 — PLUS 3 us-east-1 secrets ≈ $1.20/mo the sync literal doesn't count, 29 total; inventory: docs/SECRETS_MAP.md). Jul billed 24.0 secret-months = $9.60 with proration. Consolidation story #2890. |
 | **Tax** | ~$4.6–7.6 | Scales with the bill. |
 | **Cost Explorer API** | ~$1.3–3.0 | The governor's own CE polling (1 DAILY query per 8h run) + ad-hoc queries. |
 | **KMS** | ~$0.6–1.0 | DynamoDB CMK. |
