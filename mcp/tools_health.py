@@ -1296,6 +1296,8 @@ def tool_get_daily_metrics(args):
     """Unified daily metrics dispatcher.
     movement_score lives in tools_lifestyle; energy_expenditure and hydration_score are local.
     """
+    from health.bed_view import bed_daily_view as _bed_daily_view  # #6670: the Eight Sleep night-level view
+
     from mcp.tools_lifestyle import _get_movement_score
 
     VALID_VIEWS = {
@@ -1303,13 +1305,14 @@ def tool_get_daily_metrics(args):
         "energy": _get_energy_expenditure,
         "hydration": _get_hydration_score,
         "watch": lambda a: _watch_daily_view(a, query_source),  # #4979: the Apple Watch's signals, labelled by source
+        "bed": lambda a: _bed_daily_view(a, query_source),  # #6670: the Eight Sleep night-level fields, labelled by device epoch
     }
     view = (args.get("view") or "movement").lower().strip()
     if view not in VALID_VIEWS:
         return {
             "error": f"Unknown view '{view}'.",
             "valid_views": list(VALID_VIEWS.keys()),
-            "hint": "'movement' for NEAT/step score, 'energy' for calorie expenditure vs intake, 'hydration' for daily water intake adequacy, 'watch' for the Apple Watch's signals.",
+            "hint": "'movement' for NEAT/step score, 'energy' for calorie expenditure vs intake, 'hydration' for daily water intake adequacy, 'watch' for the Apple Watch's signals, 'bed' for the Eight Sleep night-level fields.",
         }
     return VALID_VIEWS[view](args)
 

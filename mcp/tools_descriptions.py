@@ -286,8 +286,10 @@ GET_DAILY_METRICS_DESCRIPTION = (
     "'watch' = the Apple Watch's signals per day (cardio recovery, daylight, audio, exercise minutes, gait, VO2 max, its owner-only sleep/SpO2/wrist "
     "temperature) labelled by source, with Whoop and the watch side by side for resting HR, HRV and sleep — both kept, a blend only where the owner "
     "ruled one after the 30-night agreement study, HRV never blended. "
+    "'bed' = Eight Sleep night-level fields (owner-only: bed/room temp, snoring, sleep debt, wake-ups, HR/RMSSD), labelled by Pod. "
     "Use for: 'am I moving enough?', 'NEAT', 'steps', 'sedentary days', "
-    "'energy balance', 'calorie burn', 'am I in a deficit?', 'hydration score', 'water intake', 'what does the Apple Watch say?'."
+    "'energy balance', 'calorie burn', 'am I in a deficit?', 'hydration score', 'water intake', 'what does the Apple Watch say?', "
+    "'bed temperature', 'snoring', 'sleep debt'."
 )
 
 GET_WEIGHT_LOSS_PROGRESS_DESCRIPTION = "The core weight-loss coaching report. Returns: weekly rate of loss with fast/slow flags, full BMI series with clinical milestone flags (Obese III→II→I→Overweight→Normal), projected goal date at current pace, plateau detection (14+ days of minimal movement), % complete toward goal, and recent_weights — the trailing 14 real Withings weigh-ins only (date + weight_lbs + source), where a logging gap shows as missing dates rather than being smoothed over. Use for: 'how is my weight loss going?', 'when will I reach my goal?', 'am I losing too fast?', 'am I in a plateau?', 'what BMI am I at?'. Requires journey_start_date, goal_weight_lbs in profile."
