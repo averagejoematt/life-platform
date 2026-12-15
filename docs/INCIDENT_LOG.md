@@ -2,7 +2,7 @@
 
 > **Status:** log · **Owner:** Matthew · **Verified:** 2026-05-19
 
-Last updated: 2026-12-13 (+2 rows — Todoist ingestion stopped on a 401 from Todoist, open on the owner's new token; main's deploys stranded ~29 min at Plan after two acknowledged owner-required IAM merges)
+Last updated: 2026-12-14 (+2 rows — main red ~82 min on an order-dependent test plus an acknowledged owner-required Email IAM merge; main stranded ~23 min at Plan on an owner-approved alarm deletion in the Mcp stack)
 
 > Tracks operational incidents, outages, and bugs that affected data flow or system behavior.
 > For full details on any incident, check the corresponding CHANGELOG entry or handover file.
@@ -24,6 +24,8 @@ Last updated: 2026-12-13 (+2 rows — Todoist ingestion stopped on a 401 from To
 
 | Date | Severity | Summary | Root Cause | TTD* | TTR* | Data Loss? |
 |------|----------|---------|------------|------|------|------------|
+| 2026-12-15 | **P3** (main's deploys stranded ~23 min on the evening of 12-14 PT; nothing served was wrong — #6678 was simply not live yet; LOUD — Plan red on the push run) | **Run 49443522632 (`c39ce12fa`, #6678) failed "Plan deployments" at 02:11:50Z on a resource DESTRUCTION, and Deploy was skipped.** #6678 deleted one CloudWatch alarm (`SloWarmerCompletenessAlarm`) from the LifePlatformMcp stack. A CDK diff that destroys a resource is owner-required by design, so Plan stops on it even though the owner had approved the deletion in writing before the merge. The reconcile commit's run 49443622878 (`339cecef1`) planned at 02:12:21Z, before the stack update had started, and failed Plan on the same destruction. | The known stranded class: same as the 2026-12-13 row above (#1901, CONVENTIONS §4d(2)), here for a destruction rather than an IAM change. Recovery followed §4d: `bash deploy/cdk_deploy.sh LifePlatformMcp` from main (CloudFormation UPDATE_COMPLETE 02:14:43Z), then `gh run rerun 49443522632 --failed`. Attempt 2 passed Plan 02:17Z, Deploy 02:30:44Z, post-deploy checks 02:31Z, smoke 02:33Z and visual QA 02:57Z; no auto-rollback. The reconcile run was re-run too: attempt 2 passed Plan at 02:35Z (Deploy skipped, nothing of its own to deploy). At rest (ADR-175): no new tracker and no procedure edit, because the class is already covered by CONVENTIONS §4d. | ~0 min (first Plan run) | ~23 min (Plan red 02:11:50Z → last red run green at 02:35Z; Deploy itself green at 02:30:44Z) | No |
+| 2026-12-14 | **P3** (main red ~82 min on the evening of 12-13 PT; nothing served was wrong; LOUD — the push runs went red and "Notify failure" ran) | **Main went red on an order-dependent test, then stayed red on an acknowledged OWNER-REQUIRED IAM merge.** Run 49193094301 (`3af7364e0`, #6658) failed `test / Unit Tests shard (parallel-1)` at 02:06Z on `tests/test_closure_proof_probe_4022.py::test_closure_contract_reexports_the_one_parser`: the same module file compared in two spellings (`scripts/../lambdas/...` versus the normalised path), depending on which test had put an entry on `sys.path` first. In that run Plan, Deploy (02:04Z), post-deploy checks and smoke were green, so #6658 was live; the run concluded failure at 02:29Z when visual QA finished. The next two main runs failed "Plan deployments" with LifePlatformEmail OWNER-REQUIRED (a new wildcard-resource statement on the weekly-digest role) and skipped Deploy: 49200863298 (`9087732a9`, #6657, labelled `owner-required-ack`; its unit-test shards were skipped) and 49200960845 (`a312485fa`, reconcile), which also failed the same parallel-1 test. | Two causes overlapped. (1) Test isolation: the assertion compared `__file__` strings. Fixed by comparing resolved paths, a small change to the test file that rode on #6661 (`d6706200e`). (2) The known stranded class (#1901, CONVENTIONS §4d(2)), the same as the 2026-12-13 row below: an acknowledged OWNER-REQUIRED merge reds main's Plan until the owner change is applied. The Email stack was applied outside CI (CloudFormation UPDATE_COMPLETE 03:02Z). Run 49204980399 on `d6706200e` was the first green main run, completing 03:51Z (Plan passed; Deploy skipped, nothing in its own diff to deploy). No auto-rollback fired in any of the four runs. At rest (ADR-175): no new tracker and no procedure edit, because the test is fixed and the stranded class is already covered by CONVENTIONS §4d. | ~0 min (failing shard and "Notify failure" at 02:06Z) | ~82 min (run concluded failure 02:29Z → first green run 03:51Z; ~105 min from the failing shard at 02:06Z) | No |
 | 2026-12-13 | **P3** (single source; LOUD — `ingest-auth-unhealthy-todoist` and `ingest-auth-unhealthy-24h` went ALARM to `life-platform-alerts` about a minute after the first 401; resolved the same day) | **Todoist ingestion stopped on a 401 from Todoist; the newest stored row is `DATE#2026-12-11`.** The 07:00 PT daily run on 13 Dec (15:00:40Z) tried to gap-fill 2026-12-12, got `HTTP Error 401: Unauthorized`, and logged `auth_breaker_marked source=todoist ttl=24h`. The alarms went ALARM at 07:01 PT. The 07:00 PT run on 12 Dec had succeeded (1 record, 0 errors). The `:30` runs in between are 2 ms no-ops that make no API call. | The token was invalidated on Todoist's side. This is an inference: the platform changed nothing. The ingestion Lambda reads its token from `life-platform/ingestion-keys` (field `todoist_api_token`, last changed 2026-04-01). The MCP write tools and Monday Compass read `life-platform/todoist` (last changed 2026-03-29). Neither secret changed. The day's IAM work did not cause it: the first 401 predates the #6601/#6615 CDK deploys (17:54Z), the error is Todoist's 401 rather than an AccessDenied, and the role still grants `life-platform/ingestion-keys*`. **Owner action:** regenerate the Todoist API token and store it in `ingestion-keys` (`todoist_api_token`) and in `life-platform/todoist`. The gap-aware backfill then refills from 2026-12-12. Whether the MCP Todoist tools also fail was not checked. | ~1 min (401 at 07:00:40 PT, alarm at 07:01 PT) | ~8 h (the owner replaced the token in both secrets at ~15:05 PT on 12-13; the token was tested against Todoist API v1 before anything was written. The driver cleared the auth breaker and re-ran ingestion: `2026-12-12` backfilled, 1 record, 0 errors. The two alarms clear as their 15 h / 24 h minimum windows roll past the 07:00 PT failure) | No — 2026-12-12 backfilled; 2026-12-13 fills at the next daily run |
 | 2026-12-13 | **P3** (main's deploys stranded ~29 min; nothing served was wrong — #6601 and #6615 were simply not live; LOUD — Plan red on the push run) | **Run 49142666012 (`1533cbcba`, #6615) failed "Plan deployments" with LifePlatformEmail OWNER-REQUIRED, and Deploy was skipped.** #6601 (Email stack: the Panel role's `posts.json` read moved from `site/chronicle/` to `generated/journal/`) and #6615 (Ingestion stack: the HAE webhook drops the `ingestion-keys` grant) both carried `owner-required-ack`. They merged 24 s apart (17:47:06Z, 17:47:30Z), and the newer run cancelled #6601's own run. The PR-time IAM gate passed both, as designed for the ack label. | The known stranded class (#1901, CONVENTIONS §4d(2)). An acknowledged OWNER-REQUIRED merge still reds main's Plan until the owner change is applied, because CI never deploys an owner-required stack. The driver had already started `cdk_deploy.sh LifePlatformIngestion` at 17:54:06Z, so Plan's diff (17:54:33Z) read Ingestion as NO-IAM-CHANGE and named only Email. Recovery: the driver ran `cdk_deploy.sh LifePlatformIngestion` / `LifePlatformEmail` locally with `-- --require-approval never`, which a no-TTY run needs for security changes. Email completed 17:55:43Z. ci-cd.yml was then re-dispatched: run 49144490883 passed Plan 18:11Z, Deploy 18:23:55Z, Smoke 18:26Z and visual QA 18:48Z. Class tracker #5221 was closed 2026-11-30 (at-rest disposition). | ~0 min (first Plan run) | ~29 min (Plan red 17:54:52Z → Deploy green 18:23:55Z) | No |
 | 2026-12-02 | **P4** (deploy plane; LOUD — the scheduled v9 root runs went red on the public-copies guard; no rollback, by design for a copies-guard red alone) | **An orphaned page for a held week stayed public for about 3.4 days.** The 2 Dec 15:41Z root build wrote `site/story/program-week-13/index.html`; the 16:00Z Wednesday draft then made week 13 held, and held weeks get no page (ruling 11-10 item 5). The next build orphaned the page, and the copies guard failed the scheduled root runs on 3, 4 and 5 Dec (47141280430, 47366156319, 47536847122). The page showed only a "No chapter yet" placeholder. | A root build ran about 20 minutes before the Wednesday draft decided the week's state, and the sync never deletes a page a later build stops writing. Fix: quarantined with owner authorization 6 Dec 01:33Z (`deploy/quarantine_public_copy.sh`, copy kept under `backups/quarantine/public-copies/`); archive rebuilt 07:02Z; root run 47667570486 green 15:32Z. Owner ruling: quarantine on recurrence; no new machinery. Tracker: #6504 (closes on the next cron-freshness run). | ~1 d (first red run 3 Dec) | ~3.4 d | No |
@@ -329,7 +331,7 @@ Last updated: 2026-12-13 (+2 rows — Todoist ingestion stopped on a 401 from To
 > that looks maintained and is three months stale is worse than one that is obviously old.
 
 <!-- INCIDENT-PATTERNS:DISTRIBUTION:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**Distribution — 283 dated rows, 248 post-June** (newest row 2026-12-13):
+**Distribution — 285 dated rows, 250 post-June** (newest row 2026-12-15):
 
 | month | rows |
 |---|---|
@@ -343,23 +345,23 @@ Last updated: 2026-12-13 (+2 rows — Todoist ingestion stopped on a 401 from To
 | 2026-09 | 41 |
 | 2026-10 | 15 |
 | 2026-11 | 25 |
-| 2026-12 | 5 |
+| 2026-12 | 7 |
 
-**By severity:** P1 6 · P2 43 · P3 114 · P4 115 · Low 3 · Info 1 · DR drill 1.
+**By severity:** P1 6 · P2 43 · P3 116 · P4 115 · Low 3 · Info 1 · DR drill 1.
 
 **By root-cause class** (keyword-derived over Summary + Root Cause; a row may match more
 than one, and 38 match none):
 
 | n | class |
 |---|---|
-| 176 | deployment error |
+| 178 | deployment error |
 | 73 | stale config / literal drift |
-| 53 | QA-oracle false positive |
-| 49 | QA false positive — deploy-race (#2978) |
-| 39 | deploy-plane wedge / strand / race |
+| 55 | QA-oracle false positive |
+| 51 | QA false positive — deploy-race (#2978) |
+| 41 | deploy-plane wedge / strand / race |
 | 39 | lane-subset / union-breach main red |
 | 36 | secret / credential |
-| 32 | IAM / permission |
+| 34 | IAM / permission |
 | 24 | timezone / wallclock |
 | 19 | QA false positive — semantic oracle (#2959) |
 | 8 | data quality / scoring |
@@ -376,7 +378,7 @@ than one, and 38 match none):
 > 2026-08-22: 14 rows in July (1 per 2.2 days), 15 in 2026-08-01→22 (1 per 1.5 days).
 
 <!-- INCIDENT-PATTERNS:TOPCLASSES:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-The three classes the old list omitted entirely — **QA-oracle false positives (53)**, **lane-subset/union-breach main reds (39)** and **deploy-plane wedges/strands/races (39)** — are now the 3rd, 6th and 5th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
+The three classes the old list omitted entirely — **QA-oracle false positives (55)**, **lane-subset/union-breach main reds (39)** and **deploy-plane wedges/strands/races (41)** — are now the 3rd, 6th and 5th largest. They are the shape of this platform's failures *today*; **deployment error** remains the largest single class but is increasingly a co-tag on those three rather than a category of its own.
 <!-- INCIDENT-PATTERNS:TOPCLASSES:END -->
 
 ### Silence is an axis, not a class
@@ -389,17 +391,17 @@ scored orthogonally (loud/silent × class) rather than as a tenth category.
 but modest*, and materially weaker than this axis was described as when filed:
 
 <!-- INCIDENT-PATTERNS:SILENCE:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**66 of 283 rows are silent.**
+**66 of 285 rows are silent.**
 
 | | silent | loud |
 |---|---|---|
-| rows | 66 | 217 |
-| TTD parseable | 48 | 150 |
+| rows | 66 | 219 |
+| TTD parseable | 48 | 152 |
 | median TTD | **32 min** | 20 min |
-| mean TTD | 5,959 min | 2,530 min |
+| mean TTD | 5,959 min | 2,497 min |
 | exceeded 1 day | 8 (17% of parsed) | 14 (9% of parsed) |
 
-Silent rows take **~1.6× longer to detect at the median** and are **~1.9× more likely to run past a day**. But the *means* are only 58% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **85 of 283 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
+Silent rows take **~1.6× longer to detect at the median** and are **~1.9× more likely to run past a day**. But the *means* are only 58% apart, and the "days-scale TTD for silent vs minutes for loud" framing does **not** reproduce over the population — it comes from reading the worst handful of silent rows, and the loud set has its own long tail (7 rows past a week, vs 3 silent). **Two caveats that bound all of this:** the classifier is keyword-based over free prose, and **85 of 285 TTD cells (30%) state no parseable duration** — they are excluded rather than counted as zero.
 <!-- INCIDENT-PATTERNS:SILENCE:END -->
 
 The durable finding is not the multiplier. It is that **38 failures in this corpus
@@ -410,7 +412,7 @@ by making a silent class loud.
 ### Pre-July frequencies are FLOORS, not counts
 
 <!-- INCIDENT-PATTERNS:FLOORS:START (generated by scripts/incident_log_patterns.py — do not hand-edit) -->
-**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October, 25 in November and 5 in December. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
+**April has zero rows, May has one and June has two**, against 36 in July, 126 in August, 41 in September, 15 in October, 25 in November and 7 in December. The platform was not stable in those months — it was under-logged. Two proofs: the 2026-08-02 Whoop row cites *"the same class as the 2026-06 outage"* and no June Whoop row existed until #2840 backfilled it, and two shipped timezone fixes (#2675, #2670) left no rows at all. Never compare a pre-July class frequency against a post-July one and call the difference a trend; the denominator is not the same instrument.
 <!-- INCIDENT-PATTERNS:FLOORS:END -->
 
 ### Row-inclusion rule (extends #1332)
