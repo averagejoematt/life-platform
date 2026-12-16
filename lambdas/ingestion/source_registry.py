@@ -543,6 +543,10 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
         "qa_tier": "optional",  # weigh-ins are sporadic — a missing day is behavior
         # cadence reason (internal, kept out of the published method text): was hourly; ~5% of runs changed a row (#4641)
         "method": "OAuth API pull, 4x daily",
+        # #6679: the first day the VENDOR holds, measured against its API — the freshness tool fails a
+        # stored history that starts later (a truncated backfill), as well as a stale end. Read it
+        # through history_start(), never by hand-stating the date.
+        "history_start": {"date": "2012-06-04", "evidence": "Withings API first weigh-in, read 2026-12-15, #6679"},
         "metrics": "Weight, body composition",
         "posture": "load-bearing",
         "raw_layout": {
@@ -2847,6 +2851,32 @@ def _validate_device_boundaries() -> None:
 
 
 _validate_device_boundaries()
+
+
+# ── #6679: the vendor's own first day ───────────────────────────────────────────
+# A source whose stored history starts AFTER this date lost its start to a truncated backfill;
+# the freshness tool reports it beside staleness. Declared only where it was measured.
+
+
+def history_start(source: str) -> Optional[str]:
+    """The first day the vendor holds for `source` (an ISO day), or None when not declared."""
+    facet = SOURCE_REGISTRY.get(source, {}).get("history_start")
+    return facet["date"] if facet else None
+
+
+def _validate_history_start() -> None:
+    for src, entry in SOURCE_REGISTRY.items():
+        facet = entry.get("history_start")
+        if facet is None:
+            continue
+        d = facet.get("date") if isinstance(facet, dict) else None
+        if not (isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-"):
+            raise ValueError(f"SOURCE_REGISTRY[{src!r}].history_start: date must be an ISO day, got {d!r}")
+        if not facet.get("evidence"):
+            raise ValueError(f"SOURCE_REGISTRY[{src!r}].history_start: carries the evidence it was measured from")
+
+
+_validate_history_start()
 
 
 def retired_source_ids() -> list:

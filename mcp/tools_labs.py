@@ -52,9 +52,10 @@ from datetime import datetime, timedelta, timezone
 
 from common.macrofactor_fields import latest_day_condition  # #5431: intake reads bounded at the Pacific today
 from common.pacific_time import PACIFIC, pacific_now, pacific_today  # #2817: the Pacific frame
-from ingestion.source_registry import interior_gap_source_keys  # #5527: the interior-gap set, derived
+from ingestion.source_registry import history_start, interior_gap_source_keys  # #5527: the interior-gap set, derived; #6679
 
 from mcp.config import logger, table
+from mcp.core import first_ingested_date  # #6679: the start of the stored history
 from mcp.helpers import _linear_regression
 from mcp.labs_helpers import _draw_date_of, _genome_context_for_biomarkers, _measured_value, _query_all_lab_draws
 from mcp.utils import mcp_error
@@ -750,6 +751,29 @@ def _device_rows():
     return {"device_dead_men": _device_dead_men_rows(), "device_metric_groups": _device_metric_group_rows()}
 
 
+def _mark_history_start(row, src) -> int:
+    """#6679: a fresh newest row says nothing about a backfill that stopped short. Where the registry
+    records the vendor's own first day, a later stored start is a finding: the row reads
+    `truncated_history` and joins the needs-attention bucket. Returns 1 when that newly counts it.
+    A failed read leaves `earliest_date` None and never moves the verdict."""
+    try:
+        row["earliest_date"] = first_ingested_date(src, tbl=table)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("earliest-day read failed for %s: %s", src, e)
+        row["earliest_date"] = None
+    hs = history_start(src)
+    if not hs:
+        return 0
+    row["history_start"] = hs
+    if not (row["earliest_date"] and row["earliest_date"] > hs):
+        return 0
+    row["truncated_start"] = True
+    if row["status"] != "fresh":
+        return 0  # already counted (stale) or deliberately not counted (paused)
+    row["status"] = "truncated_history"
+    return 1
+
+
 def tool_get_freshness_status(args):
     """Per-source data freshness summary (WR-48 Enhancement 4, PR-reentry-4).
 
@@ -904,17 +928,17 @@ def tool_get_freshness_status(args):
             paused_count += 1
         elif is_stale:
             stale_count += 1
-        per_source.append(
-            {
-                "source": src,
-                "label": SOURCES[src],
-                "last_date": d.isoformat(),
-                "age_days": age_days,
-                "threshold_days": int(threshold_days),
-                "status": "paused" if state == "paused" else ("stale" if is_stale else "fresh"),
-                "source_state": state,
-            }
-        )
+        row = {
+            "source": src,
+            "label": SOURCES[src],
+            "last_date": d.isoformat(),
+            "age_days": age_days,
+            "threshold_days": int(threshold_days),
+            "status": "paused" if state == "paused" else ("stale" if is_stale else "fresh"),
+            "source_state": state,
+        }
+        stale_count += _mark_history_start(row, src)  # #6679: the START of the history too
+        per_source.append(row)
 
     # Status escalation tiers (WR-48 Enhancement 2 logic, used here for reporting only)
     max_age_stale = max(
@@ -984,7 +1008,7 @@ def tool_get_freshness_status(args):
 
     # "stale_sources" is the needs-attention bucket; an unreadable source belongs in
     # it, because the one thing it must never do is disappear from the answer.
-    stale_sources = [s for s in per_source if s.get("status") in ("stale", "no_data", "unreadable")]
+    stale_sources = [s for s in per_source if s.get("status") in ("stale", "no_data", "unreadable", "truncated_history")]
     fresh_sources = [s for s in per_source if s.get("status") == "fresh"]
     # #2715: its own bucket — visible, and outside the needs-attention set.
     paused_sources = [s for s in per_source if s.get("status") == "paused"]

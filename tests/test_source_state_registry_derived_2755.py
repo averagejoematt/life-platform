@@ -126,7 +126,9 @@ class _FreshnessTable:
         expr = kwargs["KeyConditionExpression"].get_expression()
         pk = expr["values"][0].get_expression()["values"][1]
         src = pk.rsplit("#", 1)[-1]
-        return {"Items": self.rows_by_source.get(src, [])}
+        # #6679: the tool now reads both ends of a partition, so the double honours the direction.
+        rows = sorted(self.rows_by_source.get(src, []), key=lambda r: r["sk"], reverse=not kwargs.get("ScanIndexForward", True))
+        return {"Items": rows}
 
     def get_item(self, **_kwargs):
         return {}
@@ -140,7 +142,17 @@ def test_withings_status_and_source_state_agree_at_5_days_against_a_7_day_thresh
     # #3222: `date.today()` is the RUNNER's naive clock — Pacific on a laptop, UTC in CI.
     # The tool ages rows against `pacific_now().date()`, so the fixture reads that frame.
     last_date = (date.fromisoformat(pacific_today()) - timedelta(days=5)).isoformat()
-    t = _FreshnessTable({"withings": [{"pk": "USER#matthew#SOURCE#withings", "sk": f"DATE#{last_date}", "date": last_date}]})
+    # #6679: a complete history — the stored start matches the registry's `history_start`, so the row
+    # is judged on its age alone (a later start would read truncated_history, a different finding).
+    first = "2012-06-04"
+    t = _FreshnessTable(
+        {
+            "withings": [
+                {"pk": "USER#matthew#SOURCE#withings", "sk": f"DATE#{first}", "date": first},
+                {"pk": "USER#matthew#SOURCE#withings", "sk": f"DATE#{last_date}", "date": last_date},
+            ]
+        }
+    )
     monkeypatch.setattr(tools_labs, "table", t)
     out = tools_labs.tool_get_freshness_status({"sources": ["withings"]})
     row = out["fresh_sources"][0]

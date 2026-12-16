@@ -282,7 +282,7 @@ TOOLS = {
         "fn": tool_get_date_range,
         "schema": {
             "name": "get_date_range",
-            "description": f"Get time-series records for a single source. Returns raw daily data for windows up to {RAW_DAY_LIMIT} days, monthly aggregates beyond that.",
+            "description": f"Get time-series records for a single source. Returns raw daily data for windows up to {RAW_DAY_LIMIT} days, monthly aggregates beyond that. Always carries the source's ingested span (`coverage`) and `coverage_status`: an empty result outside that span means the days were never ingested, not that nothing happened.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
