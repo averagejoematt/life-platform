@@ -54,6 +54,13 @@ discarded, it is just no longer labelled as something it is not.
 Garmin's direct API was retired (ADR-074 amendment, #4640) and the watch now reaches us through
 Strava, so three devices push to Strava today; live days can carry duplicate copies of one
 walk and this runs on them as well as on every historical read.
+GARMIN (#6682): the seam also hands the `garmin` partition to `common.garmin_quality.garmin_read_seam`,
+which withholds the stored vendor sentinel `hrv_weekly_average` = 511, restates `recovery_time_hours`
+(stored in minutes) in hours, and withholds the untracked `garmin_chronic_load`/`garmin_acwr`. It lives
+behind this seam because this is the one chokepoint every generic reader already calls (and the AST
+guard enforces); the rule and its evidence are in that module. `keep_duplicates` returns garmin rows
+verbatim too, so the data export stays a byte-for-byte backup.
+
 Pure — no boto3, no I/O, no clock reads.
 """
 
@@ -63,9 +70,10 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from common.activity_overlap import HEVY_DEVICE  # #5696: Hevy's own Strava push is an echo, not a recording
+from common.garmin_quality import GARMIN_SOURCE, garmin_read_seam  # #6682: the garmin partition is cleaned here too
 from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (naive == UTC)
 
-#: The partition this seam normalises. Every other source passes through untouched.
+#: The partition this seam dedupes. `garmin` is cleaned by common.garmin_quality (#6682); every other source passes through.
 STRAVA_SOURCE = "strava"
 #: Start-time window (minutes) inside which two same-sport activities are one session.
 START_WINDOW_MIN = 15
@@ -271,14 +279,18 @@ def dedup_strava_day(item):
 
 
 def strava_read_seam(source, rows, keep_duplicates: str = ""):
-    """THE read seam (#4419): dedupe `strava` day rows; every other source passes through.
+    """THE read seam (#4419): dedupe `strava` day rows; clean `garmin` rows (#6682); every other source passes through.
 
     `rows` may be a list of day rows, a {date: row} dict of them, a single row, or None —
     the shapes the fleet's readers return. `keep_duplicates` is the explicit opt-out for a
     reader that must see the partition verbatim (a data export): pass the reason, and the
     rows come back untouched. The AST guard accepts that call as a decision made in code.
     """
-    if keep_duplicates or source != STRAVA_SOURCE or not rows:
+    if keep_duplicates or not rows:
+        return rows
+    if source == GARMIN_SOURCE:
+        return garmin_read_seam(rows)  # #6682: vendor sentinels/defaults withheld at the same chokepoint
+    if source != STRAVA_SOURCE:
         return rows
     if isinstance(rows, list):
         return [dedup_strava_day(r) for r in rows]
