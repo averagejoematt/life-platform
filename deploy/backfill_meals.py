@@ -60,6 +60,12 @@ def fetch_raw_days(table):
     return _decimal_to_float(items)
 
 
+def projectable_days(raw_items):
+    """Raw days the projection may be built from: a food log, and not tombstoned. #6681: the 90 mock-seed days
+    are tombstoned + `synthetic`; a `--force` re-run must never re-project them into untagged meal rows."""
+    return [it for it in raw_items if it.get("food_log") and not it.get("tombstone")]
+
+
 def fetch_projected_dates(table):
     pk = mp.meals_pk(USER)
     dates, kwargs = set(), {
@@ -86,10 +92,7 @@ def main():
     dry_run = not args.apply
 
     table = boto3.resource("dynamodb", region_name=REGION).Table(TABLE)
-    raw_days = sorted(
-        (it for it in fetch_raw_days(table) if it.get("food_log")),
-        key=lambda it: it["date"],
-    )
+    raw_days = sorted(projectable_days(fetch_raw_days(table)), key=lambda it: it["date"])
     if args.since:
         raw_days = [it for it in raw_days if it["date"] >= args.since]
     projected = set() if (dry_run or args.force) else fetch_projected_dates(table)
