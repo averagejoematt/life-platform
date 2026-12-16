@@ -558,6 +558,8 @@ Both paths merge into the same `apple_health` DynamoDB records via `update_item`
 
 Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes many more fields than the rows above: `hrv_sdnn`, `weight_lbs`, `bmi`, `body_fat_pct`, `lean_mass_lbs`, `waist_inches`, `spo2_pct`, `respiratory_rate`, `resting_heart_rate`, `walking_heart_rate_avg`, `bp_systolic`/`bp_diastolic`, `blood_glucose_mgdl`, `walking_steadiness_pct`, `distance_cycling_miles`, ~36 `nutrition_*` fields, plus workout aggregates (`workouts`, `workout_count`, `workout_total_minutes`, `workout_types`), sleep aggregates, and CGM daily aggregates. **Caveat:** the XML path writes UNSUFFIXED HR/HRV/SpO2/respiratory fields with no Apple-device tier filtering — the Tier-2 `_apple` suffix system exists only in the HAE webhook Lambda.
 
+**Percent scale (#6683): every `*_pct` field in this partition is a percent, 0–100.** The retired XML import path (the 2026-02-22 bulk run, the S3-trigger `apple_health_lambda` retired by #474, and its 2026-06-20 one-time run) copied HealthKit's "%" quantities as export.xml holds them, as 0–1 fractions: `spo2_pct`, `body_fat_pct`, `walking_steadiness_pct`, `walking_double_support_pct` and `walking_asymmetry_pct` on those rows. The HAE webhook, the only live writer, stores the same quantities as percents, pinned by `tests/test_apple_health_pct_scale_6683.py`. The decision: keep every field name and put the fraction rows on 0–100. No field is renamed and no reader rescales. `deploy/normalise_apple_health_pct_6683.py` holds the per-field scale rule (`SCALE_RULES`). It multiplies the fraction rows by 100 with conditional, idempotent writes. It runs as a dry run by default, and `--apply` needs owner approval. Its `--check` is the full-partition acceptance range check. Until that apply has run, the historical rows named above are still fractions. `walking_asymmetry_pct` is often a real sub-1 percent, so its scale is read from the row's `walking_double_support_pct` (the export path wrote both on one row). A row carrying `_rd_walking_asymmetry_pct` is webhook-written and stays as it is. The CGM `blood_glucose_time_*_pct` fields are computed `n / total * 100` by every writer and were always percents. A new `*_pct` field needs a rule in `SCALE_RULES` (the test fails on an unclassified webhook field, and `--check` fails on an unclassified stored one).
+
 **Activity / energy fields (webhook — Tier 1, all readings):**
 
 | Field | Type | Description |
@@ -577,7 +579,7 @@ Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes m
 | `distance_snow_miles` | number | Downhill snow-sports distance (daily sum, miles) — 2026-06-20 |
 | `vo2max` | number | Estimated VO₂ max (daily avg) — Apple/Watch is the only source; 2026-06-20 |
 | `walking_heart_rate_avg` | number | Walking heart-rate average (daily avg) — 2026-06-20 |
-| `walking_steadiness_pct` | number | Apple Walking Steadiness (daily avg, %) — fall-risk proxy; 2026-06-20 |
+| `walking_steadiness_pct` | number | Apple Walking Steadiness (daily avg, %, 0–100 — #6683) — fall-risk proxy; 2026-06-20 |
 | `physical_effort` | number | Physical Effort / estimated MET intensity (daily avg) — 2026-06-20 |
 | `cycling_ftp_watts` | number | Cycling Functional Threshold Power (daily avg, watts) — fitness benchmark; 2026-06-20 |
 | `weight_lbs` | number | Body mass from HAE (Tier 1 fallback since v1.4.2 — Withings remains SOT but its API has sync delays) |
@@ -590,8 +592,8 @@ Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes m
 |-------|------|-------------|
 | `walking_speed_mph` | number | Average walking speed (mph) — strongest single mortality predictor |
 | `walking_step_length_in` | number | Average step length (inches) — earliest aging gait marker |
-| `walking_asymmetry_pct` | number | Left/right gait asymmetry (%) — injury/compensation indicator |
-| `walking_double_support_pct` | number | Double support time (%) — balance/fall risk proxy |
+| `walking_asymmetry_pct` | number | Left/right gait asymmetry (%, 0–100 — #6683; a sub-1 value is a real small percent) — injury/compensation indicator |
+| `walking_double_support_pct` | number | Double support time (%, 0–100 — #6683) — balance/fall risk proxy |
 | `_rd_walking_speed_mph`, `_rd_walking_step_length_in`, `_rd_walking_double_support_pct`, `_rd_walking_asymmetry_pct` | map | Reading-level map {timestamp: quantity} (#4628) — the gait day value is the MEAN of this merged map, so an incremental sync no longer overwrites the day with its own average |
 
 Note: Gait metrics are Apple Watch exclusive. Walking speed <1.0 m/s (2.24 mph) is a clinical flag. Sustained asymmetry >3-4% indicates compensation for pain/injury. These fields are available from v1.1.0 of the webhook Lambda.
@@ -619,7 +621,7 @@ Note: Caffeine SOT moved from MacroFactor to Apple Health as of v2.28.0. Logged 
 | `resting_heart_rate_apple` | number | RHR from Apple Watch only (bpm) |
 | `hrv_sdnn_apple` | number | HRV SDNN from Apple Watch only (ms) |
 | `respiratory_rate_apple` | number | Respiratory rate from Apple Watch only (breaths/min) |
-| `spo2_pct_apple` | number | SpO2 from Apple Watch only (%) |
+| `spo2_pct_apple` | number | SpO2 from Apple Watch only (%, 0–100 — #6683). The unsuffixed historical `spo2_pct` (XML path, no device filter) is a separate field on the same scale |
 
 Note: Tier 2 fields are suffixed with `_apple` to avoid colliding with SOT fields from Whoop/Eight Sleep/Garmin. Readings from non-Apple devices (Eight Sleep, Whoop, MacroFactor) are filtered out at ingestion time. Use for cross-device validation via `get_device_agreement`.
 
