@@ -54,6 +54,12 @@ discarded, it is just no longer labelled as something it is not.
 Garmin's direct API was retired (ADR-074 amendment, #4640) and the watch now reaches us through
 Strava, so three devices push to Strava today; live days can carry duplicate copies of one
 walk and this runs on them as well as on every historical read.
+
+APPLE HEALTH EXPORT SUMS (#6684) — because this is the one function every generic DynamoDB reader already passes
+its rows through, it is also where `apple_health` rows lose the day sums the 2026 export imports added across every
+HealthKit writer (`common.apple_health_export_sums`: tagged fields only; a row without the tag, and every other
+source, is untouched). `keep_duplicates` opts out of that too.
+
 Pure — no boto3, no I/O, no clock reads.
 """
 
@@ -63,6 +69,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from common.activity_overlap import HEVY_DEVICE  # #5696: Hevy's own Strava push is an echo, not a recording
+from common.apple_health_export_sums import SOURCE as APPLE_HEALTH_SOURCE, mask_export_sums  # #6684: tagged export sums read as absent
 from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (naive == UTC)
 
 #: The partition this seam normalises. Every other source passes through untouched.
@@ -271,14 +278,19 @@ def dedup_strava_day(item):
 
 
 def strava_read_seam(source, rows, keep_duplicates: str = ""):
-    """THE read seam (#4419): dedupe `strava` day rows; every other source passes through.
+    """THE read seam (#4419): dedupe `strava` day rows; mask tagged `apple_health` export sums (#6684); every other
+    source passes through.
 
     `rows` may be a list of day rows, a {date: row} dict of them, a single row, or None —
     the shapes the fleet's readers return. `keep_duplicates` is the explicit opt-out for a
     reader that must see the partition verbatim (a data export): pass the reason, and the
     rows come back untouched. The AST guard accepts that call as a decision made in code.
     """
-    if keep_duplicates or source != STRAVA_SOURCE or not rows:
+    if keep_duplicates or not rows:
+        return rows
+    if source == APPLE_HEALTH_SOURCE:
+        return mask_export_sums(source, rows)  # #6684
+    if source != STRAVA_SOURCE:
         return rows
     if isinstance(rows, list):
         return [dedup_strava_day(r) for r in rows]

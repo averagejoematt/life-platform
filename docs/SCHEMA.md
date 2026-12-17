@@ -558,6 +558,16 @@ Both paths merge into the same `apple_health` DynamoDB records via `update_item`
 
 Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes many more fields than the rows above: `hrv_sdnn`, `weight_lbs`, `bmi`, `body_fat_pct`, `lean_mass_lbs`, `waist_inches`, `spo2_pct`, `respiratory_rate`, `resting_heart_rate`, `walking_heart_rate_avg`, `bp_systolic`/`bp_diastolic`, `blood_glucose_mgdl`, `walking_steadiness_pct`, `distance_cycling_miles`, ~36 `nutrition_*` fields, plus workout aggregates (`workouts`, `workout_count`, `workout_total_minutes`, `workout_types`), sleep aggregates, and CGM daily aggregates. **Caveat:** the XML path writes UNSUFFIXED HR/HRV/SpO2/respiratory fields with no Apple-device tier filtering — the Tier-2 `_apple` suffix system exists only in the HAE webhook Lambda.
 
+**Export day sums are multi-source sums (#6684).** Both XML import runs that wrote this partition — the 2026-02-22 bulk import (3,864 rows, 2012-06-03..2026-02-21) and the 2026-06-20 one-time import (7 rows, 2026-06-14..20) — added every `<Record>` of a summed type for the day across ALL HealthKit writers (`day_sums[date][field] += value`, no `sourceName` filter, no overlap removal). An export holds every writer's samples (phone, watch, Garmin Connect, WHOOP, other apps), so on a day more than one wrote the same type the stored value is their total, not one source's day. The raw zone keeps only the parsed sums and the original export.xml was not retained, so these days cannot be re-derived; they are tagged field by field:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `aggregate_unreliable_fields` | list | The summed fields (`steps`, `active_calories`, `basal_calories`, `flights_climbed`, the distances, the `nutrition_*` totals; `common.apple_health_export_sums.EXPORT_SUM_FIELDS`) whose stored value IS the export parser's sum — matched against the raw export object carrying the row's own `ingested_at`. A field a later writer replaced is not listed. |
+| `aggregate_unreliable_reason` | string | `export_multi_source_sum_6684` |
+| `aggregate_unreliable_at` | string | ISO-8601 UTC time the tag was written |
+
+**Read rule:** the platform read seam (`common.strava_read_seam.strava_read_seam`, which every generic reader already calls, and so the MCP `query_source` chokepoint, `digest_utils.query_range*` and the site API's `_query_source`) drops the listed fields from an `apple_health` row, so the day reads as having no value for them (absent, never 0) and a resolver falls through to its next source (steps go to Garmin, for example). Every other field on the row is untouched, the stored values are kept, and the seam's `keep_duplicates` opt-out returns the row verbatim. Writer of the tag: `deploy/tag_apple_health_export_sums_6684.py` (dry run by default; the owner runs `--apply`; `--untag --apply` reverses it). Method and counts: `docs/audits/APPLE_HEALTH_EXPORT_SUMS_6684.md`.
+
 **Activity / energy fields (webhook — Tier 1, all readings):**
 
 | Field | Type | Description |
