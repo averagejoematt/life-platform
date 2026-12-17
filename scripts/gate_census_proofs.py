@@ -5960,3 +5960,41 @@ STRUCTURAL_HAND_PROOFS["structural::test_mcp_warmer_secret_swap_5513.py"] = {
     ),
     "proved_on": "2026-12-13",
 }
+
+# #6683 — the apple_health percent-scale contract: `deploy/normalise_apple_health_pct_6683.SCALE_RULES` names how each
+# `*_pct` field's fraction-scaled rows are recognised. Each entry is a gate: deleting it leaves the field unclassified,
+# which the writer pin (every `*_pct` field the HAE webhook can write needs a rule) and/or the plan/check tests catch.
+# Each entry's line was deleted ONE AT A TIME from the REAL tracked file, the test file run, and the file restored from a
+# pre-mutation copy (`git diff --stat` empty afterwards). Baseline and REVERTED: 27 passed.
+_SCALE_RULES_6683_OBSERVED = {
+    "spo2_pct": "7 failed (test_plan_row, test_ambiguous_values_are_reported_never_written, test_check_fails_before_and_passes_after, ...)",
+    "spo2_pct_apple": "6 failed (test_hae_stores_percent_quantities_unscaled, test_every_pct_field_the_webhook_writes_has_a_scale_rule, ...)",
+    "body_fat_pct": "5 failed (test_plan_row, test_check_fails_before_and_passes_after, test_dry_run_writes_nothing_and_reports_counts, ...)",
+    "walking_steadiness_pct": "6 failed (test_hae_stores_percent_quantities_unscaled, test_every_pct_field_the_webhook_writes_has_a_scale_rule, ...)",
+    "walking_double_support_pct": "9 failed (test_hae_stores_percent_quantities_unscaled, test_every_pct_field_the_webhook_writes_has_a_scale_rule, ...)",
+    "walking_asymmetry_pct": "7 failed (test_hae_stores_percent_quantities_unscaled, test_every_pct_field_the_webhook_writes_has_a_scale_rule, ...)",
+    "blood_glucose_time_in_range_pct": "4 failed (test_every_pct_field_the_webhook_writes_has_a_scale_rule, test_check_mode_exit_codes, ...)",
+    "blood_glucose_time_in_optimal_pct": "1 failed (test_every_pct_field_the_webhook_writes_has_a_scale_rule)",
+    "blood_glucose_time_below_70_pct": "1 failed (test_every_pct_field_the_webhook_writes_has_a_scale_rule)",
+    "blood_glucose_time_above_140_pct": "4 failed (test_every_pct_field_the_webhook_writes_has_a_scale_rule, test_check_mode_exit_codes, ...)",
+}
+REGISTRY_PROOFS.update(
+    {
+        f"registry::deploy/normalise_apple_health_pct_6683.py::SCALE_RULES::{field}": {
+            "gate_name": f"SCALE_RULES[{field}]",
+            "command": "python3 -m pytest tests/test_apple_health_pct_scale_6683.py -q -p no:cacheprovider   # baseline 27 passed",
+            "mutation": (
+                f"The `{field}` line deleted from SCALE_RULES in the REAL tracked file (deploy/normalise_apple_health_pct_6683.py), "
+                "restored from a pre-mutation copy afterwards."
+            ),
+            "observed": f"MUTATED: {observed}. REVERTED: 27 passed. Watched 2026-12-15.",
+            "scope": (
+                "The webhook leg sees every `*_pct` field HAE's METRIC_MAP targets plus the CGM day's computed fields; the plan "
+                "and check legs see synthetic rows. NOT SEEN: a `*_pct` field a future non-HAE writer adds to the partition "
+                "(the script's --check names it as unclassified, but only when someone runs it); the live partition itself."
+            ),
+            "proved_on": "2026-12-15",
+        }
+        for field, observed in _SCALE_RULES_6683_OBSERVED.items()
+    }
+)
