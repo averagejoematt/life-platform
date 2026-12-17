@@ -61,6 +61,11 @@ behind this seam because this is the one chokepoint every generic reader already
 guard enforces); the rule and its evidence are in that module. `keep_duplicates` returns garmin rows
 verbatim too, so the data export stays a byte-for-byte backup.
 
+APPLE HEALTH EXPORT SUMS (#6684) — because this is the one function every generic DynamoDB reader already passes
+its rows through, it is also where `apple_health` rows lose the day sums the 2026 export imports added across every
+HealthKit writer (`common.apple_health_export_sums`: tagged fields only; a row without the tag, and every other
+source, is untouched). `keep_duplicates` opts out of that too.
+
 Pure — no boto3, no I/O, no clock reads.
 """
 
@@ -70,6 +75,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from common.activity_overlap import HEVY_DEVICE  # #5696: Hevy's own Strava push is an echo, not a recording
+from common.apple_health_export_sums import SOURCE as APPLE_HEALTH_SOURCE, mask_export_sums  # #6684: tagged export sums read as absent
 from common.garmin_quality import GARMIN_SOURCE, garmin_read_seam  # #6682: the garmin partition is cleaned here too
 from common.pacific_time import parse_iso_utc  # #1964: THE ISO parser (naive == UTC)
 
@@ -279,7 +285,8 @@ def dedup_strava_day(item):
 
 
 def strava_read_seam(source, rows, keep_duplicates: str = ""):
-    """THE read seam (#4419): dedupe `strava` day rows; clean `garmin` rows (#6682); every other source passes through.
+    """THE read seam (#4419): dedupe `strava` day rows; clean `garmin` rows (#6682); mask tagged `apple_health`
+    export sums (#6684); every other source passes through.
 
     `rows` may be a list of day rows, a {date: row} dict of them, a single row, or None —
     the shapes the fleet's readers return. `keep_duplicates` is the explicit opt-out for a
@@ -290,6 +297,8 @@ def strava_read_seam(source, rows, keep_duplicates: str = ""):
         return rows
     if source == GARMIN_SOURCE:
         return garmin_read_seam(rows)  # #6682: vendor sentinels/defaults withheld at the same chokepoint
+    if source == APPLE_HEALTH_SOURCE:
+        return mask_export_sums(source, rows)  # #6684
     if source != STRAVA_SOURCE:
         return rows
     if isinstance(rows, list):

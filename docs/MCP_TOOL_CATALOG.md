@@ -1,8 +1,8 @@
 # Life Platform — MCP Tool Catalog
 
-> **Status:** generated · **Owner:** Matthew · **Verified:** 2026-12-14
+> **Status:** generated · **Owner:** Matthew · **Verified:** 2026-12-17
 
-**Version:** v8.6.0 | **Last updated:** 2026-12-14 | **Total tools:** 100
+**Version:** v8.6.0 | **Last updated:** 2026-12-17 | **Total tools:** 100
 
 > **GENERATED FILE — do not hand-edit the tables.** Regenerate via
 > `python3 scripts/generate_mcp_tool_catalog.py` (pure AST parse of `mcp/registry.py`;
