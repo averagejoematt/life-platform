@@ -21,6 +21,7 @@
     "@astrojs/sitemap": "3.7.4"
   },
   "overrides": {
-    "css-what": "8.1.0"
+    "css-what": "8.1.0",
+    "vite": "8.3.8"
   }
 }
