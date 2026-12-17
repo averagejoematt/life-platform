@@ -8594,9 +8594,9 @@
     },
     "coverage": {
       "edge_sites": {
-        "sites_dynamic": 402,
+        "sites_dynamic": 406,
         "sites_resolved": 1024,
-        "sites_total": 1426
+        "sites_total": 1430
       },
       "schedule_resolution": {
         "dynamic": 0,
