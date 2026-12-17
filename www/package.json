@@ -2,7 +2,7 @@
   "name": "life-platform-web",
   "private": true,
   "version": "0.1.0",
-  "description": "averagejoematt.com v9 — the Stage 3 design as a static Astro build over the publication snapshot (docs/design/v9/STAGE4_ENGINEERING_PLAN.md). Build-time toolchain only: the reader receives HTML, CSS, self-hosted fonts and vanilla ES modules.",
+  "description": "averagejoematt.com v9 \u2014 the Stage 3 design as a static Astro build over the publication snapshot (docs/design/v9/STAGE4_ENGINEERING_PLAN.md). Build-time toolchain only: the reader receives HTML, CSS, self-hosted fonts and vanilla ES modules.",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -19,5 +19,8 @@
   "devDependencies": {
     "astro": "7.4.7",
     "@astrojs/sitemap": "3.7.4"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
