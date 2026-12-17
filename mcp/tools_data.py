@@ -16,7 +16,7 @@ from ingestion.strava_population import DISTANCE_POPULATION, DISTANCE_POPULATION
 from privacy.field_tiers import strip_map
 
 from mcp.config import RAW_DAY_LIMIT, SOURCES, USER_PREFIX, table
-from mcp.core import date_diff_days, decimal_to_float, get_sot, query_source, resolve_field
+from mcp.core import coverage_status, date_diff_days, decimal_to_float, get_sot, query_source, resolve_field, source_coverage
 from mcp.helpers import aggregate_items, flatten_strava_activity
 
 # #2809: Tier-2 owner-only fields (PhenoAge posture) — never on a public surface, never
@@ -209,6 +209,12 @@ def tool_get_date_range(args):
 
     days = date_diff_days(start_date, end_date)
     items = _strip_tier2_many(source, query_source(source, start_date, end_date))
+    # #6679: an empty list read as "nothing happened" for days that were never ingested.
+    coverage = source_coverage(source, tbl=table)
+    status, coverage_note = coverage_status(coverage, start_date, end_date, bool(items))
+    coverage_block = {"coverage": coverage, "coverage_status": status}
+    if coverage_note:
+        coverage_block["coverage_note"] = coverage_note
 
     if days > RAW_DAY_LIMIT:
         period = "year" if days > 365 * 2 else "month"
@@ -217,9 +223,10 @@ def tool_get_date_range(args):
             "period": period,
             "source": source,
             "aggregated": aggregate_items(items, period),
+            **coverage_block,
         }
 
-    return {"note": "Raw daily data.", "source": source, "items": items}
+    return {"note": "Raw daily data.", "source": source, "items": items, **coverage_block}
 
 
 # The single source of truth for find_days comparison operators: validation and
