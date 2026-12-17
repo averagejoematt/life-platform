@@ -72,7 +72,7 @@ def _ids(acts):
 def test_the_ingest_stores_both_copies_of_a_near_simultaneous_pair(monkeypatch):
     row = _fetch_day(monkeypatch, [WATCH_WALK, WHOOP_WALK])
     assert _ids(row["activities"]) == ["20641189677", "20669445621"]
-    assert row["activity_count"] == 2  # the stored row is verbatim; the seam restates the totals
+    assert row["activity_count"] == 1  # #6685: both copies stored, the day total counts the session once
 
 
 def test_the_ingest_has_no_dedupe_left_to_call():

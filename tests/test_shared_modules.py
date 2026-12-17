@@ -673,13 +673,15 @@ def test_query_range_is_the_seam_for_every_digest_reader():
 def test_the_ingest_writer_and_the_seam_share_one_totals_formula(monkeypatch):
     for k, v in (("S3_BUCKET", "test-bucket"), ("TABLE_NAME", "test-table"), ("USER_ID", "matthew")):
         monkeypatch.setenv(k, os.environ.get(k, v))
-    from common.strava_read_seam import day_totals
+    from common.strava_read_seam import day_totals, dedup_activities
     from ingestion import strava_lambda
 
     acts = _real_day_2024_10_01()["activities"]
     (row,) = strava_lambda.transform({"activities": acts}, "2024-10-01")
     writer_totals = {k: v for k, v in row.items() if k not in ("source", "date", "activities")}
-    assert writer_totals == day_totals(acts), "the seam's day_totals drifted from strava_lambda.transform — one formula, two copies"
+    assert writer_totals == day_totals(
+        dedup_activities(acts)
+    ), "the seam's day_totals drifted from strava_lambda.transform — one formula, two copies"
 
 
 # The SET guard (#4419). A "strava-capable reader" is any function under lambdas/ (ingestion
