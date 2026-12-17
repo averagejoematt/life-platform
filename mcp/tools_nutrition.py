@@ -19,6 +19,7 @@ from health import (
 )
 
 from mcp.core import (
+    annotate_empty_with_coverage,
     get_profile,
     pacific_today,
     parallel_query_sources_cross_phase,
@@ -778,7 +779,7 @@ def tool_get_nutrition(args):
             "valid_views": list(VALID_VIEWS.keys()),
             "hint": "Default is 'summary'. Use 'macros' for calorie/protein adherence, 'meal_timing' for eating window analysis, 'micronutrients' for RDA scoring.",
         }
-    return VALID_VIEWS[view](args)
+    return annotate_empty_with_coverage(VALID_VIEWS[view](args), "macrofactor")  # #6681: an empty view names the coverage
 
 
 # ── BS-12: Deficit Sustainability Tracker ────────────────────────────────────

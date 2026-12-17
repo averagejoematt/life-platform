@@ -699,6 +699,20 @@ def first_ingested_date(source, tbl=None):
     return _edge_date(source, False, True, False, tbl)
 
 
+def annotate_empty_with_coverage(result, source):
+    """#6681: an empty tool answer says WHERE the source's coverage is, so a window before the first stored day reads
+    "never ingested" rather than "no data" (e.g. MacroFactor's tombstoned 2025-11-24..2026-02-21 mock seed rows). Applies only
+    to a dict with `error` + `start_date` + `end_date`; anything else, or an unreadable edge, is returned untouched."""
+    if not (isinstance(result, dict) and result.get("error") and result.get("start_date") and result.get("end_date")):
+        return result
+    try:
+        coverage = source_coverage(source)
+    except Exception:  # noqa: BLE001 — coverage is context; an unreadable edge never changes the answer
+        return result
+    status, note = coverage_status(coverage, result["start_date"], result["end_date"], 0)
+    return {**result, "coverage": coverage, "coverage_status": status, **({"coverage_note": note} if note else {})}
+
+
 def coverage_status(coverage, start_date, end_date, returned_rows):
     """Where a requested window sits against the ingested span, in words a caller can repeat (#6679).
 
