@@ -4,7 +4,7 @@
 
 **Table:** `life-platform` (us-west-2)
 **Design:** Single-table with composite keys (no GSIs by default — ADR-005; reading domain adds GSI1 sparse due-date index + GSI2 overview index per ADR-097)
-**Last updated:** 2026-12-14 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
+**Last updated:** 2026-12-17 (v8.6.0 — 100 MCP tools, 20 data sources, 108 Lambdas, 12 cached tools)
 
 > Consolidated from SCHEMA.md + DATA_DICTIONARY.md (v3.7.32). For metric descriptions and feature guide, see PLATFORM_GUIDE.md.
 
@@ -456,6 +456,8 @@ Daily records (`sk = DATE#YYYY-MM-DD`) + workout sub-items (`sk = DATE#YYYY-MM-D
 | `measurement_group_attribs` | list | `{timestamp, attrib}` for every group bucketed to this DATE# (UTC), as sent; capture only, never selects the day's weigh-in (#4644). Owner-only (#4642) |
 | `captured_at` | string | ISO timestamp of ingestion |
 
+**History and the 2026-02-21 import (#6679).** Stored history starts at the vendor's own first weigh-in, 2012-06-04 (`history_start` on the registry entry; read it with `source_registry.history_start()`). Rows dated before 2026-02-22 came from a one-time import (`raw/withings/measurements/`) that carries `captured_at` but no `ingested_at`, and stores pulse as `heart_pulse_bpm` (the Lambda writes `heart_pulse`). That import kept one measure group per day and missed three weigh-in days; `deploy/backfill_withings_6679.py` replays them through the Lambda's own parser, adding only the fields a row lacks. `get_freshness_status` reports a stored start later than `history_start` as `truncated_history`, and `get_date_range` returns the ingested span (`coverage`, `coverage_status`) so an empty window is never read as "no weigh-in".
+
 Two device modes (#3417, ADR-154 amendment 2026-09-01): a plain stand-on weigh writes **weight only**; a full scan (handles held) also writes the impedance-derived composition fields (fat/muscle/bone/hydration + the BodyScan 2 set below). Composition is therefore **behavioral/sparse** — present only on full-scan days (first: 2026-08-16). Absence of composition on a weigh-day means a basic weigh happened, not a device or pipeline failure (ADR-104). The `lean_mass_delta_14d`/`fat_mass_delta_14d` fields once documented here were **never written**: their computation was deleted 2026-07-04 (#486/B-3) having never produced a value, and stays deleted by recorded decision (ADR-154 amendment 2026-09-01).
 
 Note: every mass metric is written in kg with a derived lbs twin — `fat_mass_kg`, `fat_free_mass_kg`, `muscle_mass_kg`, `bone_mass_kg` accompany the `*_lbs` fields above. Additional conditional fields are written whenever the device reports them (all in `MEAS_TYPES` in `withings_lambda.py`): `height_m`, `systolic_blood_pressure`, `diastolic_blood_pressure`, `temperature_c`, `body_temperature_c`, `skin_temperature_c`, `spo2_pct`, `pulse_wave_velocity_mps`, `vo2_max`, ECG intervals (`qrs_interval_ms`, `pr_interval_ms`, `qt_interval_ms`), and `vascular_age`.
@@ -521,7 +523,7 @@ The per-type decision table is `lambdas/ingestion/strava_population.py`; its typ
 
 This population is the denominator of every all-time "top N%" distance/elevation claim (`enrichment_lambda.build_percentile_lookup`, `search_activities`). The day-level `total_*` sums are unaffected: an absent value and a measured `0` both contribute nothing.
 
-**Multi-device duplicates are STORED, and removed at the read seam (#4419).** When WHOOP and a Garmin (or Hevy's own push) both sent one session to Strava, the day row holds both copies and its stored `activity_count` / `total_*` sum them — 2024-09-04 → 2025-05-10 holds 394 walk records for ~211 walks. Readers never see that: every DynamoDB reader that can be handed this partition returns its rows through `common.strava_read_seam.strava_read_seam`, which drops the duplicate copies (`dedup_activities` — same sport and a start within 15 min, or different devices with ≥ 80% of the shorter one's interval inside the other), keeps the copy with the measured distance, takes its heart-rate family from the other copy when its own average is missing or < 70 bpm (the 2024 Garmin walk copies read 49–57), and recomputes the totals the writer carries with the writer's formula (`day_totals`, pinned to `strava_lambda.transform` by a parity test). Read-time only fields: `activities_deduped` (row), `duplicate_activity_count` (row, when something was dropped), `hr_from_strava_id` (activity, when its HR came from the dropped copy). `data_export_lambda` opts out by name and exports the partition verbatim. Garmin is paused (ADR-074), so live days are single-device and the seam is a no-op on them. **The ingest stores every activity the vendor lists (#5696)** — the 120 s any-sport drop `strava_lambda._dedup` applied until 2026-11 is gone (7 activities in the 90 days to 2026-11-10 were never stored, one the Apple Watch's own walk), so the seam is the only place a copy is removed. Its one exception to "richer copy wins" is the echo rule: Hevy's own push (`device_name` "Hevy") loses to a device recording covering ≥ 80% of its interval, and to any recording on an exact richness tie; a partial WHOOP chunk still loses to the push (#4627).
+**Multi-device duplicates are STORED, and removed at the read seam (#4419).** When WHOOP and a Garmin (or Hevy's own push) both sent one session to Strava, the day row holds both copies (and, for rows written before #6685, its stored `activity_count` / `total_*` summed them; since #6685 the writer sums over `dedup_activities`, and `deploy/repair_strava_echo_totals_6685.py` recounts the old rows without touching `activities`) — 2024-09-04 → 2025-05-10 holds 394 walk records for ~211 walks. Readers never see that: every DynamoDB reader that can be handed this partition returns its rows through `common.strava_read_seam.strava_read_seam`, which drops the duplicate copies (`dedup_activities` — same sport and a start within 15 min, or different devices with ≥ 80% of the shorter one's interval inside the other), keeps the copy with the measured distance, takes its heart-rate family from the other copy when its own average is missing or < 70 bpm (the 2024 Garmin walk copies read 49–57), and recomputes the totals the writer carries with the writer's formula (`day_totals`, pinned to `strava_lambda.transform` by a parity test). Read-time only fields: `activities_deduped` (row), `duplicate_activity_count` (row, when something was dropped), `hr_from_strava_id` (activity, when its HR came from the dropped copy). `data_export_lambda` opts out by name and exports the partition verbatim. Garmin is paused (ADR-074), so live days are single-device and the seam is a no-op on them. **The ingest stores every activity the vendor lists (#5696)** — the 120 s any-sport drop `strava_lambda._dedup` applied until 2026-11 is gone (7 activities in the 90 days to 2026-11-10 were never stored, one the Apple Watch's own walk), so the seam is the only place a copy is removed. Its one exception to "richer copy wins" is the echo rule: Hevy's own push (`device_name` "Hevy") loses to a device recording covering ≥ 80% of its interval, and to any recording on an exact richness tie; a partial WHOOP chunk still loses to the push (#4627).
 
 ### todoist
 | Field | Type | Description |
@@ -558,6 +560,8 @@ Both paths merge into the same `apple_health` DynamoDB records via `update_item`
 
 Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes many more fields than the rows above: `hrv_sdnn`, `weight_lbs`, `bmi`, `body_fat_pct`, `lean_mass_lbs`, `waist_inches`, `spo2_pct`, `respiratory_rate`, `resting_heart_rate`, `walking_heart_rate_avg`, `bp_systolic`/`bp_diastolic`, `blood_glucose_mgdl`, `walking_steadiness_pct`, `distance_cycling_miles`, ~36 `nutrition_*` fields, plus workout aggregates (`workouts`, `workout_count`, `workout_total_minutes`, `workout_types`), sleep aggregates, and CGM daily aggregates. **Caveat:** the XML path writes UNSUFFIXED HR/HRV/SpO2/respiratory fields with no Apple-device tier filtering — the Tier-2 `_apple` suffix system exists only in the HAE webhook Lambda.
 
+**Percent scale (#6683): every `*_pct` field in this partition is a percent, 0–100.** The retired XML import path (the 2026-02-22 bulk run, the S3-trigger `apple_health_lambda` retired by #474, and its 2026-06-20 one-time run) copied HealthKit's "%" quantities as export.xml holds them, as 0–1 fractions: `spo2_pct`, `body_fat_pct`, `walking_steadiness_pct`, `walking_double_support_pct` and `walking_asymmetry_pct` on those rows. The HAE webhook, the only live writer, stores the same quantities as percents, pinned by `tests/test_apple_health_pct_scale_6683.py`. The decision: keep every field name and put the fraction rows on 0–100. No field is renamed and no reader rescales. `deploy/normalise_apple_health_pct_6683.py` holds the per-field scale rule (`SCALE_RULES`). It multiplies the fraction rows by 100 with conditional, idempotent writes. It runs as a dry run by default, and `--apply` needs owner approval. Its `--check` is the full-partition acceptance range check. Until that apply has run, the historical rows named above are still fractions. `walking_asymmetry_pct` is often a real sub-1 percent, so its scale is read from the row's `walking_double_support_pct` (the export path wrote both on one row). A row carrying `_rd_walking_asymmetry_pct` is webhook-written and stays as it is. The CGM `blood_glucose_time_*_pct` fields are computed `n / total * 100` by every writer and were always percents. A new `*_pct` field needs a rule in `SCALE_RULES` (the test fails on an unclassified webhook field, and `--check` fails on an unclassified stored one).
+
 **Export day sums are multi-source sums (#6684).** Both XML import runs that wrote this partition — the 2026-02-22 bulk import (3,864 rows, 2012-06-03..2026-02-21) and the 2026-06-20 one-time import (7 rows, 2026-06-14..20) — added every `<Record>` of a summed type for the day across ALL HealthKit writers (`day_sums[date][field] += value`, no `sourceName` filter, no overlap removal). An export holds every writer's samples (phone, watch, Garmin Connect, WHOOP, other apps), so on a day more than one wrote the same type the stored value is their total, not one source's day. The raw zone keeps only the parsed sums and the original export.xml was not retained, so these days cannot be re-derived; they are tagged field by field:
 
 | Field | Type | Description |
@@ -587,7 +591,7 @@ Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes m
 | `distance_snow_miles` | number | Downhill snow-sports distance (daily sum, miles) — 2026-06-20 |
 | `vo2max` | number | Estimated VO₂ max (daily avg) — Apple/Watch is the only source; 2026-06-20 |
 | `walking_heart_rate_avg` | number | Walking heart-rate average (daily avg) — 2026-06-20 |
-| `walking_steadiness_pct` | number | Apple Walking Steadiness (daily avg, %) — fall-risk proxy; 2026-06-20 |
+| `walking_steadiness_pct` | number | Apple Walking Steadiness (daily avg, %, 0–100 — #6683) — fall-risk proxy; 2026-06-20 |
 | `physical_effort` | number | Physical Effort / estimated MET intensity (daily avg) — 2026-06-20 |
 | `cycling_ftp_watts` | number | Cycling Functional Threshold Power (daily avg, watts) — fitness benchmark; 2026-06-20 |
 | `weight_lbs` | number | Body mass from HAE (Tier 1 fallback since v1.4.2 — Withings remains SOT but its API has sync delays) |
@@ -600,8 +604,8 @@ Note: the XML import path (`apple_health_lambda.py` `QUANTITY_RECORDS`) writes m
 |-------|------|-------------|
 | `walking_speed_mph` | number | Average walking speed (mph) — strongest single mortality predictor |
 | `walking_step_length_in` | number | Average step length (inches) — earliest aging gait marker |
-| `walking_asymmetry_pct` | number | Left/right gait asymmetry (%) — injury/compensation indicator |
-| `walking_double_support_pct` | number | Double support time (%) — balance/fall risk proxy |
+| `walking_asymmetry_pct` | number | Left/right gait asymmetry (%, 0–100 — #6683; a sub-1 value is a real small percent) — injury/compensation indicator |
+| `walking_double_support_pct` | number | Double support time (%, 0–100 — #6683) — balance/fall risk proxy |
 | `_rd_walking_speed_mph`, `_rd_walking_step_length_in`, `_rd_walking_double_support_pct`, `_rd_walking_asymmetry_pct` | map | Reading-level map {timestamp: quantity} (#4628) — the gait day value is the MEAN of this merged map, so an incremental sync no longer overwrites the day with its own average |
 
 Note: Gait metrics are Apple Watch exclusive. Walking speed <1.0 m/s (2.24 mph) is a clinical flag. Sustained asymmetry >3-4% indicates compensation for pain/injury. These fields are available from v1.1.0 of the webhook Lambda.
@@ -629,7 +633,7 @@ Note: Caffeine SOT moved from MacroFactor to Apple Health as of v2.28.0. Logged 
 | `resting_heart_rate_apple` | number | RHR from Apple Watch only (bpm) |
 | `hrv_sdnn_apple` | number | HRV SDNN from Apple Watch only (ms) |
 | `respiratory_rate_apple` | number | Respiratory rate from Apple Watch only (breaths/min) |
-| `spo2_pct_apple` | number | SpO2 from Apple Watch only (%) |
+| `spo2_pct_apple` | number | SpO2 from Apple Watch only (%, 0–100 — #6683). The unsuffixed historical `spo2_pct` (XML path, no device filter) is a separate field on the same scale |
 
 Note: Tier 2 fields are suffixed with `_apple` to avoid colliding with SOT fields from Whoop/Eight Sleep/Garmin. Readings from non-Apple devices (Eight Sleep, Whoop, MacroFactor) are filtered out at ingestion time. Use for cross-device validation via `get_device_agreement`.
 
@@ -1180,10 +1184,10 @@ Note: Items can be large due to nested workout/exercise/set structure. Monitor a
 | `bmr_calories` | number | Basal metabolic rate kcal |
 | `total_calories_burned` | number | Total kcal (active + BMR) |
 | `garmin_acute_load` | number | Garmin 7-day acute training load (replaces removed `training_load` — `extract_training_load` deleted) |
-| `garmin_chronic_load` | number | Garmin 28-day chronic training load |
-| `garmin_acwr` | number | Acute:chronic workload ratio (acute / chronic) |
-| `hrv_weekly_average` | number | 7-day HRV average (ms) |
-| `recovery_time_hours` | number | Garmin recommended recovery time (hours) |
+| `garmin_chronic_load` | number | Garmin 28-day chronic training load. **Not a tracked load on this partition — withheld by readers (#6682, note below)** |
+| `garmin_acwr` | number | Acute:chronic workload ratio (acute / chronic). **Withheld by readers with `garmin_chronic_load` (#6682)** |
+| `hrv_weekly_average` | number | 7-day HRV average (ms). **The vendor code 511 means "no value" — withheld by readers (#6682)** |
+| `recovery_time_hours` | number | Garmin recommended recovery time. **Stored in MINUTES despite the name; readers restate it in hours (#6682)** |
 | `garmin_activity_count` | number | Number of activities in `garmin_activities` |
 
 Note: `hr_zone_{i}_seconds` covers **every** zone Garmin returns (0–5), not just 0–4 — the extractor enumerates the full `heartRateZones` array.
@@ -1199,6 +1203,22 @@ milestones to single-source. Until that API leg is fixed, Strava's
 `total_zone2_seconds` (line above) is the sole live Zone-2 source; the milestone
 ledger's `zone2_accumulation` measurement discloses this per-day (`source_coverage`),
 computed live rather than assumed.
+
+Note (#6682, 2026-12-15 — vendor sentinels and defaults; the rule is `lambdas/common/garmin_quality.py`,
+applied to every generic read by `common.strava_read_seam.strava_read_seam` for `source == "garmin"`, and
+to the stored rows by `deploy/repair_garmin_sentinels_6682.py`, dry run by default, reversible with `--revert`).
+The retired writer stored Garmin Connect's training-readiness and training-status values verbatim. Each
+decision and what it rests on:
+
+| Field | Decision | Basis |
+|-------|----------|-------|
+| `hrv_weekly_average` | Value 511, or anything outside 1–300 ms, is **not a measurement**: readers drop it and get `hrv_weekly_average_omitted_reason`; the repair moves the stored value to `hrv_weekly_average_vendor_raw` | **Evidence.** FIT profile `hrv_status_summary.weekly_average` is uint16, scale 128, ms. The uint16 invalid value 0xFFFF / 128 = 511.99, which is 511 as an integer. All 96 rows holding 511 lack `hrv_status`, and 44 of the 47 other rows carry one. The server-side path from the FIT invalid to the JSON value is not observable (inference). |
+| `recovery_time_hours` | Stored value is **minutes**: readers get it /60 (2 dp) as hours, and the stored figure as `recovery_time_minutes`. Applies to all 143 rows, not only the 28 over 96 | **Evidence.** The writer stored `int(recoveryTime)` with no conversion. garth 0.7.11's recorded payloads of the same endpoint count down one unit per wall-clock minute (twice: 13 units over 13.6 min, 773 over 773.2 min). Read as hours, 28 rows exceed the 96 h device max; read as minutes, none does. Residual inference: the unit was the same for this account. |
+| `garmin_chronic_load`, `garmin_acwr` | **Not a tracked load**: readers drop both and get `garmin_load_omitted_reason`. The repair only TAGS the 145 constant rows (`garmin_chronic_load_default = true`) and keeps the value | **Evidence** that it is not a measurement: one constant on 145 of 146 rows across seven months while `garmin_acute_load` on those rows is non-zero on 34 of them and varies widely, which a 28-day load cannot sit beside. **Inference** that the constant is a vendor placeholder, so the value is tagged, not changed. `garmin_acwr` is acute / that chronic. |
+| `garmin_acute_load` | **Kept.** A zero is a real zero | **Evidence.** All 111 zero rows have no Garmin-recorded activity in the trailing seven days; it measures only Garmin-recorded training. |
+
+The repair marks each row it writes with `garmin_quality_repair = "6682"` and `garmin_quality_repaired_at`.
+Readers that must see the partition verbatim pass the seam's `keep_duplicates` reason (the data export does).
 
 Note (v1.5.0 sleep expansion): also written when present — `deep_sleep_seconds`, `light_sleep_seconds`, `rem_sleep_seconds`, `awake_sleep_seconds`, `unmeasurable_sleep_seconds`, `sleep_start_local`/`sleep_end_local`, `sleep_spo2_avg`/`sleep_spo2_low`, `sleep_avg_respiration`/`sleep_lowest_respiration`, `restless_moments_count`, and sleep sub-scores `sleep_score_quality`, `sleep_score_duration`, `sleep_score_deep`, `sleep_score_rem`, `sleep_score_light`, `sleep_score_awakenings`.
 
