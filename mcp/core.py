@@ -473,7 +473,7 @@ def refresh_token_rotate(token: str, client_id: str, api_key: str) -> dict:
 
 import re
 
-from common.macrofactor_fields import NO_FUTURE_SOURCES
+from common.macrofactor_fields import NO_FUTURE_SOURCES, latest_day_condition
 
 _SAFE_SOURCE = re.compile(r"^[a-zA-Z0-9_]+$")
 #: #5431: sources whose DATE# rows are observations of a day that has happened — never read past today.
@@ -648,6 +648,77 @@ def parallel_query_sources(sources, start_date, end_date, lean=False, include_pi
                 logger.warning(f"parallel_query_sources failed for {src}: {e}")
                 results[src] = []
     return results
+
+
+def _edge_date(source, newest, include_pilot, derived, tbl=None):
+    """The first (oldest) or last (newest) visible DATE# day of one partition, or None.
+
+    Visibility is the read's own: the same phase decision `query_source` applies, and a derived
+    read skips superseded rows. The phase test runs here, not as a FilterExpression, because a
+    filter is applied after `Limit` and would answer "no rows" for a page of hidden ones."""
+    pk = f"{USER_PREFIX}{source}"
+    kwargs = {
+        "KeyConditionExpression": latest_day_condition(pk, source) if newest else Key("pk").eq(pk) & Key("sk").begins_with("DATE#"),
+        "ScanIndexForward": not newest,
+        "Limit": 25,
+        "ProjectionExpression": "sk, #phase, tombstone",
+        "ExpressionAttributeNames": {"#phase": "phase"},
+    }
+    while True:
+        resp = (tbl or table).query(**kwargs)
+        for item in resp.get("Items", []):
+            if not include_pilot and item.get("phase") not in (None, "experiment"):
+                continue
+            if derived and item.get("tombstone"):
+                continue
+            return item["sk"].split("#")[1]  # DATE#<day>[#suffix] — the stored Pacific day, not a clock read
+        if "LastEvaluatedKey" not in resp:
+            return None
+        kwargs["ExclusiveStartKey"] = resp["LastEvaluatedKey"]
+
+
+def source_coverage(source, include_pilot=None, tbl=None):
+    """The ingested span of one source as a read sees it (#6679): `{"earliest_date", "latest_date"}`.
+
+    An empty result outside this span means "not ingested", never "nothing happened" — a chat once
+    answered "no weigh-in" for a day the platform had simply never stored. Two key-ordered reads,
+    each normally one item."""
+    if not source or not _SAFE_SOURCE.match(source):
+        return {"earliest_date": None, "latest_date": None}
+    include_pilot, derived = _resolve_include_pilot(source, include_pilot)
+    return {
+        "earliest_date": _edge_date(source, False, include_pilot, derived, tbl),
+        "latest_date": _edge_date(source, True, include_pilot, derived, tbl),
+    }
+
+
+def first_ingested_date(source, tbl=None):
+    """The oldest stored DATE# day of the raw partition, every phase included (#6679), or None."""
+    if not source or not _SAFE_SOURCE.match(source):
+        return None
+    return _edge_date(source, False, True, False, tbl)
+
+
+def coverage_status(coverage, start_date, end_date, returned_rows):
+    """Where a requested window sits against the ingested span, in words a caller can repeat (#6679).
+
+    `within_coverage` with no rows is NOT proof the vendor holds nothing — it is the honest reading
+    for a behavioural source (no weigh-in that day), and the case a missed import also produces."""
+    earliest, latest = coverage.get("earliest_date"), coverage.get("latest_date")
+    if earliest is None:
+        return "no_ingested_data", "Nothing has been ingested for this source; an empty result says nothing about the days."
+    if end_date < earliest:
+        return "before_coverage", f"The window ends before ingested history starts ({earliest}); these days were never ingested."
+    if start_date > latest:
+        return "after_coverage", f"The window starts after the newest ingested day ({latest}); these days have not been ingested yet."
+    if start_date < earliest or end_date > latest:
+        return "partly_outside_coverage", f"Ingested history spans {earliest} → {latest}; days outside that span were never ingested."
+    if not returned_rows:
+        return "within_coverage", (
+            "Inside the ingested span, but no row is stored for these days. For a behavioural source that usually "
+            "means no measurement; it is not proof the vendor holds none."
+        )
+    return "within_coverage", None
 
 
 def query_source_range(source, start_date, end_date, include_pilot=None):

@@ -519,7 +519,7 @@ GET_LABS_DESCRIPTION = (
 GET_FRESHNESS_STATUS_DESCRIPTION = (
     "Per-source data freshness summary (WR-48 Enhancement 4). "
     "Returns overall status (green / yellow / orange / red) plus "
-    "per-source last-date / age-days / threshold. Use for: "
+    "per-source last-date / age-days / threshold / earliest stored day (a later start than the vendor's reads truncated_history). Use for: "
     "'are we OK?', 'what sources are stale?', 'data status check', "
     "'why isn't my dashboard updating?'. "
     "Independent of freshness-checker Lambda — reads DDB directly so it "
