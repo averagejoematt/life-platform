@@ -1174,10 +1174,10 @@ Note: Items can be large due to nested workout/exercise/set structure. Monitor a
 | `bmr_calories` | number | Basal metabolic rate kcal |
 | `total_calories_burned` | number | Total kcal (active + BMR) |
 | `garmin_acute_load` | number | Garmin 7-day acute training load (replaces removed `training_load` — `extract_training_load` deleted) |
-| `garmin_chronic_load` | number | Garmin 28-day chronic training load |
-| `garmin_acwr` | number | Acute:chronic workload ratio (acute / chronic) |
-| `hrv_weekly_average` | number | 7-day HRV average (ms) |
-| `recovery_time_hours` | number | Garmin recommended recovery time (hours) |
+| `garmin_chronic_load` | number | Garmin 28-day chronic training load. **Not a tracked load on this partition — withheld by readers (#6682, note below)** |
+| `garmin_acwr` | number | Acute:chronic workload ratio (acute / chronic). **Withheld by readers with `garmin_chronic_load` (#6682)** |
+| `hrv_weekly_average` | number | 7-day HRV average (ms). **The vendor code 511 means "no value" — withheld by readers (#6682)** |
+| `recovery_time_hours` | number | Garmin recommended recovery time. **Stored in MINUTES despite the name; readers restate it in hours (#6682)** |
 | `garmin_activity_count` | number | Number of activities in `garmin_activities` |
 
 Note: `hr_zone_{i}_seconds` covers **every** zone Garmin returns (0–5), not just 0–4 — the extractor enumerates the full `heartRateZones` array.
@@ -1193,6 +1193,22 @@ milestones to single-source. Until that API leg is fixed, Strava's
 `total_zone2_seconds` (line above) is the sole live Zone-2 source; the milestone
 ledger's `zone2_accumulation` measurement discloses this per-day (`source_coverage`),
 computed live rather than assumed.
+
+Note (#6682, 2026-12-15 — vendor sentinels and defaults; the rule is `lambdas/common/garmin_quality.py`,
+applied to every generic read by `common.strava_read_seam.strava_read_seam` for `source == "garmin"`, and
+to the stored rows by `deploy/repair_garmin_sentinels_6682.py`, dry run by default, reversible with `--revert`).
+The retired writer stored Garmin Connect's training-readiness and training-status values verbatim. Each
+decision and what it rests on:
+
+| Field | Decision | Basis |
+|-------|----------|-------|
+| `hrv_weekly_average` | Value 511, or anything outside 1–300 ms, is **not a measurement**: readers drop it and get `hrv_weekly_average_omitted_reason`; the repair moves the stored value to `hrv_weekly_average_vendor_raw` | **Evidence.** FIT profile `hrv_status_summary.weekly_average` is uint16, scale 128, ms. The uint16 invalid value 0xFFFF / 128 = 511.99, which is 511 as an integer. All 96 rows holding 511 lack `hrv_status`, and 44 of the 47 other rows carry one. The server-side path from the FIT invalid to the JSON value is not observable (inference). |
+| `recovery_time_hours` | Stored value is **minutes**: readers get it /60 (2 dp) as hours, and the stored figure as `recovery_time_minutes`. Applies to all 143 rows, not only the 28 over 96 | **Evidence.** The writer stored `int(recoveryTime)` with no conversion. garth 0.7.11's recorded payloads of the same endpoint count down one unit per wall-clock minute (twice: 13 units over 13.6 min, 773 over 773.2 min). Read as hours, 28 rows exceed the 96 h device max; read as minutes, none does. Residual inference: the unit was the same for this account. |
+| `garmin_chronic_load`, `garmin_acwr` | **Not a tracked load**: readers drop both and get `garmin_load_omitted_reason`. The repair only TAGS the 145 constant rows (`garmin_chronic_load_default = true`) and keeps the value | **Evidence** that it is not a measurement: one constant on 145 of 146 rows across seven months while `garmin_acute_load` on those rows is non-zero on 34 of them and varies widely, which a 28-day load cannot sit beside. **Inference** that the constant is a vendor placeholder, so the value is tagged, not changed. `garmin_acwr` is acute / that chronic. |
+| `garmin_acute_load` | **Kept.** A zero is a real zero | **Evidence.** All 111 zero rows have no Garmin-recorded activity in the trailing seven days; it measures only Garmin-recorded training. |
+
+The repair marks each row it writes with `garmin_quality_repair = "6682"` and `garmin_quality_repaired_at`.
+Readers that must see the partition verbatim pass the seam's `keep_duplicates` reason (the data export does).
 
 Note (v1.5.0 sleep expansion): also written when present — `deep_sleep_seconds`, `light_sleep_seconds`, `rem_sleep_seconds`, `awake_sleep_seconds`, `unmeasurable_sleep_seconds`, `sleep_start_local`/`sleep_end_local`, `sleep_spo2_avg`/`sleep_spo2_low`, `sleep_avg_respiration`/`sleep_lowest_respiration`, `restless_moments_count`, and sleep sub-scores `sleep_score_quality`, `sleep_score_duration`, `sleep_score_deep`, `sleep_score_rem`, `sleep_score_light`, `sleep_score_awakenings`.
 
