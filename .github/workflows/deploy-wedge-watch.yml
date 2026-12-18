@@ -56,6 +56,7 @@ on:
 permissions:
   contents: write  # read run/job state; also required to POST repos/.../dispatches (the dead-man's urgent_alarm)
   issues: write    # the dead-man's one `deploy-deadman` tracking issue
+  actions: read    # `gh run list` / GET actions/runs — a PRIVATE repo denies these to a token without it (#6701)
 
 jobs:
   watch:
