@@ -304,7 +304,12 @@ jobs:
     # holds) and 45.4min after (run 43696289378); 45.4 x 1.2 = 54.5 -> 55. Confirmed on PR
     # #6054: parallel pass 42m27s, under 55, over 39. Re-measure before trusting this number
     # again; do not bump by hand.
-    timeout-minutes: 55
+    # 55 -> 70 (2026-12-18, #6708): the repo went PRIVATE on 12-17, and private repos get the smaller
+    # standard runner; the parallel pass went 26:23 (public, 12-17) -> 50-54 min. PR #6704's job
+    # finished every step `success` and was rendered `cancelled` at ~57 min.
+    # check_job_timeout_headroom.py: p95 = 53.73min x 1.2 = 64.48min required (n=16 genuine / 27,
+    # censored timeouts excluded, so a floor) -> 70.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
