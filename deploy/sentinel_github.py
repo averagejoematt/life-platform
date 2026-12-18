@@ -70,7 +70,7 @@ PUSH_TRIGGER_GLOBS = (
     "mcp/**",
     "mcp_server.py",
     "tests/**",
-    "qa/**",
+    # "qa/**" left with codeql.yml's push trigger (#6705); "**" above already covers it.
     "cdk/**",
     "ci/**",
     "config/**",

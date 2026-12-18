@@ -127,8 +127,6 @@ def test_the_verdict_and_exit_code_are_unchanged_by_the_diagnosis_line():
             "Full unit suite (pre-merge, issue 3025)",
             "API-before-frontend sequencing check (#2831)",
             "gitleaks (PR commit range only, not full history)",
-            "CodeQL analysis (python)",
-            "CodeQL analysis (javascript-typescript)",
         ]
     )
     checks = baseline + [_cancelled_check(_FAST_LANE, "2026-09-07T18:00:00Z", "2026-09-07T18:00:05Z")]

@@ -26,7 +26,10 @@ WORKFLOW_SIZE_COUNTS: dict = {
         104,
         24,
     ),  # 2026-11-01: the two live pytest halves + the auto-filed tracker moved here from the pre-merge lane (owner direction)
-    "codeql.yml": (137, 0),
+    "codeql.yml": (
+        87,
+        1,
+    ),  # #6705: no upload; ONE run line calling scripts/codeql_sarif_gate.py (the SARIF-vs-baseline verdict) — was (137, 0)
     "config-drift.yml": (280, 154),
     "cron-freshness.yml": (149, 3),
     "dependabot-automerge.yml": (105, 37),
