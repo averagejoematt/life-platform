@@ -7,7 +7,7 @@ The repo went private on 2026-12-17. Code scanning on a private repository needs
 Code Security, so the SARIF upload that used to carry CodeQL's verdict (the Security tab, its
 alert list and the dismissals written there) is gone: every analyze step failed at the upload.
 The owner ruling (2026-12-18) keeps CodeQL, the only dataflow SAST here (#1660), and does not
-pay for code scanning. So `.github/workflows/codeql.yml` now analyzes with `upload: never`,
+pay for code scanning. So the CodeQL workflow (codeql.yml) analyzes with `upload: never`,
 writes the SARIF to a local directory, and this script is the verdict:
 
   * every SARIF result whose (rule id, path) pair is in `.github/codeql/baseline.json` is
