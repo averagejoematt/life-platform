@@ -249,7 +249,9 @@
       var entry = data.entry;
 
       if (!entry || !entry.ai_present) {
-        content.innerHTML = '<div class="fn-loading">No field notes for week ' + weekParam + '.</div>';
+        /* #6706: weekParam is reader-controlled — set it as text, never as markup */
+        content.innerHTML = '<div class="fn-loading"></div>';
+        content.firstChild.textContent = 'No field notes for week ' + weekParam + '.';
         loading.style.display = 'none';
         content.style.display = '';
         return;
