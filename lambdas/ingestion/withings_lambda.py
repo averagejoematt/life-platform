@@ -413,14 +413,9 @@ def _stored_captured_at(table, date_str: str) -> datetime | None:
         ProjectionExpression="captured_at",
     ).get("Items", [])
     item = items[0] if items else None
-    raw = (item or {}).get("captured_at")
-    if not raw:
-        return None
-    try:
-        ts = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    from common.pacific_time import parse_iso_utc
+
+    return parse_iso_utc((item or {}).get("captured_at"))
 
 
 def modified_days(table, today) -> list:
