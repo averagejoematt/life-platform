@@ -284,8 +284,11 @@ def test_no_tracked_file_instructs_the_trailer():
 # is a dated entry naming how the trailer got in and the guard that now stops the next one.
 # Each entry is verified below: the sha must exist AND must carry a form (an allowlisted
 # clean commit is a rotten entry, and a missing sha is a typo).
+# Keys are the shas AFTER the 2026-12-17 history rewrite (author/committer emails -> noreply,
+# #6712); every pre-12-17 sha changed. Pre-rewrite prefixes: 9257341db35f -> 5ae4c8f51a81,
+# 4b3f9511822f -> f8d9753cc02e, 2b763c7ea381 -> 3bf0442cb040.
 POST_BAN_HISTORY_OFFENDERS = {
-    "9257341db35f7b0b4b3c9e5b5d1d0a4c4b0a1f2e"[:12]: (
+    "5ae4c8f51a81": (
         "2026-09-20 — the squash-merge of PR #4000 (#3900's lane). The repo squashes with "
         "COMMIT_MESSAGES, so the lane's own commit trailers (the harness reminder's "
         "Claude-Session / Co-authored-by lines) became main's message. The PR-body check "
@@ -293,7 +296,7 @@ POST_BAN_HISTORY_OFFENDERS = {
         "same fix-forward: the commit-msg hook refuses the forms, and pr-checks scans every PR "
         "commit's message (PR_COMMITS_FILE_UNDER_TEST)."
     ),
-    "4b3f9511822f": (
+    "f8d9753cc02e": (
         "2026-09-26 — the squash-merge of PR #4243 (the v7 /next/ integration train). Nine of "
         "its commits were authored as `integration <claude@mattsusername.com>` (a worktree whose "
         "git email differed from the merger's), and GitHub itself appends a `Co-authored-by:` "
@@ -302,9 +305,9 @@ POST_BAN_HISTORY_OFFENDERS = {
         "contains the substring the email form matches; it is not a tool trailer, but it is "
         "recorded here rather than weakening the form. Found by Session AY 2026-09-28."
     ),
-    "2b763c7ea381": (
+    "3bf0442cb040": (
         "2026-09-26 — the squash-merge of PR #4236 (the Session AV wrap). Same mechanism as "
-        "4b3f9511822f: two commits authored as `integration <claude@mattsusername.com>`, and the "
+        "f8d9753cc02e: two commits authored as `integration <claude@mattsusername.com>`, and the "
         "GitHub squash appended the co-author line. Found by Session AY 2026-09-28."
     ),
 }
