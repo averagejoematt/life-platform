@@ -43,7 +43,7 @@ def test_the_census_returns_only_old_drafts_oldest_first(monkeypatch):
         _ir("orphan-b", "draft", "2026-09-01T00:00:00+00:00", "2026-09-02"),
     ]
     seen = {}
-    monkeypatch.setattr(rr, "list_by_date_range", lambda s, e, limit=100: seen.update(start=s, end=e) or rows)
+    monkeypatch.setattr(rr, "list_by_date_range", lambda s, e, limit=100, **kw: seen.update(start=s, end=e) or rows)
     monkeypatch.setattr("common.constants.EXPERIMENT_START_DATE", "2026-09-06")
     out = rr.stale_draft_census(older_than_days=7, today="2026-09-20")
     # orphan-b targets 09-02 (before the 09-06 genesis) -> history; orphan-a targets 09-09 -> live; fresh/done never stale
@@ -87,7 +87,9 @@ def _wire(monkeypatch, rows):
     from training import routine_repo as rr
 
     seen = {}
-    monkeypatch.setattr(rr, "list_by_date_range", lambda s, e, limit=100: seen.update(start=s, end=e) or list(rows))
+    monkeypatch.setattr(
+        rr, "list_by_date_range", lambda s, e, limit=100, **kw: seen.update(start=s, end=e, status=kw.get("status")) or list(rows)
+    )
     monkeypatch.setattr("common.pacific_time.pacific_today", lambda: TODAY)
     monkeypatch.setattr("common.constants.EXPERIMENT_START_DATE", GENESIS)
     return seen
@@ -101,7 +103,11 @@ def test_the_census_partitions_pre_genesis_history_from_live_orphans(monkeypatch
     assert [r.routine_id for r in census["live"]] == [WIRE_LIVE_ORPHAN.routine_id]
     assert [r.routine_id for r in census["pre_genesis"]] == [WIRE_PRE_GENESIS.routine_id]
     assert census["window"] == {"start": "2026-05-29", "end": "2026-10-03", "cutoff": "2026-09-19", "genesis": GENESIS, "today": TODAY}
-    assert seen == {"start": "2026-05-29", "end": "2026-10-03"}, "the window the census NAMES must be the window it QUERIED"
+    assert seen == {
+        "start": "2026-05-29",
+        "end": "2026-10-03",
+        "status": "draft",
+    }, "the window the census NAMES must be the window it QUERIED"
 
 
 def test_an_unresolved_genesis_widens_the_census_rather_than_narrowing_it(monkeypatch):
@@ -158,3 +164,34 @@ def test_the_nightly_is_ok_at_zero_and_warns_on_a_census_error(monkeypatch):
     monkeypatch.setattr(rr, "list_by_date_range", boom)
     (res,) = q.check_orphan_routine_drafts()
     assert res.passed is None and "no verdict was reached" in res.message, (res.passed, res.message)
+
+
+def test_the_census_reads_only_draft_routines_in_full(monkeypatch):
+    """#6702: the census used to read EVERY routine in its ~127-day window in full (300 on 2026-12-19, ~48 KB each); boto3's
+    parse of that batch peaked at ~179 MB and stalled the 256 MB qa-smoke Lambda inside this leg until its 240 s timeout,
+    which failed the post-deploy smoke and rolled the fleet back. Now the index row's status picks the drafts first and
+    only those are read in full; a row written before the index carried a status is still read, and the current routine
+    re-checks the status. Must-fail control: calling `list_by_date_range` without `status="draft"` reads all six ids."""
+    from training import routine_repo as rr
+
+    index = [
+        {"routine_id": "d-old", "status": "draft"},
+        {"routine_id": "a-1", "status": "active"},
+        {"routine_id": "x-1", "status": "archived"},
+        {"routine_id": "legacy", "target_date": "2026-09-12"},  # no status on the index row: kept for the re-check
+        {"routine_id": "x-2", "status": "archived"},
+        {"routine_id": "d-moved", "status": "draft"},  # index says draft, the current routine has since been committed
+    ]
+    current = {
+        "d-old": WIRE_LIVE_ORPHAN,
+        "legacy": _ir("legacy", "draft", "2026-09-10T00:00:00+00:00", "2026-09-12"),
+        "d-moved": _ir("d-moved", "active", "2026-09-10T00:00:00+00:00", "2026-09-12"),
+    }
+    read = []
+    monkeypatch.setattr(rr, "index_rows", lambda s, e, cap: (list(index), False))
+    monkeypatch.setattr(rr, "_current_many", lambda rids: read.extend(rids) or [current.get(r) for r in rids])
+    monkeypatch.setattr("common.pacific_time.pacific_today", lambda: TODAY)
+    monkeypatch.setattr("common.constants.EXPERIMENT_START_DATE", GENESIS)
+    census = rr.stale_draft_census(older_than_days=7)
+    assert sorted(read) == ["d-moved", "d-old", "legacy"], read  # never the active/archived routines
+    assert sorted(r.routine_id for r in census["live"]) == [WIRE_LIVE_ORPHAN.routine_id, "legacy"]

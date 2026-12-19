@@ -379,7 +379,9 @@ def _maybe_pushed(row: dict) -> bool:
     )
 
 
-def list_by_date_range(start_date: str, end_date: str, limit: int = 100, pushed_only: bool = False) -> list[RoutineSpec]:
+def list_by_date_range(
+    start_date: str, end_date: str, limit: int = 100, pushed_only: bool = False, status: str | None = None
+) -> list[RoutineSpec]:
     """Query the date-sorted index partition (cheap), then GetItem each
     current-version pointer. Replaces an earlier Scan that hit the whole
     table and missed records when Limit cut off the page before the matches.
@@ -388,7 +390,18 @@ def list_by_date_range(start_date: str, end_date: str, limit: int = 100, pushed_
     `pushed_only` (#6382, opt-in; the default returns every status, as every other caller reads it) keeps only the
     routines `is_pushed` names — on Hevy and not archived. The filter runs BEFORE the `limit` cut, over every index row
     in the range up to `LIST_SCAN_CAP` (#6388's rule), first on the index row, then on the current routine.
+
+    `status` (#6702, opt-in) keeps only routines whose CURRENT status is that value, by the same two-step rule
+    `list_for_tool` uses: the index row's status first (a row without one is kept), then the current routine. It exists
+    for memory, not speed: every full routine item read here is ~48 KB on average and boto3's parse of a 300-item
+    batch peaked at ~179 MB, which in the 256 MB qa-smoke Lambda stalled `orphan_routine_drafts` until the 240 s
+    timeout (2026-12-19). A status filter reads only the matching handful.
     """
+    if status:
+        want = status.lower()
+        rows, _ = index_rows(start_date, end_date, LIST_SCAN_CAP)
+        rows = [r for r in rows if not r.get("status") or str(r["status"]).lower() == want]
+        return [ir for ir in _current_many(_routine_ids(rows)) if ir and (ir.status or "").lower() == want][:limit]
     if not pushed_only:
         rows, _ = index_rows(start_date, end_date, limit)
         return [ir for ir in _current_many(_routine_ids(rows)) if ir]
@@ -471,7 +484,8 @@ def stale_draft_census(
     genesis_key = genesis if genesis is not None else _live_genesis()
     live: list[RoutineSpec] = []
     pre_genesis: list[RoutineSpec] = []
-    for ir in list_by_date_range(start, end, limit=500):
+    # #6702: drafts only — reading every routine in the window in full is what exhausted the qa-smoke Lambda's memory
+    for ir in list_by_date_range(start, end, limit=500, status="draft"):
         created = str(ir.created_at or "")[:10]
         if not (ir.status == "draft" and created and created <= cutoff):
             continue
