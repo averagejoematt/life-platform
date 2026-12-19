@@ -1017,14 +1017,39 @@ SOURCE_REGISTRY: dict[str, dict[str, Any]] = {
                 "stale_days": 2,
                 "manual": False,
             },
-            # Heart: HRV (SDNN) and resting HR arrive daily from a worn watch; walking HR
-            # and cardio recovery ride walks/workouts, so the any-of set stays live on a
-            # rest day through the first two.
+            # Heart (#6711): HRV (SDNN) and resting HR each carry their OWN 2-day bar. They
+            # used to share one any-of group with walking HR, but they arrive on a different
+            # HAE automation ("Heart": HRV / resting HR / HR) from walking HR ("Health Data"
+            # and "Activity"). From 2026-11-13 to 12-04 the heart automation delivered nothing
+            # (its catch-up payload was rejected with HTTP 413), and walking HR kept the shared
+            # group green for all 23 days (docs/HAE_SETTINGS.md). The rule: a field that can
+            # stall on its own is never an any-of member beside a field that cannot. Both
+            # arrive daily from a watch worn day and night.
+            {
+                "key": "watch_hrv",
+                "device_group": "watch",
+                "label": "Apple Watch HRV (SDNN)",
+                "fields": ["hrv_sdnn_apple"],
+                "stale_days": 2,
+                "manual": False,
+            },
+            {
+                "key": "watch_resting_hr",
+                "device_group": "watch",
+                "label": "Apple Watch resting heart rate",
+                "fields": ["resting_heart_rate_apple"],
+                "stale_days": 2,
+                "manual": False,
+            },
+            # Walking HR and cardio recovery ride the "Health Data" / "Activity" automations,
+            # not the heart one. Walking HR is stored on almost every worn day (no gap over 2
+            # days from 2026-10-18 to 12-15, the 12-07 export backfill included), so it holds
+            # this group live on a rest day; cardio recovery lands only after a qualifying workout.
             {
                 "key": "watch_heart",
                 "device_group": "watch",
-                "label": "Apple Watch heart (HRV / resting / walking HR / cardio recovery)",
-                "fields": ["hrv_sdnn_apple", "resting_heart_rate_apple", "walking_heart_rate_avg", "cardio_recovery_bpm_apple"],
+                "label": "Apple Watch walking HR / cardio recovery",
+                "fields": ["walking_heart_rate_avg", "cardio_recovery_bpm_apple"],
                 "stale_days": 2,
                 "manual": False,
             },
