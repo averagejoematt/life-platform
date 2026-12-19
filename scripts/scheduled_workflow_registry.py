@@ -144,10 +144,10 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
     "deploy-wedge-watch.yml": {
         "watched": True,
         "grace_hours": 8.0,
-        "basis": "declared */15; MEASURED 20-209 min between the 20 newest scheduled runs "
-        "(2026-08-26, median ~47 min) and 4.3h since the newest at 2026-08-27T04:12Z. "
-        "GitHub throttles high-frequency crons hard, so grace is set from the observed "
-        "tail, not the declared period: 8h is ~2.3x the worst observed gap.",
+        "basis": "declared hourly (23 * * * *) since #6715; under the earlier */15 MEASURED 20-209 min "
+        "between the 20 newest scheduled runs (2026-08-26, median ~47 min) and 4.3h since the newest at "
+        "2026-08-27T04:12Z. GitHub throttles high-frequency crons hard, so grace is set from the observed "
+        "tail, not the declared period: 8h is ~2.3x the worst observed gap, and still clears an hourly cron.",
         "reason": "Hosts THE deploy dead-man (ADR-158, #4256 — it absorbed the #2052 wedge watch and "
         "the #3021 lease janitor) and the #2826 head-coverage check; it observes the pipeline "
         "from OUTSIDE. If it stops, a green merge that never deployed sits invisible for "
@@ -156,9 +156,9 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
     "web-deploy-resume.yml": {
         "watched": True,
         "grace_hours": 8.0,
-        "basis": "declared hourly (41 * * * *); no fire history yet (born 2026-11-12). Sized as "
+        "basis": "declared every 3 h (41 */3 * * *) since #6715, hourly from birth (2026-11-12). Sized as "
         "deploy-wedge-watch.yml's high-frequency cron, whose measured worst gap (2026-08-26) set 8h; "
-        "check_cron_freshness re-derives a live grace once history exists.",
+        "check_cron_freshness re-derives a live grace from history and adds the 3 h cadence to it.",
         "reason": "The backstop that resumes a v9 deploy DEFERRED behind the Site API (2026-11-12, run "
         "43124939822) and the dead-man for a deferral nobody resumed (deploy/www_api_readiness.py). "
         "Its workflow_run trigger covers the usual case; if the cron stops, a laptop or cdk API deploy "

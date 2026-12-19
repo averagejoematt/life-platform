@@ -79,7 +79,7 @@ FLEET_STEP_PREFIX = "Fleet deploy"
 # minutes (run 36366557551: Plan done 01:50:00Z, Deploy done 02:02:35Z); the wait that
 # can legitimately run long is a human reading an IAM diff, and four hours is a working
 # block, not a night. The effective detection latency is this PLUS the scheduler's real
-# gap (deploy-wedge-watch.yml: `*/15` declared, median ~0.7 h, p90 ~1.2 h measured).
+# gap (deploy-wedge-watch.yml: hourly since #6715; under `*/15` median ~0.7 h, p90 ~1.2 h measured).
 DEADLINE_HOURS = 4.0
 
 # One page of the newest runs on main. The walk stops at the first fleet deploy, and a
