@@ -31,7 +31,7 @@ verbatim. Adding a path to a filter, or a job to one of those workflows, is pick
 with no edit here and no edit in `wait_pr_green.sh`.
 
 Workflows whose `pull_request` trigger carries NO `paths:` filter are deliberately NOT
-returned: those are the unconditional baseline (pr-checks / secret-scan / codeql), which
+returned: those are the unconditional baseline (pr-checks / secret-scan / web-gate), which
 `wait_pr_green.sh` owns as `BASELINE_CHECKS` and whose grounding comment records the
 `#`-in-a-YAML-name incident (#3117). Nothing here should silently start supplying them.
 

@@ -49,8 +49,6 @@ EXPECTED_CHECK_NAMES = [
     "API-before-frontend sequencing check (#2831)",
     "gitleaks (PR commit range only, not full history)",
     "v9 web gate verdict (www build, required)",
-    "CodeQL analysis (python)",
-    "CodeQL analysis (javascript-typescript)",
 ]
 
 
@@ -274,7 +272,7 @@ def test_late_attaching_checks_still_proceed_and_are_not_called_swallowed():
     out = r.stdout + r.stderr
     assert r.returncode == 0, f"a late attach must still go green\n{out}"
     assert "SWALLOWED" not in out, out
-    assert "All 7 expected checks are GREEN" in r.stdout
+    assert f"All {len(EXPECTED_CHECK_NAMES)} expected checks are GREEN" in r.stdout
 
 
 def test_diagnosis_never_runs_once_any_check_has_attached():
@@ -390,7 +388,7 @@ def test_progress_line_says_no_checks_attached_when_none_are():
     env = _with_fake_clock(env, stub_dir, _CLOCK_DIAGNOSE_THEN_TIMEOUT)  # #5814: no real-clock race
     r = _run(env, "--zero-check-grace", "99", interval="0")
     assert "NO CHECKS ATTACHED YET" in r.stdout, r.stdout
-    assert "0 of 7 expected are present" in r.stdout
+    assert f"0 of {len(EXPECTED_CHECK_NAMES)} expected are present" in r.stdout
 
 
 def test_progress_line_says_how_many_attached_once_some_have():

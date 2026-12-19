@@ -133,8 +133,9 @@ REPO="${WAIT_PR_GREEN_REPO:-averagejoematt/life-platform}"
 #     the `v9 web gate verdict (www build, required)` aggregator reports on EVERY PR (it is
 #     the build's result in scope, a seconds-long pass out of scope), so it moved here from
 #     the derived path-conditional half below, which no longer returns web-gate.yml at all.
-#   - codeql.yml's `pull_request:` trigger ALSO carries no `paths:` filter (only
-#     its `push:` trigger is path-scoped) — both CodeQL matrix legs fire on every PR.
+#   - codeql.yml is NOT here since #6705 (2026-12-18): the repo went private, the
+#     workflow lost its `pull_request:` and `push:` triggers (weekly + dispatch only),
+#     so no CodeQL check-run reports on a PR. Expecting one would fail every watch.
 #
 # FIXED by #3117 (was open when #3103 landed this script): the job's `name:` in
 # pr-checks.yml used to be `Full unit suite (pre-merge, #3025)` — YAML treats an
@@ -151,8 +152,6 @@ BASELINE_CHECKS=(
   "API-before-frontend sequencing check (#2831)"
   "gitleaks (PR commit range only, not full history)"
   "v9 web gate verdict (www build, required)"
-  "CodeQL analysis (python)"
-  "CodeQL analysis (javascript-typescript)"
 )
 
 # ── the path-conditional half: DERIVED from the workflow YAML, never restated ──

@@ -303,13 +303,13 @@ WATCH_POLICY: dict[str, dict[str, Any]] = {
         "watched": False,
         "grace_hours": None,
         "basis": None,
-        "reason": "DELIBERATELY UNWATCHED — not because it does not matter, but because GitHub "
-        "already owns this absence. CodeQL results are surfaced on the repo's Security "
-        "tab with their own scan-staleness state, and code scanning re-runs on every "
-        "push and pull_request here, so the weekly cron is a backstop rather than the "
-        "only fire. Watching it from here would be a second copy of a signal GitHub "
-        "reports natively. RE-RULE IF: the push/PR triggers are ever removed, leaving "
-        "the cron as the sole scan trigger.",
+        "reason": "DELIBERATELY UNWATCHED HERE — re-ruled by #6705 (2026-12-18), when the private "
+        "repo lost code scanning and the push/PR triggers were removed, leaving this cron as the "
+        "sole scan trigger. Its absence is now owned by the drift sentinel's `codeql_alerts` leg "
+        "(deploy/drift_sentinel.py, in --fail-on): no completed run on main within 8 days is "
+        "drift, and so is a failed run. Watching it here too would be a second copy of that "
+        "signal. RE-RULE IF: codeql_alerts leaves the sentinel's --fail-on set, or code "
+        "scanning is re-enabled and the check goes back to reading the alerts API.",
     },
     "webkit-mobile-qa.yml": {
         "watched": True,

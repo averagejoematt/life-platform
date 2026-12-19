@@ -40,8 +40,7 @@ _BASELINE = [
     "API-before-frontend sequencing check (#2831)",
     "gitleaks (PR commit range only, not full history)",
     "v9 web gate verdict (www build, required)",
-    "CodeQL analysis (python)",
-    "CodeQL analysis (javascript-typescript)",
+    # #6705: codeql.yml no longer runs on PRs (private repo; weekly + dispatch only).
 ]
 
 
@@ -94,11 +93,11 @@ def _run(args, path_override=None):
 
 def test_absent_expected_check_exits_nonzero_even_when_everything_seen_is_green():
     # Every check that DID report is green; one baseline name never showed up.
-    checks = [_check(n, "SUCCESS", "pass") for n in _BASELINE if n != "CodeQL analysis (python)"]
+    checks = [_check(n, "SUCCESS", "pass") for n in _BASELINE if n != "gitleaks (PR commit range only, not full history)"]
     path = _write_fixture(checks)
     p = _run(["--fixture", path, "--no-derive"], path_override=_no_gh_path())
     assert p.returncode != 0, p.stdout + p.stderr
-    assert "NONGREEN CodeQL analysis (python) ABSENT" in p.stdout, p.stdout
+    assert "NONGREEN gitleaks (PR commit range only, not full history) ABSENT" in p.stdout, p.stdout
     assert "GH_WAS_CALLED" not in p.stderr, "fixture mode must never shell out to gh"
 
 

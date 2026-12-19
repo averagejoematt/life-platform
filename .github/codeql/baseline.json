@@ -1,0 +1,251 @@
+{
+  "_about": "Reviewed CodeQL findings accepted on main (#6705). Read by scripts/codeql_sarif_gate.py in .github/workflows/codeql.yml: a SARIF result whose (rule, path) is not listed here fails the run. Matching ignores line numbers. Each entry is a false positive or an accepted risk, with the reason. A genuine reachable vulnerability is never listed here: it is fixed, or filed and left to fail the run (js/xss in site/legacy/field-notes/index.html is filed as #6706 and deliberately absent).",
+  "built_from": "local CodeQL CLI 2.27.4 (the bundle codeql-action v4.39.3 pins), default code-scanning suites for python and javascript-typescript, build-mode none, paths-ignore tests/vendor/**, 2026-12-18",
+  "accepted": [
+    {
+      "rule": "js/incomplete-html-attribute-sanitization",
+      "path": "site/legacy/discoveries/index.html",
+      "reason": "esc() skips quotes in an href built from /api/discoveries evidence URLs, which are owner-authored or pipeline-written; no reader write reaches them (accepted risk, /legacy page)"
+    },
+    {
+      "rule": "js/incomplete-html-attribute-sanitization",
+      "path": "site/legacy/supplements/index.html",
+      "reason": "esc() skips quotes in an href built from /api/supplements source URLs, read from the owner-authored S3 supplement registry config; no reader write reaches it (accepted risk, /legacy page)"
+    },
+    {
+      "rule": "js/incomplete-multi-character-sanitization",
+      "path": "site/legacy/discoveries/index.html",
+      "reason": "share-button onclick built from /api/journey_timeline titles and bodies (owner experiments, computed correlations, owner annotations); reader suggestions live in a separate moderated partition and never reach it (accepted risk)"
+    },
+    {
+      "rule": "js/incomplete-sanitization",
+      "path": "site/legacy/discoveries/index.html",
+      "reason": "same share-button onclick as the multi-character entry: backslashes unescaped in owner and pipeline text from /api/journey_timeline, not reader input (accepted risk)"
+    },
+    {
+      "rule": "js/insecure-randomness",
+      "path": "site/assets/js/ask.js",
+      "reason": "Math.random() makes a DOM element id for a form label (askq-xxxxx); not a token, nonce or anything security-bearing (false positive)"
+    },
+    {
+      "rule": "js/xss-through-dom",
+      "path": "site/legacy/ask/index.html",
+      "reason": "self-XSS only: addMessage renders the visitor's own typed question back into their own page; no URL parameter or stored value pre-fills the input (accepted risk)"
+    },
+    {
+      "rule": "js/xss-through-dom",
+      "path": "site/legacy/character/index.html",
+      "reason": "re-renders src/alt of badge <img> elements the page itself built from /api/achievements and static badge assets; no reader-controlled value (false positive)"
+    },
+    {
+      "rule": "js/xss-through-dom",
+      "path": "site/legacy/predictions/index.html",
+      "reason": "the filter value comes from data-status on four static filter buttons in the page markup; not reader-controlled (false positive)"
+    },
+    {
+      "rule": "py/bad-tag-filter",
+      "path": "scripts/design_sync_bundle.py",
+      "reason": "dev-only design-bundle script stripping known script blocks from repo HTML it generated; not a sanitizer and never sees untrusted input (false positive)"
+    },
+    {
+      "rule": "py/bad-tag-filter",
+      "path": "tests/test_csp_hardening_3048.py",
+      "reason": "test regex that enumerates inline scripts in our own committed HTML to check CSP coverage; not a sanitizer (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "deploy/drift_sentinel.py",
+      "reason": "the summary prints fixed check labels and verdict words; the taint is the billing-API dict name in sentinel_quota, no value is printed (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "deploy/refresh_upstream_fixtures.py",
+      "reason": "the scrub refusal prints JSON paths and a description of what looked secret, never the matched value (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "deploy/restart_integration_check.py",
+      "reason": "owner-run restart check prints a pass/fail detail that can include the owner's own reading on his own terminal; no credential, not logged anywhere shared (accepted)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "deploy/sync_doc_metadata.py",
+      "reason": "prints the platform counts (secret_count is a number of secrets, not a secret) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "deploy/verify_oidc_iam.py",
+      "reason": "prints IAM trust-policy subjects and role documents for drift comparison; OIDC subjects (repo:...:ref:...) are not secrets (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/ai/conversation_enrichment.py",
+      "reason": "logs the channel constant (prescription_reaction), sk and sentiment label; the 'private' taint is the constant's name (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/common/auth_breaker.py",
+      "reason": "logs the source name (e.g. whoop) and an exception string on auth-breaker metric/marker writes; no credential (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/common/secret_cache.py",
+      "reason": "debug line on a cache miss logs a Secrets Manager secret NAME (life-platform/...), never the secret value; names are not credentials (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/emails/freshness_checker_lambda.py",
+      "reason": "secret-staleness lines logs a Secrets Manager secret NAME (life-platform/...), never the secret value; names are not credentials plus an age in days (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/ingestion/health_auto_export_lambda.py",
+      "reason": "logs the owner's own metric values or field-merge messages to the owner's private CloudWatch logs; no credential, not served (accepted)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/ingestion/ingestion_framework.py",
+      "reason": "load and writeback failure lines logs a Secrets Manager secret NAME (life-platform/...), never the secret value; names are not credentials (config.secret_id) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/ingestion/ingestion_validator.py",
+      "reason": "logs the owner's own metric values or field-merge messages to the owner's private CloudWatch logs; no credential, not served (accepted)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/operational/delete_user_data_lambda.py",
+      "reason": "the deletion summary and the failure warning carry secret NAMES and counts, never values (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/operational/key_rotator_lambda.py",
+      "reason": "logs the rotation step, the SecretId (an ARN/name) and the first 8 chars of the ClientRequestToken (a version id, not the secret) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "lambdas/operational/pipeline_health_check_lambda.py",
+      "reason": "SECRET MISSING/DELETED lines and a count logs a Secrets Manager secret NAME (life-platform/...), never the secret value; names are not credentials (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "remediation/agent.py",
+      "reason": "describe_secret warning logs a Secrets Manager secret NAME (life-platform/...), never the secret value; names are not credentials (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "scripts/apply_branch_protection.py",
+      "reason": "names the repo secret RECONCILE_PUSH_TOKEN in a FAIL/WARN line; a secret name, never its value (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/fix_withings_oauth.py",
+      "reason": "prints the OAuth authorize URL, whose only credential-like field is client_id, public by OAuth design; the client secret is never printed (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_dropbox_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_eightsleep_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_garmin_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_garmin_browser_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_google_calendar_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_monarch_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "setup/setup_onedrive_auth.py",
+      "reason": "interactive owner-run auth setup script; prints the secret NAME it wrote, never the value (#1902 cluster) (false positive)"
+    },
+    {
+      "rule": "py/clear-text-logging-sensitive-data",
+      "path": "tests/validate_lambda_secrets.py",
+      "reason": "manual audit script listing each function's SECRET_NAME env value (a name) and whether it exists (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "deploy/archive/onetime/playwright_qa.py",
+      "reason": "archived one-time QA script choosing whether to run API checks from its own --base-url argument; no trust decision (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_ai_review_pack.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_cover_pipeline.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_csp_hardening_3048.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_deploy_convergence_2978.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_editorial_image.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_safety_contract_3050.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/incomplete-url-substring-sanitization",
+      "path": "tests/test_social_enrichment_1671.py",
+      "reason": "test fixture routes or asserts on a host string; no URL is sanitized or trusted on it (false positive)"
+    },
+    {
+      "rule": "py/overly-large-range",
+      "path": "lambdas/coach/coach_chat.py",
+      "reason": "the emoji-strip character class uses intended astral-plane emoji ranges; CodeQL reads them as overlapping U+FFFD (false positive)"
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "lambdas/ingestion/food_delivery_lambda.py",
+      "reason": "sha1(usedforsecurity=False) derives a deterministic dedup id for an imported transaction row; not a security use (false positive)"
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "lambdas/ingestion/withings_lambda.py",
+      "reason": "HMAC-SHA256 request signature the Withings API requires; this is message authentication, not password storage (false positive)"
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "mcp/handler.py",
+      "reason": "HMAC-SHA256 of the high-entropy random MCP API key under a domain-separation constant derives the consent passcode; key stretching is for human passwords, not random keys (accepted)"
+    },
+    {
+      "rule": "py/weak-sensitive-data-hashing",
+      "path": "tests/test_mcp_oauth.py",
+      "reason": "test mirror of the mcp/handler.py passcode derivation over the synthetic key 'secret' (false positive)"
+    }
+  ]
+}
