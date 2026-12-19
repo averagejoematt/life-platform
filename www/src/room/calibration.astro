@@ -70,7 +70,6 @@ const lead = verifiedLead(cal);
 const why = whyChanged(cal);
 const archived = archiveRecord(cal);
 const signText = signTestText(lead);
-const METHOD_NOTE = "https://github.com/averagejoematt/life-platform/blob/main/docs/methods/CALIBRATION_V2.md";
 const methodPage = all.get("method", "calibration_score_pairs");
 const asOf = file.as_of ? dayInWords(file.as_of) : null;
 const qualify = qualifyText(head);
@@ -257,10 +256,11 @@ const reflection = ownWords(await loadOwnWords(), "coaches_changed");
                     and came out the same (or the same as a recorded correction); and if it is cleared for publication. The simple prediction is graded on exactly
                     those calls, by the same grader, against the same tolerance.
                   </p>
-                  <p style="font-size:14px">
-                    <a href={METHOD_NOTE}>The method note (calibration v2)</a>
-                    {methodPage && <> · <a href={href(pathOf("method", methodPage.id))}>{methodPage.name || methodPage.title}</a></>}
-                  </p>
+                  {methodPage && (
+                    <p style="font-size:14px">
+                      <a href={href(pathOf("method", methodPage.id))}>{methodPage.name || methodPage.title}</a>
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
