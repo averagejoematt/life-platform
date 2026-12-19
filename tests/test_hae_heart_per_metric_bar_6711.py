@@ -27,7 +27,9 @@ from emails.freshness_checker_lambda import compute_datatype_liveness  # noqa: E
 from ingestion import watch_presence as wp  # noqa: E402
 from ingestion.source_registry import hae_datatype_thresholds  # noqa: E402
 
-NOW = datetime(2026, 12, 4, 16, 45, tzinfo=timezone.utc)  # the checker's daily cron instant, fixed
+# A fixed checker-run instant, injected into every call below (the functions under test take it
+# as an argument and never read a clock), so the result cannot move with the wall clock (#4848).
+CHECKER_RUN_AT = datetime(2026, 12, 4, 16, 45, tzinfo=timezone.utc)
 HEART_STREAMS = {"hrv_sdnn_apple": "watch_hrv", "resting_heart_rate_apple": "watch_resting_hr"}
 
 # The pre-#6711 shape, verbatim: one any-of group over the heart automation's two daily
@@ -41,7 +43,7 @@ PRE_6711_WATCH_HEART = {
 
 
 def _day(age):
-    return (NOW.date() - timedelta(days=age)).isoformat()
+    return (CHECKER_RUN_AT.date() - timedelta(days=age)).isoformat()
 
 
 def _stalled_heart_partition():
@@ -53,7 +55,7 @@ def _stalled_heart_partition():
 
 
 def _stale_keys(specs, records):
-    return {r["key"] for r in wp.evaluate_groups(specs, records, NOW.date()) if r["status"] == wp.STATUS_STALE}
+    return {r["key"] for r in wp.evaluate_groups(specs, records, CHECKER_RUN_AT.date()) if r["status"] == wp.STATUS_STALE}
 
 
 def test_each_heart_stream_is_the_sole_field_of_its_own_two_day_watch_group():
@@ -74,14 +76,14 @@ def test_a_heart_stall_behind_fresh_walking_hr_reads_stale_on_both_report_paths(
         "watch_resting_hr",
     }
     # The freshness checker's stored DATATYPE_LIVENESS map (/api/source_freshness reads it).
-    by = {d["key"]: d for d in compute_datatype_liveness(records, NOW)}
+    by = {d["key"]: d for d in compute_datatype_liveness(records, CHECKER_RUN_AT)}
     assert (by["watch_hrv"]["dark"], by["watch_resting_hr"]["dark"], by["watch_heart"]["dark"]) == (True, True, False)
     assert by["watch_hrv"]["age_days"] == by["watch_resting_hr"]["age_days"] == 3
 
 
 def test_the_bar_is_two_days_not_one():
     records = [{"sk": f"DATE#{_day(2)}", "hrv_sdnn_apple": 1, "resting_heart_rate_apple": 1, "walking_heart_rate_avg": 1}]
-    rows = {r["key"]: r for r in wp.evaluate_groups(wp.metric_group_specs("watch"), records, NOW.date())}
+    rows = {r["key"]: r for r in wp.evaluate_groups(wp.metric_group_specs("watch"), records, CHECKER_RUN_AT.date())}
     assert {k: (rows[k]["status"], rows[k]["age_days"]) for k in HEART_STREAMS.values()} == {
         k: (wp.STATUS_OK, 2) for k in HEART_STREAMS.values()
     }
