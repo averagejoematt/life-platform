@@ -3722,6 +3722,13 @@
       "via": "pk"
     },
     {
+      "direction": "read",
+      "lambda": "withings-data-ingestion",
+      "module": "lambdas/ingestion/withings_lambda.py",
+      "partition": "withings",
+      "via": "pk"
+    },
+    {
       "direction": "unknown",
       "lambda": "withings-data-ingestion",
       "module": "lambdas/ingestion/withings_lambda.py",
@@ -8580,7 +8587,7 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 820,
+      "edges": 821,
       "lambdas": 108,
       "mcp_tool_modules": 49,
       "mcp_tools": 100,
@@ -8595,8 +8602,8 @@
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 406,
-        "sites_resolved": 1024,
-        "sites_total": 1430
+        "sites_resolved": 1025,
+        "sites_total": 1431
       },
       "schedule_resolution": {
         "dynamic": 0,
