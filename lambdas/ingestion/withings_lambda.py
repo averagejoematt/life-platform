@@ -305,6 +305,13 @@ _secret_cache = {"secret": None}
 # gap-fill loop is served from this cache with zero additional API calls).
 _range_cache: dict = {"window": None, "by_date": {}}
 
+# #6679: getmeas pages its answer (`more` + `offset`); follow at most this many pages.
+MAX_GETMEAS_PAGES = 20
+# #6695: how far back each run asks Withings what changed. Runs are 4x daily, so 72 h
+# covers a run missed for up to two days without re-reading the whole history.
+LASTUPDATE_LOOKBACK_HOURS = 72
+LASTUPDATE_MAX_DAYS_PER_RUN = 14
+
 
 def authenticate(secret_data: dict) -> dict:
     """Refresh the access token only when it is near expiry (#4641; was every run, 308
@@ -322,50 +329,127 @@ def authenticate(secret_data: dict) -> dict:
     return refreshed
 
 
-def _fetch_range(secret: dict, start_dt: datetime, end_dt: datetime) -> tuple[dict, dict]:
-    """One getmeas call spanning [start_dt, end_dt); buckets measuregrps by UTC
-    date so each date's bucket has the same shape a per-day fetch used to
-    return. Returns (by_date, possibly-updated secret)."""
-    params = {
-        "action": "getmeas",
-        "meastypes": ",".join(str(k) for k in requested_meastypes()),
-        "category": "1",
-        "startdate": int(start_dt.timestamp()),
-        "enddate": int(end_dt.timestamp()),
-    }
-    body, updated_secret = _withings_get(secret, WITHINGS_MEAS_URL, params)
+def _getmeas_groups(secret: dict, extra: dict) -> tuple[list, dict]:
+    """Every measure group a getmeas query returns, following Withings' `more`/`offset`
+    pagination (#6679 found a backfill that read only the first page). Returns
+    (groups, possibly-updated secret)."""
+    groups: list = []
+    offset = None
+    for _ in range(MAX_GETMEAS_PAGES):
+        params = {
+            "action": "getmeas",
+            "meastypes": ",".join(str(k) for k in requested_meastypes()),
+            "category": "1",
+            **extra,
+        }
+        if offset is not None:
+            params["offset"] = offset
+        body, secret = _withings_get(secret, WITHINGS_MEAS_URL, params)
+        groups.extend(body.get("measuregrps", []))
+        if not body.get("more") or body.get("offset") in (None, offset):
+            return groups, secret
+        offset = body.get("offset")
+    logger.warning("[WITHINGS] getmeas still had more pages after %d; the rest is left to the next run", MAX_GETMEAS_PAGES)
+    return groups, secret
+
+
+def _bucket_by_date(groups: list) -> dict:
     by_date: dict = {}
-    for grp in body.get("measuregrps", []):
+    for grp in groups:
         date_str = datetime.fromtimestamp(grp["date"], tz=timezone.utc).strftime("%Y-%m-%d")
         by_date.setdefault(date_str, {"measuregrps": []})["measuregrps"].append(grp)
-    return by_date, updated_secret
+    return by_date
+
+
+def _fetch_range(secret: dict, start_dt: datetime, end_dt: datetime) -> tuple[dict, dict]:
+    """One getmeas query spanning [start_dt, end_dt); buckets measuregrps by UTC
+    date so each date's bucket has the same shape a per-day fetch used to
+    return. Returns (by_date, possibly-updated secret)."""
+    groups, updated_secret = _getmeas_groups(secret, {"startdate": int(start_dt.timestamp()), "enddate": int(end_dt.timestamp())})
+    return _bucket_by_date(groups), updated_secret
+
+
+def _standard_window(now: datetime) -> tuple[datetime, datetime]:
+    lookback_days = int(os.environ.get("LOOKBACK_DAYS", "7"))
+    start = now - timedelta(days=lookback_days)
+    start = datetime(start.year, start.month, start.day, tzinfo=timezone.utc)
+    return start, now + timedelta(days=1)
 
 
 def fetch_day(credentials: dict, date_str: str) -> dict | None:
     """Fetch raw measurement groups for the given date. Returns None when the day
     has no weigh-in (framework treats that as 'no_data' — correct behavior; Withings
-    silence ≠ error). Backed by the per-invocation range cache — see _fetch_range."""
+    silence ≠ error). A date inside the lookback window is served from ONE range
+    call per invocation (#501/B-9). A date outside it (a date_override backfill, or a
+    day named by `modified_days`, #6695) is fetched on its own — one call for that day,
+    never a range reaching back from it to today."""
     secret = _secret_cache["secret"] or credentials
     target_dt = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     day_start = datetime(target_dt.year, target_dt.month, target_dt.day, tzinfo=timezone.utc)
     day_end = day_start + timedelta(days=1)
+    win_start, win_end = _standard_window(datetime.now(timezone.utc))
 
-    window = _range_cache["window"]
-    if window is None or not (window[0] <= day_start < window[1]):
-        # First fetch_day call this invocation, or a date outside the cached
-        # window (e.g. an explicit date_override backfill older than the
-        # lookback) — widen the fetch to cover it and cache the result.
-        lookback_days = int(os.environ.get("LOOKBACK_DAYS", "7"))
-        now = datetime.now(timezone.utc)
-        fetch_start = min(day_start, now - timedelta(days=lookback_days))
-        fetch_end = max(day_end, now + timedelta(days=1))
-        by_date, updated_secret = _fetch_range(secret, fetch_start, fetch_end)
-        _secret_cache["secret"] = updated_secret  # keep cache fresh if refresh happened
-        _range_cache["by_date"] = by_date
-        _range_cache["window"] = (fetch_start, fetch_end)
+    if date_str not in _range_cache["by_date"] or _range_cache["window"] is None:
+        if win_start <= day_start < win_end:
+            if _range_cache["window"] is None:
+                by_date, secret = _fetch_range(secret, win_start, win_end)
+                _range_cache["by_date"].update(by_date)
+                _range_cache["window"] = (win_start, win_end)
+        elif date_str not in _range_cache["by_date"]:
+            by_date, secret = _fetch_range(secret, day_start, day_end)
+            _range_cache["by_date"][date_str] = by_date.get(date_str, {"measuregrps": []})
+        _secret_cache["secret"] = secret  # keep cache fresh if refresh happened
 
     body = _range_cache["by_date"].get(date_str)
     return body if body and body.get("measuregrps") else None
+
+
+def _stored_captured_at(table, date_str: str) -> datetime | None:
+    """When the stored record for `date_str` was built (its `captured_at`), or None."""
+    from boto3.dynamodb.conditions import Key
+
+    items = table.query(
+        KeyConditionExpression=Key("pk").eq(DYNAMO_PK) & Key("sk").eq("DATE#" + date_str),
+        ProjectionExpression="captured_at",
+    ).get("Items", [])
+    item = items[0] if items else None
+    from common.pacific_time import parse_iso_utc
+
+    return parse_iso_utc((item or {}).get("captured_at"))
+
+
+def modified_days(table, today) -> list:
+    """#6695: the days holding a Withings measure group created or changed since the
+    last few runs, whose stored record predates that change.
+
+    The date window alone never sees a reading Withings files late against an old date
+    (three 2025-26 weigh-ins were attributed to the account months after they were taken).
+    This asks getmeas for groups by `lastupdate` over a fixed look-back, so nothing is
+    re-fetched wholesale, and names each day whose stored `captured_at` is older than the
+    newest change on it. Each named day then goes through the ordinary fetch → transform →
+    store path, which rebuilds the whole day. Fail-soft in the framework."""
+    secret = _secret_cache["secret"]
+    if not secret:
+        return []
+    hours = int(os.environ.get("WITHINGS_LASTUPDATE_HOURS", str(LASTUPDATE_LOOKBACK_HOURS)))
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    groups, secret = _getmeas_groups(secret, {"lastupdate": int(since.timestamp())})
+    _secret_cache["secret"] = secret
+
+    newest_change: dict = {}
+    for grp in groups:
+        date_str = datetime.fromtimestamp(grp["date"], tz=timezone.utc).strftime("%Y-%m-%d")
+        changed = int(grp.get("modified") or grp.get("created") or grp["date"])
+        newest_change[date_str] = max(newest_change.get(date_str, 0), changed)
+
+    days = []
+    for date_str in sorted(newest_change):
+        stored = _stored_captured_at(table, date_str)
+        if stored is None or stored.timestamp() < newest_change[date_str]:
+            days.append(date_str)
+    if days:
+        logger.info("[LASTUPDATE] #6695 %d day(s) changed at Withings after they were stored: %s", len(days), days)
+    return days[:LASTUPDATE_MAX_DAYS_PER_RUN]
 
 
 def transform(raw: dict, date_str: str) -> list[dict]:
@@ -403,6 +487,7 @@ _config = IngestionConfig(
     enable_secret_writeback=True,  # OAuth refresh tokens persist back
     enable_item_size_guard=True,
     refresh_today=True,  # users may weigh in any time today
+    extra_dates_fn=modified_days,  # #6695: readings Withings files or changes after their date
 )
 
 
