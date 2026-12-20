@@ -1,136 +1,106 @@
-# Handover — 2026-12-14: at-rest stabilization nearly closed, Chronicle archival integrity, Eight Sleep Pod 6 (joint wrap)
+# Handover — 2026-12-19: repo privacy fallout — history rewrite, the Actions billing stop, the qa-smoke hang, the field-notes XSS
 
 ## Driving instruction
-Two sessions wrapped together at the owner's request; this session (`AverageJoeMatt At Rest`) was the one integrator. The Eight Sleep session's section is carried below from its wrap note.
+One session (`AverageJoeMatt At Rest`), 12-17 → 12-19.
+- **The owner's own asks:** rewrite the git history's author emails to noreply and make the repo PRIVATE (12-17). Then "anything more you can be doing?" and "go with your recommendations", twice.
+- **Mid-session event:** on 12-18 the private repo hit the Actions spending limit and every GitHub job stopped. The owner made the repo PUBLIC again on 12-19 to get the queue through, and plans to go private again around **2027-01-01**, when the allowance resets, without paying for overage.
+- **Adopted from a peer:** #6711 (HAE heart stream), handed over by the now-closed `life-platform-3e` session.
+- The at-rest model (ADR-175) still holds: material risks and owner decisions only.
 
-This session worked under six written owner directions, 2026-12-13 → 12-14. The governing one is the last, "Final cleanup approval and stabilization closeout" (12-14): finish verification, do not expand scope, then **stop active development unless a material defect emerges**. The trackers are #6654 (at-rest stabilization) and #6664 (Chronicle archival integrity). The full rulings are in memory: `feedback_owner_direction_vision_and_spending_2026_12_14.md`, `project_at_rest_stabilization_pass_2026_12_13.md`, `feedback_chronicle_is_core_never_pause_for_cost_2026_12_13.md`.
+## What shipped (all merged to main and deployed; verified by content)
+- **History rewrite (12-17):** every author/committer identity → the noreply address. Every pre-12-17 sha changed (8814bb7de → ffaab66ec).
+  - The sha map is in `~/dev/life-platform-rewrite.git`; the backup is `~/dev/life-platform-backup.git`.
+  - PR refs still hold the old commits (GitHub keeps them). The memory file `project_history_rewrite_2026_12_17.md` has the detail.
+- **#6700** (0d69da906): removed the dead "The code" links into the then-private repo. Live.
+- **#6710** (68191c21d): the legacy field-notes `?week=` reflected DOM XSS, found by the CodeQL baseline review.
+  - Live proof: headless Chromium on the live page, `pwned: False`. #6706 closed.
+- **#6704** (323e9ef8a): qa-smoke logs each step's start and elapsed time. This found the hang.
+- **#6719** (287ab4e39): the orphan-draft census reads only draft routines.
+  - qa-smoke had timed out at 240 s since 12-17 (memory pressure: ~179 MB parsing 300 full routines in a 256 MB Lambda). That failed post-deploy smoke and rolled the fleet back on three deploys.
+  - Live: the step takes 2.9 s, the run 70.6 s, peak 164 MB. qa-smoke-warnings cleared 16:06 PT after ~26 days. #6702 closed.
+- **#6699** (10d321c5a): Withings also fetches by `lastupdate`. Deployed (symbol verified); #6695 is open for the first live run's proof.
+- **#6707** (03dd345a6): CodeQL runs weekly + dispatch, `upload: never`, with a SARIF gate against the reviewed `.github/codeql/baseline.json`; ADR-148 amended.
+  - First live run 50559705543: python 88/88 baselined, js 11/11, 0 new, nothing uploaded. #6705 closed; the sentinel-fallback residual is folded into #6701.
+- **#6703** (7bf268935): the dead-man gets `actions: read`. Unprovable while public; #6701 holds the proof for the January flip.
+- **#6713** (ff2154556): re-keyed the attribution-test allowlist to the post-rewrite shas. #6712 closed.
+- **#6714** (9edc7e320): `watch_hrv` / `watch_resting_hr` get their own 2-day bars (status only, no paging), plus `docs/HAE_SETTINGS.md`. The registry symbol is verified on the freshness checker.
+- **#6716** (c6c47ab66): dead-man `*/15` → hourly; site-deploy resume hourly → every 3 h. Projected private-month total at rest ~11,100 → ~8,500 min.
+- **Closed unmerged:** PR #6709 (suite timeout 55 → 70). It tripped the #6585 high-water guard, and on public runners the suite is back to ~26 min.
 
-**The pass is not finished.** Everything that remains waits on the owner, not on development. Do not start new work: no backlog sweep, no architecture review, no cost programme, no features.
+## Owner decisions this session (verbatim where short)
+- 12-17: rewrite all identities to noreply, flip the repo PRIVATE, "Don't rewrite file contents without asking".
+- 12-19: "the plan is to eventually make repo private again, i just toggled it for now … maybe jan 1 once actions reset i'll flip to private and see how we do without having to pay for overage".
+- 12-19, "go with your recommendations" (twice). This covered:
+  - merge the queue;
+  - keep CodeQL with no upload;
+  - merge #6714;
+  - leave the resting-HR drift as is (no code change; documented);
+  - keep the HAE "Watch" automation and turn "Workouts" off (a phone action);
+  - #6716 cadence cuts;
+  - #6708 = SHED the suite (the #6585 route), no timeout raise.
+- 12-19: Hevy Labs (the developer competition, deadline 2027-01-16): advised **not** to enter. An entry must be a multi-user OAuth app, and AJM is single-user at rest. No ruling recorded beyond that advice.
 
-## READ FIRST — the next days (Pacific)
-- **Paging email: still unconfirmed.** The email subscription on `life-platform-paging` read `PendingConfirmation` at 20:30 PT on 12-14. The confirmation link lapses about 17:40 PT Tue 12-15. If it lapses, re-creating the subscription is an AWS write: ask first.
-  - Nothing pages the owner until it is confirmed. The SMS row shows confirmed but has never delivered (SMS sandbox; no SMS service by owner decision).
-  - Once confirmed: run the three end-to-end delivery tests and record real inbox receipt on #6654 — a critical page, the 8 AM email with "Still red", and the sender-failure escalation. Publication alone is not proof.
-- **Wed 12-16 after 08:00 PT, read-only:** the first weekly Chronicle run that stores its evidence pack (#6676).
-  - Check which writer ran; that the row carries `generation_provenance_json` and `evidence_ref.stored = true`; that the `EVIDENCE#2026-12-15#<sha16>` record's SHA-256 equals the source fingerprint (desk) or the user message (legacy).
-  - Check the week labels, that drafts 12–14 were used only as provisional context, that week 11 reads as no approved installment, and the `[missed-week] due-week check` line in `chronicle-email-sender`.
-  - Record the result on #6664 with hashes and field names only (no article text, no titles), and tick its continuity box.
-- **`qa-smoke-warnings` stays lit, on an owner decision.** The nutrition cause cleared on Monday's brief. From 12-15 the persistent cause is `story_season:episode_or_hold`: the week-10 Panel episode has been held since 2026-11-16, and a hold older than 28 days warns. It clears only on his ruling (release, retire the week by name, or re-record the hold). No code change is proposed. #6635 stays open until the alarm reads OK.
-- **Sun 12-20:** confirm the evidence record is in that morning's table export under `melwood-export/` (#6664).
-- **Do not merge PR #6663** (remediation-agent retirement) until the delivery tests pass and the owner acknowledges its IAM change. It needs a rebase first (count literals) and has an open CodeQL alert to read (see Gotchas).
-
-## Awaiting the owner (asked 12-14, unanswered)
-1. Confirm the paging email himself, or approve this session doing it from the link.
-2. Whether a session may read his inbox to verify receipt of the three test emails.
-3. The IAM acknowledgement for #6663 (his sentence is the recorded decision; the `owner-required-ack` label is his alone to give).
-4. How to handle CodeQL alert #231 after the line is read.
-5. #6395: dropped (close as rejected, with his ruling) or held (stays open).
-6. The week-10 Panel hold: release, retire the week, or re-record with a new date.
-7. A time for the attended backup sitting (Sun 12-20 or later, about an hour; needs 1Password, NAS sudo and a printer).
-8. Whether to rewrite git history for the withdrawn photo. He has said not yet; the read-only assessment is in the private at-rest workspace.
-
-## Shipped — merged, deployed, verified (12-13 evening → 12-14)
-22 PRs merged since the last wrap: 16 from this session, 6 from the Eight Sleep session. 2 issues closed (#6652, #6670).
-
-**At-rest stabilization (#6654)**
-- **Alerts reach the owner by design (#6658).** Important alarms still red are listed in the 8 AM owner-action email under "Still red". Six critical alarms page by email. The 8 AM email's own sender pages through a path that does not depend on it. ADR-143 and ADR-170 amended. Deployed; **delivery not yet verified** (see READ FIRST).
-- **Homepage truth (#6660).** The page shows when its snapshot was taken, a deterministic check fails when the daily rebuild is really stale, and the expected one-day lag is advisory. Verified live on 12-13 (age 0.46 h against a 26 h limit).
-- **Withdrawn-asset guard (#6656).** The public-copies check fails on a served media file with no committed source. The withdrawn photo's objects were removed on 12-13 and a private copy kept.
-- **Rituals retired, checks kept (#6655, #6662).** Review rituals nobody performs at rest and the dated development rituals through 2027-03-31 are retired; no data, security, freshness or deployment check was removed. ADR-175 amended twice.
-- **Recovery docs and the owner's page (#6653, #6661).** Re-auth and recovery procedures match the live account. `docs/RUNBOOK.md` → "Running at rest" is the one page the owner needs; this wrap added its "Open at the last session" block and three dated lines.
-- **#6395 launch plan corrected (#6657),** not activated. The coach-page switch is held by owner ruling.
-- **No-regret clean-up (#6678),** owner-approved 12-14 with conditions, all verified live:
-  - The duplicate alarm `slo-warmer-completeness` is gone; `mcp-warmer-error` and `mcp-warmer-no-invocations-24h` cover the same failure and read OK.
-  - The canary no longer emits pass and latency series nobody reads; every check still runs and the failure counters and their alarms are unchanged (first run after deploy: all pass, zero datapoints on the retired series).
-  - Three unused credentials are scheduled for deletion with the full 30-day window: `life-platform/progress-token-secret`, `life-platform/bluesky`, `life-platform/youtube` (permanent on 2027-01-13). `life-platform/cf-auth` was **kept**: it is the password for the dormant privacy-mode gate, not an orphan.
-- **Documentation of the laptop memory-backup IAM user (#5550).**
-
-**Chronicle archival integrity (#6664)**
-- Week labels by each installment's own week; held drafts inform the writer only as marked provisional context; the editor flags unsupported causal and emotional claims (#6665).
-- A hold explains only its own week; a missed week is recorded; the Chronicle runs to the hard-stop budget tier, not one tier before (#6668, ADR-133 amended).
-- An original installment survives a regeneration (append-only editions; a failed preservation blocks the write), and the five historical originals are linked from their rows (#6667).
-- The writer's input is kept beside each installment, write-once and private (#6676). First real pack: Wed 12-16.
-- The week ending 2026-10-20 is a recorded missed week; nothing was written retrospectively (#6669).
-- The disaster-recovery page says plainly that the NAS does not hold the table export yet (#6666).
-- **Not done:** restoring a Chronicle installment from outside the primary account. The encrypted NAS procedure is prepared (private at-rest workspace, `chronicle-offaccount-backup/`) and not applied.
-
-**Studies delivered, private, nothing implemented:** the clean-sheet review (recommendation: no rebuild, no migration) and the cost counterfactuals. The owner retained AWS, kept the reader features, signup and Telegram, and accepted a provisional monthly forecast with January's bill to confirm it. The figures are in the private cost workspace and memory, not in this repo.
-
-## Owner decisions this session (verbatim where they bind)
-- "Do not retire D6 until critical alarm delivery, daily digest delivery and independent sender-failure escalation are verified. No SMS service for now."
-- "Do not rewrite Git history yet."
-- "Hold the coach-page switch… January 5 is a checkpoint, not automatic permission to launch."
-- "Do not simply re-date obligations to keep the calendar green."
-- "Do not pause Chronicle generation to save approximately $4/month." · "Do not merge the Chronicle-pause PR."
-- "Do not silently fabricate or retrospectively generate an installment and present it as contemporaneous."
-- "Obtain my attended approval before applying IAM changes… Do not declare the Chronicle archival guarantees complete without the independent-backup test."
-- "Do not replace D6 with another autonomous agent."
-- "Do not pursue the further $12 scenario. No Secrets Manager migration that reduces deletion recovery, no slower critical failure paging, and no weakening of backup protection."
-- Clean-up (12-14): "These are authorized no-regret simplifications, not permission for wider monitoring or security reductions."
-- Reader interactions (12-14): "Retain the existing public Ask, explanations, signup, participation and feedback capabilities… Do not revisit this during stabilization."
-- Closeout (12-14): "No additional backlog expansion, architecture review, cost-optimization programme or speculative features… Then stop active development unless a material defect emerges."
+## Verified live this session
+- **CI/CD runs:**
+  - 50555641217 (287ab4e39): deploy, smoke, visual QA and integration all success; auto-rollback skipped. The first clean fleet deploy since 12-16.
+  - 50560664597 (#6714): success.
+- **Site deploy** 50547139558 (68191c21d): publish, smoke and visual QA success; no rollback.
+- **`verify_deployed_symbol.sh`:**
+  - qa-smoke carries the census fix and the STEP timing;
+  - withings-data-ingestion carries the lastupdate fix;
+  - the freshness checker carries `watch_resting_hr`.
+- **Main:** CI/CD green at c6c47ab6; head coverage OK.
 
 ## Gotchas learned
-- **A deletion strands main at Plan, like an IAM change.** A CDK diff that destroys a resource is owner-required. After the merge: `bash deploy/cdk_deploy.sh <Stack>` from main, then `gh run rerun <run> --failed`. The reconcile commit's own run plans seconds later and fails the same way; re-run it too.
-- **`cdk_deploy.sh` exits 0 when nothing applied.** Verify with the stack's `LastUpdatedTime` and its events.
-- **The secret count in `sync_doc_metadata.py` is a table-row count,** not a `list-secrets` count: rows inside a deletion window still count until the doc row is struck.
-- **Secrets Manager's last-accessed date is a UTC date only** (midnight UTC of the day of the read). Shown in Pacific time it lands on the previous evening, so compare it as a UTC date.
-- **A canary handler at the 150-line ceiling:** removing emits one by one tipped `lambda_handler` over the function-length guard. A small helper fixed it.
-- **CodeQL alert #231** (clear-text logging, high) is on PR #6663's merge ref at `lambdas/emails/freshness_checker_lambda.py:1091`. Read the line before anything else: dismiss only if it logs a secret's name, never its value; otherwise fix the code.
-- **The closure sweep reads a closing comment's wording.** A verdict of `partial` needs its residual homed (`#N` or `not-work —`), and the word "reopen" in a post-close comment is flagged as a contradiction.
-- **The trackers' format:** the hygiene gate allows 3–5 boxes under `## Acceptance`. #6654 and #6664 now carry five summary boxes there and the per-priority evidence boxes under their own sub-heading.
+- **A private repo changes four things at once:**
+  - the Actions-minutes allowance (3,000/month; this repo alone projects ~8,500 at rest even after #6716);
+  - `actions: read` on any token that reads runs;
+  - code scanning (unavailable without paid Code Security);
+  - smaller runners (the full suite took ~2× longer and no longer fits 55 min).
 
-## Eight Sleep Pod 6 session — carried from its 2026-12-14 wrap note
-Source: the peer session's note at `~/dev/ajm-at-rest-pass-2026-12-13/wrap-notes/eightsleep-pod6.md` (private workspace). Its handover body is carried verbatim; the rest is summarised from the note, with device-comparison numbers left out of this public file.
+  Every watcher runs on the plane that was refused, so a billing stop is SILENT (incident row 2026-12-18). Read a zero-step job failure's check-run annotations first.
+- **A Lambda at its memory cap times out with no OOM line.** Measure the step with `tracemalloc` against live data. Memory: `reference_a_lambda_at_its_memory_cap_times_out_silently.md`.
+- **A reconcile child can be the deploying run.** Here the parent run (ff2154556) was cancelled at Deploy, and the reconcile child (814e4bbdc) deployed itself. Verify by bundle content, never by run topology.
+- **`qa-smoke-heartbeat` stayed OK through ~69 h** with no completed qa-smoke run (12-16 ~19:00 → 12-19 ~16:00 PT). Not yet explained. Also, `qa-smoke-failures` was already red for `DDB:apple_health`, so the hang changed no alarm state.
 
-### Its handover body (verbatim)
-Eight Sleep fuller ingestion (#6670) shipped and CLOSED 12-14: the existing trends request now carries night-level session data; 26 owner-only fields are normalized (#6671/#6674), Pod 6's missing toss count is stored absent-with-reason (#6672), the Pod 3 -> Pod 6 device boundary at 2026-12-13 is recorded in the source registry (#6673), the year's rows were backfilled from a raw-archived fetch (#6675), and the owner can read them via MCP `get_daily_metrics(view="bed")` (#6677). Owner ruled no baseline split at the device boundary; re-check due 2026-12-27 (Todoist). Nothing public, email or Chronicle reads the new fields.
-
-### What shipped and how it was proven
-- #6671 (874845c85): fuller trends parameters on the existing request; no extra calls, no schedule.
-- #6673 (fe7fb5b13): the registry's `device_boundaries` facet, Pod 3 → Pod 6 at 2026-12-13.
-- #6674 (a384b2cd5): 26 night-level fields, all owner-only; SCHEMA and DATA_GOVERNANCE rows.
-- #6672 (20f801d40): Pod 6's unreported toss count is stored as absent with a reason, not 0; the two affected rows were repaired and read back.
-- #6675 (044984294): the backfill script, dry run by default; applied for 2026-01-01 → 12-14 (319 rows), raw fetch archived under `raw/matthew/eightsleep/backfill_6670/`; a re-run finds nothing new.
-- #6677 (4026e893b): MCP `get_daily_metrics(view="bed")`, owner-only, each night labelled by Pod; a live call returned four nights labelled correctly.
-- Live proof: the scheduled ingestion at 13:15 PT on 12-14 wrote that day's row with the fuller fields.
-
-### Its owner decisions (verbatim, 2026-12-14)
-- On the first three PRs, the field tier and peer coordination: "1. yes 2. owner only 3. you message it"
-- On merging #6672 with the two-row repair, running the backfill and building the bed view: "Yes all approved as you see it"
-- "I wanna do it all tonight"
-- On recording "no split" at the device boundary, closing #6670 that night and a Todoist re-check on 12-27: "Yeah"
-- Standing: the new fields are not surfaced publicly or in subscriber email, and the Chronicle writer's inputs are unchanged.
-
-### Its closures, incidents and machinery
-- #6670 closed with its Shipped / Live proof / Outcome: realized comment.
-- Incidents: none. Standing machinery added: none (one view on an existing MCP tool; the tool count is unchanged).
+**Build beat:** none — incident recovery and privacy fallout; nothing reader-facing beyond a security fix to a legacy page.
+**Docs:**
+- this commit: `docs/INCIDENT_LOG.md` (+3 rows, patterns regenerated), `docs/alarm_citations.json` (6 entries re-cited at live causes), `docs/PROPORTIONALITY.md` (+CodeQL SARIF gate row), `docs/OPERATING_KNOWLEDGE_LEDGER.md` (+4 rows, snapshot and counters).
+- through PRs: `docs/HAE_SETTINGS.md` (new, #6714), `docs/CONVENTIONS.md` cadence lines (#6716), ADR-148 amendment (#6707), `docs/SCHEMA.md` freshness row (#6714).
+**Decisions:** none needed in this commit — ADR-148 was amended in #6707. The January private flip is a planned owner action recorded on #6701/#6708, not yet a decision in force.
+**Main:** green (c6c47ab6)
+**Incidents:** 3 rows added:
+- Actions refused every job on billing (12-18 15:46 → 12-19 ~12:56 PT, SILENT);
+- the qa-smoke hang (12-17 → 12-19 16:05 PT, three auto-rollbacks);
+- the HAE data gap since 12-15 20:10 PT (open; owner phone action).
+**Stash/hooks:** clean. worktree-reap removed 14 released, merged, clean lanes. The main checkout's `tests/a11y_shrink_ledger.json` was already modified before this session, belongs to no session's work, and is left unstaged as the owner asked.
+**Closures:** #6706, #6712, #6702, #6705 commented with Shipped/Outcome and live proof. #6708 was closed not-required, then reopened on the owner's January plan. · DoD: scanned 2, hits 0
+**Backlog:** Now 1 startable; `NO REMEDY IN THE CORPUS` — at rest by owner design, handed off, floor not lowered. Filing-contract fixes made on #6695, #6701, #6708, #6711, #6715 (labels, Outcome audience, Acceptance, Score, Epic, milestones). #6692's violations predate this session and are untouched. Later sweep: no stale issues.
+**Alarms:** 6 lit alarms re-cited at their live causes, gate green:
+- slo-source-freshness, freshness-interior-gap, qa-smoke-failures → #6711 (the HAE silence);
+- qa-smoke `reader_truth:snapshot_age` → #6654, expiry 12-21. The 12-19 07:32 PT snapshot rebuild was refused by the billing stop; the next scheduled rebuild clears it;
+- chronicle-delivery-heartbeat → #6664 (the week-15 story-door hold);
+- both DLQ alarms → prose with expiry 12-22 (qa-smoke async failures from the hang; the queue is now 0).
+**CI warnings:** 8 on c6c47ab6:
+- coverage high-water stale (91.17% vs 89.37%) → #6720;
+- per-test duration over the bar (`test_fix12_5861…` 100.7 s vs 90 s) → #6720;
+- 6 × "SKIPPED in CI — no playwright/chromium" → no action, by design (#3640: those tests run on any chromium machine).
+**Ledger:** CodeQL SARIF gate row added (`docs/PROPORTIONALITY.md`).
 
 ## Residual / next picks
-- #6654 — the at-rest tracker. Left: the three delivery tests with inbox receipt (after the owner confirms the paging email), then PR #6663 last (rebase, his IAM acknowledgement, deploy `LifePlatformMonitoring` then `LifePlatformOperational` from main, re-verify alert delivery), the permitted Dependabot PRs (#6492, #6490; #6491 closes with #6663), the final runbook update, then tick each box with evidence and close by hand.
-- #6664 — the Chronicle tracker. Left: the Wed 12-16 continuity check (read-only), the Sun 12-20 export check, and the attended NAS restore. It stays open until an installment is restored from the NAS alone.
-- #6635 — close when `qa-smoke-warnings` reads OK; that now needs the owner's ruling on the week-10 Panel hold.
-- #6395 — held by owner ruling; open or closed on his one-line answer. 2027-01-05 is a checkpoint, nothing happens by itself.
-- #6595 — the standing carrier: a11y review 2027-02-05, gate census 2027-03-05. Not work.
-- not-work — OWNER: confirm the paging email (link lapses about 17:40 PT Tue 12-15), and the other answers listed under "Awaiting the owner".
-- not-work — the Dependabot alert on `css-what` (medium, development-only, `www/package-lock.json`): no PR exists; take it with the permitted dependency changes under #6654, or leave it.
-- not-work — 2026-12-27: the Eight Sleep Pod 6 re-check (owner Todoist); #6670 reopens only if the gap to the reference device moved beyond Pod 3's spread.
-- not-work — 2026-12-29: billing read #3 (cost programme calendar).
-- not-work — 2027-01-01: confirm the two legacy Anthropic key secrets were deleted permanently. 2027-01-13: the three unused credentials are deleted permanently; the owner deletes `mw-key` (Todoist).
-- not-work — early February 2027: read January's bill against the provisional forecast.
-- not-work — chronicle weeks 12–14 are held awaiting the owner's approval from the preview emails; held drafts are kept and stay private.
-- not-work — prune `public_brief:cycle_liveness` from the `qa-smoke-warnings` citation at the first wrap after 2026-12-21, and the four cleared-episode citations 72 h after their clears.
-- not-work — the `Now` queue is below 3 by design: the at-rest model leaves no startable stories (`NO REMEDY IN THE CORPUS`). An owner hand-off, not a floor change.
-- not-work — the lane `issue-6654-chronicle-draft-pause-prepared` (one commit, PR #6659 closed as rejected) and the locked lane `issue-6654-retire-remediation-agent` (PR #6663) were kept on purpose.
-
-**Build beat:** none — a stabilization pass: alert routing, archive integrity and clean-up, with one small reader-facing line (the homepage snapshot stamp) that does not make a beat.
-**Docs:** this commit: `docs/RUNBOOK.md` (the at-rest page: a status line on the unconfirmed page email, an "Open at the last session" block, three dated lines), `docs/alarm_citations.json` (one re-cited, two added, two annotated), `docs/INCIDENT_LOG.md` (+2 rows), `docs/OPERATING_KNOWLEDGE_LEDGER.md` (+5 rows). Through the session's PRs: RUNBOOK, DISASTER_RECOVERY, SECRETS_MAP, SECRETS_ROTATION, ARCHITECTURE, INFRASTRUCTURE, MONITORING, SLOs, COST_TRACKER, SCHEMA, DATA_GOVERNANCE, DECISIONS. Still owed at the end of the pass: the final runbook update with the delivery-test results.
-**Decisions:** none needed in this commit — the session's rulings are already amendments in `docs/DECISIONS.md` (ADR-133, ADR-143, ADR-170, ADR-175), landed with their PRs.
-**Main:** green (339cecef)
-**Incidents:** 2 rows added: main red about 82 min on the evening of 12-13 PT (an order-dependent test, then an acknowledged owner-required IAM merge stranded at Plan; test fixed in #6661), and main stranded at Plan about 23 min on the evening of 12-14 PT after #6678's approved alarm deletion (recovered by the stack deploy and a re-run). Nothing served was wrong in either; no rollback, no data loss.
-**Stash/hooks:** clean · worktree-reap removed 17 merged, clean lanes after the peer stood down; 2 kept (named in the residual list). The main checkout's `tests/a11y_shrink_ledger.json` was already modified before either session (a date line only, belongs to neither) and is left unstaged.
-**Closures:** #6652 commented (partial; residual homed), #6670 commented by the peer session · DoD: scanned 2, hits 0 after the #6652 comment
-**Backlog:** Now 0 startable for this lane; `NO REMEDY IN THE CORPUS` — at rest by owner design, handed off, floor not lowered. Later sweep: no stale issues (#6595 is the standing carrier).
-**Alarms:** 1 red >72h, cited: `qa-smoke-warnings` → open #6635, re-cited at its live cause (the week-10 owner hold). Two cleared flaps cited (`ingest-auth-unhealthy-24h`, `ingest-auth-unhealthy-todoist`: the 12-13 Todoist token episode). `qa-smoke-failures` and `ingest-reconciliation-whoop` returned to OK on 12-14.
-**CI warnings:** none on the latest green main run (339cecef)
-**Ledger:** omitted — nothing new stands in this commit. The session's changes extend existing machinery (the alert sender, the weekly Chronicle writer, the public-copies check); the ledger edits they needed landed with #6653, #6655, #6660 and #6662, and the clean-up removed machinery.
+- **Gating item for the January private flip:** shed the full pre-merge suite to fit 55 min on private runners (the #6585 route; ~50–54 min measured, ~80 projected uncapped) — #6708
+- **First live proofs, each waiting on its own scheduled event:**
+  - the next Withings run shows the `lastupdate` path — #6695
+  - the next freshness-checker run stores `watch_hrv` / `watch_resting_hr` rows — #6711
+  - the first runs at the new cron cadence + `check_cron_freshness.py` ok — #6715
+- **On the January flip:**
+  - the first green scheduled dead-man run, and the drift sentinel reporting `check_codeql_alerts` `source: workflow_run` — #6701
+  - Actions usage will not fit 3,000 min/month even with every lever (~11 PRs/month max); the owner must choose a slower pace, a small paid overage, or keeping the repo public. Lever table on — #6715
+- **Unexplained:** `qa-smoke-heartbeat` did not fire through ~69 h with no RunCompleted — `/prove-it` on the alarm; the incident row also suggests a Duration/Errors alarm on the function (owner's call under at-rest) — #6654
+- **CI hygiene:** bank the coverage high-water and fix or justify the 100.7 s test — #6720
+- **Owner phone actions:** open Health Auto Export (nothing since 12-15 20:10 PT) and turn off its "Workouts" automation; restore background runs if possible — #6711
+- **Chronicle:** week 15 is held at the story door ("for the second time" attempt-count phrase), and the weeks 12–14 drafts are unapproved; needs a regeneration past the door or the owner's approval. The closest tracker is — #6664
+- **Stale sources with no owner issue:** `measurements` (104 days) and `notion` (28 days) keep `StaleSourceCount` above zero after HAE recovers — not-work — owner-behavioural sources (he logs them or they stay stale), no code defect
+- **Privacy, while the repo is public:** PR refs still hold pre-rewrite commits with the old personal email — not-work — the owner accepted this when he flipped the repo public to unblock Actions; only GitHub support can purge PR refs
+- **Hevy Labs:** advised not to enter (multi-user OAuth app required) — not-work — owner's call, no ruling given
+- **Dependabot:** 1 open medium alert (#83, semver) carried from before this session — not-work — triage at the next working session; at rest

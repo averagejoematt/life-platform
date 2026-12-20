@@ -65,11 +65,11 @@
  },
  "freshness-interior-gap": {
   "added": "2026-11-14",
-  "cause": "eightsleep:2026-11-20",
-  "cause_observed": "2026-11-25",
-  "updated": "2026-11-25T17:06:00Z",
-  "citation": "NEW EPISODE, ALARM since 2026-11-21T17:46Z (InteriorGapCount daily Maximum >= 1). LIVE CAUSE, read 2026-11-25 from /aws/lambda/life-platform-freshness-checker (filter-log-events '\"Interior gaps\"'): every run through 2026-11-24T17:45Z logs `Interior gaps detected behind high-water mark: {'Eight Sleep': ['2026-11-20']}`. The vendor has no session for that night: eightsleep-data-ingestion's gap-fill re-asks on every run and logs `No day matching 2026-11-20. Available: ['2026-11-19']` -> `2026-11-20: no records after transform` (latest 2026-11-25T15:15Z). This is the same class as the 2026-11-10 night, which cleared by the mechanism below: the absence marker for 2026-11-10 was logged 2026-11-17T15:15Z, and the InteriorGapCount daily datapoints read 0 from 2026-11-18 through 2026-11-20 UTC. Dated and self-clearing: the source runs `record_gap_exhausted_absence=True` with LOOKBACK_DAYS 7, so the 2026-11-20 marker lands on or about 2026-11-27T15:15Z and the daily-Maximum alarm clears a day later. EXPIRES 2026-11-29T18:00Z. If it is still lit then, the marker did not land, which is a new defect in the absence-marker mechanism and not this episode.",
-  "note": "Re-cited 2026-11-25 (#4034/#3501): the 2026-11-14 entry described the 2026-11-10 night, which cleared 2026-11-17."
+  "cause": "apple_health:2026-12-15",
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "#6711 (HAE heart stream; records the phone-side stall). NEW EPISODE, ALARM since 2026-12-16T17:46Z (describe-alarm-history, OK to ALARM 2026-12-16 09:46 PT; InteriorGapCount daily Maximum >= 1). LIVE CAUSE, read 2026-12-19 from /aws/lambda/life-platform-freshness-checker (filter-log-events '\"Interior gaps\"'), latest 2026-12-19T21:38Z: `Interior gaps detected behind high-water mark: {'Apple Health': ['2026-12-15']}`. Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. The 2026-12-15 day has no record while 2026-12-16 does, so it sits behind the high-water mark. Not self-clearing: it stays lit until the owner opens the HAE app on the phone and a fill lands, or the gap is backfilled from an export.",
+  "note": "Re-cited 2026-12-20 (#4034/#3501). The prior entry (eightsleep:2026-11-20, 2026-11-25) cleared 2026-11-27 18:56 PT and described a different source."
  },
  "life-platform-budget-tier-escalation": {
   "added": "2026-10-21",
@@ -136,11 +136,11 @@
  },
  "chronicle-delivery-heartbeat": {
   "added": "2026-10-04",
-  "cause": "no-approved-chapter-since-2026-11-14",
-  "cause_observed": "2026-11-25",
-  "updated": "2026-11-25T17:06:00Z",
-  "citation": "#4531. NEW EPISODE, ALARM since 2026-11-21T01:49Z (ChronicleSent + ChroniclePaused, daily Sum < 1 on 7 of 7 datapoints). The alarm is correct, on a state the owner clears. Re-derived 2026-11-25 by filter-log-events on /aws/lambda/chronicle-email-sender and /aws/lambda/wednesday-chronicle. The last delivery was 2026-11-14T00:24Z (`ChronicleSent=1`, installment 2026-11-10). The Wednesday 2026-11-18 run stored a draft 'awaiting approval', which was later retired with the held weeks (owner ruling), and the 2026-11-25T16:05Z run stored a new draft 'awaiting approval'. Each Wednesday the sender logged 'Most recent Chronicle installment is still a draft' -> `[dead-man] ChronicleSent=0` (2026-11-18T16:10Z, 2026-11-25T16:10Z), and no budget pause was involved. The code path is working; the input is the owner's approval. Clears on the first delivered chapter after the owner approves the 2026-11-25 draft from its preview. If chapters are now meant to be less than weekly (three held weeks were retired this month), the 7-day dead-man expects a cadence the product no longer promises. The subscribe page now says 'a Chronicle chapter on a Wednesday after a new chapter is approved', and re-tuning to that is a ruling for the Story Desk epic #4531.",
-  "note": "Prior entry (2026-10-31, cause week-8-desk-stale-thread-fallback): the Week 8 desk fallback draft, cleared 2026-11-14T01:14Z. Prior entries: week-6 unapproved draft (#4914), week-4 season promote (issue 4593). The current episode is a different cause on the same heartbeat."
+  "cause": "no-deliverable-installment-week-15-story-door-hold",
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "#6664 (Chronicle archival integrity tracker; its missed-week detection is what recorded this miss). NEW EPISODE, ALARM since 2026-12-16T17:56Z (OK to ALARM 2026-12-16 09:56 PT; ChronicleSent + ChroniclePaused daily Sum < 1 on 7 of 7 datapoints, last delivery before 2026-12-10). LIVE CAUSE, read 2026-12-19 from /aws/lambda/wednesday-chronicle and /aws/lambda/chronicle-email-sender (filter-log-events, 6 days): the 2026-12-16T16:04Z run wrote week 15 ('The Arrival and the Alarm') and the story door BLOCKED it (`a cycle/attempt count is not reader copy ... 'for the second time'`), set `pending marker week=15 reason=story_door_hold` and recorded `[missed-week] 2026-12-15: generation_failed (story_door_hold)`. The sender then logged `[dead-man] ChronicleSent=0 (no deliverable installment this week)` at 2026-12-16T16:10Z. Per the pre-flight, drafts for weeks 12 to 14 are also unapproved, which is the owner's approval step. The code path is working; the inputs are a held week 15 and owner approval of the drafts. No open issue owns the week-15 story-door hold itself. Clears on the first delivered chapter after the owner approves a draft or week 15 is regenerated past the story door.",
+  "note": "Re-cited 2026-12-20 (#4034/#3501). The 2026-11-25 entry (no-approved-chapter-since-2026-11-14, cited the closed Story Desk epic 4531) cleared 2026-12-02 09:49 PT and described a different episode."
  },
  "swallowed-permission-denial": {
   "added": "2026-10-20",
@@ -177,15 +177,19 @@
  },
  "life-platform-dlq-depth-warning": {
   "added": "2026-10-10",
-  "cause": "daily-metrics-compute async failures (outage now fixed)",
-  "cause_observed": "2026-10-10T04:45Z",
-  "citation": "#4731 — flapped x6 in the window (entered ~00:06Z and ~16:46Z daily since 2026-10-07): each crashed daily-metrics-compute run (the issue 4704 outage, fixed 2026-10-10 ~04:30Z) landed one message on life-platform-ingestion-dlq, and the dlq-consumer re-invoked the crashing function every 6 h without escalating. Cleared ~09:05Z 2026-10-10 once the consumer retried on fixed code. The never-escalates defect is #4731 (PR 4741 held for the owner)."
+  "cause": "qa-smoke async failures from the 2026-12-17 timeout outage, drained",
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "Flap, no open owner and none needed: dated and self-clearing. EXPIRES 2026-12-22T00:00Z. Fired and cleared repeatedly 2026-12-16 to 2026-12-19 (describe-alarm-history: OK to ALARM at 2026-12-19 11:47 PT and 13:18 PT, ALARM to OK at 13:07 PT). Cause read 2026-12-19 from /aws/lambda/life-platform-dlq-consumer (filter-log-events): the messages on life-platform-ingestion-dlq were life-platform-qa-smoke async invocations failing during the 2026-12-17 to 2026-12-19 qa-smoke timeout/out-of-memory outage (issue 6702, closed; fixed by PR 6719, live-proven 2026-12-19 16:05 PT, 70.6 s, 164 of 256 MB). The consumer logged one `signal: killed` transient (receive_count 1) and one `Task timed out` message at receive_count 21, class permanent, archived to s3://matthew-life-platform/dead-letter-archive/2026/12/20/ and deleted at 2026-12-20T03:00Z with an SNS escalation. The queue read 0 visible and 0 in flight at 2026-12-20T03:03Z (get-queue-attributes; receive with visibility timeout 0 returned nothing), and no qa-smoke timeout appears in its log for the last 24 h after the 16:05 PT fix. The alarm should return to OK on its next evaluation; if it re-enters ALARM after the expiry, re-read the DLQ bodies, because that is a new defect.",
+  "note": "Re-cited 2026-12-20 (#2912/#3501). The 2026-10-10 entry (daily-metrics-compute, #4731, closed) described a different cause. PRUNE 72 h after the alarm is OK."
  },
  "life-platform-ingestion-dlq-messages": {
   "added": "2026-10-10",
-  "cause": "daily-metrics-compute async failures (outage now fixed)",
-  "cause_observed": "2026-10-10T04:45Z",
-  "citation": "#4731 — flapped x6 in the window (entered ~00:06Z and ~16:46Z daily since 2026-10-07): each crashed daily-metrics-compute run (the issue 4704 outage, fixed 2026-10-10 ~04:30Z) landed one message on life-platform-ingestion-dlq, and the dlq-consumer re-invoked the crashing function every 6 h without escalating. Cleared ~09:05Z 2026-10-10 once the consumer retried on fixed code. The never-escalates defect is #4731 (PR 4741 held for the owner)."
+  "cause": "qa-smoke async failures from the 2026-12-17 timeout outage, drained",
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "Flap, no open owner and none needed: dated and self-clearing. EXPIRES 2026-12-22T00:00Z. Fired and cleared repeatedly 2026-12-16 to 2026-12-19 (describe-alarm-history: OK to ALARM at 2026-12-19 11:47 PT and 13:18 PT, ALARM to OK at 13:07 PT). Cause read 2026-12-19 from /aws/lambda/life-platform-dlq-consumer (filter-log-events): the messages on life-platform-ingestion-dlq were life-platform-qa-smoke async invocations failing during the 2026-12-17 to 2026-12-19 qa-smoke timeout/out-of-memory outage (issue 6702, closed; fixed by PR 6719, live-proven 2026-12-19 16:05 PT, 70.6 s, 164 of 256 MB). The consumer logged one `signal: killed` transient (receive_count 1) and one `Task timed out` message at receive_count 21, class permanent, archived to s3://matthew-life-platform/dead-letter-archive/2026/12/20/ and deleted at 2026-12-20T03:00Z with an SNS escalation. The queue read 0 visible and 0 in flight at 2026-12-20T03:03Z (get-queue-attributes; receive with visibility timeout 0 returned nothing), and no qa-smoke timeout appears in its log for the last 24 h after the 16:05 PT fix. The alarm should return to OK on its next evaluation; if it re-enters ALARM after the expiry, re-read the DLQ bodies, because that is a new defect.",
+  "note": "Re-cited 2026-12-20 (#2912/#3501). The 2026-10-10 entry (daily-metrics-compute, #4731, closed) described a different cause. PRUNE 72 h after the alarm is OK."
  },
  "coach-vision-no-invocations-7d": {
   "added": "2026-10-13",
@@ -202,10 +206,11 @@
  },
  "slo-source-freshness": {
   "added": "2026-10-18",
-  "cause_observed": "2026-10-18",
-  "updated": "2026-10-18",
-  "citation": "#4970 — a first-deploy effect of the Apple Watch dead-man (the watch-metrics PR merged 2026-10-18 21:08Z, deployed ~21:25Z): the presence stamp `watch_last_reading_epoch_apple` only exists from that deploy, so the checker's 21:33Z run found no stamp in its lookback and counted the dead-man stale on a healthy watch — StaleSourceCount 1 from 21:33Z to 21:40Z, 0 again from 21:45Z once the first post-deploy payload stamped it (checker log '2 stale' → '1 stale'; the one left is behavioural and never counts). The alarm clears on its next evaluation; the fix (an `armed_after` grace on the dead-man facet — an absent stamp is `pending`, never counted, until 2026-10-20T00:00Z; a stamp older than 36 h counts at any time) is the lane PR awaiting CI. Expiry: if still ALARM after 2026-10-19 03:00Z, re-read the metric. Clear timing: the alarm evaluates a daily Maximum (Period 86400, 1 period, ≥ 1), so today's earlier non-zero datapoint keeps it ALARM for the rest of the 2026-10-18 UTC bucket however many later runs read 0; it goes OK on the 2026-10-19 bucket's first evaluation after a clean datapoint.",
-  "note": "Reader-facing alarm class (freshness), cited on first red per #3423."
+  "cause": "StaleSourceCount: apple_health (HAE silent), macrofactor, measurements, notion",
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "#6711 for the Apple Health leg; #6635 for the MacroFactor leg. NEW EPISODE, ALARM since 2026-12-16T04:47Z (OK to ALARM 2026-12-15 20:47 PT; StaleSourceCount daily Maximum >= 1). LIVE CAUSE, read 2026-12-20T03:04Z with get_freshness_status and the freshness-checker log (`SLO metrics emitted: 4 stale`, 2026-12-19T21:38Z): four sources stale. apple_health, 3 days vs a 2-day bar: Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. macrofactor, last food log 2026-12-13 (6 days vs 4), owner export due, owned by #6635. measurements (tape check-ins, 104 days vs 60) and notion (journal, 28 days vs 14) are owner-behavioural and have no open issue. Clears when the HAE app is opened and the MacroFactor export is supplied; the two behavioural sources will keep the count above zero until the owner logs them.",
+  "note": "Re-cited 2026-12-20 (#4034/#3501). The 2026-10-18 entry (#4970, Apple Watch dead-man first-deploy effect) is long closed and described a different cause. Reader-facing alarm class (freshness), cited on first red per #3423."
  },
  "slo-ai-coaching-success": {
   "added": "2026-10-26",
@@ -273,13 +278,15 @@
  },
  "qa-smoke-failures": {
   "added": "2026-10-27",
-  "cause_observed": "2026-12-13",
-  "updated": "2026-12-13T21:45:00Z",
-  "citation": "NEW EPISODE, ALARM since 2026-12-13T19:32Z (FailCount, daily Maximum >= 1). Re-derived 2026-12-13 from every `[QA] CAUSE fail`, `[QA] FAIL` and `[QA] DETAIL` line in /aws/lambda/life-platform-qa-smoke (filter-log-events, 21 days). One run failed, on one id: reader_truth:verdict at 2026-12-13T19:32Z, 1 high temporal_contradiction (fingerprint 539c6d) on /, confirmed on a second pass. The judge set the homepage data line ('Day 99 · latest weigh-in … on 12 December') against the API payload's weight_as_of 2026-12-13: a weigh-in date vs an as-of date. It is a real reader-facing lag, not a judge false positive. The v9 homepage is a static build, rebuilt daily at 15:30Z (the web-preview-deploy.yml schedule; live Last-Modified 2026-12-13T15:36Z). The 12-13 weigh-in was measured at 16:36Z, after that build, so the homepage's 'latest weigh-in' stays a day behind the API until the next 15:30Z rebuild. The same class, with the same fingerprint, failed once before in this channel's 21 days, at 2026-12-02T19:33Z (a 1 December data line against weight_as_of 2026-12-02). No owner issue exists; one is drafted for the owner's decision, not filed. Each occurrence clears itself: expect OK from ~2026-12-14 19:32Z if that day's judge run passes. It recurs on any day the weigh-in lands between the 15:30Z rebuild and the 19:32Z judge run. The runs after 19:32Z (20:17Z, 20:39Z) read `CAUSE fail none -`, but they are deploy-triggered runs on which the prose judge pauses, so they are not evidence of a cure.",
-  "note": "Re-cited 2026-12-13 (#3501/#5934). Pruned the 2026-11-25 causes: permalink_blackhole:published_vs_redirects, recall:corpus_freshness and weeks:absence_agreement (last on the fail channel 2026-11-26T19:32Z) and story_season:chapter_door (last 2026-12-01T00:57Z). Their cited issues 5928, 6268 and 6269 are closed. In the same 19:32Z run a second 539c6d instance (the start-delta line) was adjudicated ADVISORY by the ruling ledger [vagueness_objection], so it warns instead of failing. The prior episode's long-form history is in git. Cleared 2026-12-14T19:31Z: that day's judge run passed and the alarm returned to OK (describe-alarms). Since PR 6660 the one-day snapshot lag is advisory and a deterministic age check covers a stale rebuild. Prune 72 h after.",
   "cause": [
+   "DDB:apple_health",
+   "reader_truth:snapshot_age",
    "reader_truth:verdict"
-  ]
+  ],
+  "cause_observed": "2026-12-20",
+  "updated": "2026-12-20T03:15:00Z",
+  "citation": "#6711 for DDB:apple_health; #6654 (P3, the homepage snapshot age check) for reader_truth:snapshot_age. NEW EPISODE, ALARM since 2026-12-16T19:33Z (OK to ALARM 2026-12-16 11:33 PT; FailCount daily Maximum >= 1). Re-derived 2026-12-19 from `[QA] CAUSE fail` and `[QA] FAIL` lines in /aws/lambda/life-platform-qa-smoke (filter-log-events, 4 days). (1) DDB:apple_health: `Steps & active energy - no record for 2026-12-18`; on every run since the first red (e.g. 2026-12-20T00:06Z, fingerprint 598df481). Cause: Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. (2) reader_truth:snapshot_age: first on the 2026-12-20T01:03Z run (fingerprint a9938ea2): `the homepage snapshot is 26.1 h old (taken 2026-12-18T22:57:36Z, limit 26.0 h): the daily rebuild did not land`. Cause read from gh: the 2026-12-19T15:32Z scheduled v9 deploy (web-preview-deploy.yml run 50505391007) failed in 9 s at its `Site API readiness (the live bundle contains the commit it owes)` job, and every downstream job (smoke, visual QA, snapshot build and sync) was skipped; the resume runs after it succeeded in 22-39 s and no v9 deploy has landed since. No open issue owns the deferred rebuild itself: #6654 owns the age check that caught it. Expect it to clear on the next 15:32Z scheduled rebuild (2026-12-20) if the Site API readiness check passes. reader_truth:verdict is retained as declared, but did not fail in the runs read here. EXPIRES 2026-12-21T19:00Z for the snapshot leg; the HAE leg stays until the phone app is opened.",
+  "note": "Re-cited 2026-12-20 (#3501/#5934). The 2026-12-13 weigh-in-lag episode cleared 2026-12-14T19:31Z and its entry was pruned into this one. qa-smoke itself is healthy: since PR 6719 (issue 6702, closed) runs finish in about 70 s, last proven 2026-12-19 16:05 PT."
  },
  "ingest-reconciliation-whoop": {
   "added": "2026-10-26",

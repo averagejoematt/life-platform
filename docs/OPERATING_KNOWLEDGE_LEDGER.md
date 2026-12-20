@@ -43,6 +43,8 @@ section heading is the anchor; where it cites a code file, the file's header doc
 
 ## Coverage — 2026-11-25 (editorial-overhaul wrap: +15 rows — 6 feedback/reference (3 homed-here in ADR-172, ADR-174 and OPERATING_DISCIPLINE §3a.7; 2 already-homed in ADR-170 and the land skill §4; 1 narrative), 9 project (2 homed-here in ADR-172/173, 3 narrative, 4 off-repo); snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-17 (sprint IV second wrap: +2 rows — 1 reference homed-here in the lane-agent brief, 1 feedback narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-16 (paydown wrap: +3 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-16 (sprint IV wrap: +3 rows — 2 reference already-homed, 1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-11-15 (sprint III wrap: +4 rows — 1 feedback homed-here in the wrap skill, 1 reference already-homed, 2 project narrative (one is the training-lane session's, unledgered at this wrap); snapshot and counters recomputed from the rows in the same edit). Prior: 2026-11-14 (paydown wrap: +16 rows — 5 feedback, 3 reference (all already-homed), 8 project, nearly all inherited from the 11-03 → 11-14 sessions whose wraps did not land rows; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-02 (depth-restoration session: +5 project/feedback/reference narrative, +1 feedback narrative inherited from 11-01; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-11-01 (Session CR: +3 reference already-homed, +1 reference narrative inherited from CP/CQ; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CQ: +2 reference already-homed, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-31 (Session CN: +1 feedback narrative, +1 reference homed-here, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-30 (Session CM: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-28 (Session CK: +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit). Prior: 2026-10-19 (Session BY: +2 project narratives — its own record and a parallel session's training-panel record; snapshot and counters recomputed from the rows)
 
+## Coverage — 2026-12-19 (repo-privacy fallout wrap: +4 rows — 1 feedback superseded (an expired exception; the at-rest page is the rule), 1 reference already-homed in the incident log, 2 project narrative; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-12-14.
+
 ## Coverage — 2026-12-14 (joint wrap of the at-rest stabilization and Eight Sleep Pod 6 sessions: +5 rows — 2 feedback (1 already-homed in the runbook's at-rest page, 1 narrative), 1 reference already-homed in the source registry, 2 project (1 already-homed in the runbook, 1 off-repo); snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-12-13.
 
 ## Coverage — 2026-12-13 (backlog pay-down wrap: +7 rows — 1 reference already-homed in the wrap skill (e10), 3 feedback (12-07 already-homed in closure_contract.py, 12-11 homed-here as OPERATING_DISCIPLINE §3a.12, 12-10 narrative), 3 project (1 narrative, 2 off-repo) inherited from 12-05..12-12 sessions; snapshot and counters updated in the same edit as the rows).
@@ -50,11 +52,11 @@ section heading is the anchor; where it cites a code file, the file's header doc
 ## Coverage — 2026-12-06 (joint wrap of Cost Review, Backlog Work and Hevy Troubleshooting: +21 rows, 11 of them inherited from 11-29..11-30 sessions whose wraps never landed the row; snapshot regenerated from the live directory and counters recomputed from the rows in the same edit). Prior: 2026-10-18 (Session BX: +1 feedback already-homed, +1 reference narrative, +1 project narrative; snapshot and counters recomputed from the rows in the same edit as the rows). Prior: 2026-10-15 (Session BU: +1 reference +1 project, both narrative; snapshot and counters recomputed from the rows in the same edit as the row). Prior: 2026-10-10 (Session BK: +2 project, both narrative, +1 index; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BC: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-10-01 (Session BB: +1 feedback +1 project, both narrative; snapshot and counters updated in the same edit as the rows). Prior: 2026-09-29 (Session AZ: +1 project, the session record; snapshot and counters updated in the same edit as the row). Prior: 2026-09-28 (Session AY: +3 feedback +2 reference +4 project — seven inherited from Session AX / the Sonnet burn-down whose wraps had not landed rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-27 (Session AW: +3 feedback +3 reference +4 project, all narrative). Prior: 2026-09-25 (Session AT: +4 reference +3 project +1 index — four of them inherited from Sessions AR/AS, whose wraps never landed the rows; snapshot regenerated from the live directory and counters recomputed by parsing the rows in the same edit). Prior: 2026-09-22 (Session AQ: +2 reference +1 project this session — the second, the TTL-0 cache-policy constraint, from the attended afternoon; snapshot and counters updated from the rows in the same edit). Prior: 2026-09-21 (Session AP: +12 reference +1 feedback +4 project rows — 13 of them inherited from Sessions AM–AO whose wraps never landed the row; snapshot regenerated from the live directory). Prior: 2026-09-17 (Session AI: +3 reference +1 project this session, plus **12 inherited rows** for files Sessions AG/AH wrote whose ledger rows never landed — the backlog `--live` reports and the test reports are DIFFERENT SETS, which is why this cleared 10 then still failed on 6: `--live` compares the live directory against the ROWS, the test compares the SNAPSHOT against the rows, and a file missing from both is invisible to the first check. Snapshot regenerated from the live directory and counters recomputed by parsing the row table in the SAME edit as the rows; 450 rows / 450 snapshot files, `tests/test_operating_knowledge_ledger_2848.py` 18 passed). Prior: 2026-09-15 (Session AF: +2 reference +1 project this session; snapshot AND counters regenerated from the rows in the SAME edit as the rows, which is the whole lesson of the Session AE wrap — `--live` reported 0 unledgered and passed while the committed snapshot stayed stale and red-ed main. Counters here were recomputed by parsing the row table, never by arithmetic on the previous line). Prior: 2026-09-13 (Session AD: +1 project this session; snapshot regenerated from the live directory, clearing the 3-file drift the Session AB wrap left on main — the rows were added, the snapshot and counters were not, which red-walled CI/CD on `614990bd4` and every branch merged after it. Counters recomputed from the rows in the same edit). Prior: 2026-09-13 (Session AA: +3 reference this session, +3 inherited rows for files Session Z wrote on the unmerged #3713 branch whose ledger rows never reached main; counters recomputed from the rows themselves in the same edit). Prior: 2026-09-08 (Session Y: +1 reference +1 project this session; snapshot and counters recomputed from the list itself in the same edit). Prior: 2026-09-07 (Session X: +3 reference +1 feedback +1 project this session; snapshot regenerated from the live directory and counters recomputed from the rows, clearing an 11-file drift three earlier wraps had left). Prior: 2026-09-02 (Session S: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session Q: +1 reference +1 project, snapshot + counters updated in the same edit as the rows). Prior: 2026-09-01 (Session P: +2 reference +1 project; regenerated from the rows after CI caught the snapshot/coverage drift). Prior: 2026-08-31 (Session O: +1 reference; reconcile: +1 reference +1 project the N/fin-diligence wraps added as rows but not here; Session M: +3 reference)
 
 <!-- LEDGER-COVERAGE:START -->
-**Files in the memory index snapshot: 711** — feedback 81 · reference 345 · security 1 · project 276 · user 1 · index 7
+**Files in the memory index snapshot: 715** — feedback 82 · reference 346 · security 1 · project 278 · user 1 · index 7
 
-**Rule-class files (feedback + reference + security): 427** — homed-here 106 · already-homed 229 · superseded 7 · narrative 66 · off-repo 19
+**Rule-class files (feedback + reference + security): 429** — homed-here 106 · already-homed 230 · superseded 8 · narrative 66 · off-repo 19
 
-**Program/session files (project): 276** — homed-here 2 · already-homed 16 · superseded 1 · narrative 243 · off-repo 13 · index 1
+**Program/session files (project): 278** — homed-here 2 · already-homed 16 · superseded 1 · narrative 245 · off-repo 13 · index 1
 
 **Out of scope: user 1 · index 6**
 <!-- LEDGER-COVERAGE:END -->
@@ -116,6 +118,7 @@ feedback_journal_activity_private_2026_11_03.md
 feedback_loads_public_ruling_2026_09_26.md
 feedback_minimal_palpitation_reminders.md
 feedback_never_ask_inline_overnight.md
+feedback_new_work_exception_2026_12_15.md
 feedback_no_cycle_count_on_the_site_2026_09_26.md
 feedback_no_topless_photos_on_the_site_2026_10_03.md
 feedback_no_vice_or_restraint_data_public_2026_11_24.md
@@ -171,6 +174,7 @@ project_alarm_board_2026_08_15.md
 project_apple_watch_ultra4_epic_2026_10_17.md
 project_arch781_layer_retirement.md
 project_at_rest_stabilization_pass_2026_12_13.md
+project_backfill_integrity_6679_2026_12_15.md
 project_backlog_blitz_2026_07_12.md
 project_backlog_drain_2026_08_19.md
 project_backlog_paydown_2026_07_08.md
@@ -245,6 +249,7 @@ project_green_main_prereg_repo_private_2026_07_13.md
 project_hae_heart_automation_dead_2026_12_05.md
 project_harness_audit_2026_09_26.md
 project_hevy_dev_day_2026_11_29.md
+project_history_rewrite_2026_12_17.md
 project_home_overflow_followup.md
 project_honesty_pair_adr104.md
 project_instagram_story_posts_2026_09_27.md
@@ -462,6 +467,7 @@ reference_a_filed_issues_mechanism_is_a_hypothesis.md
 reference_a_float_sum_order_is_part_of_the_arithmetic.md
 reference_a_gate_that_cannot_be_satisfied_trains_readers_to_skip_it.md
 reference_a_generated_artifact_with_a_committed_twin.md
+reference_a_lambda_at_its_memory_cap_times_out_silently.md
 reference_a_lane_agent_can_go_silent_on_its_commit_step.md
 reference_a_lane_fixes_keyword_closes_the_issue_on_merge.md
 reference_a_lease_steward_that_pauses_is_not_a_steward.md
@@ -1522,3 +1528,7 @@ checked against the tree by `tests/test_operating_knowledge_ledger_2848.py`)
 | `reference_eight_sleep_pod6_from_2026_12_13.md` | reference | `lambdas/ingestion/source_registry.py` (the `device_boundaries` facet on the eightsleep entry: Pod 3 to Pod 6 at 2026-12-13) | already-homed |
 | `project_at_rest_stabilization_pass_2026_12_13.md` | project | `docs/RUNBOOK.md` "Running at rest — the owner's page" (how alerts reach the owner, what is off, what is still open) | already-homed |
 | `project_clean_sheet_review_2026_12_13.md` | project | — off-repo: a read-only clean-sheet study kept in a private workspace; nothing from it was implemented | off-repo |
+| `feedback_new_work_exception_2026_12_15.md` | feedback | superseded — a one-time owner exception to the at-rest stop for #6679's repair work, expired with that work; the standing rule is `docs/RUNBOOK.md` "Running at rest — the owner's page" | superseded |
+| `reference_a_lambda_at_its_memory_cap_times_out_silently.md` | reference | `docs/INCIDENT_LOG.md` (the 2026-12-19 qa-smoke hang row: a Lambda at its memory cap times out with no OOM line; measure the step against live data) | already-homed |
+| `project_backfill_integrity_6679_2026_12_15.md` | project | — narrative: the 12-15→16 backfill-integrity session record; its rules landed with its PRs (#6690, #6693, #6694) | narrative |
+| `project_history_rewrite_2026_12_17.md` | project | — narrative: the 12-17 author-email history rewrite record (sha map and backup locations, kept off-repo by design) | narrative |
