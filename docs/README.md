@@ -47,6 +47,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 | Doc | What it answers |
 |---|---|
 | [SCHEMA.md](SCHEMA.md) | **Authoritative** DynamoDB reference — key-family catalog + per-source fields |
+| [HAE_SETTINGS.md](HAE_SETTINGS.md) | The expected Health Auto Export phone configuration (11 automations) + the HTTP 413 failure mode |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Full system design (the 10 stacks, ingest→store→serve; counts auto-synced) |
 | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) | The AWS account by the numbers |
 | [DEPENDENCY_GRAPH.md](DEPENDENCY_GRAPH.md) | What calls what; single points of failure |
