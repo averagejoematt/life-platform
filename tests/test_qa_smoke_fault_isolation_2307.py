@@ -187,6 +187,20 @@ def test_run_isolated_reports_any_exception_type():
     assert c.passed is False and "ValueError" in c.message and "kaboom" in c.message
 
 
+def test_run_isolated_logs_each_step_start_and_elapsed(capsys):
+    """#6702: a hung step must be nameable from a timed-out invoke's log — its START line is the last one."""
+    run_isolated("timed", lambda: [])
+
+    def boom():
+        raise RuntimeError("x")
+
+    run_isolated("raises", boom)
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[QA] STEP ")]
+    assert lines[0] == "[QA] STEP timed start" and lines[2] == "[QA] STEP raises start"
+    assert lines[1].startswith("[QA] STEP timed ") and lines[1].endswith("s")
+    assert lines[3].startswith("[QA] STEP raises ") and lines[3].endswith("s")
+
+
 def test_run_isolated_passes_a_healthy_check_through_untouched():
     sentinel = Check("x:y", "Cat", CONTENT_TRUTH).ok("fine")
     assert run_isolated("healthy", lambda: [sentinel]) == [sentinel]

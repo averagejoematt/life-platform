@@ -18,6 +18,7 @@ Re-exported from qa_smoke_lambda, so `qa_smoke_lambda.Check`,
 
 import hashlib
 import json
+import time
 
 # ── #1921: the two questions this sweep answers ──────────────────────────────
 # qa-smoke used to answer TWO unrelated questions with ONE verdict, and ci-cd
@@ -289,6 +290,10 @@ def run_isolated(label, fn):
     oracle reads as a deploy failure. Classifying it CONTENT_TRUTH would quietly
     WEAKEN the gate while this change was nominally about strengthening it.
     """
+    # #6702: a START line per step and its elapsed seconds after it — a timed-out invoke's
+    # log then ends at the START of the step that hung, instead of in minutes of silence.
+    print(f"[QA] STEP {label} start")
+    started = time.monotonic()
     try:
         return list(fn())
     except Exception as exc:  # noqa: BLE001 — converting a raise into a reported red IS the point
@@ -298,6 +303,8 @@ def run_isolated(label, fn):
                 "its result is UNKNOWN (not a pass). The rest of the sweep continued."
             )
         ]
+    finally:
+        print(f"[QA] STEP {label} {time.monotonic() - started:.1f}s")
 
 
 def split_warns(checks):

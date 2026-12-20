@@ -42,10 +42,11 @@ def _workflow_argv():
     return shlex.split(lines[0])[2:]
 
 
-def _run(monkeypatch, capsys, alerts):
+def _run(monkeypatch, capsys, alerts, fake_alerts_api=True):
     """main() with the workflow's argv, every other check clean, and the REAL check_codeql_alerts
-    reading a faked alert list."""
-    monkeypatch.setattr(ds, "_codeql_api", lambda path, timeout=60: (alerts, None))
+    reading a faked alert list (or, with fake_alerts_api=False, whatever the caller wired below it)."""
+    if fake_alerts_api:
+        monkeypatch.setattr(ds, "_codeql_api", lambda path, timeout=60: (alerts, None))
     record = {
         "date": "2031-03-10",
         "generated_at": "2031-03-10T19:50:00+00:00",
@@ -96,3 +97,30 @@ def test_an_unreadable_alert_list_fails_the_run_too(monkeypatch, capsys):
     rc, out = _run(monkeypatch, capsys, None)
     assert rc == 1, out
     assert "FAIL-ON: codeql_alerts: drift" in out, out
+
+
+def test_with_code_scanning_off_a_failed_codeql_run_fails_the_scheduled_run(monkeypatch, capsys):
+    """#6705: the private repo's alerts API answers 403 "Code scanning is not enabled", so the leg reads
+    codeql.yml's newest completed run on main. A failed run (a finding outside the reviewed baseline)
+    fails the scheduled sentinel run through the same --fail-on; a fresh green run passes it."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # age ~0 under any clock: no literal pinned to it
+    not_enabled = {"classification": "scope", "detail": "gh: Code scanning is not enabled for this repository. (HTTP 403)"}
+
+    def wire(conclusion):
+        run = {"id": 1, "conclusion": conclusion, "event": "schedule", "created_at": now, "html_url": "https://example.invalid/r/1"}
+        monkeypatch.setattr(
+            ds,
+            "_gh_api_result",
+            lambda path, timeout=60: (None, not_enabled) if "code-scanning" in path else ({"workflow_runs": [run]}, None),
+        )
+
+    wire("failure")
+    rc, out = _run(monkeypatch, capsys, None, fake_alerts_api=False)
+    assert rc == 1, out
+    assert "FAIL-ON: codeql_alerts: drift" in out, out
+    # NEGATIVE CONTROL: the same answer over a green run exits 0.
+    wire("success")
+    rc, out = _run(monkeypatch, capsys, None, fake_alerts_api=False)
+    assert rc == 0, out

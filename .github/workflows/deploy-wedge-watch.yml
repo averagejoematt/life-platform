@@ -1,5 +1,4 @@
 # Deploy dead-man + head coverage — main's deploy path watched from OUTSIDE ci-cd.yml.
-#
 # #4256 box 3 (ADR-158): this file was the #2052 phantom-wedge watch. ADR-158 moved the
 # production gate off the code `deploy` job, so the wedge classifier and the lease janitor
 # were retired (scripts/check_deploy_wedge.py retired with its `--recover` and #2149 alert;
@@ -56,6 +55,7 @@ on:
 permissions:
   contents: write  # read run/job state; also required to POST repos/.../dispatches (the dead-man's urgent_alarm)
   issues: write    # the dead-man's one `deploy-deadman` tracking issue
+  actions: read    # `gh run list` / GET actions/runs — a PRIVATE repo denies these to a token without it (#6701)
 
 jobs:
   watch:

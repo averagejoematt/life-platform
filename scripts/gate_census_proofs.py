@@ -3549,6 +3549,50 @@ CI_PROOFS["ci::served-coach-facts.yml::probe::3"] = {
     "scope": "Proves the step's exit contract only; the script's own can-fail proof is the guard record above.",
     "proved_on": "2026-09-29",
 }
+# #6705: the script the codeql.yml step runs — its own can-fail record (the step's record is below).
+GUARD_PROOFS["guard::scripts/codeql_sarif_gate.py"] = {
+    "gate_name": "scripts/codeql_sarif_gate.py",
+    "command": (
+        "python3 -m pytest tests/test_codeql_no_upload_6705.py -q -p no:cacheprovider; and "
+        "python3 scripts/codeql_sarif_gate.py --sarif-dir <dir> --language <lang> over the REAL SARIF of a local CodeQL 2.27.4 run"
+    ),
+    "mutation": (
+        "Planted in the real file: judge()'s new-findings list replaced by `new = []`. Restored by copying the " "pre-mutation file back."
+    ),
+    "observed": (
+        "2026-12-18. UNMUTATED: real JS SARIF exit 1 (1 new, js/xss filed as #6706), real Python SARIF exit 0; "
+        "unreadable input (no SARIF, missing baseline, an entry with no reason, malformed SARIF) exit 1. MUTATED: "
+        "real JS SARIF exit 0, test_a_baselined_finding_passes_and_a_new_one_fails 1 failed / 9 passed. "
+        "RESTORED: 10 passed, JS exit 1."
+    ),
+    "scope": "Matches on (rule id, path); a second finding of a baselined rule in a baselined file is accepted by design.",
+    "proved_on": "2026-12-18",
+}
+# #6705: codeql.yml's SARIF-vs-baseline step — the CodeQL verdict since the private repo lost code scanning.
+CI_PROOFS["ci::codeql.yml::analyze::3"] = {
+    "gate_name": "analyze / SARIF vs. reviewed baseline",
+    "command": (
+        "python3 -m pytest tests/test_codeql_no_upload_6705.py -q -p no:cacheprovider; and the step's own command, "
+        "python3 scripts/codeql_sarif_gate.py --sarif-dir <dir> --language <lang>, over the REAL SARIF of a local "
+        "CodeQL 2.27.4 run (the bundle codeql-action v4.39.3 pins), one directory per matrix leg"
+    ),
+    "mutation": (
+        "Planted in the real scripts/codeql_sarif_gate.py: judge()'s new-findings list replaced by `new = []` (every "
+        "result reads as baselined). Restored by copying the pre-mutation file back."
+    ),
+    "observed": (
+        "2026-12-18. UNMUTATED on the real SARIF: python leg exit 0 (88 results, 88 baselined); javascript-typescript "
+        "leg exit 1 (12 results, 11 baselined, 1 new: js/xss @ site/legacy/field-notes/index.html, filed as #6706 and "
+        "deliberately not baselined). MUTATED: the JS leg exits 0 (12 baselined, 0 new), and "
+        "test_a_baselined_finding_passes_and_a_new_one_fails fails (1 failed / 9 passed). RESTORED: 10 passed, JS leg exit 1."
+    ),
+    "scope": (
+        "Proves the step's verdict on a SARIF directory. Matching is on (rule id, path), so a second finding of an "
+        "already-baselined rule in an already-baselined file is accepted by design. That CodeQL itself still finds what "
+        "it found is not re-proved here; the workflow-shape test pins upload: never + the step reading analyze's output dir."
+    ),
+    "proved_on": "2026-12-18",
+}
 # #4262 box 2: wrap-nightly's run step — the matrix job's ONE CI-step gate (five legs share it).
 CI_PROOFS["ci::wrap-nightly.yml::check::2"] = {
     "gate_name": "check / Run the wrap-only check (a degrade is a red)",

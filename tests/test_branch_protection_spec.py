@@ -119,13 +119,21 @@ def test_preflight_allows_only_the_always_aggregator():
     assert any("`if:`-gated" in p for p in abp.preflight_contexts(heavy)), "the conditional build job must never be the required context"
 
 
-def test_preflight_rejects_a_matrix_job():
-    # codeql.yml's `analyze` is a matrix job — it emits one check-run per language, so
-    # a single context string can never name it (and it is advisory by design, ADR-148).
+def test_preflight_rejects_a_matrix_job(monkeypatch):
+    # A matrix job emits one check-run per matrix leg, so a single context string can never
+    # name it. codeql.yml's `analyze` was the live specimen until #6705 dropped its PR trigger
+    # (the preflight now stops at "no on.pull_request" first), so the workflow is synthetic:
+    # PR-triggered on main, unfiltered, unconditioned — the matrix is the ONLY defect.
     pytest.importorskip("yaml")
-    bad = {"required_status_checks": [{"context": "CodeQL analysis (python)", "workflow": "codeql.yml", "job": "analyze"}]}
+    synthetic = {
+        "on": {"pull_request": {"branches": ["main"]}},
+        "jobs": {"analyze": {"name": "Synthetic (${{ matrix.language }})", "strategy": {"matrix": {"language": ["python", "js"]}}}},
+    }
+    monkeypatch.setattr(abp, "_load_workflow", lambda wf_name: synthetic)
+    bad = {"required_status_checks": [{"context": "Synthetic (python)", "workflow": "synthetic.yml", "job": "analyze"}]}
     problems = abp.preflight_contexts(bad)
     assert any("MATRIX" in p for p in problems), problems
+    assert not any("pull_request" in p for p in problems), problems
 
 
 def test_preflight_rejects_a_renamed_job():

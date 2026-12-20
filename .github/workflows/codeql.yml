@@ -1,86 +1,34 @@
-# codeql.yml — CodeQL SAST for Python + JavaScript (#1660, epic #1648).
+# codeql.yml — CodeQL SAST for Python + JavaScript (#1660, epic #1648), self-contained since #6705.
 #
-# WHY: bandit-via-ruff (ruff's S-rules, several silenced — see pyproject.toml/.flake8)
-# is the only SAST today, and it's rule-based/pattern-matching only — no dataflow
-# analysis (no taint tracking from an HTTP request param through to a shell call, a
-# format string, an S3 key, etc). CodeQL adds a real dataflow-analysis layer on top,
-# complementary to bandit, not a replacement for it.
+# WHY: bandit-via-ruff (ruff's S-rules) is rule-based pattern matching only — no dataflow
+# analysis (no taint tracking from an HTTP request param through to a shell call, a format
+# string, an S3 key, etc). CodeQL is the dataflow layer, complementary to bandit.
 #
 # LANGUAGES (verified 2026-07-21, #1660):
-#   - python              — lambdas/, mcp/, cdk/ (cdk/app.py + cdk/stacks/ are Python,
-#                            NOT TypeScript — this repo has no cdk/*.ts), tests/,
-#                            scripts/, deploy/.
-#   - javascript-typescript — the current codeql-action language id for JS (site/assets/js/
-#                            ES modules, tests/js/*.test.mjs); it's a superset alias that
-#                            also covers TS, so if cdk/ or anything else ever grows a .ts
-#                            file it's covered automatically — no workflow change needed.
+#   - python                — lambdas/, mcp/, cdk/ (Python, no cdk/*.ts), tests/, scripts/, deploy/.
+#   - javascript-typescript — site/ + www/ JS, tests/js/*.test.mjs; also covers any future .ts.
 #
-# INITIAL ALERT SET — reasoned triage ahead of the first run (grounded in `git grep`,
-# not guesses; CodeQL CLI isn't available in the authoring sandbox, so this is an
-# informed prediction to read the first PR-run's Security-tab results against, not a
-# substitute for reading them):
-#   - subprocess(..., shell=True) — 2 hits (deploy/generate_review_bundle.py,
-#     deploy/archive/20260310/patch_registry.py), both dev-only tooling already
-#     bandit-suppressed (`# noqa: S602`). Expect a `py/command-line-injection` candidate
-#     on at least one; triage as false-positive/accepted-risk (not reachable from any
-#     web-facing input) unless CodeQL's dataflow shows otherwise.
-#   - hashlib.md5/sha1 — 5 hits, all non-security id/hash derivation (cache keys,
-#     content hashes), 3 already carry `usedforsecurity=False` or `# noqa: S324`.
-#     Expect `py/weak-crypto-key`/`py/insecure-hash-algorithm` low-severity candidates;
-#     triage as false-positive (no crypto/auth use).
-#   - `eval(` greps are all `ast.literal_eval` (safe, no code execution) or a comment
-#     string — expect zero real `py/code-injection` hits from these.
-#   - `innerHTML` — ~167 hits across site/assets/js/ (the vanilla-JS ES-module site
-#     has no framework, so template rendering is manual innerHTML/template-literal
-#     composition). Expect `js/xss-through-dom`/`js/unsafe-jquery-plugin`-class
-#     candidates where API response data flows into an innerHTML sink; each needs a
-#     read of whether the source is server-controlled data (this is a single-operator
-#     site with no user-generated HTML surface, so risk is low, but each flagged sink
-#     should still be read, not blanket-dismissed).
-#   - No `os.system`, no `pickle`, no unsafe `yaml.load`, no disabled TLS verification
-#     found repo-wide — do not expect findings in those classes.
+# NO UPLOAD (#6705, owner ruling 2026-12-18). The repo went private on 2026-12-17, and code
+# scanning on a private repo needs paid GitHub Code Security: every analyze step failed at the
+# SARIF upload. The ruling keeps the scan and does not pay. So:
+#   - `analyze` runs with `upload: never` (and `upload-database: false`) and writes SARIF to
+#     sarif-results/;
+#   - the "SARIF vs. reviewed baseline" step (scripts/codeql_sarif_gate.py) FAILS the job on
+#     any result whose (rule id, path) is not in .github/codeql/baseline.json, and prints each
+#     new finding. The baseline replaces the Security-tab dismissals; every entry carries a
+#     reason, and it was built from a real CodeQL run, not a prediction.
+#   - the drift sentinel's `codeql_alerts` leg (deploy/drift_sentinel.py) reads this workflow's
+#     newest completed run on main: success within 8 days is clean, a failure or no run is drift.
 #
-# POSTURE: ADVISORY ONLY (#1660's AC), and #1662 SETTLED IT THAT WAY. `analyze`'s
-# default behavior is to upload SARIF to the repo's Security tab — it does NOT fail the
-# job on any finding, and this workflow deliberately adds no step that inspects the
-# SARIF and exits non-zero. ADR-148 (2026-08-03) decided this workflow stays OUT of the
-# required-status-check set for two reasons: `analyze` never exits non-zero on a
-# finding (requiring it buys latency and no verdict), and it is a matrix job that emits
-# one check-run per language, which a single required context string cannot name.
-# Promoting to "blocking on high-severity" would need a step that reads the SARIF, plus
-# an amendment to ADR-148 and a matching edit to deploy/github_posture.json.
+# POSTURE (ADR-148, amended #6705): NOT a required PR check — it no longer runs on PRs at all.
 #
-# TRIGGERS: pull_request (the advisory PR-check signal, results land as PR annotations
-# + Security tab) + push to main (keeps Security-tab results current post-merge, since
-# CodeQL's own query packs evolve between pushes) + a weekly schedule (catches new
-# findings from query-pack updates even with no code change) + workflow_dispatch for
-# manual re-runs.
+# TRIGGERS: a weekly schedule + workflow_dispatch only. The pull_request and push triggers
+# were dropped (#6705): Actions minutes are billable on a private repo and CodeQL was
+# ~156 min/week. To scan a branch before merge: `gh workflow run codeql.yml --ref <branch>`.
 
 name: CodeQL
 
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
-    # Reuses path globs that already exist in PUSH_TRIGGER_GLOBS (deploy/sentinel_github.py,
-    # re-exported by deploy/drift_sentinel.py)
-    # so this filter needs no update to that MAINTAINED-LITERAL union (test_drift_sentinel.py
-    # ::test_push_trigger_globs_match_workflows enforces PUSH_TRIGGER_GLOBS == the union of
-    # every push-to-main workflow's paths — a filter must exist, and it must be no more than
-    # the union of what's already there). Deliberately excludes deploy/** and bare scripts/**:
-    # both are already push-trigger-excluded repo-wide by convention (deploy/ specifically —
-    # see test_drift_sentinel.py's `not _matches_push_trigger('deploy/drift_sentinel.py')`
-    # assertion, "deploy/ is not push-triggered, CONVENTIONS §deploy-from-main"); the PR
-    # trigger above has no path filter, so those dirs still get scanned pre-merge.
-    paths:
-      - 'lambdas/**'
-      - 'mcp/**'
-      - 'cdk/**'
-      - 'tests/**'
-      - 'qa/**'
-      - 'site/**'
-      - '.github/workflows/**'
   schedule:
     # Saturdays 12:13 UTC (fixed UTC — no DST drift). Doesn't collide with the other
     # scheduled workflows: fresh-eyes=Sun 15:00, golden-brief-eval=Mon 15:17,
@@ -97,8 +45,9 @@ jobs:
     name: CodeQL analysis (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # No `security-events: write` (#6705): nothing is uploaded. `actions: read` lets the
+    # action read its own run for its workflow checks.
     permissions:
-      security-events: write
       contents: read
       actions: read
     strategy:
@@ -117,21 +66,22 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # Inline config (not a separate .github/codeql/*.yml file) — keeps this one
-          # file the sole push-trigger surface for the drift-sentinel MAINTAINED-LITERAL
-          # union above; a second config file would need its own path glob added to both
-          # this workflow's `paths:` and PUSH_TRIGGER_GLOBS.
           config: |
             paths-ignore:
               # Vendored third-party minified JS (axe-core, for the accessibility QA
-              # harness at qa/visual_qa.py) — not our code, not our bugs to fix, and
-              # CodeQL can't produce an actionable finding on minified output anyway.
+              # harness at qa/visual_qa.py) — not our code, and CodeQL can't produce an
+              # actionable finding on minified output anyway.
               - tests/vendor/**
 
-      # No autobuild step: both languages run build-mode "none" (interpreted, no
-      # compilation step needed) — see the init step's `build-mode` input above.
+      # No autobuild step: both languages run build-mode "none" (interpreted).
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: "/language:${{ matrix.language }}"
+          upload: never
+          upload-database: false
+          output: sarif-results
+
+      - name: SARIF vs. reviewed baseline
+        run: python3 scripts/codeql_sarif_gate.py --sarif-dir sarif-results --language "${{ matrix.language }}"

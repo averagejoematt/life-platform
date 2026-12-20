@@ -470,8 +470,6 @@ UNPROVEN_RESIDUE: dict[str, str] = {
     "registry::tests/test_timezone_discipline.py::LINE_EXEMPT_SUBSTRINGS::.date()": "2026-09-05 seal (#3536)",
     "registry::tests/test_timezone_discipline.py::LINE_EXEMPT_SUBSTRINGS::tzinfo": "2026-09-05 seal (#3536)",
     "registry::tests/test_wait_pr_green.py::_BASELINE::API-before-frontend sequencing check (#2831)": "2026-09-05 seal (#3536)",
-    "registry::tests/test_wait_pr_green.py::_BASELINE::CodeQL analysis (javascript-typescript)": "2026-09-05 seal (#3536)",
-    "registry::tests/test_wait_pr_green.py::_BASELINE::CodeQL analysis (python)": "2026-09-05 seal (#3536)",
     "registry::tests/test_wait_pr_green.py::_BASELINE::Collect + deploy-critical + format": "2026-09-05 seal (#3536)",
     "registry::tests/test_wait_pr_green.py::_BASELINE::Full unit suite (pre-merge, issue 3025)": "2026-09-05 seal (#3536)",
     "registry::tests/test_wait_pr_green.py::_BASELINE::gitleaks (PR commit range only, not full history)": "2026-09-05 seal (#3536)",

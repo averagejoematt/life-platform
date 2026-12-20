@@ -103,7 +103,7 @@
       }
     ],
     "advisory_not_required": [
-      "CodeQL analysis (python) / (javascript-typescript) — codeql.yml is unfiltered on PRs but its `analyze` step never exits non-zero on a finding, so requiring it buys latency and no verdict (ADR-148).",
+      "CodeQL analysis (python) / (javascript-typescript) — since #6705 (private repo, 2026-12-18) codeql.yml runs weekly + on dispatch only, never on a PR, so it emits no PR check-run to require; its verdict (a failed run on any finding outside .github/codeql/baseline.json) is read by the drift sentinel's codeql_alerts leg (ADR-148, amended).",
       "Dependabot Auto-merge / automerge — a workflow_run job `if:`-gated to dependabot[bot] dev-tooling branches, so it reports `skipped` on every human PR; a skipped required check never satisfies the rule. (Dependabot Validate was deleted by #4252: pr-checks.yml validates every PR.)",
       "The v9 build job `Build from fixtures · schema + visibility + edge mutations · render gate` (web-gate.yml) — `if:`-gated on the scope answer, so it reports `skipped` (= Success to the rule) on out-of-scope PRs; its REQUIRED form is the `v9 web gate verdict (www build, required)` aggregator above.",
       "Wiki drift gates (docs-ci.yml), Surface-drift gate (surface-drift.yml), Migration coverage + HTML well-formedness / Render + accuracy gate (v4-gate.yml) — all PATH-FILTERED, so they simply do not report on PRs outside their globs and would block those PRs forever.",

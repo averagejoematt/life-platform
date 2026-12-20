@@ -28,8 +28,16 @@ from emails.freshness_checker_lambda import (  # noqa: E402
 )
 
 NOW = datetime(2026, 7, 5, tzinfo=timezone.utc)
-# #4970: the Apple Watch's day-level liveness groups + its dead-man entry.
-WATCH_DATATYPES_4970 = {"watch", "watch_overnight_vitals", "watch_heart", "watch_activity", "watch_fitness"}
+# #4970: the Apple Watch's day-level liveness groups + its dead-man entry (#6711: HRV and resting HR split out).
+WATCH_DATATYPES_4970 = {
+    "watch",
+    "watch_overnight_vitals",
+    "watch_hrv",
+    "watch_resting_hr",
+    "watch_heart",
+    "watch_activity",
+    "watch_fitness",
+}
 
 
 def _rec(date, **fields):
@@ -104,6 +112,8 @@ def _window_without_bp():
         "watch_last_reading_epoch_apple": 1783000000,
         "spo2_pct_apple": 96,
         "hrv_sdnn_apple": 40,
+        "resting_heart_rate_apple": 60,  # #6711: resting HR and walking HR are their own groups now
+        "walking_heart_rate_avg": 90,
         "stand_hours_apple": 10,
         "vo2max": 40,
     }

@@ -920,8 +920,21 @@ def _codeql_api(path, timeout=60):
     return data, err
 
 
-def check_codeql_alerts():
+# #6705: when the alerts API says code scanning is not enabled (the private repo, 2026-12-17),
+# the verdict is codeql.yml's newest completed run on main. Own module (module-size ceiling #1665).
+# `_gh_api_result` is passed at CALL time, so a test that patches `ds._gh_api_result` reaches it.
+from sentinel_codeql import (  # noqa: E402,F401
+    CODEQL_RUN_MAX_AGE_DAYS,
+    codeql_from_workflow_runs as _codeql_from_workflow_runs,
+    codeql_scanning_not_enabled as _codeql_scanning_not_enabled,
+    codeql_summary_label as _codeql_summary_label,
+)
+
+
+def check_codeql_alerts(now=None):
     data, err = _codeql_api("repos/{owner}/{repo}/code-scanning/alerts?state=open&per_page=100")
+    if err and _codeql_scanning_not_enabled(err):
+        return _codeql_from_workflow_runs(_gh_api_result, now=now)
     if err or not isinstance(data, list):
         # FAIL CLOSED (#2578, defect (c)): an alert list we cannot read is
         # indistinguishable from an un-triaged one, and proving main is triaged is the
@@ -1139,11 +1152,7 @@ def _summary(status, checks):
     # (#2578): real regrowth vs. an unreadable list. Both are drift; say which.
     cq = checks.get("codeql_alerts", {})
     if cq.get("status") == "drift":
-        parts.append(
-            "CodeQL alert list UNREADABLE (fail-closed)"
-            if cq.get("reason") == "unreadable"
-            else f"{cq.get('open_count')} un-triaged open CodeQL alert(s)"
-        )
+        parts.append(_codeql_summary_label(cq))
     gq = checks.get("github_quota", {})
     if gq.get("status") == "drift" and gq.get("warn"):
         parts.append(gq["warn"])

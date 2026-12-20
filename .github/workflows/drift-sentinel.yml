@@ -44,7 +44,7 @@ permissions:
   id-token: write        # AWS OIDC
   contents: read         # checkout; GET /commits for the main-push liveness check
   actions: read          # GET /actions/runs, the production environment, `gh run list`
-  security-events: read  # GET /code-scanning/alerts is 403 without it (#2578)
+  security-events: read  # GET /code-scanning/alerts is 403 without it (#2578); kept for the alerts path (#6705)
 
 concurrency:
   group: drift-sentinel
@@ -78,8 +78,9 @@ jobs:
       # Not `continue-on-error`: a crash reds the run. `--fail-on raw_replication` (#6352) reds it
       # when that one check is not clean, so the failed-run notice is the replication alert.
       # `codeql_alerts` (#6238, owner ruling 2026-12-10) reds it on ANY open code-scanning alert
-      # on main (budget 0, an unreadable list included): triage each to fixed or
-      # dismissed-with-reason, and the next run is green.
+      # on main (budget 0, an unreadable list included). Since the repo went private (#6705) code
+      # scanning is off, so it reads codeql.yml's newest completed run on main instead: a failed
+      # run (a finding outside .github/codeql/baseline.json) or none in 8 days is red.
       # F2 (#6238, owner ruling 2026-12-10): every leg that is clean today is in --fail-on, so a
       # red is a red. NOT in it (red on the 2026-12-09 record, each owned): cfn_drift, oidc_iam
       # (the F4 IAM residue cleanup), s3_lifecycle, doc_literals, github_config (needs the
