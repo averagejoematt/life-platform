@@ -5,7 +5,7 @@ session's `/wrap` gate, so an unattended merge (dependabot-automerge,
 remediation automerge) whose push was swallowed had no detector until a human
 happened to look. This file tests the fix: `main_head_coverage()`, the new
 `--head-coverage-check` entry point wired into `deploy-wedge-watch.yml`'s
-15-minute cron.
+scheduled cron (hourly since #6715).
 
 The naive wiring — "uncovered ⇒ page" — was tried and rejected LIVE in the
 session that filed this: main's HEAD (8cbf075f) read `uncovered` for ci-cd.yml

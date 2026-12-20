@@ -906,7 +906,7 @@ def diagnose_uncovered_head(head_sha: str) -> dict:
     dict plus a `warnings` list of degrade notes for the caller to print.
 
     Shared by BOTH consumers — `main()` (the boot/wrap gate) and
-    `main_head_coverage()` (the 15-minute cron) — deliberately: #3212 exists
+    `main_head_coverage()` (the hourly cron) — deliberately: #3212 exists
     because the classification step lived inside one consumer, so the other
     could not reach it. A second copy would reproduce the bug on the next
     divergence.
@@ -1064,7 +1064,7 @@ def main() -> int:
 
 def main_head_coverage() -> int:
     """#2826: the SCHEDULED consumer of `head_coverage()` — run unattended from
-    `deploy-wedge-watch.yml`'s 15-minute cron so a swallowed push pages without
+    `deploy-wedge-watch.yml`'s hourly cron so a swallowed push pages without
     waiting for a session to happen to run `main()`'s `/wrap` gate.
 
     Exit codes are deliberately THREE-WAY so this check cannot fail dark (the

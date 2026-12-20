@@ -13,8 +13,8 @@
 # queued in this concurrency group cannot dispatch a duplicate.
 #
 #   workflow_run  every CI/CD completion on main — the fleet deploy is the usual way the API lands
-#   schedule      the backstop: a laptop deploy whose own `resume` call failed, a cdk deploy, or a race
-#                 with an in-flight run; also the dead-man — a deferral streak older than STALE_DEFERRAL_HOURS reds it
+#   schedule      the backstop, every 3 h since #6715 (was hourly, ~720 billed min/month): a laptop deploy whose own
+#                 `resume` failed, a cdk deploy, or a race; also the dead-man — a deferral older than STALE_DEFERRAL_HOURS (8 h) reds it
 #
 # A SEPARATE workflow, deliberately: inside web-preview-deploy.yml a trigger on every CI/CD completion
 # would share the `v9-deploy` concurrency group and could displace a pending real deploy; inside
@@ -30,7 +30,7 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: '41 * * * *'
+    - cron: '41 */3 * * *'
   workflow_dispatch:
     inputs:
       retry_failed: {description: 'Retry ONCE each site deploy whose newest decisive run FAILED (never automatic; the Site API must be ready)', required: false, type: boolean, default: false}
