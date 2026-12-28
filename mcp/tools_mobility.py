@@ -18,16 +18,20 @@ from training import mobility_repo as repo
 from training.hevy_note_types import MOBILITY_NOTE_HEADING
 from training.mobility_catalog import REGIONS, Pose, catalog_version, load_catalog
 from training.mobility_generator import Profile, Request, Settings, generate, ruled_out
-from training.mobility_routine import MODES, SESSION_KINDS, Routine, Step, from_result_code, timer_url
+from training.mobility_routine import MODES, SESSION_KINDS, Routine, Step, from_result_code, session_id_for, timer_url
 
 from mcp.utils import mcp_error
 
 MANAGE_MOBILITY_DESCRIPTION = (
     "OWNER-ONLY. Stretching and mobility sessions, separate from strength training. action='plan': build a session for `date` "
-    "and return the poses with the reason for each, the minutes and `timer_url`, the hands-free timer link to give him (an in_lift plan also returns `hevy_note`, for the routine's Stretching block). "
+    "and return the poses with the reason for each, the minutes and `timer_url`, the hands-free timer link to give him (an in_lift plan "
+    "also returns `hevy_note`, for the routine's Stretching block). "
     "mode='in_lift' (10 min, 15 at most) for the end of a lifting day; 'express' 10, 'standard' 20-25 or 'extended' 30-40 min "
     "on its own, any time of day. Leave `kind` out to rotate; 'pre_sleep' for a wind-down. The same request returns the same "
-    "X: what he performed, region counts, and planned sessions with "
+    "session; reseed=true for a different one. action='log': record a finished session from his words, the code the timer page "
+    "copies, or both; the timer is optional. In words: as_planned=true, or `skipped` / `modified` for what differed (the rest counts "
+    "as done), with `minutes` and `notes` if he gave them. Log only what he said. One session is one record: a second log adds to "
+    "or corrects it, never a duplicate. A swap is the planned pose skipped and the swap in `notes`. action='history': what he performed, region counts, and planned sessions with "
     "no result, which are unknown, never done. action='profile': read or change what he cannot do yet, excludes, is uncertain "
     "about, likes or dislikes; change it only on his say-so. `waiting_for_him` lists poses kept out because nobody has confirmed "
     "what they are; only his 'fine' or 'like' lets one in. Never quoted on the site or in an email."
@@ -70,7 +74,10 @@ MANAGE_MOBILITY_INPUT = {
             "description": "log: poses he left out ('Pigeon', 'Pigeon, left', or 'all').",
         },
         "modified": {"type": "object", "description": "log: {pose: what he did differently}."},
-        "again": {"type": "boolean", "description": "log: he did the same session a second time. Only on his word."},
+        "again": {
+            "type": "boolean",
+            "description": "log: he did the same session a second time (false: he means the first). Only on his word.",
+        },
         "notes": {"type": "string", "description": "log: his words about how it felt. Added to what is there."},
         "days": {"type": "integer", "description": "history: how far back (default 14)."},
         "set": {
@@ -175,8 +182,11 @@ def _plan(args: dict[str, Any], table: Any, store: bool = True) -> dict[str, Any
                 return _with_note(_summary(stored))
     history = repo.history(table, _back(date, _HISTORY_DAYS), date)
     routine = generate(catalog, profile, history, request, settings, seed=len(earlier))
-    if store:
-        repo.put_plan(table, routine, catalog_version=catalog_version(), ask=ask, seq=len(earlier), test=test)
+    seq = len(repo.plans_on(table, date, test=True)) if test else len(earlier)
+    if test:  # an id no real session can have, so neither record can ever be taken for the other
+        routine = replace(routine, session_id=session_id_for(f"test|{date}", routine.kind, mode, routine.context, seq))
+    if store and not repo.put_plan(table, routine, catalog_version=catalog_version(), ask=ask, seq=seq, test=test):
+        routine = repo.get_plan(table, routine.session_id, date, test) or routine  # another call planned it first
     summary = _with_note(_summary(routine))
     return {**summary, "test": True} if test else summary
 
@@ -240,7 +250,7 @@ def _which(args: dict[str, Any], table: Any) -> tuple[Routine, bool]:
 
 
 def _log(args: dict[str, Any], table: Any) -> dict[str, Any]:
-    again, notes = bool(args.get("again")), str(args.get("notes") or "")
+    again, notes = args.get("again"), str(args.get("notes") or "")
     if not args.get("result_code"):
         routine, test = _which(args, table)
         planned, said = True, _said(args, routine)
@@ -249,9 +259,7 @@ def _log(args: dict[str, Any], table: Any) -> dict[str, Any]:
             said = repo.Said(None, False, frozenset(), {}, None, notes)
         if said is None or not (logged or args.get("as_planned") or said.skipped or said.changed):
             raise ValueError("say whether he did it as planned (as_planned=true) or what he skipped or modified; nothing was changed")
-        if not logged or again:  # a first account of a session covers all of it: what he did not mention, he did
-            said = replace(said, everything=True)
-        return _logged(table, routine, repo.put_said(table, routine, said, test, again), planned, test, again=again)
+        return _logged(table, routine, repo.put_said(table, routine, said, test, again), planned, test, again)
 
     performed = from_result_code(str(args["result_code"]))
     routine, catalog = performed.routine, load_catalog()
@@ -263,20 +271,23 @@ def _log(args: dict[str, Any], table: Any) -> dict[str, Any]:
     test = bool(args.get("test")) or (not planned and repo.get_plan(table, routine.session_id, routine.date, test=True) is not None)
     if test:
         planned = repo.get_plan(table, routine.session_id, routine.date, test=True) is not None
-    status = repo.put_done(table, performed, notes, test, again)
+    plan = repo.get_plan(table, routine.session_id, routine.date, test)
+    if plan and [(s.pose_id, s.side) for s in plan.steps] != [(s.pose_id, s.side) for s in routine.steps]:
+        raise ValueError("the code has different poses from the session that was planned; nothing was changed")
+    status = repo.put_done(table, performed, notes, test, bool(again))
     if not planned and not test:  # made by hand (scripts/mobility_link.py): the code carries its own routine
         seq = len(repo.plans_on(table, routine.date))
         repo.put_plan(table, routine, origin="manual", catalog_version=catalog_version(), seq=seq)
     if said and repo.put_said(table, routine, said, test, again, performed.started_at) == "updated" and status == "already_logged":
         status = "updated"
-    return _logged(table, routine, status, planned, test, performed.started_at)
+    return _logged(table, routine, status, planned, test, again, performed.started_at)
 
 
 def _logged(
-    table: Any, routine: Routine, status: str, planned: bool, test: bool, started_at: str = "", again: bool = False
+    table: Any, routine: Routine, status: str, planned: bool, test: bool, again: Optional[bool], started_at: str = ""
 ) -> dict[str, Any]:
     """The record as it now stands, not the call that changed it."""
-    row = repo.record_of(table, routine, test, started_at, again)
+    row = repo.record_of(table, routine, test, again, started_at)
     outcome = _outcome(row["steps"], load_catalog())  # steps-truth: poses
     return {
         **({"test": True} if test else {}),
@@ -304,7 +315,7 @@ def _outcome(steps: list[dict[str, Any]], catalog: dict[str, Pose]) -> dict[str,
         if s["confirm"] in ("done", "modified"):
             ended = s["confirm"]
         else:
-            ended = {"skipped": "skipped", "abandoned": "not_reached"}.get(s["end"]) or s["confirm"] or "timer_only"
+            ended = {"skipped": "skipped", "abandoned": "not_reached", None: "skipped"}.get(s["end"]) or s["confirm"] or "timer_only"
         by_pose.setdefault(s["pose_id"], []).append((s["side"], ended, f" ({s['change']})" if s["change"] else ""))
     for pose_id, sides in by_pose.items():
         name = catalog[pose_id].name if pose_id in catalog else pose_id

@@ -151,6 +151,17 @@ def test_every_other_note_is_untouched(note):
     assert without_mobility(note) == (note or "")
 
 
+@pytest.mark.parametrize("change", [
+    lambda n: n.replace("https://", ""), lambda n: n.replace("https", "Https"), lambda n: n.split("\n\n")[0],
+    lambda n: n.replace("#r=", "#r=\n"), lambda n: " ".join(n.split()), lambda n: n.split("#", 1)[1],  # the code alone
+])  # fmt: skip
+def test_a_link_pasted_in_another_shape_is_dropped_too(hevy, change):
+    plan = hevy.plan()
+    left = without_mobility(f"before\n{change(plan['hevy_note'])}\nfelt fine")
+    assert plan["timer_url"][-40:] not in left and not any(p["name"] in left for p in plan["poses"])
+    assert left.startswith("before") and left.endswith("felt fine")
+
+
 def test_the_public_workouts_route_withholds_the_link_and_the_stretching_note(monkeypatch):
     from web import site_api_training
 

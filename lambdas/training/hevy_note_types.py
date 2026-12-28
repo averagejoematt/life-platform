@@ -74,8 +74,14 @@ NOTE_TYPES: dict[str, dict[str, Any]] = {
 
 # The stretching text the routine writer puts in the Stretching block (mcp/hevy_stretching.py): from its heading to its link.
 MOBILITY_NOTE_HEADING = "Mobility · "
-_TIMER_LINK = r"https?://\S+/mobility/?#\S+"
-_MOBILITY_NOTE_RE = re.compile(rf"{MOBILITY_NOTE_HEADING}(?:(?!{MOBILITY_NOTE_HEADING}).)*?{_TIMER_LINK}|{_TIMER_LINK}", re.S)
+_LINK = r"(?:https?://)?[\w.-]+/mobility/?#\s*\w=\s*[\w-]+"
+_POSE_LINE = r"[^\n]*\d(?::\d\d| reps)(?: each side)?"
+_MOBILITY_NOTE_RE = re.compile(
+    rf"{MOBILITY_NOTE_HEADING}(?:(?!{MOBILITY_NOTE_HEADING}).)*?{_LINK}"  # the whole text, however it was wrapped
+    rf"|{MOBILITY_NOTE_HEADING}[^\n]*(?:\n{_POSE_LINE}(?=\n|$))*"  # its pose list, copied without the link
+    rf"|{_LINK}|\b[rd]=eN[\w-]{{20,}}",  # a link, or only the code from one
+    re.S | re.I,
+)
 
 
 def without_mobility(note: str | None) -> str:

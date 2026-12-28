@@ -321,3 +321,62 @@ def test_a_session_he_skipped_does_not_use_up_its_type(tool):
     tool(action="plan", date=DAY, mode="standard", kind=before)
     tool(action="log", skipped=["all"])
     assert tool(action="plan", date="2026-12-31", mode="standard")["kind"] == before
+
+
+# ── from the review of #6728 ────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_description_says_how_to_log_without_a_timer():
+    mod = importlib.import_module("mcp.tools_mobility")
+    text = mod.MANAGE_MOBILITY_DESCRIPTION
+    for part in ("reseed=true for a different one", "action='log'", "as_planned=true", "the timer is optional", "action='history'"):
+        assert part in text, part
+
+
+@pytest.mark.parametrize("words_first", [True, False])
+def test_the_order_of_words_and_code_does_not_change_the_record(tool, words_first):
+    plan = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    steps = from_fragment(plan["timer_url"].split("#", 1)[1]).steps
+    first, last = names(plan)[0], names(plan)[-1]
+    left_out = [i for i, s in enumerate(steps) if s.name == last]
+    calls = [{"modified": {first: "used a strap"}}, {"result_code": ran(plan["timer_url"], skip=left_out)}]
+    for call in calls if words_first else reversed(calls):
+        out = tool(action="log", **call)
+    assert out["modified"] == [f"{first} (used a strap)"] and out["skipped"] == [last]
+    assert out["done"] == names(plan)[1:-1] and out["timer_only"] == []
+    assert plan["poses"][-1]["pose_id"] not in tool(action="history")["sessions"][0]["pose_ids"]
+
+
+def test_words_about_a_second_timer_run_join_it(tool):
+    url = tool(action="plan", date=DAY, mode="in_lift")["timer_url"]
+    tool(action="log", result_code=ran(url))
+    tool(action="log", result_code=ran(url, started="2026-12-31T06:00:00.000Z"), again=True)
+    assert "again" in tool(action="log", as_planned=True)["error"]  # which of the two?
+    assert tool(action="log", as_planned=True, again=True, notes="better")["status"] == "updated"
+    assert tool(action="log", notes="stiff", again=False)["status"] == "updated"
+    assert [s["notes"] for s in tool(action="history")["sessions"]] == ["stiff", "better"]
+
+
+def test_a_trial_never_shares_a_session_with_the_real_plan(tool):
+    trial = tool(action="plan", date=DAY, mode="in_lift", kind="upper", test=True)
+    longer = tool(action="plan", date=DAY, mode="in_lift", kind="upper", minutes=15, test=True)
+    real = tool(action="plan", date=DAY, mode="in_lift", kind="upper")
+    assert len({trial["session_id"], longer["session_id"], real["session_id"]}) == 3
+    assert tool(action="log", result_code=ran(trial["timer_url"]))["test"] is True and tool(action="history")["sessions"] == []
+
+
+def test_a_code_whose_poses_are_not_the_plans_is_refused(tool):
+    from training.mobility_routine import timer_url
+
+    plan = tool(action="plan", date=DAY, mode="standard")
+    r = from_fragment(plan["timer_url"].split("#", 1)[1])
+    rows = dict(tool.table.rows)
+    out = tool(action="log", result_code=ran(timer_url(replace(r, steps=r.steps[1:]))))
+    assert "different poses" in out["error"] and tool.table.rows == rows
+
+
+def test_a_short_note_inside_a_longer_one_is_still_kept(tool):
+    tool(action="plan", date=DAY, mode="in_lift")
+    tool(action="log", as_planned=True, notes="left hip not tight")
+    assert tool(action="log", notes="tight")["notes"] == "left hip not tight\ntight"
+    assert tool(action="log", notes="tight")["status"] == "already_logged"

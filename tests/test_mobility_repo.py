@@ -152,7 +152,8 @@ def test_the_timer_code_then_his_word_is_one_record():
     row = only(t)
     assert [s["confirm"] for s in row["steps"]] == ["done", "done", "not_done"] and row["steps"][0]["end"] == "timer"
     assert row["notes"] == "by the timer\nfelt good" and row["started_at"]
-    assert repo.put_done(t, performed(routine(), "timer", "timer", "timer", confirms=("done",) * 3)) == "already_logged"
+    repo.put_done(t, performed(routine(), "timer", "timer", "timer", confirms=("done",) * 3))
+    assert [s["confirm"] for s in only(t)["steps"]] == ["done", "done", "not_done"]  # a later tap does not undo his word
 
 
 def test_a_correction_changes_only_what_he_names():
