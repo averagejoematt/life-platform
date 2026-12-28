@@ -55,6 +55,12 @@ def test_every_cue_the_timer_can_ask_for_exists():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_the_track_worker_parses():
+    """It must live beside the page, outside the folder the site-wide parse gate scans (docs/qa/SURFACE_DRIFT_EXEMPTIONS.md)."""
+    subprocess.run(["node", "--check", os.path.join(SITE, "mobility", "track-sw.js")], check=True, capture_output=True)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_javascript_and_python_speak_the_same_codes():
     from mobility_link import build
 
