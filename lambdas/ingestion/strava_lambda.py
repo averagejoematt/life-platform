@@ -51,18 +51,23 @@ _cw = boto3.client("cloudwatch", region_name=REGION)
 # ── Strava API helpers ────────────────────────────────────────────────────────
 
 
-# Strava's API base URL moves on 2027-01-04 (developers.strava.com/docs/changelog/, entry
-# dated June 1, 2026: "from https://www.strava.com/api/v3 to https://api-v3.strava.com").
-# The new host does not resolve before that date, so the switch is date-gated (UTC).
+# Strava's API base URL is moving (#6578). June 2026 announced https://api-v3.strava.com from
+# 2027-01-04; Strava's December 2026 developer email WITHDREW that: the new base is
+# https://v3.api.strava.com, NOT available on 2027-01-04, date "early 2027", to be announced.
+# Strava asked integrators not to deploy the switch and to keep using the current base.
+# The switch is therefore disarmed (SWITCH_DATE = None). When Strava confirms the date, set it
+# here (UTC) and the date gate + legacy fallback below take over again.
 # OAuth token refresh is NOT part of the announced change and stays on www.strava.com.
 STRAVA_API_BASE_LEGACY = "https://www.strava.com/api/v3"
-STRAVA_API_BASE_NEW = "https://api-v3.strava.com"
-STRAVA_API_BASE_SWITCH_DATE = datetime(2027, 1, 4, tzinfo=timezone.utc)
+STRAVA_API_BASE_NEW = "https://v3.api.strava.com"
+STRAVA_API_BASE_SWITCH_DATE = None  # unannounced — do not set until Strava confirms availability
 STRAVA_OAUTH_TOKEN_URL = "https://www.strava.com/oauth/token"
 
 
 def strava_api_base(now: datetime = None) -> str:
     """The REST base URL to call at `now` (default: the current instant)."""
+    if STRAVA_API_BASE_SWITCH_DATE is None:
+        return STRAVA_API_BASE_LEGACY
     now = now or datetime.now(timezone.utc)
     return STRAVA_API_BASE_NEW if now >= STRAVA_API_BASE_SWITCH_DATE else STRAVA_API_BASE_LEGACY
 
