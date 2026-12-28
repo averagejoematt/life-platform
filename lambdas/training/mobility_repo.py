@@ -1,7 +1,8 @@
 """mobility_repo.py — the one reader and writer of the owner-only `mobility` partition.
 
   DATE#<day>#PLAN#<session id>   the routine as planned, written once
-  DATE#<day>#DONE#<session id>#<started at>   what was performed, on the Pacific day it was started
+  DATE#<planned day>#DONE#<session id>   what was performed, from his word, the timer code, or both; `date` is the day he
+                                 did it. One record per session; `#<start>` or `#again` is added only when he says he did it twice
   TEST#DATE#<day>#…              a trial run of the timer or the tools, never his record
   STATE#profile                  the pose preferences
 
@@ -12,17 +13,32 @@ record cannot reach coverage, the no-repeat window, the kind rotation or the his
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from botocore.exceptions import ClientError
-from common.pacific_time import pacific_date_of
+from common.pacific_time import pacific_date_of, shift_day_key
 
 from training.mobility_generator import HistoryDay, Profile
 from training.mobility_routine import Performed, Routine, Step
 
 PK = "USER#matthew#SOURCE#mobility"
 PROFILE_SETS = ("excluded", "cannot_yet", "uncertain", "confirmed", "favoured", "disliked", "equipment")
+_MAX_DAYS_OFF_PLAN = 31  # how far from its planned day a session may be done, and so how wide a reader looks
+_ATTEMPTS = 5
+
+
+@dataclass(frozen=True)
+class Said:
+    """What he said about a session, in words. `skipped` and `changed` are step indexes; `everything` means the rest was done."""
+
+    day: str | None
+    everything: bool
+    skipped: frozenset[int]
+    changed: dict[int, str]
+    minutes: int | None
+    notes: str
 
 
 def _now() -> str:
@@ -96,57 +112,156 @@ def get_plan(table: Any, session_id: str, date: str, test: bool = False) -> Rout
     return _routine(row) if row else None
 
 
-def put_done(table: Any, performed: Performed, notes: str = "", test: bool = False) -> str:
-    """'logged', 'updated' (the same session, corrected or carried further) or 'already_logged'."""
-    day, r = performed_day(performed), performed.routine
-    steps: list[dict[str, Any]] = [
-        {"pose_id": r.steps[s.index].pose_id, "side": r.steps[s.index].side, "end": s.end, "held_s": s.held_s, "confirm": s.confirm}
-        for s in performed.steps
-    ]
-    item: dict[str, Any] = {
-        "pk": PK,
-        "sk": f"DATE#{day}#DONE#{r.session_id}#{performed.started_at}",
-        "session_id": r.session_id,
-        "date": day,
-        "planned_date": r.date,
-        "kind": r.kind,
-        "mode": r.mode,
-        "context": r.context,
-        "started_at": performed.started_at,
-        "ended_at": performed.ended_at,
-        "confirmed": performed.confirmed,
-        "notes": notes,
-        "steps": steps,
-        "recorded_at": _now(),
+def _blank(routine: Routine) -> dict[str, Any]:
+    return {
+        "session_id": routine.session_id,
+        "date": routine.date,
+        "planned_date": routine.date,
+        "kind": routine.kind,
+        "mode": routine.mode,
+        "context": routine.context,
+        "started_at": "",
+        "ended_at": "",
+        "minutes": None,
+        "notes": "",
+        "steps": [
+            {"pose_id": s.pose_id, "side": s.side, "end": None, "held_s": None, "confirm": None, "change": "", "said": False}
+            for s in routine.steps
+        ],
     }
-    item = _keyed(item, test)
-    try:
-        # `pk` restated as the literal so the platform model's AST sweep sees this writer.
-        table.put_item(Item={**item, "pk": "USER#matthew#SOURCE#mobility"}, ConditionExpression="attribute_not_exists(pk)")
-        return "logged"
-    except ClientError as e:
-        if not _refused(e):
-            raise
-    stored = table.get_item(Key={"pk": PK, "sk": item["sk"]}).get("Item") or {}
-
-    if item["ended_at"] < stored.get("ended_at", ""):
-        return "already_logged"  # an older code of a session he later resumed
-    if not any(step["confirm"] for step in steps):  # a code without answers never erases the ones he gave
-        for step, before in zip(steps, stored.get("steps", ())):  # steps-truth: poses
-            step["confirm"] = before["confirm"] if step["end"] == before["end"] else None
-        item["confirmed"] = stored["confirmed"] if steps == stored["steps"] else None  # steps-truth: poses
-    item["notes"] = notes or stored.get("notes", "")
-    if all(item[k] == stored.get(k) for k in ("steps", "notes", "ended_at")):
-        return "already_logged"
-    table.put_item(Item={**item, "pk": "USER#matthew#SOURCE#mobility"})
-    return "updated"
 
 
-def _rows(table: Any, since: str, until: str) -> list[dict[str, Any]]:
+def _confirmed(steps: list[dict[str, Any]]) -> bool | None:
+    """His word over the whole session: True if he did any of it, False if none, None while a pose the timer ran is unanswered."""
+    answers = [s["confirm"] for s in steps if s["confirm"] or s["end"] == "timer"]
+    return None if not answers or None in answers else any(a != "not_done" for a in answers)
+
+
+def _add_notes(row: dict[str, Any], notes: str) -> None:
+    if notes and notes not in row["notes"]:
+        row["notes"] = f"{row['notes']}\n{notes}".strip()
+
+
+def _add_code(row: dict[str, Any], performed: Performed, notes: str) -> None:
+    """The timer's facts, and the answers tapped on its page. What he said in words stands over both."""
+    _add_notes(row, notes)
+    if performed.ended_at < row["ended_at"]:
+        return  # an older code of a session he later resumed
+    row.update(started_at=performed.started_at, ended_at=performed.ended_at, date=performed_day(performed))
+    answered = any(p.confirm for p in performed.steps)
+    for step, p in zip(row["steps"], performed.steps):  # steps-truth: poses
+        if not step["said"]:  # a code without answers never erases the ones he gave
+            step["confirm"] = p.confirm if answered or p.end != step["end"] else step["confirm"]
+        step.update(end=p.end, held_s=p.held_s)
+
+
+def _add_said(row: dict[str, Any], said: Said) -> None:
+    _add_notes(row, said.notes)
+    if said.day and not row["started_at"]:  # the timer knows when it ran
+        row["date"] = said.day
+    if said.minutes is not None:
+        row["minutes"] = said.minutes
+    for i, step in enumerate(row["steps"]):  # steps-truth: poses
+        if i in said.skipped:
+            step.update(confirm="not_done", change="", said=True, end=step["end"] or "skipped")
+        elif i in said.changed:
+            step.update(confirm="modified", change=said.changed[i], said=True)
+        elif said.everything:
+            step.update(confirm="done", change="", said=True)
+
+
+def _runs(table: Any, routine: Routine, test: bool) -> dict[str, dict[str, Any]]:
+    """Every record of one session, by its key: normally none or one."""
+    key = f"{'TEST#' if test else ''}DATE#{routine.date}#DONE#{routine.session_id}"
+    return {r["sk"].removeprefix("TEST#"): r for r in _between(table, key, f"{key}#~")}
+
+
+def _save(
+    table: Any, routine: Routine, test: bool, pick: Callable[[dict[str, Any], str], str], add: Callable[[dict[str, Any]], None]
+) -> str:
+    """Read the session's record, add to it, write it back only if nobody wrote in between; otherwise start over."""
+    for _ in range(_ATTEMPTS):
+        runs = _runs(table, routine, test)
+        sk = pick(runs, f"DATE#{routine.date}#DONE#{routine.session_id}")
+        stored = runs.get(sk)
+        row = {**_blank(routine), **(stored or {})}
+        row["steps"] = [dict(s) for s in row["steps"]]  # steps-truth: poses
+        add(row)
+        near = shift_day_key(routine.date, -_MAX_DAYS_OFF_PLAN) <= row["date"] <= shift_day_key(routine.date, _MAX_DAYS_OFF_PLAN)
+        if not near:
+            raise ValueError(
+                f"that is more than {_MAX_DAYS_OFF_PLAN} days from the day it was planned for; plan it again for the day he did it"
+            )
+        row["confirmed"] = _confirmed(row["steps"])  # steps-truth: poses
+        if stored and all(row[k] == stored.get(k) for k in row):
+            return "already_logged"
+        rev = int(stored.get("rev", 0)) if stored else 0
+        item = _keyed({**row, "sk": sk, "rev": rev + 1, "recorded_at": _now()}, test)
+        unchanged: dict[str, Any] = {"ConditionExpression": "attribute_not_exists(pk)"}
+        if stored:
+            unchanged = {"ConditionExpression": "rev = :seen", "ExpressionAttributeValues": {":seen": rev}}
+        try:
+            # `pk` restated as the literal so the platform model's AST sweep sees this writer.
+            table.put_item(Item={**item, "pk": "USER#matthew#SOURCE#mobility"}, **unchanged)
+            return "updated" if stored else "logged"
+        except ClientError as e:
+            if not _refused(e):
+                raise
+    raise ValueError("the record kept changing while it was being written; nothing was saved, try again")
+
+
+def put_done(table: Any, performed: Performed, notes: str = "", test: bool = False, again: bool = False) -> str:
+    """'logged', 'updated' (added to the record of the same session) or 'already_logged'."""
+
+    def pick(runs: dict[str, Any], first: str) -> str:
+        for sk, row in runs.items():
+            if row["started_at"] == performed.started_at:
+                return sk
+        if first not in runs:
+            return first
+        if again:
+            spoken = runs.get(f"{first}#again")
+            return f"{first}#again" if spoken and not spoken["started_at"] else f"{first}#{performed.started_at}"
+        if runs[first]["started_at"]:
+            raise ValueError(
+                f"this session is already recorded from a timer run that began {runs[first]['started_at']}; nothing was added. "
+                "If he did the session a second time, log the code with again=true"
+            )
+        return first
+
+    return _save(table, performed.routine, test, pick, lambda row: _add_code(row, performed, notes))
+
+
+def put_said(table: Any, routine: Routine, said: Said, test: bool = False, again: bool = False, started_at: str = "") -> str:
+    """The same three answers as `put_done`, from what he said. `started_at` names the timer run his words came with."""
+
+    def pick(runs: dict[str, Any], first: str) -> str:
+        for sk, row in runs.items():
+            if started_at and row["started_at"] == started_at:
+                return sk
+        return f"{first}#again" if again and first in runs else first
+
+    return _save(table, routine, test, pick, lambda row: _add_said(row, said))
+
+
+def is_logged(table: Any, routine: Routine, test: bool = False) -> bool:
+    return bool(_runs(table, routine, test))
+
+
+def record_of(table: Any, routine: Routine, test: bool = False, started_at: str = "", again: bool = False) -> dict[str, Any]:
+    """The record a log just wrote: the timer run that began then, else the second time, else the session's one record."""
+    runs = _runs(table, routine, test)
+    first = f"DATE#{routine.date}#DONE#{routine.session_id}"
+    ran = next((r for r in runs.values() if started_at and r["started_at"] == started_at), None)
+    return ran or (runs.get(f"{first}#again") if again else None) or runs[first]
+
+
+def _between(table: Any, lo: str, hi: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     kwargs: dict[str, Any] = {
         "KeyConditionExpression": "pk = :pk AND sk BETWEEN :lo AND :hi",
-        "ExpressionAttributeValues": {":pk": PK, ":lo": f"DATE#{since}", ":hi": f"DATE#{until}#~"},
+        "ExpressionAttributeValues": {":pk": PK, ":lo": lo, ":hi": hi},
+        "ConsistentRead": True,
     }
     while True:
         page = table.query(**kwargs)
@@ -156,33 +271,58 @@ def _rows(table: Any, since: str, until: str) -> list[dict[str, Any]]:
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
+def _rows(table: Any, since: str, until: str, test: bool = False) -> list[dict[str, Any]]:
+    prefix = "TEST#" if test else ""
+    return _between(table, f"{prefix}DATE#{since}", f"{prefix}DATE#{until}#~")
+
+
 def done_rows(table: Any, since: str, until: str) -> list[dict[str, Any]]:
-    return [r for r in _rows(table, since, until) if "#DONE#" in r["sk"]]
+    """By the day he did them, oldest first. The keys carry the planned day, so the read is wider than the answer."""
+    wide = _rows(table, shift_day_key(since, -_MAX_DAYS_OFF_PLAN), shift_day_key(until, _MAX_DAYS_OFF_PLAN))
+    rows = [r for r in wide if "#DONE#" in r["sk"] and since <= r["date"] <= until]
+    return sorted(rows, key=lambda r: (r["date"], r["started_at"]))
+
+
+def did(step: dict[str, Any]) -> bool:
+    """His word if he gave one; otherwise the timer having run the pose out."""
+    return step["confirm"] != "not_done" if step["confirm"] else step["end"] == "timer"
 
 
 def history(table: Any, since: str, until: str) -> list[HistoryDay]:
-    """The performed sessions. A pose counts when a side ran its time and he did not say otherwise."""
+    """The performed sessions. A pose counts when he said he did a side, or a side ran its time and he did not say otherwise."""
     out = []
     for row in done_rows(table, since, until):
-        poses = row["steps"]  # steps-truth: poses
-        did = [s["pose_id"] for s in poses if s["end"] == "timer" and s.get("confirm") != "not_done"]
-        out.append(HistoryDay(row["date"], tuple(dict.fromkeys(did)), row["kind"]))
+        poses = [s["pose_id"] for s in row["steps"] if did(s)]  # steps-truth: poses
+        out.append(HistoryDay(row["date"], tuple(dict.fromkeys(poses)), row["kind"]))
     return out
 
 
+def _slot(row: dict[str, Any]) -> tuple[str, str]:
+    """One session a day of each type, and one per lifting day: a re-plan replaces the one before it."""
+    return row.get("planned_date", row["date"]), "in_lift" if row["context"] == "in_lift" else row["kind"]
+
+
 def planned_unlogged(table: Any, since: str, until: str) -> list[Routine]:
-    """Plans with no result. A re-planned session replaces the one before it: one per day and type, and one per lifting
-    day. A session can be done a day off its plan, so match on the planned day, not the day it was done."""
-
-    def slot(row: dict[str, Any], day: str) -> tuple[str, str]:
-        return day, "in_lift" if row["context"] == "in_lift" else row["kind"]
-
+    """Plans with no result, less the ones a later plan replaced."""
     rows = _rows(table, since, until)
-    done = {slot(r, r["planned_date"]) for r in rows if "#DONE#" in r["sk"]}
-    latest: dict[tuple[str, str], dict[str, Any]] = {}
-    for r in sorted((r for r in rows if "#PLAN#" in r["sk"]), key=lambda r: int(r["seq"])):
-        latest[slot(r, r["date"])] = r
+    done = {_slot(r) for r in rows if "#DONE#" in r["sk"]}
+    latest = {_slot(r): r for r in sorted((r for r in rows if "#PLAN#" in r["sk"]), key=lambda r: int(r["seq"]))}
     return [_routine(r) for key, r in sorted(latest.items()) if key not in done]
+
+
+def loggable_on(table: Any, date: str, test: bool = False) -> list[Routine]:
+    """The sessions of a day he could be talking about: the latest plan of each type, and any plan already logged."""
+    rows = _rows(table, date, date, test)
+    logged = {r["session_id"] for r in rows if "#DONE#" in r["sk"]}
+    plans = sorted((r for r in rows if "#PLAN#" in r["sk"]), key=lambda r: int(r["seq"]))
+    latest = {_slot(r): r["session_id"] for r in plans}
+    return [_routine(r) for r in plans if r["session_id"] in logged | set(latest.values())]
+
+
+def find_plan(table: Any, session_id: str, near: str, test: bool = False) -> Routine | None:
+    """A plan by its id alone, looked for around a day."""
+    rows = _rows(table, shift_day_key(near, -_MAX_DAYS_OFF_PLAN), shift_day_key(near, _MAX_DAYS_OFF_PLAN), test)
+    return next((_routine(r) for r in rows if r["sk"].endswith(f"#PLAN#{session_id}")), None)
 
 
 def plans_on(table: Any, date: str) -> list[tuple[str, Routine]]:

@@ -74,7 +74,7 @@ except ImportError:
 from common.hevy_schema import SET_DURATION_FIELD  # #4158: the ONE stored-set duration key
 from common.pacific_time import PACIFIC, parse_iso_utc
 
-from training.hevy_note_types import OWNER_SESSION_NOTE_FIELD, WORKOUT_NOTE_FIELD, owner_session_note  # #5047
+from training.hevy_note_types import OWNER_SESSION_NOTE_FIELD, WORKOUT_NOTE_FIELD, owner_session_note, without_mobility  # #5047
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -307,8 +307,9 @@ def _normalize_exercise(ex: dict, unit_hint: str) -> dict:
         "name": ex.get("title") or ex.get("name") or "",
         "template_id": ex.get("exercise_template_id") or ex.get("template_id"),
         "sets": [_normalize_set(s, unit_hint) for s in (ex.get("sets") or [])],
-        # #5047: the Workout Note — Matthew's own per-session text, stored verbatim.
-        "notes": ex.get(WORKOUT_NOTE_FIELD) or "",
+        # #5047: the Workout Note — Matthew's own per-session text, stored verbatim,
+        # less the platform's own stretching text and timer link if one was ever pasted in (mobility is owner-only).
+        "notes": without_mobility(ex.get(WORKOUT_NOTE_FIELD)),
         # #4642 capture-all: the wire's own grouping + order, stored as sent (None when absent).
         "superset_id": ex.get("superset_id"),
         "exercise_index": ex.get("index"),

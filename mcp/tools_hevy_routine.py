@@ -44,7 +44,7 @@ from common.pacific_time import pacific_today  # #2798: target_date is a Pacific
 from training import commit_binding, superset_stations, week_commitments  # #4066 binding; #6457 gym stations; #5774
 from training.warmup_sets import working_set_count  # #5049: the set ceilings count working sets
 
-from mcp import tool_deadlines  # #6464: the commit's write is checked against the call's deadline BEFORE it starts
+from mcp import hevy_stretching, tool_deadlines  # #6464: the commit's write is checked against the call's deadline BEFORE it starts
 from mcp.draft_custom_session import custom_args_refusal, finish_custom_draft, lift_note_warnings  # #5005 #5049 #5057 #5055 #5428
 from mcp.hevy_prescription_gate import prescription_gate, refusal as _gate_refusal, summary as _gate_summary
 
@@ -77,6 +77,13 @@ _VALID_ACTIONS = {
     "re_entry",
     "adherence",
     "stall_check",
+}
+
+# `stall_check`'s own arguments in the manage_hevy_routine schema (mcp/registry.py)
+STALL_CHECK_INPUT = {
+    "movement_key": {"type": "string", "description": "stall_check: the movement to assess (e.g. 'lat_pulldown')."},
+    "template_id": {"type": "string", "description": "stall_check: exact Hevy template id, when movement_key misses."},
+    "sessions": {"type": "integer", "default": 6, "description": "stall_check: recent sessions to read (3-20)."},
 }
 
 _LB_TO_KG = 0.45359237
@@ -977,6 +984,7 @@ def _action_dry_run(args: dict[str, Any]) -> dict[str, Any]:
     # routines keep their folder (create-only in Hevy), so only annotate new ones.
     if not ir.hevy_routine_id:
         out["target_folder"] = _folder_title_for(ir)
+    out.update(hevy_stretching.attach(ir, body, args, store=False))  # after the checks, which are about the lifting
     return out
 
 
@@ -1052,6 +1060,7 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 folder_note = folder_title
             body = to_create_body(ir, resolve, title_context=title_ctx, why_note=why)
+        stretching = hevy_stretching.attach(ir, body, args, store=True)
         # #6464: the deadline is checked HERE, before the routine write, and never again until the record is written —
         # past this line the handler waits for the commit instead of cutting it between Hevy and record_commit.
         if late := tool_deadlines.begin_write("the Hevy commit", tool_deadlines.HEVY_COMMIT_RESERVE_SECS):
@@ -1092,6 +1101,10 @@ def _action_commit(args: dict[str, Any]) -> dict[str, Any]:
         from mcp.routine_spec_ledger import save_routine_spec  # #4079: private spec ledger, fail-soft, no git step
 
         out["routine_spec"] = save_routine_spec(ir)
+        if "warning" in stretching:
+            warnings.append(stretching["warning"])
+        else:
+            out.update(stretching)
         if not check.get("verified"):
             out["error"] = wc.UNVERIFIED_NOTE.format(reason=check.get("reason"))
             warnings.append(out["error"])

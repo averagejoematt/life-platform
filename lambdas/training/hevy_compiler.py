@@ -20,6 +20,7 @@ callable so this module stays I/O-free.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from training.hevy_note_types import PINNED_ROUTINE_NOTE_FIELD  # #5047: the ONE note field the platform writes
@@ -278,6 +279,45 @@ def to_update_body(
     }
     _lint_notes(body, ir)
     return body
+
+
+STRETCHING_TEMPLATE_ID = "527DA061"  # Hevy's built-in "Stretching", the block he logs mobility in
+_ONLY_MINUTES_RE = re.compile(r"\s*\d+\s*min(ute)?s?\.?\s*", re.I)
+
+
+def has_lifting(body: dict[str, Any]) -> bool:
+    return any(s.get("reps") or s.get("rep_range") for ex in body["routine"]["exercises"] for s in ex["sets"])
+
+
+def stretching_minutes(body: dict[str, Any]) -> int | None:
+    """The minutes of the routine's Stretching block; None when it has no such block, or one with no time on it."""
+    for ex in body["routine"]["exercises"]:
+        if ex["exercise_template_id"] == STRETCHING_TEMPLATE_ID:
+            return round(sum(s.get("duration_seconds") or 0 for s in ex["sets"]) / 60) or None
+    return None
+
+
+def set_stretching(body: dict[str, Any], note: str, minutes: int) -> None:
+    """Put `note` on the compiled routine's Stretching block, adding the block at the end when there is none.
+
+    Done to the wire body, never to the IR: the stored routine, its red-team binding and the note standard (which is about
+    lifting cues) do not carry the timer link."""
+    exercises = body["routine"]["exercises"]
+    for ex in exercises:
+        if ex["exercise_template_id"] == STRETCHING_TEMPLATE_ID:
+            own = ex.get(PINNED_ROUTINE_NOTE_FIELD) or ""
+            keep = own and not _ONLY_MINUTES_RE.fullmatch(own)
+            ex[PINNED_ROUTINE_NOTE_FIELD] = sanitize_note(f"{own}\n\n{note}" if keep else note)
+            return
+    exercises.append(
+        {
+            "exercise_template_id": STRETCHING_TEMPLATE_ID,
+            "superset_id": None,
+            "rest_seconds": 0,
+            PINNED_ROUTINE_NOTE_FIELD: sanitize_note(note),
+            "sets": [{"type": "normal", "duration_seconds": minutes * 60}],
+        }
+    )
 
 
 # #6474: the keys a PUT /v1/routines/{id} exercise and set may carry — the spec's `PutRoutinesRequestExercise` and

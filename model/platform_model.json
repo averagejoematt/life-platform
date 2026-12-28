@@ -8623,8 +8623,8 @@
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 406,
-        "sites_resolved": 1033,
-        "sites_total": 1439
+        "sites_resolved": 1031,
+        "sites_total": 1437
       },
       "schedule_resolution": {
         "dynamic": 0,
