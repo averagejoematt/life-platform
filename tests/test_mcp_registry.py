@@ -37,7 +37,7 @@ REGISTRY_PATH = os.path.join(MCP_DIR, "registry.py")
 # Expected tool count range — update when consolidating or adding tools
 EXPECTED_MIN_TOOLS = 50  # #395 ER-04 prune (2026-07-08): registry cut 143 -> 60 against 30d usage telemetry
 EXPECTED_MAX_TOOLS = (
-    99  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
+    100  # #395 held 70; +2 Horizons (#1705); +1 log_coach_calibration (#1481); +1 mark_journal_quote (#1568);
     # +1 audit_coach_dossier (#1387); +1 manage_diary_claims (#1841) — deliberate additions.
     # +5 (#3668): describe_platform_surfaces + get_platform_surface (the index and the waiter — TWO tools
     # covering 59 unreachable owner-relevant endpoints, deliberately NOT 59 tools, because an oversized
@@ -103,6 +103,8 @@ EXPECTED_MAX_TOOLS = (
     # `view` on get_may_tracker (a read verb); ONE tool with three actions, not three tools.
     # +1 (#6473): log_tape_measurement — the tape-day prompt said 'log it with your coach' and no chat door wrote the
     # measurements row (only the S3 CSV drop). No existing write tool owns that partition; ONE tool, no read twin.
+    # +1 (2026-12-28): manage_mobility — owner-approved: plan / log / history /
+    # profile over a private partition of its own, so no strength tool can carry it. ONE tool with four actions.
 )
 
 

@@ -282,6 +282,9 @@ def bundled_extra_paths(repo_root=REPO_ROOT):
     library = os.path.join(repo_root, "config", "exercise_library.json")
     if os.path.isfile(library):
         paths.append("config/exercise_library.json")
+    mobility = os.path.join(repo_root, "config", "mobility_catalog.json")
+    if os.path.isfile(mobility):
+        paths.append("config/mobility_catalog.json")
     catalog = os.path.join(repo_root, "config", "challenges_catalog.json")
     if os.path.isfile(catalog):
         paths.append("config/challenges_catalog.json")
@@ -349,6 +352,12 @@ def stage_tree(out_dir):
         shutil.copy2(library, os.path.join(cfg_out, "exercise_library.json"))
     else:
         print("⚠️  config/exercise_library.json missing — the weekly exercise-gate evaluation will report failed", file=sys.stderr)
+    # The mobility pose catalogue: training/mobility_catalog.py reads it from the bundle only (no S3 twin).
+    mobility = os.path.join(REPO_ROOT, "config", "mobility_catalog.json")
+    if os.path.isfile(mobility):
+        shutil.copy2(mobility, os.path.join(cfg_out, "mobility_catalog.json"))
+    else:
+        print("⚠️  config/mobility_catalog.json missing — mobility planning will fail", file=sys.stderr)
     # #6134: the committed public challenge catalog ships in the bundle so the publication gate can recognise its
     # sentences byte-for-byte (web/committed_public_text.py); the route still serves its S3 copy. Absent, there is
     # simply no exemption — the gate blanks as before (fail closed).

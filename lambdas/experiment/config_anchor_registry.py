@@ -162,6 +162,13 @@ CONFIG_ANCHOR_REGISTRY: tuple[ConfigAnchor, ...] = (
         "history fact, not an experiment anchor; a reset must never re-date a library version.",
     ),
     ConfigAnchor(
+        "mobility_catalog.json",
+        "date",
+        NOT_ANCHORED,
+        "The mobility catalogue's change_log entry dates — when a version was recorded, a history fact, not an "
+        "experiment anchor; a reset must never re-date a catalogue version.",
+    ),
+    ConfigAnchor(
         "panel_rubric.json",
         "date",
         NOT_ANCHORED,

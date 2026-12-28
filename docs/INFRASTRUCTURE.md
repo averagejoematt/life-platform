@@ -3,7 +3,7 @@
 > **Status:** canonical · **Owner:** Matthew · **Verified:** 2026-12-13
 
 > Quick-reference for all URLs, IDs, and configuration. No secrets stored here.
-> Last updated: 2026-12-15 (v8.6.0 — 108 Lambdas, 28 active secrets, 100 MCP tools, ~153 alarms)
+> Last updated: 2026-12-28 (v8.6.0 — 108 Lambdas, 28 active secrets, 101 MCP tools, ~153 alarms)
 
 ---
 
@@ -73,7 +73,7 @@ The dash./blog./buddy. subdomains and their CloudFront distributions, certificat
 | Function URL (remote) | `<not committed — SEC-02 #780; read live: aws lambda get-function-url-config --function-name life-platform-mcp --region us-west-2>` |
 | Auth (remote) | OAuth 2.1 auto-approve + HMAC Bearer via `life-platform/mcp-api-key` secret (auto-rotates every 90 days) |
 | Auth (local) | `mcp_bridge.py` → `.config.json` → Function URL |
-| Tools | **100** across **49** tool modules (`mcp/tools_*.py`) |
+| Tools | **101** across **50** tool modules (`mcp/tools_*.py`) |
 | Cache warmer | `life-platform-mcp-warmer` pre-computes the `steps` list in `mcp/warmer.py` nightly into the DDB cache (count: read the list) |
 
 ---

@@ -230,6 +230,7 @@ nowhere else; follow these sections there rather than a copy here:
   (`DEPARTURE_REASON_REQUIRED` without one). Never pass a title; it is auto-rendered.
 - **"How the plan reads to him: the plan card"** (owner ruling 2026-11-29): every
   tomorrow's-plan reply is the card. No gate, critic, conformance or tripwire narration.
+- **"Mobility: the stretching session"**: after the card, plan tomorrow's stretching and give him the timer link.
 - **"When he went off script"**: the one deviation question, its place on the card, and
   the rule that a deviation is never the next prescription.
 - **"5. Build it for the night before"**: tier-agnostic authoring, the Hevy note rules,

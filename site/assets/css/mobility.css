@@ -1,0 +1,13 @@
+/* mobility.css: the timer page's few additions to the kit. Colours, type and spacing are the kit's. */
+.mt { padding-top: max(32px, env(safe-area-inset-top)); }
+.mt [hidden] { display: none; }
+.mt button { border: 0; font: inherit; font-weight: 500; min-height: 52px; cursor: pointer; }
+.mt button:disabled { opacity: 0.5; }
+.mt button:focus-visible, .mt select:focus-visible, .mt textarea:focus-visible { outline: 2px solid var(--ck-accent); outline-offset: 3px; }
+.mt select, .mt textarea { font: inherit; color: var(--ck-fg); background: var(--ck-panel); border: 1px solid var(--ck-line); border-radius: 10px; padding: 10px; max-width: 100%; }
+.mt textarea { width: 100%; }
+.mt-list { padding-left: 1.4em; }
+.mt-list li { padding-block: 6px; }
+.mt-side { font-size: var(--ck-fs-h2); min-height: 1.3em; color: var(--ck-accent); }
+.mt-count { font-size: clamp(5rem, 30vw, 9rem); line-height: 1; letter-spacing: -0.04em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mt-list label { margin-right: 10px; }

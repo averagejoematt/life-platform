@@ -287,6 +287,11 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
     # ── Already replay-safe before this change (census §5) ────────────────────
     "archive_horizon": (DETERMINISTIC_KEY, "writes PICK#{week} and its retrospective in place — one row per ISO week"),
     "create_experiment": (READ_BEFORE_WRITE, "pre-reads and RAISES on a duplicate rather than upserting"),
+    "manage_mobility": (
+        READ_BEFORE_WRITE,
+        "plan returns the day's stored session for the same request (reseed=true is a deliberate new one); log keys the "
+        "result on session id + start time with a conditional put; profile converges on the same marks",
+    ),
     "manage_training_phase": (
         READ_BEFORE_WRITE,
         "#5575: veto/override read PHASE#STATE first; a replayed veto finds nothing pending and a replayed override is not forward — both refused",

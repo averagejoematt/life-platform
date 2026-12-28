@@ -1153,10 +1153,10 @@ EXEMPT = {
     "/next/": (
         "preview subtree: the v9 build's rehearsal at /next/v9/ (S3 only, never under site/; #5530) — noindex, unlinked, empty "
         "outside a rehearsal; the v9 rows arrive at `/` through _v9_rows() (#5534). The v7 and v8 preview pages that were "
-        "committed under site/next/ are retired (#6223): each address 301s to its successor (redirects.map), and "
-        "tests/test_next_previews_retired_6223.py holds the prefix empty in the repo"
+        "committed under site/next/ are retired (#6223): each address 301s to its successor (redirects.map), and tests/test_next_previews_retired_6223.py holds the prefix empty in the repo"
     ),
     "/kit/": "v8 kit specimen (#4581): the twelve components on one unlisted, noindex page — a build reference, not a reader page; scripts/check_css_tokens.py holds it to the kit rules",
+    "/mobility/": "the owner's hands-free stretching timer: unlisted, noindex, holds no data — the session is in the link's fragment, which never reaches a server; tests/test_mobility_timer_page.py",
     "/index.html": "the '/' entry covers it (directory index)",
     "/reference/": (
         "reference copies of layouts a cut-over replaced (#4588, owner ruling 2026-10-18; #5534 adds the 2026-11-01 v8 + v5 copies): "

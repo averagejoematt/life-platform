@@ -196,6 +196,13 @@ RULINGS: tuple[Ruling, ...] = (
     ),
     # ── hand_owned: a human edits the repo copy; it is the authority ──
     Ruling(
+        "config/mobility_catalog.json",
+        HAND_OWNED,
+        "The generic mobility pose catalogue (regions, side, dose range, easier version). Hand-edited, validated by "
+        "lambdas/training/mobility_catalog.py, read from the bundle by the MCP Lambda and written by no Lambda. It holds "
+        "nothing personal: the owner's marks live in the owner-only `mobility` partition. Uploading it is a publish.",
+    ),
+    Ruling(
         "config/hevy_template_aliases.json",
         HAND_OWNED,
         "#3929's confirmed template-ID alias registry (alias exercise_template_id -> canonical movement_key), "

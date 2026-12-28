@@ -22,7 +22,7 @@ named parameter.
 
 from __future__ import annotations
 
-MAX_RESULTS = 100
+MAX_RESULTS = 200
 
 
 def list_registered_tools(tools: dict, args: dict | None = None) -> dict:

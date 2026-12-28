@@ -206,6 +206,7 @@ ROW_MAP: list[dict] = [
         "requirements": [("source", "training_constraints", OO)],
         "claims": [],
     },
+    {"key": "mobility", "pattern": r"^Mobility sessions and profile", "requirements": [("source", "mobility", OO)], "claims": []},
     # #4063: declared before the first row exists; identity-free episode state with no
     # public projection at all.
     {

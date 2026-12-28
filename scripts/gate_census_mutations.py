@@ -676,6 +676,13 @@ _PRIVATE_WALKING_LAYER_PY = (
     "    return walking_volume.build(window_start=start, window_end=end, strava_items=[], hevy_workouts=[])\n"
 )
 
+_MOBILITY_READER_PY = (
+    '"""probe."""\n\n'
+    "from training import mobility_repo\n\n\n"
+    "def probe(table, day):\n"
+    "    return mobility_repo.done_rows(table, day, day)\n"
+)
+
 # #4410: a draft caller that hands the generator a LITERAL aerobic-minutes value — the cron's
 # `z2_minutes_7d=0.0`, which wrote "walk more" after 9 h of walking + cycling.
 _LITERAL_Z2_CALLER_PY = (
@@ -1559,6 +1566,14 @@ MUTATION_SPECS: dict[str, MutationSpec] = {
         plants=(("lambdas/web/_census_probe_5387.py", _STRAVA_COUNTED_DIRECTLY_PY),),
         track=False,  # the guard os.walks lambdas/ mcp/ on disk
     ),
+    # The owner-only mobility partition has one reader: no public route or strength metric can see a row (owner, 2026-12-28).
+    "structural::test_mobility_isolation.py": MutationSpec(
+        gate_id="structural::test_mobility_isolation.py",
+        target="tests/test_mobility_isolation.py",
+        detects="a module (lambdas/web) reading the owner-only mobility history through training.mobility_repo",
+        plants=(("lambdas/web/_census_probe_mobility.py", _MOBILITY_READER_PY),),
+        track=False,  # the guard globs lambdas/ on disk
+    ),
     # #5613: a settled PREDICTION# grade changes only through coach.grade_corrections.apply_correction.
     "structural::test_settled_grade_writers_5613.py": MutationSpec(
         gate_id="structural::test_settled_grade_writers_5613.py",
@@ -1628,6 +1643,14 @@ def _proof(gate_id: str, observed: str, scope: str, proved_on: str = _PROVED_ON)
 
 
 STRUCTURAL_PROOFS: dict[str, dict[str, Any]] = {
+    "structural::test_mobility_isolation.py": _proof(
+        "structural::test_mobility_isolation.py",
+        "ARMED 1/1 — baseline: 4 passed in 0.56s | mutated: 1 failed, 3 passed in 0.56s :: "
+        "test_nothing_in_the_fleet_reads_the_partition_but_its_own_repository | reverted: 4 passed in 0.54s",
+        "lambdas/ on disk (every .py) for the partition name or an import of a mobility module, and lambdas/web/ for a request "
+        "value put straight into a partition name. STILL INVISIBLE, stated: a partition name assembled at run time from pieces.",
+        proved_on="2026-12-28",
+    ),
     "structural::test_travel_food_kit_5104.py": _proof(
         "structural::test_travel_food_kit_5104.py",
         "ARMED 1/1 — baseline: 14 passed in 10.03s | mutated: 1 failed, 13 passed in 10.07s :: "

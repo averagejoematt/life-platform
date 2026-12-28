@@ -1188,6 +1188,18 @@ GUARD_PROOFS: dict[str, dict[str, Any]] = {
 # ─────────────────────────────────────────────────────────────────────────────
 
 STRUCTURAL_HAND_PROOFS: dict[str, dict[str, Any]] = {
+    # The mobility timer page: unlisted, sends nothing, every cue exists, one wire format with Python (owner, 2026-12-28).
+    "structural::test_mobility_timer_page.py": {
+        "gate_name": "test_mobility_timer_page.py",
+        "command": "python3 -m pytest tests/test_mobility_timer_page.py -q -p no:cacheprovider   # baseline 4 passed",
+        "mutation": '`navigator.sendBeacon("/api/x");` appended to the real site/assets/js/mobility_ui.js, restored from a copy.',
+        "observed": "MUTATED: 1 failed (test_the_page_sends_nothing_anywhere), 3 passed. REVERTED: 4 passed. Watched 2026-12-28.",
+        "scope": (
+            "The page's four scripts, its audio files and its QA-manifest exemption. NOT SEEN: a request made by a script "
+            "the page does not name today, and what a real phone does with the sound."
+        ),
+        "proved_on": "2026-12-28",
+    },
     # #3548: the a11y ledger's own guard — five source-level checks (the archi-
     # tecture SVG's <title>, cap-h/hb-group heading levels, /subscribe/confirm/'s
     # h1, the 18 tabs.js dx-read hosts, the cycle-comparison table's corner <th>)
