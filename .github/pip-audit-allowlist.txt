@@ -43,3 +43,13 @@ GHSA-6q48-6c7w-9gw2  scope=lambdas/requirements/garmin.txt  # #5473 — retired 
 #     garth-layer and garmin.txt are deleted; or, if the layer is ever re-attached,
 #     rebuild it with oauthlib >= 4.0.1 first (lambdas/requirements/README.md).
 GHSA-3jp2-3mrg-2vxc  scope=lambdas/requirements/garmin.txt  # #5724 — retired garth-layer; provider-side flaw, garth is a client
+#
+# Pillow ImageMath INT32_MIN / -1 FPE (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9), CWE-190, MODERATE,
+# pillow <= 13.0.0, no fixed release (#6722).
+# (a) Why safe: no repo code calls ImageMath; Pillow's only internal caller (GIF save) uses max/*255,
+#     never / or %. No Lambda decodes images (og-image-generator, recap-card-generator,
+#     reading-cover-pipeline only draw; fetched covers are stored as raw bytes, never opened); CI
+#     decodes only its own PNG screenshots.
+# (b) Removal path: bump both pins to the first fixed Pillow release (rebuild pillow-layer,
+#     lambdas/requirements/README.md) and delete this line. Review by 2027-03-31 even if no fix ships.
+GHSA-rr9w-vmjp-9cg9  scope=requirements-dev.txt,lambdas/requirements/pillow.txt  # #6722 — no ImageMath div/mod reachable; no untrusted decode
