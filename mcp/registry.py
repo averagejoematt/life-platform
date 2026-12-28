@@ -185,6 +185,7 @@ from mcp.tools_memory import (
     tool_write_platform_memory,
 )
 from mcp.tools_meta import list_registered_tools  # #3668: the meta-tool body, lifted out of this table
+from mcp.tools_mobility import MANAGE_MOBILITY_DESCRIPTION, MANAGE_MOBILITY_INPUT, tool_manage_mobility
 from mcp.tools_nutrition import tool_get_deficit_sustainability, tool_get_nutrition
 from mcp.tools_owner_words import LOG_OWNER_NOTE_DESCRIPTION, LOG_OWNER_NOTE_INPUT, tool_log_owner_note  # #4584
 from mcp.tools_pending_writes import MANAGE_PENDING_WRITES_DESCRIPTION, MANAGE_PENDING_WRITES_INPUT, tool_manage_pending_writes  # #4078
@@ -1153,6 +1154,10 @@ TOOLS = {
     # ── Character Sheet tools (v2.58.0) ──
     # ── Character Sheet Phase 4 tools (v2.71.0) ──
     # ── Life Event Tagging (#40) ──
+    "manage_mobility": {
+        "fn": tool_manage_mobility,
+        "schema": {"name": "manage_mobility", "description": MANAGE_MOBILITY_DESCRIPTION, "inputSchema": MANAGE_MOBILITY_INPUT},
+    },
     "manage_sick_days": {
         "fn": tool_manage_sick_days,
         "schema": {"name": "manage_sick_days", "description": MANAGE_SICK_DAYS_DESCRIPTION, "inputSchema": MANAGE_SICK_DAYS_INPUT},
@@ -1930,13 +1935,13 @@ TOOLS = {
                     "limit": {
                         "type": "integer",
                         "description": (
-                            "Max results to return. Defaults to 100 — enough to cover the "
-                            "whole registry (67 tools) unfiltered, so a no-arg call returns "
-                            "everything rather than a partial, misleading slice. Max 100."
+                            "Max results to return. Defaults to 200 — enough to cover the "
+                            "whole registry unfiltered, so a no-arg call returns "
+                            "everything rather than a partial, misleading slice. Max 200."
                         ),
                         "minimum": 1,
-                        "maximum": 100,
-                        "default": 100,
+                        "maximum": 200,
+                        "default": 200,
                     },
                 },
                 "required": [],

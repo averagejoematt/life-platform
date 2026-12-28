@@ -327,6 +327,27 @@ He authors at night and trains the next morning with **zero chance to adjust.**
   `log_coach_correction` (what the coach said, what he chose, his words verbatim) and
   `log_decision` with followed=false.
 
+## Mobility: the stretching session
+
+After the plan card, or on its own whenever he asks for stretching (skip the strength steps then), call
+`manage_mobility` action `plan` for the day.
+
+- **Lifting day:** `mode="in_lift"`: 10 minutes by default, `minutes` up to 15 if he asks. It is played during the Hevy
+  routine's Stretching block, which stays as it is and is where he logs it.
+- **Any other day:** `mode="standard"`, or `express` / `extended` for the time he has. Leave `kind` out to rotate.
+  `kind="pre_sleep"` for an evening wind-down. A second session on one day only when he asks.
+- **Show him** the type and minutes, each pose with its dose and reason, and the timer link on its own line. Nothing
+  about rules, scores or stores.
+- **Tightness or a stretch he cannot do** is his to say. Record a lasting one with action `profile` on his say-so; for a
+  sore or painful area, plan around it and never stretch into pain.
+- **Poses under `waiting_for_him`** (action `profile`) are kept out because their movement was inferred or he is
+  uncertain. Never describe one as known; only his "fine" or "like" lets it in.
+- **Logging:** when he pastes the code from the timer page, call action `log` with it. At the next planning conversation,
+  if action `history` lists a session under `not_logged`, ask once for its code; with none it stays unknown, never done.
+  The timer finishing is not him confirming the stretches.
+- **If the tool is down:** `python3 scripts/mobility_link.py --list`, then the same script with the poses you choose. Its
+  code logs later like any other.
+
 ## Constraints to carry
 
 - The upright Zwift bike is uncomfortable for him at his current weight; the recumbent or gym
@@ -334,7 +355,8 @@ He authors at night and trains the next morning with **zero chance to adjust.**
 - ACWR: strength load (Hevy) and cardio load (Strava) are tracked separately; read an ACWR
   alert in that siloed context.
 - How he records the gym (owner ruling 2026-10-26, #5370): lift = Hevy, with Hevy's watch app for HR; cardio = the
-  Hevy block as the plan + the watch Workout app for HR; mobility = the Hevy block + the pliability app. Echoes fold in code.
+  Hevy block as the plan + the watch Workout app for HR; mobility = the Hevy block + the timer link
+  (`manage_mobility`). Echoes fold in code.
   After a cardio block that a Hevy block follows, he ends the watch cardio workout and restarts Hevy's watch workout
   (owner ruling A, #5390): the cardio note's `After:` line says so. A Hevy push carrying its own heart rate is kept
   as the lift's heart-rate member (`workout_identity`), so the lift is counted once.

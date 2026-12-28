@@ -1,8 +1,8 @@
 # Life Platform — MCP Tool Catalog
 
-> **Status:** generated · **Owner:** Matthew · **Verified:** 2026-12-17
+> **Status:** generated · **Owner:** Matthew · **Verified:** 2026-12-28
 
-**Version:** v8.6.0 | **Last updated:** 2026-12-17 | **Total tools:** 100
+**Version:** v8.6.0 | **Last updated:** 2026-12-28 | **Total tools:** 101
 
 > **GENERATED FILE — do not hand-edit the tables.** Regenerate via
 > `python3 scripts/generate_mcp_tool_catalog.py` (pure AST parse of `mcp/registry.py`;
@@ -21,7 +21,7 @@
 
 ---
 
-## All 100 Tools — by module
+## All 101 Tools — by module
 
 | Module | Tools |
 |---|---|
@@ -46,6 +46,7 @@
 | `mcp/tools_labs.py` | 2 |
 | `mcp/tools_cgm.py` | 1 |
 | `mcp/tools_social_connection.py` | 1 |
+| `mcp/tools_mobility.py` | 1 |
 | `mcp/tools_sick_days.py` | 1 |
 | `mcp/tools_social.py` | 1 |
 | `mcp/tools_todoist.py` | 4 |
@@ -226,6 +227,12 @@
 | Tool | Key Params | Description |
 |------|-----------|-------------|
 | `get_social_connection_trend` | start_date=, end_date= | Social connection quality trend from journal entries. Tracks enriched_social_quality (alone/surface/meaningful/deep) over time with rolling averages, streaks, and PERMA wellbeing model context. Correlates social quality with recovery, HRV, sleep, stress. Seligman: Relationships are the #1 predictor of sustained wellbeing. Use for: 'social connection trend', 'meaningful connections', 'PERMA score'. |
+
+### mcp.tools_mobility (`mcp/tools_mobility.py`)
+
+| Tool | Key Params | Description |
+|------|-----------|-------------|
+| `manage_mobility` | action, date=, mode=, kind=, minutes=, regions=[], before_lift=, no_repeat_days=, reseed=, test=, result_code=, notes=, days=, set=, equipment=[] | OWNER-ONLY. Stretching and mobility sessions, separate from strength training. action='plan': build a session for `date` and return the poses with the reason for each, the minutes and `timer_url`, the hands-free timer link to give him. mode='in_lift' (10 min, 15 at most) for the end of a lifting day; 'express' 10, 'standard' 20-25 or 'extended' 30-40 min on its own, any time of day. Leave `kind` out to rotate; 'pre_sleep' for a wind-down. The same request returns the same session; reseed=true for a different one. action='log': record a finished session from the code the timer page copies (a hand-made link's code is accepted too). action='history': what he performed, region counts, and planned sessions with no result, which are unknown, never done. action='profile': read or change what he cannot do yet, excludes, is uncertain about, likes or dislikes; change it only on his say-so. `waiting_for_him` lists poses kept out because nobody has confirmed what they are; only his 'fine' or 'like' lets one in. Never quoted on the site or in an email. |
 
 ### Sick Days (`mcp/tools_sick_days.py`)
 

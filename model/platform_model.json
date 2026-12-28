@@ -4599,6 +4599,27 @@
     {
       "direction": "read",
       "lambda": null,
+      "module": "lambdas/training/mobility_repo.py",
+      "partition": "mobility",
+      "via": "pk"
+    },
+    {
+      "direction": "unknown",
+      "lambda": null,
+      "module": "lambdas/training/mobility_repo.py",
+      "partition": "mobility",
+      "via": "pk"
+    },
+    {
+      "direction": "write",
+      "lambda": null,
+      "module": "lambdas/training/mobility_repo.py",
+      "partition": "mobility",
+      "via": "pk"
+    },
+    {
+      "direction": "read",
+      "lambda": null,
       "module": "lambdas/training/note_requests.py",
       "partition": "training_constraints",
       "via": "pk"
@@ -8587,14 +8608,14 @@
       "contracts_enrolled": 16,
       "contracts_known": 15,
       "contracts_ratchet": 16,
-      "edges": 821,
+      "edges": 824,
       "lambdas": 108,
-      "mcp_tool_modules": 49,
-      "mcp_tools": 100,
-      "partitions": 132,
+      "mcp_tool_modules": 50,
+      "mcp_tools": 101,
+      "partitions": 133,
       "privacy_fields_owner_only": 95,
       "privacy_fields_owner_published": 11,
-      "privacy_sources_owner_only": 28,
+      "privacy_sources_owner_only": 29,
       "privacy_sources_owner_published": 3,
       "scheduled_lambdas": 81,
       "schedules": 99
@@ -8602,8 +8623,8 @@
     "coverage": {
       "edge_sites": {
         "sites_dynamic": 406,
-        "sites_resolved": 1025,
-        "sites_total": 1431
+        "sites_resolved": 1033,
+        "sites_total": 1439
       },
       "schedule_resolution": {
         "dynamic": 0,
@@ -9138,6 +9159,11 @@
       "ingestion": false,
       "privacy_tier": "public"
     },
+    "mobility": {
+      "class": "cross_phase",
+      "ingestion": false,
+      "privacy_tier": "owner_only"
+    },
     "mood": {
       "class": "raw_timeseries",
       "ingestion": false,
@@ -9622,6 +9648,7 @@
       "macrofactor": "owner_only",
       "may_tracker": "owner_only",
       "measurements": "owner_published",
+      "mobility": "owner_only",
       "named_human_contact": "owner_only",
       "notion": "owner_only",
       "nutrition_titration": "owner_only",

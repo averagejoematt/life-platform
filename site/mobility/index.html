@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Mobility timer — averagejoematt</title>
+  <meta name="description" content="A hands-free stretching timer. It plays the session carried in its link.">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0D0F10">
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/assets/css/clean.css">
+  <link rel="stylesheet" href="/assets/css/mobility.css">
+  <script src="/assets/js/boot_theme.js"></script>
+</head>
+<body>
+<div class="ck-page mt">
+  <main class="ck-main">
+    <section class="ck-section" id="ready" hidden>
+      <h1 id="title">Mobility</h1>
+      <ol class="mt-list" id="list"></ol>
+      <div class="ck-actions">
+        <button class="ck-btn" id="start" disabled>Start</button>
+        <button class="ck-btn ck-btn--ghost" id="resume" hidden disabled>Resume</button>
+      </div>
+      <p class="ck-label"><label for="mode">Sound</label>
+        <select id="mode"><option value="track">Phone can be locked</option><option value="live">Screen on, over my music</option></select></p>
+      <p class="ck-small" id="status" role="status"></p>
+    </section>
+
+    <section class="ck-section" id="run" hidden>
+      <p class="ck-label" id="place"></p>
+      <h1 id="pose"></h1>
+      <p class="mt-side" id="side"></p>
+      <p class="mt-count" id="count" role="timer"></p>
+      <p class="ck-soft" id="phase"></p>
+      <p class="ck-soft" id="next"></p>
+      <div class="ck-actions">
+        <button class="ck-btn" id="toggle">Pause</button>
+        <button class="ck-btn ck-btn--ghost" id="skip">Skip</button>
+        <button class="ck-btn ck-btn--ghost" id="stop">End</button>
+      </div>
+    </section>
+
+    <section class="ck-section" id="end" hidden>
+      <h1>Session finished</h1>
+      <div class="ck-actions">
+        <button class="ck-btn" id="all-done">All done as timed</button>
+        <button class="ck-btn ck-btn--ghost" id="copy">Copy result</button>
+      </div>
+      <div class="ck-actions">
+        <button class="ck-btn ck-btn--ghost" id="carry-on" hidden>Carry on where I stopped</button>
+        <button class="ck-btn ck-btn--ghost" id="again">Do it again</button>
+      </div>
+      <p class="ck-small" id="copied" role="status"></p>
+      <ol class="mt-list" id="review"></ol>
+      <p class="ck-label"><label for="code">Result code</label></p>
+      <textarea id="code" readonly rows="3"></textarea>
+    </section>
+
+    <section class="ck-section" id="problem" hidden>
+      <h1>No session here</h1>
+      <p id="problem-text"></p>
+    </section>
+  </main>
+</div>
+<script type="module" src="/assets/js/mobility_ui.js"></script>
+</body>
+</html>

@@ -82,7 +82,9 @@ def _args(tool: str, **overrides):
     for field in schema.get("required", []) or []:
         if field in overrides:
             continue
-        payload[field] = _PLACEHOLDER.get((props.get(field) or {}).get("type", "string"), "x")
+        payload[field] = ((props.get(field) or {}).get("enum") or [_PLACEHOLDER.get((props.get(field) or {}).get("type", "string"), "x")])[
+            0
+        ]
     payload.update(overrides)
     return payload
 

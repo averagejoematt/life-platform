@@ -2,6 +2,7 @@
 User-agent: *
 Allow: /
 Disallow: /next/
+Disallow: /mobility/
 Disallow: /reference/
 Disallow: /_v9_previous/
 

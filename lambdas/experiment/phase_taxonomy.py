@@ -357,6 +357,9 @@ SOURCE_CLASS: dict[str, str] = {
     # score it cannot be recomputed from anything, because the input was a sentence he spoke
     # once. NEVER tagged, never wiped, never phase-filtered.
     "training_constraints": CROSS_PHASE,
+    # Mobility plans, performed sessions and profile (`training/mobility_repo.py`). CROSS_PHASE for the same reason: his
+    # limitations and what he actually did are his own record, unrelated to any experiment cycle and not recomputable.
+    "mobility": CROSS_PHASE,
     # #6158: the recommendation record (REC#<rec_id> + its REC#<rec_id>#EV# events, `coach/recommendation_record.py`).
     # CROSS_PHASE for the coach_corrections reason: his answers to coaching are his own statements, and the
     # record of what he was told and what came of it is the learning — it must outlive any cycle. Never tagged,

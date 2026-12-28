@@ -39,6 +39,7 @@ UNLISTED_PAGES = {
     "/mind/": "0-second redirect stub to /data/reading/ — chrome-free by design (#1104)",
     "/subscribe/confirm/": "email-flow landing — reached from the confirmation email, never from menus",
     "/kit/": "v8 kit specimen (#4581) — a build reference reached by direct URL only; noindex, in no menu and no sitemap",
+    "/mobility/": "the owner's stretching timer — opened from a link in his plan, never from a menu; noindex, holds no data",
     # #5534: the two v8 kit pages with no v9 twin. Served at their URLs (nothing deleted, no 301s), noindex, canonical to
     # their v9 successor (`/`, /system/) — so the self-canonical that used to count as their link is gone by design.
     # #6223: the /next/v8/ originals that linked them are retired; a /next/v8/start/ or /next/v8/coaches/ address now
