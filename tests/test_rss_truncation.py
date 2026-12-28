@@ -66,7 +66,7 @@ def _run_builder(monkeypatch, tmp_path, excerpt):
             return False
 
     def _fake_urlopen(url, timeout=0):
-        return _FakeResp(json.dumps(payload).encode("utf-8"))
+        return _FakeResp(json.dumps({"weeks": []} if url == v4_build_rss.CHAPTERS_SRC else payload).encode("utf-8"))
 
     monkeypatch.setattr(v4_build_rss, "urlopen", _fake_urlopen)
     # Keep the feed to the single crafted item — no real essay manifest.

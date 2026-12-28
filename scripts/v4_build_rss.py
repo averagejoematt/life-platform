@@ -24,6 +24,7 @@ import html
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -228,20 +229,84 @@ def esc(s) -> str:
     return html.escape(str(s if s is not None else ""), quote=False)
 
 
-def _freshness_check(posts: list[dict]) -> None:
-    """Regression guard: fail the build if the newest post is older than 45 days."""
+# A quiet spell is normal; a feed read from a dead path is not. Age alone cannot tell them apart, so an old newest post
+# only warns (owner ruling 2026-12-28: it had stopped every site deploy) and the checks below do the stopping.
+STALE_DAYS = 45
+# The NEWEST published chapter missing from the feed stops the build: that is what a frozen source looks like. When the
+# owner took that chapter down on purpose while its row still reads published, name it here: {"YYYY-MM-DD": "why"}.
+# An older missing chapter (withdrawn, unlisted, or rotated out of a shorter feed) needs no entry.
+REMOVED_CHAPTERS: dict[str, str] = {}
+
+
+def _stop(why: str) -> None:
+    print(f"❌ RSS check: {why}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def _source_posts(data) -> list[dict]:
+    """The posts of the live chronicle manifest, newest first. Stops on an empty or malformed one, never skips an entry."""
+    posts = data.get("posts") if isinstance(data, dict) else data
+    if not isinstance(posts, list):
+        _stop("the chronicle manifest has no list of posts")
     if not posts:
-        print("❌ RSS freshness check: no posts found — is the feed reachable?", file=sys.stderr)
-        raise SystemExit(1)
+        _stop("the chronicle manifest is empty")
+    for i, p in enumerate(posts):
+        if not isinstance(p, dict) or not p.get("title") or not (p.get("url") or p.get("week") is not None):
+            _stop(f"post {i} of the chronicle manifest has no title or no address")
+        try:
+            datetime.strptime(str(p.get("date")), "%Y-%m-%d")
+        except ValueError:
+            _stop(f"post {i} of the chronicle manifest has no valid date ({p.get('date')!r})")
+    return sorted(posts, key=lambda p: p["date"], reverse=True)
+
+
+def _freshness_check(posts: list[dict]) -> None:
+    """Warn, never stop, when the newest post is older than STALE_DAYS."""
     newest_date = datetime.strptime(posts[0]["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    cutoff = datetime.now(timezone.utc) - timedelta(days=45)
-    if newest_date < cutoff:
-        print(
-            f"❌ RSS freshness check: newest post {posts[0]['date']} is older than 45 days "
-            f"— the feed is probably sourcing a dead path.",
-            file=sys.stderr,
-        )
-        raise SystemExit(1)
+    if newest_date < datetime.now(timezone.utc) - timedelta(days=STALE_DAYS):
+        print(f"⚠️  RSS: the newest chronicle post is {posts[0]['date']}, more than {STALE_DAYS} days old (a warning, not a failure)")
+
+
+def _completeness_check(posts: list[dict], chapters) -> None:
+    """Compare the feed's source with /api/chapters, which also reads the chapter rows themselves: a chapter published
+    in the store but absent from the manifest is still served there as ``published``. Held and retired chapters are not."""
+    weeks = chapters.get("weeks") if isinstance(chapters, dict) else None
+    if not isinstance(weeks, list):
+        _stop("/api/chapters served no list of weeks, so the feed cannot be checked against it")
+    urls, days = {p.get("url") for p in posts}, {p["date"] for p in posts}
+    published = [w for w in weeks if isinstance(w, dict) and w.get("status") == "published" and w.get("date")]
+    if not published:
+        return
+    newest = max(str(w["date"]) for w in published)
+    for w in published:
+        day = str(w["date"])
+        if (w["url"] in urls) if w.get("url") else (day in days):
+            continue
+        if day in REMOVED_CHAPTERS:
+            print(f"RSS: the chapter of {day} is left out on purpose — {REMOVED_CHAPTERS[day]}")
+        elif day == newest:
+            _stop(
+                f"the newest published chapter ({day}) is missing from the chronicle manifest, so the feed is reading a "
+                "stale or wrong source. If it was removed on purpose, name it in REMOVED_CHAPTERS; if it is being published "
+                "right now, run this again"
+            )
+        else:
+            print(f"⚠️  RSS: the published chapter of {day} is not in the feed (removed or rotated out)")
+
+
+def _output_check(xml: str, expected: int) -> None:
+    """The generated feed itself, before it replaces the last good one: it parses, holds every item, and each item has a
+    title, a link and its own guid."""
+    try:
+        items = list(ET.fromstring(xml).iter("item"))  # noqa: S314 — the feed this script just built
+    except ET.ParseError as e:
+        _stop(f"the generated feed is not valid XML ({e})")
+    if len(items) != expected or not items:
+        _stop(f"the generated feed holds {len(items)} items, expected {expected}")
+    if any(not (i.findtext(tag) or "").strip() for i in items for tag in ("title", "link", "guid")):
+        _stop("an item in the generated feed has no title, link or guid")
+    if len({i.findtext("guid") for i in items}) != len(items):
+        _stop("two items in the generated feed share one guid")
 
 
 def _blog_posts() -> list[dict]:
@@ -415,9 +480,7 @@ def build_wrong_feed() -> int:
 def main() -> int:
     with urlopen(SRC, timeout=20) as r:
         data = json.load(r)
-    posts = data.get("posts", data if isinstance(data, list) else [])
-    posts = [p for p in posts if p.get("date") and p.get("title")]
-    posts.sort(key=lambda p: p["date"], reverse=True)
+    posts = _source_posts(data)
     with urlopen(CHAPTERS_SRC, timeout=20) as r:  # #5946: a fetch failure fails the build, as SRC does
         chapters = json.load(r)
     published = published_at_by_url(chapters)
@@ -427,8 +490,8 @@ def main() -> int:
     for p in posts:  # chronicle items only: an essay's `date` (blog.json) is its publication day
         p["_pub"] = rfc822_instant(published[p["url"]]) if p.get("url") in published else None
 
-    # Freshness-guard the CHRONICLE feed only (it detects a dead source path);
-    # Matt's essays are occasional by nature and must never trip it — merge after.
+    # Guard the CHRONICLE feed only; Matt's essays are occasional by nature and are merged after.
+    _completeness_check(posts, chapters)
     _freshness_check(posts)
     posts += _blog_posts()
     posts += _feature_posts()  # the editorial release: one item per feature, nothing else changes
@@ -484,6 +547,7 @@ def main() -> int:
         "  </channel>\n"
         "</rss>\n"
     )
+    _output_check(xml, len(posts))
     OUT.write_text(xml, encoding="utf-8")
     OUT_ALIAS.write_text(xml, encoding="utf-8")
     print(f"✅ wrote {OUT} + {OUT_ALIAS} — {len(items)} items, newest {posts[0]['date'] if posts else 'n/a'}")
