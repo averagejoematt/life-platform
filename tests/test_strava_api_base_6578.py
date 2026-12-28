@@ -1,4 +1,8 @@
-"""#6578 — Strava's REST base moves to https://api-v3.strava.com on 2027-01-04; pin the host."""
+"""#6578 — Strava's REST base is moving to https://v3.api.strava.com on a date not yet announced.
+
+The 2027-01-04 switch to https://api-v3.strava.com was withdrawn by Strava (December 2026 email):
+that host will not exist. The switch is disarmed until Strava confirms the new date.
+"""
 
 import os
 import re
@@ -19,21 +23,36 @@ from ingestion import strava_lambda as sl  # noqa: E402
 SRC = Path(sl.__file__).read_text()
 
 
-def test_base_before_and_after_switch():
-    before = datetime(2027, 1, 3, 23, 59, tzinfo=timezone.utc)
-    after = datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc)
-    assert sl.strava_api_base(before) == "https://www.strava.com/api/v3"
-    assert sl.strava_api_base(after) == "https://api-v3.strava.com"
+def test_switch_is_disarmed_until_strava_announces_a_date():
+    assert sl.STRAVA_API_BASE_SWITCH_DATE is None
+    for when in (
+        datetime(2026, 12, 28, tzinfo=timezone.utc),
+        datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc),
+        datetime(2027, 6, 1, tzinfo=timezone.utc),
+    ):
+        assert sl.strava_api_base(when) == "https://www.strava.com/api/v3"
+    assert sl.strava_api_base() == "https://www.strava.com/api/v3"
+
+
+def test_withdrawn_host_is_never_used():
+    assert "api-v3.strava.com" not in sl.STRAVA_API_BASE_NEW
+    assert sl.STRAVA_API_BASE_NEW == "https://v3.api.strava.com"
+
+
+def test_date_gate_still_works_once_armed(monkeypatch):
+    monkeypatch.setattr(sl, "STRAVA_API_BASE_SWITCH_DATE", datetime(2027, 3, 1, tzinfo=timezone.utc))
+    assert sl.strava_api_base(datetime(2027, 2, 28, 23, 59, tzinfo=timezone.utc)) == "https://www.strava.com/api/v3"
+    assert sl.strava_api_base(datetime(2027, 3, 1, tzinfo=timezone.utc)) == "https://v3.api.strava.com"
 
 
 def test_urls_are_built_from_the_one_constant(monkeypatch):
     seen = []
-    monkeypatch.setattr(sl, "strava_api_base", lambda now=None: "https://api-v3.strava.com")
+    monkeypatch.setattr(sl, "strava_api_base", lambda now=None: "https://v3.api.strava.com")
     monkeypatch.setattr(sl, "_strava_get", lambda url, secret: (seen.append(url) or [], secret))
     sl._fetch_activities_in_range({}, 1, 2)
     sl._fetch_activity_zones("9", {})
     sl._fetch_activity_streams("9", {})
-    assert len(seen) == 3 and all(u.startswith("https://api-v3.strava.com/") for u in seen)
+    assert len(seen) == 3 and all(u.startswith("https://v3.api.strava.com/") for u in seen)
 
 
 def test_no_hardcoded_strava_host_outside_constants():
@@ -49,7 +68,7 @@ def test_oauth_refresh_stays_on_token_endpoint():
 # --- fallback to the legacy base (coordinator ruling): new host only, 404 / URLError only ---
 import urllib.error  # noqa: E402
 
-_NEW = "https://api-v3.strava.com/athlete/activities"
+_NEW = "https://v3.api.strava.com/athlete/activities"
 _OLD = "https://www.strava.com/api/v3/athlete/activities"
 _SECRET = {"access_token": "t", "expires_at": 4102444800}
 
