@@ -803,6 +803,14 @@ def benchmark_trends(*, _g) -> dict:
         return {"statusCode": 200, "headers": {**CORS_HEADERS, "Cache-Control": "max-age=300"}, "body": json.dumps({"trends": []})}
 
 
+def _public_note(ex: dict) -> str:
+    """His workout note as the site may show it. Stretching is private (owner, 2026-12-28): never that block's note, and
+    never a stretching-timer link pasted into another one."""
+    from training.hevy_note_types import without_mobility
+
+    return "" if "stretch" in str(ex.get("name") or "").lower() else without_mobility(ex.get("notes"))
+
+
 def workouts(*, _g, window: tuple[str, str] | None = None) -> dict:
     """
     GET /api/workouts
@@ -857,7 +865,7 @@ def workouts(*, _g, window: tuple[str, str] | None = None) -> dict:
                         "distance_m": _num(s.get("distance_m")),
                     }
                 )
-            exercises.append({"name": ex.get("name"), "notes": ex.get("notes") or "", "sets": sets})
+            exercises.append({"name": ex.get("name"), "notes": _public_note(ex), "sets": sets})
         workouts.append(
             {
                 "date": w.get("date"),

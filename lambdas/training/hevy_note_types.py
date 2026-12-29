@@ -24,6 +24,7 @@ and hevy_common (read side) can both import it without pulling the other's I/O.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from training.pinned_setup import split_setup
@@ -69,6 +70,27 @@ NOTE_TYPES: dict[str, dict[str, Any]] = {
         "platform": "reads as feedback",
     },
 }
+
+
+# The stretching text the routine writer puts in the Stretching block (mcp/hevy_stretching.py): from its heading to its link.
+MOBILITY_NOTE_HEADING = "Mobility · "
+_LINK = r"(?:https?://)?[\w.-]+/mobility/?#\s*\w=\s*[\w-]+"
+_POSE_LINE = r"[^\n]*\d(?::\d\d| reps)(?: each side)?"
+_MOBILITY_NOTE_RE = re.compile(
+    rf"{MOBILITY_NOTE_HEADING}(?:(?!{MOBILITY_NOTE_HEADING}).)*?{_LINK}"  # the whole text, however it was wrapped
+    rf"|{MOBILITY_NOTE_HEADING}[^\n]*(?:\n{_POSE_LINE}(?=\n|$))*"  # its pose list, copied without the link
+    rf"|{_LINK}|\b[rd]=eN[\w-]{{20,}}",  # a link, or only the code from one
+    re.S | re.I,
+)
+
+
+def without_mobility(note: str | None) -> str:
+    """A workout note with the platform's own stretching text and timer link removed; any other note is returned as it is.
+
+    Hevy keeps a routine's note out of the performed workout, so this normally finds nothing. It is here because workout
+    notes are public (`/api/workouts`) and mobility is not: the link spells out the session, so a pasted one would leak it."""
+    text = note or ""
+    return _MOBILITY_NOTE_RE.sub("", text).strip() if _MOBILITY_NOTE_RE.search(text) else text
 
 
 def owner_session_note(exercises: list[dict[str, Any]] | None) -> str:

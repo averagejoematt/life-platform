@@ -160,7 +160,7 @@ from mcp.tools_health import tool_get_daily_metrics, tool_get_readiness_score, t
 from mcp.tools_hevy import tool_get_workout_detail, tool_get_workouts
 
 # ADR-066 (2026-05-31): Hevy routine write-loop fat tool.
-from mcp.tools_hevy_routine import tool_manage_hevy_routine
+from mcp.tools_hevy_routine import STALL_CHECK_INPUT, tool_manage_hevy_routine
 from mcp.tools_journal import tool_get_flourishing_trend, tool_get_mood, tool_manage_diary_claims, tool_mark_journal_quote
 from mcp.tools_labs import tool_get_freshness_status, tool_get_labs
 from mcp.tools_lifestyle import (
@@ -1656,11 +1656,10 @@ TOOLS = {
                         "description": "draft_custom (#6380): why this session has no cardio block (recorded).",
                     },
                     "routine_id": {"type": "string", "description": "Routine id. Required for dry_run, commit, get, archive, adherence."},
+                    "stretching": {"type": "boolean", "description": "dry_run/commit: false leaves out the stretching session."},
+                    **STALL_CHECK_INPUT,
                     "owner_override_redteam": {"type": "boolean", "description": "commit (#4066): owner-only override."},
                     "override_reason": {"type": "string", "description": "commit (#4066): the owner's own words for that override."},
-                    "movement_key": {"type": "string", "description": "stall_check: the movement to assess (e.g. 'lat_pulldown')."},
-                    "template_id": {"type": "string", "description": "stall_check: exact Hevy template id, when movement_key misses."},
-                    "sessions": {"type": "integer", "default": 6, "description": "stall_check: recent sessions to read (3-20)."},
                     "target_date": {"type": "string", "description": "ISO YYYY-MM-DD. Defaults to today (UTC)."},
                     "start_date": {"type": "string", "description": "List action: range start (YYYY-MM-DD)."},
                     "end_date": {"type": "string", "description": "List action: range end (YYYY-MM-DD)."},

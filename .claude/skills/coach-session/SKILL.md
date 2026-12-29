@@ -332,8 +332,11 @@ He authors at night and trains the next morning with **zero chance to adjust.**
 After the plan card, or on its own whenever he asks for stretching (skip the strength steps then), call
 `manage_mobility` action `plan` for the day.
 
-- **Lifting day:** `mode="in_lift"`: 10 minutes by default, `minutes` up to 15 if he asks. It is played during the Hevy
-  routine's Stretching block, which stays as it is and is where he logs it.
+- **Lifting day:** `mode="in_lift"`: 10 minutes by default, `minutes` up to 15 if he asks. Plan it before the Hevy commit:
+  `manage_hevy_routine` puts the day's session in the routine's Stretching block (poses, doses, then the timer link), adds
+  the block when the draft has none, and plans a default session if you did not. `stretching=false` only if he says no. If
+  the routine is written any other way, put the plan's `hevy_note` in the Stretching block's note yourself, never in the
+  routine-level notes. He logs the block in Hevy as before.
 - **Any other day:** `mode="standard"`, or `express` / `extended` for the time he has. Leave `kind` out to rotate.
   `kind="pre_sleep"` for an evening wind-down. A second session on one day only when he asks.
 - **Show him** the type and minutes, each pose with its dose and reason, and the timer link on its own line. Nothing
@@ -342,9 +345,11 @@ After the plan card, or on its own whenever he asks for stretching (skip the str
   sore or painful area, plan around it and never stretch into pain.
 - **Poses under `waiting_for_him`** (action `profile`) are kept out because their movement was inferred or he is
   uncertain. Never describe one as known; only his "fine" or "like" lets it in.
-- **Logging:** when he pastes the code from the timer page, call action `log` with it. At the next planning conversation,
-  if action `history` lists a session under `not_logged`, ask once for its code; with none it stays unknown, never done.
-  The timer finishing is not him confirming the stretches.
+- **Logging:** the timer is optional, so ask how it went, not for a code. Record what he says with action `log`:
+  `as_planned=true`, or what he `skipped` or `modified`, with `minutes` and his own words in `notes`. A pasted timer code goes
+  in `result_code`; either order, or both, is still one session. At the next planning conversation, if action `history`
+  lists a session under `not_logged`, ask once; with no answer it stays unknown, never done. The timer finishing is not him
+  confirming the stretches, and `again=true` is only for a session he says he did twice.
 - **If the tool is down:** `python3 scripts/mobility_link.py --list`, then the same script with the poses you choose. Its
   code logs later like any other.
 

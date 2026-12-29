@@ -289,8 +289,9 @@ REPLAY_SEMANTICS: dict[str, tuple[str, str]] = {
     "create_experiment": (READ_BEFORE_WRITE, "pre-reads and RAISES on a duplicate rather than upserting"),
     "manage_mobility": (
         READ_BEFORE_WRITE,
-        "plan returns the day's stored session for the same request (reseed=true is a deliberate new one); log keys the "
-        "result on session id + start time with a conditional put; profile converges on the same marks",
+        "plan returns the day's stored session for the same request (reseed=true is a deliberate new one); log keeps one "
+        "record per session id, whether from his words or a timer code, and writes only if the row it read is unchanged (again=true "
+        "is a deliberate second run, keyed on its start); profile converges on the same marks",
     ),
     "manage_training_phase": (
         READ_BEFORE_WRITE,
