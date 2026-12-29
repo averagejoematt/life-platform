@@ -92,6 +92,21 @@ def result(page):
 
 
 @pytest.mark.parametrize("mode", ["track", "live"])
+def test_a_private_pose_plays_and_its_name_never_leaves_the_phone(page, base, mode):
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    steps = (Step("own-made-up", "Made Up", "left", 2, None, 2, 1, ""), Step("own-made-up", "Made Up", "right", 2, None, 2, 1, ""))
+    page.goto(timer_url(Routine("0123456789ac", "2026-12-30", "hips", "express", "standalone", steps), base))
+    page.select_option("#mode", mode)
+    page.wait_for_selector(READY)
+    page.click("#start")
+    until(page, "document.getElementById('pose').textContent === 'Made Up'")
+    done = result(page)
+    assert [s.end for s in done.steps] == ["timer", "timer"]
+    assert asked and not any("own-" in url.split("#")[0] for url in asked)
+
+
+@pytest.mark.parametrize("mode", ["track", "live"])
 def test_a_session_with_a_pause_a_skip_and_a_reload(page, base, mode):
     page.goto(link(base))
     page.select_option("#mode", mode)

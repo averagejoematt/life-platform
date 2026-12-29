@@ -1,6 +1,7 @@
 """manage_mobility: plan, log, history, profile."""
 
 import importlib
+import json
 import os
 import sys
 from dataclasses import replace
@@ -25,6 +26,7 @@ def tool(monkeypatch):
     table = Table()
     monkeypatch.setattr(mod, "_table", lambda: table)
     monkeypatch.setattr(mod, "pacific_today", lambda: DAY)
+    monkeypatch.setattr("mcp.hevy_stretching.refresh", lambda *a: [])  # no routine on Hevy; test_mobility_hevy_link has them
 
     def call(**args):
         return mod.tool_manage_mobility(args)
@@ -380,3 +382,120 @@ def test_a_short_note_inside_a_longer_one_is_still_kept(tool):
     tool(action="log", as_planned=True, notes="left hip not tight")
     assert tool(action="log", notes="tight")["notes"] == "left hip not tight\ntight"
     assert tool(action="log", notes="tight")["status"] == "already_logged"
+
+
+# ── Slice 2, release 1 ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+OWN = {
+    "id": "own-made-up", "name": "Made Up", "primary": ["quads"], "type": "static", "unilateral": True, "position": "kneeling",
+    "default": 120, "minimum": 60, "maximum": 180, "difficulty": 2, "how": "Kneel.", "cues": ["Sit tall"], "verified": True,
+}  # fmt: skip
+
+
+def test_a_private_pose_is_planned_logged_and_remembered_once_he_approves_it(tool):
+    out = tool(action="profile", private_poses=[OWN])
+    assert out["private_poses"] == 1 and "own-made-up" in out["waiting_for_him"]
+    quads = {"action": "plan", "date": DAY, "mode": "express", "regions": ["quads"]}
+    assert not any("own-made-up" in [p["pose_id"] for p in tool(**quads, reseed=True)["poses"]] for _ in range(15))
+    tool(action="profile", set={"made up": "like"})
+    plan = next(p for p in (tool(**quads, reseed=True) for _ in range(40)) if "Made Up" in names(p))
+    done = tool(action="log", session_id=plan["session_id"], as_planned=True)
+    assert "Made Up" in done["done"] and "own-made-up" in tool(action="history")["sessions"][0]["pose_ids"]
+    assert tool(action="log", result_code=ran(plan["timer_url"]))["status"] == "updated"
+
+
+def test_private_poses_are_stored_all_or_nothing(tool):
+    for bad in ({**OWN, "id": "made-up"}, {**OWN, "id": "own-x", "name": "Pigeon"}, {"id": "own-y"}, "x"):
+        assert "error" in tool(action="profile", private_poses=[OWN, bad]) and not tool.table.rows
+    tool(action="profile", private_poses=[OWN])
+    fixed = tool(action="profile", private_poses=[{**OWN, "how": "Kneel tall."}], pose="Made Up")
+    assert fixed["pose"]["how"] == "Kneel tall."
+
+
+def test_an_exercise_in_full_keeps_the_three_facts_apart(tool):
+    pose = tool(action="profile", pose="couch stretch")["pose"]
+    assert pose["mechanics_checked"] is True and pose["evidence"] == "professional" and pose["his_marks"] == []
+    assert pose["can_be_planned"] is False and pose["how"] and pose["cues"] and pose["modify"] and pose["source_url"]
+    after = tool(action="profile", set={"couch stretch": "fine"}, pose="couch stretch")["pose"]
+    assert after["his_marks"] == ["confirmed"] and after["can_be_planned"] is True and after["evidence"] == pose["evidence"]
+
+
+def test_he_names_the_version_he_does(tool):
+    start = tool(action="profile", set={"wrist leans": "like"})
+    assert set(start["needs_version"]["wrist-leans"]) == {"shoulders_forward", "hips_back"}
+    assert "error" in tool(action="profile", version={"wrist leans": "sideways"})
+    assert "error" in tool(action="profile", version={"pigeon": "hips_back"})
+    out = tool(action="profile", version={"wrist leans": "hips_back"})
+    assert out["needs_version"] == {} and out["versions"] == {"wrist-leans": "hips_back"}
+    changed = tool(action="profile", version={"wrist leans": "shoulders_forward"}, pose="wrist leans")["pose"]
+    assert "shoulders" in changed["how"] and changed["can_be_planned"] is True
+
+
+def test_a_limitation_is_kept_with_its_reason_and_lifted_on_his_word(tool):
+    out = tool(action="profile", avoid={"Lower back": "disc", "kneeling": "knee"})
+    assert out["avoid"] == {"lower_back": "disc", "kneeling": "knee"} and "pigeon" in out["kept_out_by_avoid"]
+    assert "error" in tool(action="profile", avoid={"elbow": "x"}, set={"frog": "exclude"})
+    assert tool(action="profile")["excluded"] == []
+    assert tool(action="profile", set={"pigeon": "fine"})["kept_out_by_avoid"] == out["kept_out_by_avoid"]  # a mark never lifts it
+    assert tool(action="profile", avoid={"kneeling": False, "lower back": False})["kept_out_by_avoid"] == []
+
+
+def test_a_new_limitation_replaces_every_open_session_and_no_other(tool):
+    today = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    later = tool(action="plan", date="2027-01-02", mode="standard", kind="hips")
+    done = tool(action="plan", date=DAY, mode="express", kind="upper")
+    tool(action="log", session_id=done["session_id"], as_planned=True)
+    trial = tool(action="plan", date=DAY, mode="standard", kind="hips", test=True)
+    out = tool(action="profile", avoid={"kneeling": "knee", "seated": "knee"})["replanned"]
+    assert {o["old_session_id"] for o in out} <= {today["session_id"], later["session_id"]} and out
+    for o in out:
+        assert o["session"]["session_id"] != o["old_session_id"] and o["session"]["kind"] == "hips" and "old_link" in o
+        again = tool(action="plan", date=o["date"], mode="standard", kind="hips")
+        assert again["session_id"] == o["session"]["session_id"]
+    ids = {r["session_id"] for (_, sk), r in tool.table.rows.items() if "#PLAN#" in sk}
+    assert {today["session_id"], later["session_id"], done["session_id"], trial["session_id"]} <= ids  # nothing is erased
+
+
+def test_a_session_done_before_the_limitation_was_reported_can_still_be_logged(tool):
+    old = tool(action="plan", date=DAY, mode="in_lift", kind="hips")
+    out = tool(action="profile", set={names(old)[0]: "cannot_yet"})["replanned"][0]
+    asked = tool(action="log", as_planned=True)["error"]  # which one did he do?
+    assert old["session_id"] in asked and out["session"]["session_id"] in asked
+    logged = tool(action="log", session_id=old["session_id"], as_planned=True)
+    assert logged["status"] == "logged" and names(old)[0] in logged["done"]
+    assert tool(action="history")["not_logged"] == []
+
+
+def test_the_link_and_note_never_say_why(tool):
+    tool(action="profile", avoid={"kneeling": "torn meniscus"}, set={"frog": "exclude"})
+    plan = tool(action="plan", date=DAY, mode="in_lift")
+    for text in (plan["hevy_note"], str(from_fragment(plan["timer_url"].split("#", 1)[1]))):
+        assert "meniscus" not in text and "Frog" not in text and not any(p["reason"] in text for p in plan["poses"])
+
+
+def test_a_call_with_one_bad_entry_changes_nothing_at_all(tool):
+    tool(action="plan", date=DAY, mode="standard", kind="hips")
+    before = json.dumps(tool.table.rows and [str(k) + str(v) for k, v in sorted(tool.table.rows.items())])
+    good = {"set": {"sumo-squat": "exclude"}, "avoid": {"kneeling": "x"}, "private_poses": [OWN]}
+    two = {"a": {"how": "Kneel.", "cues": ["Tall"]}}
+    for bad in (
+        {"pose": "no such pose"}, {"set": {"zzz": "fine"}}, {"avoid": {"elbow": "x"}}, {"version": {"wrist leans": "zzz"}},
+        {"private_poses": [{**OWN, "versions": two}]}, {"private_poses": [{"name": "x"}]}, {"private_poses": [{**OWN, "id": "own-made_up"}]},
+    ):  # fmt: skip
+        assert tool(action="profile", **{**good, **bad})["error_code"] == "INVALID_ARG", bad
+        assert json.dumps([str(k) + str(v) for k, v in sorted(tool.table.rows.items())]) == before, bad
+
+
+def test_a_limit_on_an_easier_pose_takes_the_harder_one_out_whatever_he_said_before(tool):
+    tool(action="profile", set={"saddle": "like"})
+    out = tool(action="profile", set={"saddle": "fine", "half-saddle": "cannot_yet"})
+    assert out["held_with_an_easier_one"] == ["saddle"]
+    for _ in range(20):
+        assert not {"Saddle", "Half Saddle"} & set(names(tool(action="plan", date=DAY, regions=["quads"], reseed=True)))
+    assert tool(action="profile", set={"saddle": "fine"})["held_with_an_easier_one"] == []  # said again, knowing that
+
+
+def test_an_addition_without_a_sourced_dose_is_not_put_to_him_as_a_choice(tool):
+    out = tool(action="profile", set={"Shoulder CARs": "fine"})
+    assert out["needs_a_dose"] == ["controlled-shoulder-rotations"] and out["confirmed"] == ["controlled-shoulder-rotations"]
+    assert "controlled-shoulder-rotations" not in out["waiting_for_him"]

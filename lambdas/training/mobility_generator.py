@@ -11,13 +11,13 @@ the holds to fit, then order by body position so he gets up and down as little a
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date as date_type
 from typing import Mapping, Sequence
 
 from common.pacific_time import parse_day_key
 
-from training.mobility_catalog import NEW_POSE_S, POSITIONS, SWITCH_S, Pose, fits, pose_steps
+from training.mobility_catalog import NEW_POSE_S, POSITIONS, SWITCH_S, Pose, fits, pose_steps, touches
 from training.mobility_routine import CONTEXTS, MODES, SESSION_KINDS, Routine, Step, session_id_for
 
 BODY_KINDS = ("full_body", "upper", "lower", "hips", "back_spine")  # the weekday rotation
@@ -37,6 +37,8 @@ class Profile:
     equipment: frozenset[str] = frozenset()
     uncertain: frozenset[str] = frozenset()  # he cannot tell what it is, so it waits
     confirmed: frozenset[str] = frozenset()  # he said it is fine
+    avoid: Mapping[str, str] = field(default_factory=dict)  # a joint, area or position he must keep out of -> his reason
+    versions: Mapping[str, str] = field(default_factory=dict)  # pose -> which reading of it he does
 
 
 @dataclass(frozen=True)
@@ -87,14 +89,35 @@ def _days_before(day: str, earlier: str) -> int:
     return (_day(day) - _day(earlier)).days
 
 
+def approved(pose: Pose, profile: Profile) -> bool:
+    """May it be served as far as knowing the pose goes? A pose he already did needs its mechanics checked or his word. One
+    we added, or one only his old app had, needs both. One with two readings waits until he says which, whatever its mark."""
+    said = pose.id in profile.confirmed | profile.favoured
+    if pose.versions:
+        return False
+    if pose.source == "common":
+        return pose.verified or said
+    return pose.verified and said and not needs_dose(pose)
+
+
+def needs_dose(pose: Pose) -> bool:
+    """An addition nobody we could read states a dose for. His approval alone does not let it in."""
+    return pose.source == "curated" and not pose.dose_note
+
+
+def limited(pose: Pose, profile: Profile) -> bool:
+    """A limitation wider than one pose. It beats every mark and every priority; only he can lift it."""
+    return any(touches(pose, area) for area in profile.avoid)
+
+
 def ruled_out(catalog: Mapping[str, Pose], profile: Profile) -> frozenset[str]:
-    """Every pose that must not be served: excluded, cannot do yet, uncertain, or with mechanics nobody has confirmed.
+    """Every pose that must not be served: excluded, cannot do yet, uncertain, inside a limitation, or not approved.
     Ruling a pose out rules out its harder versions too, unless he has said that harder one itself is fine."""
     vouched = profile.confirmed | profile.favoured
     limits = profile.excluded | profile.cannot_yet
 
     def out(pose: Pose) -> bool:
-        if pose.id in limits | profile.uncertain or not (pose.verified or pose.id in vouched):
+        if pose.id in limits | profile.uncertain or limited(pose, profile) or not approved(pose, profile):
             return True
         easier = pose.easier
         while easier and pose.id not in vouched:
@@ -122,6 +145,12 @@ def _target_seconds(request: Request, settings: Settings) -> int:
     return max(low, min(asked or aim, high))
 
 
+def _same_window(catalog: Mapping[str, Pose], pose_id: str) -> set[str]:
+    """The pose and its alternatives: doing one rests them all."""
+    group = catalog[pose_id].group if pose_id in catalog else None
+    return {pose_id} | {p.id for p in catalog.values() if group and p.group == group}
+
+
 def _region_state(
     catalog: Mapping[str, Pose], history: Sequence[HistoryDay], day: str
 ) -> tuple[dict[str, float], dict[str, int], dict[str, int]]:
@@ -134,7 +163,8 @@ def _region_state(
         if not 0 <= ago <= 14:
             continue
         for pose_id in h.pose_ids:
-            pose_days[pose_id] = min(ago, pose_days.get(pose_id, ago))
+            for used in _same_window(catalog, pose_id):
+                pose_days[used] = min(ago, pose_days.get(used, ago))
             for region in catalog[pose_id].primary if pose_id in catalog else ():
                 load[region] = load.get(region, 0.0) + (1.0 if ago <= 7 else 0.5)
                 region_days[region] = min(ago, region_days.get(region, ago))
@@ -146,11 +176,13 @@ def _pool(
 ) -> list[_Pick]:
     load, region_days, pose_days = _region_state(catalog, history, request.date)
     barred, asked = ruled_out(catalog, profile), set(request.regions)
-    direct = any(asked & set(p.primary) for p in catalog.values() if p.type != "breathing")
+    direct = any(asked & set(p.primary) for p in catalog.values() if p.type != "breathing" and p.id not in barred)
     heaviest = max(load.values(), default=0.0)
+    vouched = profile.confirmed | profile.favoured
 
     def usable(p: Pose) -> bool:
-        if not set(p.equipment) <= profile.equipment or p.type == "breathing":
+        ready = set(p.equipment) <= profile.equipment or p.id in vouched  # approving one that needs a step says he has a step
+        if not ready or p.type == "breathing":
             return False
         if kind == "targeted":  # an area no pose is mainly for (the neck) takes the poses that also reach it
             return bool(asked & set(p.primary if direct else p.primary + p.secondary))
@@ -181,7 +213,9 @@ def _pool(
             continue
         weight, reason = score(pose)
         stand_in: Pose | None = pose
-        if pose.id in barred and pose.id not in profile.cannot_yet:
+        if pose.id in barred and pose.id not in profile.cannot_yet and not (approved(pose, profile) and limited(pose, profile)):
+            continue  # only a pose he cannot do, or a limitation keeps out, hands its place to an easier one
+        if pose.id in profile.excluded | profile.uncertain:
             continue
         while stand_in and stand_in.id in barred:
             stand_in = catalog[stand_in.easier] if stand_in.easier else None
@@ -210,8 +244,11 @@ def _draw(catalog: Mapping[str, Pose], pool: Sequence[_Pick], count: int, rng: r
         left.remove(pick)
         same_job = (frozenset(pick.pose.primary), pick.pose.position)
         same_stretch = _simplest(pick.pose, catalog)  # Saddle and Half Saddle are one stretch
-        if not {same_job, same_stretch} & taken:
-            taken |= {same_job, same_stretch}
+        jobs: set[object] = {same_job, same_stretch}
+        if pick.pose.group:  # a hold and the active drill for it may share a session; two holds, or two drills, may not
+            jobs.add((pick.pose.group, pick.pose.type))
+        if not jobs & taken:
+            taken |= jobs
             out.append(pick)
     return out
 
