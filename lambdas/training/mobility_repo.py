@@ -347,7 +347,9 @@ def history(table: Any, since: str, until: str) -> list[HistoryDay]:
         return []
     days = [r["planned_date"] for r in rows]
     planned = {
-        r["session_id"]: [int(s["est_seconds"]) for s in r["steps"]] for r in _rows(table, min(days), max(days)) if "#PLAN#" in r["sk"]
+        r["session_id"]: [int(s["est_seconds"]) for s in r["steps"]]  # steps-truth: poses
+        for r in _rows(table, min(days), max(days))
+        if "#PLAN#" in r["sk"]
     }  # steps-truth: poses
     out = []
     for row in rows:
