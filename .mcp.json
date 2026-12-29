@@ -5,7 +5,7 @@
       "args": ["mcp_bridge.py"],
       "cwd": "/Users/matthewwalker/dev/life-platform",
       "env": {
-        "AWS_PROFILE": "ajm-admin",
+        "AWS_PROFILE": "builder-ajm",
         "AWS_REGION": "us-west-2"
       }
     }
