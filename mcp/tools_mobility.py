@@ -262,10 +262,11 @@ def _replace_open_plans(table: Any, profile: Profile, catalog: Mapping[str, Pose
 
     # What his phone shows is what counts, and that may be an older session than the last one planned.
     for shown in _refresh_hevy(today, until, barred):
-        told = next((o for o in out if o["date"] == shown["date"] and "hevy" in o), {})
-        if not told:
-            out.append(told)
-        told.update({**shown, **{k: told[k] for k in ("taken_out", "session") if k in told}})
+        same_day = [o for o in out if o["date"] == shown["date"] and "hevy" in o]
+        if same_day:
+            same_day[0]["hevy"] = shown["hevy"]
+        else:
+            out.append(shown)
     return out
 
 
