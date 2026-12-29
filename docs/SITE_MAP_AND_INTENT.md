@@ -12,6 +12,11 @@
 >
 > Intent-only by design (no live numbers — those drift). If a page's *purpose* changes, update it here.
 
+## `/mobility/` — an unlisted tool page (2026-12-28, ADR-176)
+
+A stretching timer for the owner, not a reader page. It is `noindex`, linked from nowhere on the site, and holds no
+data: a session arrives in the link's fragment and is never sent to a server. See [MOBILITY.md](MOBILITY.md).
+
 ## The /next/ preview is retired (2026-11-23, #6223)
 
 The v9 build (`www/`) has owned `/`, `/story/`, `/data/` and `/privacy/` since 2026-11-01 (#5534, ADR-166). The

@@ -65,11 +65,10 @@
  },
  "freshness-interior-gap": {
   "added": "2026-11-14",
-  "cause": "apple_health:2026-12-15",
-  "cause_observed": "2026-12-20",
-  "updated": "2026-12-20T03:15:00Z",
-  "citation": "#6711 (HAE heart stream; records the phone-side stall). NEW EPISODE, ALARM since 2026-12-16T17:46Z (describe-alarm-history, OK to ALARM 2026-12-16 09:46 PT; InteriorGapCount daily Maximum >= 1). LIVE CAUSE, read 2026-12-19 from /aws/lambda/life-platform-freshness-checker (filter-log-events '\"Interior gaps\"'), latest 2026-12-19T21:38Z: `Interior gaps detected behind high-water mark: {'Apple Health': ['2026-12-15']}`. Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. The 2026-12-15 day has no record while 2026-12-16 does, so it sits behind the high-water mark. Not self-clearing: it stays lit until the owner opens the HAE app on the phone and a fill lands, or the gap is backfilled from an export.",
-  "note": "Re-cited 2026-12-20 (#4034/#3501). The prior entry (eightsleep:2026-11-20, 2026-11-25) cleared 2026-11-27 18:56 PT and described a different source."
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "eightsleep:2026-12-22..2026-12-27",
+  "citation": "Vendor gap, no ingestion fault found; self-clearing by 2027-01-04. NEW EPISODE, ALARM since 2026-12-28 09:46 PT. LIVE CAUSE, /aws/lambda/life-platform-freshness-checker: `Interior gaps detected behind high-water mark: {'Eight Sleep': ['2026-12-22' .. '2026-12-27']}`. Ingestion asked for each night on schedule without error and the vendor returned none; data resumed on 2026-12-28. Each night gets an explicit absence marker when its 7-day fill window closes (2026-12-21 did on 2026-12-28), so the last should close about 2027-01-03. If it is still lit after 2027-01-05, file an issue. Incident row: docs/INCIDENT_LOG.md, 2026-12-22."
  },
  "life-platform-budget-tier-escalation": {
   "added": "2026-10-21",
@@ -206,11 +205,10 @@
  },
  "slo-source-freshness": {
   "added": "2026-10-18",
-  "cause": "StaleSourceCount: apple_health (HAE silent), macrofactor, measurements, notion",
-  "cause_observed": "2026-12-20",
-  "updated": "2026-12-20T03:15:00Z",
-  "citation": "#6711 for the Apple Health leg; #6635 for the MacroFactor leg. NEW EPISODE, ALARM since 2026-12-16T04:47Z (OK to ALARM 2026-12-15 20:47 PT; StaleSourceCount daily Maximum >= 1). LIVE CAUSE, read 2026-12-20T03:04Z with get_freshness_status and the freshness-checker log (`SLO metrics emitted: 4 stale`, 2026-12-19T21:38Z): four sources stale. apple_health, 3 days vs a 2-day bar: Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. macrofactor, last food log 2026-12-13 (6 days vs 4), owner export due, owned by #6635. measurements (tape check-ins, 104 days vs 60) and notion (journal, 28 days vs 14) are owner-behavioural and have no open issue. Clears when the HAE app is opened and the MacroFactor export is supplied; the two behavioural sources will keep the count above zero until the owner logs them.",
-  "note": "Re-cited 2026-12-20 (#4034/#3501). The 2026-10-18 entry (#4970, Apple Watch dead-man first-deploy effect) is long closed and described a different cause. Reader-facing alarm class (freshness), cited on first red per #3423."
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "StaleSourceCount 5: owner inputs not supplied",
+  "citation": "#6711 for the Apple Health leg; #6635 for the MacroFactor leg. ALARM since 2026-12-15 20:47 PT. Re-read 2026-12-29: the checker reports 5 stale sources (it logs the count, not the names). The newest stored records are apple_health 2026-12-21, withings 2026-12-19 and macrofactor before 2026-12-18; the journal is dark, and tape measurements were already past their bar at the 2026-12-19 read. All wait on the owner's inputs; no ingestion fault is known."
  },
  "slo-ai-coaching-success": {
   "added": "2026-10-26",
@@ -231,10 +229,10 @@
  },
  "ingest-reconciliation-strava": {
   "added": "2026-10-25",
-  "cause_observed": "2026-10-25",
-  "cause": "strava store-vs-vendor reconcile: three backdated walks Strava holds that the store lacks",
-  "citation": "#5257 — three backdated Strava walks (created ~10-21, local clock +9 h) the store lacks; deleting the duplicates is an owner phone act (owner acts list, Session CE). Self-clears once they leave the 14-day reconcile window (~10-27/28) or are deleted.",
-  "note": "Read from the alarm's StateReason (3 missing, 2026-10-20 17:21Z datapoint) and #5257's evidence; a Session CE audit found two duplicates remain (20673636264, 20673636369). Resolved 2026-10-26 17:21Z: MissingActivityCount 0, alarm OK; #5257 closed with live proof. Prune 72 h after."
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "one 2026-12-27 activity that reached the store after the reconcile ran",
+  "citation": "Self-clearing at the next daily reconcile (about 10:20 PT 2026-12-29). NEW EPISODE, ALARM since 2026-12-28 10:21 PT. LIVE CAUSE, /aws/lambda/strava-data-ingestion 2026-12-28T18:20Z: `[RECONCILE] 1 Strava activities missing from store`, one 2026-12-27 weight-training activity. It has since been stored: the DATE#2026-12-27 row holds that activity id (read 2026-12-29). A late arrival, not a dropped one. If it is still lit after 2026-12-30, file an issue."
  },
  "ingestion-error-og-image-generator": {
   "added": "2026-10-25",
@@ -252,14 +250,16 @@
  },
  "qa-smoke-warnings": {
   "added": "2026-10-28",
-  "cause_observed": "2026-12-14",
-  "updated": "2026-12-15T04:30:00Z",
-  "citation": "Owner #6635, kept open until this alarm clears. Re-derived 2026-12-14 (Pacific) from the `[QA] CAUSE warn` and `[QA] WARN` lines in /aws/lambda/life-platform-qa-smoke (filter-log-events, last 72h). The cause changed under the same episode. public_brief:cycle_liveness is RESOLVED: the Monday 2026-12-14 public-brief cycle briefed all three coaches (run stamp `ok`, nutrition written), and the id was last named at 2026-12-14T17:57Z; every run from 18:47Z on names one id only, story_season:episode_or_hold. That id is an owner decision, not a fault: the Panel episode for week 10 has been held by the owner since 2026-11-16, and the check warns once a hold is older than 28 days (it crossed that on the evening of 2026-12-13 Pacific). It first appeared in the cause line on 2026-12-13 Pacific, so under the persistence rule (PersistentWarnCount >= 1 counts a warning id seen on each of the last 3 Pacific days, PR 6231) it keeps the alarm lit from 2026-12-15 with no gap after cycle_liveness ages out. It clears only when the owner releases the hold (scripts/panel_owner_hold.py --release), retires the week by name, or re-records the hold with a new decided date; the question was put to him on 2026-12-14 and is unanswered. No code change is proposed. #6635 closes when this alarm reads OK. Every other WARN on the latest run is [chronic] and outside the cause line.",
-  "note": "Re-cited 2026-12-14 at the cause actually firing (#3501/#5934). #6635 stays the cited owner because the alarm has been lit over 14 days, and the #2378/#5934 legs need an open `#N` at that tenure. Pruned 2026-12-14: public_brief:macrofactor_export_age (export landed 2026-12-13T16:54Z; last named 2026-12-13T06:28Z). public_brief:cycle_liveness stays declared until it has been absent 7 days (last named 2026-12-14T17:57Z): prune it at the first wrap after 2026-12-21. Earlier prunes: data:orphan_routine_drafts (2026-12-12); data:pk_family_census, reader_truth:verdict (2026-12-11); story_season:chapter_door, weeks:fact_agreement (2026-12-06); weeks:absence_agreement, reader_truth:confirm (2026-11-25). Previously cited issues 5928, 6240, 6269 (all closed). The prior long-form history is in git.",
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
   "cause": [
+   "public_brief:cycle_liveness",
+   "public_forecast:cycle_liveness",
+   "supplement_join_liveness",
    "story_season:episode_or_hold",
-   "public_brief:cycle_liveness"
-  ]
+   "data:hae_additive_integrity"
+  ],
+  "citation": "Owner #6635 for the owner inputs; #6711 for the Apple Health leg. NEW EPISODE, ALARM since 2026-12-21 11:33 PT. Live ids read from `[QA] CAUSE warn 0fcb9379` in /aws/lambda/life-platform-qa-smoke, newest run 2026-12-28 23:06 PT. public_brief:cycle_liveness: the nutrition coach is held because no food log has been exported. public_forecast:cycle_liveness: the weight forecast is held on stale weigh-ins. supplement_join_liveness: no supplement habit was completed on the last 3 closed days. story_season:episode_or_hold: the week 0, 4 and 10 episodes are on owner holds older than 28 days. data:hae_additive_integrity: no Apple Health readings were delivered, so there was nothing to check (#6711). None is a code fault."
  },
  "field-notes-missing": {
   "added": "2026-10-25",
@@ -278,15 +278,15 @@
  },
  "qa-smoke-failures": {
   "added": "2026-10-27",
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
   "cause": [
    "DDB:apple_health",
    "reader_truth:snapshot_age",
-   "reader_truth:verdict"
+   "coach_read_freshness",
+   "hooks:liveness_matrix"
   ],
-  "cause_observed": "2026-12-20",
-  "updated": "2026-12-20T03:15:00Z",
-  "citation": "#6711 for DDB:apple_health; #6654 (P3, the homepage snapshot age check) for reader_truth:snapshot_age. NEW EPISODE, ALARM since 2026-12-16T19:33Z (OK to ALARM 2026-12-16 11:33 PT; FailCount daily Maximum >= 1). Re-derived 2026-12-19 from `[QA] CAUSE fail` and `[QA] FAIL` lines in /aws/lambda/life-platform-qa-smoke (filter-log-events, 4 days). (1) DDB:apple_health: `Steps & active energy - no record for 2026-12-18`; on every run since the first red (e.g. 2026-12-20T00:06Z, fingerprint 598df481). Cause: Health Auto Export (the Apple Health webhook) has delivered nothing since 2026-12-15 20:10 PT (2026-12-16T04:10Z) because the phone app has not been opened; the apple_health table's last record is DATE#2026-12-16 and the freshness checker (get_freshness_status, 2026-12-20T03:04Z) reads apple_health stale at 3 days against a 2-day bar and every watch_* device group last seen 2026-12-14. (2) reader_truth:snapshot_age: first on the 2026-12-20T01:03Z run (fingerprint a9938ea2): `the homepage snapshot is 26.1 h old (taken 2026-12-18T22:57:36Z, limit 26.0 h): the daily rebuild did not land`. Cause read from gh: the 2026-12-19T15:32Z scheduled v9 deploy (web-preview-deploy.yml run 50505391007) failed in 9 s at its `Site API readiness (the live bundle contains the commit it owes)` job, and every downstream job (smoke, visual QA, snapshot build and sync) was skipped; the resume runs after it succeeded in 22-39 s and no v9 deploy has landed since. No open issue owns the deferred rebuild itself: #6654 owns the age check that caught it. Expect it to clear on the next 15:32Z scheduled rebuild (2026-12-20) if the Site API readiness check passes. reader_truth:verdict is retained as declared, but did not fail in the runs read here. EXPIRES 2026-12-21T19:00Z for the snapshot leg; the HAE leg stays until the phone app is opened.",
-  "note": "Re-cited 2026-12-20 (#3501/#5934). The 2026-12-13 weigh-in-lag episode cleared 2026-12-14T19:31Z and its entry was pruned into this one. qa-smoke itself is healthy: since PR 6719 (issue 6702, closed) runs finish in about 70 s, last proven 2026-12-19 16:05 PT."
+  "citation": "#6711 for DDB:apple_health; #6731 for reader_truth:snapshot_age; #6733 for coach_read_freshness; #6664 for hooks:liveness_matrix. ALARM since 2026-12-16 11:33 PT. Live ids read from `[QA] CAUSE fail 124220bd` in /aws/lambda/life-platform-qa-smoke, newest run 2026-12-28 23:06 PT. (1) DDB:apple_health: Health Auto Export has delivered no recent day; the newest apple_health record is 2026-12-21. (2) reader_truth:snapshot_age: the homepage snapshot is from 2026-12-26T15:35Z because the scheduled site rebuild is refused by its own build check. (3) coach_read_freshness: the labs coach read is 11 days behind the board. (4) hooks:liveness_matrix: the chronicle RECAP#latest row dates from 2026-11-14; it is written only when a chapter is published, and the drafts since then are unapproved."
  },
  "ingest-reconciliation-whoop": {
   "added": "2026-10-26",
@@ -298,11 +298,10 @@
  },
  "calibration-deadman": {
   "added": "2026-10-27",
-  "cause_observed": "2026-12-06",
-  "updated": "2026-12-06T17:30:00Z",
-  "cause": "no tape measurement or progress-photo set logged this cycle (the biweekly calibration prompt's dead-man); the only tape writer is an S3 CSV drop, there is no chat path",
-  "citation": "#6473 (open, epic #6014) — the dead-man holds because no tape or progress-photo set has been logged since 2026-10-23 (describe-alarms 2026-12-06: ALARM since 2026-10-23T21:46 PT, no transition since) and the prompt's 'log it with your coach' has no chat path behind it; #6473 adds one. Not a defect in the alarm: it clears on the owner's first logged tape/photo set. Mechanism design and the earlier roadmap row are closed history (issues 5203, 5907).",
-  "note": "Cited by Session CJ wrap 2026-10-27; re-cited to the sitting's story on 2026-10-30 (PR 5489); re-pointed from the closed #3759 to its row on the open roadmap epic #5907 on 2026-11-14 (#5934). Re-pointed 2026-12-06 to open #6473 because #5907 closed."
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "the fitness test battery due 2026-12-13 has not been logged",
+  "citation": "Owner input, no defect. NEW EPISODE, ALARM since 2026-12-28 19:01 PT. LIVE CAUSE, read from the NIGHTLY_PREDRAFT_SUMMARY line in /aws/lambda/life-platform-mcp-warmer (2026-12-29T03:00Z): `calibration: deadman [fitness_battery]`. It is the same missed fitness battery that fitness-battery-missed reports, not tape or photos. Clears when the battery is logged; the owner-action email repeats until then."
  },
  "life-platform-canary-mcp-failure": {
   "added": "2026-11-01",
@@ -320,9 +319,10 @@
  },
  "fitness-battery-missed": {
   "added": "2026-11-17",
-  "cause": "fitness battery cadence state missed (due 2026-11-01)",
-  "cause_observed": "2026-11-17",
-  "citation": "Fired-and-cleared episode, #5760 / #5051. The nightly pre-draft's fitness-battery leg (`mcp/tools_fitness_tests.py::nightly_leg`) emitted FitnessBatteryMissed=1 from 2026-11-15 (cadence state `missed`, due_on 2026-11-01): the alarm fired once, as designed, when the battery dead-man (#5078) first saw a missed window. It cleared 2026-11-17T03:01Z when the same leg read state `upcoming`, due_on 2026-12-13, basis `program_week` — the cadence re-based after Monday 2026-11-16's test-first session. No code defect; the next breach is a real miss."
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "fitness battery cadence state missed (due 2026-12-13)",
+  "citation": "Owner input, no defect. NEW EPISODE, ALARM since 2026-12-28 19:01 PT. LIVE CAUSE: `FITNESS_BATTERY_MISSED due_on=2026-12-13` in /aws/lambda/life-platform-mcp-warmer, 2026-12-29T03:00Z. Clears when the battery is logged with get_exercise_notes action='fitness_test' (or in Hevy), or when the cadence moves to its next window."
  },
  "site-api-handled-5xx": {
   "added": "2026-11-25",
@@ -354,5 +354,12 @@
   "added": "2026-12-14",
   "cause_observed": "2026-12-13",
   "citation": "Fired and cleared: the Todoist ingestion token was rejected (HTTP 401) from the 2026-12-13 15:00Z run, so the ingest-auth health metric went unhealthy. The owner replaced the token in both secrets about 23:05Z the same day; the driver cleared the auth breaker, re-ran ingestion and backfilled 2026-12-12. Read from describe-alarm-history: OK to ALARM 2026-12-13T15:01Z, ALARM to OK 2026-12-14T15:01Z (the per-source alarm reads a 24 h window, so it cleared one daily run later). Incident row: docs/INCIDENT_LOG.md, 2026-12-13 (Todoist ingestion 401). No issue: cured the same day by the owner's token. Prune 72 h after the clear."
+ },
+ "predraft-not-committable": {
+  "added": "2026-12-29",
+  "cause_observed": "2026-12-29",
+  "updated": "2026-12-29T07:45:00Z",
+  "cause": "draft refused by its commit gate: WEEK_COMMITMENT",
+  "citation": "Fired and cleared: ALARM 2026-12-26 10:02 PT, OK 2026-12-27 19:01 PT (also 12-21 and 12-23, each cleared). Cause of the 12-26 episode, NIGHTLY_PREDRAFT_INGEST_SUMMARY in /aws/lambda/life-platform-mcp-warmer: `commit_check.codes [WEEK_COMMITMENT]` on the draft for 2026-12-27: the draft would have broken the week's agreed sessions, so its own commit gate refused it. The gate worked; later drafts passed. Prune 72 h after the clear."
  }
 }

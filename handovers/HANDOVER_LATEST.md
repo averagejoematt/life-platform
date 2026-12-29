@@ -1,106 +1,70 @@
-# Handover — 2026-12-19: repo privacy fallout — history rewrite, the Actions billing stop, the qa-smoke hang, the field-notes XSS
+# Handover — 2026-12-28: the mobility engine ships and freezes; Strava's address change withdrawn
 
 ## Driving instruction
-One session (`AverageJoeMatt At Rest`), 12-17 → 12-19.
-- **The owner's own asks:** rewrite the git history's author emails to noreply and make the repo PRIVATE (12-17). Then "anything more you can be doing?" and "go with your recommendations", twice.
-- **Mid-session event:** on 12-18 the private repo hit the Actions spending limit and every GitHub job stopped. The owner made the repo PUBLIC again on 12-19 to get the queue through, and plans to go private again around **2027-01-01**, when the allowance resets, without paying for overage.
-- **Adopted from a peer:** #6711 (HAE heart stream), handed over by the now-closed `life-platform-3e` session.
-- The at-rest model (ADR-175) still holds: material risks and owner decisions only.
+A joint wrap of the averagejoematt sessions open on 12-28, run by one integrator. The owner asked for issues, docs and the handover to be brought up to date so that every session can be closed. The at-rest model (ADR-175) still holds.
 
-## What shipped (all merged to main and deployed; verified by content)
-- **History rewrite (12-17):** every author/committer identity → the noreply address. Every pre-12-17 sha changed (8814bb7de → ffaab66ec).
-  - The sha map is in `~/dev/life-platform-rewrite.git`; the backup is `~/dev/life-platform-backup.git`.
-  - PR refs still hold the old commits (GitHub keeps them). The memory file `project_history_rewrite_2026_12_17.md` has the detail.
-- **#6700** (0d69da906): removed the dead "The code" links into the then-private repo. Live.
-- **#6710** (68191c21d): the legacy field-notes `?week=` reflected DOM XSS, found by the CodeQL baseline review.
-  - Live proof: headless Chromium on the live page, `pwned: False`. #6706 closed.
-- **#6704** (323e9ef8a): qa-smoke logs each step's start and elapsed time. This found the hang.
-- **#6719** (287ab4e39): the orphan-draft census reads only draft routines.
-  - qa-smoke had timed out at 240 s since 12-17 (memory pressure: ~179 MB parsing 300 full routines in a 256 MB Lambda). That failed post-deploy smoke and rolled the fleet back on three deploys.
-  - Live: the step takes 2.9 s, the run 70.6 s, peak 164 MB. qa-smoke-warnings cleared 16:06 PT after ~26 days. #6702 closed.
-- **#6699** (10d321c5a): Withings also fetches by `lastupdate`. Deployed (symbol verified); #6695 is open for the first live run's proof.
-- **#6707** (03dd345a6): CodeQL runs weekly + dispatch, `upload: never`, with a SARIF gate against the reviewed `.github/codeql/baseline.json`; ADR-148 amended.
-  - First live run 50559705543: python 88/88 baselined, js 11/11, 0 new, nothing uploaded. #6705 closed; the sentinel-fallback residual is folded into #6701.
-- **#6703** (7bf268935): the dead-man gets `actions: read`. Unprovable while public; #6701 holds the proof for the January flip.
-- **#6713** (ff2154556): re-keyed the attribution-test allowlist to the post-rewrite shas. #6712 closed.
-- **#6714** (9edc7e320): `watch_hrv` / `watch_resting_hr` get their own 2-day bars (status only, no paging), plus `docs/HAE_SETTINGS.md`. The registry symbol is verified on the freshness checker.
-- **#6716** (c6c47ab66): dead-man `*/15` → hourly; site-deploy resume hourly → every 3 h. Projected private-month total at rest ~11,100 → ~8,500 min.
-- **Closed unmerged:** PR #6709 (suite timeout 55 → 70). It tripped the #6585 high-water guard, and on public runners the suite is back to ~26 min.
+## What shipped (all merged to main and deployed)
+- **Mobility engine** — a private, rule-based planner for stretching sessions, replacing a paid app that ends 2027-01-01. Reference: `docs/MOBILITY.md`, ADR-176.
+  - #6726: the planner, its own data partition, and an optional timer page.
+  - #6728: logging in plain words, one record per session, a link in the Hevy routine.
+  - #6729: exercise descriptions, wider limitations, replanning when a limitation changes.
+  - #6730: sessions adapt to how he feels, lifting, walking and cycling.
+- **#6727**: old chapters in the RSS copies warn instead of failing the public-copies guard.
+- **The Strava and Pillow changes** are described in the carried section below (PRs 6723 and 6725).
 
-## Owner decisions this session (verbatim where short)
-- 12-17: rewrite all identities to noreply, flip the repo PRIVATE, "Don't rewrite file contents without asking".
-- 12-19: "the plan is to eventually make repo private again, i just toggled it for now … maybe jan 1 once actions reset i'll flip to private and see how we do without having to pay for overage".
-- 12-19, "go with your recommendations" (twice). This covered:
-  - merge the queue;
-  - keep CodeQL with no upload;
-  - merge #6714;
-  - leave the resting-HR drift as is (no code change; documented);
-  - keep the HAE "Watch" automation and turn "Workouts" off (a phone action);
-  - #6716 cadence cuts;
-  - #6708 = SHED the suite (the #6585 route), no timeout raise.
-- 12-19: Hevy Labs (the developer competition, deadline 2027-01-16): advised **not** to enter. An entry must be a multi-user OAuth app, and AJM is single-user at rest. No ruling recorded beyond that advice.
+## Strava API — carried from its 2026-12-28 wrap note (verbatim, except that the withdrawn hostname is described)
+Strava withdrew the address change it had announced for 2027-01-04. The host named then will not exist; the new base is `v3.api.strava.com`, and the date is still to be announced. #6723 turns off the date switch, so the Strava ingest keeps using `www.strava.com/api/v3`. It is deployed and verified in the live package. #6578 stays open to set the date when Strava confirms it.
 
-## Verified live this session
-- **CI/CD runs:**
-  - 50555641217 (287ab4e39): deploy, smoke, visual QA and integration all success; auto-rollback skipped. The first clean fleet deploy since 12-16.
-  - 50560664597 (#6714): success.
-- **Site deploy** 50547139558 (68191c21d): publish, smoke and visual QA success; no rollback.
-- **`verify_deployed_symbol.sh`:**
-  - qa-smoke carries the census fix and the STEP timing;
-  - withings-data-ingestion carries the lastupdate fix;
-  - the freshness checker carries `watch_resting_hr`.
-- **Main:** CI/CD green at c6c47ab6; head coverage OK.
+Deploying it required #6725, a scoped pip-audit waiver for the Pillow ImageMath advisory GHSA-rr9w-vmjp-9cg9, which has no fixed release. Independent security and architecture reviews found ImageMath unreachable and no untrusted image decoding. Removal is tracked on #6722, with a review by 2027-03-31.
 
-## Gotchas learned
-- **A private repo changes four things at once:**
-  - the Actions-minutes allowance (3,000/month; this repo alone projects ~8,500 at rest even after #6716);
-  - `actions: read` on any token that reads runs;
-  - code scanning (unavailable without paid Code Security);
-  - smaller runners (the full suite took ~2× longer and no longer fits 55 min).
+Lesson: a blocking advisory on a dev-only dependency stops every Lambda deploy from main, and the deploy dead-man does not alarm on it. After a merge, check that the main run's Deploy job actually ran.
 
-  Every watcher runs on the plane that was refused, so a billing stop is SILENT (incident row 2026-12-18). Read a zero-step job failure's check-run annotations first.
-- **A Lambda at its memory cap times out with no OOM line.** Measure the step with `tracemalloc` against live data. Memory: `reference_a_lambda_at_its_memory_cap_times_out_silently.md`.
-- **A reconcile child can be the deploying run.** Here the parent run (ff2154556) was cancelled at Deploy, and the reconcile child (814e4bbdc) deployed itself. Verify by bundle content, never by run topology.
-- **`qa-smoke-heartbeat` stayed OK through ~69 h** with no completed qa-smoke run (12-16 ~19:00 → 12-19 ~16:00 PT). Not yet explained. Also, `qa-smoke-failures` was already red for `DDB:apple_health`, so the hang changed no alarm state.
+## Read-only discovery session — carried verbatim
+A read-only discovery session ran on 2026-12-28. It made no code, infrastructure, data or issue changes. Its output is private and held outside the repository. No open work for this repo.
 
-**Build beat:** none — incident recovery and privacy fallout; nothing reader-facing beyond a security fix to a legacy page.
-**Docs:**
-- this commit: `docs/INCIDENT_LOG.md` (+3 rows, patterns regenerated), `docs/alarm_citations.json` (6 entries re-cited at live causes), `docs/PROPORTIONALITY.md` (+CodeQL SARIF gate row), `docs/OPERATING_KNOWLEDGE_LEDGER.md` (+4 rows, snapshot and counters).
-- through PRs: `docs/HAE_SETTINGS.md` (new, #6714), `docs/CONVENTIONS.md` cadence lines (#6716), ADR-148 amendment (#6707), `docs/SCHEMA.md` freshness row (#6714).
-**Decisions:** none needed in this commit — ADR-148 was amended in #6707. The January private flip is a planned owner action recorded on #6701/#6708, not yet a decision in force.
-**Main:** green (c6c47ab6)
-**Incidents:** 3 rows added:
-- Actions refused every job on billing (12-18 15:46 → 12-19 ~12:56 PT, SILENT);
-- the qa-smoke hang (12-17 → 12-19 16:05 PT, three auto-rollbacks);
-- the HAE data gap since 12-15 20:10 PT (open; owner phone action).
-**Stash/hooks:** clean. worktree-reap removed 14 released, merged, clean lanes. The main checkout's `tests/a11y_shrink_ledger.json` was already modified before this session, belongs to no session's work, and is left unstaged as the owner asked.
-**Closures:** #6706, #6712, #6702, #6705 commented with Shipped/Outcome and live proof. #6708 was closed not-required, then reopened on the owner's January plan. · DoD: scanned 2, hits 0
-**Backlog:** Now 1 startable; `NO REMEDY IN THE CORPUS` — at rest by owner design, handed off, floor not lowered. Filing-contract fixes made on #6695, #6701, #6708, #6711, #6715 (labels, Outcome audience, Acceptance, Score, Epic, milestones). #6692's violations predate this session and are untouched. Later sweep: no stale issues.
-**Alarms:** 6 lit alarms re-cited at their live causes, gate green:
-- slo-source-freshness, freshness-interior-gap, qa-smoke-failures → #6711 (the HAE silence);
-- qa-smoke `reader_truth:snapshot_age` → #6654, expiry 12-21. The 12-19 07:32 PT snapshot rebuild was refused by the billing stop; the next scheduled rebuild clears it;
-- chronicle-delivery-heartbeat → #6664 (the week-15 story-door hold);
-- both DLQ alarms → prose with expiry 12-22 (qa-smoke async failures from the hang; the queue is now 0).
-**CI warnings:** 8 on c6c47ab6:
-- coverage high-water stale (91.17% vs 89.37%) → #6720;
-- per-test duration over the bar (`test_fix12_5861…` 100.7 s vs 90 s) → #6720;
-- 6 × "SKIPPED in CI — no playwright/chromium" → no action, by design (#3640: those tests run on any chromium machine).
-**Ledger:** CodeQL SARIF gate row added (`docs/PROPORTIONALITY.md`).
+## Owner decisions
+- Mobility: the release is complete, "subject to real-world validation"; development is frozen until 2027-01-11, and the timer gets no further work until its complexity is shown to be worthwhile.
+- Mobility: "ensure mobility records do not inadvertently affect existing strength training metrics, workout numbering or activity totals". Held by `tests/test_mobility_isolation.py`.
+- RSS freshness: warn on old chapters. "Do not publish any of my unapproved Chronicle drafts to resolve this issue."
+- Strava switch off: "yes". Pillow waiver, after two independent reviews: "approved".
+
+## Verified live
+- CI/CD run 52467109628 (d5169a88b): deploy, smoke, visual QA and integration green, no rollback.
+- Mobility: trial plans run against the deployed tool; the timer page and its new clips return 200. Strength, computed-metrics and routine partitions hashed identical before and after.
+- Strava: the downloaded live package has the switch off. CI/CD run 52363659750 green.
+- #6715: the five newest scheduled runs of both workflows green at the new cadence. Closed.
+
+## Gotchas
+- **The site rebuild has two faults, and fixing the first exposed the second.** Its check refuses a program week that spans New Year, and treats missing heart data as a broken page. A green `site-deploy` does not mean the daily homepage rebuild landed.
+- **The local mypy was older than CI's pin**, so a type error passed locally and failed the PR. Use the pinned version.
+- **An alarm's cause changes under a steady name.** Five of the seven lit alarms were new episodes under old citations.
+
+**Build beat:** none — the engine is private and nothing reader-facing shipped.
+**Docs:** `docs/MOBILITY.md` (new), README index, SITE_MAP_AND_INTENT, INCIDENT_LOG (+3), alarm_citations, OPERATING_KNOWLEDGE_LEDGER (+1). SCHEMA, DATA_GOVERNANCE and MCP_TOOL_CATALOG were updated in the PRs.
+**Decisions:** ADR-176 filed
+**Main:** green (547ca0a69)
+**Incidents:** 3 rows added — Pillow advisory stopped Lambda deploys for ~2 h (12-28); daily site rebuild red since 12-24, open; six Eight Sleep nights the vendor never returned (12-22 → 12-27)
+**Stash/hooks:** clean. `tests/a11y_shrink_ledger.json` was already modified before these sessions, belongs to none of them, and is left unstaged.
+**Closures:** #6715 commented with live proof; #6717, #6721 and #6697 were auto-filed and auto-closed · DoD: scanned 1, hits 0
+**Backlog:** Now 1 startable story, plus the bug #6731 filed there; `NO REMEDY IN THE CORPUS` for the rest — at rest by owner design, floor not lowered. Filed #6731, #6732, #6733; repaired #6578 and #6692. Later sweep: no stale issues.
+**Alarms:** 7 lit, all re-cited at their live causes; one flap (`predraft-not-committable`) cited
+**CI warnings:** 9 — coverage high-water and the 100.3 s test → #6720; 7 × playwright skips → no action, by design
+**Ledger:** none — no standing machinery shipped (the mobility tool runs only on request)
 
 ## Residual / next picks
-- **Gating item for the January private flip:** shed the full pre-merge suite to fit 55 min on private runners (the #6585 route; ~50–54 min measured, ~80 projected uncapped) — #6708
-- **First live proofs, each waiting on its own scheduled event:**
-  - the next Withings run shows the `lastupdate` path — #6695
-  - the next freshness-checker run stores `watch_hrv` / `watch_resting_hr` rows — #6711
-  - the first runs at the new cron cadence + `check_cron_freshness.py` ok — #6715
-- **On the January flip:**
-  - the first green scheduled dead-man run, and the drift sentinel reporting `check_codeql_alerts` `source: workflow_run` — #6701
-  - Actions usage will not fit 3,000 min/month even with every lever (~11 PRs/month max); the owner must choose a slower pace, a small paid overage, or keeping the repo public. Lever table on — #6715
-- **Unexplained:** `qa-smoke-heartbeat` did not fire through ~69 h with no RunCompleted — `/prove-it` on the alarm; the incident row also suggests a Duration/Errors alarm on the function (owner's call under at-rest) — #6654
-- **CI hygiene:** bank the coverage high-water and fix or justify the 100.7 s test — #6720
-- **Owner phone actions:** open Health Auto Export (nothing since 12-15 20:10 PT) and turn off its "Workouts" automation; restore background runs if possible — #6711
-- **Chronicle:** week 15 is held at the story door ("for the second time" attempt-count phrase), and the weeks 12–14 drafts are unapproved; needs a regeneration past the door or the owner's approval. The closest tracker is — #6664
-- **Stale sources with no owner issue:** `measurements` (104 days) and `notion` (28 days) keep `StaleSourceCount` above zero after HAE recovers — not-work — owner-behavioural sources (he logs them or they stay stale), no code defect
-- **Privacy, while the repo is public:** PR refs still hold pre-rewrite commits with the old personal email — not-work — the owner accepted this when he flipped the repo public to unblock Actions; only GitHub support can purge PR refs
-- **Hevy Labs:** advised not to enter (multi-user OAuth app required) — not-work — owner's call, no ruling given
-- **Dependabot:** 1 open medium alert (#83, semver) carried from before this session — not-work — triage at the next working session; at rest
+- **First: the daily homepage rebuild.** The public snapshot is from 2026-12-26 — #6731 (auto-filed tracker #6724)
+- **Mobility post-trial review, not before 2027-01-11** — #6732
+- **Labs coach read is 11 days behind the board** — #6733
+- **Owner inputs, phone:** open Health Auto Export and turn off its "Workouts" automation — #6711; MacroFactor export — #6635
+- **Owner inputs, training:** the fitness battery due 2026-12-13 is not logged; it lights two alarms — not-work — owner act, the action email repeats
+- **Chronicle:** four drafts (weeks 12, 13, 14 and 16) await the owner's approval; week 15 was never generated (story-door hold) — #6664
+- **Panel episodes** for weeks 0, 4 and 10 are on owner holds past 28 days — #6635
+- **Before the repo goes private again (planned around 2027-01-01):** the suite must fit 55 minutes and the owner must choose how to handle Actions minutes — #6708; dead-man and CodeQL-fallback proof on the flip — #6701
+- **Withings `lastupdate` proof still owed:** the daily runs are clean, but the log never says the path ran and found nothing — #6695
+- **Strava:** set the switch date when Strava announces it — #6578
+- **Pillow waiver:** remove on a fixed release, review by 2027-03-31 — #6722
+- **`qa-smoke-heartbeat`** stayed OK through ~69 h without a run (12-16 → 12-19), unexplained — #6654
+- **CI hygiene:** coverage high-water and the slow test — #6720
+- **Dependabot:** 5 open alerts: `domutils` in `www/` (1 high, 2 medium) and Pillow (2 medium, waived on #6722); PRs #6718, #6698, #6491 and #6490 are open — not-work — triage at the next working session
+- **Self-clearing alarms to glance at:** Strava reconcile after 2026-12-30, Eight Sleep gap after 2027-01-05 — not-work — file an issue only if still lit
+- **Stale sources with no defect:** journal and tape measurements — not-work — owner-behavioural

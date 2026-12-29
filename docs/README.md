@@ -84,7 +84,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 | Doc | |
 |---|---|
 | [PLATFORM_NORTH_STAR.md](PLATFORM_NORTH_STAR.md) | The durable why — purpose, thesis, audiences, success bar |
-| [DECISIONS.md](DECISIONS.md) | **ADRs (001–175)** — every significant decision with rationale; index auto-generated |
+| [DECISIONS.md](DECISIONS.md) | **ADRs (001–176)** — every significant decision with rationale; index auto-generated |
 | [CONVENTIONS.md](CONVENTIONS.md) | **The load-bearing reflexes** (one-bundle rule #781, deploy-from-main, squash-drift, CI gate ordering, asset-staging trap) + drift-discovery commands |
 | [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md) | **The "definition of an A" for craft** — the 10-dimension rubric + naming/size/gate standards `/review craft` grades against |
 | [OPERATING_DISCIPLINE.md](OPERATING_DISCIPLINE.md) | **The work-adjudication + session reflexes** — verifying a finding, closing an issue, judging an epic, concurrent lanes, watchers; plus the dated memory-corpus audit and the residual gap list (#2848) |
@@ -122,6 +122,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 | Doc | |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | What shipped, version by version |
+| [MOBILITY.md](MOBILITY.md) | The private mobility planner: how a session is built, its safety and privacy rules, and the freeze to 2027-01-11 (ADR-176) |
 | [INCIDENT_LOG.md](INCIDENT_LOG.md) | Incidents + inline RCAs (the current post-mortem home; `rca/` is the older standalone format) |
 | [BACKLOG.md](BACKLOG.md) | **Frozen archive** (ADR-099 — the live backlog is GitHub Issues) |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Superseded pointer shell → CONVENTIONS + QUICKSTART + deploy/README |
