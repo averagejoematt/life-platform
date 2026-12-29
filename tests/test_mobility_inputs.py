@@ -25,21 +25,43 @@ def heard(note, profile=Profile(), day="2026-12-29"):
 
 
 @pytest.mark.parametrize(
-    "note, area, kind",
-    [("Hips tight today", "hips", "tight"), ("calves stiff, good session", "calves_ankles", "tight"),
-     ("Hamstrings really sore from Monday", "hamstrings", "sore"), ("lower back a bit stiff", "lower_back", "tight")],
-)  # fmt: skip
-def test_a_workout_note_can_say_an_area_is_tight_or_sore(note, area, kind):
-    assert heard(note) == {area: kind}
+    "note, areas, kind",
+    [
+        ("Hips tight today", ["hips"], "tight"),
+        ("calves stiff, good session", ["calves_ankles"], "tight"),
+        ("Hamstrings really sore from Monday", ["hamstrings"], "sore"),
+        ("lower back a bit stiff", ["lower_back"], "tight"),
+        ("Felt strong. Left hip flexor still tight.", ["hip_flexors"], "tight"),
+        ("tight hips", ["hips"], "tight"),
+        ("hips and calves feel tight", ["hips", "calves_ankles"], "tight"),
+        ("upper back feels tight", ["upper_back"], "tight"),
+        ("glutes sore", ["glutes"], "sore"),
+    ],
+)
+def test_a_workout_note_can_say_an_area_is_tight_or_sore(note, areas, kind):
+    assert heard(note) == dict.fromkeys(areas, kind)
 
 
 @pytest.mark.parametrize(
     "note",
-    ["pull down felt good", "grip not through pain", "foot hurt from the plate", "keep lats tight", "hips not sore anymore",
-     "hips were tight but it eased off, hips loosened", "chest tight on the bike", "stay tight, brace", "tight grip on the bar", "knees stiff", ""],
+    [
+        "", "pull down felt good", "grip not through pain", "foot hurt from the plate", "knees stiff",
+        # said to be fine
+        "hips not sore anymore", "hips were tight but it eased off", "hips feel tight, loosened up after warmup",
+        "hamstrings didn't feel tight today", "hips weren't tight", "glutes aren’t sore anymore", "quads don't feel sore", "quads barely sore",
+        "hamstrings nowhere near as tight", "less sore in quads than last week",
+        # lifting cues
+        "keep lats tight", "stay tight, brace", "tight grip on the bar", "get tight in upper back before unrack", "lats tight throughout", "lats tight",
+        "big arch and lats tight to the bench", "shoulder blades tight together", "shoulders pinned and tight", "upper back tight against the pad",
+        "pause at bottom with hips tight to the pad", "stiff-leg deadlift for hamstrings", "stiff leg deadlift hamstrings", "tight glutes at the top",
+        # kit
+        "belt too tight on hips", "lifting belt tight around lower back", "ankle strap too tight", "wrist wraps tight",
+        # a symptom, not a stretching request
+        "chest tight on the bike", "chest tightness and upper back stiff",
+    ],
 )  # fmt: skip
 def test_notes_that_ask_for_nothing_set_nothing(note):
-    assert {a: k for a, k in heard(note).items() if a != "hips" or "were tight" not in note} == {}
+    assert heard(note) == {}
 
 
 def test_old_notes_and_notes_older_than_his_word_set_nothing():
@@ -57,6 +79,8 @@ def test_open_pain_holds_its_area_until_he_settles_it():
     assert {i for i, p in CAT.items() if touches(p, "knees")} <= barred  # a "like" lifts nothing
     settled = Profile(feels={"knees": mi.said("settled", "2026-12-12")})
     assert not mi.feelings(settled, DAY, [], note).new_pain
+    for later in ("tight", "sore"):  # only "settled" clears pain, his or a note's
+        assert mi.feelings(Profile(feels={"knees": mi.said("sore", DAY)}), DAY, [], note).feels["knees"]["kind"] == "pain", later
     far = "2027-03-01"  # it never fades
     assert mi.pain_areas(mi.feelings(Profile(feels=f.feels), far, [], {}).feels) == {"knees": "pain"}
 
@@ -94,31 +118,42 @@ def test_lifting_is_a_small_capped_credit_that_can_be_changed_or_switched_off():
     )
 
 
-def cardio(walk, ride, usual_two_days, **kw):
-    rows = [
-        {"date": "2026-12-29", "moving_min": walk, "weight_bearing": True},
-        {"date": "2026-12-28", "moving_min": ride, "weight_bearing": False},
-    ]
-    hours = (usual_two_days * 6 + walk + ride) / 60
-    return {"state": "read", "totals_are_floor": False, "window": {"end": "2026-12-29"}, "rows": rows,
-            "totals": {"trailing_7d": {"hours": hours / 2}, "prior_7d": {"hours": hours / 2}}, **kw}  # fmt: skip
+def layer(days, walking, cycling, gaps=(), hevy="read"):
+    by = {"walking": walking / 60, "cycling": cycling / 60}
+    return {"window": {"days": days}, "total_hr": sum(by.values()), "by_modality": by, "by_source": {"strava": {"status": "read"}, "hevy": {"status": hevy}},
+            "completeness": {"gaps": [{"date": g} for g in gaps]}}  # fmt: skip
+
+
+def cardio(walk, ride, usual_walk, usual_ride=0, **kw):
+    """The last two days in minutes, against the usual two days of the 26 before them."""
+    return layer(2, walk, ride), layer(26, usual_walk * 13, usual_ride * 13, **kw)
 
 
 def test_his_ordinary_walking_leans_nothing():
-    assert mi.cardio_lean(cardio(120, 0, 120), S)[0] == {}
-    assert mi.cardio_lean(cardio(40, 0, 15), S)[0] == {}  # well over in share, but only by 25 minutes
-    assert set(mi.cardio_lean(cardio(240, 0, 120), S)[0]) == {"calves_ankles", "hip_flexors"}
+    assert mi.cardio_lean(*cardio(120, 0, 120), S)[0] == {}
+    assert mi.cardio_lean(*cardio(40, 0, 15), S)[0] == {}  # well over in share, but only by 25 minutes
+    assert set(mi.cardio_lean(*cardio(240, 0, 120), S)[0]) == {"calves_ankles", "hip_flexors"}
 
 
-def test_cycling_counts_and_leans_to_its_own_areas():
-    assert set(mi.cardio_lean(cardio(0, 90, 20), S)[0]) == {"quads", "hip_flexors"}
-    assert set(mi.cardio_lean(cardio(60, 60, 20), S)[0]) == {"quads", "hip_flexors", "calves_ankles"}
+def test_cycling_and_walking_are_each_held_to_their_own_usual():
+    lean, line = mi.cardio_lean(*cardio(120, 90, 120, 0), S)
+    assert lean == dict.fromkeys(("quads", "hip_flexors"), "more cycling than usual") and "walking 120 min (usual 120)" in line
+    assert set(mi.cardio_lean(*cardio(300, 60, 120, 60), S)[0].values()) == {"more walking than usual"}
+    assert set(mi.cardio_lean(*cardio(300, 90, 120, 0), S)[0]) == {"quads", "hip_flexors", "calves_ankles"}
 
 
 def test_an_incomplete_cardio_record_leans_nothing_and_says_so():
-    for block in (None, cardio(240, 0, 60, state="read_failed"), cardio(240, 0, 60, totals_are_floor=True)):
-        lean, line = mi.cardio_lean(block, S)
+    recent, usual = cardio(240, 0, 60)
+    many = [f"2026-12-{d:02}" for d in range(1, 14)]
+    unread, gap = layer(2, 240, 0, hevy="unreadable"), layer(2, 240, 0, gaps=["2026-12-29"])
+    for pair in ((None, usual), (recent, None), (unread, usual), (gap, usual), cardio(240, 0, 60, gaps=many), cardio(240, 0, 60, hevy="unreadable")):  # fmt: skip
+        lean, line = mi.cardio_lean(*pair, S)
         assert lean == {} and "not complete" in line
+
+
+def test_days_with_a_gap_in_the_record_are_left_out_of_his_usual():
+    recent, usual = layer(2, 120, 0), layer(26, 1300, 0, gaps=["2026-12-05", "2026-12-05", "2026-12-06"])
+    assert "usual 108" in mi.cardio_lean(recent, usual, S)[1]  # 1300 minutes over 24 whole days, not 26
 
 
 # ── on the session itself ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -195,3 +230,28 @@ def test_a_mark_is_only_offered_after_two_in_a_row():
     assert mi.suggestions(rows("uncomfortable", "uncomfortable"), Profile(), CAT) == {"frog": "dislike"}
     assert mi.suggestions(rows("helped", "helped"), Profile(), CAT) == {"frog": "like"}
     assert mi.suggestions(rows("too_hard", "too_hard"), Profile(cannot_yet=frozenset({"frog"})), CAT) == {}
+
+
+def test_a_note_written_after_he_settled_the_same_day_counts_and_the_one_he_settled_does_not():
+    morning = {"T1": {"date": DAY, "text": "knee pain, sharp"}}
+    settled = Profile(feels={"knees": {**mi.said("settled", DAY), "covers": mi.covered("knees", morning)}})
+    assert not mi.feelings(settled, DAY, [], morning).new_pain
+    evening = {"T2": {"date": DAY, "text": "sharp pain in the knee again"}}
+    assert set(mi.feelings(settled, DAY, [], {**morning, **evening}).new_pain) == {"knees"}
+
+
+def test_the_pain_is_where_the_note_says_not_where_a_cue_does():
+    def where(text):
+        return set(mi.feelings(Profile(), DAY, [], {"T1": {"date": DAY, "text": text}}).new_pain)
+
+    assert where("Pull the shoulders back. Knee pain 4/10") == {"knees"}
+    assert where("pulled my left hamstring") == {"hamstrings"}
+
+
+@pytest.mark.parametrize("area", ["hamstrings", "hips", "shoulders", "upper_back"])
+def test_no_area_can_fill_a_mixed_session(area):
+    pushed = Influences(tight={area: 1.0}, sore={area: 1.0}, lean={area: "x"})
+    for kind, mode in (("full_body", "express"), ("full_body", "standard"), ("full_body", "extended"), ("full_body", "in_lift"), ("lower", "standard"), ("upper", "standard")):  # fmt: skip
+        for r in made(pushed, kind, mode, 80, Profile(favoured=frozenset(CAT))):
+            areas = [CAT[i].primary for i in dict.fromkeys(s.pose_id for s in r.steps)]
+            assert sum(area in a for a in areas) <= (len(areas) + 1) // 2, (kind, mode, areas)

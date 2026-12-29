@@ -16,11 +16,15 @@ from training.training_notes_pain import safe_flag
 logger = logging.getLogger("mobility_context")
 
 
+_USUAL_DAYS = 26
+
+
 @dataclass(frozen=True)
 class Context:
     workouts: list[dict[str, Any]] = field(default_factory=list)
     open_pain: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # lift -> {date, text}
-    aerobic: Optional[Mapping[str, Any]] = None
+    cardio: Optional[Mapping[str, Any]] = None  # walking and cycling, the last two days
+    usual_cardio: Optional[Mapping[str, Any]] = None  # and the weeks before them
     problems: tuple[str, ...] = ()
 
 
@@ -35,15 +39,17 @@ def read(day: str) -> Context:
     except Exception as e:  # noqa: BLE001 — a plan without the lifting record is still a plan, and says so
         logger.warning("lifting not read: %s", type(e).__name__)
         problems.append("The lifting record could not be read, so pain in workout notes is not known")
-    try:
-        aerobic = shared_quantities.recent_aerobic_layer(day)
+    recent = usual = None
+    try:  # one definition for both sides of the comparison
+        recent = shared_quantities.walking_layer(day, days=2, through_day_in_progress=True)
+        if recent:
+            usual = shared_quantities.walking_layer(shift_day_key(recent["window"]["start"], -1), days=_USUAL_DAYS)
     except Exception as e:  # noqa: BLE001
         logger.warning("cardio not read: %s", type(e).__name__)
-        aerobic = None
     open_pain, unsure = _pain(workouts, day)
     if unsure:
         problems.append("Some workout notes about pain could not be settled; ask him before stretching that area")
-    return Context(workouts, open_pain, aerobic, tuple(problems))
+    return Context(workouts, open_pain, recent, usual, tuple(problems))
 
 
 def _pain(workouts: list[dict[str, Any]], day: str) -> tuple[dict[str, Any], bool]:

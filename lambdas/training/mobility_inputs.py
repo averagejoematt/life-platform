@@ -8,11 +8,12 @@ How he feels (`feels` in the profile, one entry per area):
   tight     that area counts for more, less each day, gone after a week
   sore      the same, gentler: easy poses only, no hold beyond its usual length
   pain      every pose that targets or loads the area is out until he says it has settled. It never fades
-  settled   what he said last; an older workout note cannot bring it back
+  settled   nothing now. Only this ends pain, and a workout note he had already written cannot bring any of it back
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Sequence
@@ -58,13 +59,26 @@ _SITES = tuple(
         (r"\bchest\b(?! press)|\bpecs?\b(?! deck)", "chest"),
     )
 )
-_TIGHT = re.compile(r"\b(?:tight|tightness|stiff|stiffness)\b")
-_SORE = re.compile(r"\b(?:sore|soreness)\b")
-# "keep the lats tight" is a lifting cue; "not sore" and "hips tight but loosened up" ask for nothing
-_NOT_A_COMPLAINT = re.compile(
-    r"\b(?:no|not|isn't|wasn't|never|without|keep|keeps|kept|keeping|stay|stays|stayed|staying|brace[ds]?|bracing|squeeze[ds]?|core|grip|form|setup)\b"
-    r"|\b(?:gone|settled|resolved|eased|loosened|went away)\b"
+# A workout note counts only when a clause says nothing else than "this area feels tight / stiff / sore", with "@" standing for
+# an area. Lifting cues ("lats tight to the bench"), kit ("belt tight on hips"), denials and exercise names do not fit it.
+_WORD = (
+    r"(?:left|right|both|my|the|side|sides|area|muscles?|and|&|/|a|an|bit|little|really|very|super|pretty|quite|still|so|also|again|slightly"
+    r"|fairly|kinda|somewhat|extra|feel|feels|feeling|felt|is|are|was|were|today|now|this|morning|tonight|:|-)"
 )
+_WHEN = r"(?: (?:today|again|now|still|tonight|this morning|going in|coming in|all day|(?:from|after|since) .+))?"
+_COMPLAINTS = tuple(
+    re.compile(rx)
+    for rx in (
+        rf"(?:{_WORD} )*@(?: (?:{_WORD}|@))* (tight|stiff|sore|tightness|stiffness|soreness){_WHEN}",
+        rf"(?:{_WORD} )*(tight|stiff|sore)(?: {_WORD})*(?: @)(?: (?:{_WORD}|@))*{_WHEN}",
+        rf"(?:(?:some|a|bit|little|of) )*(tightness|stiffness|soreness) in (?:{_WORD} )*@(?: (?:{_WORD}|@))*{_WHEN}",
+    )
+)
+_FELT_WORD = re.compile(r"\b(?:feel|feels|feeling|felt)\b")
+_BRACED = {"lats", "upper_back", "shoulders", "glutes", "lower_back"}  # "lats tight" alone is how he sets up a lift
+_EASED = re.compile(r"\b(?:gone|settled|resolved|eased|loosened|loose|better|fine|went away|opened up|warmed up)\b")
+_CHEST = re.compile(r"\bchest\b.*\btight|\btight\w* (?:in (?:my |the )?)?chest\b")  # a symptom, never a stretching request
+_HURTS = re.compile(r"pain|hurt|sharp|\bach(?:e|es|ing)\b|strain|\d ?/ ?10|numb|tingl|\bpulled (?:my|a|something)\b")
 
 
 @dataclass(frozen=True)
@@ -84,6 +98,28 @@ def _clauses(text: str) -> list[str]:
     return [c for c in re.split(r"[.;,\n]|\bbut\b", text.lower()) if c.strip()]
 
 
+def _complaint(clause: str) -> tuple[str, list[str]] | None:
+    """("tight" | "sore", the areas) when that is all the clause says."""
+    text = clause
+    for rx, _ in _SITES:
+        text = rx.sub("@", text)
+    text = re.sub(r"\s+", " ", re.sub(r"([:/&-])", r" \1 ", text)).strip(" !?")
+    for rx in _COMPLAINTS:
+        if said_so := rx.fullmatch(text):
+            kind = "sore" if said_so.group(1).startswith("sore") else "tight"
+            tense = kind == "tight" and said_so.group(1).startswith("tight") and not _FELT_WORD.search(clause)
+            return kind, [a for a in sites(clause) if not (tense and a in _BRACED)]
+    return None
+
+
+def _complaints(note: str) -> list[tuple[str, list[str]]]:
+    text = note.lower().replace("\u2019", "'")
+    if _CHEST.search(text):
+        return []
+    sentences = [s for s in re.split(r"[.;!?\n]", text) if not _EASED.search(s)]
+    return [found for s in sentences for c in _clauses(s) if (found := _complaint(c))]
+
+
 def _ago(day: str, since: str) -> int:
     a, b = parse_day_key(day), parse_day_key(since)
     return (a - b).days if a and b else 0
@@ -97,59 +133,83 @@ def said(value: Any, day: str) -> dict[str, Any]:
     kind = kind.removeprefix("less ")
     if kind not in FEELS or (less and kind not in ("tight", "sore")):
         raise ValueError(f"unknown feeling {value!r}; use tight, less tight, sore, less sore, pain or settled; nothing was changed")
-    return {"kind": kind, "since": day, "less": less, "words": words.strip(), "from": "him"}
+    entry = {"kind": kind, "since": day, "less": less, "words": words.strip(), "from": "him", "heard": day}
+    return {**entry, "cleared": day, "covers": []} if kind == "settled" else entry
+
+
+def after(held: Mapping[str, Any] | None, new: Mapping[str, Any]) -> dict[str, Any]:
+    """His new word on an area he spoke of before. Pain ends only with "settled"; "less" keeps the week it is fading over; and
+    what he has cleared stays cleared."""
+    held, out = held or {}, dict(new)
+    if out["kind"] == "settled":
+        return out
+    if held.get("kind") == "pain" and out["kind"] != "pain":
+        raise ValueError("that area is held out for pain; only 'settled' ends that, on his word; nothing was changed")
+    if out["less"] and held.get("kind") == out["kind"]:
+        out["since"] = held["since"]
+    return {**out, **{k: held[k] for k in ("cleared", "covers") if k in held}}
+
+
+def _token(row: Mapping[str, Any]) -> str:
+    return hashlib.sha256(f"{str(row.get('date'))[:10]}|{row.get('text')}".encode()).hexdigest()[:12]
+
+
+def covered(area: str, open_pain: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Marks of the pain notes about an area that exist when he says it has settled, so a later one that day still counts."""
+    return sorted(_token(row) for row in open_pain.values() if area in _hurting(row))
+
+
+def _hurting(row: Mapping[str, Any]) -> list[str]:
+    text = str(row.get("text") or "")
+    return sites(" . ".join(c for c in _clauses(text) if _HURTS.search(c))) or sites(text)
 
 
 def area_of(asked: Any, feeling: Mapping[str, Any]) -> str:
     area = str(asked).strip().lower().replace(" ", "_")
     if area not in FEEL_AREAS:
         raise ValueError(f"unknown area {asked!r}; use one of {', '.join(FEEL_AREAS)}; nothing was changed")
-    if feeling["kind"] == "tight" and _region(area) not in REGIONS:
+    if feeling["kind"] == "tight" and region(area) not in REGIONS:
         raise ValueError(
             f"no stretch is mainly for the {area}; name the muscles around it (quads, hamstrings, calves_ankles); nothing was changed"
         )
     return area
 
 
-def _region(area: str) -> str:
+def region(area: str) -> str:
     return "calves_ankles" if area == "ankles" else area
 
 
 def feelings(profile: Profile, day: str, workouts: Iterable[Mapping[str, Any]], open_pain: Mapping[str, Mapping[str, Any]]) -> Feelings:
-    """His own entries, with what his workout notes add. `open_pain` is the lifting engine's list of pain notes still open.
-    His latest word wins: a note older than what he said about that area adds nothing."""
+    """His own entries, with what his workout notes add. `open_pain` is the lifting engine's list of pain notes still open."""
     out = {area: dict(entry) for area, entry in profile.feels.items()}
     new_pain: dict[str, dict[str, Any]] = {}
     unplaced: list[str] = []
 
-    def newer(area: str, since: str) -> bool:
-        held = profile.feels.get(area)
-        return held is None or str(held["since"]) < since
+    def noted(area: str, kind: str, since: str) -> dict[str, Any]:
+        cleared = {k: v for k, v in profile.feels.get(area, {}).items() if k in ("cleared", "covers")}
+        return {"kind": kind, "since": since, "less": False, "words": "", "from": "a workout note", "heard": since, **cleared}
 
-    for w in workouts:
+    for w in sorted(workouts, key=lambda w: str(w.get("date") or "")):
         date = str(w.get("date") or "")[:10]
         if not shift_day_key(day, -NOTE_DAYS) < date <= day:
             continue
         for ex in w.get("exercises") or []:
-            for clause in _clauses(str(ex.get("notes") or "")):
-                kind = "sore" if _SORE.search(clause) else "tight" if _TIGHT.search(clause) else None
-                if not kind or _NOT_A_COMPLAINT.search(clause):
-                    continue
-                for area in sites(clause):
-                    # a tight chest during exercise is not a stretching request, and a joint has no stretch of its own
-                    if area == "chest" or _region(area) not in REGIONS or not newer(area, date):
+            for kind, areas in _complaints(str(ex.get("notes") or "")):
+                for area in areas:
+                    held = out.get(area, {})
+                    if region(area) not in REGIONS or held.get("kind") == "pain":  # a joint has no stretch of its own
                         continue
-                    if out.get(area, {}).get("kind") != "pain" and str(out.get(area, {}).get("since", "")) <= date:
-                        out[area] = {"kind": kind, "since": date, "less": False, "words": "", "from": "a workout note"}
+                    if str(held.get("heard", held.get("since", ""))) < date:  # his own later word stands
+                        out[area] = noted(area, kind, date)
     for row in open_pain.values():
-        since, text = str(row.get("date") or "")[:10], str(row.get("text") or "")
-        hurts = [c for c in _clauses(text) if re.search(r"pain|hurt|sharp|ache|aching|strain|\d ?/ ?10|numb|tingl|pull", c)]
-        where = sites(" . ".join(hurts)) or sites(text)
+        since, where = str(row.get("date") or "")[:10], _hurting(row)
         if not where:
             unplaced.append(since)
         for area in where:
-            if newer(area, since) and out.get(area, {}).get("kind") != "pain":
-                out[area] = new_pain[area] = {"kind": "pain", "since": since, "less": False, "words": "", "from": "a workout note"}
+            held = out.get(area, {})
+            cleared = since < str(held.get("cleared", "")) or _token(row) in held.get("covers", ())
+            if held.get("kind") != "pain" and not cleared:
+                out[area] = new_pain[area] = noted(area, "pain", since)
     return Feelings(out, new_pain, tuple(sorted(unplaced)))
 
 
@@ -182,30 +242,37 @@ def strength_credit(workouts: Sequence[Mapping[str, Any]], day: str, settings: S
     return out
 
 
-def cardio_lean(block: Mapping[str, Any] | None, settings: Settings) -> tuple[dict[str, str], str]:
-    """(area -> why, one line for the session). Walking and cycling count only when the last two days were well above his own
-    usual two days, taken from the rest of the same fortnight, so ordinary walking leans nothing."""
-    if not block or block.get("state") != "read" or block.get("totals_are_floor"):
+_CARDIO = {"cycling": ("quads", "hip_flexors"), "walking": ("calves_ankles", "hip_flexors")}
+_USUAL_DAYS = 14  # fewer clear days than this are not a usual
+
+
+def _clear_days(layer: Mapping[str, Any] | None) -> int:
+    """Days of a walking-and-cycling read whose record is whole; 0 when any source could not be read."""
+    if not layer or layer.get("total_hr") is None or any(s["status"] == "unreadable" for s in layer["by_source"].values()):
+        return 0
+    return int(layer["window"]["days"]) - len({g["date"] for g in layer["completeness"]["gaps"]})
+
+
+def cardio_lean(recent: Mapping[str, Any] | None, usual: Mapping[str, Any] | None, settings: Settings) -> tuple[dict[str, str], str]:
+    """(area -> why, one line for the session). `recent` is his last two days, `usual` the weeks before them. Walking and cycling
+    are each held to their own usual, so ordinary walking leans nothing, whatever he rode."""
+    days = _clear_days(usual)
+    if not recent or not usual or _clear_days(recent) < int(recent["window"]["days"]) or days < _USUAL_DAYS:
         return {}, "Walking and cycling were left out: the record is not complete"
-    end, totals = str(block["window"]["end"]), block["totals"]
-    two_days = [r for r in block["rows"] if shift_day_key(end, -1) <= r["date"] <= end]
-    walked = sum(float(r["moving_min"]) for r in two_days if r["weight_bearing"])
-    cycled = sum(float(r["moving_min"]) for r in two_days if not r["weight_bearing"])
-    recent = walked + cycled
-    usual = max(0.0, (float(totals["trailing_7d"]["hours"]) + float(totals["prior_7d"]["hours"])) * 60 - recent) / 12 * 2
-    line = f"Walking and cycling, last two days: {round(recent)} min; usual for two days: {round(usual)} min"
-    if recent < usual * settings.cardio_over or recent - usual < settings.cardio_over_min:
-        return {}, f"{line}. Nothing added"
     out: dict[str, str] = {}
-    if cycled >= settings.cardio_over_min:
-        out |= dict.fromkeys(("quads", "hip_flexors"), "more cycling than usual")
-    if walked >= settings.cardio_over_min:
-        out |= dict.fromkeys(("calves_ankles", "hip_flexors"), "more walking than usual")
+    told = []
+    for modality, areas in _CARDIO.items():
+        did = float(recent["by_modality"].get(modality) or 0) * 60
+        normal = float(usual["by_modality"].get(modality) or 0) * 60 / days * int(recent["window"]["days"])
+        told.append(f"{modality} {round(did)} min (usual {round(normal)})")
+        if did >= normal * settings.cardio_over and did - normal >= settings.cardio_over_min:
+            out |= dict.fromkeys(areas, f"more {modality} than usual")
+    line = f"Last two days: {', '.join(told)}"
     return out, f"{line}. Leaning a little towards {', '.join(sorted(out)).replace('_', ' ')}" if out else f"{line}. Nothing added"
 
 
 def influences(feels: Mapping[str, Mapping[str, Any]], day: str, credit: Mapping[str, float], lean: Mapping[str, str], settings: Settings) -> Influences:  # fmt: skip
-    faded = {k: {_region(a): _fade(e, day, settings) for a, e in feels.items() if e["kind"] == k} for k in ("tight", "sore")}
+    faded = {k: {region(a): _fade(e, day, settings) for a, e in feels.items() if e["kind"] == k} for k in ("tight", "sore")}
     live = {k: {a: f for a, f in v.items() if f > 0} for k, v in faded.items()}
     return Influences(credit=dict(credit), lean=dict(lean), tight=live["tight"], sore=live["sore"])
 

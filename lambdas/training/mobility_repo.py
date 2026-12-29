@@ -330,7 +330,8 @@ def _spent(row: dict[str, Any], planned: list[int] | None) -> dict[str, float]:
     steps = [(s, planned[i] if planned else None) for i, s in enumerate(row["steps"]) if did(s)]  # steps-truth: poses
     untimed = sum(p or 0 for s, p in steps if not s["held_s"])
     timed = sum(int(s["held_s"] or 0) for s, _ in steps)
-    share = max(0, int(row["minutes"]) * 60 - timed) / untimed if row["minutes"] is not None and untimed else 1.0
+    minutes = row.get("minutes")  # the first rows had no such key
+    share = max(0, int(minutes) * 60 - timed) / untimed if minutes is not None and untimed else 1.0
     out: dict[str, float] = {}
     for s, p in steps:
         seconds = int(s["held_s"] or 0) or (p * share if p is not None else None)

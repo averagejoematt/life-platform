@@ -11,6 +11,7 @@ the holds to fit, then order by body position so he gets up and down as little a
 from __future__ import annotations
 
 import random
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date as date_type
 from typing import Any, Mapping, Sequence
@@ -303,12 +304,25 @@ def _pairs(one: Pose, other: Pose) -> bool:
     return one.type != other.type and bool(set(one.primary) & set(other.primary))
 
 
-def _draw(catalog: Mapping[str, Pose], pool: Sequence[_Pick], count: int, rng: random.Random, pair_weight: float = 1.0) -> list[_Pick]:
+_MIXED = ("full_body", "upper", "lower")
+
+
+def _draw(
+    catalog: Mapping[str, Pose], pool: Sequence[_Pick], count: int, rng: random.Random, pair_weight: float = 1.0, mixed: bool = False
+) -> list[_Pick]:
+    """`mixed`: no area is the main one of more than half the poses, whatever pushes for it."""
     left = list(pool)
     out: list[_Pick] = []
     taken: set[object] = set()
+    held: Counter[str] = Counter()
     while left and len(out) < count:
-        pick = rng.choices(left, weights=[p.weight * (pair_weight if any(_pairs(p.pose, o.pose) for o in out) else 1) for p in left])[0]
+        # held to half as it goes; where that leaves nothing to draw, to half of the poses wanted
+        for most in ((len(out) + 2) // 2, (count + 1) // 2):
+            if room := [p for p in left if not mixed or all(held[a] < most for a in p.pose.primary)]:
+                break
+        else:
+            break
+        pick = rng.choices(room, weights=[p.weight * (pair_weight if any(_pairs(p.pose, o.pose) for o in out) else 1) for p in room])[0]
         left.remove(pick)
         same_job = (frozenset(pick.pose.primary), pick.pose.position)
         same_stretch = _simplest(pick.pose, catalog)  # Saddle and Half Saddle are one stretch
@@ -317,6 +331,7 @@ def _draw(catalog: Mapping[str, Pose], pool: Sequence[_Pick], count: int, rng: r
             jobs.add((pick.pose.group, pick.pose.type))
         if not jobs & taken:
             taken |= jobs
+            held.update(pick.pose.primary)
             out.append(pick)
     return out
 
@@ -398,11 +413,18 @@ def generate(
     target = _target_seconds(request, settings)
     best: list[_Pick] = []
     best_miss = float("inf")
-    for _ in range(_DRAWS):
+    capped = kind in _MIXED
+    for n in range(2 * _DRAWS if capped else _DRAWS):
+        if n == _DRAWS:  # too few poses to keep every area to half: a full session comes first, unless something is pushing an area
+            if best_miss <= _SHORT_BY_S or (best and (now.tight or now.sore or now.lean)):
+                break
+            capped = False
         closing = _closing_breath(catalog, profile, rng) if kind == "pre_sleep" else []
-        picks = (
-            sorted(_draw(catalog, pool, rng.randint(*_COUNT[request.mode]) - len(closing), rng, settings.pair_weight), key=_order) + closing
-        )
+        count = rng.randint(*_COUNT[request.mode]) - len(closing)
+        drawn = _draw(catalog, pool, count, rng, settings.pair_weight, mixed=capped)
+        if capped and max(Counter(a for p in drawn for a in p.pose.primary).values(), default=0) > (len(drawn) + 1) // 2:
+            continue
+        picks = sorted(drawn, key=_order) + closing
         lengths = [[_length(p.pose, b) for b in _bounds(p, request, settings)] for p in picks]
         low, high = sum(x[0] for x in lengths), sum(x[2] for x in lengths)
         miss = max(low - target, target - high, 0)
