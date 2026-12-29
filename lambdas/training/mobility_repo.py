@@ -14,9 +14,9 @@ record cannot reach coverage, the no-repeat window, the kind rotation or the his
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from botocore.exceptions import ClientError
 from common.pacific_time import pacific_date_of, shift_day_key
@@ -25,7 +25,7 @@ from training.mobility_generator import HistoryDay, Profile
 from training.mobility_routine import Performed, Routine, Step
 
 PK = "USER#matthew#SOURCE#mobility"
-PROFILE_MAPS = ("avoid", "versions")
+PROFILE_MAPS = ("avoid", "versions", "feels")
 PROFILE_SETS = ("excluded", "cannot_yet", "uncertain", "confirmed", "favoured", "disliked", "equipment")
 _MAX_DAYS_OFF_PLAN = 31  # how far from its planned day a session may be done, and so how wide a reader looks
 _ATTEMPTS = 5
@@ -42,6 +42,7 @@ class Said:
     changed: dict[int, str]
     minutes: int | None
     notes: str
+    felt: dict[int, str] = field(default_factory=dict)  # step -> how that pose was
 
 
 def _now() -> str:
@@ -69,6 +70,7 @@ def put_plan(
     seq: int = 0,
     test: bool = False,
     replaces: str = "",
+    why: Sequence[str] = (),
 ) -> bool:
     """True when written; False when this session was already planned. `ask` is the request it answers, `seq` its place in the
     day, `replaces` the session a new limitation took it over from."""
@@ -84,6 +86,7 @@ def put_plan(
         "ask": ask,
         "seq": seq,
         "replaces": replaces,
+        "why": list(why),
         "steps": [dict(s.__dict__) for s in routine.steps],
         "recorded_at": _now(),
     }
@@ -191,6 +194,8 @@ def _add_said(row: dict[str, Any], said: Said) -> None:
             step.update(word="modified", change=said.changed[i])
         elif said.everything:
             step.update(word="done", change="")
+        if i in said.felt:
+            step["felt"] = said.felt[i]
 
 
 def _runs(table: Any, routine: Routine, test: bool) -> dict[str, dict[str, Any]]:
@@ -319,13 +324,40 @@ def did(step: dict[str, Any]) -> bool:
     return step["confirm"] != "not_done" if step["confirm"] else step["end"] == "timer"
 
 
+def _spent(row: dict[str, Any], planned: list[int] | None) -> dict[str, float]:
+    """Seconds per pose he did: what the timer held; else his own total, shared out as planned; else the planned time, and that
+    only because `did` means he confirmed it. A pose he did not do is not here."""
+    steps = [(s, planned[i] if planned else None) for i, s in enumerate(row["steps"]) if did(s)]  # steps-truth: poses
+    untimed = sum(p or 0 for s, p in steps if not s["held_s"])
+    timed = sum(int(s["held_s"] or 0) for s, _ in steps)
+    share = max(0, int(row["minutes"]) * 60 - timed) / untimed if row["minutes"] is not None and untimed else 1.0
+    out: dict[str, float] = {}
+    for s, p in steps:
+        seconds = int(s["held_s"] or 0) or (p * share if p is not None else None)
+        if seconds is not None:
+            out[s["pose_id"]] = out.get(s["pose_id"], 0.0) + float(seconds)
+    return out
+
+
 def history(table: Any, since: str, until: str) -> list[HistoryDay]:
     """The performed sessions. A pose counts when he said he did a side, or a side ran its time and he did not say otherwise."""
+    rows = done_rows(table, since, until)
+    if not rows:
+        return []
+    days = [r["planned_date"] for r in rows]
+    planned = {
+        r["session_id"]: [int(s["est_seconds"]) for s in r["steps"]] for r in _rows(table, min(days), max(days)) if "#PLAN#" in r["sk"]
+    }  # steps-truth: poses
     out = []
-    for row in done_rows(table, since, until):
+    for row in rows:
         poses = [s["pose_id"] for s in row["steps"] if did(s)]  # steps-truth: poses
-        out.append(HistoryDay(row["date"], tuple(dict.fromkeys(poses)), row["kind"]))
+        out.append(HistoryDay(row["date"], tuple(dict.fromkeys(poses)), row["kind"], _spent(row, planned.get(row["session_id"]))))
     return out
+
+
+def why_of(table: Any, session_id: str, date: str) -> list[str]:
+    row = table.get_item(Key={"pk": PK, "sk": f"DATE#{date}#PLAN#{session_id}"}).get("Item") or {}
+    return list(row.get("why") or [])
 
 
 def _slot(row: dict[str, Any]) -> tuple[str, str]:

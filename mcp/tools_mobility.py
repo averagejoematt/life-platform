@@ -11,16 +11,29 @@ import difflib
 import json
 import logging
 from collections import Counter
-from dataclasses import replace
-from typing import Any, Mapping, Optional, Union
+from dataclasses import dataclass, replace
+from typing import Any, Mapping, Optional, Sequence, Union
 
 from common.pacific_time import pacific_today, parse_day_key, shift_day_key
-from training import mobility_repo as repo
+from training import mobility_inputs as inputs, mobility_repo as repo
 from training.hevy_note_types import MOBILITY_CUE_MARK, MOBILITY_NOTE_HEADING
 from training.mobility_catalog import AREAS, REGIONS, Pose, catalog_version, choose_versions, load_catalog, merged
-from training.mobility_generator import Profile, Request, Settings, approved, generate, limited, needs_dose, ruled_out
+from training.mobility_generator import (
+    HistoryDay,
+    Influences,
+    Profile,
+    Request,
+    Settings,
+    approved,
+    generate,
+    limited,
+    minutes_on,
+    needs_dose,
+    ruled_out,
+)
 from training.mobility_routine import MODES, SESSION_KINDS, Routine, Step, from_result_code, session_id_for, timer_url
 
+from mcp import mobility_context
 from mcp.utils import mcp_error
 
 logger = logging.getLogger("tools_mobility")
@@ -38,6 +51,8 @@ MANAGE_MOBILITY_DESCRIPTION = (
     "no result, which are unknown, never done. action='profile': read or change what he cannot do yet, excludes, is uncertain "
     "about, likes or dislikes, and `avoid`, a joint, area or position he must stay out of; change it only on his say-so. A new "
     "limit replaces every open session it touches: give him the ones under `replanned` and say if a Hevy note was not updated. "
+    "`feels` is how an area is for now (tight, sore, pain, settled); a plan's `why` says what shaped it, for the chat only. Ask what is "
+    "under `ask_if_settled` once. `suggestions` are marks to offer him, never applied. "
     "`pose` returns one exercise in full: how to do it, cues, easier options, source. `waiting_for_him` lists poses kept out "
     "until he says 'fine' or 'like'; `needs_version` those kept out until he says which version he does; `needs_a_dose` those no source gives a dose for; `held_with_an_easier_one` those out because he limited their easier version. Never quoted on the "
     "site or in an email."
@@ -96,6 +111,17 @@ MANAGE_MOBILITY_INPUT = {
                 "profile: {area: his reason, or false to lift it}. A joint (wrists, knees, neck, lower_back, shoulders, ankles), a "
                 "region, or a position (standing, kneeling, seated, prone, supine). Beats every other mark."
             ),
+        },
+        "feels": {
+            "type": "object",
+            "description": (
+                "profile or log: {area: how it is for now}, on his word: tight | less tight | sore | less sore | 'pain: his words' | "
+                "settled. Tight and sore fade over a week; pain keeps the area out until he says settled."
+            ),
+        },
+        "felt": {
+            "type": "object",
+            "description": "log: {pose: too_hard | helped | uncomfortable | pain}. Pain takes that pose out at once.",
         },
         "version": {"type": "object", "description": "profile: {pose: version id}, for a pose under `needs_version`."},
         "pose": {"type": "string", "description": "profile: return this exercise in full."},
@@ -176,70 +202,131 @@ def _hevy_note(summary: dict[str, Any]) -> str:
     return "\n".join([f"{MOBILITY_NOTE_HEADING}{kind} · {summary['minutes']} min", *poses, "", "Timer (optional):", summary["timer_url"]])
 
 
+@dataclass(frozen=True)
+class _View:
+    """Everything one day's plan is decided on. `rules` is his profile with pain counted as a limitation."""
+
+    kept: Profile
+    rules: Profile
+    catalog: Mapping[str, Pose]
+    barred: frozenset[str]
+    feelings: inputs.Feelings
+    now: Influences
+    cardio: str
+    problems: tuple[str, ...]
+
+
+def _view(table: Any, day: str, profile: Optional[Profile] = None) -> _View:
+    kept, settings = profile or repo.get_profile(table), Settings()
+    seen = mobility_context.read(day)
+    feelings = inputs.feelings(kept, day, seen.workouts, seen.open_pain)
+    lean, cardio = inputs.cardio_lean(seen.aerobic, settings)
+    now = inputs.influences(feelings.feels, day, inputs.strength_credit(seen.workouts, day, settings), lean, settings)
+    rules, catalog = inputs.held_out(kept, feelings.feels), _catalog(table, kept)
+    problems = seen.problems
+    if feelings.unplaced:
+        problems += ("A workout note mentions pain without naming an area; ask him where before planning around it",)
+    return _View(kept, rules, catalog, ruled_out(catalog, rules), feelings, now, cardio, problems)
+
+
 def lifting_day_session(date: str, minutes: Optional[int], store: bool) -> dict[str, Any]:
     """The stretching for one lifting day: the one already planned, else a new one. `store=False` is a preview of it."""
     table = _table()
-    profile = repo.get_profile(table)
-    catalog = _catalog(table, profile)
-    barred = ruled_out(catalog, profile)
+    view = _view(table, date)
     for _, stored in reversed(repo.plans_on(table, date)):
-        if stored.mode == "in_lift" and not barred & {s.pose_id for s in stored.steps}:
-            return _with_note(_summary(stored, catalog))
-    return _plan({"date": date, "mode": "in_lift", "minutes": minutes}, table, store)
+        if stored.mode == "in_lift" and not view.barred & {s.pose_id for s in stored.steps}:
+            return _with_note(_summary(stored, view.catalog))
+    return _session({"date": date, "mode": "in_lift", "minutes": minutes}, table, view, store)
 
 
 def _with_note(summary: dict[str, Any]) -> dict[str, Any]:
     return {**summary, "hevy_note": _hevy_note(summary)} if summary["mode"] == "in_lift" else summary
 
 
-def _plan(args: dict[str, Any], table: Any, store: bool = True) -> dict[str, Any]:
+def _plan(args: dict[str, Any], table: Any) -> dict[str, Any]:
+    """The plan action: the session, why it is what it is, and anything a new pain note changed on the way."""
     date = str(args.get("date") or pacific_today())
     if parse_day_key(date) is None:
         raise ValueError("date must be YYYY-MM-DD")
-    mode, regions = str(args.get("mode") or "standard"), tuple(sorted(args.get("regions") or ()))
-    kind = args.get("kind") or ("targeted" if regions else None)
+    test = bool(args.get("test"))
+    view = _view(table, date)
+    due = inputs.due_a_question(view.feelings.feels, pacific_today(), Settings())
+    extra: dict[str, Any] = {}
+    if view.feelings.new_pain or due:
+        extra["ask_if_settled"] = due
+        if not test:  # pain from a workout note stays in his profile until he says it has settled; one question, once
+            feels = {**view.kept.feels, **view.feelings.new_pain}
+            feels |= {area: {**feels[area], "asked": True} for area in due}
+            view = replace(view, kept=replace(view.kept, feels=feels))
+            repo.put_profile(table, view.kept)
+            if view.feelings.new_pain:
+                extra["replanned"] = _replace_open_plans(table, view.kept, view.catalog)
+    out = _session(args, table, view)
+    return {**out, **{k: v for k, v in extra.items() if v}, **({"not_known": list(view.problems)} if view.problems else {})}
+
+
+def _session(args: dict[str, Any], table: Any, view: _View, store: bool = True) -> dict[str, Any]:
+    date = str(args.get("date") or pacific_today())
+    if parse_day_key(date) is None:
+        raise ValueError("date must be YYYY-MM-DD")
+    mode = str(args.get("mode") or "standard")
+    kind = args.get("kind")
+    regions = tuple(args.get("regions") or ())
     if mode not in MODES or (kind is not None and kind not in SESSION_KINDS):
-        raise ValueError("unknown mode or kind")
-    if set(regions) - set(REGIONS):
+        raise ValueError(f"mode must be one of {', '.join(MODES)} and kind one of {', '.join(SESSION_KINDS)}")
+    if regions and kind is None:
+        kind = "targeted"
+    if not set(regions) <= set(REGIONS):
         raise ValueError(f"unknown region: {', '.join(sorted(set(regions) - set(REGIONS)))}")
     minutes = int(args["minutes"]) if args.get("minutes") else None
     request = Request(date, kind, mode, "in_lift" if mode == "in_lift" else "standalone", minutes, bool(args.get("before_lift")), regions)
     held_back = max(0, int(args.get("no_repeat_days", Settings().no_repeat_days)))
     test = bool(args.get("test"))
-    profile = repo.get_profile(table)
-    catalog = _catalog(table, profile)
-    ask = json.dumps([kind, mode, minutes, request.before_lift, regions, held_back])
+    live = sorted(
+        [a, e["kind"], e["since"], bool(e.get("less"))] for a, e in view.feelings.feels.items() if a in {*view.now.tight, *view.now.sore}
+    )
+    # what he said since the last plan makes this a new request
+    ask = json.dumps([kind, mode, minutes, request.before_lift, regions, held_back, *([live] if live else [])])
     if not args.get("reseed") and not test:
-        barred = ruled_out(catalog, profile)
         for asked, stored in reversed(repo.plans_on(table, date)):
-            if asked == ask and not barred & {s.pose_id for s in stored.steps}:
-                return _with_note(_summary(stored, catalog))
-    routine = _build(table, catalog, profile, request, held_back, ask, store, test)
-    summary = _with_note(_summary(routine, catalog))
+            if asked == ask and not view.barred & {s.pose_id for s in stored.steps}:
+                return {**_with_note(_summary(stored, view.catalog)), "why": repo.why_of(table, stored.session_id, date)}
+    routine, why = _build(table, view, request, held_back, ask, store, test)
+    summary = {**_with_note(_summary(routine, view.catalog)), "why": why}
     return {**summary, "test": True} if test else summary
 
 
 def _build(
-    table: Any, catalog: Mapping[str, Pose], profile: Profile, request: Request, held_back: int, ask: str, store: bool, test: bool = False,
-    replaces: str = "",
-) -> Routine:  # fmt: skip
-    """Generate one session and keep it."""
+    table: Any, view: _View, request: Request, held_back: int, ask: str, store: bool, test: bool = False, replaces: str = ""
+) -> tuple[Routine, list[str]]:
+    """Generate one session and keep it, with what shaped it."""
     date, earlier = request.date, repo.plans_on(table, request.date)
-    history = repo.history(table, _back(date, _HISTORY_DAYS), date)
-    routine = generate(catalog, profile, history, request, Settings(no_repeat_days=held_back), seed=len(earlier))
+    history, settings = repo.history(table, _back(date, _HISTORY_DAYS), date), Settings(no_repeat_days=held_back)
+    routine = generate(view.catalog, view.rules, history, request, settings, seed=len(earlier), now=view.now)
+    done = _minutes_by_area([h for h in history if h.date > _back(date, 7)], view.catalog)
+    why = inputs.why(view.feelings.feels, date, done, view.now.credit, view.cardio, settings)
     seq = len(repo.plans_on(table, date, test=True)) if test else len(earlier)
     if test:  # an id no real session can have, so neither record can ever be taken for the other
         routine = replace(routine, session_id=session_id_for(f"test|{date}", routine.kind, request.mode, routine.context, seq))
-    kept = {"catalog_version": catalog_version(), "ask": ask, "seq": seq, "test": test, "replaces": replaces}
+    kept = {"catalog_version": catalog_version(), "ask": ask, "seq": seq, "test": test, "replaces": replaces, "why": why}
     if store and not repo.put_plan(table, routine, **kept):
         routine = repo.get_plan(table, routine.session_id, date, test) or routine  # another call planned it first
-    return routine
+    return routine, why
+
+
+def _minutes_by_area(history: Sequence[HistoryDay], catalog: Mapping[str, Pose]) -> dict[str, float]:
+    """Minutes of stretching he did, per area a pose is mainly for. A pose for two areas counts in both."""
+    out: Counter[str] = Counter()
+    for h in history:
+        for pose in (catalog[i] for i in h.pose_ids if i in catalog):
+            out.update({area: minutes_on(pose, h) for area in pose.primary})
+    return {area: round(m, 1) for area, m in out.most_common()}
 
 
 def _replace_open_plans(table: Any, profile: Profile, catalog: Mapping[str, Pose]) -> list[dict[str, Any]]:
     """Every session still ahead of him that holds a pose he must not do gets a new one, in Hevy too. The old row stays."""
     today = pacific_today()
-    until, barred = shift_day_key(today, _DAYS_AHEAD), ruled_out(catalog, profile)
+    until, barred = shift_day_key(today, _DAYS_AHEAD), ruled_out(catalog, inputs.held_out(profile))
     out = []
     for row in repo.open_plans(table, today, until):
         old = repo.routine_of(row)
@@ -248,11 +335,10 @@ def _replace_open_plans(table: Any, profile: Profile, catalog: Mapping[str, Pose
             continue
         told: dict[str, Any] = {"date": old.date, "old_session_id": old.session_id, "taken_out": hit, "old_link": _OLD_LINK}
         try:
-            kind, mode, minutes, before_lift, regions, held_back = (
-                json.loads(row["ask"]) if row["ask"] else (None, old.mode, None, False, [], 3)
-            )
+            asked = json.loads(row["ask"]) if row["ask"] else [None, old.mode, None, False, [], 3]
+            _, mode, minutes, before_lift, regions, held_back = asked[:6]
             request = Request(old.date, old.kind, mode, old.context, minutes, before_lift, tuple(regions))
-            new = _build(table, catalog, profile, request, held_back, row["ask"], True, replaces=old.session_id)
+            new, _why = _build(table, _view(table, old.date, profile), request, held_back, row["ask"], True, replaces=old.session_id)
             told["session"] = _with_note(_summary(new, catalog))
         except ValueError as e:
             told["session"], told["problem"] = None, f"no safe session could be built ({e}); he should not do the old one"
@@ -303,18 +389,21 @@ def _said(args: dict[str, Any], routine: Routine) -> Optional[repo.Said]:
         raise ValueError("skipped is a list of poses and modified is {pose: what changed}; nothing was changed")
     if minutes is not None and not 1 <= int(minutes) <= 180:
         raise ValueError("minutes must be between 1 and 180; nothing was changed")
+    felt = args.get("felt") or {}
+    if not isinstance(felt, dict) or not set(felt.values()) <= set(inputs.FELT):
+        raise ValueError(f"felt is {{pose: one of {', '.join(inputs.FELT)}}}; nothing was changed")
+    felt_at = {i: str(how) for asked, how in felt.items() for i in _named_steps(str(asked), routine)}
     out = {i for asked in skipped for i in _named_steps(str(asked), routine)}
     changed = {i: str(what) for asked, what in modified.items() for i in _named_steps(str(asked), routine)}
     if out & set(changed):
         raise ValueError("a pose cannot be both skipped and modified; nothing was changed")
-    if not (args.get("as_planned") or out or changed or minutes is not None):
+    if not (args.get("as_planned") or out or changed or felt_at or minutes is not None):
         return None
     day = args.get("date")
     if day is None and routine.date > pacific_today():
         day = pacific_today()  # tomorrow's session, done today
-    return repo.Said(
-        day, bool(args.get("as_planned")), frozenset(out), changed, None if minutes is None else int(minutes), str(args.get("notes") or "")
-    )
+    said_minutes, notes = None if minutes is None else int(minutes), str(args.get("notes") or "")
+    return repo.Said(day, bool(args.get("as_planned")), frozenset(out), changed, said_minutes, notes, felt_at)
 
 
 def _which(args: dict[str, Any], table: Any) -> tuple[Routine, bool]:
@@ -340,6 +429,38 @@ def _which(args: dict[str, Any], table: Any) -> tuple[Routine, bool]:
 
 
 def _log(args: dict[str, Any], table: Any) -> dict[str, Any]:
+    """The log action. What hurt is kept out at once, on his word; anything milder only becomes a mark he is offered."""
+    before, whole = repo.get_profile(table), _catalog(table, Profile())
+    changed = _new_marks({"feels": args.get("feels")}, before, whole)  # refuses a bad entry before anything is written
+    out = _log_session(args, table)
+    if out.get("test"):
+        return out
+    hurt = sorted(
+        {
+            _pose_id(str(asked).rpartition(",")[0] if _one_side(asked) else str(asked), whole)
+            for asked, how in (args.get("felt") or {}).items()
+            if how == "pain"
+        }
+    )
+    changed = _new_marks({"set": dict.fromkeys(hurt, "cannot_yet")}, changed, whole)
+    if changed != before:
+        repo.put_profile(table, changed)
+    catalog = choose_versions(whole, changed.versions)
+    if hurt or any(e["kind"] == "pain" for e in changed.feels.values() if args.get("feels")):
+        out["held_out_for_pain"], out["replanned"] = hurt, _replace_open_plans(table, changed, catalog)
+    return {**out, "suggestions": _suggestions(table, changed, catalog)}
+
+
+def _one_side(asked: Any) -> bool:
+    return str(asked).rpartition(",")[2].strip().lower() in ("left", "right") and "," in str(asked)
+
+
+def _suggestions(table: Any, profile: Profile, catalog: Mapping[str, Pose]) -> dict[str, str]:
+    today = pacific_today()
+    return inputs.suggestions(repo.done_rows(table, _back(today, 28), today), profile, catalog)
+
+
+def _log_session(args: dict[str, Any], table: Any) -> dict[str, Any]:
     again, notes = args.get("again"), str(args.get("notes") or "")
     if not args.get("result_code"):
         routine, test = _which(args, table)
@@ -439,6 +560,8 @@ def _history(args: dict[str, Any], table: Any) -> dict[str, Any]:
         "sessions": sessions,
         "regions_7_days": tally(7),
         "regions_14_days": tally(14),
+        "minutes_7_days": _minutes_by_area(repo.history(table, _back(today, 6), today), catalog),
+        "suggestions": _suggestions(table, repo.get_profile(table), catalog),
         "not_logged": [
             {"session_id": r.session_id, "date": r.date, "kind": r.kind, "mode": r.mode, "status": "unknown"}
             for r in repo.planned_unlogged(table, _back(today, days), today)
@@ -504,7 +627,10 @@ def _new_marks(args: dict[str, Any], profile: Profile, catalog: Mapping[str, Pos
         sets[joins].add(pose_id)
     if args.get("equipment") is not None:
         sets["equipment"] = {str(e) for e in args["equipment"]}
-    avoid, versions = dict(profile.avoid), dict(profile.versions)
+    avoid, versions, feels = dict(profile.avoid), dict(profile.versions), dict(profile.feels)
+    for area, value in (args.get("feels") or {}).items():
+        feeling = inputs.said(value, pacific_today())
+        feels[inputs.area_of(area, feeling)] = feeling
     for area, reason in (args.get("avoid") or {}).items():
         area = str(area).strip().lower().replace(" ", "_")
         if area not in AREAS:
@@ -518,7 +644,7 @@ def _new_marks(args: dict[str, Any], profile: Profile, catalog: Mapping[str, Pos
         if version not in catalog[pose_id].versions:
             raise ValueError(f"{asked} has the versions {', '.join(catalog[pose_id].versions) or 'none'}; nothing was changed")
         versions[pose_id] = str(version)
-    return Profile(**{name: frozenset(v) for name, v in sets.items()}, avoid=avoid, versions=versions)
+    return Profile(**{name: frozenset(v) for name, v in sets.items()}, avoid=avoid, versions=versions, feels=feels)
 
 
 def _profile(args: dict[str, Any], table: Any) -> dict[str, Any]:
@@ -542,10 +668,12 @@ def _profile(args: dict[str, Any], table: Any) -> dict[str, Any]:
     limiting = any(m not in ("fine", "like") for m in (args.get("set") or {}).values()) or any(
         r is not False for r in (args.get("avoid") or {}).values()
     )
+    limiting = limiting or any(str(v).strip().lower().startswith("pain") for v in (args.get("feels") or {}).values())
+    rules = inputs.held_out(changed)
     replanned = _replace_open_plans(table, changed, catalog) if limiting else []
     if asked:
-        return {"pose": _entry(catalog[asked], changed), **({"replanned": replanned} if replanned else {})}
-    out = ruled_out(catalog, changed)
+        return {"pose": _entry(catalog[asked], rules), **({"replanned": replanned} if replanned else {})}
+    out = ruled_out(catalog, rules)
     limits = changed.excluded | changed.cannot_yet
     return {
         **{name: sorted(getattr(changed, name)) for name in repo.PROFILE_SETS},
@@ -557,15 +685,16 @@ def _profile(args: dict[str, Any], table: Any) -> dict[str, Any]:
             and i not in limits
             and not p.versions
             and not needs_dose(p)
-            and not limited(p, changed)
+            and not limited(p, rules)
             and (i in changed.uncertain or not approved(p, changed))
         ),
         "needs_version": {i: {k: v["label"] for k, v in p.versions.items()} for i, p in catalog.items() if p.versions},
         "needs_a_dose": sorted(i for i, p in catalog.items() if needs_dose(p)),
         "held_with_an_easier_one": sorted(
-            i for i, p in catalog.items() if i in out - limits - changed.uncertain and approved(p, changed) and not limited(p, changed)
+            i for i, p in catalog.items() if i in out - limits - changed.uncertain and approved(p, changed) and not limited(p, rules)
         ),
         "kept_out_by_avoid": sorted(i for i, p in catalog.items() if limited(p, changed)),
+        "kept_out_by_pain": sorted(i for i, p in catalog.items() if limited(p, rules) and not limited(p, changed)),
         "poses_in_catalogue": len(catalog),
         "private_poses": sum(p.source == "private" for p in catalog.values()),
         "can_be_planned": len(catalog) - len(out),

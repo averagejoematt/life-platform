@@ -28,10 +28,14 @@ def tool(monkeypatch):
     monkeypatch.setattr(mod, "pacific_today", lambda: DAY)
     monkeypatch.setattr("mcp.hevy_stretching.refresh", lambda *a: [])  # no routine on Hevy; test_mobility_hevy_link has them
 
+    context = importlib.import_module("mcp.mobility_context")
+    seen = {"now": context.Context()}
+    monkeypatch.setattr(context, "read", lambda day: seen["now"])
+
     def call(**args):
         return mod.tool_manage_mobility(args)
 
-    call.table = table
+    call.table, call.seen, call.context = table, seen, context.Context
     return call
 
 
@@ -499,3 +503,134 @@ def test_an_addition_without_a_sourced_dose_is_not_put_to_him_as_a_choice(tool):
     out = tool(action="profile", set={"Shoulder CARs": "fine"})
     assert out["needs_a_dose"] == ["controlled-shoulder-rotations"] and out["confirmed"] == ["controlled-shoulder-rotations"]
     assert "controlled-shoulder-rotations" not in out["waiting_for_him"]
+
+
+# ── Slice 2, release 2 ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def lifted(note="", sets=9, day="2026-12-29"):
+    rows = [{"set_type": "normal", "reps": 8, "weight_lbs": 100.0}] * sets
+    return [{"date": day, "exercises": [{"name": "Leg Press (Machine)", "template_id": "T1", "notes": note, "sets": rows}]}]
+
+
+def test_a_plan_says_what_shaped_it_and_keeps_that(tool):
+    tool.seen["now"] = tool.context(workouts=lifted("hips tight today"), problems=("part of the record is missing",))
+    plan = tool(action="plan", date=DAY, mode="in_lift")
+    text = " | ".join(plan["why"])
+    assert "Hips: tight, from a workout note 1 day ago, 6 days left" in text and "No stretching logged" in text
+    assert "a planning rule, not stretching he did" in text and plan["not_known"] == ["part of the record is missing"]
+    assert tool(action="plan", date=DAY, mode="in_lift")["why"] == plan["why"]
+    shown = plan["hevy_note"] + str(from_fragment(plan["timer_url"].split("#", 1)[1]))
+    assert not any(line in shown for line in plan["why"]) and "tight" not in shown.lower()
+
+
+def test_lifting_never_becomes_mobility_minutes(tool):
+    tool.seen["now"] = tool.context(workouts=lifted(sets=12))
+    tool(action="plan", date=DAY)
+    out = tool(action="history")
+    assert out["minutes_7_days"] == {} and out["sessions"] == []
+    assert not any("credit" in str(k) for k in out)
+
+
+def test_minutes_come_from_what_happened(tool):
+    plan = tool(action="plan", date=DAY, kind="hips", mode="express")
+    tool(action="log", session_id=plan["session_id"], minutes=5)  # a figure with nothing confirmed is refused
+    assert tool(action="history")["minutes_7_days"] == {}
+    first = names(plan)[0]
+    tool(action="log", session_id=plan["session_id"], skipped=[first])
+    full = tool(action="history")["minutes_7_days"]
+    tool(action="log", session_id=plan["session_id"], minutes=2)
+    short = tool(action="history")["minutes_7_days"]
+    assert full and set(short) == set(full) and sum(short.values()) < sum(full.values())
+
+
+def test_a_timer_that_ran_counts_what_it_held_and_a_plan_alone_counts_nothing(tool):
+    plan = tool(action="plan", date=DAY, kind="hips", mode="express")
+    assert tool(action="history")["minutes_7_days"] == {}
+    tool(action="log", result_code=ran(plan["timer_url"], skip=(0,)))
+    steps = next(r for (_, sk), r in tool.table.rows.items() if "#DONE#" in sk)["steps"]
+    assert steps[0]["end"] == "skipped" and 0 < sum(tool(action="history")["minutes_7_days"].values())
+
+
+def test_saying_an_area_is_tight_makes_the_next_plan_a_new_one(tool):
+    first = tool(action="plan", date=DAY)
+    out = tool(action="profile", feels={"hamstrings": "tight"})
+    assert out["feels"]["hamstrings"]["kind"] == "tight" and "replanned" not in out  # nothing unsafe, so nothing is replaced
+    second = tool(action="plan", date=DAY)
+    assert second["session_id"] != first["session_id"] and any("Hamstrings: tight, from him today" in w for w in second["why"])
+    assert tool(action="plan", date=DAY)["session_id"] == second["session_id"]
+    tool(action="profile", feels={"hamstrings": "settled"})
+    assert not any("tight" in w for w in tool(action="plan", date=DAY)["why"])
+
+
+def test_reported_pain_replaces_the_open_session(tool):
+    plan = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    out = tool(action="profile", feels={"lower back": "pain: after deadlifts", "knees": "pain"}, set={names(plan)[0]: "like"})
+    assert out["kept_out_by_pain"] and out["kept_out_by_avoid"] == [] and out["replanned"][0]["old_session_id"] == plan["session_id"]
+    new = {p["pose_id"] for p in out["replanned"][0]["session"]["poses"]}
+    assert not new & set(out["kept_out_by_pain"])
+    assert "deadlifts" not in str(out["replanned"])
+    assert tool(action="profile", feels={"lower back": "settled", "knees": "settled"})["kept_out_by_pain"] == []
+
+
+def test_pain_in_a_workout_note_replaces_open_sessions_and_stays_until_he_settles_it(tool):
+    old = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    tool.seen["now"] = tool.context(
+        open_pain={"T1": {"date": DAY, "text": "both knees hurt, sharp pain"}, "T2": {"date": DAY, "text": "lower back pain"}}
+    )
+    plan = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    assert (
+        plan["replanned"][0]["old_session_id"] == old["session_id"] and plan["session_id"] == plan["replanned"][0]["session"]["session_id"]
+    )
+    tool.seen["now"] = tool.context()  # the note has left the window
+    kept = tool(action="profile")
+    assert {a: e["kind"] for a, e in kept["feels"].items()} == {"knees": "pain", "lower_back": "pain"} and kept["kept_out_by_pain"]
+    assert "replanned" not in tool(action="plan", date=DAY, mode="standard", kind="hips")
+
+
+def test_a_trial_plan_learns_nothing_from_a_note(tool):
+    tool.seen["now"] = tool.context(open_pain={"T1": {"date": DAY, "text": "knee pain, sharp"}})
+    trial = tool(action="plan", date=DAY, test=True)
+    assert any(w.startswith("Knees: held out") for w in trial["why"])
+    assert not any("STATE#profile" in sk for _, sk in tool.table.rows)
+
+
+def test_he_is_asked_once_whether_old_pain_has_settled(tool, monkeypatch):
+    tool(action="profile", feels={"knees": "pain"})
+    monkeypatch.setattr("mcp.tools_mobility.pacific_today", lambda: "2027-01-08")
+    assert tool(action="plan", date="2027-01-08")["ask_if_settled"] == ["knees"]
+    assert "ask_if_settled" not in tool(action="plan", date="2027-01-09")
+    assert tool(action="profile")["feels"]["knees"]["kind"] == "pain"  # asking changes nothing
+
+
+def test_a_pose_that_hurt_is_out_at_once_and_a_hard_one_is_only_offered(tool):
+    plan = tool(action="plan", date=DAY, mode="standard", kind="hips")
+    hurt, hard = names(plan)[:2]
+    out = tool(action="log", session_id=plan["session_id"], as_planned=True, felt={hurt: "pain", hard: "too_hard"}, feels={"hips": "sore"})
+    marks = tool(action="profile")
+    assert out["held_out_for_pain"] == marks["cannot_yet"] and len(marks["cannot_yet"]) == 1 and marks["feels"]["hips"]["kind"] == "sore"
+    assert out["suggestions"] == {}
+    before = dict(tool.table.rows)
+    for bad in ({"felt": {hard: "meh"}}, {"felt": {"Nope": "pain"}}, {"feels": {"hips": "tense"}}, {"feels": {"standing": "sore"}}):
+        assert "error" in tool(action="log", session_id=plan["session_id"], as_planned=True, **bad)
+    assert tool.table.rows == before
+
+
+def test_a_trial_log_changes_no_mark(tool):
+    plan = tool(action="plan", date=DAY, test=True)
+    tool(action="log", session_id=plan["session_id"], as_planned=True, test=True, felt={names(plan)[0]: "pain"}, feels={"hips": "pain"})
+    assert not any("STATE#profile" in sk for _, sk in tool.table.rows)
+
+
+def test_the_record_is_read_and_each_part_may_fail_alone(monkeypatch):
+    context = importlib.import_module("mcp.mobility_context")
+    from mcp import core, shared_quantities
+
+    row = {"sk": "DATE#2026-12-29#WORKOUT#x", "date": "2026-12-29", "exercises": [
+        {"name": "Leg Press", "template_id": "t1", "notes": "left knee 6/10 sharp", "sets": [{"type": "normal", "reps": 8, "weight_kg": 50}]}]}  # fmt: skip
+    monkeypatch.setattr(core, "query_source_range", lambda *a, **k: [row])
+    monkeypatch.setattr(shared_quantities, "recent_aerobic_layer", lambda day: 1 / 0)
+    seen = context.read(DAY)
+    assert seen.open_pain["T1"]["text"].startswith("left knee") and seen.aerobic is None and seen.workouts[0]["exercises"]
+    monkeypatch.setattr(core, "query_source_range", lambda *a, **k: 1 / 0)
+    assert "not known" in context.read(DAY).problems[0]

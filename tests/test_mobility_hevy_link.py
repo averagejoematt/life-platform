@@ -25,6 +25,8 @@ def hevy(monkeypatch):
     fake.mobility = Table()
     monkeypatch.setattr(mobility, "_table", lambda: fake.mobility)
     monkeypatch.setattr(mobility, "pacific_today", lambda: TODAY)
+    context = importlib.import_module("mcp.mobility_context")
+    monkeypatch.setattr(context, "read", lambda day: context.Context())
     fake.call = lambda action, rid="r1", **kw: tool.tool_manage_hevy_routine({"action": action, "routine_id": rid, **kw})
     fake.plan = lambda **kw: mobility.tool_manage_mobility({"action": "plan", "date": TODAY, "mode": "in_lift", **kw})
     return fake
@@ -273,3 +275,16 @@ def test_a_refresh_that_failed_is_done_by_saying_it_again(hevy, monkeypatch):
     monkeypatch.setattr(wc, "update_title_only", working)
     assert limit(hevy, set=barred)["replanned"][0]["hevy"]["status"] == "updated"
     assert last(hevy)["notes"].endswith(hevy.plan()["timer_url"]) and "replanned" not in limit(hevy, set=barred)
+
+
+def test_reported_pain_reaches_the_routine_on_his_phone(hevy):
+    pushed(hevy)
+    out = limit(hevy, feels={"lower back": "pain: a pull", "shoulders": "pain"})
+    row = next(o for o in out["replanned"] if "hevy" in o)
+    assert row["hevy"]["status"] == "updated"
+    note = last(hevy)["notes"]
+    assert (
+        "pain" not in note.lower()
+        and "a pull" not in note
+        and not {p["pose_id"] for p in hevy.plan()["poses"]} & set(out["kept_out_by_pain"])
+    )

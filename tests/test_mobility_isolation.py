@@ -13,8 +13,8 @@ from experiment.phase_taxonomy import CROSS_PHASE, classify  # noqa: E402
 from privacy.field_tiers import TIER_OWNER_ONLY, source_tier_of  # noqa: E402
 
 PARTITION = "SOURCE#mobility"
-MODULES = ("mobility_repo", "mobility_generator", "mobility_routine", "mobility_catalog")
-OWN = {f"lambdas/training/{m}.py" for m in MODULES} | {"mcp/tools_mobility.py"}
+MODULES = ("mobility_repo", "mobility_generator", "mobility_routine", "mobility_catalog", "mobility_inputs")
+OWN = {f"lambdas/training/{m}.py" for m in MODULES} | {"mcp/tools_mobility.py", "mcp/mobility_context.py"}
 
 
 def _python(*tops):
@@ -34,7 +34,7 @@ def test_nothing_in_the_fleet_reads_the_partition_but_its_own_repository():
     readers = {
         rel
         for rel, text in _python("lambdas")
-        if rel not in OWN | registers and (PARTITION in text or re.search(r"\bmobility_(repo|generator|routine|catalog)\b", text))
+        if rel not in OWN | registers and (PARTITION in text or re.search(r"\bmobility_(repo|generator|routine|catalog|inputs)\b", text))
     }
     assert readers <= {"lambdas/experiment/config_anchor_registry.py"}, readers
 
