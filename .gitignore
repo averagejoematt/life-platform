@@ -134,6 +134,7 @@ cdk/_bundle_staging/
 # here in CI or on a fresh clone would be a full second copy of the repo, TRACKED. The
 # rule belongs in the committed file (2026-08-27).
 .claude/worktrees/
+.claude/settings.local.json
 
 # #1650: session exhaust lives on the `session-archive` branch, not in the product
 # tree. Only the LIVE pointer (HANDOVER_LATEST.md) + the directory README are tracked

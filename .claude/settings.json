@@ -152,7 +152,6 @@
       "Bash(gh workflow run *)",
       "Bash(gh run cancel *)",
       "Bash(gh run rerun *)",
-      "Bash(gh api *)",
       "Bash(bash deploy/agent_commit.sh *)",
       "Bash(aws s3 sync /Users/matthewwalker/.claude/projects/-Users-matthewwalker-dev-life-platform/memory/ s3://matthew-life-platform/claude-memory-backup/ *)",
       "Bash(aws s3 sync ~/.claude/projects/-Users-matthewwalker-dev-life-platform/memory/ s3://matthew-life-platform/claude-memory-backup/ *)",
