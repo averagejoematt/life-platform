@@ -33,13 +33,13 @@ def attach(ir: Any, body: dict[str, Any], args: dict[str, Any], store: bool) -> 
 
         session = lifting_day_session(str(ir.target_date), hevy_compiler.stretching_minutes(body), store)
         hevy_compiler.set_stretching(body, session["hevy_note"], session["minutes"])
-        return {"stretching": {k: session[k] for k in ("session_id", "kind", "minutes")}}
+        return {"stretching": {k: session[k] for k in ("session_id", "kind", "minutes", "not_known") if k in session}}
     except Exception as e:  # noqa: BLE001 — the lift must reach Hevy whatever happens here
         logger.warning("stretching not added: %s", type(e).__name__)
         return {"warning": f"the stretching session and its timer link were not added ({type(e).__name__}); the lifting is unaffected"}
 
 
-def refresh(since: str, until: str, barred: frozenset[str]) -> list[dict[str, Any]]:
+def refresh(since: str, until: str, barred: frozenset[str], seen: Any = None) -> list[dict[str, Any]]:
     """Every pushed routine whose Stretching note shows a session holding a barred pose gets the day's current session, or
     none when there is none. One row per routine that needed it; a routine he has already done is left alone."""
     from training import routine_repo
@@ -51,7 +51,7 @@ def refresh(since: str, until: str, barred: frozenset[str]) -> list[dict[str, An
         if PERFORMED_KEY in (getattr(ir, "inputs_snapshot", None) or {}):
             continue
         try:
-            done = _rewrite(ir, barred)
+            done = _rewrite(ir, barred, seen)
         except Exception as e:  # noqa: BLE001 — one routine Hevy will not give us never hides another
             logger.warning("stretching note not refreshed: %s", type(e).__name__)
             done = {"hevy": _old(f"Hevy could not be updated ({type(e).__name__})")}
@@ -73,7 +73,7 @@ def _old(reason: str) -> dict[str, Any]:
     return {"status": "not_updated", "reason": f"{reason}; the Stretching note on Hevy still has the old session"}
 
 
-def _rewrite(ir: Any, barred: frozenset[str]) -> Optional[dict[str, Any]]:
+def _rewrite(ir: Any, barred: frozenset[str], seen: Any) -> Optional[dict[str, Any]]:
     from training import hevy_write_client as wc, routine_repo
 
     from mcp import tool_deadlines, tools_mobility
@@ -91,7 +91,7 @@ def _rewrite(ir: Any, barred: frozenset[str]) -> Optional[dict[str, Any]]:
         return None
     told: dict[str, Any] = {"taken_out": sorted(set(hit)), "session": None}
     try:
-        told["session"] = tools_mobility.lifting_day_session(ir.target_date, None, store=True)
+        told["session"] = tools_mobility.lifting_day_session(ir.target_date, None, store=True, seen=seen)
     except ValueError:
         pass  # nothing safe is left for that day, so the old one comes off
     session = told["session"]

@@ -345,6 +345,12 @@ After the plan card, or on its own whenever he asks for stretching (skip the str
   `profile` with `avoid={"knees": "his words"}`; for one stretch, `set`. Either beats every preference and lasts until he
   lifts it (`avoid={"knees": false}`). It also replaces open sessions that used it: read `replanned`, give him the new
   link, tell him the old one is not to be used, and if `hevy.status` is `not_updated` say the routine still shows it.
+- **How an area is for now** goes in `feels` (action `profile` or `log`), on his words: `{"hips": "tight"}`, `less tight`,
+  `sore`, `less sore`, `pain: his words`, `settled`. Tight and sore lean the next sessions and fade over a week. Pain keeps
+  the area out until he says it has settled; never plan around that, and ask what is under `ask_if_settled` once. Recent
+  workout notes are read too. Tightness in the chest is not a stretching request.
+- **Why this session:** a plan returns `why`. Give him the two or three lines that mattered, in chat only. Lifting there is a
+  rule of thumb for choosing; never report it as mobility done. Say what is under `not_known`.
 - **How to do one:** action `profile` with `pose="couch stretch"` returns the description, cues, easier version and source.
   Checked mechanics, how good the source is, and his approval are three separate facts; never pass one off as another.
 - **Poses under `waiting_for_him`** are out until he says "fine" or "like". One under `needs_version` is out until he says
@@ -352,7 +358,9 @@ After the plan card, or on its own whenever he asks for stretching (skip the str
 - **Logging:** the timer is optional, so ask how it went, not for a code. Record what he says with action `log`:
   `as_planned=true`, or what he `skipped` or `modified`, with `minutes` and his own words in `notes`. A pasted timer code goes
   in `result_code`; either order, or both, is still one session. At the next planning conversation, if action `history`
-  lists a session under `not_logged`, ask once; with no answer it stays unknown, never done. The timer finishing is not him
+  lists a session under `not_logged`, ask once; with no answer it stays unknown, never done. How a pose was goes in
+  `felt` (`too_hard`, `helped`, `uncomfortable`, `pain`): pain takes it out at once, the rest only builds `suggestions`, which
+  you offer and he decides. The timer finishing is not him
   confirming the stretches, and `again=true` is only for a session he says he did twice.
 - **If the tool is down:** `python3 scripts/mobility_link.py --list`, then the same script with the poses you choose. Its
   code logs later like any other.
