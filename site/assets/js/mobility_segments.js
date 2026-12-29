@@ -2,6 +2,7 @@
 // The JSON it reads and writes is the wire contract of lambdas/training/mobility_routine.py.
 // Nothing here touches the page or the network. The routine arrives in the link's fragment.
 
+const PRIVATE = /^own-/; // a private pose has no public clip: chime, look at the screen, and never ask a server for its name
 const SIDE_CLIP = { l: "left", r: "right" };
 const HALFWAY_FROM_S = 90;
 const TAIL_S = 5; // room after the last hold for the closing cue
@@ -51,7 +52,7 @@ export function buildTimeline(routine) {
     const holdFrom = t + s.transition;
     const holdTo = holdFrom + s.est;
     const clips = i ? ["chime"] : [];
-    clips.push(switching ? "switch" : s.pose);
+    clips.push(switching ? "switch" : PRIVATE.test(s.pose) ? "chime" : s.pose);
     if (SIDE_CLIP[s.side]) clips.push(SIDE_CLIP[s.side]);
     if (s.dose === "r") clips.push(`reps_${s.amount}`);
     cues.push({ t, clips });

@@ -56,7 +56,7 @@ def test_a_lifting_routine_gets_a_stretching_block_with_the_poses_and_the_link(h
     assert template_ids({"exercises": [block]}) == [STRETCHING] and block["sets"][0]["duration_seconds"] == plan["minutes"] * 60
     lines = block["notes"].split("\n")
     assert lines[-1] == plan["timer_url"] and lines[-1].startswith(LINK)  # alone on its line, so a tap opens it
-    assert all(f"{p['name']} {p['dose']}" in lines for p in plan["poses"])
+    assert all(p["cue"] and f"{p['name']} {p['dose']} · {p['cue']}" in lines for p in plan["poses"])
     assert not any(p["reason"] in block["notes"] for p in plan["poses"])
 
 
@@ -170,3 +170,106 @@ def test_the_public_workouts_route_withholds_the_link_and_the_stretching_note(mo
         {"name": "Treadmill", "notes": f"flat 5 min {LINK}abc-_", "sets": []},
     ]
     assert [site_api_training._public_note(e) for e in exercises] == ["", "flat 5 min"]
+
+
+# ── a new limitation reaches the routine already on his phone ───────────────────────────────────────────────────────────
+
+
+def limit(hevy, **kw):
+    return importlib.import_module("mcp.tools_mobility").tool_manage_mobility({"action": "profile", **kw})
+
+
+def pushed(hevy):
+    stored_ir("r1", TODAY)
+    hevy.call("commit")
+    return next(iter(hevy.routines.values()))
+
+
+def test_a_new_limitation_rewrites_the_note_and_the_link(hevy):
+    routine = pushed(hevy)
+    before, plan = json.loads(json.dumps(routine)), hevy.plan()
+    out = limit(hevy, set={plan["poses"][0]["name"]: "exclude"})["replanned"]
+    assert len(out) == 1 and out[0]["hevy"]["status"] == "updated" and out[0]["taken_out"] == [plan["poses"][0]["name"]]
+    new = out[0]["session"]
+    note = last(hevy)["notes"]
+    assert note.endswith(new["timer_url"]) and plan["timer_url"] not in note and note.count("Mobility · ") == 1
+    assert plan["poses"][0]["name"] not in note and "exclude" not in note
+    after = next(iter(hevy.routines.values()))
+    assert after["title"] == before["title"] and after["exercises"][:-1] == before["exercises"][:-1]
+    assert hevy.call("commit")["status"] == "committed"  # our own write is not read as his edit
+    assert last(hevy)["notes"].endswith(new["timer_url"])
+
+
+def test_his_own_edits_in_the_app_are_kept(hevy):
+    routine = pushed(hevy)
+    routine["exercises"][0]["sets"][0]["weight_kg"] = 61.5
+    routine["exercises"][-1]["notes"] = "Left hip first.\n\n" + routine["exercises"][-1]["notes"]
+    routine["updated_at"] = "2030-01-01T00:00:00Z"
+    out = limit(hevy, set={hevy.plan()["poses"][0]["name"]: "cannot_yet"})["replanned"][0]
+    after = next(iter(hevy.routines.values()))
+    assert out["hevy"]["status"] == "updated" and after["exercises"][0]["sets"][0]["weight_kg"] == 61.5
+    assert after["exercises"][-1]["notes"].startswith("Left hip first.\n\nMobility")
+
+
+def test_a_refresh_that_fails_says_so_and_the_limitation_still_holds(hevy, monkeypatch):
+    from training import hevy_write_client as wc
+
+    pushed(hevy)
+    plan = hevy.plan()
+
+    def refuse(*a, **k):
+        raise wc.HevyConflict("moved")
+
+    monkeypatch.setattr(wc, "update_title_only", refuse)
+    out = limit(hevy, set={plan["poses"][0]["name"]: "exclude"})
+    assert out["excluded"] == [plan["poses"][0]["pose_id"]]
+    assert out["replanned"][0]["hevy"]["status"] == "not_updated" and "old session" in out["replanned"][0]["hevy"]["reason"]
+    monkeypatch.setattr(wc, "get_routine", lambda *a: 1 / 0)
+    other = out["replanned"][0]["session"]["poses"][0]["name"]
+    assert limit(hevy, set={other: "exclude"})["replanned"][0]["hevy"]["status"] == "not_updated"
+
+
+def test_a_limitation_that_touches_nothing_writes_nothing(hevy):
+    pushed(hevy)
+    used = {p["pose_id"] for p in hevy.plan()["poses"]}
+    before = json.dumps(hevy.routines)
+    spare = next(i for i in ("frog", "pigeon", "saddle", "eagle") if i not in used)
+    assert "replanned" not in limit(hevy, set={spare: "exclude"}) and json.dumps(hevy.routines) == before
+
+
+def test_with_no_session_left_the_old_one_is_taken_off_the_routine(hevy):
+    pushed(hevy)
+    out = limit(hevy, avoid={a: "" for a in ("standing", "kneeling", "seated", "prone", "supine")})["replanned"][0]
+    assert out["session"] is None and "should not do the old one" in out["problem"] and out["hevy"]["status"] == "updated"
+    assert "/mobility/" not in (last(hevy)["notes"] or "")
+
+
+def test_a_pose_list_copied_with_its_cues_is_dropped_from_a_workout_note(hevy):
+    plan = hevy.plan()
+    left = without_mobility("before\n" + plan["hevy_note"].split("\n\n")[0] + "\nfelt fine")
+    assert left.split() == ["before", "felt", "fine"]
+
+
+def test_what_the_note_holds_counts_not_what_was_planned_last(hevy):
+    """A plan changed in chat but never sent leaves the older session on his phone."""
+    pushed(hevy)
+    shown = hevy.plan()
+    ids = {p["pose_id"] for p in shown["poses"]}
+    newer = next(p for p in (hevy.plan(reseed=True) for _ in range(40)) if not ids <= {x["pose_id"] for x in p["poses"]})
+    only = next(p for p in shown["poses"] if p["pose_id"] not in {x["pose_id"] for x in newer["poses"]})
+    out = limit(hevy, set={only["name"]: "exclude"})["replanned"]
+    assert len(out) == 1 and out[0]["hevy"]["status"] == "updated" and out[0]["taken_out"] == [only["name"]]
+    assert last(hevy)["notes"].endswith(newer["timer_url"])
+
+
+def test_a_refresh_that_failed_is_done_by_saying_it_again(hevy, monkeypatch):
+    from training import hevy_write_client as wc
+
+    pushed(hevy)
+    barred = {hevy.plan()["poses"][0]["name"]: "exclude"}
+    working = wc.update_title_only
+    monkeypatch.setattr(wc, "update_title_only", lambda *a, **k: 1 / 0)
+    assert limit(hevy, set=barred)["replanned"][0]["hevy"]["status"] == "not_updated"
+    monkeypatch.setattr(wc, "update_title_only", working)
+    assert limit(hevy, set=barred)["replanned"][0]["hevy"]["status"] == "updated"
+    assert last(hevy)["notes"].endswith(hevy.plan()["timer_url"]) and "replanned" not in limit(hevy, set=barred)

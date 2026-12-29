@@ -297,6 +297,11 @@ def stretching_minutes(body: dict[str, Any]) -> int | None:
     return None
 
 
+def stretching_blocks(body: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Stretching blocks of a request body, to read or change in place."""
+    return [ex for ex in body["routine"]["exercises"] if ex.get("exercise_template_id") == STRETCHING_TEMPLATE_ID]
+
+
 def set_stretching(body: dict[str, Any], note: str, minutes: int) -> None:
     """Put `note` on the compiled routine's Stretching block, adding the block at the end when there is none.
 

@@ -168,6 +168,11 @@ def timer_url(r: Routine, base: str = TIMER_BASE) -> str:
     return f"{base}#{to_fragment(r)}"
 
 
+def from_timer_url(url: str) -> Routine:
+    """The session a timer link holds, without the reasons, which never travel in it."""
+    return _routine_from(_unpack("r=", url.partition("#")[2]))
+
+
 def from_result_code(code: str) -> Performed:
     obj = _unpack("d=", "".join(code.split()))
     try:

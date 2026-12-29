@@ -4,7 +4,8 @@
   DATE#<planned day>#DONE#<session id>   what was performed, from his word, the timer code, or both; `date` is the day he
                                  did it. One record per session; `#<start>` or `#again` is added only when he says he did it twice
   TEST#DATE#<day>#…              a trial run of the timer or the tools, never his record
-  STATE#profile                  the pose preferences
+  STATE#profile                  the pose preferences, and the limitations wider than one pose
+  CATALOG#<pose id>              a pose only his old app had, in the shape of config/mobility_catalog.json
 
 It is a partition of its own, not a Hevy workout, so no strength metric, workout number or activity
 total can see it. A plan with no result is `unknown`, never done. Every reader here asks for `DATE#` keys, so a test
@@ -24,6 +25,7 @@ from training.mobility_generator import HistoryDay, Profile
 from training.mobility_routine import Performed, Routine, Step
 
 PK = "USER#matthew#SOURCE#mobility"
+PROFILE_MAPS = ("avoid", "versions")
 PROFILE_SETS = ("excluded", "cannot_yet", "uncertain", "confirmed", "favoured", "disliked", "equipment")
 _MAX_DAYS_OFF_PLAN = 31  # how far from its planned day a session may be done, and so how wide a reader looks
 _ATTEMPTS = 5
@@ -59,9 +61,17 @@ def _keyed(item: dict[str, Any], test: bool) -> dict[str, Any]:
 
 
 def put_plan(
-    table: Any, routine: Routine, origin: str = "planned", catalog_version: str = "", ask: str = "", seq: int = 0, test: bool = False
+    table: Any,
+    routine: Routine,
+    origin: str = "planned",
+    catalog_version: str = "",
+    ask: str = "",
+    seq: int = 0,
+    test: bool = False,
+    replaces: str = "",
 ) -> bool:
-    """True when written; False when this session was already planned. `ask` is the request it answers, `seq` its place in the day."""
+    """True when written; False when this session was already planned. `ask` is the request it answers, `seq` its place in the
+    day, `replaces` the session a new limitation took it over from."""
     item = {
         "sk": f"DATE#{routine.date}#PLAN#{routine.session_id}",
         "session_id": routine.session_id,
@@ -73,6 +83,7 @@ def put_plan(
         "catalog_version": catalog_version,
         "ask": ask,
         "seq": seq,
+        "replaces": replaces,
         "steps": [dict(s.__dict__) for s in routine.steps],
         "recorded_at": _now(),
     }
@@ -331,12 +342,14 @@ def planned_unlogged(table: Any, since: str, until: str) -> list[Routine]:
 
 
 def loggable_on(table: Any, date: str, test: bool = False) -> list[Routine]:
-    """The sessions of a day he could be talking about: the latest plan of each type, and any plan already logged."""
+    """The sessions of a day he could be talking about: the latest plan of each type, any plan already logged, and the one a
+    limitation replaced, which he may have done before he reported it."""
     rows = _rows(table, date, date, test)
     logged = {r["session_id"] for r in rows if "#DONE#" in r["sk"]}
     plans = sorted((r for r in rows if "#PLAN#" in r["sk"]), key=lambda r: int(r["seq"]))
     latest = {_slot(r): r["session_id"] for r in plans}
-    return [_routine(r) for r in plans if r["session_id"] in logged | set(latest.values())]
+    replaced = {r.get("replaces") for r in plans if r["session_id"] not in logged}
+    return [_routine(r) for r in plans if r["session_id"] in logged | set(latest.values()) | replaced]
 
 
 def find_plan(table: Any, session_id: str, near: str, test: bool = False) -> Routine | None:
@@ -351,11 +364,31 @@ def plans_on(table: Any, date: str, test: bool = False) -> list[tuple[str, Routi
     return [(r["ask"], _routine(r)) for r in sorted(rows, key=lambda r: int(r["seq"]))]
 
 
+def open_plans(table: Any, since: str, until: str) -> list[dict[str, Any]]:
+    """The plan rows still ahead of him: the latest of each type and day, with no result."""
+    ahead = {r.session_id for r in planned_unlogged(table, since, until)}
+    return [r for r in _rows(table, since, until) if "#PLAN#" in r["sk"] and r["session_id"] in ahead]
+
+
+def routine_of(row: dict[str, Any]) -> Routine:
+    return _routine(row)
+
+
+def private_poses(table: Any) -> list[dict[str, Any]]:
+    return [r["entry"] for r in _between(table, "CATALOG#", "CATALOG#~")]
+
+
+def put_private_pose(table: Any, entry: dict[str, Any]) -> None:
+    table.put_item(Item={"pk": "USER#matthew#SOURCE#mobility", "sk": f"CATALOG#{entry['id']}", "updated_at": _now(), "entry": entry})
+
+
 def get_profile(table: Any) -> Profile:
     row = table.get_item(Key={"pk": PK, "sk": "STATE#profile"}).get("Item") or {}
-    return Profile(**{name: frozenset(row.get(name) or ()) for name in PROFILE_SETS})
+    sets = {name: frozenset(row.get(name) or ()) for name in PROFILE_SETS}
+    return Profile(**sets, **{name: dict(row.get(name) or {}) for name in PROFILE_MAPS})
 
 
 def put_profile(table: Any, profile: Profile) -> None:
     sets = {name: sorted(getattr(profile, name)) for name in PROFILE_SETS}
-    table.put_item(Item={"pk": "USER#matthew#SOURCE#mobility", "sk": "STATE#profile", "updated_at": _now(), **sets})
+    maps = {name: dict(getattr(profile, name)) for name in PROFILE_MAPS}
+    table.put_item(Item={"pk": "USER#matthew#SOURCE#mobility", "sk": "STATE#profile", "updated_at": _now(), **sets, **maps})

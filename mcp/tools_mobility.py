@@ -9,18 +9,21 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 from collections import Counter
 from dataclasses import replace
 from typing import Any, Mapping, Optional, Union
 
 from common.pacific_time import pacific_today, parse_day_key, shift_day_key
 from training import mobility_repo as repo
-from training.hevy_note_types import MOBILITY_NOTE_HEADING
-from training.mobility_catalog import REGIONS, Pose, catalog_version, load_catalog
-from training.mobility_generator import Profile, Request, Settings, generate, ruled_out
+from training.hevy_note_types import MOBILITY_CUE_MARK, MOBILITY_NOTE_HEADING
+from training.mobility_catalog import AREAS, REGIONS, Pose, catalog_version, choose_versions, load_catalog, merged
+from training.mobility_generator import Profile, Request, Settings, approved, generate, limited, needs_dose, ruled_out
 from training.mobility_routine import MODES, SESSION_KINDS, Routine, Step, from_result_code, session_id_for, timer_url
 
 from mcp.utils import mcp_error
+
+logger = logging.getLogger("tools_mobility")
 
 MANAGE_MOBILITY_DESCRIPTION = (
     "OWNER-ONLY. Stretching and mobility sessions, separate from strength training. action='plan': build a session for `date` "
@@ -33,8 +36,11 @@ MANAGE_MOBILITY_DESCRIPTION = (
     "as done), with `minutes` and `notes` if he gave them. Log only what he said. One session is one record: a second log adds to "
     "or corrects it, never a duplicate. A swap is the planned pose skipped and the swap in `notes`. action='history': what he performed, region counts, and planned sessions with "
     "no result, which are unknown, never done. action='profile': read or change what he cannot do yet, excludes, is uncertain "
-    "about, likes or dislikes; change it only on his say-so. `waiting_for_him` lists poses kept out because nobody has confirmed "
-    "what they are; only his 'fine' or 'like' lets one in. Never quoted on the site or in an email."
+    "about, likes or dislikes, and `avoid`, a joint, area or position he must stay out of; change it only on his say-so. A new "
+    "limit replaces every open session it touches: give him the ones under `replanned` and say if a Hevy note was not updated. "
+    "`pose` returns one exercise in full: how to do it, cues, easier options, source. `waiting_for_him` lists poses kept out "
+    "until he says 'fine' or 'like'; `needs_version` those kept out until he says which version he does; `needs_a_dose` those no source gives a dose for; `held_with_an_easier_one` those out because he limited their easier version. Never quoted on the "
+    "site or in an email."
 )
 
 MANAGE_MOBILITY_INPUT = {
@@ -84,6 +90,20 @@ MANAGE_MOBILITY_INPUT = {
             "type": "object",
             "description": "profile: {pose id or name: fine | uncertain | cannot_yet | exclude | like | dislike}. A bad entry changes nothing.",
         },
+        "avoid": {
+            "type": "object",
+            "description": (
+                "profile: {area: his reason, or false to lift it}. A joint (wrists, knees, neck, lower_back, shoulders, ankles), a "
+                "region, or a position (standing, kneeling, seated, prone, supine). Beats every other mark."
+            ),
+        },
+        "version": {"type": "object", "description": "profile: {pose: version id}, for a pose under `needs_version`."},
+        "pose": {"type": "string", "description": "profile: return this exercise in full."},
+        "private_poses": {
+            "type": "array",
+            "items": {"type": "object"},
+            "description": "profile: store exercises only his old app had, in the catalogue's shape. All or nothing.",
+        },
         "equipment": {"type": "array", "items": {"type": "string"}, "description": "profile: replaces the equipment he has (e.g. strap)."},
     },
     "required": ["action"],
@@ -99,14 +119,24 @@ _MARKS = {
     "like": ("favoured", ("uncertain", "disliked")),
     "dislike": ("disliked", ("favoured",)),
 }
+_HARD_LIMITS = ("cannot_yet", "exclude")
 _HISTORY_DAYS = 14  # what the rules look back over
 _MAX_HISTORY_DAYS = 366
+_DAYS_AHEAD = 31  # how far ahead a new limitation looks for sessions to replace
+_OLD_LINK = "a link he already has still opens the old session; use the new one"
 
 
 def _table() -> Any:
     from mcp.config import table
 
     return table
+
+
+def _catalog(table: Any, profile: Optional[Profile] = None) -> dict[str, Pose]:
+    """Every pose the rules may see: the public catalogue, his private ones, each on the version he does."""
+    rows = repo.private_poses(table)
+    public = load_catalog()
+    return choose_versions(merged(public, rows) if rows else public, (profile or repo.get_profile(table)).versions)
 
 
 def _back(day: str, days: int) -> str:
@@ -118,13 +148,15 @@ def _dose(amount: int, reps: bool, each_side: bool) -> str:
     return f"{text} each side" if each_side else text
 
 
-def _summary(r: Routine) -> dict[str, Any]:
+def _summary(r: Routine, catalog: Mapping[str, Pose]) -> dict[str, Any]:
     poses = []
     for s in r.steps:
         if s.side != "right":  # the right side repeats the left
             amount = s.reps if s.reps is not None else s.seconds
             dose = _dose(int(amount or 0), s.reps is not None, s.side == "left")
-            poses.append({"pose_id": s.pose_id, "name": s.name, "dose": dose, "reason": s.reason})
+            pose = catalog.get(s.pose_id)
+            cue = pose.cues[0] if pose and pose.cues else ""
+            poses.append({"pose_id": s.pose_id, "name": s.name, "dose": dose, "cue": cue, "reason": s.reason})
     return {
         "session_id": r.session_id,
         "date": r.date,
@@ -137,19 +169,22 @@ def _summary(r: Routine) -> dict[str, Any]:
 
 
 def _hevy_note(summary: dict[str, Any]) -> str:
-    """The text for the Hevy routine's Stretching block: the poses to follow with any timer, then the link on its own line."""
+    """The text for the Hevy routine's Stretching block: the poses to follow with any timer, each with one
+    form cue, then the link on its own line. Never a reason or a limitation: a routine is not a private place."""
     kind = summary["kind"].replace("_", " ").capitalize()
-    poses = [f"{p['name']} {p['dose']}" for p in summary["poses"]]
+    poses = [f"{p['name']} {p['dose']}" + (f"{MOBILITY_CUE_MARK}{p['cue']}" if p["cue"] else "") for p in summary["poses"]]
     return "\n".join([f"{MOBILITY_NOTE_HEADING}{kind} · {summary['minutes']} min", *poses, "", "Timer (optional):", summary["timer_url"]])
 
 
 def lifting_day_session(date: str, minutes: Optional[int], store: bool) -> dict[str, Any]:
     """The stretching for one lifting day: the one already planned, else a new one. `store=False` is a preview of it."""
     table = _table()
-    barred = ruled_out(load_catalog(), repo.get_profile(table))
+    profile = repo.get_profile(table)
+    catalog = _catalog(table, profile)
+    barred = ruled_out(catalog, profile)
     for _, stored in reversed(repo.plans_on(table, date)):
         if stored.mode == "in_lift" and not barred & {s.pose_id for s in stored.steps}:
-            return _with_note(_summary(stored))
+            return _with_note(_summary(stored, catalog))
     return _plan({"date": date, "mode": "in_lift", "minutes": minutes}, table, store)
 
 
@@ -169,26 +204,80 @@ def _plan(args: dict[str, Any], table: Any, store: bool = True) -> dict[str, Any
         raise ValueError(f"unknown region: {', '.join(sorted(set(regions) - set(REGIONS)))}")
     minutes = int(args["minutes"]) if args.get("minutes") else None
     request = Request(date, kind, mode, "in_lift" if mode == "in_lift" else "standalone", minutes, bool(args.get("before_lift")), regions)
-    settings = Settings(no_repeat_days=max(0, int(args.get("no_repeat_days", Settings().no_repeat_days))))
-
+    held_back = max(0, int(args.get("no_repeat_days", Settings().no_repeat_days)))
     test = bool(args.get("test"))
-    catalog, profile = load_catalog(), repo.get_profile(table)
-    ask = json.dumps([kind, mode, minutes, request.before_lift, regions, settings.no_repeat_days])
-    earlier = repo.plans_on(table, date)
+    profile = repo.get_profile(table)
+    catalog = _catalog(table, profile)
+    ask = json.dumps([kind, mode, minutes, request.before_lift, regions, held_back])
     if not args.get("reseed") and not test:
         barred = ruled_out(catalog, profile)
-        for asked, stored in reversed(earlier):
+        for asked, stored in reversed(repo.plans_on(table, date)):
             if asked == ask and not barred & {s.pose_id for s in stored.steps}:
-                return _with_note(_summary(stored))
+                return _with_note(_summary(stored, catalog))
+    routine = _build(table, catalog, profile, request, held_back, ask, store, test)
+    summary = _with_note(_summary(routine, catalog))
+    return {**summary, "test": True} if test else summary
+
+
+def _build(
+    table: Any, catalog: Mapping[str, Pose], profile: Profile, request: Request, held_back: int, ask: str, store: bool, test: bool = False,
+    replaces: str = "",
+) -> Routine:  # fmt: skip
+    """Generate one session and keep it."""
+    date, earlier = request.date, repo.plans_on(table, request.date)
     history = repo.history(table, _back(date, _HISTORY_DAYS), date)
-    routine = generate(catalog, profile, history, request, settings, seed=len(earlier))
+    routine = generate(catalog, profile, history, request, Settings(no_repeat_days=held_back), seed=len(earlier))
     seq = len(repo.plans_on(table, date, test=True)) if test else len(earlier)
     if test:  # an id no real session can have, so neither record can ever be taken for the other
-        routine = replace(routine, session_id=session_id_for(f"test|{date}", routine.kind, mode, routine.context, seq))
-    if store and not repo.put_plan(table, routine, catalog_version=catalog_version(), ask=ask, seq=seq, test=test):
+        routine = replace(routine, session_id=session_id_for(f"test|{date}", routine.kind, request.mode, routine.context, seq))
+    kept = {"catalog_version": catalog_version(), "ask": ask, "seq": seq, "test": test, "replaces": replaces}
+    if store and not repo.put_plan(table, routine, **kept):
         routine = repo.get_plan(table, routine.session_id, date, test) or routine  # another call planned it first
-    summary = _with_note(_summary(routine))
-    return {**summary, "test": True} if test else summary
+    return routine
+
+
+def _replace_open_plans(table: Any, profile: Profile, catalog: Mapping[str, Pose]) -> list[dict[str, Any]]:
+    """Every session still ahead of him that holds a pose he must not do gets a new one, in Hevy too. The old row stays."""
+    today = pacific_today()
+    until, barred = shift_day_key(today, _DAYS_AHEAD), ruled_out(catalog, profile)
+    out = []
+    for row in repo.open_plans(table, today, until):
+        old = repo.routine_of(row)
+        hit = sorted({s.name for s in old.steps if s.pose_id in barred})
+        if not hit:
+            continue
+        told: dict[str, Any] = {"date": old.date, "old_session_id": old.session_id, "taken_out": hit, "old_link": _OLD_LINK}
+        try:
+            kind, mode, minutes, before_lift, regions, held_back = (
+                json.loads(row["ask"]) if row["ask"] else (None, old.mode, None, False, [], 3)
+            )
+            request = Request(old.date, old.kind, mode, old.context, minutes, before_lift, tuple(regions))
+            new = _build(table, catalog, profile, request, held_back, row["ask"], True, replaces=old.session_id)
+            told["session"] = _with_note(_summary(new, catalog))
+        except ValueError as e:
+            told["session"], told["problem"] = None, f"no safe session could be built ({e}); he should not do the old one"
+        if old.mode == "in_lift":
+            told["hevy"] = {"status": "nothing_to_update", "reason": "no routine on Hevy for that day shows the old session"}
+        out.append(told)
+
+    # What his phone shows is what counts, and that may be an older session than the last one planned.
+    for shown in _refresh_hevy(today, until, barred):
+        told = next((o for o in out if o["date"] == shown["date"] and "hevy" in o), {})
+        if not told:
+            out.append(told)
+        told.update({**shown, **{k: told[k] for k in ("taken_out", "session") if k in told}})
+    return out
+
+
+def _refresh_hevy(since: str, until: str, barred: frozenset[str]) -> list[dict[str, Any]]:
+    try:
+        from mcp import hevy_stretching
+
+        return hevy_stretching.refresh(since, until, barred)
+    except Exception as e:  # noqa: BLE001 — the limitation is saved whatever Hevy does; he is told the notes may be old
+        logger.warning("stretching notes not checked: %s", type(e).__name__)
+        reason = f"the routines on Hevy could not be checked ({type(e).__name__}); a Stretching note may still show an old session"
+        return [{"date": since, "hevy": {"status": "not_updated", "reason": reason}}]
 
 
 def _named_steps(asked: str, routine: Routine) -> set[int]:
@@ -262,7 +351,7 @@ def _log(args: dict[str, Any], table: Any) -> dict[str, Any]:
         return _logged(table, routine, repo.put_said(table, routine, said, test, again), planned, test, again)
 
     performed = from_result_code(str(args["result_code"]))
-    routine, catalog = performed.routine, load_catalog()
+    routine, catalog = performed.routine, _catalog(table)
     unknown = sorted({s.pose_id for s in routine.steps} - set(catalog))
     if unknown:
         raise ValueError(f"the code names poses that are not in the catalogue: {', '.join(unknown)}")
@@ -288,7 +377,7 @@ def _logged(
 ) -> dict[str, Any]:
     """The record as it now stands, not the call that changed it."""
     row = repo.record_of(table, routine, test, again, started_at)
-    outcome = _outcome(row["steps"], load_catalog())  # steps-truth: poses
+    outcome = _outcome(row["steps"], _catalog(table))  # steps-truth: poses
     return {
         **({"test": True} if test else {}),
         "status": status,
@@ -328,7 +417,7 @@ def _outcome(steps: list[dict[str, Any]], catalog: dict[str, Pose]) -> dict[str,
 
 
 def _history(args: dict[str, Any], table: Any) -> dict[str, Any]:
-    today, catalog = pacific_today(), load_catalog()
+    today, catalog = pacific_today(), _catalog(table)
     days = min(max(1, int(args.get("days") or _HISTORY_DAYS)), _MAX_HISTORY_DAYS)
     rows = repo.done_rows(table, _back(today, days), today)
     sessions = [
@@ -357,7 +446,8 @@ def _history(args: dict[str, Any], table: Any) -> dict[str, Any]:
 
 
 def _pose_id(asked: str, catalog: Mapping[str, Union[Pose, Step]], where: str = "") -> str:
-    names = {p.name.lower(): i for i, p in catalog.items()} | {i: i for i in catalog}
+    names = {a.lower(): i for i, p in catalog.items() for a in getattr(p, "aliases", ())}
+    names |= {p.name.lower(): i for i, p in catalog.items()} | {i: i for i in catalog}
     if asked.strip().lower() in names:
         return names[asked.strip().lower()]
     near = difflib.get_close_matches(asked.strip().lower(), names, n=3)
@@ -366,30 +456,119 @@ def _pose_id(asked: str, catalog: Mapping[str, Union[Pose, Step]], where: str = 
     )
 
 
-def _profile(args: dict[str, Any], table: Any) -> dict[str, Any]:
-    profile, marks, equipment = repo.get_profile(table), args.get("set") or {}, args.get("equipment")
+def _entry(pose: Pose, profile: Profile) -> dict[str, Any]:
+    """One exercise in full. Checked mechanics, evidence and his approval are three answers, never one."""
+    marks = [name for name in repo.PROFILE_SETS if name != "equipment" and pose.id in getattr(profile, name)]
+    return {
+        **{k: getattr(pose, k) for k in ("id", "name", "how", "modify", "easier", "position", "source_url", "dose_note")},
+        **{k: list(getattr(pose, k)) for k in ("cues", "primary", "secondary", "strain", "equipment", "cautions")},
+        "sides": "each side" if pose.unilateral else "both together",
+        "usual_dose": _dose(pose.default, pose.dose_kind == "reps", pose.unilateral),
+        "mechanics_checked": pose.verified,
+        "evidence": pose.evidence,
+        "his_marks": marks,
+        "needs_a_dose": needs_dose(pose),
+        "inside_a_limitation": limited(pose, profile),
+        "can_be_planned": approved(pose, profile)
+        and not limited(pose, profile)
+        and not {"excluded", "cannot_yet", "uncertain"} & set(marks),
+        **({"versions": {k: v["label"] for k, v in pose.versions.items()}} if pose.versions else {}),
+    }
+
+
+def _easier_than(catalog: Mapping[str, Pose], pose_id: str) -> list[str]:
+    chain, link = [], catalog[pose_id].easier
+    while link:
+        chain.append(link)
+        link = catalog[link].easier
+    return chain
+
+
+def _new_marks(args: dict[str, Any], profile: Profile, catalog: Mapping[str, Pose]) -> Profile:
+    """The profile with this call's changes. Any bad entry raises, so nothing is half changed."""
     sets = {name: set(getattr(profile, name)) for name in repo.PROFILE_SETS}
-    catalog = load_catalog()
-    for asked, mark in marks.items():
-        if mark not in _MARKS:
-            raise ValueError(f"unknown mark {mark!r}; use {', '.join(_MARKS)}; nothing was changed")
+    marks = args.get("set") or {}
+    if wrong := [m for m in marks.values() if m not in _MARKS]:
+        raise ValueError(f"unknown mark {wrong[0]!r}; use {', '.join(_MARKS)}; nothing was changed")
+    for asked, mark in sorted(marks.items(), key=lambda m: m[1] in _HARD_LIMITS):  # a limit has the last word
         pose_id = _pose_id(str(asked), catalog)
         joins, leaves = _MARKS[mark]
         for name in leaves:
             sets[name].discard(pose_id)
+        if mark in _HARD_LIMITS and pose_id not in getattr(profile, joins):
+            # an earlier "fine" or "like" on a harder version was said before he knew this; he can say it again
+            harder = {i for i in catalog if pose_id in _easier_than(catalog, i)}
+            sets["confirmed"] -= harder
+            sets["favoured"] -= harder
         sets[joins].add(pose_id)
-    if equipment is not None:
-        sets["equipment"] = {str(e) for e in equipment}
-    changed = Profile(**{name: frozenset(v) for name, v in sets.items()})
-    if marks or equipment is not None:
+    if args.get("equipment") is not None:
+        sets["equipment"] = {str(e) for e in args["equipment"]}
+    avoid, versions = dict(profile.avoid), dict(profile.versions)
+    for area, reason in (args.get("avoid") or {}).items():
+        area = str(area).strip().lower().replace(" ", "_")
+        if area not in AREAS:
+            raise ValueError(f"unknown area {area!r}; use one of {', '.join(AREAS)}; nothing was changed")
+        if reason is False:
+            avoid.pop(area, None)
+        else:
+            avoid[area] = reason if isinstance(reason, str) else ""
+    for asked, version in (args.get("version") or {}).items():
+        pose_id = _pose_id(str(asked), catalog)
+        if version not in catalog[pose_id].versions:
+            raise ValueError(f"{asked} has the versions {', '.join(catalog[pose_id].versions) or 'none'}; nothing was changed")
+        versions[pose_id] = str(version)
+    return Profile(**{name: frozenset(v) for name, v in sets.items()}, avoid=avoid, versions=versions)
+
+
+def _profile(args: dict[str, Any], table: Any) -> dict[str, Any]:
+    # Everything is read and checked before the first write, so a bad entry anywhere leaves all of it as it was.
+    before, entries = repo.get_profile(table), args.get("private_poses") or []
+    if not all(isinstance(e, dict) and e.get("id") for e in entries):
+        raise ValueError("every private pose needs an id; nothing was changed")
+    kept = {r["id"]: r for r in repo.private_poses(table)} | {e["id"]: e for e in entries}
+    if len({e["id"] for e in entries}) != len(entries):
+        raise ValueError("a private pose is given twice; nothing was changed")
+    whole = merged(load_catalog(), kept.values()) if kept else load_catalog()  # every version still named, so one can be changed
+    changed = _new_marks(args, before, whole)
+    catalog = choose_versions(whole, changed.versions)
+    asked = _pose_id(str(args["pose"]), catalog) if args.get("pose") else None
+
+    for entry in entries:
+        repo.put_private_pose(table, entry)
+    if changed != before:
         repo.put_profile(table, changed)
-    limited = ruled_out(catalog, Profile(excluded=changed.excluded, cannot_yet=changed.cannot_yet, confirmed=frozenset(catalog)))
+    # Asked on every call that limits something, changed or not, so saying it again finishes a refresh that failed.
+    limiting = any(m not in ("fine", "like") for m in (args.get("set") or {}).values()) or any(
+        r is not False for r in (args.get("avoid") or {}).values()
+    )
+    replanned = _replace_open_plans(table, changed, catalog) if limiting else []
+    if asked:
+        return {"pose": _entry(catalog[asked], changed), **({"replanned": replanned} if replanned else {})}
+    out = ruled_out(catalog, changed)
+    limits = changed.excluded | changed.cannot_yet
     return {
-        **{name: sorted(v) for name, v in sets.items()},
+        **{name: sorted(getattr(changed, name)) for name in repo.PROFILE_SETS},
+        **{name: dict(getattr(changed, name)) for name in repo.PROFILE_MAPS},
         "waiting_for_him": sorted(
-            ruled_out(catalog, changed) & (changed.uncertain | {i for i, p in catalog.items() if not p.verified}) - limited
+            i
+            for i, p in catalog.items()
+            if i in out
+            and i not in limits
+            and not p.versions
+            and not needs_dose(p)
+            and not limited(p, changed)
+            and (i in changed.uncertain or not approved(p, changed))
         ),
+        "needs_version": {i: {k: v["label"] for k, v in p.versions.items()} for i, p in catalog.items() if p.versions},
+        "needs_a_dose": sorted(i for i, p in catalog.items() if needs_dose(p)),
+        "held_with_an_easier_one": sorted(
+            i for i, p in catalog.items() if i in out - limits - changed.uncertain and approved(p, changed) and not limited(p, changed)
+        ),
+        "kept_out_by_avoid": sorted(i for i, p in catalog.items() if limited(p, changed)),
         "poses_in_catalogue": len(catalog),
+        "private_poses": sum(p.source == "private" for p in catalog.values()),
+        "can_be_planned": len(catalog) - len(out),
+        **({"replanned": replanned} if replanned else {}),
     }
 
 

@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lambdas"))
 
-from training.mobility_catalog import POSITIONS, fits, load_catalog  # noqa: E402
-from training.mobility_generator import HistoryDay, Profile, Request, Settings, default_kind, generate  # noqa: E402
+from training.mobility_catalog import AREAS, POSITIONS, choose_versions, fits, load_catalog, touches  # noqa: E402
+from training.mobility_generator import HistoryDay, Profile, Request, Settings, default_kind, generate, ruled_out  # noqa: E402
 from training.mobility_routine import SESSION_KINDS  # noqa: E402
 
 CAT = load_catalog()
@@ -251,3 +251,80 @@ def test_a_tight_neck_gets_the_poses_that_reach_it():
     assert all("neck" in CAT[i].primary + CAT[i].secondary for i in poses(r))
     with pytest.raises(ValueError, match="breath"):
         gen("targeted", "express", regions=("breath",))
+
+
+# ── Slice 2, release 1: approval, limitations, alternatives ─────────────────────────────────────────────────────────────
+
+ADDED = {i for i, p in CAT.items() if p.source == "curated"}
+
+
+def every(profile, seeds=25):
+    return {i for k in KINDS for m in ("standard", "extended") for s in range(seeds) for i in poses(gen(k, m, s, profile))}
+
+
+def test_an_addition_needs_checked_mechanics_a_sourced_dose_and_his_approval():
+    assert not every(EMPTY) & ADDED  # checked and sourced is not approved
+    assert not every(Profile(uncertain=frozenset(ADDED))) & ADDED
+    approved = every(Profile(confirmed=frozenset(ADDED)), 60)
+    assert "couch-stretch" in approved and "open-book" in approved
+    assert "controlled-shoulder-rotations" not in approved  # no source gave a dose, so his word is not enough
+    unchecked = replace(CAT["couch-stretch"], verified=False)
+    assert "couch-stretch" in ruled_out({**CAT, "couch-stretch": unchecked}, Profile(confirmed=frozenset(ADDED)))
+
+
+def test_a_pose_with_two_readings_waits_for_the_version_not_a_mark():
+    for profile in (EMPTY, Profile(confirmed=frozenset({"wrist-leans"})), Profile(favoured=frozenset({"wrist-leans"}))):
+        assert "wrist-leans" in ruled_out(CAT, profile)
+    settled = choose_versions(CAT, {"wrist-leans": "hips_back"})
+    assert "wrist-leans" not in ruled_out(settled, EMPTY) and "hips back" in settled["wrist-leans"].how
+    assert "wrist-leans" in ruled_out(choose_versions(CAT, {"wrist-leans": "nope"}), EMPTY)
+
+
+@pytest.mark.parametrize("area", AREAS)
+def test_a_limitation_beats_every_mark_in_every_kind_and_mode(area):
+    """Owner, 2026-12-28: explicit limitations always override, including when an easier alternative is picked."""
+    everything = frozenset(CAT)
+    for marks in (
+        {"favoured": everything},
+        {"confirmed": everything},
+        {"confirmed": everything, "cannot_yet": frozenset({"saddle", "pigeon"})},
+    ):
+        profile = Profile(avoid={area: "said so"}, **marks)
+        for kind in KINDS:
+            for mode in ("express", "extended"):
+                for seed in range(3):
+                    try:
+                        served_now = poses(gen(kind, mode, seed, profile))
+                    except ValueError:
+                        continue  # nothing left is an answer; a barred pose is not
+                    assert not [i for i in served_now if touches(CAT[i], area)], (area, kind)
+
+
+def test_a_limited_pose_hands_over_to_an_easier_one_only_if_that_is_allowed():
+    knees = Profile(avoid={"kneeling": ""}, favoured=frozenset({"pigeon"}))
+    seen = [s for seed in range(60) for s in gen("hips", "standard", seed, knees).steps]
+    assert any(s.pose_id == "figure-4-pigeon" and "easier version of Pigeon" in s.reason for s in seen)
+    both = Profile(avoid={"kneeling": ""}, excluded=frozenset({"figure-4-pigeon"}), favoured=frozenset({"pigeon"}))
+    assert not {"pigeon", "figure-4-pigeon"} & {s.pose_id for seed in range(40) for s in gen("hips", "standard", seed, both).steps}
+
+
+def test_alternatives_never_share_a_session_and_rest_together():
+    fine = Profile(confirmed=frozenset(CAT))
+    for kind in ("lower", "hips", "upper", "back_spine", "full_body"):
+        for seed in range(60):
+            used = [CAT[i] for i in poses(gen(kind, "extended", seed, fine))]
+            jobs = [(p.group, p.type) for p in used if p.group]
+            assert len(jobs) == len(set(jobs)), [p.id for p in used]
+    yesterday = [HistoryDay("2026-12-29", ("heel-drop-calf-stretch",), "lower")]
+
+    def share(history):
+        off = Settings(coverage=False)
+        return sum("bent-knee-calf-stretch" in poses(gen("lower", "standard", s, fine, history, settings=off)) for s in range(400))
+
+    assert share(yesterday) < share(()) * 0.75
+
+
+def test_a_hold_and_its_active_drill_may_share_a_session():
+    pair = {"ninety-ninety-hold", "ninety-ninety-switches"}
+    only = Profile(confirmed=frozenset(pair), excluded=frozenset(set(CAT) - pair))
+    assert set(poses(gen("hips", "standard", 0, only))) == pair
