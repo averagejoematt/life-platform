@@ -145,6 +145,32 @@ def _sorted_unique(values: Any) -> list[str]:
     return sorted(set(values))
 
 
+def _account_and_sign_in_fences() -> list[dict[str, Any]]:
+    """Who owns the account, who may sign in, and root sessions. No platform stack owns any of these."""
+    return [
+        {
+            "Sid": "DenyAccountAndOrganizationControlPlane",
+            "Effect": "Deny",
+            "Action": [
+                "organizations:*",
+                "account:*",
+                "aws-portal:*",
+                "iam:CreateAccountAlias",
+                "budgets:DeleteBudget",
+            ],
+            "Resource": "*",
+        },
+        {
+            # Who may sign in, and sessions as a member account's root. No stack owns either, and a
+            # template that could grant a permission set would undo every other clause here.
+            "Sid": "DenyIdentityCenterAndRootSessions",
+            "Effect": "Deny",
+            "Action": ["iam:*OrganizationsRoot*", "identitystore:*", "sso-directory:*", "sso:*", "sts:AssumeRoot"],
+            "Resource": "*",
+        },
+    ]
+
+
 def build_policy() -> dict[str, Any]:
     """The boundary document, derived. Statement order is stable; IAM evaluation is not
     order-dependent (any Deny wins), so the order here is for the human reader."""
@@ -255,18 +281,7 @@ def build_policy() -> dict[str, Any]:
             "Action": list(BOUNDARY_SELF_MUTATION_ACTIONS),
             "Resource": _sorted_unique([POLICY_ARN] + [f"arn:aws:iam::{ACCOUNT}:role/{r}" for r in CFN_EXEC_ROLE_NAMES]),
         },
-        {
-            "Sid": "DenyAccountAndOrganizationControlPlane",
-            "Effect": "Deny",
-            "Action": [
-                "organizations:*",
-                "account:*",
-                "aws-portal:*",
-                "iam:CreateAccountAlias",
-                "budgets:DeleteBudget",
-            ],
-            "Resource": "*",
-        },
+        *_account_and_sign_in_fences(),
         {
             "Sid": "DenyAuditAndDetectionTampering",
             "Effect": "Deny",
@@ -418,6 +433,12 @@ def simulation_probes() -> tuple[tuple[str, str, str, str], ...]:
         ("iam:DeleteRolePermissionsBoundary", f"arn:aws:iam::{ACCOUNT}:role/{CFN_EXEC_ROLE_NAMES[0]}", HOME, "explicitDeny"),
         ("iam:CreatePolicyVersion", POLICY_ARN, HOME, "explicitDeny"),
         ("iam:CreateUser", f"arn:aws:iam::{ACCOUNT}:user/evil", HOME, "explicitDeny"),
+        # ── who may sign in, and root sessions in member accounts ─────────────────────
+        ("sso:CreateAccountAssignment", "*", HOME, "explicitDeny"),
+        ("sso:PutInlinePolicyToPermissionSet", "*", HOME, "explicitDeny"),
+        ("identitystore:CreateUser", "*", HOME, "explicitDeny"),
+        ("sts:AssumeRoot", "*", HOME, "explicitDeny"),
+        ("iam:EnableOrganizationsRootSessions", "*", HOME, "explicitDeny"),
         # ── the data the platform cannot recompute ────────────────────────────────────
         ("s3:DeleteObject", f"arn:aws:s3:::{_C.S3_BUCKET}/raw/matthew/whoop/2026/08/2026-08-31.json", HOME, "explicitDeny"),
         ("s3:DeleteObject", f"arn:aws:s3:::{_C.RAW_BACKUP_BUCKET}/raw/x.json", HOME, "explicitDeny"),

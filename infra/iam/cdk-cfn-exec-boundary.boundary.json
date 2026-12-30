@@ -180,6 +180,18 @@
       "Resource": "*"
     },
     {
+      "Sid": "DenyIdentityCenterAndRootSessions",
+      "Effect": "Deny",
+      "Action": [
+        "iam:*OrganizationsRoot*",
+        "identitystore:*",
+        "sso-directory:*",
+        "sso:*",
+        "sts:AssumeRoot"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "DenyAuditAndDetectionTampering",
       "Effect": "Deny",
       "Action": [
