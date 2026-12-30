@@ -55,8 +55,8 @@
 ✅ **CDK source-of-truth** — entire infrastructure reproducible from `cdk/` + `cdk deploy --all`
 ✅ **Secrets Manager** versioning — 30-day soft-delete recovery window on every secret
 ⚠️ **Off-account copies on the owner's NAS** (the Melwood estate) — **partial; read what is and is not there** (checked 2026-12-13, #6664):
-   - **On the NAS:** the weekly pull of `raw/` and `datadrops-archive/` (the `melwood-lifeplatform-reader`
-     IAM user can read those two prefixes and nothing else).
+   - **On the NAS:** the weekly pull of `raw/` and `datadrops-archive/` (the login that
+     fetches them can read those two prefixes and nothing else).
    - **NOT on the NAS yet: the weekly full DynamoDB table export.** The `melwood-weekly-export` EventBridge
      Scheduler schedule (role `melwood-export-scheduler`) exports the table to the `melwood-export/` prefix
      of the bucket every Sunday. The first good run was 2026-12-13 (the 12-06 run failed on KMS). The NAS
@@ -67,7 +67,7 @@
    - a **nightly git-bundle mirror** of this repository (`git bundle --all`; code and history only — issues
      and PR history are not in it; no installment text is in git).
    A restore from the NAS copies has not been drilled. **The `melwood-*` resources are intended** — the
-   schedule, the `melwood-export-scheduler` role, the `melwood-lifeplatform-reader` IAM user and the
+   schedule, the `melwood-export-scheduler` role, the NAS's reader login and the
    `melwood-export/` prefix belong to this backup. Never clean them up.
 
 ## What is NOT protected (accepted risk per ADR-057)
