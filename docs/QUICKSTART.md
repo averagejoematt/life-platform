@@ -25,10 +25,9 @@ from `cdk/requirements.txt`. Both directions are pinned (#814).
 ## 1. Authenticate to AWS
 
 The platform runs in AWS account `205930651321`, region `us-west-2` (Oregon).
-Human access — IAM Identity Center SSO (primary) or break-glass `matthew-admin`
-keys — has one authoritative home: **`docs/AWS_ACCESS.md`**. Follow it, then
+Human access has one home, pointed to by **`docs/AWS_ACCESS.md`**. Follow it, then
 verify: `aws sts get-caller-identity` → `Account: 205930651321`. (CI/CD uses
-OIDC federation — no long-lived keys in GitHub; roles inventoried in AWS_ACCESS.md §4.)
+OIDC federation — no long-lived keys in GitHub; the roles are in `infra/iam/`.)
 
 ### Clone + install
 

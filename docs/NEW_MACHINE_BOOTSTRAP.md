@@ -127,25 +127,9 @@ Full detail (and why both pins move together as one deliberate PR): `docs/QUICKS
 
 ## Step 3 — AWS access
 
-**The one authoritative procedure is `docs/AWS_ACCESS.md`. Follow it; this is only the
-order + the rebuild caveat.** The platform is account **205930651321**, region
-**us-west-2** (Oregon).
-
-- **Primary path — IAM Identity Center (SSO):** `aws configure sso` once, then
-  `aws sso login` daily (`docs/AWS_ACCESS.md` §2).
-- **Rebuild caveat, updated (#1029, re-verified 2026-07-26 read-only via
-  `sso-admin:ListInstances`):** Identity Center has been **LIVE since 2026-07-12**
-  (`docs/AWS_ACCESS.md` §2) — the "being provisioned" state this caveat used to warn
-  about is resolved. The residual risk is narrower now: `matthew-admin`'s break-glass
-  keys (`docs/AWS_ACCESS.md` §3) are still Active rather than parked, so they remain a
-  fallback path if SSO itself has an outage. Either way, the keys must be reachable
-  from *off* the lost laptop (a password manager / hardware token, never the repo).
-  This owner-only re-entry risk is exactly what epic **#1024**, story **#1029**, and
-  the **#1027** rotation scenario track. Run `python3 scripts/check_reentry_hardening.py`
-  for a live read-only status snapshot of this and the rest of the #1029 checklist.
-
-Human keys live **only** in `~/.aws/credentials` (or the OS keychain) — never in `.env`,
-never in the repo, never in Secrets Manager (`docs/AWS_ACCESS.md` §3, "The rule").
+Follow `docs/AWS_ACCESS.md`: the procedure is kept in a private repository. The platform is account
+**205930651321**, region **us-west-2** (Oregon). Make sure you can sign in to GitHub without the lost
+machine, because the procedure is there. Human credentials never go in `.env`, the repo or Secrets Manager.
 
 Verify before continuing:
 
@@ -384,6 +368,6 @@ is fully operational.
 - `docs/QUICKSTART.md` — "I edited X, what do I run?" deploy decision tree + first Lambda deploy.
 - `docs/ONBOARDING.md` — the mental model (what this system is, in one page).
 - `docs/CONTINUITY.md` — the full map of every state surface outside `docs/` and how to read/export each.
-- `docs/AWS_ACCESS.md` — the authoritative auth procedure (SSO, break-glass, CI's OIDC roles).
+- `docs/AWS_ACCESS.md` — where the AWS access procedure is kept.
 - `docs/DISASTER_RECOVERY.md` — restore procedures + (per #1027) the stolen/lost-laptop rotation scenario.
 - `docs/RUNBOOK.md` — daily operations and troubleshooting.

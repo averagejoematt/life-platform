@@ -44,7 +44,7 @@ ACCOUNTS_PATH = ROOT / "docs" / "ACCOUNTS.md"
 UNDOCUMENTED_MARKER = "UNDOCUMENTED — owner action required"
 DOMAIN_EXPIRY_RE = re.compile(r"expires \*\*(\d{4}-\d{2}-\d{2})\*\*")
 
-# 90-day rotation cadence for the matthew-admin break-glass key (docs/AWS_ACCESS.md §3).
+# 90-day rotation cadence for the matthew-admin break-glass key.
 BREAKGLASS_ROTATION_DAYS = 90
 # Flag the domain renewal inside this window regardless of whois/registrar access.
 DOMAIN_WARNING_DAYS = 30
@@ -112,7 +112,7 @@ def check_breakglass_key(iam_client=None, user_name="matthew-admin", today=None,
         return (
             "FLAG",
             f"{user_name} has {len(active_keys)} Active key(s) [{detail_keys}] past the "
-            f"{BREAKGLASS_ROTATION_DAYS}-day rotation cadence (docs/AWS_ACCESS.md §3), independent of Identity Center status",
+            f"{BREAKGLASS_ROTATION_DAYS}-day rotation cadence, independent of Identity Center status",
         )
     return "PASS", f"{user_name} has {len(active_keys)} Active key(s) [{detail_keys}] — within rotation cadence"
 

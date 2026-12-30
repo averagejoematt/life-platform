@@ -24,7 +24,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 1. [CHARTER.md](CHARTER.md) — the architecture constitution: the five primitives, the paved roads, the standing rules (#2843)
 2. [ONBOARDING.md](ONBOARDING.md) — the mental model (what this system is, in one page)
 3. [REPO_STRUCTURE.md](REPO_STRUCTURE.md) — the repo map + "where does X go" rules
-4. [AWS_ACCESS.md](AWS_ACCESS.md) — get AWS access (SSO — the one true auth procedure)
+4. [AWS_ACCESS.md](AWS_ACCESS.md) — get AWS access (points to a private repository)
 5. [QUICKSTART.md](QUICKSTART.md) — fresh laptop → first deploy (already have the toolchain + AWS access)
 6. [NEW_MACHINE_BOOTSTRAP.md](NEW_MACHINE_BOOTSTRAP.md) — the layer below QUICKSTART: bare metal → operational (rebuild a lost/replacement Mac from zero)
 7. [ARCHITECTURE.md](ARCHITECTURE.md) — the full system design
@@ -67,7 +67,7 @@ folder hierarchy, is how you navigate. Every page carries a status header
 |---|---|
 | [NEW_MACHINE_BOOTSTRAP.md](NEW_MACHINE_BOOTSTRAP.md) | Bare metal → operational: rebuild a lost/replacement Mac from zero (the layer below QUICKSTART) |
 | [QUICKSTART.md](QUICKSTART.md) | Cold start + "I edited X, what do I run?" decision tree |
-| [AWS_ACCESS.md](AWS_ACCESS.md) | Get/verify AWS access (SSO primary, break-glass keys, CI's OIDC roles) |
+| [AWS_ACCESS.md](AWS_ACCESS.md) | Where the AWS access procedure is kept (a private repository) |
 | [RUNBOOK.md](RUNBOOK.md) | Operate + troubleshoot everything |
 | [RUNBOOK_REENTRY.md](RUNBOOK_REENTRY.md) | OAuth re-auth / data-source re-entry |
 | [RUNBOOK_SYNDICATION.md](RUNBOOK_SYNDICATION.md) | Syndication token rotation + post recall (ADR-140 precondition, written pre-first-post) |
