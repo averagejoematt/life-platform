@@ -150,3 +150,8 @@ www/content/snapshot/
 www/.astro/
 www/dist/
 www/public/assets/og/v9/
+
+# Private planning files, kept on the owner's Mac only
+docs/superpowers/plans/2026-12-28-mobility-engine-slice-1.md
+docs/superpowers/plans/2026-12-28-mobility-engine-slice-2.md
+docs/superpowers/specs/2026-12-28-mobility-engine-design.md
