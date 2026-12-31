@@ -106,7 +106,7 @@ const latestDays = m.id === "weight_lbs" ? [...all.byType.day].sort((a, b) => (a
                 <b>The journey — every weigh-in on the whole distance</b>
                 <br />
                 <span class="muted" style="font-size:13px">
-                  {num(journey.lost_lbs, 1)} lb down since {dayInWords(journey.start_date)} · {num(journey.weekly_rate_lbs, 2)} lb a week · {num(journey.goal_weight_lbs, 0)} lb projected for {dayInWords(journey.projected_goal_date)}
+                  {num(journey.lost_lbs, 1)} lb down since {dayInWords(journey.start_date)}{journey.weekly_rate_lbs != null && ` · ${num(journey.weekly_rate_lbs, 2)} lb a week${journey.rate_provisional ? " (provisional)" : ""}`}{journey.projected_goal_date && ` · ${num(journey.goal_weight_lbs, 0)} lb projected for ${dayInWords(journey.projected_goal_date)}`}
                 </span>
               </span>
               <span class="mono muted" style="font-size:12px">

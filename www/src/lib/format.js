@@ -19,7 +19,7 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const dayMs = (iso) => Date.parse(`${iso}T00:00:00Z`);
 
 /** Two days as one range in words: "4 to 10 November" (the year when {year:true}), "30 September to 6 October",
- * "29 December 2026 to 4 January 2027"; {short:true} gives "4–10 Nov". null unless both are ISO days, in order. */
+ * "29 December 2026 to 4 January 2027"; {short:true} gives "4–10 Nov", with both years when the range spans New Year. null unless both are ISO days, in order. */
 export function rangeInWords(a, b, opts = {}) {
   if (!ISO_DAY_RE.test(a || "") || !ISO_DAY_RE.test(b || "") || a > b) return null;
   const [ya, ma] = a.split("-").map(Number);
@@ -28,7 +28,7 @@ export function rangeInWords(a, b, opts = {}) {
   const db = Number(b.slice(8));
   const month = (m) => (opts.short ? MONTHS[m - 1].slice(0, 3) : MONTHS[m - 1]);
   const year = opts.year && !opts.short ? ` ${yb}` : "";
-  if (ya !== yb) return opts.short ? `${dayInWords(a, { short: true })} – ${dayInWords(b, { short: true })}` : `${dayInWords(a)} to ${dayInWords(b)}`;
+  if (ya !== yb) return opts.short ? `${dayInWords(a, { short: true })} ${ya} – ${dayInWords(b, { short: true })} ${yb}` : `${dayInWords(a)} to ${dayInWords(b)}`;
   if (a === b) return `${da} ${month(ma)}${year}`;
   if (ma === mb) return opts.short ? `${da}–${db} ${month(mb)}` : `${da} to ${db} ${month(mb)}${year}`;
   return opts.short ? `${da} ${month(ma)} – ${db} ${month(mb)}` : `${da} ${month(ma)} to ${db} ${month(mb)}${year}`;

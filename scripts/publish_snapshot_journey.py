@@ -189,7 +189,11 @@ def live_journey(ctx: Any, baseline_markers: Callable[[], list[dict]]) -> None:
     for k, src_key in _DAYS:
         v = str(raw.get(src_key) or "")
         j[k] = v if ISO_DAY.match(v) else None
-    if any(j.get(k) is None for k in ("start_weight_lbs", "goal_weight_lbs", "current_weight_lbs", "start_date", "projected_goal_date")):
+    # #6724: after a break in weigh-ins the platform withholds the goal date, then the interval. Both are answers, so the page
+    # stays. A rate without its interval rests on fewer than five weigh-ins (0.0 below four), so it is not published as a pace.
+    if j["weekly_rate_ci_low"] is None or j["weekly_rate_ci_high"] is None:
+        j.update(dict.fromkeys(("weekly_rate_lbs", "weekly_rate_ci_low", "weekly_rate_ci_high")))
+    if any(j.get(k) is None for k in ("start_weight_lbs", "goal_weight_lbs", "current_weight_lbs", "start_date")):
         log("  journey: the API served an incomplete record; the Journey is absent in this snapshot")
         ctx.journey = None
         return
